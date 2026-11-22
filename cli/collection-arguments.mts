@@ -36,6 +36,7 @@ type BulkArguments = {
   action: 'bulk';
   source: string | null;
   output: 'terminal' | 'json' | 'jsonl' | 'csv' | 'csv_metadata' | 'domains' | 'queries' | 'junit';
+  stream?: true;
   deep: boolean;
   concurrency: number;
   checkpoint: string | null;
@@ -136,6 +137,7 @@ function parseBulkArguments(parsed: ParsedCommandArguments<BulkArguments['action
     action: 'bulk',
     source: parsed.positionalValue('source'),
     output,
+    ...(parsed.hasOption('--stream') ? { stream: true as const } : {}),
     deep,
     concurrency:
       parsed.integerOption('--concurrency') ?? commandDefaultNumber('bulk', '--concurrency', deep),

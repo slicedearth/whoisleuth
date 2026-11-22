@@ -284,6 +284,7 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   }),
   '--events': flag('Emit collection progress events on stderr.'),
   '--jsonl': flag('Write one JSON record per line.'),
+  '--stream': flag('With --jsonl, write each record as its target settles, in completion order; each record keeps its input index.'),
   '--csv': flag('Write compact CSV rows.'),
   '--csv-with-metadata': flag('Write CSV with source, observation-time and collection-state metadata.'),
   '--domains': flag('Write the selected domain names only.'),

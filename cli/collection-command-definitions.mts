@@ -126,7 +126,7 @@ export const COLLECTION_COMMAND_DEFINITIONS = Object.freeze({
       description: 'Triage newline-delimited domains, IPs, or ASNs with bounded concurrency.',
       example: 'cat domains.txt | whoisleuth bulk --jsonl',
       boundary:
-        'Fast and deep jobs use separate concurrency ceilings. Filters affect output only; collection failures and inconclusive authority states remain explicit in JSON, JSONL, and CSV. --csv-with-metadata adds source versions, separate observation and report times, collection origin and diagnostic states; --csv retains the compact columns. ' + FAILURE_POLICY_BOUNDARY,
+        'Fast and deep jobs use separate concurrency ceilings. Filters affect output only; --jsonl --stream writes each selected record as its target settles, in completion order, so consumers reorder by index; collection failures and inconclusive authority states remain explicit in JSON, JSONL, and CSV. --csv-with-metadata adds source versions, separate observation and report times, collection origin and diagnostic states; --csv retains the compact columns. ' + FAILURE_POLICY_BOUNDARY,
     },
     collection: {
       scope: `Accepts at most ${COLLECTION_CEILINGS} targets, with concurrency capped at ${CONCURRENCY_CEILINGS}.`,
@@ -135,6 +135,7 @@ export const COLLECTION_COMMAND_DEFINITIONS = Object.freeze({
     options: [
       '--json',
       '--jsonl',
+      '--stream',
       '--junit',
       '--csv',
       '--csv-with-metadata',
@@ -177,6 +178,7 @@ export const COLLECTION_COMMAND_DEFINITIONS = Object.freeze({
       }),
       constraint({ kind: 'mutually_exclusive', options: ['--fast', '--deep'] }),
       constraint({ kind: 'requires_all', option: '--resume', requiredOptions: ['--checkpoint'] }),
+      constraint({ kind: 'requires_all', option: '--stream', requiredOptions: ['--jsonl'] }),
       constraint({
         kind: 'excludes_all',
         option: '--plan',

@@ -89,7 +89,9 @@ function initialScheduler(plan: MonitorPlan, at: string): ScheduledMonitorState 
 
 /** One bounded invocation, not another scheduler or an installed background job. */
 export async function runLocalMonitorTick(options: Readonly<{ plan: MonitorPlan; state: LocalState; lookup: LookupDependency;
-  persist: (text: string) => Promise<void>; now: () => string; signal?: AbortSignal }>) {
+  persist: (text: string) => Promise<void>; now: () => string; signal?: AbortSignal;
+  /** Reports each settled attempt by ordinal and outcome only; no domain or evidence leaves this boundary. */
+  onLookupSettled?: (settled: Readonly<{ attempt: number; ok: boolean }>) => void }>) {
   let current = structuredClone(options.state);
   const at = options.now(), nowMs = Date.parse(at);
   if (!Number.isFinite(nowMs) || at.slice(0, 10) < current.quota.day) throw new CliUsageError('The local monitoring clock moved behind its retained quota day. No collection started.');
@@ -120,6 +122,7 @@ export async function runLocalMonitorTick(options: Readonly<{ plan: MonitorPlan;
     },
   };
   const watchlistModes = new Map(monitoringGroups(options.plan).map(group => [group.id, group.mode]));
+  let settledAttempts = 0;
   let cycle;
   try { cycle = await runScheduledMonitorCycle({ repository, watchlistModes, staleRunMs: LOCAL_MONITOR_STALE_RUN_MS,
     lookupLimit: Math.min(remaining, MAX_CYCLE_LOOKUPS), now: () => Date.parse(options.now()), randomUUID,
@@ -129,7 +132,15 @@ export async function runLocalMonitorTick(options: Readonly<{ plan: MonitorPlan;
       current.quota.attempts += 1;
       await persist(); // Charge the durable attempt before handing control to any collector.
       request.signal?.throwIfAborted();
-      return options.lookup(classifyQuery(domain), request);
+      const attempt = ++settledAttempts;
+      try {
+        const result = await options.lookup(classifyQuery(domain), request);
+        options.onLookupSettled?.({ attempt, ok: true });
+        return result;
+      } catch (error) {
+        options.onLookupSettled?.({ attempt, ok: false });
+        throw error;
+      }
     },
   }); } finally {
     // A deadline may stop delivery after an atomic write was dispatched. Keep

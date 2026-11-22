@@ -244,7 +244,8 @@ The browser’s Watchlist History view offers the same settings and a plan downl
 
 `whoisleuth monitor-tick plan.json` is an offline preview. To execute one local
 cycle, use `monitor-tick plan.json --state monitor-state.json --approve-network
---json --output observations.json`. Each invocation starts at most two serial
+--json --output observations.json`; add `--events` for JSON Lines progress on
+standard error in place of the summary line. Each invocation starts at most two serial
 Lookups within the existing 24-second deadline. Invoke it again with the same
 plan/state to resume; it does not install a daemon or operating-system schedule.
 At most 100 distinct registrable domains are admitted. The daily attempt quota
@@ -1020,7 +1021,12 @@ and machine output contains no ANSI or transient progress text.
   identifiers. Their source times are separate; ages are measured at output
   generation, not at a later replay.
 - `lookup --browse` provides an interactive terminal view; press `?` for keys.
-- `--events` writes versioned lifecycle events to stderr.
+- `--events` writes versioned lifecycle events to stderr as JSON Lines. In
+  `bulk` and `monitor-tick` each settled target or Lookup attempt adds one
+  record with its index and outcome only; no target or evidence is included.
+- `bulk --jsonl --stream` writes each selected record to stdout as its target
+  settles, in completion order. Records keep their input `index`; the default
+  `--jsonl` output waits for the run and keeps input order.
 - `--strict-exit` and `--fail-on` expose selected evidence states to automation.
 - `lookup --junit` reports retained diagnostic source states, not version or
   timing metadata. Nested diagnostic failures remain failures; target-bearing

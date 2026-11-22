@@ -131,6 +131,8 @@ Terminal text is the default. JSON, JSONL, CSV, Markdown, HTML and domain-only
 formats are available only where the installed command declares them.
 Redirected and machine output contains no ANSI or progress text. Diagnostics
 and optional target-free `--events` output use standard error.
+`bulk --jsonl --stream` writes records as targets settle, in completion order,
+each with its input `index`; plain `--jsonl` keeps input order.
 
 For `bulk` and `discover-scan`, `--csv-with-metadata` adds the source schema and
 version, observation and report times, collection origin, scan mode, diagnostic

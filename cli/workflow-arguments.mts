@@ -28,10 +28,11 @@ type MonitorOnceArguments = {
 } & TerminalOptions;
 
 type WatchlistReviewArguments = { action: 'watchlist-review'; operation: 'plan' | 'export'; source: string | null; output: 'terminal' | 'json' } & TerminalOptions;
-type MonitorTickArguments = { action: 'monitor-tick'; source: string; stateSource: string | null; approveNetwork: boolean; output: 'terminal' | 'json' } & TerminalOptions;
+type MonitorTickArguments = { action: 'monitor-tick'; source: string; stateSource: string | null; approveNetwork: boolean; output: 'terminal' | 'json'; events?: true } & TerminalOptions;
 function parseMonitorTickArguments(parsed: ParsedCommandArguments<MonitorTickArguments['action']>): MonitorTickArguments {
   return { action: 'monitor-tick', source: parsed.positionalValue('source')!, stateSource: parsed.optionValue('--state'),
-    approveNetwork: parsed.hasOption('--approve-network'), output: jsonOutput(parsed), ...terminalOptions(parsed) };
+    approveNetwork: parsed.hasOption('--approve-network'), output: jsonOutput(parsed),
+    ...(parsed.hasOption('--events') ? { events: true as const } : {}), ...terminalOptions(parsed) };
 }
 type DomainFeedArguments = { action: 'domain-feed'; operation: 'review' | 'watch-input'; feedId: string; source: string; contextSource: string | null;
   selection: ReturnType<typeof parseDomainFeedSelectors>; output: 'terminal' | 'json' } & TerminalOptions;

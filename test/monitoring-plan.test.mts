@@ -5,6 +5,8 @@ import { MONITORING_PLAN_INPUT_SCHEMA, MONITORING_PLAN_VERSION } from '../packag
 import { normalizeWatchlistEntry } from '../packages/workspace/watchlist-history.mts';
 import { buildWatchlistExport } from '../packages/workspace/watchlist-store.mts';
 import { runCli } from '../cli/runner.mts';
+import { parseCliArguments } from '../cli/arguments.mts';
+import { CliUsageError } from '../cli/errors.mts';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -156,6 +158,21 @@ test('the real command previews without requests and executes resumable priority
   assert.deepEqual((await readdir(h.root)).sort(), ['plan.json', 'state.json']);
   assert.notEqual((await h.run(['--approve-network', '--output', h.state, '--force'])).code, 0);
   assert.equal(h.calls.length, 3);
+});
+
+test('monitor-tick events stream attempt outcomes on stderr without domains or evidence', async t => {
+  const h = await localHarness(t, selection({ One: entry(['alpha.example', 'beta.example']) }));
+  let failNext = true;
+  h.setCollect((async () => { if (failNext) { failNext = false; throw new Error('collector unavailable for beta.example'); } return { availability: { state: 'registered' }, diagnostics: {} }; }) as never);
+  const run = await h.run(['--approve-network', '--events']);
+  const events = run.stderr.trim().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(events.map(event => event.event), ['started', 'item_settled', 'item_settled', 'completed']);
+  assert.deepEqual(events.filter(event => event.event === 'item_settled').map(({ index, ok }) => ({ index, ok })), [{ index: 0, ok: false }, { index: 1, ok: true }]);
+  assert.ok(events.every(event => event.schema === 'whoisleuth.cli.progress' && event.command === 'monitor-tick'));
+  assert.equal(events.at(-1).exitCode, run.code);
+  assert.doesNotMatch(run.stderr, /example|collector unavailable|Local monitoring:/u);
+  assert.ok(JSON.parse(run.stdout).watchlists, 'stdout keeps the Watchlist export');
+  assert.throws(() => parseCliArguments(['monitor-tick', h.plan, '--events']), CliUsageError);
 });
 
 test('daily attempts, cancellation and exact configuration binding survive real file resumes', async t => {
