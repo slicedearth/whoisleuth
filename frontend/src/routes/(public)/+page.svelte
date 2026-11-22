@@ -36,6 +36,7 @@
       <a class="primary" href="/demo">Explore the demo</a>
       <PublicConsoleCta />
     </div>
+    <p class="hero-alternatives">Prefer your own machine? <a href="/cli#start">Use the CLI</a> or <a href="/cli#local-application">run the console locally</a>.</p>
   </div>
   <div class="hero-preview">
     <HomepageProductPreview />
@@ -73,6 +74,7 @@
   .hero-actions a{display:inline-flex;min-height:44px;align-items:center;justify-content:center;padding:10px 16px;border-radius:var(--radius-sm);font:750 var(--text-xs) var(--font-sans)}
   .hero-actions > :global(a){min-height:44px}
   .hero-actions .primary{color:var(--primary-text);background:linear-gradient(135deg,var(--primary-start),var(--primary-end))}
+  .hero-alternatives{margin:16px 0 0;color:var(--muted);font-size:var(--text-xs)}.hero-alternatives a{display:inline-flex;align-items:center;min-height:24px;color:var(--accent);text-underline-offset:3px}
   .hero-preview{min-width:0}
   .jobs,.evidence,.learn{padding:72px 0;border-top:1px solid var(--border)}
   .section-intro{max-width:780px;margin-bottom:30px}.section-intro h2,.principles h2{margin:.3rem 0 .7rem;font:700 clamp(1.65rem,3.5vw,2.55rem) var(--mono);letter-spacing:-.045em}.section-intro>p:not(.eyebrow),.principles p{color:var(--muted);line-height:1.65}

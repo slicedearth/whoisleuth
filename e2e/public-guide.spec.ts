@@ -452,9 +452,10 @@ test('public guide explains tasks, result states, glossary terms, and common que
   await expect(page.locator('.glossary-grid').getByText('Website profile snapshot', { exact: true })).toBeVisible();
   await expect(page.locator('.faq-list details')).toHaveCount(guideFaqs.length);
 
-  const question = page.getByText('Does WHOISleuth decide whether a domain is malicious?', { exact: true });
-  await question.click();
-  await expect(page.getByText('No. It organises observed evidence and provides an explainable Risk score for prioritisation.')).toBeVisible();
+  await page.locator('#faq > summary').click();
+  const [firstFaq] = guideFaqs;
+  await page.getByText(firstFaq!.question, { exact: true }).click();
+  await expect(page.getByText(firstFaq!.answer, { exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Try the synthetic demo' })).toHaveAttribute('href', '/demo');
   await expect(page.locator('.reference-actions').getByRole('link', { name: 'Open console' })).toHaveAttribute('href', '/dashboard');
   await expect(page.getByRole('link', { name: 'Sign in to investigate' })).toHaveCount(0);

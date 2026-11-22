@@ -177,19 +177,20 @@
   </dl>
 </details>
 
-<section id="faq" class="resource-section" aria-labelledby="faq-title">
-  <div class="section-intro"><h2 id="faq-title">Common questions</h2><p>Practical answers about interpretation, privacy and saved investigation work.</p></div>
+<details id="faq" class="resource-section reference-fold">
+  <summary><h2 id="faq-title">Common questions</h2></summary>
+  <p>Practical answers about interpretation, privacy and saved investigation work.</p>
   <div class="faq-list">
     {#each guideFaqs as item}
       <details id={`question-${documentationAnchor(item.question)}`}><summary>{item.question}</summary><p>{item.answer}</p></details>
     {/each}
   </div>
-</section>
+</details>
 
-<section id="mistakes" class="resource-section" aria-labelledby="mistakes-title">
-  <div class="section-intro"><h2 id="mistakes-title">Common interpretation mistakes</h2></div>
+<details id="mistakes" class="resource-section reference-fold">
+  <summary><h2 id="mistakes-title">Common interpretation mistakes</h2></summary>
   <ul class="mistake-list">{#each commonMistakes as item}<li>{item}</li>{/each}</ul>
-</section>
+</details>
 </PublicReferenceDocument>
 
 <style>
