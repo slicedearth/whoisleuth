@@ -202,3 +202,67 @@ describe('ct-search runner', () => {
     assert.ok(stderr.value().length < 360);
   });
 });
+
+describe('ct-search previous-output comparison', () => {
+  const previousOutput = (overrides = {}) => JSON.stringify(buildCliCtSearchDocument('example brand', ctResult(overrides), '2026-07-01T00:00:00.000Z'));
+  const current = ctResult({
+    domains: ['login.example.test', 'shop.example.org'],
+    matches: [
+      { domain: 'example.test', hostnames: ['login.example.test'], firstObservedAt: null, lastObservedAt: null, certificateCount: 1 },
+      { domain: 'example.org', hostnames: ['shop.example.org'], firstObservedAt: null, lastObservedAt: null, certificateCount: 1 },
+    ],
+    certificateGroups: [{ certificateKey: 'id:200', domains: ['example.org'], hostnames: ['shop.example.org'], observedAt: null, wildcardObserved: false }],
+  });
+  async function run(argv: string[], previous: string, search = async () => current) {
+    const stdout = capture();
+    let searches = 0;
+    const code = await runCli(['ct-search', 'example brand', '--previous', 'earlier.json', ...argv], {
+      stdout: stdout.stream, stderr: capture().stream, now: () => '2026-07-14T00:00:00.000Z',
+      readPreviousCtSearchInput: async (source: string) => { assert.equal(source, 'earlier.json'); return previous; },
+      searchCertificateTransparency: async () => { searches += 1; return search(); },
+    });
+    return { code, stdout: stdout.value(), searches };
+  }
+
+  test('marks registrable domains absent from the earlier output without writing state', async () => {
+    const { code, stdout } = await run(['--json'], previousOutput());
+    assert.equal(code, EXIT_CODES.SUCCESS);
+    const document = JSON.parse(stdout);
+    assert.deepEqual(document.previous.newDomains, ['example.org']);
+    assert.equal(document.previous.continuingCount, 1);
+    assert.equal(document.previous.noLongerListedCount, 0);
+    assert.equal(document.previous.previousGeneratedAt, '2026-07-01T00:00:00.000Z');
+    assert.equal(document.previous.classificationComplete, true);
+    assert.equal(document.matches.length, 2, 'without --new-only every match remains');
+  });
+
+  test('--new-only keeps only matches, hosts and groups involving a domain not previously listed', async () => {
+    const document = JSON.parse((await run(['--new-only', '--json'], previousOutput())).stdout);
+    assert.deepEqual(document.matches.map((match: { domain: string }) => match.domain), ['example.org']);
+    assert.deepEqual(document.domains, ['shop.example.org']);
+    assert.deepEqual(document.certificateGroups.map((group: { certificateKey: string }) => group.certificateKey), ['id:200']);
+    assert.equal(document.newOnly, true);
+  });
+
+  test('truncated earlier output keeps the classification explicitly incomplete', async () => {
+    const document = JSON.parse((await run(['--json'], previousOutput({ truncated: true }))).stdout);
+    assert.equal(document.previous.classificationComplete, false);
+    assert.match(document.previous.limitation, /truncated/u);
+  });
+
+  test('a mismatched or invalid earlier file fails before any request', async () => {
+    for (const previous of ['{', JSON.stringify({ schema: 'other' }), JSON.stringify(buildCliCtSearchDocument('other term', ctResult()))]) {
+      const result = await run(['--json'], previous);
+      assert.equal(result.code, EXIT_CODES.USAGE);
+      assert.equal(result.searches, 0);
+    }
+    assert.throws(() => parseCliArguments(['ct-search', 'example brand', '--new-only']), CliUsageError);
+  });
+
+  test('terminal output names the comparison and its limitation', async () => {
+    const { stdout } = await run(['--no-color'], previousOutput());
+    assert.match(stdout, /Not previously listed 1 · continuing 1 · no longer listed 0/u);
+    assert.match(stdout, /example\.org/u);
+    assert.match(stdout, /not newly issued, registered or malicious/u);
+  });
+});

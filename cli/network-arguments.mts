@@ -43,6 +43,8 @@ type CtSearchArguments = {
   action: 'ct-search';
   keyword: string | null;
   output: 'terminal' | 'json';
+  previousSource?: string;
+  newOnly?: true;
 } & TerminalOptions;
 
 type HttpArguments = {
@@ -118,8 +120,11 @@ export const NETWORK_ARGUMENT_PARSERS = Object.freeze({
   'archive-history': (parsed: ParsedCommandArguments<WebArchiveHistoryArguments['action']>): WebArchiveHistoryArguments => ({
     action: 'archive-history', domain: parsed.positionalValue('domain')!, output: jsonOutput(parsed), ...terminalOptions(parsed),
   }),
-  'ct-search': (parsed: ParsedCommandArguments<CtSearchArguments['action']>): CtSearchArguments =>
-    singleInputAction('ct-search', parsed, 'keyword'),
+  'ct-search': (parsed: ParsedCommandArguments<CtSearchArguments['action']>): CtSearchArguments => ({
+    ...singleInputAction('ct-search', parsed, 'keyword'),
+    ...(parsed.optionValue('--previous') ? { previousSource: parsed.optionValue('--previous')! } : {}),
+    ...(parsed.hasOption('--new-only') ? { newOnly: true as const } : {}),
+  }),
   posture: parsePostureArguments,
   http: (parsed: ParsedCommandArguments<HttpArguments['action']>): HttpArguments =>
     singleInputAction('http', parsed, 'domain'),

@@ -347,6 +347,7 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--audience': enumeration('Choose the export audience and its field-disclosure policy.', ['internal', 'trusted', 'public']),
   '--reviewed': flag('Confirm the required human review of the exported material.'),
   '--previous': file('Compare against this earlier retained report.'),
+  '--new-only': flag('Keep only results absent from the --previous output.'),
   '--ct-results': file('Read certificate-log search JSON written by ct-search --json.'),
   '--archive-history': file('Read web archive history JSON written by archive-history --json.'),
   '--state': file('Retain bounded local monitoring progress and attempt accounting in this private file.'),

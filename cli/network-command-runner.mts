@@ -1,3 +1,4 @@
+import { compareCtSearchWithPrevious, filterCtSearchToNew, MAX_PREVIOUS_CT_SEARCH_BYTES, readPreviousCtSearch } from './ct-search-previous.mts';
 import {
   runDiscriminatedCommandHandler,
   type DiscriminatedCommandHandlerMap,
@@ -55,6 +56,7 @@ export type NetworkCommandDependencies = {
   collectWebArchiveHistory?: typeof collectWebArchiveHistory;
   signal?: AbortSignal;
   searchCertificateTransparency?: (keyword: unknown) => unknown | Promise<unknown>;
+  readPreviousCtSearchInput?: (source: string) => string | Promise<string>;
   normalizeAuditDomain?: (raw: unknown) => string | null;
   normalizeDkimSelectors?: (raw: unknown) => string[];
   checkDomainPosture?: (
@@ -114,11 +116,21 @@ const networkCommandHandlers = {
     const keyword = args.keyword || (await context.readSingleInput());
     if (!keyword)
       throw new CliUsageError('ct-search requires one keyword as an argument or on stdin.');
+    // Validate the earlier output before collection so a mismatched file makes no request.
+    const previous = args.previousSource
+      ? readPreviousCtSearch(dependencies.readPreviousCtSearchInput
+        ? await dependencies.readPreviousCtSearchInput(args.previousSource)
+        : await context.readInput(args.previousSource, MAX_PREVIOUS_CT_SEARCH_BYTES, 'Previous certificate search'), keyword)
+      : null;
     const search = dependencies.searchCertificateTransparency || searchCertificateTransparency;
     const result = await context.withProgress('Searching certificate observations', () =>
       search(keyword),
     );
-    const document = buildCliCtSearchDocument(keyword, result as UnknownRecord, context.now());
+    let document = buildCliCtSearchDocument(keyword, result as UnknownRecord, context.now());
+    if (previous) {
+      const comparison = compareCtSearchWithPrevious(previous, document);
+      document = { ...(args.newOnly ? filterCtSearchToNew(document, comparison.newDomains) : document), previous: comparison, newOnly: args.newOnly === true };
+    }
     if (!args.quiet) {
       context.writeStdout(
         args.output === 'json'

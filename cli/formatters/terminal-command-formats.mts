@@ -107,6 +107,16 @@ function formatTerminalCtSearch(document: TerminalRecord): string {
     `Group cap      ${document.certificateGroupsTruncated ? 'Reached' : 'Not reached'}`,
     '',
   ];
+  const previous = terminalRecord(document.previous);
+  if (document.previous) {
+    const newDomains = Array.isArray(previous.newDomains) ? previous.newDomains : [];
+    lines.splice(lines.length - 1, 0,
+      `Compared with  ${safeTerminalValue(previous.previousGeneratedAt, 'earlier output (time unknown)')}`,
+      `Not previously listed ${safeTerminalValue(previous.newCount, '0')} · continuing ${safeTerminalValue(previous.continuingCount, '0')} · no longer listed ${safeTerminalValue(previous.noLongerListedCount, '0')}`,
+      ...(newDomains.length ? [`  ${newDomains.slice(0, MAX_CT_TERMINAL_MATCHES).map((value: unknown) => safeTerminalValue(value)).join(', ')}${newDomains.length > MAX_CT_TERMINAL_MATCHES ? ` (+${newDomains.length - MAX_CT_TERMINAL_MATCHES} more)` : ''}`] : []),
+      `  ${safeTerminalValue(previous.limitation)}`,
+      ...(document.newOnly ? ['  Showing only matches not previously listed.'] : []));
+  }
   if (!visible.length) {
     lines.push('No structured registrable-domain matches.');
   } else {

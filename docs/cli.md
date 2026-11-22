@@ -424,6 +424,25 @@ The comparison reports a validity start only as context, because it dates a
 certificate rather than a public observation of the name, so it never shows an
 earlier registration on its own.
 
+To watch a brand keyword for certificates naming domains you have not seen,
+keep each `ct-search --json` output and pass the previous one on the next run:
+
+```sh
+whoisleuth ct-search "example brand" --json > ct-earlier.json
+whoisleuth ct-search "example brand" --previous ct-earlier.json --new-only
+```
+
+`--previous` reads only an earlier ct-search output for the same keyword and
+adds a `previous` section: registrable domains absent from it are not
+previously listed, alongside continuing and no-longer-listed counts.
+`--new-only` keeps only matches, hosts and issuance groups involving those
+domains. The earlier file is never modified and no state is written; a
+mismatched or invalid file stops before any request. Not previously listed
+means absent from the earlier bounded result, not newly issued, registered or
+malicious, and a truncated result on either side leaves the classification
+incomplete. Discover's certificate search keeps the same kind of per-query
+history in the browser.
+
 ### Selected network-directory context
 
 ```sh
