@@ -151,7 +151,7 @@
     {entryCount > 1
       ? `${entryCount} unique entries detected. Multiple entries continue in Bulk${duplicateCount ? `; ${duplicateCount} duplicate${duplicateCount === 1 ? '' : 's'} removed` : ''}.`
       : 'Lists accept commas, semicolons, tabs or new lines.'}
-    <span>Press Ctrl+Enter or ⌘+Enter to run.</span>
+    <span class="shortcut-hint">Press Ctrl+Enter or ⌘+Enter to run.</span>
   </p>
   {#if task === 'incident'}
     <p class="incident-input-note">By default, only the URL's hostname is sent into Lookup. The full URL stays in this tab unless you keep it in a Case or select URL collection below.</p>
@@ -248,6 +248,8 @@
   .clear{position:absolute;right:7px;top:9px;display:grid;place-items:center;width:34px;height:34px;border:0;background:none;color:inherit}
   .input-help{margin:8px 0 0;color:var(--muted);font-size:var(--text-xs)}
   .input-help span{display:inline-block;margin-left:6px;color:var(--muted);font-family:var(--mono)}
+  /* Touch-only devices rarely have a hardware keyboard; the button remains the visible action. */
+  @media(hover:none) and (pointer:coarse){.shortcut-hint{display:none!important}}
   .incident-input-note{margin:8px 0 0;padding:8px 10px;border-left:3px solid var(--interface-accent);background:rgb(var(--interface-accent-rgb) / .06);color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .lookup-mode{margin:12px 0 0;padding:0;border:0}
   .lookup-mode legend{margin-bottom:8px;color:var(--text);font:700 var(--text-xs) var(--mono)}

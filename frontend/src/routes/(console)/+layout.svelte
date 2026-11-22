@@ -372,6 +372,7 @@
         {#if showCaseContext && selectedCaseId}<DeferredSurface load={() => import('#lib/components/SelectedCaseContext.svelte')} props={{caseId:selectedCaseId,compact:true}} loadingLabel="Reading selected case…" unavailableLabel="Selected case context could not be loaded." />{/if}
       </section>
       <div class="presentation-workspace" class:references-open={tabReferencesOpen}>
+        {#if referenceViewPresent || tabReferencesOpen || presentation === 'bench'}
         <aside class="tab-references" aria-label="Tab reference bench">
           <details class="context-storage" bind:open={tabReferencesOpen}>
             <summary>Tab references</summary>
@@ -382,6 +383,7 @@
             {/if}
           </details>
         </aside>
+        {/if}
         <div class="investigation-content">
           {#if investigationGuideRequested}<DeferredSurface load={() => import('#lib/components/InvestigationGuide.svelte')} props={{revealOnMount:revealInvestigationGuideOnMount}} loadingLabel="Loading the investigation guide." unavailableLabel="The investigation guide could not be loaded." placeholder="workspace" />{/if}
           {@render children()}
@@ -402,6 +404,7 @@
   .presentation-workspace{display:grid;gap:16px;min-width:0}
   .investigation-content,.tab-references{min-width:0}
   .tab-references:has(details[open]){padding:12px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel)}
+  .tab-references>.context-storage>summary{min-height:32px;padding-block:4px}
   @media(min-width:1600px){
     main[data-presentation='bench'].wide-workspace{width:100%}
     [data-presentation='bench'] .presentation-workspace.references-open{grid-template-columns:minmax(0,1fr) minmax(20rem,28rem);align-items:start}
@@ -409,18 +412,23 @@
     [data-presentation='bench'] .presentation-workspace.references-open>.tab-references{grid-column:2;grid-row:1}
   }
   @media print{.presentation-options,.tab-references{display:none!important}.presentation-workspace{display:block!important}}
-  .console-context{min-width:0;margin-bottom:18px;padding:12px 14px 4px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel);font:400 var(--text-xs)/1.5 var(--font-sans)}
-  .context-bar{display:flex;align-items:center;gap:8px 20px;flex-wrap:wrap;min-width:0}
+  /* One slim row: the active task, backend and workspace, with storage and presentation details on demand. */
+  .console-context{display:flex;flex-wrap:wrap;align-items:center;gap:0 20px;min-width:0;margin-bottom:16px;padding-bottom:2px;border-bottom:1px solid var(--border);font:400 var(--text-xs)/1.5 var(--font-sans)}
+  .context-bar{display:flex;flex:1 1 auto;align-items:center;gap:4px 20px;flex-wrap:wrap;min-width:0}
+  .context-bar :global(.workspace-scope.compact){flex:0 1 auto}
   .context-task,.context-backend{display:flex;align-items:baseline;gap:8px;margin:0;font:inherit}
   .context-task>span{color:var(--muted)}
   .context-task>strong,.context-backend>strong{color:var(--text);font-weight:600}
   .context-backend{max-width:100%;color:var(--muted);white-space:nowrap;text-overflow:clip}
   .context-storage{margin-top:0;font:inherit;color:var(--muted)}
-  .context-details{display:flex;flex-wrap:wrap;gap:0 16px;align-items:start;min-width:0;margin-top:8px;padding-top:2px;border-top:1px solid var(--border)}
+  .context-details{display:flex;flex-wrap:wrap;gap:0 16px;align-items:center;min-width:0}
+  .console-context:has(details[open])>.context-details{flex:1 1 100%}
+  .console-context>:global(:not(.context-bar):not(.context-details)){flex:1 1 100%}
   .context-details>details{min-width:0;max-width:100%;flex:0 1 auto}
   .context-details>details[open]{flex:1 1 100%}
   .context-homepage{display:inline-flex;align-items:center;align-self:center;min-height:24px;color:var(--accent);text-underline-offset:3px}
   .context-storage>summary{min-height:44px;display:list-item;align-content:center;cursor:pointer;width:fit-content;max-width:100%;padding-block:8px}
+  @media(pointer:fine){.console-context .context-storage>summary{min-height:32px;padding-block:4px}}
   .context-storage>p{max-width:85ch;line-height:1.6;margin:6px 0 12px}
   .workspace-recovery{width:min(760px,calc(100% - 32px));margin:20px auto;padding:20px}
   .workspace-error{display:flex;justify-content:center;margin:40px 16px 20px}.workspace-access{width:min(480px,100%);padding:clamp(20px,4vw,34px);min-width:0;overflow-wrap:anywhere}
@@ -440,10 +448,10 @@
   .command-trigger strong{font:inherit}
   @media(max-width:900px){.command-trigger{width:var(--console-icon-control-width);padding:0;justify-content:center}.command-trigger span{padding:0;border:0}.command-trigger .shortcut-wide,.command-trigger strong{display:none}.command-trigger .command-icon{display:grid;place-items:center}}
   @media(max-width:720px){
-    .console-context{margin-bottom:8px}
+    .console-context{gap:0 14px;margin-bottom:10px}
     .presentation-workspace{gap:8px}
-    .context-bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 12px}
-    .context-bar :global(.workspace-scope){grid-column:1/-1}
+    .context-bar{gap:2px 14px}
+    .context-bar :global(.workspace-scope.compact){flex:1 1 100%}
     .context-details{gap:0 14px}
   }
 </style>

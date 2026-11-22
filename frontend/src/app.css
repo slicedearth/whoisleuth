@@ -859,7 +859,10 @@ main { grid-area: main; width: min(1280px,100%); margin: auto; padding: 30px cla
 /* Page heading: compact identity band rather than a display headline. */
 .heading { position: relative; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 14px 24px; align-items: end; margin-bottom: 22px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
 .heading::after { content: ""; position: absolute; bottom: -1px; left: 0; width: 72px; height: 2px; background: linear-gradient(90deg,var(--interface-accent),var(--accent)); box-shadow: 0 0 10px rgb(var(--interface-accent-rgb) / .22); }
-.heading .eyebrow::before { content: "// "; color: var(--muted); }
+/* The active task is already named in the context row; the eyebrow returns with terminal-style headers. */
+.shell .heading .eyebrow { display: none; }
+:root[data-console-style='terminal'] .shell .heading .eyebrow { display: block; }
+:root[data-console-style='terminal'] .heading .eyebrow::before { content: "// "; color: var(--muted); }
 .heading h1 { margin: 2px 0 0; font: 700 clamp(1.45rem,2.6vw,1.95rem) var(--mono); letter-spacing: -.035em; }
 .heading p:not(.eyebrow), .muted { color: var(--muted); line-height: 1.55; }
 .heading > div > p:not(.eyebrow) { margin: 6px 0 0; max-width: 78ch; font-size: var(--text-md); }
