@@ -9,6 +9,8 @@
   import BrandAllowlistManager from '#lib/components/BrandAllowlistManager.svelte';
   import BrandReviewInbox from '#lib/components/BrandReviewInbox.svelte';
   import BrandAssetRegisterSummary from '#lib/components/BrandAssetRegisterSummary.svelte';
+  import BrandPostureCalendar from '#lib/components/BrandPostureCalendar.svelte';
+  import { reviewClock } from '#lib/review-clock.ts';
   import BrandReferenceReview from '#lib/components/BrandReferenceReview.svelte';
   import DeferredSurface from '#lib/components/DeferredSurface.svelte';
   import {
@@ -1168,6 +1170,7 @@
     <BrandReviewInbox inbox={brandReviewInbox} />
     {#if candidateReviewProfile}<DeferredSurface load={()=>import('#lib/components/BrandCandidateReviewWorkspace.svelte')} props={{active:candidateReviewProfile,onrefresh:refreshProfiles,disabled:profileWriteDisabled||active?.id!==candidateReviewProfile.id||activePreferenceSourceState!=='ready'}} loadingLabel="Loading retained candidate review…" unavailableLabel="Retained candidate review could not be loaded. No candidate state was changed." placeholder="workspace" />{/if}
     <BrandAssetRegisterSummary projection={brandAssetRegister} />
+    {#if brandsView === 'overview' && active}<BrandPostureCalendar profile={active} now={new Date($reviewClock).toISOString()} />{/if}
     {#if brandsView === 'overview' && active}<BrandReferenceReview profile={active} {cases} casesState={caseSourceState} />{/if}
     </div>
   </div>

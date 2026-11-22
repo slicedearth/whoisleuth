@@ -568,9 +568,15 @@ Other Brand views include:
 - a posture matrix across saved baselines and observations;
 - domain-control passports and desired-state review;
 - DMARC and TLS aggregate-report summaries from local files;
-- an inbox of Cases associated with the Brand; and
+- an inbox of Cases associated with the Brand;
 - a read-only **Brand asset register** joining profile scope, associated Cases
-  and direct leads from saved evidence.
+  and direct leads from saved evidence; and
+- a read-only **renewal and posture calendar** on the Overview, listing the
+  planned renewal reviews, approved change windows and account-control expiry
+  dates retained in the profile for the next 90 days, with each official
+  domain's latest reviewed transfer lock, DNSSEC and CAA state. It makes no
+  request. Registry expiry is not part of the settings review, so open a
+  Lookup for a domain's current expiry date.
 
 Mail reports stay in the current tab; their rows and policies are searchable,
 and exports keep every parsed row. Saved page baselines keep their original
