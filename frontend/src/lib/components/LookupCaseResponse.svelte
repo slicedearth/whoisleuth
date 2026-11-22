@@ -616,6 +616,12 @@
           <strong>{abuseRecipientKindLabel(route.kind)}</strong>
           <span>{route.contact}</span>
           <p><b>{route.channel}</b> · source: {route.source}</p>
+          {#if route.reportingNotes?.length}
+            <details class="route-notes">
+              <summary>What this registrar asks for</summary>
+              <ul>{#each route.reportingNotes as note}<li>{note}</li>{/each}</ul>
+            </details>
+          {/if}
           {#if route.limitations.length}
             <details class="route-notes">
               <summary>Source scope and limits</summary>

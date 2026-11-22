@@ -17,6 +17,7 @@ import { buildReviewedAccuracyStatus } from './reviewed-accuracy-status.mts';
 import { auditServiceDependencySignatures } from './service-dependency-signature-audit.mts';
 import { registrarStandingCatalogueHealth } from '../lib/registrar-standing.mts';
 import { platformReportingCatalogueHealth } from '../packages/cases/platform-reporting-routes.mts';
+import { registrarReportingCatalogueHealth } from '../packages/investigation/registrar-reporting-routes.mts';
 import { browserCatalogueHealth } from './retire-browser-catalog.mts';
 import { commonInfrastructureHealth, FRESHNESS_DAYS } from './common-infrastructure-snapshot.mts';
 import { summaryText, writeCiSummary } from './ci-summary.mts';
@@ -48,6 +49,7 @@ type SourceHealthBuilders = Readonly<{
   serviceDependencies: (now: Date) => ReturnType<typeof auditServiceDependencySignatures>;
   registrarStanding: (now: Date) => ReturnType<typeof registrarStandingCatalogueHealth>;
   platformReporting: (now: Date) => ReturnType<typeof platformReportingCatalogueHealth>;
+  registrarReporting: (now: Date) => ReturnType<typeof registrarReportingCatalogueHealth>;
   browserCatalogue: (now: Date) => ReturnType<typeof browserCatalogueHealth>;
   infrastructure: (now: Date) => ReturnType<typeof commonInfrastructureHealth>;
 }>;
@@ -85,6 +87,7 @@ const DEFAULT_BUILDERS: SourceHealthBuilders = Object.freeze({
   serviceDependencies: (now) => auditServiceDependencySignatures({ now: () => now }),
   registrarStanding: (now) => registrarStandingCatalogueHealth(now),
   platformReporting: (now) => platformReportingCatalogueHealth(now),
+  registrarReporting: (now) => registrarReportingCatalogueHealth(now),
   browserCatalogue: (now) => browserCatalogueHealth(now),
   infrastructure: (now) => commonInfrastructureHealth(now),
 });
@@ -327,6 +330,30 @@ export async function buildSourceHealthReport(options: BuildOptions = {}) {
           ? 'No local maintenance action is currently indicated.'
           : 'Review current official platform guidance and update the catalogue through its existing owner.',
         strictCommand: 'npm run platform:routes:check',
+      });
+    }),
+    observedEntry('registrar_reporting_routes', 'Registrar reporting-route catalogue', 'retained_dataset', 'npm run registrar:routes:check', async () => {
+      const report = await builders.registrarReporting(now);
+      return entry({
+        id: 'registrar_reporting_routes',
+        label: 'Registrar reporting-route catalogue',
+        kind: 'retained_dataset',
+        state: report.state,
+        sourceObservedAt: report.reviewedAt,
+        ageDays: report.ageDays,
+        itemCount: report.routeCount,
+        detail: report.state === 'unavailable'
+          ? 'The registrar route review date is later than the evaluation clock; catalogue health is unavailable.'
+          : report.state === 'stale'
+            ? `${report.staleRouteCount} registrar routes reached their recheck date and are withheld from Lookup; ${report.currentRouteCount} remain within their review windows.`
+            : report.state === 'limited'
+              ? `${report.currentRouteCount} registrar routes are within review windows; the earliest recheck is due in ${report.reviewDueInDays} day${report.reviewDueInDays === 1 ? '' : 's'}.`
+              : `${report.routeCount} registrar routes covering ${report.registrarIdCount} registrar IANA IDs are inside their review window until ${report.reviewAfter.slice(0, 10)}.`,
+        limitation: 'This status checks only reviewed dates and catalogue structure. It does not contact a registrar or establish that a reporting route is currently available.',
+        action: report.state === 'current'
+          ? 'No local maintenance action is currently indicated.'
+          : 'Reread each registrar\'s own reporting page and update the catalogue entry and its review dates.',
+        strictCommand: 'npm run registrar:routes:check',
       });
     }),
   ]);

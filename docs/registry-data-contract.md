@@ -796,6 +796,16 @@ compliance actions remain separately attributed, dated and source-health aware.
 They are operational provider context, not a registrar reputation score or
 evidence that the target is malicious, safe, owned or controlled.
 
+The same single IANA ID can match the checked-in registrar reporting-route
+catalogue (`packages/investigation/registrar-reporting-routes.mts`). Each entry
+records the registrar's own reporting page, a review date and a recheck deadline;
+an entry past its deadline is withheld rather than shown. A matched route is
+added to the Console's response routes and terminal Lookup output as a separately
+attributed recipient. It is evaluated when displayed, is not part of the Lookup
+response or exported evidence schema, and never replaces or reorders a route that
+RDAP or WHOIS published. `npm run registrar:routes:check` validates the catalogue,
+and the offline source-health report flags it when a recheck is due.
+
 The IDN analysis carries its own `mappingVersion`. Mapping version
 `tr39-18.0.0-bounded-ascii-v3` is a bounded, generated projection of Unicode
 18.0.0 UTS #39 confusables plus the previously reviewed compatibility set.

@@ -651,7 +651,8 @@ Opening an official platform reporting route is deliberate external navigation.
 WHOISleuth does not prefetch the route or submit Case data. The destination or
 local mail application receives only what ordinary navigation and the analyst's
 later form or email entry provides, under that provider's own terms and privacy
-notice.
+notice. The same applies to a catalogued registrar reporting route, which is
+matched locally from the registrar IANA ID already in the Lookup evidence.
 
 ## Local CLI and active operations
 

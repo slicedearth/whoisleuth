@@ -217,10 +217,13 @@ export function buildLookupRouteAnalysis(input: LookupRouteAnalysisInput) {
   );
   const abuseRecipientResolution = resolveAbuseRecipients({
     registryInsights,
+    registrarIanaId: rec(registrarStanding).ianaId,
+    registrationObservedAt: lookupObservedAt,
     availabilityAbuse: availability.abuse,
     securityTxt,
     networkContext: observedNetworkContext,
     technologyProfile,
+    ...(Number.isFinite(Date.parse(input.now)) ? { now: new Date(input.now) } : {}),
   });
   const sourceOnlyCount = comparison.counts.rdap_only + comparison.counts.whois_only;
   const redactedComparisonCount = comparison.counts.rdap_redacted + comparison.counts.whois_redacted;

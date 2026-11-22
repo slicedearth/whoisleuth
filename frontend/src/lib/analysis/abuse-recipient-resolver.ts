@@ -1,9 +1,11 @@
 // Resolves contact routes already present in a completed Lookup response plus
 // freshness-valid, officially published provider routes matched to an exact
-// current technology identifier and evidence role. It makes no requests, does
+// current technology identifier and evidence role, plus a reviewed registrar
+// reporting route matched to the resolved registrar IANA ID. It makes no requests, does
 // not test deliverability, and never treats a provider name as responsibility.
 
 import { resolveProviderReportingRoutes } from './provider-reporting-routes.ts';
+import { resolveRegistrarReportingRoute } from '../../../../packages/investigation/registrar-reporting-routes.mts';
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { emailRecipient } from '../../../../packages/evidence/email-recipient.mts';
 import { isSupportedRegistryInsightsVersion } from '../../../../packages/contracts/registry-insights.mts';
@@ -28,6 +30,7 @@ export type ResolvedAbuseRecipient = Readonly<{
   reviewAfter: string | null;
   limitations: readonly string[];
   officialSourceUrl?: string;
+  reportingNotes?: readonly string[];
   actionType:
     | 'network_hosting_report'
     | 'registrar_report'
@@ -281,8 +284,37 @@ function providerRecipients(
   return { recipients, coverage: resolved.coverage };
 }
 
+function registrarCatalogueRecipients(
+  registrarIanaId: unknown,
+  registrationObservedAt: unknown,
+  now: Date,
+): Readonly<{ recipients: ResolvedAbuseRecipient[]; resolution: ReturnType<typeof resolveRegistrarReportingRoute> }> {
+  const resolution = resolveRegistrarReportingRoute(registrarIanaId, now);
+  const route = resolution.route;
+  if (!route) return { recipients: [], resolution };
+  const item = recipient(
+    'registrar',
+    route.contact,
+    `${route.registrarLabel} reporting guidance matched to registrar IANA ID ${route.ianaId}`,
+    route.channel,
+    registrationObservedAt,
+    route.limitations,
+  );
+  return {
+    recipients: item ? [{
+      ...item,
+      officialSourceUrl: route.officialSourceUrl,
+      reviewAfter: route.reviewAfter,
+      reportingNotes: route.reportingNotes,
+    }] : [],
+    resolution,
+  };
+}
+
 export function resolveAbuseRecipients(input: Readonly<{
   registryInsights?: unknown;
+  registrarIanaId?: unknown;
+  registrationObservedAt?: unknown;
   availabilityAbuse?: unknown;
   securityTxt?: unknown;
   networkContext?: unknown;
@@ -290,10 +322,16 @@ export function resolveAbuseRecipients(input: Readonly<{
   now?: Date;
 }>): AbuseRecipientResolution {
   const provider = providerRecipients(input.technologyProfile, input.now ?? new Date());
+  const registrarCatalogue = registrarCatalogueRecipients(
+    input.registrarIanaId,
+    input.registrationObservedAt,
+    input.now ?? new Date(),
+  );
   const byId = new Map<string, ResolvedAbuseRecipient>();
   for (const item of [
     ...registryRecipients(input.registryInsights),
     ...fallbackRegistrarRecipient(input.availabilityAbuse),
+    ...registrarCatalogue.recipients,
     ...securityTxtRecipients(input.securityTxt),
     ...provider.recipients,
     ...networkRecipients(input.networkContext),
@@ -316,10 +354,13 @@ export function resolveAbuseRecipients(input: Readonly<{
   const networkContext = record(input.networkContext);
   const coverage = KINDS.map((kind) => {
     const count = recipients.filter((item) => item.kind === kind).length;
+    const catalogueDetail = kind === 'registrar' && ['found', 'stale'].includes(registrarCatalogue.resolution.state)
+      ? ` ${registrarCatalogue.resolution.detail}`
+      : '';
     if (count) return {
       kind,
       state: 'found' as const,
-      detail: `${count} published route${count === 1 ? '' : 's'} retained for analyst review.`,
+      detail: `${count} route${count === 1 ? '' : 's'} retained for analyst review.${catalogueDetail}`,
     };
     if (kind === 'network_hosting') return {
       kind,
@@ -362,7 +403,7 @@ export function resolveAbuseRecipients(input: Readonly<{
     return {
       kind,
       state: 'unavailable' as const,
-      detail: 'No usable published route was present in the collected evidence.',
+      detail: `No usable published route was present in the collected evidence.${catalogueDetail}`,
     };
   });
   return {
@@ -370,7 +411,7 @@ export function resolveAbuseRecipients(input: Readonly<{
     recipients,
     coverage,
     limitations: [
-      'Recipient resolution uses already-collected publication fields and a small freshness-gated catalogue of official provider routes; it performs no contact discovery or reachability check.',
+      'Recipient resolution uses already-collected publication fields and small freshness-gated catalogues of official provider and registrar routes; it performs no contact discovery or reachability check.',
       'A published route does not prove responsibility, ownership, monitoring, policy scope, or that a report should be sent.',
       'An IP RDAP route belongs to the registered network of one observed endpoint and does not establish hosting responsibility or identify an origin server.',
       'Application-platform and observed-edge routes remain separate. Either indicator may coexist with another delivery layer and neither establishes the origin host.',
