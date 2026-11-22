@@ -713,6 +713,8 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
           cancel: () => calibrationWorkspace.cancel() }} />
     {/if}
 
+    {#if cases.length}
+      <!-- Filters, saved views and tag organisation act on existing Cases, so an empty workspace omits them. -->
       <CaseFilters
         status={statusFilter} setStatus={(value) => changeCaseView(() => statusFilter = value)}
         disposition={dispositionFilter} setDisposition={(value) => changeCaseView(() => dispositionFilter = value)}
@@ -720,14 +722,13 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
         sort={caseSort} setSort={(value) => changeCaseView(() => caseSort = value)}
         statusOptions={CASE_STATUSES} dispositionOptions={CASE_DISPOSITIONS}
         clear={() => changeCaseView(clearCaseFilters)} matchedCount={filteredCases.length} totalCount={cases.length} />
-    <CaseSavedViews filters={currentFilters} onapply={(view) => changeCaseView(() => {
-      statusFilter = view.status; dispositionFilter = view.disposition; caseSearch = view.search; caseSort = view.sort;
-    })} />
-    <details class="advanced-case-tools" bind:open={tagMode}>
-      <summary>Organise Case tags{tagCaseIds.length ? ` · ${tagCaseIds.length} selected` : ''}</summary>
-      <CaseTagBatch selectedIds={tagCaseIds} disabled={casesRefreshing} onclear={clearTagSelection} captureSelection={tagSelectionRevision.capture} onpreview={previewTagBatch} onapply={applyTagBatch} />
-    </details>
-    {#if cases.length}
+      <CaseSavedViews filters={currentFilters} onapply={(view) => changeCaseView(() => {
+        statusFilter = view.status; dispositionFilter = view.disposition; caseSearch = view.search; caseSort = view.sort;
+      })} />
+      <details class="advanced-case-tools" bind:open={tagMode}>
+        <summary>Organise Case tags{tagCaseIds.length ? ` · ${tagCaseIds.length} selected` : ''}</summary>
+        <CaseTagBatch selectedIds={tagCaseIds} disabled={casesRefreshing} onclear={clearTagSelection} captureSelection={tagSelectionRevision.capture} onpreview={previewTagBatch} onapply={applyTagBatch} />
+      </details>
       <CaseList
         records={pagedCases} {selectCase} {calibrationMode} {calibrationCaseIds} {toggleCalibrationCase} formatDate={date}
         {tagMode} {tagCaseIds} {toggleTagCase} tagSelectionDisabled={casesRefreshing}
@@ -741,7 +742,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     {/if}
     <details class="advanced-case-tools">
       <summary>Advanced Case tools</summary>
-      <button class="btn" type="button" aria-pressed={calibrationMode} onclick={() => { calibrationWorkspace.cancel(); calibrationMode = !calibrationMode; }}>{calibrationMode ? 'Finish selecting calibration Cases' : 'Select Cases for calibration export'}</button>
+      {#if cases.length}<button class="btn" type="button" aria-pressed={calibrationMode} onclick={() => { calibrationWorkspace.cancel(); calibrationMode = !calibrationMode; }}>{calibrationMode ? 'Finish selecting calibration Cases' : 'Select Cases for calibration export'}</button>{/if}
       <DeferredSurface load={() => import('#lib/components/RiskCalibrationDashboard.svelte')} props={{}}
         loadingLabel="Loading risk-calibration reference…" unavailableLabel="Risk-calibration reference could not be loaded." />
     </details>

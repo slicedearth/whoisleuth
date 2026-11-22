@@ -84,6 +84,12 @@ test('the command palette includes the direct Cases destination', async ({ page 
   await expect(page.getByRole('heading', { name: 'Cases', exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Open a Case for a domain' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'No cases yet' })).toBeVisible();
+  // Tools that act on existing Cases are omitted from an empty workspace; import stays available.
+  await expect(page.getByRole('button', { name: 'Export Cases JSON', exact: true })).toBeDisabled();
+  await expect(page.getByText('Import Cases JSON', { exact: true })).toBeVisible();
+  for (const name of ['Saved Case views', 'Organise Case tags']) await expect(page.getByText(name, { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: /^Search/u })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Select Cases for calibration export', exact: true })).toHaveCount(0);
 });
 
 test('missing direct Cases are explicit without selecting an unrelated record', async ({ page }) => {

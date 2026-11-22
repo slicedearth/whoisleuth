@@ -340,6 +340,8 @@
     </aside>
     {#if navOpen}<button class="scrim" tabindex="-1" aria-hidden="true" onclick={()=>void closeNavigation()}></button>{/if}
     <main id="main-content" data-presentation={presentation} use:keepFocusBelow={() => consoleHeader} class:wide-workspace={wideWorkspace} tabindex="-1" inert={navOpen||commandOpen} aria-hidden={navOpen||commandOpen?'true':undefined}>
+      <!-- One mount point for Tab references keeps its selections across presentation changes; CSS places it in the context row. -->
+      <div class="console-top">
       <section class="console-context" aria-label="Current investigation context">
         <BrowserWorkspaceIndicator compact>
         {#snippet layout(identity, markerControls)}
@@ -372,9 +374,8 @@
         {#if showCaseContext && selectedCaseId}<DeferredSurface load={() => import('#lib/components/SelectedCaseContext.svelte')} props={{caseId:selectedCaseId,compact:true}} loadingLabel="Reading selected case…" unavailableLabel="Selected case context could not be loaded." />{/if}
       </section>
       <div class="presentation-workspace" class:references-open={tabReferencesOpen}>
-        {#if referenceViewPresent || tabReferencesOpen || presentation === 'bench'}
         <aside class="tab-references" aria-label="Tab reference bench">
-          <details class="context-storage" bind:open={tabReferencesOpen}>
+          <details class="context-storage tab-reference-disclosure" bind:open={tabReferencesOpen}>
             <summary>Tab references</summary>
             {#if tabReferencesOpen}
               {#if referenceViewPresent}
@@ -383,11 +384,11 @@
             {/if}
           </details>
         </aside>
-        {/if}
         <div class="investigation-content">
           {#if investigationGuideRequested}<DeferredSurface load={() => import('#lib/components/InvestigationGuide.svelte')} props={{revealOnMount:revealInvestigationGuideOnMount}} loadingLabel="Loading the investigation guide." unavailableLabel="The investigation guide could not be loaded." placeholder="workspace" />{/if}
           {@render children()}
         </div>
+      </div>
       </div>
       <SiteFooter console />
     </main>
@@ -404,14 +405,21 @@
   .presentation-workspace{display:grid;gap:16px;min-width:0}
   .investigation-content,.tab-references{min-width:0}
   .tab-references:has(details[open]){padding:12px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel)}
-  .tab-references>.context-storage>summary{min-height:32px;padding-block:4px}
+  /* Desk and Field Journal: the closed disclosure sits at the end of the context row and opens full width beneath it. */
+  .console-top{display:grid;grid-template-columns:minmax(0,1fr) auto;min-width:0}
+  .console-top>.console-context{grid-column:1;grid-row:1}
+  main:not([data-presentation='bench']) .presentation-workspace{display:contents}
+  main:not([data-presentation='bench']) .tab-references{grid-column:2;grid-row:1;align-self:stretch;display:flex;align-items:center;margin-bottom:16px;padding-left:16px;border-bottom:1px solid var(--border);font:400 var(--text-xs)/1.5 var(--font-sans)}
+  main:not([data-presentation='bench']) .tab-references:has(details[open]){grid-column:1/-1;grid-row:2;display:block;padding:12px;font-size:var(--text-sm)}
+  main:not([data-presentation='bench']) .investigation-content{grid-column:1/-1}
+  main[data-presentation='bench'] .presentation-workspace{grid-column:1/-1}
   @media(min-width:1600px){
     main[data-presentation='bench'].wide-workspace{width:100%}
     [data-presentation='bench'] .presentation-workspace.references-open{grid-template-columns:minmax(0,1fr) minmax(20rem,28rem);align-items:start}
     [data-presentation='bench'] .presentation-workspace.references-open>.investigation-content{grid-column:1;grid-row:1}
     [data-presentation='bench'] .presentation-workspace.references-open>.tab-references{grid-column:2;grid-row:1}
   }
-  @media print{.presentation-options,.tab-references{display:none!important}.presentation-workspace{display:block!important}}
+  @media print{.presentation-options,.tab-references,.tab-reference-disclosure{display:none!important}.presentation-workspace{display:block!important}}
   /* One slim row: the active task, backend and workspace, with storage and presentation details on demand. */
   .console-context{display:flex;flex-wrap:wrap;align-items:center;gap:0 20px;min-width:0;margin-bottom:16px;padding-bottom:2px;border-bottom:1px solid var(--border);font:400 var(--text-xs)/1.5 var(--font-sans)}
   .context-bar{display:flex;flex:1 1 auto;align-items:center;gap:4px 20px;flex-wrap:wrap;min-width:0}
@@ -449,6 +457,8 @@
   @media(max-width:900px){.command-trigger{width:var(--console-icon-control-width);padding:0;justify-content:center}.command-trigger span{padding:0;border:0}.command-trigger .shortcut-wide,.command-trigger strong{display:none}.command-trigger .command-icon{display:grid;place-items:center}}
   @media(max-width:720px){
     .console-context{gap:0 14px;margin-bottom:10px}
+    .console-top>.console-context{grid-column:1/-1}
+    main:not([data-presentation='bench']) .tab-references{grid-column:1/-1;grid-row:2;margin-top:-10px;margin-bottom:10px;padding-left:0}
     .presentation-workspace{gap:8px}
     .context-bar{gap:2px 14px}
     .context-bar :global(.workspace-scope.compact){flex:1 1 100%}
