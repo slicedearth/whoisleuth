@@ -13,10 +13,15 @@
   const localMode = PUBLIC_CLI_GUIDANCE.operationModes.find(mode => mode.id === 'local-console');
 
   // Command details and searches used to live on this page; keep their earlier links working.
-  onMount(() => {
+  function followMovedReference() {
     const { hash, search } = window.location;
     const legacySearch = hash === '#commands' && new URLSearchParams(search).has('q');
     if (resolveCommandReferenceHash(hash) || legacySearch) void goto(`/cli/commands${search}${hash}`, { replaceState: true });
+  }
+  onMount(() => {
+    followMovedReference();
+    window.addEventListener('hashchange', followMovedReference);
+    return () => window.removeEventListener('hashchange', followMovedReference);
   });
 
   const pageSections = [

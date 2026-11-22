@@ -25,9 +25,7 @@ test('CLI guide previews actual terminal panels and generated command output wit
       if (captureVisualEvidenceEnabled()) await testInfo.attach(`terminal-preview-${width}-${theme}`, { body: await demo.screenshot(), contentType: 'image/png' });
     }
   }
-  await page.goto('/cli#command-lookup');
-  // Earlier command links on /cli move to the dedicated reference page with their anchor.
-  await expect(page).toHaveURL(/\/cli\/commands#command-lookup$/u);
+  await page.goto('/cli/commands#command-lookup');
   const command = page.locator('[data-command-detail="lookup"]');
   const preview = command.getByTestId('public-example-gallery');
   await preview.getByRole('button', { name: /^Open synthetic output for / }).click();
@@ -179,9 +177,7 @@ test('public task guides and reference sections are available before client hydr
     await expect(page).toHaveURL(/\/cli#start$/u);
     await commands.click();
     await expect(page).toHaveURL(/\/cli#commands$/u);
-    await page.getByRole('region', { name: 'Command reference', exact: true }).getByRole('link', { name: /Browse the command reference/u }).click();
-    await expect(page).toHaveURL(/\/cli\/commands$/u);
-    await expect(page.getByTestId('public-cli-catalogue')).toHaveAttribute('data-client-ready', 'true');
+    await expect(page.locator('#commands a[href="/cli/commands"]')).toBeVisible();
   } finally {
     await context.close();
   }

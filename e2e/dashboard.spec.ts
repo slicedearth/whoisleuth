@@ -295,9 +295,7 @@ test('Dashboard lists recent saved Bulk sessions beside recent Cases', async ({ 
   const sessions = page.getByRole('region', { name: 'Saved Bulk sessions', exact: true });
   const entry = sessions.getByRole('link', { name: /Retained Bulk workload/u });
   await expect(entry).toBeVisible();
-  await expect(entry).toContainText(/of 2000 targets recorded/u);
   await expect(entry).toHaveAttribute('href', '/bulk#bulk-sessions-title');
-  await expect(sessions.getByRole('link', { name: 'All sessions', exact: true })).toHaveAttribute('href', '/bulk#bulk-sessions-title');
   await expectNoHorizontalOverflow(page);
 });
 

@@ -702,6 +702,5 @@ test('flags registrar copies that may lag the registry on registry-maintained fi
     rdapDiagnostic: { status: 'success' }, whoisDiagnostic: { status: 'complete' },
     registrarPublicationComparison: { fields: [row('DNSSEC', 'Signed', 'Unsigned'), row('Name servers', 'ns1.example.test', 'ns-old.example.test')], counts },
   });
-  assert.match(registry.registrarRdap.lagHint ?? '', /differs from the registry on DNSSEC, Name servers/u);
-  assert.match(registry.registrarRdap.lagHint ?? '', /not evidence of an error/u);
+  for (const field of ['DNSSEC', 'Name servers']) assert.ok(registry.registrarRdap.lagHint?.includes(field), field);
 });

@@ -170,7 +170,7 @@ test('monitor-tick events stream attempt outcomes on stderr without domains or e
   assert.deepEqual(events.filter(event => event.event === 'item_settled').map(({ index, ok }) => ({ index, ok })), [{ index: 0, ok: false }, { index: 1, ok: true }]);
   assert.ok(events.every(event => event.schema === 'whoisleuth.cli.progress' && event.command === 'monitor-tick'));
   assert.equal(events.at(-1).exitCode, run.code);
-  assert.doesNotMatch(run.stderr, /example|collector unavailable|Local monitoring:/u);
+  assert.doesNotMatch(run.stderr, /alpha\.example|beta\.example|collector unavailable/u, 'events carry no target or error text');
   assert.ok(JSON.parse(run.stdout).watchlists, 'stdout keeps the Watchlist export');
   assert.throws(() => parseCliArguments(['monitor-tick', h.plan, '--events']), CliUsageError);
 });

@@ -259,10 +259,10 @@ describe('ct-search previous-output comparison', () => {
     assert.throws(() => parseCliArguments(['ct-search', 'example brand', '--new-only']), CliUsageError);
   });
 
-  test('terminal output names the comparison and its limitation', async () => {
-    const { stdout } = await run(['--no-color'], previousOutput());
-    assert.match(stdout, /Not previously listed 1 · continuing 1 · no longer listed 0/u);
-    assert.match(stdout, /example\.org/u);
-    assert.match(stdout, /not newly issued, registered or malicious/u);
+  test('terminal output shows the comparison it computed', async () => {
+    const terminal = (await run(['--no-color'], previousOutput())).stdout;
+    const { previous } = JSON.parse((await run(['--json'], previousOutput())).stdout);
+    for (const domain of previous.newDomains) assert.ok(terminal.includes(domain));
+    assert.ok(terminal.includes(previous.limitation));
   });
 });

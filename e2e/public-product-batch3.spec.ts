@@ -21,13 +21,13 @@ function collectInvestigationRequests(page: Page): string[] {
 }
 
 test('CLI workflow recipes and review confirmation remain reachable without empty planning groups', async ({ page }, testInfo) => {
-  await page.goto('/cli');
+  await page.goto('/cli/commands');
   const workflows = page.locator('[aria-labelledby="runnable-recipes-title"]');
   await expect(workflows.locator('li > code')).toHaveText([...RUNNABLE_INVESTIGATION_PLAN_RECIPES]);
   await expect(workflows).toContainText('certificate-anomaly');
   await expect(workflows).toContainText('evidence-handoff');
   await expect(page.getByRole('heading', { name: 'Planning templates', exact: true })).toHaveCount(0);
-  await page.goto('/cli#command-workflow-run');
+  await page.goto('/cli/commands#command-workflow-run');
   const command = page.locator('.command-workspace');
   await expect(command.getByRole('heading', { name: 'workflow-run', exact: true })).toBeVisible();
   await expect(command).toContainText('--confirm-review');
@@ -47,7 +47,9 @@ test('CLI workflow recipes and review confirmation remain reachable without empt
 
 test('offline Case file guidance is reachable from tasks and direct command links', async ({ page }, testInfo) => {
   const investigationRequests = collectInvestigationRequests(page);
-  await page.goto('/cli#command-case');
+  await page.goto('/cli#tasks');
+  await expect(page.locator('#tasks a[href$="docs/cli.md#local-case-files"]')).toHaveCount(1);
+  await page.goto('/cli/commands#command-case');
   const command = page.locator('article[data-command-detail="case"]');
   await expect(command.getByRole('heading', { name: 'case', exact: true })).toBeVisible();
   await expect(command).toContainText('Mutations require --output');
@@ -55,7 +57,6 @@ test('offline Case file guidance is reachable from tasks and direct command link
   await expect(command.getByRole('region', { name: 'Operational boundary' })).toBeVisible();
   await expect(command).toContainText('Not reproduced requires an existing saved question');
   await expect(command).toContainText('without pruning');
-  await expect(page.getByRole('link', { name: 'Case file inputs and examples' })).toHaveAttribute('href', /docs\/cli\.md#local-case-files$/u);
   for (const theme of ['light', 'dark'] as const) {
     await useTheme(page, theme);
     for (const width of [320, 390, 1024, 1280, 2560]) {
@@ -91,7 +92,7 @@ test('keeps desktop and narrow public navigation complete and request-free', asy
   const navigation = page.getByRole('navigation', { name: 'Public navigation' });
   await expect(page.getByRole('link', { name: 'WHOISleuth overview' })).toHaveAttribute('href', '/');
   await expect(navigation.getByRole('link', { name: 'Demo' })).toHaveAttribute('href', '/demo');
-  await expect(navigation.getByRole('link', { name: 'CLI' })).toHaveAttribute('href', '/cli');
+  await expect(navigation.locator('a[href="/cli"]')).toHaveCount(1);
   await expect(navigation.getByRole('link', { name: 'Resources' })).toHaveAttribute('href', '/resources');
   await expect(navigation.getByText('More', { exact: true })).toHaveCount(0);
 
@@ -101,8 +102,8 @@ test('keeps desktop and narrow public navigation complete and request-free', asy
     await expect(documentation.getByRole('link', { name: label, exact: true })).toHaveAttribute('href', href);
   }
   const productReferences = page.getByRole('navigation', { name: 'Product references' });
-  for (const [label, href] of [['CLI', '/cli'], ['Methodology', '/methodology'], ['Coverage', '/coverage'], ['Examples', '/examples']] as const) {
-    await expect(productReferences.getByRole('link', { name: new RegExp(`^${label}\\b`, 'u') })).toHaveAttribute('href', href);
+  for (const href of ['/cli', '/cli/commands', '/methodology', '/coverage', '/examples']) {
+    await expect(productReferences.locator(`a[href="${href}"]`)).toHaveCount(1);
   }
 
   for (const [path, heading] of [
@@ -260,7 +261,7 @@ test('reference pages expose the first recipe on mobile and constrain wide prose
 
 test('filters and opens the canonical CLI catalogue entirely by keyboard', async ({ page }) => {
   const investigationRequests = collectInvestigationRequests(page);
-  await page.goto('/cli');
+  await page.goto('/cli/commands');
   const catalogue = page.getByTestId('public-cli-catalogue');
   const search = catalogue.getByRole('searchbox', { name: 'Search commands' });
   await expect(search).toBeEnabled();
@@ -286,7 +287,7 @@ test('filters and opens the canonical CLI catalogue entirely by keyboard', async
   await open.click();
   await workspace.getByRole('combobox', { name: 'Jump to command' }).selectOption('lookup');
   await expect(catalogue.locator('article[data-command-detail="lookup"]')).toBeFocused();
-  await expect(page).toHaveURL(/\/cli#command-lookup$/u);
+  await expect(page).toHaveURL(/\/cli\/commands#command-lookup$/u);
   await catalogue.locator('summary').filter({ hasText: /^Interpretation and limits$/u }).click();
   await expect(catalogue.getByRole('region', { name: 'Operational boundary' })).toBeVisible();
   await expectNoHorizontalOverflow(page);
@@ -294,7 +295,7 @@ test('filters and opens the canonical CLI catalogue entirely by keyboard', async
 });
 
 test('keeps CLI catalogue filters shareable across reloads', async ({ page }) => {
-  await page.goto('/cli?q=workflow&mode=offline&common=1#commands');
+  await page.goto('/cli/commands?q=workflow&mode=offline&common=1#commands');
   const catalogue = page.getByTestId('public-cli-catalogue');
   await expect(catalogue.getByRole('searchbox', { name: 'Search commands' })).toHaveValue('workflow');
   await expect(catalogue.getByRole('combobox', { name: 'Mode' })).toHaveValue('offline');
@@ -315,7 +316,7 @@ test('signer trust guidance is reachable by direct command link at supported wid
     for (const theme of ['light', 'dark'] as const) {
       await page.setViewportSize(viewport);
       await useTheme(page, theme);
-      await page.goto('/cli?q=verify-signature#command-verify-signature');
+      await page.goto('/cli/commands?q=verify-signature#command-verify-signature');
       const detail = page.locator('article[data-command-detail="verify-signature"]');
       await expect(detail).toBeVisible();
       await expect(detail).toContainText('--trust-store-file');
@@ -334,10 +335,10 @@ test('signer trust guidance is reachable by direct command link at supported wid
 });
 
 test('preserves CLI filter and router state across public Back and Forward navigation', async ({ page }) => {
-  await page.goto('/cli');
+  await page.goto('/cli/commands');
   const search = page.getByTestId('public-cli-catalogue').getByRole('searchbox', { name: 'Search commands' });
   await search.fill('lookup');
-  await expect(page).toHaveURL(/\/cli\?q=lookup$/u);
+  await expect(page).toHaveURL(/\/cli\/commands\?q=lookup$/u);
 
   await page.getByRole('navigation', { name: 'Public navigation' })
     .getByRole('link', { name: 'Resources', exact: true })
@@ -345,8 +346,7 @@ test('preserves CLI filter and router state across public Back and Forward navig
   await expect(page.getByRole('heading', { name: 'Guides for common investigation tasks' })).toBeVisible();
 
   await page.goBack();
-  await expect(page).toHaveURL(/\/cli\?q=lookup$/u);
-  await expect(page.getByRole('heading', { name: 'WHOISleuth CLI', exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/cli\/commands\?q=lookup$/u);
   await expect(page.getByTestId('public-cli-catalogue')).toBeVisible();
   await expect(search).toHaveValue('lookup');
 
@@ -357,7 +357,7 @@ test('preserves CLI filter and router state across public Back and Forward navig
 
 test('a full public navigation wins over an overlapping shallow CLI filter update', async ({ page }) => {
   const requests = collectInvestigationRequests(page);
-  await page.goto('/cli#commands');
+  await page.goto('/cli/commands');
   await expect(page.getByTestId('public-cli-catalogue')).toHaveAttribute('data-client-ready', 'true');
   const resources = page.getByRole('navigation', { name: 'Public navigation' }).getByRole('link', { name: 'Resources', exact: true });
   await expect(resources).toHaveAttribute('href', '/resources');
@@ -382,7 +382,7 @@ test('a full public navigation wins over an overlapping shallow CLI filter updat
 
 test('opens a directly linked CLI command without loading unrelated command details', async ({ page }) => {
   const investigationRequests = collectInvestigationRequests(page);
-  await page.goto('/cli#command-workflow-plan');
+  await page.goto('/cli/commands#command-workflow-plan');
   const catalogue = page.getByTestId('public-cli-catalogue');
   const command = catalogue.locator('article[data-command-detail="workflow-plan"]');
   await expect(command).toBeVisible();
@@ -395,7 +395,7 @@ test('opens a directly linked CLI command without loading unrelated command deta
 });
 
 test('command and return links preserve open-in-new-tab activation @timing-sensitive', { tag: '@cross-browser-critical' }, async ({ page }) => {
-  await page.goto('/cli#command-lookup');
+  await page.goto('/cli/commands#command-lookup');
   const command = page.locator('[data-command-detail="lookup"]');
   await expect(command).toBeVisible();
   for (const link of [command.locator('.related-commands a').first(), command.locator('.back-to-results'), command.getByRole('link', { name: 'Direct link to lookup command' })]) {
@@ -422,7 +422,7 @@ test('command and return links preserve open-in-new-tab activation @timing-sensi
 });
 
 test('command details distinguish an artefact from its presentation and destination', async ({ page }) => {
-  await page.goto('/cli#command-export');
+  await page.goto('/cli/commands#command-export');
   const command = page.locator('[data-command-detail="export"]');
   await expect(command).toBeVisible();
   await expect(command.locator('.command-facts')).toContainText('Portable evidence report');
@@ -438,7 +438,7 @@ test('command details distinguish an artefact from its presentation and destinat
 test('distinguishes compact and metadata CSV in responsive command details', async ({ page }, testInfo) => {
   const requests = collectInvestigationRequests(page);
   for (const commandId of ['bulk', 'discover-scan']) {
-    await page.goto(`/cli#command-${commandId}`);
+    await page.goto(`/cli/commands#command-${commandId}`);
     const command = page.locator(`[data-command-detail="${commandId}"]`);
     await expect(command).toBeVisible();
     const presentations = command.locator('dt').filter({ hasText: /^Formats$/u }).locator('..');
@@ -487,7 +487,7 @@ test('opens a directly linked CLI workflow section after the responsive layout s
 
 test('keeps workflow partial-result and resume guidance readable across reference layouts', async ({ page }, testInfo) => {
   const requests = collectInvestigationRequests(page);
-  await page.goto('/cli#command-workflow-run');
+  await page.goto('/cli/commands#command-workflow-run');
   const detail = page.locator('article[data-command-detail="workflow-run"]');
   await expect(detail).toBeVisible();
   await detail.locator('summary').filter({ hasText: /^Interpretation and limits$/u }).click();
@@ -516,7 +516,7 @@ test('keeps workflow partial-result and resume guidance readable across referenc
 });
 
 test('reveals related CLI commands even when the current filters exclude them', async ({ page }) => {
-  await page.goto('/cli');
+  await page.goto('/cli/commands');
   const catalogue = page.getByTestId('public-cli-catalogue');
   const search = catalogue.getByRole('searchbox', { name: 'Search commands' });
   await search.fill('lookup');
@@ -527,7 +527,7 @@ test('reveals related CLI commands even when the current filters exclude them', 
   const targetId = (await related.getAttribute('href'))?.replace('#command-', '') ?? '';
   expect(targetId).not.toBe('');
   await related.click();
-  await expect(page).toHaveURL(new RegExp(`/cli#command-${targetId}$`, 'u'));
+  await expect(page).toHaveURL(new RegExp(`/cli/commands#command-${targetId}$`, 'u'));
   const target = catalogue.locator(`article[data-command-detail="${targetId}"]`);
   await expect(target).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`#command-${targetId}$`, 'u'));
