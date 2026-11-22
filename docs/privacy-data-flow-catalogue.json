@@ -3916,7 +3916,7 @@
       "command": "ct-search",
       "capabilityFamilyId": "certificate_transparency",
       "title": "Search certificate observations",
-      "requestPurpose": "Accepts one bounded search keyword and queries the fixed certificate-transparency source.",
+      "requestPurpose": "Accepts one bounded search keyword and queries the fixed certificate-transparency source; --previous reads one local ct-search JSON file capped at 8 MiB.",
       "collectionMode": "network",
       "executionPlanes": [
         "local_cli_network"
@@ -3979,7 +3979,7 @@
       "scoringEffect": "none",
       "nonInferences": [
         "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
-        "Certificate observations do not prove website activity, registration ownership, or malicious intent.",
+        "Certificate observations do not prove website activity, registration ownership, or malicious intent. --previous reads an earlier ct-search JSON output for the same keyword and marks registrable domains absent from it as not previously listed; --new-only keeps only those. The earlier file is only read, no state is written, and not previously listed does not mean newly issued, registered or malicious.",
         "The bounded search term is sent to the fixed Certificate Transparency search service."
       ],
       "variants": []
