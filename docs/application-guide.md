@@ -1090,7 +1090,7 @@ domain is available, affordable or transferable.
 
 Offline Risk calibration measures the model against your own reviewed data and
 does not change the running model; see the
-[CLI risk-calibrate command](https://www.whoisleuth.com/cli#command-risk-calibrate).
+[CLI risk-calibrate command](https://www.whoisleuth.com/cli/commands#command-risk-calibrate).
 The Case export for calibration is a snapshot taken when you open its review, with
 a separate Case ID for each incident; reopen the review to include later edits.
 For a fair measurement, label examples from independent evidence before looking
@@ -1165,8 +1165,8 @@ and conversion losses, and keeps the source file's digest.
 
 The CLI can verify supported files, compare saved observations, inspect workspace
 archives and prepare sharing reviews offline; see
-[offline artefact verification](https://www.whoisleuth.com/cli#command-verify-artifact)
-and the [interchange fidelity report](https://www.whoisleuth.com/cli#command-interchange-report).
+[offline artefact verification](https://www.whoisleuth.com/cli/commands#command-verify-artifact)
+and the [interchange fidelity report](https://www.whoisleuth.com/cli/commands#command-interchange-report).
 
 ### Browser and CLI handoffs
 

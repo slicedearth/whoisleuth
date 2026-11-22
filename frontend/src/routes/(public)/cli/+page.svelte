@@ -1,6 +1,5 @@
 <script lang="ts">
   import CopyableCommand from '#lib/components/CopyableCommand.svelte';
-  import PublicCliExplorer from '#lib/components/PublicCliExplorer.svelte';
   import PublicReferenceDocument from '#lib/components/PublicReferenceDocument.svelte';
   import PublicSeo from '#lib/components/PublicSeo.svelte';
   import IntelligenceIcon from '#lib/components/IntelligenceIcon.svelte';
@@ -8,7 +7,17 @@
   import { PUBLIC_CLI_GUIDANCE } from '#lib/generated/public-cli-guidance.ts';
   import { PUBLIC_CLI_INDEX } from '#lib/generated/public-cli-index.ts';
   import { WHOISLEUTH_SOURCE_REPOSITORY_URL } from '../../../../../packages/analysis/project-metadata.mts';
+  import { onMount } from 'svelte';
+  import { goto } from '$app/navigation';
+  import { resolveCommandReferenceHash } from '#lib/public-cli-sections.ts';
   const localMode = PUBLIC_CLI_GUIDANCE.operationModes.find(mode => mode.id === 'local-console');
+
+  // Command details and searches used to live on this page; keep their earlier links working.
+  onMount(() => {
+    const { hash, search } = window.location;
+    const legacySearch = hash === '#commands' && new URLSearchParams(search).has('q');
+    if (resolveCommandReferenceHash(hash) || legacySearch) void goto(`/cli/commands${search}${hash}`, { replaceState: true });
+  });
 
   const pageSections = [
     { href: '#start', label: 'Get started' },
@@ -68,7 +77,7 @@
   sections={pageSections}
 >
   {#snippet actions()}
-    <a class="btn" href="#commands">Browse all commands</a>
+    <a class="btn" href="/cli/commands">Browse all commands</a>
   {/snippet}
 
 <section class="cli-section" id="start" aria-labelledby="start-title">
@@ -109,8 +118,9 @@
   <PublicTerminalDemo />
 </section>
 
-<section class="cli-section" id="commands" aria-label="Command reference">
-  <PublicCliExplorer />
+<section class="cli-section" id="commands" aria-labelledby="commands-title">
+  <div class="section-intro"><h2 id="commands-title">Command reference</h2><p>Search all {PUBLIC_CLI_INDEX.commands.length} commands by task, network mode and output, then open one for its options, request boundary and examples.</p></div>
+  <a class="primary" href="/cli/commands">Browse the command reference <IntelligenceIcon name="arrow-right" size={16} /></a>
 </section>
 
 <section class="cli-section browser-handoff" id="browser-handoff" aria-labelledby="browser-handoff-title">

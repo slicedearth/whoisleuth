@@ -29,7 +29,7 @@ test('the console palette searches documentation without reading saved work or r
   await query.press('ArrowDown');
   await expect(destination).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL('/cli#command-verify-artifact');
+  await expect(page).toHaveURL('/cli/commands#command-verify-artifact');
   await expect(page.locator('[data-command-detail="verify-artifact"]')).toBeVisible();
 });
 
@@ -66,7 +66,7 @@ test('documentation search supports keyboard selection, focus recovery and priva
   await dialog.getByRole('searchbox').press('ArrowDown');
   await expect(destination).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL('/cli#command-verify-artifact');
+  await expect(page).toHaveURL('/cli/commands#command-verify-artifact');
   await expect(page.locator('[data-command-detail="verify-artifact"]')).toBeVisible();
   expect(requests).toEqual([]);
 });

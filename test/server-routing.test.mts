@@ -75,7 +75,7 @@ describe('canonical route redirects', () => {
   });
 
   test('declares the fixed prerendered file for the public resource hub', () => {
-    assert.deepEqual(PRERENDERED_HTML_FILE_OVERRIDES, [['/resources', 'resources.html']]);
+    assert.deepEqual(PRERENDERED_HTML_FILE_OVERRIDES, [['/cli', 'cli.html'], ['/resources', 'resources.html']]);
   });
 
   test('redirects the legacy Guide route to the consolidated Resources hub', async () => {

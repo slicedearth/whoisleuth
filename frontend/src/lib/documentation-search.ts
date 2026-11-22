@@ -16,7 +16,7 @@ export function documentationSearchDocuments(): SearchDocument[] {
   const documents: DocumentationResult[] = [
     ...PUBLIC_REFERENCE_DESTINATIONS.map(item => ({ href: item.href, title: item.label, category: 'Documentation', description: item.detail })),
     ...PUBLIC_RESOURCES.map(resource => ({ href: `/resources/${resource.slug}`, title: resource.title, category: 'Evidence guide', description: [...resource.summary, ...resource.steps.map(step => `${step.title}. ${step.body}`), ...resource.evidence.map(item => `${item.source}. ${item.usefulFor}. ${item.limitation}`)].join(' ') })),
-    ...PUBLIC_CLI_INDEX.commands.map(command => ({ href: `/cli#command-${command.id}`, title: command.id, category: 'CLI command', description: command.summary })),
+    ...PUBLIC_CLI_INDEX.commands.map(command => ({ href: `/cli/commands#command-${command.id}`, title: command.id, category: 'CLI command', description: command.summary })),
     ...toolGuides.map(tool => ({ href: `/resources#tool-${tool.id}`, title: tool.name, category: 'Tool guide', description: `${tool.useWhen} ${tool.input} ${tool.result} ${tool.next}` })),
     ...referenceGuides.map(tool => ({ href: `/resources#reference-${tool.id}`, title: tool.name, category: 'Reference', description: `${tool.useWhen} ${tool.input} ${tool.result} ${tool.next}` })),
     ...publicGuideGoals.map(goal => ({ href: `/resources#${goal.id}`, title: goal.title, category: 'Task', description: `${goal.summary} ${goal.requirements}` })),

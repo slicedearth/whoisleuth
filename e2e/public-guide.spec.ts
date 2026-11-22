@@ -26,6 +26,8 @@ test('CLI guide previews actual terminal panels and generated command output wit
     }
   }
   await page.goto('/cli#command-lookup');
+  // Earlier command links on /cli move to the dedicated reference page with their anchor.
+  await expect(page).toHaveURL(/\/cli\/commands#command-lookup$/u);
   const command = page.locator('[data-command-detail="lookup"]');
   const preview = command.getByTestId('public-example-gallery');
   await preview.getByRole('button', { name: /^Open synthetic output for / }).click();
@@ -48,6 +50,7 @@ test('application version checks omit the current document URL and investigation
     if (pathname.startsWith('/api/') && !['/api/session', '/api/capabilities'].includes(pathname)) collections.push(pathname);
   });
   await page.goto('/cli?q=private-review-marker#commands');
+  await expect(page).toHaveURL(/\/cli\/commands\?q=private-review-marker#commands$/u);
   await expect(page.getByTestId('public-cli-catalogue')).toHaveAttribute('data-client-ready', 'true');
   const requested = page.waitForRequest(request => new URL(request.url()).pathname === '/_app/version.json');
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
@@ -176,6 +179,9 @@ test('public task guides and reference sections are available before client hydr
     await expect(page).toHaveURL(/\/cli#start$/u);
     await commands.click();
     await expect(page).toHaveURL(/\/cli#commands$/u);
+    await page.getByRole('region', { name: 'Command reference', exact: true }).getByRole('link', { name: /Browse the command reference/u }).click();
+    await expect(page).toHaveURL(/\/cli\/commands$/u);
+    await expect(page.getByTestId('public-cli-catalogue')).toHaveAttribute('data-client-ready', 'true');
   } finally {
     await context.close();
   }
@@ -193,7 +199,7 @@ test('installation modes stay accessible without collecting evidence or opening 
     Object.defineProperty(indexedDB, 'open', { value: () => { scope.guideStorageAttempts++; throw new Error('Public guide must not open saved work'); } });
   });
   await page.goto('/cli#choose-mode');
-  await expect(page.getByTestId('public-cli-catalogue')).toHaveAttribute('data-client-ready', 'true');
+  await expect(page.getByRole('heading', { name: 'Choose how to run WHOISleuth', exact: true })).toBeVisible();
   const modes = page.getByRole('region', { name: 'Choose how to run WHOISleuth', exact: true });
   for (const width of [320, 1280]) for (const theme of ['light', 'dark'] as const) {
     await page.setViewportSize({ width, height: width === 320 ? 700 : 720 });

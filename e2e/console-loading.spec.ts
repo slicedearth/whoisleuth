@@ -16,8 +16,8 @@ import {
 } from './performance-sampling.ts';
 
 type ConsoleRoute = Readonly<{
-  path: '/lookup' | '/monitor' | '/cli';
-  heading: 'Lookup' | 'Review inbox' | 'WHOISleuth CLI';
+  path: '/lookup' | '/monitor' | '/cli/commands';
+  heading: 'Lookup' | 'Review inbox' | 'CLI command reference';
   readyControl: 'lookup-input' | 'monitor-inbox' | 'cli-search';
   readinessTargets: readonly BrowserReadinessTarget[];
   budget: Readonly<{
@@ -104,11 +104,11 @@ const routes: readonly ConsoleRoute[] = Object.freeze([
     budget: Object.freeze({ layoutShiftScore: 0.025 }),
   }),
   Object.freeze({
-    path: '/cli',
-    heading: 'WHOISleuth CLI',
+    path: '/cli/commands',
+    heading: 'CLI command reference',
     readyControl: 'cli-search',
     readinessTargets: Object.freeze([
-      Object.freeze({ selector: 'h1', exactText: 'WHOISleuth CLI' }),
+      Object.freeze({ selector: 'h1', exactText: 'CLI command reference' }),
       Object.freeze({ selector: '.filters input[type="search"]', requireEnabled: true }),
       Object.freeze({ selector: '[data-testid="public-cli-catalogue"][data-client-ready="true"]' }),
     ]),

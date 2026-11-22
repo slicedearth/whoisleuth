@@ -170,6 +170,15 @@ const publicCli = {
   opensInNewTab: true,
 } satisfies NavigationItem;
 
+const publicCliCommands = {
+  href: '/cli/commands',
+  label: 'CLI commands',
+  detail: 'Searchable reference for every command',
+  icon: 'page',
+  keywords: ['public', 'command line', 'terminal', 'reference', 'options', 'flags'],
+  opensInNewTab: true,
+} satisfies NavigationItem;
+
 const publicMethodology = {
   href: '/methodology',
   label: 'Methodology',
@@ -243,7 +252,7 @@ const publicContact = {
 } satisfies NavigationItem;
 
 export const publicPrimaryNavigation = [publicDemo, publicResourcesPage, publicCli] as const;
-export const publicReferenceNavigation = [publicMethodology, publicCoverage, publicExamples, publicLinkInspector] as const;
+export const publicReferenceNavigation = [publicCliCommands, publicMethodology, publicCoverage, publicExamples, publicLinkInspector] as const;
 export const publicPolicyNavigation = [publicPrivacy, publicTerms, publicRequestPolicy, publicContact] as const;
 export const publicSiteNavigation = [
   publicHomepage,
