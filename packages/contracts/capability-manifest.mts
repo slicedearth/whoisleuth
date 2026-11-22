@@ -68,7 +68,8 @@ type CapabilityDataClass =
   | 'encrypted_compact_watchlist'
   | 'fixed_diagnostic_probe'
   | 'operation_control_metadata'
-  | 'admitted_resource_request';
+  | 'admitted_resource_request'
+  | 'monitor_alert_summary';
 type CapabilityRecipientClass =
   | 'none'
   | 'registry_service'
@@ -81,7 +82,8 @@ type CapabilityRecipientClass =
   | 'web_archive_service'
   | 'selected_mail_endpoint'
   | 'configured_worker_store'
-  | 'configured_control_provider';
+  | 'configured_control_provider'
+  | 'configured_alert_destination';
 type CapabilityRequestBudget =
   | 'none'
   | 'variant_specific'
@@ -1325,8 +1327,8 @@ const capabilities: readonly CapabilityDefinition[] = Object.freeze([
     trigger: 'operator_schedule',
     networkMode: 'bounded_passive',
     scanModes: ['fast', 'compact', 'monitor'],
-    disclosedData: ['normalised_target', 'registry_query', 'dns_question', 'encrypted_compact_watchlist'],
-    recipients: ['registry_service', 'dns_resolver', 'configured_worker_store'],
+    disclosedData: ['normalised_target', 'registry_query', 'dns_question', 'encrypted_compact_watchlist', 'monitor_alert_summary'],
+    recipients: ['registry_service', 'dns_resolver', 'configured_worker_store', 'configured_alert_destination'],
     requestBudget: 'worker_cycle',
     responseBudget: 'bounded_compact_state',
     concurrency: 'worker_bounded',
@@ -1341,6 +1343,7 @@ const capabilities: readonly CapabilityDefinition[] = Object.freeze([
     privacyLimitations: [
       'The worker retains only the documented compact encrypted projection and is not general evidence custody.',
       'Disabling collection does not delete retained ciphertext; deletion remains deliberate.',
+      'An optional operator-configured alert receives only a watchlist name, run status, change count and check time, never domains or evidence.',
     ],
     workerCycleBudget: SCHEDULED_MONITOR_CYCLE_BUDGET,
     legacyCapability: {

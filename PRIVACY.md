@@ -603,6 +603,15 @@ RDAP and the bounded authoritative DNS fallback where required. It omits WHOIS,
 HTTP, TLS, page, and optional intelligence collection, so a scheduled result is
 not a current website or page-content check.
 
+An operator can also configure an optional monitoring alert webhook; it is off
+by default. After a scheduled run records at least one change, the worker posts
+one HTTPS request to the operator-configured destination containing only the
+watchlist name, the run status, the change count, the check time and a fixed
+limitation. It never sends domains, observations, evidence, contacts or
+analyst notes. The destination receives the deployment's outbound IP address
+and processes the alert under its own terms. Delivery uses the address-checked
+fetch path, follows no redirect, reads no response body and is not retried.
+
 When malformed, duplicate, excessive or inconsistent scheduled-monitor state
 is recovered, the authenticated management response can include an ephemeral
 bounded count by fixed recovery category. It never includes malformed targets,

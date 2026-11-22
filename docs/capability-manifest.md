@@ -57,7 +57,7 @@ This catalogue describes existing execution, disclosure, retention and assurance
 | `portable_evidence` — Portable evidence, verification and reviewed hand-off | assure | variant specific | browser local<br>local cli offline | offline | none | none | none | variant specific | local output deliberate | deliberate bounded | none | explicit action |
 | `runtime_diagnostics` — CLI runtime diagnostics | platform | explicit cli command | local cli offline<br>local cli network | offline | conditional bounded passive | fixed diagnostic probe | dns resolver<br>target public service<br>registry service | none | local output deliberate | metadata only | none | explicit network approval |
 | `workflow_execution` — Approved local CLI workflow execution | investigate | explicit cli command | local cli offline<br>local cli network | offline<br>fast<br>deep | conditional bounded passive | normalised target<br>registry query<br>whois query<br>dns question<br>public ip address<br>homepage request<br>tls handshake<br>mta sts policy request | registry service<br>dns resolver<br>target public service | none | local output deliberate | local output | none | explicit network approval |
-| `scheduled_monitoring` — Optional scheduled monitoring worker | assure | operator schedule | optional worker | fast<br>compact<br>monitor | bounded passive | normalised target<br>registry query<br>dns question<br>encrypted compact watchlist | registry service<br>dns resolver<br>configured worker store | worker encryption key | worker compact encrypted | deliberate bounded | none | worker configuration |
+| `scheduled_monitoring` — Optional scheduled monitoring worker | assure | operator schedule | optional worker | fast<br>compact<br>monitor | bounded passive | normalised target<br>registry query<br>dns question<br>encrypted compact watchlist<br>monitor alert summary | registry service<br>dns resolver<br>configured worker store<br>configured alert destination | worker encryption key | worker compact encrypted | deliberate bounded | none | worker configuration |
 | `distributed_budgets` — Optional distributed operation budgets | platform | deployment configuration | hosted bounded passive | None | conditional bounded passive | operation control metadata | configured control provider | deployment optional | control only | metadata only | none | deployment configuration |
 
 ## CLI operation catalogue
@@ -472,6 +472,7 @@ Runtime configuration and admission remain with their existing enforcement owner
 
 - The worker retains only the documented compact encrypted projection and is not general evidence custody.
 - Disabling collection does not delete retained ciphertext; deletion remains deliberate.
+- An optional operator-configured alert receives only a watchlist name, run status, change count and check time, never domains or evidence.
 
 ### Optional distributed operation budgets
 

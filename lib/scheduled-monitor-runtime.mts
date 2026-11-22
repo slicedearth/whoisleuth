@@ -15,6 +15,7 @@ import {
   scheduledMonitorRuntimeConfiguration,
 } from './scheduled-monitor-configuration.mts';
 import { runScheduledMonitorCycle } from './scheduled-monitor-cycle.mts';
+import { buildMonitorAlert, deliverMonitorAlert, monitorWebhookConfiguration } from './monitor-webhook.mts';
 import {
   emptyScheduledMonitorState,
   normalizeScheduledMonitorState,
@@ -36,6 +37,8 @@ type RuntimeOptions = {
   lookup?: (domain: string, options: ScheduledMonitorLookupOptions) => Promise<unknown>;
   now?: () => number;
   randomUUID?: () => string;
+  /** Test seam for the optional alert transport. */
+  deliverAlert?: typeof deliverMonitorAlert;
 };
 type RepositoryRuntimeOptions = Pick<RuntimeOptions, 'env'> & { blobStore?: NetlifyBlobStore };
 
@@ -127,8 +130,11 @@ function createScheduledMonitorRuntime(options: RuntimeOptions = {}) {
     });
   });
   const blobStore = options.blobStore;
+  const webhook = monitorWebhookConfiguration(source);
+  const deliverAlert = options.deliverAlert ?? deliverMonitorAlert;
   return {
     ...configuration,
+    alertWebhook: webhook.status,
     run: () => runScheduledMonitorCycle({
       repository: (signal: AbortSignal) => createScheduledMonitorRepository({
         env, blobStore: typeof blobStore === 'function' ? blobStore(signal) : blobStore,
@@ -136,6 +142,7 @@ function createScheduledMonitorRuntime(options: RuntimeOptions = {}) {
       lookup,
       ...(options.now ? { now: options.now } : {}),
       randomUUID: options.randomUUID || randomUUID,
+      ...(webhook.status === 'ready' ? { onRunCompleted: (summary) => deliverAlert(webhook, buildMonitorAlert(summary)) } : {}),
     }),
   };
 }

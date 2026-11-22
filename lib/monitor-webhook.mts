@@ -1,0 +1,127 @@
+// Optional, operator-configured alert for hosted monitoring. It is off unless
+// an HTTPS destination is configured, posts one bounded summary per completed
+// scheduled run that recorded changes, and never carries domains, observations
+// or other evidence. Delivery uses the SSRF-safe fetch path, follows no
+// redirect, reads no response body and never retries; the monitoring cycle's
+// outcome does not depend on it.
+
+import { createHmac } from 'node:crypto';
+import { safeFetch } from './safe-fetch.mts';
+import { whoisleuthRequestHeaders } from './outbound-identity.mts';
+
+type EnvironmentInput = Record<string, unknown>;
+
+export const MONITOR_WEBHOOK_URL_ENV = 'WHOISLEUTH_MONITOR_WEBHOOK_URL';
+export const MONITOR_WEBHOOK_SECRET_ENV = 'WHOISLEUTH_MONITOR_WEBHOOK_SECRET';
+export const MONITOR_ALERT_SCHEMA = 'whoisleuth.monitor-alert';
+export const MONITOR_ALERT_VERSION = 1;
+export const MONITOR_WEBHOOK_TIMEOUT_MS = 5_000;
+const MAX_WEBHOOK_URL_LENGTH = 2_048;
+const MIN_SECRET_LENGTH = 32;
+const MAX_SECRET_LENGTH = 256;
+const MAX_WATCHLIST_NAME_LENGTH = 120;
+const MAX_CHANGE_COUNT = 1_000_000;
+
+export type MonitorWebhookConfiguration =
+  | Readonly<{ status: 'disabled' }>
+  | Readonly<{ status: 'unavailable'; reason: string }>
+  | Readonly<{ status: 'ready'; url: string; secret: string | null }>;
+
+export type MonitorRunSummary = Readonly<{
+  watchlistName: string;
+  status: 'complete' | 'partial';
+  changes: number;
+  checkedAt: string;
+}>;
+
+export type MonitorAlert = Readonly<{
+  schema: typeof MONITOR_ALERT_SCHEMA;
+  version: typeof MONITOR_ALERT_VERSION;
+  event: 'watchlist_changed';
+  watchlist: string;
+  runStatus: 'complete' | 'partial';
+  changeCount: number;
+  checkedAt: string;
+  limitation: string;
+}>;
+
+export type MonitorWebhookOutcome = 'delivered' | 'rejected' | 'failed';
+
+function text(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+export function monitorWebhookConfiguration(env: EnvironmentInput | null | undefined = process.env): MonitorWebhookConfiguration {
+  const source = env && typeof env === 'object' && !Array.isArray(env) ? env : {};
+  const raw = text(source[MONITOR_WEBHOOK_URL_ENV]);
+  if (!raw) return Object.freeze({ status: 'disabled' });
+  let url: URL;
+  try {
+    if (raw.length > MAX_WEBHOOK_URL_LENGTH) throw new TypeError('too long');
+    url = new URL(raw);
+  } catch {
+    return Object.freeze({ status: 'unavailable', reason: `${MONITOR_WEBHOOK_URL_ENV} must be an absolute HTTPS URL.` });
+  }
+  if (url.protocol !== 'https:' || url.username || url.password || url.hash) {
+    return Object.freeze({ status: 'unavailable', reason: `${MONITOR_WEBHOOK_URL_ENV} must be an HTTPS URL without credentials or a fragment.` });
+  }
+  const secret = text(source[MONITOR_WEBHOOK_SECRET_ENV]);
+  if (secret && (secret.length < MIN_SECRET_LENGTH || secret.length > MAX_SECRET_LENGTH)) {
+    return Object.freeze({ status: 'unavailable', reason: `${MONITOR_WEBHOOK_SECRET_ENV} must contain ${MIN_SECRET_LENGTH}–${MAX_SECRET_LENGTH} characters when set.` });
+  }
+  return Object.freeze({ status: 'ready', url: url.href, secret: secret || null });
+}
+
+export function buildMonitorAlert(summary: MonitorRunSummary): MonitorAlert {
+  const watchlist = summary.watchlistName.replace(/[\u0000-\u001f\u007f\s]+/gu, ' ').trim().slice(0, MAX_WATCHLIST_NAME_LENGTH);
+  if (!watchlist) throw new TypeError('A monitoring alert requires a watchlist name.');
+  if (!Number.isSafeInteger(summary.changes) || summary.changes < 1 || summary.changes > MAX_CHANGE_COUNT) throw new TypeError('A monitoring alert requires a bounded positive change count.');
+  if (!['complete', 'partial'].includes(summary.status)) throw new TypeError('A monitoring alert requires a completed run status.');
+  const checkedAt = new Date(summary.checkedAt);
+  if (!Number.isFinite(checkedAt.getTime())) throw new TypeError('A monitoring alert requires a valid check time.');
+  return Object.freeze({
+    schema: MONITOR_ALERT_SCHEMA,
+    version: MONITOR_ALERT_VERSION,
+    event: 'watchlist_changed',
+    watchlist,
+    runStatus: summary.status,
+    changeCount: summary.changes,
+    checkedAt: checkedAt.toISOString(),
+    limitation: 'A recorded change is a difference between compact scheduled observations, not a verdict. Review the watchlist history in the console.',
+  });
+}
+
+export function monitorAlertSignature(secret: string, timestamp: string, body: string): string {
+  return `sha256=${createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex')}`;
+}
+
+export async function deliverMonitorAlert(
+  configuration: MonitorWebhookConfiguration,
+  alert: MonitorAlert,
+  dependencies: Readonly<{ fetcher?: typeof safeFetch; signal?: AbortSignal; now?: () => number }> = {},
+): Promise<MonitorWebhookOutcome | null> {
+  if (configuration.status !== 'ready') return null;
+  const body = JSON.stringify(alert);
+  const timestamp = String(Math.trunc((dependencies.now ?? Date.now)() / 1000));
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), MONITOR_WEBHOOK_TIMEOUT_MS);
+  const signal = dependencies.signal ? AbortSignal.any([dependencies.signal, controller.signal]) : controller.signal;
+  try {
+    const response = await (dependencies.fetcher ?? safeFetch)(configuration.url, {
+      method: 'POST',
+      headers: whoisleuthRequestHeaders({
+        'Content-Type': 'application/json',
+        'X-WHOISleuth-Timestamp': timestamp,
+        ...(configuration.secret ? { 'X-WHOISleuth-Signature': monitorAlertSignature(configuration.secret, timestamp, body) } : {}),
+      }),
+      body,
+      signal,
+    }, 0);
+    await response.body?.cancel().catch(() => {});
+    return response.ok ? 'delivered' : 'rejected';
+  } catch {
+    return 'failed';
+  } finally {
+    clearTimeout(timer);
+  }
+}

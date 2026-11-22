@@ -291,6 +291,19 @@ The Blob SDK can retain internal retry timers after cancellation, but the
 invocation-bound transport prevents those retries from making further requests.
 The soft budget is not a guarantee of process termination at exactly 24 seconds.
 
+An optional alert webhook is off by default. Set
+`WHOISLEUTH_MONITOR_WEBHOOK_URL` to an HTTPS destination without credentials or
+a fragment, and optionally `WHOISLEUTH_MONITOR_WEBHOOK_SECRET` (32–256
+characters). After a scheduled run records at least one change, the worker posts
+one `whoisleuth.monitor-alert` version 1 JSON document with the watchlist name,
+run status, change count, check time and a fixed limitation; it never includes
+domains or evidence. With a secret, `X-WHOISleuth-Signature` carries
+`sha256=` and the hex HMAC-SHA256 of `<X-WHOISleuth-Timestamp>.<body>`, so a
+receiver can verify the timestamped body. Delivery uses the address-checked
+fetch path with a five-second deadline, follows no redirect, ignores the
+response body and never retries; an alert failure does not change the run. An
+invalid value disables alerts only. Remove the URL and redeploy to stop alerts.
+
 Ordinary browser watchlists are not uploaded automatically. A signed-in analyst
 must deliberately schedule one through Monitor and can replace, restore, pause,
 resume, or delete a watchlist from the hosted compact logical state. That delete

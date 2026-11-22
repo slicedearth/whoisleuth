@@ -78,7 +78,12 @@ type ScheduledMonitorCompletionResult =
       status: 'complete' | 'partial';
       changes: number;
       prunedHistoryEvents: number;
+      watchlistName: string;
+      checkedAt: string;
     };
+
+/** Bounded run summary for an optional operator alert; it carries no domain or evidence. */
+export type ScheduledMonitorRunSummary = Readonly<{ watchlistName: string; status: 'complete' | 'partial'; changes: number; checkedAt: string }>;
 
 export interface ScheduledMonitorRepositoryContract {
   read: () => Promise<ScheduledMonitorState>;
@@ -105,6 +110,8 @@ export interface ScheduledMonitorDispatcherOptions {
   /** Explicit local configuration only. Hosted callers omit this and stay Fast. */
   watchlistModes?: ReadonlyMap<string, 'fast' | 'deep'>;
   staleRunMs?: number;
+  /** Called after a completed run records at least one change. Failures never affect the run. */
+  onRunCompleted?: (summary: ScheduledMonitorRunSummary) => Promise<unknown> | unknown;
 }
 
 function plainRecord(value: unknown): Record<string, unknown> | null {
@@ -250,6 +257,7 @@ export class ScheduledMonitorDispatcher {
   signal: AbortSignal | undefined;
   watchlistModes: ReadonlyMap<string, 'fast' | 'deep'>;
   staleRunMs: number;
+  onRunCompleted: ScheduledMonitorDispatcherOptions['onRunCompleted'];
 
   constructor({
     repository,
@@ -260,6 +268,7 @@ export class ScheduledMonitorDispatcher {
     signal,
     watchlistModes = new Map(),
     staleRunMs = SCHEDULED_MONITOR_STALE_RUN_MS,
+    onRunCompleted,
   }: ScheduledMonitorDispatcherOptions) {
     if (!repositoryContract(repository)) throw new Error('A scheduled monitoring repository is required.');
     if (typeof lookup !== 'function') throw new Error('A scheduled monitoring lookup function is required.');
@@ -277,6 +286,8 @@ export class ScheduledMonitorDispatcher {
     this.watchlistModes = new Map(watchlistModes);
     if (!Number.isSafeInteger(staleRunMs) || staleRunMs < SCHEDULED_MONITOR_STALE_RUN_MS || staleRunMs > LOCAL_MONITOR_STALE_RUN_MS) throw new TypeError('Monitoring stale-run lifetime is invalid.');
     this.staleRunMs = staleRunMs;
+    if (onRunCompleted !== undefined && typeof onRunCompleted !== 'function') throw new TypeError('The monitoring run-completion callback is invalid.');
+    this.onRunCompleted = onRunCompleted;
   }
 
   nowMs(): number {
@@ -489,6 +500,8 @@ export class ScheduledMonitorDispatcher {
           status,
           changes: appended.changes.length,
           prunedHistoryEvents: boundedState.pruned,
+          watchlistName: watchlist.name,
+          checkedAt: completedAt,
         },
       };
     }, this.signal ? { signal: this.signal } : undefined);
@@ -496,6 +509,11 @@ export class ScheduledMonitorDispatcher {
     if (completion.result.status === 'continue') {
       await this.publish(scheduledMonitorContinueDelivery(message.runId, completion.result.cursor));
     } else if (completion.result.status === 'complete' || completion.result.status === 'partial') {
+      const { status, changes, watchlistName, checkedAt } = completion.result;
+      if (changes > 0 && this.onRunCompleted) {
+        // The run is already committed; an alert failure is not a monitoring failure.
+        try { await this.onRunCompleted({ watchlistName, status, changes, checkedAt }); } catch { /* bounded, non-retrying */ }
+      }
       await this.publish(
         scheduledMonitorTickDelivery(),
         `scheduled-monitor-tick-after-${message.runId}`,
