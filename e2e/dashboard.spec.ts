@@ -290,6 +290,17 @@ async function seedArchiveWorkspace(page: import('@playwright/test').Page) {
   await openDashboardSecondaryWorkspaces(page);
 }
 
+test('Dashboard lists recent saved Bulk sessions beside recent Cases', async ({ page }) => {
+  await migrateLegacyBrowserData(page, { [BULK_SESSIONS_COLLECTION.legacyKey]: richSourceQualifiedBulkSessionStore() }, { clearStorage: true, destination: '/dashboard' });
+  const sessions = page.getByRole('region', { name: 'Saved Bulk sessions', exact: true });
+  const entry = sessions.getByRole('link', { name: /Retained Bulk workload/u });
+  await expect(entry).toBeVisible();
+  await expect(entry).toContainText(/of 2000 targets recorded/u);
+  await expect(entry).toHaveAttribute('href', '/bulk#bulk-sessions-title');
+  await expect(sessions.getByRole('link', { name: 'All sessions', exact: true })).toHaveAttribute('href', '/bulk#bulk-sessions-title');
+  await expectNoHorizontalOverflow(page);
+});
+
 test('a rich 2,000-row Bulk workspace remains readable after saving and plain or encrypted restore', async ({ page }, testInfo) => {
   test.slow();
   const store = richSourceQualifiedBulkSessionStore();
