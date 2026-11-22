@@ -29,6 +29,7 @@ const DATA_LABELS = {
   fixed_diagnostic_probe: 'Fixed diagnostic probe',
   operation_control_metadata: 'Operation-control metadata',
   admitted_resource_request: 'Explicitly admitted resource request',
+  monitor_alert_summary: 'Watchlist name, run status, change count and check time; no domains or evidence',
 } satisfies Record<CapabilityDefinition['disclosedData'][number], string>;
 
 const RECIPIENT_LABELS = {
@@ -44,6 +45,7 @@ const RECIPIENT_LABELS = {
   selected_mail_endpoint: 'Explicitly selected mail endpoint',
   configured_worker_store: 'Configured worker store',
   configured_control_provider: 'Configured control provider',
+  configured_alert_destination: 'Operator-configured alert destination',
 } satisfies Record<CapabilityDefinition['recipients'][number], string>;
 
 export function describeCollectionDisclosure(sourceId: string, options: {
