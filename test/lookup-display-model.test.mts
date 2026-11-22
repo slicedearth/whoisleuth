@@ -686,4 +686,22 @@ test('keeps registry comparison and source diagnostics separately attributed', (
     attempts: [{ outcome: 'timeout' }, { outcome: 'success' }],
   }), /attempts: timeout → success/u);
   assert.match(registry.rdapPartialDetail, /some RDAP data was omitted/u);
+  assert.equal(registry.registrarRdap.lagHint, null, 'a registrar-only date difference is not a registry-maintained field');
+});
+
+test('flags registrar copies that may lag the registry on registry-maintained fields', () => {
+  const counts = { equivalent: 0, conflict: 2, registry_only: 0, registrar_only: 0, registry_redacted: 0, registrar_redacted: 0,
+    registry_unavailable: 0, registrar_unavailable: 0, registry_incomplete: 0, registrar_incomplete: 0 };
+  const row = (label: string, registryDisplay: string, registrarDisplay: string) => ({ label, status: 'conflict', registryState: 'value',
+    registrarState: 'value', registryDisplay, registrarDisplay });
+  const registry = buildLookupRegistryDisplay({
+    result: { query: 'example.test', type: 'domain', fetchedAt: '2026-01-01T00:00:00.000Z', rdap: {}, whois: {}, availability: {}, diagnostics: {} },
+    rdapParsed: { objectClassName: 'domain' }, whoisParsed: { lifecycle: {} }, whoisContactsByRole: {}, populatedWhoisRoles: [],
+    comparison: { fields: [] },
+    registrarRdap: { status: 'success', endpoint: 'https://rdap.example.test' }, registrarRdapParsed: { domain: 'example.test' },
+    rdapDiagnostic: { status: 'success' }, whoisDiagnostic: { status: 'complete' },
+    registrarPublicationComparison: { fields: [row('DNSSEC', 'Signed', 'Unsigned'), row('Name servers', 'ns1.example.test', 'ns-old.example.test')], counts },
+  });
+  assert.match(registry.registrarRdap.lagHint ?? '', /differs from the registry on DNSSEC, Name servers/u);
+  assert.match(registry.registrarRdap.lagHint ?? '', /not evidence of an error/u);
 });

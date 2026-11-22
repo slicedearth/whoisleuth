@@ -36,6 +36,8 @@ function assessment(status: string, rdapStatus?: string, whoisStatus?: string): 
   )[status] || status;
 }
 
+const REGISTRY_MAINTAINED_FIELDS = new Set(['DNSSEC', 'Name servers', 'Statuses', 'Expires']);
+
 function publicationAssessment(status: string): string {
   return (
     {
@@ -236,6 +238,13 @@ export function buildLookupRegistryDisplay(input: {
               ? 'warn'
               : '',
   }));
+  // Registries operate delegation, DNSSEC and lifecycle records; a registrar's copy can trail a recent change.
+  const registryMaintainedConflicts = publicationRows
+    .filter((row) => row.status === 'conflict' && REGISTRY_MAINTAINED_FIELDS.has(row.label))
+    .map((row) => row.label);
+  const registrarLagHint = registryMaintainedConflicts.length
+    ? `Registrar RDAP differs from the registry on ${registryMaintainedConflicts.join(', ')}. The registry maintains these records and a registrar's copy can lag after a change, so treat the registry value as current and recheck the registrar later. This difference alone is not evidence of an error or misconfiguration.`
+    : null;
   const comparisonMetrics = [...comparisonRows, ...publicationRows].reduce(
     (counts, row) => {
       if (row.status === 'equivalent') counts.equivalent += 1;
@@ -379,6 +388,7 @@ export function buildLookupRegistryDisplay(input: {
         registrarPublicationComparison.counts.registrar_incomplete
       } unavailable/incomplete · ${registrarPublicationComparison.counts.equivalent} equivalent`,
       comparisonRows: publicationRows,
+      lagHint: registrarLagHint,
     },
     diagnosticLabel,
     diagnosticDetail,
