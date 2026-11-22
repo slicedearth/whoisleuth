@@ -58,7 +58,7 @@
   .bulk-risk>small{color:var(--muted);font-size:var(--text-2xs);line-height:1.35;overflow-wrap:anywhere}
   .risk-detail{min-width:0}
   .risk-detail:not([open]) .risk-detail-body{display:none}
-  .risk-detail>summary{width:max-content;max-width:100%;color:var(--accent);font:650 var(--text-2xs) var(--mono);cursor:pointer}
+  .risk-detail>summary{width:max-content;max-width:100%;color:var(--accent);font:650 var(--text-2xs) var(--font-heading);cursor:pointer}
   .risk-detail>summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
   .risk-detail-body{display:grid;min-width:min(420px,70vw);max-width:560px;gap:9px;margin-top:7px;padding:9px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);box-shadow:0 8px 24px rgb(var(--shadow-rgb) / .12)}
   .risk-detail-body p{margin:0;color:var(--muted);font-size:var(--text-2xs);line-height:1.45}

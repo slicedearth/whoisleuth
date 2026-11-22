@@ -26,7 +26,7 @@
 
 <style>
   .analyst-context { display: grid; gap: 8px; min-width: 0; margin-top: 12px; padding: 13px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel-raised); }
-  h3 { margin: 0; font: 700 var(--text-sm) var(--mono); }
+  h3 { margin: 0; font: 700 var(--text-sm) var(--font-heading); }
   ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
   li { display: grid; gap: 2px; min-width: 0; }
   small, p { color: var(--muted); font-size: var(--text-xs); line-height: 1.5; overflow-wrap: anywhere; }

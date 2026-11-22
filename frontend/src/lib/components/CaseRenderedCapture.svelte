@@ -271,7 +271,7 @@
 
 <style>
   .capture-workspace{border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}
-  summary{padding:11px 12px;cursor:pointer;font:700 var(--text-xs) var(--mono)}details[open]>summary{border-bottom:1px solid var(--border)}
+  summary{padding:11px 12px;cursor:pointer;font:700 var(--text-xs) var(--font-heading)}details[open]>summary{border-bottom:1px solid var(--border)}
   .capture-body{display:grid;gap:10px;padding:12px}.capture-body>p{max-width:880px;margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.55}.manifest-path code{overflow-wrap:anywhere;color:var(--accent)}
   .capture-body a{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
   .retain-files{display:flex;align-items:center;gap:9px;min-height:44px;font-size:var(--text-xs)}.retain-files input{flex:none;width:18px;height:18px}

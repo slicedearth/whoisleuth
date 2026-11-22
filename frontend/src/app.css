@@ -150,6 +150,8 @@
   font-family: var(--font-sans);
   --mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
   --font-sans: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  /* Section headings and disclosure titles: monospace on public pages, Inter in the console unless terminal-style headers are chosen. */
+  --font-heading: var(--mono);
 
   /* Type scale. --text-2xs is reserved for uppercase micro-labels that carry
      letter-spacing; running text and data values use --text-xs and up. */
@@ -519,8 +521,9 @@ input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { box-sh
 /* A disabled .primary must not just be dimmed: the generic button:disabled
    opacity fades this button's dark text on its bright gradient toward the dark
    page background, leaving the label muddy and hard to read. Give it an
-   explicit muted-panel treatment instead - clearly inactive, still legible. */
-.primary:disabled { opacity: 1; background: var(--panel-raised); border-color: var(--quiet-control-border); color: var(--muted); cursor: not-allowed; }
+   explicit muted-panel treatment instead - clearly inactive, still legible.
+   A faint accent border keeps it identifiable as the view's main action. */
+.primary:disabled { opacity: 1; background: var(--panel-raised); border-color: rgb(var(--accent-rgb) / .34); color: var(--muted); cursor: not-allowed; }
 button.danger, a.danger, .btn.danger {
   color: var(--danger);
   border-color: rgb(var(--danger-rgb) / var(--semantic-border-alpha));
@@ -659,10 +662,10 @@ a.card:hover, a.card:focus-visible { border-color: rgb(var(--accent-rgb) / .65);
 summary::marker { color: var(--interface-accent); }
 .disclosure-heading { display: inline-flex; width: calc(100% - 1.5em); min-width: 0; align-items: baseline; justify-content: space-between; gap: 12px; vertical-align: top; }
 .disclosure-heading > * { min-width: 0; overflow-wrap: anywhere; }
-details.card > summary { padding: 15px var(--card-pad); cursor: pointer; font: 700 var(--text-sm) var(--mono); }
+details.card > summary { padding: 15px var(--card-pad); cursor: pointer; font: 700 var(--text-sm) var(--font-heading); }
 details.card > summary:hover { color: var(--accent); }
 .compact-disclosure { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); }
-.compact-disclosure > summary { display: list-item; min-height: 44px; padding: 10px 12px; cursor: pointer; font: 700 var(--type-supporting-size) var(--mono); }
+.compact-disclosure > summary { display: list-item; min-height: 44px; padding: 10px 12px; cursor: pointer; font: 700 var(--type-supporting-size) var(--font-heading); }
 .compact-disclosure > summary:hover, .compact-disclosure > summary:focus-visible { color: var(--accent); }
 
 /* Evidence disclosures keep source state visible while deferring long detail. */
@@ -698,7 +701,7 @@ details.evidence-card > summary.evidence-summary { font: inherit; }
 
 /* Nested disclosure inside an evidence card. */
 .disclosure { margin-top: 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
-.disclosure > summary { padding: 10px 12px; cursor: pointer; font: 700 var(--text-xs) var(--mono); }
+.disclosure > summary { padding: 10px 12px; cursor: pointer; font: 700 var(--text-xs) var(--font-heading); }
 .disclosure > summary:hover { color: var(--accent); }
 .disclosure[open] > summary { border-bottom: 1px solid var(--border); }
 .disclosure > :not(summary) { margin: 10px 12px; }
@@ -783,7 +786,9 @@ details.evidence-card > summary.evidence-summary { font: inherit; }
 .shell .card { background: var(--panel); box-shadow: var(--elevation-console); }
 .shell a.card:hover, .shell a.card:focus-visible { transform: none; }
 .shell .heading::after { display: none; }
-.shell .heading h1 { font-family: var(--font-sans); letter-spacing: -.025em; }
+.shell { --font-heading: var(--font-sans); }
+:root[data-console-style='terminal'] .shell { --font-heading: var(--mono); }
+.shell .heading h1 { font-family: var(--font-heading); letter-spacing: -.025em; }
 .shell .local-nav-shell { top: calc(var(--console-toolbar-height) + 8px); }
 .shell .result-section { --local-nav-anchor-offset: calc(var(--console-toolbar-height) + 76px); }
 .shell > aside {

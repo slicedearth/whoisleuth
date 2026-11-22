@@ -154,7 +154,7 @@
   .row-list li .finding-strength{width:max-content;padding:2px 6px;border:1px solid color-mix(in srgb,var(--violet) 38%,var(--border));border-radius:999px;color:var(--violet);font:650 var(--text-2xs) var(--mono);text-transform:capitalize}
   .row-list li .finding-strength[data-strength='strong']{border-color:color-mix(in srgb,var(--source-network-stroke) 42%,var(--border));color:var(--source-network-text)}
   details{margin-top:12px;border-top:1px solid var(--border)}
-  summary{padding:11px 0;color:var(--text);font:680 var(--text-xs) var(--mono);cursor:pointer}
+  summary{padding:11px 0;color:var(--text);font:680 var(--text-xs) var(--font-heading);cursor:pointer}
   summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
   .baselines{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
   .baselines p{display:grid;gap:2px;margin:0;padding:8px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}

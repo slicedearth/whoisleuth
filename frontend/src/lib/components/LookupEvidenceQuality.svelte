@@ -289,7 +289,7 @@
   .outcome-records>li>div>span{margin-left:auto;text-align:right}
   .outcome-records span,.outcome-records small{color:var(--muted);font-size:var(--text-2xs)}
   .outcome-records small{display:block;margin-top:3px}
-  summary{padding:12px 0;color:var(--text);font:680 var(--text-xs) var(--mono);cursor:pointer}
+  summary{padding:12px 0;color:var(--text);font:680 var(--text-xs) var(--font-heading);cursor:pointer}
   summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
   .matrix{display:grid;gap:12px}
   .matrix-head,.quality-row{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(0,1fr) minmax(0,.65fr) minmax(0,1fr);gap:14px;align-items:start}

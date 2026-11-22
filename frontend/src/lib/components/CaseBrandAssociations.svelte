@@ -114,7 +114,7 @@
   .association-heading{display:flex;justify-content:space-between;gap:16px}
   .association-heading>div{min-width:0}
   .association-heading h3,.association-heading p{margin:0}
-  .association-heading h3{font:700 var(--text-sm) var(--mono)}
+  .association-heading h3{font:700 var(--text-sm) var(--font-heading)}
   .association-heading p,.empty,.notice{margin-top:5px;color:var(--muted);font-size:var(--text-xs);line-height:1.45}
   .association-heading>span{color:var(--accent2);font:700 var(--text-xs) var(--mono);white-space:nowrap}
   ul{display:grid;gap:7px;margin:0;padding:0;list-style:none}

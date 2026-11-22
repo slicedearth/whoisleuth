@@ -30,7 +30,7 @@
 
 <style>
   .linked-evidence{min-width:0;margin-top:8px}
-  summary{padding:8px 0;font:650 var(--text-xs) var(--mono);cursor:pointer;overflow-wrap:anywhere}
+  summary{padding:8px 0;font:650 var(--text-xs) var(--font-heading);cursor:pointer;overflow-wrap:anywhere}
   ul{display:grid;gap:12px;list-style:none;margin:8px 0;padding:0}
   li{min-width:0;border-left:2px solid var(--border);padding-left:12px;overflow-wrap:anywhere}
   p{margin:0;font-size:var(--text-sm);color:var(--muted)}

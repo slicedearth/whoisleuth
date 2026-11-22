@@ -245,7 +245,7 @@
   .claims .missing{color:var(--text)}
   .claims b{font-weight:700}
   details{margin-top:12px;border-top:1px solid var(--border)}
-  summary{padding:12px 0;color:var(--text);font:680 var(--text-xs) var(--mono);cursor:pointer}
+  summary{padding:12px 0;color:var(--text);font:680 var(--text-xs) var(--font-heading);cursor:pointer}
   summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
   .diagnostics{margin-top:0}
   .diagnostics span{color:var(--muted);font:var(--text-2xs) var(--mono)}

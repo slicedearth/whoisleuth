@@ -221,7 +221,7 @@
   .delegation-finding small{display:block;margin-top:5px}
   .delegation-finding b{display:block;margin-top:7px;color:var(--muted);font-size:var(--text-2xs);font-weight:500;line-height:1.5}
   .authority-detail{margin-top:8px;border:1px solid var(--border);border-radius:var(--radius-sm)}
-  .authority-detail>summary{padding:9px 11px;cursor:pointer;font:600 var(--text-xs) var(--mono)}
+  .authority-detail>summary{padding:9px 11px;cursor:pointer;font:600 var(--text-xs) var(--font-heading)}
   .authority-detail>div{display:grid;gap:7px;padding:0 8px 8px}
   .authority-detail p{margin:5px 0 0;overflow-wrap:anywhere}
   .record-matrix ul{display:grid;gap:5px;margin:8px 0 0;padding:0;list-style:none}

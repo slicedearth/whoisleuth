@@ -114,7 +114,7 @@
   .review-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:18px}
   .review-heading>div{min-width:0}
   .review-heading h2,.review-heading p{margin:0;overflow-wrap:anywhere}
-  .review-heading h2{margin-top:3px;font:700 var(--text-lg) var(--mono)}
+  .review-heading h2{margin-top:3px;font:700 var(--text-lg) var(--font-heading)}
   .review-heading>div>p:last-child{margin-top:7px;color:var(--muted);font-size:var(--text-sm);line-height:1.5}
   .review-heading>strong{max-width:45%;color:var(--muted);font:700 var(--text-xs) var(--mono);overflow-wrap:anywhere;text-align:right}
   .review-heading>strong.numeric{color:var(--accent2);font-size:2rem;font-weight:750}
@@ -129,14 +129,14 @@
   .review-items li.high{border-left-color:var(--amber)}
   .review-items li.urgent{border-left-color:var(--danger)}
   .review-items h3,.review-items p,.review-items small{margin:0}
-  .review-items h3{margin:7px 0 3px;font:700 var(--text-sm) var(--mono);overflow-wrap:anywhere}
+  .review-items h3{margin:7px 0 3px;font:700 var(--text-sm) var(--font-heading);overflow-wrap:anywhere}
   .review-items p,.review-items small{color:var(--muted);font-size:var(--text-xs);line-height:1.45;overflow-wrap:anywhere}
   .review-items small{display:block;margin-top:5px;font-size:var(--text-2xs)}
   .meta{display:flex;flex-wrap:wrap;gap:6px;text-transform:uppercase}
   .meta span{min-width:0;padding:2px 6px;border:1px solid var(--border);border-radius:99px;font:650 var(--text-2xs) var(--mono);overflow-wrap:anywhere}
   .actions{display:grid;gap:6px;min-width:150px;max-width:100%;text-align:center}
   .unresolved{margin-top:18px;padding-top:16px;border-top:1px solid var(--border)}
-  .unresolved h3{margin:0;font:700 var(--text-sm) var(--mono)}
+  .unresolved h3{margin:0;font:700 var(--text-sm) var(--font-heading)}
   .unresolved ul{display:grid;gap:7px;margin:10px 0 0;padding:0;list-style:none}
   .unresolved li{display:grid;min-width:0;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:center;gap:10px;padding:9px 11px;border-radius:var(--radius-sm);background:var(--panel-raised);font-size:var(--text-xs)}
   .unresolved li>*{min-width:0;overflow-wrap:anywhere}

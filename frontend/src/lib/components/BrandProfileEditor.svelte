@@ -105,7 +105,7 @@
   .profile-identity{display:grid;gap:12px;max-width:70ch;margin:18px 0}
   .profile-identity textarea{min-height:82px}
   .profile-options{margin:0;border-top:1px solid var(--border)}
-  .profile-options>summary{padding:12px 0;cursor:pointer;font:650 var(--text-sm) var(--mono)}
+  .profile-options>summary{padding:12px 0;cursor:pointer;font:650 var(--text-sm) var(--font-heading)}
   .form footer{margin-top:18px}
   .draft-status{color:var(--muted);font-size:var(--text-sm);line-height:1.5}
   .form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:18px 0}

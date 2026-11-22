@@ -160,7 +160,7 @@
 
 <style>
   .workspace-manager { min-width: 0; overflow-wrap: anywhere; }
-  .workspace-manager h2 { font: 700 var(--text-lg) var(--mono); margin: 0 0 12px; }
+  .workspace-manager h2 { font: 700 var(--text-lg) var(--font-heading); margin: 0 0 12px; }
   .workspace-manager p { font-size: var(--text-xs); line-height: 1.55; color: var(--muted); }
   .workspace-manager label { display: grid; gap: 5px; font-size: var(--text-xs); min-width: 0; }
   .workspace-manager input { min-width: 0; width: 100%; }

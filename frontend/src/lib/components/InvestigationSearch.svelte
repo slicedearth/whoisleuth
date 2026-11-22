@@ -248,7 +248,7 @@
   .compact{margin:0;padding:16px;border:0;border-radius:0;background:transparent}.compact .search-intro{display:none}.compact .result-list{grid-template-columns:1fr}.compact .result-card{padding:12px 0;border:0;border-bottom:1px solid var(--border);border-radius:0;background:transparent}.compact .search-note{margin-bottom:14px}.compact label{margin-top:0}
   .investigation-search{margin-top:28px;padding:21px;min-width:0}
   .search-intro{display:flex;align-items:flex-start;justify-content:space-between;gap:20px}
-  .search-intro h2{margin:4px 0 7px;font:700 var(--text-lg) var(--mono)}
+  .search-intro h2{margin:4px 0 7px;font:700 var(--text-lg) var(--font-heading)}
   .search-intro p:not(.eyebrow){max-width:760px;margin:0;color:var(--muted);font-size:var(--text-sm);line-height:1.55}
   .index-count{flex:none;border:1px solid var(--border);border-radius:999px;padding:5px 9px;color:var(--muted);font:700 var(--text-2xs) var(--mono)}
   label{display:block;margin:18px 0 6px;font:700 var(--text-xs) var(--mono)}
@@ -259,7 +259,7 @@
   .source-warning,.index-limitations,.limitations{margin-top:12px;color:var(--muted);font-size:var(--text-xs)}
   .search-details{margin-top:14px;color:var(--muted);font-size:var(--text-xs)}
   .history-disclosure{margin-top:14px}
-  summary{cursor:pointer;font:700 var(--text-xs) var(--mono)}
+  summary{cursor:pointer;font:700 var(--text-xs) var(--font-heading)}
   .source-warning ul,.index-limitations ul,.limitations ul{margin:8px 0 0;padding-left:20px;line-height:1.5}
   .result-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:14px 0 0;padding:0;list-style:none}
   .recent-work{margin-top:18px;padding-top:15px;border-top:1px solid var(--border)}
@@ -267,7 +267,7 @@
   .result-card{min-width:0;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel-raised);padding:15px}
   .result-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
   .type-badge{color:var(--accent2);font:700 var(--text-2xs) var(--mono);letter-spacing:.05em;text-transform:uppercase}
-  h3{margin:4px 0 0;overflow-wrap:anywhere;font:700 var(--text-md) var(--mono)}
+  h3{margin:4px 0 0;overflow-wrap:anywhere;font:700 var(--text-md) var(--font-heading)}
   .evidence-state{flex:none;border:1px solid var(--border-strong);border-radius:999px;padding:3px 7px;color:var(--text);font:700 var(--text-2xs) var(--mono)}
   .evidence-state.partial{border-color:var(--amber);border-style:dashed;color:var(--amber)}
   dl{display:grid;gap:6px;margin:13px 0 0}

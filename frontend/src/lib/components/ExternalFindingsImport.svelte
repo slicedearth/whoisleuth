@@ -323,7 +323,7 @@
 
 <style>
   .external-import{margin-top:10px;padding:0}
-  summary{padding:12px 14px;cursor:pointer;font:700 var(--text-xs) var(--mono)}
+  summary{padding:12px 14px;cursor:pointer;font:700 var(--text-xs) var(--font-heading)}
   summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
   details[open]>summary{border-bottom:1px solid var(--border)}
   .import-body{display:grid;gap:10px;padding:13px}

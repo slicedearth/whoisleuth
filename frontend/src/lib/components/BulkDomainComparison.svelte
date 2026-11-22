@@ -91,7 +91,7 @@
 <style>
   .comparison{margin-top:16px;padding:var(--card-pad)}
   header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
-  h2,p{margin:0}h2{margin-top:4px;font:700 var(--text-lg) var(--mono)}
+  h2,p{margin:0}h2{margin-top:4px;font:700 var(--text-lg) var(--font-heading)}
   header p:not(.eyebrow){max-width:760px;margin-top:7px;color:var(--muted);font-size:var(--text-sm);line-height:1.5}
   header .freshness{font-size:var(--text-2xs);font-family:var(--mono)}
   .freshness strong{color:var(--text);text-transform:capitalize}.freshness[data-state="stale"] strong{color:var(--amber)}

@@ -272,7 +272,7 @@
   .coverage-state.state-unknown strong{color:var(--muted)}
   .material-limitations{display:grid;gap:4px;margin:9px 0 0;padding-left:18px;color:var(--muted);font-size:var(--text-2xs);line-height:1.45}
   .score-detail{min-width:0;margin-top:11px;border-top:1px solid var(--border)}
-  .score-detail>summary{padding:11px 1px 0;color:var(--accent);font:700 var(--text-xs) var(--mono);cursor:pointer}
+  .score-detail>summary{padding:11px 1px 0;color:var(--accent);font:700 var(--text-xs) var(--font-heading);cursor:pointer}
   .score-detail>summary small{color:var(--muted);font:400 var(--text-2xs) var(--font-sans);text-align:right}
   .score-detail>summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
   .score-detail-body{min-width:0;padding-top:10px}

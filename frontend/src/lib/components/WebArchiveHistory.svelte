@@ -83,7 +83,7 @@
 
 <style>
   .web-archive-history { min-width: 0; margin-top: 12px; padding: 0; overflow: clip; }
-  summary { cursor: pointer; padding: 13px var(--card-pad); font: 700 var(--text-sm) var(--mono); }
+  summary { cursor: pointer; padding: 13px var(--card-pad); font: 700 var(--text-sm) var(--font-heading); }
   .archive-body { display: grid; gap: 12px; padding: 0 var(--card-pad) var(--card-pad); border-top: 1px solid var(--border); padding-top: 12px; }
   p { margin: 0; font-size: var(--text-sm); line-height: 1.55; overflow-wrap: anywhere; }
   .note { color: var(--muted); font-size: var(--text-xs); }

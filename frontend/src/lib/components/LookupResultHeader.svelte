@@ -81,7 +81,7 @@
 
 <style>
   .result-head{display:flex;align-items:end;justify-content:space-between;gap:12px 20px;margin:30px 0 0}
-  .result-head h2{margin:0;font:700 clamp(1.5rem,3.4vw,2rem) var(--mono);letter-spacing:-.03em;overflow-wrap:anywhere}
+  .result-head h2{margin:0;font:700 clamp(1.5rem,3.4vw,2rem) var(--font-heading);letter-spacing:-.03em;overflow-wrap:anywhere}
   .result-head p{margin:6px 0 0;color:var(--muted);font-size:var(--text-xs)}
   .result-head>div:first-child{min-width:0;flex:1}
   .result-context{display:flex;flex-wrap:wrap;gap:4px 14px;line-height:1.5}

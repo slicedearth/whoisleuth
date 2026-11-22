@@ -761,7 +761,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   .case-workspace { min-width: 0; --control-h: 44px; }
   .refresh-status { margin: 10px 2px; color: var(--muted); font-size: var(--text-xs); }
   .advanced-case-tools { margin: 16px 0; padding-block: 12px; border-block: 1px solid var(--border); }
-  .advanced-case-tools summary { cursor: pointer; font: 650 var(--text-sm) var(--mono); }
+  .advanced-case-tools summary { cursor: pointer; font: 650 var(--text-sm) var(--font-heading); }
   .advanced-case-tools > button { margin-top: 12px; }
   .draft-inventory-disclosure{margin-block:12px;min-width:0}.draft-inventory-disclosure>summary{cursor:pointer;min-height:44px;display:list-item;align-content:center;font-weight:650}
   .message { color: var(--accent); font-size: var(--text-sm); overflow-wrap: anywhere; }

@@ -43,7 +43,7 @@
 
 <style>
   .mimicry-review{min-width:0;padding:0}
-  .mimicry-review>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;cursor:pointer;font:700 var(--text-xs) var(--mono)}
+  .mimicry-review>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;cursor:pointer;font:700 var(--text-xs) var(--font-heading)}
   .mimicry-review>summary:focus-visible,.limits>summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
   .mimicry-review>summary span:last-child{color:var(--muted);font-size:var(--text-2xs);text-align:right}
   .mimicry-review>summary span.attention{color:var(--amber)}
@@ -60,7 +60,7 @@
   article p{margin:6px 0 0;color:var(--muted);font-size:var(--text-2xs);line-height:1.45;overflow-wrap:anywhere}
   article .shared-values{color:var(--text)}
   article small{display:block;margin-top:7px;color:var(--muted);font:var(--text-2xs) var(--mono)}
-  .limits>summary{color:var(--muted);font:650 var(--text-2xs) var(--mono);cursor:pointer}
+  .limits>summary{color:var(--muted);font:650 var(--text-2xs) var(--font-heading);cursor:pointer}
   .limits ul{margin:8px 0 0;padding-left:20px;color:var(--muted);font-size:var(--text-xs);line-height:1.55}
   @media(max-width:760px){
     .mimicry-review>summary{align-items:flex-start}

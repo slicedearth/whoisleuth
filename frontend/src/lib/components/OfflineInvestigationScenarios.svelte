@@ -112,7 +112,7 @@
   header{display:flex;justify-content:space-between;gap:20px;align-items:start}
   header>div{max-width:720px}
   h3,h4,.eyebrow{margin:0}
-  header h3{margin-top:4px;font:700 clamp(1.2rem,2.4vw,1.65rem) var(--mono)}
+  header h3{margin-top:4px;font:700 clamp(1.2rem,2.4vw,1.65rem) var(--font-heading)}
   header p:not(.eyebrow),.step-heading p,.completion p{margin:7px 0 0;color:var(--muted);font-size:var(--text-sm);line-height:1.6}
   header label{display:grid;min-width:min(280px,100%);gap:5px;color:var(--muted);font:700 var(--text-2xs) var(--mono)}
   .scenario-context{display:grid;grid-template-columns:.7fr .8fr 1.5fr;gap:1px;background:var(--border)}

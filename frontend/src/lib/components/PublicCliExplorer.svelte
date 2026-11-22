@@ -468,7 +468,7 @@
   .command-detail-navigation { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; margin-bottom: 22px; }
   .command-detail-navigation a { display: inline-flex; align-items: center; min-height: 40px; padding-block: 6px; color: var(--accent); font: 650 var(--text-xs) var(--mono); }
   .command-detail-heading>p { margin: 0; color: var(--muted); font: 650 var(--text-2xs) var(--mono); }
-  .command-detail-heading h2 { margin: 8px 0 10px; font: 750 clamp(1.55rem,4vw,2.25rem) var(--mono); letter-spacing: -.04em; overflow-wrap: anywhere; }
+  .command-detail-heading h2 { margin: 8px 0 10px; font: 750 clamp(1.55rem,4vw,2.25rem) var(--font-heading); letter-spacing: -.04em; overflow-wrap: anywhere; }
   .command-detail-heading h2 code { color: var(--accent); }
   .command-detail-heading .command-purpose { max-width: 75ch; color: var(--text); font: 400 var(--text-sm)/1.6 var(--font-sans); }
   .command-contents{display:flex;flex-wrap:wrap;gap:4px 20px;margin-top:20px}
@@ -518,7 +518,7 @@
   .related-commands a code { color: var(--accent); font-size: var(--text-xs); }
   .related-commands a span { color: var(--muted); font-size: var(--text-xs); line-height: 1.5; }
   .contract-details { margin-top: 12px; border: 0; border-block: 1px solid var(--border); border-radius: 0; background: transparent; }
-  .contract-details summary { min-height: 48px; padding: 12px 4px; font: 700 var(--text-xs) var(--mono); }
+  .contract-details summary { min-height: 48px; padding: 12px 4px; font: 700 var(--text-xs) var(--font-heading); }
   .contract-details summary:hover { background: var(--control-hover); }
   .boundary p { margin: 0; padding: 0 4px 20px; color: var(--muted); font-size: var(--text-sm); line-height: 1.65; }
   .contract-details dl { margin: 0; padding: 0 4px; }

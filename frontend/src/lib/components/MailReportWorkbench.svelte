@@ -187,7 +187,7 @@
 <style>
   .mail-workbench{margin-top:16px;padding:var(--card-pad)}
   header{display:flex;align-items:flex-start;justify-content:space-between;gap:18px}
-  h2{margin:4px 0 0;font:700 var(--text-lg) var(--mono)}
+  h2{margin:4px 0 0;font:700 var(--text-lg) var(--font-heading)}
   header p:not(.eyebrow),.privacy-note,.empty,.limitations{color:var(--muted);font-size:var(--text-sm);line-height:1.55}
   header p:not(.eyebrow){max-width:760px;margin:7px 0 0}
   .actions{display:flex;flex:none;flex-wrap:wrap;justify-content:flex-end;gap:8px}

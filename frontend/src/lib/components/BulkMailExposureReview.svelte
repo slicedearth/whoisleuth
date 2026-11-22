@@ -99,7 +99,7 @@
 <style>
   .mail-review{margin-top:16px;padding:var(--card-pad)}
   header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
-  h2,p{margin:0}h2{margin-top:4px;font:700 var(--text-lg) var(--mono)}
+  h2,p{margin:0}h2{margin-top:4px;font:700 var(--text-lg) var(--font-heading)}
   header p:not(.eyebrow){max-width:760px;margin-top:7px;color:var(--muted);font-size:var(--text-sm);line-height:1.5}
   .baseline{display:flex;flex-wrap:wrap;gap:7px 12px;margin-top:14px;padding:10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}
   .baseline strong{color:var(--accent);font:700 var(--text-xs) var(--mono)}

@@ -630,7 +630,7 @@
   .standing-actions span,.standing-actions p{color:var(--muted);font-size:var(--text-2xs);line-height:1.5;overflow-wrap:anywhere}
   .standing-actions p{grid-column:1/-1;margin:2px 0 0}.standing-actions p b{color:var(--text)}
   .standing-follow-up,.standing-scope{margin-top:12px;border:1px solid var(--border);border-radius:var(--radius-sm)}
-  .standing-follow-up>summary,.standing-scope>summary{padding:9px 10px;cursor:pointer;font:700 var(--text-xs) var(--mono)}
+  .standing-follow-up>summary,.standing-scope>summary{padding:9px 10px;cursor:pointer;font:700 var(--text-xs) var(--font-heading)}
   .standing-follow-up>summary:focus-visible,.standing-scope>summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
   .standing-follow-up ol{display:grid;gap:5px;margin:0;padding:0 28px 11px;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .standing-scope ul{display:grid;gap:5px;margin:0;padding:0 28px 11px;color:var(--muted);font-size:var(--text-xs);line-height:1.5}

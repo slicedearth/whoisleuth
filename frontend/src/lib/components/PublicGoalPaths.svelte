@@ -56,7 +56,7 @@
     background:rgb(var(--panel-rgb) / .72);
   }
   :global(:root[data-effects='minimal']) .goal-paths:not(.guide) article{background:var(--panel)}
-  h3{margin:0;font:700 clamp(1.05rem,2vw,1.28rem) var(--mono);letter-spacing:-.025em}
+  h3{margin:0;font:700 clamp(1.05rem,2vw,1.28rem) var(--font-heading);letter-spacing:-.025em}
   p{margin:9px 0 0;color:var(--muted);font-size:var(--text-sm);line-height:1.6}
   .requirements strong{color:var(--text);font-weight:650}
   ol{display:flex;align-items:center;flex-wrap:wrap;gap:6px 0;margin:22px 0 0;padding:0;list-style:none}

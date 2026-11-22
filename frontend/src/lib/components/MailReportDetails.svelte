@@ -91,7 +91,7 @@
 
 <style>
   details{min-width:0;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}
-  summary{padding:13px;cursor:pointer;overflow-wrap:anywhere;color:var(--text);font:650 var(--text-xs) var(--mono)}
+  summary{padding:13px;cursor:pointer;overflow-wrap:anywhere;color:var(--text);font:650 var(--text-xs) var(--font-heading)}
   summary>span{display:block;margin:4px 0 0 1rem;color:var(--muted);font-size:var(--text-2xs)}
   .body{padding:0 13px 13px;min-width:0}
   .report-meta{display:grid;gap:5px;padding-bottom:12px;color:var(--muted);font-size:var(--text-2xs);overflow-wrap:anywhere}

@@ -332,7 +332,7 @@
   .next-action small{color:var(--text)}
   .action-counts{margin:0 0 7px;color:var(--muted);font-size:var(--text-2xs);line-height:1.45}.action-counts span{display:block}.action-counts strong{color:var(--text)}
   .action-evidence{margin-top:6px}
-  .action-evidence summary,.further-reviews>summary{display:list-item;min-height:44px;align-content:center;width:fit-content;max-width:100%;color:var(--accent);font:600 var(--text-xs) var(--mono);cursor:pointer;overflow-wrap:anywhere}
+  .action-evidence summary,.further-reviews>summary{display:list-item;min-height:44px;align-content:center;width:fit-content;max-width:100%;color:var(--accent);font:600 var(--text-xs) var(--font-heading);cursor:pointer;overflow-wrap:anywhere}
   .further-reviews{border-top:1px solid var(--border)}
   .action-facts,.source-time,.contextual-note{display:block;margin:6px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5;overflow-wrap:anywhere}
   .technical-references{display:grid;gap:4px;margin:6px 0 0;padding-left:18px;color:var(--muted);font-size:var(--text-xs);overflow-wrap:anywhere}

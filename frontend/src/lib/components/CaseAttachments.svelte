@@ -184,7 +184,7 @@
 
 <style>
   .case-files{min-width:0;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}
-  summary{padding:12px;cursor:pointer;font:700 var(--text-xs) var(--mono)}summary span{margin-left:8px;color:var(--muted)}
+  summary{padding:12px;cursor:pointer;font:700 var(--text-xs) var(--font-heading)}summary span{margin-left:8px;color:var(--muted)}
   details[open]>summary{border-bottom:1px solid var(--border)}.files-body{display:grid;gap:12px;padding:14px;min-width:0}
   p{margin:0;color:var(--muted);font:400 var(--text-xs)/1.55 var(--font-sans);overflow-wrap:anywhere}h4{margin:0;font:650 var(--text-sm)/1.4 var(--font-sans);overflow-wrap:anywhere}
   .file-select{justify-self:start}.file-select input{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}.file-select:focus-within{outline:2px solid var(--focus);outline-offset:3px}

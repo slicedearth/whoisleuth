@@ -122,7 +122,7 @@
   .composition-note{margin:8px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .coverage-tables{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
   .coverage-tables>div{min-width:0}
-  .coverage-tables h3{font:700 var(--text-sm) var(--mono)}
+  .coverage-tables h3{font:700 var(--text-sm) var(--font-heading)}
   .coverage-chart{max-width:100%;margin:8px 0 11px;overflow-x:auto;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}
   .coverage-chart:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
   .coverage-chart svg{min-width:560px}
@@ -134,7 +134,7 @@
   .coverage-chart .state-available{fill:color-mix(in srgb,var(--visual-dns-stroke) 20%,var(--panel));stroke:var(--visual-dns-stroke)}
   .coverage-chart .state-unknown{fill:var(--panel);stroke:var(--source-role-stroke);stroke-dasharray:3 2}
   .coverage-plan{margin-top:14px;padding:12px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel-raised)}
-  .coverage-plan>summary{cursor:pointer;font:700 var(--text-sm) var(--mono)}
+  .coverage-plan>summary{cursor:pointer;font:700 var(--text-sm) var(--font-heading)}
   .coverage-plan>p{color:var(--muted);font-size:var(--text-xs)}
   .plan-list{display:grid;gap:7px;margin-top:10px}
   .plan-list article{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:9px;align-items:start;padding:9px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}

@@ -181,7 +181,7 @@
   .family-selection p{margin:8px 0 0;color:var(--amber);font-size:var(--text-xs)}
   .family-selection .advanced-family-note{color:var(--muted)}
   .custom-dictionary{margin-top:12px;padding:11px 12px;border:1px solid var(--border);border-radius:var(--radius-md);background:rgb(var(--bg-rgb) / .35)}
-  .custom-dictionary summary{color:var(--text);cursor:pointer;font:700 var(--text-xs) var(--mono)}
+  .custom-dictionary summary{color:var(--text);cursor:pointer;font:700 var(--text-xs) var(--font-heading)}
   .custom-dictionary>p,.dictionary-file span{color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .custom-dictionary textarea{min-height:96px}
   .dictionary-file{display:flex;align-items:center;gap:10px;margin-top:8px}

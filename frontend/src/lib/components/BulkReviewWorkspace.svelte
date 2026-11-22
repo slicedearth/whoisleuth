@@ -108,7 +108,7 @@
 
 <style>
   .review-views{display:grid;grid-template-columns:minmax(0,1fr) minmax(330px,.8fr);gap:22px;margin-top:16px;padding:var(--card-pad)}
-  h2,p{margin:0}h2{margin-top:4px;font:700 var(--text-lg) var(--mono)}
+  h2,p{margin:0}h2{margin-top:4px;font:700 var(--text-lg) var(--font-heading)}
   .review-views>div>p:last-child{margin-top:7px;color:var(--muted);font-size:var(--text-sm);line-height:1.5}
   .controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
   label{display:grid;gap:5px;font:650 var(--text-xs) var(--mono)}

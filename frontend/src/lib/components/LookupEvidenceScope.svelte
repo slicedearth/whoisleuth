@@ -28,7 +28,7 @@
 
 <style>
   details{margin-top:12px;border-top:1px solid var(--border)}
-  summary{padding:12px 0;color:var(--text);font:680 var(--text-xs) var(--mono);cursor:pointer}
+  summary{padding:12px 0;color:var(--text);font:680 var(--text-xs) var(--font-heading);cursor:pointer}
   summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
   .scope-sources{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px;align-items:start;margin:16px 0}
   .scope-sources section,.scope-context{min-width:0;overflow-wrap:anywhere}

@@ -424,6 +424,7 @@
   .console-context{display:flex;flex-wrap:wrap;align-items:center;gap:0 20px;min-width:0;margin-bottom:16px;padding-bottom:2px;border-bottom:1px solid var(--border);font:400 var(--text-xs)/1.5 var(--font-sans)}
   .context-bar{display:flex;flex:1 1 auto;align-items:center;gap:4px 20px;flex-wrap:wrap;min-width:0}
   .context-bar :global(.workspace-scope.compact){flex:0 1 auto}
+  .context-bar :global(.workspace-scope a),.context-homepage{display:inline-flex;align-items:center;min-height:24px}
   .context-task,.context-backend{display:flex;align-items:baseline;gap:8px;margin:0;font:inherit}
   .context-task>span{color:var(--muted)}
   .context-task>strong,.context-backend>strong{color:var(--text);font-weight:600}

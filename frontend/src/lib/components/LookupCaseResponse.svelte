@@ -858,7 +858,7 @@
     gap: 8px;
     padding: 9px 10px;
     cursor: pointer;
-    font: 650 var(--text-2xs) var(--mono);
+    font: 650 var(--text-2xs) var(--font-heading);
   }
   .conclusion-evidence summary span {
     color: var(--muted);
@@ -998,7 +998,7 @@
     line-height: 1.45;
   }
   .route-notes { margin-top: 8px; }
-  .route-notes > summary { cursor: pointer; color: var(--muted); font: 650 var(--text-2xs) var(--mono); }
+  .route-notes > summary { cursor: pointer; color: var(--muted); font: 650 var(--text-2xs) var(--font-heading); }
   .coverage {
     margin-top: 10px;
     border: 1px solid var(--border);
@@ -1008,7 +1008,7 @@
   .coverage summary {
     padding: 10px 12px;
     cursor: pointer;
-    font: 650 var(--text-xs) var(--mono);
+    font: 650 var(--text-xs) var(--font-heading);
   }
   .coverage > ul {
     display: grid;

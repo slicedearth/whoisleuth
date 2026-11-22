@@ -47,7 +47,7 @@
     gap: 10px;
     margin: 0 0 12px;
     color: var(--section-accent);
-    font: 700 var(--text-2xs) var(--mono);
+    font: 700 var(--text-2xs) var(--font-heading);
     letter-spacing: 0.09em;
     text-transform: uppercase;
   }

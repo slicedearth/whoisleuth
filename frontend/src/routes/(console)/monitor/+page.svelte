@@ -531,7 +531,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   .review-controls .btn{max-width:100%}
   .review-controls .btn[aria-disabled='true']{cursor:not-allowed;opacity:.45}
   .monitor-reports{margin-top:20px;border-top:1px solid var(--border)}
-  .monitor-reports>summary{padding:14px 0;cursor:pointer;font:650 var(--text-sm) var(--mono)}
+  .monitor-reports>summary{padding:14px 0;cursor:pointer;font:650 var(--text-sm) var(--font-heading)}
   :global(#watchlist-activity){margin-bottom:16px}
   .case-message{margin:12px 2px;color:var(--accent);font-size:var(--text-sm)}
   .refresh-status{margin:10px 2px;color:var(--muted);font-size:var(--text-xs)}

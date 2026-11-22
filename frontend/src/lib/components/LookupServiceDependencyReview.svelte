@@ -195,7 +195,7 @@
 
 <style>
   .dependency-review{min-width:0;padding:0}
-  .dependency-review>summary{padding:12px 14px;cursor:pointer;font:700 var(--text-xs) var(--mono)}
+  .dependency-review>summary{padding:12px 14px;cursor:pointer;font:700 var(--text-xs) var(--font-heading)}
   .dependency-review>summary:focus-visible,.limits>summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
   .review-status{color:var(--muted);font-size:var(--text-2xs);text-align:right}
   .review-status.attention{color:var(--amber)}
@@ -221,7 +221,7 @@
   article p.scope-state.scope-match{color:var(--source-network-text)}
   article small{display:block;margin-top:7px;color:var(--muted);font:var(--text-2xs) var(--mono)}
   .signature-context{margin-top:7px;padding-top:7px;border-top:1px solid var(--border)}
-  .signature-context>summary{cursor:pointer;color:var(--muted);font:650 var(--text-2xs) var(--mono)}
+  .signature-context>summary{cursor:pointer;color:var(--muted);font:650 var(--text-2xs) var(--font-heading)}
   .signature-context>summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
   .signature-context dl{display:grid;gap:5px;margin:7px 0 0}
   .signature-context dl div{display:grid;grid-template-columns:minmax(72px,.35fr) minmax(0,1fr);gap:7px}
@@ -231,7 +231,7 @@
   .next-steps{padding:11px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}
   .next-steps h5{margin:0;font:700 var(--text-xs) var(--mono)}
   .next-steps ol,.limits ul{margin:8px 0 0;padding-left:20px;color:var(--muted);font-size:var(--text-xs);line-height:1.55}
-  .limits>summary{color:var(--muted);font:650 var(--text-2xs) var(--mono);cursor:pointer}
+  .limits>summary{color:var(--muted);font:650 var(--text-2xs) var(--font-heading);cursor:pointer}
   @media(max-width:760px){
     .dependency-review>summary .disclosure-heading{align-items:flex-start}
     .review-status{max-width:48%}
