@@ -134,7 +134,8 @@ source revision.
 
 `frontend/static/social-preview.svg` is the canonical social-preview source.
 Run `node tools/brand-assets.mts --write` to render its 1280×640 PNG and derive
-the logo/favicon assets from their shared vector owner, then inspect the result.
+the logo, favicon and home-screen icon assets from their shared vector owner,
+then inspect the result at 16px in light and dark browser tabs.
 
 ## Optional external intelligence
 

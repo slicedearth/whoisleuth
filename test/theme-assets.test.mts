@@ -1,15 +1,33 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { brandMarkSvg, brandLogoSvg, BRAND_MARK_LENS, BRAND_MARK_LINKS, BRAND_MARK_NODES } from '../frontend/src/lib/brand-identity.ts';
+import {
+  brandFaviconSvg, brandLogoSvg, brandMarkSvg, brandTileSvg,
+  BRAND_FAVICON_PRIMARY, BRAND_FAVICON_SECONDARY, BRAND_MARK_PRIMARY, BRAND_MARK_SECONDARY,
+  BRAND_WORDMARK_PRIMARY, BRAND_WORDMARK_SECONDARY,
+} from '../frontend/src/lib/brand-identity.ts';
+
+const coordinates = (path: string) => [...path.matchAll(/-?\d+(?:\.\d+)?/g)].map(match => Number(match[0]));
 
 test('static identity variants derive from the shared interface vectors without embedded resources', async () => {
-  for (const [file, expected] of [['favicon.svg', brandMarkSvg()], ['logo.svg', brandLogoSvg()], ['logo-light.svg', brandLogoSvg(true)]] as const) {
+  for (const [file, expected, geometry] of [
+    ['favicon.svg', brandFaviconSvg(), [BRAND_FAVICON_PRIMARY, BRAND_FAVICON_SECONDARY]],
+    ['logo.svg', brandLogoSvg(), [BRAND_MARK_PRIMARY, BRAND_MARK_SECONDARY, BRAND_WORDMARK_PRIMARY, BRAND_WORDMARK_SECONDARY]],
+    ['logo-light.svg', brandLogoSvg(true), [BRAND_MARK_PRIMARY, BRAND_MARK_SECONDARY, BRAND_WORDMARK_PRIMARY, BRAND_WORDMARK_SECONDARY]],
+  ] as const) {
     const svg = await readFile(new URL(`../frontend/static/${file}`, import.meta.url), 'utf8');
     assert.equal(svg, expected);
-    for (const geometry of [BRAND_MARK_LENS, BRAND_MARK_LINKS, BRAND_MARK_NODES]) assert.ok(svg.includes(`d="${geometry}"`));
-    assert.doesNotMatch(svg, /<(?:image|script|foreignObject)\b|data:image|(?:xlink:)?href=|<!DOCTYPE|<!ENTITY/i);
+    for (const path of geometry) assert.ok(svg.includes(`d="${path}"`));
+    assert.doesNotMatch(svg, /<(?:image|script|foreignObject|style)\b|data:image|(?:xlink:)?href=|<!DOCTYPE|<!ENTITY|stroke/i);
   }
+  for (const svg of [brandMarkSvg(), brandMarkSvg(true), brandTileSvg(), brandTileSvg(0, 0.68)]) {
+    assert.ok(svg.includes(`d="${BRAND_MARK_PRIMARY}"`) && svg.includes(`d="${BRAND_MARK_SECONDARY}"`));
+  }
+  // The pixel-grid drawing keeps straight edges on whole or half pixels inside its 16-unit tile.
+  for (const value of coordinates(BRAND_FAVICON_PRIMARY + BRAND_FAVICON_SECONDARY)) {
+    assert.ok(value >= 1 && value <= 15 && Number.isInteger(value * 4), `favicon coordinate ${value}`);
+  }
+  for (const value of coordinates(BRAND_MARK_PRIMARY + BRAND_MARK_SECONDARY)) assert.ok(value >= 0 && value <= 64, `mark coordinate ${value}`);
   const component = await readFile(new URL('../frontend/src/lib/components/BrandMark.svelte', import.meta.url), 'utf8');
   assert.match(component, /from '#lib\/brand-identity\.ts'/);
   assert.match(component, /aria-hidden="true"/);
@@ -39,10 +57,15 @@ test('the favicon contains complete native-size PNG entries and public surfaces 
   }
   assert.equal(expectedOffset, ico.length);
   assert.match(appHtml, /<link rel="icon" href="\/favicon\.ico" sizes="16x16 32x32 48x48 64x64">/);
-  assert.match(appHtml, /<link rel="icon" type="image\/svg\+xml" href="\/favicon\.svg">/);
+  assert.match(appHtml, /<link rel="icon" type="image\/svg\+xml" href="\/favicon\.svg"><link rel="apple-touch-icon" href="\/apple-touch-icon\.png">/);
+  const touch = await readFile(new URL('../frontend/static/apple-touch-icon.png', import.meta.url));
+  assert.deepEqual([...touch.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+  assert.equal(touch.readUInt32BE(16), 180); assert.equal(touch.readUInt32BE(20), 180);
   assert.match(wordmark, /class="sr-only">WHOISleuth<\/span>/);
   assert.match(wordmark, /from '#lib\/brand-identity\.ts'/);
-  assert.match(social, /<image href="logo\.svg"/);
+  assert.match(wordmark, /fill:var\(--brand-mark-primary\)/);
+  assert.match(wordmark, /aria-hidden="true" focusable="false"/);
+  assert.match(social, /<image href="logo\.svg" x="70" y="58" width="398" height="60" \/>/);
   const head = appHtml.indexOf('%sveltekit.head%');
   const theme = appHtml.indexOf('<script src="/theme-init.js"></script>');
   assert.ok(head >= 0 && theme >= 0 && head < theme, 'the generated CSP policy precedes theme initialisation');
