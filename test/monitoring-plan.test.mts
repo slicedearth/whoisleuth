@@ -116,7 +116,7 @@ async function localHarness(t: TestContext, input: unknown) {
   let collect = async () => ({ availability: { state: 'registered', nameservers: ['ns.example'], hasMx: true, hasSpf: false, hasDmarc: true,
     activityStatus: 'active', pageTitle: 'Selected website', hasPasswordField: true, hasExternalPasswordForm: false,
     webCollectionQuality: capturedWebCollectionQuality('complete', 'complete'), ignoredPrivateField: 'not retained' }, diagnostics: { rdap: { status: 'success' } } });
-  return { plan, state, root, calls, advance: (hours: number) => { now = new Date(Date.parse(now) + hours * 3_600_000).toISOString(); },
+  return { plan, state, root, calls, stderr: () => stderr, advance: (hours: number) => { now = new Date(Date.parse(now) + hours * 3_600_000).toISOString(); },
     setCollect: (callback: typeof collect) => { collect = callback; },
     async run(extra: string[] = [], signal?: AbortSignal) {
       stdout = ''; stderr = '';
@@ -173,6 +173,32 @@ test('monitor-tick events stream attempt outcomes on stderr without domains or e
   assert.doesNotMatch(run.stderr, /alpha\.example|beta\.example|collector unavailable/u, 'events carry no target or error text');
   assert.ok(JSON.parse(run.stdout).watchlists, 'stdout keeps the Watchlist export');
   assert.throws(() => parseCliArguments(['monitor-tick', h.plan, '--events']), CliUsageError);
+});
+
+test('monitor-tick cancellation ends the event stream even if an active lookup finishes later', async t => {
+  const h = await localHarness(t, selection({ One: entry(['alpha.example']) }));
+  const controller = new AbortController();
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  h.setCollect(async () => {
+    entered.resolve();
+    await release.promise;
+    throw new Error('A delayed lookup failed after cancellation');
+  });
+  const pending = h.run(['--approve-network', '--events'], controller.signal);
+  try {
+    await Promise.race([entered.promise, pending.then(() => assert.fail('The lookup never started.'))]);
+    controller.abort();
+    const result = await pending;
+    assert.equal(result.code, 130);
+    assert.deepEqual(result.stderr.trim().split('\n').map(line => JSON.parse(line).event), ['started', 'cancelled']);
+    release.resolve();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(h.stderr(), result.stderr);
+  } finally {
+    release.resolve();
+    await pending;
+  }
 });
 
 test('daily attempts, cancellation and exact configuration binding survive real file resumes', async t => {

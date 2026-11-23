@@ -133,13 +133,14 @@ export async function runLocalMonitorTick(options: Readonly<{ plan: MonitorPlan;
       await persist(); // Charge the durable attempt before handing control to any collector.
       request.signal?.throwIfAborted();
       const attempt = ++settledAttempts;
+      let ok = false;
       try {
         const result = await options.lookup(classifyQuery(domain), request);
-        options.onLookupSettled?.({ attempt, ok: true });
+        ok = true;
         return result;
-      } catch (error) {
-        options.onLookupSettled?.({ attempt, ok: false });
-        throw error;
+      } finally {
+        // A collector can finish after the caller stops waiting for it.
+        if (!request.signal?.aborted) options.onLookupSettled?.({ attempt, ok });
       }
     },
   }); } finally {

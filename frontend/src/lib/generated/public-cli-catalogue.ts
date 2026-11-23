@@ -575,7 +575,7 @@ const SHARED_COMMAND_OPTIONS = [
     "option": "--previous",
     "scope": "command",
     "usage": "--previous \u003cfile>",
-    "description": "Compare with an earlier ct-search JSON output for the same keyword.",
+    "description": "Compare with unfiltered ct-search JSON output for the same keyword.",
     "values": [],
     "repeatable": false,
     "ranges": [],
@@ -2427,7 +2427,7 @@ export const PUBLIC_CLI_CATALOGUE = {
       "common": false,
       "usage": "whoisleuth ct-search [\u003ckeyword>] [--previous \u003cfile>] [--new-only] [--json] [--quiet] [--no-color]",
       "example": "whoisleuth ct-search \"example brand\" --json",
-      "boundary": "Certificate observations do not prove website activity, registration ownership, or malicious intent. --previous reads an earlier ct-search JSON output for the same keyword and marks registrable domains absent from it as not previously listed; --new-only keeps only those. The earlier file is only read, no state is written, and not previously listed does not mean newly issued, registered or malicious.",
+      "boundary": "Certificate observations do not prove website activity, registration ownership, or malicious intent. --previous requires unfiltered ct-search JSON output for the same keyword and identifies domains not listed in it. --new-only filters the display, so that output cannot serve as the next baseline. The earlier file is only read; not previously listed does not mean newly issued, registered or malicious.",
       "collection": {
         "mode": "network",
         "scope": "Accepts one bounded search keyword and queries the fixed certificate-transparency source; --previous reads one local ct-search JSON file capped at 8 MiB."

@@ -244,6 +244,26 @@ describe('ct-search previous-output comparison', () => {
     assert.equal(document.newOnly, true);
   });
 
+  test('only unfiltered output can be reused as a baseline for an unchanged search', async () => {
+    const unfiltered = await run(['--json'], previousOutput());
+    const unchanged = await run(['--json'], unfiltered.stdout);
+    assert.deepEqual(JSON.parse(unchanged.stdout).previous.newDomains, []);
+    const filtered = await run(['--json', '--new-only'], previousOutput());
+    const rejected = await run(['--json'], filtered.stdout);
+    assert.equal(rejected.code, EXIT_CODES.USAGE);
+    assert.equal(rejected.searches, 0);
+  });
+
+  test('a real empty match set is distinct from missing or malformed evidence', async () => {
+    const empty = await run(['--json'], previousOutput({ matches: [], domains: [], certCount: 0, certificateGroups: [] }));
+    assert.equal(JSON.parse(empty.stdout).previous.newCount, 2);
+    for (const overrides of [{ matches: undefined }, { matches: [{ domain: null }] }, { truncated: 'false' }]) {
+      const rejected = await run(['--json'], previousOutput(overrides));
+      assert.equal(rejected.code, EXIT_CODES.USAGE);
+      assert.equal(rejected.searches, 0);
+    }
+  });
+
   test('truncated earlier output keeps the classification explicitly incomplete', async () => {
     const document = JSON.parse((await run(['--json'], previousOutput({ truncated: true }))).stdout);
     assert.equal(document.previous.classificationComplete, false);
