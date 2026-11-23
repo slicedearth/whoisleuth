@@ -54,6 +54,21 @@ function entry(value: RegistrarReportingCatalogueEntry): RegistrarReportingCatal
  */
 export const REGISTRAR_REPORTING_ROUTE_CATALOGUE: readonly RegistrarReportingCatalogueEntry[] = Object.freeze([
   entry({
+    id: 'alibaba-cloud',
+    registrarLabel: 'Alibaba Cloud',
+    // Each ID is an accredited Alibaba Cloud registrar entity covered by the same domain abuse documentation.
+    ianaIds: [420, 1599, 3819],
+    channel: 'email',
+    contact: 'domainabuse@service.aliyun.com',
+    officialSourceUrl: 'https://www.alibabacloud.com/help/en/dws/security-and-compliance/handling-of-copyright-infringements-and-domain-name-abuse',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'Use this mailbox or the Reporting Center for illegal or harmful content; infringement claims go through the Reporting Center instead.',
+      'Reports without valid proof of abuse are not accepted; accepted reports are forwarded to the reported party within 5 business days.',
+    ],
+  }),
+  entry({
     id: 'cloudflare',
     registrarLabel: 'Cloudflare',
     ianaIds: [1910],
@@ -96,6 +111,33 @@ export const REGISTRAR_REPORTING_ROUTE_CATALOGUE: readonly RegistrarReportingCat
     ],
   }),
   entry({
+    id: 'gmo-onamae',
+    registrarLabel: 'GMO Internet (Onamae.com)',
+    ianaIds: [49],
+    channel: 'url',
+    contact: 'https://www.onamae.com/abuse/en/',
+    officialSourceUrl: 'https://www.onamae.com/abuse/en/',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'The English form asks you to choose spam, inappropriate content, trademark infringement or other.',
+    ],
+  }),
+  entry({
+    id: 'gname',
+    registrarLabel: 'Gname',
+    ianaIds: [1923],
+    channel: 'url',
+    contact: 'https://www.gname.com/abuse',
+    officialSourceUrl: 'https://www.gname.com/abuse',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'Choose the abuse category and provide evidence; reports are reviewed within three working days and the outcome is sent to the reporter.',
+      'Questions about a report go to the complaints mailbox listed on the same page.',
+    ],
+  }),
+  entry({
     id: 'godaddy',
     registrarLabel: 'GoDaddy',
     ianaIds: [146],
@@ -106,6 +148,19 @@ export const REGISTRAR_REPORTING_ROUTE_CATALOGUE: readonly RegistrarReportingCat
     reviewAfter: REVIEW_AFTER,
     reportingNotes: [
       'Start from the category that matches the incident, such as phishing or malware; each category has its own report.',
+    ],
+  }),
+  entry({
+    id: 'hostinger',
+    registrarLabel: 'Hostinger',
+    ianaIds: [1636],
+    channel: 'url',
+    contact: 'https://www.hostinger.com/report-abuse',
+    officialSourceUrl: 'https://www.hostinger.com/report-abuse',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'Choose the abuse type, such as phishing, malware or spam; an abuse mailbox is also listed as an alternative.',
     ],
   }),
   entry({
@@ -137,6 +192,19 @@ export const REGISTRAR_REPORTING_ROUTE_CATALOGUE: readonly RegistrarReportingCat
     ],
   }),
   entry({
+    id: 'namebright',
+    registrarLabel: 'NameBright',
+    ianaIds: [1441],
+    channel: 'email',
+    contact: 'abuse@namebright.com',
+    officialSourceUrl: 'https://www.namebright.com/trust-security',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'Send the details of the abuse; domain disputes follow the separate dispute policy.',
+    ],
+  }),
+  entry({
     id: 'namecheap',
     registrarLabel: 'Namecheap',
     ianaIds: [1068],
@@ -162,6 +230,21 @@ export const REGISTRAR_REPORTING_ROUTE_CATALOGUE: readonly RegistrarReportingCat
     reportingNotes: [
       'All reports go through the form; the registrar asks the registrant to respond within 72 hours before deciding on further action.',
       'It does not host websites or send email, and does not arbitrate trademark or copyright disputes.',
+    ],
+  }),
+  entry({
+    id: 'newfold-digital',
+    registrarLabel: 'Newfold Digital registrars (Network Solutions, Register.com, Domain.com, Bluehost)',
+    // The form lists each of these brands; other Newfold registrar IDs are not matched.
+    ianaIds: [2, 9, 886, 1154],
+    channel: 'url',
+    contact: 'https://www.newfold.com/abuse',
+    officialSourceUrl: 'https://www.newfold.com/abuse',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'Select the brand that sponsors the domain; each report receives a case ID.',
+      'Replies are at the provider\'s discretion and may not include specific updates.',
     ],
   }),
   entry({
@@ -192,6 +275,35 @@ export const REGISTRAR_REPORTING_ROUTE_CATALOGUE: readonly RegistrarReportingCat
     ],
   }),
   entry({
+    id: 'publicdomainregistry',
+    registrarLabel: 'PublicDomainRegistry (PDR)',
+    // IANA lists both IDs as PDR (one trades as publicdomainregistry.com).
+    ianaIds: [303, 1085],
+    channel: 'email',
+    contact: 'abuse-contact@publicdomainregistry.com',
+    officialSourceUrl: 'https://publicdomainregistry.com/report-abuse-2/',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'For spam include the complete message headers and body; for phishing or malware include evidence of the abuse.',
+      'Compromised sites usually get a warning to the registrant first, while deliberate phishing, malware and fraud domains are suspended directly.',
+    ],
+  }),
+  entry({
+    id: 'spaceship',
+    registrarLabel: 'Spaceship',
+    ianaIds: [3862],
+    channel: 'email',
+    contact: 'abuse@spaceship.com',
+    officialSourceUrl: 'https://www.spaceship.com/legal/how-to-report-abuse-incidents-in-spaceship/',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'For phishing, include the abusive domains and URLs, the impersonated site, and the country and browser used to view the page.',
+      'The page lists the evidence expected for each abuse type.',
+    ],
+  }),
+  entry({
     id: 'squarespace-domains',
     registrarLabel: 'Squarespace Domains',
     ianaIds: [895, 3827],
@@ -216,6 +328,33 @@ export const REGISTRAR_REPORTING_ROUTE_CATALOGUE: readonly RegistrarReportingCat
     reportingNotes: [
       'One form serves the registrars in this family; reports are acknowledged with a case number.',
       'Content complaints go to the registrant and host first; the registrar acts on the abuse types it lists.',
+    ],
+  }),
+  entry({
+    id: 'wild-west-domains',
+    registrarLabel: 'Wild West Domains',
+    ianaIds: [440],
+    channel: 'url',
+    contact: 'https://legalportal.godaddy.com/abuse',
+    officialSourceUrl: 'https://www.wildwestdomains.com/',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'The registrar\'s own Report Abuse link opens GoDaddy\'s abuse portal; choose the category that matches the incident.',
+      'An abuse mailbox is also listed on its site.',
+    ],
+  }),
+  entry({
+    id: 'wix',
+    registrarLabel: 'Wix',
+    ianaIds: [3817],
+    channel: 'url',
+    contact: 'https://www.wix.com/abuse',
+    officialSourceUrl: 'https://www.wix.com/abuse',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'Choose phishing or spam, copyright, trademark or general abuse; each report receives a ticket ID and usually takes about three business days.',
     ],
   }),
 ]);
