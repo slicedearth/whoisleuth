@@ -613,6 +613,9 @@ evidence, contacts or analyst notes. The destination receives the deployment's
 outbound IP address and processes the alert under its own terms. Delivery uses
 the address-checked fetch path, stops with the monitoring cycle, follows no
 redirect, reads no response body and is not retried.
+The private scheduled-function log can record configuration status and aggregate
+delivery counts under the hosting provider's log retention. These entries do not
+contain the destination, signature, watchlist ID, targets or evidence.
 
 When malformed, duplicate, excessive or inconsistent scheduled-monitor state
 is recovered, the authenticated management response can include an ephemeral

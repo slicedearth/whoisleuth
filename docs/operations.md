@@ -301,12 +301,20 @@ The ID is the opaque UUID in the authenticated scheduled-watchlist status; it
 lets the destination correlate alerts without receiving the name or domains.
 Existing internal IDs that are not UUIDs are not shared. With a secret,
 `X-WHOISleuth-Signature` carries
-`sha256=` and the hex HMAC-SHA256 of `<X-WHOISleuth-Timestamp>.<body>`, so a
-receiver can verify the timestamped body. Delivery uses the address-checked
+`sha256=` and the hex HMAC-SHA256 of `<X-WHOISleuth-Timestamp>.<body>`. Verify
+the signature against the raw body and reject stale timestamps before acting.
+Delivery uses the address-checked
 fetch path. It stops at the earlier of five seconds or cycle cancellation,
 follows no redirect, ignores the response body and never retries. Alerts are
 best effort; a missing alert does not change the recorded run. An
 invalid value disables alerts only. Remove the URL and redeploy to stop alerts.
+
+The private scheduled-function log can include `alertWebhook`: configuration
+status (`disabled`, `unavailable` or `ready`) and counts of attempts, 2xx
+acknowledgements (`delivered`), non-2xx responses (`rejected`) and failures.
+An attempt not accounted for by an outcome ended without confirmation, for
+example at the cycle deadline. A 2xx response does not verify downstream
+handling. The log contains no destination, signature, watchlist ID or evidence.
 
 Ordinary browser watchlists are not uploaded automatically. A signed-in analyst
 must deliberately schedule one through Monitor and can replace, restore, pause,

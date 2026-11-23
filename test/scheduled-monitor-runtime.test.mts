@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import test from 'node:test';
-import { MONITOR_WEBHOOK_URL_ENV, type MonitorAlert } from '../lib/monitor-webhook.mts';
+import { deliverMonitorAlert, MONITOR_WEBHOOK_SECRET_ENV, MONITOR_WEBHOOK_URL_ENV, type MonitorAlert } from '../lib/monitor-webhook.mts';
+import { runScheduledMonitorInvocation, scheduledMonitorLogRecord } from '../netlify/functions/scheduled-monitor.mts';
 import { createNetlifyBlobVersionedTextStore } from '../lib/scheduled-monitor-netlify-store.mts';
 import { ScheduledMonitorRepository } from '../lib/scheduled-monitor-repository.mts';
 import {
@@ -219,7 +220,7 @@ test('a ready runtime composes encrypted storage and the fast compact cycle with
   assert.equal(required(blobs.entry).data.includes('alpha.invalid'), false);
 });
 
-test('the runtime shares only the generated watchlist ID and binds alert delivery to its cycle', async () => {
+test('signed alerts use the cycle deadline and count destination outcomes without exposing watchlist data', async () => {
   const blobs = new FakeBlobStore();
   const repository = new ScheduledMonitorRepository<ScheduledMonitorState>({
     rawStore: createNetlifyBlobVersionedTextStore(blobs),
@@ -228,35 +229,52 @@ test('the runtime shares only the generated watchlist ID and binds alert deliver
     emptyState: emptyScheduledMonitorState,
     normalizeState: normalizeScheduledMonitorState,
   });
-  const watchlistId = '00000000-0000-4000-8000-000000000001';
+  const watchlistIds = ['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002'];
+  const signingSecret = 'fixture signing key '.repeat(2).trim();
   await repository.update((state) => ({
-    state: { ...state, watchlists: [createScheduledWatchlist({
+    state: { ...state, watchlists: watchlistIds.map((watchlistId, index) => createScheduledWatchlist({
       id: watchlistId,
-      name: 'Private label for alpha.invalid',
+      name: `Private label ${index + 1} for alpha.invalid`,
       entry: fixtureEntry(['alpha.invalid']),
       now: new Date(START).toISOString(),
-    })] },
+    })) },
     result: null,
   }));
   let cycleSignal: AbortSignal | undefined;
   const deliveries: Array<{ alert: MonitorAlert; signal?: AbortSignal }> = [];
-  const runtime = createScheduledMonitorRuntime({
-    env: readyEnv({ [MONITOR_WEBHOOK_URL_ENV]: 'https://hooks.example/alert' }),
-    blobStore: (signal) => { cycleSignal = signal; return blobs; },
-    lookup: async () => ({ availability: { state: 'registered' } }),
+  const deploy = { context: 'production', published: true };
+  const result = await runScheduledMonitorInvocation({ deploy }, {
+    env: readyEnv({ [MONITOR_WEBHOOK_URL_ENV]: 'https://hooks.example/alert', [MONITOR_WEBHOOK_SECRET_ENV]: signingSecret }),
+    blobStoreFactory: () => blobs,
+    lookup: async (_domain, options) => {
+      cycleSignal = options.signal;
+      return { availability: { state: 'registered' } };
+    },
     now: () => START,
-    deliverAlert: async (_configuration, alert, options) => {
+    deliverAlert: (configuration, alert, options) => {
       deliveries.push({ alert, ...(options?.signal ? { signal: options.signal } : {}) });
-      return 'failed';
+      return deliverMonitorAlert(configuration, alert, { ...options, fetcher: async (_url, init) => {
+        const headers = new Headers(init?.headers);
+        const timestamp = headers.get('X-WHOISleuth-Timestamp');
+        assert.equal(timestamp, String(START / 1000));
+        const body = String(init?.body);
+        const digest = createHmac('sha256', signingSecret).update(`${timestamp}.`).update(body).digest('hex');
+        assert.equal(headers.get('X-WHOISleuth-Signature'), `sha256=${digest}`);
+        assert.deepEqual(JSON.parse(body), alert);
+        return new Response(null, { status: deliveries.length === 1 ? 204 : 503 });
+      } });
     },
   });
-  assert.equal((await runtime.run()).status, 'complete');
-  assert.equal(deliveries.length, 1);
+  assert.equal(result.status, 'complete');
+  const log = scheduledMonitorLogRecord(result, deploy);
+  assert.deepEqual(log.alertWebhook, { status: 'ready', attempted: 2, delivered: 1, rejected: 1, failed: 0 });
+  assert.equal(deliveries.length, 2);
   assert.ok(cycleSignal);
-  assert.equal(deliveries[0]?.signal, cycleSignal);
-  assert.equal(deliveries[0]?.alert.watchlistId, watchlistId);
-  assert.doesNotMatch(JSON.stringify(deliveries[0]?.alert), /Private label|alpha\.invalid/u);
-  assert.equal((await repository.read()).watchlists[0]?.status, 'complete');
+  assert.ok(deliveries.every(delivery => delivery.signal === cycleSignal));
+  assert.deepEqual(deliveries.map(delivery => delivery.alert.watchlistId).sort(), watchlistIds);
+  assert.doesNotMatch(JSON.stringify(deliveries.map(delivery => delivery.alert)), /Private label|alpha\.invalid/u);
+  assert.doesNotMatch(JSON.stringify(log), /00000000-0000|Private label|alpha\.invalid|hooks\.example|fixture signing key/u);
+  assert.deepEqual((await repository.read()).watchlists.map(watchlist => watchlist.status), ['complete', 'complete']);
 });
 
 test('the default lookup path honors the hosted lookup emergency switch without network work', async () => {

@@ -41,6 +41,10 @@ export type MonitorAlert = Readonly<{
 }>;
 
 export type MonitorWebhookOutcome = 'delivered' | 'rejected' | 'failed';
+export type MonitorWebhookCycleSummary = Readonly<{
+  status: MonitorWebhookConfiguration['status'];
+  attempted: number;
+} & Record<MonitorWebhookOutcome, number>>;
 
 function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';

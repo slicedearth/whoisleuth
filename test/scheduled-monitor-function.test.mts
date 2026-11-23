@@ -18,6 +18,7 @@ import {
 } from '../lib/scheduled-monitor-runtime.mts';
 import type { EnvironmentInput } from '../lib/scheduled-monitor-configuration.mts';
 import type { NetlifyBlobStore } from '../lib/scheduled-monitor-netlify-store.mts';
+import { MONITOR_WEBHOOK_URL_ENV } from '../lib/monitor-webhook.mts';
 import { MAX_CYCLE_MS } from '../lib/scheduled-monitor-cycle.mts';
 import { deferred } from './deferred.mts';
 
@@ -107,6 +108,8 @@ test('the production worker has a fixed bounded schedule and private store name'
 });
 
 test('worker logs expose bounded cycle provenance without watchlist data', () => {
+  const alertWebhook = { status: 'ready', attempted: 2, delivered: 1, rejected: 0, failed: 0 } as const;
+  const extraFields = { ...alertWebhook, destination: 'https://private.invalid/path', watchlistId: 'private-watchlist-id' };
   const record = scheduledMonitorLogRecord({
     status: 'partial',
     stopReason: 'complete',
@@ -115,6 +118,7 @@ test('worker logs expose bounded cycle provenance without watchlist data', () =>
     deferredDeliveries: 0,
     watchlistName: 'Hosted smoke test',
     domain: 'private.invalid',
+    alertWebhook: extraFields,
   }, {
     context: 'production',
     published: true,
@@ -129,9 +133,12 @@ test('worker logs expose bounded cycle provenance without watchlist data', () =>
     deferredDeliveries: 0,
     deployContext: 'production',
     published: true,
+    alertWebhook,
   });
   assert.equal(JSON.stringify(record).includes('private.invalid'), false);
   assert.equal(JSON.stringify(record).includes('Hosted smoke test'), false);
+  assert.equal(JSON.stringify(record).includes('private-watchlist-id'), false);
+  assert.equal(scheduledMonitorLogRecord({ ...record, alertWebhook: { ...alertWebhook, attempted: 0 } }, undefined).alertWebhook, undefined);
 });
 
 test('worker logs keep missing or malformed deploy metadata explicit', () => {
@@ -287,6 +294,7 @@ test('the scheduled production context runs even when published provenance is fa
     processedDeliveries: 1,
     lookupDeliveries: 0,
     deferredDeliveries: 0,
+    alertWebhook: { status: 'disabled', attempted: 0, delivered: 0, rejected: 0, failed: 0 },
   });
   assert.equal(blobs.reads, 1);
   assert.equal(blobs.writes, 0);
@@ -337,13 +345,13 @@ test('malformed enabled configuration fails before Blob construction or lookup w
   assert.equal(lookups, 0);
 });
 
-test('a ready worker constructs the one named store and runs an idle bounded cycle', async () => {
+test('an invalid alert configuration does not stop an idle bounded monitoring cycle', async () => {
   const blobs = new FakeBlobStore();
   const names: string[] = [];
   const result = await runScheduledMonitorInvocation({
     deploy: { context: 'production' },
   }, {
-    env: readyEnv(),
+    env: readyEnv({ [MONITOR_WEBHOOK_URL_ENV]: 'http://hooks.example/alert' }),
     blobStoreFactory: (name) => {
       names.push(name);
       return blobs;
@@ -359,6 +367,7 @@ test('a ready worker constructs the one named store and runs an idle bounded cyc
     processedDeliveries: 1,
     lookupDeliveries: 0,
     deferredDeliveries: 0,
+    alertWebhook: { status: 'unavailable', attempted: 0, delivered: 0, rejected: 0, failed: 0 },
   });
   assert.equal(blobs.reads, 1);
   assert.equal(blobs.writes, 0);
