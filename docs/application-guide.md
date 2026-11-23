@@ -874,7 +874,8 @@ catalogue, **Case and response** also offers that registrar's own reporting rout
 next to the contacts the registration sources published. It shows what the
 registrar asks reporters to include, the page it was taken from and its recheck
 date, and it disappears once that date passes. It never replaces a published
-route. Reviewed routes for detected site builders, commerce platforms and edge
+route. Any reseller the registration sources name is listed with the sources that
+named it. Reviewed routes for detected site builders, commerce platforms and edge
 services work the same way. The CLI shows the registrar route in terminal Lookup
 output, and `registrar-route` lists the catalogue offline.
 

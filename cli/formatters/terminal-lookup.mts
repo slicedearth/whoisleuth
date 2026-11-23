@@ -3,6 +3,7 @@ import { isSupportedRegistryInsightsVersion } from '../../packages/contracts/reg
 import { dnsAddressFamilyEvidence } from '../../packages/evidence/dns-query-outcome.mts';
 import { lookupCollectionReceiptReview } from '../../packages/evidence/lookup-collection-review.mts';
 import { resolveRegistrarReportingRoute } from '../../packages/investigation/registrar-reporting-routes.mts';
+import { registrationResellers } from '../../packages/investigation/registration-resellers.mts';
 import { appendTechnologyLines } from './terminal-technology.mts';
 import { appendDeliveryMetadataLines, appendPublicationMetadataLines } from './terminal-metadata.mts';
 import { securityPostureReview, summarizeSecurityPostureReview } from '../../lib/website-security-posture.mts';
@@ -335,6 +336,11 @@ function formatTerminalLookup(
       } else if (reporting.state === 'stale') {
         registrationLines.push(`Reporting route ${safeTerminalValue(reporting.detail)}`);
       }
+    }
+  }
+  if (detail !== 'summary') {
+    for (const reseller of registrationResellers(document)) {
+      registrationLines.push(`Reseller       ${safeTerminalValue(reseller.name)} · ${reseller.sources.join(', ')}`);
     }
   }
 

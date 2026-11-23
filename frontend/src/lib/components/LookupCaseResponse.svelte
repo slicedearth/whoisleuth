@@ -17,6 +17,7 @@
     ResolvedAbuseRecipient,
   } from '#lib/analysis/abuse-recipient-resolver.ts';
   import { abuseRecipientKindLabel } from '#lib/analysis/abuse-recipient-resolver.ts';
+  import type { RegistrationReseller } from '../../../../packages/investigation/registration-resellers.mts';
   import type { CheckpointFact } from '#lib/analysis/case-evidence-checkpoint.ts';
   import type { LookupConclusionEvidenceSelection } from '#lib/controllers/lookup-case-controller.ts';
   import { clearsLocalMutationDraft } from '#lib/local-mutation-outcome.ts';
@@ -81,6 +82,7 @@
     reporting: Readonly<{
       outreach: DraftAction | null;
       recipientResolution: AbuseRecipientResolution;
+      resellers: readonly RegistrationReseller[];
       draftStatus: string;
       copyDraft: (text: string, label: string) => void | Promise<void>;
     }>;
@@ -123,7 +125,7 @@
     busy: watchlistBusy,
   } = $derived(watchlist.state);
   const { setName: setWatchlistName, save: saveToWatchlist } = $derived(watchlist);
-  const { outreach, recipientResolution, draftStatus, copyDraft } = $derived(reporting);
+  const { outreach, recipientResolution, resellers, draftStatus, copyDraft } = $derived(reporting);
   // Display-only grouping by who published the route. The resolver already
   // orders the first route of each kind, so first appearance keeps that order;
   // recorded recipients and their attribution are unchanged.
@@ -627,6 +629,9 @@
     {:else if recipientResolution.recipients.length}
       <p class="card-note">Create a Case above to record a route.</p>
     {/if}
+    {#each resellers as reseller (reseller.name)}
+      <p class="route-reseller">Reseller: <strong>{reseller.name}</strong> · {reseller.sources.join(', ')}</p>
+    {/each}
     <div class="response-actions">
       {#if outreach}<div class="route-group" data-route-count="1"
           ><h5>Acquisition outreach</h5><div class="route-grid"><article
@@ -1015,6 +1020,15 @@
     color: var(--muted);
     font-size: var(--text-xs);
     line-height: 1.5;
+  }
+  .route-reseller {
+    margin: 8px 0 0;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    overflow-wrap: anywhere;
+  }
+  .route-reseller strong {
+    color: var(--text);
   }
   .route-packet {
     margin: 10px 0 0;

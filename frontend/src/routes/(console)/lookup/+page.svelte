@@ -931,6 +931,7 @@
                 reporting: {
                   outreach,
                   recipientResolution: abuseRecipientResolution,
+                  resellers: lookupAnalysis.resellers,
                   draftStatus: session.observation.draftStatus,
                   copyDraft,
                 },
