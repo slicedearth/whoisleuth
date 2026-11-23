@@ -83,6 +83,19 @@ export const REGISTRAR_REPORTING_ROUTE_CATALOGUE: readonly RegistrarReportingCat
     ],
   }),
   entry({
+    id: 'csc',
+    registrarLabel: 'CSC Corporate Domains',
+    ianaIds: [299],
+    channel: 'email',
+    contact: 'domainabuse@cscglobal.com',
+    officialSourceUrl: 'https://www.cscglobal.com/cscglobal/pdfs/Abuse%20Report%20Tracking%20Procedure.pdf',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'The abuse procedure linked from the registrar\'s site lists this mailbox and a phone line; CSC works with the registrant and, where needed, the registry to resolve reports.',
+    ],
+  }),
+  entry({
     id: 'dnspod',
     registrarLabel: 'DNSPod (Tencent Cloud)',
     ianaIds: [1697],
@@ -283,6 +296,20 @@ export const REGISTRAR_REPORTING_ROUTE_CATALOGUE: readonly RegistrarReportingCat
     reviewAfter: '2027-05-23',
     reportingNotes: [
       'Abuse reports go to this mailbox; service complaints use a separate address and escalation route on the same page.',
+    ],
+  }),
+  entry({
+    id: 'markmonitor',
+    registrarLabel: 'MarkMonitor',
+    // IANA lists both MarkMonitor entities with the same RDAP service.
+    ianaIds: [292, 3838],
+    channel: 'url',
+    contact: 'https://corp.markmonitor.com/domain/ui/abuse-report',
+    officialSourceUrl: 'https://www.markmonitor.com/abuse-policy/',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'Reports must be well-founded and concern a domain it sponsors; abuse of the registrant\'s own email or online services is usually not domain name abuse.',
     ],
   }),
   entry({
