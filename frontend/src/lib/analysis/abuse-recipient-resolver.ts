@@ -278,10 +278,15 @@ function providerRecipients(
     return item ? [{
       ...item,
       officialSourceUrl: route.officialSourceUrl,
-      reviewAfter: route.reviewAfter,
+      reviewAfter: catalogueReviewDeadline(route.reviewAfter),
     }] : [];
   });
   return { recipients, coverage: resolved.coverage };
+}
+
+/** Catalogue recheck dates are UTC calendar days; recorded routes need an explicit instant. */
+function catalogueReviewDeadline(date: string): string | null {
+  return normalizeExplicitIsoTimestamp(`${date}T00:00:00.000Z`);
 }
 
 function registrarCatalogueRecipients(
@@ -304,7 +309,7 @@ function registrarCatalogueRecipients(
     recipients: item ? [{
       ...item,
       officialSourceUrl: route.officialSourceUrl,
-      reviewAfter: route.reviewAfter,
+      reviewAfter: catalogueReviewDeadline(route.reviewAfter),
       reportingNotes: route.reportingNotes,
     }] : [],
     resolution,

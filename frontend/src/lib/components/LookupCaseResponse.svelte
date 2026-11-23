@@ -17,6 +17,7 @@
     ResolvedAbuseRecipient,
   } from '#lib/analysis/abuse-recipient-resolver.ts';
   import { abuseRecipientKindLabel } from '#lib/analysis/abuse-recipient-resolver.ts';
+  import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import type { RegistrationReseller } from '../../../../packages/investigation/registration-resellers.mts';
   import type { CheckpointFact } from '#lib/analysis/case-evidence-checkpoint.ts';
   import type { LookupConclusionEvidenceSelection } from '#lib/controllers/lookup-case-controller.ts';
@@ -669,7 +670,7 @@
                     ></p
                   >{/if}
                 {#if route.reviewAfter}<p class="route-source"
-                    >Source review due <time datetime={route.reviewAfter}>{route.reviewAfter}</time></p
+                    >Source review due <time datetime={route.reviewAfter}>{formatEvidenceDate(route.reviewAfter.slice(0, 10))}</time></p
                   >{/if}
                 <div>
                   {#if record}<button

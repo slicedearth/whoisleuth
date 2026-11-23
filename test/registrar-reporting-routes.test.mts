@@ -88,7 +88,8 @@ describe('registrar reporting-route catalogue', () => {
     const catalogued = registrarRoutes.find((item) => item.officialSourceUrl === ENTRY.officialSourceUrl);
     assert.ok(catalogued, 'catalogue route should be offered alongside the published route');
     assert.equal(catalogued.actionType, 'registrar_report');
-    assert.equal(catalogued.reviewAfter, ENTRY.reviewAfter);
+    // The calendar recheck date becomes an explicit UTC instant so a recorded route keeps it.
+    assert.equal(catalogued.reviewAfter, `${ENTRY.reviewAfter}T00:00:00.000Z`);
     assert.equal(catalogued.observedAt, withinReview.toISOString());
     assert.deepEqual(catalogued.reportingNotes, ENTRY.reportingNotes);
     assert.match(catalogued.source, new RegExp(`IANA ID ${IANA_ID}`, 'u'));
