@@ -124,6 +124,19 @@
   } = $derived(watchlist.state);
   const { setName: setWatchlistName, save: saveToWatchlist } = $derived(watchlist);
   const { outreach, recipientResolution, draftStatus, copyDraft } = $derived(reporting);
+  // Display-only grouping by who published the route. The resolver already
+  // orders the first route of each kind, so first appearance keeps that order;
+  // recorded recipients and their attribution are unchanged.
+  const recipientGroups = $derived.by(() => {
+    const groups = new Map<ResolvedAbuseRecipient['kind'], ResolvedAbuseRecipient[]>();
+    for (const route of recipientResolution.recipients) {
+      const group = groups.get(route.kind);
+      if (group) group.push(route);
+      else groups.set(route.kind, [route]);
+    }
+    return [...groups].map(([kind, routes]) => ({ kind, routes }));
+  });
+  const ROUTE_CHANNEL_LABELS: Readonly<Record<ResolvedAbuseRecipient['channel'], string>> = { email: 'Email', phone: 'Phone', url: 'Reporting page' };
   let draft = $state(createLookupCaseDraft());
   const retainedContext = $derived(caseInvestigationContext(record));
   const currentIncidentUrl = $derived(incidentUrl || retainedContext?.incidentUrl || '');
@@ -603,75 +616,83 @@
       route in the case.</p
     >
     <div class="response-actions">
-      {#if outreach}<article
-          ><strong>Acquisition outreach</strong><span>{outreach.email}</span><div
+      {#if outreach}<div class="route-group" data-route-count="1"
+          ><h5>Acquisition outreach</h5><div class="route-grid"><article
+          ><strong>Email draft</strong><span>{outreach.email}</span><div
             ><a class="btn small" href={outreach.mailto}>Open email draft</a><button
               class="btn small"
               onclick={() => copyDraft(outreach.body, 'outreach draft')}>Copy text</button
             ></div
-          ></article
+          ></article></div></div
         >{/if}
-      {#each recipientResolution.recipients as route}
-        <article>
-          <strong>{abuseRecipientKindLabel(route.kind)}</strong>
-          <span>{route.contact}</span>
-          <p><b>{route.channel}</b> · source: {route.source}</p>
-          {#if route.reportingNotes?.length}
-            <details class="route-notes">
-              <summary>What this registrar asks for</summary>
-              <ul>{#each route.reportingNotes as note}<li>{note}</li>{/each}</ul>
-            </details>
-          {/if}
-          {#if route.limitations.length}
-            <details class="route-notes">
-              <summary>Source scope and limits</summary>
-              <ul>{#each route.limitations as limitation}<li>{limitation}</li>{/each}</ul>
-            </details>
-          {/if}
-          {#if route.officialSourceUrl}<p class="route-source"
-              ><a href={route.officialSourceUrl} target="_blank" rel="noreferrer"
-                >Review the official route source <IntelligenceIcon name="arrow-up-right" size={16} /></a
-              ></p
-            >{/if}
-          {#if route.reviewAfter}<p class="route-source"
-              >Source review due <time datetime={route.reviewAfter}>{route.reviewAfter}</time></p
-            >{/if}
-          <div>
-            <button
-              class="btn small"
-              type="button"
-              onclick={() => void recordRecipient(route)}
-              disabled={!record || actionBusy}>Record in case</button
-            >
-            <button
-              class="btn small"
-              type="button"
-              onclick={() =>
-                copyDraft(
-                  route.contact,
-                  `${abuseRecipientKindLabel(route.kind).toLowerCase()} destination`,
-                )}>Copy destination</button
-            >
-            {#if routeHref(route)}<a
-                class="btn small"
-                href={routeHref(route) ?? undefined}
-                target={route.channel === 'url' ? '_blank' : undefined}
-                rel={route.channel === 'url' ? 'noreferrer' : undefined}
-                >Open {route.channel === 'email'
-                  ? 'email'
-                  : route.channel === 'phone'
-                    ? 'phone'
-                    : 'reporting route'}</a
-              >{/if}
-            {#if record}<a
-                class="btn small"
-                href={`${caseWorkspaceHref(record.id, 'response')}#case-response-${encodeURIComponent(record.id)}`}
-                onclick={(event) => {
-                  if (handlesLocalLink(event)) oncaseopen();
-                }}>Review response packet</a
-              >{/if}
+      {#each recipientGroups as group (group.kind)}
+        <div class="route-group" data-route-count={Math.min(group.routes.length, 3)}>
+          <h5>{abuseRecipientKindLabel(group.kind)}</h5>
+          <div class="route-grid">
+            {#each group.routes as route (route.id)}
+              <article>
+                <strong>{ROUTE_CHANNEL_LABELS[route.channel]}</strong>
+                <span>{route.contact}</span>
+                <p>Source: {route.source}</p>
+                {#if route.reportingNotes?.length}
+                  <details class="route-notes">
+                    <summary>What this registrar asks for</summary>
+                    <ul>{#each route.reportingNotes as note}<li>{note}</li>{/each}</ul>
+                  </details>
+                {/if}
+                {#if route.limitations.length}
+                  <details class="route-notes">
+                    <summary>Source scope and limits</summary>
+                    <ul>{#each route.limitations as limitation}<li>{limitation}</li>{/each}</ul>
+                  </details>
+                {/if}
+                {#if route.officialSourceUrl}<p class="route-source"
+                    ><a href={route.officialSourceUrl} target="_blank" rel="noreferrer"
+                      >Review the official route source <IntelligenceIcon name="arrow-up-right" size={16} /></a
+                    ></p
+                  >{/if}
+                {#if route.reviewAfter}<p class="route-source"
+                    >Source review due <time datetime={route.reviewAfter}>{route.reviewAfter}</time></p
+                  >{/if}
+                <div>
+                  <button
+                    class="btn small"
+                    type="button"
+                    onclick={() => void recordRecipient(route)}
+                    disabled={!record || actionBusy}>Record in case</button
+                  >
+                  <button
+                    class="btn small"
+                    type="button"
+                    onclick={() =>
+                      copyDraft(
+                        route.contact,
+                        `${abuseRecipientKindLabel(route.kind).toLowerCase()} destination`,
+                      )}>Copy destination</button
+                  >
+                  {#if routeHref(route)}<a
+                      class="btn small"
+                      href={routeHref(route) ?? undefined}
+                      target={route.channel === 'url' ? '_blank' : undefined}
+                      rel={route.channel === 'url' ? 'noreferrer' : undefined}
+                      >Open {route.channel === 'email'
+                        ? 'email'
+                        : route.channel === 'phone'
+                          ? 'phone'
+                          : 'reporting route'}</a
+                    >{/if}
+                  {#if record}<a
+                      class="btn small"
+                      href={`${caseWorkspaceHref(record.id, 'response')}#case-response-${encodeURIComponent(record.id)}`}
+                      onclick={(event) => {
+                        if (handlesLocalLink(event)) oncaseopen();
+                      }}>Review response packet</a
+                    >{/if}
+                </div>
+              </article>
+            {/each}
           </div>
-        </article>
+        </div>
       {/each}
     </div>
     <details class="coverage">
@@ -952,10 +973,11 @@
   .recheck-row .btn {
     flex: 0 0 auto;
   }
+  /* Groups share a row when they fit, so a one-card group does not take a full row. */
   .response-actions {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
-    gap: 8px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px 8px;
     margin-top: 12px;
   }
   .response-actions article {
@@ -989,10 +1011,25 @@
     font-size: var(--text-xs);
     line-height: 1.5;
   }
-  .response-actions b {
-    color: var(--text);
-    font-weight: 600;
-    text-transform: capitalize;
+  .route-group {
+    flex: 1 1 250px;
+    min-width: 0;
+  }
+  .route-group[data-route-count='2'] {
+    flex: 2 1 508px;
+  }
+  .route-group[data-route-count='3'] {
+    flex: 3 1 766px;
+  }
+  .route-group > h5 {
+    margin: 0 0 8px;
+    color: var(--muted);
+    font: 650 var(--text-xs) var(--font-heading);
+  }
+  .route-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+    gap: 8px;
   }
   .response-actions ul {
     display: grid;
