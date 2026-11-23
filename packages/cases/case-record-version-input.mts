@@ -5,11 +5,16 @@ import {
   PUBLISHED_V2_3_CASE_SCHEMA_VERSION,
   OBJECT_RESPONSE_CASE_SCHEMA_VERSION,
   DELIVERY_CORRECTION_CASE_SCHEMA_VERSION,
+  ROUTE_GUIDANCE_CASE_SCHEMA_VERSION,
 } from '../contracts/case-portability.mts';
 
 /** Adapt declared historical fields before ordinary current-record recovery. */
 export function caseRecordVersionInput(record: Record<string, unknown>, sourceVersion?: number | null) {
   const declared = sourceVersion != null;
+  if (declared && sourceVersion < ROUTE_GUIDANCE_CASE_SCHEMA_VERSION && Array.isArray(record.actions)
+    && record.actions.some(action => action && typeof action === 'object' && action.routeGuidance !== undefined)) {
+    throw new TypeError('Recorded route guidance requires Case schema 23; no data was changed.');
+  }
   if (declared && sourceVersion < DELIVERY_CORRECTION_CASE_SCHEMA_VERSION && Array.isArray(record.actions)
     && record.actions.some(action => action && typeof action === 'object' && (action.correction !== undefined
       || Array.isArray(action.history) && action.history.some((event: Record<string, unknown>) => event?.packetReceipt !== undefined)))) {

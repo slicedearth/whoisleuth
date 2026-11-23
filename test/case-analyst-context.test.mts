@@ -14,7 +14,7 @@ const digest = (character: string) => character.repeat(64);
 const entry = (id: string, listSha256: string, rank: number, recordedAt = NOW) => ({ id, kind: 'popularity_rank' as const, rank, listSha256, recordedAt });
 
 test('analyst context admits only exact popularity ranks from Case schema 22', () => {
-  assert.equal(CASE_SCHEMA_VERSION, ANALYST_CONTEXT_CASE_SCHEMA_VERSION);
+  assert.ok(CASE_SCHEMA_VERSION >= ANALYST_CONTEXT_CASE_SCHEMA_VERSION);
   assert.equal(readCaseAnalystContext(undefined), undefined);
   assert.equal(readCaseAnalystContext([]), undefined);
   assert.deepEqual(readCaseAnalystContext([entry('b', digest('b'), 9, LATER), entry('a', digest('a'), 42)]),

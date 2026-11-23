@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CaseRouteGuidance from './CaseRouteGuidance.svelte';
   import { tick } from 'svelte';
   import {
     CASE_ACTION_EVENT_SOURCE_CLASSES,
@@ -293,6 +294,7 @@
           <small>Action ID {action.id} · {action.contactSource} · created {action.createdAt}</small>
           <small>Route observed {action.routeObservedAt ?? 'time unavailable'}</small>
           <small>Route review after {action.routeReviewAfter ?? 'not recorded'} · follow-up {action.followUpAt ?? 'not scheduled'}</small>
+          {#if action.routeGuidance}<CaseRouteGuidance guidance={action.routeGuidance} />{/if}
           {#if action.originActionId}<small>Originating action: {action.originActionId}</small>{/if}
           <small>Object binding: {action.responseObjects?.length ? action.responseObjects.map(object => `${object.kind.replaceAll('_', ' ')}: ${object.identifier}`).join('; ') : 'Unknown'}</small>
           {#if action.amendment}<small>Amends submitted packet SHA-256: {action.amendment.packetDigestSha256}</small>{/if}

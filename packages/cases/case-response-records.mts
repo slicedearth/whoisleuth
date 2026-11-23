@@ -1,4 +1,5 @@
 // Framework-neutral response record types and vocabulary.
+import type { CaseRouteGuidance } from './case-route-guidance.mts';
 import type { CaseEvidenceRequest, CasePacketAmendment } from './case-requested-evidence.mts';
 import type { CaseDeliveryPacketReceipt, CasePacketCorrection } from './case-packet-correction.mts';
 import type { CaseResponseObject, CaseResponseObjectOutcome } from './case-response-object.mts';
@@ -261,6 +262,8 @@ export type CaseActionRecord = {
   routeObservedAt: string | null;
   routeReviewAfter: string | null;
   contactLimitations: string[];
+  /** The recipient's own guidance, copied when the route was recorded (Case schema 23). */
+  routeGuidance?: CaseRouteGuidance;
   dueAt: string | null;
   state: CaseActionState;
   reference: string | null;

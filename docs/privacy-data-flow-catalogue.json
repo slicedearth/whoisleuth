@@ -3415,7 +3415,7 @@
       "command": "case",
       "capabilityFamilyId": "analyst_cases",
       "title": "Review and update ordinary local case files",
-      "requestPurpose": "Reads exact case schemas 15 or 16 or 17 or 18 or 19 or 20 or 21 or 22. Input is bounded to 16 MiB including formatting; the complete canonical case store must fit 4 MiB without pruning. Writes current schema 22.",
+      "requestPurpose": "Reads exact case schemas 15 or 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23. Input is bounded to 16 MiB including formatting; the complete canonical case store must fit 4 MiB without pruning. Writes current schema 23.",
       "collectionMode": "offline",
       "executionPlanes": [
         "local_cli_offline"
@@ -3486,7 +3486,7 @@
       "command": "case-pack",
       "capabilityFamilyId": "portable_evidence",
       "title": "Build a reviewed case package",
-      "requestPurpose": "Reads one bounded case export from schemas 15 or 16 or 17 or 18 or 19 or 20 or 21 or 22 and writes a separate audience-specific Case-pack v2.",
+      "requestPurpose": "Reads one bounded case export from schemas 15 or 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 and writes a separate audience-specific Case-pack v2.",
       "collectionMode": "offline",
       "executionPlanes": [
         "local_cli_offline"
@@ -9315,7 +9315,7 @@
       "schema": null,
       "lifecycleSchema": "whoisleuth.browser.case-store",
       "coverageClass": "registered_non_schema_identity",
-      "currentVersion": 22,
+      "currentVersion": 23,
       "supportedVersions": [
         12,
         13,
@@ -9327,7 +9327,8 @@
         19,
         20,
         21,
-        22
+        22,
+        23
       ],
       "futureVersionBehavior": "preserve_without_write",
       "migration": "normalize_to_current",
@@ -9784,7 +9785,7 @@
       "schema": "whoisleuth.case-response-review-inputs",
       "lifecycleSchema": "whoisleuth.case-response-review-inputs",
       "coverageClass": "registered_schema",
-      "currentVersion": 7,
+      "currentVersion": 8,
       "supportedVersions": [
         1,
         2,
@@ -9792,7 +9793,8 @@
         4,
         5,
         6,
-        7
+        7,
+        8
       ],
       "futureVersionBehavior": "reject",
       "migration": "read_only",
@@ -10116,7 +10118,7 @@
       "schema": "whoisleuth.case-response-packet",
       "lifecycleSchema": "whoisleuth.case-response-packet",
       "coverageClass": "registered_schema",
-      "currentVersion": 13,
+      "currentVersion": 14,
       "supportedVersions": [
         6,
         7,
@@ -10125,7 +10127,8 @@
         10,
         11,
         12,
-        13
+        13,
+        14
       ],
       "futureVersionBehavior": "reject",
       "migration": "read_only",
@@ -10141,7 +10144,7 @@
       "schema": null,
       "lifecycleSchema": "whoisleuth.case-export",
       "coverageClass": "registered_non_schema_identity",
-      "currentVersion": 22,
+      "currentVersion": 23,
       "supportedVersions": [
         12,
         13,
@@ -10153,7 +10156,8 @@
         19,
         20,
         21,
-        22
+        22,
+        23
       ],
       "futureVersionBehavior": "reject",
       "migration": "normalize_to_current",
@@ -12937,7 +12941,8 @@
             19,
             20,
             21,
-            22
+            22,
+            23
           ],
           "mode": "direct",
           "discriminator": null
@@ -12945,7 +12950,7 @@
       ],
       "emittedContract": {
         "schema": "whoisleuth.browser.case-store",
-        "version": 22,
+        "version": 23,
         "discriminator": null
       },
       "privacyProfileId": "case.privacy.browser-state",
@@ -12974,7 +12979,8 @@
             19,
             20,
             21,
-            22
+            22,
+            23
           ],
           "mode": "direct",
           "discriminator": null
@@ -12982,7 +12988,7 @@
       ],
       "emittedContract": {
         "schema": "whoisleuth.case-export",
-        "version": 22,
+        "version": 23,
         "discriminator": null
       },
       "privacyProfileId": "case.privacy.portable-output",
@@ -13011,7 +13017,8 @@
             19,
             20,
             21,
-            22
+            22,
+            23
           ],
           "mode": "direct",
           "discriminator": null
@@ -13125,7 +13132,7 @@
       "acceptedContracts": [],
       "emittedContract": {
         "schema": "whoisleuth.case-export",
-        "version": 22,
+        "version": 23,
         "discriminator": null
       },
       "privacyProfileId": "case.privacy.portable-output",
@@ -13146,7 +13153,7 @@
       "acceptedContracts": [],
       "emittedContract": {
         "schema": "whoisleuth.case-response-packet",
-        "version": 13,
+        "version": 14,
         "discriminator": null
       },
       "privacyProfileId": "case.privacy.portable-output",
@@ -13175,7 +13182,8 @@
             10,
             11,
             12,
-            13
+            13,
+            14
           ],
           "mode": "direct",
           "discriminator": null
@@ -13207,7 +13215,8 @@
             10,
             11,
             12,
-            13
+            13,
+            14
           ],
           "mode": "direct",
           "discriminator": null
@@ -13283,7 +13292,7 @@
       "acceptedContracts": [],
       "emittedContract": {
         "schema": "whoisleuth.case-response-review-inputs",
-        "version": 7,
+        "version": 8,
         "discriminator": null
       },
       "privacyProfileId": "case.privacy.portable-output",
@@ -13311,7 +13320,8 @@
             4,
             5,
             6,
-            7
+            7,
+            8
           ],
           "mode": "direct",
           "discriminator": null
@@ -13426,7 +13436,8 @@
             19,
             20,
             21,
-            22
+            22,
+            23
           ],
           "mode": "direct",
           "discriminator": null

@@ -387,8 +387,8 @@ expiry and withdrawal records. Previewing or revising them makes no requests;
 only deliberate downloads create output files. STIX and MISP exports are not
 submitted or applied automatically. Content digests do not authenticate authors.
 
-Current Case schema 22 is written for new saves. Exact public v1 Case schema 12
-and earlier v2 schemas 13–21 remain readable and migrate directly; migrated
+Current Case schema 23 is written for new saves. Exact public v1 Case schema 12
+and earlier v2 schemas 13–22 remain readable and migrate directly; migrated
 fields can remain null, unknown or blank because WHOISleuth does not reconstruct
 them from weaker evidence.
 Case report v15 JSON and Markdown do not add the snapshot hostname.
@@ -653,6 +653,8 @@ local mail application receives only what ordinary navigation and the analyst's
 later form or email entry provides, under that provider's own terms and privacy
 notice. The same applies to a catalogued registrar reporting route, which is
 matched locally from the registrar IANA ID already in the Lookup evidence.
+Recording that route in a Case also keeps the registrar's published reporting
+notes and page address with it, in the Case, its exports and response packets.
 
 ## Local CLI and active operations
 

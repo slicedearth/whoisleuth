@@ -565,6 +565,14 @@ describe('Lookup case controller', () => {
     });
     assert.match(saved.status, /observed endpoint network-registration contact.*pruned 2/iu);
 
+    // A route carrying the recipient's own reporting notes records them as route guidance.
+    const guided: ResolvedAbuseRecipient = { ...route, kind: 'registrar', actionType: 'registrar_report',
+      officialSourceUrl: 'https://registrar.example/report-abuse', reportingNotes: ['Include the exact URL.'] };
+    await new LookupCaseController(fixtureApi({
+      edit: async (_id, value) => { patches.push(value); return { record, cases: [record], pruned: 0 }; },
+    })).recordRecipient(record, guided);
+    assert.deepEqual((patches[1]?.action as { routeGuidance?: unknown } | undefined)?.routeGuidance, { sourceUrl: 'https://registrar.example/report-abuse', notes: ['Include the exact URL.'] });
+
     const explicit = await new LookupCaseController(fixtureApi({
       edit: async () => { throw new Error('Route write denied.'); },
     })).recordRecipient(record, route);

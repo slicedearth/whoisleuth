@@ -253,7 +253,7 @@ export type CasePatch = Omit<Partial<CaseInput>, 'domain'> & CaseEditExpectation
 type AuthoredFields<T> = Partial<Omit<T, 'id' | 'createdAt' | 'updatedAt'>>;
 type ActionMetadata = Pick<CaseActionRecord,
   'type' | 'recipient' | 'contactSource' | 'routeObservedAt' | 'routeReviewAfter'
-  | 'contactLimitations' | 'dueAt' | 'followUpAt' | 'originActionId' | 'amendment' | 'correction' | 'responseObjects'>;
+  | 'contactLimitations' | 'routeGuidance' | 'dueAt' | 'followUpAt' | 'originActionId' | 'amendment' | 'correction' | 'responseObjects'>;
 export type CaseResponseMutation = CaseEditExpectations & {
   title?: string;
   status?: CaseStatus;

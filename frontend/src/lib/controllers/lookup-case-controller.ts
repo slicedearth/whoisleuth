@@ -401,6 +401,10 @@ export class LookupCaseController {
           routeObservedAt: route.observedAt,
           routeReviewAfter: route.reviewAfter,
           contactLimitations: [...route.limitations],
+          // The recipient's own requests travel with the route into the Case and its packets.
+          ...(route.reportingNotes?.length && route.officialSourceUrl
+            ? { routeGuidance: { sourceUrl: route.officialSourceUrl, notes: [...route.reportingNotes] } }
+            : {}),
           state: 'planned',
         },
       });

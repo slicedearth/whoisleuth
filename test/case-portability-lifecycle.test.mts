@@ -202,7 +202,7 @@ describe('canonical Case portability lifecycle', () => {
       currentExport,
     );
 
-    for (const name of ['case-response-packet-v6', 'case-response-packet-v7', 'case-response-packet-v8', 'case-response-packet-v9', 'case-response-packet-v10', 'case-response-packet-v11', 'case-response-packet-v12', CURRENT_PACKET]) {
+    for (const name of ['case-response-packet-v6', 'case-response-packet-v7', 'case-response-packet-v8', 'case-response-packet-v9', 'case-response-packet-v10', 'case-response-packet-v11', 'case-response-packet-v12', 'case-response-packet-v13', CURRENT_PACKET]) {
       const packet = await fixture<Record<string, unknown>>(name);
       validateOfflineArtifactStructure(contracts.CASE_RESPONSE_PACKET_SCHEMA, packet);
       assert.equal(await responsePacket.verifyCaseResponsePacketIntegrity(packet), true);
@@ -235,7 +235,7 @@ describe('canonical Case portability lifecycle', () => {
   });
 
   test('binds recipient details to the selected action in each supported bound format', async () => {
-    for (const version of [2, 3, 4, 5, 6, 7]) {
+    for (const version of [2, 3, 4, 5, 6, 7, 8]) {
       const review = await fixture<Record<string, unknown>>(`case-response-review-inputs-v${version}`);
       const packet = await fixture<Record<string, unknown>>(`case-response-packet-v${version + 6}`);
       const reviewBefore = structuredClone(review);
