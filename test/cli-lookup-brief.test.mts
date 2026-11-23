@@ -159,6 +159,8 @@ describe('CLI Lookup brief', () => {
         availability: {
           ...source.availability,
           domain: source.registrableDomain,
+          source: 'rdap',
+          dnssec: 'signed',
           // A historical Lookup without an explicit scope collected at the apex.
           ...(page ? { observationHostname: host, webCollectionQuality: capturedWebCollectionQuality(page, 'unknown') } : {}),
           hasPasswordField,
@@ -169,6 +171,7 @@ describe('CLI Lookup brief', () => {
       assert.equal(brief.target, source.registrableDomain);
       assert.equal(brief.observationHostname, page ? host : source.registrableDomain);
       assert.equal(brief.facts.find(item => item.id === 'registrar')?.source.id, 'rdap');
+      assert.equal(brief.facts.find(item => item.id === 'dnssec')?.source.id, 'rdap');
       assert.equal(brief.sourceHealth.find(item => item.id === 'page_analysis')?.state, page ?? 'unknown');
       const password = brief.facts.find(item => item.id === 'password-input');
       if (page === 'complete') assert.match(password?.value ?? '', /^not observed/i);

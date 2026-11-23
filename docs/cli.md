@@ -1137,9 +1137,10 @@ The text output of `brief` groups selected facts in an indented source tree.
 Each source keeps its collection state and observation time, including sources
 with no fact selected for the brief; that does not mean the source was empty.
 Conflicting values remain separate and include both the value state and source
-state. The registration target is the registrable domain; DNS, TLS and web facts
-refer to the retained service hostname. Incomplete or unknown page collection
-does not establish the absence of password fields or external form actions.
+state. Registration facts, including published DNSSEC status, belong to the
+registrable domain. Service collection keeps its own observed hostname.
+Incomplete or unknown page collection does not establish the absence of
+password fields or external form actions.
 Use `--json` for the structured report, which includes `observationHostname`
 (null if not recorded), facts, source health, unknowns and an action plan.
 
