@@ -587,6 +587,19 @@ control. Missing or unselected supporting context stays partial (exit 4 under
 internal follow-up. See [internal containment](offline-intake-context.md#selected-internal-containment-handoff)
 for the complete input and audience limitations.
 
+### Registrar reporting routes
+
+`registrar-route` shows the reviewed reporting route for one registrar IANA ID,
+with what the registrar asks reporters to include. Without an ID it lists every
+catalogued route and its recheck date. The command is offline, and a route past
+its recheck date is withheld. Abuse contacts published in RDAP or WHOIS remain
+the primary routes.
+
+```bash
+whoisleuth registrar-route 1068
+whoisleuth registrar-route --json
+```
+
 ### Message-header review
 
 `mail-headers` parses only the bounded header block from a selected message file

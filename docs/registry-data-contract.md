@@ -804,7 +804,9 @@ added to the Console's response routes and terminal Lookup output as a separatel
 attributed recipient. It is evaluated when displayed, is not part of the Lookup
 response or exported evidence schema, and never replaces or reorders a route that
 RDAP or WHOIS published. `npm run registrar:routes:check` validates the catalogue,
-and the offline source-health report flags it when a recheck is due.
+the offline source-health report flags it when a recheck is due, and
+`npm run registrar:routes:review` lists the entries to reread. The CLI's offline
+`registrar-route` command shows the same routes.
 
 The IDN analysis carries its own `mappingVersion`. Mapping version
 `tr39-18.0.0-bounded-ascii-v3` is a bounded, generated projection of Unicode

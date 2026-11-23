@@ -3101,6 +3101,48 @@ export const PUBLIC_CLI_GRAMMAR = {
     "help"
   ]
 },
+"registrar-route": {
+  "parserKey": "registrar-route",
+  "bootstrapProfile": "allowed",
+  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[7], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
+  "positionals": [
+    {
+      "name": "iana-id",
+      "valueKind": "text",
+      "minimum": 0,
+      "maximum": 1,
+      "values": [],
+      "inputSource": "argv",
+      "requiredWhenOptions": []
+    }
+  ],
+  "constraints": [
+    {
+      "kind": "requires_all",
+      "option": "--force",
+      "requiredOptions": [
+        "--output"
+      ]
+    },
+    {
+      "kind": "mutually_exclusive",
+      "options": [
+        "--quiet",
+        "--output"
+      ]
+    },
+    {
+      "kind": "excludes_all",
+      "option": "--quiet",
+      "excludedOptions": [
+        "--json"
+      ]
+    }
+  ],
+  "metaActions": [
+    "help"
+  ]
+},
 "registry-scaffold": {
   "parserKey": "registry-scaffold",
   "bootstrapProfile": "command_owned",

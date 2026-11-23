@@ -78,6 +78,7 @@ import {
   REGISTRY_SUPPORT_SCHEMA,
   REGISTRY_SUPPORT_SCHEMA_VERSION,
 } from '../cli/registry-support.mts';
+import { REGISTRAR_ROUTE_SCHEMA, REGISTRAR_ROUTE_SCHEMA_VERSION } from '../cli/registrar-route.mts';
 import {
   defineSchemaCompatibility,
   mutableSchemaCompatibilityEntry,
@@ -685,6 +686,7 @@ const ENTRIES: SchemaCompatibilityEntry[] = [
   outputEntry({ id: 'cli.tls', schema: CLI_TLS_SCHEMA, currentVersion: CLI_TLS_SCHEMA_VERSION, byteBudget: null, owner: 'cli/formatters/json.mts', note: 'Bounded TLS evidence output.' }),
   outputEntry({ id: 'cli.compare', schema: CLI_COMPARE_SCHEMA, currentVersion: CLI_COMPARE_SCHEMA_VERSION, byteBudget: MAX_SAVED_LOOKUP_INPUT_BYTES, owner: 'cli/formatters/json.mts', note: 'Comparison output reads supported saved Lookup documents through the shared bounded parser.' }),
   outputEntry({ id: 'cli.registry-support', schema: REGISTRY_SUPPORT_SCHEMA, currentVersion: REGISTRY_SUPPORT_SCHEMA_VERSION, byteBudget: null, owner: 'cli/registry-support.mts', note: 'Current catalogue coverage report; optional official lookup links require deliberate browser navigation and do not test live reachability.' }),
+  outputEntry({ id: 'cli.registrar-route', schema: REGISTRAR_ROUTE_SCHEMA, currentVersion: REGISTRAR_ROUTE_SCHEMA_VERSION, byteBudget: null, owner: 'cli/registrar-route.mts', note: 'Current offline view of the reviewed registrar reporting-route catalogue; routes past their recheck date are withheld and nothing is fetched.' }),
   outputEntry({ id: 'cli.registry-standards-coverage', schema: REGISTRY_STANDARDS_COVERAGE_SCHEMA, currentVersion: standardsCoverage.version, byteBudget: null, owner: 'cli/registry-support.mts', note: 'Immutable official-source coverage snapshot embedded in registry-support output.' }),
   outputEntry({ id: 'cli.deployment-self-check', schema: DEPLOYMENT_SELF_CHECK_SCHEMA, currentVersion: DEPLOYMENT_SELF_CHECK_VERSION, byteBudget: null, owner: 'tools/deployment-self-check.mts', note: 'Redacted operator-run public-boundary report; response bodies and credentialed posture are excluded.' }),
   outputEntry({ id: 'cli.maintainer-duplication-report', schema: MAINTAINER_DUPLICATION_REPORT_SCHEMA, currentVersion: MAINTAINER_DUPLICATION_REPORT_VERSION, byteBudget: MAX_MAINTAINER_DUPLICATION_REPORT_BYTES, owner: 'tools/maintainer-duplication-report.mts', note: 'Deterministic repository-relative static call graph and exact token-clone inventory for bounded maintained TypeScript sources; generated modules, source text, literals, absolute paths, runtime values, and automatic consolidation are excluded.' }),

@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'parse5';
 
 import { readBoundedRegularTextFile } from '../lib/bounded-file.mts';
+import { parseBoundedCsvRows } from '../lib/csv.mts';
 import { readTextCapped, safeFetchDetailed } from '../lib/safe-fetch.mts';
 import {
   canonicalControlFreeTimestamp,
@@ -132,40 +133,11 @@ function boundedSourceText(value: unknown, maximumBytes: number, label: string):
 }
 
 export function parseCsvRows(value: unknown): string[][] {
-  const text = boundedSourceText(value, MAX_IANA_SOURCE_BYTES, 'The IANA registrar-ID CSV');
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = '';
-  let quoted = false;
-  for (let index = 0; index < text.length; index += 1) {
-    const character = text[index];
-    if (character === '"') {
-      if (quoted && text[index + 1] === '"') {
-        field += '"';
-        index += 1;
-      } else {
-        quoted = !quoted;
-      }
-    } else if (character === ',' && !quoted) {
-      row.push(field);
-      field = '';
-    } else if ((character === '\n' || character === '\r') && !quoted) {
-      if (character === '\r' && text[index + 1] === '\n') index += 1;
-      row.push(field);
-      field = '';
-      if (row.some((item) => item.length > 0)) rows.push(row);
-      row = [];
-      if (rows.length > MAX_REGISTRAR_ROWS + 1) {
-        throw new RangeError(`The IANA registrar-ID CSV exceeded ${MAX_REGISTRAR_ROWS.toLocaleString('en')} records.`);
-      }
-    } else {
-      field += character ?? '';
-    }
-  }
-  if (quoted) throw new TypeError('The IANA registrar-ID CSV ended inside a quoted field.');
-  row.push(field);
-  if (row.some((item) => item.length > 0)) rows.push(row);
-  return rows;
+  return parseBoundedCsvRows(value, {
+    maximumBytes: MAX_IANA_SOURCE_BYTES,
+    maximumRows: MAX_REGISTRAR_ROWS,
+    label: 'The IANA registrar-ID CSV',
+  });
 }
 
 export function parseIanaRegistrarCsv(value: unknown): readonly RegistrarRow[] {

@@ -381,6 +381,7 @@ const CLI_OPERATION_POLICY = Object.freeze({
   'registry-support': OFFLINE_ALL_OR_NOTHING,
   'registry-doctor': OFFLINE_PER_SOURCE,
   'registry-cohort': OFFLINE_PER_ITEM,
+  'registrar-route': OFFLINE_ALL_OR_NOTHING,
   'registry-scaffold': offlinePolicy('all_or_nothing', STATIC_OUTCOMES, 'none', 'not_applicable'),
   'risk-calibrate': OFFLINE_ALL_OR_NOTHING,
   'lookalike-calibrate': OFFLINE_ALL_OR_NOTHING,

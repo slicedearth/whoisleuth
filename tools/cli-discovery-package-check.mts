@@ -79,6 +79,11 @@ export async function checkInstalledCliDiscovery(temporaryRoot: string, packageV
   const registrySupport = await run(['registry-support', 'example.test', '--json'], 'registry-support');
   const registryDocument = record(JSON.parse(registrySupport), 'Installed registry-support output');
   if (registryDocument.schema !== 'whoisleuth.cli.registry-support') throw new TypeError('Installed offline registry-support command returned the wrong schema.');
+  const registrarRoutes = record(JSON.parse(await run(['registrar-route', '--json'], 'registrar-route')), 'Installed registrar-route output');
+  const routeCatalogue = record(registrarRoutes.catalogue, 'Installed registrar-route catalogue');
+  if (registrarRoutes.schema !== 'whoisleuth.cli.registrar-route' || !Array.isArray(routeCatalogue.entries) || routeCatalogue.entries.length === 0) {
+    throw new TypeError('Installed offline registrar-route command returned the wrong document.');
+  }
   const discovery = await run([
     'discover',
     'example.test',

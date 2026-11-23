@@ -1,5 +1,6 @@
 import { RISK_CALIBRATION_DATASET_SCHEMA, RISK_CALIBRATION_REPORT_SCHEMA } from '../packages/contracts/risk-calibration.mts';
 import { DOCTOR_SCHEMA, DOCTOR_SUMMARY_SCHEMA } from '../packages/contracts/cli-doctor.mts';
+import { REGISTRAR_ROUTE_SCHEMA } from './registrar-route.mts';
 import { positional, NO_POSITIONALS, OPTIONAL_FILE_POSITIONAL, constraint, EMPTY_CONSTRAINTS, commandSeed, text } from './command-definition.mts';
 
 export const SUPPORT_COMMAND_DEFINITIONS = Object.freeze({
@@ -138,6 +139,26 @@ export const SUPPORT_COMMAND_DEFINITIONS = Object.freeze({
     networkEffect: 'offline',
     common: false,
     schemaIdentifiers: Object.freeze(['whoisleuth.cli.registry-cohort']),
+    primaryArtefacts: Object.freeze([]),
+    planSupport: false,
+    additionalOutputFormats: Object.freeze([]),
+    bootstrapProfile: 'allowed',
+  }),
+  "registrar-route": commandSeed({
+    reference: {
+      description: 'Show the reviewed reporting route for one registrar IANA ID, or list every catalogued route.',
+      example: 'whoisleuth registrar-route 1068',
+      boundary: 'This command is offline. Routes are matched only by IANA ID and are withheld after their recheck date; contacts published in RDAP or WHOIS remain the primary routes.',
+    },
+    collection: { scope: 'Reads the embedded registrar reporting-route catalogue and performs no collection.' },
+    summary: 'Show a registrar reporting route',
+    options: ['--json', '--quiet', '--no-color'],
+    positionals: Object.freeze([positional('iana-id', 'text', 0, 1)]),
+    constraints: EMPTY_CONSTRAINTS,
+    handlerOwner: 'support',
+    networkEffect: 'offline',
+    common: false,
+    schemaIdentifiers: Object.freeze([REGISTRAR_ROUTE_SCHEMA]),
     primaryArtefacts: Object.freeze([]),
     planSupport: false,
     additionalOutputFormats: Object.freeze([]),

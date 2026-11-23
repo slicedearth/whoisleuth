@@ -62,7 +62,7 @@ This catalogue describes existing execution, disclosure, retention and assurance
 
 ## CLI operation catalogue
 
-The public command catalogue keeps its version 1 offline/network label for all 60 installed CLI operations. These operation records retain the more precise plane, activation, credential, export and scoring contract.
+The public command catalogue keeps its version 1 offline/network label for all 61 installed CLI operations. These operation records retain the more precise plane, activation, credential, export and scoring contract.
 
 | Operation | Capability family | Legacy collection | Trigger | Planes | Network | Disclosure | Recipients | Credentials | Retention | Export | Scoring | Authorisation |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -90,6 +90,7 @@ The public command catalogue keeps its version 1 offline/network label for all 6
 | `command.cli.registry-support` | `offline_review` | offline | explicit cli command | local cli offline | none | none | none | none | local output deliberate | local output | none | explicit action |
 | `command.cli.registry-doctor` | `offline_review` | offline | explicit cli command | local cli offline | none | none | none | none | local output deliberate | local output | none | explicit action |
 | `command.cli.registry-cohort` | `offline_review` | offline | explicit cli command | local cli offline | none | none | none | none | local output deliberate | local output | none | explicit action |
+| `command.cli.registrar-route` | `offline_review` | offline | explicit cli command | local cli offline | none | none | none | none | local output deliberate | local output | none | explicit action |
 | `command.cli.registry-scaffold` | `offline_review` | offline | explicit cli command | local cli offline | none | none | none | none | local output deliberate | local output | none | explicit action |
 | `command.cli.risk-calibrate` | `offline_review` | offline | explicit cli command | local cli offline | none | none | none | none | local output deliberate | local output | none | explicit action |
 | `command.cli.lookalike-calibrate` | `offline_review` | offline | explicit cli command | local cli offline | none | none | none | none | local output deliberate | local output | none | explicit action |
@@ -259,6 +260,7 @@ Runtime configuration and admission remain with their existing enforcement owner
 | `command.cli.registry-support` | none | bounded local input | none | bounded atomic | all or nothing | complete | None |
 | `command.cli.registry-doctor` | none | bounded local input | none | bounded atomic | explicit per source | complete<br>partial | None |
 | `command.cli.registry-cohort` | none | bounded local input | none | bounded atomic | explicit per item | complete<br>partial | None |
+| `command.cli.registrar-route` | none | bounded local input | none | bounded atomic | all or nothing | complete | None |
 | `command.cli.registry-scaffold` | none | bounded local input | none | not applicable | all or nothing | complete | None |
 | `command.cli.risk-calibrate` | none | bounded local input | none | bounded atomic | all or nothing | complete | None |
 | `command.cli.lookalike-calibrate` | none | bounded local input | none | bounded atomic | all or nothing | complete | None |
@@ -507,6 +509,7 @@ Runtime configuration and admission remain with their existing enforcement owner
 | `command.cli.registry-support` | The command reads only selected bounded local input and makes no network request.<br>Output remains under the operator's local retention and deletion control. |
 | `command.cli.registry-doctor` | The command reads only selected bounded local input and makes no network request.<br>Output remains under the operator's local retention and deletion control. |
 | `command.cli.registry-cohort` | The command reads only selected bounded local input and makes no network request.<br>Output remains under the operator's local retention and deletion control. |
+| `command.cli.registrar-route` | The command reads only selected bounded local input and makes no network request.<br>Output remains under the operator's local retention and deletion control. |
 | `command.cli.registry-scaffold` | The command reads only selected bounded local input and makes no network request.<br>Output remains under the operator's local retention and deletion control. |
 | `command.cli.risk-calibrate` | The command reads only selected bounded local input and makes no network request.<br>Output remains under the operator's local retention and deletion control. |
 | `command.cli.lookalike-calibrate` | The command reads only selected bounded local input and makes no network request.<br>Output remains under the operator's local retention and deletion control. |

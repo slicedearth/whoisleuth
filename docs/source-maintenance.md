@@ -11,10 +11,11 @@ npm run sources:health
 npm run sources:drift -- --live --json
 npm run registry:drift -- --json
 npm run registrar:standing:check -- --json
+npm run registrar:routes:review
 npm run registry:fixtures -- --json
 ```
 
-`sources:health` reads local assets only. The three live source/registry checks
+`sources:health` and `registrar:routes:review` read local assets only. The three live source/registry checks
 make bounded requests to fixed public source endpoints; they do not collect
 investigation targets or write files. `registry:fixtures` checks local fixture
 identity and review dates.
@@ -138,6 +139,7 @@ exported cluster reviews or the bundled range catalogue.
 | Infrastructure ranges | `npm run common-infrastructure:update -- --commit <reviewed-full-revision>` reads the official cloud publishers and pinned edge list; then `npm run common-infrastructure:check` |
 | Unicode | Source policy in `lib/idn-confusable-policy.mts`; [projection and calibration](idn-confusables.md) |
 | Registrars and notices | `npm run registrar:standing:update -- --iana-source /path/to/registrars.csv --icann-source /path/to/notices.html --observed-at <ISO-timestamp>`; then `npm run registrar:standing:check` |
+| Registrar reporting routes | Reread each source page `npm run registrar:routes:review` lists as due, update the entry's review dates in `packages/investigation/registrar-reporting-routes.mts`, then `npm run registrar:routes:check`; add `--icann-report /path/to/monthly-report.csv` to rank uncatalogued registrars |
 | Root zone, RDAP bootstrap and extensions | [Registry data contract](registry-data-contract.md); refresh the reviewed baseline and capability projections together |
 
 RDAP capability interpretation lives in `lib/rdap-capabilities.mts`. Saved

@@ -1,6 +1,6 @@
 // Generated from canonical runtime-neutral metadata. Do not edit by hand.
 export const PUBLIC_CLI_INDEX = {
-  "commandCount": 60,
+  "commandCount": 61,
   "groups": [
     "investigate",
     "respond",
@@ -177,6 +177,13 @@ export const PUBLIC_CLI_INDEX = {
       "id": "registry-cohort",
       "summary": "Build target-free registry quality timelines",
       "group": "investigate",
+      "common": false,
+      "mode": "offline"
+    },
+    {
+      "id": "registrar-route",
+      "summary": "Show a registrar reporting route",
+      "group": "respond",
       "common": false,
       "mode": "offline"
     },

@@ -82,6 +82,7 @@ export const CLI_COMMAND_SEMANTICS = Object.freeze({
   'registry-support': semantic('investigate', CAPABILITY_IDS.OFFLINE_REVIEW),
   'registry-doctor': semantic('investigate', CAPABILITY_IDS.OFFLINE_REVIEW),
   'registry-cohort': semantic('investigate', CAPABILITY_IDS.OFFLINE_REVIEW),
+  'registrar-route': semantic('respond', CAPABILITY_IDS.OFFLINE_REVIEW),
   'registry-scaffold': semantic('utilities', CAPABILITY_IDS.OFFLINE_REVIEW),
   'risk-calibrate': semantic('assure', CAPABILITY_IDS.OFFLINE_REVIEW),
   'lookalike-calibrate': semantic('assure', CAPABILITY_IDS.OFFLINE_REVIEW),

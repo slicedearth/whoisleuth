@@ -1649,7 +1649,7 @@ const SHARED_COMMAND_OPTIONS = [
   }
 ] as const;
 export const PUBLIC_CLI_CATALOGUE = {
-  "commandCount": 60,
+  "commandCount": 61,
   "groups": [
     "investigate",
     "respond",
@@ -3669,6 +3669,82 @@ export const PUBLIC_CLI_CATALOGUE = {
         "outcomes": [
           "complete",
           "partial"
+        ],
+        "documentStates": [],
+        "privacyLimitations": [
+          "The command reads only selected bounded local input and makes no network request.",
+          "Output remains under the operator's local retention and deletion control."
+        ]
+      }
+    },
+    {
+      "id": "registrar-route",
+      "summary": "Show a registrar reporting route",
+      "description": "Show the reviewed reporting route for one registrar IANA ID, or list every catalogued route.",
+      "group": "respond",
+      "common": false,
+      "usage": "whoisleuth registrar-route [\u003ciana-id>] [--json] [--quiet] [--no-color]",
+      "example": "whoisleuth registrar-route 1068",
+      "boundary": "This command is offline. Routes are matched only by IANA ID and are withheld after their recheck date; contacts published in RDAP or WHOIS remain the primary routes.",
+      "collection": {
+        "mode": "offline",
+        "scope": "Reads the embedded registrar reporting-route catalogue and performs no collection."
+      },
+      "inputs": [
+        {
+          "name": "iana-id",
+          "valueKind": "text",
+          "minimum": 0,
+          "maximum": 1,
+          "values": [],
+          "inputSource": "argv",
+          "requiredWhenOptions": []
+        }
+      ],
+      "importantOptions": [
+        "--json",
+        "--quiet",
+        "--no-color"
+      ],
+      "options": [SHARED_COMMAND_OPTIONS[0], SHARED_COMMAND_OPTIONS[1], SHARED_COMMAND_OPTIONS[2], SHARED_COMMAND_OPTIONS[3], SHARED_COMMAND_OPTIONS[4], SHARED_COMMAND_OPTIONS[5], SHARED_COMMAND_OPTIONS[7], SHARED_COMMAND_OPTIONS[9], SHARED_COMMAND_OPTIONS[10]],
+      "networkEffect": "offline",
+      "disclosureClass": "none",
+      "explicitAuthorisationRequired": false,
+      "planSupport": false,
+      "failurePolicySupport": false,
+      "supportedSchemaIdentifiers": [
+        "whoisleuth\u002ecli.registrar-route"
+      ],
+      "inputLimits": [
+        "Reads the embedded registrar reporting-route catalogue and performs no collection.",
+        "iana-id: 0-1 text value"
+      ],
+      "outputLimits": [
+        "Output is bounded by the command-owned formatter and document contract.",
+        "Selected file output is atomic and replacement requires --force."
+      ],
+      "presentationOptions": [
+        {
+          "option": "--json",
+          "format": "JSON"
+        }
+      ],
+      "fileOutput": true,
+      "primaryEvidenceArtefacts": [],
+      "capability": {
+        "familyId": "offline_review",
+        "networkMode": "none",
+        "dataSent": [
+          "none"
+        ],
+        "recipients": [
+          "none"
+        ],
+        "authorisation": "explicit_action",
+        "retention": "local_output_deliberate",
+        "export": "local_output",
+        "outcomes": [
+          "complete"
         ],
         "documentStates": [],
         "privacyLimitations": [

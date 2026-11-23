@@ -869,12 +869,13 @@ advert, choose its platform yourself for this visit. Always confirm the current
 route before opening it; WHOISleuth only drafts the action and never submits a
 complaint.
 
-When a Lookup resolves one registrar IANA ID that is in the small reviewed
-registrar catalogue, **Case and response** also offers that registrar's own
-reporting route next to the contacts the registration sources published. It shows
-what the registrar asks reporters to include, the page it was taken from and its
-recheck date, and it disappears once that date passes. It never replaces a
-published route. The CLI shows the same route in terminal Lookup output.
+When a Lookup resolves one registrar IANA ID that is in the reviewed registrar
+catalogue, **Case and response** also offers that registrar's own reporting route
+next to the contacts the registration sources published. It shows what the
+registrar asks reporters to include, the page it was taken from and its recheck
+date, and it disappears once that date passes. It never replaces a published
+route. The CLI shows the registrar route in terminal Lookup output, and
+`registrar-route` lists the catalogue offline.
 
 Packet preflight checks the selected evidence, recipient scope, privacy,
 redactions, authority, freshness and contradictions, and drafts stay available

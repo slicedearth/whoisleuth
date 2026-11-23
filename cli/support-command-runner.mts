@@ -33,6 +33,7 @@ import {
 import { buildRegistryDoctorReport, formatRegistryDoctorReport } from './registry-doctor.mts';
 import { buildRegistryFixtureScaffold } from './registry-fixture-scaffold.mts';
 import { buildRegistrySupportDocument } from './registry-support.mts';
+import { buildRegistrarRouteDocument, formatRegistrarRouteDocument } from './registrar-route.mts';
 import {
   MAX_RISK_CALIBRATION_INPUT_BYTES,
   buildRiskCalibrationReport,
@@ -159,6 +160,25 @@ async function runRegistrySupportCommand(
     context.writeStdout(args.output === 'json'
       ? formatJsonDocument(document)
       : context.terminal(formatTerminalRegistrySupport(document), args.color));
+  }
+  return EXIT_CODES.SUCCESS;
+}
+
+async function runRegistrarRouteCommand(
+  args: Extract<SupportCommandArguments, { action: 'registrar-route' }>,
+  _dependencies: SupportCommandDependencies,
+  context: CliCommandContext,
+): Promise<number> {
+  context.setFailureLabel('Registrar route');
+  const ianaId = args.ianaId?.trim() ?? null;
+  if (ianaId !== null && (!/^\d{1,8}$/u.test(ianaId) || Number(ianaId) === 0)) {
+    throw new CliUsageError('registrar-route requires a numeric registrar IANA ID.');
+  }
+  const document = buildRegistrarRouteDocument(ianaId, new Date(context.now()));
+  if (!args.quiet) {
+    context.writeStdout(args.output === 'json'
+      ? formatJsonDocument(document)
+      : context.terminal(formatRegistrarRouteDocument(document), args.color));
   }
   return EXIT_CODES.SUCCESS;
 }
@@ -302,6 +322,7 @@ const SUPPORT_COMMAND_HANDLERS = Object.freeze({
   'registry-support': runRegistrySupportCommand,
   'registry-doctor': runRegistryDoctorCommand,
   'registry-cohort': runRegistryCohortCommand,
+  'registrar-route': runRegistrarRouteCommand,
   'registry-scaffold': runRegistryScaffoldCommand,
   'risk-calibrate': runRiskCalibrationCommand,
   'lookalike-calibrate': runLookalikeCalibrationCommand,
