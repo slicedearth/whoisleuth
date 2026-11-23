@@ -3,6 +3,7 @@ import { describe, test } from 'node:test';
 
 import {
   MAX_ICANN_REPORT_BYTES,
+  MAX_ICANN_REPORT_ROWS,
   buildRegistrarRouteReview,
   formatRegistrarRouteReview,
   main,
@@ -51,6 +52,15 @@ describe('registrar reporting-route review', () => {
     assert.throws(() => summariseIcannReport('name,id\nExample,1', catalogued), /registrar-name column/u);
     assert.throws(() => summariseIcannReport(report([['Example', 'x', 'y', 0]]), catalogued), /no registrar rows/u);
     assert.throws(() => summariseIcannReport('x'.repeat(MAX_ICANN_REPORT_BYTES + 1), catalogued), /exceeded/u);
+  });
+
+  test('enforces the record limit with or without a final line break', () => {
+    const rows = Array.from({ length: MAX_ICANN_REPORT_ROWS }, (_, index) => ['Example Registrar', freeId + index, 100, 0]);
+    assert.equal(summariseIcannReport(report(rows), catalogued).registrarCount, rows.length);
+    const oversized = report([...rows, ['Other Registrar', freeId + rows.length, 100, 0]]);
+    for (const ending of ['', '\r\n']) {
+      assert.throws(() => summariseIcannReport(oversized + ending, catalogued), RangeError);
+    }
   });
 
   test('accepts only its declared arguments', async () => {

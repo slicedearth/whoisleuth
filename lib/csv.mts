@@ -44,6 +44,19 @@ export function parseBoundedCsvRows(value: unknown, limits: CsvReadLimits): stri
   let row: string[] = [];
   let field = '';
   let quoted = false;
+  function finishRow(): void {
+    row.push(field);
+    if (row.some((item) => item.length > 0)) {
+      // The limit counts data records; the first row is the header.
+      if (rows.length >= limits.maximumRows + 1) {
+        throw new RangeError(`${limits.label} exceeded ${limits.maximumRows.toLocaleString('en')} records.`);
+      }
+      rows.push(row);
+    }
+    field = '';
+    row = [];
+  }
+
   for (let index = 0; index < value.length; index += 1) {
     const character = value[index];
     if (character === '"') {
@@ -58,19 +71,12 @@ export function parseBoundedCsvRows(value: unknown, limits: CsvReadLimits): stri
       field = '';
     } else if ((character === '\n' || character === '\r') && !quoted) {
       if (character === '\r' && value[index + 1] === '\n') index += 1;
-      row.push(field);
-      field = '';
-      if (row.some((item) => item.length > 0)) rows.push(row);
-      row = [];
-      if (rows.length > limits.maximumRows + 1) {
-        throw new RangeError(`${limits.label} exceeded ${limits.maximumRows.toLocaleString('en')} records.`);
-      }
+      finishRow();
     } else {
       field += character ?? '';
     }
   }
   if (quoted) throw new TypeError(`${limits.label} ended inside a quoted field.`);
-  row.push(field);
-  if (row.some((item) => item.length > 0)) rows.push(row);
+  finishRow();
   return rows;
 }
