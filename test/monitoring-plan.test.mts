@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { capturedWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import { cliInvocationNetworkEffect } from '../cli/command-reference.mts';
+import { deferred } from './deferred.mts';
 
 const AT = '2026-11-01T00:00:00.000Z';
 const selection = (watchlists: unknown, overrides = {}) => ({ schema: MONITORING_PLAN_INPUT_SCHEMA,
@@ -178,8 +179,8 @@ test('monitor-tick events stream attempt outcomes on stderr without domains or e
 test('monitor-tick cancellation ends the event stream even if an active lookup finishes later', async t => {
   const h = await localHarness(t, selection({ One: entry(['alpha.example']) }));
   const controller = new AbortController();
-  const entered = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
+  const entered = deferred<void>();
+  const release = deferred<void>();
   h.setCollect(async () => {
     entered.resolve();
     await release.promise;
