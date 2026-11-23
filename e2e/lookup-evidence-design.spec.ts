@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { boundingBox, expectNoHorizontalOverflow } from './helpers';
+import { openLookupOptions, boundingBox, expectNoHorizontalOverflow } from './helpers';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import AxeBuilder from '@axe-core/playwright';
 import { sectionedLookupFixture } from './lookup-design-fixtures';
@@ -1028,6 +1028,7 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
   await expect(sourceQualityTable).toBeVisible();
   await expect(sourceQualityTable.getByRole('columnheader')).toHaveCount(5);
   await expect(qualityRows.first().locator('.mobile-column-label')).toHaveText(['Source', 'State', 'Observed', 'Timing', 'Supports']);
+  await openLookupOptions(page);
   for (const disclosure of [page.locator('.collection-preflight'), page.locator('.score-detail').first()]) {
     const summary = disclosure.locator(':scope > summary');
     await expect(summary).toHaveCount(1);

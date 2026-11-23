@@ -615,6 +615,18 @@
       >Nothing is sent automatically. Verify the recipient, evidence and message before recording a
       route in the case.</p
     >
+    {#if record}
+      <p class="route-packet"
+        ><a
+          href={`${caseWorkspaceHref(record.id, 'response')}#case-response-${encodeURIComponent(record.id)}`}
+          onclick={(event) => {
+            if (handlesLocalLink(event)) oncaseopen();
+          }}>Review response packet</a
+        ></p
+      >
+    {:else if recipientResolution.recipients.length}
+      <p class="card-note">Create a Case above to record a route.</p>
+    {/if}
     <div class="response-actions">
       {#if outreach}<div class="route-group" data-route-count="1"
           ><h5>Acquisition outreach</h5><div class="route-grid"><article
@@ -655,12 +667,12 @@
                     >Source review due <time datetime={route.reviewAfter}>{route.reviewAfter}</time></p
                   >{/if}
                 <div>
-                  <button
-                    class="btn small"
-                    type="button"
-                    onclick={() => void recordRecipient(route)}
-                    disabled={!record || actionBusy}>Record in case</button
-                  >
+                  {#if record}<button
+                      class="btn small"
+                      type="button"
+                      onclick={() => void recordRecipient(route)}
+                      disabled={actionBusy}>Record in case</button
+                    >{/if}
                   <button
                     class="btn small"
                     type="button"
@@ -680,13 +692,6 @@
                         : route.channel === 'phone'
                           ? 'phone'
                           : 'reporting route'}</a
-                    >{/if}
-                  {#if record}<a
-                      class="btn small"
-                      href={`${caseWorkspaceHref(record.id, 'response')}#case-response-${encodeURIComponent(record.id)}`}
-                      onclick={(event) => {
-                        if (handlesLocalLink(event)) oncaseopen();
-                      }}>Review response packet</a
                     >{/if}
                 </div>
               </article>
@@ -1010,6 +1015,10 @@
     color: var(--muted);
     font-size: var(--text-xs);
     line-height: 1.5;
+  }
+  .route-packet {
+    margin: 10px 0 0;
+    font-size: var(--text-sm);
   }
   .route-group {
     flex: 1 1 250px;

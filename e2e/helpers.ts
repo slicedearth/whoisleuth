@@ -238,7 +238,16 @@ export async function expectNoHorizontalOverflow(page: Page) {
   }, OVERFLOW_TOLERANCE_PX), { message: 'horizontal overflow: rendered content must fit the viewport' }).toBeNull();
 }
 
+/** Reopens the Lookup setup (depth, sources, preflight and intake tools) that a shown result collapses. */
+export async function openLookupOptions(page: Page): Promise<void> {
+  const toggle = page.getByRole('button', { name: 'Lookup options', exact: true });
+  if (await toggle.count() === 0) return;
+  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
+
 export async function openLookupOptionalSources(page: Page): Promise<void> {
+  await openLookupOptions(page);
   const summary = page.locator('.optional-sources > summary');
   await expect(summary).toBeVisible();
   if (await summary.locator('..').getAttribute('open') === null) await summary.click();

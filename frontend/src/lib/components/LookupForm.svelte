@@ -9,6 +9,7 @@
   import { MAX_DOMAIN_INPUT_CHARACTERS } from '#lib/analysis/utils.ts';
   import { prepareSelectedLookupUrl } from '../../../../packages/evidence/lookup-target.mts';
   import DeferredSurface from './DeferredSurface.svelte';
+  import DisclosureToggleIcon from './DisclosureToggleIcon.svelte';
   import IntelligenceIcon from './IntelligenceIcon.svelte';
 
   let {
@@ -41,6 +42,9 @@
     oncancel,
     onquerychange,
     guidance,
+    collapsible = false,
+    setupOpen = $bindable(true),
+    setupControls = '',
   }: {
     query: string;
     task: 'general' | 'acquisition' | 'brand' | 'incident' | 'owned';
@@ -71,6 +75,11 @@
     oncancel: () => void;
     onquerychange?: (value: string) => void;
     guidance?: Snippet;
+    /** A shown result lets the setup below the query row collapse. */
+    collapsible?: boolean;
+    setupOpen?: boolean;
+    /** Further element IDs hidden with the setup, such as page-level intake tools. */
+    setupControls?: string;
   } = $props();
 
   const intelligenceOptionCount = $derived(
@@ -110,6 +119,9 @@
   const deadlineLabel = $derived(`${Math.round(loadingDeadlineMs / 1_000)} s browser deadline`);
   let formElement: HTMLFormElement | undefined;
   let cliOpen = $state(false);
+  // Hidden rather than unmounted, so drafts and open disclosures survive collapsing.
+  const setupHidden = $derived(collapsible && !setupOpen);
+  const setupControlIds = $derived(['lookup-depth-detail', 'lookup-setup', 'lookup-setup-more', setupControls].filter(Boolean).join(' '));
 
   function handleQueryKeydown(event: KeyboardEvent) {
     if (
@@ -131,10 +143,6 @@
   {#if lookupDisabled}
     <p class="feature-disabled" role="note">{lookupDisabled.reason || 'Lookup is disabled by deployment policy.'}</p>
   {/if}
-  {#if !lookupDisabled && preflight.sources.some(source => source.state === 'disabled')}
-    <p class="feature-disabled" role="note">Some planned sources are disabled by deployment policy. Review the collection preflight; results will identify unevaluated evidence.</p>
-  {/if}
-
   <label class="search-label" for="query">{task === 'incident' ? 'Incident URL, domain, IP address, or ASN' : 'Domain, IP address, ASN, or domain list'}</label>
   <div class="input-row">
     <div class="query-field">
@@ -156,6 +164,19 @@
   {#if task === 'incident'}
     <p class="incident-input-note">By default, only the URL's hostname is sent into Lookup. The full URL stays in this tab unless you keep it in a Case or select URL collection below.</p>
   {/if}
+  {#if loading}
+    <div class="loading-note">
+      <span class="spinner" aria-hidden="true"></span>
+      <div class="loading-copy">
+        <p role="status">{loadingDetail}</p>
+        <p class="loading-meta"><strong>{elapsedLabel}</strong><span>{deadlineLabel}</span></p>
+        <p class="loading-caveat">Only the final validated response can be retained. Cancelling stops waiting here; requests the server has already started may still finish.</p>
+      </div>
+      <button type="button" class="btn cancel-lookup" onclick={oncancel}>Cancel lookup</button>
+    </div>
+    {#if deepMode}<LookupSourceProgress progress={sourceProgress} />{/if}
+  {/if}
+  <!-- The analyst question and depth shape the next run or how a result is presented, so they stay outside the collapsible setup. -->
   {@render guidance?.()}
 
   <fieldset class="lookup-mode" disabled={loading}>
@@ -170,13 +191,22 @@
         <span><strong>Deep</strong><small>Detailed evidence</small></span>
       </label>
     </div>
-    <p>{lookupMode === 'deep'
+    <p id="lookup-depth-detail" hidden={setupHidden}>{lookupMode === 'deep'
       ? domainEligible ? 'Deep adds WHOIS, web, DNS, TLS, registrar RDAP, and selected intelligence requests, so it may take longer.'
         : targetType === 'asn' ? 'Deep adds separately attributed WHOIS evidence to ASN registration. Domain, website and DNS enrichment do not apply.'
         : targetType === 'ipv4' || targetType === 'ipv6' ? 'Deep adds WHOIS and eligible public-address reverse DNS. Domain, website and TLS enrichment do not apply.'
         : 'Deep collects only families eligible for the admitted target. Review a supported single target below; lists continue in Bulk.'
       : 'Fast checks registration evidence and skips web, WHOIS and enrichment sources.'}</p>
   </fieldset>
+  {#if collapsible}
+    <button class="setup-toggle" type="button" aria-expanded={setupOpen} aria-controls={setupControlIds} onclick={() => setupOpen = !setupOpen}>
+      <DisclosureToggleIcon expanded={setupOpen} /> Lookup options
+    </button>
+  {/if}
+  <div id="lookup-setup" class="setup" hidden={setupHidden}>
+  {#if !lookupDisabled && preflight.sources.some(source => source.state === 'disabled')}
+    <p class="feature-disabled" role="note">Some planned sources are disabled by deployment policy. Review the collection preflight; results will identify unevaluated evidence.</p>
+  {/if}
 
   {#if selectedUrlEligible}
     <fieldset class="intelligence-options" disabled={loading || !deepMode}>
@@ -184,19 +214,6 @@
       <label class="intelligence-option choice"><input type="checkbox" bind:checked={collectSelectedUrl}> <span><strong>Collect the selected URL instead of the homepage</strong> Sends its path and query to the website and follows bounded redirects. The fragment is not sent.</span></label>
       {#if collectSelectedUrl}<p class="intelligence-hint">Retained HTTP provenance omits queries. Paths and page-derived text can still be sensitive; review evidence before sharing.</p>{/if}
     </fieldset>
-  {/if}
-
-  {#if loading}
-    <div class="loading-note">
-      <span class="spinner" aria-hidden="true"></span>
-      <div class="loading-copy">
-        <p role="status">{loadingDetail}</p>
-        <p class="loading-meta"><strong>{elapsedLabel}</strong><span>{deadlineLabel}</span></p>
-        <p class="loading-caveat">Only the final validated response can be retained. Cancelling stops waiting here; requests the server has already started may still finish.</p>
-      </div>
-      <button type="button" class="btn cancel-lookup" onclick={oncancel}>Cancel lookup</button>
-    </div>
-    {#if deepMode}<LookupSourceProgress progress={sourceProgress} />{/if}
   {/if}
 
   {#if websiteObservationSupported || intelligenceOptionCount}
@@ -230,13 +247,16 @@
   {/if}
 
   <CollectionPreflight {preflight} />
+  </div>
 </form>
 
+<div id="lookup-setup-more" hidden={setupHidden}>
   {#if entryCount === 1 && !inputTooLarge}
     <details class="cli-bridge" bind:open={cliOpen}><summary>Continue in the CLI</summary>
       {#if cliOpen}<DeferredSurface load={() => import('./LookupCliBridge.svelte')} props={{query,mode:lookupMode,selectedUrl:collectSelectedUrl && deepMode && selectedUrlEligible,selectedSources:selectedSourceCount}} loadingLabel="Preparing CLI setup…" unavailableLabel="CLI setup is unavailable. The public command reference remains available." />{/if}
     </details>
   {/if}
+</div>
 
 <style>
   .cli-bridge{margin-top:16px;min-width:0;padding:var(--card-pad)}.cli-bridge>summary{min-height:44px}
@@ -246,6 +266,10 @@
   .query-field{position:relative;min-width:0}
   .query-field textarea{display:block;width:100%;min-height:54px;padding:14px 48px 10px 12px;background:rgb(var(--bg-rgb) / .78);font-family:var(--mono);font-size:var(--text-sm)}
   .clear{position:absolute;right:7px;top:9px;display:grid;place-items:center;width:34px;height:34px;border:0;background:none;color:inherit}
+  .setup-toggle{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin-top:4px;padding:0;border:0;background:none;color:var(--text);font:650 var(--text-xs) var(--font-heading);cursor:pointer}
+  .setup-toggle:hover{color:var(--accent)}
+  .setup-toggle:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:var(--radius-sm)}
+  .setup[hidden],#lookup-setup-more[hidden]{display:none}
   .input-help{margin:8px 0 0;color:var(--muted);font-size:var(--text-xs)}
   .input-help span{display:inline-block;margin-left:6px;color:var(--muted);font-family:var(--mono)}
   /* Touch-only devices rarely have a hardware keyboard; the button remains the visible action. */

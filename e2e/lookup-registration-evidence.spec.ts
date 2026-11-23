@@ -731,7 +731,9 @@ test('deep Lookup presents registrar and observed network RDAP as separate sourc
   const networkRoute = responseRoutes.locator('.response-actions article').filter({ hasText: 'abuse@network.example' });
   await networkRoute.locator('.route-notes > summary').click();
   await expect(responseRoutes.getByText(/does not prove hosting responsibility/i)).toBeVisible();
-  await expect(responseRoutes.getByRole('button', { name: 'Record in case' })).toBeDisabled();
+  // Routes can be recorded only once a Case exists, so no record action is offered yet.
+  await expect(responseRoutes.getByRole('button', { name: 'Copy destination' }).first()).toBeVisible();
+  await expect(responseRoutes.getByRole('button', { name: 'Record in case' })).toHaveCount(0);
 
   const downloadPromise = page.waitForEvent('download');
   await page.locator('.export-menu > summary').click();

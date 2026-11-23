@@ -417,6 +417,8 @@
   main:not([data-presentation='bench']) .presentation-workspace{display:contents}
   main:not([data-presentation='bench']) .tab-references{grid-column:2;grid-row:1;align-self:stretch;display:flex;align-items:center;margin-bottom:16px;padding-left:16px;border-bottom:1px solid var(--border);font:400 var(--text-xs)/1.5 var(--font-sans)}
   main:not([data-presentation='bench']) .tab-references:has(details[open]){grid-column:1/-1;grid-row:2;display:block;padding:12px;font-size:var(--text-sm)}
+  /* An open storage and display panel grows the row; keep Tab references level with its summary. */
+  main:not([data-presentation='bench']) .console-top:has(.context-settings[open]) .tab-references{align-items:flex-start}
   main:not([data-presentation='bench']) .investigation-content{grid-column:1/-1}
   main[data-presentation='bench'] .presentation-workspace{grid-column:1/-1}
   @media(min-width:1600px){
@@ -443,7 +445,9 @@
   .context-details>details[open]{flex:1 1 100%}
   .context-homepage{display:inline-flex;align-items:center;align-self:center;min-height:24px;color:var(--accent);text-underline-offset:3px}
   .context-storage>summary{min-height:44px;display:list-item;align-content:center;cursor:pointer;width:fit-content;max-width:100%;padding-block:8px}
-  @media(pointer:fine){.console-context .context-storage>summary{min-height:32px;padding-block:4px}}
+  @media(pointer:fine){.console-context .context-storage>summary,.tab-reference-disclosure>summary{min-height:32px;padding-block:4px}}
+  /* Match the summary height so the task row and Tab references share a centre line. */
+  @media(pointer:fine) and (min-width:721px){.context-bar{min-height:32px}}
   .context-storage>p{max-width:85ch;line-height:1.6;margin:6px 0 12px}
   .context-storage-mode{margin-left:4px;color:var(--text);font-weight:600}
   .context-settings-body{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:12px 24px;padding:4px 0 12px}

@@ -231,6 +231,8 @@ result that simply reuses a submitted report.
 
 Lookup accepts one domain, IP address or ASN. A pasted URL is reduced to its
 hostname; credentials, unsupported schemes and ambiguous input are rejected.
+Once a result is shown, the preflight, optional sources and intake tools fold
+under **Lookup options**; the query, analyst question and depth stay visible.
 
 **Collection preflight** lists the sources that will run for the target and this
 deployment, with optional providers shown separately. Each source's **Data and

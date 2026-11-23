@@ -382,8 +382,9 @@ export const REGISTRAR_REPORTING_ROUTE_CATALOGUE: readonly RegistrarReportingCat
   }),
   entry({
     id: 'newfold-digital',
-    registrarLabel: 'Newfold Digital registrars (Network Solutions, Register.com, Domain.com, Bluehost)',
-    // The form lists each of these brands; other Newfold registrar IDs are not matched.
+    registrarLabel: 'Newfold Digital brands',
+    // Network Solutions, Register.com, Domain.com and Bluehost: the form lists each
+    // of these brands; other Newfold registrar IDs are not matched.
     ianaIds: [2, 9, 886, 1154],
     channel: 'url',
     contact: 'https://www.newfold.com/abuse',

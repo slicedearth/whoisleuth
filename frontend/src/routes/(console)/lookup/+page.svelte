@@ -367,6 +367,17 @@
     lookupSession.selectTask(value);
     writeLookupPresentation(localStorage, { task: session.task });
   }
+  // Each newly presented result tucks the setup under the query row; the
+  // analyst can reopen it, and it stays open until the next result arrives.
+  let lookupSetupOpen = $state(false);
+  let presentedResponse: unknown = null;
+  const lookupResultShown = $derived(Boolean(session.observation.response));
+  $effect(() => {
+    const response = session.observation.response;
+    if (response === presentedResponse) return;
+    presentedResponse = response;
+    lookupSetupOpen = false;
+  });
   function invalidateLookupForInputChange() {
     lookupSession.invalidateInput();
   }
@@ -603,6 +614,9 @@
   onsubmit={submit}
   oncancel={cancelLookup}
   onquerychange={handleLookupQueryChange}
+  collapsible={lookupResultShown}
+  bind:setupOpen={lookupSetupOpen}
+  setupControls="lookup-setup-extras"
 >
   {#snippet guidance()}
     <LookupTaskGuidance
@@ -618,6 +632,7 @@
   {/snippet}
 </LookupForm>
 
+<div id="lookup-setup-extras" hidden={lookupResultShown && !lookupSetupOpen}>
 <MessageIntake
   headingLevel={2}
   disabled={session.loading}
@@ -632,11 +647,12 @@
 
 <LookupSavedContextPreview query={session.request.query} />
 
+<LookupEvidenceReplay />
+</div>
+
 {#if profileContextLimitation}<p class="local-context-status" role="status"
     >{profileContextLimitation}</p
   >{/if}
-
-<LookupEvidenceReplay />
 
 {#if session.loading && !session.observation.response}
   <LookupResultSkeleton />
