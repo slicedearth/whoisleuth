@@ -41,6 +41,7 @@ async function collectedAvailability(
   domain: string,
   risky = true,
   options: NonNullable<Parameters<typeof checkDomainAvailability>[1]> = {},
+  pageStatus: 200 | 403 = 200,
 ) {
   // Real registration, DNS, homepage and favicon producers, with deterministic
   // source replies. No asserted Risk or severity enters the command runner.
@@ -67,7 +68,7 @@ async function collectedAvailability(
     }),
     collectTlsIntelligence: async () => skippedTlsObservation(),
     fetchHomepage: (hostname, httpOptions) => fetchHomepage(hostname, {
-      ...httpOptions, fetcher: async () => new Response(html, { headers: { 'content-type': 'text/html' } }),
+      ...httpOptions, fetcher: async () => new Response(html, { status: pageStatus, headers: { 'content-type': 'text/html' } }),
     }),
     fetchFaviconHash: (hostname, iconOptions) => fetchFaviconHash(hostname, {
       ...iconOptions, fetcher: async () => new Response(favicon, { headers: { 'content-type': 'image/svg+xml' } }),
@@ -98,6 +99,25 @@ function collectorFixture(risky = true) {
 }
 
 describe('explicit CLI failure policies', () => {
+  test('uninspected HTML does not complete credential-lure coverage or change the heuristic score', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse(observedAt) });
+    const explain = async (status: 200 | 403) => {
+      const availability = await collectedAvailability('candidate.example', false, {}, status);
+      assert.ok('hasPasswordField' in availability, 'the fixture reached website enrichment');
+      assert.equal(availability.hasPasswordField, false);
+      return explainCliLookupRisk({
+        availability, mode: 'deep', observedAt, diagnostics: { rdap: { status: 'success' } },
+      }, null)!;
+    };
+    const inspected = await explain(200);
+    const unavailable = await explain(403);
+    assert.equal(inspected.score, unavailable.score);
+    assert.ok(inspected.evidenceQuality.observedFamilies.includes('credential-lure'));
+    assert.ok(!unavailable.evidenceQuality.observedFamilies.includes('credential-lure'));
+    assert.ok(unavailable.evidenceQuality.missingFamilies.includes('credential-lure'));
+    assert.notEqual(unavailable.evidenceQuality.state, 'complete');
+  });
+
   test('parses a bounded distinct policy list', () => {
     assert.deepEqual(parseCliFailPolicies('source-failure,inconclusive,source-failure', 'lookup'), ['source-failure', 'inconclusive']);
     assert.throws(() => parseCliFailPolicies('malicious', 'lookup'), /for lookup supports/iu);

@@ -247,6 +247,7 @@
       </div>
     {/if}
 
+    <p class="hint" id="hosted-watchlist-audience">Anyone signed in to this deployment can view and manage hosted watchlists and their retained evidence.</p>
     <div class="schedule-form">
       <label>Saved watchlist
         <select bind:value={selectedLocal} disabled={loading || busy || localSourceState !== 'ready' || !localNames.length}>
@@ -262,7 +263,7 @@
           <option value={168}>Weekly</option>
         </select>
       </label>
-      <button class="primary" onclick={scheduleSelected} disabled={loading || busy || localSourceState !== 'ready' || !selectedEntry || Boolean(selectedEntry.membershipRecovery)}>
+      <button class="primary" aria-describedby="hosted-watchlist-audience" onclick={scheduleSelected} disabled={loading || busy || localSourceState !== 'ready' || !selectedEntry || Boolean(selectedEntry.membershipRecovery)}>
         {selectedHosted ? 'Replace hosted snapshot' : 'Schedule watchlist'}
       </button>
     </div>
@@ -292,7 +293,7 @@
             {#if item.prunedHistoryEvents}<p class="hint">{item.prunedHistoryEvents} older hosted history event{item.prunedHistoryEvents === 1 ? '' : 's'} pruned.</p>{/if}
             <div class="toolbar actions">
               <button class="btn small" onclick={() => toggle(item)} disabled={loading || busy}>{item.enabled ? 'Pause' : 'Resume'}</button>
-              <button class="btn small" onclick={() => replace(item)} disabled={loading || busy || localSourceState !== 'ready' || !localEntryFor(item.name) || Boolean(localEntryFor(item.name)?.membershipRecovery)}>Replace from browser</button>
+              <button class="btn small" aria-describedby="hosted-watchlist-audience" onclick={() => replace(item)} disabled={loading || busy || localSourceState !== 'ready' || !localEntryFor(item.name) || Boolean(localEntryFor(item.name)?.membershipRecovery)}>Replace from browser</button>
               <button class="btn small" onclick={event => restore(item, event.currentTarget)} disabled={loading || busy || localSourceState !== 'ready'}>Restore to browser</button>
               <button class="btn small danger" onclick={() => remove(item)} disabled={loading || busy}>Delete hosted copy</button>
             </div>

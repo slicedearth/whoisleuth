@@ -294,17 +294,29 @@ test('filters and opens the canonical CLI catalogue entirely by keyboard', async
   expect(investigationRequests).toEqual([]);
 });
 
-test('keeps CLI catalogue filters shareable across reloads', async ({ page }) => {
-  await page.goto('/cli/commands?q=workflow&mode=offline&common=1#commands');
+test('keeps legacy CLI filters shareable and distinguishes conditional networking', async ({ page }) => {
+  await page.goto('/cli?group=utilities&mode=network&common=1#commands');
+  await expect(page).toHaveURL('/cli/commands?group=utilities&mode=network&common=1#commands');
   const catalogue = page.getByTestId('public-cli-catalogue');
-  await expect(catalogue.getByRole('searchbox', { name: 'Search commands' })).toHaveValue('workflow');
-  await expect(catalogue.getByRole('combobox', { name: 'Mode' })).toHaveValue('offline');
+  const mode = catalogue.getByRole('combobox', { name: 'Mode' });
+  const group = catalogue.getByRole('combobox', { name: 'Group' });
+  const doctor = catalogue.locator('article[data-command="doctor"]');
+  await expect(group).toHaveValue('utilities');
+  await expect(mode).toHaveValue('network');
   await expect(catalogue.getByRole('checkbox', { name: 'Common commands only' })).toBeChecked();
+  await expect(doctor).toContainText('Conditional network');
+  await mode.selectOption('conditional_network');
+  await expect(doctor).toBeVisible();
   const status = catalogue.getByRole('status');
   const before = await status.textContent();
+  await expect(page).toHaveURL('/cli/commands?group=utilities&mode=conditional_network&common=1#commands');
   await page.reload();
   await expect(status).toHaveText(before ?? '');
-  await expect(page).toHaveURL(/\?q=workflow&mode=offline&common=1#commands$/u);
+  await expect(mode).toHaveValue('conditional_network');
+  await expect(doctor).toBeVisible();
+  await mode.selectOption('offline');
+  await expect(doctor).toHaveCount(0);
+  await expect(catalogue.locator('article[data-command="commands"]')).toBeVisible();
 });
 
 test('signer trust guidance is reachable by direct command link at supported widths and themes', async ({ page }, testInfo) => {

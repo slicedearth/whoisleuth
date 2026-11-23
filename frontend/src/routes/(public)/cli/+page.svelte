@@ -9,14 +9,15 @@
   import { WHOISLEUTH_SOURCE_REPOSITORY_URL } from '../../../../../packages/analysis/project-metadata.mts';
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
-  import { resolveCommandReferenceHash } from '#lib/public-cli-sections.ts';
+  import { CLI_REFERENCE_FILTER_KEYS, resolveCommandReferenceHash } from '#lib/public-cli-sections.ts';
   const localMode = PUBLIC_CLI_GUIDANCE.operationModes.find(mode => mode.id === 'local-console');
 
   // Command details and searches used to live on this page; keep their earlier links working.
   function followMovedReference() {
     const { hash, search } = window.location;
-    const legacySearch = hash === '#commands' && new URLSearchParams(search).has('q');
-    if (resolveCommandReferenceHash(hash) || legacySearch) void goto(`/cli/commands${search}${hash}`, { replaceState: true });
+    const params = new URLSearchParams(search);
+    const legacyFilters = hash === '#commands' && Object.values(CLI_REFERENCE_FILTER_KEYS).some(key => params.has(key));
+    if (resolveCommandReferenceHash(hash) || legacyFilters) void goto(`/cli/commands${search}${hash}`, { replaceState: true });
   }
   onMount(() => {
     followMovedReference();

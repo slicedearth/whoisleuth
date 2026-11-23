@@ -322,6 +322,10 @@ resume, or delete a watchlist from the hosted compact logical state. That delete
 rewrites the encrypted state object; it does not physically delete the Blob
 object.
 
+Management storage work is bounded by a deadline and stops waiting when the
+request is cancelled. If an update is not confirmed, refresh the hosted
+watchlists before retrying: a write already sent to storage may have committed.
+
 The authenticated management surface reports bounded count-only recovery
 categories when malformed, duplicate, excessive or inconsistent stored records
 are omitted or normalised. These diagnostics are ephemeral and contain no

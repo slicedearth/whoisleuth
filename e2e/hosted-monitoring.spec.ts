@@ -230,7 +230,9 @@ test('a signed-in user explicitly schedules, pauses, resumes, replaces, restores
   await expect(hosted).toContainText('No watchlists are scheduled');
   await hosted.getByLabel('Saved watchlist').selectOption('Priority domains');
   await hosted.getByLabel('Interval').selectOption('12');
-  await hosted.getByRole('button', { name: 'Schedule watchlist' }).click();
+  const schedule = hosted.getByRole('button', { name: 'Schedule watchlist' });
+  await expect(schedule).toHaveAccessibleDescription(/anyone signed in.*view and manage/i);
+  await schedule.click();
 
   const item = hosted.getByRole('article').filter({ hasText: 'Priority domains' });
   await expect(item).toContainText('Every 12 hours');
@@ -244,7 +246,9 @@ test('a signed-in user explicitly schedules, pauses, resumes, replaces, restores
   await expect(item).toContainText('Paused');
   await item.getByRole('button', { name: 'Resume' }).click();
   await expect(item).toContainText('Idle');
-  await item.getByRole('button', { name: 'Replace from browser' }).click();
+  const replace = item.getByRole('button', { name: 'Replace from browser' });
+  await expect(replace).toHaveAccessibleDescription(/anyone signed in.*view and manage/i);
+  await replace.click();
   expect(mock.commands.at(-1)?.action).toBe('update');
   expect(mock.commands.at(-1)?.entry).toBeTruthy();
 

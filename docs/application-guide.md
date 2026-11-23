@@ -419,6 +419,12 @@ keeps the source's observation time and limitations; undated values cannot be
 saved as dated checkpoints. If a save fails, your selection stays for another try;
 a new Lookup clears it.
 
+Only a complete page inspection can establish that a page cue was not observed.
+A partial page can retain a positive observation, but cannot confirm absence or
+change. Replayed registry nameservers stay with the registrable domain, separate
+from exact-host DNS; an unscoped nameserver summary remains visible in replay
+without becoming a checkpoint.
+
 In **Source quality**, open the source-record review to refresh a source and
 compare it with the original Lookup or its previous refresh. **Original and
 refreshed observations** shows the original fact times beside the latest refresh

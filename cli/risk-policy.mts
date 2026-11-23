@@ -74,6 +74,8 @@ export function explainCliLookupRisk(
     hasExternalFormAction: availability.hasExternalFormAction,
     hasExternalPasswordForm: availability.hasExternalPasswordForm,
     phishingLanguageMatch: availability.phishingLanguageMatch,
+    webCollectionQuality: availability.webCollectionQuality,
+    pageIdentity: availability.pageIdentity,
     activityStatus: availability.activityStatus,
     hasMx: availability.hasMx,
     hasSpf: availability.hasSpf,

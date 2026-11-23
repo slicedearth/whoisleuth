@@ -7,6 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import { MAX_CYCLE_LOOKUPS } from './scheduled-monitor-cycle.mts';
 import { SCHEDULED_MONITOR_TRIGGER_INTERVAL_MINUTES } from './scheduled-monitor-configuration.mts';
+import type { ScheduledMonitorOperationOptions } from './scheduled-monitor-repository.mts';
 import {
   ALLOWED_SCHEDULE_INTERVAL_HOURS,
   assertScheduledMonitorStaticBudget,
@@ -29,14 +30,14 @@ type RepositoryUpdate<Result> = {
   changed?: boolean;
 };
 type ScheduledMonitorRepositoryContract = {
-  read: () => Promise<ScheduledMonitorState>;
-  readWithRecovery?: () => Promise<{
+  read: (options?: ScheduledMonitorOperationOptions) => Promise<ScheduledMonitorState>;
+  readWithRecovery?: (options?: ScheduledMonitorOperationOptions) => Promise<{
     state: ScheduledMonitorState;
     recovery: ScheduledMonitorRecoveryReport | null;
   }>;
   update: <Result>(mutator: (
     state: ScheduledMonitorState,
-  ) => RepositoryUpdate<Result> | Promise<RepositoryUpdate<Result>>) => Promise<{
+  ) => RepositoryUpdate<Result> | Promise<RepositoryUpdate<Result>>, options?: ScheduledMonitorOperationOptions) => Promise<{
     state: ScheduledMonitorState;
     result: Result;
     recovery?: ScheduledMonitorRecoveryReport | null;
@@ -432,14 +433,14 @@ function createScheduledMonitorManager(options: ScheduledMonitorManagerOptions) 
   const now = options.now || Date.now;
   const idSource = options.randomUUID || randomUUID;
   return {
-    async read(): Promise<{
+    async read(operation?: ScheduledMonitorOperationOptions): Promise<{
       state: ScheduledMonitorPublicState;
       capacity: CapacityReport;
       recovery: ScheduledMonitorRecoveryReport | null;
     }> {
       const inspected = options.repository.readWithRecovery
-        ? await options.repository.readWithRecovery()
-        : { state: await options.repository.read(), recovery: null };
+        ? await options.repository.readWithRecovery(operation)
+        : { state: await options.repository.read(operation), recovery: null };
       const state = normalizeScheduledMonitorState(inspected.state);
       return {
         state: scheduledMonitorPublicState(state),
@@ -447,12 +448,12 @@ function createScheduledMonitorManager(options: ScheduledMonitorManagerOptions) 
         recovery: inspected.recovery,
       };
     },
-    async execute(command: unknown) {
+    async execute(command: unknown, operation?: ScheduledMonitorOperationOptions) {
       const outcome = await options.repository.update((state) => applyScheduledMonitorCommand(
         state,
         command,
         { now, randomUUID: idSource },
-      ));
+      ), operation);
       return publicResult(outcome.state, outcome.result, outcome.recovery ?? null);
     },
   };

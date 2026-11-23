@@ -212,6 +212,7 @@ test('interaction transfer excludes earlier requests that finish during activati
 });
 
 test('CLI navigation readiness waits for working client-side filtering', async ({ page }) => {
+  const heading = 'CLI command reference';
   await page.setViewportSize({ width: 393, height: 852 });
   let releaseScripts = () => {};
   const scriptsReleased = new Promise<void>((resolve) => { releaseScripts = resolve; });
@@ -232,13 +233,13 @@ test('CLI navigation readiness waits for working client-side filtering', async (
   });
 
   await installNavigationReadinessMark(page, [
-    { selector: 'h1', exactText: 'WHOISleuth CLI' },
+    { selector: 'h1', exactText: heading },
     { selector: '.filters input[type="search"]', requireEnabled: true },
     { selector: '[data-testid="public-cli-catalogue"][data-client-ready="true"]' },
   ]);
 
   try {
-    await page.goto('/cli', { waitUntil: 'commit' });
+    await page.goto('/cli/commands', { waitUntil: 'commit' });
     await expect.poll(() => heldScriptCount, {
       message: 'waiting for at least one application script to be held',
       timeout: 5_000,
@@ -246,7 +247,7 @@ test('CLI navigation readiness waits for working client-side filtering', async (
     const catalogue = page.getByTestId('public-cli-catalogue');
     const search = catalogue.getByRole('searchbox', { name: 'Search commands' });
     const status = catalogue.getByRole('status');
-    await expect(page.getByRole('heading', { name: 'WHOISleuth CLI', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
     await expect(search).toBeVisible();
     await expect(search).toBeDisabled();
     await expect(catalogue.getByRole('combobox', { name: 'Group', exact: true })).toBeDisabled();
@@ -425,27 +426,27 @@ for (const navigation of ['back', 'back-forward', 'back-forward-back', 'another 
       await route.fulfill({ response, body: `${await response.text()}\nglobalThis.__cliSelectionModuleEvaluated = true;` });
     });
     try {
-      await page.goto('/cli#commands');
+      await page.goto('/cli/commands#commands');
       const catalogue = page.getByTestId('public-cli-catalogue');
       await expect(catalogue).toHaveAttribute('data-client-ready', 'true');
       await catalogue.locator('article[data-command="commands"] .command-open').click();
-      await expect(page).toHaveURL('/cli#command-commands');
+      await expect(page).toHaveURL('/cli/commands#command-commands');
       await expect.poll(() => heldRequests).toBe(1);
       await expect(catalogue.locator('[data-command-detail]')).toHaveCount(0);
       if (navigation.startsWith('back')) {
         await page.goBack();
-        await expect(page).toHaveURL('/cli#commands');
+        await expect(page).toHaveURL('/cli/commands#commands');
         if (navigation !== 'back') {
           await page.goForward();
-          await expect(page).toHaveURL('/cli#command-commands');
+          await expect(page).toHaveURL('/cli/commands#command-commands');
           if (navigation === 'back-forward-back') {
             await page.goBack();
-            await expect(page).toHaveURL('/cli#commands');
+            await expect(page).toHaveURL('/cli/commands#commands');
           }
         }
       } else if (navigation === 'another command') {
         await catalogue.locator('article[data-command="doctor"] .command-open').click();
-        await expect(page).toHaveURL('/cli#command-doctor');
+        await expect(page).toHaveURL('/cli/commands#command-doctor');
       } else {
         await page.getByRole('navigation', { name: 'Public navigation' }).getByRole('link', { name: 'Resources', exact: true }).click();
         await expect(page).toHaveURL('/resources');
@@ -459,16 +460,16 @@ for (const navigation of ['back', 'back-forward', 'back-forward-back', 'another 
         const id = navigation === 'another command' ? 'doctor' : 'commands';
         await expect(catalogue.locator(`[data-command-detail="${id}"]`)).toBeFocused();
         await expect(catalogue.locator('[data-command-detail]')).toHaveCount(1);
-        await expect(page).toHaveURL(`/cli#command-${id}`);
+        await expect(page).toHaveURL(`/cli/commands#command-${id}`);
       } else {
         await expect(page.locator('[data-command-detail]')).toHaveCount(0);
-        await expect(page).toHaveURL(navigation.startsWith('back') ? '/cli#commands' : '/resources');
+        await expect(page).toHaveURL(navigation.startsWith('back') ? '/cli/commands#commands' : '/resources');
         expect(await page.evaluate((previous) => document.activeElement === previous, focusBeforeRelease)).toBe(true);
       }
       if (navigation === 'back') {
         await page.goForward();
         await expect(catalogue.locator('[data-command-detail="commands"]')).toBeVisible();
-        await expect(page).toHaveURL('/cli#command-commands');
+        await expect(page).toHaveURL('/cli/commands#command-commands');
       }
       expect(heldRequests).toBe(1);
       await focusBeforeRelease.dispose();
@@ -480,17 +481,17 @@ test('a cached CLI module failure recovers only after the accessible reload acti
   const chunkPath = productionChunkPath('src/lib/generated/public-cli-catalogue.ts');
   const requestCount = await failChunkOnce(page, chunkPath);
 
-  await page.goto('/cli#command-commands');
+  await page.goto('/cli/commands#command-commands');
   const alert = page.getByRole('alert').filter({ hasText: 'Command details are unavailable.' });
   await expect(alert).toBeVisible();
   const command = page.locator('article[data-command="commands"]');
   await expect(command.locator(':scope > .command-row > button')).toBeDisabled();
-  await expect(page).toHaveURL(/\/cli#command-commands$/u);
+  await expect(page).toHaveURL('/cli/commands#command-commands');
 
   await alert.getByRole('button', { name: 'Reload page' }).click();
   const workspace = page.locator('article[data-command-detail="commands"]');
   await expect(workspace.locator('.command-detail')).toBeVisible();
-  await expect(page).toHaveURL(/\/cli#command-commands$/u);
+  await expect(page).toHaveURL('/cli/commands#command-commands');
   expect(requestCount()).toBe(2);
   await expectNoHorizontalOverflow(page);
 });

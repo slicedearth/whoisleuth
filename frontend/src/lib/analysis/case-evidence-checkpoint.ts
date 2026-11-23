@@ -17,6 +17,8 @@ import type {
   CaseTransitionExpectation,
 } from './case-response-model.ts';
 import type { LookupEvidenceReplay } from './lookup-evidence-replay.ts';
+import { isWebCollectionQuality } from '../../../../packages/evidence/collection-quality.mts';
+import { lookupEvidenceReplayPageFactComparable, retainedPageFieldEligibility } from '../../../../packages/evidence/evidence-eligibility.mts';
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { lookupObservationHostname } from '../../../../packages/evidence/lookup-target.mts';
 import { dnsAddressFamilyEvidence } from '../../../../packages/evidence/dns-query-outcome.mts';
@@ -239,7 +241,33 @@ export function buildLookupCheckpointFacts(
   const httpState = sourceState(http.status);
   const httpObservedAt = normalizeExplicitIsoTimestamp(http.observedAt);
   const availability = view.availability;
-  const pageState = sourceState(availability.websiteProbeStatus ?? http.status);
+  const pageQuality = isWebCollectionQuality(availability.webCollectionQuality)
+    ? availability.webCollectionQuality.page : undefined;
+  const pageTruncated = http.truncated === true || httpResponse.bodyTruncated === true;
+
+  function pageFact(
+    field: string, label: string, key: string, source = 'static homepage observation', notes: string[] = [],
+  ): Omit<CheckpointFact, 'version' | 'sourceSchema'> {
+    const unavailable = pageQuality === 'unavailable' || httpResponse.bodyInspected === false;
+    const observed = !unavailable && !pageTruncated && http.complete !== false
+      && retainedPageFieldEligibility(key, availability).eligible;
+    const state = pageQuality === 'not_collected' ? 'skipped'
+      : unavailable ? 'unavailable'
+      : observed ? 'complete'
+      : pageQuality === 'partial' || pageTruncated || http.complete === false ? 'partial' : 'unknown';
+    const value = availability[key];
+    return {
+      field, category: 'page_identity', label,
+      value: state === 'unavailable' || state === 'skipped' || (value === false && !observed) ? null : factValue(value),
+      source, sourceState: state, observedAt: httpObservedAt, collectionDepth: depth,
+      completeness: completeness(state), truncated: pageTruncated ? true : null,
+      limitations: sourceLimitations([
+        ...notes,
+        ...(!observed && value != null ? ['Page collection was not complete enough to establish absence or change.'] : []),
+        ...sourceLimitations(http.limitations),
+      ]),
+    };
+  }
   const securityTxt = record(view.securityTxt);
   const securityTxtState = sourceState(securityTxt.state);
   const securityTxtObservedAt = normalizeExplicitIsoTimestamp(securityTxt.observedAt);
@@ -275,10 +303,13 @@ export function buildLookupCheckpointFacts(
     { field: 'network.cidrs', category: 'network', label: 'Observed network CIDRs', value: factValue(networkRegistration.cidrs), source: 'IP RDAP context', sourceState: networkState, observedAt: networkObservedAt, collectionDepth: depth, completeness: completeness(networkState), truncated: network.truncated === true ? true : null, limitations: sourceLimitations(network.limitations) },
     { field: 'http.final_origin', category: 'http', label: 'Final website origin', value: origin(http.finalUrl), source: 'HTTP', sourceState: httpState, observedAt: httpObservedAt, collectionDepth: depth, completeness: completeness(httpState), truncated: http.truncated === true ? true : null, limitations: sourceLimitations(http.limitations) },
     { field: 'http.response_status', category: 'http', label: 'HTTP response status', value: factValue(httpResponse.status), source: 'HTTP', sourceState: httpState, observedAt: httpObservedAt, collectionDepth: depth, completeness: completeness(httpState), truncated: http.truncated === true ? true : null, limitations: sourceLimitations(http.limitations) },
-    { field: 'page.title', category: 'page_identity', label: 'Page title', value: factValue(availability.pageTitle), source: 'static homepage observation', sourceState: pageState, observedAt: httpObservedAt, collectionDepth: depth, completeness: completeness(pageState), truncated: http.truncated === true ? true : null, limitations: sourceLimitations(http.limitations) },
-    { field: 'page.password_field', category: 'page_identity', label: 'Password field', value: factValue(availability.hasPasswordField), source: 'static homepage observation', sourceState: pageState, observedAt: httpObservedAt, collectionDepth: depth, completeness: completeness(pageState), truncated: http.truncated === true ? true : null, limitations: ['Static HTML evidence does not execute JavaScript and may not represent the rendered page.'] },
-    { field: 'page.external_form_action', category: 'page_identity', label: 'External form action', value: factValue(availability.hasExternalFormAction), source: 'static homepage observation', sourceState: pageState, observedAt: httpObservedAt, collectionDepth: depth, completeness: completeness(pageState), truncated: http.truncated === true ? true : null, limitations: ['An external form destination is a review lead. It does not establish collection, intent, or maliciousness.'] },
-    { field: 'page.phishing_language', category: 'page_identity', label: 'Phishing-language cue', value: factValue(availability.phishingLanguageMatch), source: 'bounded page-language analysis', sourceState: pageState, observedAt: httpObservedAt, collectionDepth: depth, completeness: completeness(pageState), truncated: http.truncated === true ? true : null, limitations: ['A wording match is a review lead. It does not establish intent or maliciousness.'] },
+    pageFact('page.title', 'Page title', 'pageTitle'),
+    pageFact('page.password_field', 'Password field', 'hasPasswordField', undefined,
+      ['Static HTML evidence does not execute JavaScript and may not represent the rendered page.']),
+    pageFact('page.external_form_action', 'External form action', 'hasExternalFormAction', undefined,
+      ['An external form destination is a review lead. It does not establish collection, intent, or maliciousness.']),
+    pageFact('page.phishing_language', 'Phishing-language cue', 'phishingLanguageMatch', 'bounded page-language analysis',
+      ['A wording match is a review lead. It does not establish intent or maliciousness.']),
     { field: 'disclosure.security_txt_expires', category: 'disclosure', label: 'security.txt expiry', value: factValue(securityTxt.expiresAt), source: 'security.txt', sourceState: securityTxtState, observedAt: securityTxtObservedAt, collectionDepth: depth, completeness: completeness(securityTxtState), truncated: securityTxt.truncated === true ? true : null, limitations: sourceLimitations(securityTxt.limitations) },
     { field: 'disclosure.security_txt_contacts', category: 'disclosure', label: 'security.txt contacts', value: factValue(securityTxt.contacts), source: 'security.txt', sourceState: securityTxtState, observedAt: securityTxtObservedAt, collectionDepth: depth, completeness: completeness(securityTxtState), truncated: securityTxt.truncated === true ? true : null, limitations: ['Publication does not prove that a contact is monitored, appropriate, responsive, or responsible.', ...sourceLimitations(securityTxt.limitations)].slice(0, MAX_CHECKPOINT_LIMITATIONS) },
   ];
@@ -321,7 +352,7 @@ const REPLAY_CHECKPOINT_FIELDS = Object.freeze({
   'registration.registrar': Object.freeze({ field: 'registration.registrar', category: 'registration' as const }),
   'registration.created': Object.freeze({ field: 'registration.created', category: 'registration' as const }),
   'registration.expires': Object.freeze({ field: 'registration.expires', category: 'registration' as const }),
-  'registration.nameservers': Object.freeze({ field: 'dns.nameservers', category: 'dns' as const }),
+  'registration.nameservers': Object.freeze({ field: 'registration.nameservers', category: 'registration' as const }),
   'website.activity': Object.freeze({ field: 'page.activity', category: 'page_identity' as const }),
   'website.final-url': Object.freeze({ field: 'http.final_origin', category: 'http' as const }),
   'tls.connected-address': Object.freeze({ field: 'network.selected_address', category: 'network' as const }),
@@ -351,6 +382,10 @@ export function buildLookupReplayCheckpointFacts(
     const specification = REPLAY_CHECKPOINT_FIELDS[fact.id as keyof typeof REPLAY_CHECKPOINT_FIELDS];
     const source = sources.get(fact.sourceId);
     if (!specification || !source?.observedAt) return [];
+    // The historical DNS fallback is the aggregate nameserver list, not a
+    // separately scoped resolver observation. Leave it in replay, not in a pin.
+    if (fact.id === 'registration.nameservers'
+      && (!replay.caseDomain || !['rdap', 'whois'].includes(fact.sourceId))) return [];
     const normalizedState = sourceState(fact.sourceState);
     const value = fact.id === 'website.final-url' ? origin(fact.value) : factValue(fact.value);
     if (value === null) return [];
@@ -368,7 +403,8 @@ export function buildLookupReplayCheckpointFacts(
       ...(replay.webObservationMode === 'selected_url' && ['http', 'page_identity'].includes(specification.category)
         ? { webObservationMode: 'selected_url' as const } : {}),
       collectionDepth: 'unknown' as const,
-      completeness: replayCompleteness(normalizedState, fact.sourceComplete),
+      completeness: replayCompleteness(normalizedState, lookupEvidenceReplayPageFactComparable(replay, fact.id)
+        ? fact.sourceComplete : false),
       truncated: null,
       limitations: sourceLimitations([
         ...source.limitations,

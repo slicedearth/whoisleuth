@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
+import { verifyOfflineArtifact } from '../cli/artifact-verify.mts';
+import { classifyQuery } from '../lib/classify.mts';
+import { lookupObservationHostname } from '../packages/evidence/lookup-target.mts';
 
 import {
   PUBLIC_SAVED_LOOKUP_SCHEMA_VERSION,
   SAVED_LOOKUP_SCHEMA_VERSION,
   SUPPORTED_SAVED_LOOKUP_SCHEMA_VERSIONS,
+  buildCliLookupDocument,
   parseSavedLookupDocument,
+  serializeCliLookupDocument,
 } from '../cli/saved-lookup.mts';
 import { loadCliLookupV1Fixture } from './cli-lookup-v1-fixture.mts';
 import {
@@ -15,6 +20,36 @@ import {
 import { buildFixtureRegistrarStanding as buildRegistrarStanding } from './registrar-standing-fixture.mts';
 
 describe('saved Lookup compatibility', () => {
+  test('binds retained service and registration identities without changing the historical apex fallback', async () => {
+    const previous = parseSavedLookupDocument(await loadCliLookupV1Fixture());
+    const apex = previous.registrableDomain;
+    const child = `login.${apex}`;
+    const previousAvailability = previous.availability as Record<string, unknown>;
+    const availability = { ...previousAvailability, domain: apex, observationHostname: child };
+    const classified = classifyQuery(child);
+    const build = (evidence: Record<string, unknown>) => buildCliLookupDocument(
+      child, classified, { ...previous, availability: evidence }, previous.generatedAt, 'deep',
+    );
+    const document = build(availability);
+    const text = serializeCliLookupDocument(document);
+    assert.equal((await verifyOfflineArtifact(text)).state, 'structure_valid');
+    assert.equal(lookupObservationHostname(parseSavedLookupDocument(text).availability as typeof availability), child);
+    for (const invalid of [
+      { ...availability, observationHostname: `shop.${apex}` },
+      { ...availability, observationHostname: 'outside.example' },
+      { ...availability, domain: child },
+    ]) {
+      assert.throws(() => build(invalid), /observation scope|registrable domain/u);
+      await assert.rejects(verifyOfflineArtifact(JSON.stringify({ ...document, availability: invalid })), /observation scope|registrable domain/u);
+    }
+    const historical = parseSavedLookupDocument(JSON.stringify({
+      ...previous, query: child, inputHostname: child, isSubdomain: true,
+      availability: { domain: apex, state: 'registered' },
+    }));
+    assert.equal(historical.version, PUBLIC_SAVED_LOOKUP_SCHEMA_VERSION);
+    assert.equal(lookupObservationHostname(historical.availability as typeof availability), apex);
+  });
+
   test('accepts the frozen v1 document and a current document without rewriting either version', async () => {
     const legacyRaw = await loadCliLookupV1Fixture();
     const legacy = parseSavedLookupDocument(legacyRaw);

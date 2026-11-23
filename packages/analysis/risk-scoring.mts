@@ -1,4 +1,5 @@
 import { calibrateExternalIntelligenceRisk } from './external-intelligence-risk.mts';
+import { retainedPageFieldEligibility } from '../evidence/evidence-eligibility.mts';
 import {
   buildScoreEvidenceQuality,
   type ScoreEvidenceQuality,
@@ -52,6 +53,8 @@ type RiskInput = ScoreEvidenceQualityInput & {
   hasPasswordField?: unknown;
   hasExternalFormAction?: unknown;
   hasExternalPasswordForm?: unknown;
+  webCollectionQuality?: unknown;
+  pageIdentity?: unknown;
   threatIntelligence?: unknown;
   activityStatus?: unknown;
   hasMx?: unknown;
@@ -178,7 +181,11 @@ function scoreQuality(input: RiskInput): ScoreEvidenceQuality {
   if ([input.faviconMatch, input.faviconNearMatch, input.reusesOfficialAssets, input.pageBaselineMatch].some(hasBoolean)) {
     observedFamilies.push('brand-presentation');
   }
-  if ([input.hasPasswordField, input.hasExternalFormAction, input.hasExternalPasswordForm].some(hasBoolean) || typeof input.phishingLanguageMatch === 'string') {
+  // Coverage qualifies the evidence; it does not alter contributions or
+  // turn a collector's default false into a completed credential review.
+  if (retainedPageFieldEligibility('hasPasswordField', input).eligible
+    && ([input.hasPasswordField, input.hasExternalFormAction, input.hasExternalPasswordForm].some(hasBoolean)
+      || typeof input.phishingLanguageMatch === 'string')) {
     observedFamilies.push('credential-lure');
   }
   if (calibrateExternalIntelligenceRisk(input.threatIntelligence, input.domain).eligibleProviderCount > 0) {

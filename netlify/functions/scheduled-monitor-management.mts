@@ -12,6 +12,7 @@ import {
   readRequestTextCapped,
 } from '../../lib/http.mts';
 import { guardNetlifyNetworkRequest } from '../../lib/netlify-network-guard.mts';
+import { boundedNetlifyBlobFetch } from '../../lib/netlify-versioned-text-store.mts';
 import {
   checkScheduledMonitorManagementRateLimit,
 } from '../../lib/rate-limit.mts';
@@ -33,7 +34,7 @@ import type { NetlifyFunctionEvent } from '../../lib/netlify-function-types.mts'
 import type { NetlifyBlobStore } from '../../lib/scheduled-monitor-netlify-store.mts';
 import type { EnvironmentInput } from '../../lib/scheduled-monitor-configuration.mts';
 
-type BlobStoreFactory = (name: string) => NetlifyBlobStore;
+type BlobStoreFactory = (name: string, options: { fetch: typeof globalThis.fetch }) => NetlifyBlobStore;
 type ManagementDeployContext = {
   context?: unknown;
   published?: unknown;
@@ -48,6 +49,8 @@ type ManagementFunctionOptions = {
   randomUUID?: () => string;
 };
 const MAX_SCHEDULED_MONITOR_MANAGEMENT_BODY_BYTES = 1024 * 1024;
+// Leave room for the response before the browser's 20-second request deadline.
+const MANAGEMENT_STORAGE_TIMEOUT_MS = 15_000;
 const NO_STORE_HEADERS = Object.freeze({ 'Cache-Control': 'no-store' });
 const MANAGEMENT_STATUS = Object.freeze({
   [MANAGEMENT_ERROR_CODES.INVALID_REQUEST]: 400,
@@ -57,7 +60,7 @@ const MANAGEMENT_STATUS = Object.freeze({
   [MANAGEMENT_ERROR_CODES.CAPACITY_EXCEEDED]: 409,
 });
 
-function configuredManager(options: ManagementFunctionOptions) {
+function configuredManager(options: ManagementFunctionOptions, signal: AbortSignal) {
   const env = options.env === undefined ? process.env : options.env;
   const configuration = scheduledMonitorRuntimeConfiguration(env);
   if (configuration.status !== 'ready') {
@@ -65,8 +68,8 @@ function configuredManager(options: ManagementFunctionOptions) {
       configuration.reason || 'Scheduled monitoring is unavailable.',
     );
   }
-  const storeFactory = options.blobStoreFactory || ((name) => getStore(name));
-  const blobStore = storeFactory(SCHEDULED_MONITOR_STORE_NAME);
+  const storeFactory = options.blobStoreFactory || ((name, transport) => getStore({ name, ...transport }));
+  const blobStore = storeFactory(SCHEDULED_MONITOR_STORE_NAME, { fetch: boundedNetlifyBlobFetch(signal) });
   const repository = createScheduledMonitorRepository({ env, blobStore });
   return createScheduledMonitorManager({
     repository,
@@ -152,8 +155,12 @@ function scheduledMonitorManagementAdmission(event: NetlifyFunctionEvent) {
 async function executeScheduledMonitorManagementFunction(
   event: NetlifyFunctionEvent,
   options: ManagementFunctionOptions = {},
+  requestSignal?: AbortSignal,
 ) {
+  const deadline = AbortSignal.timeout(MANAGEMENT_STORAGE_TIMEOUT_MS);
+  const signal = requestSignal ? AbortSignal.any([requestSignal, deadline]) : deadline;
   try {
+    signal.throwIfAborted();
     let command: unknown;
     if (event.httpMethod === 'POST') {
       const body = event.body || '';
@@ -172,11 +179,19 @@ async function executeScheduledMonitorManagementFunction(
         }, NO_STORE_HEADERS);
       }
     }
-    const manager = configuredManager(options);
+    const manager = configuredManager(options, signal);
     return event.httpMethod === 'GET'
-      ? json(200, await manager.read(), NO_STORE_HEADERS)
-      : json(200, await manager.execute(command), NO_STORE_HEADERS);
+      ? json(200, await manager.read({ signal }), NO_STORE_HEADERS)
+      : json(200, await manager.execute(command, { signal }), NO_STORE_HEADERS);
   } catch (error) {
+    if (signal.aborted) {
+      return json(503, {
+        error: event.httpMethod === 'GET'
+          ? 'Hosted monitoring could not finish reading the stored watchlists.'
+          : 'The hosted update was not confirmed. Refresh hosted monitoring before trying again.',
+        errorCode: SCHEDULED_MONITOR_UNAVAILABLE_CODE,
+      }, NO_STORE_HEADERS);
+    }
     return managementErrorResponse(error);
   }
 }
@@ -230,7 +245,7 @@ async function runScheduledMonitorManagementRequest(
     ...headerEvent,
     body: request.method === 'POST' ? bodyResult.body : null,
   };
-  return netlifyJsonToResponse(await executeScheduledMonitorManagementFunction(event, options));
+  return netlifyJsonToResponse(await executeScheduledMonitorManagementFunction(event, options, request.signal));
 }
 
 export default async function scheduledMonitorManagementHandler(

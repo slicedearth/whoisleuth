@@ -11,7 +11,7 @@ import EXIT_CODES from '../cli/exit-codes.mts';
 
 const NOW = '2026-11-01T00:00:00.000Z';
 function observation(address: string, at: string) {
-  return serializeCliLookupDocument(buildCliLookupDocument('example.test', classifyQuery('example.test'), {
+  return serializeCliLookupDocument(buildCliLookupDocument('portal.example.test', classifyQuery('portal.example.test'), {
     rdap: { data: { publication: 'private-registry-payload' }, parsed: { registrar: { name: 'Example Registrar' },
       entitiesByRole: { registrant: [{ email: 'private-contact@example.test' }] } } },
     whois: { chain: [{ response: 'private-whois-publication' }] },

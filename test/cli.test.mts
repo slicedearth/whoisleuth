@@ -33,12 +33,12 @@ function capture() {
   return { stream: new Writable({ write(chunk, _encoding, callback) { value += chunk.toString(); callback(); } }), value: () => value };
 }
 
-function lookupResult(overrides = {}) {
+function lookupResult(overrides = {}, domain = 'example.com') {
   return {
-    rdap: { parsed: { domain: 'EXAMPLE.COM' } },
+    rdap: { parsed: { domain: domain.toUpperCase() } },
     whois: { skipped: true, detail: 'WHOIS is omitted in fast mode.' },
-    availability: { applicable: true, domain: 'example.com', state: 'registered', confidence: 'high' },
-    diagnostics: { version: 4, rdap: { status: 'success', endpoint: 'https://rdap.invalid/domain/example.com' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
+    availability: { applicable: true, domain, state: 'registered', confidence: 'high' },
+    diagnostics: { version: 4, rdap: { status: 'success', endpoint: `https://rdap.invalid/domain/${domain}` }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
     ...overrides,
   };
 }
@@ -765,7 +765,7 @@ test('machine document metadata cannot be replaced by upstream result fields', (
       generatedAt: 'invalid',
       query: 'different.test',
       type: 'url',
-    }),
+    }, 'example.test'),
     '2026-07-14T00:00:00.000Z',
   );
   assert.equal(document.schema, 'whoisleuth.cli.lookup');
@@ -824,7 +824,7 @@ test('terminal lookup groups evidence and supports concise and diagnostic detail
         totalMs: 120,
         sources: [{ source: 'rdap', outcome: 'fulfilled', durationMs: 40, completedAfterMs: 40 }],
       },
-    }),
+    }, 'example.test'),
     '2026-07-14T00:00:00.000Z',
     'deep',
   );
@@ -881,7 +881,7 @@ test('terminal lookup surfaces official registrar standing without classifying t
       registrarIanaId: '900003',
       now: new Date('2026-09-03T12:00:00.000Z'),
     }),
-  });
+  }, 'example.test');
   const document = buildCliLookupDocument(
     'example.test',
     classifiedDomain('example.test'),
@@ -911,7 +911,7 @@ test('terminal lookup surfaces official registrar standing without classifying t
         catalogue: {},
         now: new Date('2026-09-03T12:00:00.000Z'),
       }),
-    }),
+    }, 'example.test'),
     '2026-09-03T12:00:00.000Z',
     'deep',
   ), { detail: 'verbose' });
@@ -1634,7 +1634,7 @@ test('terminal lookup explains represented registry access constraints', () => {
       whois: { status: 'error' },
       availability: { status: 'complete' },
     },
-  });
+  }, 'restricted.invalid');
   const document = buildCliLookupDocument('restricted.invalid', classifiedDomain('restricted.invalid'), restricted, '2026-07-17T00:00:00.000Z', 'deep');
   const terminal = formatTerminalLookup(document);
 
@@ -1659,7 +1659,7 @@ test('terminal registry access context remains bounded and absent by default', (
       whois: { status: 'error' },
       availability: { status: 'complete' },
     },
-  });
+  }, 'unpublished.invalid');
   const constrainedDocument = buildCliLookupDocument('unpublished.invalid', classifiedDomain('unpublished.invalid'), constrained, '2026-07-17T00:00:00.000Z', 'deep');
   const constrainedTerminal = formatTerminalLookup(constrainedDocument);
   const accessNote = constrainedTerminal.split('\n').find((line) => line.startsWith('Access note'));

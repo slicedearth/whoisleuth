@@ -18,6 +18,7 @@ import {
   validRegistrarStanding,
 } from '../lib/registrar-standing-contract.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
+import { validLookupObservationScope } from '../packages/evidence/lookup-target.mts';
 import { parseLookupCollectionReceipt, type LookupCollectionReceipt } from '../packages/evidence/lookup-collection-receipt.mts';
 import {
   CLI_LOOKUP_SCHEMA as SAVED_LOOKUP_SCHEMA,
@@ -354,6 +355,18 @@ function assertLookupQueryIdentity(document: UnknownRecord, query: string, type:
   }
   if (document.isSubdomain !== undefined && document.isSubdomain !== classified.isSubdomain) {
     throw new TypeError('isSubdomain must match the classified query.');
+  }
+  const availability = objectOrNull(document.availability);
+  if (availability) {
+    if (availability.domain != null && (typeof availability.domain !== 'string'
+      || availability.domain.toLowerCase().replace(/\.$/u, '') !== classified.registrableDomain)) {
+      throw new TypeError('availability.domain must identify the registrable domain.');
+    }
+    // Earlier files can omit the exact observation hostname. Its absence still
+    // means apex evidence, rather than evidence from the submitted child.
+    if (!validLookupObservationScope(availability, classified)) {
+      throw new TypeError('Saved Lookup observation scope does not match the classified query.');
+    }
   }
 }
 

@@ -592,7 +592,9 @@ projection and ordinary object metadata needed to operate it. The hosting
 Blob store receives ciphertext, not the browser workspace or the key embedded
 in that object. The configured worker runtime receives the encryption key
 through its deployment environment, so an operator or hosting runtime with
-environment access can decrypt the state while configured. Deleting a
+environment access can decrypt the state while configured. Anyone signed in
+to the same deployment can view and manage the hosted watchlists and their
+retained evidence; ordinary browser-local watchlists remain separate. Deleting a
 scheduled watchlist rewrites the encrypted logical state; it does not delete
 the Blob object. Disabling collection also leaves the object in place. Physical
 object deletion is a separate deployment-operator action through the hosting

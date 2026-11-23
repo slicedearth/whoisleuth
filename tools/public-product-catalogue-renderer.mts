@@ -349,13 +349,12 @@ function renderPublicCliIndexModule(): string {
   return moduleSource('PUBLIC_CLI_INDEX', Object.freeze({
     commandCount: catalogue.commandCount,
     groups: catalogue.groups,
-    modes: catalogue.modes,
     commands: Object.freeze(catalogue.commands.map((command) => Object.freeze({
       id: command.id,
       summary: command.summary,
       group: command.group,
       common: command.common,
-      mode: command.collection.mode,
+      networkEffect: command.networkEffect,
     }))),
     workflows: Object.freeze(catalogue.workflows.recipes.map((recipe) => Object.freeze({
       id: recipe.id,

@@ -105,6 +105,9 @@ whoisleuth export lookup.json --output evidence.json
 ```
 
 Export validates the original; browser replay validates the exported file.
+Saved Lookups must bind an explicit observation hostname to the submitted
+host and registration evidence to its registrable domain. Historical Lookups
+without an explicit observation hostname retain their apex scope.
 Use `verify-artifact` separately when you need its structured verification
 report or a trusted checksum comparison. Interactive collection can instead
 save the same private format with `--browse --save-lookup lookup.json`.
@@ -338,6 +341,10 @@ whoisleuth commands --group respond --mode offline
 whoisleuth commands --json
 whoisleuth manual | man -l -
 ```
+
+The website command reference separates **Conditional network** from
+**Network required**. Its **Network-capable** filter includes both. Check the
+command's options for the exact boundary: `doctor` runs offline by default.
 
 ## Collection boundaries
 
@@ -1111,6 +1118,8 @@ profiles, add `--brand-id <exact-profile-id>` from the selected profile's `id`
 field; no first-profile default is chosen. Its private fields are not copied into
 results or checkpoints or sent to sources. Restore it explicitly when resuming.
 Danger matches report the scoring-model version and evidence quality. The
+coverage report does not count an incomplete or uninspected page as a complete
+credential review; this qualification does not change the model's weights. The
 threshold prioritises review, not confirmed maliciousness. Fast collection,
 missing Brand context or ineligible registration evidence cannot establish a
 match; exit **0** does not establish low risk, complete coverage or safety.
