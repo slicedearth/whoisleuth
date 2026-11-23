@@ -306,12 +306,16 @@
   </div>
   <section class="workspace-recovery card"><DeferredSurface load={() => import('#lib/components/BrowserWorkspaceManager.svelte')} props={{}} loadingLabel="Reading workspace recovery options." unavailableLabel="Workspace recovery could not be loaded. Reload the page to retry." /></section>
 {:else}
-  <div class="shell" class:open={navOpen}>
+  <!-- Preload on deliberate navigation, not when resizing or passing over console links. -->
+  <div class="shell" class:open={navOpen} data-sveltekit-preload-data="tap">
     <a class="skip-link" href="#main-content">Skip to main content</a>
     <header class="site-header" bind:this={consoleHeader} inert={commandOpen} aria-hidden={commandOpen?'true':undefined}>
       <a href="/dashboard"><span class="mark small"><BrandMark /></span><span class="console-brand-copy"><strong><BrandWordmark /><span class="sr-only"> Dashboard</span></strong><small>Domain intelligence console</small></span></a>
       <div class="console-header-actions">
-        <button class="command-trigger" type="button" aria-label="Search console navigation" aria-keyshortcuts="Control+k Meta+k" bind:this={commandTrigger} onpointerenter={() => preloadBestEffort(() => import('#lib/console-command-navigation.ts'))} onfocus={() => preloadBestEffort(() => import('#lib/console-command-navigation.ts'))} onclick={()=>void openCommandPalette()}><span class="command-icon" aria-hidden="true"><IntelligenceIcon name="command" size={18} /></span><strong>Search</strong><span class="shortcut-wide" aria-hidden="true">Ctrl/⌘ K</span></button>
+        <div class="command-control">
+          <button class="command-trigger" type="button" aria-label="Search console navigation" aria-keyshortcuts="Control+k Meta+k" bind:this={commandTrigger} onpointerenter={() => preloadBestEffort(() => import('#lib/console-command-navigation.ts'))} onfocus={() => preloadBestEffort(() => import('#lib/console-command-navigation.ts'))} onclick={()=>void openCommandPalette()}><span class="command-icon" aria-hidden="true"><IntelligenceIcon name="command" size={18} /></span><span class="command-label">Search</span></button>
+          <kbd class="shortcut-wide" aria-hidden="true">Ctrl/⌘ K</kbd>
+        </div>
         <span class="sign-out-control">
           <button class="console-sign-out" type="button" disabled={signingOut} onclick={logout}>{signingOut?'Signing out…':'Sign out'}</button>
           {#if logoutError}<span class="sign-out-error" role="alert">{logoutError}</span>{/if}
@@ -369,7 +373,8 @@
                 </label>
               </div>
               <div class="context-settings-group">
-                <p><strong>Backend</strong> {capabilityStatusDetail()} This is the reported configuration, not a live source-health check.</p>
+                <p class="context-backend">Backend · <strong>{capabilityStatus()}</strong></p>
+                <p>{capabilities ? 'Reported configuration, not a live source-health check.' : capabilityStatusDetail()}</p>
                 <a class="context-homepage" href={publicHomepage.href} target="_blank" rel="noopener noreferrer" aria-label="View public homepage. Opens in a new tab.">View public homepage</a>
               </div>
             </div>
@@ -467,12 +472,12 @@
   .sign-out-control{position:relative;display:inline-flex}
   .sign-out-error{position:absolute;z-index:20;top:calc(100% + 8px);right:0;width:min(300px,calc(100vw - 32px));padding:9px 11px;border:1px solid var(--danger);border-radius:var(--radius-sm);background:var(--panel);box-shadow:0 8px 24px rgb(var(--shadow-rgb) / .28);color:var(--danger);font-size:var(--text-2xs);line-height:1.4}
   .console-nav-group+.console-nav-group{margin-top:14px;padding-top:0}
-  .command-trigger{display:flex;min-height:var(--console-control-height);align-items:center;gap:7px;padding:0 10px;border:1px solid var(--quiet-control-border);border-radius:var(--radius-sm);background:var(--panel);color:var(--text);font:600 var(--text-xs) var(--font-sans);white-space:nowrap}
+  .command-control{display:flex;align-items:center;gap:7px}
+  .command-trigger{display:flex;min-height:var(--console-control-height);align-items:center;padding:0 10px;border:1px solid var(--quiet-control-border);border-radius:var(--radius-sm);background:var(--panel);color:var(--text);font:600 var(--text-xs) var(--font-sans);white-space:nowrap}
   .command-trigger:hover,.command-trigger:focus-visible{border-color:var(--accent);color:var(--accent);background:rgb(var(--accent-rgb) / .07)}
-  .command-trigger span{padding:2px 4px;border:1px solid var(--border);border-radius:4px;color:var(--text);font:var(--text-2xs) var(--mono)}
-  .command-trigger .command-icon{display:none;padding:0;border:0;color:currentColor}
-  .command-trigger strong{font:inherit}
-  @media(max-width:900px){.command-trigger{width:var(--console-icon-control-width);padding:0;justify-content:center}.command-trigger span{padding:0;border:0}.command-trigger .shortcut-wide,.command-trigger strong{display:none}.command-trigger .command-icon{display:grid;place-items:center}}
+  .shortcut-wide{padding:2px 4px;border:1px solid var(--border);border-radius:4px;color:var(--muted);font:var(--text-2xs) var(--mono);white-space:nowrap}
+  .command-icon{display:none}
+  @media(max-width:900px){.command-trigger{width:var(--console-icon-control-width);padding:0;justify-content:center}.shortcut-wide,.command-label{display:none}.command-icon{display:grid;place-items:center}}
   @media(max-width:720px){
     .console-context{gap:0 14px;margin-bottom:10px}
     .console-top>.console-context{grid-column:1/-1}

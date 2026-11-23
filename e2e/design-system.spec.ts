@@ -110,8 +110,9 @@ test('the console command palette filters destinations and remains keyboard oper
   const commandCount = consoleCommandNavigation.length;
   await page.goto('/dashboard');
   const trigger = page.getByRole('button', { name: 'Search console navigation' });
+  const shortcut = page.getByRole('banner').getByText('Ctrl/⌘ K', { exact: true });
   await expect(trigger).toBeVisible();
-  await expect(trigger.locator('.shortcut-wide')).toBeVisible();
+  await expect(shortcut).toBeVisible();
   // The visible hint is decorative; aria-keyshortcuts carries the contract.
   await expect(trigger).toHaveAttribute('aria-keyshortcuts', 'Control+k Meta+k');
   await expect(trigger.locator('.command-icon')).toHaveCount(1);
@@ -227,8 +228,8 @@ test('the console command palette filters destinations and remains keyboard oper
 
   await page.setViewportSize({ width: 320, height: 640 });
   await expect(trigger).toBeVisible();
-  await expect(trigger.locator('.shortcut-wide')).toHaveCount(1);
-  await expect(trigger.locator('.shortcut-wide')).toBeHidden();
+  await expect(shortcut).toHaveCount(1);
+  await expect(shortcut).toBeHidden();
   const compactIcon = trigger.locator('.command-icon');
   await expect(compactIcon).toBeVisible();
   const compactIconSvg = compactIcon.locator('svg');

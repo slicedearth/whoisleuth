@@ -91,6 +91,10 @@ test('every indexed destination exists and hidden guide sections open on direct 
 test('command contents follow the selected command and preserve subsection links', async ({ page }) => {
   await page.goto('/cli#command-bulk--inputs');
   await expect(page).toHaveURL('/cli/commands#command-bulk--inputs');
+  const publicNav = page.getByRole('navigation', { name: 'Public navigation', exact: true });
+  await expect(publicNav.getByRole('link', { name: 'CLI', exact: true })).toHaveAttribute('aria-current', 'location');
+  await expect(publicNav.getByRole('link', { name: 'Resources', exact: true })).not.toHaveAttribute('aria-current');
+  await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'CLI', exact: true })).toHaveAttribute('href', '/cli');
   await expect(page.locator('#command-bulk--inputs')).toBeInViewport();
   await expect(page.locator('#command-bulk--inputs')).toContainText('4 in Fast mode; 2 in Deep mode');
   const contents = page.getByRole('navigation', { name: 'bulk command sections' });

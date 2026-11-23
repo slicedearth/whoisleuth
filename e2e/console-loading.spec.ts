@@ -1,7 +1,6 @@
 import { performance as hostPerformance } from 'node:perf_hooks';
 import { expect, test } from './fixtures';
-import type { CDPSession, Locator, Page, TestInfo } from '@playwright/test';
-import { CLI_COMMANDS } from '../cli/command-reference.mts';
+import type { CDPSession, Page, TestInfo } from '@playwright/test';
 import {
   PERFORMANCE_SAMPLE_COUNT,
   PERFORMANCE_TIMING_POLICY,
@@ -209,18 +208,6 @@ async function browserRuntimeProbe(page: Page): Promise<RuntimeProbe> {
   });
 }
 
-async function verifyCliSearchBehaviour(page: Page, search: Locator): Promise<void> {
-  const catalogue = page.getByTestId('public-cli-catalogue');
-  const status = catalogue.getByRole('status');
-  await search.fill('workflow-plan');
-  await expect(status).toHaveText(`Showing 1 of ${CLI_COMMANDS.length} commands.`);
-  const command = catalogue.locator('article[data-command="workflow-plan"]');
-  await expect(command).toBeVisible();
-  await expect(command.locator(':scope > .command-row > button')).toBeEnabled();
-  await search.fill('');
-  await expect(status).toHaveText(`Showing ${CLI_COMMANDS.length} of ${CLI_COMMANDS.length} commands.`);
-}
-
 async function measureConsoleRoute(
   page: Page,
   route: ConsoleRoute,
@@ -242,7 +229,6 @@ async function measureConsoleRoute(
         : page.getByRole('searchbox', { name: 'Search commands' });
     await readyControl.waitFor();
     await expect(readyControl).toBeEnabled();
-    if (route.readyControl === 'cli-search') await verifyCliSearchBehaviour(page, readyControl);
     const hostReadyMs = Math.round((hostPerformance.now() - hostStartedAt) * 100) / 100;
     await page.waitForLoadState('networkidle');
     const measurement: ConsoleLoadingMeasurement = Object.freeze({
@@ -264,7 +250,7 @@ async function measureConsoleRoute(
         'The desktop Chromium result does not represent mobile hardware or visitor network conditions.',
         'Usable time is a browser-side navigation mark captured on the first animation frame where the route heading and primary control are ready; prerendered interactive surfaces also require a component-owned client initialisation signal.',
         'Host navigation, command and readiness-assertion duration is excluded from usable time and retained separately as hostReadyMs.',
-        'The CLI route additionally proves that its search control changes and restores the rendered command result set after the readiness mark.',
+        'The cold-load probe does not interact with the controls; separate browser scenarios verify their behaviour.',
         'Layout shift excludes entries associated with recent input, matching the browser CLS definition.',
         'Transfer is measured for review without a ceiling derived from a historical build. Build-input bounds, module isolation and layout checks remain independent.',
         'Elapsed time and long-task duration are observations for the recorded execution context, not universal performance guarantees or CI timing thresholds.',

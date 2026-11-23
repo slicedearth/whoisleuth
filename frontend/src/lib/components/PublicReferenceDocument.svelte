@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
   import PublicReferenceSidebar from '#lib/components/PublicReferenceSidebar.svelte';
-  import { PUBLIC_REFERENCE_DESTINATIONS, relatedPublicReferences } from '#lib/public-reference-navigation.ts';
+  import { publicReferenceDestination, relatedPublicReferences } from '#lib/public-reference-navigation.ts';
+  import { publicReferenceSection } from '#lib/workspaces.ts';
   import { revealDocumentationTarget } from '#lib/documentation-anchors.ts';
   import { keepFocusBelow } from '#lib/visible-focus.ts';
   import { WHOISLEUTH_SITE_ORIGIN } from '../../../../packages/analysis/project-metadata.mts';
@@ -24,32 +25,23 @@
     children: Snippet;
   } = $props();
 
-  const currentDestination = $derived(PUBLIC_REFERENCE_DESTINATIONS.find((item) => item.href === currentHref) ?? null);
-  const breadcrumbLabel = $derived(currentHref === '/resources' ? 'Resources' : currentDestination?.label ?? title);
-  const breadcrumbItems = $derived([
-    {
-      '@type': 'ListItem',
-      position: 1,
-      name: 'Home',
-      item: `${WHOISLEUTH_SITE_ORIGIN}/`,
-    },
-    {
-      '@type': 'ListItem',
-      position: 2,
-      name: 'Resources',
-      item: `${WHOISLEUTH_SITE_ORIGIN}/resources`,
-    },
-    ...(currentHref === '/resources' ? [] : [{
-      '@type': 'ListItem',
-      position: 3,
-      name: breadcrumbLabel,
-      item: `${WHOISLEUTH_SITE_ORIGIN}${currentHref}`,
-    }]),
+  const section = $derived(publicReferenceSection(currentHref));
+  const parent = $derived(section?.href === currentHref ? null : section);
+  const breadcrumbLabel = $derived(publicReferenceDestination(currentHref)?.label ?? title);
+  const breadcrumbTrail = $derived([
+    { href: '/', label: 'Home' },
+    ...(parent ? [parent] : []),
+    { href: currentHref, label: breadcrumbLabel },
   ]);
   const breadcrumbJson = $derived(JSON.stringify({
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
-    itemListElement: breadcrumbItems,
+    itemListElement: breadcrumbTrail.map((item, index) => ({
+      '@type': 'ListItem',
+      position: index + 1,
+      name: item.label,
+      item: `${WHOISLEUTH_SITE_ORIGIN}${item.href}`,
+    })),
   }).replaceAll('<', '\\u003c'));
   const related = $derived(relatedPublicReferences(currentHref));
   let article: HTMLElement;
@@ -95,12 +87,14 @@
   <PublicReferenceSidebar currentPath={currentHref} currentTitle={title} currentSections={sections} />
   <article class="reference-document" bind:this={article}>
     <nav class="breadcrumbs" aria-label="Breadcrumb">
-      <a href="/">Home</a><span aria-hidden="true">/</span>
-      {#if currentHref === '/resources'}
-        <span aria-current="page">Resources</span>
-      {:else}
-        <a href="/resources">Resources</a><span class="breadcrumb-current-separator" aria-hidden="true">/</span><span class="breadcrumb-current" aria-current="page">{breadcrumbLabel}</span>
-      {/if}
+      {#each breadcrumbTrail as item, index (item.href)}
+        {#if index > 0}<span class:breadcrumb-current-separator={Boolean(parent) && item.href === currentHref} aria-hidden="true">/</span>{/if}
+        {#if item.href === currentHref}
+          <span class:breadcrumb-current={Boolean(parent)} aria-current="page">{item.label}</span>
+        {:else}
+          <a href={item.href}>{item.label}</a>
+        {/if}
+      {/each}
     </nav>
 
     <header class="reference-heading">

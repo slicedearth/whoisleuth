@@ -273,6 +273,12 @@ export const publicCommandNavigation = [
 ] as const;
 export const publicResources = [publicResourcesPage] as const;
 
+export function publicReferenceSection(pathname: string) {
+  if (pathname === publicCli.href || pathname.startsWith(`${publicCli.href}/`)) return publicCli;
+  return pathname === publicResourcesPage.href || pathname.startsWith(`${publicResourcesPage.href}/`)
+    || publicReferenceNavigation.some((item) => item.href === pathname) ? publicResourcesPage : null;
+}
+
 export const consoleNavigationGroups: readonly NavigationGroup[] = [
   {
     label: 'Start',

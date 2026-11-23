@@ -8,8 +8,7 @@
   import ThemeSelector from '#lib/components/ThemeSelector.svelte';
   import {
     publicHeaderNavigation,
-    publicReferenceNavigation,
-    publicReferenceSectionNavigation,
+    publicReferenceSection,
   } from '#lib/workspaces.ts';
   import { clearConsoleWorkflowState } from '#lib/console-workflow-state.ts';
   import { requestJsonCapped, SMALL_JSON_RESPONSE_BYTES } from '#lib/bounded-json-response.ts';
@@ -24,26 +23,15 @@
   let signingOut = $state(false);
   let logoutError = $state('');
   let siteMenu = $state<HTMLDetailsElement>();
-  const resourceDestinationPaths = new Set(publicReferenceNavigation.map((item) => item.href));
-  const referenceSectionActive = $derived(
-    page.url.pathname === '/resources'
-      || page.url.pathname.startsWith('/resources/')
-      || publicReferenceSectionNavigation.some((item) => item.href === page.url.pathname),
-  );
+  const referenceSection = $derived(publicReferenceSection(page.url.pathname));
+  const referenceSectionActive = $derived(referenceSection !== null);
 
   setContext(PUBLIC_SESSION_CONTEXT, () => session);
   onMount(() => { void checkSession(); });
 
-  function publicItemActive(href: string): boolean {
-    if (href !== '/resources') return page.url.pathname === href;
-    return page.url.pathname === href
-      || page.url.pathname.startsWith('/resources/')
-      || resourceDestinationPaths.has(page.url.pathname);
-  }
-
   function publicItemCurrent(href: string): 'page' | 'location' | undefined {
     if (page.url.pathname === href) return 'page';
-    if (href === '/resources' && publicItemActive(href)) return 'location';
+    if (referenceSection?.href === href) return 'location';
     return undefined;
   }
 
@@ -87,7 +75,8 @@
     <a class="public-brand" href="/"><span class="mark"><BrandMark /></span><span class="brand-copy"><strong><BrandWordmark /><span class="sr-only"> overview</span></strong><small>Domain intelligence</small></span></a>
     <nav class="public-navigation-desktop" aria-label="Public navigation">
       {#each publicHeaderNavigation as item}
-        <a data-public-route={item.href} class:active={publicItemActive(item.href)} aria-current={publicItemCurrent(item.href)} href={item.href}>{item.label}</a>
+        {@const current = publicItemCurrent(item.href)}
+        <a data-public-route={item.href} class:active={Boolean(current)} aria-current={current} href={item.href}>{item.label}</a>
       {/each}
       <a class="console-link" class:active={page.url.pathname==='/login'} aria-current={page.url.pathname==='/login'?'page':undefined} aria-label="Open console" href={session==='anonymous'?'/login':'/dashboard'}><span class="console-label-full" aria-hidden="true">Open console</span><span class="console-label-short" aria-hidden="true">Console</span></a>
       <ThemeSelector />
@@ -98,7 +87,8 @@
         <summary>Menu</summary>
         <nav aria-label="Public navigation">
           {#each publicHeaderNavigation as item}
-            <a class:active={publicItemActive(item.href)} aria-current={publicItemCurrent(item.href)} href={item.href} onclick={closeSiteMenu}>{item.label}</a>
+            {@const current = publicItemCurrent(item.href)}
+            <a class:active={Boolean(current)} aria-current={current} href={item.href} onclick={closeSiteMenu}>{item.label}</a>
           {/each}
           {#if session==='authenticated'}<button class="sign-out" type="button" disabled={signingOut} onclick={logout}>{signingOut?'Signing out…':'Sign out'}</button>{/if}
         </nav>
