@@ -83,6 +83,32 @@ export const REGISTRAR_REPORTING_ROUTE_CATALOGUE: readonly RegistrarReportingCat
     ],
   }),
   entry({
+    id: 'dnspod',
+    registrarLabel: 'DNSPod (Tencent Cloud)',
+    ianaIds: [1697],
+    channel: 'url',
+    contact: 'https://www.tencentcloud.com/report-platform/dnsabuse',
+    officialSourceUrl: 'https://www.dnspod.com/',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'The registrar\'s complaint link opens Tencent Cloud\'s domain abuse form, which asks for the domain, an abuse category, details and supporting screenshots.',
+    ],
+  }),
+  entry({
+    id: 'dreamhost',
+    registrarLabel: 'DreamHost',
+    ianaIds: [431],
+    channel: 'email',
+    contact: 'abuse@dreamhost.com',
+    officialSourceUrl: 'https://www.dreamhost.com/legal/abuse/',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'Include IP addresses, domain names, timestamps, URLs and a detailed description; a personal reply is not guaranteed.',
+    ],
+  }),
+  entry({
     id: 'dynadot-family',
     registrarLabel: 'Dynadot and its Dynadot-named affiliates',
     // IANA lists every one of these accredited registrars with Dynadot's RDAP service.
@@ -95,6 +121,20 @@ export const REGISTRAR_REPORTING_ROUTE_CATALOGUE: readonly RegistrarReportingCat
     reportingNotes: [
       'Choose the abuse type first; each type opens its own form, and reports without concrete evidence may be delayed.',
       'Replies are sent only when the registrar needs more information.',
+    ],
+  }),
+  entry({
+    id: 'ename',
+    registrarLabel: 'eName',
+    ianaIds: [1331],
+    channel: 'url',
+    contact: 'https://www.ename.net/thematic/report/index',
+    officialSourceUrl: 'https://www.ename.net/thematic/report/index',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'The reporting platform (in Chinese) has separate reports for infringement, illegal content, and malicious activity such as phishing or malware.',
+      'Reports are reviewed within one working day and acted on within two, and the reporter is told the outcome.',
     ],
   }),
   entry({
@@ -216,6 +256,19 @@ export const REGISTRAR_REPORTING_ROUTE_CATALOGUE: readonly RegistrarReportingCat
     reportingNotes: [
       'Reports are not answered individually; include the domains, URLs, IP addresses and complete email headers, and name one abuse type per report.',
       'Reports are matched automatically, so give details in plain text and use current WHOIS or RDAP registration data.',
+    ],
+  }),
+  entry({
+    id: 'joker',
+    registrarLabel: 'Joker.com',
+    ianaIds: [113],
+    channel: 'email',
+    contact: 'abuse@joker.com',
+    officialSourceUrl: 'https://joker.com/faq/books/jokercom-faq-en/page/reporting-domain-name-abuse',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'For phishing, describe the issue, give the direct URL and include evidence such as the impersonated site and screenshots.',
     ],
   }),
   entry({
@@ -343,6 +396,19 @@ export const REGISTRAR_REPORTING_ROUTE_CATALOGUE: readonly RegistrarReportingCat
     ],
   }),
   entry({
+    id: 'one-two-three-reg',
+    registrarLabel: '123 Reg',
+    ianaIds: [1515],
+    channel: 'url',
+    contact: 'https://legalportal.godaddy.com/abuse/emea',
+    officialSourceUrl: 'https://www.123-reg.co.uk/',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'The registrar\'s Report Abuse link opens GoDaddy\'s EMEA reporting portal, which offers EU Digital Services Act and UK Online Safety Act reports.',
+    ],
+  }),
+  entry({
     id: 'openprovider',
     registrarLabel: 'Openprovider (Hosting Concepts)',
     ianaIds: [1647],
@@ -410,6 +476,19 @@ export const REGISTRAR_REPORTING_ROUTE_CATALOGUE: readonly RegistrarReportingCat
     reportingNotes: [
       'Most domains are sold through resellers, and it does not provide website hosting or email, so content complaints may also need the host.',
       'Reports are usually analysed within 24 hours, and every report receives a response.',
+    ],
+  }),
+  entry({
+    id: 'register-it',
+    registrarLabel: 'Register.it (Register SPA)',
+    ianaIds: [168],
+    channel: 'url',
+    contact: 'https://www.register.it/abuse/',
+    officialSourceUrl: 'https://www.register.it/abuse/',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'The page (in Italian) recommends its form over the abuse mailbox; give the domain, the site address and a description.',
     ],
   }),
   entry({
@@ -489,6 +568,20 @@ export const REGISTRAR_REPORTING_ROUTE_CATALOGUE: readonly RegistrarReportingCat
     ],
   }),
   entry({
+    id: 'west-cn',
+    registrarLabel: 'West.cn (Chengdu West Dimension)',
+    ianaIds: [1556],
+    channel: 'email',
+    contact: 'abuse@west.cn',
+    officialSourceUrl: 'https://www.west.cn/faq/list.asp?unid=926',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'For phishing and other clearly illegal use, complete the form attached to the page (in Chinese) and email it with evidence such as screenshots; replies within two working days.',
+      'Infringement complaints use a different mailbox on the same page.',
+    ],
+  }),
+  entry({
     id: 'wild-west-domains',
     registrarLabel: 'Wild West Domains',
     ianaIds: [440],
@@ -513,6 +606,33 @@ export const REGISTRAR_REPORTING_ROUTE_CATALOGUE: readonly RegistrarReportingCat
     reviewAfter: '2027-05-23',
     reportingNotes: [
       'Choose phishing or spam, copyright, trademark or general abuse; each report receives a ticket ID and usually takes about three business days.',
+    ],
+  }),
+  entry({
+    id: 'xin-net',
+    registrarLabel: 'Xin Net',
+    ianaIds: [120],
+    channel: 'url',
+    contact: 'https://www.xinnet.com/report/report.html',
+    officialSourceUrl: 'https://www.xinnet.com/report/report.html',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'The report centre (in Chinese) has separate reports for illegal content, intellectual property infringement, and fraud or phishing; mailboxes are listed for reporters who cannot sign in.',
+    ],
+  }),
+  entry({
+    id: 'xserver',
+    registrarLabel: 'XServer',
+    ianaIds: [1557],
+    channel: 'url',
+    contact: 'https://www.xdomain.ne.jp/domain_abuse_contact/general/',
+    officialSourceUrl: 'https://www.xdomain.ne.jp/domain_abuse_contact/general/',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'The page (in Japanese) requires evidence such as the URL or a screenshot showing the abuse; reports without evidence are not handled.',
+      'Website content complaints go to the hosting provider, and trademark disputes to UDRP, URS or the JP dispute policy.',
     ],
   }),
 ]);
