@@ -98,6 +98,20 @@ export const REGISTRAR_REPORTING_ROUTE_CATALOGUE: readonly RegistrarReportingCat
     ],
   }),
   entry({
+    id: 'epik',
+    registrarLabel: 'Epik',
+    ianaIds: [617],
+    channel: 'email',
+    contact: 'abuse@epik.com',
+    officialSourceUrl: 'https://www.epik.com/abuse-policy/',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'The policy lists the evidence expected for each abuse type; for phishing include the domains, URLs, impersonated site and the browser used.',
+      'Complaints that cannot be verified, or that concern activity its terms do not prohibit, may not lead to action.',
+    ],
+  }),
+  entry({
     id: 'gandi',
     registrarLabel: 'Gandi',
     ianaIds: [81],
@@ -164,6 +178,33 @@ export const REGISTRAR_REPORTING_ROUTE_CATALOGUE: readonly RegistrarReportingCat
     ],
   }),
   entry({
+    id: 'internet-bs',
+    registrarLabel: 'Internet.bs',
+    ianaIds: [2487],
+    channel: 'url',
+    contact: 'https://abuse.cleandns.space/cleandns',
+    officialSourceUrl: 'https://internetbs.net/en/termsandconditions.html',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'The anti-abuse policy directs general abuse reports to a third-party abuse-handling form; registries and law enforcement have a separate contact.',
+      'A domain is suspended only for a clear breach that the customer has not addressed within a reasonable time.',
+    ],
+  }),
+  entry({
+    id: 'internetx',
+    registrarLabel: 'InterNetX',
+    ianaIds: [151],
+    channel: 'email',
+    contact: 'abuse@internetx.com',
+    officialSourceUrl: 'https://www.internetx.com/en/legal/abuse/',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'Reports are not answered individually; include the domains, URLs, IP addresses and complete email headers, and name one abuse type per report.',
+    ],
+  }),
+  entry({
     id: 'ionos',
     registrarLabel: 'IONOS',
     ianaIds: [83],
@@ -178,6 +219,20 @@ export const REGISTRAR_REPORTING_ROUTE_CATALOGUE: readonly RegistrarReportingCat
     ],
   }),
   entry({
+    id: 'key-systems',
+    registrarLabel: 'Key-Systems',
+    // IANA lists both Key-Systems entities with the same RDAP service.
+    ianaIds: [269, 1345],
+    channel: 'email',
+    contact: 'abuse@key-systems.net',
+    officialSourceUrl: 'https://www.key-systems.net/en/contact/complaint-and-abuse-report-procedure/',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'Abuse reports go to this mailbox; service complaints use a separate address and escalation route on the same page.',
+    ],
+  }),
+  entry({
     id: 'name-com',
     registrarLabel: 'Name.com',
     ianaIds: [625],
@@ -189,6 +244,19 @@ export const REGISTRAR_REPORTING_ROUTE_CATALOGUE: readonly RegistrarReportingCat
     reportingNotes: [
       'The form asks for the domain and an abuse type such as phishing or malware, and accepts a supporting file.',
       'Law enforcement and similar authorities are given a separate phone line on the same page.',
+    ],
+  }),
+  entry({
+    id: 'name-srs',
+    registrarLabel: 'Name SRS',
+    ianaIds: [638],
+    channel: 'email',
+    contact: 'abuse@namesrs.com',
+    officialSourceUrl: 'https://namesrs.com/#conditions',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'Replies are sent once a case is opened, usually within three days; measures are handled internally and usually only the registrant is informed.',
     ],
   }),
   entry({
@@ -248,6 +316,47 @@ export const REGISTRAR_REPORTING_ROUTE_CATALOGUE: readonly RegistrarReportingCat
     ],
   }),
   entry({
+    id: 'nicenic',
+    registrarLabel: 'NiceNIC',
+    ianaIds: [3765],
+    channel: 'url',
+    contact: 'https://nicenic.com/reportabuse.php',
+    officialSourceUrl: 'https://nicenic.com/reportabuse.php',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'Choose a reporting category or email the abuse team listed on the page; no account is needed.',
+      'Substantiate the report with concrete evidence; what is expected varies by abuse type.',
+    ],
+  }),
+  entry({
+    id: 'one-api',
+    registrarLabel: '1API',
+    ianaIds: [1387],
+    channel: 'url',
+    contact: 'https://abuse.cleandns.space/cleandns',
+    officialSourceUrl: 'https://www.1api.net/contact',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'The contact page directs general abuse reports to a third-party abuse-handling form; registries and law enforcement have a separate contact.',
+    ],
+  }),
+  entry({
+    id: 'openprovider',
+    registrarLabel: 'Openprovider (Hosting Concepts)',
+    ianaIds: [1647],
+    channel: 'url',
+    contact: 'https://www.openprovider.com/company/contact-us/report-abuse',
+    officialSourceUrl: 'https://www.openprovider.com/company/contact-us/report-abuse',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'Most domains are sold through resellers; reports are reviewed and, where appropriate, forwarded to the responsible reseller.',
+      'The page points to the registrar community guide on writing effective DNS abuse reports.',
+    ],
+  }),
+  entry({
     id: 'ovhcloud',
     registrarLabel: 'OVHcloud',
     ianaIds: [433],
@@ -290,6 +399,41 @@ export const REGISTRAR_REPORTING_ROUTE_CATALOGUE: readonly RegistrarReportingCat
     ],
   }),
   entry({
+    id: 'realtime-register',
+    registrarLabel: 'Realtime Register',
+    ianaIds: [839],
+    channel: 'email',
+    contact: 'abuse@realtimeregister.com',
+    officialSourceUrl: 'https://realtimeregister.com/legal-trust/abuse',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'Most domains are sold through resellers, and it does not provide website hosting or email, so content complaints may also need the host.',
+      'Reports are usually analysed within 24 hours, and every report receives a response.',
+    ],
+  }),
+  entry({
+    id: 'sav',
+    registrarLabel: 'Sav.com and its numbered affiliates',
+    // IANA lists every one of these as an accredited Sav.com, LLC registrar.
+    ianaIds: [
+      609, 3891, 3892, 3893, 3894, 3895, 3896, 3897, 3898, 3899, 3900, 3901,
+      3902, 3903, 3904, 3905, 3906, 3907, 3908, 3909, 3910, 3911, 3912, 3913,
+      3914, 3915, 3916, 3917, 3918, 3919, 3920, 3921, 3922, 3923, 3924, 3925,
+      3926, 3927, 3928, 3929, 3930, 3931, 3932, 3933, 3934, 3935, 3936, 3937,
+      3938, 3939, 3940,
+    ],
+    channel: 'url',
+    contact: 'https://abuse.sav.com/sav',
+    officialSourceUrl: 'https://abuse.sav.com/sav',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'Give the full URL of the reported page and a detailed description, and choose the matching abuse type; miscategorised reports may be rejected.',
+      'Report status can be checked later from the same page.',
+    ],
+  }),
+  entry({
     id: 'spaceship',
     registrarLabel: 'Spaceship',
     ianaIds: [3862],
@@ -328,6 +472,20 @@ export const REGISTRAR_REPORTING_ROUTE_CATALOGUE: readonly RegistrarReportingCat
     reportingNotes: [
       'One form serves the registrars in this family; reports are acknowledged with a case number.',
       'Content complaints go to the registrant and host first; the registrar acts on the abuse types it lists.',
+    ],
+  }),
+  entry({
+    id: 'webnic',
+    registrarLabel: 'WebNIC',
+    ianaIds: [460],
+    channel: 'email',
+    contact: 'compliance_abuse@webnic.cc',
+    officialSourceUrl: 'https://webnic.cc/report-abuse/',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'The page lists the evidence needed for each abuse type, such as the original spam message with full headers.',
+      'It does not host websites, so investigations can take longer; contacting the host may also help.',
     ],
   }),
   entry({
