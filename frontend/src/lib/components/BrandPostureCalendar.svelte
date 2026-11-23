@@ -19,7 +19,7 @@
   </header>
   {#if calendar.events.length}
     <ol class="events" aria-label="Upcoming and due dates">
-      {#each calendar.events as event (`${event.kind}:${event.domain}:${event.at}`)}
+      {#each calendar.events as event (event.id)}
         <li>
           <time datetime={event.at}>{formatEvidenceDate(event.at)}</time>
           <span class="what"><strong>{event.domain ?? 'Profile'}</strong> {event.label}{#if event.endsAt} · until <time datetime={event.endsAt}>{formatEvidenceDate(event.endsAt)}</time>{/if}</span>

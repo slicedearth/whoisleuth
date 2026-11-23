@@ -400,6 +400,28 @@ test('Brand tool and Assets navigation preserves each open draft without saving 
   expect(after.records).toEqual(before.records);
 });
 
+test('the Brands calendar displays distinct records scheduled for the same date', async ({ page }) => {
+  const date = '2026-08-01';
+  const startsAt = `${date}T00:00:00.000Z`;
+  const endsAt = '2026-08-02T00:00:00.000Z';
+  const profile = { ...profileFixture(),
+    protectionAttestations: ['registrar_mfa', 'registry_lock'].map(control => ({ control, state: 'observed', assertedAt: ISO, expiresAt: date })),
+    desiredPostureBaselines: [{ domain: 'stored.example', approvedChangeWindows: [
+      { id: 'dns-review', startsAt, endsAt, summary: 'Review DNS records' },
+      { id: 'mail-review', startsAt, endsAt, summary: 'Review mail settings' },
+    ] }],
+  };
+  await page.clock.setFixedTime(ISO);
+  await migrateLegacyBrowserData(page, { [PROFILES_KEY]: currentBrandProfileBrowserStore([profile]), [ACTIVE_KEY]: profile.id }, { destination: '/brands' });
+  const events = page.getByRole('region', { name: 'Renewal and posture calendar' }).getByRole('list', { name: 'Upcoming and due dates' });
+  await expect(events.getByRole('listitem')).toHaveCount(4);
+  for (const label of ['registrar mfa', 'registry lock', 'Review DNS records', 'Review mail settings']) {
+    await expect(events.getByText(label, { exact: false })).toBeVisible();
+  }
+  await page.setViewportSize({ width: 375, height: 780 });
+  await expectNoHorizontalOverflow(page);
+});
+
 test('account controls preserve failed and later drafts without refreshing untouched review dates', async ({ page }) => {
   const firstTime = '2026-09-09T01:00:00.000Z';
   const secondTime = '2026-09-09T02:00:00.000Z';

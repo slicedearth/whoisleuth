@@ -36,7 +36,7 @@ function assessment(status: string, rdapStatus?: string, whoisStatus?: string): 
   )[status] || status;
 }
 
-const REGISTRY_MAINTAINED_FIELDS = new Set(['DNSSEC', 'Name servers', 'Statuses', 'Expires']);
+const DELEGATION_AND_STATUS_FIELDS = new Set(['DNSSEC', 'Name servers', 'Statuses']);
 
 function publicationAssessment(status: string): string {
   return (
@@ -238,12 +238,15 @@ export function buildLookupRegistryDisplay(input: {
               ? 'warn'
               : '',
   }));
-  // Registries operate delegation, DNSSEC and lifecycle records; a registrar's copy can trail a recent change.
-  const registryMaintainedConflicts = publicationRows
-    .filter((row) => row.status === 'conflict' && REGISTRY_MAINTAINED_FIELDS.has(row.label))
+  const differingFields = publicationRows.filter((row) => row.status === 'conflict');
+  const delegationAndStatusConflicts = differingFields
+    .filter((row) => DELEGATION_AND_STATUS_FIELDS.has(row.label))
     .map((row) => row.label);
-  const registrarLagHint = registryMaintainedConflicts.length
-    ? `Registrar RDAP differs from the registry on ${registryMaintainedConflicts.join(', ')}. The registry maintains these records and a registrar's copy can lag after a change, so treat the registry value as current and recheck the registrar later. This difference alone is not evidence of an error or misconfiguration.`
+  const registrarLagHint = delegationAndStatusConflicts.length
+    ? `Registry and registrar RDAP differ on ${delegationAndStatusConflicts.join(', ')}. This can reflect when each source updated. Compare the published values and observation times before drawing a conclusion.`
+    : null;
+  const registrarExpiryHint = differingFields.some((row) => row.label === 'Expires')
+    ? 'The published expiry dates differ. A registry can extend its date automatically even if the registrant has not renewed. Confirm the renewal deadline with the registrar.'
     : null;
   const comparisonMetrics = [...comparisonRows, ...publicationRows].reduce(
     (counts, row) => {
@@ -389,6 +392,7 @@ export function buildLookupRegistryDisplay(input: {
       } unavailable/incomplete · ${registrarPublicationComparison.counts.equivalent} equivalent`,
       comparisonRows: publicationRows,
       lagHint: registrarLagHint,
+      expiryHint: registrarExpiryHint,
     },
     diagnosticLabel,
     diagnosticDetail,

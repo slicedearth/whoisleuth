@@ -114,6 +114,7 @@
       comparisonSummary?: string;
       comparisonRows?: PublicationComparisonRow[];
       lagHint?: string | null;
+      expiryHint?: string | null;
     };
   } = $props();
 
@@ -597,7 +598,8 @@
       {#if registrar.comparisonRows?.length}
         <section class="publication-comparison" aria-labelledby="registrar-publication-comparison-title">
           <h4 id="registrar-publication-comparison-title">{registrar.comparisonSummary}</h4>
-          {#if registrar.lagHint}<p class="callout registrar-lag" role="note">{registrar.lagHint}</p>{:else}<p>Differences often reflect update timing or disclosure policy rather than an error.</p>{/if}
+          {#if registrar.expiryHint}<p class="callout" role="note">{registrar.expiryHint}</p>{/if}
+          {#if registrar.lagHint}<p class="callout registrar-lag" role="note">{registrar.lagHint}</p>{:else if !registrar.expiryHint}<p>Differences often reflect update timing or disclosure policy rather than an error.</p>{/if}
           <div class="table-wrap"><table><thead><tr><th>Field</th><th>Registry RDAP</th><th>Registrar RDAP</th><th>Assessment</th></tr></thead><tbody>{#each registrar.comparisonRows || [] as row}<tr class:conflict={row.status === 'conflict'}><th scope="row" data-label="Field">{row.label}</th><td data-label="Registry RDAP">{row.registryValue}</td><td data-label="Registrar RDAP">{row.registrarValue}</td><td data-label="Assessment"><span class={`chip ${row.tone}`}>{row.assessment}</span></td></tr>{/each}</tbody></table></div>
         </section>
       {/if}

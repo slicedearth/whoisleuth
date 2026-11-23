@@ -17,6 +17,7 @@ const DAY_MS = 86_400_000;
 
 export type BrandCalendarEventKind = 'renewal_review' | 'change_window' | 'attestation_expiry';
 export type BrandCalendarEvent = Readonly<{
+  id: string;
   kind: BrandCalendarEventKind;
   domain: string | null;
   at: string;
@@ -68,17 +69,17 @@ export function buildBrandPostureCalendar(profile: Pick<BrandProfile, 'desiredPo
   };
   for (const baseline of profile.desiredPostureBaselines) {
     const review = dated(baseline.renewalReviewAt);
-    if (review !== null) add({ kind: 'renewal_review', domain: baseline.domain, at: new Date(review).toISOString(), endsAt: null, label: 'Planned renewal review' }, review, null);
+    if (review !== null) add({ id: `renewal_review:${baseline.domain}`, kind: 'renewal_review', domain: baseline.domain, at: new Date(review).toISOString(), endsAt: null, label: 'Planned renewal review' }, review, null);
     for (const window of baseline.approvedChangeWindows) {
       const start = dated(window.startsAt), end = dated(window.endsAt);
-      if (start !== null && end !== null && end >= start) add({ kind: 'change_window', domain: baseline.domain, at: new Date(start).toISOString(), endsAt: new Date(end).toISOString(), label: window.summary || 'Approved change window' }, start, end);
+      if (start !== null && end !== null && end >= start) add({ id: `change_window:${baseline.domain}:${window.id}`, kind: 'change_window', domain: baseline.domain, at: new Date(start).toISOString(), endsAt: new Date(end).toISOString(), label: window.summary || 'Approved change window' }, start, end);
     }
   }
   for (const attestation of profile.protectionAttestations) {
     const expires = dated(attestation.expiresAt);
-    if (expires !== null) add({ kind: 'attestation_expiry', domain: null, at: new Date(expires).toISOString(), endsAt: null, label: `Account control attestation: ${attestation.control.replaceAll('_', ' ')}` }, expires, null);
+    if (expires !== null) add({ id: `attestation_expiry:${attestation.control}`, kind: 'attestation_expiry', domain: null, at: new Date(expires).toISOString(), endsAt: null, label: `Account control attestation: ${attestation.control.replaceAll('_', ' ')}` }, expires, null);
   }
-  events.sort((left, right) => left.at.localeCompare(right.at) || String(left.domain).localeCompare(String(right.domain)) || left.kind.localeCompare(right.kind));
+  events.sort((left, right) => left.at.localeCompare(right.at) || String(left.domain).localeCompare(String(right.domain)) || left.id.localeCompare(right.id));
   // Every official domain gets a row; settings observations are retained on its expected-settings baseline.
   const baselines = new Map(profile.desiredPostureBaselines.map((baseline) => [baseline.domain, baseline]));
   const domainNames = [...new Set([...(profile.officialDomains ?? []), ...baselines.keys()])];
