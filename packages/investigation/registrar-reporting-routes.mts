@@ -94,6 +94,20 @@ export const REGISTRAR_REPORTING_ROUTE_CATALOGUE: readonly RegistrarReportingCat
     ],
   }),
   entry({
+    id: 'ionos',
+    registrarLabel: 'IONOS',
+    ianaIds: [83],
+    channel: 'email',
+    contact: 'abuse@ionos.com',
+    officialSourceUrl: 'https://www.ionos.com/terms-gtc/domain/terms-abuse/',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'Reports are not answered individually; include the domains, URLs, IP addresses and complete email headers, and name one abuse type per report.',
+      'Reports are matched automatically, so give details in plain text and use current WHOIS or RDAP registration data.',
+    ],
+  }),
+  entry({
     id: 'namecheap',
     registrarLabel: 'Namecheap',
     ianaIds: [1068],
@@ -105,6 +119,20 @@ export const REGISTRAR_REPORTING_ROUTE_CATALOGUE: readonly RegistrarReportingCat
     reportingNotes: [
       'This mailbox covers domains registered with the registrar; hosted content has a separate address on the same page.',
       'For phishing, include the abusive URLs, the impersonated site, and the country and browser used to view the page, because content may vary by location or device.',
+    ],
+  }),
+  entry({
+    id: 'namesilo',
+    registrarLabel: 'NameSilo',
+    ianaIds: [1479],
+    channel: 'url',
+    contact: 'https://www.namesilo.com/report_abuse.php',
+    officialSourceUrl: 'https://www.namesilo.com/support/v2/articles/policies/abuse-reporting-procedures',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'All reports go through the form; the registrar asks the registrant to respond within 72 hours before deciding on further action.',
+      'It does not host websites or send email, and does not arbitrate trademark or copyright disputes.',
     ],
   }),
   entry({
