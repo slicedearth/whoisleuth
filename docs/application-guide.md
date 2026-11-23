@@ -874,8 +874,9 @@ catalogue, **Case and response** also offers that registrar's own reporting rout
 next to the contacts the registration sources published. It shows what the
 registrar asks reporters to include, the page it was taken from and its recheck
 date, and it disappears once that date passes. It never replaces a published
-route. The CLI shows the registrar route in terminal Lookup output, and
-`registrar-route` lists the catalogue offline.
+route. Reviewed routes for detected site builders, commerce platforms and edge
+services work the same way. The CLI shows the registrar route in terminal Lookup
+output, and `registrar-route` lists the catalogue offline.
 
 Packet preflight checks the selected evidence, recipient scope, privacy,
 redactions, authority, freshness and contradictions, and drafts stay available

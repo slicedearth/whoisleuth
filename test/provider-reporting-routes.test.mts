@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { TECHNOLOGY_PROFILE_VERSION } from '../lib/lookup-child-profile-contract.mts';
-import { resolveProviderReportingRoutes } from '../frontend/src/lib/analysis/provider-reporting-routes.ts';
+import { PROVIDER_REPORTING_ROUTE_CATALOGUE, resolveProviderReportingRoutes } from '../frontend/src/lib/analysis/provider-reporting-routes.ts';
 
 const OBSERVED_AT = '2026-09-04T02:00:00.000Z';
 
@@ -158,5 +158,27 @@ describe('provider reporting-route catalogue', () => {
     const partial = resolveProviderReportingRoutes({ ...valid, status: 'partial', complete: false, truncated: true,
       limitations: ['Other bounded signals were not retained'] }, now);
     assert.equal(partial.routes.length, 1, 'a valid retained finding remains usable within a partial profile');
+  });
+
+  test('every catalogued route is bounded, unique and matches its own provider and role', () => {
+    const keys = new Set<string>();
+    for (const entry of PROVIDER_REPORTING_ROUTE_CATALOGUE) {
+      const key = `${entry.providerId}:${entry.role}`;
+      assert.ok(!keys.has(key), `duplicate route ${key}`);
+      keys.add(key);
+      assert.equal(new URL(entry.officialSourceUrl).protocol, 'https:');
+      if (entry.channel === 'url') {
+        const url = new URL(entry.contact);
+        assert.equal(url.protocol, 'https:');
+        assert.equal(url.search, '', `${key} route must not carry query parameters`);
+      } else assert.match(entry.contact, /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/u);
+      assert.ok(Date.parse(entry.reviewAfter) > Date.parse(entry.reviewedAt));
+      const within = new Date(Date.parse(`${entry.reviewedAt}T00:00:00.000Z`) + 86_400_000);
+      const result = resolveProviderReportingRoutes({
+        ...profile([{ id: entry.providerId, confidence: 'high', roles: [entry.role] }]),
+        observedAt: within.toISOString(),
+      }, within);
+      assert.deepEqual(result.routes.map((route) => [route.providerId, route.role, route.contact]), [[entry.providerId, entry.role, entry.contact]]);
+    }
   });
 });
