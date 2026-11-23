@@ -21,6 +21,7 @@ const LATER = '2026-08-23T00:00:00.000Z';
 const GUIDANCE = Object.freeze({
   sourceUrl: 'https://registrar.example.test/report-abuse',
   notes: Object.freeze(['Include the exact URL and the observation time.', 'Name one abuse type per report.']),
+  reviewAfter: '2027-04-22T00:00:00.000Z',
 });
 const ROUTE = Object.freeze({
   type: 'registrar_report', recipient: 'abuse@registrar.example.test', contactSource: 'Fixture registrar reporting guidance',
@@ -57,6 +58,7 @@ describe('recorded route guidance', () => {
       { ...GUIDANCE, sourceUrl: 'http://registrar.example.test/report-abuse' },
       { ...GUIDANCE, sourceUrl: 'https://user:secret@registrar.example.test/' },
       { ...GUIDANCE, sourceUrl: 'not a url' },
+      { ...GUIDANCE, reviewAfter: '2027-04-22' },
       { ...GUIDANCE, notes: [] },
       { ...GUIDANCE, notes: Array.from({ length: MAX_CASE_ROUTE_GUIDANCE_NOTES + 1 }, (_, index) => `Note ${index}`) },
       { ...GUIDANCE, notes: ['x'.repeat(MAX_CASE_ROUTE_GUIDANCE_NOTE_LENGTH + 1)] },
@@ -105,19 +107,21 @@ describe('recorded route guidance', () => {
     const packet = built.json as Record<string, unknown>;
     const route = packet.recipientRoute as Record<string, unknown>;
     assert.deepEqual(route.routeGuidance, GUIDANCE);
+    assert.equal(route.reviewAfter, ROUTE.routeReviewAfter);
     assert.deepEqual((packet.escalationHistory as Record<string, unknown>[])[0]?.routeGuidance, GUIDANCE);
     assert.doesNotThrow(() => validateOfflineArtifactStructure(CASE_RESPONSE_PACKET_SCHEMA, packet));
     assert.equal(await responsePacket.verifyCaseResponsePacketIntegrity(packet), true);
     for (const note of GUIDANCE.notes) assert.ok(built.markdown.includes(note));
     // Markdown escapes the URL scheme separator, so match the host and path.
     assert.ok(built.markdown.includes('registrar.example.test/report-abuse'));
+    assert.ok(built.markdown.includes(GUIDANCE.reviewAfter));
 
     const review = responsePacket.buildCaseResponseReviewInputs(record, packetInput(actionId), NOW) as Record<string, unknown>;
     assert.deepEqual((review.recipientRoute as Record<string, unknown>).routeGuidance, GUIDANCE);
     assert.doesNotThrow(() => responsePacket.validateCaseResponseReviewInputs(review));
 
     const changedPacket = structuredClone(packet);
-    (changedPacket.escalationHistory as Record<string, unknown>[])[0]!.routeGuidance = { ...GUIDANCE, notes: ['A different request.'] };
+    (changedPacket.escalationHistory as Record<string, unknown>[])[0]!.routeGuidance = { ...GUIDANCE, reviewAfter: LATER };
     assert.throws(() => validateOfflineArtifactStructure(CASE_RESPONSE_PACKET_SCHEMA, changedPacket), /recipient route must match its selected action/u);
     const changedReview = structuredClone(review);
     delete ((changedReview.recipientRoute as Record<string, unknown>).routeGuidance);

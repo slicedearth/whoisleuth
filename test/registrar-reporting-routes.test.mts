@@ -6,6 +6,7 @@ import {
   resolveRegistrarReportingRoute,
 } from '../packages/investigation/registrar-reporting-routes.mts';
 import { resolveAbuseRecipients } from '../frontend/src/lib/analysis/abuse-recipient-resolver.ts';
+import { readCaseRouteGuidance } from '../packages/cases/case-route-guidance.mts';
 import { buildCliLookupDocument } from '../cli/formatters/json.mts';
 import { formatTerminalLookup } from '../cli/formatters/terminal.mts';
 import { classifyQuery } from '../lib/classify.mts';
@@ -34,7 +35,9 @@ describe('registrar reporting-route catalogue', () => {
         assert.ok(!ianaIds.has(id), `IANA ID ${id} is catalogued twice`);
         ianaIds.add(id);
       }
-      assert.equal(new URL(item.officialSourceUrl).protocol, 'https:');
+      assert.doesNotThrow(() => readCaseRouteGuidance({
+        sourceUrl: item.officialSourceUrl, notes: item.reportingNotes, reviewAfter: `${item.reviewAfter}T00:00:00.000Z`,
+      }), `${item.id} guidance must be recordable in a Case`);
       if (item.channel === 'url') {
         const url = new URL(item.contact);
         assert.equal(url.protocol, 'https:');
@@ -43,8 +46,6 @@ describe('registrar reporting-route catalogue', () => {
         assert.match(item.contact, /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/u);
       }
       assert.ok(Date.parse(item.reviewAfter) > Date.parse(item.reviewedAt));
-      assert.ok(item.reportingNotes.length >= 1 && item.reportingNotes.length <= 3);
-      for (const note of item.reportingNotes) assert.ok(note.length <= 240 && !/[\u0000-\u001f]/u.test(note));
     }
   });
 
@@ -85,18 +86,45 @@ describe('registrar reporting-route catalogue', () => {
     });
     const registrarRoutes = resolution.recipients.filter((item) => item.kind === 'registrar');
     assert.equal(registrarRoutes[0]?.contact, 'abuse@registrar.example');
-    const catalogued = registrarRoutes.find((item) => item.officialSourceUrl === ENTRY.officialSourceUrl);
+    const catalogued = registrarRoutes.find((item) => item.routeGuidance?.sourceUrl === ENTRY.officialSourceUrl);
     assert.ok(catalogued, 'catalogue route should be offered alongside the published route');
     assert.equal(catalogued.actionType, 'registrar_report');
     // The calendar recheck date becomes an explicit UTC instant so a recorded route keeps it.
     assert.equal(catalogued.reviewAfter, `${ENTRY.reviewAfter}T00:00:00.000Z`);
     assert.equal(catalogued.observedAt, withinReview.toISOString());
-    assert.deepEqual(catalogued.reportingNotes, ENTRY.reportingNotes);
+    assert.deepEqual(catalogued.routeGuidance?.notes, ENTRY.reportingNotes);
     assert.match(catalogued.source, new RegExp(`IANA ID ${IANA_ID}`, 'u'));
 
     const stale = resolveAbuseRecipients({ registrarIanaId: IANA_ID, now: afterReview });
-    assert.equal(stale.recipients.some((item) => item.officialSourceUrl === ENTRY.officialSourceUrl), false);
+    assert.equal(stale.recipients.some((item) => item.routeGuidance?.sourceUrl === ENTRY.officialSourceUrl), false);
     assert.equal(resolveAbuseRecipients({ registrarIanaId: uncataloguedId, now: withinReview }).recipients.length, 0);
+  });
+
+  test('keeps separate guidance on one published destination without changing its provenance', () => {
+    const publicationTime = '2026-01-01T01:02:03.000Z';
+    const evidence = {
+      registrarIanaId: IANA_ID,
+      registrationObservedAt: withinReview.toISOString(),
+      registryInsights: {
+        version: 1,
+        publications: [{ source: 'registry_rdap', observedAt: publicationTime }],
+        abuseRouting: [{ kind: 'registrar', channel: ENTRY.channel, contact: ENTRY.contact, source: 'Registry RDAP registrar entity' }],
+      },
+    };
+    const routes = resolveAbuseRecipients({ ...evidence, now: withinReview }).recipients;
+    assert.equal(routes.length, 1);
+    assert.equal(routes[0]?.source, 'Registry RDAP registrar entity');
+    assert.equal(routes[0]?.observedAt, publicationTime);
+    assert.equal(routes[0]?.reviewAfter, null);
+    assert.deepEqual(routes[0]?.routeGuidance, {
+      sourceUrl: ENTRY.officialSourceUrl,
+      notes: ENTRY.reportingNotes,
+      reviewAfter: `${ENTRY.reviewAfter}T00:00:00.000Z`,
+    });
+    const stale = resolveAbuseRecipients({ ...evidence, now: afterReview }).recipients;
+    assert.equal(stale.length, 1);
+    assert.equal(stale[0]?.contact, routes[0]?.contact);
+    assert.equal(stale[0]?.routeGuidance, undefined);
   });
 
   test('terminal Lookup output evaluates catalogue freshness when it renders', () => {

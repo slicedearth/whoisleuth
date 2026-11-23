@@ -25,6 +25,7 @@
   import { handlesLocalLink } from '#lib/link-activation.ts';
   import { caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
   import CasePicker from './CasePicker.svelte';
+  import CaseRouteGuidance from './CaseRouteGuidance.svelte';
   import LookupRecheckReview from './LookupRecheckReview.svelte';
   import { MAX_CASE_OBJECTIVE_LENGTH, MAX_CASE_CHECKPOINT_FACTS } from '../../../../packages/contracts/case-portability.mts';
 
@@ -652,12 +653,7 @@
                 <strong>{ROUTE_CHANNEL_LABELS[route.channel]}</strong>
                 <span>{route.contact}</span>
                 <p>Source: {route.source}</p>
-                {#if route.reportingNotes?.length}
-                  <details class="route-notes">
-                    <summary>What this registrar asks for</summary>
-                    <ul>{#each route.reportingNotes as note}<li>{note}</li>{/each}</ul>
-                  </details>
-                {/if}
+                {#if route.routeGuidance}<CaseRouteGuidance guidance={route.routeGuidance} />{/if}
                 {#if route.limitations.length}
                   <details class="route-notes">
                     <summary>Source scope and limits</summary>

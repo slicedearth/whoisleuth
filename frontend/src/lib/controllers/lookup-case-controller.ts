@@ -383,7 +383,7 @@ export class LookupCaseController {
     const alreadyRecorded = record.actions.some(
       (action) =>
         action.type === route.actionType &&
-        action.recipient.toLowerCase() === route.contact.toLowerCase(),
+        (route.channel === 'url' ? action.recipient === route.contact : action.recipient.toLowerCase() === route.contact.toLowerCase()),
     );
     if (alreadyRecorded) {
       return {
@@ -402,9 +402,7 @@ export class LookupCaseController {
           routeReviewAfter: route.reviewAfter,
           contactLimitations: [...route.limitations],
           // The recipient's own requests travel with the route into the Case and its packets.
-          ...(route.reportingNotes?.length && route.officialSourceUrl
-            ? { routeGuidance: { sourceUrl: route.officialSourceUrl, notes: [...route.reportingNotes] } }
-            : {}),
+          ...(route.routeGuidance ? { routeGuidance: route.routeGuidance } : {}),
           state: 'planned',
         },
       });

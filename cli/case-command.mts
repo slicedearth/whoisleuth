@@ -223,6 +223,7 @@ function formatCases(cases: readonly CaseRecord[], digest: string): string {
       if (action.routeGuidance) {
         for (const note of action.routeGuidance.notes) lines.push(`  Recipient asks for: ${safeTerminalValue(note)}`);
         lines.push(`  Guidance source: ${safeTerminalValue(action.routeGuidance.sourceUrl)}`);
+        if (action.routeGuidance.reviewAfter) lines.push(`  Guidance recheck: ${action.routeGuidance.reviewAfter}`);
       }
       for (const event of action.history) lines.push(`  Event ${event.occurredAt} · ${event.sourceClass} · ${event.nextState}${event.objectOutcome ? ` · reported ${event.objectOutcome}` : ''}`,
         `    Scope: ${event.responseObjects?.map(object => `${object.kind}: ${safeTerminalValue(object.identifier)}`).join('; ') || 'unknown binding'}`);

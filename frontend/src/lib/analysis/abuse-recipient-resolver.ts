@@ -9,6 +9,7 @@ import { resolveRegistrarReportingRoute } from '../../../../packages/investigati
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { emailRecipient } from '../../../../packages/evidence/email-recipient.mts';
 import { isSupportedRegistryInsightsVersion } from '../../../../packages/contracts/registry-insights.mts';
+import type { CaseRouteGuidance } from '../../../../packages/cases/case-route-guidance.mts';
 
 export type AbuseRecipientKind =
   | 'application_platform'
@@ -30,7 +31,7 @@ export type ResolvedAbuseRecipient = Readonly<{
   reviewAfter: string | null;
   limitations: readonly string[];
   officialSourceUrl?: string;
-  reportingNotes?: readonly string[];
+  routeGuidance?: CaseRouteGuidance;
   actionType:
     | 'network_hosting_report'
     | 'registrar_report'
@@ -148,7 +149,8 @@ function recipient(
   const resolved = channelAndContact(contactRaw, channelRaw);
   if (!resolved) return null;
   const source = text(sourceRaw, 120) || 'published lookup evidence';
-  const id = `${kind}:${resolved.channel}:${resolved.contact.toLowerCase()}`;
+  // Email is already normalised; URL paths and queries retain their case.
+  const id = `${kind}:${resolved.channel}:${resolved.contact}`;
   return {
     id,
     kind,
@@ -305,12 +307,12 @@ function registrarCatalogueRecipients(
     registrationObservedAt,
     route.limitations,
   );
+  const reviewAfter = catalogueReviewDeadline(route.reviewAfter);
   return {
     recipients: item ? [{
       ...item,
-      officialSourceUrl: route.officialSourceUrl,
-      reviewAfter: catalogueReviewDeadline(route.reviewAfter),
-      reportingNotes: route.reportingNotes,
+      reviewAfter,
+      routeGuidance: { sourceUrl: route.officialSourceUrl, notes: route.reportingNotes, ...(reviewAfter ? { reviewAfter } : {}) },
     }] : [],
     resolution,
   };
@@ -341,7 +343,10 @@ export function resolveAbuseRecipients(input: Readonly<{
     ...provider.recipients,
     ...networkRecipients(input.networkContext),
   ]) {
-    if (!byId.has(item.id)) byId.set(item.id, item);
+    const primary = byId.get(item.id);
+    if (!primary) byId.set(item.id, item);
+    // A catalogue match can add guidance without changing the primary route's source or freshness.
+    else if (item.routeGuidance && !primary.routeGuidance) byId.set(item.id, { ...primary, routeGuidance: item.routeGuidance });
   }
   const candidates = [...byId.values()];
   const recipients: ResolvedAbuseRecipient[] = [];

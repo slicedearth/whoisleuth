@@ -48,6 +48,7 @@ export function renderCaseResponsePacket(packet: CaseResponsePacket): { markdown
           ...(recipientRoute.routeGuidance ? [
             ...recipientRoute.routeGuidance.notes.map((note) => `- Recipient asks for: ${escapeMarkdown(note)}`),
             `- Recipient guidance source: ${escapeMarkdown(recipientRoute.routeGuidance.sourceUrl)}`,
+            ...(recipientRoute.routeGuidance.reviewAfter ? [`- Guidance recheck: ${recipientRoute.routeGuidance.reviewAfter}`] : []),
           ] : []),
           '',
         ]

@@ -1,4 +1,5 @@
 import { ROUTE_GUIDANCE_CASE_SCHEMA_VERSION } from '../contracts/case-portability.mts';
+import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 
 // What a recipient's own reporting page asked reporters to include, copied onto
 // a recorded route when it is recorded. It is the recipient's guidance as read
@@ -13,6 +14,8 @@ export type CaseRouteGuidance = Readonly<{
   /** The recipient's own page the notes were read from. */
   sourceUrl: string;
   notes: readonly string[];
+  /** Catalogue guidance recheck, independent of the contact's publication. */
+  reviewAfter?: string;
 }>;
 
 const KEYS = ['sourceUrl', 'notes'] as const;
@@ -34,7 +37,10 @@ export function readCaseRouteGuidance(raw: unknown, sourceVersion?: number | nul
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) malformed();
   const value = raw as Record<string, unknown>;
   const keys = Object.keys(value);
-  if (keys.length !== KEYS.length || KEYS.some((key) => !Object.hasOwn(value, key))) malformed();
+  const hasReviewAfter = Object.hasOwn(value, 'reviewAfter');
+  if (keys.length !== KEYS.length + Number(hasReviewAfter) || KEYS.some((key) => !Object.hasOwn(value, key))) malformed();
+  const reviewAfter = hasReviewAfter ? normalizeExplicitIsoTimestamp(value.reviewAfter) : null;
+  if (hasReviewAfter && (!reviewAfter || reviewAfter !== value.reviewAfter)) malformed();
   const { sourceUrl, notes } = value;
   if (typeof sourceUrl !== 'string' || sourceUrl.length > MAX_CASE_ROUTE_GUIDANCE_SOURCE_LENGTH || CONTROL.test(sourceUrl)) malformed();
   let url: URL;
@@ -46,12 +52,13 @@ export function readCaseRouteGuidance(raw: unknown, sourceVersion?: number | nul
       || note.length > MAX_CASE_ROUTE_GUIDANCE_NOTE_LENGTH || CONTROL.test(note)) malformed();
   }
   if (new Set(notes).size !== notes.length) malformed();
-  return Object.freeze({ sourceUrl, notes: Object.freeze([...notes as string[]]) });
+  return Object.freeze({ sourceUrl, notes: Object.freeze([...notes as string[]]), ...(reviewAfter ? { reviewAfter } : {}) });
 }
 
 export function sameCaseRouteGuidance(left: CaseRouteGuidance | undefined, right: CaseRouteGuidance | undefined): boolean {
   if (!left || !right) return left === right;
   return left.sourceUrl === right.sourceUrl
+    && left.reviewAfter === right.reviewAfter
     && left.notes.length === right.notes.length
     && left.notes.every((note, index) => note === right.notes[index]);
 }
