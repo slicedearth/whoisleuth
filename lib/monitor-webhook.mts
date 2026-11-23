@@ -7,7 +7,7 @@
 
 import { createHmac } from 'node:crypto';
 import type { ScheduledMonitorRunSummary } from '../packages/monitoring/scheduled-monitor-dispatcher.mts';
-import { safeFetch } from './safe-fetch.mts';
+import { normalizedFetchUrl, safeFetch } from './safe-fetch.mts';
 import { whoisleuthRequestHeaders } from './outbound-identity.mts';
 
 type EnvironmentInput = Record<string, unknown>;
@@ -57,12 +57,12 @@ export function monitorWebhookConfiguration(env: EnvironmentInput | null | undef
   let url: URL;
   try {
     if (raw.length > MAX_WEBHOOK_URL_LENGTH) throw new TypeError('too long');
-    url = new URL(raw);
+    // Share the transport's URL, credentials and port admission before the
+    // cycle reports ready. DNS and address checks still occur at delivery.
+    url = new URL(normalizedFetchUrl(raw));
+    if (url.protocol !== 'https:' || url.hash) throw new TypeError('unsupported alert URL');
   } catch {
-    return Object.freeze({ status: 'unavailable', reason: `${MONITOR_WEBHOOK_URL_ENV} must be an absolute HTTPS URL.` });
-  }
-  if (url.protocol !== 'https:' || url.username || url.password || url.hash) {
-    return Object.freeze({ status: 'unavailable', reason: `${MONITOR_WEBHOOK_URL_ENV} must be an HTTPS URL without credentials or a fragment.` });
+    return Object.freeze({ status: 'unavailable', reason: `${MONITOR_WEBHOOK_URL_ENV} must be an absolute HTTPS URL on the default port without credentials or a fragment.` });
   }
   const secret = text(source[MONITOR_WEBHOOK_SECRET_ENV]);
   if (secret && (secret.length < MIN_SECRET_LENGTH || secret.length > MAX_SECRET_LENGTH)) {

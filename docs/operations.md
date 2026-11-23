@@ -292,8 +292,8 @@ invocation-bound transport prevents those retries from making further requests.
 The soft budget is not a guarantee of process termination at exactly 24 seconds.
 
 An optional alert webhook is off by default. Set
-`WHOISLEUTH_MONITOR_WEBHOOK_URL` to an HTTPS destination without credentials or
-a fragment, and optionally `WHOISLEUTH_MONITOR_WEBHOOK_SECRET` (32–256
+`WHOISLEUTH_MONITOR_WEBHOOK_URL` to an HTTPS destination on the default port without
+credentials or a fragment, and optionally `WHOISLEUTH_MONITOR_WEBHOOK_SECRET` (32–256
 characters). After a scheduled run records at least one change, the worker posts
 one `whoisleuth.monitor-alert` version 1 JSON document with the generated
 `watchlistId`, run status, change count, check time and a fixed limitation.

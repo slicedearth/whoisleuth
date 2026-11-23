@@ -543,6 +543,7 @@ export {
   MAX_REDIRECTS,
   MAX_SAFE_FETCH_URL_LENGTH,
   MAX_SAFE_FETCH_ADDRESS_CANDIDATES,
+  normalizedFetchUrl,
   safeFetch,
   safeFetchDetailed,
   readTextCapped,

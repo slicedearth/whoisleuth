@@ -11,11 +11,11 @@ const summary = { watchlistId: '00000000-0000-4000-8000-000000000001', status: '
 test('the alert webhook is off by default and fails closed on unsafe configuration', () => {
   assert.deepEqual(monitorWebhookConfiguration({}), { status: 'disabled' });
   assert.deepEqual(monitorWebhookConfiguration({ [MONITOR_WEBHOOK_URL_ENV]: '  ' }), { status: 'disabled' });
-  for (const url of ['http://hooks.example/alert', 'https://user:pass@hooks.example/alert', 'https://hooks.example/alert#x', 'not a url', `https://hooks.example/${'a'.repeat(2_100)}`]) {
+  for (const url of ['http://hooks.example/alert', 'https://hooks.example:8443/alert', 'https://user:pass@hooks.example/alert', 'https://hooks.example/alert#x', 'not a url', `https://hooks.example/${'a'.repeat(2_100)}`]) {
     assert.equal(monitorWebhookConfiguration({ [MONITOR_WEBHOOK_URL_ENV]: url }).status, 'unavailable', url);
   }
   assert.equal(monitorWebhookConfiguration({ [MONITOR_WEBHOOK_URL_ENV]: 'https://hooks.example/alert', [MONITOR_WEBHOOK_SECRET_ENV]: 'short' }).status, 'unavailable');
-  assert.deepEqual(monitorWebhookConfiguration({ [MONITOR_WEBHOOK_URL_ENV]: 'https://hooks.example/alert', [MONITOR_WEBHOOK_SECRET_ENV]: SECRET }),
+  assert.deepEqual(monitorWebhookConfiguration({ [MONITOR_WEBHOOK_URL_ENV]: 'https://hooks.example:443/alert', [MONITOR_WEBHOOK_SECRET_ENV]: SECRET }),
     { status: 'ready', url: 'https://hooks.example/alert', secret: SECRET });
 });
 
