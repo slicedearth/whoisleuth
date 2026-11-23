@@ -74,7 +74,7 @@ export function buildReadOnlyMcpServer(selected: ReadonlyMap<string, SelectedEvi
       const evidence = read(id);
       if (evidence.lookup?.type !== 'domain') return verificationSummary(evidence.verification);
       const brief = buildCliLookupBrief(evidence.raw, now());
-      return { target: brief.target, observationHostname: lookupObservationHostname(recordOrEmpty(evidence.lookup.availability)),
+      return { target: brief.target, observationHostname: brief.observationHostname,
         observedAt: brief.observedAt, mode: brief.mode, sourceHealth: brief.sourceHealth,
         facts: brief.facts.filter(fact => !['page-title', 'technology-indicators'].includes(fact.id)) };
     }));

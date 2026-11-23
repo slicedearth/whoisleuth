@@ -2,6 +2,8 @@ import { parseSavedLookupDocument, type UnknownRecord } from './saved-lookup.mts
 import { safeTerminalValue } from './formatters/terminal.mts';
 import { compareRdapPublications, compareRegistrySources } from '../lib/registry-comparison.mts';
 import { CLI_LOOKUP_BRIEF_SCHEMA, CLI_LOOKUP_BRIEF_VERSION } from '../packages/contracts/cli-lookup-brief.mts';
+import { isWebCollectionQuality, webCollectionAllowsComparison, webCollectionQualityForCapture } from '../packages/evidence/collection-quality.mts';
+import { lookupObservationHostname } from '../packages/evidence/lookup-target.mts';
 
 export { CLI_LOOKUP_BRIEF_SCHEMA, CLI_LOOKUP_BRIEF_VERSION };
 
@@ -96,6 +98,12 @@ export function buildCliLookupBrief(input: string, generatedAt = new Date().toIS
   const document = parseSavedLookupDocument(input, { label: 'Lookup brief input' });
   const diagnostics = record(document.diagnostics);
   const availability = record(document.availability);
+  const observationHostname = lookupObservationHostname(availability);
+  const retainedQuality = availability.webCollectionQuality;
+  const webQuality = webCollectionQualityForCapture(
+    isWebCollectionQuality(retainedQuality) ? retainedQuality : undefined,
+    document.mode,
+  );
   const rdapDiagnostics = record(diagnostics.rdap);
   const registrarRdapDiagnostics = record(rdapDiagnostics.registrar);
   const whoisDiagnostics = record(diagnostics.whois);
@@ -120,7 +128,7 @@ export function buildCliLookupBrief(input: string, generatedAt = new Date().toIS
   const pageAnalysisSource = sourceObservation(
     'page_analysis',
     'Static page analysis',
-    pageIdentity.status ?? technology.status,
+    webQuality.page,
     pageIdentity.observedAt,
     technology.observedAt,
     http.observedAt,
@@ -146,6 +154,9 @@ export function buildCliLookupBrief(input: string, generatedAt = new Date().toIS
   const sourceById = new Map(sources.map((source) => [source.id, source]));
   const preferredRegistrationSource = Object.keys(rdap).length ? rdapSource : whoisSource;
   const externalFormActions = record(pageIdentity.forms).externalActionOrigins;
+  const passwordField = availability.hasPasswordField === true
+    || webCollectionAllowsComparison('hasPasswordField', webQuality, document.mode)
+    ? availability.hasPasswordField : null;
   const facts = [
     ['registration-state', 'Registration state', availability.state, availabilitySource.id],
     ['registrar', 'Registrar', record(preferred.registrar).name ?? preferred.registrar, preferredRegistrationSource.id],
@@ -160,8 +171,9 @@ export function buildCliLookupBrief(input: string, generatedAt = new Date().toIS
     ['mail-exchanger', 'Mail exchanger', observedBoolean(availability.hasMx, 'Observed', 'Not observed in retained DNS evidence'), dnsSource.id],
     ['spf', 'SPF publication', observedBoolean(availability.hasSpf, 'Observed', 'Not observed in retained DNS evidence'), dnsSource.id],
     ['dmarc', 'DMARC publication', observedBoolean(availability.hasDmarc, 'Observed', 'Not observed in retained DNS evidence'), dnsSource.id],
-    ['password-input', 'Password input', observedBoolean(availability.hasPasswordField, 'Observed in static HTML', 'Not observed in retained static HTML'), pageAnalysisSource.id],
+    ['password-input', 'Password input', observedBoolean(passwordField, 'Observed in static HTML', 'Not observed in retained static HTML'), pageAnalysisSource.id],
     ['external-form-actions', 'External form actions', Array.isArray(externalFormActions)
+      && (externalFormActions.length > 0 || webCollectionAllowsComparison('hasExternalFormAction', webQuality, document.mode))
       ? `${externalFormActions.length} retained origin${externalFormActions.length === 1 ? '' : 's'}`
       : null, pageAnalysisSource.id],
     ['page-role', 'Page role', record(availability.pageRoleProfile).primaryRole, pageAnalysisSource.id],
@@ -238,6 +250,7 @@ export function buildCliLookupBrief(input: string, generatedAt = new Date().toIS
     version: CLI_LOOKUP_BRIEF_VERSION,
     generatedAt,
     target: document.registrableDomain,
+    observationHostname,
     observedAt: document.generatedAt,
     mode: document.mode,
     facts: Object.freeze(facts),
@@ -266,6 +279,7 @@ export function formatCliLookupBrief(document: ReturnType<typeof buildCliLookupB
   });
   return [
     `Lookup brief: ${safeTerminalValue(document.target)}`,
+    `Service hostname: ${safeTerminalValue(document.observationHostname, 'Not recorded', 253)}`,
     `Observed  ${safeTerminalValue(document.observedAt)}`,
     `Mode      ${safeTerminalValue(document.mode)}`,
     '',
