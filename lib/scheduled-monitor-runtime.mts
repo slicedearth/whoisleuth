@@ -142,7 +142,9 @@ function createScheduledMonitorRuntime(options: RuntimeOptions = {}) {
       lookup,
       ...(options.now ? { now: options.now } : {}),
       randomUUID: options.randomUUID || randomUUID,
-      ...(webhook.status === 'ready' ? { onRunCompleted: (summary) => deliverAlert(webhook, buildMonitorAlert(summary)) } : {}),
+      ...(webhook.status === 'ready' ? { onRunCompleted: (summary, signal) => deliverAlert(
+        webhook, buildMonitorAlert(summary), signal ? { signal } : {},
+      ) } : {}),
     }),
   };
 }

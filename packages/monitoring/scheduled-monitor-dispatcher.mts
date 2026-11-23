@@ -78,12 +78,12 @@ type ScheduledMonitorCompletionResult =
       status: 'complete' | 'partial';
       changes: number;
       prunedHistoryEvents: number;
-      watchlistName: string;
+      watchlistId: string;
       checkedAt: string;
     };
 
 /** Bounded run summary for an optional operator alert; it carries no domain or evidence. */
-export type ScheduledMonitorRunSummary = Readonly<{ watchlistName: string; status: 'complete' | 'partial'; changes: number; checkedAt: string }>;
+export type ScheduledMonitorRunSummary = Readonly<{ watchlistId: string; status: 'complete' | 'partial'; changes: number; checkedAt: string }>;
 
 export interface ScheduledMonitorRepositoryContract {
   read: () => Promise<ScheduledMonitorState>;
@@ -110,8 +110,8 @@ export interface ScheduledMonitorDispatcherOptions {
   /** Explicit local configuration only. Hosted callers omit this and stay Fast. */
   watchlistModes?: ReadonlyMap<string, 'fast' | 'deep'>;
   staleRunMs?: number;
-  /** Called after a completed run records at least one change. Failures never affect the run. */
-  onRunCompleted?: (summary: ScheduledMonitorRunSummary) => Promise<unknown> | unknown;
+  /** Best-effort callback after a changed run is committed, within the cycle's deadline. */
+  onRunCompleted?: (summary: ScheduledMonitorRunSummary, signal?: AbortSignal) => Promise<unknown> | unknown;
 }
 
 function plainRecord(value: unknown): Record<string, unknown> | null {
@@ -500,7 +500,7 @@ export class ScheduledMonitorDispatcher {
           status,
           changes: appended.changes.length,
           prunedHistoryEvents: boundedState.pruned,
-          watchlistName: watchlist.name,
+          watchlistId: watchlist.id,
           checkedAt: completedAt,
         },
       };
@@ -509,10 +509,10 @@ export class ScheduledMonitorDispatcher {
     if (completion.result.status === 'continue') {
       await this.publish(scheduledMonitorContinueDelivery(message.runId, completion.result.cursor));
     } else if (completion.result.status === 'complete' || completion.result.status === 'partial') {
-      const { status, changes, watchlistName, checkedAt } = completion.result;
-      if (changes > 0 && this.onRunCompleted) {
+      const { status, changes, watchlistId, checkedAt } = completion.result;
+      if (changes > 0 && this.onRunCompleted && !this.signal?.aborted) {
         // The run is already committed; an alert failure is not a monitoring failure.
-        try { await this.onRunCompleted({ watchlistName, status, changes, checkedAt }); } catch { /* bounded, non-retrying */ }
+        try { await this.onRunCompleted({ watchlistId, status, changes, checkedAt }, this.signal); } catch { /* bounded, non-retrying */ }
       }
       await this.publish(
         scheduledMonitorTickDelivery(),

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test from 'node:test';
+import { MONITOR_WEBHOOK_URL_ENV, type MonitorAlert } from '../lib/monitor-webhook.mts';
 import { createNetlifyBlobVersionedTextStore } from '../lib/scheduled-monitor-netlify-store.mts';
 import { ScheduledMonitorRepository } from '../lib/scheduled-monitor-repository.mts';
 import {
@@ -216,6 +217,46 @@ test('a ready runtime composes encrypted storage and the fast compact cycle with
   assert.equal(result.status, 'complete');
   assert.deepEqual(calls, [{ domain: 'alpha.invalid', options: { fast: true, compact: true } }]);
   assert.equal(required(blobs.entry).data.includes('alpha.invalid'), false);
+});
+
+test('the runtime shares only the generated watchlist ID and binds alert delivery to its cycle', async () => {
+  const blobs = new FakeBlobStore();
+  const repository = new ScheduledMonitorRepository<ScheduledMonitorState>({
+    rawStore: createNetlifyBlobVersionedTextStore(blobs),
+    encryptionKey: key,
+    namespace,
+    emptyState: emptyScheduledMonitorState,
+    normalizeState: normalizeScheduledMonitorState,
+  });
+  const watchlistId = '00000000-0000-4000-8000-000000000001';
+  await repository.update((state) => ({
+    state: { ...state, watchlists: [createScheduledWatchlist({
+      id: watchlistId,
+      name: 'Private label for alpha.invalid',
+      entry: fixtureEntry(['alpha.invalid']),
+      now: new Date(START).toISOString(),
+    })] },
+    result: null,
+  }));
+  let cycleSignal: AbortSignal | undefined;
+  const deliveries: Array<{ alert: MonitorAlert; signal?: AbortSignal }> = [];
+  const runtime = createScheduledMonitorRuntime({
+    env: readyEnv({ [MONITOR_WEBHOOK_URL_ENV]: 'https://hooks.example/alert' }),
+    blobStore: (signal) => { cycleSignal = signal; return blobs; },
+    lookup: async () => ({ availability: { state: 'registered' } }),
+    now: () => START,
+    deliverAlert: async (_configuration, alert, options) => {
+      deliveries.push({ alert, ...(options?.signal ? { signal: options.signal } : {}) });
+      return 'failed';
+    },
+  });
+  assert.equal((await runtime.run()).status, 'complete');
+  assert.equal(deliveries.length, 1);
+  assert.ok(cycleSignal);
+  assert.equal(deliveries[0]?.signal, cycleSignal);
+  assert.equal(deliveries[0]?.alert.watchlistId, watchlistId);
+  assert.doesNotMatch(JSON.stringify(deliveries[0]?.alert), /Private label|alpha\.invalid/u);
+  assert.equal((await repository.read()).watchlists[0]?.status, 'complete');
 });
 
 test('the default lookup path honors the hosted lookup emergency switch without network work', async () => {

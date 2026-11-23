@@ -266,6 +266,7 @@
         {selectedHosted ? 'Replace hosted snapshot' : 'Schedule watchlist'}
       </button>
     </div>
+    <p class="hint">If the operator enables alerts, the destination receives a generated ID and a change summary, not the watchlist name or its domains.</p>
     {#if localSourceState === 'unavailable'}<p class="hint">Saved watchlists are unavailable. Hosted status, pause, resume, and deletion remain available; scheduling, replacement, and restore are disabled.</p>
     {:else if localSourceState === 'loading'}<p class="hint">Saved watchlists are still loading. Hosted status remains available.</p>
     {:else if !localNames.length}<p class="hint">Save a Bulk result as a watchlist before scheduling it.</p>{/if}

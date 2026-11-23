@@ -295,13 +295,17 @@ An optional alert webhook is off by default. Set
 `WHOISLEUTH_MONITOR_WEBHOOK_URL` to an HTTPS destination without credentials or
 a fragment, and optionally `WHOISLEUTH_MONITOR_WEBHOOK_SECRET` (32–256
 characters). After a scheduled run records at least one change, the worker posts
-one `whoisleuth.monitor-alert` version 1 JSON document with the watchlist name,
-run status, change count, check time and a fixed limitation; it never includes
-domains or evidence. With a secret, `X-WHOISleuth-Signature` carries
+one `whoisleuth.monitor-alert` version 1 JSON document with the generated
+`watchlistId`, run status, change count, check time and a fixed limitation.
+The ID is the opaque UUID in the authenticated scheduled-watchlist status; it
+lets the destination correlate alerts without receiving the name or domains.
+Existing internal IDs that are not UUIDs are not shared. With a secret,
+`X-WHOISleuth-Signature` carries
 `sha256=` and the hex HMAC-SHA256 of `<X-WHOISleuth-Timestamp>.<body>`, so a
 receiver can verify the timestamped body. Delivery uses the address-checked
-fetch path with a five-second deadline, follows no redirect, ignores the
-response body and never retries; an alert failure does not change the run. An
+fetch path. It stops at the earlier of five seconds or cycle cancellation,
+follows no redirect, ignores the response body and never retries. Alerts are
+best effort; a missing alert does not change the recorded run. An
 invalid value disables alerts only. Remove the URL and redeploy to stop alerts.
 
 Ordinary browser watchlists are not uploaded automatically. A signed-in analyst

@@ -2048,7 +2048,7 @@
         "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
         "The worker retains only the documented compact encrypted projection and is not general evidence custody.",
         "Disabling collection does not delete retained ciphertext; deletion remains deliberate.",
-        "An optional operator-configured alert receives only a watchlist name, run status, change count and check time, never domains or evidence."
+        "An optional operator-configured alert receives only a generated watchlist ID, run status, change count and check time with fixed schema and explanation. Names, domains and evidence are excluded; delivery stops with the monitoring cycle."
       ]
     },
     {
@@ -3979,7 +3979,7 @@
       "scoringEffect": "none",
       "nonInferences": [
         "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
-        "Certificate observations do not prove website activity, registration ownership, or malicious intent. --previous reads an earlier ct-search JSON output for the same keyword and marks registrable domains absent from it as not previously listed; --new-only keeps only those. The earlier file is only read, no state is written, and not previously listed does not mean newly issued, registered or malicious.",
+        "Certificate observations do not prove website activity, registration ownership, or malicious intent. --previous requires unfiltered ct-search JSON output for the same keyword and identifies domains not listed in it. --new-only filters the display, so that output cannot serve as the next baseline. The earlier file is only read; not previously listed does not mean newly issued, registered or malicious.",
         "The bounded search term is sent to the fixed Certificate Transparency search service."
       ],
       "variants": []

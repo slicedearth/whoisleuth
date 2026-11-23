@@ -474,7 +474,7 @@ Runtime configuration and admission remain with their existing enforcement owner
 
 - The worker retains only the documented compact encrypted projection and is not general evidence custody.
 - Disabling collection does not delete retained ciphertext; deletion remains deliberate.
-- An optional operator-configured alert receives only a watchlist name, run status, change count and check time, never domains or evidence.
+- An optional operator-configured alert receives only a generated watchlist ID, run status, change count and check time with fixed schema and explanation. Names, domains and evidence are excluded; delivery stops with the monitoring cycle.
 
 ### Optional distributed operation budgets
 

@@ -294,7 +294,7 @@ test('a completed run with changes reports one bounded summary and alert failure
   assert.equal(await h.dispatcher.continue(required(h.deliveries.at(-1)).message), 'complete');
   assert.equal(summaries.length, 1);
   const summary = summaries[0] as Record<string, unknown>;
-  assert.deepEqual(Object.keys(summary).sort(), ['changes', 'checkedAt', 'status', 'watchlistName']);
+  assert.deepEqual(Object.keys(summary).sort(), ['changes', 'checkedAt', 'status', 'watchlistId']);
   assert.equal(summary.changes, 2);
   assert.equal(summary.status, 'complete');
   assert.doesNotMatch(JSON.stringify(summary), /alpha\.example|beta\.example|registrar/iu);

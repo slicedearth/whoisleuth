@@ -29,7 +29,7 @@ const DATA_LABELS = {
   fixed_diagnostic_probe: 'Fixed diagnostic probe',
   operation_control_metadata: 'Operation-control metadata',
   admitted_resource_request: 'Explicitly admitted resource request',
-  monitor_alert_summary: 'Watchlist name, run status, change count and check time; no domains or evidence',
+  monitor_alert_summary: 'Generated watchlist ID, run status, change count and check time; no names, domains or evidence',
 } satisfies Record<CapabilityDefinition['disclosedData'][number], string>;
 
 const RECIPIENT_LABELS = {

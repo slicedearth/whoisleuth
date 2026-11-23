@@ -1,11 +1,12 @@
 // Optional, operator-configured alert for hosted monitoring. It is off unless
 // an HTTPS destination is configured, posts one bounded summary per completed
-// scheduled run that recorded changes, and never carries domains, observations
-// or other evidence. Delivery uses the SSRF-safe fetch path, follows no
+// scheduled run that recorded changes, and never carries names, domains,
+// observations or other evidence. Delivery uses the SSRF-safe fetch path, follows no
 // redirect, reads no response body and never retries; the monitoring cycle's
 // outcome does not depend on it.
 
 import { createHmac } from 'node:crypto';
+import type { ScheduledMonitorRunSummary } from '../packages/monitoring/scheduled-monitor-dispatcher.mts';
 import { safeFetch } from './safe-fetch.mts';
 import { whoisleuthRequestHeaders } from './outbound-identity.mts';
 
@@ -19,7 +20,8 @@ export const MONITOR_WEBHOOK_TIMEOUT_MS = 5_000;
 const MAX_WEBHOOK_URL_LENGTH = 2_048;
 const MIN_SECRET_LENGTH = 32;
 const MAX_SECRET_LENGTH = 256;
-const MAX_WATCHLIST_NAME_LENGTH = 120;
+// Hosted creation generates UUIDs. Other IDs may be legal in storage but are not shared.
+const HOSTED_WATCHLIST_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const MAX_CHANGE_COUNT = 1_000_000;
 
 export type MonitorWebhookConfiguration =
@@ -27,18 +29,11 @@ export type MonitorWebhookConfiguration =
   | Readonly<{ status: 'unavailable'; reason: string }>
   | Readonly<{ status: 'ready'; url: string; secret: string | null }>;
 
-export type MonitorRunSummary = Readonly<{
-  watchlistName: string;
-  status: 'complete' | 'partial';
-  changes: number;
-  checkedAt: string;
-}>;
-
 export type MonitorAlert = Readonly<{
   schema: typeof MONITOR_ALERT_SCHEMA;
   version: typeof MONITOR_ALERT_VERSION;
   event: 'watchlist_changed';
-  watchlist: string;
+  watchlistId: string;
   runStatus: 'complete' | 'partial';
   changeCount: number;
   checkedAt: string;
@@ -72,9 +67,10 @@ export function monitorWebhookConfiguration(env: EnvironmentInput | null | undef
   return Object.freeze({ status: 'ready', url: url.href, secret: secret || null });
 }
 
-export function buildMonitorAlert(summary: MonitorRunSummary): MonitorAlert {
-  const watchlist = summary.watchlistName.replace(/[\u0000-\u001f\u007f\s]+/gu, ' ').trim().slice(0, MAX_WATCHLIST_NAME_LENGTH);
-  if (!watchlist) throw new TypeError('A monitoring alert requires a watchlist name.');
+export function buildMonitorAlert(summary: ScheduledMonitorRunSummary): MonitorAlert {
+  if (typeof summary.watchlistId !== 'string' || !HOSTED_WATCHLIST_UUID_RE.test(summary.watchlistId)) {
+    throw new TypeError('A monitoring alert requires a generated hosted watchlist ID.');
+  }
   if (!Number.isSafeInteger(summary.changes) || summary.changes < 1 || summary.changes > MAX_CHANGE_COUNT) throw new TypeError('A monitoring alert requires a bounded positive change count.');
   if (!['complete', 'partial'].includes(summary.status)) throw new TypeError('A monitoring alert requires a completed run status.');
   const checkedAt = new Date(summary.checkedAt);
@@ -83,7 +79,7 @@ export function buildMonitorAlert(summary: MonitorRunSummary): MonitorAlert {
     schema: MONITOR_ALERT_SCHEMA,
     version: MONITOR_ALERT_VERSION,
     event: 'watchlist_changed',
-    watchlist,
+    watchlistId: summary.watchlistId,
     runStatus: summary.status,
     changeCount: summary.changes,
     checkedAt: checkedAt.toISOString(),
@@ -101,6 +97,7 @@ export async function deliverMonitorAlert(
   dependencies: Readonly<{ fetcher?: typeof safeFetch; signal?: AbortSignal; now?: () => number }> = {},
 ): Promise<MonitorWebhookOutcome | null> {
   if (configuration.status !== 'ready') return null;
+  if (dependencies.signal?.aborted) return 'failed';
   const body = JSON.stringify(alert);
   const timestamp = String(Math.trunc((dependencies.now ?? Date.now)() / 1000));
   const controller = new AbortController();
@@ -118,6 +115,7 @@ export async function deliverMonitorAlert(
       signal,
     }, 0);
     await response.body?.cancel().catch(() => {});
+    if (signal.aborted) return 'failed';
     return response.ok ? 'delivered' : 'rejected';
   } catch {
     return 'failed';

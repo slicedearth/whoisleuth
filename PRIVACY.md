@@ -606,11 +606,13 @@ not a current website or page-content check.
 An operator can also configure an optional monitoring alert webhook; it is off
 by default. After a scheduled run records at least one change, the worker posts
 one HTTPS request to the operator-configured destination containing only the
-watchlist name, the run status, the change count, the check time and a fixed
-limitation. It never sends domains, observations, evidence, contacts or
-analyst notes. The destination receives the deployment's outbound IP address
-and processes the alert under its own terms. Delivery uses the address-checked
-fetch path, follows no redirect, reads no response body and is not retried.
+generated watchlist ID, the run status, the change count, the check time and a
+fixed limitation. The ID lets the recipient correlate alerts for the same
+watchlist. The alert never sends watchlist names, domains, observations,
+evidence, contacts or analyst notes. The destination receives the deployment's
+outbound IP address and processes the alert under its own terms. Delivery uses
+the address-checked fetch path, stops with the monitoring cycle, follows no
+redirect, reads no response body and is not retried.
 
 When malformed, duplicate, excessive or inconsistent scheduled-monitor state
 is recovered, the authenticated management response can include an ephemeral
