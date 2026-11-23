@@ -309,6 +309,15 @@ export async function openBrandWorkbench(
   await expect(selector).toHaveValue(workbench);
 }
 
+/** Opens the console's storage and display disclosure, which holds storage, presentation, backend and homepage details. */
+export async function openConsoleSettings(page: Page): Promise<Locator> {
+  const settings = page.getByRole('region', { name: 'Current investigation context', exact: true }).locator('details.context-settings');
+  await expect(settings).toHaveCount(1);
+  if (!await settings.evaluate((element) => (element as HTMLDetailsElement).open)) await settings.locator(':scope > summary').click();
+  await expect(settings).toHaveJSProperty('open', true);
+  return settings;
+}
+
 export async function openBulkWorkspaceTools(
   page: Page,
   tool: 'review' | 'sessions' | 'indicators' = 'sessions',

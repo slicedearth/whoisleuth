@@ -50,7 +50,8 @@ narrow screens one pane shows at a time. **Back to queue** returns without clear
 filters or selections, and Escape closes inspection when you are not editing.
 Inspecting an item does not select it for a batch action.
 
-Open **Presentation** in the console context to choose a layout for this tab:
+Open **Storage and display** above the page heading and choose a **Presentation in
+this tab**:
 
 - **Analyst Desk** is the balanced default.
 - **Evidence Bench** gives the evidence inspector more room and shows pinned
@@ -597,7 +598,9 @@ and in **Needs action** at the same time, and only recorded deadlines are shown.
 
 Each view names the saved records it opens. If a collection cannot be read, its
 counts show as unavailable rather than zero; reload to try again. Use **Search**
-(Ctrl/⌘ K) anywhere in the console to find a page or a saved record.
+(Ctrl/⌘ K) anywhere in the console to find a page or a saved record. **Storage and
+display**, above each page heading, shows where saved records are kept, which
+backend reported the console's capabilities, and a link to the public homepage.
 
 Watchlist History includes a monitoring workload plan. Set a default purpose and
 cadence, then override individual domains without changing the saved watchlist.

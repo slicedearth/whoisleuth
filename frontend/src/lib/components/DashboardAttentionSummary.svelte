@@ -13,6 +13,8 @@
     { label: 'Open Cases', value: summary.openCases, detail: 'Saved Cases whose Case status is not resolved.' },
     { label: 'Watchlists', value: summary.watchlists, detail: 'Saved change-tracking lists, whether or not they currently project a change.' },
   ]);
+  // An all-zero grid repeats the empty message six times; counts return as soon as any is non-zero.
+  const hasCounts = $derived(metrics.some((metric) => metric.value > 0));
 </script>
 
 <section class="attention card" aria-labelledby="dashboard-attention-title">
@@ -20,11 +22,11 @@
     <div>
       <p class="eyebrow">Review queue</p>
       <h2 id="dashboard-attention-title">Attention needed</h2>
-      <p>{summary.attentionNeeded} retained review {summary.attentionNeeded === 1 ? 'item' : 'items'} awaiting attention.</p>
+      {#if summary.attentionNeeded > 0}<p>{summary.attentionNeeded} retained review {summary.attentionNeeded === 1 ? 'item' : 'items'} awaiting attention.</p>{/if}
     </div>
     <a class="btn" href={analystReviewAttentionHref()}>Open review inbox</a>
   </header>
-  <div class="attention-grid">
+  {#if hasCounts}<div class="attention-grid">
     {#each metrics as metric}
       <article>
         <strong>{metric.value}</strong>
@@ -32,7 +34,7 @@
         <span class="sr-only">{metric.detail}</span>
       </article>
     {/each}
-  </div>
+  </div>{/if}
   <div class="contributors">
     {#if summary.items.length}
       <ol aria-label="Items needing attention">
@@ -46,7 +48,7 @@
       </ol>
       {#if summary.truncated}<p>Showing the first 20 items. Open the review inbox for the remaining review items.</p>{/if}
     {:else}
-      <p>No current Review Item requires attention.</p>
+      <p>No current Review Item requires attention{hasCounts ? '' : ', and there are no open Cases or watchlists'}.</p>
     {/if}
   </div>
 </section>

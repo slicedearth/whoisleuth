@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { boundingBox, expectNoHorizontalOverflow, expectVersionedSourceLink, useTheme } from './helpers';
+import { boundingBox, expectNoHorizontalOverflow, expectVersionedSourceLink, openConsoleSettings, useTheme } from './helpers';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 
 const VIEWPORTS = [
@@ -41,6 +41,7 @@ for (const viewport of VIEWPORTS) {
 
       const header = page.locator('.shell > header');
       const signOutButton = header.getByRole('button', { name: 'Sign out' });
+      await openConsoleSettings(page);
       const homepage = page.getByRole('region', { name: 'Current investigation context' }).getByRole('link', { name: /View public homepage/u });
       await expect(header.getByRole('link', { name: /View public homepage/u })).toHaveCount(0);
       await expect(homepage).toHaveAttribute('href', '/');

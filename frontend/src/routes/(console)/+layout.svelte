@@ -311,7 +311,7 @@
     <header class="site-header" bind:this={consoleHeader} inert={commandOpen} aria-hidden={commandOpen?'true':undefined}>
       <a href="/dashboard"><span class="mark small"><BrandMark /></span><span class="console-brand-copy"><strong><BrandWordmark /><span class="sr-only"> Dashboard</span></strong><small>Domain intelligence console</small></span></a>
       <div class="console-header-actions">
-        <button class="command-trigger" type="button" aria-label="Search console navigation" aria-keyshortcuts="Control+k Meta+k" bind:this={commandTrigger} onpointerenter={() => preloadBestEffort(() => import('#lib/console-command-navigation.ts'))} onfocus={() => preloadBestEffort(() => import('#lib/console-command-navigation.ts'))} onclick={()=>void openCommandPalette()}><span class="shortcut-wide" aria-hidden="true">(Ctrl/⌘ K)</span><span class="command-icon" aria-hidden="true"><IntelligenceIcon name="command" size={18} /></span><strong>Search</strong></button>
+        <button class="command-trigger" type="button" aria-label="Search console navigation" aria-keyshortcuts="Control+k Meta+k" bind:this={commandTrigger} onpointerenter={() => preloadBestEffort(() => import('#lib/console-command-navigation.ts'))} onfocus={() => preloadBestEffort(() => import('#lib/console-command-navigation.ts'))} onclick={()=>void openCommandPalette()}><span class="command-icon" aria-hidden="true"><IntelligenceIcon name="command" size={18} /></span><strong>Search</strong><span class="shortcut-wide" aria-hidden="true">Ctrl/⌘ K</span></button>
         <span class="sign-out-control">
           <button class="console-sign-out" type="button" disabled={signingOut} onclick={logout}>{signingOut?'Signing out…':'Sign out'}</button>
           {#if logoutError}<span class="sign-out-error" role="alert">{logoutError}</span>{/if}
@@ -347,27 +347,33 @@
         {#snippet layout(identity, markerControls)}
         <div class="context-bar">
           <p class="context-task" role="note" aria-label="Current task"><span>Task ·</span> <strong>{currentTask}</strong></p>
-          <span class="context-backend" role="note" title={capabilityStatusDetail()} aria-label={capabilityStatusDetail()}><span>Backend ·</span> <strong>{capabilityStatus()}</strong></span>
           {@render identity()}
+          {#if capabilitiesChecked && !capabilities}<span class="context-backend" role="note" title={capabilityStatusDetail()} aria-label={capabilityStatusDetail()}><span>Backend ·</span> <strong>{capabilityStatus()}</strong></span>{/if}
         </div>
         <div class="context-details">
-          <details class="context-storage">
-            <summary>{localApplication ? 'Filesystem storage · plaintext' : 'Browser-local storage'}</summary>
-            {@render markerControls()}
-            <p>{localApplication ? 'Saved records and original files remain in the selected filesystem workspace. Encrypted backups are separate.' : 'Saved records remain in this browser’s selected workspace. Opening another workspace replaces this page; other tabs keep their own selection.'}</p>
-            <p>{capabilityStatusDetail()} This is the reported configuration, not a live source-health check.</p>
+          <details class="context-storage context-settings">
+            <summary>Storage and display{#if localApplication} <span class="context-storage-mode">Filesystem · plaintext</span>{/if}</summary>
+            <div class="context-settings-body">
+              <div class="context-settings-group">
+                <p class="context-settings-label">{localApplication ? 'Filesystem storage · plaintext' : 'Browser-local storage'}</p>
+                <p>{localApplication ? 'Saved records and original files remain in the selected filesystem workspace. Encrypted backups are separate.' : 'Saved records remain in this browser’s selected workspace. Opening another workspace replaces this page; other tabs keep their own selection.'}</p>
+                {@render markerControls()}
+              </div>
+              <div class="context-settings-group presentation-options">
+                <label class="presentation-choice">Presentation in this tab
+                  <select bind:value={presentation} onchange={event => { if (event.currentTarget.value === 'bench') tabReferencesOpen = true; }}>
+                    <option value="desk">Analyst Desk</option>
+                    <option value="bench">Evidence Bench</option>
+                    <option value="journal">Field Journal</option>
+                  </select>
+                </label>
+              </div>
+              <div class="context-settings-group">
+                <p><strong>Backend</strong> {capabilityStatusDetail()} This is the reported configuration, not a live source-health check.</p>
+                <a class="context-homepage" href={publicHomepage.href} target="_blank" rel="noopener noreferrer" aria-label="View public homepage. Opens in a new tab.">View public homepage</a>
+              </div>
+            </div>
           </details>
-          <details class="context-storage presentation-options">
-            <summary>Presentation</summary>
-            <label class="presentation-choice">Presentation in this tab
-              <select bind:value={presentation} onchange={event => { if (event.currentTarget.value === 'bench') tabReferencesOpen = true; }}>
-                <option value="desk">Analyst Desk</option>
-                <option value="bench">Evidence Bench</option>
-                <option value="journal">Field Journal</option>
-              </select>
-            </label>
-          </details>
-          <a class="context-homepage" href={publicHomepage.href} target="_blank" rel="noopener noreferrer" aria-label="View public homepage. Opens in a new tab.">View public homepage</a>
         </div>
         {/snippet}
         </BrowserWorkspaceIndicator>
@@ -439,6 +445,13 @@
   .context-storage>summary{min-height:44px;display:list-item;align-content:center;cursor:pointer;width:fit-content;max-width:100%;padding-block:8px}
   @media(pointer:fine){.console-context .context-storage>summary{min-height:32px;padding-block:4px}}
   .context-storage>p{max-width:85ch;line-height:1.6;margin:6px 0 12px}
+  .context-storage-mode{margin-left:4px;color:var(--text);font-weight:600}
+  .context-settings-body{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:12px 24px;padding:4px 0 12px}
+  .context-settings-group{min-width:0}
+  .context-settings-group p{max-width:70ch;line-height:1.6;margin:0 0 8px}
+  .context-settings-group strong,.context-settings-label{color:var(--text);font-weight:600}
+  .context-settings-label{margin-bottom:4px!important}
+  .context-settings .presentation-choice{margin-block:0}
   .workspace-recovery{width:min(760px,calc(100% - 32px));margin:20px auto;padding:20px}
   .workspace-error{display:flex;justify-content:center;margin:40px 16px 20px}.workspace-access{width:min(480px,100%);padding:clamp(20px,4vw,34px);min-width:0;overflow-wrap:anywhere}
   .storage-upgrade{margin-top:16px}.storage-upgrade>summary{min-height:44px;cursor:pointer}.storage-upgrade button{min-height:44px;max-width:100%;padding:8px 13px;white-space:normal}
@@ -459,10 +472,16 @@
   @media(max-width:720px){
     .console-context{gap:0 14px;margin-bottom:10px}
     .console-top>.console-context{grid-column:1/-1}
-    main:not([data-presentation='bench']) .tab-references{grid-column:1/-1;grid-row:2;margin-top:-10px;margin-bottom:10px;padding-left:0}
+    /* Tab references shares the last context row on phones; it drops below when either disclosure opens or a storage warning needs the room. */
+    main:not([data-presentation='bench']) .tab-references{grid-column:1/-1;grid-row:1;align-self:end;justify-self:end;margin:0 0 12px;padding-left:0;border-bottom:0}
+    main:not([data-presentation='bench']) .console-top:is(:has(.context-settings[open]),:has(.context-storage-mode)) .tab-references,
+    main:not([data-presentation='bench']) .tab-references:has(details[open]){grid-row:2;justify-self:stretch;margin:-10px 0 10px}
     .presentation-workspace{gap:8px}
     .context-bar{gap:2px 14px}
-    .context-bar :global(.workspace-scope.compact){flex:1 1 100%}
+    .context-bar :global(.workspace-scope.compact){flex:0 1 auto}
     .context-details{gap:0 14px}
+    /* Keep the storage summary on its own line, clear of the Tab references control that shares it. */
+    main:not([data-presentation='bench']) .context-details{flex:1 1 100%;padding-inline-end:9rem}
+    main:not([data-presentation='bench']) .console-context:is(:has(.context-settings[open]),:has(.context-storage-mode)) .context-details{padding-inline-end:0}
   }
 </style>
