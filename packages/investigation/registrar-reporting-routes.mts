@@ -68,6 +68,21 @@ export const REGISTRAR_REPORTING_ROUTE_CATALOGUE: readonly RegistrarReportingCat
     ],
   }),
   entry({
+    id: 'dynadot-family',
+    registrarLabel: 'Dynadot and its Dynadot-named affiliates',
+    // IANA lists every one of these accredited registrars with Dynadot's RDAP service.
+    ianaIds: [472, 1559, 1637, 1638, 1651, 1652, 1653, 1718, 1719, 1720, 1864, 1865, 1866, 1867, 2282, 2283, 2284, 2285, 2286, 4031, 4032, 4033, 4034, 4035],
+    channel: 'url',
+    contact: 'https://www.dynadot.com/report-abuse',
+    officialSourceUrl: 'https://www.dynadot.com/report-abuse',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'Choose the abuse type first; each type opens its own form, and reports without concrete evidence may be delayed.',
+      'Replies are sent only when the registrar needs more information.',
+    ],
+  }),
+  entry({
     id: 'gandi',
     registrarLabel: 'Gandi',
     ianaIds: [81],
@@ -105,6 +120,20 @@ export const REGISTRAR_REPORTING_ROUTE_CATALOGUE: readonly RegistrarReportingCat
     reportingNotes: [
       'Reports are not answered individually; include the domains, URLs, IP addresses and complete email headers, and name one abuse type per report.',
       'Reports are matched automatically, so give details in plain text and use current WHOIS or RDAP registration data.',
+    ],
+  }),
+  entry({
+    id: 'name-com',
+    registrarLabel: 'Name.com',
+    ianaIds: [625],
+    channel: 'url',
+    contact: 'https://www.name.com/abuse',
+    officialSourceUrl: 'https://www.name.com/abuse',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    reportingNotes: [
+      'The form asks for the domain and an abuse type such as phishing or malware, and accepts a supporting file.',
+      'Law enforcement and similar authorities are given a separate phone line on the same page.',
     ],
   }),
   entry({
