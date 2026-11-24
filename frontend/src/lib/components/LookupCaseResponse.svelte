@@ -653,7 +653,7 @@
                 <strong>{ROUTE_CHANNEL_LABELS[route.channel]}</strong>
                 <span>{route.contact}</span>
                 <p>Source: {route.source}</p>
-                {#if route.routeGuidance}<CaseRouteGuidance guidance={route.routeGuidance} />{/if}
+                {#if route.routeGuidance}<CaseRouteGuidance guidance={route.routeGuidance} recorded={false} />{/if}
                 {#if route.limitations.length}
                   <details class="route-notes">
                     <summary>Source scope and limits</summary>
