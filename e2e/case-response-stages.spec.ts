@@ -594,18 +594,22 @@ test('Quick completes reviewed packet handoff, a response receipt, recheck and c
 
 test('Quick recipient refresh invalidates approval and stale manual previews cannot be copied', async ({ page }) => {
   await page.clock.setFixedTime('2026-09-10T12:00:00.000Z');
-  const record = caseRecord({ id: 'route-review-case', domain: 'route-review.invalid', actions: [currentActionFixture({
+  const guidanceUrl = 'https://review.example/report?topic=domain';
+  const record = caseRecord({ id: 'route-review-case', domain: 'route-review.invalid', actions: [{ ...currentActionFixture({
     id: 'route-review-action', type: 'registrar_report', recipient: 'Fixture registrar desk', contactSource: 'Fixture published route',
     routeObservedAt: '2026-09-10T11:00:00.123Z', routeReviewAfter: '2026-09-10T13:00:00.456Z',
     contactLimitations: ['Publisher expiry retained as the source deadline.'], dueAt: null, targetState: 'ready_for_review',
     reference: null, followUpAt: '2026-10-01T00:00:00.000Z', outcome: null,
     createdAt: '2026-09-10T11:00:00.000Z', updatedAt: '2026-09-10T11:30:00.000Z',
-  })] });
+  }), routeGuidance: { sourceUrl: guidanceUrl, notes: ['Retained reporting instructions.'] } }] });
   await openSeededTimelineCase(page, record.domain, [record], CASE_SCHEMA_VERSION);
   await addFixtureCasePin(page, 'Route review evidence');
   const workspace = await openCaseResponseWorkspace(page, '', 'quick');
   await openCaseSection(page, 'Response');
   const actions = workspace.getByRole('region', { name: 'Case response actions', exact: true });
+  await actions.locator('details.stage-history > summary').click();
+  await actions.locator('details.route-guidance > summary').press('Enter');
+  await expect(actions.getByRole('link', { name: 'review.example', exact: true })).toHaveAttribute('href', guidanceUrl);
   for (const name of ['Mark reviewed', 'Authorise']) await actions.getByRole('button', { name, exact: true }).click();
   await openCasePacket(page);
   const packet = workspace.locator('details[id^="case-response-preflight-"]');

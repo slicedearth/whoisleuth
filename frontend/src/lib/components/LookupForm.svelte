@@ -203,7 +203,7 @@
       <DisclosureToggleIcon expanded={setupOpen} /> Lookup options
     </button>
   {/if}
-  <div id="lookup-setup" class="setup" hidden={setupHidden}>
+  <div id="lookup-setup" class="setup" data-lookup-setup hidden={setupHidden}>
   {#if !lookupDisabled && preflight.sources.some(source => source.state === 'disabled')}
     <p class="feature-disabled" role="note">Some planned sources are disabled by deployment policy. Review the collection preflight; results will identify unevaluated evidence.</p>
   {/if}
@@ -250,7 +250,7 @@
   </div>
 </form>
 
-<div id="lookup-setup-more" hidden={setupHidden}>
+<div id="lookup-setup-more" data-lookup-setup hidden={setupHidden}>
   {#if entryCount === 1 && !inputTooLarge}
     <details class="cli-bridge" bind:open={cliOpen}><summary>Continue in the CLI</summary>
       {#if cliOpen}<DeferredSurface load={() => import('./LookupCliBridge.svelte')} props={{query,mode:lookupMode,selectedUrl:collectSelectedUrl && deepMode && selectedUrlEligible,selectedSources:selectedSourceCount}} loadingLabel="Preparing CLI setup…" unavailableLabel="CLI setup is unavailable. The public command reference remains available." />{/if}

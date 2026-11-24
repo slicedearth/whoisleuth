@@ -366,16 +366,16 @@
     lookupSession.selectTask(value);
     writeLookupPresentation(localStorage, { task: session.task });
   }
-  // Each newly presented result tucks the setup under the query row; the
-  // analyst can reopen it, and it stays open until the next result arrives.
+  // Tuck setup under the query when a result arrives, unless the analyst is
+  // already working there. Read focus before the update can hide the control.
   let lookupSetupOpen = $state(false);
   let presentedResponse: unknown = null;
   const lookupResultShown = $derived(Boolean(session.observation.response));
-  $effect(() => {
+  $effect.pre(() => {
     const response = session.observation.response;
     if (response === presentedResponse) return;
     presentedResponse = response;
-    lookupSetupOpen = false;
+    lookupSetupOpen = Boolean(response && document.activeElement?.closest('[data-lookup-setup]'));
   });
   function invalidateLookupForInputChange() {
     lookupSession.invalidateInput();
@@ -631,7 +631,7 @@
   {/snippet}
 </LookupForm>
 
-<div id="lookup-setup-extras" hidden={lookupResultShown && !lookupSetupOpen}>
+<div id="lookup-setup-extras" data-lookup-setup hidden={lookupResultShown && !lookupSetupOpen}>
 <MessageIntake
   headingLevel={2}
   disabled={session.loading}

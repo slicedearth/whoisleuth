@@ -2,14 +2,14 @@
   import type { CaseRouteGuidance } from '../../../../packages/cases/case-route-guidance.mts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
 
-  // The recipient's own requests, copied when the route was recorded.
   let { guidance }: { guidance: CaseRouteGuidance } = $props();
+  const sourceHost = $derived(new URL(guidance.sourceUrl).host);
 </script>
 
 <details class="route-guidance">
-  <summary>What the recipient asks for</summary>
+  <summary>Recorded reporting guidance</summary>
   <ul>{#each guidance.notes as note}<li>{note}</li>{/each}</ul>
-  <p><a href={guidance.sourceUrl} target="_blank" rel="noopener noreferrer">Recipient's reporting page</a>{#if guidance.reviewAfter} · Recheck guidance by <time datetime={guidance.reviewAfter}>{formatEvidenceDate(guidance.reviewAfter.slice(0, 10))}</time>{/if}</p>
+  <p>Recorded source: <a href={guidance.sourceUrl} target="_blank" rel="noopener noreferrer">{sourceHost}</a>{#if guidance.reviewAfter} · Recheck guidance by <time datetime={guidance.reviewAfter}>{formatEvidenceDate(guidance.reviewAfter.slice(0, 10))}</time>{/if}</p>
 </details>
 
 <style>
