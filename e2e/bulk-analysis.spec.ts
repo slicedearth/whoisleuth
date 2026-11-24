@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { BULK_REVIEW_MANIFEST_VERSION } from '../packages/contracts/investigation-portability.mts';
+import { capturedWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import { expect, test } from './fixtures';
 import { boundingBox, currentBrowserLocalDocument, expectNoHorizontalOverflow, expectNoHorizontalScrollContainers, failBrowserLocalCollectionReads, failNextBrowserLocalManifestWrite, failBrowserLocalReads, holdBrowserLocalReads, holdBrowserLocalTransaction, lookupDomainIdentity, migrateLegacyBrowserData, openBulkFilters, openBulkWorkspaceTools, pseudoContent, readBrowserLocalCollection, runBulkScan, selectBulkResultView, useTheme } from './helpers';
 import { createCase } from '../packages/cases/case-model.mts';
@@ -903,6 +904,7 @@ test('supports focused review and an evidence-qualified two-domain comparison', 
           hasNullMx: !left,
           hasSpf: left,
           hasDmarc: false,
+          webCollectionQuality: capturedWebCollectionQuality('complete', 'not_collected'),
           dns: {
             status: 'success',
             records: { a: [], aaaa: [], cname: [], caa: [] },
