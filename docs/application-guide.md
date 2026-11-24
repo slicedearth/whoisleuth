@@ -545,7 +545,8 @@ before saving yours.
 
 **Preview domain exclusions** compares the saved and draft allowlists against up
 to 200 example domains, which you can also pick from saved Cases. Registrar
-entries do not affect Discover filtering. Account controls keep their own review
+entries are optional notes under **Registrar reference entries**; they do not
+affect Discover filtering or scores. Account controls keep their own review
 dates; saving or reconfirming one updates only that statement.
 
 Profile values are your expectations, not live observations. Settings reviews

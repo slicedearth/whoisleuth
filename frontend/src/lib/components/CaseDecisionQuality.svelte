@@ -1,8 +1,10 @@
 <script lang="ts">
   import Pagination from './Pagination.svelte';
-  import type { CaseDecisionQualityReport } from '#lib/analysis/case-decision-quality.ts';
+  import { buildCaseDecisionQualityReport } from '#lib/analysis/case-decision-quality.ts';
+  import type { CaseRecord } from '#lib/cases.ts';
   const PAGE_SIZE = 24;
-  let { report }: { report: CaseDecisionQualityReport } = $props();
+  let { records }: { records: readonly CaseRecord[] } = $props();
+  const report = $derived(buildCaseDecisionQualityReport(records));
   let page = $state(1);
   let pageScope = $state('');
   const pageCount = $derived(Math.max(1, Math.ceil(report.findings.length / PAGE_SIZE)));

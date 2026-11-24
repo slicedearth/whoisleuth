@@ -149,17 +149,16 @@
     <div>
       <p class="eyebrow">Brand Profile</p>
       <h2 id={`brand-allowlist-title-${profile.id}`}>Allowlist</h2>
-      <p>Manage reviewed domain and registrar entries. Domain entries are filtered out of Discover results.</p>
+      <p>Exclude reviewed domains from Discover results.</p>
     </div>
-    <span>{domains.length} domain{domains.length === 1 ? '' : 's'} · {registrars.length} registrar{registrars.length === 1 ? '' : 's'}</span>
+    <span>{domains.length} domain{domains.length === 1 ? '' : 's'}</span>
   </header>
 
   {#if overlapDomains.length}
     <p class="overlap" role="status">{overlapDomains.length} existing allowlisted domain{overlapDomains.length === 1 ? '' : 's'} also appear as declared official or approved partner domains. Remove the duplicate allowlist entries when convenient.</p>
   {/if}
 
-  <div class="columns">
-    <section aria-labelledby={`allowlisted-domains-title-${profile.id}`}>
+    <section class="domain-entries" aria-labelledby={`allowlisted-domains-title-${profile.id}`}>
       <div class="section-heading"><h3 id={`allowlisted-domains-title-${profile.id}`}>Domains</h3><span>{domains.length}/{MAX_PROFILE_VALUES}</span></div>
       <form onsubmit={(event) => { event.preventDefault(); addDomains(); }}>
         <label class="field">Add domains <small>one per line or comma separated</small><textarea bind:value={domainInput} rows="2" maxlength={MAX_ALLOWLIST_DRAFT_CHARACTERS} placeholder="reviewed.example"></textarea></label>
@@ -169,19 +168,6 @@
         <ul>{#each domains as domain}<li><code>{domain}</code><button class="btn small" type="button" disabled={busy} aria-label={`Remove ${domain} from the domain allowlist`} onclick={() => removeDomain(domain)}>Remove</button></li>{/each}</ul>
       {:else}<p class="empty">No domains are allowlisted.</p>{/if}
     </section>
-
-    <section aria-labelledby={`allowlisted-registrars-title-${profile.id}`}>
-      <div class="section-heading"><h3 id={`allowlisted-registrars-title-${profile.id}`}>Registrars</h3><span>{registrars.length}/{MAX_PROFILE_VALUES}</span></div>
-      <p class="empty">Recorded profile entries, not applied by Discover's domain filtering.</p>
-      <form onsubmit={(event) => { event.preventDefault(); addRegistrars(); }}>
-        <label class="field">Add registrar names <small>one per line or comma separated</small><textarea bind:value={registrarInput} rows="2" maxlength={MAX_ALLOWLIST_DRAFT_CHARACTERS} placeholder="Reviewed Registrar"></textarea></label>
-        <button class="btn" type="submit" disabled={busy || !registrarInput.trim()}>Add</button>
-      </form>
-      {#if registrars.length}
-        <ul>{#each registrars as registrar}<li><span>{registrar}</span><button class="btn small" type="button" disabled={busy} aria-label={`Remove ${registrar} from the registrar allowlist`} onclick={() => removeRegistrar(registrar)}>Remove</button></li>{/each}</ul>
-      {:else}<p class="empty">No registrars are allowlisted.</p>{/if}
-    </section>
-  </div>
 
   <details class="impact-preview">
     <summary>Preview domain exclusions</summary>
@@ -219,6 +205,20 @@
     <details><summary>Preview scope</summary><p>The preview checks domain-list edits against the loaded profile; resolve edits made elsewhere before saving. Entries match exact names only, not subdomains. Registrar entries do not affect Discover filtering. Nothing is saved until you save the profile.</p></details>
   </details>
 
+  <details class="registrar-references">
+    <summary>Registrar reference entries ({registrars.length}/{MAX_PROFILE_VALUES})</summary>
+    <div class="reference-entries">
+      <p class="empty">These names are reference notes. They do not filter Discover results or change scores.</p>
+      <form onsubmit={(event) => { event.preventDefault(); addRegistrars(); }}>
+        <label class="field">Add registrar names <small>one per line or comma separated</small><textarea bind:value={registrarInput} rows="2" maxlength={MAX_ALLOWLIST_DRAFT_CHARACTERS} placeholder="Reviewed Registrar"></textarea></label>
+        <button class="btn" type="submit" disabled={busy || !registrarInput.trim()}>Add</button>
+      </form>
+      {#if registrars.length}
+        <ul>{#each registrars as registrar}<li><span>{registrar}</span><button class="btn small" type="button" disabled={busy} aria-label={`Remove ${registrar} from registrar references`} onclick={() => removeRegistrar(registrar)}>Remove</button></li>{/each}</ul>
+      {:else}<p class="empty">No registrar references saved.</p>{/if}
+    </div>
+  </details>
+
   <footer>
     <span>{dirty ? 'Unsaved allowlist changes' : domainInput || registrarInput ? 'Entered text has not been added to the list' : writeDisabled ? 'Saved profile is not ready' : 'Saved in this workspace'}</span>
     <div><button class="btn" type="button" disabled={busy || writeDisabled || (!dirty && !domainInput && !registrarInput)} onclick={discard}>Discard</button><button class="primary" type="button" disabled={busy || writeDisabled || !dirty} onclick={() => void save()}>{busy ? 'Saving…' : 'Save allowlist'}</button></div>
@@ -232,13 +232,14 @@
   .allowlist h2{margin:3px 0 0;font:700 var(--text-lg) var(--font-heading)}
   .allowlist>header p:not(.eyebrow){max-width:72ch;margin:7px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.55}
   .allowlist>header>span,.section-heading>span,.allowlist>footer>span{flex:none;color:var(--muted);font:650 var(--text-2xs) var(--mono)}
-  .columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-  .columns>section{display:grid;min-width:0;align-content:start;gap:10px;padding:12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}
+  .domain-entries,.reference-entries{display:grid;min-width:0;align-content:start;gap:10px}
+  .domain-entries{padding:12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}
+  .registrar-references{min-width:0;border-top:1px solid var(--border);padding-top:12px}
+  .registrar-references summary{overflow-wrap:anywhere}.reference-entries{padding-top:12px}
   .section-heading{align-items:baseline}.section-heading h3{margin:0;font:700 var(--text-sm) var(--font-heading)}
   form{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px}textarea{width:100%;margin-top:5px;resize:vertical}.field small{color:var(--muted)}
   ul{display:grid;gap:5px;margin:0;padding:0;list-style:none}li{display:flex;min-width:0;align-items:center;justify-content:space-between;gap:8px;padding:7px 8px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}li code,li span{min-width:0;font-size:var(--text-2xs);overflow-wrap:anywhere}
   .empty{margin:0;color:var(--muted);font-size:var(--text-xs)}.overlap{margin:0;padding:9px 10px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .06);color:var(--muted);font-size:var(--text-xs)}
   .allowlist>footer{align-items:center;padding-top:3px}.allowlist>footer>div{display:flex;gap:7px}
-  @media(max-width:850px){.columns{grid-template-columns:1fr}}
   @media(max-width:560px){.allowlist>header,.allowlist>footer{align-items:stretch;flex-direction:column}form{grid-template-columns:1fr}form button,.allowlist>footer>div,.allowlist>footer button{width:100%}.allowlist>footer>div{display:grid;grid-template-columns:1fr 1fr}}
 </style>

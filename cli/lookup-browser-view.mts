@@ -378,7 +378,7 @@ function buildLookupBrowserFrame(
   const lastVisibleLine = body.length ? scrollOffset + visibleBody.length : 0;
   const footer = [
     options.searchStatus || `View ${activeIndex + 1}/${panels.length} · lines ${firstVisibleLine}-${lastVisibleLine}/${body.length}`,
-    '←/→ panels · ↑/↓ scroll · / search · ? help · q close',
+    '←→ panels ↑↓ scroll / find ? help q quit',
   ].map((line) => clipTerminalLine(line, width));
   const value = [...header, ...visibleBody, ...footer].slice(0, height).join('\n');
   return Object.freeze({

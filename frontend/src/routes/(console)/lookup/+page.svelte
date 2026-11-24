@@ -13,8 +13,6 @@
   import LookupAssessment from '#lib/components/LookupAssessment.svelte';
   import LookupFamilySummary from '#lib/components/LookupFamilySummary.svelte';
   import LookupEvidenceReplay from '#lib/components/LookupEvidenceReplay.svelte';
-  import LookupEvidenceCheckpoint from '#lib/components/LookupEvidenceCheckpoint.svelte';
-  import LookupSourceCheckpoint from '#lib/components/LookupSourceCheckpoint.svelte';
   import type { CheckpointFact } from '#lib/analysis/case-evidence-checkpoint.ts';
   import LookupForm from '#lib/components/LookupForm.svelte';
   import MessageIntake from '#lib/components/MessageIntake.svelte';
@@ -823,17 +821,17 @@
     {/snippet}
 
     {#snippet sourceCheckpoint(category: CheckpointFact['category'], label: string)}
-      {#if session.observation.response?.type === 'domain'}
+      {@const facts = checkpointFacts.filter((fact) => fact.category === category)}
+      {#if session.observation.response?.type === 'domain' && facts.some(fact => fact.value !== null)}
         {#key session.observation.response}
-          <LookupSourceCheckpoint
-            {label}
-            facts={checkpointFacts.filter((fact) => fact.category === category)}
-            record={caseRecord}
-            ready={caseState.sourceState === 'ready'}
-            busy={caseState.busy}
-            status={caseState.status}
-            oncreate={caseActions.open}
-            onsave={caseActions.saveCheckpoint}
+          <DeferredSurface
+            load={() => import('#lib/components/LookupSourceCheckpoint.svelte')}
+            loadingLabel="Loading Case pin controls…"
+            unavailableLabel="The Case pin controls could not be loaded."
+            props={{
+              label, facts, record: caseRecord, ready: caseState.sourceState === 'ready', busy: caseState.busy,
+              status: caseState.status, oncreate: caseActions.open, onsave: caseActions.saveCheckpoint,
+            }}
           />
         {/key}
       {/if}
@@ -942,11 +940,11 @@
               }}
             />
             {#if caseRecord && checkpointFacts.length && session.task === 'acquisition'}
-              <LookupEvidenceCheckpoint
-                facts={checkpointFacts}
-                pins={caseRecord.evidencePins}
-                onsave={caseActions.saveCheckpoint}
-                actionBusy={caseState.busy}
+              <DeferredSurface
+                load={() => import('#lib/components/LookupEvidenceCheckpoint.svelte')}
+                loadingLabel="Loading the evidence checkpoint…"
+                unavailableLabel="The evidence checkpoint could not be loaded."
+                props={{ facts: checkpointFacts, pins: caseRecord.evidencePins, onsave: caseActions.saveCheckpoint, actionBusy: caseState.busy }}
               />
             {/if}
           {/if}

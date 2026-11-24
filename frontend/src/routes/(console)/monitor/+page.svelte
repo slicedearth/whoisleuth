@@ -9,18 +9,14 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   import MonitorViewTabs from '#lib/components/MonitorViewTabs.svelte';
   import LocalCollectionState from '#lib/components/LocalCollectionState.svelte';
   import DeferredSurface from '#lib/components/DeferredSurface.svelte';
-  import BrandProtectionOperationsReport from '#lib/components/BrandProtectionOperationsReport.svelte';
   import EvidenceDebtMatrix from '#lib/components/EvidenceDebtMatrix.svelte';
   import UnifiedAnalystReviewInbox from '#lib/components/UnifiedAnalystReviewInbox.svelte';
-  import CaseDecisionQuality from '#lib/components/CaseDecisionQuality.svelte';
-  import CaseLifecycleReview from '#lib/components/CaseLifecycleReview.svelte';
   import { saveCandidateHandoff } from '#lib/candidate-handoff.ts';
   import { watchlistActiveDomains } from '#lib/watchlists.ts';
   import { loadProfiles, type BrandProfile } from '#lib/brand-profiles.ts';
   import { buildWatchBrandNames } from '#lib/analysis/watchlist-context-labels.ts';
   import { buildInvestigationCaseRelationships } from '#lib/analysis/case-relationships.ts';
   import { buildCaseRelationshipClusters } from '#lib/analysis/case-relationship-clusters.ts';
-  import { buildCaseDecisionQualityReport } from '#lib/analysis/case-decision-quality.ts';
   import { preloadBestEffort } from '#lib/idle-preload.ts';
   import {
     appendUnavailableCollectionStatus,
@@ -160,7 +156,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   const debtController=createRetainedReviewController('debt',(next)=>debtPreparation=next);
   const evidenceDebtReview=$derived(debtPreparation?.result??null);
   const debtRefreshDisabled=$derived(casesSourceState==='loading'||bulkSessionsSourceState==='loading'||debtPreparation?.state==='loading');
-  const decisionQuality=$derived(buildCaseDecisionQualityReport(cases));
+  let caseReportsOpened=$state(false);
 
   let campaignCount=$state(0);
   let campaigns=$state<CampaignRecord[]>([]);
@@ -417,11 +413,13 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     </div>
   {/if}
   {#if casesSourceState==='ready' && cases.length}
-    <details class="monitor-reports">
+    <details class="monitor-reports" ontoggle={(event)=>{if(event.currentTarget.open)caseReportsOpened=true;}}>
       <summary>Case reports and follow-up tools</summary>
-      <BrandProtectionOperationsReport records={cases} sourceState={casesSourceState} />
-      <CaseDecisionQuality report={decisionQuality} />
-      <CaseLifecycleReview records={cases} />
+      {#if caseReportsOpened}
+        <DeferredSurface load={()=>import('#lib/components/BrandProtectionOperationsReport.svelte')} loadingLabel="Loading operations report…" unavailableLabel="The operations report could not be loaded." props={{records:cases,sourceState:casesSourceState}} />
+        <DeferredSurface load={()=>import('#lib/components/CaseDecisionQuality.svelte')} loadingLabel="Loading Case consistency audit…" unavailableLabel="The Case consistency audit could not be loaded." props={{records:cases}} />
+        <DeferredSurface load={()=>import('#lib/components/CaseLifecycleReview.svelte')} loadingLabel="Loading Case follow-up…" unavailableLabel="Case follow-up could not be loaded." props={{records:cases}} />
+      {/if}
     </details>
   {/if}
 </div>

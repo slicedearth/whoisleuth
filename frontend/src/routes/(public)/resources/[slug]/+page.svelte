@@ -50,7 +50,6 @@
 >
   {#snippet actions()}
     <a class="primary" href={resource.demoHref}>{resource.demoLabel}</a>
-    <a class="btn" href={resource.guideHref}>{resource.guideLabel}</a>
   {/snippet}
 
 <article class="resource-page">
@@ -72,6 +71,7 @@
         <div role="row"><div role="cell"><span class="mobile-column-label" aria-hidden="true">Source</span><strong>{item.source}</strong></div><span role="cell"><span class="mobile-column-label" aria-hidden="true">Useful for</span>{item.usefulFor}</span><span role="cell"><span class="mobile-column-label" aria-hidden="true">Important limit</span>{item.limitation}</span></div>
       {/each}
     </div>
+    <p class="source-guide"><a class="reference-link" href={resource.guideHref}>{resource.guideLabel}</a></p>
   </section>
 
   <section class="primary-references" id="primary-references" aria-labelledby="primary-references-title">
@@ -109,5 +109,6 @@
   .questions ul{display:grid;gap:12px;max-width:72ch;margin:0;padding-left:20px}.questions li{padding-left:4px;font-size:var(--text-sm);line-height:1.6}
   .repository{margin:20px 0 48px;padding-top:30px;border-top:1px solid var(--border)}.repository p{margin:0;color:var(--muted);line-height:1.65}.repository a{margin-top:13px;font:700 var(--text-2xs) var(--mono)}
   .mobile-column-label{display:none}
+  .source-guide{margin:16px 0 0}
   @media(max-width:760px){.evidence-table{border:0;overflow:visible}.evidence-table .table-head{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.evidence-table>div{grid-template-columns:1fr;gap:6px;margin-top:8px;padding:15px;border:1px solid var(--border);border-radius:var(--radius-md)}.mobile-column-label{display:block;margin-bottom:2px;color:var(--muted);font:650 var(--text-2xs) var(--mono)}}
 </style>

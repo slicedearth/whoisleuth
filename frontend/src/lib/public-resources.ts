@@ -51,7 +51,7 @@ export const PUBLIC_RESOURCES: readonly PublicResource[] = Object.freeze([
     description: 'See how WHOISleuth combines WHOIS, RDAP, DNS, certificates, website and network evidence while keeping every source and limitation visible.',
     eyebrow: 'Domain investigation',
     summary: Object.freeze([
-      'Review registration, DNS, certificates and website observations with their sources and collection times. Authoritative registration publications take precedence; positive authoritative DNS delegation can support registered status when those publications are inconclusive. Missing sources do not establish availability.',
+      'Start with a question, then review the sources that can answer it.',
     ]),
     steps: Object.freeze([
       Object.freeze({ title: 'Start with the question', body: 'Decide whether you are checking existence, identity, infrastructure, acquisition signals, brand similarity, or a material change. The question determines whether a Fast or Deep collection is proportionate.' }),
@@ -59,8 +59,8 @@ export const PUBLIC_RESOURCES: readonly PublicResource[] = Object.freeze([
       Object.freeze({ title: 'Retain only reviewed evidence', body: 'Cases, website snapshots, watchlists and relationship observations are browser-local by default. Analysts choose what to save and what to export.' }),
     ]),
     evidence: Object.freeze([
-      Object.freeze({ source: 'Registry RDAP and WHOIS', usefulFor: 'Registration status, dates, registrar and lifecycle controls.', limitation: 'Publication can be redacted, delayed, unavailable or internally inconsistent.' }),
-      Object.freeze({ source: 'DNS, TLS and HTTP', usefulFor: 'Current service publication, certificates, redirects and page context.', limitation: 'Shared infrastructure and one captured response do not establish ownership or intent.' }),
+      Object.freeze({ source: 'Registry RDAP and WHOIS', usefulFor: 'Authoritative registration status, dates, registrar and lifecycle controls.', limitation: 'Publication can be redacted, delayed or inconsistent. A missing source does not establish availability.' }),
+      Object.freeze({ source: 'DNS, TLS and HTTP', usefulFor: 'Current service publication, certificates, redirects and page context. Positive authoritative DNS delegation can support registered status when registry publication is inconclusive.', limitation: 'Shared infrastructure and one response do not establish ownership or intent.' }),
       Object.freeze({ source: 'Analyst review', usefulFor: 'Separating facts, hypotheses, unknowns, decisions and next actions.', limitation: 'A review record does not turn incomplete evidence into a verified conclusion.' }),
     ]),
     questions: Object.freeze([

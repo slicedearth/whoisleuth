@@ -412,12 +412,14 @@ input, select, textarea { caret-color: var(--interface-accent); }
   border-radius: var(--radius-sm);
   color: var(--text);
   background: var(--panel);
-  box-shadow: 0 8px 24px rgb(var(--shadow-rgb) / .28);
   font: 700 var(--text-xs) var(--mono);
   transform: translateY(calc(-100% - 16px));
   transition: transform .12s ease-out;
 }
-.skip-link:focus, .skip-link:focus-visible { transform: translateY(0); }
+.skip-link:focus, .skip-link:focus-visible {
+  transform: translateY(0);
+  box-shadow: 0 8px 24px rgb(var(--shadow-rgb) / .28);
+}
 
 /* ---------- Form controls ----------
    Text-like fields get the boxed treatment; checkboxes and radios keep their

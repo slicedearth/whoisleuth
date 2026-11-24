@@ -806,8 +806,13 @@ test('the active Brand Profile has a separate maintainable allowlist', async ({ 
   await allowlist.getByRole('region', { name: 'Domains', exact: true }).getByRole('button', { name: 'Add', exact: true }).click();
   await expect(allowlist.getByText('reviewed.example', { exact: true })).toBeVisible();
   await expect(allowlist.locator('li', { hasText: 'stored.example' })).toHaveCount(0);
-  await allowlist.getByLabel('Add registrar names').fill('Example Registrar');
-  await allowlist.getByRole('region', { name: 'Registrars', exact: true }).getByRole('button', { name: 'Add', exact: true }).click();
+  const registrarReferences = allowlist.locator('details.registrar-references');
+  const registrarInput = registrarReferences.getByLabel('Add registrar names');
+  await expect(registrarInput).toHaveCount(1);
+  await expect(registrarInput).toBeHidden();
+  await registrarReferences.locator('summary').press('Enter');
+  await registrarInput.fill('Example Registrar');
+  await registrarReferences.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(allowlist.getByText('Example Registrar', { exact: true })).toBeVisible();
   await expect(allowlist).toContainText('Unsaved allowlist changes');
   await allowlist.getByRole('button', { name: 'Save allowlist' }).click();
