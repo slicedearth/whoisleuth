@@ -792,7 +792,7 @@ Licence source: package metadata
 
 The installed package declares MIT. It does not include a standalone licence document.
 ================================================================================
-@netlify/otel@7.0.8
+@netlify/otel@7.0.9
 Relationship: transitive production dependency
 Declared licence: MIT
 Licence source: LICENSE

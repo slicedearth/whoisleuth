@@ -2,11 +2,11 @@
 // browser-library catalogue. Apache-2.0 licensed source; do not edit by hand.
 
 const RETIRE_BROWSER_CATALOG = Object.freeze({
-  catalogVersion: "retire.js-2026.11.11",
-  sourceRevision: "0a997046b9a38c073dea8c864b015e515fc677ec",
-  sourceUpdatedAt: "2026-11-11T21:21:53.000Z",
-  sourceSha256: "829ac69ca802668081d260293a99d71039a481bf052e12f10beca135dfa0fbe8",
-  sourceUrl: "https://github.com/RetireJS/retire.js/blob/0a997046b9a38c073dea8c864b015e515fc677ec/repository/jsrepository.json",
+  catalogVersion: "retire.js-2026.11.24",
+  sourceRevision: "72cdd066e1d72664e5fe4a4a13b92caab00529ab",
+  sourceUpdatedAt: "2026-11-24T08:32:52.000Z",
+  sourceSha256: "3af7ee760e763651842733af4c6146ee7d2356d525daf996066fd2ef654ce244",
+  sourceUrl: "https://github.com/RetireJS/retire.js/blob/72cdd066e1d72664e5fe4a4a13b92caab00529ab/repository/jsrepository.json",
   components: {
   "jquery": {
     "extractors": {
@@ -8529,6 +8529,49 @@ const RETIRE_BROWSER_CATALOG = Object.freeze({
         }
       },
       {
+        "below": "15.5.29",
+        "severity": "medium",
+        "atOrAbove": "0",
+        "cwe": [
+          "CWE-444"
+        ],
+        "identifiers": {
+          "CVE": [
+            "CVE-2026-119348"
+          ],
+          "githubID": "GHSA-PC58-HWJQ-P385"
+        }
+      },
+      {
+        "below": "15.5.29",
+        "severity": "medium",
+        "atOrAbove": "15.0.0",
+        "cwe": [
+          "CWE-1287"
+        ],
+        "identifiers": {
+          "CVE": [
+            "CVE-2026-119347"
+          ],
+          "githubID": "GHSA-7QX7-33QX-RQX2"
+        }
+      },
+      {
+        "below": "15.5.29",
+        "severity": "medium",
+        "atOrAbove": "15.0.0",
+        "cwe": [
+          "CWE-200",
+          "CWE-201"
+        ],
+        "identifiers": {
+          "CVE": [
+            "CVE-2026-119346"
+          ],
+          "githubID": "GHSA-F3MH-RXG3-F5G2"
+        }
+      },
+      {
         "below": "15.6.0-canary.59",
         "severity": "high",
         "atOrAbove": "15.6.0-canary.0",
@@ -9294,6 +9337,105 @@ const RETIRE_BROWSER_CATALOG = Object.freeze({
             "CVE-2026-94482"
           ],
           "githubID": "GHSA-P3M5-59MP-JV5R"
+        }
+      },
+      {
+        "below": "16.4.5",
+        "severity": "medium",
+        "atOrAbove": "16.0.0",
+        "cwe": [
+          "CWE-1287"
+        ],
+        "identifiers": {
+          "CVE": [
+            "CVE-2026-119347"
+          ],
+          "githubID": "GHSA-7QX7-33QX-RQX2"
+        }
+      },
+      {
+        "below": "16.4.5",
+        "severity": "medium",
+        "atOrAbove": "16.0.0",
+        "cwe": [
+          "CWE-200",
+          "CWE-201"
+        ],
+        "identifiers": {
+          "CVE": [
+            "CVE-2026-119346"
+          ],
+          "githubID": "GHSA-F3MH-RXG3-F5G2"
+        }
+      },
+      {
+        "below": "16.4.5",
+        "severity": "medium",
+        "atOrAbove": "16.0.0",
+        "cwe": [
+          "CWE-444"
+        ],
+        "identifiers": {
+          "CVE": [
+            "CVE-2026-119348"
+          ],
+          "githubID": "GHSA-PC58-HWJQ-P385"
+        }
+      },
+      {
+        "below": "16.4.5",
+        "severity": "medium",
+        "atOrAbove": "16.0.0",
+        "cwe": [
+          "CWE-694"
+        ],
+        "identifiers": {
+          "CVE": [
+            "CVE-2026-119349"
+          ],
+          "githubID": "GHSA-RHH4-G77R-R9QJ"
+        }
+      },
+      {
+        "below": "16.4.5",
+        "severity": "medium",
+        "atOrAbove": "16.2.0",
+        "cwe": [
+          "CWE-362"
+        ],
+        "identifiers": {
+          "CVE": [
+            "CVE-2026-119351"
+          ],
+          "githubID": "GHSA-VC7V-QV4W-WRV8"
+        }
+      },
+      {
+        "below": "16.4.5",
+        "severity": "medium",
+        "atOrAbove": "16.3.0",
+        "cwe": [
+          "CWE-362"
+        ],
+        "identifiers": {
+          "CVE": [
+            "CVE-2026-119790"
+          ],
+          "githubID": "GHSA-MFR8-8QWW-V76H"
+        }
+      },
+      {
+        "below": "16.4.5",
+        "severity": "medium",
+        "atOrAbove": "16.4.0",
+        "cwe": [
+          "CWE-349"
+        ],
+        "identifiers": {
+          "CVE": [
+            "CVE-2026-119350"
+          ],
+          "githubID": "GHSA-VVGP-WW4W-46VF"
         }
       }
     ]
@@ -11293,6 +11435,17 @@ const RETIRE_BROWSER_CATALOG = Object.freeze({
         }
       }
     ]
+  },
+  "es-toolkit": {
+    "extractors": {
+      "uri": [
+        "/es-toolkit@([0-9][0-9.a-z_\\-]+)/"
+      ],
+      "filename": [
+        "es-toolkit-([0-9][0-9.a-z_\\-]+)(?:\\.min)?\\.js"
+      ]
+    },
+    "vulnerabilities": []
   }
 },
 });
