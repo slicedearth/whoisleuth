@@ -8,6 +8,9 @@ import { compareLookupProjections, projectLookupComparison } from './lookup-diff
 import { buildCliLookupPlan } from './lookup-plan.mts';
 import { classifyQuery } from '../lib/classify.mts';
 import { lookupObservationHostname } from '../packages/evidence/lookup-target.mts';
+import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
+import { isValidAsciiHostname } from '../packages/contracts/domain-name.mts';
+import { addressValue } from '../packages/contracts/ip-address.mts';
 import { recordOrEmpty } from '../lib/bounded-contract-normalizers.mts';
 import { MAX_MCP_EVIDENCE_FILES, MAX_MCP_EVIDENCE_BYTES, MAX_MCP_TOTAL_BYTES, MAX_MCP_OUTPUT_BYTES } from '../packages/contracts/local-tool-adapter.mts';
 
@@ -16,6 +19,45 @@ type SelectedEvidence = Readonly<{
   verification: Awaited<ReturnType<typeof verifyOfflineArtifact>>;
   lookup: CliLookupDocument | null;
 }>;
+
+const SHARED_BRIEF_FACTS = new Set([
+  'registration-state', 'created', 'expires', 'dnssec', 'mail-exchanger', 'spf', 'dmarc',
+  'password-input', 'external-form-actions', 'certificate-warning-data',
+]);
+const SHARED_COMPARISON_ROWS = new Set([
+  'registration', 'created', 'expires', 'nameservers', 'dns-a', 'dns-aaaa', 'dns-cname', 'dnssec', 'ip-addresses',
+  'tls-source', 'certificate', 'tls-spki', 'mail', 'null-mx', 'spf', 'dmarc', 'source-health',
+]);
+const SHARED_SOURCE_STATES = new Set([
+  'complete', 'success', 'partial', 'skipped', 'disabled', 'not_found', 'not_applicable', 'unsupported',
+  'unavailable', 'error', 'failed', 'timeout', 'rate_limited',
+]);
+const REGISTRATION_STATES = new Set(['registered', 'available', 'expiring', 'for_sale', 'unknown', 'conflicting', 'conflict', 'error']);
+const DNSSEC_STATES = new Set(['signed', 'unsigned', 'unknown']);
+
+function shareableValue(id: string, value: string): boolean {
+  if (value === 'Not observed') return true;
+  switch (id) {
+    case 'registration': case 'registration-state': return REGISTRATION_STATES.has(value.toLowerCase());
+    case 'dnssec': return DNSSEC_STATES.has(value.toLowerCase());
+    case 'created': case 'expires': return Boolean(normalizeExplicitIsoTimestamp(
+      /^\d{4}-\d{2}-\d{2}$/u.test(value) ? `${value}T00:00:00Z` : value,
+    ));
+    case 'nameservers': case 'dns-cname': return value.split(', ').every(name => isValidAsciiHostname(name));
+    case 'dns-a': case 'dns-aaaa': case 'ip-addresses': return value.split(', ').every(candidate => {
+      const address = addressValue(candidate);
+      return address && (id === 'ip-addresses' || address.family === (id === 'dns-a' ? 4 : 6));
+    });
+    // The remaining fields are generated status codes, booleans or validated
+    // fingerprints. No unstructured publication or reporting value is shared.
+    default: return true;
+  }
+}
+
+function shareableSource<T extends { state: string; observedAt: string | null }>(source: T) {
+  return { ...source, state: SHARED_SOURCE_STATES.has(source.state) ? source.state : 'unavailable',
+    observedAt: normalizeExplicitIsoTimestamp(source.observedAt) };
+}
 
 function verificationSummary(report: SelectedEvidence['verification']) {
   return { artifact: report.artifact, state: report.state, checks: report.checks, summary: report.summary };
@@ -75,22 +117,24 @@ export function buildReadOnlyMcpServer(selected: ReadonlyMap<string, SelectedEvi
       if (!isSavedDomainLookup(evidence.lookup)) return verificationSummary(evidence.verification);
       const brief = buildCliLookupBriefFromDocument(evidence.lookup, now());
       return { target: brief.target, observationHostname: brief.observationHostname,
-        observedAt: brief.observedAt, mode: brief.mode, sourceHealth: brief.sourceHealth,
-        facts: brief.facts.filter(fact => !['page-title', 'technology-indicators'].includes(fact.id)) };
+        observedAt: brief.observedAt, mode: brief.mode, sourceHealth: brief.sourceHealth.map(shareableSource),
+        facts: brief.facts.filter(fact => SHARED_BRIEF_FACTS.has(fact.id) && shareableValue(fact.id, fact.value))
+          .map(fact => ({ ...fact, source: shareableSource(fact.source) })) };
     }));
-  server.registerTool('compare_observations', { description: 'Compare two selected saved domain Lookups using canonical scope and collection-quality rules. Free-text page/identity rows are excluded.',
+  server.registerTool('compare_observations', { description: 'Compare selected saved domain Lookups using canonical scope and collection quality. Returns only shareable typed rows; omits free text and DNS reporting contacts.',
     inputSchema: z.object({ leftId: id, rightId: id, offset: z.number().int().min(0).max(1_000).default(0) }).strict(), annotations }, ({ leftId, rightId, offset }) => guard(() => {
       if (leftId === rightId) throw new TypeError('Select two observations.');
       const left = read(leftId).lookup;
       const right = read(rightId).lookup;
       if (!isSavedDomainLookup(left) || !isSavedDomainLookup(right)) throw new TypeError('Select two saved domain Lookups.');
       const comparison = compareLookupProjections(projectLookupComparison(left), projectLookupComparison(right), now(), { domainMode: 'auto' });
-      const rows = comparison.comparison.rows.filter(row => !['web', 'identity', 'technology'].includes(row.category));
+      const rows = comparison.comparison.rows.filter(row => SHARED_COMPARISON_ROWS.has(row.id)
+        && shareableValue(row.id, row.left) && shareableValue(row.id, row.right));
       return { generatedAt: comparison.generatedAt,
         left: comparison.left, right: comparison.right, rows: rows.slice(offset, offset + 20),
         counts: Object.fromEntries(Object.keys(comparison.comparison.counts).map(state => [state, rows.filter(row => row.state === state).length])),
         projection: { totalRows: rows.length, offset, nextOffset: offset + 20 < rows.length ? offset + 20 : null,
-          omittedRows: comparison.comparison.rows.length - rows.length, reason: 'Free-text page and identity rows are excluded from this minimised tool view.' },
+          omittedRows: comparison.comparison.rows.length - rows.length, reason: 'Only shareable, typed observations are shown; free text and DNS reporting contacts are excluded.' },
         limitations: comparison.limitations };
     }));
   server.registerTool('plan_collection', { description: 'Prepare the existing Fast/Deep collection disclosure for a selected Lookup target. Makes no request and cannot execute the plan.',

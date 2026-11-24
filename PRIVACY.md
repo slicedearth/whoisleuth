@@ -679,8 +679,9 @@ The optional `mcp --stdio --allow-model-disclosure` adapter exposes only
 explicitly selected, immutable local file snapshots to a compatible connected
 client. Tools can list identities, inspect minimised facts, verify artefacts,
 compare observations and prepare no-request plans. They cannot write, collect,
-run commands or read another path. Raw registry publications, contacts,
-free-text page data and Case notes are excluded. Selected snapshots stay in
+run commands or read another path. The typed tool view excludes raw
+publications, reporting contacts (including CAA values), free-text identities
+and page data, and Case notes. Selected snapshots stay in
 process memory until the session ends; no index, background access or public
 listener is created. The connected client may send returned evidence to its
 model provider. Local transport and read-only annotations do not prevent that

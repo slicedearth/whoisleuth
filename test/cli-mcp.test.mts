@@ -16,7 +16,9 @@ function observation(address: string, at: string) {
       entitiesByRole: { registrant: [{ email: 'private-contact@example.test' }] } } },
     whois: { chain: [{ response: 'private-whois-publication' }] },
     availability: { domain: 'example.test', observationHostname: 'portal.example.test', state: 'registered',
-      pageTitle: 'private-page-text', dns: { status: 'success', records: { a: [address] } } },
+      pageTitle: 'private-page-text', dns: { status: 'success', observedAt: 'private-source-time', records: {
+        a: [address], caa: [{ critical: 0, tag: 'iodef', value: 'mailto:mcp-reporting-contact@example.test' }],
+      } } },
     diagnostics: { rdap: { status: 'success' }, whois: { status: 'success' } },
   }, at, 'deep'));
 }
@@ -56,6 +58,7 @@ test('real CLI stdio inspects frozen selected evidence, compares and plans witho
   const files = { 'left.json': observation('192.0.2.10', '2026-10-30T00:00:00.000Z'),
     'right.json': observation('192.0.2.20', '2026-10-31T00:00:00.000Z') };
   const original = files['left.json'];
+  assert.match(original, /mcp-reporting-contact/u, 'the selected file retains the reporting contact');
   const server = session(files);
   t.after(() => server.input.end());
   assert.equal((await server.initialise()).result.serverInfo.name, 'whoisleuth-evidence');
@@ -67,12 +70,18 @@ test('real CLI stdio inspects frozen selected evidence, compares and plans witho
   assert.equal(inspected.observationHostname, 'portal.example.test');
   assert.equal(inspected.observedAt, '2026-10-30T00:00:00.000Z');
   const rows: Record<string, unknown>[] = [];
+  let totalRows = 0;
   let offset: number | null = 0;
   while (offset !== null) {
     const result = await server.call('compare_observations', { leftId: 'evidence-1', rightId: 'evidence-2', offset });
     assert.notEqual(result.isError, true);
-    const comparison = JSON.parse(result.content[0].text); rows.push(...comparison.rows); offset = comparison.projection.nextOffset;
+    const comparison = JSON.parse(result.content[0].text);
+    rows.push(...comparison.rows);
+    totalRows = comparison.projection.totalRows;
+    assert.equal(Object.values(comparison.counts as Record<string, number>).reduce((sum, count) => sum + count, 0), totalRows);
+    offset = comparison.projection.nextOffset;
   }
+  assert.equal(rows.length, totalRows);
   assert.ok(rows.some(row => row.category === 'dns' && row.state === 'different'
     && String(row.left).includes('192.0.2.10') && String(row.right).includes('192.0.2.20')));
   const plan = JSON.parse((await server.call('plan_collection', { id: 'evidence-1', mode: 'deep' })).content[0].text);
@@ -87,7 +96,7 @@ test('real CLI stdio inspects frozen selected evidence, compares and plans witho
   assert.equal(verified.state, 'structure_valid');
   server.input.end();
   assert.equal(await server.running, EXIT_CODES.SUCCESS, server.stderr());
-  assert.doesNotMatch(server.protocolText(), /private-registry-payload|private-contact|private-whois-publication|private-page-text|left\.json|right\.json/u);
+  assert.doesNotMatch(server.protocolText(), /private-registry-payload|private-contact|private-whois-publication|private-page-text|mcp-reporting-contact|private-source-time|left\.json|right\.json/u);
 });
 
 test('MCP requires startup disclosure and rejects redirected or stdin selection before reading evidence', async () => {
