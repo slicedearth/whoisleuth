@@ -12,8 +12,12 @@ test('selected proof files are reviewed locally with separate cryptographic resu
   let requests = 0;
   await page.route('**/api/lookup**', route => { requests++; return route.abort(); });
   await page.goto('/lookup');
-  await page.locator('details.replay > summary').click();
-  const proof = page.locator('details.proof-review');
+  const replay = page.locator('details.replay');
+  const summary = replay.locator(':scope > summary');
+  await expect(summary).toBeVisible();
+  const proof = replay.locator('details.proof-review');
+  await expect(proof).toHaveCount(0);
+  await summary.press('Enter');
   await proof.locator(':scope > summary').click();
   const ct = await ctInclusionFixture();
   for (const [label, value] of [

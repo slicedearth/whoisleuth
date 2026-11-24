@@ -24,8 +24,12 @@ async function openOfflineIntake(page: Page) {
   let collections = 0;
   await page.route(url => isLookupEndpointUrl(url.href), route => { collections++; return route.abort(); });
   await page.goto('/lookup');
-  await page.getByText('Review a message, link or selected file', { exact: true }).click();
-  return { intake: page.locator('details.intake'), collectionCount: () => collections };
+  const intake = page.locator('details.intake');
+  const summary = intake.locator(':scope > summary');
+  await expect(summary).toBeVisible();
+  await expect(intake.getByLabel('Input type')).toHaveCount(0);
+  await summary.press('Enter');
+  return { intake, collectionCount: () => collections };
 }
 
 async function reviewDocument(intake: Locator, document: typeof selectedDocuments[number]) {
