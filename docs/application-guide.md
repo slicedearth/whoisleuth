@@ -589,7 +589,10 @@ Other Brand views include:
   Lookup for a domain's current expiry date.
 
 Mail reports stay in the current tab; their rows and policies are searchable,
-and exports keep every parsed row. Saved page baselines keep their original
+and exports keep every parsed row. A resent copy of a report (same reporter,
+report ID, period and scope) is counted once and both files stay listed. Copies
+whose contents differ, or that are incomplete, are flagged and left out of the
+totals, and overlapping report periods are flagged without adjusting them. Saved page baselines keep their original
 fingerprint method until you refresh them. See the
 [storage compatibility reference](browser-local-data.md) for supported formats.
 

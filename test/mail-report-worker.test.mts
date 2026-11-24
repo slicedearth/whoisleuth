@@ -76,9 +76,10 @@ test('worker handler preserves parser errors and never interprets unsupported op
 });
 
 test('the populated current mail fixture has independent coverage, scope and integrity expectations', async () => {
-  const current = JSON.parse(readFileSync(new URL('./fixtures/extracted-domain-lifecycle/mail-report-review-v3.json', import.meta.url), 'utf8'));
-  assert.equal(current.version, 3);
-  assert.deepEqual(Object.keys(current).sort(), ['generatedAt', 'integrity', 'limitations', 'profileScope', 'reports', 'schema', 'summary', 'version']);
+  const current = JSON.parse(readFileSync(new URL('./fixtures/extracted-domain-lifecycle/mail-report-review-v4.json', import.meta.url), 'utf8'));
+  assert.equal(current.version, 4);
+  assert.deepEqual(Object.keys(current).sort(), ['generatedAt', 'integrity', 'limitations', 'profileScope', 'reports', 'retransmissions', 'schema', 'summary', 'version']);
+  assert.deepEqual(current.retransmissions, []);
   assert.equal(current.reports.length, 1);
   assert.equal(current.reports[0].records[0].count, 3);
   assert.deepEqual(current.reports[0].recordCoverage, { supplied: 1, inspected: 1, retained: 1, rejected: 0 });
@@ -88,6 +89,10 @@ test('the populated current mail fixture has independent coverage, scope and int
   assert.equal(integrity.canonicalization, 'sorted-json-v2');
   assert.equal(integrity.digestSha256, await sha256ArtifactDigestV2(unsigned));
   assert.deepEqual(await buildMailReportReview(current.reports, ['mail.example'], current.generatedAt), current);
+  const v3 = JSON.parse(readFileSync(new URL('./fixtures/extracted-domain-lifecycle/mail-report-review-v3.json', import.meta.url), 'utf8'));
+  const { integrity: v3Integrity, ...v3Unsigned } = v3;
+  assert.equal(v3Unsigned.version, 3);
+  assert.equal(v3Integrity.digestSha256, await sha256ArtifactDigestV2(v3Unsigned));
   const historic = readFileSync(new URL('./fixtures/extracted-domain-lifecycle/mail-report-review-v1.json', import.meta.url), 'utf8');
   assert.equal(JSON.parse(historic).version, 1);
   const previous = JSON.parse(readFileSync(new URL('./fixtures/extracted-domain-lifecycle/mail-report-review-v2.json', import.meta.url), 'utf8'));

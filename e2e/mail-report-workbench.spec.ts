@@ -269,7 +269,7 @@ test('mail worker failure preserves the existing review and permits a deliberate
   await expect(workbench.getByRole('button', { name: 'Export review' })).toBeEnabled();
   await page.unroute(route);
   await workbench.getByLabel('Choose reports').setInputFiles(file);
-  await expect(workbench.getByRole('status').first()).toContainText('Ignored 1 duplicate source');
+  await expect(workbench.getByRole('status').first()).toContainText('Ignored 1 identical file');
 });
 
 test('changed profile scope withholds the old mail export until worker reconciliation completes', async ({ page }) => {
@@ -329,4 +329,27 @@ test('mail reports survive tool navigation and failed profile refresh without re
   const refreshed = await readBrowserLocalCollection(page, 'brand_profiles', { minimumRecords: 1 });
   expect(refreshed.manifest.revision).toBe(committed.manifest.revision);
   expect(refreshed.records).toEqual(committed.records);
+});
+
+test('a resent mail report is counted once and a conflicting copy is not counted', async ({ page }) => {
+  const workbench = await emptyMailWorkbench(page);
+  const summary = workbench.getByRole('group', { name: 'Imported mail report summary' });
+  const resent = DMARC_XML.replaceAll('><', '>\n<');
+  await workbench.getByLabel('Choose reports').setInputFiles([
+    { name: 'original.xml', mimeType: 'application/xml', buffer: Buffer.from(DMARC_XML) },
+    { name: 'resent.xml', mimeType: 'application/xml', buffer: Buffer.from(resent) },
+  ]);
+  await expect(workbench.getByRole('status')).toContainText('Loaded 2 reports locally');
+  await expect(summary).toContainText('15');
+  await expect(workbench.locator('details')).toHaveCount(2);
+  await expect(workbench.getByText(/Report copies:/u)).toBeVisible();
+
+  await workbench.getByRole('button', { name: 'Clear' }).click();
+  await workbench.getByLabel('Choose reports').setInputFiles([
+    { name: 'original.xml', mimeType: 'application/xml', buffer: Buffer.from(DMARC_XML) },
+    { name: 'changed.xml', mimeType: 'application/xml', buffer: Buffer.from(DMARC_XML.replace('<count>12</count>', '<count>13</count>')) },
+  ]);
+  await expect(workbench.locator('details .copy-warning')).toHaveCount(2);
+  // Neither conflicting copy contributes messages to the totals.
+  await expect(summary.locator('article').nth(1).locator('strong')).toHaveText('0');
 });

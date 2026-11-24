@@ -10472,11 +10472,12 @@
       "schema": "whoisleuth.mail-report-review",
       "lifecycleSchema": "whoisleuth.mail-report-review",
       "coverageClass": "registered_schema",
-      "currentVersion": 3,
+      "currentVersion": 4,
       "supportedVersions": [
         1,
         2,
-        3
+        3,
+        4
       ],
       "futureVersionBehavior": "not_applicable",
       "migration": "read_only",
@@ -12607,7 +12608,7 @@
       "acceptedContracts": [],
       "emittedContract": {
         "schema": "whoisleuth.mail-report-review",
-        "version": 3,
+        "version": 4,
         "discriminator": null
       },
       "privacyProfileId": "analyst-interchange.privacy",

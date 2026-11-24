@@ -25,9 +25,10 @@ export const MAX_MANAGED_INDICATOR_PLAN_BYTES = 16 * 1024 * 1024;
 export const DNS_CHANGE_REHEARSAL_VERSION = 2;
 export const DNS_CHANGE_REHEARSAL_EXPORT_SCHEMA = 'whoisleuth.dns-change-rehearsal';
 export const MAIL_REPORT_SCHEMA = 'whoisleuth.mail-report-review';
-export const MAIL_REPORT_VERSION = 3;
+export const MAIL_REPORT_VERSION = 4;
 export const MAIL_REPORT_CANONICALIZATION_ROUTES = Object.freeze([
   Object.freeze({ version: 2, canonicalization: 'sorted-json-v1' as const, explicit: false }),
+  Object.freeze({ version: 3, canonicalization: 'sorted-json-v2' as const, explicit: true }),
   Object.freeze({ version: MAIL_REPORT_VERSION, canonicalization: 'sorted-json-v2' as const, explicit: true }),
 ]);
 export const REGISTRATION_DISCLOSURE_PLAN_SCHEMA = 'whoisleuth.registration-disclosure-plan';
@@ -124,7 +125,7 @@ const DNS_REHEARSAL_COMPATIBILITY = defineSchemaCompatibility({
 });
 const MAIL_REPORT_COMPATIBILITY = defineSchemaCompatibility({
   id: 'export.mail-report-review', kind: 'export', schema: MAIL_REPORT_SCHEMA,
-  currentVersion: MAIL_REPORT_VERSION, supportedVersions: [1, 2, MAIL_REPORT_VERSION], acceptsUnversionedLegacy: false,
+  currentVersion: MAIL_REPORT_VERSION, supportedVersions: [1, 2, 3, MAIL_REPORT_VERSION], acceptsUnversionedLegacy: false,
   futureVersionBehavior: 'not_applicable', migration: 'read_only', writeSemantics: 'read_only', byteBudget: null,
   owner: ANALYST_INTERCHANGE_CONTRACT_OWNER,
   note: 'Output-only aggregate mail review: v3 declares sorted-json-v2 integrity; v2 retains its undeclared v1 digest. Admission coverage is separate from pagination. Historical v1 has no reader; input and output byte bounds differ.',
@@ -220,12 +221,13 @@ export const ANALYST_INTERCHANGE_LIFECYCLE_FAMILY = defineSchemaLifecycleFamily(
       hook: { module: 'packages/interchange/dns-change-rehearsal.mts', exportName: 'buildDnsChangeRehearsalExport', role: 'builder', runtime: 'shared' },
       fixtures: [{ id: 'dns-change-rehearsal-v2', path: `${F}dns-change-rehearsal-v2.json`, bytes: 169, sha256: '31b2e5d8d3774356362c4f5fc1741506ce7060953b49bb3cd3588adbd3bb96d3', version: DNS_CHANGE_REHEARSAL_VERSION }] },
     { descriptor: MAIL_REPORT_COMPATIBILITY, lifecycleSchema: MAIL_REPORT_SCHEMA,
-      requiredKeys: ['schema', 'version', 'generatedAt'], optionalKeys: ['source', 'summary', 'findings', 'limitations', 'reports', 'profileScope', 'integrity'],
+      requiredKeys: ['schema', 'version', 'generatedAt'], optionalKeys: ['source', 'summary', 'findings', 'limitations', 'reports', 'retransmissions', 'profileScope', 'integrity'],
       hook: { module: 'packages/interchange/mail-report-workbench.mts', exportName: 'buildMailReportReview', role: 'builder', runtime: 'shared' },
       fixtures: [
         { id: 'mail-report-review-v1', path: `${F}mail-report-review-v1.json`, bytes: 152, sha256: '804ffda72784ee2f0b34985f47f78075238841b4fbcc484b971efcd17f2b0c17', version: 1 },
         { id: 'mail-report-review-v2', path: `${F}mail-report-review-v2.json`, bytes: 2188, sha256: '42bb3b3a05605b0ffdda3f369a52e0490dcf1541405f2db9cee900ddf0477d97', version: 2 },
-        { id: 'mail-report-review-v3', path: `${F}mail-report-review-v3.json`, bytes: 1627, sha256: '32d71697a08eae70cc070b981953cb18829efee139283f6163edecd126614048', version: MAIL_REPORT_VERSION },
+        { id: 'mail-report-review-v3', path: `${F}mail-report-review-v3.json`, bytes: 1627, sha256: '32d71697a08eae70cc070b981953cb18829efee139283f6163edecd126614048', version: 3 },
+        { id: 'mail-report-review-v4', path: `${F}mail-report-review-v4.json`, bytes: 1717, sha256: '99e192e8d7bbe6bc6024e78da1f75043e980c6b7e077803873b533e5a55135ce', version: MAIL_REPORT_VERSION },
       ] },
     { descriptor: REGISTRATION_DISCLOSURE_COMPATIBILITY, lifecycleSchema: REGISTRATION_DISCLOSURE_PLAN_SCHEMA,
       requiredKeys: ['schema', 'version', 'generatedAt'], optionalKeys: ['domain', 'requests', 'limitations'],

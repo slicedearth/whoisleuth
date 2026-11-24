@@ -350,6 +350,9 @@ describe('local aggregate mail report parsing', () => {
       tlsSuccessfulSessions: 20,
       tlsFailedSessions: 4,
       truncatedReports: 0,
+      equivalentCopies: 0,
+      uncountedReports: 0,
+      overlappingReportPairs: 0,
     });
     assert.deepEqual(review.profileScope, {
       state: 'complete',
@@ -474,5 +477,74 @@ describe('local aggregate mail report parsing', () => {
     assert.equal(result.review.summary.dmarcMessages, 15);
     await assert.rejects(() => importMailReportReview([{ name: 'over.xml.gz', bytes: gzipSync(encoder.encode(`${source} `)) }], [], [], ISO), /decompression limit/u);
     await assert.rejects(() => parseMailReportFiles('too-many-values.json.gz', gzipSync(encoder.encode(JSON.stringify({ ...TLS_REPORT, policies: Array.from({ length: 100_001 }, () => null) })))), /container.*100000/u);
+  });
+});
+
+describe('aggregate report retransmissions', () => {
+  const reformatted = (xml: string) => xml.replaceAll('><', '>\n  <');
+
+  test('counts an equivalent DMARC retransmission once whatever its formatting, keeping both file digests', async () => {
+    const original = await importMailReportReview([{ name: 'original.xml', bytes: encoder.encode(DMARC_XML) }], [], ['example.test'], ISO);
+    const copy = await importMailReportReview([{ name: 'resent.xml', bytes: encoder.encode(reformatted(DMARC_XML)) }], original.review.reports, ['example.test'], ISO);
+    assert.equal(copy.duplicateReports, 0);
+    assert.equal(copy.review.reports.length, 2);
+    assert.equal(copy.review.summary.dmarcMessages, original.review.summary.dmarcMessages);
+    assert.equal(copy.review.summary.dmarcReports, 1);
+    assert.equal(copy.review.summary.equivalentCopies, 1);
+    assert.equal(copy.review.retransmissions[0]?.state, 'equivalent');
+    assert.deepEqual(copy.review.retransmissions[0]?.sourceDigests, copy.review.reports.map((report) => report.source.digestSha256));
+  });
+
+  test('counts an equivalent TLS retransmission once', async () => {
+    const compact = encoder.encode(JSON.stringify(TLS_REPORT));
+    const pretty = encoder.encode(JSON.stringify(TLS_REPORT, null, 2));
+    const review = (await importMailReportReview([{ name: 'a.json', bytes: compact }, { name: 'b.json', bytes: pretty }], [], [], ISO)).review;
+    assert.equal(review.reports.length, 2);
+    assert.equal(review.summary.tlsSuccessfulSessions, 20);
+    assert.equal(review.summary.tlsFailedSessions, 4);
+    assert.equal(review.retransmissions[0]?.state, 'equivalent');
+  });
+
+  test('shows conflicting copies and counts none of them instead of choosing one', async () => {
+    const changed = DMARC_XML.replace('<count>12</count>', '<count>13</count>');
+    const review = (await importMailReportReview([
+      { name: 'first.xml', bytes: encoder.encode(DMARC_XML) },
+      { name: 'second.xml', bytes: encoder.encode(changed) },
+    ], [], [], ISO)).review;
+    assert.equal(review.reports.length, 2);
+    assert.equal(review.retransmissions[0]?.state, 'conflicting');
+    assert.equal(review.summary.uncountedReports, 2);
+    assert.equal(review.summary.dmarcReports, 0);
+    assert.equal(review.summary.dmarcMessages, 0);
+    assert.ok(review.limitations.some((item) => /None of those copies is counted/u.test(item)));
+  });
+
+  test('does not infer equivalence without a complete identity or from a truncated copy', async () => {
+    const anonymous = DMARC_XML.replace('<report_id>report-1</report_id>', '');
+    const unnamed = (await importMailReportReview([
+      { name: 'a.xml', bytes: encoder.encode(anonymous) },
+      { name: 'b.xml', bytes: encoder.encode(reformatted(anonymous)) },
+    ], [], [], ISO)).review;
+    assert.deepEqual(unnamed.retransmissions, []);
+    assert.equal(unnamed.summary.dmarcReports, 2);
+
+    const [report] = await parseMailReportFiles('a.xml', encoder.encode(DMARC_XML));
+    assert.ok(report);
+    const truncated = { ...report, truncated: true, source: { ...report.source, digestSha256: `sha256:${'1'.repeat(64)}` } };
+    const review = await buildMailReportReview([report, truncated], [], ISO);
+    assert.equal(review.retransmissions[0]?.state, 'incomparable');
+    assert.equal(review.summary.uncountedReports, 2);
+  });
+
+  test('flags overlapping periods from one reporter and scope without adjusting totals', async () => {
+    const overlapping = DMARC_XML.replace('report-1', 'report-2').replace('<begin>1785801600</begin>', '<begin>1785844800</begin>').replace('<end>1785888000</end>', '<end>1785931200</end>');
+    const review = (await importMailReportReview([
+      { name: 'day-1.xml', bytes: encoder.encode(DMARC_XML) },
+      { name: 'day-2.xml', bytes: encoder.encode(overlapping) },
+    ], [], [], ISO)).review;
+    assert.deepEqual(review.retransmissions, []);
+    assert.equal(review.summary.overlappingReportPairs, 1);
+    assert.equal(review.summary.dmarcMessages, 30);
+    assert.ok(review.limitations.some((item) => /overlapping periods/u.test(item)));
   });
 });

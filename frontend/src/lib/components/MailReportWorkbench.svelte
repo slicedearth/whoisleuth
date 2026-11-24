@@ -69,7 +69,7 @@
       const result = reply.result;
       reports = [...result.review.reports];
       review = result.review;
-      message = `Loaded ${result.loadedReports} report${result.loadedReports === 1 ? '' : 's'} locally; ${reports.length} unique report${reports.length === 1 ? '' : 's'} in this review.${result.duplicateReports ? ` Ignored ${result.duplicateReports} duplicate source${result.duplicateReports === 1 ? '' : 's'}.` : ''}`;
+      message = `Loaded ${result.loadedReports} report${result.loadedReports === 1 ? '' : 's'} locally; ${reports.length} distinct file${reports.length === 1 ? '' : 's'} in this review.${result.duplicateReports ? ` Ignored ${result.duplicateReports} identical file${result.duplicateReports === 1 ? '' : 's'}.` : ''}`;
     } catch (cause) {
       if (generation !== reviewGeneration || active.id !== expectedProfileId) return;
       message = cause instanceof Error ? cause.message : 'The selected mail reports could not be reviewed.';
@@ -165,6 +165,13 @@
       <article><strong>{formatNumber(review.summary.tlsFailedSessions)}</strong><span>TLS failures</span></article>
     </div>
 
+    {#if review.summary.equivalentCopies || review.summary.uncountedReports || review.summary.overlappingReportPairs}
+      <p class="scope-warning"><strong>Report copies:</strong> {[
+        review.summary.equivalentCopies ? `${review.summary.equivalentCopies} retransmitted ${review.summary.equivalentCopies === 1 ? 'copy' : 'copies'} counted once` : '',
+        review.summary.uncountedReports ? `${review.summary.uncountedReports} conflicting or incomplete ${review.summary.uncountedReports === 1 ? 'copy' : 'copies'} not counted` : '',
+        review.summary.overlappingReportPairs ? `${review.summary.overlappingReportPairs} overlapping ${review.summary.overlappingReportPairs === 1 ? 'period' : 'periods'} not adjusted` : '',
+      ].filter(Boolean).join(' · ')}</p>
+    {/if}
     {#if review.profileScope.outsideScopeDomains.length}
       <p class="scope-warning"><strong>Outside active profile:</strong> {review.profileScope.outsideScopeDomains.join(', ')}</p>
     {/if}
@@ -174,7 +181,7 @@
 
     <div class="reports">
       {#each reports as report, index (report.source.digestSha256)}
-        <MailReportDetails {report} position={index + 1} />
+        <MailReportDetails {report} position={index + 1} copy={review.retransmissions.find((group) => group.sourceDigests.includes(report.source.digestSha256)) ?? null} />
       {/each}
     </div>
 

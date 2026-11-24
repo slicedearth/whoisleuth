@@ -2,9 +2,12 @@
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import { tick } from 'svelte';
   import Pagination from './Pagination.svelte';
-  import type { ParsedMailReport } from '#lib/analysis/mail-report-workbench.ts';
+  import type { MailReportRetransmission, ParsedMailReport } from '#lib/analysis/mail-report-workbench.ts';
 
-  let { report, position }: { report: ParsedMailReport; position: number } = $props();
+  let { report, position, copy = null }: { report: ParsedMailReport; position: number; copy?: MailReportRetransmission | null } = $props();
+  const copyNote = $derived(!copy ? null : copy.state === 'equivalent'
+    ? copy.sourceDigests[0] === report.source.digestSha256 ? 'Counted once; a retransmitted copy matches it.' : 'Retransmitted copy; not counted again.'
+    : copy.state === 'conflicting' ? 'Conflicts with another copy of this report; not counted.' : 'Another copy cannot be compared because one is incomplete; not counted.');
   let open = $state(false);
   let query = $state('');
   let page = $state(1);
@@ -42,6 +45,7 @@
   <summary>
     <strong>{report.kind === 'dmarc' ? 'DMARC' : 'TLS-RPT'}</strong> {report.kind === 'dmarc' ? report.domain || 'Domain unavailable' : report.organization || 'Reporter unavailable'}
     <span>{report.kind === 'dmarc' ? `${number(report.totalMessages)} messages in retained rows` : `${number(report.failedSessions)} reported failures`}</span>
+    {#if copyNote}<span class:copy-warning={copy?.state !== 'equivalent'}>{copyNote}</span>{/if}
   </summary>
   {#if open}
     <div class="body">
@@ -93,6 +97,7 @@
   details{min-width:0;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}
   summary{padding:13px;cursor:pointer;overflow-wrap:anywhere;color:var(--text);font:650 var(--text-xs) var(--font-heading)}
   summary>span{display:block;margin:4px 0 0 1rem;color:var(--muted);font-size:var(--text-2xs)}
+  summary>span.copy-warning{color:var(--amber)}
   .body{padding:0 13px 13px;min-width:0}
   .report-meta{display:grid;gap:5px;padding-bottom:12px;color:var(--muted);font-size:var(--text-2xs);overflow-wrap:anywhere}
   .coverage,.limitation{color:var(--muted);font-size:var(--text-xs);line-height:1.5}
