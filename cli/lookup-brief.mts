@@ -1,4 +1,4 @@
-import { parseSavedLookupDocument, type UnknownRecord } from './saved-lookup.mts';
+import { parseSavedLookupDocument, type SavedLookupDocument, type UnknownRecord } from './saved-lookup.mts';
 import { safeTerminalValue } from './formatters/terminal.mts';
 import { compareRdapPublications, compareRegistrySources } from '../lib/registry-comparison.mts';
 import { CLI_LOOKUP_BRIEF_SCHEMA, CLI_LOOKUP_BRIEF_VERSION } from '../packages/contracts/cli-lookup-brief.mts';
@@ -95,7 +95,10 @@ function contradictionRows(
 }
 
 export function buildCliLookupBrief(input: string, generatedAt = new Date().toISOString()) {
-  const document = parseSavedLookupDocument(input, { label: 'Lookup brief input' });
+  return buildCliLookupBriefFromDocument(parseSavedLookupDocument(input, { label: 'Lookup brief input' }), generatedAt);
+}
+
+export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, generatedAt: string) {
   const diagnostics = record(document.diagnostics);
   const availability = record(document.availability);
   const observationHostname = lookupObservationHostname(availability);

@@ -1,7 +1,8 @@
 import { CliUsageError } from './errors.mts';
-import { buildCliLookupDiff } from './lookup-diff.mts';
+import { projectLookupComparison } from './lookup-diff.mts';
 import { parseSavedLookupDocument, type SavedLookupDocument, type UnknownRecord } from './saved-lookup.mts';
 import { compareObservationContexts } from '../packages/comparison/capture-context.mts';
+import { bulkComparisonFieldCanReconcile } from '../packages/investigation/bulk-domain-comparison.mts';
 import { safeTerminalValue } from './formatters/terminal-shared.mts';
 
 const CLI_LOOKUP_RECONCILIATION_SCHEMA = 'whoisleuth.cli.lookup-reconciliation';
@@ -77,15 +78,6 @@ function observationContext(document: SavedLookupDocument): ObservationContext {
   };
 }
 
-function comparable(value: string, sourceState: string): boolean {
-  if (['error', 'not_recorded', 'partial', 'skipped', 'unavailable', 'unsupported'].includes(sourceState)) return false;
-  return value !== 'Not observed' && value !== 'Not recorded in compact Bulk evidence';
-}
-
-function normalizedValue(value: string): string {
-  return value.replace(/\s+/gu, ' ').trim().toLocaleLowerCase('en-US');
-}
-
 function buildCliLookupReconciliation(
   inputs: readonly string[],
   generatedAt = new Date().toISOString(),
@@ -99,46 +91,45 @@ function buildCliLookupReconciliation(
     throw new CliUsageError('Lookup reconciliation requires observations for one domain.');
   }
 
-  const comparisons = documents.slice(1).map((document, index) => buildCliLookupDiff(
-    inputs[0]!,
-    inputs[index + 1]!,
-    generatedAt,
-    { domainMode: 'same' },
-  ));
-  const firstRows = comparisons[0]?.comparison.rows || [];
-  const fields = firstRows.map((firstRow) => {
-    const values: ReconciledValue[] = [{
-      observation: 0,
-      value: firstRow.left,
-      sourceState: firstRow.leftSourceState,
-      comparable: comparable(firstRow.left, firstRow.leftSourceState),
-    }];
-    for (let index = 0; index < comparisons.length; index++) {
-      const row = comparisons[index]!.comparison.rows.find((candidate) => candidate.id === firstRow.id);
-      if (!row) continue;
-      values.push({
-        observation: index + 1,
-        value: row.right,
-        sourceState: row.rightSourceState,
-        comparable: comparable(row.right, row.rightSourceState),
-      });
+  const projections = documents.map(projectLookupComparison);
+  const fields = projections[0]!.comparison.fields.map((first, fieldIndex) => {
+    const observations = projections.map((item) => item.comparison.fields[fieldIndex]!);
+    const cohorts = new Map<string, number[]>();
+    for (const [index, field] of observations.entries()) {
+      if (!bulkComparisonFieldCanReconcile(field)) continue;
+      const item = projections[index]!;
+      const scoped = field.scope === 'hostname' || field.scope === 'page';
+      if (scoped && (!item.hostname || (field.scope === 'page' && item.selectedPage))) continue;
+      const key = scoped ? item.hostname! : domain;
+      const cohort = cohorts.get(key) ?? [];
+      cohort.push(index);
+      cohorts.set(key, cohort);
     }
-    const comparableValues = values.filter((value) => value.comparable);
-    const distinctValues = new Set(comparableValues.map((value) => normalizedValue(value.value)));
-    const state = comparableValues.length < 2
-      ? 'non_comparable'
-      : distinctValues.size === 1
-        ? 'agreement'
-        : 'disagreement';
+    // One comparable cohort is meaningful; choosing between two hostnames
+    // with enough observations would turn file order into a scope decision.
+    const comparableCohorts = [...cohorts.values()].filter(cohort => cohort.length >= 2);
+    const comparableIndices = comparableCohorts.length === 1 ? comparableCohorts[0]! : [];
+    const values: ReconciledValue[] = observations.map((field, index) => ({
+      observation: index, value: field.display, sourceState: field.sourceState,
+      comparable: comparableIndices.includes(index),
+    }));
+    const distinct = new Set(comparableIndices.map(index => JSON.stringify(observations[index]!.value)));
+    const state = distinct.size === 0 ? 'non_comparable' : distinct.size === 1 ? 'agreement' : 'disagreement';
     return {
-      id: firstRow.id,
-      category: firstRow.category,
-      label: firstRow.label,
-      source: firstRow.source,
+      id: first.id,
+      category: first.category,
+      label: first.label,
+      source: [...new Set(observations.map(field => field.source))].sort().join(' / '),
       state,
-      method: firstRow.method,
+      method: first.method,
       values,
-      limitations: firstRow.limitations,
+      limitations: [...new Set([
+        ...first.limitations,
+        ...observations.flatMap(field => field.limitation ? [field.limitation] : []),
+        ...(comparableCohorts.length > 1 ? ['More than one hostname has a comparable cohort; no single comparison scope was selected.'] : []),
+        ...(first.scope === 'page' && projections.some(item => item.selectedPage)
+          ? ['Selected URL observations do not retain complete page identity and are excluded from homepage agreement.'] : []),
+      ])],
     } satisfies ReconciliationField;
   });
 
@@ -192,10 +183,10 @@ function formatCliLookupReconciliation(document: CliLookupReconciliationDocument
     ...document.observations.map((observation, index) => `Observation ${index + 1}: ${safeTerminalValue(observation.generatedAt)} · ${safeTerminalValue(observation.mode)} · observer ${safeTerminalValue(observation.observerLabel, 'not declared')} · vantage ${safeTerminalValue(observation.vantageLabel, 'not declared')}`),
     '',
   ];
-  for (const field of document.fields.filter((candidate) => candidate.state !== 'agreement')) {
+  for (const field of document.fields.filter((candidate) => candidate.state !== 'agreement' || candidate.values.some(value => !value.comparable))) {
     output.push(`${safeTerminalValue(field.label)} [${safeTerminalValue(field.state).replaceAll('_', ' ')}]`);
     for (const value of field.values) {
-      output.push(`  Observation ${value.observation + 1}: ${safeTerminalValue(value.value)} (${safeTerminalValue(value.sourceState).replaceAll('_', ' ')})`);
+      output.push(`  Observation ${value.observation + 1}: ${safeTerminalValue(value.value)} (${safeTerminalValue(value.sourceState).replaceAll('_', ' ')}${value.comparable ? '' : '; not compared'})`);
     }
   }
   output.push('', 'Limitations:');

@@ -2,9 +2,9 @@ import { createHash } from 'node:crypto';
 import { McpServer, type CallToolResult } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { verifyOfflineArtifact } from './artifact-verify.mts';
-import { parseCliLookupDocument, type CliLookupDocument } from './saved-lookup.mts';
-import { buildCliLookupBrief } from './lookup-brief.mts';
-import { buildCliLookupDiff } from './lookup-diff.mts';
+import { isSavedDomainLookup, parseCliLookupDocument, type CliLookupDocument } from './saved-lookup.mts';
+import { buildCliLookupBriefFromDocument } from './lookup-brief.mts';
+import { compareLookupProjections, projectLookupComparison } from './lookup-diff.mts';
 import { buildCliLookupPlan } from './lookup-plan.mts';
 import { classifyQuery } from '../lib/classify.mts';
 import { lookupObservationHostname } from '../packages/evidence/lookup-target.mts';
@@ -12,7 +12,7 @@ import { recordOrEmpty } from '../lib/bounded-contract-normalizers.mts';
 import { MAX_MCP_EVIDENCE_FILES, MAX_MCP_EVIDENCE_BYTES, MAX_MCP_TOTAL_BYTES, MAX_MCP_OUTPUT_BYTES } from '../packages/contracts/local-tool-adapter.mts';
 
 type SelectedEvidence = Readonly<{
-  id: string; raw: string; digestSha256: string; byteLength: number;
+  id: string; digestSha256: string; byteLength: number;
   verification: Awaited<ReturnType<typeof verifyOfflineArtifact>>;
   lookup: CliLookupDocument | null;
 }>;
@@ -32,7 +32,7 @@ export async function prepareMcpEvidence(inputs: readonly string[]): Promise<Rea
     let lookup: CliLookupDocument | null = null;
     if (verification.artifact.kind === 'saved_lookup') lookup = parseCliLookupDocument(raw);
     const id = `evidence-${index + 1}`;
-    selected.set(id, Object.freeze({ id, raw, byteLength, verification, lookup,
+    selected.set(id, Object.freeze({ id, byteLength, verification, lookup,
       digestSha256: createHash('sha256').update(raw).digest('hex') }));
   }
   return selected;
@@ -72,8 +72,8 @@ export function buildReadOnlyMcpServer(selected: ReadonlyMap<string, SelectedEvi
   server.registerTool('inspect_evidence', { description: 'Inspect a minimised saved-Lookup brief, or validation metadata for another artefact. Raw publications, contacts, page text and Case notes are not exposed.',
     inputSchema: z.object({ id }).strict(), annotations }, ({ id }) => guard(() => {
       const evidence = read(id);
-      if (evidence.lookup?.type !== 'domain') return verificationSummary(evidence.verification);
-      const brief = buildCliLookupBrief(evidence.raw, now());
+      if (!isSavedDomainLookup(evidence.lookup)) return verificationSummary(evidence.verification);
+      const brief = buildCliLookupBriefFromDocument(evidence.lookup, now());
       return { target: brief.target, observationHostname: brief.observationHostname,
         observedAt: brief.observedAt, mode: brief.mode, sourceHealth: brief.sourceHealth,
         facts: brief.facts.filter(fact => !['page-title', 'technology-indicators'].includes(fact.id)) };
@@ -81,7 +81,10 @@ export function buildReadOnlyMcpServer(selected: ReadonlyMap<string, SelectedEvi
   server.registerTool('compare_observations', { description: 'Compare two selected saved domain Lookups using canonical scope and collection-quality rules. Free-text page/identity rows are excluded.',
     inputSchema: z.object({ leftId: id, rightId: id, offset: z.number().int().min(0).max(1_000).default(0) }).strict(), annotations }, ({ leftId, rightId, offset }) => guard(() => {
       if (leftId === rightId) throw new TypeError('Select two observations.');
-      const comparison = buildCliLookupDiff(read(leftId).raw, read(rightId).raw, now(), { domainMode: 'auto' });
+      const left = read(leftId).lookup;
+      const right = read(rightId).lookup;
+      if (!isSavedDomainLookup(left) || !isSavedDomainLookup(right)) throw new TypeError('Select two saved domain Lookups.');
+      const comparison = compareLookupProjections(projectLookupComparison(left), projectLookupComparison(right), now(), { domainMode: 'auto' });
       const rows = comparison.comparison.rows.filter(row => !['web', 'identity', 'technology'].includes(row.category));
       return { generatedAt: comparison.generatedAt,
         left: comparison.left, right: comparison.right, rows: rows.slice(offset, offset + 20),

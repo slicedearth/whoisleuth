@@ -954,12 +954,18 @@ Input numbers start at 1 and refer to the fixed recipe's placeholders.
 `diff` compares saved observations of the same or different domains; `timeline`
 orders observations of one domain. Web-derived fields require complete collection
 for the relevant page or favicon; failed, partial and historical unknown collection
-keep their values visible without establishing equality or change. Source-health
-changes remain comparable separately. Candidate and domain-control intent inputs
-remain analyst selections. No external file is inferred or extracted automatically.
-`reconcile` lists each observation time and declared observer/vantage, keeping
-disagreement and unavailable evidence separate. Distinct labels do not verify
-independent collection; timing and shared caches can affect the comparison.
+keep their values visible without establishing equality or change. Truncated
+technology lists do not establish a change. Registry-published nameservers and
+DNSSEC stay separate from service-host observations; DNSSEC publication is not
+a validation result. Source-health changes and persistent registration conflicts
+remain visible, but a conflict alone is not a changed transition. Candidate and
+domain-control intent inputs remain analyst selections. No external file is inferred
+or extracted automatically.
+`reconcile` lists each observation time and declared observer/vantage. It
+compares eligible service observations for one hostname when there is a single
+comparable group. Other hosts remain visible but do not vote; two comparable
+hostname groups are not pooled or chosen by input order. Distinct labels do
+not verify independent collection; timing and shared caches can affect results.
 
 `domain-control-flight-recorder` retains the last comparable complete observation
 across failed or partial collections. A changed recovery records the interval

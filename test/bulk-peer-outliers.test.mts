@@ -6,6 +6,7 @@ import {
   filterBulkPeerOutlierRows,
 } from '../frontend/src/lib/analysis/bulk-peer-outliers.ts';
 import type { ScanResult } from '../frontend/src/lib/analysis/bulk-result-model.ts';
+import { capturedWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 
 function row(domain: string, overrides: Partial<ScanResult> = {}): ScanResult {
   return {
@@ -25,6 +26,8 @@ function row(domain: string, overrides: Partial<ScanResult> = {}): ScanResult {
       capturedAt: '2026-07-31T00:00:00.000Z',
       source: 'lookup',
       scanDepth: 'deep',
+      webCollectionQuality: capturedWebCollectionQuality('complete', 'complete'),
+      activityStatus: 'active',
       availability: 'registered',
       confidence: 'high',
       registrarName: 'Common Registrar',
@@ -228,6 +231,28 @@ test('peer outliers omit official-asset claims for rows without ready profile co
   );
   assert.equal(matrix.dimensions.find((item) => item.id === 'official_asset_host_set')?.excludedCount, 1);
   assert.match(matrix.limitations.join(' '), /Official-asset outlier analysis excluded 1 row/u);
+});
+
+test('partial page and capped technology observations cannot vote as complete sets', () => {
+  const usual = ['a.example', 'b.example', 'c.example', 'd.example'].map(domain => row(domain, {
+    hasExternalFormAction: true,
+    sourceCoverage: [{ source: 'http', state: 'complete' }],
+  }));
+  const limited = row('limited.example', {
+    saved: { ...row('limited.example').saved, webCollectionQuality: capturedWebCollectionQuality('partial', 'complete') },
+    hasExternalFormAction: false,
+    sourceCoverage: [{ source: 'http', state: 'partial' }],
+    comparisonEvidence: {
+      ...row('limited.example').comparisonEvidence!,
+      technology: { state: 'success', ids: ['one-retained-identifier'], truncated: true },
+    },
+  });
+  const matrix = buildBulkPeerOutlierMatrix([...usual, limited]);
+  for (const id of ['form_destination', 'technology_set']) {
+    assert.equal(matrix.dimensions.find(item => item.id === id)?.excludedCount, 1);
+    assert.equal(matrix.rows.some(item => item.findings.some(finding => finding.dimension === id)), false);
+  }
+  assert.ok(matrix.rows.find(item => item.domain === limited.domain)?.findings.some(finding => finding.dimension === 'source_coverage'));
 });
 
 test('source-coverage outliers ignore expected unpublished registry protocols', () => {

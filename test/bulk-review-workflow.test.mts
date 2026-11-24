@@ -305,9 +305,11 @@ describe('Bulk evidence review workflow', () => {
         spkiSha256: 'a'.repeat(64),
       },
     };
+    const quality = capturedWebCollectionQuality('complete', 'complete');
     const comparison = buildBulkDomainComparison(
-      result('left.example', { comparisonEvidence: shared }),
+      result('left.example', { comparisonEvidence: shared, webCollectionQuality: quality }),
       result('right.example', {
+        webCollectionQuality: quality,
         comparisonEvidence: {
           ...shared,
           technology: { ...shared.technology, ids: ['web-framework'] },
@@ -320,6 +322,18 @@ describe('Bulk evidence review workflow', () => {
     assert.equal(comparison?.rows.find((row) => row.id === 'technology')?.state, 'different');
     assert.equal(comparison?.rows.find((row) => row.id === 'tls-issuer')?.state, 'equal');
     assert.equal(comparison?.rows.find((row) => row.id === 'tls-spki')?.state, 'different');
+    for (const technology of [
+      { ...shared.technology, ids: ['shop-platform'], state: 'partial' as const },
+      { ...shared.technology, ids: ['shop-platform'], truncated: true },
+    ]) {
+      const limited = buildBulkDomainComparison(
+        result('left.example', { comparisonEvidence: shared, webCollectionQuality: quality }),
+        result('right.example', { comparisonEvidence: { ...shared, technology }, webCollectionQuality: quality }),
+        OBSERVED_AT,
+      )?.rows.find(row => row.id === 'technology');
+      assert.equal(limited?.state, 'unavailable');
+      assert.equal(limited?.right, 'shop-platform');
+    }
   });
 
   test('rejects re-digested comparison row omissions, reordering, and observation-time divergence', async () => {

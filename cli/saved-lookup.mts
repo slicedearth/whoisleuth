@@ -515,8 +515,13 @@ function parseSavedLookupDocument(
 ): SavedLookupDocument {
   const label = options.label || 'Saved lookup input';
   const document = parseCliLookupDocument(text, { label });
-  if (document.type !== 'domain') throw new CliUsageError(`${label} supports domain lookup documents only.`);
-  return document as SavedLookupDocument;
+  if (!isSavedDomainLookup(document)) throw new CliUsageError(`${label} supports domain lookup documents only.`);
+  return document;
+}
+
+/** Narrow a document that has already passed the saved Lookup reader. */
+export function isSavedDomainLookup(document: CliLookupDocument | null): document is SavedLookupDocument {
+  return document?.type === 'domain' && typeof document.registrableDomain === 'string';
 }
 
 function serialiseNormalizedCliLookupDocument(document: CliLookupDocument): string {

@@ -1,6 +1,7 @@
 import type { ScanResult } from './bulk-result-model.ts';
 import { classifyBulkSourceCoverage, limitedBulkSources } from './bulk-source-coverage.ts';
 import { rowsToCsv } from './utils.ts';
+import { bulkTechnologyAllowsComparison, webCollectionAllowsComparison } from '../../../../packages/evidence/collection-quality.mts';
 
 export type BulkPeerDimensionId =
   | 'activity'
@@ -135,14 +136,15 @@ function observedRegistrar(row: ScanResult): string | null {
 }
 
 function dimensionValue(row: ScanResult, dimension: BulkPeerDimensionId): string | null {
+  const webComparable = (field: string) => webCollectionAllowsComparison(field, row.saved.webCollectionQuality, row.saved.scanDepth ?? 'unknown');
   if (dimension === 'registrar') return observedRegistrar(row);
   if (dimension === 'nameserver_set') return normalizedSet(row.nameservers);
   if (dimension === 'mail_posture') return mailPosture(row);
-  if (dimension === 'activity') return text(row.activity, 80) || null;
+  if (dimension === 'activity') return webComparable('activityStatus') ? text(row.saved.activityStatus, 80) || null : null;
   if (dimension === 'dnssec') return text(row.dnssec, 80) || null;
-  if (dimension === 'favicon') return text(row.faviconHash, 128) || null;
+  if (dimension === 'favicon') return webComparable('faviconHash') ? text(row.faviconHash, 128) || null : null;
   if (dimension === 'form_destination') {
-    return row.hasExternalFormAction === null
+    return row.hasExternalFormAction === null || !webComparable('hasExternalFormAction')
       ? null
       : row.hasExternalFormAction ? 'External form action observed' : 'No external form action observed';
   }
@@ -154,14 +156,16 @@ function dimensionValue(row: ScanResult, dimension: BulkPeerDimensionId): string
     return text(row.relationship.certificateFingerprint, 128).toLowerCase() || null;
   }
   if (dimension === 'official_asset_host_set') {
-    if (row.saved.profileContext?.sourceState !== 'ready') return null;
+    if (row.saved.profileContext?.sourceState !== 'ready' || !webComparable('reusesOfficialAssets')) return null;
     return normalizedSet(row.relationship.officialAssetHosts);
   }
   if (dimension === 'tracking_identifier_set') {
-    return normalizedSet(row.relationship.trackingIdentifiers);
+    return webComparable('trackingIdentifiers') && !row.relationship.sourceEvidence?.tracking_identifier?.some(item => item.truncated)
+      ? normalizedSet(row.relationship.trackingIdentifiers) : null;
   }
   if (dimension === 'technology_set') {
-    return normalizedSet(row.comparisonEvidence?.technology.ids);
+    return bulkTechnologyAllowsComparison(row.comparisonEvidence?.technology, row.saved.webCollectionQuality)
+      ? normalizedSet(row.comparisonEvidence?.technology.ids) : null;
   }
   if (dimension === 'tls_issuer') {
     return text(row.comparisonEvidence?.tls.issuerLabel, 240).toLowerCase() || null;
