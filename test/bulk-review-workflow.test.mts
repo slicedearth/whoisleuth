@@ -306,6 +306,9 @@ describe('Bulk evidence review workflow', () => {
     const addresses = rows?.find(row => row.id === 'dns-a');
     assert.deepEqual([addresses?.state, addresses?.right, addresses?.rightSourceState], ['unavailable', '192.0.2.10', 'partial']);
     assert.equal(rows?.find(row => row.id === 'source-health')?.state, 'different');
+    const inconsistent = buildBulkDomainComparison(complete, { ...partial, sourceCoverage: complete.sourceCoverage })
+      ?.rows.find(row => row.id === 'dns-a');
+    assert.deepEqual([inconsistent?.state, inconsistent?.rightSourceState], ['unavailable', 'partial']);
     assert.equal(buildBulkDomainComparison(complete, compact('right.example', 'success', ['192.0.2.10']))?.rows
       .find(row => row.id === 'dns-a')?.state, 'different');
   });

@@ -439,6 +439,18 @@ function normalizeDns(value: unknown): BulkSessionDnsEvidence | null {
   };
 }
 
+/** Compact results retain aggregate coverage, not individual DNS query outcomes. */
+export function retainedBulkDnsSourceState(
+  result: Pick<BulkSessionResult, 'dns' | 'sourceCoverage'>,
+): BulkSessionSourceState | 'not_recorded' {
+  const recorded = result.sourceCoverage.find(item => item.source === 'dns')?.state;
+  if (recorded && recorded !== 'complete') return recorded;
+  const status = result.dns?.status;
+  if (status === 'success') return 'complete';
+  if (status && SOURCE_STATES.has(status)) return status as BulkSessionSourceState;
+  return status ? 'unavailable' : recorded ?? 'not_recorded';
+}
+
 export function normalizeBulkComparisonEvidence(value: unknown): BulkSessionComparisonEvidence | null {
   const item = record(value);
   const technology = record(item?.technology);

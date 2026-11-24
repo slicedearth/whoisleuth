@@ -283,6 +283,41 @@ test('source-coverage outliers ignore expected unpublished registry protocols', 
   assert.match(matrix.limitations.join(' '), /expected unpublished registry protocols/i);
 });
 
+test('incomplete DNS does not vote in exact-set or mail comparisons', () => {
+  const dns = (address: string, cname: string, status: string | null = 'success') => ({
+    status, records: { a: [address], aaaa: [], cname: [cname], caa: [] },
+  });
+  const commonDns = dns('192.0.2.10', 'shared.example');
+  const common = ['one.example', 'two.example', 'three.example'].map(domain => row(domain, { dns: commonDns }));
+  const incompleteMail = row('unrecorded-mail.example', { dns: commonDns });
+  incompleteMail.saved.hasSpf = null;
+  const retained = row('uncommon.example', { dns: dns('192.0.2.20', 'other.example') });
+  // Older compact results can retain a completed DNS block without a separate coverage summary.
+  retained.sourceCoverage = [{ source: 'rdap', state: 'complete' }];
+  retained.saved.hasDmarc = false;
+  const limited = row('partial.example', {
+    dns: dns('192.0.2.30', 'partial-target.example', 'partial'),
+    sourceCoverage: [{ source: 'rdap', state: 'complete' }, { source: 'dns', state: 'partial' }],
+  });
+  limited.saved.hasSpf = false;
+  const contradictory = row('contradictory.example', { dns: dns('192.0.2.40', 'conflicting-target.example', 'error') });
+  const unrecorded = row('unrecorded.example', {
+    dns: dns('192.0.2.50', 'unrecorded-target.example', null), sourceCoverage: [],
+  });
+
+  const matrix = buildBulkPeerOutlierMatrix([...common, incompleteMail, retained, limited, contradictory, unrecorded]);
+  for (const id of ['address_set', 'cname_set', 'mail_posture'] as const) {
+    const dimension = matrix.dimensions.find(candidate => candidate.id === id);
+    const eligible = id === 'mail_posture' ? 4 : 5;
+    assert.equal(dimension?.observedCount, eligible);
+    assert.equal(dimension?.excludedCount, matrix.cohortSize - eligible);
+    assert.deepEqual(matrix.rows.filter(item => item.findings.some(finding => finding.dimension === id))
+      .map(item => item.domain), [retained.domain]);
+  }
+  assert.deepEqual(matrix.rows.find(item => item.domain === limited.domain)?.findings.map(finding => finding.dimension),
+    ['source_coverage']);
+});
+
 test('outlier export is formula-safe and includes the local baseline', () => {
   const matrix = buildBulkPeerOutlierMatrix([
     row('one.example'),

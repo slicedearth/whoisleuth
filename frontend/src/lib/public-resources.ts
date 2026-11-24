@@ -275,7 +275,7 @@ export const PUBLIC_RESOURCES: readonly PublicResource[] = Object.freeze([
     ]),
     evidence: Object.freeze([
       Object.freeze({ source: 'Per-domain collection state', usefulFor: 'Separating complete, partial, failed and unsettled rows.', limitation: 'A completed request can still contain unavailable individual sources.' }),
-      Object.freeze({ source: 'Peer outliers and groups', usefulFor: 'Finding unusual differences and exact shared observations.', limitation: 'The comparison describes only the selected local cohort.' }),
+      Object.freeze({ source: 'Peer outliers and groups', usefulFor: 'Finding unusual differences and exact shared observations.', limitation: 'Outliers describe only the selected cohort and exclude incomplete DNS evidence.' }),
       Object.freeze({ source: 'Saved Bulk sessions', usefulFor: 'Resuming unsettled rows and comparing later bounded sessions.', limitation: 'Sessions are compact browser-local records, not raw response archives.' }),
     ]),
     questions: Object.freeze([

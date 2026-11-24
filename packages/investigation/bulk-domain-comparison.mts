@@ -1,5 +1,6 @@
 import {
   normalizeBulkSessionResult,
+  retainedBulkDnsSourceState,
   type BulkSessionDnsEvidence,
   type BulkSessionResult,
   type BulkSessionSourceState,
@@ -243,7 +244,7 @@ function dnsValues(value: BulkSessionResult, type: keyof BulkSessionDnsEvidence[
 }
 
 function dnsFamilyState(diagnostic: unknown, aggregate: BulkDomainComparisonSourceState): BulkDomainComparisonSourceState {
-  if (!diagnostic || typeof diagnostic !== 'object') return aggregate;
+  if (!diagnostic || typeof diagnostic !== 'object') return aggregate === 'not_found' ? 'unavailable' : aggregate;
   const { status, truncated, discarded } = diagnostic as Record<string, unknown>;
   if (truncated === true || (typeof discarded === 'number' && discarded > 0)) return 'partial';
   if (status === 'success') return 'complete';
@@ -276,8 +277,7 @@ export function projectBulkDomainComparison(raw: unknown, details: ProjectionDet
   const registry = registrySource === 'rdap' ? 'Registry RDAP publication'
     : registrySource === 'whois' ? 'WHOIS publication' : 'Registry and registrar evidence';
   const registryState = sourceState(result, registrySource ? [registrySource] : ['rdap', 'whois', 'availability']);
-  const recordedDns = sourceState(result, ['dns']);
-  const dns = recordedDns === 'not_recorded' && result.dns?.status === 'success' ? 'complete' : recordedDns;
+  const dns = retainedBulkDnsSourceState(result);
   const http = sourceState(result, ['http']);
   const tls = sourceState(result, ['tls']);
   const profile = result.profileContext;
@@ -300,7 +300,7 @@ export function projectBulkDomainComparison(raw: unknown, details: ProjectionDet
   const dnsSetField = (family: keyof BulkSessionDnsEvidence['records'], label: string) => {
     const coverage = familyState(family);
     const values = dnsValues(result, family);
-    const complete = completeDnsFamily(coverage) && (coverage !== 'not_found' || !values.length);
+    const complete = result.dns !== null && completeDnsFamily(coverage) && (coverage !== 'not_found' || !values.length);
     return field(`dns-${family}`, 'dns', 'hostname', label, values, 'Normalised exact retained DNS answer set',
       'DNS evidence', coverage, [], complete ? undefined : incompleteDns);
   };
