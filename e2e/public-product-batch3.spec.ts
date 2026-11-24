@@ -295,6 +295,9 @@ test('filters and opens the canonical CLI catalogue entirely by keyboard', async
 });
 
 test('keeps legacy CLI filters shareable and distinguishes conditional networking', async ({ page }) => {
+  await page.goto('/cli?group=utilities&mode=network&q=doctor&common=1');
+  await expect(page).toHaveURL('/cli/commands?group=utilities&mode=network&q=doctor&common=1');
+  await expect(page.getByRole('searchbox', { name: 'Search commands' })).toHaveValue('doctor');
   await page.goto('/cli?group=utilities&mode=network&common=1#commands');
   await expect(page).toHaveURL('/cli/commands?group=utilities&mode=network&common=1#commands');
   const catalogue = page.getByTestId('public-cli-catalogue');

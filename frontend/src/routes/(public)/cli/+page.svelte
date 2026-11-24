@@ -16,7 +16,7 @@
   function followMovedReference() {
     const { hash, search } = window.location;
     const params = new URLSearchParams(search);
-    const legacyFilters = hash === '#commands' && Object.values(CLI_REFERENCE_FILTER_KEYS).some(key => params.has(key));
+    const legacyFilters = (!hash || hash === '#commands') && Object.values(CLI_REFERENCE_FILTER_KEYS).some(key => params.has(key));
     if (resolveCommandReferenceHash(hash) || legacyFilters) void goto(`/cli/commands${search}${hash}`, { replaceState: true });
   }
   onMount(() => {
