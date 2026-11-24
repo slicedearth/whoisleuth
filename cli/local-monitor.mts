@@ -122,26 +122,17 @@ export async function runLocalMonitorTick(options: Readonly<{ plan: MonitorPlan;
     },
   };
   const watchlistModes = new Map(monitoringGroups(options.plan).map(group => [group.id, group.mode]));
-  let settledAttempts = 0;
   let cycle;
   try { cycle = await runScheduledMonitorCycle({ repository, watchlistModes, staleRunMs: LOCAL_MONITOR_STALE_RUN_MS,
     lookupLimit: Math.min(remaining, MAX_CYCLE_LOOKUPS), now: () => Date.parse(options.now()), randomUUID,
+    ...(options.onLookupSettled ? { onLookupSettled: options.onLookupSettled } : {}),
     ...(options.signal ? { signal: options.signal } : {}),
     lookup: async (domain, request) => {
       request.signal?.throwIfAborted();
       current.quota.attempts += 1;
       await persist(); // Charge the durable attempt before handing control to any collector.
       request.signal?.throwIfAborted();
-      const attempt = ++settledAttempts;
-      let ok = false;
-      try {
-        const result = await options.lookup(classifyQuery(domain), request);
-        ok = true;
-        return result;
-      } finally {
-        // A collector can finish after the caller stops waiting for it.
-        if (!request.signal?.aborted) options.onLookupSettled?.({ attempt, ok });
-      }
+      return options.lookup(classifyQuery(domain), request);
     },
   }); } finally {
     // A deadline may stop delivery after an atomic write was dispatched. Keep

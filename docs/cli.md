@@ -163,8 +163,9 @@ comparison rows are paginated. Stop the client session to release the evidence.
 
 **Local does not mean private from the connected assistant.** Its client can
 send returned evidence to its model provider. Select only files you intend to
-share. Raw registry publications, contacts, free-text page data and Case notes
-are excluded from the tool view, but target names and selected evidence remain
+share. Only selected typed facts are returned. Raw publications, reporting
+contacts (including CAA values), free-text identities and page data, and Case
+notes are excluded, but target names and selected evidence remain
 sensitive. Tool read-only annotations describe behaviour; the restricted
 handlers and fixed file selection enforce it. Local stdio support depends on
 the client; this is not a hosted connector or a sandbox for the client itself.
@@ -952,19 +953,23 @@ second input. Supply every input for an uncompleted step to use files instead,
 or override a connection with `--use-artifact <step-id>:<input-number>=<earlier-step-id>`.
 Input numbers start at 1 and refer to the fixed recipe's placeholders.
 `diff` compares saved observations of the same or different domains; `timeline`
-orders observations of one domain. Web-derived fields require complete collection
+orders observations of one domain and compares adjacent captures, without
+skipping a child-host capture to connect two apex observations. DNS answer sets
+must be complete for the relevant type. Web-derived fields require complete collection
 for the relevant page or favicon; failed, partial and historical unknown collection
 keep their values visible without establishing equality or change. Truncated
 technology lists do not establish a change. Registry-published nameservers and
 DNSSEC stay separate from service-host observations; DNSSEC publication is not
-a validation result. Source-health changes and persistent registration conflicts
+a validation result. A same-domain comparison does not treat a change of
+publication source or an inconclusive registration result as a registry change.
+Source-health changes and persistent registration conflicts
 remain visible, but a conflict alone is not a changed transition. Candidate and
 domain-control intent inputs remain analyst selections. No external file is inferred
 or extracted automatically.
 `reconcile` lists each observation time and declared observer/vantage. It
-compares eligible service observations for one hostname when there is a single
-comparable group. Other hosts remain visible but do not vote; two comparable
-hostname groups are not pooled or chosen by input order. Distinct labels do
+compares eligible observations within one hostname or registration publication
+when there is a single comparable group. Other observations remain visible;
+two comparable groups are not pooled or chosen by input order. Distinct labels do
 not verify independent collection; timing and shared caches can affect results.
 
 `domain-control-flight-recorder` retains the last comparable complete observation
@@ -1070,6 +1075,8 @@ and machine output contains no ANSI or transient progress text.
 - `--events` writes versioned lifecycle events to stderr as JSON Lines. In
   `bulk` and `monitor-tick` each settled target or Lookup attempt adds one
   record with its index and outcome only; no target or evidence is included.
+  For `monitor-tick`, `ok` is false for a recorded inconclusive attempt, even
+  when its Lookup returned a response.
 - `bulk --jsonl --stream` writes each selected record to stdout as its target
   settles, in completion order. Records keep their input `index`; the default
   `--jsonl` output waits for the run and keeps input order.

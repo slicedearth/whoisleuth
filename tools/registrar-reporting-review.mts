@@ -17,6 +17,7 @@ export const DEFAULT_DUE_WITHIN_DAYS = 45;
 export const MAX_ICANN_REPORT_BYTES = 4 * 1024 * 1024;
 export const MAX_ICANN_REPORT_ROWS = 10_000;
 const MAX_LISTED_GAPS = 20;
+const REGISTRY_SPONSOR_IDS = new Set([9998, 9999]);
 const DAY_MS = 86_400_000;
 const USAGE = 'Usage: npm run registrar:routes:review -- [--due-within <days>] [--icann-report <path>] [--json]';
 
@@ -36,7 +37,8 @@ export type RegistrarRouteReview = Readonly<{
   }>[];
   icannReport: Readonly<{
     registrarCount: number;
-    cataloguedShare: number;
+    omittedRows: number;
+    cataloguedShare: number | null;
     largestUncatalogued: readonly Readonly<{ ianaId: number; registrarName: string; totalDomains: number }>[];
   }> | null;
 }>;
@@ -56,25 +58,34 @@ export function summariseIcannReport(text: string, catalogued: ReadonlySet<numbe
   const column = (name: string) => {
     const index = header?.indexOf(name) ?? -1;
     if (index < 0) throw new TypeError(`${label} has no ${name} column.`);
+    if (header?.lastIndexOf(name) !== index) throw new TypeError(`${label} repeats the ${name} column.`);
     return index;
   };
   const nameColumn = column('registrar-name');
   const idColumn = column('iana-id');
   const totalColumn = column('total-domains');
+  const seen = new Set<number>();
   const registrars = rows.flatMap((row) => {
-    const ianaId = Number(row[idColumn]);
-    const totalDomains = Number(row[totalColumn]);
+    const idText = row[idColumn]?.trim() ?? '';
+    const totalText = row[totalColumn]?.trim() ?? '';
+    if (!/^\d+$/u.test(idText) || !/^\d+$/u.test(totalText)) return [];
+    const ianaId = Number(idText);
+    const totalDomains = Number(totalText);
     if (!Number.isSafeInteger(ianaId) || ianaId <= 0 || !Number.isSafeInteger(totalDomains) || totalDomains < 0) return [];
+    if (seen.has(ianaId)) throw new TypeError(`${label} repeats a sponsoring IANA ID; supply one registry report.`);
+    seen.add(ianaId);
     return [{ ianaId, registrarName: (row[nameColumn] ?? '').replace(/[\u0000-\u001f\u007f]+/gu, ' ').trim().slice(0, 160), totalDomains }];
   });
   if (!registrars.length) throw new TypeError(`${label} contained no registrar rows.`);
   const total = registrars.reduce((sum, item) => sum + item.totalDomains, 0);
+  if (!Number.isSafeInteger(total)) throw new RangeError(`${label} domain total exceeds the supported integer range.`);
   const covered = registrars.filter((item) => catalogued.has(item.ianaId)).reduce((sum, item) => sum + item.totalDomains, 0);
   return Object.freeze({
     registrarCount: registrars.length,
-    cataloguedShare: total ? covered / total : 0,
+    omittedRows: rows.length - registrars.length,
+    cataloguedShare: total ? covered / total : null,
     largestUncatalogued: Object.freeze(registrars
-      .filter((item) => !catalogued.has(item.ianaId))
+      .filter((item) => !catalogued.has(item.ianaId) && !REGISTRY_SPONSOR_IDS.has(item.ianaId))
       .sort((left, right) => right.totalDomains - left.totalDomains || left.ianaId - right.ianaId)
       .slice(0, MAX_LISTED_GAPS)
       .map((item) => Object.freeze(item))),
@@ -112,7 +123,10 @@ export function formatRegistrarRouteReview(review: RegistrarRouteReview): string
   ];
   if (!attention.length) lines.push('No entry is stale or due.');
   if (review.icannReport) {
-    lines.push('', `ICANN report: ${review.icannReport.registrarCount} registrars · catalogued registrars sponsor ${(review.icannReport.cataloguedShare * 100).toFixed(1)}% of domains`);
+    const { registrarCount, omittedRows, cataloguedShare } = review.icannReport;
+    lines.push('', `ICANN report: ${registrarCount} accepted sponsor rows · ${omittedRows} omitted`, cataloguedShare === null
+      ? 'Domain share unavailable: no domains were reported in the accepted rows.'
+      : `Catalogued registrars sponsor ${(cataloguedShare * 100).toFixed(1)}% of domains in the accepted rows.`);
     lines.push('Largest uncatalogued registrars:');
     for (const item of review.icannReport.largestUncatalogued) {
       lines.push(`  ${String(item.totalDomains).padStart(11)} · IANA ${item.ianaId} · ${item.registrarName}`);

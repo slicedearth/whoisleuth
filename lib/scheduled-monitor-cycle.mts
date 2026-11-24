@@ -23,6 +23,7 @@ type ScheduledMonitorCycleOptions = {
   lookupLimit?: number;
   watchlistModes?: ReadonlyMap<string, 'fast' | 'deep'>;
   staleRunMs?: number;
+  onLookupSettled?: (settled: Readonly<{ attempt: number; ok: boolean }>) => void;
   onRunCompleted?: ScheduledMonitorDispatcherOptions['onRunCompleted'];
 };
 
@@ -125,6 +126,7 @@ async function runScheduledMonitorCycle(options: ScheduledMonitorCycleOptions) {
       signal: controller.signal,
       ...(options.watchlistModes ? { watchlistModes: options.watchlistModes } : {}),
       ...(options.staleRunMs ? { staleRunMs: options.staleRunMs } : {}),
+      onLookupSettled: (ok) => options.onLookupSettled?.({ attempt: lookupDeliveries, ok }),
       ...(options.onRunCompleted ? { onRunCompleted: options.onRunCompleted } : {}),
     });
     await enqueue(scheduledMonitorTickDelivery(), {

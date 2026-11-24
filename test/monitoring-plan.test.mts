@@ -163,16 +163,25 @@ test('the real command previews without requests and executes resumable priority
 
 test('monitor-tick events stream attempt outcomes on stderr without domains or evidence', async t => {
   const h = await localHarness(t, selection({ One: entry(['alpha.example', 'beta.example']) }));
-  let failNext = true;
-  h.setCollect((async () => { if (failNext) { failNext = false; throw new Error('collector unavailable for beta.example'); } return { availability: { state: 'registered' }, diagnostics: {} }; }) as never);
-  const run = await h.run(['--approve-network', '--events']);
-  const events = run.stderr.trim().split('\n').map(line => JSON.parse(line));
-  assert.deepEqual(events.map(event => event.event), ['started', 'item_settled', 'item_settled', 'completed']);
-  assert.deepEqual(events.filter(event => event.event === 'item_settled').map(({ index, ok }) => ({ index, ok })), [{ index: 0, ok: false }, { index: 1, ok: true }]);
-  assert.ok(events.every(event => event.schema === 'whoisleuth.cli.progress' && event.command === 'monitor-tick'));
-  assert.equal(events.at(-1).exitCode, run.code);
-  assert.doesNotMatch(run.stderr, /alpha\.example|beta\.example|collector unavailable/u, 'events carry no target or error text');
-  assert.ok(JSON.parse(run.stdout).watchlists, 'stdout keeps the Watchlist export');
+  for (const first of ['unknown', 'rejected']) {
+    const outcomes = [first, 'registered'];
+    h.setCollect((async () => {
+      const state = outcomes.shift();
+      if (state === 'rejected') throw new Error('collector unavailable for beta.example');
+      return { availability: { state }, diagnostics: {} };
+    }) as never);
+    const run = await h.run(['--approve-network', '--events']);
+    const events = run.stderr.trim().split('\n').map(line => JSON.parse(line));
+    assert.deepEqual(events.map(event => event.event), ['started', 'item_settled', 'item_settled', 'completed']);
+    assert.deepEqual(events.filter(event => event.event === 'item_settled').map(({ index, ok }) => ({ index, ok })),
+      [{ index: 0, ok: false }, { index: 1, ok: true }]);
+    assert.equal((await h.readState()).scheduler.watchlists[0].status, 'partial');
+    assert.ok(events.every(event => event.schema === 'whoisleuth.cli.progress' && event.command === 'monitor-tick'));
+    assert.equal(events.at(-1).exitCode, run.code);
+    assert.doesNotMatch(run.stderr, /alpha\.example|beta\.example|collector unavailable/u, 'events carry no target or error text');
+    assert.ok(JSON.parse(run.stdout).watchlists, 'stdout keeps the Watchlist export');
+    h.advance(24);
+  }
   assert.throws(() => parseCliArguments(['monitor-tick', h.plan, '--events']), CliUsageError);
 });
 

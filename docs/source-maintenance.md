@@ -15,10 +15,15 @@ npm run registrar:routes:review
 npm run registry:fixtures -- --json
 ```
 
-`sources:health` and `registrar:routes:review` read local assets only. The three live source/registry checks
-make bounded requests to fixed public source endpoints; they do not collect
+`sources:health` and `registrar:routes:review` read local assets only. The three
+live source/registry checks make bounded requests to fixed public source endpoints; they do not collect
 investigation targets or write files. `registry:fixtures` checks local fixture
 identity and review dates.
+
+When ranking gaps, supply one per-registry monthly transactions report. The
+coverage share describes the accepted rows only; missing counts are omitted,
+duplicate sponsor IDs are refused and registry-sponsored rows are not ranked as
+registrar gaps.
 
 The weekly **Source and registry drift audit** notes verified routine certificate
 and known-exploited catalogue updates in the job summary without failing that

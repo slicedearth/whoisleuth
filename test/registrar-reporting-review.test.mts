@@ -41,11 +41,26 @@ describe('registrar reporting-route review', () => {
       ['"Example Registrar, B"', freeId, 600, 0],
       ['Example Registrar C', freeId + 1, 100, 0],
       ['Malformed row', 'not-an-id', 50, 0],
+      ['Unreported count', freeId + 2, '', 0],
     ]), catalogued);
     assert.equal(summary.registrarCount, 3);
+    assert.equal(summary.omittedRows, 2);
     assert.equal(summary.cataloguedShare, 0.3);
     assert.deepEqual(summary.largestUncatalogued.map((item) => item.ianaId), [freeId, freeId + 1]);
     assert.equal(summary.largestUncatalogued[0]?.registrarName, 'Example Registrar, B');
+  });
+
+  test('does not rank registry-sponsored names as a registrar gap or invent a share from zero domains', () => {
+    const rank = summariseIcannReport(report([
+      ['Zero registrations', freeId, 0, 0],
+      ['Sponsoring registry', 9999, 400, 0],
+    ]), catalogued);
+    assert.deepEqual(rank.largestUncatalogued.map(item => item.ianaId), [freeId]);
+    assert.equal(summariseIcannReport(report([['No domains', freeId, 0, 0]]), catalogued).cataloguedShare, null);
+    assert.throws(() => summariseIcannReport(report([
+      ['First report', freeId, 5, 0], ['Repeated identity', freeId, 9, 0],
+    ]), catalogued), TypeError);
+    assert.throws(() => summariseIcannReport('registrar-name,iana-id,total-domains,total-domains\nExample,1,2,3', catalogued), TypeError);
   });
 
   test('refuses a report without the expected columns or within its bounds', () => {
