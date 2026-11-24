@@ -100,13 +100,13 @@ function buildCliLookupReconciliation(
       const item = projections[index]!;
       const scoped = field.scope === 'hostname' || field.scope === 'page';
       if (scoped && (!item.hostname || (field.scope === 'page' && item.selectedPage))) continue;
-      const key = scoped ? item.hostname! : domain;
+      const key = scoped ? item.hostname! : field.scope === 'registration' ? field.source : domain;
       const cohort = cohorts.get(key) ?? [];
       cohort.push(index);
       cohorts.set(key, cohort);
     }
-    // One comparable cohort is meaningful; choosing between two hostnames
-    // with enough observations would turn file order into a scope decision.
+    // A sole comparable cohort is meaningful. Do not pick between hostnames
+    // or registration publications merely because one appeared first.
     const comparableCohorts = [...cohorts.values()].filter(cohort => cohort.length >= 2);
     const comparableIndices = comparableCohorts.length === 1 ? comparableCohorts[0]! : [];
     const values: ReconciledValue[] = observations.map((field, index) => ({
@@ -126,7 +126,9 @@ function buildCliLookupReconciliation(
       limitations: [...new Set([
         ...first.limitations,
         ...observations.flatMap(field => field.limitation ? [field.limitation] : []),
-        ...(comparableCohorts.length > 1 ? ['More than one hostname has a comparable cohort; no single comparison scope was selected.'] : []),
+        ...(comparableCohorts.length > 1 ? ['More than one scope has a comparable cohort; no hostname or publication was selected arbitrarily.'] : []),
+        ...(first.scope === 'registration' && observations.some(field => field.source !== first.source)
+          ? ['Values from different registration publications are not combined into agreement or disagreement.'] : []),
         ...(first.scope === 'page' && projections.some(item => item.selectedPage)
           ? ['Selected URL observations do not retain complete page identity and are excluded from homepage agreement.'] : []),
       ])],

@@ -167,7 +167,7 @@ function formatCliLookupTimeline(document: LookupTimelineDocument): string {
       `  One-sided fields ${counts.missing}`,
       `  Unavailable      ${counts.unavailable + counts.not_recorded}`,
     );
-    if (!counts.different) output.push('  No observed field changes in comparable evidence.');
+    if (!counts.different) output.push('  No observed changes in comparable fields between these adjacent captures.');
     for (const row of changedRows.slice(0, 10)) {
       output.push(`  ${safeTerminalValue(row.label)} [${safeTerminalValue(row.state).replaceAll('_', ' ')}]: ${safeTerminalValue(row.left)} -> ${safeTerminalValue(row.right)}`);
     }

@@ -295,6 +295,21 @@ describe('Bulk evidence review workflow', () => {
     assert.equal(verification.state, 'verified');
   });
 
+  test('retains incomplete compact DNS sets and keeps source-health changes separate', () => {
+    const compact = (domain: string, status: 'success' | 'partial', a: string[]) => result(domain, {
+      sourceCoverage: [{ source: 'dns', state: status === 'success' ? 'complete' : 'partial', observedAt: OBSERVED_AT }],
+      dns: { status, records: { a, aaaa: [], cname: [], caa: [] } },
+    });
+    const complete = compact('left.example', 'success', ['192.0.2.10', '192.0.2.20']);
+    const partial = compact('right.example', 'partial', ['192.0.2.10']);
+    const rows = buildBulkDomainComparison(complete, partial, OBSERVED_AT, { now: Date.parse(GENERATED_AT) })?.rows;
+    const addresses = rows?.find(row => row.id === 'dns-a');
+    assert.deepEqual([addresses?.state, addresses?.right, addresses?.rightSourceState], ['unavailable', '192.0.2.10', 'partial']);
+    assert.equal(rows?.find(row => row.id === 'source-health')?.state, 'different');
+    assert.equal(buildBulkDomainComparison(complete, compact('right.example', 'success', ['192.0.2.10']))?.rows
+      .find(row => row.id === 'dns-a')?.state, 'different');
+  });
+
   test('compares bounded technology, issuer, and public-key evidence when retained', () => {
     const shared = {
       version: 1 as const,

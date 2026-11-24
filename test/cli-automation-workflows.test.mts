@@ -139,17 +139,22 @@ function savedLookup(
 
 function scopedLookup(
   hostname: string, timestamp: string, address: string,
-  options: { dnssec?: string; nameserver?: string; registration?: string; technology?: { status: string; ids: string[] } } = {},
+  options: { dnssec?: string; nameserver?: string; nameserversTruncated?: boolean; publisher?: 'whois'; registration?: string;
+    dns?: Record<string, unknown>; technology?: { status: string; ids: string[] } } = {},
 ) {
   const domain = 'example.test';
   const source = lookupResult(domain, 'success', address);
+  const publication = { ...source.rdap.parsed, dnssec: options.dnssec ?? 'signed', nameservers: [options.nameserver ?? 'registry.example'],
+    ...(options.nameserversTruncated ? { nameserversTruncated: true } : {}) };
   return JSON.stringify(buildCliLookupDocument(hostname, classifyQuery(hostname), {
     ...source,
-    rdap: { parsed: { ...source.rdap.parsed, dnssec: options.dnssec ?? 'signed', nameservers: [options.nameserver ?? 'registry.example'] } },
+    ...(options.publisher === 'whois' ? { rdap: null, whois: { parsed: publication }, diagnostics: {
+      ...source.diagnostics, rdap: { status: 'error' }, whois: { status: 'success' },
+    } } : { rdap: { parsed: publication } }),
     availability: {
       ...source.availability, observationHostname: hostname,
       state: options.registration ?? 'registered',
-      dns: { status: 'success', records: { a: [address], ns: ['resolver.example'] } },
+      dns: options.dns ?? { status: 'success', records: { a: [address], ns: ['resolver.example'] } },
       webCollectionQuality: capturedWebCollectionQuality('complete', 'complete'),
       ...(options.technology ? { technologyProfile: {
         status: options.technology.status, findings: options.technology.ids.map(id => ({ id })),
@@ -202,6 +207,50 @@ test('does not count persistent conflicts or incomplete technology sets as tempo
   assert.equal(timeline.summary.fields.conflicting, 1);
   assert.equal(timeline.transitions[0]?.comparison.rows.find(row => row.id === 'technology')?.state, 'unavailable');
   assert.match(formatCliLookupTimeline(timeline), /Registration \[conflicting\]/u);
+});
+
+test('only complete DNS families and determinate registration participate in temporal comparison', () => {
+  const next = '2026-08-02T00:00:00.000Z';
+  const make = (at: string, partial: boolean, registration: string, dnssec: string) => scopedLookup('example.test', at, '192.0.2.1', {
+    registration, dnssec,
+    dns: {
+      status: partial ? 'partial' : 'success',
+      records: { a: partial ? ['192.0.2.1'] : ['192.0.2.1', '192.0.2.2'], aaaa: [partial ? '2001:db8::2' : '2001:db8::1'] },
+      diagnostics: { a: { status: 'success', detail: 'records', truncated: partial, discarded: 0 },
+        aaaa: { status: 'success', detail: 'records', truncated: false, discarded: 0 } },
+    },
+  });
+  const earlier = make(NOW, false, 'for_sale', 'signed');
+  const later = make(next, true, 'registered', 'unknown');
+  const timeline = buildCliLookupTimeline([earlier, later], next);
+  const rows = new Map(timeline.transitions[0]?.comparison.rows.map(row => [row.id, row]));
+  assert.deepEqual([rows.get('dns-a')?.state, rows.get('dns-a')?.right, rows.get('dns-a')?.rightSourceState],
+    ['unavailable', '192.0.2.1', 'partial']);
+  assert.deepEqual([rows.get('dns-aaaa')?.state, rows.get('dns-aaaa')?.rightSourceState], ['different', 'complete']);
+  assert.equal(rows.get('source-health')?.state, 'different');
+  assert.equal(rows.get('registration')?.state, 'equal');
+  assert.equal(rows.get('dnssec')?.state, 'unavailable');
+  const unknown = make(NOW, false, 'unknown', 'unknown');
+  assert.equal(buildCliLookupReconciliation([unknown, make(next, false, 'unknown', 'unknown')], next)
+    .fields.find(field => field.id === 'registration')?.state, 'non_comparable');
+  assert.equal(buildCliLookupDiff(unknown, later, next, { domainMode: 'same' }).comparison.rows
+    .find(field => field.id === 'registration')?.state, 'unavailable');
+});
+
+test('registration publication changes and partial nameserver sets do not establish same-source drift', () => {
+  const next = '2026-08-02T00:00:00.000Z';
+  const last = '2026-08-03T00:00:00.000Z';
+  const first = scopedLookup('example.test', NOW, '192.0.2.1');
+  const fallback = scopedLookup('example.test', next, '192.0.2.1', { publisher: 'whois', nameserver: 'different.example' });
+  const agreement = scopedLookup('example.test', last, '192.0.2.1');
+  const changed = buildCliLookupTimeline([first, fallback], last).transitions[0]?.comparison.rows.find(row => row.id === 'nameservers');
+  assert.deepEqual([changed?.state, changed?.left, changed?.right], ['unavailable', 'registry.example', 'different.example']);
+  const field = buildCliLookupReconciliation([fallback, agreement, first], last).fields.find(row => row.id === 'nameservers');
+  assert.equal(field?.state, 'agreement');
+  assert.deepEqual(field?.values.map(value => value.comparable), [false, true, true]);
+  const limited = scopedLookup('example.test', last, '192.0.2.1', { nameserver: 'retained.example', nameserversTruncated: true });
+  assert.equal(buildCliLookupDiff(first, limited, last, { domainMode: 'same' }).comparison.rows
+    .find(row => row.id === 'nameservers')?.state, 'unavailable');
 });
 
 describe('CLI automation arguments', () => {

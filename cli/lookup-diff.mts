@@ -41,6 +41,8 @@ function stringList(value: unknown, maximum = 100): string[] {
   }))].slice(0, maximum);
 }
 
+const MAX_COMPARISON_NAMESERVERS = 20;
+
 function lifecycleValue(parsed: UnknownRecord, field: 'createdDate' | 'expiryDate'): string | null {
   const lifecycle = recordOrEmpty(parsed.lifecycle);
   return text(lifecycle[`${field}Iso`] ?? lifecycle[field] ?? parsed[`${field}Iso`] ?? parsed[field], 64);
@@ -85,6 +87,7 @@ export function projectLookupComparison(document: SavedLookupDocument) {
     || (!Object.keys(whoisParsed).length && availability.source === 'rdap') ? 'rdap' : 'whois';
   const preferredRegistry = registrySource === 'rdap' ? rdapParsed : whoisParsed;
   const attributedAvailability = availability.source === registrySource ? availability : {};
+  const publishedNameservers = preferredRegistry.nameservers ?? attributedAvailability.nameservers;
   const relationship = relationshipObservation(availability);
   const dns = recordOrEmpty(availability.dns);
   const dnsRecords = recordOrEmpty(dns.records);
@@ -110,7 +113,7 @@ export function projectLookupComparison(document: SavedLookupDocument) {
     webCollectionQuality: availability.webCollectionQuality,
     createdDate: lifecycleValue(preferredRegistry, 'createdDate'),
     expiryDate: lifecycleValue(preferredRegistry, 'expiryDate'),
-    nameservers: stringList(preferredRegistry.nameservers ?? attributedAvailability.nameservers, 20),
+    nameservers: stringList(publishedNameservers, MAX_COMPARISON_NAMESERVERS),
     hasMx: typeof availability.hasMx === 'boolean' ? availability.hasMx : null,
     hasNullMx: typeof availability.hasNullMx === 'boolean' ? availability.hasNullMx : null,
     hasSpf: typeof availability.hasSpf === 'boolean' ? availability.hasSpf : null,
@@ -149,7 +152,13 @@ export function projectLookupComparison(document: SavedLookupDocument) {
       profileUpdatedAt: null,
       limitation: '',
     },
-  }, registrySource);
+  }, {
+    registrySource,
+    nameserversTruncated: preferredRegistry.nameserversTruncated === true
+      || registrySource === 'whois' && preferredRegistry.fieldsTruncated === true
+      || Array.isArray(publishedNameservers) && publishedNameservers.length > MAX_COMPARISON_NAMESERVERS,
+    dnsDiagnostics: recordOrEmpty(dns.diagnostics),
+  });
   if (!comparison) throw new CliUsageError('Lookup documents could not be compared.');
   return {
     domain: document.registrableDomain,
