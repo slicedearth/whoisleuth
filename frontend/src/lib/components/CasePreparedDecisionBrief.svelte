@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PublisherValidity from '#lib/components/PublisherValidity.svelte';
   import { preparedDecisionBrief, type PreparedCaseReport } from '../../../../packages/cases/prepared-report-reading.mts';
   import EvidenceTimestamp from './EvidenceTimestamp.svelte';
   import CasePreparedReferences from './CasePreparedReferences.svelte';
@@ -22,7 +23,7 @@
         <EvidenceTimestamp value={selected.createdAt} label="assessment recorded" />
         {#if selected.updatedAt !== selected.createdAt}<EvidenceTimestamp value={selected.updatedAt} label="assessment updated" />{/if}
         {#if selected.rationale}<p class="prose">{selected.rationale}</p>{/if}
-        {#if selected.provenance}<p>Declared source: {selected.provenance.sourceName}{selected.provenance.publisher ? ` · ${selected.provenance.publisher}` : ''}</p>{/if}
+        {#if selected.provenance}<p>Declared source: {selected.provenance.sourceName}{selected.provenance.publisher ? ` · ${selected.provenance.publisher}` : ''}</p>{#if selected.provenance.publisherValidity}<p><PublisherValidity validity={selected.provenance.publisherValidity} /></p>{/if}{/if}
         <CasePreparedReferences {report} statement={{ kind: 'assertion', id: selected.id }} />
       </article>
     {/if}
@@ -44,7 +45,7 @@
   <section aria-label="Prepared next steps">
     <h4>Recorded next steps · not executed</h4>
     {#each brief.nextSteps as item}
-      <article><h5>{item.assertion.statement}</h5><EvidenceTimestamp value={item.assertion.createdAt} label="next step recorded" />{#if item.assertion.rationale}<p class="prose">{item.assertion.rationale}</p>{/if}{#if item.assertion.provenance}<p>Declared source: {item.assertion.provenance.sourceName}{item.assertion.provenance.publisher ? ` · ${item.assertion.provenance.publisher}` : ''}</p>{/if}<CasePreparedReferences {report} statement={{ kind: 'assertion', id: item.assertion.id }} /></article>
+      <article><h5>{item.assertion.statement}</h5><EvidenceTimestamp value={item.assertion.createdAt} label="next step recorded" />{#if item.assertion.rationale}<p class="prose">{item.assertion.rationale}</p>{/if}{#if item.assertion.provenance}<p>Declared source: {item.assertion.provenance.sourceName}{item.assertion.provenance.publisher ? ` · ${item.assertion.provenance.publisher}` : ''}</p>{#if item.assertion.provenance.publisherValidity}<p><PublisherValidity validity={item.assertion.provenance.publisherValidity} /></p>{/if}{/if}<CasePreparedReferences {report} statement={{ kind: 'assertion', id: item.assertion.id }} /></article>
     {:else}<p>No open next step was included in this prepared report.</p>{/each}
   </section>
   <section aria-label="Prepared report limitations"><h4>Scope and limitations</h4><p class="prose">{brief.limitations}</p></section>

@@ -277,7 +277,7 @@ describe('bounded STIX and MISP import preview', () => {
     assert.deepEqual(indicator?.labels, ['phishing', 'review']);
     assert.deepEqual(indicator?.markings, ['TLP:AMBER']);
     assert.equal(indicator?.observedAt, null);
-    assert.match(preview.limitations.join(' '), /valid_from.*not relabelled as an observation time/u);
+    assert.match(preview.limitations.join(' '), /valid_until are kept as the publisher's validity window, not as observation times/u);
     assert.equal(preview.items.find((item) => item.entityType === 'asn')?.entityValue, 'AS64496');
   });
 

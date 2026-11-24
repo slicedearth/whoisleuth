@@ -1,4 +1,5 @@
 <script module lang="ts">
+  import PublisherValidity from '#lib/components/PublisherValidity.svelte';
   import type { ExternalFindingsDocument } from '#lib/analysis/external-findings-import.ts';
   import type { ExternalIntelligencePreview } from '#lib/analysis/external-intelligence-import.ts';
 
@@ -46,6 +47,11 @@
     : (conversionReport?.exclusions ?? []).map((item) => ({ label: `Row ${item.row}`, reference: null, reason: item.reason })));
   const diagnosticPageCount = $derived(Math.max(1, Math.ceil(diagnostics.length / PAGE_SIZE)));
   const inspection = $derived(intelligence?.sourceInspection);
+  // Earlier imports stay as recorded; the analyst decides what a withdrawal means for them.
+  const withdrawnInTarget = $derived(intelligence && targetCaseId
+    ? (cases.find((record) => record.id === targetCaseId)?.assertions ?? []).filter((assertion) =>
+      assertion.provenance?.externalId && intelligence.withdrawnExternalIds.includes(assertion.provenance.externalId)).length
+    : 0);
 
   function select(index: number, included: boolean) {
     if (applying) return;
@@ -138,6 +144,7 @@
           <p class="metadata">{item.entityType} · {item.claimType}{item.confidence === null ? '' : ` · confidence ${item.confidence}`}</p>
           <p>{item.publisher ?? intelligence.publisher ?? 'Publisher not declared'}{item.markings.length ? ` · ${item.markings.join(', ')}` : ''}</p>
           <p class="metadata">{item.observedAt ? `Observed ${item.observedAt}` : 'Observation time not declared'}{item.createdAt ? ` · created ${item.createdAt}` : ''}{item.modifiedAt ? ` · modified ${item.modifiedAt}` : ''}</p>
+          {#if item.publisherValidity}<p class="metadata"><PublisherValidity validity={item.publisherValidity} /></p>{/if}
           <details>
             <summary>Retained fields for claim {index + 1}</summary>
             <!-- svelte-ignore a11y_no_noninteractive_tabindex -- the named scroll region provides keyboard access to every retained field -->
@@ -156,9 +163,10 @@
     </details>
   {/if}
   {#if cases.length || intelligence}
-    <label class="case-target">Merge into existing case<select bind:value={targetCaseId} disabled={applying || !total}><option value="">{findings?'Resolve by domain only when unambiguous':'Select a case'}</option>{#each cases as record}<option value={record.id}>{record.title || record.domain} · {record.domain} · Case …{caseNumber(record.id).slice(-8)}</option>{/each}</select></label>
+    <label class="case-target">Merge into existing case<select bind:value={targetCaseId} disabled={applying || (!total && !intelligence?.withdrawnExternalIds.length)}><option value="">{findings?'Resolve by domain only when unambiguous':'Select a case'}</option>{#each cases as record}<option value={record.id}>{record.title || record.domain} · {record.domain} · Case …{caseNumber(record.id).slice(-8)}</option>{/each}</select></label>
     {#if findings}<p class="note">A selected Case accepts only findings for its registration domain or hostnames. Import separate domain groups separately when selecting an incident.</p>{/if}
     {#if !cases.length}<p class="warning">Open a Case before importing intelligence. Claims never create one automatically.</p>{/if}
+    {#if withdrawnInTarget}<p class="warning" role="status">{withdrawnInTarget === 1 ? '1 assertion in this Case cites an indicator' : `${withdrawnInTarget} assertions in this Case cite indicators`} this file marks withdrawn. {withdrawnInTarget === 1 ? 'It is' : 'They are'} unchanged; review {withdrawnInTarget === 1 ? 'it' : 'them'} in the Case.</p>{/if}
   {/if}
   <div class="actions">
     <button class="primary" type="button" onclick={importSelection} disabled={applying || !selectedCount || (preview.kind === 'intelligence' && !targetCaseId)}>{applying ? (findings ? 'Importing…' : 'Merging…') : findings ? 'Import into cases' : 'Merge assertions into case'}</button>

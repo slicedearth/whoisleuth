@@ -142,6 +142,13 @@ export type CaseAssertionExternalProvenance = {
   confidence: number | null;
   labels: string[];
   markings: string[];
+  /** The publisher's stated validity window, retained from Case schema 24. */
+  publisherValidity?: CaseAssertionPublisherValidity;
+};
+
+export type CaseAssertionPublisherValidity = {
+  validFrom: string | null;
+  validUntil: string | null;
 };
 
 export const CASE_MANUAL_TRAIL_KINDS = ['pivot', 'review', 'handoff'] as const;

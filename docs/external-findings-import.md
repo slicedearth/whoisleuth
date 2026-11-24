@@ -304,10 +304,22 @@ Complex STIX patterns, unsupported object and attribute types, deleted MISP
 attributes, malformed entity values, and STIX objects outside version 2.1 are
 not reinterpreted. Unsupported values are not copied into the exclusions list.
 
+Only the latest revision of each STIX object, by `modified`, is used. Earlier
+revisions are listed as superseded, and two different revisions with the same
+latest time are refused together. A withdrawn (`revoked`) object is listed as
+an exclusion rather than imported, as is an Indicator whose `valid_until` has
+passed when the preview is built. A withdrawn observed-data record does not
+date an observable. If the selected Case already holds an assertion for an
+identifier the file marks withdrawn (or a deleted MISP attribute), the preview
+says so; the earlier assertion is not changed.
+
 For every merged assertion, WHOISleuth stores the normalised entity, source-file
 SHA-256 digest, format, source name, publisher when declared, external
 identifier, external timestamps, confidence when declared, labels, and
-markings. The source digest identifies the exact local file used for the
+markings. From Case schema 24, an Indicator's `valid_from` and `valid_until`
+are kept as the publisher's validity window. The Case shows when that window
+starts, ends or has ended; an ended window does not close, remove or re-score
+the assertion. The source digest identifies the exact local file used for the
 review; it is not a signature or proof that the publisher created the file.
 Repeated merges from the same normalised source claim are idempotent.
 

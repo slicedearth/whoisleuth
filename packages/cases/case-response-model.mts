@@ -73,6 +73,7 @@ import {
 } from './case-response-values.mts';
 import { isValidAsciiHostname } from '../contracts/domain-name.mts';
 import { readCaseRecheckContext } from './case-recheck-model.mts';
+import { readCaseAssertionPublisherValidity } from './case-assertion-publisher-validity.mts';
 import { readCaseResponseObject } from './case-response-object.mts';
 import { normalizeInfrastructureObservation } from '../investigation/infrastructure-observation.mts';
 
@@ -462,6 +463,9 @@ function normalizeAssertionProvenance(
     && item.confidence <= 100
     ? item.confidence
     : null;
+  // The qualification travels with the claim or the record is refused; it is
+  // never dropped to leave an unqualified external assertion.
+  const publisherValidity = readCaseAssertionPublisherValidity(item.publisherValidity, options.sourceVersion);
   return {
     origin: 'external_import',
     format: item.format as CaseAssertionExternalFormat,
@@ -477,6 +481,7 @@ function normalizeAssertionProvenance(
     confidence,
     labels: assertionProvenanceList(item.labels, MAX_ASSERTION_PROVENANCE_LABELS),
     markings: assertionProvenanceList(item.markings, MAX_ASSERTION_PROVENANCE_MARKINGS),
+    ...(publisherValidity ? { publisherValidity } : {}),
   };
 }
 

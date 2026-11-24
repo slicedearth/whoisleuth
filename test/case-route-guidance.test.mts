@@ -13,6 +13,7 @@ import {
 import {
   ANALYST_CONTEXT_CASE_SCHEMA_VERSION,
   CASE_RESPONSE_PACKET_SCHEMA,
+  CASE_SCHEMA_VERSION,
   ROUTE_GUIDANCE_CASE_SCHEMA_VERSION,
 } from '../packages/contracts/case-portability.mts';
 
@@ -86,7 +87,7 @@ describe('recorded route guidance', () => {
     const fixture = JSON.parse(readFileSync(new URL('./fixtures/case-lifecycle/case-export-v23-route-guidance.json', import.meta.url), 'utf8'));
     const fromFixture = mergeCases([], fixture).cases;
     assert.ok(fromFixture[0]?.actions.some((action) => action.routeGuidance));
-    assert.deepEqual(buildCaseExport(fromFixture, fixture.exportedAt), fixture);
+    assert.deepEqual(buildCaseExport(fromFixture, fixture.exportedAt), { ...fixture, version: CASE_SCHEMA_VERSION });
   });
 
   test('survives unrelated edits but not a change to the recipient', () => {

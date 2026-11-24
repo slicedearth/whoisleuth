@@ -175,7 +175,8 @@ export const COLLECTION_RECEIPT_CASE_SCHEMA_VERSION = 20;
 export const SIGHTING_CONTEXT_CASE_SCHEMA_VERSION = 21;
 export const ANALYST_CONTEXT_CASE_SCHEMA_VERSION = 22;
 export const ROUTE_GUIDANCE_CASE_SCHEMA_VERSION = 23;
-export const CASE_SCHEMA_VERSION = ROUTE_GUIDANCE_CASE_SCHEMA_VERSION;
+export const PUBLISHER_VALIDITY_CASE_SCHEMA_VERSION = 24;
+export const CASE_SCHEMA_VERSION = PUBLISHER_VALIDITY_CASE_SCHEMA_VERSION;
 export const CASE_BROWSER_SUPPORTED_VERSIONS = Object.freeze([
   PUBLIC_CASE_SCHEMA_VERSION,
   PUBLISHED_V2_CASE_SCHEMA_VERSION,
@@ -188,6 +189,7 @@ export const CASE_BROWSER_SUPPORTED_VERSIONS = Object.freeze([
   COLLECTION_RECEIPT_CASE_SCHEMA_VERSION,
   SIGHTING_CONTEXT_CASE_SCHEMA_VERSION,
   ANALYST_CONTEXT_CASE_SCHEMA_VERSION,
+  ROUTE_GUIDANCE_CASE_SCHEMA_VERSION,
   CASE_SCHEMA_VERSION,
 ] as const);
 export const CASE_IMPORT_VERSIONS = CASE_BROWSER_SUPPORTED_VERSIONS;
@@ -199,7 +201,8 @@ export const PUBLISHED_V2_2_CASE_REPORT_SCHEMA_VERSION = 10;
 export const PUBLISHED_V2_3_CASE_REPORT_SCHEMA_VERSION = 11;
 export const EVIDENCE_FOLLOW_UP_CASE_REPORT_SCHEMA_VERSION = 13;
 export const OBJECT_RESPONSE_CASE_REPORT_SCHEMA_VERSION = 14;
-export const CASE_REPORT_SCHEMA_VERSION = 15;
+export const DELIVERY_CORRECTION_CASE_REPORT_SCHEMA_VERSION = 15;
+export const CASE_REPORT_SCHEMA_VERSION = 16;
 export const CASE_REPORT_OUTPUT_VERSIONS = Object.freeze([
   PUBLISHED_V2_CASE_REPORT_SCHEMA_VERSION,
   PUBLISHED_V2_2_CASE_REPORT_SCHEMA_VERSION,
@@ -207,6 +210,7 @@ export const CASE_REPORT_OUTPUT_VERSIONS = Object.freeze([
   LATEST_PUBLIC_CASE_REPORT_SCHEMA_VERSION,
   EVIDENCE_FOLLOW_UP_CASE_REPORT_SCHEMA_VERSION,
   OBJECT_RESPONSE_CASE_REPORT_SCHEMA_VERSION,
+  DELIVERY_CORRECTION_CASE_REPORT_SCHEMA_VERSION,
   CASE_REPORT_SCHEMA_VERSION,
 ] as const);
 
@@ -276,7 +280,8 @@ export const CLI_CASE_PACK_CASE_REPORT_EPOCHS = Object.freeze([
   Object.freeze({ caseVersions: Object.freeze([INCIDENT_CASE_SCHEMA_VERSION] as const), reportVersions: Object.freeze([LATEST_PUBLIC_CASE_REPORT_SCHEMA_VERSION] as const) }),
   Object.freeze({ caseVersions: Object.freeze([EVIDENCE_FOLLOW_UP_CASE_SCHEMA_VERSION] as const), reportVersions: Object.freeze([EVIDENCE_FOLLOW_UP_CASE_REPORT_SCHEMA_VERSION] as const) }),
   Object.freeze({ caseVersions: Object.freeze([OBJECT_RESPONSE_CASE_SCHEMA_VERSION] as const), reportVersions: Object.freeze([OBJECT_RESPONSE_CASE_REPORT_SCHEMA_VERSION] as const) }),
-  Object.freeze({ caseVersions: Object.freeze([DELIVERY_CORRECTION_CASE_SCHEMA_VERSION, COLLECTION_RECEIPT_CASE_SCHEMA_VERSION, SIGHTING_CONTEXT_CASE_SCHEMA_VERSION, ANALYST_CONTEXT_CASE_SCHEMA_VERSION, ROUTE_GUIDANCE_CASE_SCHEMA_VERSION] as const), reportVersions: Object.freeze([CASE_REPORT_SCHEMA_VERSION] as const) }),
+  Object.freeze({ caseVersions: Object.freeze([DELIVERY_CORRECTION_CASE_SCHEMA_VERSION, COLLECTION_RECEIPT_CASE_SCHEMA_VERSION, SIGHTING_CONTEXT_CASE_SCHEMA_VERSION, ANALYST_CONTEXT_CASE_SCHEMA_VERSION, ROUTE_GUIDANCE_CASE_SCHEMA_VERSION] as const), reportVersions: Object.freeze([DELIVERY_CORRECTION_CASE_REPORT_SCHEMA_VERSION] as const) }),
+  Object.freeze({ caseVersions: Object.freeze([PUBLISHER_VALIDITY_CASE_SCHEMA_VERSION] as const), reportVersions: Object.freeze([CASE_REPORT_SCHEMA_VERSION] as const) }),
 ] as const);
 
 export function caseReportVersionMatchesCase(caseVersion: number, reportVersion: unknown): boolean {
@@ -505,24 +510,66 @@ export function serialiseWorkspaceArchiveSection(value: unknown): string {
 
 const CASE_LIFECYCLE_FIXTURES = Object.freeze([
   Object.freeze({
+    id: 'case-export-v24-publisher-validity', path: 'test/fixtures/case-lifecycle/case-export-v24-publisher-validity.json', bytes: 4806,
+    sha256: '7587c6b62e5003990a5537db800729c06353e3a65d05e5446960f2fc94781710', contentDigestSha256: null,
+    schema: CASE_EXPORT_LIFECYCLE_SCHEMA, version: PUBLISHER_VALIDITY_CASE_SCHEMA_VERSION,
+    role: 'current' as const, expectation: 'accepted_exact' as const, expectedOutputFixtureId: null,
+    shapeId: 'case.export.v24', scope: 'repository' as const,
+  }),
+  Object.freeze({
+    id: 'browser-case-v24', path: 'test/fixtures/case-lifecycle/browser-case-v24.json', bytes: 3312,
+    sha256: 'f014fd5ea8a80211fdd8d96e07e07a3407a41bf9893dbf27470924ae5f6b023d', contentDigestSha256: null,
+    schema: CASE_BROWSER_STORE_LIFECYCLE_SCHEMA, version: PUBLISHER_VALIDITY_CASE_SCHEMA_VERSION,
+    role: 'current' as const, expectation: 'accepted_exact' as const, expectedOutputFixtureId: null,
+    shapeId: 'case.browser-store.v24', scope: 'repository' as const,
+  }),
+  Object.freeze({
+    id: 'case-export-v24', path: 'test/fixtures/case-lifecycle/case-export-v24.json', bytes: 3356,
+    sha256: '46eafc1837878fe83b10677cb6eda7416a6f475cf8faa606cecb916e42940bae', contentDigestSha256: null,
+    schema: CASE_EXPORT_LIFECYCLE_SCHEMA, version: PUBLISHER_VALIDITY_CASE_SCHEMA_VERSION,
+    role: 'current' as const, expectation: 'accepted_exact' as const, expectedOutputFixtureId: null,
+    shapeId: 'case.export.v24', scope: 'repository' as const,
+  }),
+  Object.freeze({
+    id: 'case-report-v16', path: 'test/fixtures/case-lifecycle/case-report-v16.json', bytes: 4894,
+    sha256: 'fd4aa26567ea1249f1b4b0c9403b27da55b78d9d1a3bc9d5bb2fb12fcf0d386c', contentDigestSha256: null,
+    schema: CASE_REPORT_SCHEMA, version: CASE_REPORT_SCHEMA_VERSION,
+    role: 'current' as const, expectation: 'accepted_exact' as const, expectedOutputFixtureId: null,
+    shapeId: 'case.report.v16', scope: 'repository' as const,
+  }),
+  Object.freeze({
+    id: 'cli-case-pack-v2-case-v24-current', path: 'test/fixtures/case-lifecycle/cli-case-pack-v2-case-v24-current.json', bytes: 9875,
+    sha256: 'a7893f76c9423846f9027da8b7453e0f5fdace41c7fb1a9c4c020b4ececb150b',
+    contentDigestSha256: 'sha256:d721949cd954bb569da19675df30215750fc469d666f67a2af561ce30b7460d2', schema: CLI_CASE_PACK_SCHEMA, version: CLI_CASE_PACK_VERSION,
+    role: 'current' as const, expectation: 'accepted_exact' as const, expectedOutputFixtureId: null,
+    shapeId: 'case.cli-pack.current', scope: 'repository' as const,
+  }),
+  Object.freeze({
+    id: 'workspace-archive-v10-case-v24-empty-current', path: 'test/fixtures/case-lifecycle/workspace-archive-v10-case-v24-empty-current.json', bytes: 7616,
+    sha256: 'f67d2b71d963ab89e5fdf8a058a4016ef8f4576680bc6fdd85e552da6ec64520', contentDigestSha256: null,
+    schema: WORKSPACE_ARCHIVE_SCHEMA, version: WORKSPACE_ARCHIVE_VERSION,
+    role: 'current' as const, expectation: 'accepted_exact' as const, expectedOutputFixtureId: null,
+    shapeId: 'case.workspace-archive.v10', scope: 'repository' as const,
+  }),
+  Object.freeze({
     id: 'case-export-v23-route-guidance', path: 'test/fixtures/case-lifecycle/case-export-v23-route-guidance.json', bytes: 3620,
     sha256: '63d6211e90ce98481fb2041fe31328b5a242e3b389bf9e8d99dd9adb3999712c', contentDigestSha256: null,
     schema: CASE_EXPORT_LIFECYCLE_SCHEMA, version: ROUTE_GUIDANCE_CASE_SCHEMA_VERSION,
-    role: 'current' as const, expectation: 'accepted_exact' as const, expectedOutputFixtureId: null,
+    role: 'historical' as const, expectation: 'accepted_exact' as const, expectedOutputFixtureId: null,
     shapeId: 'case.export.v23', scope: 'repository' as const,
   }),
   Object.freeze({
     id: 'browser-case-v23', path: 'test/fixtures/case-lifecycle/browser-case-v23.json', bytes: 3312,
     sha256: '3a292e30ab04a5683cab4ce5c0ff52f7fb875b883bdd1fd133e118ce345b3f3e', contentDigestSha256: null,
     schema: CASE_BROWSER_STORE_LIFECYCLE_SCHEMA, version: ROUTE_GUIDANCE_CASE_SCHEMA_VERSION,
-    role: 'current' as const, expectation: 'accepted_exact' as const, expectedOutputFixtureId: null,
+    role: 'historical' as const, expectation: 'normalises_to_current_output' as const, expectedOutputFixtureId: `browser-case-v${CASE_SCHEMA_VERSION}`,
     shapeId: 'case.browser-store.v23', scope: 'repository' as const,
   }),
   Object.freeze({
     id: 'case-export-v23', path: 'test/fixtures/case-lifecycle/case-export-v23.json', bytes: 3356,
     sha256: '8142d84c525ae50e14688433329db875118c821098b43f4fbbd558e639ce9d34', contentDigestSha256: null,
     schema: CASE_EXPORT_LIFECYCLE_SCHEMA, version: ROUTE_GUIDANCE_CASE_SCHEMA_VERSION,
-    role: 'current' as const, expectation: 'accepted_exact' as const, expectedOutputFixtureId: null,
+    role: 'historical' as const, expectation: 'normalises_to_current_output' as const, expectedOutputFixtureId: `case-export-v${CASE_SCHEMA_VERSION}`,
     shapeId: 'case.export.v23', scope: 'repository' as const,
   }),
   Object.freeze({
@@ -687,8 +734,8 @@ const CASE_LIFECYCLE_FIXTURES = Object.freeze([
     sha256: '8e6fe5c4c8cd96aa5a89f39e6290137157db40fe07c84525f26e0a6105e4d162',
     contentDigestSha256: null,
     schema: CASE_REPORT_SCHEMA,
-    version: CASE_REPORT_SCHEMA_VERSION,
-    role: 'current' as const,
+    version: DELIVERY_CORRECTION_CASE_REPORT_SCHEMA_VERSION,
+    role: 'historical' as const,
     expectation: 'accepted_exact' as const,
     expectedOutputFixtureId: null,
     shapeId: 'case.report.v15',

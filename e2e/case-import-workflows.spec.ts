@@ -670,8 +670,18 @@ test('STIX claims require an existing selected case and remain separate from col
         pattern_type: 'stix',
         pattern: "[domain-name:value = 'reported.invalid']",
         valid_from: '2026-07-28T01:00:00.000Z',
+        valid_until: '2099-01-01T00:00:00.000Z',
         labels: ['analyst-review'],
         confidence: 60,
+      },
+      {
+        type: 'indicator',
+        spec_version: '2.1',
+        id: 'indicator--00000000-0000-4000-8000-000000000106',
+        pattern_type: 'stix',
+        pattern: "[domain-name:value = 'withdrawn.invalid']",
+        valid_from: '2026-07-28T01:00:00.000Z',
+        revoked: true,
       },
       {
         type: 'relationship', spec_version: '2.1',
@@ -690,6 +700,10 @@ test('STIX claims require an existing selected case and remain separate from col
 
   await expect(externalImport.getByRole('heading', { name: /bundle--/ })).toBeVisible();
   await expect(externalImport).toContainText('1 accepted');
+  // The withdrawn indicator is an exclusion, and the accepted one keeps its validity window.
+  await expect(externalImport).toContainText('1 excluded');
+  await expect(externalImport.locator('.records')).not.toContainText('withdrawn.invalid');
+  await expect(externalImport.locator('.publisher-validity')).toHaveCount(1);
   const structure = externalImport.getByLabel('Interchange source structure', { exact: true });
   await structure.getByText('Source objects, relationships and transformations', { exact: true }).click();
   await expect(structure).toContainText('Relationships — preview only, not imported');
@@ -719,6 +733,7 @@ test('STIX claims require an existing selected case and remain separate from col
   await expect(response).toContainText('external import · open');
   await expect(response).toContainText('External review source');
   await expect(response).toContainText('File SHA-256');
+  await expect(response.locator('.publisher-validity time')).toHaveAttribute('datetime', '2099-01-01T00:00:00.000Z');
   await expect(response).toContainText('WHOISleuth did not collect or independently verify this claim');
 });
 

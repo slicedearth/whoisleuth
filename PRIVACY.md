@@ -387,11 +387,12 @@ expiry and withdrawal records. Previewing or revising them makes no requests;
 only deliberate downloads create output files. STIX and MISP exports are not
 submitted or applied automatically. Content digests do not authenticate authors.
 
-Current Case schema 23 is written for new saves. Exact public v1 Case schema 12
-and earlier v2 schemas 13–22 remain readable and migrate directly; migrated
+Current Case schema 24 is written for new saves. It can also keep the validity
+window a STIX publisher stated for an imported Indicator. Exact public v1 Case
+schema 12 and earlier v2 schemas 13–23 remain readable and migrate directly; migrated
 fields can remain null, unknown or blank because WHOISleuth does not reconstruct
 them from weaker evidence.
-Case report v15 JSON and Markdown do not add the snapshot hostname.
+Case report v16 JSON and Markdown do not add the snapshot hostname.
 Optional per-sighting encounter/capture context records a fixed channel and
 device class, a declared two-letter country code, whether a reviewed path was
 supplied, and an optional local capture-file reference. These are declarations,
