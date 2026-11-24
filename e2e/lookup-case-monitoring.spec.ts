@@ -17,6 +17,8 @@ import { caseRecord, snapshot } from './case-test-fixtures';
 const LOOKUP_TARGET = 'login.response-loop.invalid';
 const CASE_DOMAIN = 'response-loop.invalid';
 const WATCHLIST_NAME = `Monitor · ${LOOKUP_TARGET}`;
+const FIRST_OBSERVATION = '2026-07-14T00:00:00.000Z';
+const SECOND_OBSERVATION = '2026-07-15T00:00:00.000Z';
 
 function responseLoopFixture(sequence: number) {
   const base = sectionedLookupFixture(CASE_DOMAIN);
@@ -24,6 +26,7 @@ function responseLoopFixture(sequence: number) {
   return {
     ...base,
     ...identity,
+    observedAt: sequence === 1 ? FIRST_OBSERVATION : SECOND_OBSERVATION,
     availability: {
       ...base.availability,
       domain: CASE_DOMAIN,
@@ -293,6 +296,7 @@ test('partial Lookup evidence can be classified, monitored, rechecked, and revie
     }),
   ]);
   expect(firstWatchlist.records[0]?.value?.history).toHaveLength(1);
+  expect(firstWatchlist.records[0]?.value?.history?.[0]?.checkedAt).toBe(FIRST_OBSERVATION);
   await expectNoHorizontalOverflow(page);
 
   await caseCard.getByRole('button', { name: 'Recheck and refresh Case' }).click();
@@ -330,9 +334,25 @@ test('partial Lookup evidence can be classified, monitored, rechecked, and revie
   });
   expect(changedWatchlist.records[0]?.value?.results?.[0]?.pageTitle).toBe('Fixture account review');
   expect(changedWatchlist.records[0]?.value?.history).toHaveLength(2);
+  expect(changedWatchlist.records[0]?.value?.history?.at(-1)?.checkedAt).toBe(SECOND_OBSERVATION);
   expect(changedWatchlist.records[0]?.value?.history?.at(-1)?.changes).toEqual(
     expect.arrayContaining([expect.objectContaining({ domain: LOOKUP_TARGET, field: 'pageTitle' })]),
   );
+
+  const olderTab = await page.context().newPage();
+  try {
+    await olderTab.route('**/api/lookup?*', route => route.fulfill({ json: responseLoopFixture(1) }));
+    await olderTab.goto('/lookup');
+    await runDeepLookup(olderTab);
+    const olderCaseCard = olderTab.locator('.case-card');
+    await olderCaseCard.getByRole('button', { name: 'Save current observation' }).click();
+    await expect(olderCaseCard).toContainText('already contains a newer check');
+    const preserved = await readBrowserLocalCollection(olderTab, 'watchlists', { minimumRecords: 1 });
+    expect(preserved.manifest.revision).toBe(changedWatchlist.manifest.revision);
+    expect(preserved.records[0]?.value).toEqual(changedWatchlist.records[0]?.value);
+  } finally {
+    await olderTab.close();
+  }
 
   await expectNoHorizontalOverflow(page);
   await refreshedCaseCard.getByRole('link', { name: WATCHLIST_NAME }).click();

@@ -11,6 +11,7 @@ type Context = Readonly<{
   revision: number;
   evidence: unknown;
   depth: 'fast' | 'deep';
+  observedAt: string | null;
 }>;
 type Options = Readonly<{
   context: () => Context;
@@ -117,11 +118,15 @@ export class LookupWatchlistWorkspace {
       });
       return;
     }
+    if (!context.observedAt) {
+      this.#update({ status: 'The Lookup has no recorded observation time. Run a new Lookup before updating the watchlist.' });
+      return;
+    }
     const write = ++this.#write;
     this.#read++;
     this.#update({ busy: true });
     try {
-      const saved = await this.#options.save(name, record, context.depth);
+      const saved = await this.#options.save(name, record, context.depth, context.observedAt);
       if (write !== this.#write || !this.#current(context)) return;
       this.#update({
         name: saved.name,

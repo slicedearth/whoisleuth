@@ -1019,9 +1019,9 @@ Different exports have different sensitivity:
 - Case, workspace, Case-pack, graph, campaign and response files can identify
   investigated targets or contain analyst-authored material; and
 - selected Case follow-up calendars identify only the stable Case reference by
-  default. Investigated domains, recipients, Case types and event details are
-  separate opt-ins, and a calendar or synchronisation provider can retain any
-  field the analyst chooses to include; and
+  default. Investigated domains or observed hostnames, recipients, Case types
+  and event details are separate opt-ins. A calendar or synchronisation
+  provider can retain any field the analyst chooses to include; and
 - defensive exports contain reviewed selected domains and rollback metadata but
   are never uploaded or applied automatically.
 

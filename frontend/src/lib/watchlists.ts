@@ -20,6 +20,7 @@ import {
   type HostedWatchlistRestorePreview,
 } from './analysis/watchlist-store.ts';
 import { normalizeDomain } from '../../../packages/evidence/domain-name.mts';
+import { normalizeExplicitIsoTimestamp } from '../../../packages/evidence/observation.mts';
 import { applyCandidateWatchHandoff, planCandidateWatchHandoff, setWatchDomainContext, setWatchDomainContexts, type CandidateWatchInput, type CandidateWatchPlan, type WatchDomainContextEdit } from '../../../packages/workspace/candidate-watch-handoff.mts';
 import type { WatchDomainContext } from '../../../packages/workspace/brand-candidate-workflow.mts';
 import type {
@@ -134,11 +135,14 @@ export async function saveSingleDomainWatchlist(
   name: string,
   result: WatchlistComparableRecord,
   mode: 'fast' | 'deep',
+  observedAt?: string,
 ): Promise<{ changes: WatchlistChange[]; created: boolean; name: string }> {
   const normalizedName = normalizeWatchlistName(name);
   if (!normalizedName) throw new Error('Watchlist names must be 1–100 characters and use a safe name.');
   const domain = normalizeDomain(result.domain);
   if (!domain) throw new Error('The Lookup target is not a valid watchlist domain.');
+  const checkedAt = observedAt === undefined ? undefined : normalizeExplicitIsoTimestamp(observedAt);
+  if (checkedAt === null) throw new Error('The Lookup observation time is unavailable.');
   return updateBrowserLocalData('watchlists', (current) => {
     const all = { ...current } as Watchlists;
     const target = resolveWatchlistMutationTarget(all, normalizedName);
@@ -147,7 +151,11 @@ export async function saveSingleDomainWatchlist(
     if (previous && (previous.results.length !== 1 || previous.results[0]?.domain !== domain)) {
       throw new Error('That name belongs to a different or multi-domain watchlist. Choose another name so unrelated domains are not presented as rechecked.');
     }
-    const { entry, changes } = appendWatchlistScan(previous, [{ ...result, domain }], { mode });
+    // Compare within the write so a newer check saved by another tab wins.
+    if (checkedAt && previous?.history.some(event => event.checkedAt && event.checkedAt > checkedAt)) {
+      throw new Error('This watchlist already contains a newer check. Run a new Lookup or save this observation to a separate watchlist.');
+    }
+    const { entry, changes } = appendWatchlistScan(previous, [{ ...result, domain }], { mode, checkedAt });
     Object.defineProperty(all, effectiveName, {
       value: entry,
       writable: true,

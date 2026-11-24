@@ -114,6 +114,7 @@
       revision: lookupRequestController.revision,
       evidence: caseEvidence,
       depth: lookupEvidenceDepth,
+      observedAt: lookupObservedAt,
     }),
     load: loadWatchlists,
     save: saveSingleDomainWatchlist,

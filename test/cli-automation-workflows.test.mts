@@ -749,7 +749,7 @@ describe('direct reports and saved Lookup diff', () => {
         ...lookupResult(domain), availability: { ...lookupResult(domain).availability,
           activityStatus: 'active', pageTitle: 'Example account', http: { status: state.http },
           ...(quality ? { webCollectionQuality: quality } : {}),
-          credentialSurfaceProfile: { inputs: { categories: { password: state.password ? 1 : 0 } } },
+          hasPasswordField: state.password,
         },
       }, `2026-07-0${index + 1}T00:00:00.000Z`, 'deep');
       const saved = parseSavedLookupDocument(JSON.stringify(document));

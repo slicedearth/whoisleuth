@@ -803,8 +803,10 @@ Evidence gaps uses each source's own date and pages through every record.
 The calendar shows every matching follow-up across all Cases, with completed
 actions and earlier reviews under its history filter. Event times use your
 browser's time zone. Select events to export them (up to 32 MiB); conflicting or
-unknown expiry dates need review before they can be scheduled. Event identifiers
-are stable, so replace an older calendar import instead of adding a duplicate.
+unknown expiry dates need review before they can be scheduled. Certificate and
+security.txt reminders follow the hostname actually observed, rather than the
+Case's domain. Historical pins without a hostname are not labelled as evidence
+for the apex. Replace an older calendar import rather than adding another copy.
 
 Guides list matching Cases in their Case selector; a Case for a different target
 does not supply the current guide's handoff assessment.
@@ -1029,9 +1031,15 @@ Later comparison is explicit. It preserves collection-condition changes,
 unavailable components and incompatible model versions instead of treating
 omission as removal.
 
+Saving a Lookup to a watchlist uses the observation time, not the save time.
+An older observation cannot replace a newer check. Selected-page Lookups can
+contribute registration and DNS facts, but not page-specific evidence to the
+homepage comparison.
+
 The Monitor follow-up calendar exports only selected dated records. It names
-the stable case reference by default; investigated domains, recipients, case
-types and event details require separate disclosure choices.
+the stable case reference by default; investigated domains or observed
+hostnames, recipients, case types and event details require separate disclosure
+choices.
 
 ### Defensive and assurance outputs
 

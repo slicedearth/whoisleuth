@@ -85,6 +85,11 @@ function lookupComparisonInput(document: SavedLookupDocument): UnknownRecord {
   const dns = recordOrEmpty(availability.dns);
   const dnsRecords = recordOrEmpty(dns.records);
   const comparisonEvidence = buildBulkComparisonEvidence(availability);
+  const credentialInputs = recordOrEmpty(recordOrEmpty(availability.credentialSurfaceProfile).inputs);
+  const passwordCount = recordOrEmpty(credentialInputs.categories).password;
+  const hasPasswordField = typeof availability.hasPasswordField === 'boolean' ? availability.hasPasswordField
+    : typeof passwordCount === 'number' && Number.isSafeInteger(passwordCount) && passwordCount >= 0
+      ? passwordCount > 0 : null;
   return {
     domain: document.registrableDomain,
     status: 'complete',
@@ -116,9 +121,7 @@ function lookupComparisonInput(document: SavedLookupDocument): UnknownRecord {
     idnReferenceMatch: false,
     pageBaselineMatch: false,
     hasActiveBrandProfile: false,
-    hasPasswordField: recordOrEmpty(recordOrEmpty(availability.credentialSurfaceProfile).inputs).categories
-      ? Number(recordOrEmpty(recordOrEmpty(recordOrEmpty(availability.credentialSurfaceProfile).inputs).categories).password) > 0
-      : false,
+    hasPasswordField,
     hasExternalFormAction: null,
     phishingLanguageMatch: null,
     riskModelVersion: null,

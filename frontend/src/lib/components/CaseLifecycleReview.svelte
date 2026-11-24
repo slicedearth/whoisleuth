@@ -134,7 +134,7 @@
       <summary>Calendar privacy settings</summary>
       <fieldset>
         <legend>Optional exported context</legend>
-        <label><input type="checkbox" bind:checked={includeDomain}> Include investigated domain</label>
+        <label><input type="checkbox" bind:checked={includeDomain}> Include investigated domain or observed hostname</label>
         <label><input type="checkbox" bind:checked={includeRecipient}> Include recipient or internal owner</label>
         <label><input type="checkbox" bind:checked={includeContext}> Include Case types and event details</label>
       </fieldset>

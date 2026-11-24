@@ -205,7 +205,7 @@ async function runUnifiedLookup(classified: ClassifiedQuery, options: LookupOpti
     && websiteProbeEnabled
     && !fast
     && !compact
-    ? measure('security_txt', () => collectDisclosureContacts(classified.inputHostname))
+    ? measure('security_txt', () => collectDisclosureContacts(classified.inputHostname, options.signal ? { signal: options.signal } : undefined))
     : null;
   const urlscanIntelligencePromise: Promise<ThreatIntelligenceResult | null> | null = externalIntelligence
     && classified.type === 'domain'

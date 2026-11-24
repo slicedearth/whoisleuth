@@ -8,6 +8,7 @@ import {
 } from '../frontend/src/lib/analysis/lookup-watchlist-handoff.ts';
 import { MAX_WATCHLIST_NAME_LENGTH } from '../frontend/src/lib/analysis/watchlist-store.ts';
 import { appendWatchlistScan } from '../frontend/src/lib/analysis/watchlist-history.ts';
+import { capturedWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 
 describe('Lookup watchlist handoff', () => {
   test('builds one bounded comparable record for the supplied observation target', () => {
@@ -42,6 +43,25 @@ describe('Lookup watchlist handoff', () => {
       inputHostname: 'example.test',
       availability: 'registered',
     }, 'fast'), null);
+  });
+
+  test('keeps a selected page out of homepage comparisons without losing registration evidence', () => {
+    const domain = 'scope.example';
+    const webCollectionQuality = capturedWebCollectionQuality('complete', 'complete');
+    const homepage = buildLookupWatchlistRecord(domain, {
+      registrar: 'Earlier registrar', webCollectionQuality, pageTitle: 'Homepage', hasPasswordField: false,
+    }, 'deep');
+    const selected = buildLookupWatchlistRecord(domain, {
+      webObservationMode: 'selected_url', registrar: 'Later registrar', webCollectionQuality,
+      pageTitle: 'Sign in', hasPasswordField: true, riskModelVersion: 7, riskScore: 81,
+    }, 'deep');
+    const first = appendWatchlistScan(null, [homepage], { mode: 'deep', checkedAt: '2026-09-03T00:00:00Z' });
+    const { entry, changes } = appendWatchlistScan(first.entry, [selected], { mode: 'deep', checkedAt: '2026-09-04T00:00:00Z' });
+    assert.deepEqual(changes.map(change => change.field), ['registrarName']);
+    assert.equal(entry.results[0]?.pageTitle, null);
+    assert.equal(entry.results[0]?.riskScore, null);
+    assert.equal(entry.baseline[0]?.pageTitle, 'Homepage');
+    assert.equal(entry.baseline[0]?.hasPasswordField, false);
   });
 
   test('creates stable names within the watchlist bound', () => {

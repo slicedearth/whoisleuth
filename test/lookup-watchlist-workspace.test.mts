@@ -12,12 +12,14 @@ function deferred<T>() {
   });
   return { promise, resolve };
 }
-function harness(overrides: Partial<Pick<Options, 'load' | 'save'>> = {}) {
+const OBSERVED_AT = '2026-09-20T00:01:00.000Z';
+function harness(overrides: Partial<Pick<Options, 'load' | 'save'>> = {}, observedAt: string | null = OBSERVED_AT) {
   let context = {
     target: 'portal.example.test',
     revision: 1,
     evidence: { availability: 'registered' },
     depth: 'deep' as const,
+    observedAt,
   };
   let publications = 0;
   const writes: unknown[] = [];
@@ -104,6 +106,7 @@ test('save admission uses the selected target and captured depth, and rejects du
         availability: 'registered',
       },
       'deep',
+      OBSERVED_AT,
     ],
   ]);
   assert.equal(h.workspace.state.busy, true);
@@ -114,6 +117,14 @@ test('save admission uses the selected target and captured depth, and rejects du
     h.workspace.state.status,
     'Created the watchlist “Reviewed target” with this deep observation.',
   );
+});
+
+test('a Lookup without a recorded observation time cannot create a dated watchlist check', async () => {
+  const h = harness({}, null);
+  h.workspace.setName('Reviewed target');
+  await h.workspace.save();
+  assert.deepEqual(h.writes, []);
+  assert.match(h.workspace.state.status, /no recorded observation time/u);
 });
 
 test('a committed write remains reported as saved when refreshing its list fails', async () => {

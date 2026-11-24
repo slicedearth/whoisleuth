@@ -1,6 +1,7 @@
 import { registryAccessProfileLabel } from './registry-access.mts';
 import { isSupportedRegistryInsightsVersion } from '../packages/contracts/registry-insights.mts';
 import { dnsAddressFamilyEvidence } from '../packages/evidence/dns-query-outcome.mts';
+import { retainedPageFieldEligibility } from '../packages/evidence/evidence-eligibility.mts';
 import {
   buildPortableGeneratorMetadata,
   portableGeneratorAttribution,
@@ -74,6 +75,11 @@ function yesNoUnknown(value: unknown): string {
   if (value === true) return 'Yes';
   if (value === false) return 'No';
   return 'Unknown';
+}
+
+function pageBoolean(availability: UnknownRecord, field: 'hasPasswordField' | 'hasExternalPasswordForm'): string {
+  const value = availability[field];
+  return yesNoUnknown(value === false && !retainedPageFieldEligibility(field, availability).eligible ? null : value);
 }
 
 function riskReport(value: unknown) {
@@ -309,8 +315,8 @@ function buildLookupEvidenceReport(
         reportField('Content type', httpResponse.contentType),
         reportField('Redirects', http.redirectCount),
         reportField('Page title', availability.pageTitle),
-        reportField('Password field observed', yesNoUnknown(availability.hasPasswordField)),
-        reportField('Password form declares external destination', yesNoUnknown(availability.hasExternalPasswordForm)),
+        reportField('Password field observed', pageBoolean(availability, 'hasPasswordField')),
+        reportField('Password form declares external destination', pageBoolean(availability, 'hasExternalPasswordForm')),
         reportField('Authoritative nameserver evidence', listText(availability.nameservers)),
         reportField('Observed edge, CDN, reverse proxy or WAF', reportTechnologyNames(technologyFindings, 'observed_edge')),
         reportField('Application-platform indicators', reportTechnologyNames(technologyFindings, 'application_platform')),

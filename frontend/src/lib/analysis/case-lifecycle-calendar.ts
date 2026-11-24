@@ -12,7 +12,7 @@ import {
 } from '../../../../packages/contracts/case-portability.mts';
 
 export const CASE_LIFECYCLE_CALENDAR_SCHEMA = 'whoisleuth.case-review-calendar';
-export const MAX_CASE_LIFECYCLE_EVENTS = MAX_CASES * (MAX_CASE_ACTIONS * 2 + MAX_CASE_OBSERVED_EFFECT_REVIEWS + 3);
+export const MAX_CASE_LIFECYCLE_EVENTS = MAX_CASES * (MAX_CASE_ACTIONS * 2 + MAX_CASE_OBSERVED_EFFECT_REVIEWS + 1 + MAX_CASE_EVIDENCE_PINS);
 // Calendar fields repeat bounded Case context within each standard event.
 export const MAX_CASE_LIFECYCLE_CALENDAR_BYTES = MAX_CASE_STORE_BYTES * 8;
 
@@ -24,6 +24,7 @@ export type CaseLifecycleCalendarEvent = Readonly<{
   caseId: string;
   caseReference: string;
   domain: string;
+  observationHostname?: string | null;
   recipient: string | null;
   classification: string | null;
   kind: CaseLifecycleCalendarKind;
@@ -108,6 +109,21 @@ const EVENT_LABELS: Readonly<Record<CaseLifecycleCalendarKind, string>> = Object
   disclosure_expiry_review: 'Disclosure evidence review',
   domain_expiry_review: 'Domain expiry evidence review',
 });
+
+const PIN_EXPIRIES = [
+  {
+    field: 'tls.valid_to', kind: 'certificate_expiry_review', days: -30, label: 'Certificate expiry',
+    summary: 'Review retained certificate expiry',
+    sourceLabel: 'Analyst-selected TLS evidence pin',
+    description: 'This date came from an analyst-selected TLS evidence pin. Recollect before interpreting current certificate state.',
+  },
+  {
+    field: 'disclosure.security_txt_expires', kind: 'disclosure_expiry_review', days: -14, label: 'Disclosure expiry',
+    summary: 'Review retained security.txt expiry',
+    sourceLabel: 'Analyst-selected disclosure evidence pin',
+    description: 'This date came from an analyst-selected disclosure evidence pin. Publication and contact reachability must be reviewed again.',
+  },
+] as const;
 
 export function collectCaseLifecycleEvents(
   records: readonly CaseRecord[],
@@ -230,35 +246,33 @@ export function collectCaseLifecycleEvents(
         description: 'The retained expiry date is point-in-time evidence, not a guarantee of deletion, availability, release, or acquisition eligibility.',
       });
     }
-    const certificateExpiry = pinsOmitted ? null : latestDate(record.evidencePins.filter((pin) => pin.field === 'tls.valid_to'), (pin) => pin.observedAt, (pin) => pin.value, 'Certificate expiry');
-    const certificateReminder = reminderDate(certificateExpiry, -30, 'Certificate expiry');
-    if (certificateExpiry && certificateReminder) {
-      appendEvent(certificateExpiry, {
-        caseId: record.id,
-        ...caseContext,
-        recipient: null,
-        kind: 'certificate_expiry_review',
-        source: 'evidence_pin',
-        sourceLabel: 'Analyst-selected TLS evidence pin',
-        startsAt: certificateReminder,
-        summary: `Review retained certificate expiry for ${record.domain}`,
-        description: 'This date came from an analyst-selected TLS evidence pin. Recollect before interpreting current certificate state.',
-      });
-    }
-    const disclosureExpiry = pinsOmitted ? null : latestDate(record.evidencePins.filter((pin) => pin.field === 'disclosure.security_txt_expires'), (pin) => pin.observedAt, (pin) => pin.value, 'Disclosure expiry');
-    const disclosureReminder = reminderDate(disclosureExpiry, -14, 'Disclosure expiry');
-    if (disclosureExpiry && disclosureReminder) {
-      appendEvent(disclosureExpiry, {
-        caseId: record.id,
-        ...caseContext,
-        recipient: null,
-        kind: 'disclosure_expiry_review',
-        source: 'evidence_pin',
-        sourceLabel: 'Analyst-selected disclosure evidence pin',
-        startsAt: disclosureReminder,
-        summary: `Review retained security.txt expiry for ${record.domain}`,
-        description: 'This date came from an analyst-selected disclosure evidence pin. Publication and contact reachability must be reviewed again.',
-      });
+    if (!pinsOmitted) for (const rule of PIN_EXPIRIES) {
+      const scopedPins = new Map<string | null, CaseRecord['evidencePins']>();
+      for (const pin of record.evidencePins) {
+        if (pin.field !== rule.field) continue;
+        const scope = pin.observationHostname ?? null;
+        const group = scopedPins.get(scope);
+        if (group) group.push(pin);
+        else scopedPins.set(scope, [pin]);
+      }
+      for (const [scope, group] of scopedPins) {
+        const label = scope ? `${rule.label} (${scope})` : rule.label;
+        const expiry = latestDate(group, (pin) => pin.observedAt, (pin) => pin.value, label);
+        const startsAt = reminderDate(expiry, rule.days, label);
+        if (!expiry || !startsAt) continue;
+        appendEvent(scope ? JSON.stringify([scope, expiry]) : expiry, {
+          caseId: record.id,
+          ...caseContext,
+          observationHostname: scope,
+          recipient: null,
+          kind: rule.kind,
+          source: 'evidence_pin',
+          sourceLabel: rule.sourceLabel,
+          startsAt,
+          summary: scope ? `${rule.summary} for ${scope}` : `${rule.summary} (hostname not retained)`,
+          description: rule.description,
+        });
+      }
     }
   }
   events.sort((left, right) => Date.parse(left.startsAt) - Date.parse(right.startsAt) || compareCodeUnits(left.uid, right.uid));
@@ -365,14 +379,15 @@ export function serializeCaseLifecycleCalendarEvents(
   const seen = new Set<string>();
   for (const event of events) {
     if (!event.uid || seen.has(event.uid)) throw new TypeError('Selected calendar events have missing or duplicate identities. Review the selection before exporting.');
-    if ([event.uid, event.caseId, event.caseReference, event.domain, event.recipient, event.classification, event.description].some((value) => value !== null && (typeof value !== 'string' || value.length > MAX_RESPONSE_VALUE_LENGTH))) {
+    if ([event.uid, event.caseId, event.caseReference, event.domain, event.observationHostname ?? null, event.recipient, event.classification, event.description].some((value) => value !== null && (typeof value !== 'string' || value.length > MAX_RESPONSE_VALUE_LENGTH))) {
       throw new RangeError('A calendar event exceeds the bounded Case text fields.');
     }
     const startsAt = timestamp(event.startsAt);
     if (!startsAt || !Object.hasOwn(EVENT_LABELS, event.kind)) throw new TypeError('A selected calendar event has an invalid date or kind.');
     seen.add(event.uid);
     const summaryParts = [EVENT_LABELS[event.kind], event.caseReference];
-    if (disclosure.includeDomain) summaryParts.push(event.domain);
+    const disclosedTarget = event.observationHostname === undefined ? event.domain : event.observationHostname;
+    if (disclosure.includeDomain && disclosedTarget) summaryParts.push(disclosedTarget);
     const descriptions = ['Open the saved Case before acting. This calendar event makes no request.'];
     if (disclosure.includeRecipient && event.recipient) descriptions.push(`Recipient or internal owner: ${event.recipient}.`);
     if (disclosure.includeContext) {

@@ -1,5 +1,5 @@
 import { hashString, normalizeEvidenceDomain } from '../../../../packages/cases/case-record-core.mts';
-import { normalizeWebCollectionQuality } from '../../../../packages/evidence/collection-quality.mts';
+import { capturedWebCollectionQuality, normalizeWebCollectionQuality } from '../../../../packages/evidence/collection-quality.mts';
 import type { WatchlistComparableRecord } from './watchlist-history.ts';
 import {
   MAX_WATCHLIST_NAME_LENGTH,
@@ -7,7 +7,7 @@ import {
 } from './watchlist-store.ts';
 
 const NAME_PREFIX = 'Monitor · ';
-const COMPARABLE_FIELDS = Object.freeze([
+const DOMAIN_FIELDS = [
   'availability',
   'nameservers',
   'createdDate',
@@ -16,6 +16,8 @@ const COMPARABLE_FIELDS = Object.freeze([
   'hasMx',
   'hasSpf',
   'hasDmarc',
+] as const;
+const SITE_FIELDS = [
   'activityStatus',
   'webCollectionQuality',
   'pageTitle',
@@ -38,7 +40,7 @@ const COMPARABLE_FIELDS = Object.freeze([
   'reusesOfficialAssets',
   'riskModelVersion',
   'riskScore',
-] as const);
+] as const;
 
 function plainRecord(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -69,7 +71,12 @@ export function buildLookupWatchlistRecord(
     scanDepth,
     registrarName: evidence.registrar,
   };
-  for (const field of COMPARABLE_FIELDS) {
+  // Watchlist checks compare the site at the host, not a selected path.
+  const selectedPage = evidence.webObservationMode === 'selected_url';
+  if (selectedPage) {
+    record.webCollectionQuality = capturedWebCollectionQuality('not_collected', 'not_collected');
+  }
+  for (const field of selectedPage ? DOMAIN_FIELDS : [...DOMAIN_FIELDS, ...SITE_FIELDS]) {
     if (!Object.hasOwn(evidence, field)) continue;
     if (field === 'webCollectionQuality') {
       const quality = normalizeWebCollectionQuality(evidence[field], scanDepth);
