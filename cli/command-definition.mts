@@ -82,7 +82,7 @@ type CliCommandDefinition = Readonly<{
   }>;
 }>;
 
-const CLI_CASE_OPERATIONS = ['show', 'open', 'note', 'pin', 'link', 'withdraw-link', 'assess', 'recheck', 'incident-link', 'action', 'action-event', 'recheck-question', 'close-object'] as const;
+const CLI_CASE_OPERATIONS = ['show', 'compare', 'open', 'note', 'pin', 'link', 'withdraw-link', 'assess', 'recheck', 'incident-link', 'action', 'action-event', 'recheck-question', 'close-object'] as const;
 const CLI_INDICATOR_OPERATIONS = ['revise', 'inspect', 'stix', 'misp'] as const;
 
 const CLI_META_ACTIONS: readonly CliMetaAction[] = Object.freeze([
@@ -376,6 +376,8 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--note-file': file('Read note text from a selected local file.'),
   '--input': file('Read the selected local input file.'),
   '--expect-file-digest': text('Require the input file to match this SHA-256 digest.'),
+  '--receipt-digest': text('Require the baseline response packet to match this recorded delivery-receipt digest.'),
+  '--show-values': flag('Include the compared values; otherwise only fields, record IDs and change states are shown.'),
 } as const satisfies Readonly<Record<string, CliOptionDefinition>>);
 
 type CliOption = keyof typeof CLI_OPTION_DEFINITIONS;

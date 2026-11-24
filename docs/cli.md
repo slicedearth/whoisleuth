@@ -799,6 +799,25 @@ Working files contain private analyst content and file references, not attachmen
 bytes. Use `case-pack` for a reviewed audience projection and a separate evidence
 package for selected original files. Nothing is uploaded or reported automatically.
 
+To see what changed since a packet was sent, compare it with the packet prepared
+now. `--receipt-digest` takes the packet digest recorded on the delivery receipt
+and checks the baseline first:
+
+```sh
+whoisleuth case compare sent-packet.json --input current-packet.json \
+  --receipt-digest <64-hex receipt digest>
+```
+
+`case compare` also accepts two exports of one Case. Changes are grouped into
+claims and evidence, recipient and disclosure scope, and issuance details such
+as the generation time. Only fields, record IDs and change states are printed;
+add `--show-values` to include the values, or `--json` for the versioned
+`whoisleuth.cli.case-compare` report. An entry only in the baseline is absent
+from the comparison copy, not deleted from the Case. A baseline that does not
+match the receipt is reported without comparing and returns 4; an unreadable or
+mismatched pair of files returns 2. A matching digest identifies the packet
+recorded for the delivery, not its receipt by the recipient.
+
 ### Portable evidence files
 
 Package selected files without changing their bytes, then verify the ZIP offline:

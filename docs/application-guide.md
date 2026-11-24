@@ -863,7 +863,11 @@ carried into a response packet.
 **Exact incident-object coverage** shows, for each link, your status, the actions
 bound to it and any independent observations. Delivery receipts record each
 packet's generation time, version, audience and digest separately from the
-delivery time; preparing a packet alone records no delivery. One reporting action
+delivery time; preparing a packet alone records no delivery. In the packet's
+**Export and record** step, **Compare with a sent packet** checks a selected
+packet file against a recorded receipt and, when it matches, shows what the
+current prepared packet changes: claims and evidence, recipient and disclosure
+scope, and issuance details. One reporting action
 can cover up to 20 objects (domains, hostnames, pages, adverts, social or
 messaging posts, storefronts, apps and others). For each provider response, choose
 which objects it covers: acknowledgement is not removal, and a partial fix applies

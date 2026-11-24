@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { describe, test } from 'node:test';
+
+import { compareCaseHandoffCopies, readCaseHandoffCopy } from '../packages/cases/case-handoff-comparison.mts';
+import {
+  caseHandoffChangeGroup,
+  caseHandoffCopyFromPacket,
+  groupCaseHandoffComparison,
+  verifyCaseSentPacket,
+} from '../packages/cases/case-delivery-comparison.mts';
+import type { CaseResponsePacket } from '../packages/cases/case-response-packet-types.mts';
+
+const PACKET_PATH = new URL('./fixtures/case-lifecycle/case-response-packet-v14.json', import.meta.url);
+const packetBytes = readFileSync(PACKET_PATH);
+const packet = JSON.parse(packetBytes.toString('utf8')) as CaseResponsePacket;
+const receipt = { caseId: packet.case.id, target: packet.case.domain, packetDigestSha256: packet.integrity.digestSha256, packetVersion: packet.schemaVersion };
+
+describe('sent packet comparison', () => {
+  test('accepts only the exact packet a receipt recorded', async () => {
+    const sent = await readCaseHandoffCopy(new Uint8Array(packetBytes));
+    assert.deepEqual(await verifyCaseSentPacket(sent, receipt), { state: 'matched' });
+    // Reformatting the file does not change the canonical packet it carries.
+    const reformatted = await readCaseHandoffCopy(new TextEncoder().encode(JSON.stringify(packet)));
+    assert.deepEqual(await verifyCaseSentPacket(reformatted, receipt), { state: 'matched' });
+
+    const other = await verifyCaseSentPacket(sent, { ...receipt, packetDigestSha256: 'f'.repeat(64) });
+    assert.equal(other.state, 'mismatched');
+    assert.match(other.state === 'mismatched' ? other.reason : '', /not the one recorded/u);
+    assert.equal((await verifyCaseSentPacket(sent, { ...receipt, caseId: 'another-case' })).state, 'mismatched');
+    assert.equal((await verifyCaseSentPacket(sent, { ...receipt, packetVersion: 13 })).state, 'mismatched');
+    const tampered = { ...sent, record: { ...sent.record, generatedAt: '2026-08-23T00:00:00.000Z' } };
+    const tamperedResult = await verifyCaseSentPacket(tampered, receipt);
+    assert.match(tamperedResult.state === 'mismatched' ? tamperedResult.reason : '', /integrity block/u);
+  });
+
+  test('groups a new recipient apart from a regenerated timestamp, and every row lands in one group', async () => {
+    const sent = caseHandoffCopyFromPacket(packet);
+    const current = caseHandoffCopyFromPacket({
+      ...packet,
+      generatedAt: '2026-08-23T00:00:00.000Z',
+      recipientRoute: { ...packet.recipientRoute!, contact: 'abuse@other.example.test' },
+      selectedEvidence: [],
+    });
+    const comparison = compareCaseHandoffCopies(sent, current);
+    const groups = groupCaseHandoffComparison(comparison, 'response_packet');
+    assert.deepEqual(groups.map((group) => group.group), ['evidence', 'recipient_scope', 'issuance']);
+    assert.equal(groups.reduce((total, group) => total + group.comparison.rows.length, 0), comparison.rows.length);
+    const changed = (group: string) => groups.find((item) => item.group === group)!.comparison.rows
+      .filter((row) => row.state !== 'unchanged').map((row) => row.field);
+    assert.deepEqual(changed('recipient_scope'), ['recipientRoute']);
+    assert.deepEqual(changed('issuance'), ['generatedAt']);
+    assert.deepEqual(changed('evidence'), []);
+  });
+
+  test('files unrecognised fields as claims or evidence, never as routine issuance', () => {
+    assert.equal(caseHandoffChangeGroup('response_packet', 'aNewDisclosureField'), 'evidence');
+    assert.equal(caseHandoffChangeGroup('response_packet', 'integrity'), 'issuance');
+    assert.equal(caseHandoffChangeGroup('case_export', 'actions'), 'recipient_scope');
+    assert.equal(caseHandoffChangeGroup('case_export', 'evidencePins'), 'evidence');
+  });
+});

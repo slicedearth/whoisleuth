@@ -3,9 +3,18 @@
   import type { compareCaseHandoffCopies, CaseHandoffChange } from '../../../../packages/cases/case-handoff-comparison.mts';
   import ArtifactPreview from './ArtifactPreview.svelte';
 
-  let { comparison, labels = ['Baseline export', 'Comparison export'] }: {
+  let {
+    comparison, labels = ['Baseline export', 'Comparison export'], sides = ['baseline', 'comparison'],
+    name = 'Case export comparison', valuesName = 'Selected comparison values', emptyMessage = 'No differences in compared Case content.',
+  }: {
     comparison: ReturnType<typeof compareCaseHandoffCopies>;
     labels?: readonly [string, string];
+    /** Short names for each side in the status line. */
+    sides?: readonly [string, string];
+    /** Distinguishes several views on one page for assistive technology. */
+    name?: string;
+    valuesName?: string;
+    emptyMessage?: string;
   } = $props();
   let page = $state(1), showUnchanged = $state(false), selected = $state('');
   let heading = $state<HTMLHeadingElement>();
@@ -30,12 +39,12 @@
 </script>
 
 <div class="comparison-view">
-  <p role="status" aria-label="Case export comparison status">{comparison.state === 'unavailable'
+  <p role="status" aria-label={`${name} status`}>{comparison.state === 'unavailable'
     ? 'Comparison unavailable — select both a baseline and a comparison export.'
-    : `${comparison.counts.changed} changed · ${comparison.counts.comparison_only} only in comparison · ${comparison.counts.baseline_only} only in baseline · ${comparison.counts.unchanged} unchanged`}</p>
+    : `${comparison.counts.changed} changed · ${comparison.counts.comparison_only} only in ${sides[1]} · ${comparison.counts.baseline_only} only in ${sides[0]} · ${comparison.counts.unchanged} unchanged`}</p>
   {#if comparison.state === 'ready'}
     <label class="filter"><input type="checkbox" bind:checked={showUnchanged} onchange={() => { page = 1; selected = ''; }}> Show unchanged content</label>
-    {#if !rows.length}<p>No differences in compared Case content.</p>{/if}
+    {#if !rows.length}<p>{emptyMessage}</p>{/if}
     <ul class="records">
       {#each visible as row (row.key)}<li>
         <strong>{fieldLabel(row.field)}{row.order ? ' · order of shared records' : ''}</strong>
@@ -44,12 +53,12 @@
         <button class="btn" type="button" onclick={() => void inspect(row.key)}>Inspect values<span class="sr-only"> for {fieldLabel(row.field)}{row.recordId ? ` ${row.recordId}` : row.order ? ' record order' : ''}</span></button>
       </li>{/each}
     </ul>
-    {#if pages > 1}<nav aria-label="Handoff comparison pages">
+    {#if pages > 1}<nav aria-label={`${name} pages`}>
       <button class="btn" disabled={page <= 1} onclick={() => { page--; selected = ''; }}>Previous differences</button>
       <span>Page {page} of {pages}</span>
       <button class="btn" disabled={page >= pages} onclick={() => { page++; selected = ''; }}>Next differences</button>
     </nav>{/if}
-    {#if active}<section class="selected-values" aria-label="Selected comparison values">
+    {#if active}<section class="selected-values" aria-label={valuesName}>
       <h4 bind:this={heading} tabindex="-1">{fieldLabel(active.field)}{active.order ? ' · order of shared records' : ''}{active.recordId ? ` · ${active.recordId}` : ''}</h4>
       <div class="values">{#each labels as label, side}<section aria-label={`${label} value`}>
         <h5>{label}</h5>

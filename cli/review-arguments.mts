@@ -34,6 +34,8 @@ type CaseArguments = {
   noteSource: string | null;
   inputSource: string | null;
   expectedFileDigest: string | null;
+  receiptDigest: string | null;
+  showValues: boolean;
   output: 'terminal' | 'json';
 } & TerminalOptions;
 
@@ -147,9 +149,24 @@ function parseCaseArguments(parsed: ParsedCommandArguments<CaseArguments['action
   const noteSource = parsed.optionValue('--note-file');
   const inputSource = parsed.optionValue('--input');
   const expectedFileDigest = parsed.optionValue('--expect-file-digest');
+  const receiptDigest = parsed.optionValue('--receipt-digest');
+  const showValues = parsed.hasOption('--show-values');
   if (source === '-' || inputSource === '-' || noteSource === '-')
     throw new CliUsageError('Case operations require selected files, not stdin.');
   if (operation !== 'open' && !source) throw new CliUsageError(`${operation} requires a Case file.`);
+  if (operation !== 'compare' && (receiptDigest !== null || showValues))
+    throw new CliUsageError('--receipt-digest and --show-values belong to case compare.');
+  if (operation === 'compare') {
+    if (!inputSource) throw new CliUsageError('case compare requires the comparison file with --input.');
+    if (parsed.hasOption('--output') || caseId || domain || title || newIncident || text !== null || noteSource !== null || expectedFileDigest !== null)
+      throw new CliUsageError('case compare is read-only and accepts only a baseline file, --input, --receipt-digest, --show-values and output presentation options.');
+    if (receiptDigest !== null && !/^[a-f0-9]{64}$/u.test(receiptDigest))
+      throw new CliUsageError('--receipt-digest requires the 64 lowercase hexadecimal characters recorded on the delivery receipt.');
+    return {
+      action: 'case', operation, source, caseId, domain, title, newIncident, text, noteSource, inputSource, expectedFileDigest,
+      receiptDigest, showValues, output: jsonOutput(parsed), ...terminalOptions(parsed),
+    };
+  }
   if (operation !== 'show' && !parsed.hasOption('--output'))
     throw new CliUsageError('Case mutations require --output; nothing was changed.');
   if (operation === 'open' && !domain) throw new CliUsageError('case open requires --domain.');
@@ -188,6 +205,8 @@ function parseCaseArguments(parsed: ParsedCommandArguments<CaseArguments['action
     noteSource,
     inputSource,
     expectedFileDigest,
+    receiptDigest,
+    showValues,
     output: jsonOutput(parsed),
     ...terminalOptions(parsed),
   };

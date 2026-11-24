@@ -10,6 +10,8 @@
   import CasePacketAttachmentReview from './CasePacketAttachmentReview.svelte';
   import CaseEvidenceLineage from './CaseEvidenceLineage.svelte';
   import CaseDisclosureComparison from './CaseDisclosureComparison.svelte';
+  import CaseSentPacketComparison from './CaseSentPacketComparison.svelte';
+  import { caseRecordedDeliveries } from '../../../../packages/cases/case-delivery-comparison.mts';
   import { prepareCaseReportPreview, type CaseReportPreview } from '../../../../packages/cases/case-report-preview.mts';
   import { buildCaseResponseReviewInputs } from '../../../../packages/cases/case-response-packet.mts';
   import { deliveryReceiptForPacket, type CaseDeliveryPacketReceipt } from '../../../../packages/cases/case-packet-correction.mts';
@@ -680,6 +682,12 @@
             <button class="btn" type="button" onclick={() => void comparePreparedDisclosures()} disabled={packetBusy || !packetPreflight.canExport}>Compare actual prepared representations</button>
             {#if disclosurePair}<CaseDisclosureComparison internal={disclosurePair.internal} recipient={disclosurePair.recipient.built.json} />{/if}
           </details>
+          {#if caseRecordedDeliveries(record).length}
+            <details class="internal-disclosure">
+              <summary>Compare with a sent packet</summary>
+              <CaseSentPacketComparison {record} current={manualPreview && previewIsCurrent ? manualPreview.built.json : null} />
+            </details>
+          {/if}
           {#if manualPreview}
             {#if previewIsCurrent}
               <label class="field">Exact manual complaint <small>Prepared {manualPreview.generatedAt} · {manualPreview.built.json.authorisation.status}. Copy and export use this prepared packet while its inputs and freshness remain unchanged.</small><textarea id={`manual-complaint-${record.id}`} class="manual-complaint" value={manualPreview.built.email} readonly rows="16" spellcheck="false"></textarea></label>
