@@ -3,6 +3,8 @@
 // WHOIS, HTTP, TLS, page, or provider payloads.
 
 import { normalizeDomain } from '../evidence/domain-name.mts';
+import { isValidAsciiHostname, MAX_DOMAIN_NAME_LENGTH } from '../contracts/domain-name.mts';
+import { canonicalIpAddress } from '../contracts/ip-address.mts';
 import { normalizeCaaCritical } from './dns-record-normalization.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { normalizeWebCollectionQuality, webCollectionAllowsComparison, type WebCollectionQuality } from '../evidence/collection-quality.mts';
@@ -107,6 +109,11 @@ export type BulkSessionDnsEvidence = {
     caa: Array<{ critical: number; tag: string; value: string }>;
   };
 };
+export type BulkSessionDnsRecordFamily = keyof BulkSessionDnsEvidence['records'];
+type BulkDnsRetention = Readonly<{
+  sourceStatus: string | null;
+  incompleteRecords: ReadonlySet<BulkSessionDnsRecordFamily>;
+}>;
 
 export type BulkSessionComparisonEvidence = {
   version: 1;
@@ -362,20 +369,39 @@ function domainList(value: unknown): string[] {
   return [...output];
 }
 
-function normalizeSourceCoverage(value: unknown): BulkSessionSourceCoverage[] {
-  if (!Array.isArray(value)) return [];
+function normalizeSourceCoverage(value: unknown): { rows: BulkSessionSourceCoverage[]; truncated: boolean } {
+  if (!Array.isArray(value)) return { rows: [], truncated: false };
   const output: BulkSessionSourceCoverage[] = [];
-  const seen = new Set<string>();
-  for (const candidate of value.slice(0, MAX_BULK_SESSION_SOURCES * 4)) {
+  const seen = new Map<string, BulkSessionSourceCoverage>();
+  const inspectionLimit = MAX_BULK_SESSION_SOURCES * 4;
+  let truncated = value.length > inspectionLimit;
+  for (const candidate of value.slice(0, inspectionLimit)) {
     const item = record(candidate);
     const source = boundedText(item?.source, 40);
     const state = boundedText(item?.state, 20);
-    if (!SOURCE_RE.test(source) || !SOURCE_STATES.has(state) || seen.has(source)) continue;
-    seen.add(source);
-    output.push({ source, state: state as BulkSessionSourceState, observedAt: normalizeExplicitIsoTimestamp(item?.observedAt) });
-    if (output.length >= MAX_BULK_SESSION_SOURCES) break;
+    if (!SOURCE_RE.test(source) || !SOURCE_STATES.has(state)) continue;
+    const previous = seen.get(source);
+    if (previous) {
+      if (source === 'dns' && previous.state !== state) {
+        previous.state = 'unavailable';
+        previous.observedAt = null;
+      }
+      continue;
+    }
+    if (output.length >= MAX_BULK_SESSION_SOURCES) {
+      truncated = true;
+      continue;
+    }
+    const retained = { source, state: state as BulkSessionSourceState, observedAt: normalizeExplicitIsoTimestamp(item?.observedAt) };
+    seen.set(source, retained);
+    output.push(retained);
   }
-  return output;
+  const dns = seen.get('dns');
+  if (truncated && dns) {
+    dns.state = 'unavailable';
+    dns.observedAt = null;
+  }
+  return { rows: output, truncated };
 }
 
 function normalizeRiskFactors(value: unknown): BulkSessionRiskFactor[] {
@@ -413,30 +439,48 @@ function normalizeRelationship(value: unknown): BulkSessionRelationship {
   };
 }
 
-function normalizeDns(value: unknown): BulkSessionDnsEvidence | null {
+export function normalizeBulkDnsEvidence(
+  value: unknown,
+  onRetention?: (retention: BulkDnsRetention) => void,
+): BulkSessionDnsEvidence | null {
   const item = record(value);
   const records = record(item?.records);
   if (!item || !records) return null;
+  const incompleteRecords = new Set<BulkSessionDnsRecordFamily>();
+  const stringRecords = (family: 'a' | 'aaaa' | 'cname') => {
+    const original = records[family];
+    const retained = new Set<string>();
+    if (!Array.isArray(original) || original.length > MAX_BULK_SESSION_ARRAY_VALUES) incompleteRecords.add(family);
+    for (const candidate of Array.isArray(original) ? original.slice(0, MAX_BULK_SESSION_ARRAY_VALUES) : []) {
+      const name = boundedText(candidate, MAX_DOMAIN_NAME_LENGTH + 1).toLowerCase();
+      const hostname = name.replace(/\.$/u, '');
+      const address = family === 'cname' ? null : canonicalIpAddress(name);
+      const admitted = family === 'cname' ? isValidAsciiHostname(hostname, { requireDot: false }) && hostname
+        : address && address.includes(':') === (family === 'aaaa') && address;
+      if (admitted) retained.add(admitted);
+      else incompleteRecords.add(family);
+    }
+    return [...retained];
+  };
   const caa = Array.isArray(records.caa)
-    ? records.caa.slice(0, 100).flatMap((candidate) => {
+    ? records.caa.slice(0, MAX_BULK_SESSION_ARRAY_VALUES).flatMap((candidate) => {
         const caaRecord = record(candidate);
-        const tag = boundedText(caaRecord?.tag, 64);
-        const recordValue = boundedText(caaRecord?.value, 500);
+        const tag = boundedText(caaRecord?.tag, 64).toLowerCase();
+        const recordValue = boundedText(caaRecord?.value);
         const critical = normalizeCaaCritical(caaRecord?.critical);
-        return tag && recordValue && critical !== null
+        return /^[a-z0-9-]{1,15}$/u.test(tag) && recordValue && !/[\u0080-\u009f]|\p{Default_Ignorable_Code_Point}/u.test(recordValue) && critical !== null
           ? [{ critical, tag, value: recordValue }]
           : [];
       })
     : [];
-  return {
-    status: boundedText(item.status, 40) || null,
-    records: {
-      a: boundedStrings(records.a),
-      aaaa: boundedStrings(records.aaaa),
-      cname: boundedStrings(records.cname),
-      caa,
-    },
-  };
+  if (!Array.isArray(records.caa) || records.caa.length !== caa.length) incompleteRecords.add('caa');
+  const retained = { a: stringRecords('a'), aaaa: stringRecords('aaaa'), cname: stringRecords('cname'), caa };
+  const reported = boundedText(item.status, 40) || null;
+  const sourceStatus = (reported === 'success' || reported === null) && (item.complete === false || item.truncated === true) ? 'partial' : reported;
+  onRetention?.({ sourceStatus, incompleteRecords });
+  // Compacted sessions can't later reconstruct which retained family lost data.
+  const status = (sourceStatus === 'success' || sourceStatus === null) && incompleteRecords.size ? 'partial' : sourceStatus;
+  return { status, records: retained };
 }
 
 /** Compact results retain aggregate coverage, not individual DNS query outcomes. */
@@ -447,7 +491,7 @@ export function retainedBulkDnsSourceState(
   if (recorded && recorded !== 'complete') return recorded;
   const status = result.dns?.status;
   if (status === 'success') return 'complete';
-  if (status && SOURCE_STATES.has(status)) return status as BulkSessionSourceState;
+  if (status && status !== 'complete' && SOURCE_STATES.has(status)) return status as BulkSessionSourceState;
   return status ? 'unavailable' : recorded ?? 'not_recorded';
 }
 
@@ -487,6 +531,7 @@ export function normalizeBulkComparisonEvidence(value: unknown): BulkSessionComp
 export function normalizeBulkSessionResult(
   value: unknown,
   inheritedProfileContext?: BulkProfileContextProvenance,
+  onDnsRetention?: (retention: BulkDnsRetention) => void,
 ): BulkSessionResult | null {
   const item = record(value);
   const domain = normalizeDomain(item?.domain);
@@ -514,6 +559,10 @@ export function normalizeBulkSessionResult(
   const profileClaimsUsable = profileContextReady && !impossibleNoProfileClaim;
   if (!profileClaimsUsable || readyWithoutActiveProfile) relationship.officialAssetHosts = [];
   const webCollectionQuality = normalizeWebCollectionQuality(item.webCollectionQuality, scanDepth);
+  const sourceCoverage = normalizeSourceCoverage(item.sourceCoverage);
+  const dns = normalizeBulkDnsEvidence(item.dns, sourceCoverage.truncated ? undefined : onDnsRetention);
+  // An omitted coverage entry could contradict the retained DNS block's status.
+  if (dns && sourceCoverage.truncated) dns.status = 'unavailable';
   return {
     domain,
     status: status as BulkSessionResult['status'],
@@ -554,11 +603,11 @@ export function normalizeBulkSessionResult(
     riskModelVersion: profileClaimsUsable ? nullableVersion(item.riskModelVersion) : null,
     opportunityModelVersion: nullableVersion(item.opportunityModelVersion),
     riskFactors: profileClaimsUsable ? normalizeRiskFactors(item.riskFactors) : [],
-    dns: normalizeDns(item.dns),
+    dns,
     dnssec: boundedText(item.dnssec, 40) || null,
     comparisonEvidence: normalizeBulkComparisonEvidence(item.comparisonEvidence),
     relationship,
-    sourceCoverage: normalizeSourceCoverage(item.sourceCoverage),
+    sourceCoverage: sourceCoverage.rows,
     profileContext,
   };
 }

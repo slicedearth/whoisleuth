@@ -90,7 +90,6 @@ export function projectLookupComparison(document: SavedLookupDocument) {
   const publishedNameservers = preferredRegistry.nameservers ?? attributedAvailability.nameservers;
   const relationship = relationshipObservation(availability);
   const dns = recordOrEmpty(availability.dns);
-  const dnsRecords = recordOrEmpty(dns.records);
   const comparisonEvidence = buildBulkComparisonEvidence(availability);
   const credentialInputs = recordOrEmpty(recordOrEmpty(availability.credentialSurfaceProfile).inputs);
   const passwordCount = recordOrEmpty(credentialInputs.categories).password;
@@ -133,15 +132,7 @@ export function projectLookupComparison(document: SavedLookupDocument) {
     phishingLanguageMatch: null,
     riskModelVersion: null,
     riskFactors: [],
-    dns: {
-      status: text(dns.status, 40),
-      records: {
-        a: stringList(dnsRecords.a),
-        aaaa: stringList(dnsRecords.aaaa),
-        cname: stringList(dnsRecords.cname),
-        caa: Array.isArray(dnsRecords.caa) ? dnsRecords.caa.slice(0, 100) : [],
-      },
-    },
+    dns: availability.dns,
     dnssec: text(preferredRegistry.dnssec ?? attributedAvailability.dnssec, 40),
     comparisonEvidence,
     relationship,

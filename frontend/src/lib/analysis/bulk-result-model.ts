@@ -3,13 +3,13 @@ import type { WatchlistComparableRecord } from './watchlist-history.ts';
 import { analyzeDomainIdn } from './idn-confusables.ts';
 import type { CompactLookupHttpResponse } from './lookup-response.ts';
 import type { RelationshipObservation } from './relationship-evidence.ts';
-import { normalizeCaaCritical } from './dns-record-normalization.ts';
 import { recordOrNull } from '../../../../lib/json-record.mts';
 import { normalizeExplicitIsoTimestamp, OBSERVATION_VERSION } from '../../../../packages/evidence/observation.mts';
 import {
   BULK_PROFILE_CONTEXT_MISMATCH_LIMITATION,
   bulkProfileContextsMatch,
   normalizeBulkProfileContext,
+  normalizeBulkDnsEvidence,
   type BulkSessionDnsEvidence,
   type BulkSessionComparisonEvidence,
   type BulkSessionMode,
@@ -146,29 +146,7 @@ export function compactContact(value: unknown): BulkContact | null {
 }
 
 export function compactDnsEvidence(value: unknown): BulkDnsEvidence | null {
-  const dns = plainRecord(value);
-  if (!dns) return null;
-  const records = plainRecord(dns.records);
-  const caa = Array.isArray(records?.caa)
-    ? records.caa.slice(0, MAX_COMPACT_DNS_RECORDS).flatMap((value) => {
-      const item = plainRecord(value);
-      const tag = boundedText(item?.tag, 64);
-      const recordValue = boundedText(item?.value);
-      const critical = normalizeCaaCritical(item?.critical);
-      return tag && recordValue && critical !== null
-        ? [{ critical, tag, value: recordValue }]
-        : [];
-    })
-    : [];
-  return {
-    status: boundedText(dns.status, 40),
-    records: {
-      a: boundedStrings(records?.a),
-      aaaa: boundedStrings(records?.aaaa),
-      cname: boundedStrings(records?.cname),
-      caa,
-    },
-  };
+  return normalizeBulkDnsEvidence(value);
 }
 
 function sourceState(value: unknown): BulkSessionSourceState | null {

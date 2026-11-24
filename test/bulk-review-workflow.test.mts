@@ -10,7 +10,7 @@ import { buildBulkReviewManifest } from '../frontend/src/lib/analysis/bulk-revie
 import { sha256ArtifactDigestV2 } from '../frontend/src/lib/analysis/artifact-integrity.ts';
 import { buildBulkRetryPlan, preservePriorBulkResult } from '../frontend/src/lib/analysis/bulk-retry-plan.ts';
 import type { BulkSessionResult } from '../frontend/src/lib/analysis/bulk-session-model.ts';
-import { MAX_BULK_SESSION_ROWS } from '../packages/contracts/workspace-portability.mts';
+import { MAX_BULK_SESSION_ROWS, MAX_BULK_SESSION_SOURCES } from '../packages/contracts/workspace-portability.mts';
 import { verifyOfflineArtifact } from '../cli/artifact-verify.mts';
 import { capturedWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 
@@ -311,6 +311,28 @@ describe('Bulk evidence review workflow', () => {
     assert.deepEqual([inconsistent?.state, inconsistent?.rightSourceState], ['unavailable', 'partial']);
     assert.equal(buildBulkDomainComparison(complete, compact('right.example', 'success', ['192.0.2.10']))?.rows
       .find(row => row.id === 'dns-a')?.state, 'different');
+  });
+
+  test('conflicting DNS summaries never pick the first source or manufacture exact equality', () => {
+    const prefix = `issuer.example; account=${'a'.repeat(280)}`;
+    const retained = (domain: string, suffix: string) => result(domain, {
+      dns: { status: 'success', records: {
+        a: ['192.0.2.10'], aaaa: [], cname: [], caa: [{ critical: 0, tag: 'issue', value: prefix + suffix }],
+      } },
+      sourceCoverage: [{ source: 'dns', state: 'complete' }],
+    });
+    const left = retained('left.example', 'one');
+    const right = retained('right.example', 'two');
+    const coverage = [right.sourceCoverage[0]!, { source: 'dns', state: 'partial' as const }];
+    const overflowing = [...Array.from({ length: MAX_BULK_SESSION_SOURCES * 4 }, () => coverage[0]!), coverage[1]!];
+    const hiddenDns = [...Array.from({ length: MAX_BULK_SESSION_SOURCES }, (_, index) => ({
+      source: `source-${index}`, state: 'complete' as const,
+    })), coverage[1]!];
+    for (const sourceCoverage of [coverage, [...coverage].reverse(), overflowing, [...overflowing].reverse(), hiddenDns]) {
+      const comparison = buildBulkDomainComparison(left, { ...right, sourceCoverage })?.rows.find(row => row.id === 'dns-a');
+      assert.deepEqual([comparison?.state, comparison?.rightSourceState], ['unavailable', 'unavailable']);
+    }
+    assert.equal(buildBulkDomainComparison(left, right)?.rows.find(row => row.id === 'dns-caa')?.state, 'different');
   });
 
   test('compares bounded technology, issuer, and public-key evidence when retained', () => {

@@ -2,6 +2,7 @@ import {
   normalizeBulkSessionResult,
   retainedBulkDnsSourceState,
   type BulkSessionDnsEvidence,
+  type BulkSessionDnsRecordFamily,
   type BulkSessionResult,
   type BulkSessionSourceState,
 } from '../workspace/bulk-session-model.mts';
@@ -133,7 +134,7 @@ function display(value: ComparableValue): string {
   }
   if (typeof value === 'boolean') return value ? 'Observed' : 'Not observed';
   if (typeof value === 'number') return String(value);
-  const values = [...new Set(value.map((item) => text(item, 253)).filter(Boolean))]
+  const values = [...new Set(value.map((item) => item.length > 253 ? `${text(item, 252)}…` : text(item, 253)).filter(Boolean))]
     .sort((left, right) => left.localeCompare(right))
     .slice(0, 100);
   return values.join(', ') || 'Not observed';
@@ -271,13 +272,21 @@ function freshness(
 
 /** One bounded field projection for comparison and multi-observation review. */
 export function projectBulkDomainComparison(raw: unknown, details: ProjectionDetails = {}) {
-  const result = normalizeBulkSessionResult(raw);
+  let sourceDnsStatus: string | null = null;
+  let incompleteDnsRecords: ReadonlySet<BulkSessionDnsRecordFamily> = new Set();
+  const result = normalizeBulkSessionResult(raw, undefined, retention => {
+    sourceDnsStatus = retention.sourceStatus;
+    incompleteDnsRecords = retention.incompleteRecords;
+  });
   if (!result) return null;
   const { registrySource, nameserversTruncated, dnsDiagnostics } = details;
   const registry = registrySource === 'rdap' ? 'Registry RDAP publication'
     : registrySource === 'whois' ? 'WHOIS publication' : 'Registry and registrar evidence';
   const registryState = sourceState(result, registrySource ? [registrySource] : ['rdap', 'whois', 'availability']);
   const dns = retainedBulkDnsSourceState(result);
+  // A saved Lookup can qualify independently retained families before compaction.
+  const preciseDns = dnsDiagnostics && result.dns
+    ? retainedBulkDnsSourceState({ ...result, dns: { ...result.dns, status: sourceDnsStatus } }) : dns;
   const http = sourceState(result, ['http']);
   const tls = sourceState(result, ['tls']);
   const profile = result.profileContext;
@@ -295,14 +304,19 @@ export function projectBulkDomainComparison(raw: unknown, details: ProjectionDet
   });
   const registration = (id: string, label: string, value: ComparableValue, method: string, category: BulkDomainComparisonCategory = 'registration') =>
     field(id, category, 'registration', label, value, method, registry, registryState);
-  const familyState = (family: string) => dnsFamilyState(dnsDiagnostics?.[family], dns);
+  const familyState = (family: string) => dnsFamilyState(dnsDiagnostics?.[family], preciseDns);
   const incompleteDns = 'Incomplete or unknown DNS collection; retained values cannot establish a complete set or an absence.';
   const dnsSetField = (family: keyof BulkSessionDnsEvidence['records'], label: string) => {
-    const coverage = familyState(family);
     const values = dnsValues(result, family);
+    const reported = familyState(family);
+    const incomplete = incompleteDnsRecords.has(family)
+      || readDnsQueryOutcome(dnsDiagnostics?.[family]) === 'records' && !values.length;
+    const coverage = incomplete && completeDnsFamily(reported) ? 'partial' : reported;
     const complete = result.dns !== null && completeDnsFamily(coverage) && (coverage !== 'not_found' || !values.length);
-    return field(`dns-${family}`, 'dns', 'hostname', label, values, 'Normalised exact retained DNS answer set',
+    const projected = field(`dns-${family}`, 'dns', 'hostname', label, values, 'Normalised exact retained DNS answer set',
       'DNS evidence', coverage, [], complete ? undefined : incompleteDns);
+    // The bounded display may clip an opaque CAA value, but equality uses its whole retained text.
+    return family === 'caa' ? { ...projected, value: [...new Set(values)].sort() } : projected;
   };
   const mailField = (id: string, family: string, label: string, value: boolean | null) => {
     const coverage = familyState(family);

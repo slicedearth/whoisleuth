@@ -110,7 +110,9 @@ function lookupResult(domain: string, status = 'success', address?: string) {
       domain,
       state: 'registered',
       confidence: 'high',
-      dns: { status: 'success', records: { a: [address ?? (domain.startsWith('left') ? '192.0.2.10' : '192.0.2.20')] } },
+      dns: { status: 'success', records: {
+        a: [address ?? (domain.startsWith('left') ? '192.0.2.10' : '192.0.2.20')], aaaa: [], cname: [], caa: [],
+      } },
     },
     diagnostics: {
       version: 8,
@@ -235,6 +237,26 @@ test('only complete DNS families and determinate registration participate in tem
     .fields.find(field => field.id === 'registration')?.state, 'non_comparable');
   assert.equal(buildCliLookupDiff(unknown, later, next, { domainMode: 'same' }).comparison.rows
     .find(field => field.id === 'registration')?.state, 'unavailable');
+});
+
+test('saved Lookup comparison does not mistake omitted or capped answers for a complete set', () => {
+  const next = '2026-08-02T00:00:00.000Z';
+  const retained = Array.from({ length: 101 }, (_, index) => `192.0.2.${index + 1}`);
+  const make = (at: string, records: Record<string, unknown>, detail = 'records') => scopedLookup('example.test', at, '192.0.2.1', {
+    dns: { status: 'success', records, diagnostics: { a: { status: detail === 'records' ? 'success' : 'not_found', detail },
+      aaaa: { status: 'success', detail: 'records' } } },
+  });
+  const earlier = make(NOW, { a: ['192.0.2.1'], aaaa: ['2001:db8::1'] });
+  const omitted = make(next, { aaaa: ['2001:db8::2'] });
+  const absent = make(next, { a: [], aaaa: ['2001:db8::2'] }, 'no_data');
+  const compare = (left: string, right: string) => buildCliLookupDiff(left, right, next, { domainMode: 'same' }).comparison.rows;
+  assert.equal(compare(earlier, omitted).find(row => row.id === 'dns-a')?.state, 'unavailable');
+  assert.equal(compare(earlier, omitted).find(row => row.id === 'dns-aaaa')?.state, 'different');
+  assert.equal(compare(earlier, absent).find(row => row.id === 'dns-a')?.state, 'missing');
+  const cappedLeft = make(NOW, { a: retained, aaaa: ['2001:db8::1'] });
+  const cappedRight = make(next, { a: [...retained.slice(0, -1), '192.0.2.200'], aaaa: ['2001:db8::1'] });
+  const capped = compare(cappedLeft, cappedRight).find(row => row.id === 'dns-a');
+  assert.deepEqual([capped?.state, capped?.leftSourceState, capped?.rightSourceState], ['unavailable', 'partial', 'partial']);
 });
 
 test('registration publication changes and partial nameserver sets do not establish same-source drift', () => {

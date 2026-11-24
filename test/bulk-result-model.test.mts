@@ -15,6 +15,7 @@ import {
 } from '../frontend/src/lib/analysis/bulk-result-model.ts';
 import {
   BULK_PROFILE_CONTEXT_MISMATCH_LIMITATION,
+  normalizeBulkSessionResult,
   type BulkProfileContextProvenance,
   type BulkSessionResult,
 } from '../frontend/src/lib/analysis/bulk-session-model.ts';
@@ -127,6 +128,16 @@ describe('Bulk result model', () => {
         ],
       },
     })?.records.caa, [{ critical: 128, tag: 'issue', value: 'ca.example.test' }]);
+  });
+
+  it('holds back completeness when compact DNS drops invalid or omitted families', () => {
+    const compact = compactDnsEvidence({ status: 'success', records: {
+      a: ['192.0.2.10', 'not an address'], cname: ['edge.example'], caa: [],
+    } });
+    const restored = normalizeBulkSessionResult(sessionResult({ dns: compact, sourceCoverage: [{ source: 'dns', state: 'complete' }] }));
+    assert.deepEqual(restored?.dns, { status: 'partial', records: {
+      a: ['192.0.2.10'], aaaa: [], cname: ['edge.example'], caa: [],
+    } });
   });
 
   it('keeps source health separate and maps only supported states', () => {

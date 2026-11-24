@@ -3,6 +3,7 @@ import { retainedBulkDnsSourceState } from './bulk-session-model.ts';
 import { classifyBulkSourceCoverage, limitedBulkSources } from './bulk-source-coverage.ts';
 import { rowsToCsv } from './utils.ts';
 import { bulkTechnologyAllowsComparison, webCollectionAllowsComparison } from '../../../../packages/evidence/collection-quality.mts';
+import { MAX_DOMAIN_NAME_LENGTH } from '../../../../packages/contracts/domain-name.mts';
 
 export type BulkPeerDimensionId =
   | 'activity'
@@ -97,10 +98,10 @@ function text(value: unknown, maximum = 300): string {
     .slice(0, maximum);
 }
 
-function normalizedSet(value: unknown): string | null {
+function normalizedSet(value: unknown, maximum = 180): string | null {
   if (!Array.isArray(value)) return null;
   const values = [...new Set(value
-    .map((item) => text(item, 180).toLowerCase().replace(/\.$/u, ''))
+    .map((item) => text(item, maximum).toLowerCase().replace(/\.$/u, ''))
     .filter(Boolean))]
     .sort();
   return values.length ? values.join(' | ') : null;
@@ -151,7 +152,8 @@ function dimensionValue(row: ScanResult, dimension: BulkPeerDimensionId): string
   }
   if (dimension === 'address_set' || dimension === 'cname_set') {
     if (!row.dns || retainedBulkDnsSourceState(row) !== 'complete') return null;
-    return normalizedSet(dimension === 'cname_set' ? row.dns.records.cname : [...row.dns.records.a, ...row.dns.records.aaaa]);
+    const observed = dimension === 'cname_set' ? row.dns.records.cname : [...row.dns.records.a, ...row.dns.records.aaaa];
+    return normalizedSet(observed, MAX_DOMAIN_NAME_LENGTH);
   }
   if (dimension === 'certificate_fingerprint') {
     return text(row.relationship.certificateFingerprint, 128).toLowerCase() || null;
@@ -267,7 +269,7 @@ export function buildBulkPeerOutlierMatrix(rows: readonly ScanResult[]): BulkPee
     limitations: [
       'Outliers are low-frequency values relative only to the current analyst-selected and filtered cohort.',
       'An uncommon value does not establish maliciousness, ownership, control, or misconfiguration.',
-      'Incomplete or unrecorded DNS evidence is not ranked as unusual. Source coverage is compared separately.',
+      `A dimension needs at least ${MIN_COHORT} comparable rows. Incomplete DNS answers are excluded; source coverage is compared separately.`,
       ...(profileContextExcludedRows
         ? [`Official-asset outlier analysis excluded ${profileContextExcludedRows} row${profileContextExcludedRows === 1 ? '' : 's'} whose Brand Profile context was not ready.`]
         : []),

@@ -304,8 +304,11 @@ test('incomplete DNS does not vote in exact-set or mail comparisons', () => {
   const unrecorded = row('unrecorded.example', {
     dns: dns('192.0.2.50', 'unrecorded-target.example', null), sourceCoverage: [],
   });
+  const foreignStatus = row('foreign-status.example', {
+    dns: dns('192.0.2.60', 'foreign-status-target.example', 'complete'), sourceCoverage: [],
+  });
 
-  const matrix = buildBulkPeerOutlierMatrix([...common, incompleteMail, retained, limited, contradictory, unrecorded]);
+  const matrix = buildBulkPeerOutlierMatrix([...common, incompleteMail, retained, limited, contradictory, unrecorded, foreignStatus]);
   for (const id of ['address_set', 'cname_set', 'mail_posture'] as const) {
     const dimension = matrix.dimensions.find(candidate => candidate.id === id);
     const eligible = id === 'mail_posture' ? 4 : 5;
@@ -316,6 +319,21 @@ test('incomplete DNS does not vote in exact-set or mail comparisons', () => {
   }
   assert.deepEqual(matrix.rows.find(item => item.domain === limited.domain)?.findings.map(finding => finding.dimension),
     ['source_coverage']);
+});
+
+test('CNAME outliers distinguish complete hostnames that share a long prefix', () => {
+  const prefix = `${'a'.repeat(63)}.${'b'.repeat(63)}.${'c'.repeat(63)}.`;
+  const scan = (domain: string, suffix: string) => {
+    const current = row(domain);
+    current.dns!.records.cname = [`${prefix}${suffix}.example`];
+    return current;
+  };
+  const matrix = buildBulkPeerOutlierMatrix([
+    scan('one.example', 'common'), scan('two.example', 'common'), scan('three.example', 'common'),
+    scan('different.example', 'distinct'),
+  ]);
+  const found = matrix.rows.find(item => item.domain === 'different.example')?.findings.find(item => item.dimension === 'cname_set');
+  assert.deepEqual([found?.value, found?.baselineValue], [`${prefix}distinct.example`, `${prefix}common.example`]);
 });
 
 test('outlier export is formula-safe and includes the local baseline', () => {
