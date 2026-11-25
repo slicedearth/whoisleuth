@@ -269,7 +269,7 @@
       } else {
         if (!targetCaseId) throw new Error('Select an existing case before merging external intelligence.');
         const result = await importExternalIntelligence(targetCaseId, selected.document);
-        await reconcileCommitted(result.cases, `Merged ${result.assertionsAdded} external assertion${result.assertionsAdded === 1 ? '' : 's'} into ${result.record.domain}${result.duplicatesSkipped ? `; skipped ${result.duplicatesSkipped} existing assertion${result.duplicatesSkipped === 1 ? '' : 's'}` : ''}${result.capacitySkipped ? `; skipped ${result.capacitySkipped} at the case assertion limit` : ''}. No collection, scoring, or case creation was started.${casePruningNotice(result.pruned)}`);
+        await reconcileCommitted(result.cases, `Merged ${result.assertionsAdded} external assertion${result.assertionsAdded === 1 ? '' : 's'} into ${result.record.domain}${result.duplicatesSkipped ? `; skipped ${result.duplicatesSkipped} existing assertion${result.duplicatesSkipped === 1 ? '' : 's'}` : ''}${result.capacitySkipped ? `; skipped ${result.capacitySkipped} at the case assertion limit` : ''}${result.expiredSkipped ? `; skipped ${result.expiredSkipped} whose publisher validity ended after the preview` : ''}. No collection, scoring, or case creation was started.${casePruningNotice(result.pruned)}`);
       }
       clearPreview();
     } catch (cause) {

@@ -57,18 +57,37 @@ describe('STIX publisher withdrawal and validity', () => {
     assert.equal(result.items.length, 3);
   });
 
-  test('uses only the latest revision of an object, so an earlier copy cannot outlive a withdrawal', () => {
+  test('uses only the latest revision of an object, and a withdrawal is permanent for its ID', () => {
     const withdrawnLater = preview([indicator('06'), indicator('06', { modified: NOW, revoked: true })]);
     assert.equal(withdrawnLater.items.length, 0);
-    assert.ok(withdrawnLater.exclusions.some((item) => /withdrew/u.test(item.reason)));
-    assert.ok(withdrawnLater.exclusions.some((item) => /later revision/u.test(item.reason)));
+    assert.deepEqual(withdrawnLater.withdrawnExternalIds, ['indicator--00000000-0000-4000-8000-000000000006']);
+    assert.equal(withdrawnLater.exclusions.filter((item) => item.externalId?.endsWith('06')).length, 1);
 
+    // A later version cannot reinstate a revoked ID; a reissue under a new ID is admitted.
     const reinstated = preview([indicator('07', { revoked: true }), indicator('07', { modified: NOW })]);
-    assert.deepEqual(reinstated.items.map((item) => item.entityValue), ['validity-07.example.test']);
+    assert.equal(reinstated.items.length, 0);
+    assert.match(reinstated.exclusions[0]?.reason ?? '', /Revocation is permanent/u);
+    const reissued = preview([indicator('07', { revoked: true }), indicator('17', { modified: NOW, pattern: "[domain-name:value = 'validity-07.example.test']" })]);
+    assert.deepEqual(reissued.items.map((item) => item.externalId), ['indicator--00000000-0000-4000-8000-000000000017']);
 
-    const ambiguous = preview([indicator('08', { modified: NOW }), indicator('08', { modified: NOW, revoked: true })]);
+    // A withdrawal paired with an unversioned copy admits nothing.
+    const { modified: _modified, ...unversioned } = indicator('15');
+    const mixedWithdrawal = preview([indicator('15', { revoked: true }), unversioned]);
+    assert.equal(mixedWithdrawal.items.length, 0);
+    assert.deepEqual(mixedWithdrawal.withdrawnExternalIds, ['indicator--00000000-0000-4000-8000-000000000015']);
+    const mixed = preview([indicator('16'), { ...unversioned, id: 'indicator--00000000-0000-4000-8000-000000000016' }]);
+    assert.equal(mixed.items.length, 0);
+    assert.match(mixed.exclusions[0]?.reason ?? '', /mix versioned and unversioned/u);
+
+    // Equal latest revisions that differ only in key order are the same content.
+    const original = indicator('18', { modified: NOW });
+    const reordered = Object.fromEntries(Object.entries(original).reverse());
+    assert.equal(preview([original, reordered]).items.length, 1);
+
+    const ambiguous = preview([indicator('08', { modified: NOW }), indicator('08', { modified: NOW, valid_until: LATER })]);
     assert.equal(ambiguous.items.length, 0);
-    assert.ok(ambiguous.exclusions.every((item) => /share the latest modified time/u.test(item.reason)));
+    assert.equal(ambiguous.exclusions.length, 1);
+    assert.match(ambiguous.exclusions[0]?.reason ?? '', /share the latest modified time/u);
   });
 
   test('refuses malformed withdrawal and validity values instead of admitting an unqualified claim', () => {
@@ -107,6 +126,17 @@ describe('Case schema 24 publisher validity', () => {
     assert.match(report.markdown, /Publisher validity: 2026-08-01T00:00:00\.000Z to 2026-09-22T00:00:00\.000Z/u);
     assert.throws(() => buildCaseReportVerificationProjection(stored, { generatedAt: NOW }, DELIVERY_CORRECTION_CASE_REPORT_SCHEMA_VERSION),
       /cannot declare publisher validity/u);
+  });
+
+  test('an older preview cannot admit a claim whose validity ended before the save', () => {
+    const target = createCase({ domain: 'validity.example.test' }, NOW);
+    const imported = preview([indicator('19', { valid_until: TOMORROW }), indicator('20')]);
+    assert.equal(imported.items.length, 2);
+    const saved = mergeExternalIntelligenceIntoCase([target], target.id, imported, LATER);
+    assert.equal(saved.assertionsAdded, 1);
+    assert.equal(saved.expiredSkipped, 1);
+    assert.equal(saved.record.assertions[0]?.provenance?.entityValue, 'validity-20.example.test');
+    assert.equal(mergeExternalIntelligenceIntoCase([target], target.id, imported, NOW).expiredSkipped, 0);
   });
 
   test('is refused in earlier schemas and admitted only exactly', () => {

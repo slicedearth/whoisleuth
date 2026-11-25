@@ -305,10 +305,13 @@ attributes, malformed entity values, and STIX objects outside version 2.1 are
 not reinterpreted. Unsupported values are not copied into the exclusions list.
 
 Only the latest revision of each STIX object, by `modified`, is used. Earlier
-revisions are listed as superseded, and two different revisions with the same
-latest time are refused together. A withdrawn (`revoked`) object is listed as
-an exclusion rather than imported, as is an Indicator whose `valid_until` has
-passed when the preview is built. A withdrawn observed-data record does not
+revisions are listed as superseded. Two revisions with the same latest time that
+differ in content (not just key order) are refused together, as are copies that
+mix versioned and unversioned records. If any copy of an object is withdrawn
+(`revoked`), no copy of that ID is imported: revocation is permanent, and a later
+version cannot reinstate it. An Indicator whose `valid_until` has passed is listed
+as an exclusion, and validity is checked again when you save, so an older preview
+cannot add a claim that has since expired. A withdrawn observed-data record does not
 date an observable. If the selected Case already holds an assertion for an
 identifier the file marks withdrawn (or a deleted MISP attribute), the preview
 says so; the earlier assertion is not changed.

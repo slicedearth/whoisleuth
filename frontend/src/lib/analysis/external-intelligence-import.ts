@@ -11,6 +11,7 @@ import {
 } from './case-response-model.ts';
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { hasUnsafeRetainedText } from '../../../../packages/interchange/retained-text.mts';
+import { canonicalArtifactJsonV2 } from '../../../../packages/evidence/artifact-integrity.mts';
 import { recordOrNull } from '../../../../lib/json-record.mts';
 
 export const MAX_EXTERNAL_INTELLIGENCE_IMPORT_BYTES = 512 * 1024;
@@ -77,6 +78,8 @@ export type ExternalIntelligenceMergeResult = Readonly<{
   assertionsAdded: number;
   duplicatesSkipped: number;
   capacitySkipped: number;
+  /** Selected items whose publisher validity ended between preview and save. */
+  expiredSkipped: number;
 }>;
 
 type Candidate = Omit<ExternalIntelligenceItem, 'key'>;
@@ -295,14 +298,18 @@ function resolveStixMarkings(
 }
 
 /**
- * One revision per STIX object: the latest `modified` wins, and an earlier
- * revision never stands in for a later withdrawal. Equal latest revisions that
- * differ cannot be ordered and are refused together.
+ * One revision per STIX object. Revocation is permanent for an ID (STIX 2.1
+ * sections 3.2 and 3.6): if any copy is revoked, no copy is admitted, whatever its
+ * order or modified time. Otherwise the latest `modified` wins; equal latest
+ * revisions that differ in content (not merely in key order) are refused
+ * together, as are IDs that mix versioned and unversioned copies.
  */
 function currentStixRevisions(objects: readonly (Record<string, unknown> | null)[]): Readonly<{
   current: ReadonlySet<Record<string, unknown>>;
   superseded: ReadonlySet<Record<string, unknown>>;
-  ambiguous: ReadonlySet<Record<string, unknown>>;
+  ambiguous: ReadonlySet<string>;
+  inconsistent: ReadonlySet<string>;
+  withdrawn: ReadonlySet<string>;
 }> {
   const byId = new Map<string, Array<{ item: Record<string, unknown>; modified: string | null }>>();
   for (const item of objects) {
@@ -314,23 +321,25 @@ function currentStixRevisions(objects: readonly (Record<string, unknown> | null)
   }
   const current = new Set<Record<string, unknown>>();
   const superseded = new Set<Record<string, unknown>>();
-  const ambiguous = new Set<Record<string, unknown>>();
-  for (const revisions of byId.values()) {
+  const ambiguous = new Set<string>(), inconsistent = new Set<string>(), withdrawn = new Set<string>();
+  for (const [id, revisions] of byId) {
+    if (revisions.some((revision) => revision.item.revoked === true)) { withdrawn.add(id); continue; }
+    const versioned = revisions.filter((revision) => revision.modified !== null).length;
     // Unversioned objects (such as cyber observables) keep the existing duplicate handling.
-    if (revisions.length === 1 || revisions.some((revision) => revision.modified === null)) {
+    if (revisions.length === 1 || versioned === 0) {
       for (const revision of revisions) current.add(revision.item);
       continue;
     }
+    if (versioned !== revisions.length) { inconsistent.add(id); continue; }
     const latest = revisions.reduce((value, revision) => revision.modified! > value ? revision.modified! : value, '');
     const winners = revisions.filter((revision) => revision.modified === latest);
-    const distinct = new Set(winners.map((revision) => JSON.stringify(revision.item)));
+    if (new Set(winners.map((revision) => canonicalArtifactJsonV2(revision.item))).size > 1) { ambiguous.add(id); continue; }
     for (const revision of revisions) {
       if (revision.modified !== latest) superseded.add(revision.item);
-      else if (distinct.size > 1) ambiguous.add(revision.item);
       else current.add(revision.item);
     }
   }
-  return { current, superseded, ambiguous };
+  return { current, superseded, ambiguous, inconsistent, withdrawn };
 }
 
 function parseStix(
@@ -349,6 +358,7 @@ function parseStix(
     throw new Error('Only STIX 2.1 objects are supported.');
   }
   const revisions = currentStixRevisions(objects);
+  const reportedChains = new Set<string>();
   const identities = new Map<string, string | null>();
   const markingDefinitions = new Map<string, string>();
   const observations = new Map<string, { observedAt: string; creator: string | null }>();
@@ -408,21 +418,22 @@ function parseStix(
       exclusions.push(exclusion(externalId, type, 'The supported STIX entity value is malformed or unsafe.'));
       continue;
     }
+    // Version-chain outcomes apply to the whole ID and are reported once.
+    const chainReason = revisions.withdrawn.has(externalId) ? 'The publisher withdrew this STIX object (revoked). Revocation is permanent; no version of it is admitted.'
+      : revisions.inconsistent.has(externalId) ? 'Copies of this STIX object mix versioned and unversioned records, so the current version cannot be established.'
+        : revisions.ambiguous.has(externalId) ? 'Two different revisions of this STIX object share the latest modified time.' : null;
+    if (chainReason) {
+      if (revisions.withdrawn.has(externalId)) withdrawnExternalIds.add(externalId);
+      if (!reportedChains.has(externalId)) exclusions.push(exclusion(externalId, type, chainReason));
+      reportedChains.add(externalId);
+      continue;
+    }
     if (revisions.superseded.has(item)) {
       exclusions.push(exclusion(externalId, type, 'A later revision of this STIX object in the same bundle supersedes it.'));
       continue;
     }
-    if (revisions.ambiguous.has(item)) {
-      exclusions.push(exclusion(externalId, type, 'Two different revisions of this STIX object share the latest modified time.'));
-      continue;
-    }
     if (item.revoked !== undefined && typeof item.revoked !== 'boolean') {
       exclusions.push(exclusion(externalId, type, 'The STIX revoked property is malformed.'));
-      continue;
-    }
-    if (item.revoked === true) {
-      withdrawnExternalIds.add(externalId);
-      exclusions.push(exclusion(externalId, type, 'The publisher withdrew this STIX object (revoked).'));
       continue;
     }
     let publisherValidity: CaseAssertionPublisherValidity | null = null;
@@ -778,8 +789,15 @@ export function mergeExternalIntelligenceIntoCase(
   const additions: CaseAssertionRecord[] = [];
   let duplicatesSkipped = 0;
   let capacitySkipped = 0;
+  let expiredSkipped = 0;
   const available = Math.max(0, MAX_CASE_ASSERTIONS - existing.assertions.length);
   for (const item of preview.items) {
+    // Admission is decided at save time, so an older preview cannot admit a claim
+    // whose publisher validity has since ended.
+    if (item.publisherValidity?.validUntil && Date.parse(now) >= Date.parse(item.publisherValidity.validUntil)) {
+      expiredSkipped += 1;
+      continue;
+    }
     const provenanceKey = [
       preview.sourceDigestSha256,
       item.externalId ?? '',
@@ -811,5 +829,6 @@ export function mergeExternalIntelligenceIntoCase(
     assertionsAdded: additions.length,
     duplicatesSkipped,
     capacitySkipped,
+    expiredSkipped,
   };
 }
