@@ -724,7 +724,9 @@ In Assessment, **What still stands if one pin is set aside?** takes one cited pi
 and lists each assertion and decision that cites it: whether other supporting or
 cited evidence remains, whether that evidence is recorded as derived from or
 sharing a source with the pin, whether it shares a collection checkpoint,
-imported content or declared source with it, or whether none remains. Remaining
+imported content or declared source with it, or whether none remains. When a
+statement's other evidence falls into more than one of these groups, each group
+is named for that statement. Remaining
 evidence is never called independent, because no recorded relationship does not
 prove an independent observation, and a decision citation does not state
 support. It changes nothing.

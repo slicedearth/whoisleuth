@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { caseEvidenceSetAside } from '../packages/cases/case-evidence-set-aside.mts';
+import { caseEvidenceSetAside, caseSetAsideExplanation } from '../packages/cases/case-evidence-set-aside.mts';
 import { setAsideFixture as fixture } from './case-evidence-set-aside-fixture.mts';
 
-test('separates independent support from support that repeats the set-aside source', () => {
+test('separates other support from support that repeats the set-aside source', () => {
   const result = caseEvidenceSetAside(fixture(), 'report')!;
   assert.deepEqual(result.dependentPinIds, ['feed-a', 'feed-b']);
   const byId = Object.fromEntries(result.statements.map((item) => [item.id, item]));
@@ -36,6 +36,21 @@ test('shared collection or source context is not treated as other support, and d
   assert.equal(byId.decision?.standing, 'shared_context_only');
   const unrelated = caseEvidenceSetAside({ ...record, decisions: [{ ...record.decisions[0]!, evidencePinIds: ['report', 'screenshot'] }] } as typeof record, 'report')!;
   assert.equal(unrelated.statements.find((item) => item.id === 'decision')?.standing, 'other_citation_remains');
+});
+
+test('a statement citing a derived pin and a shared-context pin names both', () => {
+  const record = fixture();
+  // The screenshot shares only the report's declared source; feed-a is recorded as derived from the report.
+  const mixed = { ...record, evidencePins: record.evidencePins.map((pin) => pin.id === 'screenshot' ? { ...pin, source: 'Fixture report' } : pin),
+    decisions: [{ ...record.decisions[0]!, evidencePinIds: ['report', 'feed-a', 'screenshot'] }] } as typeof record;
+  const decision = caseEvidenceSetAside(mixed, 'report')!.statements.find((item) => item.id === 'decision')!;
+  assert.equal(decision.standing, 'dependent_support_only');
+  assert.deepEqual(decision.dependentPinIds, ['feed-a']);
+  assert.deepEqual(decision.sharedContextPinIds, ['screenshot']);
+  const text = caseSetAsideExplanation(decision, (id) => `[${id}]`);
+  assert.match(text, /derived from or sharing a source with the set-aside pin: \[feed-a\]/u);
+  assert.match(text, /shares collection or source context with it: \[screenshot\]/u);
+  assert.doesNotMatch(text, /independent(?! of the set-aside pin is not recorded)/u);
 });
 
 test('is read-only and ignores unknown pins', () => {

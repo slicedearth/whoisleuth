@@ -4,7 +4,7 @@ import { expectNoHorizontalOverflow, readBrowserLocalCollection, useTheme } from
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
 import { setAsideFixture } from '../test/case-evidence-set-aside-fixture.mts';
 
-test('setting a pin aside shows which statements keep independent support, without changing the Case', async ({ page }) => {
+test('setting a pin aside shows what each statement still cites, without changing the Case', async ({ page }) => {
   const record = setAsideFixture();
   await openSeededTimelineCase(page, record.domain, [record], CASE_SCHEMA_VERSION);
   await openCaseResponseWorkspace(page, '', 'quick', 'Assessment');

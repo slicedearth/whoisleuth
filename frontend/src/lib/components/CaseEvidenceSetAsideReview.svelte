@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { CaseRecord } from '#lib/cases.ts';
-  import { caseEvidenceSetAside, type CaseSetAsideStatement } from '../../../../packages/cases/case-evidence-set-aside.mts';
+  import { caseEvidenceSetAside, caseSetAsideExplanation, type CaseSetAsideStatement } from '../../../../packages/cases/case-evidence-set-aside.mts';
   import { caseEvidenceChoiceName } from '#lib/analysis/case-evidence-presentation.ts';
 
   // Read-only: nothing is removed, and no decision, assertion or score changes.
@@ -16,17 +16,7 @@
     return index < 0 ? pin : `Pin ${index + 1}: ${record.evidencePins[index]!.label}`;
   };
   const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
-  function finding(item: CaseSetAsideStatement): string {
-    const support = item.kind === 'decision' ? item.remaining.cited : item.remaining.supports;
-    const noun = item.kind === 'decision' ? 'cited' : 'supporting';
-    const others = support.filter((id) => !item.dependentPinIds.includes(id) && !item.sharedContextPinIds.includes(id));
-    if (item.standing === 'other_support_remains') return `Other supporting evidence remains: ${plural(others.length, 'pin')}. Whether it is independent of the set-aside pin is not recorded.`;
-    if (item.standing === 'other_citation_remains') return `Other cited evidence remains: ${plural(others.length, 'pin')}. A decision citation does not state support, and independence is not recorded.`;
-    if (item.standing === 'dependent_support_only') return `Its other ${noun} evidence is recorded as derived from or sharing a source with the set-aside pin: ${item.dependentPinIds.map(label).join(', ')}.`;
-    if (item.standing === 'shared_context_only') return `Its other ${noun} evidence shares collection or source context with the set-aside pin: ${item.sharedContextPinIds.map(label).join(', ')}.`;
-    if (item.standing === 'no_support_remains') return `No other ${noun} evidence remains.`;
-    return item.stance === 'contradicts' ? `The set-aside pin contradicted it; ${plural(item.remaining.supports.length, 'supporting pin')} remain.` : 'Its relationship to the set-aside pin was recorded as unresolved; that is unchanged.';
-  }
+  const finding = (item: CaseSetAsideStatement) => caseSetAsideExplanation(item, label);
 </script>
 
 {#if cited.length}

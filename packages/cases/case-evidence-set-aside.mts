@@ -117,3 +117,27 @@ export function caseEvidenceSetAside(record: CaseRecord, pinId: string): CaseEvi
     sightingIds: Object.freeze(record.sightings.filter((sighting) => sighting.evidencePinId === pinId).map((sighting) => sighting.id)),
   });
 }
+
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
+/**
+ * One statement's finding in words. Every relationship category among its other
+ * evidence is named, so a statement citing both a derived pin and a pin that only
+ * shares context shows both, and none of it is described as independent.
+ */
+export function caseSetAsideExplanation(item: CaseSetAsideStatement, label: (pinId: string) => string): string {
+  const support = item.kind === 'decision' ? item.remaining.cited : item.remaining.supports;
+  const noun = item.kind === 'decision' ? 'cited' : 'supporting';
+  const Noun = item.kind === 'decision' ? 'Cited' : 'Supporting';
+  const others = support.filter((id) => !item.dependentPinIds.includes(id) && !item.sharedContextPinIds.includes(id));
+  const related = [
+    item.dependentPinIds.length ? `${Noun} evidence recorded as derived from or sharing a source with the set-aside pin: ${item.dependentPinIds.map(label).join(', ')}.` : '',
+    item.sharedContextPinIds.length ? `${Noun} evidence that shares collection or source context with it: ${item.sharedContextPinIds.map(label).join(', ')}.` : '',
+  ].filter(Boolean);
+  const withRelated = (lead: string) => [lead, ...related].join(' ');
+  if (item.standing === 'other_support_remains') return withRelated(`Other supporting evidence remains: ${plural(others.length, 'pin')}. Whether it is independent of the set-aside pin is not recorded.`);
+  if (item.standing === 'other_citation_remains') return withRelated(`Other cited evidence remains: ${plural(others.length, 'pin')}. A decision citation does not state support, and independence is not recorded.`);
+  if (item.standing === 'dependent_support_only' || item.standing === 'shared_context_only') return withRelated(`None of its other ${noun} evidence stands apart from the set-aside pin.`);
+  if (item.standing === 'no_support_remains') return `No other ${noun} evidence remains.`;
+  return item.stance === 'contradicts' ? `The set-aside pin contradicted it; ${plural(item.remaining.supports.length, 'supporting pin')} remain.` : 'Its relationship to the set-aside pin was recorded as unresolved; that is unchanged.';
+}
