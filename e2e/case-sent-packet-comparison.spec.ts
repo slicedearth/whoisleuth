@@ -5,6 +5,7 @@ import { openCasePacket } from './console-navigation';
 import { expectNoHorizontalOverflow, useTheme } from './helpers';
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
 import { correctionFixture } from '../test/case-delivery-correction-fixture.mts';
+import { caseDeliveryKey } from '../packages/cases/case-delivery-comparison.mts';
 
 test('a sent packet is compared with the current packet only after it matches its recorded delivery', async ({ page }) => {
   await page.clock.setFixedTime('2026-10-03T12:00:00.000Z');
@@ -29,7 +30,7 @@ test('a sent packet is compared with the current packet only after it matches it
   const disclosure = packet.locator('details', { has: page.getByText('Compare with a sent packet', { exact: true }) });
   await disclosure.getByText('Compare with a sent packet', { exact: true }).click();
   const panel = disclosure.getByRole('region', { name: 'Changes since a recorded delivery', exact: true });
-  await panel.getByRole('combobox', { name: 'Recorded delivery', exact: true }).selectOption(delivered.event.id);
+  await panel.getByRole('combobox', { name: 'Recorded delivery', exact: true }).selectOption(caseDeliveryKey(fixture.originalId, delivered.event.id));
   const file = panel.getByLabel('Packet file that was sent (JSON)', { exact: true });
 
   await file.setInputFiles({ name: 'other.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(unrelated.json)) });
@@ -57,4 +58,38 @@ test('a sent packet is compared with the current packet only after it matches it
       expect(await panel.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
     }
   }
+});
+
+test('two deliveries with the same event ID on different actions are listed and checked separately', async ({ page }) => {
+  await page.clock.setFixedTime('2026-10-03T12:00:00.000Z');
+  const fixture = correctionFixture();
+  const first = await fixture.deliver();
+  fixture.change({ action: { type: 'internal_review', recipient: 'Second review desk', contactSource: 'Reviewed fixture route',
+    routeObservedAt: '2026-10-03T10:00:00.000Z', routeReviewAfter: '2026-10-05T10:00:00.000Z', responseObjects: fixture.objects } });
+  const secondId = fixture.record.actions.at(-1)!.id;
+  const second = await fixture.deliver(secondId);
+  // Event IDs are unique only within an action; give both deliveries the same one.
+  const record = structuredClone(fixture.record);
+  const secondEvent = record.actions.find((action) => action.id === secondId)!.history.find((event) => event.id === second.event.id)!;
+  secondEvent.id = first.event.id;
+  await openSeededTimelineCase(page, record.domain, [record], CASE_SCHEMA_VERSION);
+  await openCaseResponseWorkspace(page, '', 'quick');
+  const packet = await openCasePacket(page);
+  await openPacketWizardStep(packet, 'Export and record');
+  const disclosure = packet.locator('details', { has: page.getByText('Compare with a sent packet', { exact: true }) });
+  await disclosure.getByText('Compare with a sent packet', { exact: true }).click();
+  const panel = disclosure.getByRole('region', { name: 'Changes since a recorded delivery', exact: true });
+  const select = panel.getByRole('combobox', { name: 'Recorded delivery', exact: true });
+  await expect(select.locator('option')).toHaveCount(3);
+  const file = panel.getByLabel('Packet file that was sent (JSON)', { exact: true });
+
+  await select.selectOption(caseDeliveryKey(secondId, first.event.id));
+  await file.setInputFiles({ name: 'first.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(first.packet.json)) });
+  await expect(panel.getByRole('alert')).toContainText('not the one recorded for this delivery');
+  await file.setInputFiles({ name: 'second.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(second.packet.json)) });
+  await expect(panel.getByRole('status').filter({ hasText: 'Matches the packet recorded' })).toBeVisible();
+
+  await select.selectOption(caseDeliveryKey(fixture.originalId, first.event.id));
+  await file.setInputFiles({ name: 'first.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(first.packet.json)) });
+  await expect(panel.getByRole('status').filter({ hasText: 'Matches the packet recorded' })).toBeVisible();
 });

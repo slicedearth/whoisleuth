@@ -51,13 +51,18 @@ export function groupCaseHandoffComparison(comparison: Comparison, kind: CaseHan
   });
 }
 
-export type CaseRecordedDelivery = Readonly<{ action: CaseActionRecord; event: CaseActionTransitionEvent; receipt: CaseDeliveryPacketReceipt }>;
+/** Event IDs are unique only within one action, so a delivery is keyed by both. */
+export type CaseRecordedDelivery = Readonly<{ key: string; action: CaseActionRecord; event: CaseActionTransitionEvent; receipt: CaseDeliveryPacketReceipt }>;
+
+export function caseDeliveryKey(actionId: string, eventId: string): string {
+  return JSON.stringify([actionId, eventId]);
+}
 
 /** Applied deliveries that retain an exact packet receipt, newest first. */
 export function caseRecordedDeliveries(record: CaseRecord): readonly CaseRecordedDelivery[] {
   return record.actions.flatMap((action) => action.history
     .filter((event) => event.applied && event.packetReceipt && event.packetReceipt.caseId === record.id)
-    .map((event) => Object.freeze({ action, event, receipt: event.packetReceipt! })))
+    .map((event) => Object.freeze({ key: caseDeliveryKey(action.id, event.id), action, event, receipt: event.packetReceipt! })))
     .sort((left, right) => Date.parse(right.event.occurredAt) - Date.parse(left.event.occurredAt));
 }
 

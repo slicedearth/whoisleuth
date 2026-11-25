@@ -15,13 +15,13 @@
   let { record, current }: { record: CaseRecord; current: CaseResponsePacket | null } = $props();
   const id = $props.id();
   const deliveries = $derived(caseRecordedDeliveries(record));
-  let deliveryId = $state('');
+  let deliveryKey = $state('');
   let sent = $state.raw<CaseHandoffCopy | null>(null);
   let verification = $state.raw<CaseSentPacketVerification | null>(null);
   let busy = $state(false), error = $state('');
   let input = $state<HTMLInputElement>();
   let generation = 0;
-  const delivery = $derived(deliveries.find((item) => item.event.id === deliveryId) ?? null);
+  const delivery = $derived(deliveries.find((item) => item.key === deliveryKey) ?? null);
   const groups = $derived(sent && current && verification?.state === 'matched'
     ? groupCaseHandoffComparison(compareCaseHandoffCopies(sent, caseHandoffCopyFromPacket(current)), 'response_packet')
     : []);
@@ -60,9 +60,9 @@
 
 <section class="sent-comparison" aria-label="Changes since a recorded delivery">
   <label for={`${id}-delivery`}>Recorded delivery</label>
-  <select id={`${id}-delivery`} bind:value={deliveryId} onchange={reset}>
+  <select id={`${id}-delivery`} bind:value={deliveryKey} onchange={reset}>
     <option value="">Select a delivery</option>
-    {#each deliveries as item (item.event.id)}<option value={item.event.id}>{item.receipt.recipient} · {formatEvidenceDate(item.event.occurredAt)} · packet v{item.receipt.packetVersion}</option>{/each}
+    {#each deliveries as item (item.key)}<option value={item.key}>{item.receipt.recipient} · {formatEvidenceDate(item.event.occurredAt)} · packet v{item.receipt.packetVersion}</option>{/each}
   </select>
   {#if delivery}
     <label for={`${id}-file`}>Packet file that was sent (JSON)</label>

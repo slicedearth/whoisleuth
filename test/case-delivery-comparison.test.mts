@@ -5,6 +5,7 @@ import { describe, test } from 'node:test';
 import { compareCaseHandoffCopies, readCaseHandoffCopy } from '../packages/cases/case-handoff-comparison.mts';
 import {
   caseHandoffChangeGroup,
+  caseRecordedDeliveries,
   caseHandoffCopyFromPacket,
   groupCaseHandoffComparison,
   verifyCaseSentPacket,
@@ -51,6 +52,22 @@ describe('sent packet comparison', () => {
     assert.deepEqual(changed('recipient_scope'), ['recipientRoute']);
     assert.deepEqual(changed('issuance'), ['generatedAt']);
     assert.deepEqual(changed('evidence'), []);
+  });
+
+  test('keys a delivery by its action and event, since event IDs repeat across actions', async () => {
+    const { correctionFixture } = await import('./case-delivery-correction-fixture.mts');
+    const fixture = correctionFixture();
+    const first = await fixture.deliver();
+    fixture.change({ action: { type: 'internal_review', recipient: 'Second review desk', contactSource: 'Reviewed fixture route',
+      routeObservedAt: '2026-10-03T10:00:00.000Z', responseObjects: fixture.objects } });
+    const secondId = fixture.record.actions.at(-1)!.id;
+    const second = await fixture.deliver(secondId);
+    const record = structuredClone(fixture.record);
+    record.actions.find((action) => action.id === secondId)!.history.find((event) => event.id === second.event.id)!.id = first.event.id;
+    const deliveries = caseRecordedDeliveries(record);
+    assert.equal(deliveries.length, 2);
+    assert.equal(new Set(deliveries.map((item) => item.key)).size, 2);
+    assert.deepEqual(new Set(deliveries.map((item) => item.receipt.recipient)), new Set(['Example review desk', 'Second review desk']));
   });
 
   test('files unrecognised fields as claims or evidence, never as routine issuance', () => {
