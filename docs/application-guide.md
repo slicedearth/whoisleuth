@@ -887,7 +887,12 @@ carried into a response packet.
 **Exact incident-object coverage** shows, for each link, your status, the actions
 bound to it and any independent observations. Delivery receipts record each
 packet's generation time, version, audience and digest separately from the
-delivery time; preparing a packet alone records no delivery. In the packet's
+delivery time; preparing a packet alone records no delivery. When you choose the packet's
+Case action, **What this request covers** lists its recorded objects, any open
+incident link it leaves untouched (and which other action covers it), whether it
+reaches beyond the specific pages in evidence, and collateral concerns found in
+retained evidence, such as recorded mail configuration or other hostnames under
+the domain. Where nothing was retained, the effect is stated as unknown. In the packet's
 **Export and record** step, **Compare with a sent packet** checks a selected
 packet file against a recorded receipt and, when it matches, shows what the
 current prepared packet changes: claims and evidence, recipient and disclosure

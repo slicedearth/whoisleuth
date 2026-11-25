@@ -11,6 +11,7 @@
   import CaseEvidenceLineage from './CaseEvidenceLineage.svelte';
   import CaseDisclosureComparison from './CaseDisclosureComparison.svelte';
   import CaseSentPacketComparison from './CaseSentPacketComparison.svelte';
+  import CaseResponseScope from './CaseResponseScope.svelte';
   import { caseRecordedDeliveries } from '../../../../packages/cases/case-delivery-comparison.mts';
   import { prepareCaseReportPreview, type CaseReportPreview } from '../../../../packages/cases/case-report-preview.mts';
   import { buildCaseResponseReviewInputs } from '../../../../packages/cases/case-response-packet.mts';
@@ -587,6 +588,7 @@
           <header><div><p class="eyebrow">Prepare</p><h4 id={`packet-wizard-title-${record.id}-3`}>Action and recipient provenance</h4></div><span>Delivery context</span></header>
           <label class="field">Case action for this packet<select bind:value={packetActionId} onchange={() => packetActionEdited = true}><option value="">Select a retained Case action</option>{#each record.actions as action}<option value={action.id}>{action.type.replaceAll('_', ' ')} · {action.recipient} · {action.state.replaceAll('_', ' ')}</option>{/each}</select></label>
           {#if selectedPacketAction}<section class="profile-preview"><div><strong>{selectedPacketAction.recipient}</strong><span>{selectedPacketAction.type.replaceAll('_', ' ')}</span></div><p><strong>Source:</strong> {selectedPacketAction.contactSource}</p><p><strong>Route observed:</strong> {selectedPacketAction.routeObservedAt ?? 'Time unavailable'}</p>{#if selectedPacketAction.originActionId}<p><strong>Originating action:</strong> {selectedPacketAction.originActionId}</p>{/if}{#if selectedPacketAction.contactLimitations.length}<p><strong>Limitations:</strong> {selectedPacketAction.contactLimitations.join('; ')}</p>{/if}{#if selectedPacketAction.routeGuidance}<CaseRouteGuidance guidance={selectedPacketAction.routeGuidance} />{/if}</section>{:else}<p class="notice">Create and review a Case action first. Browser and blocklist destinations use a manually entered internal-review action; other profiles require the matching typed route.</p>{/if}
+          {#if selectedPacketAction}<CaseResponseScope {record} actionId={selectedPacketAction.id} />{/if}
           {#if selectedPacketAction}<p class="notice">Route freshness: {responseRouteFreshness(selectedPacketAction.routeObservedAt, selectedPacketAction.routeReviewAfter, packetReview.now)} · review deadline or published expiry: {selectedPacketAction.routeReviewAfter ?? 'not recorded'}. Refresh recipient evidence in the Response decision stage; changing it invalidates this packet review.</p>{/if}
           <p class="notice">Only the selected action, its bounded origin lineage and its route are included. A published or analyst-supplied route does not establish ownership, authority, successful delivery, or recipient action.</p>
         </section>
