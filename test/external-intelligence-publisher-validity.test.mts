@@ -90,6 +90,19 @@ describe('STIX publisher withdrawal and validity', () => {
     assert.match(ambiguous.exclusions[0]?.reason ?? '', /share the latest modified time/u);
   });
 
+  test('reports a withdrawal even when the revoked indicator\'s pattern cannot be imported', () => {
+    const compound = "[domain-name:value = 'validity-16.example.test'] OR [domain-name:value = 'other-16.example.test']";
+    const result = preview([indicator('16', { modified: NOW, revoked: true, pattern: compound })]);
+    assert.equal(result.items.length, 0);
+    assert.deepEqual(result.withdrawnExternalIds, ['indicator--00000000-0000-4000-8000-000000000016']);
+    assert.deepEqual(result.exclusions.map((item) => item.reason), ['The publisher withdrew this STIX object (revoked). Revocation is permanent; no version of it is admitted.']);
+    // The same pattern without a withdrawal is still refused as unsupported, not imported.
+    const unsupported = preview([indicator('17', { pattern: compound })]);
+    assert.equal(unsupported.items.length, 0);
+    assert.deepEqual(unsupported.withdrawnExternalIds, []);
+    assert.match(unsupported.exclusions[0]?.reason ?? '', /Unsupported/u);
+  });
+
   test('refuses malformed withdrawal and validity values instead of admitting an unqualified claim', () => {
     const result = preview([indicator('09', { revoked: 'yes' }), indicator('10', { valid_until: BEFORE })]);
     assert.equal(result.items.length, 0);

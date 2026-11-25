@@ -86,6 +86,8 @@ type Candidate = Omit<ExternalIntelligenceItem, 'key'>;
 
 const SHA256_RE = /^[0-9a-f]{64}$/u;
 const STIX_ID_RE = /^[a-z0-9-]{1,80}--[0-9a-f-]{8,100}$/u;
+/** Context objects that are read for provenance and never imported as findings. */
+const STIX_CONTEXT_TYPES: readonly string[] = ['identity', 'marking-definition', 'observed-data', 'relationship'];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 
 const record = recordOrNull;
@@ -404,11 +406,22 @@ function parseStix(
       exclusions.push(exclusion(item.id, item.type, 'Missing or invalid STIX type or identifier.'));
       continue;
     }
+    // Version-chain outcomes apply to the whole ID, whatever its pattern, and are
+    // settled before importability so a withdrawal still reaches an earlier claim.
+    const chainReason = revisions.withdrawn.has(externalId) ? 'The publisher withdrew this STIX object (revoked). Revocation is permanent; no version of it is admitted.'
+      : revisions.inconsistent.has(externalId) ? 'Copies of this STIX object mix versioned and unversioned records, so the current version cannot be established.'
+        : revisions.ambiguous.has(externalId) ? 'Two different revisions of this STIX object share the latest modified time.' : null;
+    if (chainReason) {
+      if (revisions.withdrawn.has(externalId)) withdrawnExternalIds.add(externalId);
+      if (!reportedChains.has(externalId) && !STIX_CONTEXT_TYPES.includes(type)) exclusions.push(exclusion(externalId, type, chainReason));
+      reportedChains.add(externalId);
+      continue;
+    }
     const direct = stixEntity(type, item);
     const patterned = type === 'indicator' && item.pattern_type === 'stix' ? stixPatternEntity(item.pattern) : null;
     const entity = direct ?? patterned;
     if (!entity) {
-      if (!['identity', 'marking-definition', 'observed-data', 'relationship'].includes(type)) {
+      if (!STIX_CONTEXT_TYPES.includes(type)) {
         exclusions.push(exclusion(externalId, type, 'Unsupported STIX object or indicator pattern.'));
       }
       continue;
@@ -416,16 +429,6 @@ function parseStix(
     const entityValue = normalizedEntity(entity.entityType, entity.value);
     if (!entityValue) {
       exclusions.push(exclusion(externalId, type, 'The supported STIX entity value is malformed or unsafe.'));
-      continue;
-    }
-    // Version-chain outcomes apply to the whole ID and are reported once.
-    const chainReason = revisions.withdrawn.has(externalId) ? 'The publisher withdrew this STIX object (revoked). Revocation is permanent; no version of it is admitted.'
-      : revisions.inconsistent.has(externalId) ? 'Copies of this STIX object mix versioned and unversioned records, so the current version cannot be established.'
-        : revisions.ambiguous.has(externalId) ? 'Two different revisions of this STIX object share the latest modified time.' : null;
-    if (chainReason) {
-      if (revisions.withdrawn.has(externalId)) withdrawnExternalIds.add(externalId);
-      if (!reportedChains.has(externalId)) exclusions.push(exclusion(externalId, type, chainReason));
-      reportedChains.add(externalId);
       continue;
     }
     if (revisions.superseded.has(item)) {
