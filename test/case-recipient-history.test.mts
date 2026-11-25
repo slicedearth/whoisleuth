@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { caseRecipientHistory, medianHours } from '../packages/cases/case-recipient-history.mts';
+import { caseRecipientHistory, caseRecipientIdentity, medianHours } from '../packages/cases/case-recipient-history.mts';
 import type { CaseRecord } from '../packages/cases/case-record-contracts.mts';
 
 const event = (nextState: string, occurredAt: string, extra: Record<string, unknown> = {}) => ({ id: `${nextState}-${occurredAt}`, previousState: null, nextState, occurredAt,
@@ -14,7 +14,7 @@ test('groups sent requests by recipient and route and times only valid pairs', (
   const history = caseRecipientHistory([
     record('case-1', [
       action('a', 'abuse@registrar.example.test', [event('submitted', '2026-10-01T00:00:00.000Z'), event('acknowledged', '2026-10-01T06:00:00.000Z')]),
-      action('b', 'Abuse@Registrar.example.test', [event('submitted', '2026-10-02T00:00:00.000Z')]),
+      action('b', 'abuse@Registrar.example.test', [event('submitted', '2026-10-02T00:00:00.000Z')]),
     ]),
     record('case-2', [
       action('c', 'abuse@registrar.example.test', [event('submitted', '2026-10-03T00:00:00.000Z'), event('terminal', '2026-10-04T00:00:00.000Z', { providerOutcome: 'rejected_outside_policy_scope' })]),
@@ -33,6 +33,22 @@ test('groups sent requests by recipient and route and times only valid pairs', (
   // The acknowledgement recorded before its submission is not timed.
   assert.deepEqual(group.elapsedHours, [6]);
   assert.equal(group.caseCount, 2);
+});
+
+test('applies the report window and keeps case-sensitive route identity', () => {
+  const records = [record('case-1', [
+    action('old', 'https://routes.example.test/reports', [event('submitted', '2026-06-01T00:00:00.000Z')]),
+    action('upper', 'https://routes.example.test/Reports', [event('submitted', '2026-10-01T00:00:00.000Z')]),
+    action('lower', 'https://ROUTES.example.test/reports', [event('submitted', '2026-10-02T00:00:00.000Z')]),
+  ])];
+  const end = Date.parse('2026-10-03T00:00:00.000Z');
+  const recent = caseRecipientHistory(records, { startTime: end - 7 * 86_400_000, endTime: end });
+  assert.deepEqual(recent.groups.map((group) => [group.recipient, group.sent]).sort(),
+    [['https://ROUTES.example.test/reports', 1], ['https://routes.example.test/Reports', 1]]);
+  const all = caseRecipientHistory(records, { startTime: null, endTime: end });
+  assert.equal(all.groups.find((group) => group.recipient.endsWith('/reports'))?.sent, 2);
+  assert.equal(caseRecipientIdentity('Abuse@Registrar.Example.Test'), 'Abuse@registrar.example.test');
+  assert.notEqual(caseRecipientIdentity('https://a.example.test/X'), caseRecipientIdentity('https://a.example.test/x'));
 });
 
 test('the median uses only recorded pairs', () => {

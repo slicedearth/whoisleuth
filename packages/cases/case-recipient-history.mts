@@ -28,7 +28,29 @@ function firstAt(action: CaseActionRecord, test: (event: CaseActionRecord['histo
   return times.length ? Math.min(...times) : null;
 }
 
-export function caseRecipientHistory(records: readonly CaseRecord[]): Readonly<{ groups: readonly CaseRecipientHistory[]; omittedGroups: number }> {
+/**
+ * A route's identity keeps its case-sensitive parts: a URL keeps its path and query
+ * exactly (only the scheme and host are case-insensitive), and an email address
+ * keeps its local part. Anything else is compared exactly.
+ */
+export function caseRecipientIdentity(value: string): string {
+  const trimmed = value.trim();
+  try {
+    const url = new URL(trimmed);
+    if (url.protocol === 'http:' || url.protocol === 'https:') return `${url.protocol}//${url.host}${url.pathname}${url.search}`;
+  } catch { /* not a URL */ }
+  const at = trimmed.lastIndexOf('@');
+  if (at > 0 && at < trimmed.length - 1 && !/\s/u.test(trimmed)) return `${trimmed.slice(0, at)}@${trimmed.slice(at + 1).toLowerCase()}`;
+  return trimmed;
+}
+
+export type CaseRecipientHistoryWindow = Readonly<{ startTime: number | null; endTime: number }>;
+
+/**
+ * Groups sent requests within the operations report's window: an action is included
+ * when its latest applied event falls inside it, as the report itself counts actions.
+ */
+export function caseRecipientHistory(records: readonly CaseRecord[], window: CaseRecipientHistoryWindow = { startTime: null, endTime: Number.POSITIVE_INFINITY }): Readonly<{ groups: readonly CaseRecipientHistory[]; omittedGroups: number }> {
   const groups = new Map<string, { recipient: string; actionType: CaseActionRecord['type']; sent: number; acknowledged: number; notRecorded: number;
     outcomes: Partial<Record<CaseProviderOutcome, number>>; elapsedHours: number[]; cases: Set<string> }>();
   for (const record of records) {
@@ -37,7 +59,9 @@ export function caseRecipientHistory(records: readonly CaseRecord[]): Readonly<{
       if (!action.recipient || action.recipient === '[redacted]') continue;
       const submitted = firstAt(action, (event) => event.nextState === 'submitted');
       if (submitted === null) continue;
-      const key = JSON.stringify([action.type, action.recipient.toLowerCase()]);
+      const latest = Date.parse(action.history.filter((event) => event.applied).at(-1)?.occurredAt ?? '');
+      if (!Number.isFinite(latest) || latest > window.endTime || (window.startTime !== null && latest < window.startTime)) continue;
+      const key = JSON.stringify([action.type, caseRecipientIdentity(action.recipient)]);
       const group = groups.get(key) ?? { recipient: action.recipient, actionType: action.type, sent: 0, acknowledged: 0, notRecorded: 0, outcomes: {}, elapsedHours: [], cases: new Set<string>() };
       group.sent += 1;
       group.cases.add(record.id);

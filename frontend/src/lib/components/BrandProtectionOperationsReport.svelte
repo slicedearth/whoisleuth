@@ -5,6 +5,7 @@
     brandProtectionOperationsReportFilename,
     buildBrandProtectionOperationsReport,
     buildBrandProtectionOperationsReview,
+    operationsReportWindowBounds,
     serializeBrandProtectionOperationsReport,
     type OperationsReportSourceState,
     type OperationsReportWindow,
@@ -146,7 +147,7 @@
     <ul class="limitations">{#each report.limitations as limitation}<li>{limitation}</li>{/each}</ul>
   </details>
   {#if message}<p class="message" role="status">{message}</p>{/if}
-  {#if sourceState === 'ready'}<CaseRecipientHistory {records} />{/if}
+  {#if sourceState === 'ready'}<CaseRecipientHistory {records} window={operationsReportWindowBounds(window, reviewNow)} windowLabel={windowLabel()} />{/if}
 </section>
 
 <style>

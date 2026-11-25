@@ -1,16 +1,18 @@
 <script lang="ts">
   import type { CaseRecord } from '#lib/cases.ts';
-  import { caseRecipientHistory, medianHours } from '../../../../packages/cases/case-recipient-history.mts';
+  import { caseRecipientHistory, medianHours, type CaseRecipientHistoryWindow } from '../../../../packages/cases/case-recipient-history.mts';
 
-  // The analyst's own recorded history by recipient and route; not a provider rating.
-  let { records }: { records: readonly CaseRecord[] } = $props();
-  const history = $derived(caseRecipientHistory(records));
+  // The analyst's own recorded history by recipient and route, within the report's
+  // selected window; not a provider rating.
+  let { records, window, windowLabel }: { records: readonly CaseRecord[]; window: CaseRecipientHistoryWindow; windowLabel: string } = $props();
+  const history = $derived(caseRecipientHistory(records, window));
   const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
   const duration = (hours: number) => hours < 48 ? `${Math.round(hours)} h` : `${Math.round(hours / 24)} d`;
 </script>
 
 <section class="recipient-history" aria-labelledby="recipient-history-title">
   <h3 id="recipient-history-title">Response history by recipient</h3>
+  <p>Requests whose latest recorded event is in the selected window: {windowLabel}.</p>
   {#if history.groups.length}
     <ul>
       {#each history.groups as group (`${group.actionType}|${group.recipient}`)}
@@ -26,7 +28,7 @@
     </ul>
     {#if history.omittedGroups}<p>{history.omittedGroups} more recipients not listed.</p>{/if}
   {:else}
-    <p>No sent requests are recorded yet.</p>
+    <p>No sent requests are recorded in this window.</p>
   {/if}
   <p class="note">This is your own recorded history, not a rating of any recipient. An acknowledgement or a provider-reported outcome is not independently observed remediation.</p>
 </section>
