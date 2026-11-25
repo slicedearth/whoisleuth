@@ -7,7 +7,8 @@ import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts'
 import { responseScopeFixture } from '../test/case-response-scope-fixture.mts';
 
 test('a packet shows what the selected request covers, leaves untouched and could also affect', async ({ page }) => {
-  const { record, page: landing, advertOnly, domainWide } = responseScopeFixture();
+  const { page: landing, advertOnly, domainWide, withDomainAndApex } = responseScopeFixture();
+  const { record, domainAndApex } = withDomainAndApex();
   await openSeededTimelineCase(page, record.domain, [record], CASE_SCHEMA_VERSION);
   await openCaseResponseWorkspace(page, '', 'quick');
   const packet = await openCasePacket(page);
@@ -17,7 +18,14 @@ test('a packet shows what the selected request covers, leaves untouched and coul
 
   await action.selectOption(advertOnly);
   await expect(scope).toContainText('advertisement');
-  await expect(scope.locator('li', { hasText: landing.url })).toContainText('Covered by: Registrar desk');
+  await expect(scope.locator('li', { hasText: landing.url })).toContainText('Registrar desk');
+
+  // A request naming both the domain and its apex hostname lists both and describes the host once.
+  await action.selectOption(domainAndApex);
+  await expect(scope.getByText('does not show whether mail')).toHaveCount(1);
+  await expect(scope.getByRole('listitem').filter({ hasText: /^\s*domain\s+scope\.example\.test/iu })).toHaveCount(1);
+  await expect(scope.getByRole('listitem').filter({ hasText: /^\s*hostname\s+scope\.example\.test/iu })).toHaveCount(1);
+  await expect(page.getByText('Page unavailable')).toHaveCount(0);
 
   await action.selectOption(domainWide);
   await expect(scope).toContainText('narrower request');

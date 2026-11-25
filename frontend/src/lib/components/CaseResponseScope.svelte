@@ -26,7 +26,7 @@
     {#each review.concerns as concern (`${concern.id}|${concern.hostname ?? ''}`)}
       {#if concern.id === 'mail_observed'}<p class="attention">Mail was configured for {concern.hostname} at its latest retained observation ({formatEvidenceDate(concern.observedAt ?? null)}). This request could affect it; that does not show the mail is in use.</p>
       {:else if concern.id === 'child_mail_observed'}<p class="attention">{concern.hostname}, under the requested domain, had mail configured at its latest retained observation ({formatEvidenceDate(concern.observedAt ?? null)}). A domain-wide action could affect it.</p>
-      {:else if concern.id === 'mail_conflicting'}<p class="attention">Retained snapshots of {concern.hostname} from the same time disagree about mail configuration, so no result is given.</p>
+      {:else if concern.id === 'mail_conflicting'}<p class="attention">Retained snapshots of {concern.hostname} that could each be the latest record different mail configurations, so no result is given.</p>
       {:else if concern.id === 'mail_unknown'}<p>Retained evidence does not show whether mail or other services are configured for {concern.hostname}.</p>
       {:else}<p class="attention">Other hostnames under this domain appear in retained evidence: {concern.hostnames?.join(', ')}. A domain-wide action would also affect them.</p>{/if}
     {/each}

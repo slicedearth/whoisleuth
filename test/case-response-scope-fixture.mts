@@ -19,5 +19,14 @@ export function responseScopeFixture() {
   };
   const advertOnly = action({ recipient: 'Ad platform desk', responseObjects: [{ kind: 'advertisement', identifier: advert!.url, incidentTargetId: advert!.id }] });
   const domainWide = action({ recipient: 'Registrar desk', responseObjects: [{ kind: 'domain', identifier: 'scope.example.test', incidentTargetId: null }] });
-  return { record: record as CaseRecord, advert: advert!, page: page!, advertOnly, domainWide };
+  const domainWideRecord = record as CaseRecord;
+  /** The same Case plus one request naming both the domain and its apex hostname. */
+  const withDomainAndApex = () => {
+    const id = action({ recipient: 'Host and domain desk', responseObjects: [
+      { kind: 'domain', identifier: 'scope.example.test', incidentTargetId: null },
+      { kind: 'hostname', identifier: 'scope.example.test', incidentTargetId: null },
+    ] });
+    return { record: record as CaseRecord, domainAndApex: id };
+  };
+  return { record: domainWideRecord, advert: advert!, page: page!, advertOnly, domainWide, withDomainAndApex };
 }

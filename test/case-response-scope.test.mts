@@ -55,3 +55,22 @@ test('mail is judged from the requested host\'s own latest observation, never a 
   assert.deepEqual(mail(request('scope.example.test', 'domain', [snap('scope.example.test', at(1), false), snap('b.scope.example.test', at(1), true)])),
     ['child_mail_observed:b.scope.example.test']);
 });
+
+test('agreeing snapshots that could each be latest still decide; one host is described once', () => {
+  const { withDomainAndApex } = fixture();
+  const at = new Date(Date.parse(NOW) + 3_600_000).toISOString();
+  const snap = (hasMx: boolean, registrar: string) =>
+    ({ capturedAt: at, observationHostname: 'scope.example.test', inputHostname: 'scope.example.test', hasMx, registrar }) as unknown as CaseRecord['evidenceHistory'][number];
+  const { record: both, domainAndApex } = withDomainAndApex();
+  const review = (evidenceHistory: CaseRecord['evidenceHistory']) => caseResponseScopeReview({ ...both, evidenceHistory } as CaseRecord, domainAndApex)!;
+
+  // Same time, both recorded MX, only another field differs: mail was observed, not disputed.
+  const agreeing = review([snap(true, 'Registrar A'), snap(true, 'Registrar B')]);
+  assert.deepEqual(agreeing.objects.map((object) => object.kind), ['domain', 'hostname']);
+  assert.deepEqual(agreeing.concerns.filter((item) => item.id !== 'other_hostnames').map((item) => `${item.id}:${item.hostname}`), ['mail_observed:scope.example.test']);
+  assert.deepEqual(review([snap(false, 'Registrar A'), snap(false, 'Registrar B')]).concerns.filter((item) => item.id.startsWith('mail')), []);
+  assert.equal(review([snap(true, 'Registrar A'), snap(false, 'Registrar B')]).concerns.filter((item) => item.id.startsWith('mail')).length, 1);
+  // An unknown value among the candidates is not read as a negative.
+  const unknown = { ...snap(true, 'Registrar B'), hasMx: undefined } as unknown as CaseRecord['evidenceHistory'][number];
+  assert.deepEqual(review([snap(false, 'Registrar A'), unknown]).concerns.filter((item) => item.id.startsWith('mail')).map((item) => item.id), ['mail_unknown']);
+});
