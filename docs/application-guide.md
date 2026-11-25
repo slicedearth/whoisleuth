@@ -603,10 +603,11 @@ Other Brand views include:
   Lookup for a domain's current expiry date.
 
 Mail reports stay in the current tab; their rows and policies are searchable,
-and exports keep every parsed row. A resent copy of a report (same reporter,
-report ID, period, scope and content, ignoring formatting such as whitespace
-inside tags or attribute order, while text and attribute values are compared
-exactly as written) is counted once and both files stay listed. Copies whose content differs, that are incomplete or
+and exports keep every parsed row. Resends are grouped by reporter, report ID,
+period and scope. XML character references in those fields identify the same
+report as their literal characters. Matching copies count once and both files
+stay listed. Tag formatting and structural indentation do not affect the content
+comparison; field text, preserved spacing and attribute values do. Copies whose content differs, that are incomplete or
 whose period is missing are flagged and left out of the totals; a flagged group
 shows only the period its copies share, and each report keeps its own dates. The same report
 ID reused for another period is treated as a separate report, and overlapping

@@ -347,9 +347,14 @@ test('a resent mail report is counted once and a conflicting copy is not counted
   await workbench.getByRole('button', { name: 'Clear' }).click();
   await workbench.getByLabel('Choose reports').setInputFiles([
     { name: 'original.xml', mimeType: 'application/xml', buffer: Buffer.from(DMARC_XML) },
-    { name: 'changed.xml', mimeType: 'application/xml', buffer: Buffer.from(DMARC_XML.replace('<count>12</count>', '<count>13</count>')) },
+    { name: 'changed.xml', mimeType: 'application/xml', buffer: Buffer.from(DMARC_XML.replace('report-1', 'report-&#49;').replace('<count>12</count>', '<count>13</count>')) },
   ]);
   await expect(workbench.locator('details .copy-warning')).toHaveCount(2);
   // Neither conflicting copy contributes messages to the totals.
   await expect(summary.locator('article').nth(1).locator('strong')).toHaveText('0');
+  const download = page.waitForEvent('download');
+  await workbench.getByRole('button', { name: 'Export review' }).click();
+  const exported = JSON.parse(readFileSync((await (await download).path())!, 'utf8'));
+  expect(exported.summary.dmarcMessages).toBe(0);
+  expect(exported.retransmissions[0].sourceDigests).toHaveLength(2);
 });

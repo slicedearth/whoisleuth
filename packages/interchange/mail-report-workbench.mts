@@ -214,13 +214,19 @@ export function expandMailReportFile(name: string, input: Uint8Array): ExpandedF
   return [{ name: name.slice(0, 180) || 'report', bytes: input.slice(), container: { format: 'plain', entries } }];
 }
 
+const XML_ENTITIES: Readonly<Record<string, string>> = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' };
+
+/** Interpret character references once. An escaped ampersand cannot introduce a second reference. */
 function decodeXml(value: string): string {
-  return value
-    .replace(/&lt;/g, ' ')
-    .replace(/&gt;/g, ' ')
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, '&');
+  return value.replace(/&(lt|gt|quot|apos|amp|#\d+|#x[\da-fA-F]+);|&/gu, (_match, reference?: string) => {
+    if (reference && reference[0] !== '#') return XML_ENTITIES[reference]!;
+    if (reference) {
+      const point = reference[1] === 'x' ? Number.parseInt(reference.slice(2), 16) : Number(reference.slice(1));
+      if (point === 9 || point === 10 || point === 13 || (point >= 0x20 && point <= 0xd7ff)
+        || (point >= 0xe000 && point <= 0xfffd) || (point >= 0x10000 && point <= 0x10ffff)) return String.fromCodePoint(point);
+    }
+    throw new TypeError('DMARC XML contains an invalid or undeclared character reference.');
+  });
 }
 
 function removeXmlMarkup(value: string): string {
@@ -269,10 +275,15 @@ function lexicalXmlElements(xml: string): string {
 const XML_NAME = '[A-Za-z_][\\w.:-]*';
 const XML_TAG_RE = new RegExp(`<(\\/?)(${XML_NAME})((?:[\\t\\n\\r ]+${XML_NAME}[\\t\\n\\r ]*=[\\t\\n\\r ]*(?:"[^"<]*"|'[^'<]*'))*)[\\t\\n\\r ]*(\\/?)>`, 'gy');
 const XML_ATTRIBUTE_RE = new RegExp(`(${XML_NAME})[\\t\\n\\r ]*=[\\t\\n\\r ]*(?:"([^"<]*)"|'([^'<]*)')`, 'g');
+// Only these standard containers have structural indentation. In extension or
+// mixed content, even a single space between children can change the text.
+const DMARC_CONTAINERS = new Set(['feedback', 'report_metadata', 'date_range', 'policy_published', 'record',
+  'row', 'policy_evaluated', 'reason', 'identifiers', 'auth_results', 'dkim', 'spf']);
+const MAX_DMARC_COMPARISON_DEPTH = 64;
 
 /**
  * The admitted XML element content, independent of legal tag formatting only:
- * whitespace inside tags, whitespace-only text between elements, attribute order
+ * whitespace inside tags, indentation in DMARC containers, attribute order
  * and quote characters, and self-closing spelling. Character data and attribute
  * values are kept exactly as written, entity references included, so two copies
  * whose text could differ are never made equal; such copies are withheld as
@@ -281,29 +292,57 @@ const XML_ATTRIBUTE_RE = new RegExp(`(${XML_NAME})[\\t\\n\\r ]*=[\\t\\n\\r ]*(?:
  */
 function canonicalXmlContent(xml: string): string | null {
   const tokens: string[] = [];
+  const stack: Array<{ name: string; structural: boolean; preserve: boolean; children: boolean; text: boolean }> = [];
+  let rootPrefix: string | undefined;
   let offset = 0;
   while (offset < xml.length) {
     const next = xml.indexOf('<', offset);
     const text = xml.slice(offset, next < 0 ? xml.length : next);
-    if (/[^\t\n\r ]/u.test(text)) tokens.push(JSON.stringify(['t', text]));
+    const parent = stack.at(-1);
+    if (text) {
+      if (/[^\t\n\r ]/u.test(text)) {
+        if (!parent || (parent.structural && parent.children)) return null;
+        parent.text = true;
+        tokens.push(JSON.stringify(['t', text]));
+      } else if (parent && (parent.preserve || !parent.structural || (!parent.children && xml.startsWith('</', next)))) {
+        tokens.push(JSON.stringify(['t', text]));
+      }
+    }
     if (next < 0) break;
     XML_TAG_RE.lastIndex = next;
     const match = XML_TAG_RE.exec(xml);
     if (!match) return null;
-    const [, closing, name, rawAttributes = '', selfClosing] = match;
+    const [, closing, name = '', rawAttributes = '', selfClosing] = match;
     if (closing) {
-      if (rawAttributes || selfClosing) return null;
+      if (rawAttributes || selfClosing || stack.pop()?.name !== name) return null;
       tokens.push(JSON.stringify(['c', name]));
     } else {
+      if (stack.length >= MAX_DMARC_COMPARISON_DEPTH || (!parent && rootPrefix !== undefined)) return null;
+      if (parent) {
+        if (parent.structural && parent.text) return null;
+        parent.children = true;
+      }
       const attributes = [...rawAttributes.matchAll(XML_ATTRIBUTE_RE)]
-        .map((attribute) => [attribute[1]!, attribute[2] ?? attribute[3] ?? ''])
+        .map((attribute) => [attribute[1]!, attribute[2] ?? attribute[3] ?? ''] as const)
         .sort(([left], [right]) => (left! < right! ? -1 : left! > right! ? 1 : 0));
+      if (attributes.some(([key], i) => i > 0 && key === attributes[i - 1]?.[0])) return null;
       tokens.push(JSON.stringify(['o', name, attributes]));
       if (selfClosing) tokens.push(JSON.stringify(['c', name]));
+      const prefix = name.slice(0, name.lastIndexOf(':') + 1);
+      rootPrefix ??= prefix;
+      if (!selfClosing) {
+        const space = attributes.find(([key]) => key === 'xml:space')?.[1];
+        // Unrecognised spellings retain whitespace conservatively.
+        const preserve = space === undefined ? parent?.preserve ?? false : space !== 'default';
+        const rebound = parent && attributes.some(([key]) => key === (prefix ? `xmlns:${prefix.slice(0, -1)}` : 'xmlns'));
+        const localName = name.slice(prefix.length);
+        const structural = prefix === rootPrefix && !rebound && (parent ? parent.structural : localName === 'feedback') && DMARC_CONTAINERS.has(localName);
+        stack.push({ name, structural, preserve, children: false, text: false });
+      }
     }
     offset = XML_TAG_RE.lastIndex;
   }
-  return `[${tokens.join(',')}]`;
+  return stack.length || rootPrefix === undefined ? null : `[${tokens.join(',')}]`;
 }
 
 function xmlBlocks(xml: string, tag: string, maximum: number, counted?: () => void): string[] {
@@ -353,7 +392,7 @@ function requiredSingletonXmlBlock(xml: string, tag: string, label: string): str
 function singletonXmlValue(xml: string, tag: string, label: string, maximum = 300): string | null {
   const blocks = xmlBlocks(xml, tag, 2);
   if (blocks.length > 1) throw new TypeError(`${label} must appear at most once.`);
-  return cleanText(decodeXml(removeXmlMarkup(blocks[0] ?? '')), maximum);
+  return cleanText(decodeXml(removeXmlMarkup(blocks[0] ?? '')).replace(/[<>]/gu, ' '), maximum);
 }
 
 function boundedCount(value: unknown, label: string): number {

@@ -482,6 +482,39 @@ describe('local aggregate mail report parsing', () => {
 
 describe('aggregate report retransmissions', () => {
   const reformatted = (xml: string) => xml.replaceAll('><', '>\n  <');
+  const compare = async (first: string, second: string) => (await importMailReportReview(
+    [first, second].map((xml, index) => ({ name: `${index}.xml`, bytes: encoder.encode(xml) })), [], [], ISO,
+  )).review;
+
+  test('compares copies of the same decoded identity before counting messages', async () => {
+    for (const [plain, encoded] of [
+      ['report-1', 'report-&#49;'], ['Example Reporter', 'Example&#x20;Reporter'], ['example.test', 'example&#46;test'],
+    ] as const) {
+      const review = await compare(DMARC_XML, DMARC_XML.replace(plain, encoded));
+      assert.equal(review.retransmissions[0]?.state, 'conflicting');
+      assert.equal(review.summary.dmarcMessages, 0);
+      assert.equal(new Set(review.retransmissions[0].sourceDigests).size, 2);
+    }
+    // An escaped ampersand is literal text, not a second round of decoding.
+    const separate = await compare(DMARC_XML, DMARC_XML.replace('report-1', 'report-&amp;#49;'));
+    assert.deepEqual(separate.retransmissions, []);
+    assert.equal(separate.summary.dmarcMessages, 30);
+  });
+
+  test('preserves whitespace in text fields, mixed extensions and inherited xml:space', async () => {
+    const policy = '</policy_published>';
+    for (const [left, right] of [
+      ['<note> </note>', '<note></note>'],
+      ['<extension><part>no</part> <part>match</part></extension>', '<extension><part>no</part><part>match</part></extension>'],
+      ['<record xml:space="preserve"><row> ', '<record xml:space="preserve"><row>'],
+    ] as const) {
+      const withText = (value: string) => value.startsWith('<record')
+        ? DMARC_XML.replace('<record><row>', value) : DMARC_XML.replace(policy, policy + value);
+      const review = await compare(withText(left), withText(right));
+      assert.equal(review.retransmissions[0]?.state, 'conflicting');
+      assert.equal(review.summary.dmarcMessages, 0);
+    }
+  });
 
   test('counts an equivalent DMARC retransmission once whatever its formatting, keeping both file digests', async () => {
     const original = await importMailReportReview([{ name: 'original.xml', bytes: encoder.encode(DMARC_XML) }], [], ['example.test'], ISO);
