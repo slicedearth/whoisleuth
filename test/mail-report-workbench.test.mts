@@ -495,6 +495,38 @@ describe('aggregate report retransmissions', () => {
     assert.deepEqual(copy.review.retransmissions[0]?.sourceDigests, copy.review.reports.map((report) => report.source.digestSha256));
   });
 
+  test('counts a resend once when only legal tag spelling differs, but not when a value differs', async () => {
+    const respelled = DMARC_XML.replaceAll('<record>', '<record >').replaceAll('</record>', '</record\n>')
+      .replace('<feedback>', '<feedback b="2"  a=\'1\'>').replace('<org_name>Example Reporter</org_name>', '<org_name>Example Reporter</org_name ><extra/>');
+    const original = DMARC_XML.replace('<feedback>', '<feedback a="1" b="2">').replace('</org_name>', '</org_name><extra></extra>');
+    const review = (await importMailReportReview([
+      { name: 'original.xml', bytes: encoder.encode(original) },
+      { name: 'resent.xml', bytes: encoder.encode(respelled) },
+    ], [], [], ISO)).review;
+    assert.equal(review.retransmissions[0]?.state, 'equivalent');
+    assert.equal(review.summary.dmarcMessages, 15);
+    assert.equal(new Set(review.reports.map((report) => report.source.digestSha256)).size, 2);
+
+    const otherAttribute = (await importMailReportReview([
+      { name: 'original.xml', bytes: encoder.encode(original) },
+      { name: 'resent.xml', bytes: encoder.encode(original.replace('b="2"', 'b="3"')) },
+    ], [], [], ISO)).review;
+    assert.equal(otherAttribute.retransmissions[0]?.state, 'conflicting');
+  });
+
+  test('an incomparable group keeps only the period bounds its copies share, whatever the order', async () => {
+    const undated = DMARC_XML.replace(/<date_range>.*<\/date_range>/u, '');
+    for (const order of [[DMARC_XML, undated], [undated, DMARC_XML]]) {
+      const review = (await importMailReportReview(order.map((xml, index) => ({ name: `${index}.xml`, bytes: encoder.encode(xml) })), [], [], ISO)).review;
+      assert.equal(review.retransmissions[0]?.state, 'incomparable');
+      assert.equal(review.retransmissions[0]?.periodStart, null);
+      assert.equal(review.retransmissions[0]?.periodEnd, null);
+      assert.equal(review.summary.dmarcMessages, 0);
+      // Each report keeps its own dates.
+      assert.deepEqual(review.reports.map((report) => report.periodStart !== null), order.map((xml) => xml === DMARC_XML));
+    }
+  });
+
   test('counts an equivalent TLS retransmission once', async () => {
     const compact = encoder.encode(JSON.stringify(TLS_REPORT));
     const pretty = encoder.encode(JSON.stringify(TLS_REPORT, null, 2));

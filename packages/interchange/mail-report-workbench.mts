@@ -27,8 +27,10 @@ type MailContainer = Readonly<{ format: 'plain' | 'gzip' | 'zip'; entries: MailI
 type MailSource = Readonly<{
   name: string; bytes: number; digestSha256: string; container: MailContainer;
   /**
-   * SHA-256 of the admitted report content with formatting removed: XML with the
-   * whitespace around tags collapsed, or canonical JSON. It lets a resent copy be
+   * SHA-256 of the admitted report content with formatting removed: XML element
+   * names, sorted attributes and text values independent of legal tag spelling and
+   * whitespace, or canonical JSON. Absent when the XML cannot be tokenised for
+   * comparison, which leaves the copy incomparable. It lets a resent copy be
    * recognised without keeping the raw content, and covers fields the review does
    * not otherwise retain, such as published policies.
    */
@@ -256,6 +258,53 @@ function lexicalXmlElements(xml: string): string {
   return elements;
 }
 
+const XML_NAME = '[A-Za-z_][\\w.:-]*';
+const XML_TAG_RE = new RegExp(`<(\\/?)(${XML_NAME})((?:[\\t\\n\\r ]+${XML_NAME}[\\t\\n\\r ]*=[\\t\\n\\r ]*(?:"[^"<]*"|'[^'<]*'))*)[\\t\\n\\r ]*(\\/?)>`, 'gy');
+const XML_ATTRIBUTE_RE = new RegExp(`(${XML_NAME})[\\t\\n\\r ]*=[\\t\\n\\r ]*(?:"([^"<]*)"|'([^'<]*)')`, 'g');
+
+/**
+ * Decodes the five predefined XML references for comparison only. Numeric
+ * references are left as written, because the report parser keeps them literally.
+ */
+function xmlComparisonText(value: string): string {
+  return value.replace(/&(lt|gt|amp|quot|apos);/gu, (_reference, name: string) => ({ lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" } as Record<string, string>)[name]!)
+    .replace(/[\t\n\r ]+/gu, ' ').trim();
+}
+
+/**
+ * The admitted XML element content, independent of legal formatting: whitespace
+ * inside tags and between elements, attribute order and quoting, self-closing
+ * spelling and predefined entity references. Element names, attributes and every text
+ * value are kept. Anything the tokenizer does not recognise yields null, so the
+ * copy is left incomparable rather than called equivalent.
+ */
+function canonicalXmlContent(xml: string): string | null {
+  const tokens: string[] = [];
+  let offset = 0;
+  while (offset < xml.length) {
+    const next = xml.indexOf('<', offset);
+    const text = xmlComparisonText(xml.slice(offset, next < 0 ? xml.length : next));
+    if (text) tokens.push(JSON.stringify(['t', text]));
+    if (next < 0) break;
+    XML_TAG_RE.lastIndex = next;
+    const match = XML_TAG_RE.exec(xml);
+    if (!match) return null;
+    const [, closing, name, rawAttributes = '', selfClosing] = match;
+    if (closing) {
+      if (rawAttributes || selfClosing) return null;
+      tokens.push(JSON.stringify(['c', name]));
+    } else {
+      const attributes = [...rawAttributes.matchAll(XML_ATTRIBUTE_RE)]
+        .map((attribute) => [attribute[1]!, xmlComparisonText(attribute[2] ?? attribute[3] ?? '')])
+        .sort(([left], [right]) => (left! < right! ? -1 : left! > right! ? 1 : 0));
+      tokens.push(JSON.stringify(['o', name, attributes]));
+      if (selfClosing) tokens.push(JSON.stringify(['c', name]));
+    }
+    offset = XML_TAG_RE.lastIndex;
+  }
+  return `[${tokens.join(',')}]`;
+}
+
 function xmlBlocks(xml: string, tag: string, maximum: number, counted?: () => void): string[] {
   const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const expression = new RegExp(`<(\\/?)(?:[A-Za-z_][\\w.-]*:)?${escaped}(?=\\s|\\/?>)([^<>]*)>`, 'gi');
@@ -378,9 +427,10 @@ async function parseDmarcAggregateReport(file: ExpandedFile): Promise<DmarcAggre
   const metadata = singletonXmlBlock(feedback, 'report_metadata', 'DMARC report metadata');
   const dateRange = singletonXmlBlock(metadata, 'date_range', 'DMARC report date range');
   const policy = singletonXmlBlock(feedback, 'policy_published', 'DMARC published policy');
+  const content = canonicalXmlContent(xml);
   return Object.freeze({
     kind: 'dmarc',
-    source: { ...await sourceFor(file), contentDigestSha256: await sha256ArtifactBytes(new TextEncoder().encode(xml.replace(/>\s+/gu, '>').replace(/\s+</gu, '<').trim())) },
+    source: { ...await sourceFor(file), ...(content === null ? {} : { contentDigestSha256: await sha256ArtifactBytes(new TextEncoder().encode(content)) }) },
     organization: singletonXmlValue(metadata, 'org_name', 'DMARC reporting organisation', 200),
     reportId: singletonXmlValue(metadata, 'report_id', 'DMARC report identifier', 300),
     domain: singletonXmlValue(policy, 'domain', 'DMARC policy domain', 253)?.toLowerCase() ?? null,
@@ -543,9 +593,11 @@ function classifyRetransmissions(reports: readonly ParsedMailReport[]): Readonly
       for (const copy of copies) omitted.add(copy);
       uncountedReports += copies.length;
     }
+    // A group carries only the period bounds its copies share; each report keeps its own.
+    const shared = (value: (copy: ParsedMailReport) => string | null) => new Set(copies.map(value)).size === 1 ? value(first!) : null;
     groups.push(Object.freeze({
       kind: first!.kind, organization: first!.organization!, reportId: first!.reportId!,
-      periodStart: first!.periodStart, periodEnd: first!.periodEnd, scope: Object.freeze(reportScope(first!)),
+      periodStart: shared((copy) => copy.periodStart), periodEnd: shared((copy) => copy.periodEnd), scope: Object.freeze(reportScope(first!)),
       state, sourceDigests: Object.freeze(copies.map((copy) => copy.source.digestSha256)),
     }));
   };
