@@ -139,5 +139,9 @@ export function caseSetAsideExplanation(item: CaseSetAsideStatement, label: (pin
   if (item.standing === 'other_citation_remains') return withRelated(`Other cited evidence remains: ${plural(others.length, 'pin')}. A decision citation does not state support, and independence is not recorded.`);
   if (item.standing === 'dependent_support_only' || item.standing === 'shared_context_only') return withRelated(`None of its other ${noun} evidence stands apart from the set-aside pin.`);
   if (item.standing === 'no_support_remains') return `No other ${noun} evidence remains.`;
-  return item.stance === 'contradicts' ? `The set-aside pin contradicted it; ${plural(item.remaining.supports.length, 'supporting pin')} remain.` : 'Its relationship to the set-aside pin was recorded as unresolved; that is unchanged.';
+  // A contradicting or unresolved citation keeps its own wording, and the remaining
+  // support is still described by its relationships to the set-aside pin.
+  return withRelated(item.stance === 'contradicts'
+    ? `The set-aside pin contradicted it; ${plural(item.remaining.supports.length, 'supporting pin')} remain.`
+    : 'Its relationship to the set-aside pin was recorded as unresolved; that is unchanged.');
 }

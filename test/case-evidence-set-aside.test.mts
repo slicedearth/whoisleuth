@@ -53,6 +53,23 @@ test('a statement citing a derived pin and a shared-context pin names both', () 
   assert.doesNotMatch(text, /independent(?! of the set-aside pin is not recorded)/u);
 });
 
+test('a contradicting or unresolved citation still names the remaining pins\' relationships', () => {
+  const record = fixture();
+  for (const stance of ['contradicts', 'unresolved'] as const) {
+    const mixed = { ...record,
+      evidencePins: record.evidencePins.map((pin) => pin.id === 'screenshot' ? { ...pin, source: 'Fixture report' } : pin),
+      assertions: [{ ...record.assertions[0]!, evidencePinIds: ['report', 'feed-a', 'screenshot'], evidenceRelations: [
+        { evidencePinId: 'report', stance }, { evidencePinId: 'feed-a', stance: 'supports' }, { evidencePinId: 'screenshot', stance: 'supports' }] }],
+      decisions: [] } as typeof record;
+    const statement = caseEvidenceSetAside(mixed, 'report')!.statements[0]!;
+    assert.equal(statement.standing, 'not_supporting');
+    const text = caseSetAsideExplanation(statement, (id) => `[${id}]`);
+    assert.match(text, stance === 'contradicts' ? /contradicted it; 2 supporting pins remain/u : /recorded as unresolved/u);
+    assert.match(text, /derived from or sharing a source with the set-aside pin: \[feed-a\]/u);
+    assert.match(text, /shares collection or source context with it: \[screenshot\]/u);
+  }
+});
+
 test('is read-only and ignores unknown pins', () => {
   const record = fixture();
   const before = JSON.stringify(record);
