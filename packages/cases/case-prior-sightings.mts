@@ -10,11 +10,12 @@ import type { CaseRecord } from './case-record-contracts.mts';
 export const MAX_CASE_PRIOR_SIGHTING_CASES = 20;
 
 export type CasePriorSightingSource =
-  | 'case_domain' | 'lookup_snapshot' | 'evidence_pin' | 'incident_link' | 'external_claim' | 'attachment';
+  | 'case_domain' | 'lookup_snapshot' | 'lookup_submitted' | 'evidence_pin' | 'incident_link' | 'external_claim' | 'attachment';
 
 export const CASE_PRIOR_SIGHTING_SOURCE_LABELS: Readonly<Record<CasePriorSightingSource, string>> = Object.freeze({
   case_domain: 'Case domain',
-  lookup_snapshot: 'Lookup snapshot',
+  lookup_snapshot: 'Lookup observation',
+  lookup_submitted: 'Lookup input (another host observed)',
   evidence_pin: 'evidence pin',
   incident_link: 'incident link',
   external_claim: 'imported claim',
@@ -77,8 +78,12 @@ export function casePriorHostnameSightings(
   const same = (candidate: unknown) => typeof candidate === 'string' && normalizeDomain(candidate) === hostname;
   return summarise(records.filter((record) => options.includeCaseDomain || record.domain !== hostname), (record) => [
     ...(record.domain === hostname ? [{ source: 'case_domain' as const, observedAt: null }] : []),
-    ...record.evidenceHistory.filter((snapshot) => same(snapshot.inputHostname) || same(snapshot.observationHostname))
+    // A snapshot observed its observation hostname. A matching submitted hostname
+    // alone is recorded as input, without borrowing the snapshot's observation time.
+    ...record.evidenceHistory.filter((snapshot) => same(snapshot.observationHostname))
       .map((snapshot) => ({ source: 'lookup_snapshot' as const, observedAt: snapshot.capturedAt })),
+    ...record.evidenceHistory.filter((snapshot) => same(snapshot.inputHostname) && !same(snapshot.observationHostname))
+      .map(() => ({ source: 'lookup_submitted' as const, observedAt: null })),
     ...record.evidencePins.filter((pin) => same(pin.observationHostname))
       .map((pin) => ({ source: 'evidence_pin' as const, observedAt: pin.observedAt })),
     ...(record.workflowMetadata?.incidentTargets ?? []).filter((target) => same(target.url))
