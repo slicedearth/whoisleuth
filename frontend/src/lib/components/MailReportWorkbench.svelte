@@ -67,7 +67,7 @@
       if (generation !== reviewGeneration || active.id !== expectedProfileId) return;
       if (reply.kind !== 'import') throw new Error('The mail report import returned an unexpected result.');
       const result = reply.result;
-      reports = [...result.review.reports];
+      reports = [...result.retainedReports];
       review = result.review;
       message = `Loaded ${result.loadedReports} report${result.loadedReports === 1 ? '' : 's'} locally; ${reports.length} distinct file${reports.length === 1 ? '' : 's'} in this review.${result.duplicateReports ? ` Ignored ${result.duplicateReports} identical file${result.duplicateReports === 1 ? '' : 's'}.` : ''}`;
     } catch (cause) {

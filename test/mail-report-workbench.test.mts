@@ -486,6 +486,29 @@ describe('aggregate report retransmissions', () => {
     [first, second].map((xml, index) => ({ name: `${index}.xml`, bytes: encoder.encode(xml) })), [], [], ISO,
   )).review;
 
+  test('compares report IDs and reporters before shortening or cleaning their display labels', async () => {
+    const file = (xml: string) => ({ name: 'report.xml', bytes: encoder.encode(xml) });
+    const first = await importMailReportReview([file(DMARC_XML.replace('report-1', 'r&gt;1'))], [], [], ISO);
+    // The browser retains the parsed reports across worker requests, not the original XML.
+    const retained = structuredClone(first.retainedReports);
+    const different = await importMailReportReview([file(DMARC_XML.replace('report-1', 'r 1'))], retained, [], ISO);
+    assert.deepEqual(different.review.reports.map((r) => r.reportId), ['r 1', 'r 1']);
+    assert.equal(different.review.summary.dmarcMessages, 30);
+    assert.equal(different.review.summary.overlappingReportPairs, 1);
+    assert.deepEqual(different.review.retransmissions, []);
+    assert.doesNotMatch(JSON.stringify(different.review), /comparisonKeys|r&gt;1|r>1/u);
+    const same = await importMailReportReview([file(DMARC_XML.replace('report-1', 'r>1'))], retained, [], ISO);
+    assert.equal(same.review.summary.uncountedReports, 2);
+    assert.equal((await compare(DMARC_XML.replace('report-1', '&gt;'), DMARC_XML.replace('report-1', '>'))).summary.uncountedReports, 2);
+    const long = 'a'.repeat(300);
+    assert.equal((await compare(DMARC_XML.replace('report-1', long + '1'), DMARC_XML.replace('report-1', long + '2'))).summary.dmarcReports, 2);
+    const tls = await importMailReportReview(['Example  Reporter', 'Example Reporter'].map((name) => ({
+      name: 'report.json', bytes: encoder.encode(JSON.stringify({ ...TLS_REPORT, 'organization-name': name })),
+    })), [], [], ISO);
+    assert.equal(tls.review.summary.tlsReports, 2);
+    assert.equal(tls.review.summary.overlappingReportPairs, 0);
+  });
+
   test('compares copies of the same decoded identity before counting messages', async () => {
     for (const [plain, encoded] of [
       ['report-1', 'report-&#49;'], ['Example Reporter', 'Example&#x20;Reporter'], ['example.test', 'example&#46;test'],

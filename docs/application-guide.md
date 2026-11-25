@@ -604,8 +604,9 @@ Other Brand views include:
 
 Mail reports stay in the current tab; their rows and policies are searchable,
 and exports keep every parsed row. Resends are grouped by reporter, report ID,
-period and scope. XML character references in those fields identify the same
-report as their literal characters. Matching copies count once and both files
+period and scope, before their labels are shortened for display. XML character
+references in those fields identify the same report as their literal characters.
+Matching copies count once and both files
 stay listed. Tag formatting and structural indentation do not affect the content
 comparison; field text, preserved spacing and attribute values do. Copies whose content differs, that are incomplete or
 whose period is missing are flagged and left out of the totals; a flagged group

@@ -86,7 +86,10 @@ export type TlsAggregateReport = Readonly<{
   truncated: boolean;
 }>;
 
-export type ParsedMailReport = DmarcAggregateReport | TlsAggregateReport;
+type ReviewedMailReport = DmarcAggregateReport | TlsAggregateReport;
+/** Tab-only identity digests, needed only when a display label lost information. */
+type ComparisonKeys = Readonly<{ scope?: string; id?: string }>;
+export type ParsedMailReport = ReviewedMailReport & Readonly<{ comparisonKeys?: ComparisonKeys }>;
 
 /**
  * Reports that share one reporter, report ID, period and scope. Equivalent
@@ -108,7 +111,7 @@ export type MailReportReview = Readonly<{
   schema: typeof MAIL_REPORT_SCHEMA;
   version: typeof MAIL_REPORT_VERSION;
   generatedAt: string;
-  reports: readonly ParsedMailReport[];
+  reports: readonly ReviewedMailReport[];
   retransmissions: readonly MailReportRetransmission[];
   summary: Readonly<{
     dmarcReports: number;
@@ -229,7 +232,7 @@ function decodeXml(value: string): string {
   });
 }
 
-function removeXmlMarkup(value: string): string {
+function removeXmlMarkup(value: string, boundary = ' '): string {
   let output = '';
   let insideMarkup = false;
   let quote: string | null = null;
@@ -238,14 +241,12 @@ function removeXmlMarkup(value: string): string {
       // A quoted attribute value may contain '>' without ending the tag.
       if (quote) { if (character === quote) quote = null; continue; }
       if (character === '"' || character === "'") { quote = character; continue; }
-      if (character === '>') { insideMarkup = false; output += ' '; }
+      if (character === '>') { insideMarkup = false; output += boundary; }
       continue;
     }
     if (character === '<') {
       insideMarkup = true;
-      output += ' ';
-    } else if (character === '>') {
-      output += ' ';
+      output += boundary;
     } else {
       output += character;
     }
@@ -390,9 +391,34 @@ function requiredSingletonXmlBlock(xml: string, tag: string, label: string): str
 }
 
 function singletonXmlValue(xml: string, tag: string, label: string, maximum = 300): string | null {
-  const blocks = xmlBlocks(xml, tag, 2);
-  if (blocks.length > 1) throw new TypeError(`${label} must appear at most once.`);
-  return cleanText(decodeXml(removeXmlMarkup(blocks[0] ?? '')).replace(/[<>]/gu, ' '), maximum);
+  return cleanText(decodeXml(removeXmlMarkup(singletonXmlBlock(xml, tag, label))).replace(/[<>]/gu, ' '), maximum);
+}
+
+type IdentityLabel = Readonly<{ exact: string | null; label: string | null }>;
+
+function xmlIdentity(xml: string, tag: string, label: string, maximum: number): IdentityLabel {
+  const block = singletonXmlBlock(xml, tag, label).replace(/\r\n?/gu, '\n');
+  const exact = decodeXml(removeXmlMarkup(block, ''));
+  return { exact: exact.trim() ? exact : null, label: cleanText(exact.replace(/[<>]/gu, ' '), maximum) };
+}
+
+function jsonIdentity(value: unknown, maximum: number): IdentityLabel {
+  const exact = typeof value === 'string' && value.trim() ? value : null;
+  return { exact, label: cleanText(exact, maximum) };
+}
+
+async function mailIdentity(kind: ReviewedMailReport['kind'], org: IdentityLabel, id: IdentityLabel, domains: readonly IdentityLabel[]) {
+  const keys: { scope?: string; id?: string } = {};
+  if (org.exact !== org.label || domains.some((domain) => domain.exact?.toLowerCase() !== domain.label?.toLowerCase())) {
+    const exactDomains = [...new Set(domains.flatMap((domain) => domain.exact ? [domain.exact.toLowerCase()] : []))].sort();
+    keys.scope = await sha256ArtifactDigestV2([kind, org.exact, exactDomains]);
+  }
+  if (id.exact !== id.label) keys.id = await sha256ArtifactDigestV2(id.exact);
+  return {
+    organization: org.label ?? (org.exact ? '(not displayable)' : null),
+    reportId: id.label ?? (id.exact ? '(not displayable)' : null),
+    ...(keys.id || keys.scope ? { comparisonKeys: keys } : {}),
+  };
 }
 
 function boundedCount(value: unknown, label: string): number {
@@ -443,7 +469,7 @@ async function sourceFor(file: ExpandedFile): Promise<MailSource> {
   };
 }
 
-async function parseDmarcAggregateReport(file: ExpandedFile): Promise<DmarcAggregateReport> {
+async function parseDmarcAggregateReport(file: ExpandedFile): Promise<ParsedMailReport> {
   const rawXml = new TextDecoder('utf-8', { fatal: true }).decode(file.bytes);
   if (/<!DOCTYPE|<!ENTITY/i.test(rawXml)) throw new TypeError('DMARC XML containing document types or entities is not accepted.');
   const xml = lexicalXmlElements(rawXml);
@@ -469,12 +495,13 @@ async function parseDmarcAggregateReport(file: ExpandedFile): Promise<DmarcAggre
   const dateRange = singletonXmlBlock(metadata, 'date_range', 'DMARC report date range');
   const policy = singletonXmlBlock(feedback, 'policy_published', 'DMARC published policy');
   const content = canonicalXmlContent(xml);
+  const domain = xmlIdentity(policy, 'domain', 'DMARC policy domain', 253);
   return Object.freeze({
     kind: 'dmarc',
     source: { ...await sourceFor(file), ...(content === null ? {} : { contentDigestSha256: await sha256ArtifactBytes(new TextEncoder().encode(content)) }) },
-    organization: singletonXmlValue(metadata, 'org_name', 'DMARC reporting organisation', 200),
-    reportId: singletonXmlValue(metadata, 'report_id', 'DMARC report identifier', 300),
-    domain: singletonXmlValue(policy, 'domain', 'DMARC policy domain', 253)?.toLowerCase() ?? null,
+    ...await mailIdentity('dmarc', xmlIdentity(metadata, 'org_name', 'DMARC reporting organisation', 200),
+      xmlIdentity(metadata, 'report_id', 'DMARC report identifier', 300), [domain]),
+    domain: domain.label?.toLowerCase() ?? null,
     periodStart: epoch(singletonXmlValue(dateRange, 'begin', 'DMARC period start', 20)),
     periodEnd: epoch(singletonXmlValue(dateRange, 'end', 'DMARC period end', 20)),
     totalMessages: records.reduce((total, record) => total + record.count, 0),
@@ -508,7 +535,7 @@ function reportTimestamp(value: unknown): string | null {
   return normalized ? normalizeExplicitIsoTimestamp(normalized) : null;
 }
 
-async function parseTlsAggregateReport(file: ExpandedFile): Promise<TlsAggregateReport> {
+async function parseTlsAggregateReport(file: ExpandedFile): Promise<ParsedMailReport> {
   const document = parseBoundedJson(new TextDecoder('utf-8', { fatal: true }).decode(file.bytes), {
     label: 'TLS-RPT report',
     maximumBytes: MAX_MAIL_REPORT_EXPANDED_BYTES,
@@ -517,6 +544,7 @@ async function parseTlsAggregateReport(file: ExpandedFile): Promise<TlsAggregate
   const root = object(document);
   const rawPolicies = Array.isArray(root.policies) ? root.policies : [];
   if (!Array.isArray(root.policies)) throw new TypeError('The JSON does not contain a TLS-RPT policies array.');
+  const domains: IdentityLabel[] = [];
   const policies = rawPolicies.slice(0, MAX_TLS_POLICIES).map((value): TlsAggregatePolicy => {
     const item = object(value);
     const published = object(item.policy);
@@ -530,9 +558,11 @@ async function parseTlsAggregateReport(file: ExpandedFile): Promise<TlsAggregate
       counts.set(type, (counts.get(type) ?? 0) + boundedCount(failure['failed-session-count'], 'TLS-RPT failed session count'));
     }
     const mx = strings(published['mx-host'], MAX_TLS_MX_HOSTS);
+    const domain = jsonIdentity(published['policy-domain'], 253);
+    domains.push(domain);
     return {
       policyType: cleanText(published['policy-type'], 80),
-      policyDomain: cleanText(published['policy-domain'], 253)?.toLowerCase() ?? null,
+      policyDomain: domain.label?.toLowerCase() ?? null,
       mxHosts: Object.freeze(mx.values),
       mxHostCoverage: mx.coverage,
       successfulSessions: boundedCount(summary['total-successful-session-count'], 'TLS-RPT successful session count'),
@@ -550,8 +580,7 @@ async function parseTlsAggregateReport(file: ExpandedFile): Promise<TlsAggregate
   return Object.freeze({
     kind: 'tls-rpt',
     source: { ...await sourceFor(file), contentDigestSha256: await sha256ArtifactDigestV2(document) },
-    organization: cleanText(root['organization-name'], 200),
-    reportId: cleanText(root['report-id'], 300),
+    ...await mailIdentity('tls-rpt', jsonIdentity(root['organization-name'], 200), jsonIdentity(root['report-id'], 300), domains),
     periodStart,
     periodEnd,
     policies: Object.freeze(policies),
@@ -590,9 +619,16 @@ function reportPeriod(report: ParsedMailReport): string | null {
 
 /** Reporter, report ID and scope; the period is compared separately (RFC 9990 §3.5.4). */
 function reportIdentity(report: ParsedMailReport): string | null {
-  const scope = reportScope(report);
-  if (!report.organization || !report.reportId || !scope.length) return null;
-  return JSON.stringify([report.kind, report.organization, report.reportId, scope]);
+  const scope = reportingScopeKey(report);
+  if (!scope || !report.reportId) return null;
+  // The array tag keeps an opaque digest distinct from a literal report ID.
+  return JSON.stringify([scope, report.comparisonKeys?.id ? [report.comparisonKeys.id] : report.reportId]);
+}
+
+function reportingScopeKey(report: ParsedMailReport): string | null {
+  if (!report.organization) return null;
+  const domains = reportScope(report);
+  return !domains.length ? null : report.comparisonKeys?.scope ?? JSON.stringify([report.kind, report.organization, domains]);
 }
 
 function incompleteCopy(report: ParsedMailReport): boolean {
@@ -657,15 +693,14 @@ function classifyRetransmissions(reports: readonly ParsedMailReport[]): Readonly
 /** Distinct counted reports can still describe the same messages; they are flagged, never subtracted. */
 function overlappingReportPairs(reports: readonly ParsedMailReport[]): number {
   let pairs = 0;
-  for (let left = 0; left < reports.length; left += 1) {
-    const a = reports[left]!;
-    if (!a.organization || !a.periodStart || !a.periodEnd) continue;
-    const scopeA = JSON.stringify(reportScope(a));
-    for (let right = left + 1; right < reports.length; right += 1) {
-      const b = reports[right]!;
-      if (b.kind !== a.kind || b.organization !== a.organization || !b.periodStart || !b.periodEnd
-        || JSON.stringify(reportScope(b)) !== scopeA) continue;
-      if (Date.parse(a.periodStart) < Date.parse(b.periodEnd) && Date.parse(b.periodStart) < Date.parse(a.periodEnd)) pairs += 1;
+  const periods = reports.flatMap((report) => {
+    const scope = reportingScopeKey(report);
+    return scope && reportPeriod(report) ? [{ scope, start: Date.parse(report.periodStart!), end: Date.parse(report.periodEnd!) }] : [];
+  });
+  for (const [left, a] of periods.entries()) {
+    for (let right = left + 1; right < periods.length; right += 1) {
+      const b = periods[right]!;
+      if (a.scope === b.scope && a.start < b.end && b.start < a.end) pairs += 1;
     }
   }
   return pairs;
@@ -695,7 +730,11 @@ export async function buildMailReportReview(
     schema: MAIL_REPORT_SCHEMA,
     version: MAIL_REPORT_VERSION,
     generatedAt: normalizedGeneratedAt,
-    reports: bounded,
+    reports: bounded.map((report) => {
+      if (!report.comparisonKeys) return report;
+      const { comparisonKeys: _keys, ...publicReport } = report;
+      return publicReport;
+    }),
     retransmissions: copies.groups,
     summary: {
       dmarcReports: dmarc.length,
@@ -743,7 +782,9 @@ function assertMailReviewCapacity(reports: readonly ParsedMailReport[]): void {
 }
 
 export type MailReportInputFile = Readonly<{ name: string; bytes: Uint8Array }>;
-export type MailReportImportResult = Readonly<{ review: MailReportReview; loadedReports: number; duplicateReports: number }>;
+export type MailReportImportResult = Readonly<{
+  review: MailReportReview; retainedReports: readonly ParsedMailReport[]; loadedReports: number; duplicateReports: number;
+}>;
 
 /** The import is atomic to its caller; duplicate sources do not consume capacity. */
 export async function importMailReportReview(
@@ -775,5 +816,5 @@ export async function importMailReportReview(
       seen.add(key);
     }
   }
-  return { review: await buildMailReportReview(next, officialDomains, generatedAt), loadedReports, duplicateReports };
+  return { review: await buildMailReportReview(next, officialDomains, generatedAt), retainedReports: next, loadedReports, duplicateReports };
 }
