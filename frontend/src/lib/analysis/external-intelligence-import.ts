@@ -88,6 +88,13 @@ const SHA256_RE = /^[0-9a-f]{64}$/u;
 const STIX_ID_RE = /^[a-z0-9-]{1,80}--[0-9a-f-]{8,100}$/u;
 /** Context objects that are read for provenance and never imported as findings. */
 const STIX_CONTEXT_TYPES: readonly string[] = ['identity', 'marking-definition', 'observed-data', 'relationship'];
+/** Object types that can become a Case claim, and so can withdraw one. */
+const STIX_CLAIM_TYPES: readonly string[] = ['indicator', 'domain-name', 'url', 'ipv4-addr', 'ipv6-addr', 'autonomous-system', 'x509-certificate'];
+
+/** A STIX identifier is `<type>--<UUID>`; one whose prefix names another type is malformed. */
+function stixIdMatchesType(id: string | null, type: string | null): boolean {
+  return Boolean(id && type && STIX_ID_RE.test(id) && id.slice(0, id.indexOf('--')) === type);
+}
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 
 const record = recordOrNull;
@@ -316,7 +323,8 @@ function currentStixRevisions(objects: readonly (Record<string, unknown> | null)
   const byId = new Map<string, Array<{ item: Record<string, unknown>; modified: string | null }>>();
   for (const item of objects) {
     const id = item ? text(item.id, 200) : null;
-    if (!item || !id) continue;
+    // A copy whose identifier does not match its own type cannot join that ID's chain.
+    if (!item || !id || !stixIdMatchesType(id, text(item.type, 80))) continue;
     const revisions = byId.get(id) ?? [];
     revisions.push({ item, modified: item.modified === undefined ? null : optionalIso(item.modified, 'STIX modified') });
     byId.set(id, revisions);
@@ -406,13 +414,18 @@ function parseStix(
       exclusions.push(exclusion(item.id, item.type, 'Missing or invalid STIX type or identifier.'));
       continue;
     }
+    if (!stixIdMatchesType(externalId, type)) {
+      exclusions.push(exclusion(externalId, type, 'The STIX identifier names a different object type.'));
+      continue;
+    }
     // Version-chain outcomes apply to the whole ID, whatever its pattern, and are
     // settled before importability so a withdrawal still reaches an earlier claim.
     const chainReason = revisions.withdrawn.has(externalId) ? 'The publisher withdrew this STIX object (revoked). Revocation is permanent; no version of it is admitted.'
       : revisions.inconsistent.has(externalId) ? 'Copies of this STIX object mix versioned and unversioned records, so the current version cannot be established.'
         : revisions.ambiguous.has(externalId) ? 'Two different revisions of this STIX object share the latest modified time.' : null;
     if (chainReason) {
-      if (revisions.withdrawn.has(externalId)) withdrawnExternalIds.add(externalId);
+      // Only an object that could have become a claim can withdraw one.
+      if (revisions.withdrawn.has(externalId) && STIX_CLAIM_TYPES.includes(type)) withdrawnExternalIds.add(externalId);
       if (!reportedChains.has(externalId) && !STIX_CONTEXT_TYPES.includes(type)) exclusions.push(exclusion(externalId, type, chainReason));
       reportedChains.add(externalId);
       continue;
@@ -628,7 +641,8 @@ function finalizePreview(
     duplicatesSkipped,
     conflicts,
     exclusions: parsed.exclusions,
-    withdrawnExternalIds: parsed.withdrawnExternalIds.slice(0, MAX_EXTERNAL_INTELLIGENCE_EXCLUSIONS),
+    // Case matching is bounded by the source object limit, not by the displayed-diagnostics cap.
+    withdrawnExternalIds: parsed.withdrawnExternalIds.slice(0, MAX_EXTERNAL_INTELLIGENCE_OBJECTS),
     truncated: all.length > items.length || parsed.exclusions.length >= MAX_EXTERNAL_INTELLIGENCE_EXCLUSIONS,
     limitations: parsed.limitations,
   };

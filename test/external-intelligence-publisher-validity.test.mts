@@ -103,6 +103,26 @@ describe('STIX publisher withdrawal and validity', () => {
     assert.match(unsupported.exclusions[0]?.reason ?? '', /Unsupported/u);
   });
 
+  test('unrelated withdrawn context objects cannot crowd a claim withdrawal out of Case matching', () => {
+    const identities = Array.from({ length: 100 }, (_, index) => ({ type: 'identity', spec_version: '2.1', name: `Retired ${index}`,
+      id: `identity--00000000-0000-4000-8000-${String(index).padStart(12, '0')}`, created: BEFORE, modified: NOW, revoked: true }));
+    const result = preview([...identities, indicator('18', { modified: NOW, revoked: true })]);
+    assert.deepEqual(result.withdrawnExternalIds, ['indicator--00000000-0000-4000-8000-000000000018']);
+    assert.equal(result.truncated, false);
+  });
+
+  test('an object whose identifier names another type is malformed and cannot withdraw that ID', () => {
+    const misnamed = { type: 'identity', spec_version: '2.1', name: 'Retired', id: 'indicator--00000000-0000-4000-8000-000000000019',
+      created: BEFORE, modified: NOW, revoked: true };
+    const alone = preview([misnamed]);
+    assert.deepEqual(alone.withdrawnExternalIds, []);
+    assert.match(alone.exclusions[0]?.reason ?? '', /different object type/u);
+    // Beside a valid indicator with that ID, the misnamed copy does not join its version chain.
+    const beside = preview([misnamed, indicator('19')]);
+    assert.deepEqual(beside.withdrawnExternalIds, []);
+    assert.equal(beside.items.length, 1);
+  });
+
   test('refuses malformed withdrawal and validity values instead of admitting an unqualified claim', () => {
     const result = preview([indicator('09', { revoked: 'yes' }), indicator('10', { valid_until: BEFORE })]);
     assert.equal(result.items.length, 0);
