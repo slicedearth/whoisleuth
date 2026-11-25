@@ -395,8 +395,11 @@ test('a Case keeps its stable reference, controlled types, exact incident links 
   const initial = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
   const stored = requiredValue(initial.records[0], 'The created Case is missing.').value;
   const expectedNumber = caseNumber(stored.id);
-  const head = page.locator('.case-heading', { hasText: 'reported-content.invalid' });
-  await expect(head).toContainText(`Case …${expectedNumber.slice(-8)}`);
+  // The stable reference sits with the Case's other details, one disclosure away.
+  await page.getByText('Case details and options', { exact: true }).click();
+  const details = page.locator('details.case-more');
+  await expect(details).toContainText(`Case …${expectedNumber.slice(-8)}`);
+  await expect(details).toContainText(expectedNumber);
 
   const workspace = await openCaseResponseWorkspace(page);
   await openCaseClassification(page);
@@ -1223,4 +1226,16 @@ test('custom-rule controls and results avoid horizontal overflow on mobile', asy
   await expectNoHorizontalOverflow(page);
   await expect(page.getByRole('button', { name: 'Add condition' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Export JSON' })).toBeVisible();
+});
+
+test('a new Case starts with its first step and shows closure checks once it has work', async ({ page }) => {
+  await openCasesView(page);
+  await createCase(page, 'first-step.example');
+  await openCaseSection(page, 'Summary');
+  await expect(page.getByRole('button', { name: 'Open observation', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Next reviews before pausing or closing this Case' })).toHaveCount(0);
+  await expect(page.locator('.case-heading')).not.toContainText('Case record updated');
+  const metadata = await openCaseMetadata(page);
+  await metadata.getByRole('combobox', { name: /^Status/u }).selectOption('reviewing');
+  await expect(page.getByRole('region', { name: 'Next reviews before pausing or closing this Case' })).toBeVisible();
 });

@@ -582,7 +582,7 @@ test('committed Case status, tags and deletion reconcile when immediate rereads 
 
   await failNextBrowserLocalCollectionReadAfterWrite(page, 'cases');
   page.once('dialog', (dialog) => dialog.accept());
-  await page.getByText('Case options', { exact: true }).click();
+  await page.getByText('Case details and options', { exact: true }).click();
   await page.getByRole('button', { name: 'Delete case' }).click();
   await expect(caseWorkspaceActionStatus(page).filter({
     hasText: 'Deleted the case for reconcile-target.invalid. The change was saved, but cases could not be reread',

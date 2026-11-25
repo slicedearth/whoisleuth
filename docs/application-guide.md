@@ -663,8 +663,12 @@ workspace; **All Cases** returns to the list with your filters. A direct Case li
 opens that record in your own browser workspace. If saved Cases cannot be read,
 the page says so and suggests reloading rather than showing an empty list.
 
-Times in the Case header, **Case options** and **History** are shown in UTC, and
-their **Copy** controls keep the exact stored value.
+The Case header shows its title, status and disposition with the main actions;
+the Case number, record time and source are in **Case details and options**.
+Times there and in **History** are shown in UTC, and their **Copy** controls keep
+the exact stored value. A new Case with no evidence starts with its first step;
+the checks before pausing or closing appear once it has evidence, conclusions or
+actions, or its status changes.
 
 **Saved Case views** keep a status, disposition, search and sort combination.
 Name a view and choose **Save as new view**; **Apply view** filters the current

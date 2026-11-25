@@ -183,16 +183,14 @@
     <div class="case-identity">
       <span class={`badge status-${record.status}`}>{statusLabel(record.status)}</span>
       <span class={`badge disposition-${record.disposition}`}>{dispositionLabel(record.disposition)}</span>
-      <span title={`Complete Case number: ${caseNumber(record.id)}`}>Case …{caseNumber(record.id).slice(-8)}</span>
-      <span>Case record updated <EvidenceTimestamp value={record.updatedAt} label="Case update time" /></span>
     </div>
   </div>
   <div class="case-actions">
     <a class="btn" href={`/lookup?q=${encodeURIComponent(caseLookupTarget(record))}&case=${encodeURIComponent(record.id)}`}>Look up {caseLookupTarget(record) === record.domain ? 'domain' : 'latest hostname'}</a>
     <a class="btn" href={`/monitor?view=inbox&queue=all&case-review=${encodeURIComponent(record.id)}`}>Review follow-up</a>
     <details class="case-more">
-      <summary>Case options</summary>
-      <div><span>Source: {sourceLabel(record.source)}</span><span>Opened <EvidenceTimestamp value={record.createdAt} label="Case opening time" /></span><span class="complete-id">{caseNumber(record.id)}</span><button id={`case-delete-${record.id}`} class="btn danger" onclick={() => void removeCase(record)}>Delete case</button></div>
+      <summary>Case details and options</summary>
+      <div><span title={`Complete Case number: ${caseNumber(record.id)}`}>Case …{caseNumber(record.id).slice(-8)}</span><span>Case record updated <EvidenceTimestamp value={record.updatedAt} label="Case update time" /></span><span>Source: {sourceLabel(record.source)}</span><span>Opened <EvidenceTimestamp value={record.createdAt} label="Case opening time" /></span><span class="complete-id">{caseNumber(record.id)}</span><button id={`case-delete-${record.id}`} class="btn danger" onclick={() => void removeCase(record)}>Delete case</button></div>
     </details>
   </div>
   <div aria-hidden="true"></div>

@@ -333,7 +333,7 @@ test('Case detail replaces the list and returns to its retained filters and focu
   await expect(page.getByRole('textbox', { name: /^Additional tags/, includeHidden: true })).toBeHidden();
   await expect(page.getByRole('group', { name: 'Retained Case records' })).toContainText('1 snapshot');
   const detail = page.locator('[data-case-detail="workspace-first"]');
-  await detail.getByText('Case options', { exact: true }).click();
+  await detail.getByText('Case details and options', { exact: true }).click();
   await openCaseSection(page, 'History');
   for (const [label, value] of [['Case update time', updatedAt], ['Case opening time', openedAt], ['note time', noteAt]] as const) {
     const control = detail.getByRole('button', { name: new RegExp(`Copy exact ${label}:`, 'u') });

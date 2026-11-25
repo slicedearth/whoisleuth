@@ -66,6 +66,10 @@
     history: Snippet;
     exports: Snippet;
   } = $props();
+  // Closure checks wait until the Case has work or leaves New, so a new Case starts with its first step.
+  const caseHasStarted = $derived(record.status !== 'new' || record.evidencePins.length > 0 || record.evidenceHistory.length > 0
+    || record.sightings.length > 0 || record.decisions.length > 0 || record.assertions.length > 0 || record.actions.length > 0
+    || (record.attachments?.length ?? 0) > 0);
 
   let presentationMode = $state<CaseResponsePresentation>('quick');
   $effect(() => { if (advancedInitially) presentationMode = 'advanced'; });
@@ -256,7 +260,7 @@
     </dl>
   {/if}
   <CaseDecisionOverview {record} {selectSection} onrequest={openRequestedEvidence} />
-  <CaseCompletionReview {record} {selectSection} visible={activeSection === 'summary'} />
+  {#if caseHasStarted}<CaseCompletionReview {record} {selectSection} visible={activeSection === 'summary'} />{/if}
   {#if actionSummary.total}
     <div class="action-summary" role="group" aria-label="Case action outcome summary">
       <span><strong>{actionSummary.active}</strong> active</span>

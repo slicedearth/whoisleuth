@@ -4,7 +4,8 @@ import { readFile } from 'node:fs/promises';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
 import { createCase, openCasesView } from './case-test-fixtures';
-import { openCaseSection } from './console-navigation';
+import { openCaseMetadata, openCaseSection } from './console-navigation';
+import { caseWorkspaceActionStatus } from './case-response-fixtures';
 import { readBrowserLocalCollection, failNextBrowserLocalManifestWrite, failNextBrowserLocalCollectionReadAfterWrite, expectNoHorizontalOverflow, useTheme } from './helpers';
 import { FILE_BYTES, FILE_NAME, openRetainedFiles, selectOriginal, storedFiles, failNextFileWrite } from './case-attachment-fixtures';
 
@@ -124,7 +125,7 @@ test('shared original bytes retain independent provenance and survive removal of
   expect(await storedFiles(page)).toHaveLength(1);
   await page.getByRole('link', { name: 'All Cases', exact: true }).click();
   await page.locator('.case-head', { hasText: 'first-file.example' }).click();
-  await page.getByText('Case options', { exact: true }).click();
+  await page.getByText('Case details and options', { exact: true }).click();
   page.once('dialog', dialog => dialog.accept()); await page.getByRole('button', { name: 'Delete case', exact: true }).click();
   await expect(page).toHaveURL('/cases'); expect(await storedFiles(page)).toHaveLength(1);
   await page.locator('.case-head', { hasText: 'second-file.example' }).click(); files = await openRetainedFiles(page);
@@ -195,6 +196,10 @@ test('a late original-file check cannot cross Case selection or close a Case', a
   await files.getByRole('button', { name: 'Retain selected files', exact: true }).click();
   await expect(files.getByRole('button', { name: `Preview ${FILE_NAME}`, exact: true })).toBeVisible();
   await createCase(page, 'second-completion.example');
+  // Closure checks appear once a Case has work or leaves New; give the second Case a status.
+  const metadata = await openCaseMetadata(page);
+  await metadata.getByRole('combobox', { name: /^Status/u }).selectOption('reviewing');
+  await expect(caseWorkspaceActionStatus(page)).toContainText('to Reviewing.');
   await page.getByRole('link', { name: 'All Cases', exact: true }).click();
   await page.locator('.case-head', { hasText: 'first-completion.example' }).click();
   await openCaseSection(page, 'Summary');

@@ -742,7 +742,7 @@ test('deleting a case removes it after confirmation', async ({ page }) => {
   await createCase(page, 'delete-me.invalid');
 
   page.on('dialog', (dialog) => dialog.accept());
-  await page.getByText('Case options', { exact: true }).click();
+  await page.getByText('Case details and options', { exact: true }).click();
   await page.locator('.case-actions .danger').click();
 
   await expect(page.locator('.case-head', { hasText: 'delete-me.invalid' })).toHaveCount(0);

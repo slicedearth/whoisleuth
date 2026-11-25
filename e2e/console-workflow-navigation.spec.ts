@@ -560,7 +560,7 @@ test('tab favourites resolve exact retained Cases and canonical destinations wit
   } finally { await heldRead.evaluate(control => control.release()); await heldRead.dispose(); }
   await favourites.getByRole('combobox', { name: 'Case section', exact: true }).selectOption('evidence');
   await favourites.getByRole('button', { name: 'Add selected Case favourite', exact: true }).click();
-  const caseOptions = page.getByText('Case options', { exact: true }).and(page.locator('summary'));
+  const caseOptions = page.getByText('Case details and options', { exact: true }).and(page.locator('summary'));
   if (await caseOptions.locator('..').getAttribute('open') === null) await caseOptions.click();
   page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'Delete case', exact: true }).click();
