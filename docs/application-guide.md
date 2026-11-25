@@ -604,9 +604,11 @@ Other Brand views include:
 
 Mail reports stay in the current tab; their rows and policies are searchable,
 and exports keep every parsed row. A resent copy of a report (same reporter,
-report ID, period and scope) is counted once and both files stay listed. Copies
-whose contents differ, or that are incomplete, are flagged and left out of the
-totals, and overlapping report periods are flagged without adjusting them. Saved page baselines keep their original
+report ID, period, scope and content, ignoring formatting) is counted once and
+both files stay listed. Copies whose content differs, that are incomplete or
+whose period is missing are flagged and left out of the totals. The same report
+ID reused for another period is treated as a separate report, and overlapping
+periods from one reporter are flagged without adjusting the totals. Saved page baselines keep their original
 fingerprint method until you refresh them. See the
 [storage compatibility reference](browser-local-data.md) for supported formats.
 

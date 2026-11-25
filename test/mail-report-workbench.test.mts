@@ -536,6 +536,41 @@ describe('aggregate report retransmissions', () => {
     assert.equal(review.summary.uncountedReports, 2);
   });
 
+  test('does not treat copies as equivalent when retained content the totals omit differs', async () => {
+    const withPolicy = (policy: string) => DMARC_XML.replace('<domain>example.test</domain>', `<domain>example.test</domain><p>${policy}</p>`);
+    const dmarc = (await importMailReportReview([
+      { name: 'none.xml', bytes: encoder.encode(withPolicy('none')) },
+      { name: 'reject.xml', bytes: encoder.encode(withPolicy('reject')) },
+    ], [], [], ISO)).review;
+    assert.equal(dmarc.retransmissions[0]?.state, 'conflicting');
+    assert.equal(dmarc.summary.dmarcMessages, 0);
+    const policyString = (value: string) => encoder.encode(JSON.stringify({ ...TLS_REPORT, policies: [{ ...TLS_REPORT.policies[0], policy: { ...TLS_REPORT.policies[0]!.policy, 'policy-string': [value] } }] }));
+    const tls = (await importMailReportReview([
+      { name: 'a.json', bytes: policyString('mode: enforce') },
+      { name: 'b.json', bytes: policyString('mode: testing') },
+    ], [], [], ISO)).review;
+    assert.equal(tls.retransmissions[0]?.state, 'conflicting');
+  });
+
+  test('a missing period is unresolved, and a reused report ID with another period is a separate report', async () => {
+    const undated = DMARC_XML.replace(/<date_range>.*<\/date_range>/u, '');
+    const missing = (await importMailReportReview([
+      { name: 'a.xml', bytes: encoder.encode(undated) },
+      { name: 'b.xml', bytes: encoder.encode(reformatted(undated)) },
+    ], [], [], ISO)).review;
+    assert.equal(missing.retransmissions[0]?.state, 'incomparable');
+    assert.equal(missing.summary.uncountedReports, 2);
+
+    const reusedId = DMARC_XML.replace('<begin>1785801600</begin>', '<begin>1785844800</begin>').replace('<end>1785888000</end>', '<end>1785931200</end>');
+    const reused = (await importMailReportReview([
+      { name: 'day-1.xml', bytes: encoder.encode(DMARC_XML) },
+      { name: 'day-2.xml', bytes: encoder.encode(reusedId) },
+    ], [], [], ISO)).review;
+    assert.deepEqual(reused.retransmissions, []);
+    assert.equal(reused.summary.dmarcMessages, 30);
+    assert.equal(reused.summary.overlappingReportPairs, 1);
+  });
+
   test('flags overlapping periods from one reporter and scope without adjusting totals', async () => {
     const overlapping = DMARC_XML.replace('report-1', 'report-2').replace('<begin>1785801600</begin>', '<begin>1785844800</begin>').replace('<end>1785888000</end>', '<end>1785931200</end>');
     const review = (await importMailReportReview([

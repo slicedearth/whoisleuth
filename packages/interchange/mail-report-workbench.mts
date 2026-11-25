@@ -1,4 +1,4 @@
-import { SORTED_JSON_V2, sha256ArtifactDigestV2 } from '../evidence/artifact-integrity.mts';
+import { SORTED_JSON_V2, sha256ArtifactBytes, sha256ArtifactDigestV2 } from '../evidence/artifact-integrity.mts';
 import { boundedJsonLimitsForBytes, parseBoundedJson } from '../analysis/bounded-json.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { MAIL_REPORT_SCHEMA, MAIL_REPORT_VERSION } from '../contracts/analyst-interchange.mts';
@@ -24,7 +24,16 @@ const MAX_MAIL_REPORT_JSON_CONTAINER_ITEMS = 100_000;
 
 export type MailInputCoverage = Readonly<{ supplied: number; inspected: number; retained: number; rejected: number }>;
 type MailContainer = Readonly<{ format: 'plain' | 'gzip' | 'zip'; entries: MailInputCoverage }>;
-type MailSource = Readonly<{ name: string; bytes: number; digestSha256: string; container: MailContainer }>;
+type MailSource = Readonly<{
+  name: string; bytes: number; digestSha256: string; container: MailContainer;
+  /**
+   * SHA-256 of the admitted report content with formatting removed: XML with the
+   * whitespace around tags collapsed, or canonical JSON. It lets a resent copy be
+   * recognised without keeping the raw content, and covers fields the review does
+   * not otherwise retain, such as published policies.
+   */
+  contentDigestSha256?: string;
+}>;
 
 export type DmarcAggregateRecord = Readonly<{
   sourceIp: string | null;
@@ -371,7 +380,7 @@ async function parseDmarcAggregateReport(file: ExpandedFile): Promise<DmarcAggre
   const policy = singletonXmlBlock(feedback, 'policy_published', 'DMARC published policy');
   return Object.freeze({
     kind: 'dmarc',
-    source: await sourceFor(file),
+    source: { ...await sourceFor(file), contentDigestSha256: await sha256ArtifactBytes(new TextEncoder().encode(xml.replace(/>\s+/gu, '>').replace(/\s+</gu, '<').trim())) },
     organization: singletonXmlValue(metadata, 'org_name', 'DMARC reporting organisation', 200),
     reportId: singletonXmlValue(metadata, 'report_id', 'DMARC report identifier', 300),
     domain: singletonXmlValue(policy, 'domain', 'DMARC policy domain', 253)?.toLowerCase() ?? null,
@@ -449,7 +458,7 @@ async function parseTlsAggregateReport(file: ExpandedFile): Promise<TlsAggregate
   }
   return Object.freeze({
     kind: 'tls-rpt',
-    source: await sourceFor(file),
+    source: { ...await sourceFor(file), contentDigestSha256: await sha256ArtifactDigestV2(document) },
     organization: cleanText(root['organization-name'], 200),
     reportId: cleanText(root['report-id'], 300),
     periodStart,
@@ -482,31 +491,32 @@ function reportScope(report: ParsedMailReport): string[] {
     : [...new Set(report.policies.map((policy) => policy.policyDomain).filter((value): value is string => Boolean(value)))].sort();
 }
 
-/** Identity per RFC 9990 §3.5.4: one reporter, report ID, period and scope. */
-function retransmissionIdentity(report: ParsedMailReport): string | null {
+/** A report period with both boundaries, in order; anything else is unknown, not matching. */
+function reportPeriod(report: ParsedMailReport): string | null {
+  if (!report.periodStart || !report.periodEnd || !(Date.parse(report.periodStart) < Date.parse(report.periodEnd))) return null;
+  return `${report.periodStart}/${report.periodEnd}`;
+}
+
+/** Reporter, report ID and scope; the period is compared separately (RFC 9990 §3.5.4). */
+function reportIdentity(report: ParsedMailReport): string | null {
   const scope = reportScope(report);
   if (!report.organization || !report.reportId || !scope.length) return null;
-  return JSON.stringify([report.kind, report.organization, report.reportId, report.periodStart, report.periodEnd, scope]);
-}
-
-function canonicalValue(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonicalValue).map((item) => JSON.stringify(item)).sort();
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)
-      .map(([key, item]) => [key, canonicalValue(item)]));
-  }
-  return value;
-}
-
-/** Reported content without its file identity; record order and formatting do not matter. */
-function reportedContent(report: ParsedMailReport): string {
-  const { source: _source, ...content } = report;
-  return JSON.stringify(canonicalValue(content));
+  return JSON.stringify([report.kind, report.organization, report.reportId, scope]);
 }
 
 function incompleteCopy(report: ParsedMailReport): boolean {
   const coverage = report.kind === 'dmarc' ? report.recordCoverage : report.policyCoverage;
   return report.truncated || coverage.supplied !== coverage.retained || coverage.rejected > 0;
+}
+
+/**
+ * Copies of one report are equivalent only when every copy is complete and their
+ * formatting-insensitive content digests match. A missing digest, a truncated copy
+ * or a missing period makes the group incomparable; differing digests conflict.
+ */
+function copyState(copies: readonly ParsedMailReport[]): MailReportRetransmission['state'] {
+  if (copies.some(incompleteCopy) || copies.some((copy) => !copy.source.contentDigestSha256 || reportPeriod(copy) === null)) return 'incomparable';
+  return new Set(copies.map((copy) => copy.source.contentDigestSha256)).size === 1 ? 'equivalent' : 'conflicting';
 }
 
 function classifyRetransmissions(reports: readonly ParsedMailReport[]): Readonly<{
@@ -517,18 +527,15 @@ function classifyRetransmissions(reports: readonly ParsedMailReport[]): Readonly
 }> {
   const byIdentity = new Map<string, ParsedMailReport[]>();
   for (const report of reports) {
-    const identity = retransmissionIdentity(report);
+    const identity = reportIdentity(report);
     if (identity) byIdentity.set(identity, [...(byIdentity.get(identity) ?? []), report]);
   }
   const groups: MailReportRetransmission[] = [];
   const omitted = new Set<ParsedMailReport>();
   let equivalentCopies = 0;
   let uncountedReports = 0;
-  for (const copies of byIdentity.values()) {
-    if (copies.length < 2) continue;
+  const record = (copies: readonly ParsedMailReport[], state: MailReportRetransmission['state']) => {
     const [first] = copies;
-    const state = copies.some(incompleteCopy) ? 'incomparable'
-      : new Set(copies.map(reportedContent)).size === 1 ? 'equivalent' : 'conflicting';
     if (state === 'equivalent') {
       for (const copy of copies.slice(1)) omitted.add(copy);
       equivalentCopies += copies.length - 1;
@@ -537,15 +544,19 @@ function classifyRetransmissions(reports: readonly ParsedMailReport[]): Readonly
       uncountedReports += copies.length;
     }
     groups.push(Object.freeze({
-      kind: first!.kind,
-      organization: first!.organization!,
-      reportId: first!.reportId!,
-      periodStart: first!.periodStart,
-      periodEnd: first!.periodEnd,
-      scope: Object.freeze(reportScope(first!)),
-      state,
-      sourceDigests: Object.freeze(copies.map((copy) => copy.source.digestSha256)),
+      kind: first!.kind, organization: first!.organization!, reportId: first!.reportId!,
+      periodStart: first!.periodStart, periodEnd: first!.periodEnd, scope: Object.freeze(reportScope(first!)),
+      state, sourceDigests: Object.freeze(copies.map((copy) => copy.source.digestSha256)),
     }));
+  };
+  for (const copies of byIdentity.values()) {
+    if (copies.length < 2) continue;
+    // With a period missing, it cannot be known which copies describe the same report.
+    if (copies.some((copy) => reportPeriod(copy) === null)) { record(copies, 'incomparable'); continue; }
+    // The same report ID reused for different periods names separate reports.
+    const byPeriod = new Map<string, ParsedMailReport[]>();
+    for (const copy of copies) byPeriod.set(reportPeriod(copy)!, [...(byPeriod.get(reportPeriod(copy)!) ?? []), copy]);
+    for (const samePeriod of byPeriod.values()) if (samePeriod.length > 1) record(samePeriod, copyState(samePeriod));
   }
   return { groups, counted: reports.filter((report) => !omitted.has(report)), equivalentCopies, uncountedReports };
 }
@@ -560,7 +571,7 @@ function overlappingReportPairs(reports: readonly ParsedMailReport[]): number {
     for (let right = left + 1; right < reports.length; right += 1) {
       const b = reports[right]!;
       if (b.kind !== a.kind || b.organization !== a.organization || !b.periodStart || !b.periodEnd
-        || JSON.stringify(reportScope(b)) !== scopeA || b.reportId === a.reportId) continue;
+        || JSON.stringify(reportScope(b)) !== scopeA) continue;
       if (Date.parse(a.periodStart) < Date.parse(b.periodEnd) && Date.parse(b.periodStart) < Date.parse(a.periodEnd)) pairs += 1;
     }
   }
@@ -617,7 +628,7 @@ export async function buildMailReportReview(
     limitations: [
       ...(bounded.some((report) => report.truncated) ? ['Summary counts cover retained rows and policies only. Uninspected input may contain additional outcomes; failure-detail totals can be lower than a submitted policy summary.'] : []),
       ...(copies.equivalentCopies ? [`${copies.equivalentCopies} retransmitted ${copies.equivalentCopies === 1 ? 'copy matches a report that is' : 'copies match reports that are'} already counted; each file digest is kept and the report is counted once.`] : []),
-      ...(copies.uncountedReports ? [`${copies.uncountedReports} ${copies.uncountedReports === 1 ? 'report shares' : 'reports share'} a reporter, report ID, period and scope with a copy whose contents differ or are incomplete. None of those copies is counted in the totals.`] : []),
+      ...(copies.uncountedReports ? [`${copies.uncountedReports} ${copies.uncountedReports === 1 ? 'report shares' : 'reports share'} a reporter, report ID and scope with a copy whose contents differ, that is incomplete, or whose period is missing. None of those copies is counted in the totals.`] : []),
       ...(overlaps ? [`${overlaps} pair${overlaps === 1 ? '' : 's'} of reports from the same reporter and scope cover overlapping periods. Totals may count the same messages or sessions more than once; no adjustment is made.`] : []),
       ...(scopeState === 'partial' ? [`Profile scope inspected ${scope.coverage.inspected} of ${scope.coverage.supplied} domain values and rejected ${scope.coverage.rejected} invalid values. Domains absent from this partial scope are unresolved, not outside the profile.`] : []),
       'Reports are parsed locally and are not independently authenticated or verified against a reporting provider.',
