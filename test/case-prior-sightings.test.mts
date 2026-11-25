@@ -41,6 +41,23 @@ test('a submitted hostname is not reported as observed when the Lookup observed 
   assert.equal(exact.cases[0]?.latestObservedAt, LATER);
 });
 
+test('a snapshot from a format without an observed hostname observed the Case domain', () => {
+  const base = createCase({ domain: 'example.test' }, NOW);
+  const historical = (inputHostname: string) => {
+    const { observationHostname: _omitted, ...snapshot } = { ...base.evidenceHistory[0], id: `historical-${inputHostname}`, capturedAt: LATER, inputHostname, observationHostname: null };
+    return snapshot;
+  };
+  const apex = { ...base, evidenceHistory: [historical('example.test')] } as typeof base;
+  const found = casePriorHostnameSightings([apex], 'example.test', { includeCaseDomain: true });
+  assert.deepEqual(found.cases[0]?.sources, ['case_domain', 'lookup_snapshot']);
+  assert.equal(found.cases[0]?.latestObservedAt, LATER);
+  // A child named only as input is still not an observation of the child.
+  const child = { ...base, evidenceHistory: [historical('a.example.test')] } as typeof base;
+  const submitted = casePriorHostnameSightings([child], 'a.example.test', { includeCaseDomain: true });
+  assert.deepEqual(submitted.cases[0]?.sources, ['lookup_submitted']);
+  assert.equal(submitted.cases[0]?.latestObservedAt, null);
+});
+
 test('matches retained files only by exact digest', () => {
   const digest = 'a'.repeat(64);
   const base = createCase({ domain: 'files.example.test' }, NOW) as Parameters<typeof casePriorFileSightings>[0][number];

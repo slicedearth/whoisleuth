@@ -5,6 +5,7 @@ import { httpSummaryFieldIsObserved, normalizeHttpSummary } from './http-summary
 import { normalizeOpportunityModelVersion } from '../analysis/opportunity-scoring.mts';
 import { normalizeRiskModelVersion } from '../analysis/risk-scoring.mts';
 import { latestObservationCohort } from '../evidence/latest-observations.mts';
+import { normalizeDomain } from '../evidence/domain-name.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { COLLECTION_RECEIPT_CASE_SCHEMA_VERSION, EVIDENCE_FOLLOW_UP_CASE_SCHEMA_VERSION, OBJECT_RESPONSE_CASE_SCHEMA_VERSION, PUBLISHED_V2_3_CASE_SCHEMA_VERSION } from '../contracts/case-portability.mts';
 import { parseLookupCollectionReceipt, lookupCollectionReceiptIdentity } from '../evidence/lookup-collection-receipt.mts';
@@ -539,6 +540,15 @@ function assignUniqueSnapshotIds(snapshots: CaseEvidenceSnapshot[]): CaseEvidenc
     used.add(id);
     return snapshot.id === id ? snapshot : { ...snapshot, id };
   });
+}
+
+/**
+ * The host a retained snapshot observed. Snapshots from formats before the
+ * observation hostname existed observed the Case domain; a submitted input
+ * hostname is never taken as the observed host.
+ */
+export function caseSnapshotObservedHost(caseDomain: string, snapshot: { observationHostname?: string | null }): string {
+  return normalizeDomain(snapshot.observationHostname ?? caseDomain);
 }
 
 /** Select from an admitted history without assigning order to equal or unknown capture times. */

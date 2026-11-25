@@ -1,7 +1,7 @@
 import { normalizeDomain } from '../evidence/domain-name.mts';
 import type { CaseRecord } from './case-record-contracts.mts';
 import type { CaseResponseObject } from './case-response-object.mts';
-import { currentCaseEvidence } from './case-evidence-model.mts';
+import { caseSnapshotObservedHost, currentCaseEvidence } from './case-evidence-model.mts';
 
 // "Am I asking for the right thing to be removed?" A read-only comparison of one
 // action's explicit object scope with the objects the Case evidences. It names
@@ -64,7 +64,7 @@ export function caseResponseScopeReview(record: CaseRecord, actionId: string): C
   const concerns: CaseResponseScopeConcern[] = [];
   if (wide.length) {
     // Each snapshot observed one host; a historical snapshot without one observed the apex.
-    const observedHost = (snapshot: CaseRecord['evidenceHistory'][number]) => hostOf(snapshot.observationHostname ?? record.domain);
+    const observedHost = (snapshot: CaseRecord['evidenceHistory'][number]) => caseSnapshotObservedHost(record.domain, snapshot);
     const latestFor = (host: string) => currentCaseEvidence({ evidenceHistory: record.evidenceHistory.filter((snapshot) => observedHost(snapshot) === host) });
     // Without a unique latest snapshot, the candidates that could be latest decide
     // only when they agree; a true/false split disagrees, anything else is unknown.

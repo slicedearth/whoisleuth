@@ -1,5 +1,6 @@
 import { normalizeDomain } from '../evidence/domain-name.mts';
 import type { CaseRecord } from './case-record-contracts.mts';
+import { caseSnapshotObservedHost } from './case-evidence-model.mts';
 
 // Exact earlier sightings of one hostname or one file in saved Cases, shown
 // before an analyst creates another Case. Only identical retained values match:
@@ -78,11 +79,12 @@ export function casePriorHostnameSightings(
   const same = (candidate: unknown) => typeof candidate === 'string' && normalizeDomain(candidate) === hostname;
   return summarise(records.filter((record) => options.includeCaseDomain || record.domain !== hostname), (record) => [
     ...(record.domain === hostname ? [{ source: 'case_domain' as const, observedAt: null }] : []),
-    // A snapshot observed its observation hostname. A matching submitted hostname
-    // alone is recorded as input, without borrowing the snapshot's observation time.
-    ...record.evidenceHistory.filter((snapshot) => same(snapshot.observationHostname))
+    // A snapshot observed its observation hostname, or the Case domain in formats
+    // that predate it. A matching submitted hostname alone is recorded as input,
+    // without borrowing the snapshot's observation time.
+    ...record.evidenceHistory.filter((snapshot) => same(caseSnapshotObservedHost(record.domain, snapshot)))
       .map((snapshot) => ({ source: 'lookup_snapshot' as const, observedAt: snapshot.capturedAt })),
-    ...record.evidenceHistory.filter((snapshot) => same(snapshot.inputHostname) && !same(snapshot.observationHostname))
+    ...record.evidenceHistory.filter((snapshot) => same(snapshot.inputHostname) && !same(caseSnapshotObservedHost(record.domain, snapshot)))
       .map(() => ({ source: 'lookup_submitted' as const, observedAt: null })),
     ...record.evidencePins.filter((pin) => same(pin.observationHostname))
       .map((pin) => ({ source: 'evidence_pin' as const, observedAt: pin.observedAt })),
