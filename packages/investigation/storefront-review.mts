@@ -85,7 +85,8 @@ export function reviewStorefront(raw: unknown, reviewedAt: string, version: numb
         : ` Reference ${reference.hostname} was not inspected for this category, so whether the shared values are distinctive is unknown.`;
     observations.push({ label: field.label, state: left === null || right === null ? 'unknown' : 'observed',
       detail: `Official: ${left === null ? 'not reviewed' : left.length ? left.join(', ') : 'no values recorded'}. Candidate: ${right === null ? 'not reviewed' : right.length ? right.join(', ') : 'no values recorded'}. ${left !== null && right !== null ? `Exact shared values: ${shared.length}.` : 'No comparison established.'}${referenceDetail}`,
-      source: `${official.hostname} · ${official.source} · ${official.observedAt} / ${candidate.hostname} · ${candidate.source}`, observedAt: candidate.observedAt, hostname: candidate.hostname });
+      // The reference's attribution travels with every category its evidence classifies.
+      source: `${official.hostname} · ${official.source} · ${official.observedAt} / ${candidate.hostname} · ${candidate.source}${reference && referenceDetail ? ` / reference ${reference.hostname} · ${reference.source} · ${reference.observedAt}` : ''}`, observedAt: candidate.observedAt, hostname: candidate.hostname });
   }
   observations.push({ label: 'Reseller or affiliate authority', state: reseller === 'unknown' ? 'unknown' : 'reported', detail: reseller.replaceAll('_', ' '), source: resellerSource ?? 'No authority evidence supplied', observedAt: null, hostname: candidate.hostname });
   return { schema: CONTEXT_REVIEW_SCHEMA, version: CONTEXT_REVIEW_VERSION, kind: 'storefront', reviewedAt, title: 'Storefront comparison', state: missing ? 'partial' : 'reviewed',

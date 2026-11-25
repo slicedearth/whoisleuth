@@ -174,6 +174,12 @@ describe('contextual evidence review', () => {
     assert.match(result.summary, /same-platform reference reference\.example\.test/u);
     assert.ok(result.limitations.some(item => /does not prove fraud or authorisation/u.test(item)));
     assert.throws(() => reviewStorefront({ ...evidence, reference: evidence.official }, NOW), /different from the official/u);
+    // The saved report keeps the reference's source and observation time where it classified values.
+    const restated = reviewStorefront({ ...evidence, reference: { ...reference, source: 'Another capture', observedAt: '2026-09-01T00:00:00.000Z' } }, NOW);
+    assert.notEqual(JSON.stringify(restated), JSON.stringify(result));
+    assert.ok(restated.observations.some(row => row.source.includes('reference reference.example.test · Another capture · 2026-09-01T00:00:00.000Z')));
+    // Without a reference, the two-store attribution is unchanged.
+    assert.equal(reviewStorefront(evidence, NOW, 1).observations[0]?.source.includes('reference'), false);
     // Version 2 requires the reference key; version 1 refuses it.
     assert.throws(() => reviewStorefront(evidence, NOW), /malformed/u);
     assert.throws(() => reviewStorefront({ ...evidence, reference: null }, NOW, 1), /malformed/u);
