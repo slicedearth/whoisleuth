@@ -304,62 +304,82 @@ function resolveStixMarkings(
   return stringList(refs, 12).map((item) => definitions.get(item) ?? item);
 }
 
-/**
- * One revision per STIX object. Revocation is permanent for an ID (STIX 2.1
- * sections 3.2 and 3.6): if any copy is revoked, no copy is admitted, whatever its
- * order or modified time. Otherwise the latest `modified` wins; equal latest
- * revisions that differ in content (not merely in key order) are refused
- * together, as are IDs that mix versioned and unversioned copies.
- */
+/** An ordering key only: normalise the timezone without losing fractional precision. */
+function stixVersionTime(value: unknown): string | null {
+  const utc = iso(value);
+  if (!utc || typeof value !== 'string') return null;
+  const submillis = value.match(/\.\d{3}(\d+)/u)?.[1]?.replace(/0+$/u, '') ?? '';
+  return utc.slice(0, -1) + submillis;
+}
+
+/** Revocation is permanent within one consistent version chain (STIX 2.1 §3.6). */
 function currentStixRevisions(objects: readonly (Record<string, unknown> | null)[]): Readonly<{
   current: ReadonlySet<Record<string, unknown>>;
   superseded: ReadonlySet<Record<string, unknown>>;
-  ambiguous: ReadonlySet<string>;
-  inconsistent: ReadonlySet<string>;
+  unresolved: ReadonlyMap<string, string>;
   withdrawn: ReadonlySet<string>;
-  unversionedWithdrawals: ReadonlySet<Record<string, unknown>>;
+  excludedWithdrawals: ReadonlyMap<Record<string, unknown>, string>;
 }> {
-  const byId = new Map<string, Array<{ item: Record<string, unknown>; modified: string | null }>>();
-  const unversionedWithdrawals = new Set<Record<string, unknown>>();
+  const byId = new Map<string, Array<{ item: Record<string, unknown>; created: string | null; modified: string | null; creator: string | null }>>();
+  const excludedWithdrawals = new Map<Record<string, unknown>, string>();
   for (const item of objects) {
     const id = item ? text(item.id, 200) : null;
     const type = item ? text(item.type, 80) : null;
     // A copy whose identifier does not match its own type cannot join that ID's chain.
     if (!item || !id || !stixIdMatchesType(id, type)) continue;
-    if (item.revoked === true && stixEntity(type, item)) {
-      // Ordinary observables aren't versioned. Only a producer-versioned update
-      // can withdraw one (STIX 2.1 §3.6); a bare flag cannot suppress a valid sibling.
-      const created = iso(item.created), modified = iso(item.modified);
-      if (!created || !modified || modified <= created || !stixIdMatchesType(text(item.created_by_ref, 200), 'identity')) {
-        unversionedWithdrawals.add(item);
+    const created = stixVersionTime(item.created), modified = stixVersionTime(item.modified);
+    const creator = text(item.created_by_ref, 200);
+    if (item.revoked === true) {
+      const validCreator = creator?.startsWith('identity--') && UUID_RE.test(creator.slice('identity--'.length));
+      if (stixEntity(type, item) && (!validCreator || !created || !modified || modified <= created)) {
+        excludedWithdrawals.set(item, 'A withdrawal on an observable requires an identified producer, a creation time and a later modification time. This copy was excluded.');
+        continue;
+      }
+      if ((item.created_by_ref !== undefined && !validCreator) || (item.created !== undefined && !created)
+        || (item.modified !== undefined && !modified) || (created && modified && modified < created)) {
+        excludedWithdrawals.set(item, 'This withdrawal has invalid version metadata and cannot retire another copy.');
         continue;
       }
     }
+    if (!modified && item.modified != null && item.modified !== '') throw new TypeError('STIX modified must include an explicit timezone.');
     const revisions = byId.get(id) ?? [];
-    revisions.push({ item, modified: item.modified === undefined ? null : optionalIso(item.modified, 'STIX modified') });
+    revisions.push({ item, modified, creator, created });
     byId.set(id, revisions);
   }
   const current = new Set<Record<string, unknown>>();
   const superseded = new Set<Record<string, unknown>>();
-  const ambiguous = new Set<string>(), inconsistent = new Set<string>(), withdrawn = new Set<string>();
+  const unresolved = new Map<string, string>(), withdrawn = new Set<string>();
   for (const [id, revisions] of byId) {
-    if (revisions.some((revision) => revision.item.revoked === true)) { withdrawn.add(id); continue; }
     const versioned = revisions.filter((revision) => revision.modified !== null).length;
+    const hasWithdrawal = revisions.some((revision) => revision.item.revoked === true);
+    if (revisions.length > 1 && (versioned || hasWithdrawal)
+      && (new Set(revisions.flatMap((r) => r.creator ? [r.creator] : [])).size > 1
+        || new Set(revisions.flatMap((r) => r.created ? [r.created] : [])).size > 1)) {
+      unresolved.set(id, 'Copies with this STIX identifier disagree about the creator or creation time, so they cannot establish a single version chain.');
+      continue;
+    }
+    if (hasWithdrawal) { withdrawn.add(id); continue; }
     // Unversioned objects (such as cyber observables) keep the existing duplicate handling.
     if (revisions.length === 1 || versioned === 0) {
       for (const revision of revisions) current.add(revision.item);
       continue;
     }
-    if (versioned !== revisions.length) { inconsistent.add(id); continue; }
+    if (versioned !== revisions.length) {
+      unresolved.set(id, 'Copies of this STIX object mix versioned and unversioned records, so the current version cannot be established.');
+      continue;
+    }
     const latest = revisions.reduce((value, revision) => revision.modified! > value ? revision.modified! : value, '');
     const winners = revisions.filter((revision) => revision.modified === latest);
-    if (new Set(winners.map((revision) => canonicalArtifactJsonV2(revision.item))).size > 1) { ambiguous.add(id); continue; }
+    if (new Set(winners.map((revision) => canonicalArtifactJsonV2(revision.item))).size > 1) {
+      unresolved.set(id, 'Two different revisions of this STIX object share the latest modified time.');
+      continue;
+    }
     for (const revision of revisions) {
       if (revision.modified !== latest) superseded.add(revision.item);
       else current.add(revision.item);
     }
   }
-  return { current, superseded, ambiguous, inconsistent, withdrawn, unversionedWithdrawals };
+  return { current, superseded, unresolved, withdrawn, excludedWithdrawals };
 }
 
 function parseStix(
@@ -428,16 +448,16 @@ function parseStix(
       exclusions.push(exclusion(externalId, type, 'The STIX identifier names a different object type.'));
       continue;
     }
-    if (revisions.unversionedWithdrawals.has(item)) {
-      exclusions.push(exclusion(externalId, type, 'A withdrawal on an observable requires an identified producer, a creation time and a later modification time. This copy was excluded.'));
+    const invalidWithdrawal = revisions.excludedWithdrawals.get(item);
+    if (invalidWithdrawal) {
+      exclusions.push(exclusion(externalId, type, invalidWithdrawal));
       continue;
     }
     const direct = stixEntity(type, item);
     // Version-chain outcomes apply to the whole ID, whatever its pattern, and are
     // settled before importability so a withdrawal still reaches an earlier claim.
     const chainReason = revisions.withdrawn.has(externalId) ? 'The publisher withdrew this STIX object (revoked). Revocation is permanent; no version of it is admitted.'
-      : revisions.inconsistent.has(externalId) ? 'Copies of this STIX object mix versioned and unversioned records, so the current version cannot be established.'
-        : revisions.ambiguous.has(externalId) ? 'Two different revisions of this STIX object share the latest modified time.' : null;
+      : revisions.unresolved.get(externalId);
     if (chainReason) {
       // Only an object that could have become a claim can withdraw one.
       if (revisions.withdrawn.has(externalId) && (type === 'indicator' || direct)) withdrawnExternalIds.add(externalId);

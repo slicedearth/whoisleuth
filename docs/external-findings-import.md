@@ -307,7 +307,9 @@ not reinterpreted. Unsupported values are not copied into the exclusions list.
 Only the latest revision of each STIX object, by `modified`, is used. Earlier
 revisions are listed as superseded. Two revisions with the same latest time that
 differ in content (not just key order) are refused together, as are copies that
-mix versioned and unversioned records. If any copy of an object is withdrawn
+mix versioned and unversioned records. Copies that explicitly name different
+creators or creation times do not establish a single version chain or a
+withdrawal. If any qualifying copy in a consistent chain is withdrawn
 (`revoked`), no copy of that ID is imported: revocation is permanent, and a later
 version cannot reinstate it. An Indicator whose `valid_until` has passed is listed
 as an exclusion, and validity is checked again when you save, so an older preview

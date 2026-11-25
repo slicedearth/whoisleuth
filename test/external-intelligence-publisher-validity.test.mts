@@ -127,7 +127,8 @@ describe('STIX publisher withdrawal and validity', () => {
     const domain = { type: 'domain-name', id: 'domain-name--00000000-0000-4000-8000-000000000026', value: 'observed.example.test' };
     const creator = 'identity--00000000-0000-4000-8000-000000000027';
     const version = { ...domain, created_by_ref: creator, created: BEFORE, modified: BEFORE };
-    for (const fields of [{}, { modified: NOW }, { created_by_ref: creator, created: NOW, modified: BEFORE }]) {
+    for (const fields of [{}, { modified: NOW }, { created_by_ref: creator, created: NOW, modified: BEFORE },
+      { created_by_ref: 'identity--deadbeef', created: BEFORE, modified: NOW }]) {
       const flagged = { ...domain, ...fields, revoked: true };
       for (const objects of [[flagged, domain], [domain, flagged]]) {
         const result = preview(objects);
@@ -139,6 +140,28 @@ describe('STIX publisher withdrawal and validity', () => {
     const withdrawn = preview([version, { ...version, modified: NOW, revoked: true }]);
     assert.deepEqual(withdrawn.items, []);
     assert.deepEqual(withdrawn.withdrawnExternalIds, [domain.id]);
+  });
+
+  test('a withdrawal needs a consistent version chain, not just a matching ID', () => {
+    const creator = 'identity--00000000-0000-4000-8000-000000000031';
+    const other = 'identity--00000000-0000-4000-8000-000000000032';
+    const domain = { type: 'domain-name', id: 'domain-name--00000000-0000-4000-8000-000000000033',
+      value: 'observed.example.test', created: BEFORE, modified: BEFORE, created_by_ref: creator };
+    for (const active of [domain, indicator('34', { created_by_ref: creator })]) {
+      for (const metadata of [{ created_by_ref: other }, { created: '2026-08-02T00:00:00Z' }, { created: '2026-08-01T00:00:00.0001Z' }]) {
+        const retired = { ...active, modified: NOW, revoked: true, ...metadata };
+        for (const copies of [[retired, active], [active, retired]]) {
+          const result = preview(copies);
+          assert.deepEqual(result.items, []);
+          assert.deepEqual(result.withdrawnExternalIds, []);
+          assert.equal(result.exclusions.length, 1);
+        }
+      }
+      const retired = { ...active, created: '2026-08-01T10:00:00+10:00', modified: NOW, revoked: true };
+      assert.deepEqual(preview([active, retired]).withdrawnExternalIds, [active.id]);
+    }
+    const first = { ...domain, created: '2026-08-01T00:00:00.0001Z', modified: '2026-08-01T00:00:00.0001Z' };
+    assert.deepEqual(preview([first, { ...first, modified: '2026-08-01T00:00:00.0002Z', revoked: true }]).withdrawnExternalIds, [domain.id]);
   });
 
   test('refuses malformed withdrawal and validity values instead of admitting an unqualified claim', () => {
