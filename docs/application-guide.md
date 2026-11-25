@@ -126,7 +126,10 @@ Dashboard is the authenticated starting point. A new workspace offers a few
 first actions: explore the demo, investigate a target, start a guide or import an
 existing workspace. Once you have saved work, it shows what needs attention,
 what is overdue or changed since review, and your Case and watchlist counts, each
-linking to the matching review. Viewing Dashboard does not mark anything reviewed.
+linking to the matching review. When items need attention, they come first,
+above **Investigate a target**, with the counts beside them on wide screens.
+The form stays where it is while you are typing in it. Viewing Dashboard does
+not mark anything reviewed.
 
 **Search saved work** finds Cases, Lookups and other retained records in this
 browser. Results are paged, and the coverage note lists any collection that

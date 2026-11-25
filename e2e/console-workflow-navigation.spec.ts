@@ -132,6 +132,29 @@ async function seedWork(page: import('@playwright/test').Page) {
   }, { clearStorage: true, destination: '/dashboard' });
 }
 
+test('a returning Dashboard with work due leads with that work, and investigation stays one step below', async ({ page }) => {
+  await seedWork(page);
+  const items = page.getByRole('list', { name: 'Items needing attention' });
+  const target = page.getByRole('textbox', { name: 'Investigate a target', exact: true });
+  await expect(items.getByRole('link').first()).toBeVisible();
+  // The first work item precedes the investigation form in reading order.
+  expect(await page.evaluate(() => {
+    const item = document.querySelector('[aria-label="Items needing attention"] a');
+    const form = document.querySelector('form.dashboard-lookup');
+    return Boolean(item && form && item.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING);
+  })).toBe(true);
+  await expect(page.getByRole('group', { name: 'Review counts' })).toBeVisible();
+  for (const theme of ['light', 'dark'] as const) {
+    await useTheme(page, theme);
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expectNoHorizontalOverflow(page);
+    }
+  }
+  await target.fill('new-target.example');
+  await expect(target).toHaveValue('new-target.example');
+});
+
 test('Dashboard opens its exact attention set and retains a direct recent Case destination', async ({ page }) => {
   const collectionRequests: string[] = [];
   await page.route('**/api/lookup**', async route => { collectionRequests.push(route.request().url()); await route.abort(); });

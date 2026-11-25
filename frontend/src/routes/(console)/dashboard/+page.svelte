@@ -179,6 +179,17 @@
     });
   }
 
+  // A returning analyst with items due starts from that work; otherwise investigation leads.
+  // The form never moves while it has focus or a typed target, so a refresh cannot interrupt typing.
+  const wantsWorkAhead = $derived(workspaceState === 'returning' && Boolean(attentionSummary?.items.length));
+  let workAhead = $state(false);
+  let investigateForm = $state<HTMLFormElement>();
+  $effect(() => {
+    const desired = wantsWorkAhead;
+    const editing = Boolean(lookupTarget.trim()) || Boolean(investigateForm?.contains(document.activeElement));
+    if (desired !== workAhead && !editing) workAhead = desired;
+  });
+
   function countText(value: number | null): string {
     return value === null ? (summaryPending ? 'Loading' : 'Unavailable') : String(value);
   }
@@ -218,11 +229,14 @@
 </svelte:head>
 
 <PageHeading eyebrow="Console" title="Dashboard" description="Continue your work or investigate a new target." />
-<form class="dashboard-lookup" onsubmit={openLookup}>
+{#snippet investigate()}
+<form class="dashboard-lookup" bind:this={investigateForm} onsubmit={openLookup}>
   <label for="dashboard-target">Investigate a target</label>
   <div><input id="dashboard-target" bind:value={lookupTarget} maxlength="253" placeholder="Domain, IP address or ASN" autocomplete="off" autocapitalize="none" spellcheck="false"><button class="primary" type="submit" disabled={!lookupTarget.trim()}>Open Lookup</button></div>
   <nav aria-label="New investigation"><a class="text-link" href="/discover">Discover candidates</a><a class="text-link" href="/bulk">Triage a list</a>{#if workspaceState === 'returning'}<button type="button" class="link-action" onclick={() => openFirstUseTool('guide')}>Start a guided investigation</button>{/if}</nav>
 </form>
+{/snippet}
+{#if !workAhead}{@render investigate()}{/if}
 {#if workspaceMutationStatus}<p class="workspace-mutation-status" role="status" aria-live="polite" aria-atomic="true">{workspaceMutationStatus}</p>{/if}
 {#if summaryError}<div class="summary-error"><p role="status">{summaryError}</p>{#if summaryRecovery === 'reload'}<p>Reloading clears unsaved form edits.</p>{/if}<button id="refresh-dashboard-summary" class="btn" type="button" disabled={summaryPending} onclick={retryLocalSummary}>{summaryRecovery === 'reload' ? 'Reload review tools' : 'Refresh saved-work summary'}</button></div>{/if}
 
@@ -252,6 +266,7 @@
 <div>
 {#if attentionSummary}
   <DashboardAttentionSummary summary={attentionSummary} />
+  {#if workAhead}{@render investigate()}{/if}
 {:else if attentionUnavailable}
   <section class="dashboard-state card" role="status"><h2>Attention summary unavailable</h2><p>The review summary is unavailable. Open the available saved work below.</p></section>
 {/if}
