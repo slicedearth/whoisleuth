@@ -314,10 +314,10 @@ as an exclusion, and validity is checked again when you save, so an older previe
 cannot add a claim that has since expired. A withdrawn observed-data record does not
 date an observable. If the selected Case already holds an assertion for an
 identifier the file marks withdrawn (or a deleted MISP attribute), the preview
-says so; the earlier assertion is not changed. Only object types that can become a
-claim (Indicators and supported observables) count as withdrawing one, whatever the
-pattern, and an object whose identifier names a different type is excluded as
-malformed and joins no version chain.
+says so; the earlier assertion is not changed. A withdrawn Indicator need not
+have an importable pattern. An ordinary observable is not versioned: a withdrawal
+on it needs a producer reference, a creation time and a later modification time.
+A bare flag or an identifier naming another object type cannot withdraw a valid copy.
 
 For every merged assertion, WHOISleuth stores the normalised entity, source-file
 SHA-256 digest, format, source name, publisher when declared, external

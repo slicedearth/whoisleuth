@@ -123,6 +123,24 @@ describe('STIX publisher withdrawal and validity', () => {
     assert.equal(beside.items.length, 1);
   });
 
+  test('a bare observable withdrawal cannot retire an ordinary domain; a producer-versioned one can', () => {
+    const domain = { type: 'domain-name', id: 'domain-name--00000000-0000-4000-8000-000000000026', value: 'observed.example.test' };
+    const creator = 'identity--00000000-0000-4000-8000-000000000027';
+    const version = { ...domain, created_by_ref: creator, created: BEFORE, modified: BEFORE };
+    for (const fields of [{}, { modified: NOW }, { created_by_ref: creator, created: NOW, modified: BEFORE }]) {
+      const flagged = { ...domain, ...fields, revoked: true };
+      for (const objects of [[flagged, domain], [domain, flagged]]) {
+        const result = preview(objects);
+        assert.deepEqual(result.items.map((item) => item.entityValue), [domain.value]);
+        assert.deepEqual(result.withdrawnExternalIds, []);
+        assert.equal(result.exclusions.length, 1);
+      }
+    }
+    const withdrawn = preview([version, { ...version, modified: NOW, revoked: true }]);
+    assert.deepEqual(withdrawn.items, []);
+    assert.deepEqual(withdrawn.withdrawnExternalIds, [domain.id]);
+  });
+
   test('refuses malformed withdrawal and validity values instead of admitting an unqualified claim', () => {
     const result = preview([indicator('09', { revoked: 'yes' }), indicator('10', { valid_until: BEFORE })]);
     assert.equal(result.items.length, 0);

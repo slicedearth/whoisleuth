@@ -88,8 +88,6 @@ const SHA256_RE = /^[0-9a-f]{64}$/u;
 const STIX_ID_RE = /^[a-z0-9-]{1,80}--[0-9a-f-]{8,100}$/u;
 /** Context objects that are read for provenance and never imported as findings. */
 const STIX_CONTEXT_TYPES: readonly string[] = ['identity', 'marking-definition', 'observed-data', 'relationship'];
-/** Object types that can become a Case claim, and so can withdraw one. */
-const STIX_CLAIM_TYPES: readonly string[] = ['indicator', 'domain-name', 'url', 'ipv4-addr', 'ipv6-addr', 'autonomous-system', 'x509-certificate'];
 
 /** A STIX identifier is `<type>--<UUID>`; one whose prefix names another type is malformed. */
 function stixIdMatchesType(id: string | null, type: string | null): boolean {
@@ -319,12 +317,24 @@ function currentStixRevisions(objects: readonly (Record<string, unknown> | null)
   ambiguous: ReadonlySet<string>;
   inconsistent: ReadonlySet<string>;
   withdrawn: ReadonlySet<string>;
+  unversionedWithdrawals: ReadonlySet<Record<string, unknown>>;
 }> {
   const byId = new Map<string, Array<{ item: Record<string, unknown>; modified: string | null }>>();
+  const unversionedWithdrawals = new Set<Record<string, unknown>>();
   for (const item of objects) {
     const id = item ? text(item.id, 200) : null;
+    const type = item ? text(item.type, 80) : null;
     // A copy whose identifier does not match its own type cannot join that ID's chain.
-    if (!item || !id || !stixIdMatchesType(id, text(item.type, 80))) continue;
+    if (!item || !id || !stixIdMatchesType(id, type)) continue;
+    if (item.revoked === true && stixEntity(type, item)) {
+      // Ordinary observables aren't versioned. Only a producer-versioned update
+      // can withdraw one (STIX 2.1 §3.6); a bare flag cannot suppress a valid sibling.
+      const created = iso(item.created), modified = iso(item.modified);
+      if (!created || !modified || modified <= created || !stixIdMatchesType(text(item.created_by_ref, 200), 'identity')) {
+        unversionedWithdrawals.add(item);
+        continue;
+      }
+    }
     const revisions = byId.get(id) ?? [];
     revisions.push({ item, modified: item.modified === undefined ? null : optionalIso(item.modified, 'STIX modified') });
     byId.set(id, revisions);
@@ -349,7 +359,7 @@ function currentStixRevisions(objects: readonly (Record<string, unknown> | null)
       else current.add(revision.item);
     }
   }
-  return { current, superseded, ambiguous, inconsistent, withdrawn };
+  return { current, superseded, ambiguous, inconsistent, withdrawn, unversionedWithdrawals };
 }
 
 function parseStix(
@@ -418,6 +428,11 @@ function parseStix(
       exclusions.push(exclusion(externalId, type, 'The STIX identifier names a different object type.'));
       continue;
     }
+    if (revisions.unversionedWithdrawals.has(item)) {
+      exclusions.push(exclusion(externalId, type, 'A withdrawal on an observable requires an identified producer, a creation time and a later modification time. This copy was excluded.'));
+      continue;
+    }
+    const direct = stixEntity(type, item);
     // Version-chain outcomes apply to the whole ID, whatever its pattern, and are
     // settled before importability so a withdrawal still reaches an earlier claim.
     const chainReason = revisions.withdrawn.has(externalId) ? 'The publisher withdrew this STIX object (revoked). Revocation is permanent; no version of it is admitted.'
@@ -425,12 +440,11 @@ function parseStix(
         : revisions.ambiguous.has(externalId) ? 'Two different revisions of this STIX object share the latest modified time.' : null;
     if (chainReason) {
       // Only an object that could have become a claim can withdraw one.
-      if (revisions.withdrawn.has(externalId) && STIX_CLAIM_TYPES.includes(type)) withdrawnExternalIds.add(externalId);
+      if (revisions.withdrawn.has(externalId) && (type === 'indicator' || direct)) withdrawnExternalIds.add(externalId);
       if (!reportedChains.has(externalId) && !STIX_CONTEXT_TYPES.includes(type)) exclusions.push(exclusion(externalId, type, chainReason));
       reportedChains.add(externalId);
       continue;
     }
-    const direct = stixEntity(type, item);
     const patterned = type === 'indicator' && item.pattern_type === 'stix' ? stixPatternEntity(item.pattern) : null;
     const entity = direct ?? patterned;
     if (!entity) {
