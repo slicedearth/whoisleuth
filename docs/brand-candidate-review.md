@@ -12,6 +12,8 @@ not add it to a Watchlist preview. Search, order and page stay in place when you
 choose **Back to queue**. Focus an Inspect button and press P to open it by
 keyboard; the shortcut is not active while editing a field. On narrow screens,
 the inspector replaces the queue until you return.
+The inspector also lists any saved Case that already retains this exact
+domain, with where it was retained and when; it does not link the Cases.
 
 Select individual candidates to shortlist, dismiss with a reason and expiry,
 defer until review, or preview an exact Watchlist destination. Selections across

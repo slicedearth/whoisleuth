@@ -50,6 +50,12 @@ narrow screens one pane shows at a time. **Back to queue** returns without clear
 filters or selections, and Escape closes inspection when you are not editing.
 Inspecting an item does not select it for a batch action.
 
+Before you create another Case, Bulk's Review view and the Brand candidate
+inspector list saved Cases that already retain exactly the same hostname: as a
+Lookup snapshot, evidence pin, incident link or imported claim, with the latest
+observation date. Only identical hostnames match, and a match does not link or
+merge the Cases or show that they share an operator.
+
 Open **Storage and display** above the page heading and choose a **Presentation in
 this tab**:
 
@@ -982,7 +988,8 @@ reloaded later, and connector secrets are left out. See
 
 **Retained files** also accepts original files without a capture manifest. Check the
 file name, optional source and observation time, then choose **Retain selected
-files**. The workspace stores the exact bytes (encrypted when workspace encryption
+files**. If a saved Case already retains a file with the same SHA-256 digest, the
+selection says which Case and when it was observed; this does not link the Cases. The workspace stores the exact bytes (encrypted when workspace encryption
 is on), and downloads are checked against their recorded size and digest. JSON
 backups contain only file references, so after preparing a backup, open **Back up
 referenced files separately** and export every listed group, with **Encrypt package

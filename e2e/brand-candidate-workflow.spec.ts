@@ -22,6 +22,8 @@ import { reviseCandidateException, candidateMaterialFingerprint, MAX_CANDIDATE_T
 import { BRAND_PROFILE_SCHEMA, BRAND_PROFILE_SCHEMA_VERSION } from '../packages/contracts/workspace-portability.mts';
 import { candidateReviewItem } from '../packages/monitoring/brand-candidate-review.mts';
 import { emptyAnalystReviewStateStore, setAnalystReviewDecision } from '../packages/monitoring/analyst-review-state.mts';
+import { createCase } from '../packages/cases/case-model.mts';
+import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
 
 const NOW = '2000-01-03T00:00:00.000Z';
 const candidate = {
@@ -642,4 +644,14 @@ test('conflicting exception import orders leave the browser store unchanged', as
     expect(after.manifest.revision).toBe(before.manifest.revision);
     expect(after.records).toEqual(before.records);
   }
+});
+
+test('the candidate inspector shows an exact earlier Case sighting without linking it', async ({ page }) => {
+  const earlier = createCase({ domain: 'candidate.example', title: 'Earlier candidate review' }, NOW);
+  const workspace = await seed(page, { 'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [earlier] } });
+  await workspace.getByRole('button', { name: 'Inspect candidate.example', exact: true }).click();
+  const sightings = workspace.getByRole('region', { name: 'Earlier sightings of candidate.example' });
+  await expect(sightings.getByRole('link', { name: 'Earlier candidate review' })).toBeVisible();
+  await expect(sightings).toContainText('Case domain');
+  await expect(sightings).toContainText('not that the Cases are related');
 });

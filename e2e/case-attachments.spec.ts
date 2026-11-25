@@ -291,3 +291,17 @@ test('an existing version-one record database upgrades additively without rewrit
   })).toEqual({ version: 2, stores: ['files', 'manifests', 'records'] });
   expect(await storedFiles(page)).toEqual([]);
 });
+
+test('selecting a file that a Case already retains shows the earlier sighting before saving', async ({ page }) => {
+  await openCasesView(page); await createCase(page, 'repeat-file.example');
+  let files = await selectOriginal(page);
+  await files.getByRole('button', { name: 'Retain selected files', exact: true }).click();
+  await expect(files.getByRole('button', { name: 'Retain selected files', exact: true })).toHaveCount(0);
+  files = await selectOriginal(page);
+  const seen = files.locator('.seen-before');
+  await expect(seen).toContainText('Identical file already retained in');
+  await expect(seen.getByRole('link', { name: 'this Case', exact: true })).toBeVisible();
+  await files.getByRole('button', { name: `Remove ${FILE_NAME} from selection`, exact: true }).click();
+  files = await selectOriginal(page, 'different.json', Buffer.from('{"observation":"A different original."}\n'));
+  await expect(files.locator('.seen-before')).toHaveCount(0);
+});

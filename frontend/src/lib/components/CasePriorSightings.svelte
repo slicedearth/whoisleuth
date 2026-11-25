@@ -1,0 +1,37 @@
+<script lang="ts">
+  import type { CaseRecord } from '../../../../packages/cases/case-record-contracts.mts';
+  import { CASE_PRIOR_SIGHTING_SOURCE_LABELS, casePriorHostnameSightings } from '../../../../packages/cases/case-prior-sightings.mts';
+  import { caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
+  import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
+
+  // Shown before a new Case is created. Exact matches only; nothing is linked.
+  let { records, hostname, includeCaseDomain = false }: { records: readonly CaseRecord[]; hostname: string; includeCaseDomain?: boolean } = $props();
+  const sightings = $derived(casePriorHostnameSightings(records, hostname, { includeCaseDomain }));
+  const total = $derived(sightings.cases.length + sightings.omittedCases);
+</script>
+
+{#if total}
+  <section class="prior-sightings" aria-label={`Earlier sightings of ${hostname}`}>
+    <h4>Seen before in {total === 1 ? '1 saved Case' : `${total} saved Cases`}</h4>
+    <ul>
+      {#each sightings.cases as sighting (sighting.caseId)}
+        <li>
+          <a href={caseWorkspaceHref(sighting.caseId)}>{sighting.caseTitle ?? sighting.caseDomain}</a>
+          <span>{sighting.caseDomain} · as {sighting.sources.map((source) => CASE_PRIOR_SIGHTING_SOURCE_LABELS[source]).join(', ')} · {sighting.latestObservedAt ? `last observed ${formatEvidenceDate(sighting.latestObservedAt)}` : 'observation time not recorded'}</span>
+        </li>
+      {/each}
+    </ul>
+    {#if sightings.omittedCases}<p>{sightings.omittedCases} more not listed.</p>{/if}
+    <p>Exact hostname matches only. They show where it was retained before, not that the Cases are related.</p>
+  </section>
+{/if}
+
+<style>
+  .prior-sightings { display: grid; gap: 6px; min-width: 0; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); }
+  h4 { margin: 0; font: 650 var(--text-xs) var(--font-heading); }
+  ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+  li { display: grid; gap: 2px; min-width: 0; }
+  li a, li span, p { overflow-wrap: anywhere; }
+  li span, p { color: var(--muted); font-size: var(--text-2xs); line-height: 1.45; }
+  p { margin: 0; }
+</style>

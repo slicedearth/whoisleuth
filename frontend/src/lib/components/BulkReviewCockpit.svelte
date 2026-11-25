@@ -8,6 +8,7 @@
   import { openRetainedPeek } from '#lib/controllers/retained-peek-key.ts';
   import Pagination from './Pagination.svelte';
   import { casesForDomain } from '../../../../packages/cases/case-selection.mts';
+  import CasePriorSightings from './CasePriorSightings.svelte';
   import type { CaseRecord } from '#lib/analysis/case-model.ts';
   import {
     nextBulkReviewIndex,
@@ -166,6 +167,7 @@
         {#if !caseAvailable}<span class="unavailable-action">Case unavailable</span>{:else if current.caseRecord}<a class="btn" href={`/monitor?case=${encodeURIComponent(current.caseRecord.id)}`}>Open case</a>{:else if currentCases.length}<span>Choose an incident below.</span>{:else}<button class="btn" type="button" onclick={() => trackCase(current.resultIndex)}>Create case</button>{/if}
         <button class="btn accent" type="button" aria-keyshortcuts={enabled ? 'Alt+I' : undefined} onclick={() => inspectDomain(current.resultIndex)}>Inspect in Lookup</button>
       </div>
+      {#if caseAvailable}<CasePriorSightings records={caseRecords} hostname={current.domain} />{/if}
       <div class="handoffs">
         {#if caseAvailable && currentCases.length > 1}<CasePicker id="bulk-review-incident" records={currentCases} selectedId={current.caseRecord?.id ?? ''} select={(id) => selectIncident(current!.domain, id)} />{/if}
         <label>

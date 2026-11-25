@@ -13,6 +13,8 @@
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import { loadWatchlists, addCandidateWatchlist, type Watchlists } from '#lib/watchlists.ts';
   import { loadAnalystReviewState } from '#lib/analyst-review-state.ts';
+  import { loadCases, type CaseRecord } from '#lib/cases.ts';
+  import CasePriorSightings from './CasePriorSightings.svelte';
   import {
     saveBrandCandidateDecision,
     saveBrandCandidateException,
@@ -44,6 +46,8 @@
   }: { active: BrandProfile; onrefresh: () => Promise<unknown>; disabled?: boolean } = $props();
   let watchlists = $state<Watchlists>({}),
     reviewState = $state<AnalystReviewStateStore>(emptyAnalystReviewStateStore());
+  // Earlier Case sightings are context only; when Cases cannot be read, none is shown or inferred.
+  let cases = $state.raw<CaseRecord[] | null>(null);
   let ready = $state(false),
     busy = $state(false),
     message = $state('');
@@ -99,6 +103,13 @@
   });
   const allGroups = $derived([...new Set(visible.flatMap(row => row.matches.map(match => match.ruleKey)))]);
   const groups = $derived(allGroups.slice(0, 200));
+  let caseGeneration = 0;
+  async function refreshCases() {
+    const request = ++caseGeneration;
+    let loaded: CaseRecord[] | null;
+    try { loaded = await loadCases(); } catch { loaded = null; }
+    if (request === caseGeneration) cases = loaded;
+  }
   async function refresh() {
     const current = ownsCompletion(), request = ++readGeneration;
     try {
@@ -120,10 +131,13 @@
       now = new Date().toISOString();
     }, 60_000);
     const watch = subscribeBrowserLocalData('watchlists', () => void refresh()),
-      review = subscribeBrowserLocalData('analyst_review_state', () => void refresh());
+      review = subscribeBrowserLocalData('analyst_review_state', () => void refresh()),
+      caseUpdates = subscribeBrowserLocalData('cases', () => void refreshCases());
+    void refreshCases();
     return () => {
       watch();
       review();
+      caseUpdates();
       clearInterval(clock);
     };
   });
@@ -384,6 +398,7 @@
         <h4>Review context</h4>
         <p>{inspectedRow.lifecycle.reason}</p>
         {#if inspectedRow.trackedIn.length}<p>Tracked for this Brand in: {inspectedRow.trackedIn.join(', ')}.</p>{/if}
+        {#if cases}<CasePriorSightings records={cases} hostname={inspectedRow.candidate.domain} includeCaseDomain />{/if}
         {#if inspectedRow.declaration}<p>{inspectedRow.declaration}; not a safety verdict.</p>{/if}
         <h4>Next step</h4>
         <p>Use the selection below to shortlist, record a review decision or preview a Watchlist handoff. Inspection makes no target request.</p>

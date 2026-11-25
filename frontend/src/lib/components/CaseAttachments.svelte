@@ -13,6 +13,10 @@
   import CaseImageLineage from './CaseImageLineage.svelte';
   import CaseTextComparison from './CaseTextComparison.svelte';
   import EvidenceFileExport from './EvidenceFileExport.svelte';
+  import { loadCases } from '#lib/cases.ts';
+  import { casePriorFileSightings, type CasePriorSightings } from '../../../../packages/cases/case-prior-sightings.mts';
+  import { caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
+  import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
 
   let { record, mutationBusy, persistOperation, onmessage }: {
     record: CaseRecord; mutationBusy: boolean; persistOperation: PersistCaseOperation; onmessage: (message: string) => void;
@@ -22,6 +26,8 @@
   let source = $state('');
   let observedAt = $state('');
   let pending = $state.raw<readonly SelectedCaseAttachment[]>([]);
+  // Exact digest matches in saved Cases, read once per selection; never inferred when Cases are unreadable.
+  let earlier = $state.raw<ReadonlyMap<string, CasePriorSightings>>(new Map());
   let preparing = $state(false);
   let loading = $state('');
   let preview = $state.raw<{ attachment: CaseAttachment; file: Blob } | null>(null);
@@ -43,7 +49,7 @@
   $effect(() => {
     if (record.id === activeCaseId) return;
     activeCaseId = record.id;
-    generation++; pending = []; source = ''; observedAt = ''; preview = null; removing = null; error = ''; preparing = false; loading = ''; exportIds = [];
+    generation++; pending = []; earlier = new Map(); source = ''; observedAt = ''; preview = null; removing = null; error = ''; preparing = false; loading = ''; exportIds = [];
   });
   onDestroy(() => { generation++; });
 
@@ -56,7 +62,11 @@
     preparing = true; error = ''; preview = null;
     try {
       const ready = await prepareCaseAttachmentFiles(files, null, null);
-      if (current === generation) pending = ready;
+      const cases = await loadCases().catch(() => null);
+      if (current === generation) {
+        pending = ready;
+        earlier = new Map(cases ? ready.map(item => [item.attachment.digestSha256, casePriorFileSightings(cases, item.attachment.digestSha256)] as const) : []);
+      }
     } catch (cause) { if (current === generation) error = cause instanceof Error ? cause.message : 'The selected files could not be prepared.'; }
     finally { if (current === generation) preparing = false; }
   }
@@ -120,7 +130,7 @@
     {#if pending.length}
       <section aria-label="Files selected for retention" class="pending-files">
         <h4>{pending.length} selected · not saved</h4>
-        <ul>{#each pending as item}<li><span>{item.attachment.fileName} · {item.attachment.byteLength.toLocaleString('en-AU')} bytes</span><button class="btn" type="button" disabled={mutationBusy || preparing} onclick={() => pending = pending.filter(candidate => candidate !== item)}>Remove {item.attachment.fileName} from selection</button></li>{/each}</ul>
+        <ul>{#each pending as item}{@const seen = earlier.get(item.attachment.digestSha256)}<li><span>{item.attachment.fileName} · {item.attachment.byteLength.toLocaleString('en-AU')} bytes</span>{#if seen?.cases.length}<span class="seen-before">Identical file already retained in: {#each seen.cases as sighting, index (sighting.caseId)}{index ? ', ' : ''}<a href={caseWorkspaceHref(sighting.caseId)}>{sighting.caseId === record.id ? 'this Case' : sighting.caseTitle ?? sighting.caseDomain}</a>{sighting.latestObservedAt ? ` (observed ${formatEvidenceDate(sighting.latestObservedAt)})` : ''}{/each}{seen.omittedCases ? ` and ${seen.omittedCases} more` : ''}.</span>{/if}<button class="btn" type="button" disabled={mutationBusy || preparing} onclick={() => pending = pending.filter(candidate => candidate !== item)}>Remove {item.attachment.fileName} from selection</button></li>{/each}</ul>
         <div class="source-fields"><label>Source <input bind:value={source} maxlength="240" disabled={mutationBusy} placeholder="Optional source description"></label><label>Observed at (UTC) <input type="datetime-local" {...utcDateTimeInputAttributes} bind:value={observedAt} disabled={mutationBusy}></label></div>
         <p>An empty observation time remains unknown. Retaining the file does not create a new source observation.</p>
         <button class="primary" type="button" disabled={mutationBusy || preparing} onclick={() => void retain()}>Retain selected files</button>
@@ -188,7 +198,7 @@
   details[open]>summary{border-bottom:1px solid var(--border)}.files-body{display:grid;gap:12px;padding:14px;min-width:0}
   p{margin:0;color:var(--muted);font:400 var(--text-xs)/1.55 var(--font-sans);overflow-wrap:anywhere}h4{margin:0;font:650 var(--text-sm)/1.4 var(--font-sans);overflow-wrap:anywhere}
   .file-select{justify-self:start}.file-select input{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}.file-select:focus-within{outline:2px solid var(--focus);outline-offset:3px}
-  .pending-files{display:grid;gap:12px}.pending-files ul,.retained-files{list-style:none;padding:0;margin:0}.pending-files li{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:6px 0;font-size:var(--text-xs);overflow-wrap:anywhere}
+  .pending-files{display:grid;gap:12px}.pending-files ul,.retained-files{list-style:none;padding:0;margin:0}.seen-before{flex-basis:100%;color:var(--muted);font-size:var(--text-2xs)}.pending-files li{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:6px 0;font-size:var(--text-xs);overflow-wrap:anywhere}
   .source-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.source-fields label{display:grid;gap:5px;min-width:0;font-size:var(--text-xs)}.source-fields input{width:100%;min-width:0}.primary{justify-self:start}
   .retained-files>li{display:grid;gap:8px;min-width:0;padding:15px 0;border-top:1px solid var(--border)}.file-heading{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:baseline;min-width:0}.file-heading span{color:var(--muted);font-size:var(--text-2xs);overflow-wrap:anywhere}
   .file-digest code{font:400 var(--text-2xs)/1.5 var(--mono);overflow-wrap:anywhere}.file-actions,.remove-file{display:flex;flex-wrap:wrap;gap:8px}.remove-file{align-items:center}.file-actions button{white-space:normal;overflow-wrap:anywhere;max-width:100%}.file-error{color:var(--danger)}
