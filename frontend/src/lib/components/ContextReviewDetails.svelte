@@ -3,6 +3,7 @@
   import type { ContextReviewPresentation } from '#lib/analysis/context-review-presentation.ts';
   import EvidenceTimestamp from './EvidenceTimestamp.svelte';
   import Pagination from './Pagination.svelte';
+  import { storefrontReferenceSplit } from '../../../../packages/investigation/storefront-review.mts';
   let { presentation, report }: { presentation: ContextReviewPresentation; report: ContextReview } = $props();
   let page = $state(1);
   const pageSize = 12;
@@ -13,18 +14,20 @@
 
 {#if presentation.kind === 'storefront'}
   <div class="comparison-sources">
-    {#each [{ label: 'Official reference', value: presentation.official }, { label: 'Candidate', value: presentation.candidate }] as item}
+    {#each [{ label: 'Official reference', value: presentation.official }, { label: 'Candidate', value: presentation.candidate }, ...(presentation.reference ? [{ label: 'Same-platform reference', value: presentation.reference }] : [])] as item}
       <section><h5>{item.label}</h5><strong>{item.value.hostname}</strong><p>{item.value.source}</p><EvidenceTimestamp value={item.value.observedAt} label={`${item.label} observation time`} /></section>
     {/each}
   </div>
-  <div class="comparison" role="table" aria-label="Official and candidate storefront evidence">
-    <div class="comparison-row comparison-header" role="row"><span role="columnheader">Evidence</span><span role="columnheader">Official reference</span><span role="columnheader">Candidate</span></div>
+  <div class="comparison" class:three-way={presentation.reference} role="table" aria-label={presentation.reference ? 'Official, candidate and same-platform reference storefront evidence' : 'Official and candidate storefront evidence'}>
+    <div class="comparison-row comparison-header" role="row"><span role="columnheader">Evidence</span><span role="columnheader">Official reference</span><span role="columnheader">Candidate</span>{#if presentation.reference}<span role="columnheader">Same-platform reference</span>{/if}</div>
     {#each presentation.fields as field}
       {@const left = presentation.official[field.id]}
       {@const right = presentation.candidate[field.id]}
+      {@const split = presentation.reference ? storefrontReferenceSplit(left, right, presentation.reference[field.id]) : null}
       <div class="comparison-row" role="row">
-        <div role="rowheader"><strong>{field.label}</strong><p>{left !== null && right !== null ? `Exact shared values: ${right.filter(value => left.includes(value)).length}` : 'Comparison unavailable'}</p></div>
-        {#each [{ label: 'Official reference', values: left }, { label: 'Candidate', values: right }] as side}
+        <div role="rowheader"><strong>{field.label}</strong><p>{left !== null && right !== null ? `Exact shared values: ${right.filter(value => left.includes(value)).length}` : 'Comparison unavailable'}</p>
+          {#if presentation.reference && left !== null && right !== null && right.some(value => left.includes(value))}<p class="reference-split">{split ? `Also on the reference: ${split.sharedWithReference.length} · only official and candidate: ${split.officialAndCandidateOnly.length}` : 'Reference not inspected for this category'}</p>{/if}</div>
+        {#each [{ label: 'Official reference', values: left }, { label: 'Candidate', values: right }, ...(presentation.reference ? [{ label: 'Same-platform reference', values: presentation.reference[field.id] }] : [])] as side}
           <div role="cell"><span class="mobile-label">{side.label}</span>{#if side.values === null}<strong>Not reviewed</strong>{:else if !side.values.length}<span>No values recorded</span>{:else}<ul>{#each side.values as value}<li>{value}</li>{/each}</ul>{/if}</div>
         {/each}
       </div>
@@ -69,13 +72,13 @@
 
 <style>
   h5{margin:0;font-size:var(--text-sm);overflow-wrap:anywhere}p{margin:0;overflow-wrap:anywhere}.meta{color:var(--muted)}
-  .comparison-sources{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.comparison-sources section{display:grid;gap:5px;min-width:0}
-  .comparison{min-width:0}.comparison-row{display:grid;grid-template-columns:minmax(130px,.7fr) repeat(2,minmax(0,1fr));border-top:1px solid var(--border)}
+  .comparison-sources{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:18px}.comparison-sources section{display:grid;gap:5px;min-width:0}
+  .comparison{min-width:0}.comparison-row{display:grid;grid-template-columns:minmax(130px,.7fr) repeat(2,minmax(0,1fr));border-top:1px solid var(--border)}.three-way .comparison-row{grid-template-columns:minmax(130px,.7fr) repeat(3,minmax(0,1fr))}.comparison-row p.reference-split{color:var(--text)}
   .comparison-row>div,.comparison-row>span{min-width:0;padding:14px 10px;overflow-wrap:anywhere}.comparison-row ul{margin:0;padding-left:18px}.comparison-row p{font-size:var(--text-xs);color:var(--muted)}.comparison-header{font-weight:650;background:var(--panel)}.mobile-label{display:none}
   .object-history,.connector-record{min-width:0;padding-block:14px;border-top:1px solid var(--border)}
   .record-sequence{padding-left:22px;display:grid;gap:18px}.record-sequence>li{min-width:0;padding:12px 0 12px 12px;border-left:2px solid var(--border)}
   .record-heading{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;margin-bottom:8px}.record-heading>span{color:var(--muted);font-size:var(--text-xs)}
   .review-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:14px;margin:12px 0}.review-facts>div{min-width:0}dt{font-weight:650;font-size:var(--text-xs)}dd{margin:4px 0 0;overflow-wrap:anywhere;font-size:var(--text-xs)}code{overflow-wrap:anywhere}
-  @media(max-width:700px){.comparison-sources{grid-template-columns:1fr}.comparison-header{display:none}.comparison-row{grid-template-columns:minmax(0,1fr)}.comparison-row>div{padding:8px 0}.comparison-row{padding-block:12px}.mobile-label{display:block;font-weight:600;color:var(--muted);margin-bottom:4px}}
+  @media(max-width:700px){.comparison-sources{grid-template-columns:1fr}.comparison-header{display:none}.comparison-row,.three-way .comparison-row{grid-template-columns:minmax(0,1fr)}.comparison-row>div{padding:8px 0}.comparison-row{padding-block:12px}.mobile-label{display:block;font-weight:600;color:var(--muted);margin-bottom:4px}}
   @media print{.comparison-row{break-inside:avoid}.record-sequence>li,.connector-record{break-inside:avoid}}
 </style>

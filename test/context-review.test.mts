@@ -5,7 +5,7 @@ import { parseContextInput, reviewContextInput } from '../packages/investigation
 import { reviewDomainHistory, readDomainHistoryDeclarations } from '../packages/investigation/domain-history-review.mts';
 import { domainTransitionReview } from '../packages/investigation/domain-transition-review.mts';
 import { reviewPlatformContinuity, readPlatformObjects } from '../packages/investigation/platform-continuity-review.mts';
-import { reviewStorefront, readStorefrontObservation } from '../packages/investigation/storefront-review.mts';
+import { reviewStorefront, readStorefrontObservation, storefrontReferenceSplit } from '../packages/investigation/storefront-review.mts';
 import { reviewConnectorProvenance, readConnectorConfiguration, reviewConnectorConfigurationText, connectorConfigurationPresentation } from '../packages/investigation/connector-provenance-review.mts';
 import { reviewIncidentSequence, readIncidentStages, incidentStageFromPin } from '../packages/investigation/incident-sequence-review.mts';
 import { updateCase } from '../packages/cases/case-record-operations.mts';
@@ -149,17 +149,35 @@ describe('contextual evidence review', () => {
   });
   test('storefront review preserves legitimate authority and unknown categories without a scam score', () => {
     const evidence = contextInputs()[2]!.evidence as Record<string, unknown>;
-    const result = reviewStorefront(evidence, NOW);
+    const result = reviewStorefront(evidence, NOW, 1);
     assert.ok(result.observations.some(row => row.label.includes('Reseller') && row.detail === 'authorised'));
     assert.ok(result.observations.some(row => row.detail.includes('Exact shared values: 1')));
     assert.equal(Object.hasOwn(result, 'score'), false);
-    const partial = reviewStorefront({ ...evidence, candidate: { ...storefrontObservation('candidate.example.test'), brandNames: null, assetHashes: null } }, NOW);
+    const partial = reviewStorefront({ ...evidence, candidate: { ...storefrontObservation('candidate.example.test'), brandNames: null, assetHashes: null } }, NOW, 1);
     assert.equal(partial.state, 'partial'); assert.equal(partial.observations.filter(row => row.state === 'unknown').length, 2);
   });
   test('storefront comparison requires authority, source, valid origins, digests and distinct sites', () => {
     const evidence = contextInputs()[2]!.evidence as Record<string, unknown>;
-    for (const patch of [{ authorisedComparator: false }, { resellerSource: null }, { candidate: evidence.official }]) assert.throws(() => reviewStorefront({ ...evidence, ...patch }, NOW));
+    for (const patch of [{ authorisedComparator: false }, { resellerSource: null }, { candidate: evidence.official }]) assert.throws(() => reviewStorefront({ ...evidence, ...patch }, NOW, 1));
     for (const patch of [{ assetHashes: ['not-a-digest'] }, { checkoutOrigins: ['https://checkout.example.test/pay?token=1'] }, { brandNames: Array(MAX_CONTEXT_RECORDS + 1).fill('Example') }]) assert.throws(() => readStorefrontObservation({ ...storefrontObservation(), ...patch }));
+  });
+  test('a same-platform reference separates template values from those only the official and candidate share', () => {
+    const evidence = contextInputs()[2]!.evidence as Record<string, unknown>;
+    // The fixture's official and candidate share one value in each reviewed category.
+    const reference = { ...storefrontObservation('reference.example.test'), assetHashes: null };
+    const split = storefrontReferenceSplit(['checkout.example', 'policy'], ['checkout.example', 'policy'], ['checkout.example']);
+    assert.deepEqual(split, { sharedWithReference: ['checkout.example'], officialAndCandidateOnly: ['policy'] });
+    assert.equal(storefrontReferenceSplit(['a'], ['a'], null), null);
+    const result = reviewStorefront({ ...evidence, reference }, NOW);
+    assert.ok(result.observations.some(row => /Reference reference\.example\.test also shows/u.test(row.detail)));
+    assert.ok(result.observations.some(row => /not inspected for this category/u.test(row.detail)));
+    assert.match(result.summary, /same-platform reference reference\.example\.test/u);
+    assert.ok(result.limitations.some(item => /does not prove fraud or authorisation/u.test(item)));
+    assert.throws(() => reviewStorefront({ ...evidence, reference: evidence.official }, NOW), /different from the official/u);
+    // Version 2 requires the reference key; version 1 refuses it.
+    assert.throws(() => reviewStorefront(evidence, NOW), /malformed/u);
+    assert.throws(() => reviewStorefront({ ...evidence, reference: null }, NOW, 1), /malformed/u);
+    assert.equal(reviewStorefront({ ...evidence, reference: null }, NOW).observations.some(row => row.detail.includes('Reference')), false);
   });
   test('storefront drafts preserve not-reviewed versus no-values and require explicit timezone', () => {
     const draft = storefrontDraft('example.test'); draft.source = 'Fixture'; draft.observedAt = NOW;

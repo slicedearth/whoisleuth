@@ -162,6 +162,27 @@ test('storefront review requires current authority and preserves a failed-save d
   await review.getByLabel('Official hostname').fill('different.example.test'); await expect(report).toHaveCount(0);
 });
 
+test('a same-platform reference separates template values from those only the official and candidate share', async ({ page }) => {
+  const review = await openReview(page, 'Storefront and official-site comparison');
+  const legacy = contextInputs()[2]!;
+  const evidence = legacy.evidence as Record<string, unknown>;
+  const input = { schema: legacy.schema, version: 2, evidence: { ...evidence, reference: { ...(evidence.candidate as Record<string, unknown>), hostname: 'reference.example.test', assetHashes: null } } };
+  await review.getByLabel('Load an earlier storefront review input').setInputFiles({ name: 'storefront-v2.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(input)) });
+  await expect(review.getByRole('checkbox', { name: /Add a known store on the same platform/u })).toBeChecked();
+  await review.getByRole('checkbox', { name: /I own or am authorised/u }).check();
+  await review.getByRole('button', { name: 'Compare storefront evidence' }).click();
+  const comparison = review.getByRole('table', { name: 'Official, candidate and same-platform reference storefront evidence' });
+  await expect(comparison).toContainText('Also on the reference');
+  await expect(comparison).toContainText('Reference not inspected for this category');
+  for (const theme of ['light', 'dark'] as const) {
+    await useTheme(page, theme);
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expectNoHorizontalOverflow(page);
+    }
+  }
+});
+
 test('domain-history scopes survive report download, print, retention and related-target navigation', async ({ page }, testInfo) => {
   let selected = historyCase();
   selected.evidenceHistory = selected.evidenceHistory.map(snapshot => ({ ...snapshot, inputHostname: 'login.example.test', observationHostname: 'login.example.test' }));

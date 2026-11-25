@@ -21,11 +21,15 @@ test('platform presentation groups exact identities, orders observations and kee
 
 test('storefront columns preserve unreviewed, reviewed-empty and supplied values', () => {
   const official = storefrontObservation(), candidate = { ...storefrontObservation('candidate.example.test'), brandNames: null, paymentMethods: [] };
-  const view = storefrontPresentation({ official, candidate, authorisedComparator: true, resellerStatus: 'unknown', resellerSource: null });
+  const view = storefrontPresentation({ official, candidate, authorisedComparator: true, resellerStatus: 'unknown', resellerSource: null }, 1);
+  assert.equal(view.reference, null);
+  const withReference = storefrontPresentation({ official, candidate, authorisedComparator: true, resellerStatus: 'unknown', resellerSource: null,
+    reference: storefrontObservation('reference.example.test') });
+  assert.equal(withReference.reference?.hostname, 'reference.example.test');
   assert.deepEqual(view.official.brandNames, ['Example shop']);
   assert.equal(view.candidate.brandNames, null);
   assert.deepEqual(view.candidate.paymentMethods, []);
-  assert.throws(() => storefrontPresentation({ official, candidate: { ...candidate, hostname: 'invalid host' }, authorisedComparator: true, resellerStatus: 'unknown', resellerSource: null }));
+  assert.throws(() => storefrontPresentation({ official, candidate: { ...candidate, hostname: 'invalid host' }, authorisedComparator: true, resellerStatus: 'unknown', resellerSource: null }, 1));
 });
 
 test('incident presentation retains analyst order, unknown time and source basis', () => {
