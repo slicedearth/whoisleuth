@@ -21,6 +21,7 @@
   let navigator: HTMLDialogElement;
   let sidebar: HTMLElement;
   let pageTree: HTMLElement;
+  let sectionsBox = $state<HTMLElement>();
   let navigatorOpen = $state(false);
   let navigatorTrigger: HTMLButtonElement | null = null;
   let dismissedTrigger: HTMLButtonElement | null = null;
@@ -85,12 +86,12 @@
 
   // The desktop page tree scrolls independently below the search field. Keep
   // the current page and its active section inside it without moving the page.
-  function keepInPageTreeView(element: HTMLElement | null, align: 'nearest' | 'start' = 'nearest') {
-    if (!element || pageTree.scrollHeight <= pageTree.clientHeight) return;
-    const view = pageTree.getBoundingClientRect(), box = element.getBoundingClientRect();
+  function keepInPageTreeView(element: HTMLElement | null, align: 'nearest' | 'start' = 'nearest', container: HTMLElement | undefined = pageTree) {
+    if (!element || !container || container.scrollHeight <= container.clientHeight) return;
+    const view = container.getBoundingClientRect(), box = element.getBoundingClientRect();
     const above = box.top - view.top - 8, below = box.bottom - view.bottom + 8;
-    if (align === 'start' || above < 0) pageTree.scrollTop += above;
-    else if (below > 0) pageTree.scrollTop += Math.min(below, above);
+    if (align === 'start' || above < 0) container.scrollTop += above;
+    else if (below > 0) container.scrollTop += Math.min(below, above);
   }
 
   function revealCurrentPage() {
@@ -138,14 +139,30 @@
   $effect(() => {
     if (!activeSectionHref) return;
     const frame = requestAnimationFrame(() => {
-      keepInPageTreeView(pageTree.querySelector<HTMLElement>('.page-sections a[aria-current="location"]'));
+      keepInPageTreeView(sectionsBox?.querySelector<HTMLElement>('.page-sections a[aria-current="location"]') ?? null, 'nearest', sectionsBox);
     });
     return () => cancelAnimationFrame(frame);
   });
 </script>
 
+<!-- Anchors on the current page are kept apart from the page tree, so the two kinds
+     of destination are never interleaved in one list. -->
+{#snippet sections(mobile = false)}
+  {#if currentSections.length}
+    <nav class="page-sections" aria-label={`${currentLabel} sections`}>
+      <p>On this page</p>
+      <ul>
+        {#each currentSections as section}
+          <li><a aria-current={section.href === activeSectionHref ? 'location' : undefined} href={section.href} onclick={mobile ? (event) => followLink(event, section.href) : undefined}>{section.label}</a></li>
+        {/each}
+      </ul>
+    </nav>
+  {/if}
+{/snippet}
+
 {#snippet pages(mobile = false)}
   <nav class="reference-tree" aria-label="Documentation">
+    <p class="tree-title">Browse guides</p>
     {#each PUBLIC_REFERENCE_GROUPS as group}
       <section class="reference-group">
         <h2>{group.label}</h2>
@@ -153,16 +170,6 @@
         {#each group.items as item}
           <li class:current-page={item.href === currentPath}>
             <a class="page-link" aria-current={item.href === currentPath ? 'page' : undefined} href={item.href} onclick={mobile ? (event) => followLink(event, item.href) : undefined}>{item.label}</a>
-            {#if item.href === currentPath && currentSections.length}
-              <nav class="page-sections" aria-label={`${currentLabel} sections`}>
-                <p>On this page</p>
-                <ul>
-                  {#each currentSections as section}
-                    <li><a aria-current={section.href === activeSectionHref ? 'location' : undefined} href={section.href} onclick={mobile ? (event) => followLink(event, section.href) : undefined}>{section.label}</a></li>
-                  {/each}
-                </ul>
-              </nav>
-            {/if}
           </li>
         {/each}
         </ul>
@@ -173,6 +180,7 @@
 
 <aside class="reference-sidebar" bind:this={sidebar}>
   <div class="reference-search"><DocumentationSearch /></div>
+  {#if currentSections.length}<div class="current-sections" bind:this={sectionsBox}>{@render sections()}</div>{/if}
   <div class="desktop-navigation" bind:this={pageTree}>
     {@render pages()}
   </div>
@@ -183,7 +191,7 @@
 
 <dialog class="reference-navigator" bind:this={navigator} aria-labelledby="reference-navigator-title" onclose={navigatorClosed} oncancel={event => { event.preventDefault(); dismissNavigator(); }}>
   <header><h2 id="reference-navigator-title">Documentation</h2><button type="button" onclick={dismissNavigator}>Close</button></header>
-  {#if navigatorOpen}{@render pages(true)}{/if}
+  {#if navigatorOpen}{@render sections(true)}{@render pages(true)}{/if}
 </dialog>
 
 <style>
@@ -191,14 +199,18 @@
   .reference-search{flex:none;padding-bottom:16px}
   /* Only the page tree scrolls, so no link can pass underneath the search field. */
   .desktop-navigation{min-height:0;overflow-y:auto;scrollbar-width:thin}
+  /* This page's sections and the page tree scroll separately, so each keeps its own place. */
+  .current-sections{flex:none;max-height:38%;overflow-y:auto;scrollbar-width:thin;margin-bottom:16px;border-bottom:1px solid var(--border)}
+  .current-sections .page-sections{border-bottom:0;margin-bottom:0}
   .reference-group+.reference-group{margin-top:24px}
   .reference-group h2{margin:0 10px 8px;color:var(--text);font:700 var(--text-sm)/1.4 var(--font-sans)}
   ul{margin:0;padding:0;list-style:none}
   .page-link{display:block;padding:9px 10px;border-radius:var(--radius-sm);color:var(--muted);font:500 var(--text-sm)/1.45 var(--font-sans);overflow-wrap:anywhere}
   .page-link:hover,.page-link:focus-visible{color:var(--text);background:var(--control-hover)}
   .page-link[aria-current='page']{color:var(--accent);background:rgb(var(--accent-rgb) / .08);font-weight:700}
-  .page-sections{margin:8px 0 14px 18px;padding-left:12px;border-left:1px solid var(--border-strong)}
-  .page-sections p{margin:0;padding:4px 8px;color:var(--muted);font:600 var(--text-2xs)/1.5 var(--font-sans)}
+  .page-sections{margin:0 0 20px;padding:0 0 16px;border-bottom:1px solid var(--border)}
+  .page-sections p,.tree-title{margin:0 10px 6px;color:var(--text);font:700 var(--text-sm)/1.4 var(--font-sans)}
+  .tree-title{margin-bottom:14px}
   .page-sections a{display:flex;min-height:32px;align-items:center;padding:6px 8px;color:var(--muted);font:400 var(--text-xs)/1.45 var(--font-sans);overflow-wrap:anywhere}
   .page-sections a:hover,.page-sections a:focus-visible{color:var(--text);text-decoration:underline;text-underline-offset:3px}
   .page-sections a[aria-current='location']{color:var(--accent);font-weight:650}
@@ -213,7 +225,7 @@
   @media(max-width:1080px){
     .reference-sidebar{flex-direction:row;align-items:center;justify-content:space-between;gap:12px;top:0;z-index:20;max-height:none;overflow:visible;margin-bottom:22px;padding:8px 0;background:var(--reading-surface,var(--bg));border:0;border-bottom:1px solid var(--border)}
     .reference-search{position:static;padding:0;order:2}
-    .desktop-navigation{display:none}
+    .desktop-navigation,.current-sections{display:none}
     .reference-browser{display:block}
     .reference-browser button{min-height:44px;padding:10px 12px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--surface);color:var(--text);font:600 var(--text-sm)/1.4 var(--font-sans);text-align:left}
     .reference-browser button:hover,.reference-browser button:focus-visible{color:var(--accent);border-color:var(--accent)}

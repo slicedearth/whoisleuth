@@ -229,15 +229,17 @@ test('reference pages expose the first recipe on mobile and constrain wide prose
     await useTheme(page, theme);
     await page.setViewportSize({ width: 320, height: 700 });
     await page.goto('/cli');
-    const firstCommand = page.locator('.start-steps .copyable-command').first();
-    await expect(firstCommand.getByRole('button', { name: 'Copy run-once help command' })).toBeVisible();
+    // The quick tasks lead the page; installation remains one link away.
+    const firstCommand = page.locator('.quick-tasks .copyable-command').first();
+    await expect(page.locator('.quick-tasks').getByRole('link', { name: 'Installation steps' })).toHaveAttribute('href', '#start');
+    await expect(firstCommand.getByRole('button', { name: 'Copy Inspect a saved file command' })).toBeVisible();
     await expect(firstCommand.locator('code')).toBeInViewport({ ratio: 1 });
     // On narrow screens the copy action is a footer spanning the whole command.
     const [block, footer] = await Promise.all([firstCommand.boundingBox(), firstCommand.locator('.copy-control').boundingBox()]);
     expect(block).not.toBeNull(); expect(footer).not.toBeNull();
     expect(Math.abs(footer!.width - (block!.width - 2))).toBeLessThanOrEqual(1);
     if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`first-recipe-${theme}.png`) });
-    const copy = firstCommand.getByRole('button', { name: 'Copy run-once help command' });
+    const copy = firstCommand.getByRole('button', { name: 'Copy Inspect a saved file command' });
     // The initial recipe was checked without scrolling. Centre the control for
     // the separate keyboard check; nearest-edge scrolling can round below it.
     await copy.evaluate(element => element.scrollIntoView({ block: 'center' }));
@@ -561,8 +563,8 @@ test('the reference sidebar keeps the current page and active section in view wi
   await page.goto('/methodology');
   const sidebar = page.locator('.reference-sidebar');
   const tree = sidebar.locator('.desktop-navigation');
-  const within = async (link: ReturnType<typeof page.locator>) => {
-    const [outer, inner] = await Promise.all([tree.boundingBox(), link.boundingBox()]);
+  const within = async (link: ReturnType<typeof page.locator>, container = tree) => {
+    const [outer, inner] = await Promise.all([container.boundingBox(), link.boundingBox()]);
     expect(outer).not.toBeNull(); expect(inner).not.toBeNull();
     expect(inner!.y).toBeGreaterThanOrEqual(outer!.y);
     expect(inner!.y + inner!.height).toBeLessThanOrEqual(outer!.y + outer!.height);
@@ -578,11 +580,14 @@ test('the reference sidebar keeps the current page and active section in view wi
   const sections = sidebar.getByRole('navigation', { name: 'Methodology sections' });
   const last = sections.getByRole('link').last();
   await expect(last).toHaveAttribute('aria-current', 'location');
+  // This page's sections scroll in their own area above the page tree.
+  const sectionArea = sidebar.locator('.current-sections');
   await expect.poll(async () => {
-    const [outer, inner] = await Promise.all([tree.boundingBox(), last.boundingBox()]);
+    const [outer, inner] = await Promise.all([sectionArea.boundingBox(), last.boundingBox()]);
     return Boolean(outer && inner && inner.y + inner.height <= outer.y + outer.height);
   }).toBe(true);
-  await within(last);
+  await within(last, sectionArea);
+  await within(current);
 });
 
 test('renders methodology and deferred coverage from fixed metadata without requests', async ({ page }, testInfo) => {
