@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { caseRecipientHistory, medianHours } from '../packages/cases/case-recipient-history.mts';
+import type { CaseRecord } from '../packages/cases/case-record-contracts.mts';
+
+const event = (nextState: string, occurredAt: string, extra: Record<string, unknown> = {}) => ({ id: `${nextState}-${occurredAt}`, previousState: null, nextState, occurredAt,
+  sourceClass: 'analyst', provenance: 'Fixture', reference: null, evidencePinId: null, limitations: [], providerOutcome: null, outcomeDetail: null,
+  originActionId: null, applied: true, ...extra });
+const action = (id: string, recipient: string, history: ReturnType<typeof event>[]) => ({ id, type: 'registrar_report', recipient, history });
+const record = (id: string, actions: ReturnType<typeof action>[]) => ({ id, actions }) as unknown as CaseRecord;
+
+test('groups sent requests by recipient and route and times only valid pairs', () => {
+  const history = caseRecipientHistory([
+    record('case-1', [
+      action('a', 'abuse@registrar.example.test', [event('submitted', '2026-10-01T00:00:00.000Z'), event('acknowledged', '2026-10-01T06:00:00.000Z')]),
+      action('b', 'Abuse@Registrar.example.test', [event('submitted', '2026-10-02T00:00:00.000Z')]),
+    ]),
+    record('case-2', [
+      action('c', 'abuse@registrar.example.test', [event('submitted', '2026-10-03T00:00:00.000Z'), event('terminal', '2026-10-04T00:00:00.000Z', { providerOutcome: 'rejected_outside_policy_scope' })]),
+      action('d', 'abuse@registrar.example.test', [event('acknowledged', '2026-10-01T00:00:00.000Z'), event('submitted', '2026-10-05T00:00:00.000Z')]),
+      action('e', 'abuse@registrar.example.test', [event('drafting', '2026-10-01T00:00:00.000Z')]),
+      action('f', '[redacted]', [event('submitted', '2026-10-01T00:00:00.000Z')]),
+    ]),
+  ]);
+  assert.equal(history.groups.length, 1);
+  const group = history.groups[0]!;
+  assert.equal(group.sent, 4);
+  assert.equal(group.acknowledged, 2);
+  // A provider outcome counts as a recorded response even without an acknowledgement.
+  assert.equal(group.notRecorded, 1);
+  assert.deepEqual(group.outcomes, { rejected_outside_policy_scope: 1 });
+  // The acknowledgement recorded before its submission is not timed.
+  assert.deepEqual(group.elapsedHours, [6]);
+  assert.equal(group.caseCount, 2);
+});
+
+test('the median uses only recorded pairs', () => {
+  assert.equal(medianHours([]), null);
+  assert.equal(medianHours([2, 4, 9]), 4);
+  assert.equal(medianHours([2, 4]), 3);
+});

@@ -11,6 +11,7 @@
   } from '#lib/analysis/brand-protection-operations-report.ts';
   import OperationsContributors from './OperationsContributors.svelte';
   import OperationsCaseScope from './OperationsCaseScope.svelte';
+  import CaseRecipientHistory from './CaseRecipientHistory.svelte';
 
   let {
     records,
@@ -145,6 +146,7 @@
     <ul class="limitations">{#each report.limitations as limitation}<li>{limitation}</li>{/each}</ul>
   </details>
   {#if message}<p class="message" role="status">{message}</p>{/if}
+  {#if sourceState === 'ready'}<CaseRecipientHistory {records} />{/if}
 </section>
 
 <style>

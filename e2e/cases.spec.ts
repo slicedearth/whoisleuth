@@ -230,6 +230,9 @@ test('recorded operations reporting stays aggregate, source-qualified, and usabl
   await expect(report).toContainText('2 current action records across 2 of 3 inspected Cases');
   await expect(report.getByText('Ready for review', { exact: true })).toBeVisible();
   await expect(report).toContainText('Readiness is distinct from review or authorisation');
+  const history = report.getByRole('region', { name: 'Response history by recipient', exact: true });
+  await expect(history.locator('li', { hasText: 'Private response route' })).toContainText('of 1 sent');
+  await expect(history).toContainText('not a rating of any recipient');
   await report.getByLabel('Audience').selectOption('executive');
   await expect(report.getByRole('group', { name: 'Executive recorded outcome counts', exact: true })
     .getByText('Cases with actions', { exact: true })).toBeVisible();

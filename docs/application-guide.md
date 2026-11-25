@@ -904,7 +904,12 @@ only to the objects you select. Closing one object leaves the others and the Cas
 status unchanged, and closing the whole Case remains a separate decision. No
 control submits a report or starts collection.
 
-Operations reports and campaigns offer a drill-down to the Cases behind each count.
+Operations reports and campaigns offer a drill-down to the Cases behind each count. The
+operations report also shows **Response history by recipient**: for each
+recipient and route you used, how many requests were sent, acknowledged and left
+without a recorded response, the recorded outcomes, and the median time to
+acknowledgement across exact submitted-then-acknowledged pairs. It is your own
+history, not a rating, and an acknowledgement is not observed remediation.
 Provider outcomes stay separate from independent reviews, and downloaded reports
 contain counts only.
 
