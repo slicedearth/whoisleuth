@@ -30,3 +30,28 @@ test('a whole-domain request is broader than the page evidence and names retaine
   assert.equal(caseResponseScopeReview(noMail, domainWide)!.concerns.some((item) => item.id.startsWith('mail')), false);
   assert.equal(caseResponseScopeReview(record, 'missing'), null);
 });
+
+test('mail is judged from the requested host\'s own latest observation, never a sibling\'s or a tie', () => {
+  const { record } = fixture();
+  const at = (hours: number) => new Date(Date.parse(NOW) + hours * 3_600_000).toISOString();
+  const snap = (observationHostname: string, capturedAt: string, hasMx: boolean) =>
+    ({ capturedAt, observationHostname, inputHostname: observationHostname, hasMx }) as unknown as CaseRecord['evidenceHistory'][number];
+  const request = (identifier: string, kind: 'hostname' | 'domain', evidenceHistory: CaseRecord['evidenceHistory']) => {
+    const action = { ...record.actions[0]!, id: 'scope-request', responseObjects: [{ kind, identifier, incidentTargetId: null }] };
+    return caseResponseScopeReview({ ...record, evidenceHistory, actions: [action] } as CaseRecord, 'scope-request')!.concerns;
+  };
+  const mail = (concerns: readonly { id: string; hostname?: string }[]) => concerns.filter((item) => item.id !== 'other_hostnames')
+    .map((item) => `${item.id}:${item.hostname}`);
+
+  // A sibling's MX does not describe the requested host.
+  assert.deepEqual(mail(request('a.scope.example.test', 'hostname', [snap('b.scope.example.test', at(1), true)])), ['mail_unknown:a.scope.example.test']);
+  assert.deepEqual(mail(request('a.scope.example.test', 'hostname', [snap('a.scope.example.test', at(1), false), snap('b.scope.example.test', at(2), true)])), []);
+  // Two snapshots of the same host at the same time that disagree give no result.
+  assert.deepEqual(mail(request('a.scope.example.test', 'hostname', [snap('a.scope.example.test', at(1), true), snap('a.scope.example.test', at(1), false)])),
+    ['mail_conflicting:a.scope.example.test']);
+  // A later snapshot of the host decides; an older positive one does not.
+  assert.deepEqual(mail(request('a.scope.example.test', 'hostname', [snap('a.scope.example.test', at(1), true), snap('a.scope.example.test', at(2), false)])), []);
+  // A domain-wide request names a child host with recorded mail, separately from the apex.
+  assert.deepEqual(mail(request('scope.example.test', 'domain', [snap('scope.example.test', at(1), false), snap('b.scope.example.test', at(1), true)])),
+    ['child_mail_observed:b.scope.example.test']);
+});

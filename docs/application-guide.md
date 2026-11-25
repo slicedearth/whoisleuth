@@ -897,7 +897,10 @@ Case action, **What this request covers** lists its recorded objects, any open
 incident link it leaves untouched (and which other action covers it), whether it
 reaches beyond the specific pages in evidence, and collateral concerns found in
 retained evidence, such as recorded mail configuration or other hostnames under
-the domain. Where nothing was retained, the effect is stated as unknown. In the packet's
+the domain. Mail is reported for a requested host only from that host's own latest
+snapshot; a whole-domain request names any child host whose latest snapshot recorded
+mail, and snapshots from the same time that disagree give no result. Where nothing
+was retained, the effect is stated as unknown. In the packet's
 **Export and record** step, **Compare with a sent packet** checks a selected
 packet file against a recorded receipt and, when it matches, shows what the
 current prepared packet changes: claims and evidence, recipient and disclosure

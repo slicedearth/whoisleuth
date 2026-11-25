@@ -1,6 +1,7 @@
 import { normalizeDomain } from '../evidence/domain-name.mts';
 import type { CaseRecord } from './case-record-contracts.mts';
 import type { CaseResponseObject } from './case-response-object.mts';
+import { currentCaseEvidence } from './case-evidence-model.mts';
 
 // "Am I asking for the right thing to be removed?" A read-only comparison of one
 // action's explicit object scope with the objects the Case evidences. It names
@@ -9,7 +10,12 @@ import type { CaseResponseObject } from './case-response-object.mts';
 // infer that a service is in use, or change the action.
 
 export type CaseResponseScopeConcern = Readonly<{
-  id: 'mail_observed' | 'mail_unknown' | 'other_hostnames';
+  /**
+   * mail_observed / mail_unknown / mail_conflicting describe the requested host
+   * itself; child_mail_observed names a child host under a domain-wide request.
+   */
+  id: 'mail_observed' | 'mail_unknown' | 'mail_conflicting' | 'child_mail_observed' | 'other_hostnames';
+  hostname?: string;
   hostnames?: readonly string[];
   observedAt?: string | null;
 }>;
@@ -57,10 +63,23 @@ export function caseResponseScopeReview(record: CaseRecord, actionId: string): C
   const wide = objects.filter((object) => object.kind === 'domain' || object.kind === 'hostname');
   const concerns: CaseResponseScopeConcern[] = [];
   if (wide.length) {
-    // Mail is a concern only where a retained observation recorded it; otherwise it is unknown.
-    const latest = [...record.evidenceHistory].sort((left, right) => Date.parse(right.capturedAt) - Date.parse(left.capturedAt))[0];
-    if (latest?.hasMx === true) concerns.push(Object.freeze({ id: 'mail_observed', observedAt: latest.capturedAt }));
-    else if (latest?.hasMx !== false) concerns.push(Object.freeze({ id: 'mail_unknown', observedAt: latest?.capturedAt ?? null }));
+    // Each snapshot observed one host; a historical snapshot without one observed the apex.
+    const observedHost = (snapshot: CaseRecord['evidenceHistory'][number]) => hostOf(snapshot.observationHostname ?? record.domain);
+    const latestFor = (host: string) => currentCaseEvidence({ evidenceHistory: record.evidenceHistory.filter((snapshot) => observedHost(snapshot) === host) });
+    for (const object of wide) {
+      // Mail is raised for the requested host only from its own unique latest observation.
+      const own = latestFor(object.identifier);
+      if (own.snapshot?.hasMx === true) concerns.push(Object.freeze({ id: 'mail_observed', hostname: object.identifier, observedAt: own.snapshot.capturedAt }));
+      else if (!own.snapshot && own.candidates.length > 1) concerns.push(Object.freeze({ id: 'mail_conflicting', hostname: object.identifier, observedAt: own.capturedAt }));
+      else if (own.snapshot?.hasMx !== false) concerns.push(Object.freeze({ id: 'mail_unknown', hostname: object.identifier, observedAt: own.snapshot?.capturedAt ?? null }));
+      if (object.kind !== 'domain') continue;
+      // A domain-wide request also reaches child hosts; name each one with recorded mail.
+      const children = [...new Set(record.evidenceHistory.map(observedHost))].filter((host) => host.endsWith(`.${object.identifier}`)).sort();
+      for (const child of children) {
+        const latest = latestFor(child);
+        if (latest.snapshot?.hasMx === true) concerns.push(Object.freeze({ id: 'child_mail_observed', hostname: child, observedAt: latest.snapshot.capturedAt }));
+      }
+    }
     const scoped = new Set(targets.map((target) => hostOf(target.url)).filter(Boolean));
     const retained = new Set([
       ...record.evidencePins.map((pin) => pin.observationHostname),

@@ -23,9 +23,11 @@
       <h6>Not addressed by this request</h6>
       <ul>{#each review.unaddressed as item (item.incidentTargetId)}<li><span>{item.url}</span><small>{item.otherActionIds.length ? `Covered by: ${item.otherActionIds.map(recipient).join(', ')}` : 'No action covers it yet'}</small></li>{/each}</ul>
     {/if}
-    {#each review.concerns as concern (concern.id)}
-      {#if concern.id === 'mail_observed'}<p class="attention">Mail was configured for this domain at the latest retained observation ({formatEvidenceDate(concern.observedAt ?? null)}). A domain-wide action could affect it; this does not show that it is in use.</p>
-      {:else if concern.id === 'mail_unknown'}<p>Retained evidence does not show whether mail or other services use this domain.</p>
+    {#each review.concerns as concern (`${concern.id}|${concern.hostname ?? ''}`)}
+      {#if concern.id === 'mail_observed'}<p class="attention">Mail was configured for {concern.hostname} at its latest retained observation ({formatEvidenceDate(concern.observedAt ?? null)}). This request could affect it; that does not show the mail is in use.</p>
+      {:else if concern.id === 'child_mail_observed'}<p class="attention">{concern.hostname}, under the requested domain, had mail configured at its latest retained observation ({formatEvidenceDate(concern.observedAt ?? null)}). A domain-wide action could affect it.</p>
+      {:else if concern.id === 'mail_conflicting'}<p class="attention">Retained snapshots of {concern.hostname} from the same time disagree about mail configuration, so no result is given.</p>
+      {:else if concern.id === 'mail_unknown'}<p>Retained evidence does not show whether mail or other services are configured for {concern.hostname}.</p>
       {:else}<p class="attention">Other hostnames under this domain appear in retained evidence: {concern.hostnames?.join(', ')}. A domain-wide action would also affect them.</p>{/if}
     {/each}
     <p class="note">This compares the recorded scope with retained evidence. It does not predict the recipient's decision.</p>
