@@ -8,6 +8,7 @@
     BulkProgressOutcomes,
   } from '#lib/analysis/bulk-pacing.ts';
   import { MAX_DOMAIN_INPUT_CHARACTERS } from '#lib/analysis/utils.ts';
+  import { tick } from 'svelte';
 
   type ScanMode = 'fast' | 'deep';
 
@@ -44,6 +45,8 @@
     completed,
     total,
     status,
+    hasResults = false,
+    openRequest = 0,
   }: {
     lookupDisabledReason: string;
     scanLimitations: string[];
@@ -77,7 +80,43 @@
     completed: number;
     total: number;
     status: string;
+    /** Results are listed below, so a completed run can make room for them. */
+    hasResults?: boolean;
+    /** Incremented by the page whenever the draft is changed explicitly. */
+    openRequest?: number;
   } = $props();
+  // Once a run completes, the inputs shrink to an editable summary so the results
+  // lead. It only happens at completion and while the draft still matches what was
+  // scanned; editing or any change to the draft keeps the full form open.
+  let editing = $state(false);
+  let scannedInput = $state<string | null>(null);
+  let wasRunning = false;
+  let handledOpenRequest = 0;
+  let queue = $state<HTMLElement>(), domains = $state<HTMLTextAreaElement>();
+  const finished = $derived(!running && hasResults && total > 0 && completed === total);
+  const collapsed = $derived(finished && !editing && scannedInput === input);
+  $effect(() => {
+    if (running && !wasRunning) { scannedInput = input; editing = false; }
+    if (!running && wasRunning) void settleFocus();
+    wasRunning = running;
+  });
+  $effect(() => {
+    if (openRequest !== handledOpenRequest) { handledOpenRequest = openRequest; editing = true; }
+  });
+  async function settleFocus() {
+    const lost = !document.activeElement || document.activeElement === document.body || Boolean(queue?.contains(document.activeElement));
+    await tick();
+    if (collapsed && lost) queue?.focus({ preventScroll: true });
+  }
+  async function editInputs() {
+    editing = true;
+    await tick();
+    domains?.focus();
+  }
+  const canStart = $derived(!running && profileContextState !== 'loading' && Boolean(input.trim()) && entryCount > 0
+    && !inputTooLarge && entryCount <= queryLimit && !lookupDisabledReason);
+  const scanLabel = $derived(entryCount ? `Scan ${entryCount} domain${entryCount === 1 ? '' : 's'}` : 'Scan domains');
+  const summary = $derived(`${total} domain${total === 1 ? '' : 's'} · ${mode === 'deep' ? 'Deep' : 'Fast'}`);
   const preflight = $derived(buildBulkCollectionPreflight({
     mode,
     targetCount: entryCount,
@@ -87,29 +126,39 @@
   }));
 </script>
 
-<section class="queue card">
+<section class="queue card" class:collapsed bind:this={queue} tabindex="-1" aria-label={collapsed ? `Completed scan: ${summary}` : undefined}>
   {#if lookupDisabledReason}<p class="feature-disabled" role="note">{lookupDisabledReason}</p>{/if}
   {#if !lookupDisabledReason && scanLimitations.length}<p class="feature-disabled" role="note">Some {mode} scan sources are disabled by deployment policy: {scanLimitations.join(', ')}. {mode === 'deep' ? 'Saved evidence will not claim a complete deep scan.' : 'Results will identify unevaluated evidence.'}</p>{/if}
   {#if profileContextState === 'loading'}<p class="profile-context" role="status" aria-live="polite">Loading saved Brand Profile context. Scanning and retries remain unavailable until this read settles.</p>
   {:else if profileContextState === 'unavailable'}<p class="profile-context limitation" role="alert">Brand Profile context is unavailable. A scan may continue with trust, allowlist, profile matches, and profile-dependent conclusions retained as inconclusive.</p>
   {:else if profileName}<p class="profile-context">Active profile: <strong>{profileName}</strong>. Official, partner and allowlisted domains stay listed but are kept out of high-risk triage and Monitor saves.</p>
   {:else}<p class="profile-context">No active Brand Profile.</p>{/if}
+  {#if collapsed}
+    <div class="run-summary">
+      <p><strong>Scan complete</strong> · {summary}</p>
+      <div class="summary-actions">
+        <button class="btn" type="button" onclick={editInputs}>Edit inputs</button>
+        <button class="primary" type="button" onclick={start} disabled={!canStart}>{scanLabel}</button>
+      </div>
+    </div>
+  {:else}
   {#if handoffSource}<p class="handoff">Loaded {handoffCount} candidate{handoffCount === 1 ? '' : 's'} from {handoffSource}.{#if handoffContextTruncated} Generated coverage context was capped to fit browser tab storage; selected candidates were retained in full.{/if}</p>{/if}
   <div class="queue-label"><label class="queue-title" for="domains">Domains</label><label class="btn small file-btn">Import CSV or text<input type="file" accept=".csv,.txt,text/csv,text/plain" onchange={importDomainFile} disabled={running}></label></div>
-  <textarea id="domains" value={input} maxlength={MAX_DOMAIN_INPUT_CHARACTERS} rows="3" oninput={(event) => setInput(event.currentTarget.value)} disabled={running} placeholder="example.com&#10;example.net"></textarea>
+  <textarea id="domains" bind:this={domains} value={input} maxlength={MAX_DOMAIN_INPUT_CHARACTERS} rows="3" oninput={(event) => setInput(event.currentTarget.value)} disabled={running} placeholder="example.com&#10;example.net"></textarea>
   <p class="input-help">Separate entries with new lines, commas, semicolons or tabs, or import a CSV with a domain column. Up to {queryLimit} unique targets per {mode === 'deep' ? 'Deep' : 'Fast'} job.{#if duplicateCount} {duplicateCount} duplicate{duplicateCount === 1 ? '' : 's'} removed.{/if}{#if implausibleEntries.length} {implausibleEntries.length} entr{implausibleEntries.length === 1 ? 'y' : 'ies'} may not be a domain, IP address or ASN; the server checks every entry.{/if}{#if equivalentCount} {equivalentCount} equivalent hostname entr{equivalentCount === 1 ? 'y was' : 'ies were'} combined by registrable target.{/if}</p>
   {#if entryCount > queryLimit}<p class="input-limit" role="alert">Remove {entryCount - queryLimit} domain{entryCount - queryLimit === 1 ? '' : 's'} before starting this {mode === 'deep' ? 'Deep' : 'Fast'} job.</p>{/if}
   {#if inputTooLarge}<p class="input-limit" role="alert">The pasted domain list exceeds the 2 MiB or bounded row and cell limit. Reduce it before scanning.</p>{/if}
   <div class="queue-actions">
     <label class="field">Scan mode<select value={mode} onchange={(event) => setMode(event.currentTarget.value as ScanMode)} disabled={running}><option value="fast">Fast · registration</option><option value="deep">Deep · compact web and mail triage</option></select></label>
     <label class="field">Request pacing<select value={pacing} onchange={(event) => setPacing(event.currentTarget.value as BulkPacing)} disabled={running}>{#each pacingOptions as option}<option value={option.id}>{option.label}</option>{/each}</select></label>
-    <button class="primary" onclick={start} disabled={running || profileContextState === 'loading' || !input.trim() || !entryCount || inputTooLarge || entryCount > queryLimit || Boolean(lookupDisabledReason)}>{entryCount ? `Scan ${entryCount} domain${entryCount === 1 ? '' : 's'}` : 'Scan domains'}</button>
+    <button class="primary" onclick={start} disabled={!canStart}>{scanLabel}</button>
     {#if running}<button class="btn" onclick={togglePause}>{paused ? 'Resume' : 'Pause'}</button><button class="btn danger" onclick={cancel}>Cancel</button>{/if}
   </div>
   <p class="mode-help">{mode === 'deep' ? 'Deep adds compact WHOIS, DNS, website, TLS, mail and technology evidence. Open a domain in Lookup for full source detail.' : 'Fast checks registration evidence only.'} {pacingOptions.find((option) => option.id === pacing)?.detail ?? 'Request pacing'}; at most {concurrency} {concurrency === 1 ? 'lookup runs' : 'lookups run'} in parallel.</p>
   <CollectionPreflight {preflight} />
   {#if running || total}<div class="progress" role="progressbar" aria-label="Bulk scan progress" aria-valuemin="0" aria-valuemax={total} aria-valuenow={completed}><span style:width={`${total ? completed / total * 100 : 0}%`}></span></div>{/if}
   {#if running || total}<p class="progress-detail">{progress.completed} of {progress.total} processed · {progress.percent}% · {progress.label}</p>{/if}
+  {/if}
   {#if running || total}
     <dl class="outcomes" aria-label="Settled scan outcomes">
       <div><dt>Complete</dt><dd>{outcomes.complete}</dd></div>
@@ -123,6 +172,12 @@
 
 <style>
   .queue{padding:var(--card-pad)}
+  .queue:focus{outline:none}
+  .queue:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .run-summary{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+  .run-summary p{margin:0;min-width:0;overflow-wrap:anywhere;font-size:var(--text-sm)}
+  .summary-actions{display:flex;flex-wrap:wrap;gap:8px}.summary-actions button{min-height:44px}
+  .collapsed .status{margin-top:6px;color:var(--muted);font-size:var(--text-xs)}
   .profile-context{margin:0 0 12px;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .profile-context strong{color:var(--text)}
   .profile-context.limitation{color:var(--amber)}

@@ -489,6 +489,11 @@ Bulk compares many domains at once: up to 500 in Fast mode and up to 50 in
 compact Deep mode. Each domain is a separate request, so progress and pacing stay
 visible.
 
+When a scan finishes, its inputs shrink to a short summary with the outcome
+counts so the results come first. **Edit inputs** reopens the domain list, and
+the scan button runs the same list again. Loading domains from a group, file or
+saved session reopens the list automatically.
+
 Filters separate registered, unregistered, inconclusive, failed and
 source-limited results. Candidates from a Certificate Transparency search show
 their earliest and latest certificate observations, and are marked **Certificate

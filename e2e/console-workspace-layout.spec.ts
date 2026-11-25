@@ -288,6 +288,8 @@ test('Bulk keeps collection and result controls readable with a header-aware vie
   await page.goto('/bulk');
   await runBulkScan(page, targets);
   await selectBulkResultView(page, 'List');
+  // Reopen the collapsed inputs so the form and the results are checked together.
+  await page.getByRole('button', { name: 'Edit inputs', exact: true }).click();
   for (const theme of ['light', 'dark'] as const) {
     await useTheme(page, theme);
     for (const viewport of viewports) {

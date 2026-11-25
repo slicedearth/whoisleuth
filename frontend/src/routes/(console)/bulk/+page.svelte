@@ -200,13 +200,16 @@
   // Progress updates must not rerun result analysis between batched publications.
   const results = $derived(scan.results);
   let status = $state('');
+  // Any explicit change to the draft reopens a collapsed scan summary.
+  let queueOpenRequest = $state(0);
   const domainImport = new BulkDomainImport(value => {
-    if (value.input !== undefined) input = value.input;
+    if (value.input !== undefined) { input = value.input; queueOpenRequest++; }
     status = value.status;
   });
   function setDomainInput(value: string) {
     domainImport.changed();
     input = value;
+    queueOpenRequest++;
   }
   let indicatorFormat = $state<'domains' | 'hosts' | 'dnsmasq' | 'rpz' | 'stix' | 'misp'>(
     'domains',
@@ -1478,6 +1481,8 @@
   completed={scan.completed}
   total={scan.total}
   {status}
+  hasResults={results.length > 0}
+  openRequest={queueOpenRequest}
 />
 
 <p class="local-context-status" role="status">{localContextStatus}</p>
