@@ -155,6 +155,23 @@ test('a returning Dashboard with work due leads with that work, and investigatio
   await expect(target).toHaveValue('new-target.example');
 });
 
+test('a draft typed before a failed Dashboard refresh keeps one usable, focused form', async ({ page }) => {
+  await seedWork(page);
+  await expect(page.getByRole('list', { name: 'Items needing attention' }).getByRole('link').first()).toBeVisible();
+  const target = page.getByRole('textbox', { name: 'Investigate a target', exact: true });
+  await target.fill('typed-before.example');
+  await failNextBrowserLocalCollectionRead(page, 'cases');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByRole('button', { name: 'Refresh saved-work summary', exact: true })).toBeEnabled();
+  await expect(page.getByRole('textbox', { name: 'Investigate a target', exact: true })).toHaveCount(1);
+  await expect(target).toBeFocused();
+  await expect(target).toHaveValue('typed-before.example');
+  await target.press('End');
+  await target.pressSequentially('s');
+  await expect(target).toHaveValue('typed-before.examples');
+  await expect(page.getByRole('button', { name: 'Open Lookup', exact: true })).toBeEnabled();
+});
+
 test('Dashboard opens its exact attention set and retains a direct recent Case destination', async ({ page }) => {
   const collectionRequests: string[] = [];
   await page.route('**/api/lookup**', async route => { collectionRequests.push(route.request().url()); await route.abort(); });

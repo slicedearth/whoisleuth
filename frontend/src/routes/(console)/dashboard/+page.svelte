@@ -180,7 +180,8 @@
   }
 
   // A returning analyst with items due starts from that work; otherwise investigation leads.
-  // The form never moves while it has focus or a typed target, so a refresh cannot interrupt typing.
+  // The form itself never moves or unmounts: only the attention card changes position, and
+  // only while the form is idle, so a refresh can neither remove nor shift a form in use.
   const wantsWorkAhead = $derived(workspaceState === 'returning' && Boolean(attentionSummary?.items.length));
   let workAhead = $state(false);
   let investigateForm = $state<HTMLFormElement>();
@@ -229,14 +230,12 @@
 </svelte:head>
 
 <PageHeading eyebrow="Console" title="Dashboard" description="Continue your work or investigate a new target." />
-{#snippet investigate()}
+{#if workAhead && attentionSummary}<DashboardAttentionSummary summary={attentionSummary} />{/if}
 <form class="dashboard-lookup" bind:this={investigateForm} onsubmit={openLookup}>
   <label for="dashboard-target">Investigate a target</label>
   <div><input id="dashboard-target" bind:value={lookupTarget} maxlength="253" placeholder="Domain, IP address or ASN" autocomplete="off" autocapitalize="none" spellcheck="false"><button class="primary" type="submit" disabled={!lookupTarget.trim()}>Open Lookup</button></div>
   <nav aria-label="New investigation"><a class="text-link" href="/discover">Discover candidates</a><a class="text-link" href="/bulk">Triage a list</a>{#if workspaceState === 'returning'}<button type="button" class="link-action" onclick={() => openFirstUseTool('guide')}>Start a guided investigation</button>{/if}</nav>
 </form>
-{/snippet}
-{#if !workAhead}{@render investigate()}{/if}
 {#if workspaceMutationStatus}<p class="workspace-mutation-status" role="status" aria-live="polite" aria-atomic="true">{workspaceMutationStatus}</p>{/if}
 {#if summaryError}<div class="summary-error"><p role="status">{summaryError}</p>{#if summaryRecovery === 'reload'}<p>Reloading clears unsaved form edits.</p>{/if}<button id="refresh-dashboard-summary" class="btn" type="button" disabled={summaryPending} onclick={retryLocalSummary}>{summaryRecovery === 'reload' ? 'Reload review tools' : 'Refresh saved-work summary'}</button></div>{/if}
 
@@ -262,15 +261,15 @@
   </div>
 </section>
 {:else}
-<div class="dashboard-work-grid" aria-busy={summaryPending}>
-<div>
+{@const attentionBeside = (attentionSummary && !workAhead) || (!attentionSummary && attentionUnavailable)}
+<div class="dashboard-work-grid" class:single={!attentionBeside} aria-busy={summaryPending}>
+{#if attentionBeside}<div>
 {#if attentionSummary}
   <DashboardAttentionSummary summary={attentionSummary} />
-  {#if workAhead}{@render investigate()}{/if}
-{:else if attentionUnavailable}
+{:else}
   <section class="dashboard-state card" role="status"><h2>Attention summary unavailable</h2><p>The review summary is unavailable. Open the available saved work below.</p></section>
 {/if}
-</div>
+</div>{/if}
 <section class="recent-cases" aria-labelledby="recent-cases-title">
   <header><h2 id="recent-cases-title" tabindex="-1">Recent Cases</h2><a href="/cases">All Cases</a></header>
   {#if recentCases.length}
@@ -317,7 +316,7 @@
 {/if}
 
 <style>
-  .dashboard-lookup{padding:16px 0 22px;border-bottom:1px solid var(--border)}.dashboard-lookup>label{display:block;margin-bottom:8px;font-weight:650}.dashboard-lookup>div{display:flex;gap:8px}.dashboard-lookup input{min-width:0;flex:1}.dashboard-lookup nav{display:flex;flex-wrap:wrap;gap:10px 20px;margin-top:12px;font-size:var(--text-sm)}.link-action{padding:0;border:0;background:none;color:var(--accent);font:inherit;text-decoration:underline;text-underline-offset:3px}.dashboard-work-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,.48fr);gap:24px;align-items:start}.dashboard-work-grid>div{min-width:0}.recent-cases{min-width:0;margin-top:28px}.recent-cases header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.recent-cases h2{margin:0;font-size:var(--text-lg)}.recent-cases a{font-size:var(--text-sm)}.recent-cases ol{padding:0;list-style:none}.recent-cases li{border-bottom:1px solid var(--border)}.recent-cases li a{display:grid;gap:5px;padding:14px 0;overflow-wrap:anywhere}.recent-cases li span,.recent-cases>p{color:var(--muted);font-size:var(--text-xs);line-height:1.5}.recent-cases nav{display:grid;gap:8px;margin-top:22px}.recent-bulk{margin-top:22px}.recent-bulk header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.recent-bulk h3{margin:0;font-size:var(--text-md)}.recent-cases nav a{display:flex;justify-content:space-between;gap:10px}
+  .dashboard-lookup{padding:16px 0 22px;border-bottom:1px solid var(--border)}.dashboard-lookup>label{display:block;margin-bottom:8px;font-weight:650}.dashboard-lookup>div{display:flex;gap:8px}.dashboard-lookup input{min-width:0;flex:1}.dashboard-lookup nav{display:flex;flex-wrap:wrap;gap:10px 20px;margin-top:12px;font-size:var(--text-sm)}.link-action{padding:0;border:0;background:none;color:var(--accent);font:inherit;text-decoration:underline;text-underline-offset:3px}.dashboard-work-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,.48fr);gap:24px;align-items:start}.dashboard-work-grid>div{min-width:0}.dashboard-work-grid.single{grid-template-columns:minmax(0,1fr)}.recent-cases{min-width:0;margin-top:28px}.recent-cases header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.recent-cases h2{margin:0;font-size:var(--text-lg)}.recent-cases a{font-size:var(--text-sm)}.recent-cases ol{padding:0;list-style:none}.recent-cases li{border-bottom:1px solid var(--border)}.recent-cases li a{display:grid;gap:5px;padding:14px 0;overflow-wrap:anywhere}.recent-cases li span,.recent-cases>p{color:var(--muted);font-size:var(--text-xs);line-height:1.5}.recent-cases nav{display:grid;gap:8px;margin-top:22px}.recent-bulk{margin-top:22px}.recent-bulk header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.recent-bulk h3{margin:0;font-size:var(--text-md)}.recent-cases nav a{display:flex;justify-content:space-between;gap:10px}
   @media(max-width:1150px){.dashboard-work-grid{grid-template-columns:1fr}.recent-cases{margin-top:0}}
   @media(max-width:460px){.dashboard-lookup>div{flex-direction:column}}
   .workspace-directory{margin:20px 0;padding:16px;scroll-margin-top:80px}.workspace-directory summary{font:700 var(--text-sm) var(--font-heading)}.workspace-directory-body{padding-top:18px}
