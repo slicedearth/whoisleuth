@@ -51,6 +51,17 @@ test('applies the report window and keeps case-sensitive route identity', () => 
   assert.notEqual(caseRecipientIdentity('https://a.example.test/X'), caseRecipientIdentity('https://a.example.test/x'));
 });
 
+test('hash-routed reporting forms with different fragments are separate recipients', () => {
+  const records = [record('case-1', [
+    action('abuse', 'https://forms.example.test/#/Abuse', [event('submitted', '2026-10-01T00:00:00.000Z')]),
+    action('privacy', 'https://forms.example.test/#/Privacy', [event('submitted', '2026-10-02T00:00:00.000Z')]),
+  ])];
+  const history = caseRecipientHistory(records, { startTime: null, endTime: Date.parse('2026-10-03T00:00:00.000Z') });
+  assert.deepEqual(history.groups.map((group) => [group.recipient, group.sent]).sort(),
+    [['https://forms.example.test/#/Abuse', 1], ['https://forms.example.test/#/Privacy', 1]]);
+  assert.equal(caseRecipientIdentity('https://FORMS.example.test/#/Abuse'), caseRecipientIdentity('https://forms.example.test/#/Abuse'));
+});
+
 test('the median uses only recorded pairs', () => {
   assert.equal(medianHours([]), null);
   assert.equal(medianHours([2, 4, 9]), 4);

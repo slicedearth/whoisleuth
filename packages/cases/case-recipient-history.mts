@@ -29,15 +29,16 @@ function firstAt(action: CaseActionRecord, test: (event: CaseActionRecord['histo
 }
 
 /**
- * A route's identity keeps its case-sensitive parts: a URL keeps its path and query
- * exactly (only the scheme and host are case-insensitive), and an email address
- * keeps its local part. Anything else is compared exactly.
+ * A route's identity keeps its case-sensitive parts: a URL keeps its path, query
+ * and fragment exactly (only the scheme and host are case-insensitive), since a
+ * hash-routed form can name a different form in its fragment, and an email
+ * address keeps its local part. Anything else is compared exactly.
  */
 export function caseRecipientIdentity(value: string): string {
   const trimmed = value.trim();
   try {
     const url = new URL(trimmed);
-    if (url.protocol === 'http:' || url.protocol === 'https:') return `${url.protocol}//${url.host}${url.pathname}${url.search}`;
+    if (url.protocol === 'http:' || url.protocol === 'https:') return `${url.protocol}//${url.host}${url.pathname}${url.search}${url.hash}`;
   } catch { /* not a URL */ }
   const at = trimmed.lastIndexOf('@');
   if (at > 0 && at < trimmed.length - 1 && !/\s/u.test(trimmed)) return `${trimmed.slice(0, at)}@${trimmed.slice(at + 1).toLowerCase()}`;

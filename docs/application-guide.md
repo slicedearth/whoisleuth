@@ -919,8 +919,9 @@ Operations reports and campaigns offer a drill-down to the Cases behind each cou
 operations report also shows **Response history by recipient** for its selected
 time window: for each recipient and route you used, how many requests were sent, acknowledged and left
 without a recorded response, the recorded outcomes, and the median time to
-acknowledgement across exact submitted-then-acknowledged pairs. It is your own
-history, not a rating, and an acknowledgement is not observed remediation.
+acknowledgement across exact submitted-then-acknowledged pairs. Routes are grouped
+by their exact recorded address: a web form keeps its path, query and fragment, and
+an email address its local part. It is your own history, not a rating, and an acknowledgement is not observed remediation.
 Provider outcomes stay separate from independent reviews, and downloaded reports
 contain counts only.
 
