@@ -28,8 +28,9 @@ type MailSource = Readonly<{
   name: string; bytes: number; digestSha256: string; container: MailContainer;
   /**
    * SHA-256 of the admitted report content with formatting removed: XML element
-   * names, sorted attributes and text values independent of legal tag spelling and
-   * whitespace, or canonical JSON. Absent when the XML cannot be tokenised for
+   * names, sorted attributes and exact character data, independent only of legal
+   * tag spelling and whitespace between elements, or canonical JSON. Absent when
+   * the XML cannot be tokenised for
    * comparison, which leaves the copy incomparable. It lets a resent copy be
    * recognised without keeping the raw content, and covers fields the review does
    * not otherwise retain, such as published policies.
@@ -225,14 +226,21 @@ function decodeXml(value: string): string {
 function removeXmlMarkup(value: string): string {
   let output = '';
   let insideMarkup = false;
+  let quote: string | null = null;
   for (const character of value) {
+    if (insideMarkup) {
+      // A quoted attribute value may contain '>' without ending the tag.
+      if (quote) { if (character === quote) quote = null; continue; }
+      if (character === '"' || character === "'") { quote = character; continue; }
+      if (character === '>') { insideMarkup = false; output += ' '; }
+      continue;
+    }
     if (character === '<') {
       insideMarkup = true;
       output += ' ';
     } else if (character === '>') {
-      insideMarkup = false;
       output += ' ';
-    } else if (!insideMarkup) {
+    } else {
       output += character;
     }
   }
@@ -263,28 +271,21 @@ const XML_TAG_RE = new RegExp(`<(\\/?)(${XML_NAME})((?:[\\t\\n\\r ]+${XML_NAME}[
 const XML_ATTRIBUTE_RE = new RegExp(`(${XML_NAME})[\\t\\n\\r ]*=[\\t\\n\\r ]*(?:"([^"<]*)"|'([^'<]*)')`, 'g');
 
 /**
- * Decodes the five predefined XML references for comparison only. Numeric
- * references are left as written, because the report parser keeps them literally.
- */
-function xmlComparisonText(value: string): string {
-  return value.replace(/&(lt|gt|amp|quot|apos);/gu, (_reference, name: string) => ({ lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" } as Record<string, string>)[name]!)
-    .replace(/[\t\n\r ]+/gu, ' ').trim();
-}
-
-/**
- * The admitted XML element content, independent of legal formatting: whitespace
- * inside tags and between elements, attribute order and quoting, self-closing
- * spelling and predefined entity references. Element names, attributes and every text
- * value are kept. Anything the tokenizer does not recognise yields null, so the
- * copy is left incomparable rather than called equivalent.
+ * The admitted XML element content, independent of legal tag formatting only:
+ * whitespace inside tags, whitespace-only text between elements, attribute order
+ * and quote characters, and self-closing spelling. Character data and attribute
+ * values are kept exactly as written, entity references included, so two copies
+ * whose text could differ are never made equal; such copies are withheld as
+ * conflicting instead. Anything the tokenizer does not recognise yields null, so
+ * the copy is left incomparable rather than called equivalent.
  */
 function canonicalXmlContent(xml: string): string | null {
   const tokens: string[] = [];
   let offset = 0;
   while (offset < xml.length) {
     const next = xml.indexOf('<', offset);
-    const text = xmlComparisonText(xml.slice(offset, next < 0 ? xml.length : next));
-    if (text) tokens.push(JSON.stringify(['t', text]));
+    const text = xml.slice(offset, next < 0 ? xml.length : next);
+    if (/[^\t\n\r ]/u.test(text)) tokens.push(JSON.stringify(['t', text]));
     if (next < 0) break;
     XML_TAG_RE.lastIndex = next;
     const match = XML_TAG_RE.exec(xml);
@@ -295,7 +296,7 @@ function canonicalXmlContent(xml: string): string | null {
       tokens.push(JSON.stringify(['c', name]));
     } else {
       const attributes = [...rawAttributes.matchAll(XML_ATTRIBUTE_RE)]
-        .map((attribute) => [attribute[1]!, xmlComparisonText(attribute[2] ?? attribute[3] ?? '')])
+        .map((attribute) => [attribute[1]!, attribute[2] ?? attribute[3] ?? ''])
         .sort(([left], [right]) => (left! < right! ? -1 : left! > right! ? 1 : 0));
       tokens.push(JSON.stringify(['o', name, attributes]));
       if (selfClosing) tokens.push(JSON.stringify(['c', name]));
@@ -307,7 +308,8 @@ function canonicalXmlContent(xml: string): string | null {
 
 function xmlBlocks(xml: string, tag: string, maximum: number, counted?: () => void): string[] {
   const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const expression = new RegExp(`<(\\/?)(?:[A-Za-z_][\\w.-]*:)?${escaped}(?=\\s|\\/?>)([^<>]*)>`, 'gi');
+  // Quoted attribute values may contain '>', so the tag ends at the first unquoted one.
+  const expression = new RegExp(`<(\\/?)(?:[A-Za-z_][\\w.-]*:)?${escaped}(?=\\s|\\/?>)([^<>"']*(?:(?:"[^"<]*"|'[^'<]*')[^<>"']*)*)>`, 'gi');
   const values: string[] = [];
   let openOffset: number | null = null;
   for (let match = expression.exec(xml); match; match = expression.exec(xml)) {

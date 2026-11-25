@@ -605,7 +605,8 @@ Other Brand views include:
 Mail reports stay in the current tab; their rows and policies are searchable,
 and exports keep every parsed row. A resent copy of a report (same reporter,
 report ID, period, scope and content, ignoring formatting such as whitespace
-inside tags or attribute order) is counted once and both files stay listed. Copies whose content differs, that are incomplete or
+inside tags or attribute order, while text and attribute values are compared
+exactly as written) is counted once and both files stay listed. Copies whose content differs, that are incomplete or
 whose period is missing are flagged and left out of the totals; a flagged group
 shows only the period its copies share, and each report keeps its own dates. The same report
 ID reused for another period is treated as a separate report, and overlapping

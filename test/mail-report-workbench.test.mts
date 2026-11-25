@@ -514,6 +514,37 @@ describe('aggregate report retransmissions', () => {
     assert.equal(otherAttribute.retransmissions[0]?.state, 'conflicting');
   });
 
+  test('never equates copies whose character data or quoted values could differ', async () => {
+    const withComment = (comment: string) => DMARC_XML.replace('<domain>example.test</domain>', `<domain>example.test</domain><comment>${comment}</comment>`);
+    const pairs: [string, string][] = [
+      [withComment('Code &#65;'), withComment('Code &amp;#65;')],
+      [withComment('Code  A'), withComment('Code A')],
+      [DMARC_XML.replace('<feedback>', '<feedback note="a  b">'), DMARC_XML.replace('<feedback>', '<feedback note="a b">')],
+    ];
+    for (const [first, second] of pairs) {
+      const review = (await importMailReportReview([
+        { name: 'first.xml', bytes: encoder.encode(first) },
+        { name: 'second.xml', bytes: encoder.encode(second) },
+      ], [], [], ISO)).review;
+      assert.equal(review.retransmissions[0]?.state, 'conflicting');
+      assert.equal(review.summary.dmarcMessages, 0);
+    }
+  });
+
+  test('reads a field whose quoted attribute holds ">" the same way however it is escaped', async () => {
+    const literal = DMARC_XML.replace('<report_id>report-1</report_id>', '<report_id x="a>b">report-1</report_id>');
+    const escaped = DMARC_XML.replace('<report_id>report-1</report_id>', '<report_id x="a&gt;b">report-1</report_id>');
+    for (const order of [[literal, escaped], [escaped, literal]]) {
+      const review = (await importMailReportReview(order.map((xml, index) => ({ name: `${index}.xml`, bytes: encoder.encode(xml) })), [], [], ISO)).review;
+      assert.deepEqual(review.reports.map((report) => report.reportId), ['report-1', 'report-1']);
+      // The same report is never counted twice; differently written copies are withheld.
+      assert.equal(review.retransmissions.length, 1);
+      assert.notEqual(review.summary.dmarcMessages, 30);
+    }
+    const [nested] = await parseMailReportFiles('nested.xml', encoder.encode(DMARC_XML.replace('<org_name>Example Reporter</org_name>', '<org_name><b title="x>y">Example</b> Reporter</org_name>')));
+    assert.equal(nested?.organization, 'Example Reporter');
+  });
+
   test('an incomparable group keeps only the period bounds its copies share, whatever the order', async () => {
     const undated = DMARC_XML.replace(/<date_range>.*<\/date_range>/u, '');
     for (const order of [[DMARC_XML, undated], [undated, DMARC_XML]]) {
