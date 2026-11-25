@@ -319,7 +319,10 @@ identifier the file marks withdrawn (or a deleted MISP attribute), the preview
 says so; the earlier assertion is not changed. A withdrawn Indicator need not
 have an importable pattern. An ordinary observable is not versioned: a withdrawal
 on it needs a producer reference, a creation time and a later modification time.
-A bare flag or an identifier naming another object type cannot withdraw a valid copy.
+Name-based observable IDs do not disclose their namespace. The import can review
+these observations but does not apply withdrawals to them, even if a producer
+used a private namespace. A bare flag or a mismatched object type cannot
+withdraw a valid copy.
 
 For every merged assertion, WHOISleuth stores the normalised entity, source-file
 SHA-256 digest, format, source name, publisher when declared, external

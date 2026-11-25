@@ -331,9 +331,18 @@ function currentStixRevisions(objects: readonly (Record<string, unknown> | null)
     const creator = text(item.created_by_ref, 200);
     if (item.revoked === true) {
       const validCreator = creator?.startsWith('identity--') && UUID_RE.test(creator.slice('identity--'.length));
-      if (stixEntity(type, item) && (!validCreator || !created || !modified || modified <= created)) {
-        excludedWithdrawals.set(item, 'A withdrawal on an observable requires an identified producer, a creation time and a later modification time. This copy was excluded.');
-        continue;
+      if (stixEntity(type, item)) {
+        const uuid = id.slice(id.indexOf('--') + 2);
+        if (!UUID_RE.test(uuid) || !validCreator || !created || !modified || modified <= created) {
+          excludedWithdrawals.set(item, 'A withdrawal on an observable requires a valid object ID, an identified producer, a creation time and a later modification time. This copy was excluded.');
+          continue;
+        }
+        // A name-based UUID does not disclose its namespace. The common SCO
+        // namespace is shared and cannot be used for versioning (STIX 2.1 §3.6).
+        if (uuid[14] === '5' || uuid[14] === '3') {
+          excludedWithdrawals.set(item, 'The name-based observable ID does not establish a producer-specific namespace. This withdrawal was not applied.');
+          continue;
+        }
       }
       if ((item.created_by_ref !== undefined && !validCreator) || (item.created !== undefined && !created)
         || (item.modified !== undefined && !modified) || (created && modified && modified < created)) {

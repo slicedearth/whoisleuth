@@ -164,6 +164,20 @@ describe('STIX publisher withdrawal and validity', () => {
     assert.deepEqual(preview([first, { ...first, modified: '2026-08-01T00:00:00.0002Z', revoked: true }]).withdrawnExternalIds, [domain.id]);
   });
 
+  test('a producer cannot retire a shared, value-derived observable by adding version metadata', () => {
+    // UUIDv5 of this reserved address's canonical value in the standard STIX SCO namespace.
+    const shared = { type: 'ipv4-addr', id: 'ipv4-addr--28bb3599-77cd-5a82-a950-b5bc3caf07c4', value: '198.51.100.3' };
+    const retired = { ...shared, created_by_ref: 'identity--00000000-0000-4000-8000-000000000035',
+      created: BEFORE, modified: NOW, revoked: true };
+    for (const copies of [[retired, shared], [shared, retired]]) {
+      const result = preview(copies);
+      assert.deepEqual(result.items.map((item) => item.entityValue), [shared.value]);
+      assert.deepEqual(result.withdrawnExternalIds, []);
+      assert.equal(result.exclusions.length, 1);
+    }
+    assert.deepEqual(preview([retired]).withdrawnExternalIds, []);
+  });
+
   test('refuses malformed withdrawal and validity values instead of admitting an unqualified claim', () => {
     const result = preview([indicator('09', { revoked: 'yes' }), indicator('10', { valid_until: BEFORE })]);
     assert.equal(result.items.length, 0);
