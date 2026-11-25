@@ -13,8 +13,8 @@ test('setting a pin aside shows which statements keep independent support, witho
   await panel.locator(':scope > summary').click();
   await panel.getByLabel('Pin to set aside', { exact: true }).selectOption('report');
   const statements = panel.getByRole('region', { name: 'Statements that cite the set-aside pin' });
-  await expect(statements.locator('li', { hasText: 'The page impersonates the brand.' })).toContainText('Still supported by 1 independent pin');
-  await expect(statements.locator('li', { hasText: 'The infrastructure belongs to one operator.' })).toContainText('depends on the set-aside pin');
+  await expect(statements.locator('li', { hasText: 'The page impersonates the brand.' })).toContainText('Other supporting evidence remains: 1 pin');
+  await expect(statements.locator('li', { hasText: 'The infrastructure belongs to one operator.' })).toContainText('recorded as derived from or sharing a source with the set-aside pin');
   await expect(statements.locator('li', { hasText: 'Prepare a takedown request.' })).toContainText('No other cited evidence remains');
   await expect(statements.locator('li', { hasText: 'An unclassified citation.' })).toContainText('recorded as unresolved');
   await expect(statements.locator('li.attention')).toHaveCount(2);

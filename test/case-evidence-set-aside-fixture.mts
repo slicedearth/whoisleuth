@@ -3,7 +3,8 @@ import type { CaseRecord } from '../packages/cases/case-record-contracts.mts';
 
 // A Case where two feeds repeat one report and a screenshot was captured independently.
 export const SET_ASIDE_FIXTURE_TIME = '2026-10-03T10:00:00.000Z';
-const pin = (id: string) => ({ id, label: id, value: `Retained ${id}.`, source: 'Fixture', sourceState: 'complete', completeness: 'complete',
+// Each pin has its own declared source, so shared context is only what a test adds.
+const pin = (id: string) => ({ id, label: id, value: `Retained ${id}.`, source: `Fixture ${id}`, sourceState: 'complete', completeness: 'complete',
   truncated: false, observedAt: SET_ASIDE_FIXTURE_TIME, createdAt: SET_ASIDE_FIXTURE_TIME });
 const assertion = (id: string, statement: string, evidenceRelations: { evidencePinId: string; stance: 'supports' | 'contradicts' | 'unresolved' }[]) => ({
   id, kind: 'hypothesis', statement, rationale: null, evidencePinIds: evidenceRelations.map((item) => item.evidencePinId), evidenceRelations,

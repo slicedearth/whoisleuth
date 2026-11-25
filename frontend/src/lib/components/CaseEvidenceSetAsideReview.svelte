@@ -18,9 +18,13 @@
   const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
   function finding(item: CaseSetAsideStatement): string {
     const support = item.kind === 'decision' ? item.remaining.cited : item.remaining.supports;
-    if (item.standing === 'independent_support_remains') return `Still ${item.kind === 'decision' ? 'cites' : 'supported by'} ${plural(support.length - item.dependentPinIds.length, 'independent pin')}.`;
-    if (item.standing === 'dependent_support_only') return `Its other ${item.kind === 'decision' ? 'cited' : 'supporting'} evidence depends on the set-aside pin: ${item.dependentPinIds.map(label).join(', ')}.`;
-    if (item.standing === 'no_support_remains') return `No other ${item.kind === 'decision' ? 'cited' : 'supporting'} evidence remains.`;
+    const noun = item.kind === 'decision' ? 'cited' : 'supporting';
+    const others = support.filter((id) => !item.dependentPinIds.includes(id) && !item.sharedContextPinIds.includes(id));
+    if (item.standing === 'other_support_remains') return `Other supporting evidence remains: ${plural(others.length, 'pin')}. Whether it is independent of the set-aside pin is not recorded.`;
+    if (item.standing === 'other_citation_remains') return `Other cited evidence remains: ${plural(others.length, 'pin')}. A decision citation does not state support, and independence is not recorded.`;
+    if (item.standing === 'dependent_support_only') return `Its other ${noun} evidence is recorded as derived from or sharing a source with the set-aside pin: ${item.dependentPinIds.map(label).join(', ')}.`;
+    if (item.standing === 'shared_context_only') return `Its other ${noun} evidence shares collection or source context with the set-aside pin: ${item.sharedContextPinIds.map(label).join(', ')}.`;
+    if (item.standing === 'no_support_remains') return `No other ${noun} evidence remains.`;
     return item.stance === 'contradicts' ? `The set-aside pin contradicted it; ${plural(item.remaining.supports.length, 'supporting pin')} remain.` : 'Its relationship to the set-aside pin was recorded as unresolved; that is unchanged.';
   }
 </script>
@@ -36,9 +40,10 @@
     {#if result}
       <section aria-label="Statements that cite the set-aside pin">
         {#if result.dependentPinIds.length}<p>Recorded as derived from or sharing its source: {result.dependentPinIds.map(label).join(', ')}.</p>{/if}
+        {#each result.sharedContext as group (group.label)}<p>{group.label}: {group.pinIds.map(label).join(', ')}.</p>{/each}
         <ul>
           {#each result.statements as item (`${item.kind}-${item.id}`)}
-            <li class:attention={item.standing === 'dependent_support_only' || item.standing === 'no_support_remains'}>
+            <li class:attention={item.standing === 'dependent_support_only' || item.standing === 'shared_context_only' || item.standing === 'no_support_remains'}>
               <strong>{item.kind === 'decision' ? 'Decision' : 'Assertion'}: {item.statement}</strong>
               <span>{finding(item)}{item.remaining.contradicts.length ? ` ${plural(item.remaining.contradicts.length, 'contradicting pin')} remain.` : ''}{item.remaining.unresolved.length ? ` ${plural(item.remaining.unresolved.length, 'unclassified citation')} remain.` : ''}</span>
             </li>

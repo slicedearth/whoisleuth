@@ -720,10 +720,13 @@ independence unknown. Response material carries the relevant shared-source note
 without copying your private relationship notes.
 
 In Assessment, **What still stands if one pin is set aside?** takes one cited pin
-and lists each assertion and decision that cites it: whether independent support
-remains, whether the remaining support is recorded as derived from or sharing a
-source with that pin, or whether none remains. It follows only recorded
-citations and relationships, and changes nothing.
+and lists each assertion and decision that cites it: whether other supporting or
+cited evidence remains, whether that evidence is recorded as derived from or
+sharing a source with the pin, whether it shares a collection checkpoint,
+imported content or declared source with it, or whether none remains. Remaining
+evidence is never called independent, because no recorded relationship does not
+prove an independent observation, and a decision citation does not state
+support. It changes nothing.
 
 **Copy citation** on a pin or Lookup checkpoint copies just that fact, its source,
 observation time and completeness. **Preview report** shows the selected notes and

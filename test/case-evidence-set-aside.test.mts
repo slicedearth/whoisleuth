@@ -8,7 +8,7 @@ test('separates independent support from support that repeats the set-aside sour
   const result = caseEvidenceSetAside(fixture(), 'report')!;
   assert.deepEqual(result.dependentPinIds, ['feed-a', 'feed-b']);
   const byId = Object.fromEntries(result.statements.map((item) => [item.id, item]));
-  assert.equal(byId.impersonation?.standing, 'independent_support_remains');
+  assert.equal(byId.impersonation?.standing, 'other_support_remains');
   assert.equal(byId.attribution?.standing, 'dependent_support_only');
   assert.deepEqual(byId.attribution?.dependentPinIds, ['feed-a', 'feed-b']);
   assert.equal(byId.decision?.standing, 'no_support_remains');
@@ -21,6 +21,21 @@ test('reads citations stored without a stance as support, as the Case model does
   const record = fixture();
   const legacy = { ...record, assertions: [{ ...record.assertions[0]!, evidenceRelations: [], evidencePinIds: ['report'] }] };
   assert.equal(caseEvidenceSetAside(legacy, 'report')!.statements[0]?.standing, 'no_support_remains');
+});
+
+test('shared collection or source context is not treated as other support, and decisions cite rather than support', () => {
+  const record = fixture();
+  // The screenshot now has the same declared source as the report, with no recorded link.
+  const shared = { ...record, evidencePins: record.evidencePins.map((pin) => pin.id === 'screenshot' ? { ...pin, source: 'Fixture report' } : pin),
+    decisions: [{ ...record.decisions[0]!, evidencePinIds: ['report', 'screenshot'] }] } as typeof record;
+  const result = caseEvidenceSetAside(shared, 'report')!;
+  assert.deepEqual(result.sharedContext.map((group) => group.pinIds), [['screenshot']]);
+  const byId = Object.fromEntries(result.statements.map((item) => [item.id, item]));
+  assert.equal(byId.impersonation?.standing, 'shared_context_only');
+  assert.deepEqual(byId.impersonation?.sharedContextPinIds, ['screenshot']);
+  assert.equal(byId.decision?.standing, 'shared_context_only');
+  const unrelated = caseEvidenceSetAside({ ...record, decisions: [{ ...record.decisions[0]!, evidencePinIds: ['report', 'screenshot'] }] } as typeof record, 'report')!;
+  assert.equal(unrelated.statements.find((item) => item.id === 'decision')?.standing, 'other_citation_remains');
 });
 
 test('is read-only and ignores unknown pins', () => {
