@@ -710,6 +710,12 @@ record that link; if you cannot tell how a source was produced, leave its
 independence unknown. Response material carries the relevant shared-source note
 without copying your private relationship notes.
 
+In Assessment, **What still stands if one pin is set aside?** takes one cited pin
+and lists each assertion and decision that cites it: whether independent support
+remains, whether the remaining support is recorded as derived from or sharing a
+source with that pin, or whether none remains. It follows only recorded
+citations and relationships, and changes nothing.
+
 **Copy citation** on a pin or Lookup checkpoint copies just that fact, its source,
 observation time and completeness. **Preview report** shows the selected notes and
 any imported sharing restrictions before you download an ordinary Case report;

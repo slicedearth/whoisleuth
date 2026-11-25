@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { caseEvidenceSetAside } from '../packages/cases/case-evidence-set-aside.mts';
+import { setAsideFixture as fixture } from './case-evidence-set-aside-fixture.mts';
+
+test('separates independent support from support that repeats the set-aside source', () => {
+  const result = caseEvidenceSetAside(fixture(), 'report')!;
+  assert.deepEqual(result.dependentPinIds, ['feed-a', 'feed-b']);
+  const byId = Object.fromEntries(result.statements.map((item) => [item.id, item]));
+  assert.equal(byId.impersonation?.standing, 'independent_support_remains');
+  assert.equal(byId.attribution?.standing, 'dependent_support_only');
+  assert.deepEqual(byId.attribution?.dependentPinIds, ['feed-a', 'feed-b']);
+  assert.equal(byId.decision?.standing, 'no_support_remains');
+  // A citation classified as unresolved stays unresolved rather than becoming support.
+  assert.equal(byId.unclassified?.stance, 'unresolved');
+  assert.equal(byId.unclassified?.standing, 'not_supporting');
+});
+
+test('reads citations stored without a stance as support, as the Case model does', () => {
+  const record = fixture();
+  const legacy = { ...record, assertions: [{ ...record.assertions[0]!, evidenceRelations: [], evidencePinIds: ['report'] }] };
+  assert.equal(caseEvidenceSetAside(legacy, 'report')!.statements[0]?.standing, 'no_support_remains');
+});
+
+test('is read-only and ignores unknown pins', () => {
+  const record = fixture();
+  const before = JSON.stringify(record);
+  caseEvidenceSetAside(record, 'report');
+  assert.equal(JSON.stringify(record), before);
+  assert.equal(caseEvidenceSetAside(record, 'missing'), null);
+  assert.deepEqual(caseEvidenceSetAside(record, 'screenshot')!.dependentPinIds, []);
+});

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CaseEvidenceSetAsideReview from './CaseEvidenceSetAsideReview.svelte';
   import PublisherValidity from '#lib/components/PublisherValidity.svelte';
   import {
     CASE_ASSERTION_KINDS,
@@ -167,6 +168,7 @@
       <ol class="records">{#each [...record.decisions].reverse() as decision}<li><strong>{decision.summary}</strong><p>{decision.rationale}</p><small>Confidence: {decision.confidence}{decision.confidenceBasis ? ` — ${decision.confidenceBasis}` : ''} · {decision.createdAt}</small><CaseLinkedEvidence pins={record.evidencePins} ids={decision.evidencePinIds} /></li>{/each}</ol>
     {/if}
   </details>
+  <CaseEvidenceSetAsideReview {record} />
 
   {#if mode === 'advanced'}
     <CaseAssessmentComparison {record} />
