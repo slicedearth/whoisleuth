@@ -1,7 +1,7 @@
 {
   "schema": "whoisleuth.common-infrastructure",
   "version": 1,
-  "generatedAt": "2026-11-24T08:53:48.905Z",
+  "generatedAt": "2026-11-26T17:33:17.580Z",
   "source": {
     "project": "MISP warning-lists",
     "repository": "https://github.com/MISP/misp-warninglists",
@@ -10,7 +10,7 @@
   },
   "freshnessDays": 30,
   "maximumEntries": 20000,
-  "entryCount": 4641,
+  "entryCount": 4643,
   "sources": [
     {
       "id": "amazon-aws",
@@ -18,9 +18,9 @@
       "category": "cloud_platform",
       "type": "cidr",
       "sourcePath": "https://ip-ranges.amazonaws.com/ip-ranges.json",
-      "sourceVersion": 20261124,
-      "sourceDate": "2026-11-24",
-      "sourceDigestSha256": "6a43cc365e03493d538854aef49d2d9c8e729f7793d26c4c72970726c9926ae2",
+      "sourceVersion": 20261126,
+      "sourceDate": "2026-11-26",
+      "sourceDigestSha256": "37299e8381ba622ae849b33d4e29aa3fd67fc4300b435a355d0b028782758609",
       "values": [
         "1.178.1.0/24",
         "1.178.100.0/22",
@@ -448,6 +448,7 @@
         "15.248.198.0/24",
         "15.248.200.0/26",
         "15.248.208.0/25",
+        "15.248.208.128/26",
         "15.248.32.0/21",
         "15.248.40.0/22",
         "15.248.48.0/20",
@@ -2342,6 +2343,7 @@
         "2600:f0fb:c002::/56",
         "2600:f0fb:c003::/48",
         "2600:f0fb:c004::/46",
+        "2600:f0fb:c008::/48",
         "2600:f0fb:c0ff::/56",
         "2600:f0fb:c800::/46",
         "2600:f0fb:c804::/47",
@@ -4176,7 +4178,7 @@
         "2c0f:f248::/32"
       ],
       "verification": {
-        "observedAt": "2026-11-24T08:53:48.905Z",
+        "observedAt": "2026-11-26T17:33:17.580Z",
         "rangesSha256": "062fcd25d844185a05c1ef42b1f713e2277b5cd6882211698d7177bdf8d5a7c7",
         "sources": [
           {
@@ -4196,9 +4198,9 @@
       "category": "cloud_platform",
       "type": "cidr",
       "sourcePath": "https://www.gstatic.com/ipranges/cloud.json",
-      "sourceVersion": 20261124,
-      "sourceDate": "2026-11-24",
-      "sourceDigestSha256": "3726e333d72b2665114513070b1227b9fe9303552da7d45a4e7a8d164c0358e2",
+      "sourceVersion": 20261126,
+      "sourceDate": "2026-11-26",
+      "sourceDigestSha256": "494860ca5b921c4d392b767d0895e1370808685fcd2285c91d4759b145dbd871",
       "values": [
         "104.154.113.0/24",
         "104.154.114.0/23",
