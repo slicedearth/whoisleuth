@@ -278,7 +278,8 @@ test('known-exploited updates use existing advisory matching and preserve editio
   const html = '<script src="/jquery-3.3.1.min.js"></script>';
   const candidate = await assessAutomaticSourceEdition('kev', kev(15, 'CVE-2026-12345', 'CVE-2019-11358'), older, NOW);
   assert.equal(typeof candidate, 'object');
-  assert.equal(await assessAutomaticSourceEdition('kev', kev(15, 'CVE-2019-11358'), older, NOW), 'review_required');
+  assert.deepEqual(await assessAutomaticSourceEdition('kev', kev(15, 'CVE-2019-11358'), older, NOW),
+    { reason: 'publisher_removals', added: 1, removed: 1 });
   const newData = parseKevSource(kev(15, 'CVE-2026-12345', 'CVE-2019-11358'));
   const profile = await analyzeBrowserLibraries({ html, knownExploitedEdition: newData, observedAt: NOW.toISOString() });
   assert.equal(profile.knownExploitedCatalog.version, '2026.11.15');

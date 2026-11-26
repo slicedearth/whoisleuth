@@ -118,6 +118,11 @@ Fast, Compact, Bulk, monitoring and IP/ASN lookups do not read this store.
 Publisher and store requests do not include targets or investigation data. A
 stale miss does not establish absence.
 
+Scheduled refresh logs include a short reason for a held edition: for example,
+publisher removals and their count, a revision or parse check that did not pass,
+or an unverifiable stored edition. These are operator review signals, not
+automatic promotion or rollback. Raw publisher data and error details are not logged.
+
 Use one local certificate, KEV or registrar file with
 `whoisleuth lookup example.test --deep --source-edition FILE --source-digest sha256:…`.
 It verifies locally before collection and adds no requests. In the browser,

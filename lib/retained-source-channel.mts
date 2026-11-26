@@ -17,10 +17,17 @@ type Control = Readonly<
   | { version: 1; action: 'bundled'; from: string }
 >;
 type State = Readonly<{ version: 1; current: EditionFile | null; previous: EditionFile | null }>;
+export type EditionReview = Readonly<{
+  reason: 'publisher_removals' | 'publisher_revision' | 'publisher_data_rejected'
+    | 'stored_edition_unverified' | 'candidate_not_current' | 'unsupported_source_action';
+  added?: number;
+  removed?: number;
+}>;
 export type EditionCycle = Readonly<{
   source: HostedSourceId;
   status: 'disabled' | 'not_due' | 'unchanged' | 'updated' | 'rolled_back' | 'bundled' | 'conflict' | 'review_required' | 'unavailable';
   digest?: string | null;
+  review?: EditionReview;
 }>;
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -71,7 +78,7 @@ export function parseEditionState(text: string | null): State {
   return { version: 1, current, previous };
 }
 
-type AutomaticResult = EditionFile | 'unchanged' | 'review_required';
+type AutomaticResult = EditionFile | 'unchanged' | 'review_required' | EditionReview;
 
 // Reserve a slot before fetching. Concurrent invocations and manual reruns
 // cannot exceed the certificate publisher's five-minute minimum interval.
@@ -131,7 +138,7 @@ export async function runSourceEditionCycle(options: Readonly<{
     } else {
       let candidate: AutomaticResult;
       if (control.action === 'automatic' && isAutomaticSource(source)) {
-        if (active && !verifiedActive) return { source, status: 'review_required', digest: from };
+        if (active && !verifiedActive) return { source, status: 'review_required', digest: from, review: { reason: 'stored_edition_unverified' } };
         if (!await claimAutomaticAttempt(store, source, now, signal)) return { source, status: 'not_due', digest: from };
         candidate = await options.observe(source, state.current ?? state.previous);
       } else if (control.action === 'promote') {
@@ -139,11 +146,12 @@ export async function runSourceEditionCycle(options: Readonly<{
         if (pending.value === null) return { source, status: 'unavailable', digest: from };
         candidate = { text: pending.value, digest: control.digest };
       } else {
-        return { source, status: 'review_required', digest: from };
+        return { source, status: 'review_required', digest: from, review: { reason: 'unsupported_source_action' } };
       }
       if (typeof candidate === 'string') return { source, status: candidate, digest: from };
+      if ('reason' in candidate) return { source, status: 'review_required', digest: from, review: candidate };
       if (candidate.digest === from) return { source, status: 'unchanged', digest: from };
-      if (!(await admitRetainedSourceData(candidate, source, now)).current) return { source, status: 'review_required', digest: from };
+      if (!(await admitRetainedSourceData(candidate, source, now)).current) return { source, status: 'review_required', digest: from, review: { reason: 'candidate_not_current' } };
       const prior = verifiedActive ?? state.previous;
       next = { version: 1, current: candidate, previous: candidate.digest === prior?.digest ? null : prior };
       status = 'updated';

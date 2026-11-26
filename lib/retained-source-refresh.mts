@@ -6,6 +6,7 @@ import { KEV_SOURCE_URL, MAX_KEV_SOURCE_BYTES, parseKevSource, assessKevPublishe
 import { SSLBL_SOURCE_URL, MAX_SSLBL_SOURCE_BYTES, parseSslblCertificateCsv, assessSslblSnapshotUpdate, buildSslblSnapshotData } from './sslbl-source.mts';
 import { admitRetainedSourceData, prepareRetainedSourceData, type EditionFile } from './retained-source-data.mts';
 import { sslblSnapshotHealth } from './sslbl-intelligence.mts';
+import type { EditionReview } from './retained-source-channel.mts';
 
 const AUTOMATIC_PUBLISHERS = {
   sslbl: { url: SSLBL_SOURCE_URL, bytes: MAX_SSLBL_SOURCE_BYTES },
@@ -31,7 +32,7 @@ export async function readAutomaticPublisher(
 }
 
 /** Build an edition only from current, consistent publisher data. */
-export async function assessAutomaticSourceEdition(source: AutomaticSourceId, text: string, prior: EditionFile | null, now: Date) {
+export async function assessAutomaticSourceEdition(source: AutomaticSourceId, text: string, prior: EditionFile | null, now: Date): Promise<EditionFile | 'unchanged' | EditionReview> {
   const baseline = prior && await admitRetainedSourceData(prior, source, now);
   try {
     if (source === 'sslbl') {
@@ -41,7 +42,7 @@ export async function assessAutomaticSourceEdition(source: AutomaticSourceId, te
         currentSnapshot: current,
         allowLargeShrink: true,
       });
-      if (assessment.removed > 0) return 'review_required' as const;
+      if (assessment.removed > 0) return { reason: 'publisher_removals', added: assessment.added, removed: assessment.removed };
       // Do not refresh dates just because the same membership was fetched
       // again. A genuinely newer publisher timestamp can renew an ageing
       // snapshot, but repeated checks of the same timestamp cannot.
@@ -53,10 +54,11 @@ export async function assessAutomaticSourceEdition(source: AutomaticSourceId, te
     }
     const projection = parseKevSource(text);
     const current = baseline?.source === 'kev' ? baseline.data : CISA_KEV_CATALOG;
-    const { status } = assessKevPublisherUpdate(projection, current, now);
-    if (status !== 'additive') return status;
+    const { status, added, removed } = assessKevPublisherUpdate(projection, current, now);
+    if (status === 'unchanged') return status;
+    if (status === 'review_required') return { reason: removed ? 'publisher_removals' : 'publisher_revision', added, removed };
     return await prepareRetainedSourceData(source, projection, now);
   } catch {
-    return 'review_required' as const;
+    return { reason: 'publisher_data_rejected' };
   }
 }
