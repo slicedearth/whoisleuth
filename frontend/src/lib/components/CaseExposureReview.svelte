@@ -44,6 +44,7 @@
         {#if row.selectionUnavailable}
           <p role="status">The previously selected object is no longer available. Choose an exact object again.</p>
         {:else if row.object}
+          <p><strong>Linked object:</strong> <code>{row.object.responseObject.identifier}</code></p>
           <dl>
             <div><dt>Recorded response</dt><dd>
               {#if row.responseEvents.length}
@@ -55,7 +56,12 @@
               {#if row.rechecks.length}
                 <EvidenceTimestamp value={row.recheckedAt} label="recheck time" unavailable="Recheck time unknown" />
                 {#if row.object.observationCoverage === 'ambiguous'}<p>Same-time rechecks disagree. Current exposure is unresolved.</p>{/if}
-                <ul>{#each row.rechecks as recheck}<li>{label(recheck.state)} · {label(recheck.sourceClass)}{recheck.objectOutcome ? ` · ${label(recheck.objectOutcome)}` : ''}</li>{/each}</ul>
+                <ul>{#each row.rechecks as recheck}
+                  <li>{label(recheck.state)} · {recheck.completeness} coverage{recheck.objectOutcome ? ` · ${label(recheck.objectOutcome)}` : ''}
+                    <p class="source">{recheck.source} · {label(recheck.sourceClass)}</p>
+                    {#if recheck.limitations.length}<p class="source">{recheck.limitations.join('; ')}</p>{/if}
+                  </li>
+                {/each}</ul>
               {:else}Not rechecked for this exact object.{/if}
             </dd></div>
           </dl>

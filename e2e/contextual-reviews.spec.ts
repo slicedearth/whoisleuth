@@ -283,7 +283,13 @@ test('domain-history declarations remain qualified and an empty Case does not cl
 test('incident sequence keeps source provenance, unknown times and chosen order through a Case save', async ({ page }, testInfo) => {
   const now = '2026-09-22T00:00:00.000Z';
   const initial = createCaseRecord({ domain: 'example.test', incidentTarget: 'https://example.test/supplied-listing' }, now);
-  const selected = updateCase([initial], initial.id, { evidencePin: { label: 'Recorded page prompt', value: 'A credential form was visible.', source: 'Selected capture', observedAt: null, completeness: 'partial', limitations: ['Only the visible form was captured.'] } }, now).record;
+  const target = initial.workflowMetadata!.incidentTargets[0]!;
+  const selected = updateCase([initial], initial.id, {
+    evidencePin: { label: 'Recorded page prompt', value: 'A credential form was visible.', source: 'Selected capture', observedAt: null, completeness: 'partial', limitations: ['Only the visible form was captured.'] },
+    observedEffectReview: { state: 'still_observed', sourceClass: 'analyst', source: 'Selected follow-up capture',
+      observedAt: now, completeness: 'partial', limitations: ['The checkout was outside the capture.'],
+      responseObject: { kind: 'other', identifier: target.url, incidentTargetId: target.id } },
+  }, now).record;
   await openSeededTimelineCase(page, selected.domain, [selected], CASE_SCHEMA_VERSION); await openCaseSection(page, 'Evidence');
   const entry = page.locator('.context-entry'); await entry.locator(':scope > summary').click();
   await entry.getByRole('button', { name: 'Trace an incident', exact: true }).click();
@@ -301,7 +307,12 @@ test('incident sequence keeps source provenance, unknown times and chosen order 
   const exposure = review.getByRole('region', { name: 'What can customers still encounter?' });
   await expect(exposure).toBeVisible();
   await exposure.getByRole('combobox', { name: 'Exact response object for stage 1', exact: true }).selectOption({ label: 'other · https://example.test/supplied-listing' });
-  await expect(exposure).toContainText('Not rechecked for this exact object.');
+  const observedStage = exposure.getByRole('listitem').filter({ hasText: 'A credential form was visible.' });
+  await expect(observedStage.getByText(target.url, { exact: true })).toBeVisible();
+  await expect(observedStage).toContainText('still observed · partial coverage');
+  await expect(observedStage).toContainText('Selected follow-up capture');
+  await expect(observedStage).toContainText('The checkout was outside the capture.');
+  await expect(exposure.getByRole('listitem').filter({ hasText: 'The reporter entered a password' })).not.toContainText('Selected follow-up capture');
   const report = review.getByRole('region', { name: 'Incident sequence', exact: true });
   await expect(report).toContainText('retained observations: 1; imported records: 0; reported actions: 1');
   await expect(report).toContainText('Time not supplied'); await expect(report).toContainText('Only the visible form was captured.');
@@ -313,6 +324,8 @@ test('incident sequence keeps source provenance, unknown times and chosen order 
     for (const width of [320, 390, 1024, 1280]) {
       await page.setViewportSize({ width, height: 900 });
       await expectNoHorizontalOverflow(page);
+      if (captureVisualEvidenceEnabled() && (width === 390 || width === 1280))
+        await observedStage.screenshot({ path: testInfo.outputPath(`exposure-${theme}-${width}.png`) });
       await stageKind.focus();
       for (const control of [stageKind, evidenceBasis]) {
         if (control === evidenceBasis) await page.keyboard.press('Tab');

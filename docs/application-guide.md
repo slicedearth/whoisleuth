@@ -915,9 +915,9 @@ was retained, the effect is stated as unknown. In the packet's
 packet file against a recorded receipt and, when it matches, shows what the
 current prepared packet changes: claims and evidence, recipient and disclosure
 scope, and issuance details. **Evidence at delivery** separates items in that
-verified copy from current selections recorded in the Case after delivery.
-It does not infer earlier knowledge from capture dates or treat omitted items
-as deleted. One reporting action
+verified copy from current selections whose pin dates are later than delivery.
+A pin date can come from an import or migration; it does not establish when
+the evidence reached this workspace or what an analyst knew. One reporting action
 can cover up to 20 objects (domains, hostnames, pages, adverts, social or
 messaging posts, storefronts, apps and others). For each provider response, choose
 which objects it covers: acknowledgement is not removal, and a partial fix applies

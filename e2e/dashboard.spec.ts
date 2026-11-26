@@ -1,6 +1,6 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, test } from './fixtures';
-import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalCollectionReads, failBrowserLocalManifestWrites, migrateLegacyBrowserData, openBulkWorkspaceTools, openConsoleSettings, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, requiredValue, selectBulkResultView, useTheme } from './helpers';
+import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalCollectionReads, failBrowserLocalManifestWrites, migrateLegacyBrowserData, openBulkFilters, openBulkWorkspaceTools, openConsoleSettings, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, requiredValue, selectBulkResultView, useTheme } from './helpers';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { WHOISLEUTH_APPLICATION_VERSION } from '../lib/application-version.mts';
@@ -314,7 +314,33 @@ test('Dashboard opens the named saved Bulk session at its results without collec
   await expect(page.getByText('item0000.example', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Scan [0-9]/u })).toHaveCount(0);
   await page.getByRole('button', { name: 'Edit inputs', exact: true }).click();
-  await expect(page.getByLabel('Domains', { exact: true })).toHaveValue('retained-second.example');
+  const domains = page.getByLabel('Domains', { exact: true });
+  await expect(domains).toHaveValue('retained-second.example');
+  await domains.fill('unsaved-input.example');
+  await openBulkFilters(page);
+  const coverage = page.getByRole('combobox', { name: 'Source coverage', exact: true });
+  await coverage.selectOption('unrecorded');
+  await expect(page.getByText('retained-second.example', { exact: true })).toHaveCount(0);
+
+  async function askToOpenOriginal() {
+    await page.getByRole('button', { name: 'Toggle navigation' }).click();
+    await page.getByRole('navigation', { name: 'Console' }).getByRole('link', { name: /^Dashboard/u }).click();
+    await sessions.getByRole('link', { name: /Retained Bulk workload/u }).click();
+    await expect(page.getByRole('button', { name: 'Keep current work' })).toBeVisible();
+  }
+  await askToOpenOriginal();
+  await page.getByRole('button', { name: 'Keep current work' }).click();
+  if (!await domains.isVisible()) await page.getByRole('button', { name: 'Edit inputs', exact: true }).click();
+  await expect(domains).toHaveValue('unsaved-input.example');
+  await openBulkFilters(page);
+  await expect(coverage).toHaveValue('unrecorded');
+  await askToOpenOriginal();
+  await page.getByRole('button', { name: 'Open saved session' }).click();
+  await expect(heading).toBeFocused();
+  await expect(page.getByText('item0000.example', { exact: true })).toBeVisible();
+  await expect(page.getByText('retained-second.example', { exact: true })).toHaveCount(0);
+  await openBulkFilters(page);
+  await expect(coverage).toHaveValue('');
   expect(lookups).toEqual([]);
   await expectNoHorizontalOverflow(page);
 });

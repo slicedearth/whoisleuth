@@ -807,7 +807,7 @@
       sessionToOpen = session;
       return;
     }
-    loadSavedBulkSession(session);
+    openLinkedSessionResults(session);
   }
 
   async function confirmLinkedSession() {
@@ -831,7 +831,15 @@
       sessionLinkStatus = 'The current Bulk work changed. Review the draft before choosing whether to open the saved session.';
       return;
     }
-    if (loadSavedBulkSession(current)) sessionToOpen = null;
+    if (openLinkedSessionResults(current)) sessionToOpen = null;
+  }
+
+  function openLinkedSessionResults(session: BulkSession) {
+    if (!loadSavedBulkSession(session)) return false;
+    // A direct link names the saved results, not filters from another session.
+    clearFilters();
+    selectResultView('list');
+    return true;
   }
 
   onMount(() => {

@@ -19,7 +19,7 @@ const packet = JSON.parse(packetBytes.toString('utf8')) as CaseResponsePacket;
 const receipt = { caseId: packet.case.id, target: packet.case.domain, packetDigestSha256: packet.integrity.digestSha256, packetVersion: packet.schemaVersion };
 
 describe('sent packet comparison', () => {
-  test('availability uses a Case record clock, not an earlier capture clock', async () => {
+  test('the comparison shows the later current pin date, not an earlier capture date', async () => {
     const { correctionFixture } = await import('./case-delivery-correction-fixture.mts');
     const fixture = correctionFixture();
     fixture.change({ evidencePin: { label: 'Not selected for the sent packet', source: 'Selected fixture', value: 'Observation', observedAt: '2026-09-24T00:00:00Z' } });
@@ -33,7 +33,7 @@ describe('sent packet comparison', () => {
     const current = await fixture.preparePacket(fixture.originalId, { selectedEvidencePinIds: [original.id, earlierPin.id, laterPin.id] });
     const timing = caseDeliveryEvidenceTiming(sentCopy, current.json, fixture.record, delivered.event.occurredAt);
     assert.deepEqual(timing.included.map(pin => pin.id), [original.id]);
-    assert.deepEqual(timing.laterRecorded.map(row => row.pin.id), [laterPin.id]);
+    assert.deepEqual(timing.laterDated.map(row => [row.pin.id, row.pinDate]), [[laterPin.id, laterPin.createdAt]]);
     assert.deepEqual(timing.availabilityUnknown.map(row => row.pin.id), [earlierPin.id]);
   });
   test('accepts only the exact packet a receipt recorded', async () => {

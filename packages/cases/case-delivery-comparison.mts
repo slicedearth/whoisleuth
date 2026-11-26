@@ -94,8 +94,8 @@ export function caseHandoffCopyFromPacket(packet: CaseResponsePacket): CaseHando
   });
 }
 
-/** Compare what a verified packet includes with what the Case records now.
- * An observation time cannot establish when an analyst received the evidence. */
+/** Compare a verified packet with dates on the current pins. Normalised or
+ * imported pin dates do not prove when this workspace first held the evidence. */
 export function caseDeliveryEvidenceTiming(
   sent: CaseHandoffCopy,
   current: CaseResponsePacket | null,
@@ -108,8 +108,8 @@ export function caseDeliveryEvidenceTiming(
   const retained = new Map(record.evidencePins.map(pin => [pin.id, pin]));
   const deliveryTime = normalizeExplicitIsoTimestamp(deliveredAt);
   const additional = (current?.selectedEvidence ?? []).filter(pin => !sentIds.has(pin.id)).map(pin => {
-    const recordedAt = normalizeExplicitIsoTimestamp(retained.get(pin.id)?.createdAt);
-    return { pin, recordedAt, recordedLater: recordedAt !== null && deliveryTime !== null && Date.parse(recordedAt) > Date.parse(deliveryTime) };
+    const pinDate = normalizeExplicitIsoTimestamp(retained.get(pin.id)?.createdAt);
+    return { pin, pinDate, datedLater: pinDate !== null && deliveryTime !== null && Date.parse(pinDate) > Date.parse(deliveryTime) };
   });
-  return { included, laterRecorded: additional.filter(row => row.recordedLater), availabilityUnknown: additional.filter(row => !row.recordedLater) };
+  return { included, laterDated: additional.filter(row => row.datedLater), availabilityUnknown: additional.filter(row => !row.datedLater) };
 }

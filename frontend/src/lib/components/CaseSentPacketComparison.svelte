@@ -90,9 +90,9 @@
               <ul>{#each timing.included as pin}<li>{pin.label} · {pin.source}</li>{/each}</ul>
             </section>
             {#if current}
-              <section aria-label="Evidence recorded after delivery">
-                <h5>Recorded in this Case after delivery · {timing.laterRecorded.length}</h5>
-                <ul>{#each timing.laterRecorded as row}<li>{row.pin.label} · recorded {formatEvidenceDate(row.recordedAt!)}</li>{/each}</ul>
+              <section aria-label="Current pins dated after delivery">
+                <h5>Current pins dated after delivery · {timing.laterDated.length}</h5>
+                <ul>{#each timing.laterDated as row}<li>{row.pin.label} · {formatEvidenceDate(row.pinDate!)}</li>{/each}</ul>
               </section>
             {/if}
           </div>
@@ -102,7 +102,7 @@
               <ul>{#each timing.availabilityUnknown as row}<li>{row.pin.label} · {row.pin.source}</li>{/each}</ul>
             </section>
           {/if}
-          <p>Local record time is not observation time and does not establish what an analyst knew. Omission from the sent packet does not establish that the evidence was unavailable or deleted.</p>
+          <p>Pin dates can come from an import or migration. They are not observation times and do not show when evidence became available here or what an analyst knew. Omission from the sent packet does not establish deletion.</p>
         </details>
       {/if}
       {#if !current}
