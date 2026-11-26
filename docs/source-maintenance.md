@@ -62,6 +62,12 @@ automatic updates. Missing or held controls do not contact publishers. Failed
 downloads, older or malformed editions and removals leave the last accepted
 data in place. A repeated check cannot renew provenance. An ageing certificate
 edition can be renewed only by a genuinely newer publisher timestamp.
+Registrar standing and infrastructure ranges can be checked on the same
+schedule. A check can prepare a candidate, but cannot activate it. Registrar
+checks compare the IANA ID catalogue and the current-year ICANN notice index.
+Infrastructure checks use the official AWS and Google Cloud feeds and verify
+both Cloudflare address families against the pinned edge list. A Cloudflare
+mismatch requires a separately reviewed pin; it does not renew the old list.
 The worker logs the outcome, known digest and check time; check time is not a
 source timestamp. Wait at least five minutes between certificate downloads,
 including manual downloads and reruns.
@@ -84,7 +90,7 @@ bytes; it is not a publisher signature.
 ### Hosted controls
 
 On the intended authenticated site, use the existing [Blob CLI commands](https://cli.netlify.com/commands/blobs/)
-or hosting UI. Source IDs are `sslbl`, `kev` and `registrar`. Inspect
+or hosting UI. Source IDs are `sslbl`, `kev`, `registrar` and `infrastructure`. Inspect
 `state/<source>` first: `from` is its `current.digest`, or null if no edition is
 active. Stage a candidate before writing a promotion control:
 
@@ -96,16 +102,21 @@ netlify blobs:set retained-source-editions-v1 control/registrar --input /tmp/reg
 | Version 1 control JSON | Effect |
 | --- | --- |
 | `{"version":1,"action":"automatic"}` | Check the certificate or KEV publisher on the next scheduled run. |
+| `{"version":1,"action":"stage"}` | Check `registrar` or `infrastructure` and prepare a candidate under `staged/<source>`. Serving data stays unchanged. |
 | `{"version":1,"action":"hold"}` | Pause refreshes; keep the active edition. |
 | `{"version":1,"action":"promote","from":null,"digest":"sha256:…"}` | Activate a current candidate. Replace null with the active digest on later promotions. |
 | `{"version":1,"action":"rollback","from":"sha256:…","digest":"sha256:…"}` | Restore the retained previous digest. Set `from` to null if bundled data is active. |
 | `{"version":1,"action":"bundled","from":"sha256:…"}` | Return to bundled data; keep the active edition for rollback. |
 
-Use full receipt digests. Do not write `state/` or `attempt/` keys manually.
+Review a scheduled candidate's bytes from `staged/<source>` against the logged
+`candidateDigest`. Promote that exact digest; a later check cannot substitute
+different bytes. A scheduled check never overwrites `candidate/<source>`.
+Use full receipt digests. Do not write `state/`, `staged/` or `attempt/` keys manually.
 Wait for each operation to finish before changing its control. The worker
 rechecks the instruction and conditionally writes state. Read the outcome and
 active digest back: uploading is not activation. Storage is limited to one
-candidate and two activated editions per source. Keep reviewed copies separately
+manual candidate, one scheduled candidate for each review source and two
+activated editions per source. Keep reviewed copies separately
 if longer rollback history is required.
 
 Authenticated production Deep domain Lookups use fixed public edition keys.
@@ -165,9 +176,10 @@ not delayed warning-list copies. Each source retains its publisher date, exact
 URL and raw-response digest; the warning-list revision and licence refer only
 to that separate input. Overlapping and adjacent service prefixes are compacted
 without changing their address coverage or inferring a tenant or account.
-A stale official feed is still excluded.
-These infrastructure projections remain bundled or explicitly supplied local
-editions; the deployed certificate/KEV refresh does not update them.
+A stale official feed is still excluded and an incomplete set cannot become a
+scheduled candidate. Cloud publisher dates are not renewed by a successful
+fetch. A fresh observation of both registrar publishers or the two official
+Cloudflare range lists can be reviewed when the earlier observation ages out.
 
 Cloudflare's publisher date can remain old while its complete ranges are
 unchanged. The range owner verifies both official lists and records a separate,

@@ -51,8 +51,9 @@ full successful response contains:
   Maintainers can run `npm run sources:health` for the single offline status
   report covering this pinned catalogue and the other retained datasets and
   evaluation assets. A stale state does not claim that the projection is the
-  newest upstream release; source replacement still requires an explicitly
-  supplied pinned file and digest review through `npm run catalog:kev`.
+  newest upstream release. Replacing the bundled fallback requires a pinned
+  file and digest review through `npm run catalog:kev`. An opted-in deployment
+  can use a separate publisher-checked edition for Deep domain Lookup.
 - `availability.structuredDataIdentity`: for eligible deep non-compact domain
   results with captured HTML, a version-1 projection of publisher-declared
   JSON-LD. It retains only curated schema types, bounded labels, declared

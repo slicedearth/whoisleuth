@@ -1,7 +1,10 @@
-// Target-free control and conditional promotion for a bounded pair of source editions.
+// Target-free controls for preparing and activating bounded source editions.
 import { parseBoundedJsonObject } from '../packages/analysis/bounded-json.mts';
-import { MAX_RETAINED_SOURCE_EDITION_BYTES, type HostedSourceId } from '../packages/contracts/retained-source-edition.mts';
-import { SOURCE_EDITION_DIGEST } from '../packages/evidence/retained-source-edition.mts';
+import {
+  AUTOMATIC_SOURCE_IDS, REVIEW_SOURCE_IDS, MAX_RETAINED_SOURCE_EDITION_BYTES,
+  type AutomaticSourceId, type HostedSourceId, type ReviewSourceId,
+} from '../packages/contracts/retained-source-edition.mts';
+import { digestSourceEdition, SOURCE_EDITION_DIGEST } from '../packages/evidence/retained-source-edition.mts';
 import { admitRetainedSourceData, type EditionFile } from './retained-source-data.mts';
 import type { VersionedTextStore } from './netlify-versioned-text-store.mts';
 
@@ -9,9 +12,8 @@ export const RETAINED_SOURCE_STORE = 'retained-source-editions-v1';
 export const MAX_EDITION_STATE_BYTES = 8 * 1024 * 1024;
 export const SOURCE_CONTROL_BYTES = 512;
 
-type AutomaticSourceId = 'sslbl' | 'kev';
 type Control = Readonly<
-  { version: 1; action: 'hold' | 'automatic' }
+  { version: 1; action: 'hold' | 'automatic' | 'stage' }
   | { version: 1; action: 'promote'; from: string | null; digest: string }
   | { version: 1; action: 'rollback'; from: string | null; digest: string }
   | { version: 1; action: 'bundled'; from: string }
@@ -25,8 +27,9 @@ export type EditionReview = Readonly<{
 }>;
 export type EditionCycle = Readonly<{
   source: HostedSourceId;
-  status: 'disabled' | 'not_due' | 'unchanged' | 'updated' | 'rolled_back' | 'bundled' | 'conflict' | 'review_required' | 'unavailable';
+  status: 'disabled' | 'not_due' | 'unchanged' | 'updated' | 'staged' | 'rolled_back' | 'bundled' | 'conflict' | 'review_required' | 'unavailable';
   digest?: string | null;
+  candidateDigest?: string;
   review?: EditionReview;
 }>;
 
@@ -39,7 +42,11 @@ function isDigest(value: unknown): value is string {
 }
 
 function isAutomaticSource(source: HostedSourceId): source is AutomaticSourceId {
-  return source === 'sslbl' || source === 'kev';
+  return AUTOMATIC_SOURCE_IDS.some(id => source === id);
+}
+
+function isReviewSource(source: HostedSourceId): source is ReviewSourceId {
+  return REVIEW_SOURCE_IDS.some(id => source === id);
 }
 
 function parseEditionControl(text: string, source: HostedSourceId): Control {
@@ -47,7 +54,8 @@ function parseEditionControl(text: string, source: HostedSourceId): Control {
   const value = parseBoundedJsonObject(text, { maximumBytes: SOURCE_CONTROL_BYTES, label: 'Source control' });
   const fields = Object.keys(value).length;
   if (value.version === 1) {
-    if (fields === 2 && (value.action === 'hold' || (value.action === 'automatic' && isAutomaticSource(source)))) {
+    if (fields === 2 && (value.action === 'hold' || (value.action === 'automatic' && isAutomaticSource(source))
+      || (value.action === 'stage' && isReviewSource(source)))) {
       return { version: 1, action: value.action };
     }
     if (fields === 4 && (value.action === 'promote' || value.action === 'rollback') && isDigest(value.digest)
@@ -78,13 +86,13 @@ export function parseEditionState(text: string | null): State {
   return { version: 1, current, previous };
 }
 
-type AutomaticResult = EditionFile | 'unchanged' | 'review_required' | EditionReview;
+type RefreshResult = EditionFile | 'unchanged' | 'review_required' | 'unavailable' | EditionReview;
 
 // Reserve a slot before fetching. Concurrent invocations and manual reruns
 // cannot exceed the certificate publisher's five-minute minimum interval.
 const MIN_AUTOMATIC_INTERVAL_MS = 5 * 60_000;
 
-async function claimAutomaticAttempt(store: VersionedTextStore, source: AutomaticSourceId, now: Date, signal: AbortSignal) {
+async function claimAutomaticAttempt(store: VersionedTextStore, source: HostedSourceId, now: Date, signal: AbortSignal) {
   const key = `attempt/${source}`;
   const attempt = await store.read(key, { signal });
   if (attempt.value !== null) {
@@ -102,7 +110,8 @@ export async function runSourceEditionCycle(options: Readonly<{
   store: VersionedTextStore;
   now: Date;
   signal: AbortSignal;
-  observe: (source: AutomaticSourceId, current: EditionFile | null) => Promise<AutomaticResult>;
+  observe: (source: AutomaticSourceId, current: EditionFile | null) => Promise<RefreshResult>;
+  observeCandidate?: (source: ReviewSourceId, current: EditionFile | null, staged: EditionFile | null) => Promise<RefreshResult>;
 }>): Promise<EditionCycle> {
   const { source, store, now, signal } = options;
   const controlKey = `control/${source}`;
@@ -124,6 +133,36 @@ export async function runSourceEditionCycle(options: Readonly<{
     // fallback. Only keep a previous edition that can actually be read.
     const active = state.current;
     const verifiedActive = active && await admitRetainedSourceData(active, source, now).then(() => active, () => null);
+    if (control.action === 'stage' && isReviewSource(source) && options.observeCandidate) {
+      if (active && !verifiedActive) return { source, status: 'review_required', digest: from, review: { reason: 'stored_edition_unverified' } };
+      if (!await claimAutomaticAttempt(store, source, now, signal)) return { source, status: 'not_due', digest: from };
+      const stagedKey = `staged/${source}`;
+      const staged = await store.read(stagedKey, { signal });
+      let previousCandidate: EditionFile | null = null;
+      if (staged.value !== null) {
+        try {
+          previousCandidate = { text: staged.value, digest: await digestSourceEdition(staged.value) };
+          await admitRetainedSourceData(previousCandidate, source, now);
+        } catch {
+          return { source, status: 'review_required', digest: from, review: { reason: 'stored_edition_unverified' } };
+        }
+      }
+      const candidate = await options.observeCandidate(source, verifiedActive ?? state.previous, previousCandidate);
+      if (typeof candidate === 'string') return { source, status: candidate, digest: from };
+      if ('reason' in candidate) return { source, status: 'review_required', digest: from, review: candidate };
+      if (candidate.digest === from || candidate.digest === previousCandidate?.digest) {
+        return { source, status: 'unchanged', digest: from };
+      }
+      if (!(await admitRetainedSourceData(candidate, source, now)).current) {
+        return { source, status: 'review_required', digest: from, review: { reason: 'candidate_not_current' } };
+      }
+      if ((await store.read(controlKey, { signal })).version !== command.version) return { source, status: 'conflict', digest: from };
+      signal.throwIfAborted();
+      const committed = await store.compareAndSet(stagedKey, staged.version, candidate.text, { signal });
+      return committed
+        ? { source, status: 'staged', digest: from, candidateDigest: candidate.digest }
+        : { source, status: 'conflict', digest: from };
+    }
     let next: State;
     let status: EditionCycle['status'];
     if (control.action === 'bundled') {
@@ -136,15 +175,20 @@ export async function runSourceEditionCycle(options: Readonly<{
       next = { version: 1, current: state.previous, previous: verifiedActive };
       status = 'rolled_back';
     } else {
-      let candidate: AutomaticResult;
+      let candidate: RefreshResult;
       if (control.action === 'automatic' && isAutomaticSource(source)) {
         if (active && !verifiedActive) return { source, status: 'review_required', digest: from, review: { reason: 'stored_edition_unverified' } };
         if (!await claimAutomaticAttempt(store, source, now, signal)) return { source, status: 'not_due', digest: from };
         candidate = await options.observe(source, state.current ?? state.previous);
       } else if (control.action === 'promote') {
         const pending = await store.read(`candidate/${source}`, { signal });
-        if (pending.value === null) return { source, status: 'unavailable', digest: from };
-        candidate = { text: pending.value, digest: control.digest };
+        let text = pending.value;
+        if (isReviewSource(source) && (text === null || await digestSourceEdition(text).catch(() => null) !== control.digest)) {
+          const staged = await store.read(`staged/${source}`, { signal });
+          if (staged.value !== null && await digestSourceEdition(staged.value).catch(() => null) === control.digest) text = staged.value;
+        }
+        if (text === null) return { source, status: 'unavailable', digest: from };
+        candidate = { text, digest: control.digest };
       } else {
         return { source, status: 'review_required', digest: from, review: { reason: 'unsupported_source_action' } };
       }

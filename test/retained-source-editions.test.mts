@@ -7,8 +7,16 @@ import { getStore } from '@netlify/blobs';
 import { createNetlifyBlobTextStore, type NetlifyBlobStore } from '../lib/netlify-versioned-text-store.mts';
 import { createRetainedLookupSourceReader } from '../lib/retained-source-reader.mts';
 import { MAX_EDITION_STATE_BYTES, parseEditionState, runSourceEditionCycle } from '../lib/retained-source-channel.mts';
-import { prepareRetainedSourceData, type EditionFile } from '../lib/retained-source-data.mts';
+import { admitRetainedSourceData, prepareRetainedSourceData, type EditionFile } from '../lib/retained-source-data.mts';
 import { assessAutomaticSourceEdition, readAutomaticPublisher } from '../lib/retained-source-refresh.mts';
+import { observeReviewCandidate } from '../lib/retained-source-candidates.mts';
+import { IANA_REGISTRAR_SOURCE_URL, ICANN_COMPLIANCE_SOURCE_URL } from '../lib/registrar-standing-catalogue-contract.mts';
+import { buildRegistrarStandingSnapshot } from '../lib/registrar-standing-source.mts';
+import { buildCommonInfrastructureSnapshot, DEFAULT_UPSTREAM_COMMIT } from '../lib/common-infrastructure-source.mts';
+import { OFFICIAL_CLOUD_RANGE_URLS } from '../packages/contracts/common-infrastructure.mts';
+import { digestSourceEdition } from '../packages/evidence/retained-source-edition.mts';
+import { CLOUDFLARE_RANGE_URLS } from '../packages/relationships/common-infrastructure-health.mts';
+import { infrastructureSource } from './fixtures/common-infrastructure-sources.mts';
 import { buildSslblSnapshotData, parseSslblCertificateCsv, SSLBL_SOURCE_URL } from '../lib/sslbl-source.mts';
 import { parseKevSource } from '../lib/cisa-kev-source.mts';
 import { inspectSslblCertificate } from '../lib/sslbl-intelligence.mts';
@@ -228,15 +236,107 @@ test('a fixed publisher response cannot redirect, truncate or introduce invalid 
       assert.equal(url, SSLBL_SOURCE_URL);
       assert.ok(options?.signal);
       assert.equal(dependencies?.maxRedirects, 0);
-      return { response, redirectLimitReached };
+      return { response, redirectLimitReached, finalUrl: url };
     }) as typeof safeFetchDetailed;
   const signal = new AbortController().signal;
   assert.equal(await readAutomaticPublisher('sslbl', signal, fetcher(new Response('text'))), 'text');
   for (const [response, redirected] of [
     [new Response(null, { status: 301 }), true],
+    [new Response('partial', { status: 206 }), false],
     [new Response(new Uint8Array([0xff])), false],
     [new Response('x'.repeat(2 * 1024 * 1024 + 1)), false],
   ] as const) await assert.rejects(readAutomaticPublisher('sslbl', signal, fetcher(response, redirected)));
+});
+
+function publisherFixture(responses: ReadonlyMap<string, () => Response>, visited: string[]) {
+  return (async (url, options, dependencies) => {
+    assert.equal(dependencies?.maxRedirects, 0);
+    assert.ok(options?.signal);
+    options.signal.throwIfAborted();
+    const respond = responses.get(url);
+    assert.ok(respond, `Unexpected source: ${url}`);
+    visited.push(url);
+    return { response: respond(), finalUrl: url, redirectLimitReached: false };
+  }) as typeof safeFetchDetailed;
+}
+
+test('stages registrar changes separately from serving and manual candidates, and only promotes the exact selected bytes', async () => {
+  const source = blobs();
+  const original = await prepareRetainedSourceData('registrar', buildRegistrarStandingSnapshot({
+    registrarRows: [{ id: 2, status: 'Accredited' }], notices: [],
+  }, { generatedAt: '2026-11-14T09:00:00.000Z', ianaObservedAt: '2026-11-14T09:00:00.000Z', catalogueYear: 2026 }), NOW);
+  source.seed('control/registrar', control({ action: 'stage' }));
+  source.seed('state/registrar', active(original));
+  source.seed('candidate/registrar', original.text);
+  const visited: string[] = [];
+  let registrarId = 2;
+  let icannStatus = 200;
+  const fetcher = publisherFixture(new Map([
+    [IANA_REGISTRAR_SOURCE_URL, () => new Response('ID,Registrar Name,Status,RDAP Base URL\n'
+      + `${registrarId},Example Registrar,Accredited,\n3,Other Registrar,Terminated,\n`)],
+    [ICANN_COMPLIANCE_SOURCE_URL, () => new Response(['Termination', 'Suspension', 'Breach', 'Non-Renewal']
+      .map(type => `<div id="2026-${type}"><i class="no_result">No notices.</i></div>`).join(''), { status: icannStatus })],
+  ]), visited);
+  const cycle = async (minutes: number) => (await runRetainedSourceRefresh(PROD, {
+    enabled: '1', now: new Date(NOW.getTime() + minutes * 60_000), openStore: () => source.store,
+    readCandidate: (id, current, options) => observeReviewCandidate(id, current, { ...options, fetcher }),
+  })).find(result => result.source === 'registrar');
+  const staged = await cycle(0);
+  assert.deepEqual(visited.sort(), [IANA_REGISTRAR_SOURCE_URL, ICANN_COMPLIANCE_SOURCE_URL].sort());
+  assert.equal(staged?.status, 'staged');
+  const text = source.get('staged/registrar')!;
+  assert.equal(staged?.candidateDigest, await digestSourceEdition(text));
+  assert.equal(source.get('candidate/registrar'), original.text);
+  assert.deepEqual(parseEditionState(source.get('state/registrar')).current, original);
+  assert.equal((await cycle(1))?.status, 'not_due');
+  assert.equal(visited.length, 2);
+  assert.equal((await cycle(6))?.status, 'unchanged');
+  registrarId = 4; // Same row count as the staged edition, but a known ID is missing.
+  assert.equal((await cycle(12))?.review?.reason, 'publisher_removals');
+  icannStatus = 503;
+  assert.equal((await cycle(18))?.status, 'unavailable');
+  assert.equal(source.get('staged/registrar'), text);
+  assert.deepEqual(parseEditionState(source.get('state/registrar')).current, original);
+  source.seed('control/registrar', control({ action: 'promote', from: original.digest, digest: `sha256:${'a'.repeat(64)}` }));
+  assert.notEqual((await cycle(18))?.status, 'updated');
+  source.seed('control/registrar', control({ action: 'promote', from: original.digest, digest: staged?.candidateDigest }));
+  assert.equal((await cycle(18))?.status, 'updated');
+  const read = createRetainedLookupSourceReader(() => source.store, () => NOW.getTime() + 18 * 60_000);
+  assert.equal((await read()).registrar?.iana.encodedStatuses, '2:A,3:T');
+});
+
+test('prepares a complete infrastructure edition without relabelling publication dates and holds a changed pinned edge list', async () => {
+  const visited: string[] = [];
+  const ranges = ['192.0.2.0/24', '2001:db8::/32'];
+  let edge = ranges[0]!;
+  let cloudRelease = 20261114;
+  const fetcher = publisherFixture(new Map([
+    [OFFICIAL_CLOUD_RANGE_URLS['amazon-aws'], () => new Response(infrastructureSource('amazon-aws', cloudRelease, ranges))],
+    [OFFICIAL_CLOUD_RANGE_URLS['google-gcp'], () => new Response(infrastructureSource('google-gcp', cloudRelease, ranges))],
+    [`https://raw.githubusercontent.com/MISP/misp-warninglists/${DEFAULT_UPSTREAM_COMMIT}/lists/cloudflare/list.json`,
+      () => new Response(infrastructureSource('cloudflare', 20261010, ranges))],
+    [CLOUDFLARE_RANGE_URLS[0]!, () => new Response(`${edge}\n`)],
+    [CLOUDFLARE_RANGE_URLS[1]!, () => new Response(`${ranges[1]}\n`)],
+  ]), visited);
+  const observe = (prior: EditionFile | null, now = NOW) => observeReviewCandidate('infrastructure', prior, {
+    now, signal: new AbortController().signal, fetcher,
+  });
+  const options = { now: () => NOW, fetchImpl: async (url: string, init: RequestInit) => (await fetcher(url, init, { maxRedirects: 0 })).response };
+  const bootstrap = await prepareRetainedSourceData('infrastructure', await buildCommonInfrastructureSnapshot(DEFAULT_UPSTREAM_COMMIT, options), NOW);
+  visited.length = 0;
+  cloudRelease = 20261115;
+  const next = await observe(bootstrap);
+  assert.ok(typeof next === 'object' && 'digest' in next);
+  assert.equal(new Set(visited).size, 5);
+  assert.equal(await observe(next), 'unchanged');
+  const admitted = await admitRetainedSourceData(next, 'infrastructure', NOW);
+  assert.equal(admitted.source, 'infrastructure');
+  if (admitted.source === 'infrastructure') {
+    assert.equal(admitted.data.sources.find(source => source.id === 'cloudflare')?.sourceDate, '2026-10-10');
+    assert.equal(admitted.data.sources.find(source => source.id === 'amazon-aws')?.sourceDate, '2026-11-15');
+  }
+  edge = '198.51.100.0/24';
+  assert.deepEqual(await observe(bootstrap), { reason: 'publisher_revision' });
 });
 
 test('edition preparation and CLI admission preserve an exact local digest and reject invalid data before collection', async () => {

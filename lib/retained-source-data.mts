@@ -30,8 +30,10 @@ export async function admitRetainedSourceData(file: EditionFile, expectedSource:
       const data = admitRegistrarStandingCatalogue(edition.data, now);
       return { source: edition.source, data, current: registrarStandingCatalogueHealth(now, data).state === 'current' } as const;
     }
-    case 'infrastructure':
-      throw new TypeError('An infrastructure edition is not a Lookup source.');
+    case 'infrastructure': {
+      const { admitInfrastructureEdition } = await import('../packages/relationships/infrastructure-edition.mts');
+      return { source: edition.source, ...admitInfrastructureEdition(edition.data, now) } as const;
+    }
   }
 }
 

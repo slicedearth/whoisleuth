@@ -578,9 +578,10 @@ Registrar standing is matched locally using only the numeric IANA ID already
 present in registration evidence. Lookup makes no additional IANA or ICANN
 request for it.
 
-An optional hosted source-edition worker contacts fixed public certificate and
-known-exploited catalogue publishers independently of lookups. Its site store
-contains bounded public projections, digests and controls. Authenticated
+An optional hosted source-edition worker contacts fixed public certificate,
+known-exploited, registrar-standing and infrastructure publishers independently
+of lookups. Its site store contains bounded public projections, digests and
+controls. Registrar and infrastructure candidates require operator review. Authenticated
 production Deep domain Lookup reads fixed edition keys, not target-derived
 keys. Neither the store nor those publishers receive targets, certificates,
 Cases, sessions or workspaces from this feature. Explicitly selected CLI

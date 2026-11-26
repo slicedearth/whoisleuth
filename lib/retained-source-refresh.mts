@@ -7,12 +7,26 @@ import { SSLBL_SOURCE_URL, MAX_SSLBL_SOURCE_BYTES, parseSslblCertificateCsv, ass
 import { admitRetainedSourceData, prepareRetainedSourceData, type EditionFile } from './retained-source-data.mts';
 import { sslblSnapshotHealth } from './sslbl-intelligence.mts';
 import type { EditionReview } from './retained-source-channel.mts';
+import type { AutomaticSourceId } from '../packages/contracts/retained-source-edition.mts';
 
 const AUTOMATIC_PUBLISHERS = {
   sslbl: { url: SSLBL_SOURCE_URL, bytes: MAX_SSLBL_SOURCE_BYTES },
   kev: { url: KEV_SOURCE_URL, bytes: MAX_KEV_SOURCE_BYTES },
 } as const;
-type AutomaticSourceId = keyof typeof AUTOMATIC_PUBLISHERS;
+
+export class SourcePublisherUnavailable extends Error {}
+
+/** Fixed, whole responses only; never follow a new endpoint or admit a partial response. */
+export async function fetchSourcePublisher(url: string, init: RequestInit, fetcher = safeFetchDetailed): Promise<Response> {
+  const result = await fetcher(url, init, { maxRedirects: 0 }).catch(() => {
+    init.signal?.throwIfAborted();
+    throw new SourcePublisherUnavailable();
+  });
+  if (result.finalUrl === url && !result.redirectLimitReached && result.response.status === 200) return result.response;
+  void result.response.body?.cancel().catch(() => {});
+  if (result.finalUrl !== url || result.redirectLimitReached || result.response.ok) throw new TypeError('Unexpected source response.');
+  throw new SourcePublisherUnavailable();
+}
 
 export async function readAutomaticPublisher(
   source: AutomaticSourceId,
@@ -20,11 +34,7 @@ export async function readAutomaticPublisher(
   fetcher: typeof safeFetchDetailed = safeFetchDetailed,
 ): Promise<string> {
   const { url, bytes } = AUTOMATIC_PUBLISHERS[source];
-  const { response, redirectLimitReached } = await fetcher(url, { signal }, { maxRedirects: 0 });
-  if (!response.ok || redirectLimitReached) {
-    void response.body?.cancel().catch(() => {});
-    throw new Error('Publisher did not return a complete response.');
-  }
+  const response = await fetchSourcePublisher(url, { signal }, fetcher);
   const body = await readTextCapped(response, bytes, { fatalUtf8: true, preserveUtf8Bom: true });
   signal.throwIfAborted();
   if (body.truncated || body.bytesRead === 0) throw new Error('Publisher response is empty or exceeds its byte bound.');

@@ -102,7 +102,7 @@ async function runLookupCommand(
       const text = await context.readInput(args.sourceEdition.path, MAX_RETAINED_SOURCE_EDITION_BYTES, 'Source edition');
       const edition = await admitRetainedSourceData({ text, digest: args.sourceEdition.digest }, undefined, new Date(context.now()));
       dependencies.signal?.throwIfAborted();
-      if (!edition.current) throw new TypeError();
+      if (!edition.current || edition.source === 'infrastructure') throw new TypeError();
       sourceEditions = edition.source === 'sslbl' ? { sslbl: edition.data }
         : edition.source === 'kev' ? { kev: edition.data } : { registrar: edition.data };
     } catch {
