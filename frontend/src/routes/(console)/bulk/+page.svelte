@@ -1521,7 +1521,7 @@
     <button type="button" class="btn" onclick={() => { sessionToOpen = null; sessionLinkStatus = 'Kept the current Bulk work.'; }}>Keep current work</button>
   </section>
 {/if}
-<p class="local-context-status" role="status">{sessionLinkStatus}</p>
+<p class="linked-session-status" role="status">{sessionLinkStatus}</p>
 {#if sessionState.currentId && !results.length && !scan.running}
   <p id="bulk-empty-session" tabindex="-1">No recorded results in this saved session. Open Workspace tools to resume unstarted rows explicitly.</p>
 {/if}
@@ -1730,12 +1730,12 @@
   .linked-session { padding: var(--card-pad); margin-block: 12px; overflow-wrap: anywhere; }
   .linked-session button { margin-inline-end: 6px; }
   #bulk-results-title { scroll-margin-block-start: 80px; }
-  .local-context-status {
+  :is(.local-context-status, .linked-session-status) {
     margin: 12px 0 0;
     color: var(--amber);
     font-size: var(--text-sm);
   }
-  .local-context-status:empty {
+  :is(.local-context-status, .linked-session-status):empty {
     display: none;
   }
   .review-status {

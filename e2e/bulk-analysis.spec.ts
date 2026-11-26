@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { BULK_REVIEW_MANIFEST_VERSION } from '../packages/contracts/investigation-portability.mts';
 import { capturedWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import { expect, test } from './fixtures';
-import { boundingBox, currentBrowserLocalDocument, expectNoHorizontalOverflow, expectNoHorizontalScrollContainers, failBrowserLocalCollectionReads, failNextBrowserLocalManifestWrite, failBrowserLocalReads, holdBrowserLocalReads, holdBrowserLocalTransaction, lookupDomainIdentity, migrateLegacyBrowserData, openBulkFilters, openBulkWorkspaceTools, pseudoContent, readBrowserLocalCollection, runBulkScan, selectBulkResultView, useTheme } from './helpers';
+import { boundingBox, currentBrowserLocalDocument, expectCentredStatusMarks, expectNoHorizontalOverflow, expectNoHorizontalScrollContainers, failBrowserLocalCollectionReads, failNextBrowserLocalManifestWrite, failBrowserLocalReads, holdBrowserLocalReads, holdBrowserLocalTransaction, lookupDomainIdentity, migrateLegacyBrowserData, openBulkFilters, openBulkWorkspaceTools, pseudoContent, readBrowserLocalCollection, runBulkScan, selectBulkResultView, useTheme } from './helpers';
 import { createCase } from '../packages/cases/case-model.mts';
 import { captureDownloads, invalidDomains } from './bulk-analysis-fixtures';
 
@@ -262,8 +262,10 @@ test('keeps the Bulk queue available when browser-local context cannot be loaded
   // Bulk panel disclosures share the circled toggle icon used across the console.
   const shortlistToggle = page.locator('button.mobile-disclosure-toggle', { hasText: 'Shortlist' });
   await expect(shortlistToggle.locator('.toggle-icon')).not.toHaveClass(/expanded/u);
+  await expectCentredStatusMarks(shortlistToggle);
   await shortlistToggle.click();
   await expect(shortlistToggle.locator('.toggle-icon')).toHaveClass(/expanded/u);
+  await expectCentredStatusMarks(shortlistToggle);
   await expect(page.locator('button.mobile-workspace-toggle .toggle-icon')).toHaveClass(/expanded/u);
   await expect(page.getByText(/The shortlist could not be read/u)).toBeVisible();
   await expect(page.getByText(/No shortlisted domains/u)).toHaveCount(0);

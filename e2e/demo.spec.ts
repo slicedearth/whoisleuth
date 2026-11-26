@@ -2,7 +2,7 @@ import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-cont
 import type { Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
-import { expectFocusedResultsVisible, expectNoHorizontalOverflow, useTheme } from './helpers';
+import { expectCentredStatusMarks, expectFocusedResultsVisible, expectNoHorizontalOverflow, useTheme } from './helpers';
 import { THEME_STORAGE_KEY } from '../frontend/src/lib/theme.ts';
 import { holdPacketFileDigest } from './held-packet-digest';
 
@@ -1208,7 +1208,20 @@ test('keeps the guided workflow usable at narrow mobile widths', async ({ page }
 
   await page.setViewportSize({ width: 360, height: 760 });
   await page.getByRole('button', { name: 'Expand details: Registration evidence' }).click();
-  await expect(page.getByRole('region', { name: 'Exact source comparisons' })).toBeVisible();
+  const sourceComparisons = page.getByRole('region', { name: 'Exact source comparisons' });
+  await expect(sourceComparisons).toBeVisible();
+  const lane = sourceComparisons.locator('details').first();
+  const laneSummary = lane.locator('summary');
+  const verticalStroke = laneSummary.locator('[data-plus-stroke]');
+  const wasOpen = await lane.getAttribute('open') !== null;
+  await expect(verticalStroke).toHaveCount(1);
+  await expectCentredStatusMarks(laneSummary);
+  await laneSummary.press('Enter');
+  await expect(verticalStroke).toHaveCSS('display', wasOpen ? 'inline' : 'none');
+  await expectCentredStatusMarks(laneSummary);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expectCentredStatusMarks(page.getByRole('img', { name: /Pairwise registration agreement plot/u }));
+  await page.setViewportSize({ width: 360, height: 760 });
   await expectNoHorizontalOverflow(page);
   await page.getByRole('button', { name: 'Expand details: Web, DNS, and TLS evidence' }).click();
   await expect(page.getByRole('heading', { name: 'TLS and certificate evidence' })).toBeVisible();

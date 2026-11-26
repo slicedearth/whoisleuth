@@ -2,6 +2,8 @@
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import RdapDomainSource from '#lib/components/RdapDomainSource.svelte';
   import RegistryDateExplanation from './RegistryDateExplanation.svelte';
+  import DisclosureToggleIcon from './DisclosureToggleIcon.svelte';
+  import StatusMark, { type StatusMarkName } from './StatusMark.svelte';
   import { registrationSourceNotice, type RegistrationTraceState } from '#lib/analysis/lookup-registry-display.ts';
   import { evidenceStatusTone } from '#lib/analysis/evidence-status-tone.ts';
   import {
@@ -219,14 +221,13 @@
       [x - radius * 0.86, y + radius / 2],
     ].map(([pointX, pointY]) => `${pointX},${pointY}`).join(' ')
   );
-  const comparisonGlyph = (state: string): string => {
-    if (state === 'equal') return '=';
-    if (state === 'different') return '≠';
-    if (state === 'partial') return '~';
-    if (state === 'conflict') return '!';
-    if (state === 'observed') return '•';
-    if (state === 'unavailable') return '×';
-    return '?';
+  const comparisonMark = (state: string): StatusMarkName => {
+    if (state === 'equal' || state === 'different') return state;
+    if (state === 'partial') return 'approximate';
+    if (state === 'conflict') return 'warning';
+    if (state === 'observed') return 'dot';
+    if (state === 'unavailable') return 'cross';
+    return 'unknown';
   };
   const sourceStateLabel = (state: string): string => state.replaceAll('_', ' ');
   const lifecycleFlagLabel = (value: unknown): string => value === true ? 'observed' : value === false ? 'not observed' : 'unavailable';
@@ -366,7 +367,7 @@
               {:else}
                 <circle cx={markerX(cell)} cy={row.y + row.height / 2} r="7" class="agreement-marker" />
               {/if}
-              <text x={markerX(cell)} y={row.y + row.height / 2 + 3} text-anchor="middle" class="agreement-glyph">{comparisonGlyph(cell.tone)}</text>
+              <StatusMark name={comparisonMark(cell.tone)} size={13} x={markerX(cell) - 6.5} y={row.y + row.height / 2 - 6.5} className="agreement-glyph" />
             </g>
           {/each}
         {/each}
@@ -404,6 +405,7 @@
               <summary>
                 <span><strong>{row.label}</strong><small>{row.context}</small></span>
                 <span class="lane-status">{row.assessment || sourceStateLabel(row.status || 'unknown')}</span>
+                <span class="lane-toggle"><DisclosureToggleIcon /></span>
               </summary>
               <div class="lane-card-body">
                 <div class="publication-side">
@@ -426,12 +428,12 @@
       </ol>
     </section>
     <ul class="matrix-legend" aria-label="Registration source comparison states">
-      <li class="state-equal"><span>=</span>Equivalent</li>
-      <li class="state-conflict"><span>!</span>Source conflict</li>
-      <li class="state-observed"><span>•</span>Source-only value</li>
-      <li class="state-partial"><span>~</span>Incomplete / redacted</li>
-      <li class="state-unavailable"><span>×</span>Unavailable</li>
-      <li class="state-not_collected"><span>?</span>Not collected</li>
+      <li class="state-equal"><span><StatusMark name="equal" size={12} /></span>Equivalent</li>
+      <li class="state-conflict"><span><StatusMark name="warning" size={12} /></span>Source conflict</li>
+      <li class="state-observed"><span><StatusMark name="dot" size={12} /></span>Source-only value</li>
+      <li class="state-partial"><span><StatusMark name="approximate" size={12} /></span>Incomplete / redacted</li>
+      <li class="state-unavailable"><span><StatusMark name="cross" size={12} /></span>Unavailable</li>
+      <li class="state-not_collected"><span><StatusMark name="unknown" size={12} /></span>Not collected</li>
     </ul>
   </section>
 {/if}
@@ -643,7 +645,7 @@
   .agreement-matrix .section-head p:not(.eyebrow){max-width:720px;margin:6px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .matrix-frame{max-width:100%;margin-top:13px;overflow-x:auto;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel-raised);overscroll-behavior-x:contain}
   .matrix-frame:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-  .matrix-frame svg{min-width:680px}
+  .matrix-frame>svg{min-width:680px}
   .column-label,.row-label,.pair-label{fill:var(--muted);font-family:var(--font-sans);font-size:13px}
   .publication-marker{fill:var(--publication-color);stroke:color-mix(in srgb,var(--publication-color) 40%,var(--panel));stroke-width:3}
   .column-guide{stroke:color-mix(in srgb,var(--publication-color) 14%,var(--border));stroke-width:1;stroke-dasharray:2 5}
@@ -651,18 +653,18 @@
   .pair-label{font-size:12px}
   .agreement-track{stroke:var(--border-strong);stroke-width:1.5}
   .agreement-marker{fill:var(--panel);stroke:var(--muted);stroke-width:1.7}
-  .agreement-glyph{fill:var(--muted);font:750 9px var(--mono);pointer-events:none}
+  .agreement-node :global(.agreement-glyph){color:var(--muted);pointer-events:none}
   .agreement-node.state-equal .agreement-marker{fill:color-mix(in srgb,var(--success) 16%,var(--panel));stroke:var(--success)}
-  .agreement-node.state-equal .agreement-glyph{fill:var(--success)}
+  .agreement-node.state-equal :global(.agreement-glyph){color:var(--success)}
   .agreement-node.state-different .agreement-marker,.agreement-node.state-partial .agreement-marker{fill:color-mix(in srgb,var(--amber) 15%,var(--panel));stroke:var(--amber)}
-  .agreement-node.state-different .agreement-glyph,.agreement-node.state-partial .agreement-glyph{fill:var(--amber)}
+  .agreement-node.state-different :global(.agreement-glyph),.agreement-node.state-partial :global(.agreement-glyph){color:var(--amber)}
   .agreement-node.state-conflict .agreement-marker{fill:color-mix(in srgb,var(--danger) 13%,var(--panel));stroke:var(--danger);stroke-width:2}
-  .agreement-node.state-conflict .agreement-glyph{fill:var(--danger)}
+  .agreement-node.state-conflict :global(.agreement-glyph){color:var(--danger)}
   .agreement-node.state-observed .agreement-marker{fill:color-mix(in srgb,var(--accent) 14%,var(--panel));stroke:var(--accent)}
-  .agreement-node.state-observed .agreement-glyph{fill:var(--accent)}
+  .agreement-node.state-observed :global(.agreement-glyph){color:var(--accent)}
   .agreement-node.state-not_collected .agreement-marker,.agreement-node.state-unavailable .agreement-marker,.agreement-node.state-unknown .agreement-marker{fill:var(--panel);stroke:var(--muted);stroke-dasharray:2 2}
   .matrix-legend{display:flex;flex-wrap:wrap;gap:7px 14px;margin:9px 0 0;padding:0;color:var(--muted);font:650 var(--text-2xs) var(--mono);list-style:none}
-  .matrix-legend li{display:flex;align-items:center;gap:6px}.matrix-legend span{display:grid;width:16px;height:16px;place-items:center;border:1px solid var(--border);border-radius:50%;background:var(--panel);font:750 9px var(--mono)}
+  .matrix-legend li{display:flex;align-items:center;gap:6px}.matrix-legend span{display:grid;width:16px;height:16px;flex:none;place-items:center;border:1px solid var(--border);border-radius:50%;background:var(--panel)}
   .matrix-legend .state-equal span{border-color:var(--success);background:color-mix(in srgb,var(--success) 16%,var(--panel));color:var(--success)}
   .matrix-legend .state-partial span{border-color:var(--amber);border-radius:0;background:color-mix(in srgb,var(--amber) 15%,var(--panel));color:var(--amber);clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)}
   .matrix-legend .state-conflict span{border-color:var(--danger);background:color-mix(in srgb,var(--danger) 13%,var(--panel));color:var(--danger);clip-path:polygon(25% 0,75% 0,100% 25%,100% 75%,75% 100%,25% 100%,0 75%,0 25%)}
@@ -768,8 +770,7 @@
     .lane-card{overflow:hidden;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}
     .lane-card>summary{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:start;gap:9px;min-width:0;padding:10px;cursor:pointer;list-style:none}
     .lane-card>summary::-webkit-details-marker{display:none}
-    .lane-card>summary::after{content:'+';align-self:center;color:var(--muted);font:800 var(--text-sm) var(--mono);line-height:1}
-    .lane-card[open]>summary::after{content:'\2212'}
+    .lane-toggle{align-self:center;color:var(--muted)}
     .lane-card>summary:focus-visible{outline:2px solid var(--focus);outline-offset:-3px}
     .lane-card>summary>span:first-child{display:grid;gap:3px;min-width:0}
     .lane-card>summary strong,.lane-card>summary small{display:block;min-width:0;overflow-wrap:anywhere}

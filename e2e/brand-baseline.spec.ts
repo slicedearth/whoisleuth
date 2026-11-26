@@ -3,7 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { openInboxReview, inboxReviewControls } from './console-navigation';
 import { expect, test } from './fixtures';
-import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalManifestWrites, failNextBrowserLocalManifestWrite, failNextBrowserLocalCollectionReadAfterWrite, holdBrowserLocalReads, holdBrowserLocalTransaction, migrateLegacyBrowserData, openBrandProfileList, openBrandWorkbench, readBrowserLocalCollection, requiredValue, useTheme } from './helpers';
+import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectCentredStatusMarks, expectNoHorizontalOverflow, failBrowserLocalManifestWrites, failNextBrowserLocalManifestWrite, failNextBrowserLocalCollectionReadAfterWrite, holdBrowserLocalReads, holdBrowserLocalTransaction, migrateLegacyBrowserData, openBrandProfileList, openBrandWorkbench, readBrowserLocalCollection, requiredValue, useTheme } from './helpers';
 import { createCase as makeCase } from '../packages/cases/case-record-operations.mts';
 import { readCaseAttachment } from '../packages/cases/case-attachment-model.mts';
 import { createPageBaseline } from '../packages/workspace/page-baseline.mts';
@@ -1734,11 +1734,14 @@ test('retained certificate events replay reviewed expectations without mobile ov
   await expect(replay).toContainText('1 retained event');
   await replay.getByRole('button', { name: 'Next', exact: true }).click();
   await expect(replay).toContainText('Aligned');
+  const certificateSummary = replay.locator('summary').filter({ hasText: /Certificate …/u });
+  await expectCentredStatusMarks(certificateSummary);
   await replay.getByText(/Certificate …/u).click();
   await expect(replay).toContainText('The retained event matches the reviewed expectation.');
   await expect(replay.getByRole('link', { name: 'stored.example' })).toHaveAttribute('href', '/cases?case=case-certificate-event&section=evidence');
 
   await page.setViewportSize({ width: 390, height: 844 });
+  await expectCentredStatusMarks(certificateSummary);
   await expectNoHorizontalOverflow(page);
 });
 

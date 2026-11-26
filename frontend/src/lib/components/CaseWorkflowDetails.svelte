@@ -1,5 +1,6 @@
 <script lang="ts">
   import { recipientMailto } from '../../../../packages/evidence/email-recipient.mts';
+  import StatusMark from './StatusMark.svelte';
   import { tick } from 'svelte';
   import { reviewClock } from '#lib/review-clock.ts';
   import { createDraftRevision } from '#lib/controllers/submitted-draft.ts';
@@ -255,7 +256,7 @@
       <ul>
         {#each typeReadiness.rows as row}
           <li data-state={row.state}>
-            <span aria-hidden="true">{row.state === 'present' ? '✓' : row.importance === 'required' ? '!' : '·'}</span>
+            <span aria-hidden="true"><StatusMark name={row.state === 'present' ? 'check' : row.importance === 'required' ? 'warning' : 'dot'} size={15} /></span>
             <div><strong>{row.label}</strong><small>{row.importance} for {row.appliesTo.join(', ')}</small><p>{row.evidence}. {row.why}</p></div>
           </li>
         {/each}

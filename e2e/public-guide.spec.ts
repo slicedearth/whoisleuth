@@ -17,11 +17,19 @@ test('CLI guide previews actual terminal panels and generated command output wit
   await demo.getByRole('button', { name: 'DNS', exact: true }).click();
   const frame = demo.locator('textarea:visible');
   await expect(frame).toHaveValue(/192\.0\.2\.10/u);
+  const lights = demo.locator('.terminal-lights > i');
+  await expect(lights).toHaveCount(3);
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     for (const theme of ['light', 'dark'] as const) {
       await useTheme(page, theme);
       await expectNoHorizontalOverflow(page);
+      expect(await lights.evaluateAll(dots => dots.every(dot => {
+        const bounds = dot.getBoundingClientRect();
+        const holder = dot.parentElement!.getBoundingClientRect();
+        return bounds.height > 0 && bounds.width === bounds.height
+          && Math.abs(bounds.top + bounds.height / 2 - holder.top - holder.height / 2) <= 0.5;
+      }))).toBe(true);
       if (captureVisualEvidenceEnabled()) await testInfo.attach(`terminal-preview-${width}-${theme}`, { body: await demo.screenshot(), contentType: 'image/png' });
     }
   }

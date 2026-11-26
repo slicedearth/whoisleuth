@@ -1,5 +1,6 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
+  import StatusMark from './StatusMark.svelte';
   import { caseWorkspaceHref as caseSectionHref } from '#lib/analysis/case-response-stage.ts';
   import { page } from '$app/state';
   import { onMount, tick } from 'svelte';
@@ -653,7 +654,7 @@ import { isExpectedBrowserLocalDataFailure } from '#lib/browser-local-data-conte
                     <ul>
                       {#each handoffReadiness.checks as check}
                         <li class:caution={check.state === 'caution'} class:block={check.state === 'block'}>
-                          <span aria-hidden="true">{check.state === 'pass' ? '✓' : check.state === 'caution' ? '!' : '×'}</span>
+                          <StatusMark name={check.state === 'pass' ? 'check' : check.state === 'caution' ? 'warning' : 'cross'} />
                           <span><strong>{check.label}</strong><small>{check.detail}</small></span>
                         </li>
                       {/each}
@@ -899,7 +900,6 @@ import { isExpectedBrowserLocalDataFailure } from '#lib/browser-local-data-conte
   .handoff-readiness li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px;color:var(--success)}
   .handoff-readiness li.caution{color:var(--amber)}
   .handoff-readiness li.block{color:var(--danger)}
-  .handoff-readiness li>span:first-child{font:700 var(--text-xs) var(--mono)}
   .handoff-readiness li strong,.handoff-readiness li small{display:block}
   .handoff-readiness li strong{color:var(--text);font-size:var(--text-xs)}
   .handoff-readiness li small{margin-top:1px;color:var(--muted);font-size:var(--text-xs);line-height:1.45}

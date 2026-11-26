@@ -9,6 +9,7 @@
   import type { LookupPresentedReviewAction, LookupReviewActionModel } from '#lib/analysis/lookup-review-action-model.ts';
   import type { LookupSummarySignal } from '#lib/analysis/lookup-summary-model.ts';
   import { lookupQuestionsNeedingEvidence, type LookupClaimReadiness } from '#lib/analysis/lookup-claim-readiness.ts';
+  import StatusMark from './StatusMark.svelte';
 
   let {
     reviewActions,
@@ -143,7 +144,7 @@
           onclick={() => toggleMetric(metric.id)}
         >
           <span class="metric-value">
-            <span class="metric-icon" data-icon={metric.presentation.icon} aria-hidden="true"></span>
+            <StatusMark name={metric.presentation.icon} size={16} circled className="metric-icon" />
             <strong>{metric.count}</strong>
           </span>
           <span class="metric-label">{metric.presentation.label}</span>
@@ -282,14 +283,8 @@
   .metric-value{display:inline-flex;align-items:center;gap:6px;min-width:0}
   .metric-label{min-width:0;overflow-wrap:break-word}
   .metric-value>strong{color:var(--text);font-size:var(--text-sm)}
-  .metric-icon{display:grid;width:16px;height:16px;place-items:center;border:1px solid currentColor;border-radius:50%;color:var(--muted);font:700 var(--text-2xs) var(--mono)}
-  .metric-icon::before{content:'•'}
-  .metric-icon[data-icon='evidence-observed']::before{content:'●';font-size:7px}
-  .metric-icon[data-icon='evidence-limited']::before{content:'!'}
-  .metric-icon[data-icon='source-disagreement']::before{content:'≠'}
-  .metric-icon[data-icon='state-unknown']::before{content:'?'}
-  .metrics .tone-caution .metric-value>strong,.metrics .tone-caution .metric-icon{color:var(--amber)}
-  .metrics .tone-conflict .metric-value>strong,.metrics .tone-conflict .metric-icon{color:var(--danger)}
+  .metrics .tone-caution .metric-value>strong,.metrics .tone-caution :global(.metric-icon){color:var(--amber)}
+  .metrics .tone-conflict .metric-value>strong,.metrics .tone-conflict :global(.metric-icon){color:var(--danger)}
   .metric-detail{min-width:0;margin-top:10px;padding:12px 0;border-top:1px solid var(--border-strong)}
   .metric-detail>header>strong{color:var(--text);font:700 var(--text-xs) var(--mono)}
   .metric-detail p{margin:6px 0 0;color:var(--muted);font:var(--text-xs) var(--font-sans);line-height:1.5}

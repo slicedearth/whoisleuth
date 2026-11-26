@@ -215,6 +215,22 @@ export async function expectFocusedResultsVisible(page: Page, results: Locator, 
   await expect(firstResult).toBeInViewport({ ratio: 1 });
 }
 
+export async function expectCentredStatusMarks(scope: Locator) {
+  const marks = scope.locator('svg.status-mark:visible');
+  await expect(marks.first()).toBeVisible();
+  const geometry = await marks.evaluateAll(elements => elements.map(element => {
+    const ink = element.querySelector<SVGGraphicsElement>('.ink');
+    const bounds = ink?.getBBox();
+    const matrix = ink?.getScreenCTM();
+    if (!bounds || !matrix || (bounds.width === 0 && bounds.height === 0)) return null;
+    const glyph = new DOMPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2).matrixTransform(matrix);
+    const box = element.getBoundingClientRect();
+    return { name: element.getAttribute('data-icon'), offsetX: Math.abs(glyph.x - (box.left + box.width / 2)),
+      offsetY: Math.abs(glyph.y - (box.top + box.height / 2)) };
+  }));
+  expect(geometry.filter(value => !value || value.offsetX > 0.6 || value.offsetY > 0.6)).toEqual([]);
+}
+
 export async function expectNoHorizontalOverflow(page: Page) {
   // Viewport updates can precede media-query layout. Wait for rendered fit
   // within the normal assertion deadline; persistent overflow still fails.

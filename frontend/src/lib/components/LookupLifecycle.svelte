@@ -71,7 +71,7 @@
       </svg>
     {/snippet}
     {#snippet fallback()}
-      <ol class="visual-fallback-list timeline-list" aria-label="Lookup lifecycle events">
+      <ol class="timeline-list" aria-label="Lookup lifecycle events">
         {#each timeline.events as event (event.id)}
           <li class={`event-${event.kind}`} data-kind={event.kind}>
             <span class="event-marker" aria-hidden="true"></span>
@@ -97,9 +97,9 @@
   .event-label,.event-date{font-family:var(--mono)}
   .event-label{fill:var(--text);font-size:13px;font-weight:750}
   .event-date{fill:var(--muted);font-size:12px}
-  .timeline-list{display:grid;list-style:none}
-  .timeline-list li{display:grid;grid-template-columns:8px minmax(0,1fr);gap:8px;align-items:start;padding:8px 9px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}
-  .event-marker{width:7px;height:7px;margin-top:5px;border:2px solid var(--event-color);border-radius:50%}
+  .timeline-list{--marker-column:8px;display:grid;gap:6px;margin:9px 0 0;padding:0;list-style:none}
+  .timeline-list li{display:grid;grid-template-columns:var(--marker-column) minmax(0,1fr);gap:8px;align-items:start;min-width:0;padding:8px 9px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}
+  .event-marker{justify-self:center;width:7px;height:7px;margin-top:5px;border:2px solid var(--event-color);border-radius:50%}
   .event-certificate .event-marker{border-radius:1px;transform:rotate(45deg)}
   .event-observation .event-marker{border-radius:2px}
   .timeline-list strong,.timeline-list small{display:block}
@@ -107,9 +107,9 @@
   .timeline-list small{margin-top:2px;color:var(--muted);font-size:var(--text-2xs);line-height:1.4}
   .timeline-list time{grid-column:2;color:var(--muted);font:650 var(--text-2xs) var(--mono)}
   @media(max-width:620px){
-    .timeline-list{grid-template-columns:minmax(0,1fr);gap:0}
-    .timeline-list li{position:relative;grid-template-columns:14px minmax(0,1fr);gap:0 10px;min-height:58px;padding:7px 0 12px;border:0;border-radius:0;background:transparent}
-    .timeline-list li:not(:last-child)::after{position:absolute;z-index:0;top:17px;bottom:-7px;left:3px;width:1px;background:var(--border-strong);content:""}
+    .timeline-list{--marker-column:14px;grid-template-columns:minmax(0,1fr);gap:0}
+    .timeline-list li{position:relative;gap:0 10px;min-height:58px;padding:7px 0 12px;border:0;border-radius:0;background:transparent}
+    .timeline-list li:not(:last-child)::after{position:absolute;z-index:0;top:17px;bottom:-7px;inset-inline-start:calc(var(--marker-column) / 2 - .5px);width:1px;background:var(--border-strong);content:""}
     .event-marker{z-index:1;width:9px;height:9px;margin-top:3px;background:var(--panel)}
     .timeline-list time{grid-column:2;margin-top:4px}
   }

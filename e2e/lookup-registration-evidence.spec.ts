@@ -1,7 +1,7 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
-import { expandLookupFamilies, expectNoHorizontalOverflow, lookupDomainIdentity, migrateLegacyBrowserData, openLookupOptionalSources, readBrowserLocalCollection, useTheme } from './helpers';
+import { expandLookupFamilies, expectCentredStatusMarks, expectNoHorizontalOverflow, lookupDomainIdentity, migrateLegacyBrowserData, openLookupOptionalSources, readBrowserLocalCollection, useTheme } from './helpers';
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../frontend/src/lib/analysis/evidence-export';
@@ -651,7 +651,9 @@ test('deep Lookup presents registrar and observed network RDAP as separate sourc
   await expect(analystPivots).not.toHaveAttribute('open', '');
   await expect(analystPivots.getByText('External evidence pivots', { exact: true })).toBeVisible();
   await expect(analystPivots.getByText('Compare registration data', { exact: true })).toBeHidden();
-  await analystPivots.locator(':scope > summary').click();
+  const pivotsSummary = analystPivots.locator(':scope > summary');
+  await expectCentredStatusMarks(pivotsSummary);
+  await pivotsSummary.click();
   await expect(analystPivots.getByText(/does not contact these destinations/i)).toBeVisible();
   await expect(analystPivots.getByRole('link', { name: /Open ICANN Lookup/u })).toHaveAttribute(
     'href',
