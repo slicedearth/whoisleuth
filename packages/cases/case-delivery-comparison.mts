@@ -94,6 +94,11 @@ export function caseHandoffCopyFromPacket(packet: CaseResponsePacket): CaseHando
   });
 }
 
+/** Same fields the receipt verifier binds: a digest alone is not a verified copy for another target or version. */
+export function caseDeliveryCopyKey(receipt: Pick<CaseDeliveryPacketReceipt, 'caseId' | 'target' | 'packetVersion' | 'packetDigestSha256'>): string {
+  return JSON.stringify([receipt.caseId, receipt.target, receipt.packetVersion, receipt.packetDigestSha256]);
+}
+
 /** Retain only the pin IDs explicitly listed in an exact receipt-matched copy. */
 export async function verifiedDeliveryPinInventory(copy: CaseHandoffCopy, deliveries: readonly CaseRecordedDelivery[]) {
   if (copy.kind !== 'response_packet') return null;
@@ -103,7 +108,7 @@ export async function verifiedDeliveryPinInventory(copy: CaseHandoffCopy, delive
   if (!match || (await verifyCaseSentPacket(copy, match.receipt)).state !== 'matched') return null;
   const pins = copy.record.selectedEvidence;
   if (!Array.isArray(pins) || !pins.every(pin => pin && typeof pin.id === 'string')) return null;
-  return { digest: match.receipt.packetDigestSha256, pinIds: new Set<string>(pins.map(pin => pin.id)) };
+  return { key: caseDeliveryCopyKey(match.receipt), pinIds: new Set<string>(pins.map(pin => pin.id)) };
 }
 
 /** Compare a verified packet with dates on the current pins. Normalised or

@@ -49,7 +49,7 @@ export async function reviewCertificateEdition(document: CliLookupDocument, sele
     && current.fingerprintSha1 && previous.fingerprintSha1 === current.fingerprintSha1
     && Date.parse(previous.sourceUpdatedAt) < Date.parse(current.sourceUpdatedAt)
     && previous.membership !== 'inconclusive' && current.membership !== 'inconclusive';
-  return { schema: CERTIFICATE_EDITION_REVIEW_SCHEMA, version: 1, observationHostname: hostname, observedAt, lookupGeneratedAt: document.generatedAt,
+  return { schema: CERTIFICATE_EDITION_REVIEW_SCHEMA, version: 1, observationHostname: hostname, observedAt: usable ? observedAt : null, lookupGeneratedAt: document.generatedAt,
     reviewedAt, current, previous, change: !comparable ? 'not_comparable' : previous.membership === current.membership ? 'unchanged'
       : current.membership === 'listed' ? 'newly_listed_between_editions' : 'no_longer_listed_between_editions' };
 }

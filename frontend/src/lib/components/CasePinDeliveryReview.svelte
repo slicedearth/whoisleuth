@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import type { CaseRecord } from '../../../../packages/cases/case-record-contracts.mts';
-  import { caseRecordedDeliveries, verifiedDeliveryPinInventory } from '../../../../packages/cases/case-delivery-comparison.mts';
+  import { caseDeliveryCopyKey, caseRecordedDeliveries, verifiedDeliveryPinInventory } from '../../../../packages/cases/case-delivery-comparison.mts';
   import { readCaseHandoffCopy } from '../../../../packages/cases/case-handoff-comparison.mts';
   import { MAX_DOMAIN_CONTROL_MANIFEST_BYTES } from '../../../../packages/contracts/domain-control-manifest.mts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
@@ -36,7 +36,7 @@
         bytes = new Uint8Array(await file.arrayBuffer());
         if (turn !== generation) return;
         const inventory = await verifiedDeliveryPinInventory(await readCaseHandoffCopy(bytes), deliveries);
-        if (inventory) matches.set(inventory.digest, inventory.pinIds); else unmatched++;
+        if (inventory) matches.set(inventory.key, inventory.pinIds); else unmatched++;
       } catch { unmatched++; } finally { bytes?.fill(0); }
       if (turn !== generation) return;
     }
@@ -59,7 +59,7 @@
         <p role="status">{busy ? 'Verifying selected copies…' : notice}</p>
         <ol start={page * pageSize + 1}>
           {#each deliveries.slice(page * pageSize, (page + 1) * pageSize) as delivery (delivery.key)}
-            {@const pins = verified.get(delivery.receipt.packetDigestSha256)}
+            {@const pins = verified.get(caseDeliveryCopyKey(delivery.receipt))}
             <li><strong>{delivery.receipt.recipient}</strong> · {formatEvidenceDate(delivery.event.occurredAt)}<br>
               {pins ? (pins.has(pinId) ? 'Included in this verified copy' : 'Not included in this verified copy') : 'Unknown · no verified copy'}</li>
           {/each}

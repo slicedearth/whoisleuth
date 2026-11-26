@@ -11,6 +11,7 @@ import {
   groupCaseHandoffComparison,
   verifyCaseSentPacket,
   verifiedDeliveryPinInventory,
+  caseDeliveryCopyKey,
 } from '../packages/cases/case-delivery-comparison.mts';
 import type { CaseResponsePacket } from '../packages/cases/case-response-packet-types.mts';
 
@@ -33,7 +34,8 @@ describe('sent packet comparison', () => {
     assert.equal((await verifyCaseSentPacket(sentCopy, delivered.receipt)).state, 'matched');
     const deliveries = caseRecordedDeliveries(fixture.record);
     const inventory = await verifiedDeliveryPinInventory(sentCopy, deliveries);
-    assert.equal(inventory?.digest, delivered.receipt.packetDigestSha256);
+    assert.equal(inventory?.key, caseDeliveryCopyKey(delivered.receipt));
+    assert.notEqual(inventory?.key, caseDeliveryCopyKey({ ...delivered.receipt, target: 'other.example.test' }));
     assert.deepEqual([...(inventory?.pinIds ?? [])], [original.id]);
     const altered = { ...sentCopy, record: { ...sentCopy.record, selectedEvidence: [] } };
     assert.equal(await verifiedDeliveryPinInventory(altered, deliveries), null, 'a claimed digest is not proof');

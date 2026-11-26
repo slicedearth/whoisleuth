@@ -64,9 +64,9 @@ test('offline saved certificate review distinguishes edition membership from an 
     availability: { domain: TARGET, observationHostname: host, state: 'registered', tls: { status: 'success', observedAt, sniHost, certificate } },
     rdap: { parsed: {} }, whois: {}, diagnostics: { rdap: { status: 'success' }, whois: { status: 'skipped' } },
   }, observedAt, 'deep'));
-  const run = async (saved: string, flags: string[]) => {
+  const run = async (saved: string, flags: string[], clock = NOW) => {
     let stdout = '', stderr = '';
-    const code = await runCli(['view', 'lookup.json', '--json', ...flags], { readDiffInput: () => saved, now: () => NOW.toISOString(),
+    const code = await runCli(['view', 'lookup.json', '--json', ...flags], { readDiffInput: () => saved, now: () => clock.toISOString(),
       runUnifiedLookup: () => assert.fail('Offline review must not collect'), sourcePublisherFetch: () => assert.fail('Offline review must not refresh'),
       stdout: { write: text => { stdout += text; } }, stderr: { write: text => { stderr += text; } } });
     return { code, stdout, stderr };
@@ -81,10 +81,13 @@ test('offline saved certificate review distinguishes edition membership from an 
   assert.equal(reviewed.previous.membership, 'not_listed');
   assert.equal(JSON.parse((await run(saved, flags)).stdout).change, 'not_comparable');
   assert.equal(JSON.parse((await run(saved, ['--source-cache', cache, '--previous', cache])).stdout).change, 'not_comparable');
+  const expired = JSON.parse((await run(saved, [...flags, '--previous', cache], new Date('2027-02-01T00:00:00Z'))).stdout);
+  assert.equal(expired.current.health, 'expired'); assert.equal(expired.change, 'not_comparable');
   for (const other of [lookup({ fingerprintSha256: SECOND.padEnd(64, 'b') }), lookup(CERTIFICATE.certificate, TARGET)]) {
     const report = JSON.parse((await run(other, [...flags, '--previous', cache])).stdout);
     assert.equal(report.current.membership, 'inconclusive'); assert.equal(report.change, 'not_comparable');
   }
+  assert.equal(JSON.parse((await run(lookup(CERTIFICATE.certificate, TARGET), flags)).stdout).observedAt, null);
   assert.notEqual((await run(saved, ['--source-edition', selected, '--source-digest', old.digest])).code, 0);
   assert.equal(await readFile(selected, 'utf8'), current.text);
 });
