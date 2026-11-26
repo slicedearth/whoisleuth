@@ -27,6 +27,7 @@ const DATA_LABELS = {
   mta_sts_policy_request: 'MTA-STS policy path on the derived policy hostname',
   encrypted_compact_watchlist: 'Encrypted compact watchlist',
   fixed_diagnostic_probe: 'Fixed diagnostic probe',
+  fixed_public_source_check: 'Fixed public source check; no investigation target or evidence',
   operation_control_metadata: 'Operation-control metadata',
   admitted_resource_request: 'Explicitly admitted resource request',
   monitor_alert_summary: 'Generated watchlist ID, run status, change count and check time; no names, domains or evidence',
@@ -44,6 +45,7 @@ const RECIPIENT_LABELS = {
   web_archive_service: 'Internet Archive Wayback Machine',
   selected_mail_endpoint: 'Explicitly selected mail endpoint',
   configured_worker_store: 'Configured worker store',
+  fixed_public_source_publisher: 'Fixed publisher of the selected public source edition',
   configured_control_provider: 'Configured control provider',
   configured_alert_destination: 'Operator-configured alert destination',
 } satisfies Record<CapabilityDefinition['recipients'][number], string>;

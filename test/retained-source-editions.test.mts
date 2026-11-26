@@ -14,6 +14,7 @@ import { IANA_REGISTRAR_SOURCE_URL, ICANN_COMPLIANCE_SOURCE_URL } from '../lib/r
 import { buildRegistrarStandingSnapshot } from '../lib/registrar-standing-source.mts';
 import { buildCommonInfrastructureSnapshot, DEFAULT_UPSTREAM_COMMIT } from '../lib/common-infrastructure-source.mts';
 import { OFFICIAL_CLOUD_RANGE_URLS } from '../packages/contracts/common-infrastructure.mts';
+import { HOSTED_INFRASTRUCTURE_EDITION_PATH, SOURCE_EDITION_DIGEST_HEADER } from '../packages/contracts/retained-source-edition.mts';
 import { digestSourceEdition } from '../packages/evidence/retained-source-edition.mts';
 import { CLOUDFLARE_RANGE_URLS } from '../packages/relationships/common-infrastructure-health.mts';
 import { infrastructureSource } from './fixtures/common-infrastructure-sources.mts';
@@ -21,8 +22,10 @@ import { buildSslblSnapshotData, parseSslblCertificateCsv, SSLBL_SOURCE_URL } fr
 import { parseKevSource } from '../lib/cisa-kev-source.mts';
 import { inspectSslblCertificate } from '../lib/sslbl-intelligence.mts';
 import { runRetainedSourceRefresh } from '../netlify/functions/retained-source-refresh.mts';
+import { config as infrastructureConfig, createInfrastructureEditionHandler } from '../netlify/functions/infrastructure-edition.mts';
 import { prepareSourceEdition } from '../tools/source-edition-prepare.mts';
 import { runCli } from '../cli/runner.mts';
+import { readSourceCache, writeSourceCache } from '../cli/source-cache.mts';
 import { analyzeBrowserLibraries } from '../lib/browser-library-profile.mts';
 import { createLookupHandler } from '../netlify/functions/lookup.mts';
 import { createLookupHttpResponse } from '../lib/lookup-response-contract.mts';
@@ -305,26 +308,29 @@ test('stages registrar changes separately from serving and manual candidates, an
   assert.equal((await read()).registrar?.iana.encodedStatuses, '2:A,3:T');
 });
 
-test('prepares a complete infrastructure edition without relabelling publication dates and holds a changed pinned edge list', async () => {
-  const visited: string[] = [];
+function infrastructurePublisher(visited: string[], options: { cloudRelease: number; edge: string }) {
   const ranges = ['192.0.2.0/24', '2001:db8::/32'];
-  let edge = ranges[0]!;
-  let cloudRelease = 20261114;
-  const fetcher = publisherFixture(new Map([
-    [OFFICIAL_CLOUD_RANGE_URLS['amazon-aws'], () => new Response(infrastructureSource('amazon-aws', cloudRelease, ranges))],
-    [OFFICIAL_CLOUD_RANGE_URLS['google-gcp'], () => new Response(infrastructureSource('google-gcp', cloudRelease, ranges))],
+  return publisherFixture(new Map([
+    [OFFICIAL_CLOUD_RANGE_URLS['amazon-aws'], () => new Response(infrastructureSource('amazon-aws', options.cloudRelease, ranges))],
+    [OFFICIAL_CLOUD_RANGE_URLS['google-gcp'], () => new Response(infrastructureSource('google-gcp', options.cloudRelease, ranges))],
     [`https://raw.githubusercontent.com/MISP/misp-warninglists/${DEFAULT_UPSTREAM_COMMIT}/lists/cloudflare/list.json`,
       () => new Response(infrastructureSource('cloudflare', 20261010, ranges))],
-    [CLOUDFLARE_RANGE_URLS[0]!, () => new Response(`${edge}\n`)],
+    [CLOUDFLARE_RANGE_URLS[0]!, () => new Response(`${options.edge}\n`)],
     [CLOUDFLARE_RANGE_URLS[1]!, () => new Response(`${ranges[1]}\n`)],
   ]), visited);
+}
+
+test('prepares a complete infrastructure edition without relabelling publication dates and holds a changed pinned edge list', async () => {
+  const visited: string[] = [];
+  const publisher = { edge: '192.0.2.0/24', cloudRelease: 20261114 };
+  const fetcher = infrastructurePublisher(visited, publisher);
   const observe = (prior: EditionFile | null, now = NOW) => observeReviewCandidate('infrastructure', prior, {
     now, signal: new AbortController().signal, fetcher,
   });
   const options = { now: () => NOW, fetchImpl: async (url: string, init: RequestInit) => (await fetcher(url, init, { maxRedirects: 0 })).response };
   const bootstrap = await prepareRetainedSourceData('infrastructure', await buildCommonInfrastructureSnapshot(DEFAULT_UPSTREAM_COMMIT, options), NOW);
   visited.length = 0;
-  cloudRelease = 20261115;
+  publisher.cloudRelease = 20261115;
   const next = await observe(bootstrap);
   assert.ok(typeof next === 'object' && 'digest' in next);
   assert.equal(new Set(visited).size, 5);
@@ -335,8 +341,57 @@ test('prepares a complete infrastructure edition without relabelling publication
     assert.equal(admitted.data.sources.find(source => source.id === 'cloudflare')?.sourceDate, '2026-10-10');
     assert.equal(admitted.data.sources.find(source => source.id === 'amazon-aws')?.sourceDate, '2026-11-15');
   }
-  edge = '198.51.100.0/24';
+  publisher.edge = '198.51.100.0/24';
   assert.deepEqual(await observe(bootstrap), { reason: 'publisher_revision' });
+});
+
+test('only a current activated infrastructure edition can be read by an authenticated production request', async (t) => {
+  t.mock.method(Date, 'now', () => NOW.getTime());
+  const previous = { SITE_PASSWORD: process.env.SITE_PASSWORD, SESSION_SECRET: process.env.SESSION_SECRET };
+  process.env.SITE_PASSWORD = 'test-only-secret';
+  process.env.SESSION_SECRET = 'test-only-session-signing-secret';
+  t.after(() => { for (const [key, value] of Object.entries(previous)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  } });
+  const fetcher = infrastructurePublisher([], { cloudRelease: 20261115, edge: '192.0.2.0/24' });
+  const snapshot = await buildCommonInfrastructureSnapshot(DEFAULT_UPSTREAM_COMMIT, {
+    now: () => NOW, fetchImpl: async (url, init) => (await fetcher(url, init, { maxRedirects: 0 })).response,
+  });
+  const file = await prepareRetainedSourceData('infrastructure', snapshot, NOW);
+  const retained = blobs();
+  retained.seed('staged/infrastructure', file.text);
+  const cookie = buildSessionCookie(createSessionToken()).split(';')[0]!;
+  const url = `https://example.test${HOSTED_INFRASTRUCTURE_EDITION_PATH}`;
+  assert.equal(new URL(url).pathname, infrastructureConfig.path);
+  const request = (headers = {}, suffix = '', method = 'GET') => new Request(url + suffix, {
+    method, headers: { host: 'example.test', 'x-nf-client-connection-ip': '198.51.100.20', cookie, 'sec-fetch-site': 'same-origin', ...headers },
+  });
+  let time = NOW;
+  const handler = createInfrastructureEditionHandler({ now: () => time, enabled: '1', openStore: () => retained.store });
+  assert.equal((await handler(request({ cookie: '' }), PROD)).status, 401);
+  assert.equal((await handler(request({ 'sec-fetch-site': 'cross-site' }), PROD)).status, 403);
+  assert.equal((await handler(request({}, '', 'POST'), PROD)).status, 405);
+  assert.equal((await handler(request({}, '?target=example.test'), PROD)).status, 400);
+  assert.equal((await handler(request(), PREVIEW)).status, 404);
+  assert.deepEqual(retained.reads, []);
+  assert.equal((await handler(request(), PROD)).status, 404, 'A staged candidate is not an activated edition.');
+  retained.seed('state/infrastructure', active(file));
+  const response = await handler(request(), PROD);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.equal(response.headers.get(SOURCE_EDITION_DIGEST_HEADER), file.digest);
+  assert.equal(await response.text(), file.text);
+  time = new Date('2027-01-01T00:00:00.000Z');
+  assert.equal((await handler(request(), PROD)).status, 409);
+  retained.seed('state/infrastructure', active({ ...file, text: file.text + ' ' }));
+  assert.equal((await handler(request(), PROD)).status, 503);
+  assert.deepEqual(new Set(retained.reads), new Set(['state/infrastructure']));
+  for (let run = 0; run < 6; run += 1) await handler(request(), PROD);
+  const restricted = await handler(request(), PROD);
+  assert.equal(restricted.status, 429);
+  assert.ok(Number(restricted.headers.get('retry-after')) > 0);
+  assert.equal(retained.reads.length, 10);
 });
 
 test('edition preparation and CLI admission preserve an exact local digest and reject invalid data before collection', async () => {
@@ -384,6 +439,95 @@ test('known-exploited updates use existing advisory matching and preserve editio
   const profile = await analyzeBrowserLibraries({ html, knownExploitedEdition: newData, observedAt: NOW.toISOString() });
   assert.equal(profile.knownExploitedCatalog.version, '2026.11.15');
   assert.ok(profile.findings.some(item => item.knownExploitedIdentifiers.includes('CVE-2019-11358')));
+});
+
+test('CLI source sync updates the explicitly selected cache, preserves verified bytes on failures, and Lookup reads it without refreshing', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'source-sync-test-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'certificate-cache.json');
+  const first = await edition(ssl(14, FIRST));
+  await writeFile(path, writeSourceCache({ source: 'sslbl', current: first, lastAttemptAt: '2026-11-14T09:00:00.000Z' }));
+  const visited: string[] = [];
+  let now = NOW;
+  let feed = ssl(15, FIRST, SECOND);
+  let status = 200;
+  let errors = '';
+  let stdout = '';
+  let inspected = 0;
+  const deps = {
+    now: () => now.toISOString(), sourcePublisherFetch: publisherFixture(new Map([
+      [SSLBL_SOURCE_URL, () => new Response(feed, { status })],
+    ]), visited),
+    stdout: { write: (value: string) => { stdout += value; } }, stderr: { write: (value: string) => { errors += value; } },
+    async runUnifiedLookup(_target: unknown, options?: Parameters<typeof runUnifiedLookup>[1]) {
+      assert.equal(inspectSslblCertificate(CERTIFICATE, { snapshot: options?.sourceEditions?.sslbl, now }).verdict, 'listed');
+      inspected++;
+      return { rdap: { parsed: {} }, whois: {}, availability: { applicable: true, state: 'registered' },
+        diagnostics: { rdap: { status: 'success' }, whois: { status: 'skipped' } } };
+    },
+  };
+  const sync = ['sources', 'sync', 'sslbl', path];
+  assert.equal(await runCli(sync, deps), 0, errors);
+  const accepted = (await readSourceCache(await readFile(path, 'utf8'), now)).cache.current;
+  assert.ok(accepted && accepted.digest !== first.digest);
+  assert.ok(stdout.includes(accepted.digest));
+  assert.equal(await runCli(sync, deps), 0);
+  assert.deepEqual(visited, [SSLBL_SOURCE_URL], 'The same cache serialises publisher attempts.');
+  now = new Date('2026-11-16T09:07:00.000Z');
+  feed = ssl(16, FIRST); // A later publisher edition with a removal must not replace accepted bytes.
+  assert.equal(await runCli(sync, deps), 4);
+  assert.match(errors, /publisher removals/u);
+  now = new Date('2026-11-16T09:14:00.000Z');
+  status = 503;
+  assert.equal(await runCli(sync, deps), 4);
+  assert.equal(await runCli(sync, deps), 0, 'Publisher errors still reserve the scheduled slot.');
+  assert.equal(visited.length, 3);
+  const current = await readFile(path, 'utf8');
+  assert.deepEqual((await readSourceCache(current, now)).cache.current, accepted);
+  stdout = '';
+  assert.equal(await runCli(['lookup', TARGET, '--deep', '--json', '--source-cache', path], deps), 0, errors);
+  assert.doesNotThrow(() => JSON.parse(stdout));
+  assert.equal(inspected, 1);
+  assert.equal(await runCli(['lookup', 'AS64496', '--deep', '--source-cache', path], deps), 2);
+  assert.equal(await runCli(['lookup', TARGET, '--plan', '--deep', '--source-cache', path], deps), 2);
+  assert.equal(await runCli(['sources', 'sync', 'kev', path], deps), 2);
+  assert.equal(await readFile(path, 'utf8'), current);
+  const damaged = current.replace(accepted.digest, first.digest);
+  assert.notEqual(damaged, current);
+  await writeFile(path, damaged);
+  assert.equal(await runCli(sync, deps), 2);
+  assert.equal(await runCli(['lookup', TARGET, '--deep', '--source-cache', path], deps), 2);
+  assert.equal(await readFile(path, 'utf8'), damaged);
+  assert.equal(inspected, 1);
+  assert.equal(visited.length, 3);
+});
+
+test('CLI stages a range candidate consumable by the existing exact-digest reader without activating it', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'source-stage-test-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'ranges.json');
+  const visited: string[] = [];
+  const publisher = { cloudRelease: 20261114, edge: '192.0.2.0/24' };
+  const fetcher = infrastructurePublisher(visited, publisher);
+  const original = await buildCommonInfrastructureSnapshot(DEFAULT_UPSTREAM_COMMIT, {
+    now: () => NOW, fetchImpl: async (url, init) => (await fetcher(url, init, { maxRedirects: 0 })).response,
+  });
+  await writeFile(path, (await prepareRetainedSourceData('infrastructure', original, NOW)).text);
+  publisher.cloudRelease = 20261115;
+  visited.length = 0;
+  let output = '';
+  let errors = '';
+  const deps = { now: () => NOW.toISOString(), sourcePublisherFetch: fetcher,
+    stdout: { write: (value: string) => { output += value; } }, stderr: { write: (value: string) => { errors += value; } } };
+  assert.equal(await runCli(['sources', 'sync', 'infrastructure', path], deps), 0, errors);
+  assert.equal(visited.length, 5);
+  const text = await readFile(path, 'utf8');
+  const digest = await digestSourceEdition(text);
+  assert.ok(output.includes(digest));
+  const admitted = await admitRetainedSourceData({ text, digest }, 'infrastructure', NOW);
+  assert.equal(admitted.current, true);
+  assert.equal(await runCli(['lookup', TARGET, '--deep', '--source-cache', path], deps), 2);
+  assert.equal(visited.length, 5);
 });
 
 test('the authenticated hosted handler uses editions only on opted-in production Deep domain lookups', async (t) => {

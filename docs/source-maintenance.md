@@ -134,12 +134,20 @@ publisher removals and their count, a revision or parse check that did not pass,
 or an unverifiable stored edition. These are operator review signals, not
 automatic promotion or rollback. Raw publisher data and error details are not logged.
 
+The installed CLI also supports explicit, target-free scheduled checks via
+[`whoisleuth sources sync`](cli.md#first-commands). It requires no site login,
+worker configuration or CLI release for each subsequent data refresh.
+
 Use one local certificate, KEV or registrar file with
 `whoisleuth lookup example.test --deep --source-edition FILE --source-digest sha256:…`.
 It verifies locally before collection and adds no requests. In the browser,
 **Use a reviewed infrastructure edition** applies a verified local file to
-the current campaign cohort review only. It does not alter saved Cases,
-exported cluster reviews or the bundled range catalogue.
+the current campaign cohort review only. On a Netlify-hosted console,
+**Load hosted edition** reads the active infrastructure edition from the same
+site. It never reads a staged candidate or triggers a publisher check. If the
+site is not opted in, or the edition is absent, stale or invalid, the review
+keeps its current selection. Neither choice alters saved Cases, exported
+cluster reviews or the bundled range catalogue.
 
 ## Refresh bundled fallback data or reviewed logic
 

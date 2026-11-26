@@ -281,6 +281,7 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--brand-id': text('Select an exact profile ID when --brand-profile contains multiple profiles.'),
   '--source-edition': file('Apply one reviewed local certificate, known-exploited or registrar edition to a Deep domain Lookup.'),
   '--source-digest': text('Verify the edition against its separately obtained sha256: digest.'),
+  '--source-cache': file('Read a selected SSLBL or KEV cache locally for a Deep domain Lookup, without a refresh request.'),
   '--fail-on': optionDefinition('policy_list', 'Return a failure-policy exit status for the selected comma-separated outcomes.', {
     values: (command) => CLI_FAIL_POLICIES_BY_COMMAND[command as CliFailPolicyCommand] ?? [],
   }),

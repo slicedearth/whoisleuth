@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { requireJsonRecord as record, boundedUnpaddedText as boundedString } from './maintainer-tool-helpers.mts';
 import type { RunInstalledCli } from './installed-cli-check.mts';
 import { CLI_COMMANDS } from '../cli/command-reference.mts';
@@ -102,6 +102,11 @@ export async function checkInstalledCliDiscovery(temporaryRoot: string, packageV
   if (!discoveryScanHelp.includes('whoisleuth discover-scan') || !discoveryScanHelp.includes('This command performs network collection.')) {
     throw new TypeError('Installed discover-scan help did not preserve its explicit network boundary.');
   }
+  const invalidSourceCache = path.join(temporaryRoot, 'source-cache.json');
+  await writeFile(invalidSourceCache, '{}\n', { mode: 0o600 });
+  await run(['sources', 'sync', 'sslbl', invalidSourceCache], 'source sync invalid cache rejected', 2, /existing file.*not a valid source cache/u);
+  await run(['lookup', 'example.test', '--deep', '--source-cache', invalidSourceCache], 'Lookup invalid source cache rejected', 2, /No collection was started/u);
+  if (await readFile(invalidSourceCache, 'utf8') !== '{}\n') throw new TypeError('Installed source sync overwrote a file it did not own.');
   const mailHeaderFixture = path.join(temporaryRoot, 'message.eml');
   await writeFile(mailHeaderFixture, [
     'Authentication-Results: mx.example.test; spf=pass; dkim=pass; dmarc=pass',

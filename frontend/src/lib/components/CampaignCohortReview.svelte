@@ -106,7 +106,7 @@
     </div>
     {#if review.selectedScope}<span class="state-chip">{review.state}</span>{/if}
   </header>
-  <p class="qualification">Choose a Brand Profile explicitly linked by these Cases to review their retained cross-case rationale. Campaign membership stays unchanged; no new request is made.</p>
+  <p class="qualification">Choose a Brand Profile explicitly linked by these Cases to review their retained cross-case rationale. This does not change campaign membership or collect new evidence.</p>
   {#key campaign.id}
     <InfrastructureEditionPicker edition={infrastructureEdition} onchange={(edition) => { infrastructureEdition = edition; }} />
     <SelectedServiceContext targets={campaign.domains} />

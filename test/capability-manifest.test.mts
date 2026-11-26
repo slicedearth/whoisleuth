@@ -103,6 +103,7 @@ const EXPECTED_CAPABILITY_IDS = [
   'offline_review',
   'portable_evidence',
   'runtime_diagnostics',
+  'retained_source_sync',
   'workflow_execution',
   'scheduled_monitoring',
   'distributed_budgets',

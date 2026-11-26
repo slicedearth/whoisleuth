@@ -584,9 +584,15 @@ of lookups. Its site store contains bounded public projections, digests and
 controls. Registrar and infrastructure candidates require operator review. Authenticated
 production Deep domain Lookup reads fixed edition keys, not target-derived
 keys. Neither the store nor those publishers receive targets, certificates,
-Cases, sessions or workspaces from this feature. Explicitly selected CLI
-Lookup editions and campaign range files are read locally, never uploaded;
-the browser selection is not saved.
+Cases, sessions or workspaces from this feature. The campaign's optional
+hosted-edition action sends a signed-in request to the same site without a
+campaign ID or target; the server reads one fixed active range edition.
+Explicitly selected CLI Lookup editions and campaign range files are read
+locally, never uploaded. The browser selection is not saved.
+The explicit CLI `sources sync` command checks only fixed public publishers.
+It stores the selected public candidate or cache and its check metadata in one
+operator-selected file. It does not send that file, any investigation data or
+credentials. Normal Lookup does not refresh the file or install a schedule.
 
 Optional scheduled monitoring is disabled by default. When configured, the
 worker retains only the bounded application-encrypted compact watchlist

@@ -33,8 +33,8 @@ export const PUBLIC_COVERAGE_SUMMARY = {
     }
   ],
   "summary": {
-    "capabilityFamilies": 36,
-    "cliOperations": 61,
+    "capabilityFamilies": 37,
+    "cliOperations": 62,
     "registrySnapshot": {
       "schema": "whoisleuth\u002eregistry-standards-coverage",
       "version": 1,

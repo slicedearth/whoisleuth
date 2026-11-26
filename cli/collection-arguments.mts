@@ -30,6 +30,7 @@ type LookupArguments = {
   brandProfileSource?: string;
   brandProfileId?: string;
   sourceEdition?: Readonly<{ path: string; digest: string }>;
+  sourceCache?: string;
 } & TerminalOptions;
 
 type BulkArguments = {
@@ -119,6 +120,7 @@ function parseLookupArguments(parsed: ParsedCommandArguments<LookupArguments['ac
     ...(parsed.optionValue('--source-edition') ? {
       sourceEdition: { path: parsed.optionValue('--source-edition')!, digest: parsed.optionValue('--source-digest')! },
     } : {}),
+    ...(parsed.optionValue('--source-cache') ? { sourceCache: parsed.optionValue('--source-cache')! } : {}),
   };
 }
 

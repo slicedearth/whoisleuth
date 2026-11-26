@@ -96,6 +96,32 @@ Pass `--source-edition FILE --source-digest sha256:…` with the independently
 recorded digest. An invalid or stale edition stops before collection. This
 does not add requests or automatically download a newer catalogue.
 
+To maintain a local source cache independently of Lookups, run or schedule:
+
+```bash
+whoisleuth sources sync sslbl certificate-cache.json
+whoisleuth sources sync kev known-exploited-cache.json
+whoisleuth lookup example.test --deep --source-cache certificate-cache.json
+```
+
+Use an absolute file path in an OS scheduler. A daily schedule is sufficient;
+do not run multiple certificate downloads within five minutes. Sync checks
+only the named publisher set, sends no investigation data and keeps the last
+accepted edition on a failed or held check (exit 4). It records an attempt in
+the selected SSLBL or KEV cache even when no edition changes. A recent attempt
+or unchanged source exits 0; an invalid existing file exits 2 without checking
+the publisher. Lookup reads one selected cache locally; it does not refresh it.
+An empty cache uses bundled data with a notice. A stale or unverifiable edition
+stops before collection.
+
+`whoisleuth sources sync registrar registrar-edition.json` and
+`whoisleuth sources sync infrastructure range-edition.json` prepare candidates
+and print their SHA-256 digest. They may leave the file untouched if there is no
+change to review. Review the exact file and keep its digest separately. Apply
+it using `--source-edition FILE --source-digest sha256:…` for registrar data or the campaign
+cohort review's local range picker for infrastructure. A digest is an integrity
+check, not a publisher signature.
+
 To continue a CLI Lookup in the browser, save the private original and create
 its separate replay file:
 

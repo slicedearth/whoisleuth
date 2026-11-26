@@ -151,6 +151,7 @@ const CAPABILITY_PRIVACY_DETAILS = Object.freeze({
   offline_review: capabilityPrivacyDetail('Review or derive from deliberately selected bounded local evidence without a request.', ['bounded_offline_review']),
   portable_evidence: capabilityPrivacyDetail('Build, verify or review bounded portable ZIP, optionally encrypted package or folder evidence under operator control; package passphrases and folder handles are not retained for background access.', ['bounded_portable_evidence', 'integrity_or_compatibility_state']),
   runtime_diagnostics: capabilityPrivacyDetail('Report local runtime readiness and only the explicitly selected fixed network diagnostics.', ['bounded_runtime_diagnostics']),
+  retained_source_sync: capabilityPrivacyDetail('Acquire a bounded public catalogue edition independently of any investigation.', ['public_source_edition', 'source_health']),
   workflow_execution: capabilityPrivacyDetail('Plan or run only installed fixed workflow steps with separate network approval.', ['bounded_workflow_state', 'explicit_step_outcomes']),
   scheduled_monitoring: capabilityPrivacyDetail('Run an operator-configured bounded monitoring cycle over encrypted compact state.', ['compact_monitoring_evidence', 'delivery_state', 'bounded_recovery_counts']),
   distributed_budgets: capabilityPrivacyDetail('Enforce configured distributed admission and usage controls using control metadata only.', ['bounded_control_state']),

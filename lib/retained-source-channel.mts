@@ -1,7 +1,7 @@
 // Target-free controls for preparing and activating bounded source editions.
 import { parseBoundedJsonObject } from '../packages/analysis/bounded-json.mts';
 import {
-  AUTOMATIC_SOURCE_IDS, REVIEW_SOURCE_IDS, MAX_RETAINED_SOURCE_EDITION_BYTES,
+  isAutomaticSourceId, REVIEW_SOURCE_IDS, MAX_RETAINED_SOURCE_EDITION_BYTES, MIN_SOURCE_CHECK_INTERVAL_MS,
   type AutomaticSourceId, type HostedSourceId, type ReviewSourceId,
 } from '../packages/contracts/retained-source-edition.mts';
 import { digestSourceEdition, SOURCE_EDITION_DIGEST } from '../packages/evidence/retained-source-edition.mts';
@@ -41,10 +41,6 @@ function isDigest(value: unknown): value is string {
   return typeof value === 'string' && SOURCE_EDITION_DIGEST.test(value);
 }
 
-function isAutomaticSource(source: HostedSourceId): source is AutomaticSourceId {
-  return AUTOMATIC_SOURCE_IDS.some(id => source === id);
-}
-
 function isReviewSource(source: HostedSourceId): source is ReviewSourceId {
   return REVIEW_SOURCE_IDS.some(id => source === id);
 }
@@ -54,7 +50,7 @@ function parseEditionControl(text: string, source: HostedSourceId): Control {
   const value = parseBoundedJsonObject(text, { maximumBytes: SOURCE_CONTROL_BYTES, label: 'Source control' });
   const fields = Object.keys(value).length;
   if (value.version === 1) {
-    if (fields === 2 && (value.action === 'hold' || (value.action === 'automatic' && isAutomaticSource(source))
+    if (fields === 2 && (value.action === 'hold' || (value.action === 'automatic' && isAutomaticSourceId(source))
       || (value.action === 'stage' && isReviewSource(source)))) {
       return { version: 1, action: value.action };
     }
@@ -90,8 +86,6 @@ type RefreshResult = EditionFile | 'unchanged' | 'review_required' | 'unavailabl
 
 // Reserve a slot before fetching. Concurrent invocations and manual reruns
 // cannot exceed the certificate publisher's five-minute minimum interval.
-const MIN_AUTOMATIC_INTERVAL_MS = 5 * 60_000;
-
 async function claimAutomaticAttempt(store: VersionedTextStore, source: HostedSourceId, now: Date, signal: AbortSignal) {
   const key = `attempt/${source}`;
   const attempt = await store.read(key, { signal });
@@ -100,7 +94,7 @@ async function claimAutomaticAttempt(store: VersionedTextStore, source: HostedSo
     if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString() !== attempt.value) {
       throw new TypeError('Invalid source attempt timestamp.');
     }
-    if (now.getTime() - timestamp < MIN_AUTOMATIC_INTERVAL_MS) return false;
+    if (now.getTime() - timestamp < MIN_SOURCE_CHECK_INTERVAL_MS) return false;
   }
   return store.compareAndSet(key, attempt.version, now.toISOString(), { signal });
 }
@@ -176,7 +170,7 @@ export async function runSourceEditionCycle(options: Readonly<{
       status = 'rolled_back';
     } else {
       let candidate: RefreshResult;
-      if (control.action === 'automatic' && isAutomaticSource(source)) {
+      if (control.action === 'automatic' && isAutomaticSourceId(source)) {
         if (active && !verifiedActive) return { source, status: 'review_required', digest: from, review: { reason: 'stored_edition_unverified' } };
         if (!await claimAutomaticAttempt(store, source, now, signal)) return { source, status: 'not_due', digest: from };
         candidate = await options.observe(source, state.current ?? state.previous);

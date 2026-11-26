@@ -5,8 +5,8 @@
     "capabilityManifest": {
       "schema": "whoisleuth.capability-manifest",
       "version": 1,
-      "capabilityCount": 36,
-      "cliOperationCount": 61,
+      "capabilityCount": 37,
+      "cliOperationCount": 62,
       "cliVariantCount": 18
     },
     "cliCommandCatalogue": {
@@ -1815,6 +1815,84 @@
         "Explicitly selected HTTPS resolvers receive the hostname and A/AAAA questions. Four requests maximum; normal Lookup, Bulk and monitoring do not invoke this action.",
         "Resolver agreement is not authoritative truth or local DNSSEC validation. Provider retention policies apply.",
         "Off unless the deployment operator explicitly enables it; the emergency switch still disables it."
+      ]
+    },
+    {
+      "id": "retained_source_sync",
+      "title": "Bounded public source editions",
+      "requestPurpose": "Acquire a bounded public catalogue edition independently of any investigation.",
+      "job": "platform",
+      "executionPlanes": [
+        "local_cli_network",
+        "hosted_bounded_passive",
+        "optional_worker"
+      ],
+      "trigger": "variant_specific",
+      "networkMode": "conditional_bounded_passive",
+      "authorisation": "explicit_action",
+      "dataSent": [
+        "fixed_public_source_check"
+      ],
+      "dataDeliberatelyNotSent": [
+        "browser_local_records",
+        "unselected_local_files",
+        "cookies_and_session_data",
+        "unrelated_evidence_values",
+        "complete_query_bearing_urls",
+        "credentials"
+      ],
+      "recipientClasses": [
+        "fixed_public_source_publisher",
+        "configured_worker_store"
+      ],
+      "returnedDataCategories": [
+        "public_source_edition",
+        "source_health"
+      ],
+      "processingClasses": [
+        "transient_processing",
+        "deliberate_local_file_export",
+        "hosted_bounded_processing",
+        "configured_worker_storage",
+        "third_party_disclosure"
+      ],
+      "requestBudget": "collector_specific",
+      "responseBudget": "bounded_portable_document",
+      "concurrency": "command_bounded",
+      "retention": {
+        "mode": "local_output_deliberate",
+        "storageClass": "operator_controlled_local_output",
+        "durationControl": "no_automatic_retention_beyond_process_unless_operator_saves_output"
+      },
+      "exports": {
+        "mode": "local_output",
+        "classes": [
+          "operator_selected_local_output"
+        ]
+      },
+      "credentialModel": "variant_specific",
+      "credentialUse": "Credential use is stated by the selected conditional variant.",
+      "cancellation": "cooperative",
+      "partialResults": "fail_closed",
+      "outcomes": [
+        "complete",
+        "blocked",
+        "unavailable",
+        "stale"
+      ],
+      "normalisedOutcomes": {
+        "unavailable": "explicit_outcome",
+        "blocked": "explicit_outcome",
+        "partial": "not_declared_for_boundary",
+        "unsupported": "not_declared_for_boundary"
+      },
+      "documentStates": [],
+      "scoringEffect": "none",
+      "nonInferences": [
+        "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
+        "Refreshes use fixed publishers and do not receive investigation targets, evidence or workspace data.",
+        "An explicitly configured hosted worker retains public candidates, controls and active editions separately. The campaign reader is authenticated and reads one fixed active slot without fetching from publishers.",
+        "The CLI writes only the selected local cache or review file and does not install a schedule. Explicit Lookup cache selection does not contact the publisher."
       ]
     },
     {
@@ -7882,6 +7960,81 @@
         "Accepts supported Lookup, Bulk or Bulk-item documents, or an unmixed set of source-reliability reports. Retains source states and timings but excludes targets, queries, endpoints and raw evidence.",
         "The command reads only selected bounded local input and makes no network request.",
         "Output remains under the operator's local retention and deletion control."
+      ],
+      "variants": []
+    },
+    {
+      "id": "command.cli.sources",
+      "command": "sources",
+      "capabilityFamilyId": "retained_source_sync",
+      "title": "Synchronise a public source edition",
+      "requestPurpose": "One source per run; up to five bounded fixed publisher requests, with no retries or target input.",
+      "collectionMode": "network",
+      "executionPlanes": [
+        "local_cli_network"
+      ],
+      "trigger": "explicit_cli_command",
+      "networkMode": "bounded_passive",
+      "authorisation": "explicit_action",
+      "dataSent": [
+        "fixed_public_source_check"
+      ],
+      "dataDeliberatelyNotSent": [
+        "browser_local_records",
+        "unselected_local_files",
+        "cookies_and_session_data",
+        "unrelated_evidence_values",
+        "complete_query_bearing_urls",
+        "credentials"
+      ],
+      "recipientClasses": [
+        "fixed_public_source_publisher"
+      ],
+      "returnedDataCategories": [
+        "bounded_portable_document",
+        "integrity_or_compatibility_state"
+      ],
+      "processingClasses": [
+        "transient_processing",
+        "deliberate_local_file_export",
+        "third_party_disclosure"
+      ],
+      "requestBudget": "collector_specific",
+      "responseBudget": "bounded_portable_document",
+      "concurrency": "command_bounded",
+      "retention": {
+        "mode": "local_output_deliberate",
+        "storageClass": "operator_controlled_local_output",
+        "durationControl": "no_automatic_retention_beyond_process_unless_operator_saves_output"
+      },
+      "exports": {
+        "mode": "local_output",
+        "classes": [
+          "operator_selected_local_output"
+        ]
+      },
+      "credentialModel": "none",
+      "credentialUse": "No operation credential is required.",
+      "cancellation": "cooperative",
+      "partialResults": "fail_closed",
+      "outcomes": [
+        "complete",
+        "blocked",
+        "unavailable"
+      ],
+      "normalisedOutcomes": {
+        "unavailable": "explicit_outcome",
+        "blocked": "explicit_outcome",
+        "partial": "not_declared_for_boundary",
+        "unsupported": "not_declared_for_boundary"
+      },
+      "documentStates": [],
+      "scoringEffect": "none",
+      "nonInferences": [
+        "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
+        "Fetches only fixed publishers, not investigation targets. SSLBL and KEV update a selected local cache and enforce a five-minute interval per cache, including failed attempts. Registrar and infrastructure write review candidates, not active data. A failed check keeps the last verified edition and exits 4.",
+        "Each explicit invocation fetches only the selected public catalogue and reads or writes only its selected local file and transient lock.",
+        "No lookup target, local file content or credentials are sent. Review candidates are not applied automatically."
       ],
       "variants": []
     },

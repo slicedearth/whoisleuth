@@ -575,7 +575,7 @@ describe('canonical CLI command registry', () => {
       'doctor', 'lookup', 'bulk', 'discover-scan', 'monitor-tick', 'workflow-run',
     ]);
     assert.deepEqual(Object.entries(effects).filter(([, effect]) => effect === 'always_network').map(([command]) => command), [
-      'ct-search', 'posture', 'resolver-compare', 'peeringdb-context', 'archive-history', 'http', 'tls', 'dnssec-validate', 'mail-transport', 'monitor-once',
+      'sources', 'ct-search', 'posture', 'resolver-compare', 'peeringdb-context', 'archive-history', 'http', 'tls', 'dnssec-validate', 'mail-transport', 'monitor-once',
     ]);
 
     const catalogue = buildCliCommandCatalogue({

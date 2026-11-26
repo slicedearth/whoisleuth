@@ -361,7 +361,7 @@ import {
 } from './service-dependency-signature-audit.mts';
 import { CISA_KEV_STATUS_SCHEMA, CISA_KEV_STATUS_VERSION } from './cisa-kev-catalog-status.mts';
 import { CLI_PACKAGE_REPORT_SCHEMA, CLI_PACKAGE_REPORT_VERSION } from './cli-package.mts';
-import { COMMON_INFRASTRUCTURE_SCHEMA, COMMON_INFRASTRUCTURE_VERSION, MAX_SNAPSHOT_BYTES } from './common-infrastructure-snapshot.mts';
+import { COMMON_INFRASTRUCTURE_SCHEMA, COMMON_INFRASTRUCTURE_VERSION, MAX_SNAPSHOT_BYTES } from '../packages/contracts/common-infrastructure.mts';
 import {
   FIRST_USE_STUDY_REPORT_SCHEMA,
   FIRST_USE_STUDY_SESSION_SCHEMA,
@@ -424,7 +424,7 @@ import { SCHEMA_LIFECYCLE_REGISTRY } from '../packages/contracts/schema-lifecycl
 import { LOCAL_WORKSPACE_COMPATIBILITY } from '../packages/contracts/local-application.mts';
 import { RDAP_NAMESERVER_SEARCH_COMPATIBILITY } from '../packages/contracts/rdap-nameserver-search.mts';
 import { SSLBL_SNAPSHOT_COMPATIBILITY } from '../packages/contracts/sslbl-snapshot.mts';
-import { RETAINED_SOURCE_EDITION_COMPATIBILITY } from '../packages/contracts/retained-source-edition.mts';
+import { CLI_SOURCE_CACHE_COMPATIBILITY, RETAINED_SOURCE_EDITION_COMPATIBILITY } from '../packages/contracts/retained-source-edition.mts';
 import {
   REGISTRAR_STANDING_AUDIT_COMPATIBILITY,
   REGISTRAR_STANDING_CATALOGUE_COMPATIBILITY,
@@ -551,7 +551,7 @@ const ENTRIES: SchemaCompatibilityEntry[] = [
   outputEntry({ id: 'maintainer.evidence-storage-measurement', schema: EVIDENCE_STORAGE_MEASUREMENT_SCHEMA, currentVersion: EVIDENCE_STORAGE_MEASUREMENT_VERSION, byteBudget: null, owner: 'tools/evidence-storage-measurement.mts', note: 'Deterministic target-free serialised storage, portable export and duplicate-payload measurement.' }),
   outputEntry({ id: 'maintainer.cisa-kev-status', schema: CISA_KEV_STATUS_SCHEMA, currentVersion: CISA_KEV_STATUS_VERSION, byteBudget: null, owner: 'tools/cisa-kev-catalog-status.mts', note: 'Target-free freshness and bounded catalogue status output for the checked-in CISA KEV projection.' }),
   entry({ id: 'maintainer.cli-package-check', kind: 'cli_document', schema: CLI_PACKAGE_REPORT_SCHEMA, currentVersion: CLI_PACKAGE_REPORT_VERSION, supportedVersions: [3], acceptsUnversionedLegacy: false, futureVersionBehavior: 'reject', migration: 'exact_current_only', writeSemantics: 'read_only', byteBudget: null, owner: 'tools/cli-package.mts', note: 'Exact-current release-candidate evidence consumed by the published-package check; older reports are not reinterpreted.' }),
-  entry({ id: 'derived.common-infrastructure', kind: 'derived', schema: COMMON_INFRASTRUCTURE_SCHEMA, currentVersion: COMMON_INFRASTRUCTURE_VERSION, supportedVersions: [1], acceptsUnversionedLegacy: false, futureVersionBehavior: 'reject', migration: 'exact_current_only', writeSemantics: 'normalized_rewrite', byteBudget: MAX_SNAPSHOT_BYTES, owner: 'tools/common-infrastructure-snapshot.mts', note: 'Checked-in exact-CIDR catalogue with an exact active-or-stale source partition; stale ranges never participate in matching.' }),
+  entry({ id: 'derived.common-infrastructure', kind: 'derived', schema: COMMON_INFRASTRUCTURE_SCHEMA, currentVersion: COMMON_INFRASTRUCTURE_VERSION, supportedVersions: [1], acceptsUnversionedLegacy: false, futureVersionBehavior: 'reject', migration: 'exact_current_only', writeSemantics: 'normalized_rewrite', byteBudget: MAX_SNAPSHOT_BYTES, owner: 'lib/common-infrastructure-source.mts', note: 'Exact-CIDR catalogue with an exact active-or-stale source partition; stale ranges never participate in matching.' }),
   entry({ id: 'maintainer.first-use-study-session', kind: 'cli_document', schema: FIRST_USE_STUDY_SESSION_SCHEMA, currentVersion: FIRST_USE_STUDY_VERSION, supportedVersions: [1], acceptsUnversionedLegacy: false, futureVersionBehavior: 'reject', migration: 'exact_current_only', writeSemantics: 'read_only', byteBudget: MAX_FIRST_USE_STUDY_INPUT_BYTES, owner: 'tools/first-use-analyst-study.mts', note: 'Bounded analyst-entered study session consumed only by the local target-free aggregation command.' }),
   outputEntry({ id: 'maintainer.first-use-study-report', schema: FIRST_USE_STUDY_REPORT_SCHEMA, currentVersion: FIRST_USE_STUDY_VERSION, byteBudget: null, owner: 'tools/first-use-analyst-study.mts', note: 'Target-free aggregate report that excludes raw analyst notes and target identifiers.' }),
   outputEntry({ id: 'maintainer.frontend-loading-report', schema: FRONTEND_LOADING_REPORT_SCHEMA, currentVersion: FRONTEND_LOADING_REPORT_VERSION, byteBudget: null, owner: 'tools/frontend-loading-report.mts', note: 'Post-build bounded static dependency and gzip-size report; it does not execute generated application code.' }),
@@ -568,6 +568,7 @@ const ENTRIES: SchemaCompatibilityEntry[] = [
   outputEntry({ id: 'maintainer.schema-compatibility-inventory', schema: SCHEMA_COMPATIBILITY_INVENTORY_SCHEMA, currentVersion: SCHEMA_COMPATIBILITY_INVENTORY_VERSION, byteBudget: null, owner: 'tools/schema-compatibility.mts', note: 'Bounded deterministic inventory of every reviewed serialised contract and its explicit compatibility decision.' }),
   entry(SSLBL_SNAPSHOT_COMPATIBILITY),
   entry(RETAINED_SOURCE_EDITION_COMPATIBILITY),
+  entry(CLI_SOURCE_CACHE_COMPATIBILITY),
   entry(REGISTRAR_STANDING_CATALOGUE_COMPATIBILITY),
   entry(REGISTRAR_STANDING_AUDIT_COMPATIBILITY),
   entry(REGISTRAR_STANDING_COMPATIBILITY),

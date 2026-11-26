@@ -1,6 +1,7 @@
 import { RISK_CALIBRATION_DATASET_SCHEMA, RISK_CALIBRATION_REPORT_SCHEMA } from '../packages/contracts/risk-calibration.mts';
 import { DOCTOR_SCHEMA, DOCTOR_SUMMARY_SCHEMA } from '../packages/contracts/cli-doctor.mts';
 import { REGISTRAR_ROUTE_SCHEMA } from './registrar-route.mts';
+import { CLI_SOURCE_CACHE_SCHEMA, RETAINED_SOURCE_EDITION_SCHEMA, RETAINED_SOURCE_IDS } from '../packages/contracts/retained-source-edition.mts';
 import { positional, NO_POSITIONALS, OPTIONAL_FILE_POSITIONAL, constraint, EMPTY_CONSTRAINTS, commandSeed, text } from './command-definition.mts';
 
 export const SUPPORT_COMMAND_DEFINITIONS = Object.freeze({
@@ -83,6 +84,31 @@ export const SUPPORT_COMMAND_DEFINITIONS = Object.freeze({
     planSupport: false,
     additionalOutputFormats: Object.freeze([]),
     bootstrapProfile: 'allowed',
+  }),
+  sources: commandSeed({
+    reference: {
+      description: 'Synchronise a selected public source to one local file.',
+      example: 'whoisleuth sources sync sslbl certificate-cache.json',
+      boundary: 'Fetches only fixed publishers, not investigation targets. SSLBL and KEV update a selected local cache and enforce a five-minute interval per cache, including failed attempts. Registrar and infrastructure write review candidates, not active data. A failed check keeps the last verified edition and exits 4.',
+    },
+    collection: { scope: 'One source per run; up to five bounded fixed publisher requests, with no retries or target input.' },
+    summary: 'Synchronise a public source edition',
+    options: ['--quiet'],
+    commonOptions: ['--help'],
+    positionals: Object.freeze([
+      positional('operation', 'enum', 1, 1, ['sync']),
+      positional('source', 'enum', 1, 1, RETAINED_SOURCE_IDS),
+      positional('file', 'file', 1, 1),
+    ]),
+    constraints: EMPTY_CONSTRAINTS,
+    handlerOwner: 'support',
+    networkEffect: 'always_network',
+    common: false,
+    schemaIdentifiers: Object.freeze([CLI_SOURCE_CACHE_SCHEMA, RETAINED_SOURCE_EDITION_SCHEMA]),
+    primaryArtefacts: Object.freeze(['Bounded local source cache or review candidate']),
+    planSupport: false,
+    additionalOutputFormats: Object.freeze([]),
+    bootstrapProfile: 'command_owned',
   }),
   "registry-support": commandSeed({
     reference: {

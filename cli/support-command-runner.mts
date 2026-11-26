@@ -48,8 +48,9 @@ import { MAX_SAVED_LOOKUP_INPUT_BYTES } from './saved-lookup.mts';
 import { SUPPORT_INLINE_COMMANDS } from './inline-command-families.mts';
 
 import { runDiscriminatedCommandHandler, type DiscriminatedCommandHandlerMap } from './discriminated-command-handlers.mts';
+import type { SourceSyncDependencies } from './source-sync-command.mts';
 
-export type SupportCommandDependencies = {
+export type SupportCommandDependencies = SourceSyncDependencies & {
   resolvePublicAddresses?: typeof resolvePublicAddresses;
   safeFetch?: typeof safeFetch;
   whoisQuery?: typeof whoisQuery;
@@ -319,6 +320,10 @@ const SUPPORT_COMMAND_HANDLERS = Object.freeze({
   'commands': runCommandCatalogueCommand,
   'manual': runManualCommand,
   'doctor': runDoctorCommand,
+  async sources(args, dependencies, context) {
+    const { runSourceSync } = await import('./source-sync-command.mts');
+    return runSourceSync(args, dependencies, context);
+  },
   'registry-support': runRegistrySupportCommand,
   'registry-doctor': runRegistryDoctorCommand,
   'registry-cohort': runRegistryCohortCommand,

@@ -13,11 +13,26 @@ import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts'
 import { LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../lib/evidence-export.mts';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { encodeRetainedSourceEdition } from '../packages/evidence/retained-source-edition.mts';
+import { HOSTED_INFRASTRUCTURE_EDITION_PATH, SOURCE_EDITION_DIGEST_HEADER } from '../packages/contracts/retained-source-edition.mts';
 
 const COHORT_PROFILE_ID = 'cohort_profile_exact';
 const COHORT_OTHER_PROFILE_ID = 'cohort_profile_other';
 const COHORT_NOW = '2026-08-09T00:00:00.000Z';
 const ACTIVE_PROFILE_KEY = 'whois-rdap-active-brand-profile-v1';
+
+function fixtureRangeEdition() {
+  const sources = [
+    { id: 'amazon-aws', category: 'cloud_platform', values: ['192.0.2.0/24'] },
+    { id: 'cloudflare', category: 'cdn_edge', values: [`${cohortAddress()}/32`] },
+    { id: 'google-gcp', category: 'cloud_platform', values: ['203.0.113.0/24'] },
+    { id: 'public-dns-core', category: 'public_resolver', values: ['2001:db8::/32'] },
+  ].map(source => ({ ...source, sourceDate: COHORT_NOW.slice(0, 10),
+    sourceDigestSha256: '1'.repeat(64), label: 'Fixture reviewed ranges' }));
+  return encodeRetainedSourceEdition('infrastructure', {
+    ...COMMON_INFRASTRUCTURE_SNAPSHOT, generatedAt: COHORT_NOW,
+    entryCount: sources.reduce((count, source) => count + source.values.length, 0), sources, excludedSources: [],
+  });
+}
 
 function cohortProfile(id: string, name: string) {
   return {
@@ -332,20 +347,7 @@ test.describe('browser-local campaigns', () => {
     await expect(region).toContainText('S'.repeat(400));
 
     await page.clock.setFixedTime(new Date(COHORT_NOW));
-    const commonAddress = cohortAddress();
-    const reviewedSources = [
-      { id: 'amazon-aws', category: 'cloud_platform', values: ['192.0.2.0/24'] },
-      { id: 'cloudflare', category: 'cdn_edge', values: [`${commonAddress}/32`] },
-      { id: 'google-gcp', category: 'cloud_platform', values: ['203.0.113.0/24'] },
-      { id: 'public-dns-core', category: 'public_resolver', values: ['2001:db8::/32'] },
-    ].map(source => ({ ...source, sourceDate: COHORT_NOW.slice(0, 10),
-      sourceDigestSha256: '1'.repeat(64), label: 'Fixture reviewed ranges' }));
-    const reviewed = await encodeRetainedSourceEdition('infrastructure', {
-      ...COMMON_INFRASTRUCTURE_SNAPSHOT, generatedAt: COHORT_NOW,
-      entryCount: reviewedSources.reduce((count, source) => count + source.values.length, 0),
-      sources: reviewedSources,
-      excludedSources: [],
-    });
+    const reviewed = await fixtureRangeEdition();
     await region.getByText('Use a reviewed infrastructure edition', { exact: true }).click();
     await region.getByLabel('Edition file').setInputFiles({ name: 'edition.json', mimeType: 'application/json', buffer: Buffer.from(reviewed.text) });
     await region.getByLabel('Expected SHA-256 digest').fill(`sha256:${'0'.repeat(64)}`);
@@ -372,6 +374,52 @@ test.describe('browser-local campaigns', () => {
     const openedCase = page.locator('.case-heading', { hasText: 'cohort-alpha.invalid' });
     await expect(openedCase).toBeVisible();
     await expect(openedCase).toBeFocused();
+  });
+
+  test('loads only the selected hosted edition and keeps it when replacement verification fails', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.route('**/api/capabilities', route => route.fulfill({ json: {
+      version: 1, authoritative: true, runtime: 'netlify', features: [],
+    } }));
+    const reviewed = await fixtureRangeEdition();
+    let requests = 0;
+    await page.route(`**${HOSTED_INFRASTRUCTURE_EDITION_PATH}`, async route => {
+      const request = route.request();
+      expect(request.method()).toBe('GET');
+      expect(new URL(request.url()).search).toBe('');
+      expect(await request.headerValue('referer')).toBeNull();
+      requests++;
+      await route.fulfill({ contentType: 'application/json', body: reviewed.text,
+        headers: { [SOURCE_EDITION_DIGEST_HEADER]: requests === 1 ? reviewed.digest : `sha256:${'0'.repeat(64)}` } });
+    });
+    await page.goto('/dashboard');
+    await migrateLegacyBrowserData(page, cohortStorage(), { destination: '/monitor?view=campaigns&campaign=cohort-campaign' });
+    const region = page.getByRole('region', { name: 'Brand campaign cohorts' });
+    await region.getByLabel('Brand Profile scope').selectOption(COHORT_PROFILE_ID);
+    const cohort = region.locator('details.cohort').first();
+    await cohort.locator('summary').click();
+    await page.clock.setFixedTime(new Date(COHORT_NOW));
+    await region.getByText('Use a reviewed infrastructure edition', { exact: true }).click();
+    const load = region.getByRole('button', { name: 'Load hosted edition' });
+    await expect(load).toBeVisible();
+    expect(requests).toBe(0);
+    await load.focus();
+    await page.keyboard.press('Enter');
+    await expect(cohort).toContainText('Fixture reviewed ranges');
+    await expect(load).toBeFocused();
+    expect(requests).toBe(1);
+    await load.click();
+    await expect(region.getByRole('status')).toContainText('could not be loaded');
+    await expect(cohort).toContainText('Fixture reviewed ranges');
+    expect(requests).toBe(2);
+    for (const theme of ['light', 'dark'] as const) {
+      await useTheme(page, theme);
+      for (const width of [320, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        await expect(load).toBeVisible();
+        await expectNoHorizontalOverflow(page);
+      }
+    }
   });
 
   test('keeps unreadable Brand Profile details explicit while exact Case identifiers remain usable', async ({ page }) => {

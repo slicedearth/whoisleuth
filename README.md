@@ -115,6 +115,8 @@ Saved Lookups can be browsed in the terminal, and saved Lookups and evidence
 exports can be read and compared offline. The CLI also offers selected-file assistant access, reconnaissance
 imports, certificate and logo checks, and deliberate resolver or
 network-directory reviews; see [first commands](docs/cli.md#first-commands).
+Optional public source editions can be refreshed separately, through
+the hosted worker or the CLI, without sending Lookup targets to publishers.
 
 For changes to the project, see [Contributing](CONTRIBUTING.md) and the
 [Code of Conduct](CODE_OF_CONDUCT.md).

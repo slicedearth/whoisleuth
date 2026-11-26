@@ -186,6 +186,9 @@ is separate from domain-feed search and hosted monitoring. Its production-only
 worker and cache handle fixed public intelligence data, never analyst targets
 or saved investigations. After initial deployment and opt-in, data promotion,
 hold and rollback use existing site storage without a build.
+Registrar and infrastructure refreshes prepare review candidates; the signed-in
+campaign range picker can retrieve only the active infrastructure edition.
+CLI source sync is separate and runs under the local operator's scheduler.
 
 ## Request limits and operation admission
 
@@ -196,6 +199,7 @@ Express and functions share fixed-window request controls:
 | Login | 10 attempts per 5 minutes per IPv4 address or IPv6 /64 |
 | Lookup, RDAP, registry-scoped nameserver search, WHOIS, availability, Certificate Transparency, and posture | 1,000 requests per minute per client IP |
 | Scheduled-monitor management | 60 authenticated requests per minute per warm runtime and signed session, plus the general API limit |
+| Hosted infrastructure edition | 10 authenticated reads per minute per warm runtime and signed session, plus the general API limit and function edge limit |
 
 An exceeded limit returns HTTP 429 with `Retry-After`. The in-memory limiter is
 global to one Express process but local to each warm serverless instance. It is

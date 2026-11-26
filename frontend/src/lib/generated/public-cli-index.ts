@@ -1,6 +1,6 @@
 // Generated from canonical runtime-neutral metadata. Do not edit by hand.
 export const PUBLIC_CLI_INDEX = {
-  "commandCount": 61,
+  "commandCount": 62,
   "groups": [
     "investigate",
     "respond",
@@ -35,6 +35,13 @@ export const PUBLIC_CLI_INDEX = {
       "group": "utilities",
       "common": false,
       "networkEffect": "offline"
+    },
+    {
+      "id": "sources",
+      "summary": "Synchronise a public source edition",
+      "group": "utilities",
+      "common": false,
+      "networkEffect": "always_network"
     },
     {
       "id": "manifest",

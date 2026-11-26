@@ -50,6 +50,10 @@ Fast is registration-first; Deep adds the applicable DNS, website, TLS and
 other declared sources. `whoisleuth <command> --help` explains that command's
 inputs, request boundaries, output formats and exit policy.
 
+`whoisleuth sources sync --help` shows how to keep public source data current
+in a deliberately selected local file, independently of Lookup and without a
+hosted workspace.
+
 ## Save, verify and continue in the browser
 
 Save the private Lookup, then create its separate browser replay:

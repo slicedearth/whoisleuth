@@ -1,6 +1,7 @@
 import { type ParsedCommandArguments } from './command-argument-grammar.mts';
 import { type CliHelpGroup, type CompletionShell } from './command-reference.mts';
 import { terminalOptions, jsonOutput, singleInputAction, type TerminalOptions } from './argument-values.mts';
+import type { RetainedSourceId } from '../packages/contracts/retained-source-edition.mts';
 
 type CompletionArguments = { action: 'completion'; shell: CompletionShell };
 
@@ -15,6 +16,8 @@ type CommandsArguments = {
 } & TerminalOptions;
 
 type ManualArguments = { action: 'manual' };
+
+type SourceSyncArguments = { action: 'sources'; source: RetainedSourceId; destinationFile: string; quiet: boolean };
 
 type RegistrySupportArguments = {
   action: 'registry-support';
@@ -79,6 +82,10 @@ export const SUPPORT_ARGUMENT_PARSERS = Object.freeze({
     ...terminalOptions(parsed),
   }),
   manual: (): ManualArguments => ({ action: 'manual' }),
+  sources: (parsed: ParsedCommandArguments<'sources'>): SourceSyncArguments => ({
+    action: 'sources', source: parsed.positionalValue('source') as RetainedSourceId,
+    destinationFile: parsed.positionalValue('file')!, quiet: parsed.hasOption('--quiet'),
+  }),
   'registry-support': (parsed: ParsedCommandArguments<RegistrySupportArguments['action']>): RegistrySupportArguments => ({
     action: 'registry-support',
     target: parsed.positionalValue('domain-or-suffix'),

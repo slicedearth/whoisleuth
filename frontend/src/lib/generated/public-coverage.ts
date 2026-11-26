@@ -33,8 +33,8 @@ export const PUBLIC_COVERAGE = {
     }
   ],
   "summary": {
-    "capabilityFamilies": 36,
-    "cliOperations": 61,
+    "capabilityFamilies": 37,
+    "cliOperations": 62,
     "registrySnapshot": {
       "schema": "whoisleuth\u002eregistry-standards-coverage",
       "version": 1,
@@ -1027,6 +1027,34 @@ export const PUBLIC_COVERAGE = {
       "partialResultContract": "variant_specific",
       "limitations": [
         "Network diagnostics run only with the explicit network option and use fixed diagnostic targets."
+      ]
+    },
+    {
+      "id": "retained_source_sync",
+      "title": "Bounded public source editions",
+      "job": "platform",
+      "implemented": true,
+      "reviewBasis": "Versioned capability contract and deterministic repository verification",
+      "optionalOrConfigurationDependent": true,
+      "executionPlanes": [
+        "local_cli_network",
+        "hosted_bounded_passive",
+        "optional_worker"
+      ],
+      "scanModes": [],
+      "networkMode": "conditional_bounded_passive",
+      "runtimeAvailability": "not_evaluated_by_public_catalogue",
+      "outcomes": [
+        "complete",
+        "blocked",
+        "unavailable",
+        "stale"
+      ],
+      "partialResultContract": "fail_closed",
+      "limitations": [
+        "Refreshes use fixed publishers and do not receive investigation targets, evidence or workspace data.",
+        "An explicitly configured hosted worker retains public candidates, controls and active editions separately. The campaign reader is authenticated and reads one fixed active slot without fetching from publishers.",
+        "The CLI writes only the selected local cache or review file and does not install a schedule. Explicit Lookup cache selection does not contact the publisher."
       ]
     },
     {

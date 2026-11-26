@@ -67,6 +67,7 @@ type CapabilityDataClass =
   | 'mta_sts_policy_request'
   | 'encrypted_compact_watchlist'
   | 'fixed_diagnostic_probe'
+  | 'fixed_public_source_check'
   | 'operation_control_metadata'
   | 'admitted_resource_request'
   | 'monitor_alert_summary';
@@ -83,7 +84,8 @@ type CapabilityRecipientClass =
   | 'selected_mail_endpoint'
   | 'configured_worker_store'
   | 'configured_control_provider'
-  | 'configured_alert_destination';
+  | 'configured_alert_destination'
+  | 'fixed_public_source_publisher';
 type CapabilityRequestBudget =
   | 'none'
   | 'variant_specific'
@@ -338,7 +340,8 @@ type CliOperationPolicy =
   | Readonly<{ kind: 'tls' }>
   | Readonly<{ kind: 'dnssec_validate' }>
   | Readonly<{ kind: 'mail_transport' }>
-  | Readonly<{ kind: 'workflow_run' }>;
+  | Readonly<{ kind: 'workflow_run' }>
+  | Readonly<{ kind: 'source_sync' }>;
 
 function offlinePolicy(
   partialResults: CapabilityPartialResults,
@@ -361,6 +364,7 @@ const CLI_OPERATION_POLICY = Object.freeze({
   doctor: Object.freeze({ kind: 'doctor' }),
   commands: Object.freeze({ kind: 'static' }),
   manual: Object.freeze({ kind: 'static' }),
+  sources: Object.freeze({ kind: 'source_sync' }),
   manifest: offlinePolicy('all_or_nothing', STATIC_OUTCOMES, 'optional_secret_passphrase_file'),
   'map-observations': OFFLINE_PER_ITEM,
   'oam-export': OFFLINE_PER_ITEM,
@@ -1294,6 +1298,33 @@ const capabilities: readonly CapabilityDefinition[] = Object.freeze([
     ],
   }),
   freezeCapability({
+    id: CAPABILITY_IDS.RETAINED_SOURCE_SYNC,
+    title: 'Bounded public source editions',
+    job: 'platform',
+    planes: ['local_cli_network', 'hosted_bounded_passive', 'optional_worker'],
+    trigger: 'variant_specific',
+    networkMode: 'conditional_bounded_passive',
+    scanModes: [],
+    disclosedData: ['fixed_public_source_check'],
+    recipients: ['fixed_public_source_publisher', 'configured_worker_store'],
+    requestBudget: 'collector_specific',
+    responseBudget: 'bounded_portable_document',
+    concurrency: 'command_bounded',
+    credentialModel: 'variant_specific',
+    retention: 'local_output_deliberate',
+    export: 'local_output',
+    scoringEffect: 'none',
+    authorisation: 'explicit_action',
+    cancellation: 'cooperative',
+    partialResults: 'fail_closed',
+    outcomes: ['complete', 'blocked', 'unavailable', 'stale'],
+    privacyLimitations: [
+      'Refreshes use fixed publishers and do not receive investigation targets, evidence or workspace data.',
+      'An explicitly configured hosted worker retains public candidates, controls and active editions separately. The campaign reader is authenticated and reads one fixed active slot without fetching from publishers.',
+      'The CLI writes only the selected local cache or review file and does not install a schedule. Explicit Lookup cache selection does not contact the publisher.',
+    ],
+  }),
+  freezeCapability({
     id: CAPABILITY_IDS.WORKFLOW_EXECUTION,
     title: 'Approved local CLI workflow execution',
     job: 'investigate',
@@ -1679,6 +1710,17 @@ function cliOperation(command: CliCommand, capabilityId: CapabilityId): CliOpera
       privacyLimitations: [
         'Only the source families eligible for the selected command and mode receive the bounded target representation.',
         'The plan variant is request-free; collection retains the selected command and mode\'s evidence and persistence contract.',
+      ],
+    });
+  }
+  if (policy.kind === 'source_sync') {
+    return passiveCliOperation(command, capabilityId, {
+      disclosedData: ['fixed_public_source_check'], recipients: ['fixed_public_source_publisher'],
+      responseBudget: 'bounded_portable_document', cancellation: 'cooperative', partialResults: 'fail_closed',
+      outcomes: ['complete', 'blocked', 'unavailable'],
+      privacyLimitations: [
+        'Each explicit invocation fetches only the selected public catalogue and reads or writes only its selected local file and transient lock.',
+        'No lookup target, local file content or credentials are sent. Review candidates are not applied automatically.',
       ],
     });
   }
