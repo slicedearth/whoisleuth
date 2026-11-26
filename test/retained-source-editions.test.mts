@@ -25,6 +25,8 @@ import { runRetainedSourceRefresh } from '../netlify/functions/retained-source-r
 import { config as infrastructureConfig, createInfrastructureEditionHandler } from '../netlify/functions/infrastructure-edition.mts';
 import { prepareSourceEdition } from '../tools/source-edition-prepare.mts';
 import { runCli } from '../cli/runner.mts';
+import { buildCliLookupDocument, serializeCliLookupDocument } from '../cli/saved-lookup.mts';
+import { classifyQuery } from '../lib/classify.mts';
 import { readSourceCache, writeSourceCache } from '../cli/source-cache.mts';
 import { analyzeBrowserLibraries } from '../lib/browser-library-profile.mts';
 import { createLookupHandler } from '../netlify/functions/lookup.mts';
@@ -49,6 +51,43 @@ const kev = (day: number, ...ids: string[]) => JSON.stringify({
 const edition = async (raw: string) => prepareRetainedSourceData('sslbl',
   buildSslblSnapshotData(parseSslblCertificateCsv(raw), NOW.toISOString()), NOW);
 const active = (current: EditionFile | null, previous: EditionFile | null = null) => JSON.stringify({ version: 1, current, previous });
+
+test('offline saved certificate review distinguishes edition membership from an observed change', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'certificate-review-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const current = await edition(ssl(15, FIRST, SECOND)), old = await edition(ssl(14, FIRST));
+  const cache = join(dir, 'previous.json'), selected = join(dir, 'edition.json');
+  await writeFile(cache, writeSourceCache({ source: 'sslbl', current: old, lastAttemptAt: NOW.toISOString() }));
+  await writeFile(selected, current.text);
+  const host = 'portal.example.test', observedAt = '2026-11-13T18:00:00.000Z';
+  const lookup = (certificate: object, sniHost = host) => serializeCliLookupDocument(buildCliLookupDocument(host, classifyQuery(host), {
+    availability: { domain: TARGET, observationHostname: host, state: 'registered', tls: { status: 'success', observedAt, sniHost, certificate } },
+    rdap: { parsed: {} }, whois: {}, diagnostics: { rdap: { status: 'success' }, whois: { status: 'skipped' } },
+  }, observedAt, 'deep'));
+  const run = async (saved: string, flags: string[]) => {
+    let stdout = '', stderr = '';
+    const code = await runCli(['view', 'lookup.json', '--json', ...flags], { readDiffInput: () => saved, now: () => NOW.toISOString(),
+      runUnifiedLookup: () => assert.fail('Offline review must not collect'), sourcePublisherFetch: () => assert.fail('Offline review must not refresh'),
+      stdout: { write: text => { stdout += text; } }, stderr: { write: text => { stderr += text; } } });
+    return { code, stdout, stderr };
+  };
+  const saved = lookup(CERTIFICATE.certificate), flags = ['--source-edition', selected, '--source-digest', current.digest];
+  const result = await run(saved, [...flags, '--previous', cache]);
+  assert.equal(result.code, 0, result.stderr);
+  const reviewed = JSON.parse(result.stdout);
+  assert.equal(reviewed.change, 'newly_listed_between_editions');
+  assert.deepEqual([reviewed.observationHostname, reviewed.observedAt, reviewed.reviewedAt], [host, observedAt, NOW.toISOString()]);
+  assert.equal(reviewed.current.editionDigest, current.digest);
+  assert.equal(reviewed.previous.membership, 'not_listed');
+  assert.equal(JSON.parse((await run(saved, flags)).stdout).change, 'not_comparable');
+  assert.equal(JSON.parse((await run(saved, ['--source-cache', cache, '--previous', cache])).stdout).change, 'not_comparable');
+  for (const other of [lookup({ fingerprintSha256: SECOND.padEnd(64, 'b') }), lookup(CERTIFICATE.certificate, TARGET)]) {
+    const report = JSON.parse((await run(other, [...flags, '--previous', cache])).stdout);
+    assert.equal(report.current.membership, 'inconclusive'); assert.equal(report.change, 'not_comparable');
+  }
+  assert.notEqual((await run(saved, ['--source-edition', selected, '--source-digest', old.digest])).code, 0);
+  assert.equal(await readFile(selected, 'utf8'), current.text);
+});
 const control = (value: object) => JSON.stringify({ version: 1, ...value });
 
 function blobs() {

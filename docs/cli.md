@@ -104,6 +104,8 @@ whoisleuth sources sync kev known-exploited-cache.json
 whoisleuth lookup example.test --deep --source-cache certificate-cache.json
 ```
 
+To recheck a retained leaf certificate without repeating the Lookup, use `whoisleuth view private-deep.json --source-cache certificate-cache.json --previous older-cache.json --json`. The earlier cache is optional; a reviewed `--source-edition FILE --source-digest sha256:…` can replace the selected cache. The report distinguishes TLS observation time from publisher, edition and review times. A new listing requires comparable publisher editions and the same observed leaf SHA-1. No match is not a safety verdict; no file, risk score or live source is changed.
+
 Use an absolute file path in an OS scheduler. A daily schedule is sufficient;
 do not run multiple certificate downloads within five minutes. Sync checks
 only the named publisher set, sends no investigation data and keeps the last

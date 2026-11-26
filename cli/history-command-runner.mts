@@ -101,6 +101,7 @@ async function runViewCommand(
     : await context.readInput(args.source, MAX_SAVED_LOOKUP_INPUT_BYTES, 'Saved Lookup');
   if (isLookupEvidenceText(input)) {
     context.setFailureLabel('Lookup evidence export');
+    if (args.edition) throw new CliUsageError('Certificate edition review requires a private saved Deep domain Lookup, not an evidence export.');
     if (browser) throw new CliUsageError('--browse opens saved Lookups. Omit it to read an evidence export.');
     const { buildCliLookupEvidenceView, formatCliLookupEvidenceView } = await import('./lookup-evidence-replay.mts');
     const evidence = await buildCliLookupEvidenceView(input, context.now());
@@ -109,7 +110,11 @@ async function runViewCommand(
     return EXIT_CODES.SUCCESS;
   }
   const document = parseCliLookupDocument(input);
-  if (browser) await browseLookupDocument(document, browser);
+  if (args.edition) {
+    const { reviewCertificateEdition, formatCertificateEditionReview } = await import('./certificate-edition-review.mts');
+    const review = await reviewCertificateEdition(document, args.edition, args.previousCache, context.readInput, context.now());
+    if (!args.quiet) context.writeStdout(args.output === 'json' ? formatJsonDocument(review) : context.terminal(formatCertificateEditionReview(review), args.color));
+  } else if (browser) await browseLookupDocument(document, browser);
   else if (!args.quiet) context.writeStdout(args.output === 'json'
     ? formatJsonDocument(document) : context.terminal(formatTerminalLookup(document, { detail: 'verbose' }), args.color));
   return EXIT_CODES.SUCCESS;

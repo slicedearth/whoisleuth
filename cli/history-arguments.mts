@@ -22,6 +22,8 @@ type ViewArguments = {
   action: 'view';
   source: string | null;
   browse: boolean;
+  edition?: { path: string; digest?: string };
+  previousCache: string | null;
   output: 'terminal' | 'json';
 } & TerminalOptions;
 
@@ -78,10 +80,15 @@ export const HISTORY_ARGUMENT_PARSERS = Object.freeze({
     if (sources.includes('-') || new Set(sources).size !== sources.length) throw new CliUsageError('MCP requires distinct named evidence files; stdin is reserved for the protocol.');
     return { action: 'mcp', sources, preview };
   },
-  view: (parsed: ParsedCommandArguments<ViewArguments['action']>): ViewArguments => ({
-    action: 'view', source: parsed.positionalValue('source'), browse: parsed.hasOption('--browse'),
-    output: jsonOutput(parsed), ...terminalOptions(parsed),
-  }),
+  view: (parsed: ParsedCommandArguments<ViewArguments['action']>): ViewArguments => {
+    const path = parsed.optionValue('--source-edition') || parsed.optionValue('--source-cache');
+    const digest = parsed.optionValue('--source-digest'), previousCache = parsed.optionValue('--previous');
+    if (previousCache && !path) throw new CliUsageError('--previous requires an SSLBL edition or cache to compare.');
+    if (path === '-' || previousCache === '-') throw new CliUsageError('Select named local source files.');
+    return { action: 'view', source: parsed.positionalValue('source'), browse: parsed.hasOption('--browse'),
+      ...(path ? { edition: { path, ...(digest ? { digest } : {}) } } : {}), previousCache: previousCache ?? null,
+      output: jsonOutput(parsed), ...terminalOptions(parsed) };
+  },
   diff: parseDiffArguments,
   reconcile: (parsed: ParsedCommandArguments<ReconcileArguments['action']>): ReconcileArguments => ({
     action: 'reconcile',

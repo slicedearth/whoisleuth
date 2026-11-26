@@ -414,7 +414,7 @@ const SHARED_COMMAND_OPTIONS = [
     "option": "--source-edition",
     "scope": "command",
     "usage": "--source-edition \u003cfile>",
-    "description": "Apply one reviewed local certificate, known-exploited or registrar edition to a Deep domain Lookup.",
+    "description": "Apply a reviewed local edition to a Deep Lookup, or recheck a saved Deep Lookup against SSLBL.",
     "values": [],
     "repeatable": false,
     "ranges": [],
@@ -434,7 +434,7 @@ const SHARED_COMMAND_OPTIONS = [
     "option": "--source-cache",
     "scope": "command",
     "usage": "--source-cache \u003cfile>",
-    "description": "Read a selected SSLBL or KEV cache locally for a Deep domain Lookup, without a refresh request.",
+    "description": "Read an SSLBL or KEV cache for a Deep Lookup, or SSLBL for offline certificate review; never refresh it.",
     "values": [],
     "repeatable": false,
     "ranges": [],
@@ -6532,9 +6532,9 @@ export const PUBLIC_CLI_CATALOGUE = {
       "description": "Read one saved Lookup or Lookup evidence export without collecting again.",
       "group": "investigate",
       "common": true,
-      "usage": "whoisleuth view [\u003csource>] [--browse] [--json] [--quiet] [--no-color]",
+      "usage": "whoisleuth view [\u003csource>] [--source-cache \u003cfile>|--source-edition \u003cfile>] [--browse] [--source-digest \u003cvalue>] [--previous \u003cfile>] [--json] [--quiet] [--no-color]",
       "example": "whoisleuth view lookup.json --browse",
-      "boundary": "The command validates one saved Lookup or Lookup evidence export offline. Evidence exports, including browser downloads, use the same validation and summary as browser evidence replay. --browse opens the existing searchable terminal panels for a saved Lookup and reserves interactive stdin for navigation; it cannot be combined with redirected output. No file is modified and no source is contacted.",
+      "boundary": "The command validates one saved Lookup or Lookup evidence export offline. Evidence exports, including browser downloads, use the same validation and summary as browser evidence replay. --browse opens the existing searchable terminal panels for a saved Lookup and reserves interactive stdin for navigation; it cannot be combined with redirected output. For a private Deep domain Lookup, --source-cache (or --source-edition with --source-digest) rechecks the retained leaf SHA-1 offline; --previous may select an earlier SSLBL cache. No file is modified and no source is contacted.",
       "collection": {
         "mode": "offline",
         "scope": "Reads one saved Lookup capped at 8 MiB or one evidence export capped at 5 MiB."
@@ -6552,11 +6552,15 @@ export const PUBLIC_CLI_CATALOGUE = {
       ],
       "importantOptions": [
         "--browse",
+        "--source-cache",
+        "--source-edition",
+        "--source-digest",
+        "--previous",
         "--json",
         "--quiet",
         "--no-color"
       ],
-      "options": [SHARED_COMMAND_OPTIONS[0], SHARED_COMMAND_OPTIONS[1], SHARED_COMMAND_OPTIONS[2], SHARED_COMMAND_OPTIONS[3], SHARED_COMMAND_OPTIONS[4], SHARED_COMMAND_OPTIONS[5], SHARED_COMMAND_OPTIONS[33], SHARED_COMMAND_OPTIONS[7], SHARED_COMMAND_OPTIONS[9], SHARED_COMMAND_OPTIONS[10]],
+      "options": [SHARED_COMMAND_OPTIONS[0], SHARED_COMMAND_OPTIONS[1], SHARED_COMMAND_OPTIONS[2], SHARED_COMMAND_OPTIONS[3], SHARED_COMMAND_OPTIONS[4], SHARED_COMMAND_OPTIONS[5], SHARED_COMMAND_OPTIONS[33], SHARED_COMMAND_OPTIONS[41], SHARED_COMMAND_OPTIONS[39], SHARED_COMMAND_OPTIONS[40], SHARED_COMMAND_OPTIONS[117], SHARED_COMMAND_OPTIONS[7], SHARED_COMMAND_OPTIONS[9], SHARED_COMMAND_OPTIONS[10]],
       "networkEffect": "offline",
       "disclosureClass": "none",
       "explicitAuthorisationRequired": false,
@@ -6564,7 +6568,8 @@ export const PUBLIC_CLI_CATALOGUE = {
       "failurePolicySupport": false,
       "supportedSchemaIdentifiers": [
         "whoisleuth\u002ecli.lookup",
-        "whoisleuth\u002ecli.lookup-evidence-view"
+        "whoisleuth\u002ecli.lookup-evidence-view",
+        "whoisleuth\u002ecli.certificate-edition-review"
       ],
       "inputLimits": [
         "Reads one saved Lookup capped at 8 MiB or one evidence export capped at 5 MiB.",

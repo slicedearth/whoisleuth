@@ -4800,7 +4800,7 @@ export const PUBLIC_CLI_GRAMMAR = {
 "view": {
   "parserKey": "view",
   "bootstrapProfile": "allowed",
-  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[33], SHARED_OPTIONS[7], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
+  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[33], SHARED_OPTIONS[41], SHARED_OPTIONS[39], SHARED_OPTIONS[40], SHARED_OPTIONS[55], SHARED_OPTIONS[7], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
   "positionals": [
     {
       "name": "source",
@@ -4846,7 +4846,30 @@ export const PUBLIC_CLI_GRAMMAR = {
       "option": "--browse",
       "excludedOptions": [
         "--json",
-        "--quiet"
+        "--quiet",
+        "--source-cache",
+        "--source-edition"
+      ]
+    },
+    {
+      "kind": "mutually_exclusive",
+      "options": [
+        "--source-cache",
+        "--source-edition"
+      ]
+    },
+    {
+      "kind": "requires_all",
+      "option": "--source-edition",
+      "requiredOptions": [
+        "--source-digest"
+      ]
+    },
+    {
+      "kind": "requires_all",
+      "option": "--source-digest",
+      "requiredOptions": [
+        "--source-edition"
       ]
     }
   ],
