@@ -273,10 +273,12 @@ test('stages registrar changes separately from serving and manual candidates, an
   source.seed('candidate/registrar', original.text);
   const visited: string[] = [];
   let registrarId = 2;
+  let otherRegistrarId = 3;
+  let addedRegistrar = '';
   let icannStatus = 200;
   const fetcher = publisherFixture(new Map([
     [IANA_REGISTRAR_SOURCE_URL, () => new Response('ID,Registrar Name,Status,RDAP Base URL\n'
-      + `${registrarId},Example Registrar,Accredited,\n3,Other Registrar,Terminated,\n`)],
+      + `${registrarId},Example Registrar,Accredited,\n${otherRegistrarId},Other Registrar,Terminated,\n${addedRegistrar}`)],
     [ICANN_COMPLIANCE_SOURCE_URL, () => new Response(['Termination', 'Suspension', 'Breach', 'Non-Renewal']
       .map(type => `<div id="2026-${type}"><i class="no_result">No notices.</i></div>`).join(''), { status: icannStatus })],
   ]), visited);
@@ -306,6 +308,41 @@ test('stages registrar changes separately from serving and manual candidates, an
   assert.equal((await cycle(18))?.status, 'updated');
   const read = createRetainedLookupSourceReader(() => source.store, () => NOW.getTime() + 18 * 60_000);
   assert.equal((await read()).registrar?.iana.encodedStatuses, '2:A,3:T');
+
+  // A maintainer reviews a subsequent removal and promotes it manually. The
+  // old staged bytes stay in their slot; they must not overrule that decision.
+  const reviewed = await prepareRetainedSourceData('registrar', buildRegistrarStandingSnapshot({
+    registrarRows: [{ id: 2, status: 'Accredited' }, { id: 4, status: 'Terminated' }], notices: [],
+  }, { generatedAt: NOW.toISOString(), ianaObservedAt: NOW.toISOString(), catalogueYear: 2026 }), NOW);
+  source.seed('candidate/registrar', reviewed.text);
+  source.seed('control/registrar', control({ action: 'promote', from: staged?.candidateDigest, digest: reviewed.digest }));
+  assert.equal((await cycle(18))?.status, 'updated');
+  assert.equal(source.get('staged/registrar'), text);
+  registrarId = 2;
+  otherRegistrarId = 4;
+  addedRegistrar = '5,New Registrar,Accredited,\n';
+  icannStatus = 200;
+  source.seed('control/registrar', control({ action: 'stage' }));
+  assert.equal((await cycle(24))?.status, 'staged');
+  assert.deepEqual(parseEditionState(source.get('state/registrar')).current, reviewed);
+});
+
+test('stops the other registrar request when a required publisher is unavailable', async (t) => {
+  const parent = new AbortController();
+  t.after(() => parent.abort());
+  const siblings: AbortSignal[] = [];
+  const fetcher = (async (url, options) => {
+    const signal = options?.signal;
+    assert.ok(signal);
+    if (url === IANA_REGISTRAR_SOURCE_URL) {
+      return { response: new Response('unavailable', { status: 503 }), finalUrl: url };
+    }
+    assert.equal(url, ICANN_COMPLIANCE_SOURCE_URL);
+    siblings.push(signal);
+    return new Promise<never>((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+  }) as typeof safeFetchDetailed;
+  assert.equal(await observeReviewCandidate('registrar', null, { now: NOW, signal: parent.signal, fetcher }), 'unavailable');
+  assert.equal(siblings[0]?.aborted, true);
 });
 
 function infrastructurePublisher(visited: string[], options: { cloudRelease: number; edge: string }) {

@@ -111,6 +111,8 @@ netlify blobs:set retained-source-editions-v1 control/registrar --input /tmp/reg
 Review a scheduled candidate's bytes from `staged/<source>` against the logged
 `candidateDigest`. Promote that exact digest; a later check cannot substitute
 different bytes. A scheduled check never overwrites `candidate/<source>`.
+Scheduled checks compare removals and revisions with the last accepted
+edition; a superseded staged copy cannot block a reviewed change.
 Use full receipt digests. Do not write `state/`, `staged/` or `attempt/` keys manually.
 Wait for each operation to finish before changing its control. The worker
 rechecks the instruction and conditionally writes state. Read the outcome and

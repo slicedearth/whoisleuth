@@ -334,16 +334,19 @@ describe('Common-infrastructure catalogue', () => {
   });
 
   test('rejects oversized responses before parsing', async () => {
+    let cancelled = false;
+    const payload = new ReadableStream({ cancel() { cancelled = true; } });
     await assert.rejects(
       buildCommonInfrastructureSnapshot('b'.repeat(40), {
         now: () => new Date('2026-07-31T00:00:00.000Z'),
-        fetchImpl: async () => new Response('{}', {
+        fetchImpl: async () => new Response(payload, {
           status: 200,
           headers: { 'content-length': String(MAX_SOURCE_BYTES + 1) },
         }),
       }),
       /exceeds its byte limit/iu,
     );
+    assert.equal(cancelled, true);
   });
 
   test('fails closed when any required upstream source cannot be validated', async () => {

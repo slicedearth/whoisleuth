@@ -139,32 +139,19 @@ function normalizedCidr(value: unknown): string | null {
 }
 
 async function boundedResponseText(response: Response, maximum: number): Promise<string> {
-  if (!response.ok) throw new TypeError(`Upstream warning-list request failed with HTTP ${response.status}.`);
+  if (response.status !== 200) {
+    void response.body?.cancel().catch(() => {});
+    throw new TypeError(`Upstream warning-list request failed with HTTP ${response.status}.`);
+  }
   const declared = Number(response.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > maximum) {
+    void response.body?.cancel().catch(() => {});
     throw new TypeError('Upstream warning-list response exceeds its byte limit.');
   }
-  if (!response.body) throw new TypeError('Upstream warning-list response had no body.');
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  while (true) {
-    const result = await reader.read();
-    if (result.done) break;
-    total += result.value.byteLength;
-    if (total > maximum) {
-      await reader.cancel();
-      throw new TypeError('Upstream warning-list response exceeds its byte limit.');
-    }
-    chunks.push(result.value);
-  }
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  const body = await readTextCapped(response, maximum, { fatalUtf8: true });
+  if (body.truncated) throw new TypeError('Upstream warning-list response exceeds its byte limit.');
+  if (body.bytesRead === 0) throw new TypeError('Upstream warning-list response had no body.');
+  return body.text;
 }
 
 export function parseSource(
@@ -310,8 +297,8 @@ export async function verifyCloudflareRanges(
   const sources = [];
   for (const [index, url] of CLOUDFLARE_RANGE_URLS.entries()) {
     const response = await fetchImpl(url, { signal: publisherSignal(signal), headers: { accept: 'text/plain' } });
-    if (!response.ok) {
-      await response.body?.cancel();
+    if (response.status !== 200) {
+      void response.body?.cancel().catch(() => {});
       throw new Error(`Official range verification returned HTTP ${response.status}.`);
     }
     const body = await readTextCapped(response, 16 * 1024, { fatalUtf8: true });
