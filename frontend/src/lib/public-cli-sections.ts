@@ -5,6 +5,8 @@ export const CLI_REFERENCE_FILTER_KEYS = {
   group: 'group',
   mode: 'mode',
   common: 'common',
+  input: 'input',
+  output: 'output',
 } as const;
 
 export const CLI_REFERENCE_NETWORK_LABELS = {

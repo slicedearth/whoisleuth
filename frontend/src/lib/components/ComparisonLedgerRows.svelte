@@ -82,7 +82,6 @@
     <dl>
       <div><dt>Source</dt><dd>{side.source}</dd></div>
       <div><dt>Source state</dt><dd>{side.sourceState}</dd></div>
-      <div><dt>Observed</dt><dd>{when(side.observedAt)}</dd></div>
       <div><dt>Published</dt><dd>{when(side.publishedAt)}</dd></div>
       <div><dt>Retained</dt><dd>{when(side.retainedAt)}</dd></div>
     </dl>
@@ -91,6 +90,11 @@
 
 {#snippet ExactDetails(row: ComparisonLedgerRow)}
   <div class="exact-details">
+    <div class="value-grid" aria-label="Exact retained values">
+      {#each ([['Earlier', row.earlier], ['Later', row.later]] as const) as [label, side] (label)}
+        <section><h4>{label} exact value</h4><code>{side.value ?? 'Not retained'}</code><small>Observed: {when(side.observedAt)}</small></section>
+      {/each}
+    </div>
     <dl class="row-contract">
       <div><dt>Mode</dt><dd>{MODE_LABELS[row.mode]}</dd></div>
       <div><dt>State</dt><dd>{stateLabel(row.state)}</dd></div>
@@ -115,10 +119,6 @@
       {/if}
       {#if row.omittedLimitations}<p>Omitted {row.omittedLimitations} additional bounded limitation{row.omittedLimitations === 1 ? '' : 's'}.</p>{/if}
     </section>
-    <div class="value-grid" aria-label="Exact retained values">
-      <section><h4>Earlier exact value</h4><code>{row.earlier.value ?? 'Not retained'}</code></section>
-      <section><h4>Later exact value</h4><code>{row.later.value ?? 'Not retained'}</code></section>
-    </div>
   </div>
 {/snippet}
 
@@ -167,7 +167,7 @@
         {@render RowSelection(row)}
         <details open={expanded.includes(row.id)} ontoggle={(event) => { if (event.currentTarget.open !== expanded.includes(row.id)) toggle(row.id); }}>
           <summary aria-label={`Inspect exact values for ${row.entityId}, ${row.field}`}>Inspect exact values</summary>
-          {@render ExactDetails(row)}
+          {#if expanded.includes(row.id)}{@render ExactDetails(row)}{/if}
         </details>
       </article>
     {/each}
@@ -220,6 +220,7 @@
   .row-limitations ul,.row-limitations p{margin:5px 0 0;padding-left:18px;font-size:var(--text-sm)}
   .row-limitations p{padding-left:0}
   .value-grid code{display:block}
+  .value-grid{margin:0 0 12px}.value-grid small{display:block;margin-top:4px;color:var(--muted)}
   .ledger-cards{display:none}
   .ledger-cards article{min-width:0;padding:12px;border:1px solid var(--border);border-left:4px solid var(--border-strong);border-radius:var(--radius-md);background:var(--panel)}
   .ledger-cards article[data-ledger-state="equivalent"]{border-left-color:var(--success)}

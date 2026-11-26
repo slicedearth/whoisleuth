@@ -355,7 +355,9 @@ function renderPublicCliIndexModule(): string {
       group: command.group,
       common: command.common,
       networkEffect: command.networkEffect,
+      options: command.options.map(option => option.option).join(' '),
     }))),
+    examples: CLI_PUBLIC_GUIDANCE.commonWorkflows.map(({ command, input, output }) => ({ command: command.split(' ')[1], input, output })),
     workflows: Object.freeze(catalogue.workflows.recipes.map((recipe) => Object.freeze({
       id: recipe.id,
       label: recipe.label,

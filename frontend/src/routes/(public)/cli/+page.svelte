@@ -63,15 +63,15 @@
 
   // The first things most visitors come to do, each with what goes in, what comes out and
   // whether anything leaves the device. Commands come from the generated CLI guidance.
-  const workflow = (label: string) => {
-    const found = PUBLIC_CLI_GUIDANCE.commonWorkflows.find((item) => item.label === label);
-    if (!found) throw new Error(`The CLI guidance has no "${label}" workflow.`);
+  const workflow = (id: (typeof PUBLIC_CLI_GUIDANCE.commonWorkflows)[number]['id']) => {
+    const found = PUBLIC_CLI_GUIDANCE.commonWorkflows.find((item) => item.id === id);
+    if (!found) throw new Error(`The CLI guidance has no "${id}" workflow.`);
     return found.command;
   };
   const quickTasks = [
-    { id: 'inspect', label: 'Inspect a saved file', input: 'A saved Lookup JSON file', output: 'A navigable terminal view', requests: 'No request', command: workflow('Browse a saved Lookup offline') },
-    { id: 'compare', label: 'Compare observations', input: 'Two saved Lookup files', output: 'A JSON comparison report', requests: 'No request', command: workflow('Compare retained observations') },
-    { id: 'plan', label: 'Plan a lookup', input: 'A domain name', output: 'The planned sources and limits as JSON', requests: 'No request; the plan does not collect', command: workflow('Plan before collection') },
+    { id: 'inspect', label: 'Inspect a saved file', input: 'A saved Lookup JSON file', output: 'A navigable terminal view', requests: 'No request', command: workflow('inspect') },
+    { id: 'compare', label: 'Compare observations', input: 'Two saved Lookup files', output: 'A JSON comparison report', requests: 'No request', command: workflow('compare') },
+    { id: 'plan', label: 'Plan a lookup', input: 'A domain name', output: 'The planned sources and limits as JSON', requests: 'No request; the plan does not collect', command: workflow('plan') },
   ] as const;
 
   const commonTaskGroups = jobDefinitions.map((job) => ({

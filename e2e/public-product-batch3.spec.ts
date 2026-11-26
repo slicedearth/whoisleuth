@@ -271,6 +271,17 @@ test('filters and opens the canonical CLI catalogue entirely by keyboard', async
   const catalogue = page.getByTestId('public-cli-catalogue');
   const search = catalogue.getByRole('searchbox', { name: 'Search commands' });
   await expect(search).toBeEnabled();
+  await search.fill('JUnit');
+  await expect(catalogue.locator('article[data-command]')).toHaveCount(3);
+  await expect(catalogue.locator('article[data-command="monitor-once"]')).toBeVisible();
+  await search.fill('');
+  await catalogue.getByText('Find a worked example by input or output').click();
+  await catalogue.getByLabel('Example input').selectOption('Saved Lookup');
+  await catalogue.getByLabel('Example output').selectOption('Comparison report');
+  await expect(catalogue.locator('article[data-command]')).toHaveCount(1);
+  await expect(catalogue.locator('article[data-command="diff"]')).toBeVisible();
+  await catalogue.getByLabel('Example output').selectOption('');
+  await catalogue.getByLabel('Example input').selectOption('');
   await search.focus();
   await page.keyboard.type('workflow-plan');
   await expect(search).toBeFocused();

@@ -24,6 +24,10 @@
   let group = $state('all');
   let mode = $state('all');
   let commonOnly = $state(false);
+  let exampleInput = $state('');
+  let exampleOutput = $state('');
+  const exampleInputs = [...new Set(PUBLIC_CLI_INDEX.examples.map(example => example.input))].sort();
+  const exampleOutputs = [...new Set(PUBLIC_CLI_INDEX.examples.map(example => example.output))].sort();
   let expandedId = $state('');
   let loadingId = $state('');
   let loadError = $state('');
@@ -48,7 +52,9 @@
       (group === 'all' || command.group === group)
       && (mode === 'all' || (mode === 'network' ? command.networkEffect !== 'offline' : command.networkEffect === mode))
       && (!commonOnly || command.common)
-      && (!needle || `${command.id} ${command.summary} ${command.group} ${CLI_REFERENCE_NETWORK_LABELS[command.networkEffect]}`.toLowerCase().includes(needle))
+      && (!(exampleInput || exampleOutput) || PUBLIC_CLI_INDEX.examples.some(example => example.command === command.id
+        && (!exampleInput || example.input === exampleInput) && (!exampleOutput || example.output === exampleOutput)))
+      && (!needle || `${command.id} ${command.summary} ${command.group} ${command.options} ${CLI_REFERENCE_NETWORK_LABELS[command.networkEffect]} ${PUBLIC_CLI_INDEX.examples.filter(example => example.command === command.id).map(example => example.input + ' ' + example.output).join(' ')}`.toLowerCase().includes(needle))
     ));
   });
 
@@ -217,6 +223,8 @@
 
   function resetFilters() {
     query = '';
+    exampleInput = '';
+    exampleOutput = '';
     group = 'all';
     mode = 'all';
     commonOnly = false;
@@ -230,6 +238,8 @@
     group = nextGroup === 'all' || PUBLIC_CLI_INDEX.groups.includes(nextGroup as (typeof PUBLIC_CLI_INDEX.groups)[number]) ? nextGroup : 'all';
     mode = Object.hasOwn(CLI_REFERENCE_NETWORK_LABELS, nextMode) ? nextMode : 'all';
     commonOnly = url.searchParams.get(CLI_REFERENCE_FILTER_KEYS.common) === '1';
+    exampleInput = exampleInputs.find(value => value === url.searchParams.get(CLI_REFERENCE_FILTER_KEYS.input)) ?? '';
+    exampleOutput = exampleOutputs.find(value => value === url.searchParams.get(CLI_REFERENCE_FILTER_KEYS.output)) ?? '';
   }
 
   function syncFiltersToLocation() {
@@ -242,6 +252,8 @@
       [CLI_REFERENCE_FILTER_KEYS.group, group === 'all' ? '' : group],
       [CLI_REFERENCE_FILTER_KEYS.mode, mode === 'all' ? '' : mode],
       [CLI_REFERENCE_FILTER_KEYS.common, commonOnly ? '1' : ''],
+      [CLI_REFERENCE_FILTER_KEYS.input, exampleInput],
+      [CLI_REFERENCE_FILTER_KEYS.output, exampleOutput],
     ] as const;
     for (const [key, value] of values) {
       if (value) url.searchParams.set(key, value);
@@ -289,6 +301,8 @@
     group;
     mode;
     commonOnly;
+    exampleInput;
+    exampleOutput;
     if (urlSyncReady && typeof location !== 'undefined') syncFiltersToLocation();
   });
 
@@ -306,10 +320,15 @@
   <h2 class="sr-only" id="cli-catalogue-title" hidden={Boolean(expandedId)}>All commands</h2>
 
   <form class="filters" hidden={Boolean(expandedId)} onsubmit={(event) => event.preventDefault()} aria-label="Filter CLI commands">
-    <label class="search"><span>Search commands</span><input type="search" bind:value={query} disabled={!clientReady} placeholder="Command or purpose" autocomplete="off"></label>
+    <label class="search"><span>Search commands</span><input type="search" bind:value={query} disabled={!clientReady} placeholder="Command, purpose or option" autocomplete="off"></label>
     <label><span>Group</span><select bind:value={group} disabled={!clientReady}><option value="all">All groups</option>{#each PUBLIC_CLI_INDEX.groups as item}<option value={item}>{labelToken(item)}</option>{/each}</select></label>
     <label><span>Mode</span><select bind:value={mode} disabled={!clientReady}><option value="all">All modes</option>{#each Object.entries(CLI_REFERENCE_NETWORK_LABELS) as [value, label]}<option {value}>{label}</option>{/each}</select></label>
     <label class="check"><input type="checkbox" bind:checked={commonOnly} disabled={!clientReady}><span>Common commands only</span></label>
+    <details class="example-filters" open={Boolean(exampleInput || exampleOutput) || undefined}>
+      <summary>Find a worked example by input or output</summary>
+      <label><span>Example input</span><select bind:value={exampleInput} disabled={!clientReady}><option value="">Any input</option>{#each exampleInputs as value}<option {value}>{value}</option>{/each}</select></label>
+      <label><span>Example output</span><select bind:value={exampleOutput} disabled={!clientReady}><option value="">Any output</option>{#each exampleOutputs as value}<option {value}>{value}</option>{/each}</select></label>
+    </details>
   </form>
   <p class="filter-status" hidden={Boolean(expandedId)} role="status" aria-live="polite">Showing {filtered.length} of {PUBLIC_CLI_INDEX.commandCount} commands.</p>
   {#if loadError}<div class="load-error" role="alert"><p>{loadError}</p><small>{DEFERRED_MODULE_RECOVERY_DETAIL}</small><button type="button" onclick={reloadDeferredModulePage}>Reload page</button></div>{/if}
@@ -430,6 +449,7 @@
 </section>
 
 <style>
+  .example-filters{grid-column:1/-1}.example-filters summary{cursor:pointer;color:var(--accent)}.example-filters label{margin-top:8px}
   .command-description{margin:0 0 20px;max-width:75ch;font-size:var(--text-sm);line-height:1.65;overflow-wrap:anywhere}
   .catalogue{min-width:0;padding-bottom:36px;scroll-margin-top:var(--reference-anchor-offset)}
   .recipes h3{margin:.3rem 0 .55rem;font:700 clamp(1.45rem,2.5vw,1.9rem)/1.3 var(--font-sans);letter-spacing:-.025em}.recipes p{margin:0;color:var(--muted);line-height:1.6}
