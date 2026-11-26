@@ -230,16 +230,20 @@ test('reference pages expose the first recipe on mobile and constrain wide prose
     await page.setViewportSize({ width: 320, height: 700 });
     await page.goto('/cli');
     // The quick tasks lead the page; installation remains one link away.
-    const firstCommand = page.locator('.quick-tasks .copyable-command').first();
-    await expect(page.locator('.quick-tasks').getByRole('link', { name: 'Installation steps' })).toHaveAttribute('href', '#start');
-    await expect(firstCommand.getByRole('button', { name: 'Copy Inspect a saved file command' })).toBeVisible();
-    await expect(firstCommand.locator('code')).toBeInViewport({ ratio: 1 });
-    // On narrow screens the copy action is a footer spanning the whole command.
-    const [block, footer] = await Promise.all([firstCommand.boundingBox(), firstCommand.locator('.copy-control').boundingBox()]);
-    expect(block).not.toBeNull(); expect(footer).not.toBeNull();
-    expect(Math.abs(footer!.width - (block!.width - 2))).toBeLessThanOrEqual(1);
+    const quickTasks = page.getByRole('region', { name: 'Quick tasks', exact: true });
+    const firstTask = quickTasks.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Inspect a saved file', exact: true }) });
+    const title = firstTask.getByRole('heading', { name: 'Inspect a saved file', exact: true });
+    const copy = firstTask.getByRole('button', { name: 'Copy Inspect a saved file command', exact: true });
+    const command = firstTask.locator('code');
+    await expect(quickTasks.getByRole('link', { name: 'Installation steps' })).toHaveAttribute('href', '#start');
+    await expect(command).toBeInViewport({ ratio: 1 });
+    await expect(copy).toBeInViewport({ ratio: 1 });
+    // The task card puts a full-size copy target beside the title on narrow screens.
+    const [heading, button] = await Promise.all([title.boundingBox(), copy.boundingBox()]);
+    expect(heading).not.toBeNull(); expect(button).not.toBeNull();
+    expect(button!.height).toBeGreaterThanOrEqual(44);
+    expect(heading!.x + heading!.width).toBeLessThanOrEqual(button!.x);
     if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`first-recipe-${theme}.png`) });
-    const copy = firstCommand.getByRole('button', { name: 'Copy Inspect a saved file command' });
     // The initial recipe was checked without scrolling. Centre the control for
     // the separate keyboard check; nearest-edge scrolling can round below it.
     await copy.evaluate(element => element.scrollIntoView({ block: 'center' }));
