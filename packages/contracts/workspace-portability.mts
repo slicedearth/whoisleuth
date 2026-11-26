@@ -758,8 +758,8 @@ const WORKSPACE_LIFECYCLE_DEFINITIONS: readonly WorkspaceLifecycleDefinition[] =
 ]);
 
 const WORKSPACE_LIFECYCLE_FIXTURE_SOURCE: readonly Pick<SchemaLifecycleFixture, 'id' | 'path' | 'bytes' | 'sha256' | 'schema' | 'version'>[] = Object.freeze([
-  { id: 'workspace.browser.brand.v12', path: 'test/fixtures/workspace-lifecycle/browser-brand-v12.json', bytes: 515, sha256: '3894437ef298e11813452c9b88ded58ff2c6a6a4230dab820b1c40e00bbf14d6', schema: 'whoisleuth.browser.brand-profile-store', version: 12 },
-  { id: 'workspace.portable.brand.v12', path: 'test/fixtures/workspace-lifecycle/portable-brand-v12.json', bytes: 600, sha256: '124e020f63f5f30a5337471c03821296f2bb485c0d15c5e65caab7d80731828f', schema: 'whoisleuth.brand-profiles', version: 12 },
+  { id: 'workspace.browser.brand.v12', path: 'test/fixtures/workspace-lifecycle/browser-brand-v12.json', bytes: 38, sha256: '300d954ba657c8ae28b9f3c0ad060486d89a60d66a71cf260bef6d7584551efa', schema: 'whoisleuth.browser.brand-profile-store', version: 12 },
+  { id: 'workspace.portable.brand.v12', path: 'test/fixtures/workspace-lifecycle/portable-brand-v12.json', bytes: 123, sha256: 'f5101ceb429abee4c1c8a1b857ca2d8d5eb2615e02b2f54be5c3f60933a7c056', schema: 'whoisleuth.brand-profiles', version: 12 },
   { id: 'workspace.browser.brand.v11', path: 'test/fixtures/workspace-lifecycle/browser-brand-v11.json', bytes: 38, sha256: 'c727cd501774f0f89a39f399a01216065b6ed7048bfed97bbcdaf10e651a7133', schema: 'whoisleuth.browser.brand-profile-store', version: 11 },
   { id: 'workspace.portable.brand.v11', path: 'test/fixtures/workspace-lifecycle/portable-brand-v11.json', bytes: 123, sha256: 'c5023e1eebe187cf355c4fb53b7d8a755dc0ffb01a3deeb9b9dd7032007933d9', schema: 'whoisleuth.brand-profiles', version: 11 },
   { id: 'workspace.browser.watchlist.v6', path: 'test/fixtures/workspace-lifecycle/browser-watchlist-v6.json', bytes: 76, sha256: '16df0f813b17f1765862f5c2ff41c2db9c7d6d76e75f24746aa6d75b59d3f02e', schema: 'whoisleuth.browser.watchlist-store', version: 6 },

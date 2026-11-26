@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { buildBrandProfileExport, mergeBrandProfiles, normalizeBrandProfileStore } from '../packages/workspace/brand-profile-model.mts';
 import { compareCustomerAction, readCustomerActionReferences } from '../packages/workspace/brand-customer-actions.mts';
 
 const now = '2026-10-02T00:00:00.000Z';
-const browser = JSON.parse(readFileSync(new URL('./fixtures/workspace-lifecycle/browser-brand-v12.json', import.meta.url), 'utf8'));
-const portable = JSON.parse(readFileSync(new URL('./fixtures/workspace-lifecycle/portable-brand-v12.json', import.meta.url), 'utf8'));
+// The lifecycle inventory has an empty canonical migration target. Keep a
+// versioned, non-empty example here to verify the new field independently.
+const browser = { version: 12, profiles: [{ id: 'example-brand', name: 'Example',
+  officialDomains: ['example.test'], createdAt: '2026-10-01T00:00:00.000Z', updatedAt: '2026-10-01T00:00:00.000Z',
+  customerActionReferences: [{ scenario: 'outage', market: 'AU', action: 'status_page',
+    sourceUrl: 'https://status.example.test/guidance', reviewedAt: '2026-10-01T00:00:00.000Z' }],
+}] };
+const portable = { schema: 'whoisleuth.brand-profiles', exportedAt: now, ...browser };
 
 test('customer guidance survives store, export and import without adopting another market or authenticating a message', () => {
   const stored = normalizeBrandProfileStore(browser);
