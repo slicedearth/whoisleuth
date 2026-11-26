@@ -62,6 +62,21 @@ test('real CLI stdio inspects frozen selected evidence, compares and plans witho
   const server = session(files);
   t.after(() => server.input.end());
   assert.equal((await server.initialise()).result.serverInfo.name, 'whoisleuth-evidence');
+  let preview = '';
+  assert.equal(await runCli(['mcp', '--preview', ...Object.keys(files)], {
+    stdout: new Writable({ write(chunk, _encoding, done) { preview += chunk; done(); } }),
+    stderr: new PassThrough(), readDiffInput: path => files[path as keyof typeof files], now: () => NOW,
+    runUnifiedLookup: () => assert.fail('Preview must not collect'),
+  }), EXIT_CODES.SUCCESS);
+  const lines = preview.trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(new Set(lines.map(line => line.tool)).size, 5);
+  assert.ok(lines.some(line => line.tool === 'compare_observations' && line.arguments.leftId === 'evidence-2'));
+  assert.ok(lines.some(line => line.tool === 'plan_collection' && line.arguments.mode === 'deep'));
+  for (const line of lines) {
+    const response = await server.call(line.tool, line.arguments);
+    assert.deepEqual(line.result, JSON.parse(response.content[0].text));
+  }
+  assert.doesNotMatch(preview, /private-registry-payload|private-contact|private-whois-publication|private-page-text|mcp-reporting-contact|private-source-time|left\.json|right\.json/u);
   const listed = JSON.parse((await server.call('list_evidence')).content[0].text);
   assert.equal(listed.evidence.length, 2);
   assert.equal(listed.evidence[0].digestSha256, createHash('sha256').update(original).digest('hex'));
@@ -100,7 +115,8 @@ test('real CLI stdio inspects frozen selected evidence, compares and plans witho
 });
 
 test('MCP requires startup disclosure and rejects redirected or stdin selection before reading evidence', async () => {
-  for (const argv of [ ['mcp', '--stdio', 'input.json'], ['mcp', '--stdio', '--allow-model-disclosure', '-'],
+  for (const argv of [ ['mcp', 'input.json'], ['mcp', '--preview', '--stdio', '--allow-model-disclosure', 'input.json'],
+    ['mcp', '--allow-model-disclosure', 'input.json'], ['mcp', '--stdio', 'input.json'], ['mcp', '--stdio', '--allow-model-disclosure', '-'],
     ['mcp', '--stdio', '--allow-model-disclosure', 'input.json', '--output', 'result.json'] ]) {
     const code = await runCli(argv, { stdout: new PassThrough(), stderr: new PassThrough(),
       readDiffInput: () => assert.fail('Invalid MCP startup must not read files') });

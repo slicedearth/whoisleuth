@@ -51,7 +51,6 @@ async function runMcpCommand(
   args: Extract<HistoryCommandArguments, { action: 'mcp' }>, dependencies: HistoryCommandDependencies, context: CliCommandContext,
 ): Promise<number> {
   context.setFailureLabel('Local evidence MCP');
-  const { serveReadOnlyMcp } = await import('./mcp-server.mts');
   const inputs: string[] = [];
   let total = 0;
   for (const source of args.sources) {
@@ -62,6 +61,14 @@ async function runMcpCommand(
     if (total > MAX_MCP_TOTAL_BYTES) throw new CliUsageError('Selected evidence exceeds the combined MCP byte limit.');
     inputs.push(input);
   }
+  if (args.preview) {
+    const { prepareMcpEvidence, previewMcpEvidence } = await import('./mcp-evidence.mts');
+    const selected = await prepareMcpEvidence(inputs);
+    const reviewedAt = context.now();
+    for (const line of previewMcpEvidence(selected, () => reviewedAt)) context.writeStdout(`${line}\n`);
+    return EXIT_CODES.SUCCESS;
+  }
+  const { serveReadOnlyMcp } = await import('./mcp-server.mts');
   context.writeStderr('Read-only local evidence session. Selected results may be sent to the connected client’s model provider. No live collection or writes are available.\n');
   await serveReadOnlyMcp({ inputs, input: dependencies.stdin || process.stdin, output: context.stdout,
     version: context.packageVersion, now: context.now, diagnostic: context.writeStderr,

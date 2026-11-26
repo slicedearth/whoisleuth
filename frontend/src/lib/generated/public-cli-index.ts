@@ -470,7 +470,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "utilities",
       "common": false,
       "networkEffect": "offline",
-      "options": "--help --stdio --allow-model-disclosure"
+      "options": "--help --preview --stdio --allow-model-disclosure"
     },
     {
       "id": "reconcile",

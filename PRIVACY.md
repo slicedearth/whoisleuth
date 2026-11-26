@@ -694,7 +694,7 @@ process memory until the session ends; no index, background access or public
 listener is created. The connected client may send returned evidence to its
 model provider. Local transport and read-only annotations do not prevent that
 disclosure or sandbox the client; startup acknowledgement and deliberate file
-selection are required.
+selection are required. `mcp --preview` prints the same minimised projections to local stdout without connecting a client or granting that acknowledgement.
 
 The offline BIMI certificate review reads only deliberately selected certificate
 PEM, CA-anchor PEM and optional SVG material. Parsing, decompression, path and

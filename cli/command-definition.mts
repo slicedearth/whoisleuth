@@ -367,7 +367,7 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--use-artifact': optionDefinition('text', 'Connect a step input to an earlier compatible output.', { occurrence: 'repeatable' }),
   '--confirm-review': optionDefinition('text', 'Confirm human review for the named step in this invocation.', { occurrence: 'repeatable' }),
   '--approve-network': flag('Approve the workflow’s declared network steps for this invocation.'),
-  '--preview': flag('Inspect validated retained outputs, unresolved inputs and remaining approvals without executing or writing a checkpoint.'),
+  '--preview': flag('Preview locally without running a workflow, writing a checkpoint or opening an MCP session.'),
   '--left-session': text('Select the left-hand retained capture session.', true),
   '--right-session': text('Select the right-hand retained capture session.', true),
   '--compact': flag('Write a compact report presentation.'),

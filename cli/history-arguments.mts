@@ -25,7 +25,7 @@ type ViewArguments = {
   output: 'terminal' | 'json';
 } & TerminalOptions;
 
-type McpArguments = { action: 'mcp'; sources: readonly string[] };
+type McpArguments = { action: 'mcp'; sources: readonly string[]; preview: boolean };
 
 type ReconcileArguments = {
   action: 'reconcile';
@@ -73,8 +73,10 @@ function parseDiffArguments(parsed: ParsedCommandArguments<DiffArguments['action
 export const HISTORY_ARGUMENT_PARSERS = Object.freeze({
   mcp: (parsed: ParsedCommandArguments<McpArguments['action']>): McpArguments => {
     const sources = parsed.positionalValues('sources');
+    const preview = parsed.hasOption('--preview');
+    if (!preview && !parsed.hasOption('--stdio')) throw new CliUsageError('Use --preview locally, or --stdio with --allow-model-disclosure to connect a client.');
     if (sources.includes('-') || new Set(sources).size !== sources.length) throw new CliUsageError('MCP requires distinct named evidence files; stdin is reserved for the protocol.');
-    return { action: 'mcp', sources };
+    return { action: 'mcp', sources, preview };
   },
   view: (parsed: ParsedCommandArguments<ViewArguments['action']>): ViewArguments => ({
     action: 'view', source: parsed.positionalValue('source'), browse: parsed.hasOption('--browse'),

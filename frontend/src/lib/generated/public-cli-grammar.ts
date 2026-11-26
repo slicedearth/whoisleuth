@@ -4857,7 +4857,7 @@ export const PUBLIC_CLI_GRAMMAR = {
 "mcp": {
   "parserKey": "mcp",
   "bootstrapProfile": "allowed",
-  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[135], SHARED_OPTIONS[136]],
+  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[132], SHARED_OPTIONS[135], SHARED_OPTIONS[136]],
   "positionals": [
     {
       "name": "sources",
@@ -4871,8 +4871,23 @@ export const PUBLIC_CLI_GRAMMAR = {
   ],
   "constraints": [
     {
-      "kind": "required",
-      "options": [
+      "kind": "requires_all",
+      "option": "--stdio",
+      "requiredOptions": [
+        "--allow-model-disclosure"
+      ]
+    },
+    {
+      "kind": "requires_all",
+      "option": "--allow-model-disclosure",
+      "requiredOptions": [
+        "--stdio"
+      ]
+    },
+    {
+      "kind": "excludes_all",
+      "option": "--preview",
+      "excludedOptions": [
         "--stdio",
         "--allow-model-disclosure"
       ]

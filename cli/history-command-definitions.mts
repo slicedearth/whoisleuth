@@ -5,17 +5,19 @@ import { MAX_MCP_EVIDENCE_FILES, MAX_MCP_EVIDENCE_BYTES, MAX_MCP_TOTAL_BYTES, MA
 export const HISTORY_COMMAND_DEFINITIONS = Object.freeze({
   mcp: commandSeed({
     reference: {
-      description: 'Serve minimised selected evidence to a compatible local MCP client over stdio.',
+      description: 'Preview selected tool results locally or serve them read-only to an MCP client over stdio.',
       example: 'whoisleuth mcp --stdio --allow-model-disclosure lookup.json evidence.json',
-      boundary: 'Offline and read-only: inspect selected immutable evidence, verify artefacts, compare saved Lookups and prepare no-request collection plans. No arbitrary paths, shell commands, writes, live collection, public port or default file discovery. The connected client may send returned evidence to its model provider; acknowledge this at startup. Raw publications, contacts, page text and Case notes are not exposed. Stdout is reserved for protocol messages.',
+      boundary: 'Offline and read-only: inspect selected immutable evidence, verify artefacts, compare saved Lookups and prepare no-request collection plans. No arbitrary paths, shell commands, writes, live collection, public port or default file discovery. The connected client may send returned evidence to its model provider; acknowledge this at startup. Raw publications, contacts, page text and Case notes are not exposed. Preview prints local JSON lines without connecting a client or granting consent. In stdio mode stdout is reserved for protocol messages.',
     },
     collection: { scope: `Reads 1 to ${MAX_MCP_EVIDENCE_FILES} explicit files, at most ${MAX_MCP_EVIDENCE_BYTES / 1024 / 1024} MiB each and ${MAX_MCP_TOTAL_BYTES / 1024 / 1024} MiB combined. Protocol input is limited to ${MAX_MCP_MESSAGE_BYTES / 1024} KiB per message and tool output to ${MAX_MCP_OUTPUT_BYTES / 1024} KiB.` },
     summary: 'Serve selected evidence read-only over local MCP',
-    options: ['--stdio', '--allow-model-disclosure'],
+    options: ['--preview', '--stdio', '--allow-model-disclosure'],
     commonOptions: ['--help'],
     positionals: Object.freeze([positional('sources', 'file', 1, MAX_MCP_EVIDENCE_FILES)]),
     constraints: Object.freeze([
-      constraint({ kind: 'required', options: ['--stdio', '--allow-model-disclosure'] }),
+      constraint({ kind: 'requires_all', option: '--stdio', requiredOptions: ['--allow-model-disclosure'] }),
+      constraint({ kind: 'requires_all', option: '--allow-model-disclosure', requiredOptions: ['--stdio'] }),
+      constraint({ kind: 'excludes_all', option: '--preview', excludedOptions: ['--stdio', '--allow-model-disclosure'] }),
     ]),
     handlerOwner: 'history', networkEffect: 'offline', common: false,
     schemaIdentifiers: Object.freeze([]), primaryArtefacts: Object.freeze(['Minimised selected evidence']),

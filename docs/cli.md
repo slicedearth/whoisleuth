@@ -172,6 +172,8 @@ saved CLI Lookup; they do not reconstruct it from a browser export.
 
 ### Local read-only tool adapter
 
+Before connecting an assistant, run `whoisleuth mcp --preview lookup.json evidence.json` in a local terminal. It prints one JSON line per tool response for those files, including both plan modes and comparison directions where applicable. This does not start a session, contact a provider or grant consent. Treat the preview itself as sensitive.
+
 A compatible MCP client can inspect deliberately selected evidence over local
 stdio. Configure it to launch the installed executable with these arguments:
 

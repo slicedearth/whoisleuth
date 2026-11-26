@@ -1621,7 +1621,7 @@ const SHARED_COMMAND_OPTIONS = [
     "option": "--preview",
     "scope": "command",
     "usage": "--preview",
-    "description": "Inspect validated retained outputs, unresolved inputs and remaining approvals without executing or writing a checkpoint.",
+    "description": "Preview locally without running a workflow, writing a checkpoint or opening an MCP session.",
     "values": [],
     "repeatable": false,
     "ranges": [],
@@ -6610,12 +6610,12 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "mcp",
       "summary": "Serve selected evidence read-only over local MCP",
-      "description": "Serve minimised selected evidence to a compatible local MCP client over stdio.",
+      "description": "Preview selected tool results locally or serve them read-only to an MCP client over stdio.",
       "group": "utilities",
       "common": false,
-      "usage": "whoisleuth mcp \u003csources...> --stdio --allow-model-disclosure",
+      "usage": "whoisleuth mcp \u003csources...> [--preview] [--stdio] [--allow-model-disclosure]",
       "example": "whoisleuth mcp --stdio --allow-model-disclosure lookup.json evidence.json",
-      "boundary": "Offline and read-only: inspect selected immutable evidence, verify artefacts, compare saved Lookups and prepare no-request collection plans. No arbitrary paths, shell commands, writes, live collection, public port or default file discovery. The connected client may send returned evidence to its model provider; acknowledge this at startup. Raw publications, contacts, page text and Case notes are not exposed. Stdout is reserved for protocol messages.",
+      "boundary": "Offline and read-only: inspect selected immutable evidence, verify artefacts, compare saved Lookups and prepare no-request collection plans. No arbitrary paths, shell commands, writes, live collection, public port or default file discovery. The connected client may send returned evidence to its model provider; acknowledge this at startup. Raw publications, contacts, page text and Case notes are not exposed. Preview prints local JSON lines without connecting a client or granting consent. In stdio mode stdout is reserved for protocol messages.",
       "collection": {
         "mode": "offline",
         "scope": "Reads 1 to 8 explicit files, at most 8 MiB each and 16 MiB combined. Protocol input is limited to 32 KiB per message and tool output to 64 KiB."
@@ -6632,10 +6632,11 @@ export const PUBLIC_CLI_CATALOGUE = {
         }
       ],
       "importantOptions": [
+        "--preview",
         "--stdio",
         "--allow-model-disclosure"
       ],
-      "options": [SHARED_COMMAND_OPTIONS[0], SHARED_COMMAND_OPTIONS[140], SHARED_COMMAND_OPTIONS[141]],
+      "options": [SHARED_COMMAND_OPTIONS[0], SHARED_COMMAND_OPTIONS[137], SHARED_COMMAND_OPTIONS[140], SHARED_COMMAND_OPTIONS[141]],
       "networkEffect": "offline",
       "disclosureClass": "none",
       "explicitAuthorisationRequired": false,
