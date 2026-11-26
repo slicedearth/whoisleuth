@@ -1,7 +1,6 @@
 import { downloadLocalFile } from './download-local-file.ts';
 import {
   appendWatchlistScan,
-  MAX_WATCHLIST_DOMAINS,
   projectWatchlistDomainHistory as projectDomainHistory,
   watchlistHistoryDomains as historyDomains,
 } from './analysis/watchlist-history.ts';
@@ -115,19 +114,6 @@ export async function restoreHostedWatchlist(reviewed: HostedWatchlistRestorePre
   return updateBrowserLocalData('watchlists', current => {
     const document = applyReviewedHostedWatchlistRestore(current, reviewed);
     return { document, result: document };
-  });
-}
-
-export async function saveWatchlist(name:string, results:WatchlistComparableRecord[], mode:'fast'|'deep'|'saved'): Promise<WatchlistChange[]> {
-  const normalizedName=normalizeWatchlistName(name);
-  if(!normalizedName)throw new Error('Watchlist names must be 1–100 characters and use a safe name.');
-  if(results.length>MAX_WATCHLIST_DOMAINS)throw new Error(`Watchlists are limited to ${MAX_WATCHLIST_DOMAINS} domains.`);
-  return updateBrowserLocalData('watchlists', (current) => {
-    const all = { ...current } as Watchlists;
-    const target=resolveWatchlistMutationTarget(all,normalizedName);
-    const {entry,changes}=appendWatchlistScan(target.previous,results,{mode});
-    Object.defineProperty(all,target.name,{value:entry,writable:true,enumerable:true,configurable:true});
-    return { document: boundedWatchlists(all), result: changes as WatchlistChange[] };
   });
 }
 

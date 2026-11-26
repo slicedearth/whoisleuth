@@ -3,7 +3,6 @@ import {
   buildShortlistExport,
   MAX_SHORTLIST_ENTRIES,
   mergeShortlistStores,
-  normalizeShortlistRecord,
   setShortlistSelection as applyShortlistSelection,
   serializeShortlistStore,
   type ShortlistRecord,
@@ -24,21 +23,6 @@ export async function loadShortlist(): Promise<ShortlistRecord[]> {
 
 function boundedShortlist(records: ShortlistRecord[]): ShortlistRecord[] {
   return JSON.parse(serializeShortlistStore(records)).entries as ShortlistRecord[];
-}
-
-export async function toggleShortlist(raw: unknown): Promise<boolean> {
-  const record = normalizeShortlistRecord(raw, { fallbackTimestamp: new Date().toISOString() });
-  if (!record) throw new Error('Invalid shortlist record.');
-  return updateBrowserLocalData('shortlist', (current) => {
-    const records = [...current] as ShortlistRecord[];
-    const index = records.findIndex((item) => item.domain === record.domain);
-    if (index >= 0) records.splice(index, 1);
-    else {
-      if (records.length >= MAX_SHORTLIST_ENTRIES) throw new Error(`Shortlist is limited to ${MAX_SHORTLIST_ENTRIES} domains.`);
-      records.push(record);
-    }
-    return { document: boundedShortlist(records), result: index < 0 };
-  });
 }
 
 export async function setShortlistSelection(raw: unknown[], selected: boolean, existing: 'refresh' | 'retain' = 'refresh') {
