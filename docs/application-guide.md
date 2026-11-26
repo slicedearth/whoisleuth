@@ -724,6 +724,8 @@ record that link; if you cannot tell how a source was produced, leave its
 independence unknown. Response material carries the relevant shared-source note
 without copying your private relationship notes.
 
+In Assessment, **Check which recorded deliveries included a pin** compares a selected pin with earlier packet files and the Case’s recorded receipts. Only an integrity-verified matching copy can show inclusion or omission. A missing copy is unknown; nothing is sent or saved.
+
 In Assessment, **What still stands if one pin is set aside?** takes one cited pin
 and lists each assertion and decision that cites it: whether other supporting or
 cited evidence remains, whether that evidence is recorded as derived from or

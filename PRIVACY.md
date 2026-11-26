@@ -370,7 +370,10 @@ summary, optional deadline, preparation notes and selected pin identities.
 Amendments link to those request events without rewriting the original packet.
 These records stay browser-local until exported; public Case packs exclude them.
 Newly recorded packet deliveries can also retain the prepared packet's version,
-digest, recipient and exact response-object scope. A correction or withdrawal
+digest, recipient and exact response-object scope. The pin delivery review reads
+only the packet copies you select; it keeps matched digests and pin IDs in page
+memory, without storing copies, changing a receipt or contacting a recipient.
+A correction or withdrawal
 draft references one such receipt, its changed assertion, reason and selected
 evidence. Historical digest-only records acquire no fabricated receipt. Full
 local exports preserve the relationship. Trusted Case packs omit the correction

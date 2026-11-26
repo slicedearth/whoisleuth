@@ -94,6 +94,18 @@ export function caseHandoffCopyFromPacket(packet: CaseResponsePacket): CaseHando
   });
 }
 
+/** Retain only the pin IDs explicitly listed in an exact receipt-matched copy. */
+export async function verifiedDeliveryPinInventory(copy: CaseHandoffCopy, deliveries: readonly CaseRecordedDelivery[]) {
+  if (copy.kind !== 'response_packet') return null;
+  const digest = (copy.record.integrity as { digestSha256?: unknown } | undefined)?.digestSha256;
+  const match = deliveries.find(({ receipt }) => receipt.packetDigestSha256 === digest && receipt.caseId === copy.caseId
+    && receipt.target === copy.domain && receipt.packetVersion === copy.version);
+  if (!match || (await verifyCaseSentPacket(copy, match.receipt)).state !== 'matched') return null;
+  const pins = copy.record.selectedEvidence;
+  if (!Array.isArray(pins) || !pins.every(pin => pin && typeof pin.id === 'string')) return null;
+  return { digest: match.receipt.packetDigestSha256, pinIds: new Set<string>(pins.map(pin => pin.id)) };
+}
+
 /** Compare a verified packet with dates on the current pins. Normalised or
  * imported pin dates do not prove when this workspace first held the evidence. */
 export function caseDeliveryEvidenceTiming(

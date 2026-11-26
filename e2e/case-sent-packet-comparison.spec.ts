@@ -7,6 +7,36 @@ import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts'
 import { correctionFixture } from '../test/case-delivery-correction-fixture.mts';
 import { caseDeliveryKey } from '../packages/cases/case-delivery-comparison.mts';
 
+test('an analyst can trace uncited pins to verified packet copies without treating a missing copy as an omission', async ({ page }) => {
+  const fixture = correctionFixture();
+  const included = fixture.record.evidencePins[0]!;
+  fixture.change({ evidencePin: { label: 'Additional uncited evidence', source: 'Selected fixture', value: 'Another observation', observedAt: '2026-09-24T00:00:00Z' } });
+  const omitted = fixture.record.evidencePins.at(-1)!;
+  const sent = await fixture.deliver(fixture.originalId, { selectedEvidencePinIds: [included.id] });
+  const unrelated = await fixture.preparePacket(fixture.originalId, { category: 'A different packet' });
+  await openSeededTimelineCase(page, fixture.record.domain, [fixture.record], CASE_SCHEMA_VERSION);
+  await openCaseResponseWorkspace(page, '', 'quick', 'Assessment');
+  await page.getByText('Check which recorded deliveries included a pin', { exact: true }).click();
+  const panel = page.getByRole('region', { name: 'Evidence pin delivery review' });
+  await panel.getByRole('combobox').selectOption(included.id);
+  const row = panel.getByRole('listitem').filter({ hasText: sent.receipt.recipient });
+  await expect(row).toContainText('Unknown');
+  const file = (json: unknown) => ({ name: 'packet.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(json)) });
+  const input = panel.getByLabel('Earlier packet copies (JSON)');
+  await input.setInputFiles(file(unrelated.json));
+  await expect(panel.getByRole('status')).toContainText('0 verified');
+  await expect(row).toContainText('Unknown');
+  await input.setInputFiles(file(sent.packet.json));
+  await expect(row).toContainText('Included in this verified copy');
+  await panel.getByRole('combobox').selectOption(omitted.id);
+  await expect(row).toContainText('Not included in this verified copy');
+  for (const [width, theme] of [[390, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 844 }); await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    expect(await panel.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+  }
+});
+
 test('a sent packet is compared with the current packet only after it matches its recorded delivery', async ({ page }) => {
   await page.clock.setFixedTime('2026-10-03T12:00:00.000Z');
   const fixture = correctionFixture();

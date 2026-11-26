@@ -1,5 +1,6 @@
 <script lang="ts">
   import CaseEvidenceSetAsideReview from './CaseEvidenceSetAsideReview.svelte';
+  import CasePinDeliveryReview from './CasePinDeliveryReview.svelte';
   import PublisherValidity from '#lib/components/PublisherValidity.svelte';
   import {
     CASE_ASSERTION_KINDS,
@@ -169,6 +170,7 @@
     {/if}
   </details>
   <CaseEvidenceSetAsideReview {record} />
+  {#key record}<CasePinDeliveryReview {record} />{/key}
 
   {#if mode === 'advanced'}
     <CaseAssessmentComparison {record} />

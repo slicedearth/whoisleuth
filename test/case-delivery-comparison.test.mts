@@ -10,6 +10,7 @@ import {
   caseHandoffCopyFromPacket,
   groupCaseHandoffComparison,
   verifyCaseSentPacket,
+  verifiedDeliveryPinInventory,
 } from '../packages/cases/case-delivery-comparison.mts';
 import type { CaseResponsePacket } from '../packages/cases/case-response-packet-types.mts';
 
@@ -30,6 +31,13 @@ describe('sent packet comparison', () => {
     const laterPin = fixture.record.evidencePins.at(-1)!;
     const sentCopy = await readCaseHandoffCopy(new TextEncoder().encode(JSON.stringify(delivered.packet.json)));
     assert.equal((await verifyCaseSentPacket(sentCopy, delivered.receipt)).state, 'matched');
+    const deliveries = caseRecordedDeliveries(fixture.record);
+    const inventory = await verifiedDeliveryPinInventory(sentCopy, deliveries);
+    assert.equal(inventory?.digest, delivered.receipt.packetDigestSha256);
+    assert.deepEqual([...(inventory?.pinIds ?? [])], [original.id]);
+    const altered = { ...sentCopy, record: { ...sentCopy.record, selectedEvidence: [] } };
+    assert.equal(await verifiedDeliveryPinInventory(altered, deliveries), null, 'a claimed digest is not proof');
+    assert.equal(await verifiedDeliveryPinInventory(sentCopy, []), null, 'no receipt cannot establish omission');
     const current = await fixture.preparePacket(fixture.originalId, { selectedEvidencePinIds: [original.id, earlierPin.id, laterPin.id] });
     const timing = caseDeliveryEvidenceTiming(sentCopy, current.json, fixture.record, delivered.event.occurredAt);
     assert.deepEqual(timing.included.map(pin => pin.id), [original.id]);
