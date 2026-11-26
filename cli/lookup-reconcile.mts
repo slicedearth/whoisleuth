@@ -1,5 +1,5 @@
 import { CliUsageError } from './errors.mts';
-import { projectLookupComparison } from './lookup-diff.mts';
+import { lookupFieldScopeKey, projectLookupComparison } from './lookup-diff.mts';
 import { parseSavedLookupDocument, type SavedLookupDocument, type UnknownRecord } from './saved-lookup.mts';
 import { compareObservationContexts } from '../packages/comparison/capture-context.mts';
 import { bulkComparisonFieldCanReconcile } from '../packages/investigation/bulk-domain-comparison.mts';
@@ -98,9 +98,8 @@ function buildCliLookupReconciliation(
     for (const [index, field] of observations.entries()) {
       if (!bulkComparisonFieldCanReconcile(field)) continue;
       const item = projections[index]!;
-      const scoped = field.scope === 'hostname' || field.scope === 'page';
-      if (scoped && (!item.hostname || (field.scope === 'page' && item.selectedPage))) continue;
-      const key = scoped ? item.hostname! : field.scope === 'registration' ? field.source : domain;
+      const key = lookupFieldScopeKey(item, field);
+      if (key === null) continue;
       const cohort = cohorts.get(key) ?? [];
       cohort.push(index);
       cohorts.set(key, cohort);

@@ -523,6 +523,7 @@ export function buildLookupRouteAnalysis(input: LookupRouteAnalysisInput) {
     expiryDate: lifecycleDates.expires,
     nameservers: Array.isArray(availability.nameservers) ? availability.nameservers : [],
     hasMx: availability.hasMx ?? null,
+    hasNullMx: availability.hasNullMx ?? null,
     hasSpf: availability.hasSpf ?? null,
     hasDmarc: availability.hasDmarc ?? null,
     activityStatus: boundedTechnologyText(availability.activityStatus, 40) || null,

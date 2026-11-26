@@ -163,6 +163,13 @@ export function projectLookupComparison(document: SavedLookupDocument) {
 
 type LookupComparisonProjection = ReturnType<typeof projectLookupComparison>;
 
+/** Identity within one registrable domain; selected URLs do not retain exact page identity. */
+export function lookupFieldScopeKey(item: LookupComparisonProjection, field: LookupComparisonProjection['comparison']['fields'][number]): string | null {
+  if (field.scope === 'page' && item.selectedPage) return null;
+  if (field.scope === 'page' || field.scope === 'hostname') return item.hostname;
+  return field.scope === 'registration' ? field.source : item.domain;
+}
+
 function buildCliLookupDiff(
   leftText: string,
   rightText: string,

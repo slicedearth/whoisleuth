@@ -1003,8 +1003,10 @@ second input. Supply every input for an uncompleted step to use files instead,
 or override a connection with `--use-artifact <step-id>:<input-number>=<earlier-step-id>`.
 Input numbers start at 1 and refer to the fixed recipe's placeholders.
 `diff` compares saved observations of the same or different domains; `timeline`
-orders observations of one domain and compares adjacent captures, without
-skipping a child-host capture to connect two apex observations. DNS answer sets
+orders observations of one domain. Timeline v2 keeps adjacent comparisons and
+adds a `scope_continuation` for fields whose previous matching hostname, homepage
+or registration publication was further back. The observation indices identify both
+endpoints; a difference describes that interval, not the intervening capture. DNS answer sets
 must be complete for the relevant type. Web-derived fields require complete collection
 for the relevant page or favicon; failed, partial and historical unknown collection
 keep their values visible without establishing equality or change. Truncated

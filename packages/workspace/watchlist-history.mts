@@ -168,7 +168,7 @@ const FIELD_LABELS: Record<string, string> = {
 const HISTORY_CATEGORY_FIELDS: Record<string, Set<string>> = {
   registration: new Set(['availability', 'registrarName', 'createdDate', 'expiryDate', 'privacyProtected']),
   delegation: new Set(['nameservers']),
-  mail: new Set(['hasMx', 'hasSpf', 'hasDmarc']),
+  mail: new Set(['hasMx', 'hasNullMx', 'hasSpf', 'hasDmarc']),
   web: new Set([
     'activityStatus',
     'httpEvidenceStatus',
@@ -332,6 +332,7 @@ function compactRecord(value: unknown): CompactWatchlistRecord | null {
     expiryDate: normalizeDateValue(record.expiryDate),
     privacyProtected: typeof record.privacyProtected === 'boolean' ? record.privacyProtected : null,
     hasMx: typeof record.hasMx === 'boolean' ? record.hasMx : null,
+    ...(scanDepth === 'deep' && typeof record.hasNullMx === 'boolean' ? { hasNullMx: record.hasNullMx } : {}),
     hasSpf: typeof record.hasSpf === 'boolean' ? record.hasSpf : null,
     hasDmarc: typeof record.hasDmarc === 'boolean' ? record.hasDmarc : null,
     activityStatus: hasString(ACTIVITY_VALUES, record.activityStatus) ? record.activityStatus : null,

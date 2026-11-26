@@ -76,7 +76,10 @@ export function validateWorkflowResult(step: Step, result: unknown, retained: bo
     case 'posture': schema = CLI_POSTURE_SCHEMA; version = CLI_POSTURE_SCHEMA_VERSION; break;
     case 'verify-artifact': schema = OFFLINE_ARTIFACT_VERIFICATION_SCHEMA; version = OFFLINE_ARTIFACT_VERIFICATION_VERSION; break;
     case 'diff': schema = CLI_LOOKUP_DIFF_SCHEMA; version = CLI_LOOKUP_DIFF_VERSION; break;
-    case 'timeline': schema = CLI_LOOKUP_TIMELINE_SCHEMA; version = CLI_LOOKUP_TIMELINE_VERSION; break;
+    case 'timeline':
+      schema = CLI_LOOKUP_TIMELINE_SCHEMA;
+      version = retained && value.version === 1 ? 1 : CLI_LOOKUP_TIMELINE_VERSION;
+      break;
     default: throw new TypeError('This command has no fixed-workflow output contract.');
   }
   const envelope = step.command === 'case-pack' ? value.packet as Record<string, unknown> : value;

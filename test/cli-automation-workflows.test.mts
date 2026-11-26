@@ -36,7 +36,7 @@ test('comparison terminal projections remove display controls without mutating J
   })) };
   const diff = { ...base, comparison, limitations: [hostile] };
   const timeline = { ...buildCliLookupTimeline([left, right], NOW),
-    transitions: [{ index: 0, fromObservation: 0, toObservation: 1, comparison }], limitations: [hostile] };
+    transitions: [{ index: 0, fromObservation: 0, toObservation: 1, kind: 'adjacent' as const, comparison }], limitations: [hostile] };
   const original = buildCliLookupReconciliation([left, right], NOW);
   const reconciliation = { ...original,
     observations: original.observations.map(item => ({ ...item, observerLabel: hostile, vantageLabel: hostile })),
@@ -178,6 +178,22 @@ test('keeps registry publication separate from service scope and resolver namese
   assert.deepEqual(rows.filter(row => row.id === 'nameservers').map(row => [row.state, row.left, row.right]),
     [['different', 'registry.example', 'new-registry.example']]);
   assert.equal(rows.find(row => row.id === 'dns-a')?.state, 'not_recorded');
+});
+
+test('timeline retains chronology and reports a change at the same host across an intervening child observation', () => {
+  const first = scopedLookup('example.test', NOW, '192.0.2.1');
+  const child = scopedLookup('child.example.test', '2026-08-02T00:00:00Z', '192.0.2.8');
+  const last = scopedLookup('example.test', '2026-08-03T00:00:00Z', '192.0.2.2');
+  const result = buildCliLookupTimeline([last, child, first], NOW);
+  assert.deepEqual(result.observations.map(item => item.observationHostname), ['example.test', 'child.example.test', 'example.test']);
+  assert.equal(result.summary.transitionsWithObservedChanges, 1);
+  const continued = result.transitions.find(item => item.kind === 'scope_continuation')!;
+  assert.deepEqual([continued.fromObservation, continued.toObservation], [0, 2]);
+  assert.deepEqual(continued.comparison.rows.filter(row => row.id === 'dns-a').map(row => [row.state, row.left, row.right]),
+    [['different', '192.0.2.1', '192.0.2.2']]);
+  assert.ok(!continued.comparison.rows.some(row => row.id === 'nameservers'));
+  assert.deepEqual(result.transitions.filter(item => item.kind === 'adjacent').map(item => item.comparison.rows.find(row => row.id === 'dns-a')?.state),
+    ['not_recorded', 'not_recorded']);
 });
 
 test('reconciles an eligible hostname cohort regardless of file order and never chooses between two cohorts', () => {

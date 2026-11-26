@@ -14,6 +14,7 @@ const DOMAIN_FIELDS = [
   'expiryDate',
   'privacyProtected',
   'hasMx',
+  'hasNullMx',
   'hasSpf',
   'hasDmarc',
 ] as const;

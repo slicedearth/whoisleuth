@@ -9,8 +9,22 @@ import {
 import { MAX_WATCHLIST_NAME_LENGTH } from '../frontend/src/lib/analysis/watchlist-store.ts';
 import { appendWatchlistScan } from '../frontend/src/lib/analysis/watchlist-history.ts';
 import { capturedWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
+import { classifyMxRecords } from '../lib/dns-mx.mts';
 
 describe('Lookup watchlist handoff', () => {
+  test('retains an explicit no-mail declaration without inferring it from historical or incomplete records', () => {
+    const scan = (mx: object, day: number, prior: Parameters<typeof appendWatchlistScan>[0] = null) =>
+      appendWatchlistScan(prior, [buildLookupWatchlistRecord('example.test', mx, 'deep')], {
+        mode: 'deep', checkedAt: `2026-09-0${day}T00:00:00Z`,
+      });
+    const historical = scan({ hasMx: false }, 1);
+    const empty = scan(classifyMxRecords([]), 2, historical.entry);
+    const declared = scan(classifyMxRecords([{ priority: 0, exchange: '.' }]), 3, empty.entry);
+    assert.deepEqual(empty.changes, []);
+    assert.deepEqual(declared.changes.map(c => [c.field, c.before, c.after]), [['hasNullMx', false, true]]);
+    assert.equal(declared.entry.results[0]?.hasNullMx, true);
+    assert.deepEqual(scan({ hasNullMx: null }, 4, declared.entry).changes, []);
+  });
   test('builds one bounded comparable record for the supplied observation target', () => {
     const record = buildLookupWatchlistRecord('Example.Test', {
       availability: 'registered',
