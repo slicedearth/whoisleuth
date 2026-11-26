@@ -20,6 +20,8 @@ login and boolean session-status routes are the narrow anonymous API exceptions
 needed to enter the Console and render public navigation. Direct anonymous
 navigation to protected pages returns to sign-in.
 
+An absent or unusable Console password disables sign-in and stops the app
+accepting existing sessions, even when a separate signing key is set.
 Sessions are stateless and valid for the configured lifetime, which defaults
 to 7 days and cannot exceed 30 days. Invalid lifetime configuration prevents
 new sessions and rejects existing ones. Lowering the configured lifetime also

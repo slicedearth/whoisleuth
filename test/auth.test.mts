@@ -16,6 +16,7 @@ import {
   productionSessionSecretWarning,
   sessionFingerprintFromCookieHeader,
 } from '../lib/auth.mts';
+import { MAX_API_JSON_BODY_BYTES } from '../lib/http.mts';
 import { LOCAL_API_PROXY } from '../frontend/vite.config.ts';
 import { requiredValue } from './value-assertions.mts';
 
@@ -335,6 +336,19 @@ describe('session signing', () => {
       if (previousSessionSecret === undefined) delete process.env.SESSION_SECRET;
       else process.env.SESSION_SECRET = previousSessionSecret;
     }
+  });
+
+  test('an unusable Console password disables both sign-in and established sessions', () => {
+    withSessionTestSecrets(() => {
+      const token = createSessionToken();
+      assert.equal(isValidSessionToken(token), true);
+      delete process.env.SITE_PASSWORD;
+      assert.equal(checkPassword('example'), false);
+      assert.equal(isValidSessionToken(token), false);
+      assert.throws(() => createSessionToken(), /SITE_PASSWORD is not configured/u);
+      process.env.SITE_PASSWORD = '£'.repeat(MAX_API_JSON_BODY_BYTES);
+      assert.equal(isValidSessionToken(token), false);
+    });
   });
 
   test('derives a compatible signing key when SESSION_SECRET is absent', () => {

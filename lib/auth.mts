@@ -65,16 +65,18 @@ function requiredSessionTtlMs(): number {
 }
 
 function getSecret(): string | null {
-  return process.env.SITE_PASSWORD || null;
+  const password = process.env.SITE_PASSWORD;
+  return password && password.length <= MAX_API_JSON_BODY_BYTES
+    && Buffer.byteLength(password) <= MAX_API_JSON_BODY_BYTES ? password : null;
 }
 
 let cachedPassword: string | null = null;
 let cachedDerivedSigningKey: Buffer | null = null;
 
 function getSigningSecret(): SigningSecret | null {
-  if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
   const password = getSecret();
   if (!password) return null;
+  if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
   reportSessionSecretConfigurationWarning();
   if (password !== cachedPassword) {
     cachedPassword = password;
@@ -103,9 +105,8 @@ function timingSafeStringsEqual(a: string, b: string): boolean {
 function checkPassword(candidate: unknown): boolean {
   const secret = getSecret();
   if (!secret || typeof candidate !== 'string' || !candidate
-    || candidate.length > MAX_API_JSON_BODY_BYTES || secret.length > MAX_API_JSON_BODY_BYTES
-    || Buffer.byteLength(candidate) > MAX_API_JSON_BODY_BYTES
-    || Buffer.byteLength(secret) > MAX_API_JSON_BODY_BYTES) return false;
+    || candidate.length > MAX_API_JSON_BODY_BYTES
+    || Buffer.byteLength(candidate) > MAX_API_JSON_BODY_BYTES) return false;
   return timingSafeStringsEqual(candidate, secret);
 }
 
