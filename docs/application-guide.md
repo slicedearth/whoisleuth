@@ -511,6 +511,7 @@ You can save Bulk sessions, named views and per-domain review state. Saved
 sessions contain your targets, so treat them as investigation data.
 
 - **Load** restores a saved session's results without collecting again.
+- A named session on Dashboard opens its recorded results directly. If the tab already has Bulk work, choose whether to replace that working view. Saved records are not changed. **Edit inputs** opens the queue for a new scan.
 - **Resume unstarted** keeps those results and collects only the domains that
   have none.
 - **Retry failed** collects failed rows again.

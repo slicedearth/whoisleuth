@@ -279,7 +279,7 @@
   {#if recentBulkSessions.length}
     <section class="recent-bulk" aria-labelledby="recent-bulk-title">
       <header><h3 id="recent-bulk-title">Saved Bulk sessions</h3><a href="/bulk#bulk-sessions-title">All sessions</a></header>
-      <ol>{#each recentBulkSessions as session}<li><a href="/bulk#bulk-sessions-title"><strong>{session.name}</strong><span>{BULK_SESSION_STATE_LABELS[session.state]} · {session.results.length} of {session.domains.length} {session.domains.length === 1 ? 'target' : 'targets'} recorded · <time datetime={session.updatedAt}>{formatEvidenceDate(session.updatedAt)}</time></span></a></li>{/each}</ol>
+      <ol>{#each recentBulkSessions as session}<li><a href={`/bulk?${new URLSearchParams({ session: session.id })}`}><strong>{session.name}</strong><span>{BULK_SESSION_STATE_LABELS[session.state]} · {session.results.length} of {session.domains.length} {session.domains.length === 1 ? 'target' : 'targets'} recorded · <time datetime={session.updatedAt}>{formatEvidenceDate(session.updatedAt)}</time></span></a></li>{/each}</ol>
     </section>
   {/if}
   <nav aria-label="Saved collections"><a href="/monitor?view=watchlists">Watchlists <span>{countText(counts.watchlists)}</span></a><a href="/brands">Brand profiles <span>{countText(counts.profiles)}</span></a></nav>

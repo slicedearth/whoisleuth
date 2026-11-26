@@ -92,6 +92,7 @@ test('saved Bulk results retain admitted targets and mode after next-run draft e
   await migrateLegacyBrowserData(page, { 'whoisleuth-bulk-sessions-v1': currentBulkSessionBrowserStore([session]) });
   await openBulkWorkspaceTools(page);
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: session.name, exact: true }) }).getByRole('button', { name: 'Load', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit inputs', exact: true }).click();
   await page.getByLabel('Domains', { exact: true }).fill('next-draft.example');
   const mode = page.getByRole('combobox', { name: 'Scan mode', exact: true });
   await mode.selectOption('fast');

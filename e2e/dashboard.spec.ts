@@ -290,12 +290,32 @@ async function seedArchiveWorkspace(page: import('@playwright/test').Page) {
   await openDashboardSecondaryWorkspaces(page);
 }
 
-test('Dashboard lists recent saved Bulk sessions beside recent Cases', async ({ page }) => {
-  await migrateLegacyBrowserData(page, { [BULK_SESSIONS_COLLECTION.legacyKey]: richSourceQualifiedBulkSessionStore() }, { clearStorage: true, destination: '/dashboard' });
+test('Dashboard opens the named saved Bulk session at its results without collecting', async ({ page }) => {
+  const store = richSourceQualifiedBulkSessionStore(2);
+  const original = store.sessions[0]!;
+  const second = {
+    ...original, id: 'second-saved-session', name: 'Second saved review',
+    domains: ['retained-second.example'], results: [{ ...original.results[0]!, domain: 'retained-second.example' }],
+  };
+  await page.setViewportSize({ width: 390, height: 844 });
+  await migrateLegacyBrowserData(page, { [BULK_SESSIONS_COLLECTION.legacyKey]: { ...store, sessions: [original, second] } }, { clearStorage: true, destination: '/dashboard' });
   const sessions = page.getByRole('region', { name: 'Saved Bulk sessions', exact: true });
-  const entry = sessions.getByRole('link', { name: /Retained Bulk workload/u });
-  await expect(entry).toBeVisible();
-  await expect(entry).toHaveAttribute('href', '/bulk#bulk-sessions-title');
+  await expect(sessions.getByRole('link', { name: /Retained Bulk workload/u })).toBeVisible();
+  await expect(sessions.getByRole('link', { name: 'All sessions' })).toHaveAttribute('href', '/bulk#bulk-sessions-title');
+  const lookups: string[] = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/lookup') lookups.push(request.method());
+  });
+  await sessions.getByRole('link', { name: /Second saved review/u }).click();
+  const heading = page.getByRole('heading', { name: 'Results', exact: true });
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
+  await expect(page.getByText('retained-second.example', { exact: true })).toBeVisible();
+  await expect(page.getByText('item0000.example', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Scan [0-9]/u })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Edit inputs', exact: true }).click();
+  await expect(page.getByLabel('Domains', { exact: true })).toHaveValue('retained-second.example');
+  expect(lookups).toEqual([]);
   await expectNoHorizontalOverflow(page);
 });
 
