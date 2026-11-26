@@ -1,0 +1,21 @@
+{
+  "version": 12,
+  "profiles": [
+    {
+      "id": "example-brand",
+      "name": "Example",
+      "officialDomains": ["example.test"],
+      "customerActionReferences": [
+        {
+          "scenario": "outage",
+          "market": "AU",
+          "action": "status_page",
+          "sourceUrl": "https://status.example.test/guidance",
+          "reviewedAt": "2026-10-01T00:00:00.000Z"
+        }
+      ],
+      "createdAt": "2026-10-01T00:00:00.000Z",
+      "updatedAt": "2026-10-01T00:00:00.000Z"
+    }
+  ]
+}

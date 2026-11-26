@@ -840,12 +840,19 @@ ordinary Case summary pins include counts and digests, not those values.
 Plain-text phone candidates remain in the temporary intake until deliberately
 selected. A selected observation retains its exact original spelling, source
 digest, UTF-16 text range, and supplied source/time/basis/role declarations;
-the surrounding snippet is excluded. A manual displayed/destination pair retains
+the surrounding snippet is excluded. An explicit locator can show a bounded
+private passage from the digest-matching original in the current browser view
+or CLI terminal, but does not add it to the portable report. A manual displayed/destination pair retains
 minimised host/origin evidence and its declarations, while exact private URLs
 remain transient. These selected values can still be sensitive. Private intake
 attachments are excluded from trusted and public Case packs; unsupported
 interchange mappings carry an omission limitation rather than inventing a field.
 No telephone, destination or reputation service is contacted.
+
+Optional Brand customer-action references retain a scenario, market, expected
+action, review date and selected public source URL in the local Brand Profile.
+They travel in explicit Brand and workspace exports. The comparison uses a
+selected action locally; it does not fetch the reference or record the comparison.
 
 Internal containment handoffs contain only selected retained follow-up
 assertions and linked pins after audience projection and explicit disclosure

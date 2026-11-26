@@ -2,10 +2,11 @@
   import type { BrandProfile } from '#lib/brand-profiles.ts';
   import type { BrandEditorField, BrandEditorValues } from '#lib/controllers/brand-profile-editor.ts';
   import BrandIdentityReferencesEditor from './BrandIdentityReferencesEditor.svelte';
+  import BrandCustomerActionEditor from './BrandCustomerActionEditor.svelte';
 
   const id = $props.id();
 
-  let { editing, values, setValue, officialChannels, rightsReferences, setOfficialChannels, setRightsReferences, pageBaseline, capturingIdentity, busy, saveDisabled=false, orphaned=false, disabledReason, captureSiteIdentity, save, close, formatDate }: {
+  let { editing, values, setValue, officialChannels, rightsReferences, setOfficialChannels, setRightsReferences, customerActionReferences, setCustomerActionReferences, pageBaseline, capturingIdentity, busy, saveDisabled=false, orphaned=false, disabledReason, captureSiteIdentity, save, close, formatDate }: {
     editing: boolean;
     values: BrandEditorValues;
     setValue: (field: BrandEditorField, value: string) => void;
@@ -13,6 +14,8 @@
     rightsReferences: BrandProfile['rightsReferences'];
     setOfficialChannels: (value: BrandProfile['officialChannels']) => void;
     setRightsReferences: (value: BrandProfile['rightsReferences']) => void;
+    customerActionReferences: NonNullable<BrandProfile['customerActionReferences']>;
+    setCustomerActionReferences: (value: NonNullable<BrandProfile['customerActionReferences']>) => void;
     pageBaseline: BrandProfile['pageBaseline'];
     capturingIdentity: boolean;
     busy: boolean;
@@ -70,6 +73,10 @@
       <label class="field">Trademark registration<input value={values.trademarkRegistration} oninput={(event) => setValue('trademarkRegistration', event.currentTarget.value)}></label>
       <BrandIdentityReferencesEditor {officialChannels} {rightsReferences} disabled={busy} onOfficialChannelsChange={setOfficialChannels} onRightsReferencesChange={setRightsReferences}/>
     </div>
+  </details>
+  <details class="profile-options">
+    <summary>Customer-action references</summary>
+    <BrandCustomerActionEditor references={customerActionReferences} disabled={busy} onchange={setCustomerActionReferences} />
   </details>
   <details class="profile-options">
     <summary>Official-site identity</summary>

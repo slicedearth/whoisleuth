@@ -11,6 +11,7 @@ import { MAX_IDENTITY_DIGEST_BYTES, sha256IdentityHex } from '../evidence/record
 import { DOMAIN_POSTURE_COMPARISON_VERSION, MAX_POSTURE_CHECKS, MAX_POSTURE_CHECK_RECORDS, MAX_POSTURE_RECORD_LENGTH, normalizeDomainPostureSourceContext, normalizeDomainPostureProfileContext, type DomainPostureProfileContext, type DomainPostureSourceContext } from '../evidence/domain-posture-context.mts';
 import { normalizeOpaqueReferenceId } from '../cases/opaque-reference-id.mts';
 import { normalizePageBaseline } from './page-baseline.mts';
+import { readCustomerActionReferences, type CustomerActionReference } from './brand-customer-actions.mts';
 import { normalizeCandidateObservations, normalizeCandidateExceptions, type BrandCandidateObservation, type BrandCandidateException } from './brand-candidate-workflow.mts';
 import { normalizeBrandKeywordCampaigns, mergeBrandKeywordCampaigns, type BrandKeywordCampaign } from './brand-keyword-campaign.mts';
 import type { PageBaseline } from './page-baseline.mts';
@@ -197,6 +198,7 @@ export type BrandProfile = {
   name: string;
   officialDomains: string[];
   officialChannels: OfficialChannel[];
+  customerActionReferences?: CustomerActionReference[];
   productNames: string[];
   tlds: string[];
   approvedPartnerDomains: string[];
@@ -762,12 +764,15 @@ export function normalizeBrandProfile(
     || (typeof options.makeId === 'function' ? normalizeBrandProfileId(options.makeId()) : null);
   const name = boundedText(value.name, MAX_PROFILE_NAME_LENGTH);
   if (!profileId || !name) return null;
+  const customerActionReferences = readCustomerActionReferences(Object.hasOwn(value, 'customerActionReferences')
+    ? value.customerActionReferences : existing?.customerActionReferences);
   const createdAt = timestamp(existing?.createdAt, null) || timestamp(value.createdAt, now);
   return {
     id: profileId,
     name,
     officialDomains,
     officialChannels: normalizeOfficialChannels(value.officialChannels),
+    ...(customerActionReferences.length ? { customerActionReferences } : {}),
     productNames: normalizeProfileTextValues(value.productNames),
     tlds: normalizeProfileTlds(value.tlds),
     approvedPartnerDomains: normalizeProfileDomains(value.approvedPartnerDomains),
@@ -844,14 +849,15 @@ export function brandProfileStoreVersion(raw: unknown): number | null {
   return typeof value.version === 'number' && Number.isFinite(value.version) && value.version > 0 ? value.version : null;
 }
 
-function assertHistoricalCandidateFields(raw: unknown, version: number | null): void {
-  if (Array.isArray(raw) || version === null || version >= 11) return;
+function assertHistoricalBrandFields(raw: unknown, version: number | null): void {
+  if (Array.isArray(raw) || version === null || version >= 12) return;
   for (const input of profileList(raw).slice(0, MAX_PROFILES * 4)) {
     const profile = record(input);
     if (version < 10 && (Object.hasOwn(profile, 'candidateObservations') || Object.hasOwn(profile, 'candidateExceptions'))) {
       throw new TypeError('Candidate observations and scoped exceptions require Brand Profile schema 10; historical records were not reinterpreted.');
     }
-    if (Object.hasOwn(profile, 'keywordCampaigns')) throw new TypeError('Keyword campaigns require Brand Profile schema 11; historical records were not reinterpreted.');
+    if (version < 11 && Object.hasOwn(profile, 'keywordCampaigns')) throw new TypeError('Keyword campaigns require Brand Profile schema 11; historical records were not reinterpreted.');
+    if (Object.hasOwn(profile, 'customerActionReferences')) throw new TypeError('Customer-action references require Brand Profile schema 12; historical records were not reinterpreted.');
   }
 }
 
@@ -860,7 +866,7 @@ export function normalizeBrandProfileStore(raw: unknown): BrandProfileStore {
   assertWorkspaceInputGraph(raw, 'Brand Profile store', { maximumBytes: MAX_PROFILE_STORE_BYTES });
   assertWorkspaceDeclaredVersion(raw, 'Brand Profile store');
   const sourceVersion = brandProfileStoreVersion(raw);
-  assertHistoricalCandidateFields(raw, sourceVersion);
+  assertHistoricalBrandFields(raw, sourceVersion);
   if (!Array.isArray(raw) && sourceVersion !== null
     && !SUPPORTED_BRAND_PROFILE_SCHEMA_VERSIONS.includes(sourceVersion)) {
     throw new Error(`Brand Profile schema ${sourceVersion} is unsupported; no data was changed.`);
@@ -916,7 +922,7 @@ export function mergeBrandProfiles(
     throw new Error('Expected a current WHOISleuth Brand Profile export.');
   }
   const importedVersion = brandProfileStoreVersion(importedRaw);
-  assertHistoricalCandidateFields(importedRaw, importedVersion);
+  assertHistoricalBrandFields(importedRaw, importedVersion);
   if (importedVersion !== null && importedVersion > BRAND_PROFILE_SCHEMA_VERSION) {
     throw new Error(`This Brand Profile file uses newer schema ${importedVersion}. Update the app before importing it.`);
   }
@@ -950,6 +956,8 @@ export function mergeBrandProfiles(
     const rawId = normalizeBrandProfileId(value.id);
     if (rawId && rawName) retainIdName(rawId, rawName);
     const existing = rawName ? byName.get(rawName.toLowerCase()) : null;
+    if (existing && rawId !== existing.id && Array.isArray(value.customerActionReferences) && value.customerActionReferences.length)
+      throw new Error('An imported customer-action reference belongs to a different Brand Profile. No profiles were imported.');
     if (existing && rawId !== existing.id && ((Array.isArray(value.candidateObservations) && value.candidateObservations.length) || (Array.isArray(value.candidateExceptions) && value.candidateExceptions.length) || (Array.isArray(value.keywordCampaigns) && value.keywordCampaigns.length))) {
       throw new TypeError('Candidate metadata belongs to another Brand identifier with this name. Rename or review its exact Brand identity before importing; no decisions were reassigned.');
     }

@@ -83,7 +83,7 @@ type CliCommandDefinition = Readonly<{
 }>;
 
 const CLI_CASE_OPERATIONS = ['show', 'compare', 'open', 'note', 'pin', 'link', 'withdraw-link', 'assess', 'recheck', 'incident-link', 'action', 'action-event', 'recheck-question', 'close-object'] as const;
-const CLI_INDICATOR_OPERATIONS = ['revise', 'inspect', 'stix', 'misp'] as const;
+const CLI_INDICATOR_OPERATIONS = ['revise', 'inspect', 'stix', 'misp', 'impact'] as const;
 
 const CLI_META_ACTIONS: readonly CliMetaAction[] = Object.freeze([
   Object.freeze({
@@ -250,6 +250,8 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--trusted-auth-header': optionDefinition('text', 'Select a recognised receiver header by part:header-index. This records analyst trust, not independent authentication; repeat for separate headers.', { occurrence: 'repeatable' }),
   '--page-origin': optionDefinition('text', 'For HAR intake without a recorded document request, select which recorded origin was the page. The terminal summary labels it as your selection.'),
   '--intake-context': optionDefinition('file', 'Read one selected version-1 distribution declaration or version-2 digest-bound phone/destination selection file. Declarations remain attributed claims.'),
+  '--locate-selected': flag('Show private excerpts at explicitly selected phone ranges in the exact matching plaintext original. Terminal output only.'),
+  '--inventory': optionDefinition('file', 'Select an offline known-good hostname inventory for indicator-set impact.'),
   '--package': flag('Verify a portable evidence ZIP or encrypted package rather than a single report.'),
   '--folder': file('Verify the evidence package within this selected folder.'),
   '--quiet': flag('Suppress ordinary terminal presentation.', 'idempotent'),

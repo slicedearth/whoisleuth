@@ -1,10 +1,12 @@
 import { parseBoundedJson } from '../analysis/bounded-json.mts';
 import { exact, exactOptional, enumeration, text, array, integer } from '../evidence/artifact-structure.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
+import { sha256ArtifactBytes } from '../evidence/artifact-integrity.mts';
 import {
   INTAKE_DISTRIBUTION_CHANNELS,
   MAX_INTAKE_INDICATORS,
   MAX_INTAKE_INDICATOR_CANDIDATES,
+  MAX_MESSAGE_INTAKE_BYTES,
   type IntakeDistributionContext,
   type MessageIntakeReport,
   type CurrentMessageIntakeReport,
@@ -163,6 +165,28 @@ export function validateIntakeSelectedEvidence(report: MessageIntakeReport): voi
     if (pair.state !== compareIntakeDestinations(displayed, destination)) throw new TypeError('Destination comparison contradicts its retained hosts.');
   }
   if (JSON.stringify(input.limitations) !== JSON.stringify(INTAKE_SELECTED_EVIDENCE_LIMITATIONS)) throw new TypeError('Selected evidence must retain its privacy and source limitations.');
+}
+
+/** Private, deliberate read of a digest-matching plaintext original. These excerpts
+ * are presentation only and never enter the portable intake report. */
+export async function locateIntakePhoneOccurrences(bytes: Uint8Array, report: MessageIntakeReport) {
+  validateIntakeSelectedEvidence(report);
+  const selected = report.schemaVersion === 2 ? report.selectedEvidence : undefined;
+  if (report.source.kind !== 'text' || !selected?.phones.length)
+    throw new TypeError('Select and apply at least one phone occurrence from plaintext first.');
+  if (bytes.byteLength > MAX_MESSAGE_INTAKE_BYTES || bytes.byteLength !== report.source.byteLength
+    || await sha256ArtifactBytes(bytes) !== selected.sourceDigestSha256)
+    throw new TypeError('The selected plaintext does not match the reviewed source digest.');
+  const original = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  if (original.length !== selected.sourceTextLength) throw new TypeError('The original text length could not be verified.');
+  const display = (value: string) => value.replace(/[\p{Cc}\p{Cf}]/gu, character => `\\u{${character.codePointAt(0)!.toString(16)}}`);
+  return selected.phones.flatMap(phone => phone.occurrences.map(({ original: captured, start, end }) => {
+    if (original.slice(start, end) !== captured) throw new TypeError('A retained range does not match the original text.');
+    const window = 36;
+    const before = original.slice(Math.max(0, start - window), start).split(/[\r\n\u2028\u2029]/u).at(-1)!;
+    const after = original.slice(end, end + window).split(/[\r\n\u2028\u2029]/u)[0]!;
+    return Object.freeze({ start, end, before: display(before), match: display(captured), after: display(after) });
+  })).sort((a, b) => a.start - b.start);
 }
 
 /** Existing v1 context remains supported; v2 selections are bound to the current transient review. */

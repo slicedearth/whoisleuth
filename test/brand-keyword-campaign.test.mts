@@ -19,6 +19,7 @@ import {
   type BrandKeywordCampaignInput,
 } from '../packages/workspace/brand-keyword-campaign.mts';
 import {
+  BRAND_PROFILE_SCHEMA_VERSION,
   buildBrandProfileExport,
   mergeBrandProfiles,
   normalizeBrandProfile,
@@ -229,11 +230,11 @@ test('campaign merges check conflicting equal revisions even behind newer intent
   );
 });
 
-test('Brand schema 11 preserves older envelopes without inventing campaigns and rejects epoch laundering', () => {
+test('Brand profile round trips preserve campaigns and reject them in envelopes older than schema 11', () => {
   assert.deepEqual(JSON.parse(serializeBrandProfileStore([profile])).profiles[0].keywordCampaigns, [
     campaign,
   ]);
-  assert.equal(buildBrandProfileExport([profile], NOW).version, 11);
+  assert.equal(buildBrandProfileExport([profile], NOW).version, BRAND_PROFILE_SCHEMA_VERSION);
   for (const version of [6, 7, 8, 9, 10]) {
     const legacy = {
       version,
@@ -259,7 +260,7 @@ test('Brand schema 11 preserves older envelopes without inventing campaigns and 
     );
   }
   assert.throws(
-    () => normalizeBrandProfileStore({ version: 12, profiles: [profile] }),
+    () => normalizeBrandProfileStore({ version: BRAND_PROFILE_SCHEMA_VERSION + 1, profiles: [profile] }),
     /unsupported/u,
   );
   for (const name of ['browser-brand-v10', 'portable-brand-v10']) {

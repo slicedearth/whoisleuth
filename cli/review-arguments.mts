@@ -84,6 +84,7 @@ type IntakeArguments = {
   reportedActions: readonly import('../packages/contracts/message-intake.mts').IdentityAction[];
   trustedAuthHeaders?: readonly string[];
   intakeContextSource?: string;
+  locateSelected?: boolean;
   pageOrigin?: string;
   source: string | null;
   output: 'terminal' | 'json';
@@ -109,6 +110,7 @@ type IndicatorSetArguments = {
   action: 'indicator-set';
   operation: (typeof CLI_INDICATOR_OPERATIONS)[number];
   source: string | null;
+  inventorySource?: string;
   output: 'terminal' | 'json';
 } & TerminalOptions;
 
@@ -245,6 +247,7 @@ export const REVIEW_ARGUMENT_PARSERS = Object.freeze({
       '--reported-action',
     ) as readonly import('../packages/contracts/message-intake.mts').IdentityAction[],
     ...(parsed.hasOption('--intake-context') ? { intakeContextSource: parsed.optionValue('--intake-context')! } : {}),
+    ...(parsed.hasOption('--locate-selected') ? { locateSelected: true } : {}),
     ...(parsed.hasOption('--page-origin') ? { pageOrigin: parsed.optionValue('--page-origin')! } : {}),
     ...(parsed.hasOption('--trusted-auth-header')
       ? { trustedAuthHeaders: parsed.optionValues('--trusted-auth-header') }
@@ -265,13 +268,16 @@ export const REVIEW_ARGUMENT_PARSERS = Object.freeze({
   }),
   brief: (parsed: ParsedCommandArguments<BriefArguments['action']>): BriefArguments => singleInputAction('brief', parsed),
   case: parseCaseArguments,
-  'indicator-set': (parsed: ParsedCommandArguments<IndicatorSetArguments['action']>): IndicatorSetArguments => ({
-    action: 'indicator-set',
-    operation: parsed.positionalValue('operation') as (typeof CLI_INDICATOR_OPERATIONS)[number],
-    source: parsed.positionalValue('source'),
-    output: jsonOutput(parsed),
-    ...terminalOptions(parsed),
-  }),
+  'indicator-set': (parsed: ParsedCommandArguments<IndicatorSetArguments['action']>): IndicatorSetArguments => {
+    const operation = parsed.positionalValue('operation') as IndicatorSetArguments['operation'];
+    const source = parsed.positionalValue('source');
+    const inventorySource = parsed.optionValue('--inventory');
+    if (operation === 'impact') {
+      if (!source || source === '-' || !inventorySource || inventorySource === '-' || parsed.hasOption('--output') || parsed.hasOption('--force'))
+        throw new CliUsageError('indicator-set impact requires selected rules and --inventory files. It reports to standard output only.');
+    } else if (inventorySource) throw new CliUsageError('--inventory applies only to indicator-set impact.');
+    return { action: 'indicator-set', operation, source, ...(inventorySource ? { inventorySource } : {}), output: jsonOutput(parsed), ...terminalOptions(parsed) };
+  },
   'case-pack': (parsed: ParsedCommandArguments<CasePackArguments['action']>): CasePackArguments => ({
     action: 'case-pack',
     source: parsed.positionalValue('source'),

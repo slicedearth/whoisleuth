@@ -525,6 +525,11 @@ displayed/destination pair for local hostname comparison. See the
 `--quiet` suppresses discovery guidance, and `--strict-exit` reports partial
 phone coverage as well as other incomplete intake work.
 
+To locate applied phone ranges in the exact original, use
+`intake text selected.txt --intake-context context.json --locate-selected`.
+The private passages are terminal-only and may contain nearby sensitive text.
+Review them locally; they are not part of the JSON report.
+
 ### Local IP-location database review
 
 `review-evidence query.json --mmdb selected.mmdb --json --strict-exit` reads
@@ -1067,6 +1072,14 @@ whoisleuth verify-artifact indicators-r1.json --strict-exit
 whoisleuth indicator-set stix indicators-r1.json --output indicators-r1.stix.json
 whoisleuth indicator-set misp indicators-r1.json --output indicators-r1.misp.json
 ```
+
+Before applying an exported dnsmasq file elsewhere, use
+`whoisleuth indicator-set impact rules.txt --inventory known-good.json`.
+Supply a JSON array of unique `{"hostname":"status.example.test","role":"Status page"}`
+rows. The offline preview reports which supplied names match the exported IPv4
+sink rules, including their subdomains. It does not emulate the deployed
+resolver, check other record types or change any configuration. Use `--json`
+for local structured output; the matches may expose your inventory.
 
 Later plans embed the last manifest as `previous` and explicitly list `renewIds`
 or `withdrawIds`. New domains still require reviewed rows and selection.

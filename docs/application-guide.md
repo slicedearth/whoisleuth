@@ -127,7 +127,7 @@ first actions: explore the demo, investigate a target, start a guide or import a
 existing workspace. Once you have saved work, it shows what needs attention,
 what is overdue or changed since review, and your Case and watchlist counts, each
 linking to the matching review. When items need attention, they come first,
-above **Investigate a target**, with the counts beside them on wide screens.
+above **Investigate a target**, with compact review counts below the items.
 The form stays where it is while you are typing in it. Viewing Dashboard does
 not mark anything reviewed.
 
@@ -914,13 +914,23 @@ was retained, the effect is stated as unknown. In the packet's
 **Export and record** step, **Compare with a sent packet** checks a selected
 packet file against a recorded receipt and, when it matches, shows what the
 current prepared packet changes: claims and evidence, recipient and disclosure
-scope, and issuance details. One reporting action
+scope, and issuance details. **Evidence at delivery** separates items in that
+verified copy from current selections recorded in the Case after delivery.
+It does not infer earlier knowledge from capture dates or treat omitted items
+as deleted. One reporting action
 can cover up to 20 objects (domains, hostnames, pages, adverts, social or
 messaging posts, storefronts, apps and others). For each provider response, choose
 which objects it covers: acknowledgement is not removal, and a partial fix applies
 only to the objects you select. Closing one object leaves the others and the Case
 status unchanged, and closing the whole Case remains a separate decision. No
 control submits a report or starts collection.
+
+In **Trace an incident**, review the retained sequence and optionally link
+each stage to an exact Case response object. **What can customers still
+encounter?** puts the selected stage, recorded provider response and latest
+saved recheck together without treating them as equivalent. An unlinked stage
+stays unconfirmed; ordering does not verify navigation. The links are
+temporary and the review makes no requests.
 
 Operations reports and campaigns offer a drill-down to the Cases behind each count. The
 operations report also shows **Response history by recipient** for its selected
@@ -1040,7 +1050,9 @@ selection says which Case and when it was observed; this does not link the Cases
 is on), and downloads are checked against their recorded size and digest. JSON
 backups contain only file references, so after preparing a backup, open **Back up
 referenced files separately** and export every listed group, with **Encrypt package
-download** if needed.
+download** if needed. The group list marks packages prepared during this review
+and offers the next unprepared group. It does not confirm downloaded files;
+verify those in recovery.
 
 To test recovery, review the downloaded backup and open **Rehearse recovery in a
 separate workspace**. Create a destination and restore the backup's evidence

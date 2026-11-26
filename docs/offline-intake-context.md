@@ -47,6 +47,13 @@ supplementary characters occupy two units. A declared source time is separate
 from the local review time. Identify manual transcription or OCR-derived text
 when that is how the supplied text was obtained.
 
+When no web link was extracted, keep the standalone review or attach it to a
+relevant Case; do not supply a substitute domain. **Show exact passages in the
+selected original** checks the source digest before showing bounded text around
+the applied ranges. The private passages are not included in a download, a
+printed review or a saved Case. In the CLI, add `--locate-selected` to a plaintext
+file review with version-2 selections to show the passages in terminal output.
+
 The browser provides a shared declaration for selected occurrences. Open
 **Declaration for candidate** to override a source label, role, observation time
 or text basis for one occurrence. Apply or clear edits before saving or
