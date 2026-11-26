@@ -38,6 +38,7 @@ export const HISTORY_COMMAND_DEFINITIONS = Object.freeze({
       constraint({ kind: 'mutually_exclusive', options: ['--source-cache', '--source-edition'] }),
       constraint({ kind: 'requires_all', option: '--source-edition', requiredOptions: ['--source-digest'] }),
       constraint({ kind: 'requires_all', option: '--source-digest', requiredOptions: ['--source-edition'] }),
+      constraint({ kind: 'requires_any', option: '--previous', requiredOptions: ['--source-cache', '--source-edition'] }),
     ]),
     handlerOwner: 'history',
     networkEffect: 'offline',

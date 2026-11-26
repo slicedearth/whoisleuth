@@ -83,7 +83,6 @@ export const HISTORY_ARGUMENT_PARSERS = Object.freeze({
   view: (parsed: ParsedCommandArguments<ViewArguments['action']>): ViewArguments => {
     const path = parsed.optionValue('--source-edition') || parsed.optionValue('--source-cache');
     const digest = parsed.optionValue('--source-digest'), previousCache = parsed.optionValue('--previous');
-    if (previousCache && !path) throw new CliUsageError('--previous requires an SSLBL edition or cache to compare.');
     if (path === '-' || previousCache === '-') throw new CliUsageError('Select named local source files.');
     return { action: 'view', source: parsed.positionalValue('source'), browse: parsed.hasOption('--browse'),
       ...(path ? { edition: { path, ...(digest ? { digest } : {}) } } : {}), previousCache: previousCache ?? null,

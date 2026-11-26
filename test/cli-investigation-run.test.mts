@@ -10,6 +10,7 @@ import { buildInvestigationPlan } from '../cli/investigation-plan.mts';
 import { runCli } from '../cli/runner.mts';
 import EXIT_CODES from '../cli/exit-codes.mts';
 import { buildCliLookupDocument } from '../cli/saved-lookup.mts';
+import { buildCliLookupTimeline } from '../cli/lookup-timeline.mts';
 import { buildCliEvidenceExport } from '../cli/export-evidence.mts';
 import { OFFLINE_ARTIFACT_VERIFICATION_VERSION } from '../cli/artifact-verify.mts';
 import * as evidence from '../lib/evidence-export.mts';
@@ -23,6 +24,9 @@ function commandOutput(recipe: Parameters<typeof buildInvestigationPlan>[0], sub
     type: 'domain', value: 'example.test', inputHostname: 'example.test', registrableDomain: 'example.test', isSubdomain: false,
   }, { diagnostics: { rdap: { status: 'unsupported' }, whois: { status: 'skipped' } }, availability: {} }, NOW, 'deep');
   if (command === 'lookup') return JSON.stringify(lookup);
+  if (command === 'timeline') return JSON.stringify(buildCliLookupTimeline([
+    JSON.stringify({ ...lookup, generatedAt: '2026-08-04T05:00:00.000Z' }), JSON.stringify(lookup),
+  ], NOW));
   if (command === 'export') return JSON.stringify(buildCliEvidenceExport(JSON.stringify(lookup), evidence, NOW));
   return JSON.stringify({ schema: step.produces, version: command === 'discover' ? 2 : command === 'verify-artifact' ? OFFLINE_ARTIFACT_VERIFICATION_VERSION : 1 });
 }

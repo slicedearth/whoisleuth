@@ -4871,6 +4871,14 @@ export const PUBLIC_CLI_GRAMMAR = {
       "requiredOptions": [
         "--source-edition"
       ]
+    },
+    {
+      "kind": "requires_any",
+      "option": "--previous",
+      "requiredOptions": [
+        "--source-cache",
+        "--source-edition"
+      ]
     }
   ],
   "metaActions": [

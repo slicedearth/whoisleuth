@@ -172,6 +172,8 @@ function minimumArguments(command: CliCommand): readonly string[] {
   // Recipe discovery is a purpose-specific mode: the mechanical grammar permits
   // either two positional values or one of these discovery options.
   if (command === 'workflow-plan') argv.push('--list');
+  // Exercise the local mode without granting disclosure for a protocol session.
+  if (command === 'mcp') argv.push('--preview');
   // Case creation can omit a source; the minimal read operation cannot.
   if (command === 'case') argv.push('cases.json');
   return Object.freeze(argv);
