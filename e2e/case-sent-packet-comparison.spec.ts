@@ -39,6 +39,8 @@ test('a sent packet is compared with the current packet only after it matches it
 
   await file.setInputFiles({ name: 'sent.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(delivered.packet.json, null, 2)) });
   await expect(panel.getByRole('status').filter({ hasText: 'Matches the packet recorded' })).toBeVisible();
+  await panel.getByText('Evidence at delivery and added to the current packet', { exact: true }).click();
+  await expect(panel.getByRole('region', { name: 'Evidence in the verified sent packet' })).toContainText('Correction observation');
   const evidence = panel.getByRole('region', { name: 'Claims and evidence' });
   await expect(evidence.getByRole('status', { name: 'Claims and evidence comparison status' })).not.toContainText('0 changed');
   await expect(evidence).toContainText('Incident');

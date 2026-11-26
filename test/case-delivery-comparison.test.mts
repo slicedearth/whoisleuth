@@ -5,6 +5,7 @@ import { describe, test } from 'node:test';
 import { compareCaseHandoffCopies, readCaseHandoffCopy } from '../packages/cases/case-handoff-comparison.mts';
 import {
   caseHandoffChangeGroup,
+  caseDeliveryEvidenceTiming,
   caseRecordedDeliveries,
   caseHandoffCopyFromPacket,
   groupCaseHandoffComparison,
@@ -18,6 +19,23 @@ const packet = JSON.parse(packetBytes.toString('utf8')) as CaseResponsePacket;
 const receipt = { caseId: packet.case.id, target: packet.case.domain, packetDigestSha256: packet.integrity.digestSha256, packetVersion: packet.schemaVersion };
 
 describe('sent packet comparison', () => {
+  test('availability uses a Case record clock, not an earlier capture clock', async () => {
+    const { correctionFixture } = await import('./case-delivery-correction-fixture.mts');
+    const fixture = correctionFixture();
+    fixture.change({ evidencePin: { label: 'Not selected for the sent packet', source: 'Selected fixture', value: 'Observation', observedAt: '2026-09-24T00:00:00Z' } });
+    const earlierPin = fixture.record.evidencePins.at(-1)!;
+    const original = fixture.record.evidencePins[0]!;
+    const delivered = await fixture.deliver(fixture.originalId, { selectedEvidencePinIds: [original.id] });
+    fixture.change({ evidencePin: { label: 'Older capture added after delivery', source: 'Selected fixture', value: 'Another observation', observedAt: '2026-09-20T00:00:00Z' } });
+    const laterPin = fixture.record.evidencePins.at(-1)!;
+    const sentCopy = await readCaseHandoffCopy(new TextEncoder().encode(JSON.stringify(delivered.packet.json)));
+    assert.equal((await verifyCaseSentPacket(sentCopy, delivered.receipt)).state, 'matched');
+    const current = await fixture.preparePacket(fixture.originalId, { selectedEvidencePinIds: [original.id, earlierPin.id, laterPin.id] });
+    const timing = caseDeliveryEvidenceTiming(sentCopy, current.json, fixture.record, delivered.event.occurredAt);
+    assert.deepEqual(timing.included.map(pin => pin.id), [original.id]);
+    assert.deepEqual(timing.laterRecorded.map(row => row.pin.id), [laterPin.id]);
+    assert.deepEqual(timing.availabilityUnknown.map(row => row.pin.id), [earlierPin.id]);
+  });
   test('accepts only the exact packet a receipt recorded', async () => {
     const sent = await readCaseHandoffCopy(new Uint8Array(packetBytes));
     assert.deepEqual(await verifyCaseSentPacket(sent, receipt), { state: 'matched' });

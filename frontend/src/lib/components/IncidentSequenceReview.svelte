@@ -11,6 +11,7 @@
   import { INCIDENT_SEQUENCE_INPUT_SCHEMA, INCIDENT_SEQUENCE_INPUT_VERSION, INCIDENT_STAGE_KINDS, INCIDENT_STAGE_BASES, readIncidentStages, incidentStageFromPin, reviewIncidentSequence, type IncidentStage } from '../../../../packages/investigation/incident-sequence-review.mts';
   import { readContextFile, readContextEvidence } from '#lib/context-review-input.ts';
   import CaseContextReport from './CaseContextReport.svelte';
+  import CaseExposureReview from './CaseExposureReview.svelte';
   import Pagination from './Pagination.svelte';
   import './context-review.css';
   let { record, mutationBusy, persistOperation }: { record: CaseRecord; mutationBusy: boolean; persistOperation: PersistCaseOperation } = $props();
@@ -78,5 +79,8 @@
     <button class="btn small" type="button" onclick={async () => { stages = stages.filter(row => row.id !== stage.id); report = null; page = Math.max(1, Math.min(page, Math.ceil(stages.length / 10))); await tick(); (orderHeading ?? reviewButton)?.focus(); }}>Remove stage {position + 1}</button>
   </div></li>{/each}</ol><Pagination currentPage={page} pageCount={Math.ceil(stages.length / 10)} setPage={next => page = next} ariaLabel="Incident stages" />{/if}
   <button class="btn" type="button" disabled={loading || mutationBusy} bind:this={reviewButton} onclick={review}>Review incident sequence</button>
-  {#if error}<p role="alert">{error}</p>{/if}{#if report}<CaseContextReport {report} {record} {mutationBusy} {persistOperation} {presentation} reusableInput={input} />{/if}
+  {#if error}<p role="alert">{error}</p>{/if}{#if report}
+    {#if stages.length}<CaseExposureReview {record} {stages} />{/if}
+    <CaseContextReport {report} {record} {mutationBusy} {persistOperation} {presentation} reusableInput={input} />
+  {/if}
 </div></section>

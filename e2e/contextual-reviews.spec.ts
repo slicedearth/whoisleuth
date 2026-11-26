@@ -282,7 +282,7 @@ test('domain-history declarations remain qualified and an empty Case does not cl
 
 test('incident sequence keeps source provenance, unknown times and chosen order through a Case save', async ({ page }, testInfo) => {
   const now = '2026-09-22T00:00:00.000Z';
-  const initial = createCaseRecord({ domain: 'example.test' }, now);
+  const initial = createCaseRecord({ domain: 'example.test', incidentTarget: 'https://example.test/supplied-listing' }, now);
   const selected = updateCase([initial], initial.id, { evidencePin: { label: 'Recorded page prompt', value: 'A credential form was visible.', source: 'Selected capture', observedAt: null, completeness: 'partial', limitations: ['Only the visible form was captured.'] } }, now).record;
   await openSeededTimelineCase(page, selected.domain, [selected], CASE_SCHEMA_VERSION); await openCaseSection(page, 'Evidence');
   const entry = page.locator('.context-entry'); await entry.locator(':scope > summary').click();
@@ -298,6 +298,10 @@ test('incident sequence keeps source provenance, unknown times and chosen order 
   await expect(review.getByRole('heading', { name: 'Selected stage order' })).toBeFocused();
   await expect(review.getByRole('list', { name: 'Incident stage draft' }).locator(':scope > li').first()).toContainText('retained observation');
   await review.getByRole('button', { name: 'Review incident sequence', exact: true }).click();
+  const exposure = review.getByRole('region', { name: 'What can customers still encounter?' });
+  await expect(exposure).toBeVisible();
+  await exposure.getByRole('combobox', { name: 'Exact response object for stage 1', exact: true }).selectOption({ label: 'other · https://example.test/supplied-listing' });
+  await expect(exposure).toContainText('Not rechecked for this exact object.');
   const report = review.getByRole('region', { name: 'Incident sequence', exact: true });
   await expect(report).toContainText('retained observations: 1; imported records: 0; reported actions: 1');
   await expect(report).toContainText('Time not supplied'); await expect(report).toContainText('Only the visible form was captured.');

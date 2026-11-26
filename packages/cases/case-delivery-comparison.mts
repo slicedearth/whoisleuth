@@ -4,6 +4,7 @@ import type { CaseDeliveryPacketReceipt } from './case-packet-correction.mts';
 import type { CaseResponsePacket } from './case-response-packet-types.mts';
 import { verifyCaseResponsePacketIntegrity } from './case-response-packet.mts';
 import type { CaseHandoffChange, CaseHandoffCopy, compareCaseHandoffCopies } from './case-handoff-comparison.mts';
+import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 
 // "What changed since I sent this?" A recorded delivery receipt names the exact
 // canonical packet that was prepared; a selected earlier packet is compared only
@@ -91,4 +92,24 @@ export function caseHandoffCopyFromPacket(packet: CaseResponsePacket): CaseHando
     exportedAt: packet.generatedAt, digest: packet.integrity.digestSha256,
     record: packet as unknown as Readonly<Record<string, unknown>>,
   });
+}
+
+/** Compare what a verified packet includes with what the Case records now.
+ * An observation time cannot establish when an analyst received the evidence. */
+export function caseDeliveryEvidenceTiming(
+  sent: CaseHandoffCopy,
+  current: CaseResponsePacket | null,
+  record: Pick<CaseRecord, 'evidencePins'>,
+  deliveredAt: string,
+) {
+  const included = sent.kind === 'response_packet' && Array.isArray(sent.record.selectedEvidence)
+    ? sent.record.selectedEvidence as readonly CaseResponsePacket['selectedEvidence'][number][] : [];
+  const sentIds = new Set(included.map(pin => pin.id));
+  const retained = new Map(record.evidencePins.map(pin => [pin.id, pin]));
+  const deliveryTime = normalizeExplicitIsoTimestamp(deliveredAt);
+  const additional = (current?.selectedEvidence ?? []).filter(pin => !sentIds.has(pin.id)).map(pin => {
+    const recordedAt = normalizeExplicitIsoTimestamp(retained.get(pin.id)?.createdAt);
+    return { pin, recordedAt, recordedLater: recordedAt !== null && deliveryTime !== null && Date.parse(recordedAt) > Date.parse(deliveryTime) };
+  });
+  return { included, laterRecorded: additional.filter(row => row.recordedLater), availabilityUnknown: additional.filter(row => !row.recordedLater) };
 }
