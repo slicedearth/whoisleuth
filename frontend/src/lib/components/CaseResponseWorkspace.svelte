@@ -67,9 +67,10 @@
     exports: Snippet;
   } = $props();
   // Closure checks wait until the Case has work or leaves New, so a new Case starts with its first step.
-  const caseHasStarted = $derived(record.status !== 'new' || record.evidencePins.length > 0 || record.evidenceHistory.length > 0
+  const caseHasWork = $derived(record.evidencePins.length > 0 || record.evidenceHistory.length > 0
     || record.sightings.length > 0 || record.decisions.length > 0 || record.assertions.length > 0 || record.actions.length > 0
     || (record.attachments?.length ?? 0) > 0);
+  const caseHasStarted = $derived(record.status !== 'new' || caseHasWork);
 
   let presentationMode = $state<CaseResponsePresentation>('quick');
   $effect(() => { if (advancedInitially) presentationMode = 'advanced'; });
@@ -250,6 +251,13 @@
     <button type="button" aria-pressed={presentationMode === 'advanced'} onclick={() => presentationMode = 'advanced'}>Advanced</button>
   </div>
   <div class="case-section" role="group" hidden={activeSection !== 'summary'} aria-label="Case summary">
+  {#if !caseHasWork}
+    <section class="next-action-summary" aria-label="First evidence">
+      <h3>Add the first piece of evidence</h3>
+      <p>Review a saved observation or attach selected material before recording a conclusion.</p>
+      <button class="btn" type="button" onclick={() => void openStage('observation')}>Open observation</button>
+    </section>
+  {/if}
   {#if investigationContext}
     <dl class="case-context" aria-label="Current Case context">
       <div class="context-objective"><dt>Objective</dt><dd>{investigationContext.objective}</dd></div>
@@ -259,7 +267,7 @@
       <div><dt>Next action</dt><dd>{currentResponseStage?.label ?? 'Review Case'}</dd></div>
     </dl>
   {/if}
-  <CaseDecisionOverview {record} {selectSection} onrequest={openRequestedEvidence} />
+  {#if caseHasWork}<CaseDecisionOverview {record} {selectSection} onrequest={openRequestedEvidence} />{/if}
   {#if caseHasStarted}<CaseCompletionReview {record} {selectSection} visible={activeSection === 'summary'} />{/if}
   {#if actionSummary.total}
     <div class="action-summary" role="group" aria-label="Case action outcome summary">
@@ -276,7 +284,7 @@
     </div>
   {/if}
 
-    {#if currentResponseStage}
+    {#if caseHasWork && currentResponseStage}
       <div class="next-action-summary" data-status={currentResponseStage.status} role="status" aria-label="Next Case requirement">
         <strong>{currentResponseStage.label}</strong>
         <span>{tokenLabel(currentResponseStage.status)}</span>

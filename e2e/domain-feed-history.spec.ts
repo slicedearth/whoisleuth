@@ -234,6 +234,15 @@ test('retained history explicitly stages campaign nominations, acknowledges gaps
   await history.getByRole('button', { name: 'Download progress after reviewed page' }).click();
   expect((await download).suggestedFilename()).toBe('whoisleuth-domain-feed-nrd7-cursor.json');
   expect(requests).toHaveLength(4);
+  await history.getByText('Resume from a saved cursor', { exact: true }).click();
+  await history.getByLabel('Open saved progress file', { exact: true }).setInputFiles({
+    name: 'saved-progress.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture.gap.nextCursor)),
+  });
+  await expect(history.getByText(/matches the selected feed and rules/u)).toBeVisible();
+  expect(requests).toHaveLength(4);
+  await history.getByRole('button', { name: 'Resume retained-edition review', exact: true }).click();
+  await expect.poll(() => requests.length).toBe(5);
+  expect(requests.at(-1)?.cursor).toEqual(fixture.gap.nextCursor);
   expect(
     (await readBrowserLocalCollection(page, 'brand_profiles', { minimumRecords: 1 })).records[0]!
       .value.candidateObservations[0],

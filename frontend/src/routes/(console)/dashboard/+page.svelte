@@ -57,27 +57,37 @@
   let summaryGeneration = 0;
   let summaryQueued = false;
   let summaryRetryFocus: { origin: HTMLButtonElement; owner: HTMLElement | null } | null = null;
+  type SummaryCollection = typeof DASHBOARD_REQUIRED_COLLECTION_IDS[number];
+  const dirtyCollections = new Set<SummaryCollection>();
+  const retainedDocuments = new Map<SummaryCollection, unknown>();
+  const retainedCounts = new Map<SummaryCollection, number>();
+  const summaryDocumentIds = new Set<SummaryCollection>([...ANALYST_REVIEW_REQUIRED_COLLECTION_IDS, 'brand_profiles']);
 
-  async function refreshLocalSummary(message = '') {
+  async function refreshLocalSummary(message = '', collections: readonly SummaryCollection[] = DASHBOARD_REQUIRED_COLLECTION_IDS) {
     if (!mounted) return;
+    for (const collection of collections) dirtyCollections.add(collection);
+    const requested = [...dirtyCollections];
+    if (!requested.length) return;
     const generation = ++summaryGeneration;
     const current = () => mounted && generation === summaryGeneration;
     if (message) workspaceMutationStatus = message;
     summaryPending = true;
-    const results = await Promise.allSettled(DASHBOARD_REQUIRED_COLLECTION_IDS.map(async (collection) => ({
-      collection,
-      document: await readBrowserLocalData(collection),
-    })));
+    const results = await Promise.allSettled(requested.map(collection => readBrowserLocalData(collection)));
     if (!current()) return;
-    const documents = new Map<string, unknown>();
-    const sourceStates = results.map((result) => {
-      if (result.status === 'rejected') return { status: 'unavailable' as const };
-      documents.set(result.value.collection, result.value.document);
-      return {
-        status: 'ready' as const,
-        count: dashboardCollectionRecordCount(result.value.collection, result.value.document),
-      };
+    results.forEach((result, index) => {
+      const collection = requested[index]!;
+      if (result.status === 'rejected') {
+        retainedCounts.delete(collection);
+        retainedDocuments.delete(collection);
+      } else {
+        retainedCounts.set(collection, dashboardCollectionRecordCount(collection, result.value));
+        if (summaryDocumentIds.has(collection)) retainedDocuments.set(collection, result.value);
+      }
     });
+    dirtyCollections.clear();
+    const documents = new Map(retainedDocuments);
+    const sourceStates = DASHBOARD_REQUIRED_COLLECTION_IDS.map(collection => retainedCounts.has(collection)
+      ? { status: 'ready' as const, count: retainedCounts.get(collection)! } : { status: 'unavailable' as const });
     const nextWorkspaceState = dashboardWorkspaceState(sourceStates);
     const caseRecords = (documents.get('cases') ?? []) as BrowserLocalCollectionDocumentMap['cases'];
     const watchlists = (documents.get('watchlists') ?? {}) as BrowserLocalCollectionDocumentMap['watchlists'];
@@ -91,7 +101,7 @@
     let nextRecovery: 'read' | 'reload' = 'read';
     let nextAttention: DashboardAttentionSummaryModel | null = null;
     let nextAttentionUnavailable = false;
-    if (results.some(result => result.status === 'rejected')) {
+    if (sourceStates.some(state => state.status === 'unavailable')) {
       nextError = nextWorkspaceState === 'unavailable'
         ? 'One or more required saved collections are unavailable. WHOISleuth cannot classify this workspace as empty.'
         : 'Some saved collections are unavailable. Available saved work is still shown below.';
@@ -170,12 +180,15 @@
     void refreshLocalSummary();
   }
 
-  function scheduleSummaryRefresh() {
-    if (!mounted || document.visibilityState === 'hidden' || summaryQueued) return;
+  function scheduleSummaryRefresh(collection?: SummaryCollection) {
+    if (!mounted) return;
+    for (const id of collection ? [collection] : DASHBOARD_REQUIRED_COLLECTION_IDS) dirtyCollections.add(id);
+    summaryGeneration++;
+    if (document.visibilityState === 'hidden' || summaryQueued) return;
     summaryQueued = true;
     queueMicrotask(() => {
       summaryQueued = false;
-      if (mounted) void refreshLocalSummary();
+      if (mounted) void refreshLocalSummary('', []);
     });
   }
 
@@ -205,9 +218,10 @@
 
   onMount(()=>{
     mounted = true;
-    const unsubscribe = DASHBOARD_REQUIRED_COLLECTION_IDS.map(collection => subscribeBrowserLocalData(collection, scheduleSummaryRefresh));
-    window.addEventListener('focus', scheduleSummaryRefresh);
-    document.addEventListener('visibilitychange', scheduleSummaryRefresh);
+    const refreshOnReturn = () => scheduleSummaryRefresh();
+    const unsubscribe = DASHBOARD_REQUIRED_COLLECTION_IDS.map(collection => subscribeBrowserLocalData(collection, () => scheduleSummaryRefresh(collection)));
+    window.addEventListener('focus', refreshOnReturn);
+    document.addEventListener('visibilitychange', refreshOnReturn);
     void refreshLocalSummary();
     const cancelIdlePreload = preloadOnIdle(preloadSecondaryWorkspaces);
     return () => {
@@ -215,8 +229,11 @@
       summaryGeneration += 1;
       summaryRetryFocus = null;
       for (const stop of unsubscribe) stop();
-      window.removeEventListener('focus', scheduleSummaryRefresh);
-      document.removeEventListener('visibilitychange', scheduleSummaryRefresh);
+      retainedDocuments.clear();
+      retainedCounts.clear();
+      dirtyCollections.clear();
+      window.removeEventListener('focus', refreshOnReturn);
+      document.removeEventListener('visibilitychange', refreshOnReturn);
       cancelIdlePreload();
       moduleController.abort();
     };

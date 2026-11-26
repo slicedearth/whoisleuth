@@ -68,6 +68,7 @@ test('downloaded backup and file packages rehearse independently without switchi
   await fileBackup.getByLabel('Confirm package passphrase', { exact: true }).fill(packagePassphrase);
   const pending = page.waitForEvent('download');
   await fileBackup.getByRole('button', { name: 'Download private package', exact: true }).click();
+  await expect(fileBackup.getByRole('status').filter({ hasText: '1 of 1 groups prepared here' })).toBeVisible();
   const filePackage = await readFile((await (await pending).path())!);
   const independent = (await decryptInvestigationPackage(filePackage, packagePassphrase)).review;
   expect(independent.identityVerified).toBe(true); expect(independent.contents.size).toBe(1);

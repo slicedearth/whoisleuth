@@ -1231,7 +1231,7 @@
       );
       return;
     }
-    loadSavedBulkSession(session);
+    if (!loadSavedBulkSession(session)) return;
     const { pendingDomains: pending } = planBulkSessionResume(session);
     if (!pending.length) {
       sessionWorkspace.setStatus(
@@ -1583,7 +1583,7 @@
           props={{
             sessions: sessionState.sessions, currentSessionId: sessionState.currentId, saveName: sessionState.name,
             setSaveName: (value: string) => sessionWorkspace.setName(value), saveCurrent: () => sessionWorkspace.save(),
-            loadSession: loadSavedBulkSession, resumeSession: resumeSavedBulkSession,
+            loadSession: (session: BulkSession) => { loadSavedBulkSession(session); }, resumeSession: resumeSavedBulkSession,
             deleteSession: (session: BulkSession) => sessionWorkspace.remove(session), exportSessions: () => sessionWorkspace.export(),
             status: sessionState.status,
             canSave: !scan.running && !sessionState.busy && !sessionState.retention && !sessionState.refreshRequired && results.length > 0,

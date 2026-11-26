@@ -8,12 +8,14 @@
 
   let { archive }: { archive: WorkspaceArchiveDocument } = $props();
   let groups = $state.raw<readonly (readonly CaseAttachment[])[]>([]), selected = $state(0), busy = $state(false), error = $state('');
+  let prepared = $state<number[]>([]);
   let coverage = $state.raw<ReturnType<typeof workspaceBackupCoverage> | null>(null);
   const count = $derived(groups.reduce((sum, group) => sum + group.length, 0));
+  const nextGroup = $derived(groups.findIndex((_, index) => !prepared.includes(index)));
   $effect(() => {
     const current = archive;
     let disposed = false;
-    groups = []; selected = 0; error = ''; coverage = null;
+    groups = []; selected = 0; prepared = []; error = ''; coverage = null;
     void readWorkspaceArchive(current).then(review => {
       if (!disposed) { coverage = workspaceBackupCoverage(review); groups = workspaceAttachmentGroups(review); }
     }).catch(() => { if (!disposed) error = 'The required file list could not be prepared. This backup has not been checked for complete file coverage.'; });
@@ -35,8 +37,15 @@
   <details class="file-backup">
     <summary>Back up {count} referenced file{count === 1 ? '' : 's'} separately</summary>
     <p>The JSON backup retains references and provenance, not file bodies. Keep every file group with that backup. Rehearse from the downloaded JSON and packages to confirm coverage.</p>
-    <label>Backup file group <select bind:value={selected} disabled={busy}>{#each groups as group, index}<option value={index}>Group {index + 1} of {groups.length} · {group.length} files · {group.reduce((sum, file) => sum + file.byteLength, 0).toLocaleString()} bytes</option>{/each}</select></label>
-    <EvidenceFileExport {getFiles} workflow={`Workspace file backup group ${selected + 1} of ${groups.length}`} onbusy={value => { busy = value; }} />
+    <p role="status">{prepared.length} of {groups.length} groups prepared here. Verify downloaded files using the recovery checklist; preparation does not confirm a download.</p>
+    <label>Backup file group <select bind:value={selected} disabled={busy}>{#each groups as group, index}<option value={index}>Group {index + 1} of {groups.length} · {group.length} files · {group.reduce((sum, file) => sum + file.byteLength, 0).toLocaleString()} bytes · {prepared.includes(index) ? 'prepared' : 'not prepared'}</option>{/each}</select></label>
+    {#if nextGroup >= 0 && nextGroup !== selected}
+      <button type="button" class="btn small" disabled={busy} onclick={() => selected = nextGroup}>Select next unprepared group</button>
+    {/if}
+    {#key archive}
+      <EvidenceFileExport {getFiles} workflow={`Workspace file backup group ${selected + 1} of ${groups.length}`} onbusy={value => { busy = value; }}
+        onprepared={() => { if (!prepared.includes(selected)) prepared = [...prepared, selected]; }} />
+    {/key}
     <p>Package encryption is a separate choice from JSON backup encryption. Enable it for each protected file group and keep its passphrase separately; no completed download is assumed.</p>
   </details>
 {/if}

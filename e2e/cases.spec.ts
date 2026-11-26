@@ -1236,6 +1236,8 @@ test('a new Case starts with its first step and shows closure checks once it has
   await createCase(page, 'first-step.example');
   await openCaseSection(page, 'Summary');
   await expect(page.getByRole('button', { name: 'Open observation', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Add the first piece of evidence', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Decision overview', exact: true })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Next reviews before pausing or closing this Case' })).toHaveCount(0);
   await expect(page.locator('.case-heading')).not.toContainText('Case record updated');
   const metadata = await openCaseMetadata(page);

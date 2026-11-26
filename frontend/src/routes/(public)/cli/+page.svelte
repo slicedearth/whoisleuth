@@ -1,5 +1,6 @@
 <script lang="ts">
   import CopyableCommand from '#lib/components/CopyableCommand.svelte';
+  import CopyButton from '#lib/components/CopyButton.svelte';
   import PublicReferenceDocument from '#lib/components/PublicReferenceDocument.svelte';
   import PublicSeo from '#lib/components/PublicSeo.svelte';
   import IntelligenceIcon from '#lib/components/IntelligenceIcon.svelte';
@@ -105,9 +106,9 @@
   <ul>
     {#each quickTasks as task (task.id)}
       <li>
-        <h3>{task.label}</h3>
+        <header><h3>{task.label}</h3><CopyButton value={task.command} description={`Copy ${task.label} command`} /></header>
         <dl><div><dt>In</dt><dd>{task.input}</dd></div><div><dt>Out</dt><dd>{task.output}</dd></div><div><dt>Requests</dt><dd>{task.requests}</dd></div></dl>
-        <CopyableCommand command={task.command} label={`${task.label} command`} compact />
+        <CopyableCommand command={task.command} compact showCopy={false} />
       </li>
     {/each}
   </ul>
@@ -248,9 +249,11 @@
 </PublicReferenceDocument>
 
 <style>
-  .quick-tasks ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:10px;margin:0;padding:0;list-style:none}
+  .quick-tasks ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:10px;margin:0;padding:0;list-style:none}
   .quick-tasks li{display:grid;align-content:start;gap:8px;min-width:0;padding:16px;border:1px solid var(--border);border-radius:var(--radius-sm)}
   .quick-tasks h3{margin:0;font:700 var(--text-sm)/1.35 var(--font-sans)}
+  .quick-tasks li header{display:flex;gap:8px;align-items:center;justify-content:space-between;min-width:0}
+  .quick-tasks li header :global(button){min-height:44px}
   .quick-tasks p,.quick-tasks dl{margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .quick-tasks dl{display:grid;gap:2px}.quick-tasks dl div{display:flex;gap:6px;min-width:0}
   .quick-tasks dt{flex:none;min-width:4.6rem;color:var(--text);font-weight:650}.quick-tasks dd{margin:0;min-width:0;overflow-wrap:anywhere}
