@@ -258,6 +258,7 @@ test('optional retained topology preserves full source list, long identity pivot
     'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [caseRecord('topology-first', first), caseRecord('topology-independent', first), caseRecord('topology-second', second)] },
     'whoisleuth-campaigns-v1': currentBrowserLocalDocument('campaigns', { campaigns: [campaign('topology-campaign', 'Long-name topology review', [first, second])] }),
   });
+  await expect(page.getByRole('region', { name: 'Recent Cases', exact: true }).getByRole('listitem')).toHaveCount(3);
   const before = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 3 });
   const campaignsBefore = await readBrowserLocalCollection(page, 'campaigns', { minimumRecords: 1 });
   await openDashboardSecondaryWorkspaces(page);

@@ -58,7 +58,9 @@ test('empty Monitor and Brands prioritise useful first actions across desktop an
       await form.getByLabel('Brand name', { exact: true }).fill('Example organisation');
       await form.getByLabel('Official domains', { exact: true }).fill('official.example');
       const options = form.locator('details.profile-options');
-      await expect(options).toHaveCount(3);
+      for (const label of ['Matching and mail settings', 'Rights and official channels', 'Customer-action references', 'Official-site identity']) {
+        await expect(options.locator(':scope > summary').filter({ hasText: label })).toBeVisible();
+      }
       for (const option of await options.all()) await expect(option).toHaveJSProperty('open', false);
       await capture(page, testInfo, `brand-first-profile-${theme}-${viewport.width}`);
       await options.filter({ has: page.getByText('Rights and official channels', { exact: true }) }).locator(':scope > summary').click();
