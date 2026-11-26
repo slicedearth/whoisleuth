@@ -112,14 +112,17 @@ describe('scoped CLI package contract', () => {
       && !error.message.includes('lib/required-29.mjs') && error.message.includes('more'));
   });
 
-  test('packs a newly discovered domain without another directory registration', async () => {
+  test('packs a newly discovered module and the infrastructure data it uses', async () => {
     await withPackageInstallation(async ({ installed: staging, environment }) => {
       const manifest = buildCliPackageManifest(rootManifest, templateManifest, lockfile);
       await mkdir(path.join(staging, 'bin'));
       await mkdir(path.join(staging, 'packages/new-domain'), { recursive: true });
+      await mkdir(path.join(staging, 'packages/relationships'), { recursive: true });
+      const asset = 'packages/relationships/common-infrastructure-snapshot.json';
       await writeFile(path.join(staging, 'package.json'), JSON.stringify(manifest));
       await writeFile(path.join(staging, 'bin/whoisleuth.mjs'), 'import "../packages/new-domain/helper.mjs";\n');
-      await writeFile(path.join(staging, 'packages/new-domain/helper.mjs'), 'export const value = 1;\n');
+      await writeFile(path.join(staging, 'packages/new-domain/helper.mjs'), 'export { default as value } from "../relationships/common-infrastructure-snapshot.json" with { type: "json" };\n');
+      await writeFile(path.join(staging, asset), '{"value":1}\n');
       const packed = spawnSync(npmExecutableName(), ['pack', '--dry-run', '--json', '--ignore-scripts', '--offline'], {
         cwd: staging, env: environment, encoding: 'utf8', timeout: 30_000, maxBuffer: 1024 * 1024,
       });
@@ -127,6 +130,7 @@ describe('scoped CLI package contract', () => {
       const result = JSON.parse(packed.stdout)[0];
       const files = validateCompiledPackageFiles(result, await emittedPackageFiles(staging), { exact: true });
       assert.ok(files.includes('packages/new-domain/helper.mjs'));
+      assert.ok(files.includes(asset));
       assert.throws(() => validateCompiledPackageFiles({ ...result,
         files: result.files.filter((entry: { path: string }) => entry.path !== 'packages/new-domain/helper.mjs'),
       }, files, { exact: true }), /complete compiled output/u);

@@ -7,7 +7,7 @@ import {
   type PackageSourceSnapshot, type PackageSnapshotState,
 } from './package-source.mts';
 import {
-  MAX_PACKAGE_GRAPH_BYTES, MAX_PACKAGE_SOURCE_BYTES, MAX_PACKAGE_FILE_BYTES,
+  MAX_PACKAGE_GRAPH_BYTES, MAX_PACKAGE_FILE_BYTES,
   MAX_PACKAGE_COMPILER_CONTEXT_BYTES, MAX_PACKAGE_COMPILER_CONTEXT_FILE_BYTES,
   PACKAGE_PROCESS_TIMEOUT_MS,
 } from './package-resource-bounds.mts';
@@ -343,6 +343,7 @@ export function buildCliPackageManifest(
       'lib/**/*.mjs',
       'frontend/src/lib/**/*.js',
       'packages/**/*.mjs',
+      'packages/relationships/common-infrastructure-snapshot.json',
       ...CLI_PACKAGE_SUPPORT_FILES.map(([, destination]) => destination),
       'third-party-notices.txt',
     ],
@@ -713,10 +714,11 @@ export async function checkCliPackage(repositoryRoot: string, options: CliPackag
       throw new TypeError('CLI third-party notice inputs changed during package assembly.');
     }
     const cliNoticeBytes = Buffer.byteLength(cliNotices, 'utf8');
-    if (cliNoticeBytes > MAX_PACKAGE_FILE_BYTES || copyState.totalBytes + cliNoticeBytes > MAX_PACKAGE_SOURCE_BYTES) {
-      throw new TypeError('Generated CLI third-party notices exceed the package source boundary.');
+    // Notices are generated output, not captured compiler inputs. Preserve
+    // the input budget, the notice file bound and the shipped archive bounds.
+    if (cliNoticeBytes > MAX_PACKAGE_FILE_BYTES) {
+      throw new TypeError(`Generated CLI third-party notices exceed the ${MAX_PACKAGE_FILE_BYTES}-byte file limit.`);
     }
-    copyState.totalBytes += cliNoticeBytes;
     await writeFile(path.join(stagingRoot, 'third-party-notices.txt'), cliNotices, { encoding: 'utf8', mode: 0o644 });
     await writeFile(path.join(stagingRoot, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`, { encoding: 'utf8', mode: 0o644 });
 
