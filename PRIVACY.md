@@ -389,6 +389,10 @@ They contain domain identities, minimised original observations, review notes,
 expiry and withdrawal records. Previewing or revising them makes no requests;
 only deliberate downloads create output files. STIX and MISP exports are not
 submitted or applied automatically. Content digests do not authenticate authors.
+STIX imports retain supported whole-object TLP markings and exclude claims whose
+markings cannot be represented. Marked context does not supply retained
+publisher names or observation times. MISP false-positive and expiry sightings
+are preview-only; their free-text sources are not shown or saved.
 
 Current Case schema 24 is written for new saves. It can also keep the validity
 window a STIX publisher stated for an imported Indicator. Exact public v1 Case

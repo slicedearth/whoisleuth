@@ -17,6 +17,7 @@
   import type { ExternalFindingConversionReport } from '#lib/analysis/external-findings-converters.ts';
   import type { CaseRecord } from '#lib/analysis/case-model.ts';
   import { caseNumber } from '../../../../packages/cases/case-workflow-metadata.mts';
+  import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
 
   let { preview, selectedOriginal = null, conversionReport, cases, applying, onimport, oncancel }: {
     preview: ExternalImportPreview;
@@ -32,6 +33,7 @@
   let page = $state(1);
   let diagnosticPage = $state(1);
   let relationshipPage = $state(1);
+  let sightingPage = $state(1);
   let excluded = $state<number[]>([]);
   let targetCaseId = $state('');
   const findings = $derived(preview.kind === 'findings' ? preview.document : null);
@@ -47,6 +49,7 @@
     : (conversionReport?.exclusions ?? []).map((item) => ({ label: `Row ${item.row}`, reference: null, reason: item.reason })));
   const diagnosticPageCount = $derived(Math.max(1, Math.ceil(diagnostics.length / PAGE_SIZE)));
   const inspection = $derived(intelligence?.sourceInspection);
+  const mispSightings = $derived(inspection?.mispSightings);
   // Earlier imports stay as recorded; the analyst decides what a withdrawal means for them.
   const withdrawnInTarget = $derived(intelligence && targetCaseId
     ? (cases.find((record) => record.id === targetCaseId)?.assertions ?? []).filter((assertion) =>
@@ -102,6 +105,21 @@
         <Pagination currentPage={relationshipPage} pageCount={Math.ceil(inspection.relationships.length / PAGE_SIZE)} setPage={(next) => { relationshipPage = next; }} ariaLabel="Source relationship pages" />
       {:else}<p>No supported relationship structure is present in this preview.</p>{/if}
       {#if inspection.omittedRelationships}<p class="warning">{inspection.omittedRelationships} additional source relationships exceed the preview bound.</p>{/if}
+    </details>
+  {/if}
+  {#if mispSightings?.notes.length}
+    <details>
+      <summary>MISP false-positive and expiry reports ({mispSightings.notes.length})</summary>
+      <p>These are source reports about the listed attributes, not a safety verdict or a withdrawal. They are not retained on import.</p>
+      <ul class="diagnostic-list">
+        {#each mispSightings.notes.slice((sightingPage - 1) * PAGE_SIZE, sightingPage * PAGE_SIZE) as note}
+          <li><strong>{note.kind === 'false_positive' ? 'Reported false positive' : 'Declared expiry'}</strong>
+            <p>{note.organisation ?? 'Organisation not declared'} · {formatEvidenceDate(note.time)}</p>
+            <p>Attribute <code>{note.attributeId}</code></p></li>
+        {/each}
+      </ul>
+      {#if mispSightings.omitted}<p>Additional sighting entries not shown: {mispSightings.omitted}.</p>{/if}
+      <Pagination currentPage={sightingPage} pageCount={Math.ceil(mispSightings.notes.length / PAGE_SIZE)} setPage={(next) => { sightingPage = next; }} ariaLabel="MISP sighting report pages" />
     </details>
   {/if}
   <div class="selection">

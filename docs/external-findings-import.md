@@ -304,6 +304,13 @@ Complex STIX patterns, unsupported object and attribute types, deleted MISP
 attributes, malformed entity values, and STIX objects outside version 2.1 are
 not reinterpreted. Unsupported values are not copied into the exclusions list.
 
+Supported whole-object STIX TLP markings accompany the retained claim. If a
+claim has field-level markings, its marking definitions cannot be resolved to
+supported TLP labels, or its marking list exceeds the retained bound, the claim
+stays out of the Case. An unmarked copy in the same bundle cannot override this.
+Marked context objects do not supply retained publisher names or observation
+times. Keep the original file for any review that needs those fields.
+
 Only the latest revision of each STIX object, by `modified`, is used. Earlier
 revisions are listed as superseded. Two revisions with the same latest time that
 differ in content (not just key order) are refused together, as are copies that
@@ -333,6 +340,10 @@ starts, ends or has ended; an ended window does not close, remove or re-score
 the assertion. The source digest identifies the exact local file used for the
 review; it is not a signature or proof that the publisher created the file.
 Repeated merges from the same normalised source claim are idempotent.
+
+The MISP preview can also show declared false-positive and expiry sightings for
+supported attributes, with the source organisation and time when available.
+These reports are not imported or used to change a claim's status or score.
 
 Imported claims use the `unknown` assertion class because the file is an
 external assertion, not a WHOISleuth observation or an analyst-verified fact.

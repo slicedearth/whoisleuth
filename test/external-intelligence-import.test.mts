@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
+import { prepareCaseReportPreview } from '../packages/cases/case-report-preview.mts';
 import { createCase, normalizeCaseStore } from '../frontend/src/lib/analysis/case-model.ts';
 import {
   MAX_EXTERNAL_INTELLIGENCE_TREE_DEPTH,
@@ -94,6 +95,30 @@ test('MISP object references remain inspection-only and report missing objects r
   assert.equal(invalidTime.sourceInspection!.relationships[0]!.modifiedAt, null);
 });
 
+test('MISP false-positive and expiry sightings qualify the exact attribute in preview only', () => {
+  const input = mispEvent();
+  const [first, second] = input.Event.Attribute;
+  const source = { type: '1', uuid: first!.uuid.toUpperCase(), date_sighting: '1785376800', org_id: '7',
+    Organisation: { id: 7, name: 'Second review team' }, source: 'private-sighting-source' };
+  const withSightings = { Event: { ...input.Event, Sighting: [source, { ...source, uuid: '00000000-0000-4000-8000-000000000090' }],
+    Attribute: [{ ...first!, Sighting: [source, { ...source, type: 0 }, { ...source, uuid: second!.uuid }] },
+      { ...second!, Sighting: [{ type: 2, date_sighting: '1788048000', Organisation: { id: 7, name: 'Anonymised reporter' } }] },
+      ...input.Event.Attribute.slice(2)] } };
+  const base = parseExternalIntelligenceDocument(input, DIGEST, { now: NOW });
+  const preview = parseExternalIntelligenceDocument(withSightings, DIGEST, { now: NOW });
+  assert.deepEqual(preview.items, base.items);
+  const notes = preview.sourceInspection?.mispSightings;
+  assert.deepEqual(notes?.notes.map(({ attributeId, kind, organisation }) => [attributeId, kind, organisation]), [
+    [first!.uuid, 'false_positive', 'Second review team'], [second!.uuid, 'expiry', null],
+  ]);
+  assert.equal(notes?.notes[0]?.time, '2026-07-30T02:00:00.000Z');
+  assert.equal(notes?.omitted, 0);
+  assert.doesNotMatch(JSON.stringify(preview), /private-sighting-source|Anonymised reporter/u);
+  const target = createCase({ domain: 'case.example' }, NOW);
+  const merge = (doc: typeof preview) => mergeExternalIntelligenceIntoCase([target], target.id, doc, NOW).record;
+  assert.deepEqual(merge(preview), merge(base));
+});
+
 test('current interchange fixtures retain unknown observation times through the browser importer', () => {
   for (const format of ['stix', 'misp']) {
     const content = readFileSync(new URL(`./fixtures/extracted-domain-lifecycle/${format}-indicators-v2.json`, import.meta.url), 'utf8');
@@ -114,6 +139,56 @@ function stixBundle(objects: unknown[]) {
     objects,
   };
 }
+
+test('STIX claims reach a Case report with their supported markings or stay out of the Case', () => {
+  const obj = { type: 'domain-name', id: 'domain-name--00000000-0000-4000-8000-000000000004', value: 'restricted.example' };
+  const definitions = Array.from({ length: 13 }, (_, index) => ({
+    type: 'marking-definition', id: `marking-definition--00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
+    definition_type: 'tlp', definition: { tlp: index === 12 ? 'red' : 'green' },
+  }));
+  const red = definitions[12]!.id;
+  const accepted = parseExternalIntelligenceDocument(stixBundle([...definitions, obj, { ...obj, object_marking_refs: [red] }]), DIGEST, { now: NOW });
+  const target = createCase({ domain: 'case.example' }, NOW);
+  const saved = mergeExternalIntelligenceIntoCase([target], target.id, accepted, NOW);
+  const options = { applicationVersion: '2.11.0', includeNotes: false, includeAttribution: true };
+  assert.equal(saved.assertionsAdded, 1);
+  assert.equal(prepareCaseReportPreview(saved.record, options, NOW).strictestMarking, 'TLP:RED');
+
+  for (const fields of [
+    { granular_markings: [{ marking_ref: red, selectors: ['value'] }] },
+    { object_marking_refs: definitions.map(mark => mark.id) },
+    { object_marking_refs: ['marking-definition--00000000-0000-4000-8000-000000000020'] },
+    { object_marking_refs: null },
+  ]) {
+    const corroborating = { ...obj, ...fields };
+    const preview = parseExternalIntelligenceDocument(stixBundle([...definitions, obj, corroborating]), DIGEST, { now: NOW });
+    assert.equal(preview.items.length, 0);
+    assert.ok(preview.exclusions.length > 0);
+    assert.ok(!JSON.stringify(preview).includes(obj.value));
+    const merge = mergeExternalIntelligenceIntoCase([target], target.id, preview, NOW);
+    assert.equal(merge.assertionsAdded, 0);
+    assert.ok(!prepareCaseReportPreview(merge.record, options, NOW).files.json.content.includes(obj.value));
+  }
+});
+
+test('STIX does not borrow restricted publisher context or substitute an earlier observation', () => {
+  const id = 'domain-name--00000000-0000-4000-8000-000000000004';
+  const producer = { type: 'identity', id: 'identity--00000000-0000-4000-8000-000000000002', name: 'Selected producer' };
+  const observ = { type: 'observed-data', id: 'observed-data--00000000-0000-4000-8000-000000000005',
+    last_observed: OBSERVED, object_refs: [id], created_by_ref: producer.id };
+  const domain = { type: 'domain-name', id, value: 'example.test' };
+  const compare = (objects: unknown[]) => parseExternalIntelligenceDocument(stixBundle(objects), DIGEST, { now: NOW }).items[0]!;
+  const plain = compare([domain, producer, observ]);
+  assert.equal(plain.publisher, producer.name);
+  assert.equal(plain.observedAt, OBSERVED);
+  const privateProducer = compare([domain, { ...producer, granular_markings: [{ selectors: ['name'] }] }, observ]);
+  assert.equal(privateProducer.publisher, null);
+  assert.equal(privateProducer.observedAt, OBSERVED);
+  const privateTime = compare([domain, producer, observ, { ...observ, id: 'observed-data--00000000-0000-4000-8000-000000000007',
+    last_observed: NOW, granular_markings: [{ selectors: ['last_observed'] }] }]);
+  assert.equal(privateTime.publisher, null);
+  assert.equal(privateTime.observedAt, null);
+});
 
 function stixObjects() {
   return [

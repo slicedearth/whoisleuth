@@ -1,6 +1,7 @@
 import { normalizeDomain } from '../../../../packages/evidence/domain-name.mts';
 import type { CaseRecord } from './case-model.ts';
 import {
+  MAX_ASSERTION_PROVENANCE_MARKINGS,
   MAX_CASE_ASSERTIONS,
   mergeCaseAssertions,
   normalizeCaseAssertions,
@@ -11,6 +12,7 @@ import {
 } from './case-response-model.ts';
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { hasUnsafeRetainedText } from '../../../../packages/interchange/retained-text.mts';
+import { markingFromText, tlpLabel } from '../../../../packages/interchange/sharing-policy.mts';
 import { canonicalArtifactJsonV2 } from '../../../../packages/evidence/artifact-integrity.mts';
 import { recordOrNull } from '../../../../lib/json-record.mts';
 
@@ -47,6 +49,13 @@ export type ExternalIntelligenceExclusion = Readonly<{
   reason: string;
 }>;
 
+type MispSightingNote = Readonly<{
+  attributeId: string;
+  kind: 'false_positive' | 'expiry';
+  time: string | null;
+  organisation: string | null;
+}>;
+
 export type ExternalIntelligenceSourceInspection = Readonly<{
   objectCount: number;
   objectTypes: readonly Readonly<{ type: string; count: number }>[];
@@ -54,6 +63,7 @@ export type ExternalIntelligenceSourceInspection = Readonly<{
     sourceState: string; targetState: string; createdAt: string | null; modifiedAt: string | null; markings: readonly string[] }>[];
   omittedRelationships: number;
   transformations: readonly string[];
+  mispSightings?: Readonly<{ notes: readonly MispSightingNote[]; omitted: number }>;
 }>;
 
 export type ExternalIntelligencePreview = Readonly<{
@@ -299,9 +309,21 @@ function stixPatternEntity(pattern: unknown): {
 
 function resolveStixMarkings(
   refs: unknown,
-  definitions: ReadonlyMap<string, string>,
-): string[] {
-  return stringList(refs, 12).map((item) => definitions.get(item) ?? item);
+  definitions: ReadonlyMap<string, string | null>,
+): string[] | null {
+  if (refs === undefined) return [];
+  if (!Array.isArray(refs) || refs.length > MAX_ASSERTION_PROVENANCE_MARKINGS) return null;
+  const markings = new Set<string>();
+  for (const ref of refs) {
+    const label = typeof ref === 'string' ? definitions.get(ref) : null;
+    if (!label) return null;
+    markings.add(label);
+  }
+  return [...markings].sort();
+}
+
+function hasStixMarkings(value: unknown): boolean {
+  return value !== undefined && !(Array.isArray(value) && value.length === 0);
 }
 
 /** An ordering key only: normalise the timezone without losing fractional precision. */
@@ -409,29 +431,37 @@ function parseStix(
   const revisions = currentStixRevisions(objects);
   const reportedChains = new Set<string>();
   const identities = new Map<string, string | null>();
-  const markingDefinitions = new Map<string, string>();
-  const observations = new Map<string, { observedAt: string; creator: string | null }>();
+  const markingDefinitions = new Map<string, string | null>();
+  const observations = new Map<string, { observedAt: string; creator: string | null } | null>();
   for (const item of objects) {
     if (!item || !revisions.current.has(item)) continue;
     const id = text(item.id, 200);
+    // The claim cannot carry settings for individual fields borrowed from context.
+    const markedContext = hasStixMarkings(item.object_marking_refs) || hasStixMarkings(item.granular_markings);
     if (item.type === 'identity' && id) {
-      const name = text(item.name, 160);
-      if (name) identities.set(id, identities.has(id) && identities.get(id) !== name ? null : name);
+      const name = markedContext ? null : text(item.name, 160);
+      if (name || markedContext) identities.set(id, identities.has(id) && identities.get(id) !== name ? null : name);
     }
     if (item.type === 'marking-definition' && id) {
-      const definition = record(item.definition);
-      const label = item.definition_type === 'tlp'
-        ? `TLP:${text(definition?.tlp, 40)?.toUpperCase() ?? 'UNKNOWN'}`
-        : text(item.definition_type, 80) ?? id;
-      markingDefinitions.set(id, label);
+      const declared = !markedContext && item.definition_type === 'tlp' ? text(record(item.definition)?.tlp, 40) : null;
+      const marking = declared ? markingFromText(declared) : null;
+      const label = marking ? tlpLabel(marking) : null;
+      markingDefinitions.set(id, markingDefinitions.has(id) && markingDefinitions.get(id) !== label ? null : label);
     }
     if (item.type === 'observed-data' && item.revoked !== true && Array.isArray(item.object_refs)) {
+      const references = stringList(item.object_refs, 100);
+      if (markedContext) {
+        // Don't present an earlier unmarked time as the latest observation.
+        for (const reference of references) observations.set(reference, null);
+        continue;
+      }
       const observedAt = optionalIso(item.last_observed, 'STIX last_observed')
         ?? optionalIso(item.first_observed, 'STIX first_observed');
       if (observedAt) {
         const creator = text(item.created_by_ref, 200);
-        for (const reference of stringList(item.object_refs, 100)) {
+        for (const reference of references) {
           const prior = observations.get(reference);
+          if (prior === null) continue;
           if (!prior || observedAt > prior.observedAt) observations.set(reference, { observedAt, creator });
           else if (observedAt === prior.observedAt && creator !== prior.creator) {
             observations.set(reference, { observedAt, creator: null });
@@ -442,6 +472,8 @@ function parseStix(
   }
   const candidates: Candidate[] = [];
   const exclusions: ExternalIntelligenceExclusion[] = [];
+  const heldMarkingIds = new Set<string>();
+  const markingsById = new Map<string, Set<string>>();
   for (const item of objects) {
     if (!item) {
       exclusions.push(exclusion(null, null, 'Malformed STIX object.'));
@@ -495,6 +527,12 @@ function parseStix(
       exclusions.push(exclusion(externalId, type, 'The STIX revoked property is malformed.'));
       continue;
     }
+    const markings = resolveStixMarkings(item.object_marking_refs, markingDefinitions);
+    if (!markings || hasStixMarkings(item.granular_markings)) {
+      heldMarkingIds.add(externalId);
+      exclusions.push(exclusion(null, type, 'This STIX object has field-level, unresolved, or over-limit markings that cannot be retained safely. No claim was imported.'));
+      continue;
+    }
     let publisherValidity: CaseAssertionPublisherValidity | null = null;
     if (type === 'indicator') {
       const validFrom = optionalIso(item.valid_from, 'STIX valid_from');
@@ -512,6 +550,9 @@ function parseStix(
     const observation = direct ? observations.get(externalId) : undefined;
     const creator = observation ? observation.creator : text(item.created_by_ref, 200);
     const publisher = identities.get(creator ?? '') ?? null;
+    const allMarkings = markingsById.get(externalId) ?? new Set<string>();
+    for (const marking of markings) allMarkings.add(marking);
+    markingsById.set(externalId, allMarkings);
     candidates.push({
       externalId,
       entityType: entity.entityType,
@@ -523,7 +564,7 @@ function parseStix(
       publisher,
       confidence: confidence(item.confidence),
       labels: stringList(item.labels),
-      markings: resolveStixMarkings(item.object_marking_refs, markingDefinitions),
+      markings,
       publisherValidity,
     });
   }
@@ -531,11 +572,15 @@ function parseStix(
     format: 'stix',
     sourceName: text(root.id, 160) ?? 'STIX 2.1 bundle',
     publisher: null,
-    candidates,
+    // An unmarked copy of the same current object cannot stand in for a held copy
+    // or erase a restriction on a matching value. Superseded revisions stay out.
+    candidates: candidates.filter(item => !heldMarkingIds.has(item.externalId!))
+      .map(item => ({ ...item, markings: [...markingsById.get(item.externalId!)!].sort() })),
     exclusions: exclusions.slice(0, MAX_EXTERNAL_INTELLIGENCE_EXCLUSIONS),
     withdrawnExternalIds: [...withdrawnExternalIds].sort(),
     limitations: [
       'Only bounded domain, URL, IP, ASN, certificate, and simple exact-match Indicator objects are supported.',
+      'Supported whole-object TLP markings are retained. Claims with field-level, unresolved or over-limit markings are excluded; marked context is not used to populate observation times or publisher names.',
       'STIX observed-data times are retained as observation times. Indicator valid_from and valid_until are kept as the publisher\'s validity window, not as observation times.',
       'Only the latest revision of each STIX object is used. Withdrawn (revoked) objects and indicators whose validity has ended are listed as exclusions, not imported.',
       'Observable time and publisher come from the latest referenced observed-data record. Conflicting publishers at that time remain unknown; unreferenced identities are never treated as the publisher.',
@@ -691,6 +736,44 @@ function finalizePreview(
   };
 }
 
+/** Only declared contrary/expiry opinions about admitted attributes are useful here.
+ * The MISP instance's local IDs and free-text sighting sources are not displayed. */
+function inspectMispSightings(event: Record<string, unknown>, accepted: ReadonlySet<string>) {
+  const notes = new Map<string, MispSightingNote>();
+  let omitted = 0;
+  const instanceId = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+    ? String(value) : typeof value === 'string' && /^\d{1,20}$/u.test(value) ? value : null;
+  function inspect(raw: unknown, enclosingId?: string) {
+    if (!Array.isArray(raw)) return;
+    for (const value of raw) {
+      const item = record(value);
+      if (!item) continue;
+      const kind = item.type === '1' || item.type === 1 ? 'false_positive'
+        : item.type === '2' || item.type === 2 ? 'expiry' : null;
+      if (!kind) continue;
+      const declaredId = typeof item.uuid === 'string' && UUID_RE.test(item.uuid) ? item.uuid.toLowerCase() : null;
+      const attributeId = enclosingId ?? declaredId;
+      if (!attributeId || !accepted.has(attributeId) || (enclosingId && item.uuid !== undefined && declaredId !== enclosingId)) continue;
+      const organisation = record(item.Organisation);
+      const organisationId = instanceId(item.org_id);
+      const organisationName = organisationId && organisationId === instanceId(organisation?.id) ? organisation?.name : null;
+      const name = typeof organisationName === 'string' && !hasUnsafeRetainedText(organisationName) ? text(organisationName, 120) : null;
+      const note = { attributeId, kind, time: epochIso(item.date_sighting), organisation: name } as const;
+      const key = JSON.stringify(note);
+      if (notes.has(key)) continue;
+      if (notes.size >= MAX_EXTERNAL_INTELLIGENCE_ITEMS) { omitted++; continue; }
+      notes.set(key, note);
+    }
+  }
+  inspect(event.Sighting);
+  for (const raw of event.Attribute as unknown[]) {
+    const attribute = record(raw);
+    const id = typeof attribute?.uuid === 'string' && UUID_RE.test(attribute.uuid) ? attribute.uuid.toLowerCase() : '';
+    if (attribute && accepted.has(id)) inspect(attribute.Sighting, id);
+  }
+  return { notes: [...notes.values()], omitted };
+}
+
 /** Source structure is a transient inspection, never an imported relationship. */
 function inspectSourceStructure(root: Record<string, unknown>, preview: ExternalIntelligencePreview): ExternalIntelligenceSourceInspection {
   const event = record(root.Event);
@@ -732,6 +815,7 @@ function inspectSourceStructure(root: Record<string, unknown>, preview: External
   }
   return { objectCount: objects.length, objectTypes: [...counts].map(([type, count]) => ({ type, count })),
     relationships, omittedRelationships: total - relationships.length,
+    ...(preview.format === 'misp' ? { mispSightings: inspectMispSightings(event!, accepted) } : {}),
     transformations: [
       'Only the selected normalised claims become open Case assertions. Relationship objects, descriptions and comments are not imported.',
       'Domains, addresses and identifiers are normalised; URL fragments are omitted. Review retained fields before sharing query-bearing URLs.',
