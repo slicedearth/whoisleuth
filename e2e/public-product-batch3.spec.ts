@@ -235,7 +235,7 @@ test('reference pages expose the first recipe on mobile and constrain wide prose
     const firstTask = quickTasks.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Inspect a saved file', exact: true }) });
     const title = firstTask.getByRole('heading', { name: 'Inspect a saved file', exact: true });
     const copy = firstTask.getByRole('button', { name: 'Copy Inspect a saved file command', exact: true });
-    const sample = firstTask.getByRole('button', { name: 'Download earlier sample for Inspect a saved file' });
+    const sample = firstTask.getByRole('button', { name: /^Earlier JSON\b/u });
     const command = firstTask.locator('code');
     await expect(quickTasks.getByRole('link', { name: 'Installation steps' })).toHaveAttribute('href', '#start');
     await expect(command).toBeInViewport({ ratio: 1 });

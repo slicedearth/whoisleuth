@@ -133,7 +133,8 @@
           <div class="sample-downloads" role="group" aria-label={`Fictional inputs for ${task.label}`}>
             <span>{task.samples.length === 1 ? 'Fictional sample:' : 'Fictional samples:'}</span>
             {#each task.samples as sample}
-              <button class="btn small" type="button" aria-disabled={downloading} aria-label={`Download ${sample} sample for ${task.label}`} onclick={() => void downloadSample(sample)}>{sample === 'earlier' ? 'Earlier' : 'Later'} JSON</button>
+              {@const label = sample === 'earlier' ? 'Earlier JSON' : 'Later JSON'}
+              <button class="btn small" type="button" aria-disabled={downloading} aria-label={`${label} — download sample for ${task.label}`} onclick={() => void downloadSample(sample)}>{label}</button>
             {/each}
           </div>
         {/if}
