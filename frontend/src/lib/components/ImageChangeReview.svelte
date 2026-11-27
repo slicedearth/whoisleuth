@@ -6,7 +6,7 @@
   import ImageRegionPreview from './ImageRegionPreview.svelte';
   import { MAX_EVIDENCE_IMAGE_REGIONS, readImageRegionPlan, type ImageDimensions, type ImageRegion } from '../../../../packages/evidence/image-regions.mts';
 
-  let { left, right, contexts, active }: { left: Blob; right: Blob; contexts: readonly ObservationContext[]; active: boolean } = $props();
+  let { left, right, contexts, active = true }: { left: Blob; right: Blob; contexts: readonly ObservationContext[]; active?: boolean } = $props();
   const id = $props.id();
   const context = $derived(compareObservationContexts(contexts));
   let result = $state.raw<ImageChange | null>(null), dimensions = $state<ImageDimensions | null>(null);

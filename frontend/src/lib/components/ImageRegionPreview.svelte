@@ -8,7 +8,7 @@
     left: Blob; right: Blob; tile: ImageChangeTile; masks: readonly ImageRegion[]; ordinal: number;
   } = $props();
   let before = $state<HTMLCanvasElement>(), after = $state<HTMLCanvasElement>();
-  let state = $state<'loading' | 'ready' | 'unavailable'>('loading');
+  let previewState = $state<'loading' | 'ready' | 'unavailable'>('loading');
   let side = $state<'before' | 'after'>('before');
   const exclusions = $derived(masks.filter(mask => tile.x < mask.x + mask.width && mask.x < tile.x + tile.width
     && tile.y < mask.y + mask.height && mask.y < tile.y + tile.height));
@@ -36,25 +36,25 @@
         if (!before || !after) throw new Error('Image preview unavailable.');
         await paint(before, left, controller.signal);
         await paint(after, right, controller.signal);
-        if (!controller.signal.aborted) state = 'ready';
-      } catch { if (!controller.signal.aborted) state = 'unavailable'; }
+        if (!controller.signal.aborted) previewState = 'ready';
+      } catch { if (!controller.signal.aborted) previewState = 'unavailable'; }
     })();
     return () => controller.abort();
   });
 </script>
 
-<section class="region-preview" aria-label={`Image comparison region ${ordinal}`} aria-busy={state === 'loading'}
+<section class="region-preview" aria-label={`Image comparison region ${ordinal}`} aria-busy={previewState === 'loading'}
   style:--preview-width={`${Math.max(48, Math.min(288, tile.width * 4))}px`}>
   <p><strong>Region {ordinal}</strong> · Left {tile.x}, top {tile.y} · {tile.width} × {tile.height} px</p>
-  {#if state !== 'ready'}<p role="status">{state === 'loading' ? 'Opening the same region in both images…' : 'The cropped images could not be displayed. The comparison results are unchanged.'}</p>{/if}
-  {#if state === 'ready'}
+  {#if previewState !== 'ready'}<p role="status">{previewState === 'loading' ? 'Opening the same region in both images…' : 'The cropped images could not be displayed. The comparison results are unchanged.'}</p>{/if}
+  {#if previewState === 'ready'}
     <div class="switch" role="group" aria-label="Choose an image for this region">
       <button type="button" class="btn small" aria-pressed={side === 'before'} onclick={() => { side = 'before'; }}>Before</button>
       <button type="button" class="btn small" aria-pressed={side === 'after'} onclick={() => { side = 'after'; }}>After</button>
     </div>
     {#if exclusions.length}<p>Excluded pixels are covered in this preview. Original files are unchanged.</p>{/if}
   {/if}
-  <div class="crops" hidden={state !== 'ready'}>
+  <div class="crops" hidden={previewState !== 'ready'}>
     <figure class:not-selected={side !== 'before'}>
       <figcaption>Before · first selected image</figcaption>
       <div role="img" aria-label={`Before image, region ${ordinal}`}><canvas bind:this={before} width={tile.width} height={tile.height} aria-hidden="true"></canvas></div>

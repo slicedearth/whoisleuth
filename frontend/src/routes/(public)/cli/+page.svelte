@@ -7,7 +7,7 @@
   import PublicTerminalDemo from '#lib/components/PublicTerminalDemo.svelte';
   import { PUBLIC_CLI_GUIDANCE } from '#lib/generated/public-cli-guidance.ts';
   import { PUBLIC_CLI_INDEX } from '#lib/generated/public-cli-index.ts';
-  import { PUBLIC_EXAMPLE_LOADERS } from '#lib/generated/public-examples.ts';
+  import { PUBLIC_EXAMPLE_LOADERS, type PublicExampleOutput } from '#lib/generated/public-examples.ts';
   import { downloadLocalFile } from '#lib/download-local-file.ts';
   import { loadDeferredModule } from '#lib/deferred-module.ts';
   import { PUBLIC_CLI_LOOKUP_SAMPLES } from '../../../../../packages/contracts/public-product.mts';
@@ -86,7 +86,7 @@
     downloading = true; sampleError = ''; sampleStatus = '';
     const { signal } = sampleDownloads;
     try {
-      const sample = await loadDeferredModule(PUBLIC_EXAMPLE_LOADERS[PUBLIC_CLI_LOOKUP_SAMPLES[when].id], { signal });
+      const sample = await loadDeferredModule<PublicExampleOutput>(PUBLIC_EXAMPLE_LOADERS[PUBLIC_CLI_LOOKUP_SAMPLES[when].id], { signal });
       if (signal.aborted) return;
       downloadLocalFile(new Blob([sample.content], { type: sample.mediaType }), sample.downloadName);
       sampleStatus = `${sample.downloadName} downloaded.`;
