@@ -5,6 +5,8 @@ import path from 'node:path';
 import { describe, test } from 'node:test';
 
 import { CLI_COMMAND_REGISTRY } from '../cli/command-reference.mts';
+import { buildCliLookupDiff } from '../cli/lookup-diff.mts';
+import { parseCliLookupDocument } from '../cli/saved-lookup.mts';
 import { runCli } from '../cli/runner.mts';
 import { parseLookupEvidenceReplay } from '../frontend/src/lib/analysis/lookup-evidence-replay.ts';
 import { createCase, CASE_SCHEMA_VERSION } from '../packages/cases/case-model.mts';
@@ -204,7 +206,7 @@ describe('public product catalogue', () => {
       }
       const document = JSON.parse(example.content) as { cases?: readonly { tags?: readonly string[] }[] };
       if (example.direction === 'input') {
-        assert.ok(example.command.includes('--input'));
+        assert.ok(example.command.split(' ').includes(example.downloadName));
         assert.ok(!Object.hasOwn(document, 'id'));
         continue;
       }
@@ -221,6 +223,22 @@ describe('public product catalogue', () => {
     assert.doesNotMatch(content, /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/iu);
     const publicHostnames = content.match(/\b[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.(?:com|net|org|io)\b/giu) ?? [];
     assert.deepEqual([...new Set(publicHostnames)], ['github.com']);
+  });
+
+  test('the downloadable quick tasks inspect and compare two actual saved Lookups', () => {
+    const files = publicExamples().examples.filter(example => example.id.startsWith('saved-lookup-'));
+    assert.equal(files.length, 2);
+    const [earlier, later] = files;
+    const first = parseCliLookupDocument(earlier!.content);
+    assert.equal(first.query, 'example.test');
+    const second = parseCliLookupDocument(later!.content);
+    assert.ok(Date.parse(second.generatedAt) > Date.parse(first.generatedAt));
+    const comparison = buildCliLookupDiff(earlier!.content, later!.content, second.generatedAt, { domainMode: 'same' });
+    const row = comparison.comparison.rows.find(item => item.id === 'dns-a');
+    assert.equal(row?.state, 'different');
+    assert.equal(row?.left, '192.0.2.10');
+    assert.equal(row?.right, '192.0.2.22');
+    for (const file of files) assert.ok(later!.command.split(' ').includes(file.downloadName));
   });
 
   test('methodology claims preserve the supplied input accounts and do not turn a failed recheck into absence', () => {

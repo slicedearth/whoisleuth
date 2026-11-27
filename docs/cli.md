@@ -85,6 +85,8 @@ The launcher offers both offline actions. In the terminal browser, use the arrow
 keys to change panels, `/` to search, `?` for help and `q` to close. Omit
 `--browse` for ordinary output or add `--json` for scripts. Comparison panels
 retain source uncertainty; an unavailable value is not an observed absence.
+The [CLI quick tasks](https://www.whoisleuth.com/cli) offer a matching pair of
+fictional saved Lookups to try both commands without collecting a domain.
 
 Pasted URLs normally select only their hostname. To collect one particular
 page, use `whoisleuth lookup 'https://portal.example.test/review' --deep --exact-url`.
@@ -1212,7 +1214,15 @@ and Bulk output. Raw publications and extension fields are not interpreted as
 diagnostics, and missing health metadata remains unmeasured. Its text view groups
 collection states, sample counts and durations under each source. Observation
 durations and Lookup timings stay separate; merged-report distributions describe
-retained report statistics, not a new measurement of individual requests.
+retained report statistics, not a new measurement of individual requests. Within
+one run, exact canonical repeats of a validated Lookup document or Bulk-item
+record count once toward source-health samples; document counts still describe
+the supplied inputs. Merging target-free reports pools their reported samples
+without deduplication because overlap cannot be determined, so repeated
+observations may remain counted more than once. The existing JSON
+`reportsMerged` field identifies this path when non-zero; it does not add fields
+or alter the source-report v1 limitations list. Terminal output and the browser
+review show a fixed overlap warning for reports pooled through this path.
 
 After verifying a domain-control or Lookup-claim passport, `verify-artifact`
 suggests the compatible offline `interchange-report` command. Suggestions use

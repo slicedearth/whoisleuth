@@ -78,6 +78,10 @@
       <button class="clear-report" type="button" onclick={clearReport}>Clear report</button>
     </div>
 
+    {#if dashboard.reportsMerged > 0}
+      <p class="reliability-boundary" role="status">Report samples are pooled as supplied. Their overlap is unknown, so repeated observations may remain counted more than once.</p>
+    {/if}
+
     {#if dashboard.rows.length}
       <div class="reliability-grid">
         {#each dashboard.rows as row}

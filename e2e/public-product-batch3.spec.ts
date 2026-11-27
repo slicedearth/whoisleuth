@@ -1,4 +1,5 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
+import { readFile } from 'node:fs/promises';
 import type { Page, Request } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { CLI_COMMANDS, RUNNABLE_INVESTIGATION_PLAN_RECIPES } from '../cli/command-reference.mts';
@@ -234,10 +235,12 @@ test('reference pages expose the first recipe on mobile and constrain wide prose
     const firstTask = quickTasks.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Inspect a saved file', exact: true }) });
     const title = firstTask.getByRole('heading', { name: 'Inspect a saved file', exact: true });
     const copy = firstTask.getByRole('button', { name: 'Copy Inspect a saved file command', exact: true });
+    const sample = firstTask.getByRole('button', { name: 'Download earlier sample for Inspect a saved file' });
     const command = firstTask.locator('code');
     await expect(quickTasks.getByRole('link', { name: 'Installation steps' })).toHaveAttribute('href', '#start');
     await expect(command).toBeInViewport({ ratio: 1 });
     await expect(copy).toBeInViewport({ ratio: 1 });
+    await expect(sample).toBeInViewport({ ratio: 1 });
     // The task card puts a full-size copy target beside the title on narrow screens.
     const [heading, button] = await Promise.all([title.boundingBox(), copy.boundingBox()]);
     expect(heading).not.toBeNull(); expect(button).not.toBeNull();
@@ -251,6 +254,16 @@ test('reference pages expose the first recipe on mobile and constrain wide prose
     await expect(copy).toBeFocused();
     await expect(copy).toBeInViewport({ ratio: 1 });
     await expectNoHorizontalOverflow(page);
+    if (theme === 'light') {
+      const [download] = await Promise.all([page.waitForEvent('download'), sample.click()]);
+      expect((await command.textContent())?.split(/\s+/u)).toContain(download.suggestedFilename());
+      expect(JSON.parse(await readFile((await download.path())!, 'utf8')).query).toBe('example.test');
+    }
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const ends = await quickTasks.locator('.copyable-command').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().bottom));
+    expect(ends).toHaveLength(3);
+    expect(Math.max(...ends) - Math.min(...ends)).toBeLessThanOrEqual(1);
 
     for (const width of [1920, 3840]) {
       await page.setViewportSize({ width, height: 1080 });

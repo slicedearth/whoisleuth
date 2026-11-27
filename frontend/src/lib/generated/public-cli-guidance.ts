@@ -109,21 +109,21 @@ export const PUBLIC_CLI_GUIDANCE = {
       "input": "Saved Lookup",
       "output": "Terminal view",
       "label": "Browse a saved Lookup offline",
-      "command": "whoisleuth view lookup.json --browse"
+      "command": "whoisleuth view synthetic-lookup-earlier.json --browse"
     },
     {
       "id": "browse-diff",
       "input": "Saved Lookup",
       "output": "Terminal view",
       "label": "Explore a retained comparison",
-      "command": "whoisleuth diff earlier.json later.json --browse"
+      "command": "whoisleuth diff synthetic-lookup-earlier.json synthetic-lookup-later.json --browse"
     },
     {
       "id": "compare",
       "input": "Saved Lookup",
       "output": "Comparison report",
       "label": "Compare retained observations",
-      "command": "whoisleuth diff earlier.json later.json --json"
+      "command": "whoisleuth diff synthetic-lookup-earlier.json synthetic-lookup-later.json --json"
     },
     {
       "id": "recipes",

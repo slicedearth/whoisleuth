@@ -9,7 +9,7 @@ import {
   formatInvestigationPlan,
 } from '../cli/investigation-plan.mts';
 import { buildCliLookupPlan, formatCliLookupPlan } from '../cli/lookup-plan.mts';
-import { buildCliLookupDocument } from '../cli/saved-lookup.mts';
+import { buildCliLookupDocument, serializeCliLookupDocument } from '../cli/saved-lookup.mts';
 import { buildLookupBrowserPanels, buildLookupBrowserFrame } from '../cli/lookup-browser-view.mts';
 import {
   RPKI_ROUTE_INPUT_SCHEMA,
@@ -26,9 +26,11 @@ import {
   CLI_PUBLIC_GUIDANCE,
   COVERAGE_DISTINCTIONS,
   METHODOLOGY_TOPICS,
+  PUBLIC_CLI_LOOKUP_SAMPLES,
 } from '../packages/contracts/public-product.mts';
 
 const EXAMPLE_TIME = '2026-08-23T00:00:00.000Z';
+const EARLIER_LOOKUP_TIME = '2026-08-22T00:00:00.000Z';
 const SYNTHETIC_NOTICE = 'Synthetic reserved-domain example. It is not a live finding and no request was made.';
 
 const GENERATED_MODULE_NOTICE = '// Generated from canonical runtime-neutral metadata. Do not edit by hand.\n';
@@ -203,6 +205,29 @@ function publicCaseExampleInputs() {
   return { observation, contraryObservation, recheck, inputs };
 }
 
+function syntheticSavedLookup(address: string, observedAt: string) {
+  const target = 'example.test';
+  return buildCliLookupDocument(target, classifyQuery(target), {
+    rdap: { parsed: { domain: target, registrar: { name: 'Example Registrar' }, nameservers: ['ns1.example.test'], statuses: ['active'] } },
+    availability: { domain: target, observationHostname: target, state: 'registered', confidence: 'high',
+      dns: { status: 'success', complete: true, observedAt, records: { a: [address], aaaa: ['2001:db8::10'], mx: [{ priority: 10, exchange: 'mail.example.test' }] } } },
+    diagnostics: { rdap: { status: 'success', complete: true }, whois: { status: 'skipped' } },
+  }, observedAt, 'deep');
+}
+
+function savedLookupSample(when: 'earlier' | 'later') {
+  const { id, filename } = PUBLIC_CLI_LOOKUP_SAMPLES[when];
+  const earlier = when === 'earlier';
+  const commandId = earlier ? 'inspect' : 'compare';
+  return Object.freeze({ id, direction: 'input' as const, title: `Saved Lookup · ${when} observation`, format: 'JSON',
+    command: CLI_PUBLIC_GUIDANCE.commonWorkflows.find(workflow => workflow.id === commandId)!.command,
+    summary: earlier ? 'The first reserved-domain observation, suitable for offline inspection or comparison.'
+      : 'A later observation of the same example domain with a changed IPv4 address.',
+    synthetic: true, notice: SYNTHETIC_NOTICE, large: false,
+    content: serializeCliLookupDocument(syntheticSavedLookup(earlier ? '192.0.2.10' : '192.0.2.22', earlier ? EARLIER_LOOKUP_TIME : EXAMPLE_TIME)),
+    downloadName: filename, mediaType: 'application/json' });
+}
+
 function publicExamples() {
   const classified = classifyQuery('example.test');
   if (!classified) throw new Error('Reserved example target did not classify for generated public examples.');
@@ -291,6 +316,8 @@ function publicExamples() {
       mediaType: 'application/json',
     }),
     ...inputExamples,
+    savedLookupSample('earlier'),
+    savedLookupSample('later'),
   ]);
   return Object.freeze({
     generatedAt: EXAMPLE_TIME,
@@ -405,18 +432,12 @@ function renderPublicExamplesModule(): string {
 }
 
 function renderPublicTerminalDemoModule(): string {
-  const target = 'example.test';
-  const document = buildCliLookupDocument(target, classifyQuery(target), {
-    rdap: { parsed: { domain: target, registrar: { name: 'Example Registrar' }, nameservers: ['ns1.example.test'], statuses: ['active'] } },
-    availability: { domain: target, observationHostname: target, state: 'registered', confidence: 'high',
-      dns: { status: 'success', complete: true, observedAt: EXAMPLE_TIME, records: { a: ['192.0.2.10'], aaaa: ['2001:db8::10'], mx: [{ priority: 10, exchange: 'mail.example.test' }] } } },
-    diagnostics: { rdap: { status: 'success', complete: true }, whois: { status: 'skipped' } },
-  }, EXAMPLE_TIME, 'deep');
+  const document = syntheticSavedLookup('192.0.2.10', EARLIER_LOOKUP_TIME);
   const panels = buildLookupBrowserPanels(document);
   return moduleSource('PUBLIC_TERMINAL_DEMO', {
     notice: 'Example investigation · fictional data',
-    command: 'whoisleuth view lookup.json --browse',
-    comparisonCommand: 'whoisleuth diff earlier.json later.json --browse',
+    command: CLI_PUBLIC_GUIDANCE.commonWorkflows.find(workflow => workflow.id === 'inspect')!.command,
+    comparisonCommand: CLI_PUBLIC_GUIDANCE.commonWorkflows.find(workflow => workflow.id === 'browse-diff')!.command,
     panels: panels.slice(0, 6).map((panel, activeIndex) => ({ id: panel.id, label: panel.label,
       wide: buildLookupBrowserFrame(document, { activeIndex, width: 80, height: 19 }).value,
       narrow: buildLookupBrowserFrame(document, { activeIndex, width: 40, height: 20 }).value,

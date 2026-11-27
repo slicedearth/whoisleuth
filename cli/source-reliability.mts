@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer';
+import { createHash } from 'node:crypto';
 
-import { canonicalArtifactJson } from '../packages/evidence/artifact-integrity.mts';
+import { canonicalArtifactJson, canonicalArtifactJsonV2 } from '../packages/evidence/artifact-integrity.mts';
 import { scanBoundedJson } from '../packages/analysis/bounded-json.mts';
 import { LOOKUP_SOURCE_STATES, lookupDiagnosticStates, type LookupSourceState as SourceState } from '../lib/lookup-diagnostics.mts';
 import {
@@ -185,6 +186,7 @@ const BASE_REPORT_LIMITATIONS = Object.freeze([
   'Failure rates count explicit error and unavailable states. Partial, truncated, and rate-limited rates remain separate so different source-health conditions are not collapsed.',
 ]);
 const MERGED_REPORT_LIMITATION = 'Merged duration timelines preserve only report generation times and source-level medians and p95 values; they are not reconstructed per-target timing samples.';
+const MERGED_SAMPLE_OVERLAP_NOTE = 'Sample overlap is unknown. Merged reports pool their reported samples; repeated observations may remain counted more than once.';
 
 function record(value: unknown): UnknownRecord | null {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -386,9 +388,13 @@ function collectLookupHealth(document: UnknownRecord, store: Map<string, SourceA
   }
 }
 
-function collectDocumentHealth(document: UnknownRecord, store: Map<string, SourceAccumulator>): void {
+function collectDocumentHealth(
+  document: UnknownRecord,
+  store: Map<string, SourceAccumulator>,
+  seenEvidence: Set<string>,
+): void {
   if (document.schema === CLI_LOOKUP_SCHEMA) {
-    collectLookupHealth(document, store);
+    if (!hasSeenLookupEvidence(seenEvidence, document)) collectLookupHealth(document, store);
     return;
   }
   const items = document.schema === CLI_BULK_SCHEMA ? document.results : [document];
@@ -401,8 +407,17 @@ function collectDocumentHealth(document: UnknownRecord, store: Map<string, Sourc
       || typeof item.ok !== 'boolean') {
       throw new TypeError('Source reliability Bulk input contains an invalid result envelope.');
     }
-    if (item.ok) collectLookupHealth(item, store);
+    if (item.ok && !hasSeenLookupEvidence(seenEvidence, item)) collectLookupHealth(item, store);
   }
+}
+
+function hasSeenLookupEvidence(seen: Set<string>, document: UnknownRecord): boolean {
+  // Keep only a digest of the complete, already-bounded evidence in memory;
+  // never retain target-bearing canonical JSON as a deduplication key.
+  const identity = createHash('sha256').update(canonicalArtifactJsonV2(document), 'utf8').digest('hex');
+  if (seen.has(identity)) return true;
+  seen.add(identity);
+  return false;
 }
 
 function percentile(sorted: readonly number[], ratio: number): number {
@@ -790,13 +805,14 @@ export function buildSourceReliabilityReport(
     }
   } else {
     const documents = parseLookupDocuments(values);
+    const seenEvidence = new Set<string>();
     documentsReviewed = documents.length;
     for (const document of documents) {
       const mode = document.mode === 'fast' || document.mode === 'deep' ? document.mode : 'unknown';
       lookupModes[mode] += 1;
       const sampleDate = lookupDocumentTimestamp(document);
       if (sampleDate) sampleDates.push(sampleDate);
-      collectDocumentHealth(document, store);
+      collectDocumentHealth(document, store, seenEvidence);
     }
   }
   sampleDates.sort();
@@ -903,6 +919,7 @@ export function formatSourceReliabilityReport(report: SourceReliabilityReport): 
     if (source.durationTimeline.length) lines.push(`  Retained report timeline: ${source.durationTimeline.length} points`);
   }
   lines.push('', 'Privacy: targets 0 · queries 0 · raw evidence 0');
+  if (report.reportsMerged > 0) lines.push(MERGED_SAMPLE_OVERLAP_NOTE);
   for (const limitation of report.limitations) lines.push(`Limitation: ${limitation}`);
   return `${lines.join('\n')}\n`;
 }

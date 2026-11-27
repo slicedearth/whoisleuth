@@ -64,7 +64,7 @@ export const REVIEW_COMMAND_DEFINITIONS = Object.freeze({
     reference: {
       description: 'Summarise source reliability from saved Lookup or Bulk evidence, or merge source-reliability reports.',
       example: 'whoisleuth source-report lookup.json --json',
-      boundary: 'Accepts supported Lookup, Bulk or Bulk-item documents, or an unmixed set of source-reliability reports. Retains source states and timings but excludes targets, queries, endpoints and raw evidence.',
+      boundary: 'Accepts supported Lookup, Bulk or Bulk-item documents, or an unmixed set of source-reliability reports. Exact canonical repeats of a validated Lookup document or Bulk-item record count once for source-health samples within this run; distinct evidence remains separate. Merged reports pool their target-free samples as reported because overlap cannot be determined. In JSON, the existing non-zero reportsMerged field identifies this path; the report fields remain unchanged. The output excludes targets, queries, endpoints and raw evidence.',
     },
     collection: { scope: 'Reads bounded saved evidence and emits target-free source reliability data.' },
     summary: 'Build a target-free source report',

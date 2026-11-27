@@ -7,8 +7,12 @@
   import PublicTerminalDemo from '#lib/components/PublicTerminalDemo.svelte';
   import { PUBLIC_CLI_GUIDANCE } from '#lib/generated/public-cli-guidance.ts';
   import { PUBLIC_CLI_INDEX } from '#lib/generated/public-cli-index.ts';
+  import { PUBLIC_EXAMPLE_LOADERS } from '#lib/generated/public-examples.ts';
+  import { downloadLocalFile } from '#lib/download-local-file.ts';
+  import { loadDeferredModule } from '#lib/deferred-module.ts';
+  import { PUBLIC_CLI_LOOKUP_SAMPLES } from '../../../../../packages/contracts/public-product.mts';
   import { WHOISLEUTH_SOURCE_REPOSITORY_URL } from '../../../../../packages/analysis/project-metadata.mts';
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { CLI_REFERENCE_FILTER_KEYS, resolveCommandReferenceHash } from '#lib/public-cli-sections.ts';
   const localMode = PUBLIC_CLI_GUIDANCE.operationModes.find(mode => mode.id === 'local-console');
@@ -69,10 +73,27 @@
     return found.command;
   };
   const quickTasks = [
-    { id: 'inspect', label: 'Inspect a saved file', input: 'A saved Lookup JSON file', output: 'A navigable terminal view', requests: 'No request', command: workflow('inspect') },
-    { id: 'compare', label: 'Compare observations', input: 'Two saved Lookup files', output: 'A JSON comparison report', requests: 'No request', command: workflow('compare') },
-    { id: 'plan', label: 'Plan a lookup', input: 'A domain name', output: 'The planned sources and limits as JSON', requests: 'No request; the plan does not collect', command: workflow('plan') },
+    { id: 'inspect', label: 'Inspect a saved file', input: 'A saved Lookup JSON file', output: 'A navigable terminal view', requests: 'No request', command: workflow('inspect'), samples: ['earlier'] },
+    { id: 'compare', label: 'Compare observations', input: 'Two saved Lookup files', output: 'A JSON comparison report', requests: 'No request', command: workflow('compare'), samples: ['earlier', 'later'] },
+    { id: 'plan', label: 'Plan a lookup', input: 'A domain name', output: 'The planned sources and limits as JSON', requests: 'No request; the plan does not collect', command: workflow('plan'), samples: [] },
   ] as const;
+  const sampleDownloads = new AbortController();
+  let downloading = $state(false), sampleError = $state(''), sampleStatus = $state('');
+  onDestroy(() => sampleDownloads.abort());
+
+  async function downloadSample(when: keyof typeof PUBLIC_CLI_LOOKUP_SAMPLES) {
+    if (downloading) return;
+    downloading = true; sampleError = ''; sampleStatus = '';
+    const { signal } = sampleDownloads;
+    try {
+      const sample = await loadDeferredModule(PUBLIC_EXAMPLE_LOADERS[PUBLIC_CLI_LOOKUP_SAMPLES[when].id], { signal });
+      if (signal.aborted) return;
+      downloadLocalFile(new Blob([sample.content], { type: sample.mediaType }), sample.downloadName);
+      sampleStatus = `${sample.downloadName} downloaded.`;
+    } catch {
+      if (!signal.aborted) sampleError = 'The sample could not be opened. Try again or open the Examples page.';
+    } finally { if (!signal.aborted) downloading = false; }
+  }
 
   const commonTaskGroups = jobDefinitions.map((job) => ({
     ...job,
@@ -108,10 +129,20 @@
       <li>
         <header><h3>{task.label}</h3><CopyButton value={task.command} description={`Copy ${task.label} command`} /></header>
         <dl><div><dt>In</dt><dd>{task.input}</dd></div><div><dt>Out</dt><dd>{task.output}</dd></div><div><dt>Requests</dt><dd>{task.requests}</dd></div></dl>
+        {#if task.samples.length}
+          <div class="sample-downloads" role="group" aria-label={`Fictional inputs for ${task.label}`}>
+            <span>{task.samples.length === 1 ? 'Fictional sample:' : 'Fictional samples:'}</span>
+            {#each task.samples as sample}
+              <button class="btn small" type="button" aria-disabled={downloading} aria-label={`Download ${sample} sample for ${task.label}`} onclick={() => void downloadSample(sample)}>{sample === 'earlier' ? 'Earlier' : 'Later'} JSON</button>
+            {/each}
+          </div>
+        {/if}
         <CopyableCommand command={task.command} compact showCopy={false} />
       </li>
     {/each}
   </ul>
+  <p class="sr-only" role="status">{sampleStatus}</p>
+  {#if sampleError}<p role="alert">{sampleError} <a href="/examples">Open examples</a></p>{/if}
 </section>
 
 <section class="cli-section" id="start" aria-labelledby="start-title">
@@ -250,13 +281,16 @@
 
 <style>
   .quick-tasks ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:10px;margin:0;padding:0;list-style:none}
-  .quick-tasks li{display:grid;align-content:start;gap:8px;min-width:0;padding:16px;border:1px solid var(--border);border-radius:var(--radius-sm)}
+  .quick-tasks li{display:flex;flex-direction:column;gap:8px;min-width:0;padding:16px;border:1px solid var(--border);border-radius:var(--radius-sm)}
   .quick-tasks h3{margin:0;font:700 var(--text-sm)/1.35 var(--font-sans)}
   .quick-tasks li header{display:flex;gap:8px;align-items:center;justify-content:space-between;min-width:0}
   .quick-tasks li header :global(button){min-height:44px}
   .quick-tasks p,.quick-tasks dl{margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .quick-tasks dl{display:grid;gap:2px}.quick-tasks dl div{display:flex;gap:6px;min-width:0}
   .quick-tasks dt{flex:none;min-width:4.6rem;color:var(--text);font-weight:650}.quick-tasks dd{margin:0;min-width:0;overflow-wrap:anywhere}
+  .sample-downloads{display:flex;align-items:center;flex-wrap:wrap;gap:.35rem;font-size:var(--text-xs);color:var(--muted)}
+  .sample-downloads button{min-height:40px}
+  .quick-tasks li > :global(.copyable-command){margin-block-start:auto}
   .install-note{margin:0 0 10px;color:var(--muted);font-size:var(--text-sm)}
   .install-note a{display:inline-flex;align-items:center;min-height:44px;font-weight:650}
   .cli-section{padding:36px 0;border-top:1px solid var(--border);scroll-margin-top:74px}.cli-section:first-child{padding-top:22px}.section-intro{max-width:790px;margin-bottom:24px}.section-intro h2{margin:.3rem 0 .65rem;font:700 clamp(1.5rem,3vw,2.25rem) var(--mono);letter-spacing:-.04em}.section-intro>p:not(.eyebrow){margin:0;color:var(--muted);line-height:1.65}

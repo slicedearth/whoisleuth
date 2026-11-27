@@ -4531,7 +4531,7 @@ export const PUBLIC_CLI_CATALOGUE = {
       "common": false,
       "usage": "whoisleuth source-report [\u003csource>] [--json] [--quiet] [--no-color]",
       "example": "whoisleuth source-report lookup.json --json",
-      "boundary": "Accepts supported Lookup, Bulk or Bulk-item documents, or an unmixed set of source-reliability reports. Retains source states and timings but excludes targets, queries, endpoints and raw evidence.",
+      "boundary": "Accepts supported Lookup, Bulk or Bulk-item documents, or an unmixed set of source-reliability reports. Exact canonical repeats of a validated Lookup document or Bulk-item record count once for source-health samples within this run; distinct evidence remains separate. Merged reports pool their target-free samples as reported because overlap cannot be determined. In JSON, the existing non-zero reportsMerged field identifies this path; the report fields remain unchanged. The output excludes targets, queries, endpoints and raw evidence.",
       "collection": {
         "mode": "offline",
         "scope": "Reads bounded saved evidence and emits target-free source reliability data."

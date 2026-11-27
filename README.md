@@ -114,6 +114,7 @@ tests, or the [CLI guide](docs/cli.md) for installed commands.
 Saved Lookups can be browsed in the terminal, and saved Lookups and evidence
 exports can be read and compared offline. A private Deep Lookup can be rechecked
 against a selected SSLBL edition without repeating collection. The CLI also offers
+target-free source-health summaries from saved Lookup and Bulk records,
 selected-file assistant access with a local disclosure preview, reconnaissance
 imports, certificate and logo checks, and deliberate resolver or
 network-directory reviews; see [first commands](docs/cli.md#first-commands).

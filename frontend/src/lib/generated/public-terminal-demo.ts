@@ -1,8 +1,8 @@
 // Generated from canonical runtime-neutral metadata. Do not edit by hand.
 export const PUBLIC_TERMINAL_DEMO = {
   "notice": "Example investigation · fictional data",
-  "command": "whoisleuth view lookup.json --browse",
-  "comparisonCommand": "whoisleuth diff earlier.json later.json --browse",
+  "command": "whoisleuth view synthetic-lookup-earlier.json --browse",
+  "comparisonCommand": "whoisleuth diff synthetic-lookup-earlier.json synthetic-lookup-later.json --browse",
   "panels": [
     {
       "id": "target",
@@ -37,8 +37,8 @@ export const PUBLIC_TERMINAL_DEMO = {
     {
       "id": "collection",
       "label": "Collection",
-      "wide": "WHOISleuth evidence browser\nTarget  example.test\nMode    deep\n1 Target  2 Key facts  3 Registration  4 DNS  5 Mail  [6 Collection]\nCollection:\nGenerated      2026-08-23T00:00:00.000Z\nOriginal plan  Not retained; original optional choices and collector starts are\n               unknown.\nView 6/6 · lines 1-3/3\n←→ panels ↑↓ scroll / find ? help q quit\n",
-      "narrow": "WHOISleuth evidence browser\nTarget  example.test\nMode    deep\n‹  5 Mail  [6 Collection]\nCollection:\nGenerated      2026-08-23T00:00:00.000Z\nOriginal plan  Not retained; original\n               optional choices and\n               collector starts are\n               unknown.\nView 6/6 · lines 1-5/5\n←→ panels ↑↓ scroll / find ? help q quit\n"
+      "wide": "WHOISleuth evidence browser\nTarget  example.test\nMode    deep\n1 Target  2 Key facts  3 Registration  4 DNS  5 Mail  [6 Collection]\nCollection:\nGenerated      2026-08-22T00:00:00.000Z\nOriginal plan  Not retained; original optional choices and collector starts are\n               unknown.\nView 6/6 · lines 1-3/3\n←→ panels ↑↓ scroll / find ? help q quit\n",
+      "narrow": "WHOISleuth evidence browser\nTarget  example.test\nMode    deep\n‹  5 Mail  [6 Collection]\nCollection:\nGenerated      2026-08-22T00:00:00.000Z\nOriginal plan  Not retained; original\n               optional choices and\n               collector starts are\n               unknown.\nView 6/6 · lines 1-5/5\n←→ panels ↑↓ scroll / find ? help q quit\n"
     }
   ]
 } as const;
