@@ -107,7 +107,8 @@ export default defineConfig(async () => {
         },
       }),
     ],
-    worker: { plugins: workerBuild.workerPlugins },
+    // Module workers keep optional parsers out of the entry bundle until selected.
+    worker: { format: 'es' as const, plugins: workerBuild.workerPlugins },
     // Resolve the framework's cookie parser at its importer. Externalising it
     // would let prerendered output pick up the API server's incompatible major.
     ssr: { noExternal: ['cookie'] },
