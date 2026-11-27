@@ -10,7 +10,7 @@ import { caseDeliveryKey } from '../packages/cases/case-delivery-comparison.mts'
 test('an analyst can trace uncited pins to verified packet copies without treating a missing copy as an omission', async ({ page }) => {
   const fixture = correctionFixture();
   const included = fixture.record.evidencePins[0]!;
-  fixture.change({ evidencePin: { label: 'Additional uncited evidence', source: 'Selected fixture', value: 'Another observation', observedAt: '2026-09-24T00:00:00Z' } });
+  fixture.change({ evidencePin: { label: included.label, source: 'Selected fixture', value: 'Another observation', observedAt: '2026-09-24T00:00:00Z' } });
   const omitted = fixture.record.evidencePins.at(-1)!;
   const sent = await fixture.deliver(fixture.originalId, { selectedEvidencePinIds: [included.id] });
   const unrelated = await fixture.preparePacket(fixture.originalId, { category: 'A different packet' });
@@ -18,6 +18,8 @@ test('an analyst can trace uncited pins to verified packet copies without treati
   await openCaseResponseWorkspace(page, '', 'quick', 'Assessment');
   await page.getByText('Check which recorded deliveries included a pin', { exact: true }).click();
   const panel = page.getByRole('region', { name: 'Evidence pin delivery review' });
+  await expect(panel.getByRole('option', { name: /Correction observation · Fixture corrected capture/u })).toHaveCount(1);
+  await expect(panel.getByRole('option', { name: /Correction observation · Selected fixture/u })).toHaveCount(1);
   await panel.getByRole('combobox').selectOption(included.id);
   const row = panel.getByRole('listitem').filter({ hasText: sent.receipt.recipient });
   await expect(row).toContainText('Unknown');

@@ -6,6 +6,7 @@ import { readBrowserLocalCollection, failNextBrowserLocalManifestWrite, expectNo
 import { captureReviewFixture } from '../test/capture-review-fixture.mts';
 import { storedFiles, openRetainedFiles, failNextFileWrite } from './case-attachment-fixtures';
 import { createHash } from 'node:crypto';
+import { decode as decodePng, encode as encodePng } from 'fast-png';
 import AxeBuilder from '@axe-core/playwright';
 import { sourceImage } from './case-image-fixtures';
 import { readWebCaptureManifest } from '../packages/interchange/web-capture-import.mts';
@@ -353,6 +354,37 @@ test('capture comparison exposes declared conditions, handles unmatched and diff
     }
     expect((await new AxeBuilder({ page }).include('.capture-comparison').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
   }
+  const changedImage = decodePng(screenshot);
+  const changedPixels = Uint8Array.from(changedImage.data);
+  changedPixels.set([16, 128, 64, 255], (2 * changedImage.width + 5) * 4);
+  const changed = Buffer.from(encodePng({ ...changedImage, data: changedPixels }));
+  second.captures[0]!.artifacts = [{ ...second.captures[0]!.artifacts[0]!, bytes: changed.length, sha256: createHash('sha256').update(changed).digest('hex') }];
+  await manifestInput.setInputFiles({ name: 'changed.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(second)) });
+  await expect(attachments).toBeEnabled();
+  await attachments.setInputFiles({ name: 'changed.png', mimeType: 'image/png', buffer: changed });
+  await pixels.locator(':scope > summary').click();
+  await pixels.getByRole('button', { name: 'Calculate image changes', exact: true }).click();
+  await pixels.getByText('Changed-region coordinates (1)', { exact: true }).click();
+  await pixels.getByRole('button', { name: 'Preview region 1', exact: true }).click();
+  const crop = pixels.getByRole('region', { name: 'Image comparison region 1' });
+  await page.setViewportSize({ width: 1280, height: 900 }); await useTheme(page, 'light');
+  await expect(crop).toContainText('Left 5, top 2');
+  const beforeCrop = crop.getByRole('img', { name: 'Before image, region 1' });
+  const afterCrop = crop.getByRole('img', { name: 'After image, region 1' });
+  await expect(beforeCrop).toBeVisible(); await expect(afterCrop).toBeVisible();
+  expect(await crop.locator('canvas').evaluateAll(elements => elements.map(element => {
+    const canvas = element as HTMLCanvasElement;
+    return [canvas.width, canvas.height, [...canvas.getContext('2d')!.getImageData(0, 0, 1, 1).data]];
+  }))).toEqual([[1, 1, [104, 104, 104, 255]], [1, 1, [16, 128, 64, 255]]]);
+  if (captureVisualEvidenceEnabled()) await crop.screenshot({ path: testInfo.outputPath('crop-light-1280.png') });
+  await page.setViewportSize({ width: 390, height: 844 }); await useTheme(page, 'dark');
+  await expect(beforeCrop).toBeVisible(); await expect(afterCrop).toHaveCount(0);
+  await crop.getByRole('button', { name: 'After', exact: true }).press('Enter');
+  await expect(afterCrop).toBeVisible(); await expect(beforeCrop).toHaveCount(0);
+  await expectNoHorizontalOverflow(page);
+  if (captureVisualEvidenceEnabled()) await crop.screenshot({ path: testInfo.outputPath('crop-dark-390.png') });
+  await pixels.locator(':scope > summary').click();
+  await expect(pixels.locator('canvas')).toHaveCount(0);
   const different = sourceImage();
   second.captures[0]!.artifacts = [{ ...second.captures[0]!.artifacts[0]!, bytes: different.length, sha256: createHash('sha256').update(different).digest('hex'), width: 640, height: 360 }];
   await manifestInput.setInputFiles({ name: 'different.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(second)) });

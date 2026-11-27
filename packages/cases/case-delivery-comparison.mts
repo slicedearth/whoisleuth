@@ -67,6 +67,10 @@ export function caseRecordedDeliveries(record: CaseRecord): readonly CaseRecorde
     .sort((left, right) => Date.parse(right.event.occurredAt) - Date.parse(left.event.occurredAt));
 }
 
+export function submissionsWithoutPacketReceipts(record: CaseRecord): number {
+  return record.actions.reduce((sum, action) => sum + action.history.filter(event => event.applied && event.nextState === 'submitted' && !event.packetReceipt).length, 0);
+}
+
 export type CaseSentPacketVerification =
   | Readonly<{ state: 'matched' }>
   | Readonly<{ state: 'mismatched'; reason: string }>;

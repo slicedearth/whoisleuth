@@ -3,9 +3,10 @@
   import { runInvestigationPackageWorker } from '#lib/investigation-package-worker.ts';
   import { compareObservationContexts, type ObservationContext } from '../../../../packages/comparison/capture-context.mts';
   import type { ImageChange } from '../../../../packages/comparison/image-change.mts';
+  import ImageRegionPreview from './ImageRegionPreview.svelte';
   import { MAX_EVIDENCE_IMAGE_REGIONS, readImageRegionPlan, type ImageDimensions, type ImageRegion } from '../../../../packages/evidence/image-regions.mts';
 
-  let { left, right, contexts }: { left: Blob; right: Blob; contexts: readonly ObservationContext[] } = $props();
+  let { left, right, contexts, active }: { left: Blob; right: Blob; contexts: readonly ObservationContext[]; active: boolean } = $props();
   const id = $props.id();
   const context = $derived(compareObservationContexts(contexts));
   let result = $state.raw<ImageChange | null>(null), dimensions = $state<ImageDimensions | null>(null);
@@ -13,14 +14,16 @@
   let x = $state<number | undefined>(0), y = $state<number | undefined>(0);
   let width = $state<number | undefined>(1), height = $state<number | undefined>(1);
   let busy = $state(false), error = $state(''), page = $state(0);
+  let selectedTile = $state<number | null>(null);
   let heading = $state<HTMLHeadingElement>(), button = $state<HTMLButtonElement>();
   let controller: AbortController | null = null;
   $effect(() => { left; right; untrack(() => { controller?.abort(); controller = null; result = null; masks = []; dimensions = null; busy = false; error = ''; page = 0; }); });
+  $effect(() => { if (!active) selectedTile = null; });
   onDestroy(() => controller?.abort());
 
   async function compare() {
     if (busy) return;
-    const current = new AbortController(); controller = current; busy = true; error = ''; result = null; page = 0;
+    const current = new AbortController(); controller = current; busy = true; error = ''; result = null; page = 0; selectedTile = null;
     try {
       const next = await runInvestigationPackageWorker('imageCompare', { left, right, masks }, { signal: current.signal });
       if (current.signal.aborted || controller !== current) return;
@@ -37,7 +40,7 @@
   }
 </script>
 
-<details class="image-change-review">
+<details class="image-change-review" ontoggle={(event) => { if (!event.currentTarget.open) selectedTile = null; }}>
   <summary>Compare image regions</summary>
   <div class="comparison-body">
     <p>Compare every pixel on a white background. The map groups changed pixels; it does not resize the sources or assign a risk score.</p>
@@ -74,8 +77,21 @@
         </svg>
         <p>Filled cells contain a change; outlined rectangles are excluded. A filled cell is not necessarily changed throughout.</p>
       {/if}
-      {#if result.tiles.length}<details><summary>Changed-region coordinates ({result.tiles.length})</summary>
-        <ol start={page * 16 + 1}>{#each result.tiles.slice(page * 16, (page + 1) * 16) as tile}<li>Left {tile.x}, top {tile.y}, {tile.width} × {tile.height}: {tile.changedPixels} of {tile.comparedPixels} compared pixels changed.</li>{/each}</ol>
+      {#if result.tiles.length}
+      {@const compared = result}
+      <details ontoggle={(event) => { if (!event.currentTarget.open) selectedTile = null; }}><summary>Changed-region coordinates ({result.tiles.length})</summary>
+        <ol start={page * 16 + 1}>
+          {#each compared.tiles.slice(page * 16, (page + 1) * 16) as tile, index}
+            {@const tileIndex = page * 16 + index}
+            <li>Left {tile.x}, top {tile.y}, {tile.width} × {tile.height}: {tile.changedPixels} of {tile.comparedPixels} compared pixels changed.
+              <button class="btn small region-button" type="button" aria-expanded={selectedTile === tileIndex}
+                onclick={() => { selectedTile = selectedTile === tileIndex ? null : tileIndex; }}>Preview region {tileIndex + 1}</button>
+              {#if selectedTile === tileIndex}
+                {#key tile}<ImageRegionPreview {left} {right} {tile} masks={compared.masks} ordinal={tileIndex + 1} />{/key}
+              {/if}
+            </li>
+          {/each}
+        </ol>
         {#if result.tiles.length > 16}<nav aria-label="Changed regions"><button class="btn" disabled={page === 0} onclick={() => page--}>Previous regions</button><span>{page + 1} / {Math.ceil(result.tiles.length / 16)}</span><button class="btn" disabled={(page + 1) * 16 >= result.tiles.length} onclick={() => page++}>Next regions</button></nav>{/if}
       </details>{/if}
     {/if}
@@ -84,6 +100,7 @@
 
 <style>
   .image-change-review { min-width: 0; border-top: 1px solid var(--border); margin-top: 12px; }
+  .region-button { margin: .35rem; }
   summary { cursor: pointer; font-weight: 650; padding-block: 10px; }
   .comparison-body { display: grid; gap: 12px; min-width: 0; padding-bottom: 12px; }
   p, li, dl { font-size: var(--text-xs); line-height: 1.6; margin: 0; overflow-wrap: anywhere; color: var(--muted); }

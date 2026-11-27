@@ -321,9 +321,14 @@ withdrawal. If any qualifying copy in a consistent chain is withdrawn
 version cannot reinstate it. An Indicator whose `valid_until` has passed is listed
 as an exclusion, and validity is checked again when you save, so an older preview
 cannot add a claim that has since expired. A withdrawn observed-data record does not
-date an observable. If the selected Case already holds an assertion for an
-identifier the file marks withdrawn (or a deleted MISP attribute), the preview
-says so; the earlier assertion is not changed. A withdrawn Indicator need not
+date an observable. **Review reported withdrawals** finds retained Case
+assertions for the same source format and identifier, including deleted MISP
+attributes. Choose a matching Case to inspect its linked pins and decisions
+that cite those pins. Select earlier packet copies to check which linked pin
+IDs appear in a verified copy; missing copies or receipts remain unknown. A
+shared pin does not establish that a decision depended on the assertion, and
+matching an identifier does not authenticate the source. No earlier record is
+changed. A withdrawn Indicator need not
 have an importable pattern. An ordinary observable is not versioned: a withdrawal
 on it needs a producer reference, a creation time and a later modification time.
 Name-based observable IDs do not disclose their namespace. The import can review

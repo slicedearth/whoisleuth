@@ -389,10 +389,14 @@ They contain domain identities, minimised original observations, review notes,
 expiry and withdrawal records. Previewing or revising them makes no requests;
 only deliberate downloads create output files. STIX and MISP exports are not
 submitted or applied automatically. Content digests do not authenticate authors.
+
 STIX imports retain supported whole-object TLP markings and exclude claims whose
 markings cannot be represented. Marked context does not supply retained
 publisher names or observation times. MISP false-positive and expiry sightings
 are preview-only; their free-text sources are not shown or saved.
+Withdrawal review matches the selected file's record identifiers against
+retained assertions and reads selected packet copies locally. It does not save
+the copies, modify Case records, or contact a recipient.
 
 Current Case schema 24 is written for new saves. It can also keep the validity
 window a STIX publisher stated for an imported Indicator. Exact public v1 Case
@@ -943,6 +947,9 @@ without running document scripts, following links or making page requests.
 Capture attachment checks compare selected bytes with manifest declarations;
 matching bytes do not authenticate the capture. Review state is held in page
 memory and cleared when closed or when the page is left.
+Changed-region previews draw the same crop from the two verified selections in
+memory. Excluded pixels are covered in the preview only; no cropped file is
+created and the originals are not redacted or changed.
 
 Temporary Brand review references select an existing compact page baseline and
 PNG references from explicitly associated Cases. Context labels and choices
