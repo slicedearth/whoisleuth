@@ -577,7 +577,7 @@ function formatPlan(plan: VerificationBrowserShardPlan): string {
     `Browser setup: ${plan.setupFiles.length} file(s), ${plan.setupWeightMs} ms retained weight`,
     ...plan.shards.map((shard) => `Shard ${shard.shard}/${plan.shardCount}: ${shard.files.length} specs, ${shard.plannedWeightMs} ms planned weight`),
     `Projected imbalance: ${plan.unavoidableImbalanceMs} ms (${(plan.imbalanceRatio * 100).toFixed(2)}% of mean shard weight)`,
-    `Unmeasured test files: ${plan.unmeasuredFiles.length}. New browser files use a lane-median scheduling estimate, not measured evidence.`,
+    `Unmeasured test files: ${plan.unmeasuredFiles.length}, including ${plan.unmeasuredFiles.filter(isPlaywrightFunctionalSpec).length} functional browser specs. The planner uses a lane-median estimate for unmeasured browser files.`,
   ];
   return `${lines.join('\n')}\n`;
 }

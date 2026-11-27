@@ -10,7 +10,7 @@ import { CAPABILITY_MANIFEST } from '../packages/contracts/capability-manifest.m
 import { SCHEMA_LIFECYCLE_REGISTRY } from '../packages/contracts/schema-lifecycle-registry.mts';
 import { isPlaywrightFunctionalSpec } from './playwright-execution-contract.mts';
 import { PRIVACY_DATA_FLOW_CATALOGUE } from './privacy-data-flow-catalogue-renderer.mts';
-import { readVerificationTestInventory } from './verification-timing-profile.mts';
+import { readVerificationTestInventory, VERIFICATION_TIMING_PROFILE_PATH } from './verification-timing-profile.mts';
 import { browserRouteReferences, browserTestsForRoutes } from './browser-route-impact.mts';
 import type { ICruiseResult, IOptions } from 'dependency-cruiser';
 import { createVerificationRules, selectBrowserSpecs, type SpecialisedCheck, type VerificationRule } from './verification-policy.mts';
@@ -175,19 +175,25 @@ function uniqueSorted<T extends string>(values: readonly T[]): readonly T[] {
   return Object.freeze([...new Set(values)].sort() as T[]);
 }
 
-export function buildVerificationOwnershipPlan(
-  rawPaths: readonly string[],
-  importedTests: ReadonlyMap<string, readonly string[]> = new Map(),
-  importedBrowserTests: ReadonlyMap<string, readonly string[]> = new Map(),
-  routeConsumers: ReadonlyMap<string, readonly string[]> = new Map(),
-  componentContracts: ReadonlyMap<string, readonly string[]> = new Map(),
-): VerificationOwnershipPlan {
+type VerificationImpact = Readonly<{
+  importedTests?: ReadonlyMap<string, readonly string[]>;
+  importedBrowserTests?: ReadonlyMap<string, readonly string[]>;
+  routeConsumers?: ReadonlyMap<string, readonly string[]>;
+  componentContracts?: ReadonlyMap<string, readonly string[]>;
+  removedBrowserSpecs?: readonly string[];
+}>;
+
+export function buildVerificationOwnershipPlan(rawPaths: readonly string[], {
+  importedTests = new Map(), importedBrowserTests = new Map(), routeConsumers = new Map(),
+  componentContracts = new Map(), removedBrowserSpecs = [],
+}: VerificationImpact = {}): VerificationOwnershipPlan {
   validateRules();
   if (!Array.isArray(rawPaths) || rawPaths.length < 1 || rawPaths.length > MAX_VERIFICATION_CHANGED_PATHS) {
     throw new TypeError(`Verification plan requires 1 to ${MAX_VERIFICATION_CHANGED_PATHS} changed paths.`);
   }
   const changedPaths = rawPaths.map(normaliseChangedPath);
   if (new Set(changedPaths).size !== changedPaths.length) throw new TypeError('Verification plan changed paths must not repeat.');
+  const removed = new Set(removedBrowserSpecs);
   const assignments = changedPaths.sort().map((changedPath): VerificationOwnershipAssignment => {
     const directImpacts = matchingRules(changedPath);
     const owner = ownershipRule(changedPath, directImpacts);
@@ -222,7 +228,11 @@ export function buildVerificationOwnershipPlan(
       ...(importedBrowserTests.get(changedPath) ?? []),
       ...(unexplainedInterface ? FUNCTIONAL_BROWSER_INVENTORY : []),
     ]);
-    const browserRequired = impacts.some((rule) => rule.browserRequired)
+    // A Git-confirmed removal cannot execute a test body. Its timing and
+    // journey checks still apply, and any added spec still runs normally.
+    const removedSpec = removed.has(changedPath) && owner.id === 'browser-tests'
+      && isPlaywrightFunctionalSpec(changedPath) && !existingTest(changedPath);
+    const browserRequired = (!removedSpec && impacts.some((rule) => rule.browserRequired))
       || (importedBrowserTests.get(changedPath)?.length ?? 0) > 0;
     if (browserRequired && focusedBrowserChecks.length === 0) {
       throw new TypeError(`User-facing ownership for ${changedPath} has no focused browser check.`);
@@ -233,6 +243,7 @@ export function buildVerificationOwnershipPlan(
       impactAreas: uniqueSorted(impacts.map((rule) => rule.area)),
       selectionNotes: Object.freeze(owner === CONSERVATIVE_FALLBACK
         ? ['No unique classified owner: select complete unit and functional browser inventories, compiler checks and all specialised checks.']
+        : removedSpec ? ['Git reports this specification removed. There is no test body to run; timing, journey and hosted checks still apply.']
         : unexplainedInterface
         ? [unclassifiedRoutes.length
           ? `Full browser coverage: no classified route owner for ${unclassifiedRoutes.join(', ')}.`
@@ -258,9 +269,9 @@ export function buildVerificationOwnershipPlan(
     userFacingBrowserRequired: assignments.some((item) => item.userFacingBrowserRequired),
     fullVerificationScript: 'verification:ci',
     interpretation: Object.freeze([
-      'Focused checks support iteration only and do not establish batch or release readiness.',
+      'Focused checks cover only the selected local scope and do not establish merge or release readiness.',
       'Each path selects its most specific owner plus explicit cross-cutting impacts, not every ancestor owner.',
-      'Every full batch and release gate remains mandatory regardless of this focused plan.',
+      'All required hosted merge checks and release gates remain mandatory regardless of this focused plan.',
       'Timing-sensitive changes also require test:e2e:stress; release-only checks, including the production dependency audit, follow docs/releasing.md.',
       'The plan is request-free and contains test and check identities, never executable shell fragments.',
       'Known browser families discover their current specifications; components and frontend models inherit resolved route owners, while unexplained interfaces select the complete functional inventory.',
@@ -304,9 +315,14 @@ export function dependencyAnalysisFailure(stage: string, error: unknown): string
   return `Dependency analysis failed while ${stage} (${category}): the focused plan falls back to the complete unit and functional browser inventories.`;
 }
 
-export async function createVerificationOwnershipPlan(rawPaths: readonly string[]): Promise<VerificationOwnershipPlan> {
-  const initial = buildVerificationOwnershipPlan(rawPaths);
+export async function createVerificationOwnershipPlan(
+  rawPaths: readonly string[], removedBrowserSpecs: readonly string[] = [],
+): Promise<VerificationOwnershipPlan> {
+  const initial = buildVerificationOwnershipPlan(rawPaths, { removedBrowserSpecs });
+  // The timing profile is read and validated by its owner, not imported by
+  // the application. A timing refresh is not a missing runtime consumer.
   const importedPaths = initial.changedPaths.filter((file) => /\.(?:[cm]?[jt]s|json|svelte)$/u.test(file)
+    && file !== VERIFICATION_TIMING_PROFILE_PATH
     && !['editor-configuration', CONSERVATIVE_FALLBACK.id].includes(ownershipRule(file).id)
     && !file.startsWith('e2e/') && !/^test\/[^/]+\.test\.mts$/u.test(file));
   if (!importedPaths.length) return initial;
@@ -393,7 +409,9 @@ export async function createVerificationOwnershipPlan(rawPaths: readonly string[
     browserSelection = new Map(importedPaths.map((file) => [file, browserInventory]));
     explanation = dependencyAnalysisFailure(stage, error);
   }
-  const plan = buildVerificationOwnershipPlan(rawPaths, selection, browserSelection, routeConsumers, componentContracts);
+  const plan = buildVerificationOwnershipPlan(rawPaths, {
+    importedTests: selection, importedBrowserTests: browserSelection, routeConsumers, componentContracts, removedBrowserSpecs,
+  });
   return Object.freeze({ ...plan, interpretation: Object.freeze([...plan.interpretation, explanation]) });
 }
 

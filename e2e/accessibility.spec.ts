@@ -7,7 +7,6 @@ import { openCaseSection } from './console-navigation';
 import { PUBLIC_REFERENCE_DESTINATIONS } from '../frontend/src/lib/public-reference-navigation.ts';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 
-const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'];
 const REQUIRED_MANUAL_RULES = new Set([
   'aria-prohibited-attr',
   'aria-valid-attr-value',
@@ -40,11 +39,23 @@ async function expectResolvedDocumentReferences(page: Page, state: string) {
   expect(integrity.missingReferences, `${state} contained unresolved accessibility references`).toEqual([]);
 }
 
-async function expectNoAccessibilityViolations(page: Page, testInfo: TestInfo, state: string) {
+function expectCheckedHeadingOrder(results: Awaited<ReturnType<AxeBuilder['analyze']>>, state: string) {
+  expect(results.violations.filter(rule => rule.id === 'heading-order'), `${state} produced a heading-order violation`).toEqual([]);
+  expect([...results.passes, ...results.inapplicable].some(rule => rule.id === 'heading-order'),
+    `${state} did not report a heading-order result`).toBe(true);
+}
+
+async function expectNoAccessibilityViolations(
+  page: Page, testInfo: TestInfo, state: string, { headingOrder = false } = {},
+) {
   const startedAt = Date.now();
   const results = await new AxeBuilder({ page })
-    .withTags(WCAG_TAGS)
-    .options({ rules: { 'target-size': { enabled: true } } })
+    .options({
+      // Keep axe's default coverage, including best-practice rules. Only
+      // findings and manual-review results need every affected node.
+      rules: { 'target-size': { enabled: true }, 'heading-order': { enabled: true } },
+      resultTypes: ['violations', 'incomplete'],
+    })
     .analyze();
   const durationMs = Date.now() - startedAt;
   await testInfo.attach(`axe-${state}.json`, {
@@ -81,11 +92,7 @@ async function expectNoAccessibilityViolations(page: Page, testInfo: TestInfo, s
     `${state} left required accessibility rules unresolved`,
   ).toEqual([]);
   await expectResolvedDocumentReferences(page, state);
-}
-
-async function expectSequentialHeadingOrder(page: Page, state: string) {
-  const results = await new AxeBuilder({ page }).withRules(['heading-order']).analyze();
-  expect(results.violations, `${state} produced a heading-order violation`).toEqual([]);
+  if (headingOrder) expectCheckedHeadingOrder(results, state);
 }
 
 for (const destination of PUBLIC_REFERENCE_DESTINATIONS) {
@@ -101,8 +108,7 @@ for (const destination of PUBLIC_REFERENCE_DESTINATIONS) {
         await expect(page.locator('main h1')).toBeVisible();
         await expect(page.locator('main')).not.toContainText('Internal Error');
         const state = `reference-${destination.href.replaceAll('/', '-')}-${theme}-${viewport.width}`;
-        await expectNoAccessibilityViolations(page, testInfo, state);
-        await expectSequentialHeadingOrder(page, state);
+        await expectNoAccessibilityViolations(page, testInfo, state, { headingOrder: true });
       }
     });
   }
@@ -123,7 +129,7 @@ for (const theme of ['dark', 'light'] as const) {
       }
       const navigation = page.getByRole('navigation', { name: 'Documentation', exact: true });
       await expect(navigation).toBeVisible();
-      // This is a best-practice rule, not part of the WCAG-only scans above.
+      // Check the landmark in its opened state as well as in the initial page.
       const landmarks = await new AxeBuilder({ page }).withRules(['landmark-unique']).analyze();
       expect(landmarks.violations).toEqual([]);
 
@@ -225,8 +231,7 @@ test('scans representative public initial, error, populated, and expanded states
   await useTheme(page, 'dark');
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
-  await expectNoAccessibilityViolations(page, testInfo, 'public-initial-dark-desktop');
-  await expectSequentialHeadingOrder(page, 'public homepage');
+  await expectNoAccessibilityViolations(page, testInfo, 'public-initial-dark-desktop', { headingOrder: true });
 
   await page.goto('/resources/rdap-vs-whois');
   await expectNoAccessibilityViolations(page, testInfo, 'public-resource-dark-desktop');
@@ -251,11 +256,10 @@ test('scans representative public initial, error, populated, and expanded states
   await expect(mobileComparison).toBeVisible();
   await mobileComparison.locator('summary').click();
   await expect(mobileComparison).toHaveAttribute('open', '');
-  await expectNoAccessibilityViolations(page, testInfo, 'public-populated-expanded-light-mobile');
-  await expectSequentialHeadingOrder(page, 'public populated demo');
+  await expectNoAccessibilityViolations(page, testInfo, 'public-populated-expanded-light-mobile', { headingOrder: true });
   await page.getByRole('button', { name: 'Open case' }).click();
   await expect(page.getByRole('heading', { name: 'Document and revisit exampleshop-login.example' })).toBeVisible();
-  await expectSequentialHeadingOrder(page, 'public monitor demo');
+  expectCheckedHeadingOrder(await new AxeBuilder({ page }).withRules(['heading-order']).analyze(), 'public monitor demo');
 });
 
 test('scans public policy and protected-contact routes', async ({ page }, testInfo) => {
@@ -276,8 +280,7 @@ test('scans public policy and protected-contact routes', async ({ page }, testIn
     ['/request-policy', 'public-request-policy-dark-mobile'],
   ] as const) {
     await page.goto(route);
-    await expectNoAccessibilityViolations(page, testInfo, state);
-    await expectSequentialHeadingOrder(page, state);
+    await expectNoAccessibilityViolations(page, testInfo, state, { headingOrder: true });
   }
 });
 
@@ -331,8 +334,7 @@ test('scans authenticated desktop and expanded mobile drawer states', async ({ p
     'whois-rdap-active-brand-profile-v1': 'accessibility-asset-profile',
   }, { destination: '/brands?view=assets' });
   await expect(page.getByRole('region', { name: 'Brand asset register' })).toBeVisible();
-  await expectNoAccessibilityViolations(page, testInfo, 'console-brand-assets-dark-mobile');
-  await expectSequentialHeadingOrder(page, 'console brand assets');
+  await expectNoAccessibilityViolations(page, testInfo, 'console-brand-assets-dark-mobile', { headingOrder: true });
 
   await page.goto('/lookup');
   await expect(page.getByRole('heading', { name: 'Lookup', exact: true })).toBeVisible();
@@ -374,8 +376,7 @@ for (const theme of ['light', 'dark'] as const) {
         await expectResolvedDocumentReferences(page, `${state}-collapsed-timeline`);
         await timeline.getByRole('button', { name: 'Expand all', exact: true }).click();
       }
-      await expectNoAccessibilityViolations(page, testInfo, state);
-      await expectSequentialHeadingOrder(page, state);
+      await expectNoAccessibilityViolations(page, testInfo, state, { headingOrder: true });
     }
   });
 }
@@ -469,7 +470,6 @@ test.describe('anonymous login accessibility', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/login');
     await expect(page.getByRole('heading', { name: 'Console sign-in' })).toBeVisible();
-    await expectNoAccessibilityViolations(page, testInfo, 'public-login-dark-mobile');
-    await expectSequentialHeadingOrder(page, 'public login');
+    await expectNoAccessibilityViolations(page, testInfo, 'public-login-dark-mobile', { headingOrder: true });
   });
 });

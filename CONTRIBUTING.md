@@ -95,7 +95,7 @@ Choose checks for the behaviour changed, not the number of files touched.
 | Spacing, colours, typography or equivalent wording | `npm run check`, `git diff --check`, and rendered review of affected pages at desktop/mobile widths and both themes. No new regression test or full local suite is required. |
 | A pure domain rule or helper | Run its independent unit tests and compiler checks. Preserve relevant property, hostile-input and compatibility tests. |
 | Navigation, forms, loading, persistence or meaningful evidence copy | Use the focused plan below and exercise the changed workflow. Keep accessibility and privacy expectations independent. |
-| Shared protocols, schemas, authentication, packaging or verification infrastructure | Use the relevant integration and contract checks; broaden to the full local boundary when the change crosses those boundaries. |
+| Shared protocols, schemas, authentication, packaging or verification infrastructure | Use the relevant integration and contract checks. Run the full local boundary when the change needs CI reproduction or explicit full assurance. |
 
 Visual review includes alignment, hierarchy, density, legibility, hover/focus and
 clipping. Screenshots help review a substantial redesign; they are not an
@@ -105,19 +105,18 @@ equivalent wording.
 
 ### Select local verification
 
-For behavioural changes:
+Start with focused verification for behavioural changes. While editing:
 
 ```bash
-npm run verification:focused -- --list
-npm run verification:focused
+npm run verification:focused -- --iteration --list
+npm run verification:focused -- --iteration
 ```
 
-While editing, add `--iteration` to run the selected unit/type checks and
-browser-import discovery without building or executing browsers, packages,
-native integration tests or repository-wide integration gates. The plan explains
-which changed paths selected each check and lists every deferred gate. Run the
-same selection without `--iteration` at the coherent batch boundary. Neither mode replaces
-the complete required pre-merge checks.
+Iteration runs selected unit/type checks and browser discovery without building
+or running browsers, package checks or native integration tests. At the batch
+boundary, preview and run the selection without `--iteration`. The runner
+builds once when needed and reports the selected checks and deferrals. Report
+local-only results as focused verification, not merge or release readiness.
 
 For a fast all-domain feedback pass, use `npm run test:unit`. Repository-wide
 integration checks use the `.integration.test.mts` suffix and run through
@@ -151,10 +150,10 @@ readiness, layout stability, module isolation and request boundaries remain
 blocking. Review measurements for material regressions rather than updating
 a size baseline whenever an implementation changes.
 
-The default scope is the working diff. For a batch spanning local commits, use
-`npm run verification:focused -- --since=<base-commit> --list`, then omit `--list`
-to run it. This includes committed, staged, unstaged and new files. To select
-explicit paths during editing:
+Use `npm run verification:focused -- --list` followed by
+`npm run verification:focused` for the working diff. For a batch spanning local
+commits, add `--since=<base-commit>` to include committed, staged, unstaged and
+new files. To select explicit paths during editing:
 
 ```bash
 npm run verification:focused -- --iteration --list cli/doctor.mts
@@ -169,16 +168,21 @@ preserve workflow checks. Ordinary frontend
 components and models inherit the checks of their consuming routes; known families
 retain their workflow suites. Shared-code edits keep all compiler projects checked,
 so erased type imports need not select unrelated runtime tests.
-No known runtime consumer falls back to all unit tests. An unresolved local import
-keeps its reachable test consumers selected for every source change and is named
-in the plan; missing graph roots remain conservative. Unexplained interface
+The changed-path plan reports removed browser specs explicitly. The old file
+cannot run, but timing and journey checks remain selected.
+If the graph finds no unit consumer for a runtime module, the planner can fall
+back to the full unit inventory. An unresolved local import keeps its reachable
+test consumers selected for every source change and is named in the plan;
+missing graph roots remain conservative. Unexplained interface
 changes select all functional browser tests. A full run remains available for infrastructure
 changes and reproducing CI; see [verification](docs/getting-started.md#verification).
 
 Verification responsibilities are separate: `tools/verification-policy.mts`
 contains the curated workflow obligations; `runtime-test-consumers.mts` indexes
 runtime dependents; `verification-ownership.mts` combines them into the explained
-plan. An ordinary module or test still requires no registration.
+plan. For an unexpected selection, `npm run verification:plan -- <path>` shows
+the tests attached to that path. An ordinary module or test still requires no
+registration.
 
 ### Change interface behaviour
 
@@ -291,8 +295,10 @@ For example, follow [collection definitions](cli/collection-command-definitions.
 
 Before submitting a feature branch, run proportionate local checks and state
 any omissions. Merge requires complete fresh hosted checks against the current
-merge candidate. Release verification is a separate boundary. Local success
-does not promise identical behaviour on every supported environment.
+merge candidate. Do not routinely repeat the full matrix locally. Reserve it
+for reproducing CI failures, validating shared verification infrastructure
+when parity matters, or explicitly requested full local assurance. Release
+verification is a separate boundary.
 For a Linux-specific change, `npm run verification:linux -- --focused <path> ...`
 runs the existing selection in a clean container; add `--list` to preview it.
 The complete local Linux run is opt-in with `--full`, not a routine push requirement.
@@ -304,6 +310,12 @@ required check there; `.github/workflows/ci.yml` invokes those groups rather tha
 copying their command lists. `test/ci-workflow.test.mts` checks group coverage,
 failure propagation and build handoff. Job setup and artefact transfer remain
 explicit workflow responsibilities.
+
+For shard balancing, review the `browser-timing-health` artefact from a complete
+passing run. Compare observed weights, not just the plan's projected balance.
+Review the generated timing candidate before adopting it for a matching inventory.
+Historical weights are scheduling estimates only; leave unmeasured files on
+the planner's fallback until there is a compatible measurement.
 
 For workflow changes, run `npm run workflow:check`. Local and hosted quality
 checks use the same pinned actionlint release and platform archive digests.

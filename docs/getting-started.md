@@ -108,8 +108,9 @@ Architecture checks enforce that direction.
 
 Use [Contributing](../CONTRIBUTING.md) to locate an owner and choose checks for
 an ordinary change. Presentation-only changes use Svelte validation and rendered
-review, not a full local test run. For behavioural changes during editing and
-before a feature-branch push:
+review, not a full local test run. During editing use
+`npm run verification:focused -- --iteration`. At the local batch boundary,
+preview and run the affected checks:
 
 ```bash
 npm run verification:focused -- --list
@@ -130,9 +131,9 @@ files. A missing or ambiguous owner is reported explicitly and selects complete
 unit and functional browser inventories, compiler checks and specialised checks.
 
 Complete required hosted checks must pass against the current merge candidate
-before merge or deployment. A routine contribution does not require a second
-complete run on the contributor's machine. State which checks were run and
-which were not; a focused result is not release evidence.
+before merge or deployment. Do not routinely repeat the full matrix locally.
+State which checks ran and which did not; a focused result does not establish
+merge or release readiness.
 
 On GitHub, start with the run **Summary**. Required CI lists each lane and
 whether it passed, failed or did not run. The individual job summaries give
@@ -141,8 +142,9 @@ was produced. Scheduled source checks distinguish reviewable publisher drift
 from unavailable data; release staging does not imply publication. Raw
 diagnostics and retained reports remain available for investigation.
 
-For verification-infrastructure changes, reproducing hosted failures, or full
-local assurance, run the complete boundary from a clean commit:
+When reproducing a hosted failure, changing shared verification infrastructure
+that needs parity, or seeking full local assurance, run the complete boundary
+from a clean commit:
 
 ```bash
 npm run verification:ci

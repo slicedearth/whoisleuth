@@ -4,6 +4,7 @@ import { CAPABILITY_DOCUMENT_PATH } from './capability-document-contract.mts';
 import { CLI_PACKAGE_SUPPORT_FILES } from './cli-package-contract.mts';
 import { isOptionalEditorConfiguration } from './maintainer-tool-helpers.mts';
 import { THIRD_PARTY_NOTICE_PATH } from './third-party-notices.mts';
+import { VERIFICATION_TIMING_PROFILE_PATH } from './verification-timing-profile.mts';
 
 export type SpecialisedCheck =
   | 'architecture'
@@ -553,6 +554,16 @@ export function createVerificationRules(
       focusedUnit: unit('test/ci-workflow.test.mts', 'test/verification-architecture.test.mts'),
       focusedBrowser: browser(),
       specialised: specialised('architecture', 'workflow-closure'),
+      browserRequired: false,
+    }),
+    Object.freeze({
+      id: 'verification-timing-data',
+      area: 'browser scheduling measurements',
+      priority: 40,
+      matches: (value: string) => value === VERIFICATION_TIMING_PROFILE_PATH,
+      focusedUnit: unit('test/verification-architecture.test.mts'),
+      focusedBrowser: browser(),
+      specialised: specialised('browser-timing-plan', 'analyst-journey-assurance'),
       browserRequired: false,
     }),
     Object.freeze({
