@@ -1734,6 +1734,17 @@ const SHARED_OPTIONS = [
     "metaAction": null
   },
   {
+    "option": "--preview-summary",
+    "scope": "command",
+    "arity": 0,
+    "valueKind": "flag",
+    "values": [],
+    "integerRanges": [],
+    "occurrence": "once",
+    "acceptsOptionLikeValue": false,
+    "metaAction": null
+  },
+  {
     "option": "--stdio",
     "scope": "command",
     "arity": 0,
@@ -4888,7 +4899,7 @@ export const PUBLIC_CLI_GRAMMAR = {
 "mcp": {
   "parserKey": "mcp",
   "bootstrapProfile": "allowed",
-  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[132], SHARED_OPTIONS[135], SHARED_OPTIONS[136]],
+  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[135], SHARED_OPTIONS[132], SHARED_OPTIONS[136], SHARED_OPTIONS[137]],
   "positionals": [
     {
       "name": "sources",
@@ -4919,6 +4930,15 @@ export const PUBLIC_CLI_GRAMMAR = {
       "kind": "excludes_all",
       "option": "--preview",
       "excludedOptions": [
+        "--stdio",
+        "--allow-model-disclosure"
+      ]
+    },
+    {
+      "kind": "excludes_all",
+      "option": "--preview-summary",
+      "excludedOptions": [
+        "--preview",
         "--stdio",
         "--allow-model-disclosure"
       ]
@@ -5015,7 +5035,7 @@ export const PUBLIC_CLI_GRAMMAR = {
 "prior-registration": {
   "parserKey": "prior-registration",
   "bootstrapProfile": "allowed",
-  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[137], SHARED_OPTIONS[138], SHARED_OPTIONS[7], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
+  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[138], SHARED_OPTIONS[139], SHARED_OPTIONS[7], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
   "positionals": [
     {
       "name": "source",
@@ -5057,7 +5077,7 @@ export const PUBLIC_CLI_GRAMMAR = {
 "export": {
   "parserKey": "export",
   "bootstrapProfile": "allowed",
-  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[22], SHARED_OPTIONS[23], SHARED_OPTIONS[139], SHARED_OPTIONS[24]],
+  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[22], SHARED_OPTIONS[23], SHARED_OPTIONS[140], SHARED_OPTIONS[24]],
   "positionals": [
     {
       "name": "source",

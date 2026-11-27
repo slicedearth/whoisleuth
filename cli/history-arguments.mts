@@ -27,7 +27,7 @@ type ViewArguments = {
   output: 'terminal' | 'json';
 } & TerminalOptions;
 
-type McpArguments = { action: 'mcp'; sources: readonly string[]; preview: boolean };
+type McpArguments = { action: 'mcp'; sources: readonly string[]; mode: 'preview' | 'summary' | 'stdio' };
 
 type ReconcileArguments = {
   action: 'reconcile';
@@ -75,10 +75,13 @@ function parseDiffArguments(parsed: ParsedCommandArguments<DiffArguments['action
 export const HISTORY_ARGUMENT_PARSERS = Object.freeze({
   mcp: (parsed: ParsedCommandArguments<McpArguments['action']>): McpArguments => {
     const sources = parsed.positionalValues('sources');
-    const preview = parsed.hasOption('--preview');
-    if (!preview && !parsed.hasOption('--stdio')) throw new CliUsageError('Use --preview locally, or --stdio with --allow-model-disclosure to connect a client.');
+    const mode = parsed.hasOption('--preview') ? 'preview' : parsed.hasOption('--preview-summary') ? 'summary'
+      : parsed.hasOption('--stdio') ? 'stdio' : null;
+    if (!mode) {
+      throw new CliUsageError('Use --preview or --preview-summary locally, or --stdio with --allow-model-disclosure to connect a client.');
+    }
     if (sources.includes('-') || new Set(sources).size !== sources.length) throw new CliUsageError('MCP requires distinct named evidence files; stdin is reserved for the protocol.');
-    return { action: 'mcp', sources, preview };
+    return { action: 'mcp', sources, mode };
   },
   view: (parsed: ParsedCommandArguments<ViewArguments['action']>): ViewArguments => {
     const path = parsed.optionValue('--source-edition') || parsed.optionValue('--source-cache');

@@ -61,9 +61,13 @@ async function runMcpCommand(
     if (total > MAX_MCP_TOTAL_BYTES) throw new CliUsageError('Selected evidence exceeds the combined MCP byte limit.');
     inputs.push(input);
   }
-  if (args.preview) {
-    const { prepareMcpEvidence, previewMcpEvidence } = await import('./mcp-evidence.mts');
+  if (args.mode !== 'stdio') {
+    const { prepareMcpEvidence, previewMcpEvidence, formatMcpEvidencePreviewSummary } = await import('./mcp-evidence.mts');
     const selected = await prepareMcpEvidence(inputs);
+    if (args.mode === 'summary') {
+      context.writeStdout(formatMcpEvidencePreviewSummary(selected));
+      return EXIT_CODES.SUCCESS;
+    }
     const reviewedAt = context.now();
     for (const line of previewMcpEvidence(selected, () => reviewedAt)) context.writeStdout(`${line}\n`);
     return EXIT_CODES.SUCCESS;

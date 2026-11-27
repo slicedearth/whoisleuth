@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { McpServer, type CallToolResult } from '@modelcontextprotocol/server';
 import { z } from 'zod';
@@ -161,6 +162,47 @@ export function* previewMcpEvidence(selected: ReadonlyMap<string, SelectedEviden
       }
     }
   }
+}
+
+/** Human-readable local scope summary; it deliberately does not execute tools or disclose values. */
+export function formatMcpEvidencePreviewSummary(selected: ReadonlyMap<string, SelectedEvidence>): string {
+  const items = [...selected.values()];
+  const totalBytes = items.reduce((sum, item) => sum + item.byteLength, 0);
+  const domainLookups = items.filter((item) => isSavedDomainLookup(item.lookup));
+  const potentialDirectedPairs = domainLookups.length * Math.max(0, domainLookups.length - 1);
+  const lines = [
+    'WHOISleuth local MCP preview summary',
+    `Selected files: ${items.length} · ${totalBytes} bytes total`,
+    '',
+    'Selected evidence (identity metadata only):',
+    ...items.map((item) => (
+      `  ${item.id} · ${item.verification.artifact.kind} · ${item.verification.state} · ${item.byteLength} bytes · SHA-256 ${item.digestSha256}`
+    )),
+    '',
+    'Potential disclosure categories (not exact returned values):',
+    '  All files: identity metadata and verification checks and summaries.',
+  ];
+  if (items.some(item => item.lookup)) {
+    lines.push('  Saved Lookups: target, classification and source plan (no requests).');
+  }
+  if (domainLookups.length) {
+    lines.push('  Saved domain Lookups: hostname, observation time, collection mode and source health.');
+    lines.push(`  Saved domain Lookup fact categories: ${[...SHARED_BRIEF_FACTS].sort().join(', ')}.`);
+    lines.push(`  Comparison row categories: ${[...SHARED_COMPARISON_ROWS].sort().join(', ')}.`);
+  }
+  lines.push(
+    '',
+    `Potential directed pairs: ${potentialDirectedPairs} (upper bound across ${domainLookups.length} selected saved domain Lookups).`,
+    'Actual responses and row counts were not computed.',
+    '',
+    'Both previews are local; neither starts a session or grants consent. Treat them as private: digests can link matching files.',
+    'Exact preview: whoisleuth mcp --preview <same selected files> (actual tool responses as JSON lines).',
+  );
+  const output = `${lines.join('\n')}\n`;
+  if (Buffer.byteLength(output, 'utf8') > MAX_MCP_OUTPUT_BYTES) {
+    throw new TypeError('MCP preview summary exceeds its output byte limit.');
+  }
+  return output;
 }
 
 /** Only immutable, explicitly selected bytes are reachable; no paths are tool arguments. */

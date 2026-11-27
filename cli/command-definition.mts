@@ -368,6 +368,7 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--confirm-review': optionDefinition('text', 'Confirm human review for the named step in this invocation.', { occurrence: 'repeatable' }),
   '--approve-network': flag('Approve the workflow’s declared network steps for this invocation.'),
   '--preview': flag('Preview locally without running a workflow, writing a checkpoint or opening an MCP session.'),
+  '--preview-summary': flag('Summarise selected MCP evidence and potential disclosure scope locally without printing tool results or starting a client session.'),
   '--left-session': text('Select the left-hand retained capture session.', true),
   '--right-session': text('Select the right-hand retained capture session.', true),
   '--compact': flag('Write a compact report presentation.'),

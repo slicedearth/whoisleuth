@@ -72,6 +72,26 @@ test('real CLI stdio inspects frozen selected evidence, compares and plans witho
   assert.equal(new Set(lines.map(line => line.tool)).size, 5);
   assert.ok(lines.some(line => line.tool === 'compare_observations' && line.arguments.leftId === 'evidence-2'));
   assert.ok(lines.some(line => line.tool === 'plan_collection' && line.arguments.mode === 'deep'));
+  const asn = 'AS64496';
+  const mixed = { ...files, 'network.json': serializeCliLookupDocument(buildCliLookupDocument(asn, classifyQuery(asn), {
+    rdap: { parsed: { name: 'Example ASN' } }, diagnostics: { rdap: { status: 'success' }, whois: { status: 'skipped' } },
+  }, NOW, 'fast')) };
+  let summary = '';
+  assert.equal(await runCli(['mcp', '--preview-summary', ...Object.keys(mixed)], {
+    stdout: new Writable({ write(chunk, _encoding, done) { summary += chunk; done(); } }),
+    stderr: new PassThrough(), readDiffInput: path => mixed[path as keyof typeof mixed], now: () => NOW,
+    runUnifiedLookup: () => assert.fail('Summary must not collect'),
+  }), EXIT_CODES.SUCCESS);
+  assert.match(summary, /Selected files: 3/u);
+  assert.match(summary, /evidence-1 · saved_lookup ·/u);
+  assert.match(summary, /SHA-256 [a-f0-9]{64}/u);
+  assert.match(summary, /registration-state/u);
+  assert.match(summary, /source-health/u);
+  assert.match(summary, /Potential directed pairs: 2 \(upper bound/u);
+  assert.match(summary, /row counts were not computed/u);
+  assert.match(summary, /Exact preview: whoisleuth mcp --preview /u);
+  assert.doesNotMatch(summary, /private-registry-payload|private-contact|private-whois-publication|private-page-text|mcp-reporting-contact|private-source-time|(?:left|right|network)\.json|portal\.example\.test|AS64496/u);
+  assert.doesNotMatch(summary, /^\{"tool":/mu, 'The summary is human-readable, not the exact NDJSON preview.');
   for (const line of lines) {
     const response = await server.call(line.tool, line.arguments);
     assert.deepEqual(line.result, JSON.parse(response.content[0].text));
@@ -116,6 +136,7 @@ test('real CLI stdio inspects frozen selected evidence, compares and plans witho
 
 test('MCP requires startup disclosure and rejects redirected or stdin selection before reading evidence', async () => {
   for (const argv of [ ['mcp', 'input.json'], ['mcp', '--preview', '--stdio', '--allow-model-disclosure', 'input.json'],
+    ['mcp', '--preview-summary', '--preview', 'input.json'], ['mcp', '--preview-summary', '--stdio', '--allow-model-disclosure', 'input.json'],
     ['mcp', '--allow-model-disclosure', 'input.json'], ['mcp', '--stdio', 'input.json'], ['mcp', '--stdio', '--allow-model-disclosure', '-'],
     ['mcp', '--stdio', '--allow-model-disclosure', 'input.json', '--output', 'result.json'] ]) {
     const code = await runCli(argv, { stdout: new PassThrough(), stderr: new PassThrough(),

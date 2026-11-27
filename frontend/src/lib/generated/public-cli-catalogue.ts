@@ -1648,6 +1648,16 @@ const SHARED_COMMAND_OPTIONS = [
     "defaultDescription": null
   },
   {
+    "option": "--preview-summary",
+    "scope": "command",
+    "usage": "--preview-summary",
+    "description": "Summarise selected MCP evidence and potential disclosure scope locally without printing tool results or starting a client session.",
+    "values": [],
+    "repeatable": false,
+    "ranges": [],
+    "defaultDescription": null
+  },
+  {
     "option": "--stdio",
     "scope": "command",
     "usage": "--stdio",
@@ -6615,12 +6625,12 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "mcp",
       "summary": "Serve selected evidence read-only over local MCP",
-      "description": "Preview selected tool results locally or serve them read-only to an MCP client over stdio.",
+      "description": "Summarise selected evidence disclosure locally, print exact tool results locally, or serve read-only to an MCP client over stdio.",
       "group": "utilities",
       "common": false,
-      "usage": "whoisleuth mcp \u003csources...> [--preview] [--stdio] [--allow-model-disclosure]",
+      "usage": "whoisleuth mcp \u003csources...> [--preview-summary] [--preview] [--stdio] [--allow-model-disclosure]",
       "example": "whoisleuth mcp --stdio --allow-model-disclosure lookup.json evidence.json",
-      "boundary": "Offline and read-only: inspect selected immutable evidence, verify artefacts, compare saved Lookups and prepare no-request collection plans. No arbitrary paths, shell commands, writes, live collection, public port or default file discovery. The connected client may send returned evidence to its model provider; acknowledge this at startup. Raw publications, contacts, page text and Case notes are not exposed. Preview prints local JSON lines without connecting a client or granting consent. In stdio mode stdout is reserved for protocol messages.",
+      "boundary": "Offline and read-only: inspect selected immutable evidence, verify artefacts, compare saved Lookups and prepare no-request collection plans. No arbitrary paths, shell commands, writes, live collection, public port or default file discovery. The connected client may send returned evidence to its model provider; acknowledge this at startup. Raw publications, contacts, page text and Case notes are not exposed. --preview-summary prints local scope and potential disclosure categories only; use --preview for exact local tool-result JSON lines. Neither local preview connects a client or grants consent. In stdio mode stdout is reserved for protocol messages.",
       "collection": {
         "mode": "offline",
         "scope": "Reads 1 to 8 explicit files, at most 8 MiB each and 16 MiB combined. Protocol input is limited to 32 KiB per message and tool output to 64 KiB."
@@ -6637,11 +6647,12 @@ export const PUBLIC_CLI_CATALOGUE = {
         }
       ],
       "importantOptions": [
+        "--preview-summary",
         "--preview",
         "--stdio",
         "--allow-model-disclosure"
       ],
-      "options": [SHARED_COMMAND_OPTIONS[0], SHARED_COMMAND_OPTIONS[137], SHARED_COMMAND_OPTIONS[140], SHARED_COMMAND_OPTIONS[141]],
+      "options": [SHARED_COMMAND_OPTIONS[0], SHARED_COMMAND_OPTIONS[140], SHARED_COMMAND_OPTIONS[137], SHARED_COMMAND_OPTIONS[141], SHARED_COMMAND_OPTIONS[142]],
       "networkEffect": "offline",
       "disclosureClass": "none",
       "explicitAuthorisationRequired": false,
@@ -6869,7 +6880,7 @@ export const PUBLIC_CLI_CATALOGUE = {
         "--quiet",
         "--no-color"
       ],
-      "options": [SHARED_COMMAND_OPTIONS[0], SHARED_COMMAND_OPTIONS[1], SHARED_COMMAND_OPTIONS[2], SHARED_COMMAND_OPTIONS[3], SHARED_COMMAND_OPTIONS[4], SHARED_COMMAND_OPTIONS[5], SHARED_COMMAND_OPTIONS[142], SHARED_COMMAND_OPTIONS[143], SHARED_COMMAND_OPTIONS[7], SHARED_COMMAND_OPTIONS[9], SHARED_COMMAND_OPTIONS[10]],
+      "options": [SHARED_COMMAND_OPTIONS[0], SHARED_COMMAND_OPTIONS[1], SHARED_COMMAND_OPTIONS[2], SHARED_COMMAND_OPTIONS[3], SHARED_COMMAND_OPTIONS[4], SHARED_COMMAND_OPTIONS[5], SHARED_COMMAND_OPTIONS[143], SHARED_COMMAND_OPTIONS[144], SHARED_COMMAND_OPTIONS[7], SHARED_COMMAND_OPTIONS[9], SHARED_COMMAND_OPTIONS[10]],
       "networkEffect": "offline",
       "disclosureClass": "none",
       "explicitAuthorisationRequired": false,
@@ -6949,7 +6960,7 @@ export const PUBLIC_CLI_CATALOGUE = {
         "--compact",
         "--no-attribution"
       ],
-      "options": [SHARED_COMMAND_OPTIONS[0], SHARED_COMMAND_OPTIONS[1], SHARED_COMMAND_OPTIONS[2], SHARED_COMMAND_OPTIONS[3], SHARED_COMMAND_OPTIONS[4], SHARED_COMMAND_OPTIONS[5], SHARED_COMMAND_OPTIONS[22], SHARED_COMMAND_OPTIONS[23], SHARED_COMMAND_OPTIONS[144], SHARED_COMMAND_OPTIONS[24]],
+      "options": [SHARED_COMMAND_OPTIONS[0], SHARED_COMMAND_OPTIONS[1], SHARED_COMMAND_OPTIONS[2], SHARED_COMMAND_OPTIONS[3], SHARED_COMMAND_OPTIONS[4], SHARED_COMMAND_OPTIONS[5], SHARED_COMMAND_OPTIONS[22], SHARED_COMMAND_OPTIONS[23], SHARED_COMMAND_OPTIONS[145], SHARED_COMMAND_OPTIONS[24]],
       "networkEffect": "offline",
       "disclosureClass": "none",
       "explicitAuthorisationRequired": false,
