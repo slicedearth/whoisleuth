@@ -71,7 +71,7 @@
   p, figure { margin: 0; min-width: 0; }
   figcaption, p { font-size: var(--text-xs); overflow-wrap: anywhere; }
   .crops:not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
-  canvas { display: block; margin-top: .35rem; width: min(100%, var(--preview-width)); max-height: 14rem; object-fit: contain; image-rendering: pixelated; }
+  canvas { display: block; margin-top: .35rem; width: min(100%, var(--preview-width, 18rem)); max-height: 14rem; object-fit: contain; image-rendering: pixelated; }
   .switch { display: none; }
   @media print { .region-preview { display: none; } }
   @media (max-width: 640px) {

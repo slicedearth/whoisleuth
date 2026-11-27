@@ -6406,7 +6406,7 @@
       "scoringEffect": "none",
       "nonInferences": [
         "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
-        "Offline and read-only: inspect selected immutable evidence, verify artefacts, compare saved Lookups and prepare no-request collection plans. No arbitrary paths, shell commands, writes, live collection, public port or default file discovery. The connected client may send returned evidence to its model provider; acknowledge this at startup. Raw publications, contacts, page text and Case notes are not exposed. Preview prints local JSON lines without connecting a client or granting consent. In stdio mode stdout is reserved for protocol messages.",
+        "Offline and read-only: inspect selected immutable evidence, verify artefacts, compare saved Lookups and prepare no-request collection plans. No arbitrary paths, shell commands, writes, live collection, public port or default file discovery. The connected client may send returned evidence to its model provider; acknowledge this at startup. Raw publications, contacts, page text and Case notes are not exposed. --preview-summary prints local scope and potential disclosure categories only; use --preview for exact local tool-result JSON lines. Neither local preview connects a client or grants consent. In stdio mode stdout is reserved for protocol messages.",
         "The command reads only selected bounded local input and makes no network request.",
         "Output remains under the operator's local retention and deletion control."
       ],
@@ -7957,7 +7957,7 @@
       "scoringEffect": "none",
       "nonInferences": [
         "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
-        "Accepts supported Lookup, Bulk or Bulk-item documents, or an unmixed set of source-reliability reports. Retains source states and timings but excludes targets, queries, endpoints and raw evidence.",
+        "Accepts supported Lookup, Bulk or Bulk-item documents, or an unmixed set of source-reliability reports. Exact canonical repeats of a validated Lookup document or Bulk-item record count once for source-health samples within this run; distinct evidence remains separate. Merged reports pool their target-free samples as reported because overlap cannot be determined. In JSON, the existing non-zero reportsMerged field identifies this path; the report fields remain unchanged. The output excludes targets, queries, endpoints and raw evidence.",
         "The command reads only selected bounded local input and makes no network request.",
         "Output remains under the operator's local retention and deletion control."
       ],
