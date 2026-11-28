@@ -908,6 +908,17 @@ TLSA/DANE, PKIX, STARTTLS and address-authentication states remain separate.
 
 ## Imports, exports and sensitive files
 
+Evidence-first Cases retain an analyst title, generated Case ID, creation time
+and the selected PNG's digest, length and private original bytes in the active
+browser workspace (not the standalone filesystem app). A supplied EML is reviewed locally; saving retains only its digest,
+length, review time, coverage and explicitly selected hostname claims with
+their roles, message part numbers and part digests. No email bytes, filenames,
+addresses or complete URLs are retained by this workflow. No lookup is made.
+The separate plaintext Case metadata report excludes originals and is not in
+portable workspace backups. Keep the private original separately; restoring
+metadata does not restore bytes. Deleting the last reference removes the
+workspace's retained copy, not downloaded files or backups.
+
 Portable evidence packages process selected JSON, screenshots and opaque files
 locally. File bytes are unchanged and unredacted by packaging;
 original filenames and paths are not retained in the manifest. Declared source

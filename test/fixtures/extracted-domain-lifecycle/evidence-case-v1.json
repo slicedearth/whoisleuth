@@ -1,0 +1,11 @@
+{
+  "schema": "whoisleuth.evidence-cases",
+  "version": 1,
+  "records": [{
+    "id": "00000000-0000-4000-8000-000000000001",
+    "title": "Selected screenshot",
+    "createdAt": "2026-01-01T00:00:00.000Z",
+    "screenshot": {"digestSha256": "sha256:0000000000000000000000000000000000000000000000000000000000000000", "byteLength": 64},
+    "messages": []
+  }]
+}

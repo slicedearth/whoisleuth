@@ -12,7 +12,7 @@ The catalogue is fixed metadata. Reading this document or its JSON counterpart d
 
 - Capability input: `whoisleuth.capability-manifest` version 1.
 - CLI input: `whoisleuth.cli.command-catalogue` version 1.
-- Schema lifecycle input: 22 registered families and metadata version 4.
+- Schema lifecycle input: 23 registered families and metadata version 4.
 - Outside-registry inventory: **not applicable**. Schema-like inventory entries outside the canonical lifecycle registry are not assigned fabricated privacy semantics by this catalogue.
 
 ## Processing classes
@@ -40,7 +40,7 @@ The catalogue is fixed metadata. Reading this document or its JSON counterpart d
 
 | Capability | Purpose | Plane and network | Sent to recipients | Returned categories | Retention and storage | Deliberate export | Scoring |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `analyst_cases`<br>Saved analyst Cases and Review Item lifecycle | Retain analyst-selected Case material, recheck questions, original files and separate image derivatives using the workspace codec; saved Case filters and Review Item state remain separate bounded collections. | browser local<br>none | none<br>Recipients: none | bounded case state<br>recheck question context<br>selected original files and provenance<br>selected image derivatives and regions<br>saved case filters<br>bounded analyst review state | browser deliberate<br>browser profile storage<br>until user deletes or browser site data is cleared | deliberate bounded | none |
+| `analyst_cases`<br>Saved analyst Cases and Review Item lifecycle | Retain analyst-selected Case material, recheck questions, original files and image derivatives using the workspace codec. Browser-only evidence-first Cases keep a screenshot reference and selected email claims with part digests; their separate metadata report excludes originals. Saved filters and Review Item state remain separate. | browser local<br>none | none<br>Recipients: none | bounded case state<br>recheck question context<br>selected original files and provenance<br>selected email hostname claims and part digests<br>selected image derivatives and regions<br>saved case filters<br>bounded analyst review state | browser deliberate<br>browser profile storage<br>until user deletes or browser site data is cleared | deliberate bounded | none |
 | `availability`<br>Authority-aware registration availability | Produce an authority-aware registration-availability decision. | hosted bounded passive<br>conditional bounded passive | normalised target<br>registry query<br>dns question<br>Recipients: registry service<br>dns resolver | authority aware availability<br>source health | transient<br>transient process memory<br>bounded operation or cache lifetime | deliberate bounded | bounded risk and acquisition input |
 | `certificate_transparency`<br>Certificate Transparency search | Search retained public certificate observations for a bounded term. | hosted bounded passive<br>bounded passive | certificate search term<br>Recipients: certificate transparency service | certificate observation leads<br>source health | transient<br>transient process memory<br>bounded operation or cache lifetime | deliberate bounded | none |
 | `distributed_budgets`<br>Optional distributed operation budgets | Enforce configured distributed admission and usage controls using control metadata only. | hosted bounded passive<br>conditional bounded passive | operation control metadata<br>Recipients: configured control provider | bounded control state | control only<br>configured control metadata store<br>configured provider control window | metadata only | none |
@@ -183,6 +183,7 @@ The machine-readable catalogue contains every exact compatibility, privacy-profi
 | `domain-control-manifest` | analyst authored sensitive | 2 | 8 | 15 |
 | `domain-control-monitor` | analyst authored sensitive | 1 | 3 | 4 |
 | `domain-control-review` | analyst authored sensitive | 4 | 3 | 11 |
+| `evidence-cases` | analyst authored sensitive | 1 | 1 | 1 |
 | `external-observation-interchange` | analyst authored sensitive | 7 | 2 | 8 |
 | `investigation-portability` | analyst authored sensitive | 9 | 2 | 10 |
 | `investigation-projections` | analyst authored sensitive | 5 | 1 | 5 |

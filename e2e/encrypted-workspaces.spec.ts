@@ -576,7 +576,7 @@ for (const condition of ['empty', 'retained-record', 'retained-file', 'other-mis
     await expect(page.getByRole('heading', { name: 'Browser-local data unavailable', exact: true })).toBeVisible();
     await expect(page.locator('#main-content')).toHaveCount(0);
     expect(await snapshot()).toEqual(before);
-    const upgrade = page.locator('.storage-upgrade');
+    const upgrade = page.locator('.storage-upgrade').filter({ has: page.getByRole('button', { name: 'Create saved-view storage', includeHidden:true }) });
     await upgrade.locator(':scope > summary').click();
     const create = upgrade.getByRole('button', { name: 'Create saved-view storage', exact: true });
     if (condition === 'empty') {

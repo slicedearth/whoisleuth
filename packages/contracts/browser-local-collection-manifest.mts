@@ -55,6 +55,7 @@ import {
 import { CASE_VIEWS_COMPATIBILITY } from './case-views.mts';
 import { MAX_CASE_VIEWS, MAX_CASE_VIEWS_BYTES } from './case-views-contract.mts';
 import { REVIEW_SESSION_COMPATIBILITY } from './review-session.mts';
+import { EVIDENCE_CASE_COMPATIBILITY, MAX_EVIDENCE_CASES, MAX_EVIDENCE_CASE_BYTES } from './evidence-case.mts';
 import { MAX_REVIEW_SESSION_BYTES } from './review-session-contract.mts';
 
 export type BrowserLocalCollectionStaticDefinition = Readonly<{
@@ -95,6 +96,8 @@ function definition<const Id extends string>(
 }
 
 export const BROWSER_LOCAL_COLLECTION_MANIFEST_BY_ID = Object.freeze({
+  evidence_cases: definition({ id: 'evidence_cases', label: 'Evidence-first Cases', compatibility: EVIDENCE_CASE_COMPATIBILITY,
+    maximumBytes: MAX_EVIDENCE_CASE_BYTES, maximumRecords: MAX_EVIDENCE_CASES }),
   review_session: definition({
     id: 'review_session',
     label: 'Saved review position',
@@ -216,6 +219,10 @@ export const BROWSER_LOCAL_COLLECTION_MANIFEST_BY_ID = Object.freeze({
 export const BROWSER_LOCAL_COLLECTION_MANIFEST = Object.freeze(
   Object.values(BROWSER_LOCAL_COLLECTION_MANIFEST_BY_ID),
 );
+
+// Filesystem format v1 owns a single binary namespace exclusively for domain
+// Cases. Keep browser sibling collections out of both its protocol and budget.
+export const FILESYSTEM_COLLECTION_MANIFEST = Object.freeze(BROWSER_LOCAL_COLLECTION_MANIFEST.filter(item => item.id !== 'evidence_cases'));
 
 // Archive membership is distinct from browser persistence. Recovery drafts and
 // saved review positions and transient certificate searches remain local and are not portable sections.

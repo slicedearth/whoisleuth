@@ -10,7 +10,7 @@ import { startLocalApplication, type LocalApplicationInstance } from '../lib/loc
 import { LOCAL_WORKSPACE_FILE } from '../lib/local-application-store.mts';
 import { PRERENDERED_ROUTES } from '../lib/prerendered-routes.mts';
 import { BrowserLocalDataProvider } from '../frontend/src/lib/browser-local-data.ts';
-import { BROWSER_LOCAL_COLLECTIONS, CASES_COLLECTION } from '../frontend/src/lib/browser-local-data-definitions.ts';
+import { FILESYSTEM_COLLECTIONS, CASES_COLLECTION } from '../frontend/src/lib/browser-local-data-definitions.ts';
 import { createLocalApplicationStorage, readLocalApplicationInfo } from '../frontend/src/lib/local-application-storage.ts';
 import { currentCaseFixture } from './support/current-case.mts';
 import { COOKIE_NAME, isValidSessionToken, parseCookies } from '../lib/auth.mts';
@@ -216,16 +216,16 @@ test('the HTTP storage adapter survives a process restart without reading browse
   let data = provider(instance, await transport());
   const saved = currentCaseFixture(), identity = instance.workspaceId;
   try {
-    await data.initialize(BROWSER_LOCAL_COLLECTIONS);
-    assert.deepEqual(captures, [BROWSER_LOCAL_COLLECTIONS.map(definition => definition.id)]);
+    await data.initialize(FILESYSTEM_COLLECTIONS);
+    assert.deepEqual(captures, [FILESYSTEM_COLLECTIONS.map(definition => definition.id)]);
     await data.update(CASES_COLLECTION, () => ({ document: [saved], result: null }));
     await data.close(); await instance.close();
     instance = await startLocalApplication({ ...options, offline: true });
     assert.equal(instance.workspaceId, identity);
     captures.length = 0;
     data = provider(instance, await transport());
-    await data.initialize(BROWSER_LOCAL_COLLECTIONS);
-    assert.deepEqual(captures, [BROWSER_LOCAL_COLLECTIONS.map(definition => definition.id)]);
+    await data.initialize(FILESYSTEM_COLLECTIONS);
+    assert.deepEqual(captures, [FILESYSTEM_COLLECTIONS.map(definition => definition.id)]);
     assert.deepEqual(await data.read(CASES_COLLECTION), [saved]);
   } finally { await data.close(); await instance.close(); }
 }));
@@ -244,7 +244,7 @@ test('a lost acknowledgement uses its exact durable receipt without repeating th
   };
   const data = provider(instance, transport);
   try {
-    await data.initialize(BROWSER_LOCAL_COLLECTIONS); writes = 0; drop = true;
+    await data.initialize(FILESYSTEM_COLLECTIONS); writes = 0; drop = true;
     await data.update(CASES_COLLECTION, () => ({ document: [currentCaseFixture()], result: null }));
     assert.equal(writes, 1); assert.equal(receipts, 1);
     assert.equal((await data.read(CASES_COLLECTION)).length, 1);
@@ -263,12 +263,12 @@ test('unavailable acknowledgements and receipts block later mutations while pres
     return response;
   });
   try {
-    await data.initialize(BROWSER_LOCAL_COLLECTIONS); writes = 0; drop = true;
+    await data.initialize(FILESYSTEM_COLLECTIONS); writes = 0; drop = true;
     await assert.rejects(data.update(CASES_COLLECTION, () => ({ document: [currentCaseFixture()], result: null })), { code: 'LOCAL_DATA_COMMIT_UNKNOWN' });
     await assert.rejects(data.update(CASES_COLLECTION, () => { assert.fail('uncertain write must not invoke a second updater'); }), { code: 'LOCAL_DATA_COMMIT_UNKNOWN' });
     assert.equal(writes, 1);
     const fresh = provider(instance, send);
-    try { await fresh.initialize(BROWSER_LOCAL_COLLECTIONS); assert.equal((await fresh.read(CASES_COLLECTION)).length, 1); }
+    try { await fresh.initialize(FILESYSTEM_COLLECTIONS); assert.equal((await fresh.read(CASES_COLLECTION)).length, 1); }
     finally { await fresh.close(); }
   } finally { await data.close(); await instance.close(); }
 }));
@@ -285,7 +285,7 @@ test('a confirmed rejection permits a deliberate retry and malformed acknowledge
     return response;
   });
   try {
-    await data.initialize(BROWSER_LOCAL_COLLECTIONS); writes = 0; mode = 'reject';
+    await data.initialize(FILESYSTEM_COLLECTIONS); writes = 0; mode = 'reject';
     await assert.rejects(data.update(CASES_COLLECTION, () => ({ document: [currentCaseFixture()], result: null })), { code: 'LOCAL_DATA_WRITE_FAILED' });
     assert.equal(writes, 0); assert.deepEqual(await data.read(CASES_COLLECTION), []);
     mode = 'empty';

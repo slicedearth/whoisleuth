@@ -245,6 +245,7 @@
   {/if}
 
   <p class="privacy-note">Backups can include Case notes and other analyst records. Encryption protects the downloaded file, not an open Console. Unfinished Case forms, sessions, passwords, API credentials, hosted-monitor keys, raw upstream payloads and tab state are never included.</p>
+  {#if !localApplication}<p class="privacy-note">Evidence-first Cases are backed up separately. In Cases, download each evidence Case metadata report and separately keep its private original PNG.</p>{/if}
   {#if !importOnly}<details class="archive-details">
     <summary>How workspace backups work</summary>
     <p>Each backup has a versioned manifest and a SHA-256 checksum for every section, and its format, size, versions and integrity are checked before the merge preview appears. Existing work merges by each data type's usual rules, and nothing missing from the backup is deleted.</p>

@@ -37,7 +37,7 @@ export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeK
   let reviewedParts = 0, unreviewedAttachments = 0, decodedBytes = 0;
   const text = (value: string, source: 'text' | 'calendar', partId: string, includeIndicators = true) => {
     for (const hint of requestedActionHints(value)) actionHints.add(hint);
-    links.addText(value, source);
+    links.addText(value, source, kind === 'email' ? { partId, page: null } : undefined);
     if (includeIndicators) indicators.addText(value, source, { partId, page: null });
   };
   function html(value: string, partId: string, observer?: SelectedEmailObserver) {
@@ -82,10 +82,10 @@ export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeK
             if ('value' in child) shown.push(child.value);
             if ('childNodes' in child) children.push(...child.childNodes);
           }
-          links.add(attrs.get('href')!, 'html_link', shown.reverse().join('').trim());
+          links.add(attrs.get('href')!, 'html_link', shown.reverse().join('').trim(), null, 0, { partId, page: null });
         }
-        if (node.tagName === 'form' && attrs.has('action')) links.add(attrs.get('action')!, 'html_form');
-        if ((node.tagName === 'iframe' || node.tagName === 'frame') && attrs.has('src')) links.add(attrs.get('src')!, 'html_frame');
+        if (node.tagName === 'form' && attrs.has('action')) links.add(attrs.get('action')!, 'html_form', '', null, 0, { partId, page: null });
+        if ((node.tagName === 'iframe' || node.tagName === 'frame') && attrs.has('src')) links.add(attrs.get('src')!, 'html_frame', '', null, 0, { partId, page: null });
         if (node.tagName === 'script' || node.tagName === 'style') continue;
         if (HTML_TEXT_BLOCK.test(node.tagName)) {
           appendIndicatorText('\n');

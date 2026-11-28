@@ -61,7 +61,7 @@ export function createBrowserLocalDataService(
   const loadCollections = dependencies.loadCollections ?? (() => loadDeferredModule(
     () => import('./browser-local-data-definitions.ts'),
   )
-    .then((module) => module.BROWSER_LOCAL_COLLECTIONS));
+    .then((module) => isLocalApplication() ? module.FILESYSTEM_COLLECTIONS : module.BROWSER_LOCAL_COLLECTIONS));
   const createProvider = dependencies.createProvider ?? (async (oncommit: BrowserLocalDataCommitListener) => {
     const options: ConstructorParameters<typeof BrowserLocalDataProvider>[0] = {
       oncommit, decodeSnapshots: decodeBrowserLocalDataSnapshots,

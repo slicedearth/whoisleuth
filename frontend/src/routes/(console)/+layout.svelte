@@ -158,6 +158,15 @@
     (localData.state === 'ready' ? document.querySelector<HTMLElement>('#main-content') : storageErrorHeading)?.focus();
   }
 
+  async function createEvidenceCaseStorage(){
+    if (localData.state !== 'error' || localData.code !== 'LOCAL_DATA_MISSING') return;
+    if (!window.confirm('Create empty evidence Case and, if missing, saved-view storage? This cannot recover previously saved records. Existing records and original files must remain intact.')) return;
+    localData={state:'initializing'};
+    localData=await initializeBrowserLocalData({createMissingCollections:['evidence_cases','case_views']});
+    await tick();
+    (localData.state === 'ready' ? document.querySelector<HTMLElement>('#main-content') : storageErrorHeading)?.focus();
+  }
+
   async function logout(){
     if(signingOut)return;
     if(hasUnprotectedCaseDrafts()&&!window.confirm('Some case edits are not saved. Sign out and lose those edits?'))return;
@@ -297,6 +306,11 @@
             <summary>Workspace created before saved Case views?</summary>
             <p>This adds only empty saved-view storage. All other collections must be readable, and no retained records or files may exist without their metadata. Previously saved views require backup recovery instead.</p>
             <button class="btn" type="button" onclick={createSavedViewStorage}>Create saved-view storage</button>
+          </details>
+          <details class="storage-upgrade">
+            <summary>Workspace created before evidence-first Cases?</summary>
+            <p>Create only the missing evidence Case and saved-view collections. If either previously held data here, recover from a known-good copy instead.</p>
+            <button class="btn" type="button" onclick={createEvidenceCaseStorage}>Create evidence Case storage</button>
           </details>
         {/if}
       {/if}

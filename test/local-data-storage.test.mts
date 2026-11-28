@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { BrowserLocalDataError, BrowserLocalDataProvider, type LocalDataCollectionDefinition } from '../frontend/src/lib/browser-local-data.ts';
 import { localDataManifestMatches, type LocalDataCapture, type LocalDataStorage, type LocalDataStorageCommit, type LocalDataStoredBinary } from '../packages/workspace/local-data-storage.mts';
+import { BROWSER_LOCAL_COLLECTIONS, CASES_COLLECTION } from '../frontend/src/lib/browser-local-data-definitions.ts';
+import { currentCaseFixture, CURRENT_CASE_TIME } from './support/current-case.mts';
 
 const DEFINITION: LocalDataCollectionDefinition<string[]> = {
   id: 'fixture', label: 'Fixture records', legacyKey: 'fixture-legacy', schemaVersion: 1,
@@ -126,6 +128,25 @@ test('batched initialisation rejects a corrupt later collection without changing
   await assert.rejects(new BrowserLocalDataProvider({ storageAdapter: store.adapter }).initialize([DEFINITION, SECOND]),
     cause => cause instanceof BrowserLocalDataError && cause.code === 'LOCAL_DATA_INTEGRITY');
   assert.deepEqual([...store.collections], before); assert.equal(store.changes.length, commits);
+});
+
+test('adding evidence Case storage preserves previous Case metadata, manifests and file bytes exactly', async () => {
+  const store = memoryStorage(), old = new BrowserLocalDataProvider({ storageAdapter: store.adapter });
+  await old.initialize(BROWSER_LOCAL_COLLECTIONS.filter(owner => owner.id !== 'evidence_cases'));
+  const bytes = new TextEncoder().encode('previous original');
+  const reference = { digestSha256: 'sha256:' + createHash('sha256').update(bytes).digest('hex'), byteLength: bytes.length };
+  const record = currentCaseFixture({ attachments: [{ ...reference, id:'original', fileName:'original.bin', mediaType:'application/octet-stream',
+    source:null, observedAt:null, retainedAt:CURRENT_CASE_TIME }] });
+  await old.update(CASES_COLLECTION, () => ({ document: [record], result:null }), { files:[{ reference, file:new Blob([bytes]) }] });
+  const saved = structuredClone(store.collections), files = structuredClone(store.binaries);
+  const upgraded = new BrowserLocalDataProvider({ storageAdapter:store.adapter, requireExistingCollections:true });
+  await assert.rejects(upgraded.initialize(BROWSER_LOCAL_COLLECTIONS), { code:'LOCAL_DATA_MISSING' });
+  assert.deepEqual(store.collections, saved); assert.deepEqual(store.binaries, files);
+  await upgraded.initialize(BROWSER_LOCAL_COLLECTIONS, { createMissingCollections:['evidence_cases','case_views'] });
+  assert.equal(store.collections.size, saved.size + 1);
+  for (const [id, capture] of saved) assert.deepEqual(store.collections.get(id), capture);
+  assert.deepEqual(store.binaries, files);
+  assert.deepEqual(await upgraded.read(CASES_COLLECTION), [record]);
 });
 
 test('adapter updates retain the existing pure updater, full-revision conflict retry and observer isolation', async () => {

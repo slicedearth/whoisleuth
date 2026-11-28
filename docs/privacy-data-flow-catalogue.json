@@ -14,10 +14,10 @@
       "version": 1
     },
     "schemaLifecycleRegistry": {
-      "familyCount": 22,
-      "compatibilityCount": 92,
-      "privacyProfileCount": 49,
-      "consumerFlowCount": 153,
+      "familyCount": 23,
+      "compatibilityCount": 93,
+      "privacyProfileCount": 50,
+      "consumerFlowCount": 154,
       "metadataVersions": [
         4
       ]
@@ -78,7 +78,7 @@
     {
       "id": "analyst_cases",
       "title": "Saved analyst Cases and Review Item lifecycle",
-      "requestPurpose": "Retain analyst-selected Case material, recheck questions, original files and separate image derivatives using the workspace codec; saved Case filters and Review Item state remain separate bounded collections.",
+      "requestPurpose": "Retain analyst-selected Case material, recheck questions, original files and image derivatives using the workspace codec. Browser-only evidence-first Cases keep a screenshot reference and selected email claims with part digests; their separate metadata report excludes originals. Saved filters and Review Item state remain separate.",
       "job": "respond",
       "executionPlanes": [
         "browser_local"
@@ -103,6 +103,7 @@
         "bounded_case_state",
         "recheck_question_context",
         "selected_original_files_and_provenance",
+        "selected_email_hostname_claims_and_part_digests",
         "selected_image_derivatives_and_regions",
         "saved_case_filters",
         "bounded_analyst_review_state"
@@ -9138,6 +9139,19 @@
       ]
     },
     {
+      "id": "evidence-cases",
+      "privacyClass": "analyst_authored_sensitive",
+      "compatibilityIds": [
+        "browser.evidence-cases"
+      ],
+      "privacyProfileIds": [
+        "evidence-cases.privacy"
+      ],
+      "consumerFlowIds": [
+        "evidence-cases.browser-evidence-cases.consumer"
+      ]
+    },
+    {
       "id": "external-observation-interchange",
       "privacyClass": "analyst_authored_sensitive",
       "compatibilityIds": [
@@ -9598,6 +9612,24 @@
       "migration": "normalize_to_current",
       "writeSemantics": "normalized_rewrite",
       "byteBudget": 262144,
+      "storageClass": "browser_profile_storage",
+      "retentionControl": "browser_profile_and_user_controlled"
+    },
+    {
+      "id": "browser.evidence-cases",
+      "familyId": "evidence-cases",
+      "kind": "browser_store",
+      "schema": "whoisleuth.evidence-cases",
+      "lifecycleSchema": "whoisleuth.evidence-cases",
+      "coverageClass": "registered_schema",
+      "currentVersion": 1,
+      "supportedVersions": [
+        1
+      ],
+      "futureVersionBehavior": "preserve_without_write",
+      "migration": "exact_current_only",
+      "writeSemantics": "optimistic_replace",
+      "byteBudget": 524288,
       "storageClass": "browser_profile_storage",
       "retentionControl": "browser_profile_and_user_controlled"
     },
@@ -12081,6 +12113,31 @@
       "sharingReview": "required",
       "consumerFlowIds": [
         "domain-control.cli-sign"
+      ]
+    },
+    {
+      "id": "evidence-cases.privacy",
+      "familyId": "evidence-cases",
+      "classification": "analyst_authored_sensitive",
+      "projection": "browser_import",
+      "includedCategories": [
+        "case-title-and-id",
+        "selected-screenshot-reference",
+        "selected-email-reference-and-hostname-claims"
+      ],
+      "excludedCategories": [
+        "original-file-bytes",
+        "email-addresses",
+        "complete-urls",
+        "source-filenames",
+        "inferred-domain"
+      ],
+      "notePolicy": "allowed_bounded",
+      "retention": "browser_indexeddb",
+      "network": "none",
+      "sharingReview": "not_applicable",
+      "consumerFlowIds": [
+        "evidence-cases.browser-evidence-cases.consumer"
       ]
     },
     {
@@ -14898,6 +14955,36 @@
       "retentionEffect": "none",
       "processingClasses": [
         "transient_processing",
+        "offline_processing_no_request"
+      ],
+      "policyState": "current"
+    },
+    {
+      "id": "evidence-cases.browser-evidence-cases.consumer",
+      "familyId": "evidence-cases",
+      "plane": "browser",
+      "operation": "validate-and-produce",
+      "acceptedContracts": [
+        {
+          "schema": "whoisleuth.evidence-cases",
+          "versions": [
+            1
+          ],
+          "mode": "direct",
+          "discriminator": null
+        }
+      ],
+      "emittedContract": {
+        "schema": "whoisleuth.evidence-cases",
+        "version": 1,
+        "discriminator": null
+      },
+      "privacyProfileId": "evidence-cases.privacy",
+      "requestMode": "none",
+      "retentionEffect": "browser_indexeddb",
+      "processingClasses": [
+        "transient_processing",
+        "browser_local_retention",
         "offline_processing_no_request"
       ],
       "policyState": "current"

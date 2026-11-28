@@ -51,6 +51,11 @@ the [application guide](docs/application-guide.md) covers tools and saved work.
 Collection and sharing are deliberate actions. WHOISleuth prepares response
 material; it does not submit reports.
 
+In a browser workspace, open **Cases → Evidence-first Cases** to start with a supplied PNG and a title even
+if no domain is known. Review an EML offline and choose which attributed
+hostname claims to retain. The separate Case metadata report works with zero
+leads and excludes original files. Keep the PNG separately for recovery.
+
 Monitoring plans show the workload a watchlist would create. The CLI can run an
 approved local monitoring cycle with per-domain purposes and cadences, bounded
 requests and resumable private state; see the [CLI guide](docs/cli.md).
