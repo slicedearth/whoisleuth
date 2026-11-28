@@ -3,6 +3,18 @@
 Message intake remains local and inert. It does not resolve indicators, open
 links, consult reputation services, execute attachments or apply controls.
 
+## Payment changes
+
+In Lookup, open **Review a payment change** and select an earlier file you
+already trust and the new request. The local comparison reads labelled BSB and
+account pairs, IBANs and international callback numbers from extracted PDF or
+plain text or the outer EML body; for EML it also compares the outer Reply-To
+domain. It names each source location without displaying its full value. It does
+not OCR scans, open attachments, resolve contacts or verify account ownership.
+Missing, incomplete and conflicting inputs are not treated as matches. Confirm
+changes with an independently sourced contact, even if the sender looks familiar.
+Closing the review clears the files and comparison; neither is saved.
+
 ## Source-linked indicator review
 
 Version 2 of `whoisleuth.message-intake` adds literal IPv4/IPv6 observations and

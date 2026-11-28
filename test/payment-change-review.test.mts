@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { compareSelectedPaymentInputs, type PaymentInputFormat } from '../packages/investigation/payment-change-review.mts';
+import { selectedPdfFixture } from '../fixtures/selected-input-examples.mts';
+
+const reviewedAt = '2026-10-01T00:00:00Z';
+const data = (value: string | Uint8Array, kind: PaymentInputFormat = 'text') => ({
+  kind, bytes: typeof value === 'string' ? new TextEncoder().encode(value) : value,
+});
+const invoice = 'BSB: 000-000\nAccount number: 123456789\nPhone: +61 2 5550 0101';
+const row = (report: Awaited<ReturnType<typeof compareSelectedPaymentInputs>>, id: string) => report.comparisons.find(item => item.id === id)!;
+
+test('locates changed payment evidence in a real PDF and outer email without returning private values', async () => {
+  const pdf = data(selectedPdfFixture(false, invoice.split('\n')), 'pdf');
+  const mail = data('Reply-To: private@reply.example\r\nContent-Type: text/html\r\n\r\n<div>BSB: 000-000</div><div>Account number: 987654321</div><p>Phone: +61 2 5550 0101</p><script>BSB: 010-999</script>', 'email');
+  const result = await compareSelectedPaymentInputs(pdf, mail, reviewedAt);
+  assert.equal(row(result, 'payment').state, 'changed');
+  assert.equal(row(result, 'payment').prior.positions[0]?.page, 1);
+  assert.equal(row(result, 'payment').next.positions[0]?.part, 'html');
+  assert.equal(row(result, 'callback').state, 'same');
+  assert.equal(row(result, 'replyTo').prior.state, 'not_found');
+  assert.equal(row(result, 'replyTo').next.positions[0]?.part, 'reply-to');
+  assert.doesNotMatch(JSON.stringify(result), /123456789|987654321|5550|private@|reply\.example/u);
+});
+
+test('a reformatted invoice matches, but missing, conflicting and unpaired fields do not', async () => {
+  const changes = [
+    ['New layout\nAccount no.: 123 456 789\nBSB:000000', 'same'],
+    ['BSB: 000000\nAccount number: unreadable', 'not_comparable'],
+    ['Our account has changed. 123456789', 'not_comparable'],
+    ['BSB: 000000\nBSB: 010101\nAccount number: 123456789', 'not_comparable'],
+  ] as const;
+  for (const [newInvoice, state] of changes) {
+    const comparison = await compareSelectedPaymentInputs(data(invoice), data(newInvoice), reviewedAt);
+    assert.equal(row(comparison, 'payment').state, state);
+  }
+  const encrypted = await compareSelectedPaymentInputs(data(invoice), data(selectedPdfFixture(true), 'pdf'), reviewedAt);
+  assert.equal(row(encrypted, 'payment').next.state, 'incomplete');
+});
+
+test('does not choose between conflicting parts or treat unsupported phone syntax as unchanged', async () => {
+  const mime = data('Reply-To: operator@reply.example\r\nContent-Type: multipart/alternative; boundary=x\r\n\r\n--x\r\nContent-Type: text/plain\r\n\r\nBSB: 000000\r\nAccount number: 123456789\r\n--x\r\nContent-Type: text/html\r\n\r\n<div>BSB: 000000</div><div>Account number: 987654321</div>\r\n--x--\r\n', 'email');
+  const after = data('Reply-To: different@REPLY.example\r\nContent-Type: text/plain\r\n\r\nBSB: 000000\r\nAccount number: 123456789\r\nCallback: 02 5550 0101', 'email');
+  const result = await compareSelectedPaymentInputs(mime, after, reviewedAt);
+  assert.equal(row(result, 'payment').prior.state, 'ambiguous');
+  assert.equal(row(result, 'payment').state, 'not_comparable');
+  assert.equal(row(result, 'callback').next.state, 'unreadable');
+  assert.equal(row(result, 'replyTo').state, 'same');
+});

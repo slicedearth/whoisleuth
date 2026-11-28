@@ -19,9 +19,10 @@ function qr() {
 }
 
 /** A small genuine PDF with text, a URI annotation and an embedded QR image. */
-export function selectedPdfFixture(encrypted = false): Uint8Array {
+export function selectedPdfFixture(encrypted = false, lines = ['https://pdf-text.example/private?token=private-value']): Uint8Array {
   const image = qr(), pixels = zlibSync(image.data);
-  const content = 'BT /F1 12 Tf 20 760 Td (https://pdf-text.example/private?token=private-value) Tj ET\nq 220 0 0 220 20 400 cm /Im0 Do Q';
+  const labels = lines.map(line => '(' + line.replace(/[\\()]/gu, '\\$&') + ') Tj').join(' 0 -20 Td ');
+  const content = 'BT /F1 12 Tf 20 760 Td ' + labels + ' ET\nq 220 0 0 220 20 400 cm /Im0 Do Q';
   const objects = [
     text('<< /Type /Catalog /Pages 2 0 R >>'),
     text('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'),

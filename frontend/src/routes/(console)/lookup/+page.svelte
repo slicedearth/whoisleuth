@@ -16,6 +16,7 @@
   import type { CheckpointFact } from '#lib/analysis/case-evidence-checkpoint.ts';
   import LookupForm from '#lib/components/LookupForm.svelte';
   import MessageIntake from '#lib/components/MessageIntake.svelte';
+  import PaymentChangeReview from '#lib/components/PaymentChangeReview.svelte';
   import LookupTaskGuidance from '#lib/components/LookupTaskGuidance.svelte';
   import LookupEvidenceSection from '#lib/components/LookupEvidenceSection.svelte';
   import LookupRegistrySection from '#lib/components/LookupRegistrySection.svelte';
@@ -643,6 +644,8 @@
     document.getElementById('query')?.focus();
   }}
 />
+
+<PaymentChangeReview disabled={session.loading} />
 
 <LookupSavedContextPreview query={session.request.query} />
 

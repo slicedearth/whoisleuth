@@ -29,7 +29,7 @@ function imagePixels(raw: unknown) {
   return { width, height, pixels };
 }
 
-export async function reviewPdfInput(bytes: Uint8Array, reviewedAt: string, worker?: PDFWorker) {
+export async function reviewPdfInput(bytes: Uint8Array, reviewedAt: string, worker?: PDFWorker, observeText?: (value: string, page: number) => void) {
   const review = await createDocumentIntake(bytes, 'pdf', reviewedAt);
   // PDF.js takes ownership of its input. The selected original stays unchanged.
   const task = getDocument({ data: bytes.slice(), ...(worker ? { worker } : {}),
@@ -61,9 +61,16 @@ export async function reviewPdfInput(bytes: Uint8Array, reviewedAt: string, work
             }
             if (textCharacters > MAX_DOCUMENT_TEXT_BYTES) { await reader.cancel(); break; }
           }
-          await review.text(text, pageNumber);
+          if (observeText) {
+            if (textCharacters <= MAX_DOCUMENT_TEXT_BYTES) observeText(text, pageNumber);
+          } else await review.text(text, pageNumber);
         } catch { review.partial(`Text on page ${pageNumber} could not be fully decoded.`); }
         finally { reader.releaseLock(); }
+        if (observeText) {
+          if (textCharacters > MAX_DOCUMENT_TEXT_BYTES) break;
+          review.pages(total, pageNumber);
+          continue;
+        }
         try {
           const annotations = await page.getAnnotations(), destinations: string[] = [];
           for (const annotation of annotations) {
@@ -93,7 +100,7 @@ export async function reviewPdfInput(bytes: Uint8Array, reviewedAt: string, work
         review.pages(total, pageNumber);
       } finally { page.cleanup(); }
     }
-    review.partial('QR review covers decoded embedded raster images, not vector artwork or a rendered-page reconstruction. Scripts, forms, embedded files and external resources are not executed or opened.');
+    if (!observeText) review.partial('QR review covers decoded embedded raster images, not vector artwork or a rendered-page reconstruction. Scripts, forms, embedded files and external resources are not executed or opened.');
   } catch (cause) {
     if (cause instanceof Error && cause.name === 'PasswordException') review.unavailable('encrypted', 'The PDF requires a password. Review an explicitly decrypted copy; no password was requested or retained.');
     else review.unavailable('unsupported', 'The PDF could not be decoded completely within this review. The original bytes are unchanged.');
