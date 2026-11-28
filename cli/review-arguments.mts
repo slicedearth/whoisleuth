@@ -78,6 +78,15 @@ type MailHeadersArguments = {
   output: 'terminal' | 'json';
 } & TerminalOptions;
 
+type VerifyDkimArguments = {
+  action: 'verify-dkim';
+  messageSource: string;
+  keySource: string;
+  signatureIndex?: number;
+  strictExit: boolean;
+  output: 'terminal' | 'json';
+} & TerminalOptions;
+
 type IntakeArguments = {
   action: 'intake';
   kind: import('../packages/contracts/message-intake.mts').MessageIntakeKind;
@@ -237,6 +246,15 @@ export const REVIEW_ARGUMENT_PARSERS = Object.freeze({
     ...(parsed.hasOption('--trusted-auth-header')
       ? { trustedAuthHeaders: parsed.optionValues('--trusted-auth-header') }
       : {}),
+  }),
+  'verify-dkim': (parsed: ParsedCommandArguments<VerifyDkimArguments['action']>): VerifyDkimArguments => ({
+    action: 'verify-dkim',
+    messageSource: parsed.positionalValue('message')!,
+    keySource: parsed.positionalValue('key')!,
+    ...(parsed.hasOption('--signature-index') ? { signatureIndex: Number(parsed.optionValue('--signature-index')) } : {}),
+    strictExit: parsed.hasOption('--strict-exit'),
+    output: jsonOutput(parsed),
+    ...terminalOptions(parsed),
   }),
   intake: (parsed: ParsedCommandArguments<IntakeArguments['action']>): IntakeArguments => ({
     action: 'intake',

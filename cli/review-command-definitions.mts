@@ -1,5 +1,6 @@
 import { CASE_SCHEMA_VERSION, CLI_CASE_PACK_INPUT_CASE_VERSIONS, MAX_CASE_STORE_BYTES, MAX_EDITABLE_CASE_INPUT_BYTES } from '../packages/contracts/case-portability.mts';
 import { MESSAGE_INTAKE_KINDS, MESSAGE_INTAKE_SCHEMA } from '../packages/contracts/message-intake.mts';
+import { DKIM_VERIFICATION_SCHEMA } from '../packages/contracts/dkim-verification.mts';
 import { IDENTITY_EVENTS_INPUT_SCHEMA } from '../packages/contracts/identity-events.mts';
 import { CONTEXT_INPUT_SCHEMAS, CONTEXT_REVIEW_SCHEMA } from '../packages/contracts/context-review.mts';
 import { CASE_CONTAINMENT_INPUT_SCHEMA, CASE_CONTAINMENT_HANDOFF_SCHEMA } from '../packages/cases/case-containment-handoff.mts';
@@ -159,6 +160,20 @@ export const REVIEW_COMMAND_DEFINITIONS = Object.freeze({
     planSupport: false,
     additionalOutputFormats: Object.freeze([]),
     bootstrapProfile: 'allowed',
+  }),
+  'verify-dkim': commandSeed({
+    reference: {
+      description: 'Check one original email’s signed headers and canonicalized body against a selected, scope-bound RSA public key.',
+      example: 'whoisleuth verify-dkim message.eml selected-key.json --json --strict-exit',
+      boundary: 'Offline: no DNS requests or sender, expiry, policy, or authorisation verdict. The 4 KiB key declaration names the signing domain, selector and base64 public SPKI. Use an original CRLF message of at most 16 MiB. Partial-body signatures and algorithms other than RSA-SHA256 are unsupported. No message content or key material enters the report. With --strict-exit, mismatch or unavailable returns 4; otherwise exit 0 means the report was produced.',
+    },
+    collection: { scope: 'Reads an explicitly selected original message and one public-key declaration without network access.' },
+    summary: 'Verify a DKIM signature against a supplied key',
+    options: ['--signature-index', '--json', '--strict-exit', '--quiet', '--no-color'],
+    positionals: Object.freeze([positional('message', 'file', 1, 1), positional('key', 'file', 1, 1)]),
+    constraints: EMPTY_CONSTRAINTS, handlerOwner: 'review', networkEffect: 'offline', common: false,
+    schemaIdentifiers: Object.freeze([DKIM_VERIFICATION_SCHEMA]), primaryArtefacts: Object.freeze([]),
+    planSupport: false, additionalOutputFormats: Object.freeze([]), bootstrapProfile: 'allowed',
   }),
   intake: commandSeed({
     reference: {

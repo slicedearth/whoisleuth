@@ -2,12 +2,15 @@ import { MESSAGE_INTAKE_KINDS, MAX_MESSAGE_INTAKE_BYTES, type MessageIntakeKind,
 import { reviewSelectedInput } from '../../../packages/investigation/selected-input-review.mts';
 import type { PDFWorker } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { compareSelectedPaymentInputs, PAYMENT_INPUT_FORMATS, type PaymentChangeReview, type PaymentInputFormat } from '../../../packages/investigation/payment-change-review.mts';
+import { MAX_DKIM_KEY_BYTES, MAX_DKIM_MESSAGE_BYTES, type DkimVerification } from '../../../packages/contracts/dkim-verification.mts';
 
 export type MessageIntakeRequest = Readonly<{ kind: MessageIntakeKind; file: Blob; reviewedAt: string }>;
 export type MessageIntakeResponse = Readonly<{ kind: 'review'; result: MessageIntakeResult }> | Readonly<{ kind: 'error' }>;
 type PaymentFile = Readonly<{ kind: PaymentInputFormat; file: Blob }>;
 export type PaymentReviewRequest = Readonly<{ kind: 'payment-change'; earlier: PaymentFile; incoming: PaymentFile; reviewedAt: string }>;
 export type PaymentReviewResponse = Readonly<{ kind: 'payment-change'; result: PaymentChangeReview }> | Readonly<{ kind: 'error' }>;
+export type DkimReviewRequest = Readonly<{ kind: 'dkim'; message: Blob; key: Blob; signatureIndex?: number }>;
+export type DkimReviewResponse = Readonly<{ kind: 'dkim'; result: DkimVerification }> | Readonly<{ kind: 'error' }>;
 
 export async function runMessageIntakeOperation(request: MessageIntakeRequest, pdfWorker?: PDFWorker): Promise<MessageIntakeResponse> {
   let bytes: Uint8Array | null = null;
@@ -33,4 +36,17 @@ export async function runPaymentReviewOperation(request: PaymentReviewRequest, p
     return { kind: 'payment-change', result: await compareSelectedPaymentInputs(await load(request.earlier), await load(request.incoming), request.reviewedAt, pdfWorker) };
   } catch { return { kind: 'error' }; }
   finally { for (const buffer of buffers) buffer.fill(0); }
+}
+
+export async function runDkimReviewOperation(request: DkimReviewRequest): Promise<DkimReviewResponse> {
+  let message: Uint8Array | null = null, key: Uint8Array | null = null;
+  try {
+    if (!(request.message instanceof Blob) || request.message.size < 1 || request.message.size > MAX_DKIM_MESSAGE_BYTES
+      || !(request.key instanceof Blob) || request.key.size < 1 || request.key.size > MAX_DKIM_KEY_BYTES) return { kind: 'error' };
+    message = new Uint8Array(await request.message.arrayBuffer());
+    key = new Uint8Array(await request.key.arrayBuffer());
+    const { verifyDkimWithSelectedKey } = await import('../../../packages/evidence/dkim-verification.mts');
+    return { kind: 'dkim', result: await verifyDkimWithSelectedKey(message, new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(key), request.signatureIndex) };
+  } catch { return { kind: 'error' }; }
+  finally { message?.fill(0); key?.fill(0); }
 }

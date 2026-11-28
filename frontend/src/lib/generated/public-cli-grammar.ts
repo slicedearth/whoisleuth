@@ -1242,6 +1242,23 @@ const SHARED_OPTIONS = [
     "metaAction": null
   },
   {
+    "option": "--signature-index",
+    "scope": "command",
+    "arity": 1,
+    "valueKind": "integer",
+    "values": [],
+    "integerRanges": [
+      {
+        "minimum": 1,
+        "maximum": 16,
+        "whenOptionPresent": null
+      }
+    ],
+    "occurrence": "once",
+    "acceptsOptionLikeValue": false,
+    "metaAction": null
+  },
+  {
     "option": "--reported-action",
     "scope": "command",
     "arity": 1,
@@ -3864,10 +3881,61 @@ export const PUBLIC_CLI_GRAMMAR = {
     "help"
   ]
 },
+"verify-dkim": {
+  "parserKey": "verify-dkim",
+  "bootstrapProfile": "allowed",
+  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[95], SHARED_OPTIONS[7], SHARED_OPTIONS[35], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
+  "positionals": [
+    {
+      "name": "message",
+      "valueKind": "file",
+      "minimum": 1,
+      "maximum": 1,
+      "values": [],
+      "inputSource": "argv",
+      "requiredWhenOptions": []
+    },
+    {
+      "name": "key",
+      "valueKind": "file",
+      "minimum": 1,
+      "maximum": 1,
+      "values": [],
+      "inputSource": "argv",
+      "requiredWhenOptions": []
+    }
+  ],
+  "constraints": [
+    {
+      "kind": "requires_all",
+      "option": "--force",
+      "requiredOptions": [
+        "--output"
+      ]
+    },
+    {
+      "kind": "mutually_exclusive",
+      "options": [
+        "--quiet",
+        "--output"
+      ]
+    },
+    {
+      "kind": "excludes_all",
+      "option": "--quiet",
+      "excludedOptions": [
+        "--json"
+      ]
+    }
+  ],
+  "metaActions": [
+    "help"
+  ]
+},
 "intake": {
   "parserKey": "intake",
   "bootstrapProfile": "allowed",
-  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[7], SHARED_OPTIONS[95], SHARED_OPTIONS[94], SHARED_OPTIONS[96], SHARED_OPTIONS[97], SHARED_OPTIONS[98], SHARED_OPTIONS[35], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
+  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[7], SHARED_OPTIONS[96], SHARED_OPTIONS[94], SHARED_OPTIONS[97], SHARED_OPTIONS[98], SHARED_OPTIONS[99], SHARED_OPTIONS[35], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
   "positionals": [
     {
       "name": "kind",
@@ -3927,7 +3995,7 @@ export const PUBLIC_CLI_GRAMMAR = {
 "review-evidence": {
   "parserKey": "review-evidence",
   "bootstrapProfile": "allowed",
-  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[99], SHARED_OPTIONS[100], SHARED_OPTIONS[7], SHARED_OPTIONS[35], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
+  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[100], SHARED_OPTIONS[101], SHARED_OPTIONS[7], SHARED_OPTIONS[35], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
   "positionals": [
     {
       "name": "source",
@@ -4011,7 +4079,7 @@ export const PUBLIC_CLI_GRAMMAR = {
 "case": {
   "parserKey": "case",
   "bootstrapProfile": "allowed",
-  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[101], SHARED_OPTIONS[102], SHARED_OPTIONS[103], SHARED_OPTIONS[104], SHARED_OPTIONS[105], SHARED_OPTIONS[106], SHARED_OPTIONS[107], SHARED_OPTIONS[108], SHARED_OPTIONS[109], SHARED_OPTIONS[110], SHARED_OPTIONS[7], SHARED_OPTIONS[10]],
+  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[102], SHARED_OPTIONS[103], SHARED_OPTIONS[104], SHARED_OPTIONS[105], SHARED_OPTIONS[106], SHARED_OPTIONS[107], SHARED_OPTIONS[108], SHARED_OPTIONS[109], SHARED_OPTIONS[110], SHARED_OPTIONS[111], SHARED_OPTIONS[7], SHARED_OPTIONS[10]],
   "positionals": [
     {
       "name": "operation",
@@ -4070,7 +4138,7 @@ export const PUBLIC_CLI_GRAMMAR = {
 "indicator-set": {
   "parserKey": "indicator-set",
   "bootstrapProfile": "allowed",
-  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[111], SHARED_OPTIONS[7], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
+  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[112], SHARED_OPTIONS[7], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
   "positionals": [
     {
       "name": "operation",
@@ -4127,7 +4195,7 @@ export const PUBLIC_CLI_GRAMMAR = {
 "case-pack": {
   "parserKey": "case-pack",
   "bootstrapProfile": "allowed",
-  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[112], SHARED_OPTIONS[113], SHARED_OPTIONS[7], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
+  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[113], SHARED_OPTIONS[114], SHARED_OPTIONS[7], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
   "positionals": [
     {
       "name": "source",
@@ -4218,7 +4286,7 @@ export const PUBLIC_CLI_GRAMMAR = {
 "monitor-once": {
   "parserKey": "monitor-once",
   "bootstrapProfile": "allowed",
-  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[55], SHARED_OPTIONS[114], SHARED_OPTIONS[115], SHARED_OPTIONS[116], SHARED_OPTIONS[7], SHARED_OPTIONS[21], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
+  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[55], SHARED_OPTIONS[115], SHARED_OPTIONS[116], SHARED_OPTIONS[117], SHARED_OPTIONS[7], SHARED_OPTIONS[21], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
   "positionals": [
     {
       "name": "source",
@@ -4268,7 +4336,7 @@ export const PUBLIC_CLI_GRAMMAR = {
 "monitor-tick": {
   "parserKey": "monitor-tick",
   "bootstrapProfile": "allowed",
-  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[117], SHARED_OPTIONS[118], SHARED_OPTIONS[7], SHARED_OPTIONS[42], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
+  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[118], SHARED_OPTIONS[119], SHARED_OPTIONS[7], SHARED_OPTIONS[42], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
   "positionals": [
     {
       "name": "source",
@@ -4415,7 +4483,7 @@ export const PUBLIC_CLI_GRAMMAR = {
 "sharing-review": {
   "parserKey": "sharing-review",
   "bootstrapProfile": "allowed",
-  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[119], SHARED_OPTIONS[120], SHARED_OPTIONS[121], SHARED_OPTIONS[122], SHARED_OPTIONS[123], SHARED_OPTIONS[124], SHARED_OPTIONS[7], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
+  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[120], SHARED_OPTIONS[121], SHARED_OPTIONS[122], SHARED_OPTIONS[123], SHARED_OPTIONS[124], SHARED_OPTIONS[125], SHARED_OPTIONS[7], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
   "positionals": [
     {
       "name": "source",
@@ -4465,7 +4533,7 @@ export const PUBLIC_CLI_GRAMMAR = {
 "workflow-plan": {
   "parserKey": "workflow-plan",
   "bootstrapProfile": "allowed",
-  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[125], SHARED_OPTIONS[126], SHARED_OPTIONS[7], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
+  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[126], SHARED_OPTIONS[127], SHARED_OPTIONS[7], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
   "positionals": [
     {
       "name": "recipe",
@@ -4588,7 +4656,7 @@ export const PUBLIC_CLI_GRAMMAR = {
 "domain-feed": {
   "parserKey": "domain-feed",
   "bootstrapProfile": "allowed",
-  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[127], SHARED_OPTIONS[7], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
+  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[128], SHARED_OPTIONS[7], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
   "positionals": [
     {
       "name": "operation",
@@ -4678,7 +4746,7 @@ export const PUBLIC_CLI_GRAMMAR = {
 "workflow-run": {
   "parserKey": "workflow-run",
   "bootstrapProfile": "allowed",
-  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[127], SHARED_OPTIONS[128], SHARED_OPTIONS[129], SHARED_OPTIONS[118], SHARED_OPTIONS[130], SHARED_OPTIONS[131], SHARED_OPTIONS[132], SHARED_OPTIONS[7], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
+  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[128], SHARED_OPTIONS[129], SHARED_OPTIONS[130], SHARED_OPTIONS[119], SHARED_OPTIONS[131], SHARED_OPTIONS[132], SHARED_OPTIONS[133], SHARED_OPTIONS[7], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
   "positionals": [
     {
       "name": "recipe",
@@ -4752,7 +4820,7 @@ export const PUBLIC_CLI_GRAMMAR = {
 "diff": {
   "parserKey": "diff",
   "bootstrapProfile": "allowed",
-  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[133], SHARED_OPTIONS[134], SHARED_OPTIONS[33], SHARED_OPTIONS[7], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
+  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[134], SHARED_OPTIONS[135], SHARED_OPTIONS[33], SHARED_OPTIONS[7], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
   "positionals": [
     {
       "name": "sources",
@@ -4899,7 +4967,7 @@ export const PUBLIC_CLI_GRAMMAR = {
 "mcp": {
   "parserKey": "mcp",
   "bootstrapProfile": "allowed",
-  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[135], SHARED_OPTIONS[132], SHARED_OPTIONS[136], SHARED_OPTIONS[137]],
+  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[136], SHARED_OPTIONS[133], SHARED_OPTIONS[137], SHARED_OPTIONS[138]],
   "positionals": [
     {
       "name": "sources",
@@ -5035,7 +5103,7 @@ export const PUBLIC_CLI_GRAMMAR = {
 "prior-registration": {
   "parserKey": "prior-registration",
   "bootstrapProfile": "allowed",
-  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[138], SHARED_OPTIONS[139], SHARED_OPTIONS[7], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
+  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[139], SHARED_OPTIONS[140], SHARED_OPTIONS[7], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
   "positionals": [
     {
       "name": "source",
@@ -5077,7 +5145,7 @@ export const PUBLIC_CLI_GRAMMAR = {
 "export": {
   "parserKey": "export",
   "bootstrapProfile": "allowed",
-  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[22], SHARED_OPTIONS[23], SHARED_OPTIONS[140], SHARED_OPTIONS[24]],
+  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[22], SHARED_OPTIONS[23], SHARED_OPTIONS[141], SHARED_OPTIONS[24]],
   "positionals": [
     {
       "name": "source",

@@ -5,6 +5,37 @@ import { openCaseSection } from './console-navigation';
 import { expectNoHorizontalOverflow, readBrowserLocalCollection, useTheme } from './helpers';
 import { CASE_SCHEMA_VERSION } from '../packages/cases/case-record-contracts.mts';
 import AxeBuilder from '@axe-core/playwright';
+import { selectedDkimExample } from '../fixtures/dkim-verification-example.mts';
+
+test('DKIM verification is separate from reported authentication and the intake download', async ({ page }) => {
+  let lookups = 0;
+  await page.route(url => isLookupEndpointUrl(url.href), route => { lookups++; return route.abort(); });
+  const fixture = selectedDkimExample();
+  await page.goto('/lookup');
+  await page.getByText('Review a message, link or selected file', { exact: true }).click();
+  const intake = page.locator('details.intake');
+  await intake.getByLabel('Input type').selectOption('email');
+  await intake.getByLabel('Select a file', { exact: true }).setInputFiles({ name: 'message.eml', mimeType: 'message/rfc822', buffer: fixture.message });
+  await intake.getByRole('button', { name: 'Review locally', exact: true }).click();
+  await intake.getByText('Verify an original DKIM signature', { exact: true }).press('Enter');
+  await intake.getByLabel('Selected DKIM public key', { exact: true }).setInputFiles({ name: 'key.json', mimeType: 'application/json', buffer: Buffer.from(fixture.key) });
+  await intake.getByRole('button', { name: 'Verify selected signature', exact: true }).click();
+  const proof = intake.locator('details.dkim-review');
+  await expect(proof).toContainText('Matches supplied key and body digest');
+  await proof.getByText('Covered original header fields', { exact: true }).press('Enter');
+  await expect(proof).toContainText('subject · header 5');
+  await expect(proof).not.toContainText(/local@|confidential/u);
+  for (const [width, theme] of [[360, 'light'], [1280, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+  }
+  const [download] = await Promise.all([page.waitForEvent('download'), intake.getByRole('button', { name: 'Download review', exact: true }).click()]);
+  const chunks: Buffer[] = [];
+  for await (const chunk of (await download.createReadStream())!) chunks.push(Buffer.from(chunk));
+  expect(Buffer.concat(chunks).toString('utf8')).not.toMatch(/signedHeaders|publicKeySpkiBase64|matches_supplied_key|confidential/u);
+  expect(lookups).toBe(0);
+});
 
 test('authorisation requests expose response and prompt intent without opening a destination', async ({ page }) => {
   let collections = 0;

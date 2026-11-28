@@ -1,5 +1,6 @@
 import { runBrowserWorkerOperation } from './browser-worker-operation.ts';
-import type { MessageIntakeRequest, MessageIntakeResponse, PaymentReviewRequest, PaymentReviewResponse } from './message-intake-worker-model.ts';
+import type { MessageIntakeRequest, MessageIntakeResponse, PaymentReviewRequest, PaymentReviewResponse, DkimReviewRequest, DkimReviewResponse } from './message-intake-worker-model.ts';
+import { DKIM_VERIFICATION_SCHEMA, DKIM_VERIFICATION_VERSION } from '../../../packages/contracts/dkim-verification.mts';
 import { MESSAGE_INTAKE_SCHEMA, MESSAGE_INTAKE_VERSION, MAX_INTAKE_LINKS } from '../../../packages/contracts/message-intake.mts';
 import { validateIntakeExtensions } from '../../../packages/investigation/intake-context.mts';
 import { validatePhoneReview } from '../../../packages/investigation/intake-phones.mts';
@@ -32,6 +33,20 @@ export function runPaymentReviewWorker(request: PaymentReviewRequest, signal: Ab
     readResponse(value) {
       const reply = value as PaymentReviewResponse | null;
       if (reply?.kind !== 'payment-change') throw new Error('Select two supported, non-empty files to compare.');
+      return reply.result;
+    },
+  });
+}
+
+export function runDkimReviewWorker(request: DkimReviewRequest, signal: AbortSignal) {
+  return runBrowserWorkerOperation(request, {
+    signal, createWorker,
+    messages: { cancelled: 'DKIM verification cancelled.', unavailable: 'Local verification is unavailable.',
+      timeout: 'The selected DKIM evidence did not finish processing.', unreadable: 'DKIM evidence could not be checked.', send: 'The selected files could not be read.' },
+    readResponse(value) {
+      const reply = value as DkimReviewResponse | null;
+      if (reply?.kind !== 'dkim' || reply.result?.schema !== DKIM_VERIFICATION_SCHEMA || reply.result.schemaVersion !== DKIM_VERIFICATION_VERSION)
+        throw new Error('Select the original message and a UTF-8 public-key declaration within the file limits.');
       return reply.result;
     },
   });

@@ -87,6 +87,7 @@ not schedule collection.
 ```bash
 whoisleuth bulk domains.txt --csv-with-metadata
 whoisleuth mail-headers message.eml --json
+whoisleuth verify-dkim message.eml selected-key.json --json --strict-exit
 whoisleuth compare lookup.json --json
 ```
 

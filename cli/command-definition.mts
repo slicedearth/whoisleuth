@@ -7,6 +7,7 @@ import { type CliCommand, type CliHelpGroup } from '../packages/contracts/cli-co
 import { CLI_FAIL_POLICIES_BY_COMMAND, type CliFailPolicyCommand } from './fail-policy.mts';
 import { MAX_INVESTIGATION_MANIFEST_ARTIFACTS } from '../packages/investigation/investigation-manifest.mts';
 import { IDENTITY_ACTIONS } from '../packages/contracts/message-intake.mts';
+import { MAX_DKIM_SIGNATURES } from '../packages/contracts/dkim-verification.mts';
 import { bulkQueryLimit, bulkConcurrencyLimit } from '../lib/bulk-limits.mts';
 import { RECON_JSONL_FORMATS } from '../packages/contracts/external-observation-interchange.mts';
 
@@ -323,6 +324,7 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--acquisition-only': flag('Present only acquisition candidates.'),
   '--suppressed-only': flag('Present only candidates suppressed by the allowlist.'),
   '--selectors': text('Supply explicit DKIM selectors; no selector enumeration is performed.', true),
+  '--signature-index': integer('Choose the DKIM signature ordinal in original header order when more than one is present.', () => Object.freeze([BASE_INTEGER_RANGE(1, MAX_DKIM_SIGNATURES)]), () => null),
   '--retired-selectors': text('Supply previously retired DKIM selectors for review.', true),
   '--mail-profile': enumeration('Choose the expected mail posture for the review.', ['standard', 'defensive-no-mail', 'parked'], 'standard'),
   '--sarif': flag('Write the posture review as SARIF.'),

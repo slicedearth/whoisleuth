@@ -15,6 +15,17 @@ Missing, incomplete and conflicting inputs are not treated as matches. Confirm
 changes with an independently sourced contact, even if the sender looks familiar.
 Closing the review clears the files and comparison; neither is saved.
 
+## Check an original DKIM signature
+
+After reviewing a selected EML, open **Verify an original DKIM signature**.
+Supply an independently obtained public key declaration using the same input as
+the [offline CLI verifier](cli.md#message-header-review). No DNS query is made.
+Verification applies to the selected signature and exact original message:
+reported receiver claims remain separate, and the signature check is not saved
+with an intake report or Case. A key that cannot be obtained independently
+does not become a failed signature. A verified signature does not approve
+the sender's request or establish the key's current publication.
+
 ## Source-linked indicator review
 
 Version 2 of `whoisleuth.message-intake` adds literal IPv4/IPv6 observations and

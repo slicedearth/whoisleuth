@@ -846,6 +846,13 @@ Payment change review compares two explicitly selected PDF, TXT or EML files in
 a local worker. Only field states and source locations are shown. Payment details,
 message values and the comparison are not saved, transmitted or exported.
 
+Selected DKIM verification reads only the original message and a deliberately
+supplied public key declaration. Its result includes the message digest,
+signing domain and selector, covered field names and positions, and check
+states. It transmits nothing, does not retain original bytes, field values or
+key material, and is not included in browser downloads or saved Case reviews.
+CLI output can be saved by the operator.
+
 The public Link Inspector processes one supplied HTTP(S) link or bounded pasted
 plain text in page memory, without sign-in, uploads, target requests or saved
 workspace access. Ordinary page assets and session checks can contact this site;

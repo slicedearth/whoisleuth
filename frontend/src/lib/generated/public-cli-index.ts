@@ -1,6 +1,6 @@
 // Generated from canonical runtime-neutral metadata. Do not edit by hand.
 export const PUBLIC_CLI_INDEX = {
-  "commandCount": 62,
+  "commandCount": 63,
   "groups": [
     "investigate",
     "respond",
@@ -319,6 +319,14 @@ export const PUBLIC_CLI_INDEX = {
       "common": false,
       "networkEffect": "offline",
       "options": "--help --output --force --config --profile --palette --trusted-auth-header --json --quiet --no-color"
+    },
+    {
+      "id": "verify-dkim",
+      "summary": "Verify a DKIM signature against a supplied key",
+      "group": "investigate",
+      "common": false,
+      "networkEffect": "offline",
+      "options": "--help --output --force --config --profile --palette --signature-index --json --strict-exit --quiet --no-color"
     },
     {
       "id": "intake",

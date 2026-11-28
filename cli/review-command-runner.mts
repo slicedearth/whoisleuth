@@ -2,7 +2,8 @@ import type { CliArguments } from './arguments.mts';
 import { runIntakeCommand } from './intake-command.mts';
 import { runIndicatorSetCommand } from './indicator-set-command.mts';
 import { CONTEXT_REVIEW_KINDS } from '../packages/contracts/context-review.mts';
-import { readBoundedRegularFile } from '../lib/bounded-file.mts';
+import { decodeBoundedUtf8, readBoundedRegularFile } from '../lib/bounded-file.mts';
+import { DKIM_VERIFICATION_STATES, MAX_DKIM_KEY_BYTES, MAX_DKIM_MESSAGE_BYTES, type DkimVerification } from '../packages/contracts/dkim-verification.mts';
 import { MAX_ENCRYPTED_INVESTIGATION_PACKAGE_BYTES } from '../packages/contracts/investigation-package-limits.mts';
 import { verifyOfflineInvestigationFolder, verifyOfflineInvestigationPackage } from './investigation-package-review.mts';
 import { readInvestigationFolder } from './investigation-folder.mts';
@@ -346,6 +347,55 @@ async function runOfflineEvidenceReviewCommand(
   return EXIT_CODES.SUCCESS;
 }
 
+function formatDkimVerification(report: DkimVerification): string {
+  const lines = [DKIM_VERIFICATION_STATES[report.state], 'Selected message: ' + report.messageDigestSha256];
+  if (report.scope) lines.push('Signing domain: ' + report.scope.signingDomain + ' · selector: ' + report.scope.selector);
+  if (report.signatureIndex !== null) lines.push('Signature ' + report.signatureIndex + ' of ' + report.signatureCount);
+  if (report.reason) lines.push(report.reason);
+  if (report.signedHeaders.length) {
+    lines.push('Selected header signature: ' + report.headers.replaceAll('_', ' ') + ' · canonicalized body: ' + report.body.replaceAll('_', ' '),
+      'Covered original fields: ' + report.signedHeaders.map(field => field.name + ' (#' + field.position + ')').join(', '));
+  }
+  lines.push('This does not verify key publication, expiry, sender identity or authorisation.');
+  return lines.join('\n') + '\n';
+}
+
+async function runVerifyDkimCommand(
+  args: Extract<ReviewCommandArguments, { action: 'verify-dkim' }>,
+  dependencies: ReviewCommandDependencies,
+  context: CliCommandContext,
+): Promise<number> {
+  context.setFailureLabel('Selected DKIM verification');
+  if (args.messageSource === '-' || args.keySource === '-' || args.messageSource === args.keySource)
+    throw new CliUsageError('Select two different named files: the original message and key declaration.');
+  const signal = dependencies.signal;
+  async function read(path: string, maximumBytes: number, label: string) {
+    signal?.throwIfAborted();
+    try {
+      return dependencies.readBinaryArtifactInput ? await dependencies.readBinaryArtifactInput(path)
+        : await readBoundedRegularFile(path, { maximumBytes, minimumBytes: 1, label, ...(signal ? { signal } : {}) });
+    } catch { signal?.throwIfAborted(); throw new CliUsageError(label + ' is unavailable or outside its byte bounds.'); }
+  }
+  const message = await read(args.messageSource, MAX_DKIM_MESSAGE_BYTES, 'Message file');
+  let key: Uint8Array | null = null;
+  try {
+    key = await read(args.keySource, MAX_DKIM_KEY_BYTES, 'Key declaration');
+    if (!key.byteLength || key.byteLength > MAX_DKIM_KEY_BYTES || !message.byteLength || message.byteLength > MAX_DKIM_MESSAGE_BYTES)
+      throw new CliUsageError('The selected files are empty or outside their byte bounds.');
+    let keyText: string;
+    try { keyText = decodeBoundedUtf8(key, 'Key declaration'); }
+    catch { throw new CliUsageError('The key declaration must be UTF-8 JSON.'); }
+    const { verifyDkimWithSelectedKey } = await import('../packages/evidence/dkim-verification.mts');
+    const document = await verifyDkimWithSelectedKey(message, keyText, args.signatureIndex);
+    signal?.throwIfAborted();
+    writeReviewReport(context, args, document, formatDkimVerification);
+    return args.strictExit && document.state !== 'matches_supplied_key' ? EXIT_CODES.PARTIAL_FAILURE : EXIT_CODES.SUCCESS;
+  } finally {
+    // Injected inputs can be caller-owned and are never modified.
+    if (!dependencies.readBinaryArtifactInput) { message.fill(0); key?.fill(0); }
+  }
+}
+
 async function runBriefOrCasePackCommand(
   args: Extract<ReviewCommandArguments, { action: 'brief' | 'case-pack' }>,
   dependencies: ReviewCommandDependencies,
@@ -382,6 +432,7 @@ const REVIEW_COMMAND_HANDLERS = Object.freeze({
   'page-compare': runPageCompareCommand,
   'mail-review': runMailReviewCommand,
   'mail-headers': runMailHeadersCommand,
+  'verify-dkim': runVerifyDkimCommand,
   intake: runIntakeCommand,
   'review-evidence': runOfflineEvidenceReviewCommand,
   'brief': runBriefOrCasePackCommand,

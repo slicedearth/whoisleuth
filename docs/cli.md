@@ -669,6 +669,22 @@ record trust in one exact header, add `--trusted-auth-header 1:3` (message part 
 header 3). Repeat for separate headers. This annotates the supplied claim without
 validating it or extending trust to matching service names or nested messages.
 
+Use `verify-dkim message.eml selected-key.json --json --strict-exit` to
+check one outer signature independently against a selected public key. Supply
+the original CRLF message (up to 16 MiB) and a JSON file (up to 4 KiB) containing
+`signingDomain`, `selector` and `publicKeySpkiBase64`. The last value is
+the base64 DER SubjectPublicKeyInfo, not a private key or a whole DNS record.
+Use an independently sourced key and the exact domain and selector it belongs
+to. For multiple signatures, choose `--signature-index` in header order.
+
+The command supports whole-body RSA-SHA256 with 1024–4096-bit keys and simple
+or relaxed canonicalisation. Partial-body signatures are explicitly unavailable.
+It reports covered field positions, a message digest and separate header and
+body results; it does not print message content or key material. A match
+does not check DNS publication, signing policy, expiry, sender identity or
+authorisation. There are no requests. Under `--strict-exit`, a mismatch or
+unavailable check returns 4; otherwise exit 0 only means a report was produced.
+
 `intake pdf selected.pdf`, `intake docx selected.docx` and `intake har selected.har`
 use the same offline review as the browser. Document results include part hashes,
 page references and extraction coverage. Encrypted documents require a separately
