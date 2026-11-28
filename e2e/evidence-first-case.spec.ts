@@ -54,7 +54,14 @@ test('screenshot-led Case reopens without a domain, attributes selected email cl
   await expect(panel.getByLabel('Evidence Case title')).toBeVisible();
   expect(await storedFiles(page)).toEqual([]);
   await panel.getByText('Restore an evidence Case', {exact:true}).click();
+  await panel.getByLabel('Evidence Case title').fill('Unsaved independent investigation');
+  await panel.getByLabel('Screenshot to retain (.png)').setInputFiles(screenshot);
   await panel.getByLabel('Evidence Case metadata file').setInputFiles({name:'case.json', mimeType:'application/json', buffer:report});
+  page.once('dialog', dialog => dialog.dismiss());
+  await panel.getByRole('button', {name:'Restore Case metadata'}).click();
+  await expect(panel.getByLabel('Evidence Case title')).toHaveValue('Unsaved independent investigation');
+  expect((await readBrowserLocalCollection(page, 'evidence_cases')).records).toEqual([]);
+  page.once('dialog', dialog => dialog.accept());
   await panel.getByRole('button', {name:'Restore Case metadata'}).click();
   await panel.getByRole('button', {name:'Download private original PNG'}).click();
   await expect(panel.getByRole('status')).toContainText('original bytes are missing');
@@ -62,6 +69,22 @@ test('screenshot-led Case reopens without a domain, attributes selected email cl
   await panel.getByLabel('Restore matching original PNG').setInputFiles(screenshot);
   await expect(panel.getByRole('status')).toContainText('Matching original PNG restored');
   expect(await download('Download private original PNG')).toEqual(png);
+
+  // A metadata report can identify bytes by digest without proving they are an image.
+  const notPng = Buffer.from('Ordinary text, not a PNG image.');
+  const wrongType = JSON.parse(serialized);
+  wrongType.records[0] = { ...metadata, id: '00000000-0000-4000-8000-000000000001', title: 'Type mismatch',
+    screenshot: { digestSha256: digest(notPng), byteLength: notPng.length } };
+  const beforeInvalidRestore = await storedFiles(page);
+  await panel.getByRole('button', { name: 'Back to evidence Cases' }).click();
+  const restoreFile = panel.getByLabel('Evidence Case metadata file');
+  if (!await restoreFile.isVisible()) await panel.getByText('Restore an evidence Case', { exact: true }).click();
+  await restoreFile.setInputFiles({ name: 'type-mismatch.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(wrongType)) });
+  await panel.getByRole('button', { name: 'Restore Case metadata' }).click();
+  await actions.click();
+  await panel.getByLabel('Restore matching original PNG').setInputFiles({ name: 'wrong.png', mimeType: 'image/png', buffer: notPng });
+  await expect(panel.getByRole('status')).toContainText('PNG header');
+  expect(await storedFiles(page)).toEqual(beforeInvalidRestore);
   expect((await readBrowserLocalCollection(page, 'cases')).records).toEqual([]);
   expect(requests).toEqual([]);
 });

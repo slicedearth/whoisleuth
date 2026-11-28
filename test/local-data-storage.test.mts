@@ -149,6 +149,18 @@ test('adding evidence Case storage preserves previous Case metadata, manifests a
   assert.deepEqual(await upgraded.read(CASES_COLLECTION), [record]);
 });
 
+test('an existing evidence Case v1 manifest reopens without rewriting its compact byte count', async () => {
+  const definition = BROWSER_LOCAL_COLLECTIONS.find(owner => owner.id === 'evidence_cases');
+  assert.ok(definition);
+  const store = memoryStorage(), original = new BrowserLocalDataProvider({ storageAdapter: store.adapter });
+  await original.initialize([{ ...definition, serialize: JSON.stringify }]);
+  const prior = structuredClone(store.collections.get(definition.id));
+  const reopened = new BrowserLocalDataProvider({ storageAdapter: store.adapter, requireExistingCollections: true });
+  await reopened.initialize([definition]);
+  assert.equal(store.changes.length, 1);
+  assert.deepEqual(store.collections.get(definition.id), prior);
+});
+
 test('adapter updates retain the existing pure updater, full-revision conflict retry and observer isolation', async () => {
   const store = memoryStorage();
   const first = new BrowserLocalDataProvider({ storageAdapter: store.adapter, oncommit: () => { throw new Error('Observer failure.'); } });

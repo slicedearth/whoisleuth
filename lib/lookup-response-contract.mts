@@ -62,6 +62,7 @@ import {
   normalizedDomain,
   validBoundedString,
   validHttpProvenanceUrl,
+  FULL_ONLY_AVAILABILITY_FIELDS,
   validObservationDiagnostics,
   validOptionalNullableText,
   validStringArray,
@@ -1074,6 +1075,21 @@ function parseLookupHttpResponse(value: unknown): LookupResponseParseResult {
   return { ok: true, value: lookupResponse };
 }
 
+/** Validate the domain portion shared by the HTTP envelope and locally restored Bulk rows. */
+function validCompactLookupAvailability(availability: unknown, expectedRegistrableDomain: string): boolean {
+  if (!isJsonObject(availability) || Object.keys(availability).length > MAX_COMPACT_LOOKUP_AVAILABILITY_KEYS
+    || FULL_ONLY_AVAILABILITY_FIELDS.some(key => Object.hasOwn(availability, key))
+    || availability.applicable !== true || normalizedDomain(availability.domain) !== expectedRegistrableDomain
+    || !COMPACT_AVAILABILITY_STATES.has(availability.state as CompactLookupAvailabilityState)
+    || !COMPACT_CONFIDENCE_LEVELS.has(availability.confidence as CompactLookupConfidence)
+    || !validAvailabilityScalars(availability)
+    || availability.bulkComparison !== undefined && !validCompactBulkComparison(availability.bulkComparison)) return false;
+  const page = availability.pageIdentity, http = availability.http;
+  return !(isJsonObject(page) && Object.hasOwn(page, 'publicationMetadata'))
+    && (http === undefined || http === null || validNormalizedHttpEvidence(http))
+    && !(isJsonObject(http) && isJsonObject(http.response) && Object.hasOwn(http.response, 'deliveryMetadata'));
+}
+
 function parseCompactLookupHttpResponse(
   value: unknown,
   expectedDomain: string,
@@ -1091,32 +1107,10 @@ function parseCompactLookupHttpResponse(
   const diagnostics = value.diagnostics;
   const expectedHostname = normalizedDomain(expectedDomain);
   const expectedRegistrableDomain = canonicalRegistrableDomain(expectedDomain);
-  const compactPageIdentity = isJsonObject(availability) && isJsonObject(availability.pageIdentity)
-    ? availability.pageIdentity
-    : null;
-  const compactHttpResponse = isJsonObject(availability) && isJsonObject(availability.http)
-    && isJsonObject(availability.http.response)
-    ? availability.http.response
-    : null;
   if (
-    !isJsonObject(availability)
-    || !expectedHostname
+    !expectedHostname
     || !expectedRegistrableDomain
-    || Object.keys(availability).length > MAX_COMPACT_LOOKUP_AVAILABILITY_KEYS
-    || availability.observationHostname !== undefined
-    || availability.webObservationMode !== undefined
-    || availability.applicable !== true
-    || normalizedDomain(availability.domain) !== expectedRegistrableDomain
-    || typeof availability.state !== 'string'
-    || !COMPACT_AVAILABILITY_STATES.has(availability.state as CompactLookupAvailabilityState)
-    || typeof availability.confidence !== 'string'
-    || !COMPACT_CONFIDENCE_LEVELS.has(availability.confidence as CompactLookupConfidence)
-    || (availability.deepScanComplete !== undefined && typeof availability.deepScanComplete !== 'boolean')
-    || (availability.webCollectionQuality !== undefined && !isWebCollectionQuality(availability.webCollectionQuality))
-    || (availability.bulkComparison !== undefined
-      && !validCompactBulkComparison(availability.bulkComparison))
-    || compactPageIdentity !== null && Object.hasOwn(compactPageIdentity, 'publicationMetadata')
-    || compactHttpResponse !== null && Object.hasOwn(compactHttpResponse, 'deliveryMetadata')
+    || !validCompactLookupAvailability(availability, expectedRegistrableDomain)
     || (value.query !== undefined && normalizedDomain(value.query) !== expectedHostname)
     || (value.type !== undefined && value.type !== 'domain')
     || (value.inputHostname !== undefined && normalizedDomain(value.inputHostname) !== expectedHostname)
@@ -1351,6 +1345,7 @@ export {
   MAX_THREAT_INTELLIGENCE_PROVIDERS,
   MAX_THREAT_INTELLIGENCE_FINDINGS,
   MAX_THREAT_INTELLIGENCE_LIMITATIONS,
+  validCompactLookupAvailability,
   validNormalizedHttpEvidence,
   createLookupHttpResponse,
   createLookupViewModel,

@@ -60,12 +60,13 @@ export function lexicalSegments(value: string, delimiter: ',' | ';', trackAngles
   return segments;
 }
 
-function angleAddress(value: string): string | null {
+function angleAddress(value: string, requireSingleMailbox = false): string | null {
   let quoted = false;
   let escaped = false;
   let commentDepth = 0;
   let start = -1;
   let end = -1;
+  let invalidUnquotedDisplayName = false;
   for (let index = 0; index < value.length; index += 1) {
     const character = value[index] ?? '';
     if (escaped) { escaped = false; continue; }
@@ -79,16 +80,17 @@ function angleAddress(value: string): string | null {
       if (character === '"') quoted = false;
       continue;
     }
+    if (requireSingleMailbox && end >= 0 && character !== '(' && !/[ \t\r\n]/u.test(character)) return null;
     if (character === '"') quoted = true;
     else if (character === '(') commentDepth = 1;
     else if (character === ')') return null;
     else if (character === '<') {
-      if (start >= 0 || end >= 0) return null;
+      if (start >= 0 || end >= 0 || requireSingleMailbox && invalidUnquotedDisplayName) return null;
       start = index;
     } else if (character === '>') {
       if (start < 0 || end >= 0) return null;
       end = index;
-    }
+    } else if (requireSingleMailbox && start < 0 && '@:;[]\\'.includes(character)) invalidUnquotedDisplayName = true;
   }
   if (escaped || quoted || commentDepth !== 0 || (start >= 0) !== (end >= 0)) return null;
   return start >= 0 ? value.slice(start + 1, end) : value;
@@ -137,6 +139,15 @@ function addressDomain(value: string): string | null {
   const validLocal = /^(?:[^\s"<>(),:;@]+|"(?:[^"\\]|\\.)+")$/u.test(local);
   if (!validLocal || !domain || /\s/u.test(domain)) return null;
   return normalizeHeaderDomain(domain);
+}
+
+/** Match one complete mailbox rather than choosing an identity from a list or malformed tail. */
+export function singleMailboxDomain(value: string): string | null {
+  if (hasUnsupportedMailHeaderControls(value)) return null;
+  const segments = lexicalSegments(value, ',', true);
+  if (segments?.length !== 1) return null;
+  const selected = angleAddress(segments[0]!, true);
+  return selected === null ? null : addressDomain(selected);
 }
 
 export function addressDomains(values: readonly string[]): string[] {

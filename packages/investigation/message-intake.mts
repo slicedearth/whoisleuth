@@ -150,11 +150,24 @@ export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeK
     headers(mail, part);
     const observer = parentPart === null ? selectedEmail : undefined;
     observer?.replyTo(mail.headers.filter(header => header.key === 'reply-to').map(header => header.value));
+    if (observer) {
+      const types = mail.headers.filter(header => header.key === 'content-type');
+      const outerType = types[0]?.value.split(';', 1)[0]?.trim().toLowerCase() ?? 'text/plain';
+      // PostalMime exposes joined/synthesised text, not source-owned body
+      // parts. Never assemble a payment destination from such a join.
+      if (types.length > 1 || !['text/plain', 'text/html'].includes(outerType) || mail.attachments.length) {
+        observer.incomplete();
+        return;
+      }
+      if (outerType === 'text/html' && mail.html) html(mail.html, 'message-1', observer);
+      else if (outerType === 'text/plain' && mail.text) observer.text(mail.text, 'plain');
+      else observer.incomplete();
+      return;
+    }
     if (mail.text) {
       text(mail.text, 'text', `message-${part}`);
-      observer?.text(mail.text, 'plain');
     }
-    if (mail.html) html(mail.html, `message-${part}`, observer);
+    if (mail.html) html(mail.html, `message-${part}`);
     for (const attachment of mail.attachments) {
       if (reviewedParts >= MAX_MESSAGE_PARTS) { bounds.add('Message parts'); unreviewedAttachments++; continue; }
       const body = typeof attachment.content === 'string' ? new TextEncoder().encode(attachment.content) : new Uint8Array(attachment.content);

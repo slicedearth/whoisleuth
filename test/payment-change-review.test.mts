@@ -36,14 +36,24 @@ test('a reformatted invoice matches, but missing, conflicting and unpaired field
   }
   const encrypted = await compareSelectedPaymentInputs(data(invoice), data(selectedPdfFixture(true), 'pdf'), reviewedAt);
   assert.equal(row(encrypted, 'payment').next.state, 'incomplete');
+  const conflict = await compareSelectedPaymentInputs(data(invoice), data(changes[3][0]), reviewedAt);
+  assert.equal(row(conflict, 'payment').next.state, 'ambiguous');
 });
 
-test('does not choose between conflicting parts or treat unsupported phone syntax as unchanged', async () => {
-  const mime = data('Reply-To: operator@reply.example\r\nContent-Type: multipart/alternative; boundary=x\r\n\r\n--x\r\nContent-Type: text/plain\r\n\r\nBSB: 000000\r\nAccount number: 123456789\r\n--x\r\nContent-Type: text/html\r\n\r\n<div>BSB: 000000</div><div>Account number: 987654321</div>\r\n--x--\r\n', 'email');
+test('cannot join a destination across MIME parts and does not treat non-comparable phone syntax as unchanged', async () => {
+  const mime = data('Reply-To: operator@reply.example\r\nContent-Type: multipart/mixed; boundary=x\r\n\r\n--x\r\nContent-Type: text/plain\r\n\r\nBSB: 000000\r\n--x\r\nContent-Type: text/plain\r\n\r\nAccount number: 123456789\r\n--x--\r\n', 'email');
   const after = data('Reply-To: different@REPLY.example\r\nContent-Type: text/plain\r\n\r\nBSB: 000000\r\nAccount number: 123456789\r\nCallback: 02 5550 0101', 'email');
   const result = await compareSelectedPaymentInputs(mime, after, reviewedAt);
-  assert.equal(row(result, 'payment').prior.state, 'ambiguous');
+  assert.equal(row(result, 'payment').prior.state, 'incomplete');
   assert.equal(row(result, 'payment').state, 'not_comparable');
   assert.equal(row(result, 'callback').next.state, 'unreadable');
   assert.equal(row(result, 'replyTo').state, 'same');
+  for (const replyTo of ['Name <private@reply.example> stray@other.example', 'stray@other.example <private@reply.example>']) {
+    const malformed = data(`Reply-To: ${replyTo}\r\n\r\nInvoice`, 'email');
+    const badReply = await compareSelectedPaymentInputs(after, malformed, reviewedAt);
+    assert.equal(row(badReply, 'replyTo').state, 'not_comparable');
+    assert.equal(row(badReply, 'replyTo').next.state, 'unreadable');
+  }
+  const quotedDisplay = data('Reply-To: "Team @ Vendor" (office) <operator@reply.example>\r\n\r\nInvoice', 'email');
+  assert.equal(row(await compareSelectedPaymentInputs(after, quotedDisplay, reviewedAt), 'replyTo').state, 'same');
 });

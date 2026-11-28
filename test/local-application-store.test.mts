@@ -10,7 +10,7 @@ import { LocalApplicationStore, LocalWorkspaceError, LOCAL_WORKSPACE_FILE } from
 import { BrowserLocalDataError, BrowserLocalDataProvider } from '../frontend/src/lib/browser-local-data.ts';
 import { FILESYSTEM_COLLECTIONS, CASES_COLLECTION, CASE_DRAFTS_COLLECTION } from '../frontend/src/lib/browser-local-data-definitions.ts';
 import { encodeLocalApplicationCommit, decodeLocalApplicationCommit, LOCAL_APPLICATION_MAX_TRANSFER_BYTES } from '../packages/workspace/local-application-protocol.mts';
-import { type LocalDataStorage, type LocalDataStorageCommit } from '../packages/workspace/local-data-storage.mts';
+import { localDataRecordContent, type LocalDataStorage, type LocalDataStorageCommit } from '../packages/workspace/local-data-storage.mts';
 import { CURRENT_CASE_TIME, currentCaseFixture } from './support/current-case.mts';
 import { caseStoreAtCapacity } from './workspace-backup-capacity-fixture.mts';
 import { MAX_CASE_STORE_BYTES } from '../packages/contracts/case-portability.mts';
@@ -101,6 +101,15 @@ test('a missing workspace is not silently created and initialisation never repla
   assert.deepEqual(await readFile(path.join(directory, LOCAL_WORKSPACE_FILE)), before);
 }));
 
+test('workspace identity cannot hide trailing bytes behind a NUL', async () => withWorkspace(async directory => {
+  const store = await LocalApplicationStore.open(directory, { create: true });
+  const id = store.workspaceId; store.close();
+  const database = new DatabaseSync(path.join(directory, LOCAL_WORKSPACE_FILE));
+  try { database.prepare('UPDATE metadata SET value=?').run(`${id}\0fixture`); }
+  finally { database.close(); }
+  await assert.rejects(LocalApplicationStore.open(directory), { code: 'LOCAL_DATA_INTEGRITY' });
+}));
+
 test('the database and parent folder reject symbolic links and broad filesystem access', async () => withWorkspace(async directory => {
   const selected = path.join(directory, 'selected');
   await symlink(directory, selected);
@@ -183,7 +192,9 @@ test('replaying a confirmed transaction is idempotent and changing its content u
 }));
 
 test('collection dependencies and retained files are atomic, content verified and repairable', async () => withWorkspace(async directory => {
-  const store = await LocalApplicationStore.open(directory, { create: true }), provider = providerFor(store);
+  const store = await LocalApplicationStore.open(directory, { create: true });
+  let packet!: Uint8Array;
+  const provider = providerFor(store, (_change, bytes) => { packet = bytes; });
   const bytes = new TextEncoder().encode('original fixture'), reference = { digestSha256: `sha256:${sha(bytes)}`, byteLength: bytes.byteLength };
   const attachment = { ...reference, id: 'attachment', fileName: 'evidence.txt', mediaType: 'application/octet-stream' as const, source: null, observedAt: null, retainedAt: CURRENT_CASE_TIME };
   const fixture = currentCaseFixture({ attachments: [attachment] });
@@ -198,8 +209,50 @@ test('collection dependencies and retained files are atomic, content verified an
     await assert.rejects(provider.readFiles(CASES_COLLECTION, [reference]), { code: 'LOCAL_DATA_BINARY_INTEGRITY' });
     await provider.update(CASES_COLLECTION, document => ({ document, result: null }), { files: [{ reference, file: new Blob([bytes]) }] });
     assert.equal(await (await provider.readFiles(CASES_COLLECTION, [reference])).get(reference.digestSha256)?.text(), 'original fixture');
+    const unattached = new TextEncoder().encode('separate recovery bytes'), unattachedKey = `sha256:${sha(unattached)}`;
+    const database = new DatabaseSync(path.join(directory, LOCAL_WORKSPACE_FILE));
+    try { database.prepare('INSERT INTO files VALUES (?,?)').run(unattachedKey, unattached); }
+    finally { database.close(); }
     await provider.update(CASES_COLLECTION, () => ({ document: [], result: null }));
     assert.deepEqual(await store.files('cases', [reference.digestSha256]), [undefined]);
+    assert.deepEqual(new Uint8Array((await store.files('cases', [unattachedKey]))[0]!.payload), unattached);
+
+    const removal = await decodeLocalApplicationCommit(packet);
+    await store.commit(removal, removal.operationId, sha(packet));
+    const [current] = await store.capture(['cases']);
+    assert.ok(current);
+    const forged = { ...removal, expected: new Map([['cases', current.manifest]]),
+      collections: [{ ...current, manifest: { ...current.manifest, revision: current.manifest.revision + 1 } }],
+      binaries: [{ collection: 'cases', writes: [], remove: [unattachedKey] }] };
+    await assert.rejects(store.commit(forged, randomUUID(), '0'.repeat(64)), { code: 'LOCAL_DATA_INTEGRITY' });
+    assert.deepEqual(await store.capture(['cases']), [current]);
+    assert.deepEqual(new Uint8Array((await store.files('cases', [unattachedKey]))[0]!.payload), unattached);
+  } finally { await provider.close(); }
+}));
+
+test('checksum-valid but unreadable Cases cannot replace saved records or remove their originals', async () => withWorkspace(async directory => {
+  const store = await LocalApplicationStore.open(directory, { create: true }), provider = providerFor(store);
+  const bytes = new TextEncoder().encode('retained original fixture');
+  const reference = { digestSha256: `sha256:${sha(bytes)}`, byteLength: bytes.length };
+  const original = currentCaseFixture({ attachments: [{ ...reference, id: 'original', fileName: 'original.bin', mediaType: 'application/octet-stream',
+    source: null, observedAt: null, retainedAt: CURRENT_CASE_TIME }] });
+  try {
+    await provider.initialize(FILESYSTEM_COLLECTIONS);
+    await provider.update(CASES_COLLECTION, () => ({ document: [original], result: null }), { files: [{ reference, file: new Blob([bytes]) }] });
+    const [current] = await store.capture(['cases']);
+    assert.ok(current?.records[0]);
+    const saved = current.records[0];
+    for (const value of [null, { ...original, attachments: [], domain: 'case.123' },
+      { ...original, attachments: [], evidenceHistory: [{ observedAt: CURRENT_CASE_TIME }] }]) {
+      const payload = JSON.stringify({ id: saved.lookupKey, value });
+      const records = [{ ...saved, payload, payloadBytes: Buffer.byteLength(payload) }];
+      const manifest = { ...current.manifest, revision: current.manifest.revision + 1,
+        digest: createHash('sha256').update(localDataRecordContent(records)).digest('base64url') };
+      await assert.rejects(store.commit({ collections: [{ manifest, records }], expected: new Map([['cases', current.manifest]]),
+        binaries: [{ collection: 'cases', writes: [], remove: [reference.digestSha256] }], createEmpty: new Set() }, randomUUID(), '0'.repeat(64)), TypeError);
+    }
+    assert.deepEqual(await store.capture(['cases']), [current]);
+    assert.deepEqual(new Uint8Array((await store.files('cases', [reference.digestSha256]))[0]!.payload), bytes);
   } finally { await provider.close(); }
 }));
 

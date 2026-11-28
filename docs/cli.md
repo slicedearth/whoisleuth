@@ -1170,6 +1170,9 @@ and machine output contains no ANSI or transient progress text.
 - `bulk --jsonl --stream` writes each selected record to stdout as its target
   settles, in completion order. Records keep their input `index`; the default
   `--jsonl` output waits for the run and keeps input order.
+- `bulk --resume` checks the saved result's target and rejects full Lookup
+  profiles. A checkpoint preserves observations; it does not verify that
+  their source details are authentic or current.
 - `--strict-exit` and `--fail-on` expose selected evidence states to automation.
 - `lookup --junit` reports retained diagnostic source states, not version or
   timing metadata. Nested diagnostic failures remain failures; target-bearing

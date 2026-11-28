@@ -1,7 +1,7 @@
 import { browserLocalDataCollection, browserLocalDataProvider, updateBrowserLocalData } from './browser-local-data-service.ts';
 import { evidenceCaseStore, normalizeEvidenceCases, readEvidenceCase, type EvidenceCase } from '../../../packages/cases/evidence-case.mts';
 import { sha256ArtifactBytes } from '../../../packages/evidence/artifact-integrity.mts';
-import { readArtifactPngDimensions } from './artifact-preview.ts';
+import { decodeArtifactPng, readArtifactPngDimensions } from './artifact-preview.ts';
 import type { RetainedFileInput } from '../../../packages/evidence/retained-file.mts';
 
 /** Keep the declared screenshot's bytes; do not carry its user-supplied filesystem name. */
@@ -15,10 +15,16 @@ export async function prepareEvidenceCase(title: string, file: Blob) {
 }
 
 /** Capture both snapshots before waiting. A concurrent edit or deletion is never overwritten. */
-export async function changeEvidenceCase(previous: EvidenceCase | null, next: EvidenceCase | null, file?: Blob) {
+export async function changeEvidenceCase(previous: EvidenceCase | null, next: EvidenceCase | null, file?: Blob, signal?: AbortSignal) {
   const before = previous && readEvidenceCase(previous), after = next && readEvidenceCase(next);
   const id = before?.id ?? after?.id;
   if (!id || (after && after.id !== id)) throw new TypeError('Choose one evidence Case.');
+  signal?.throwIfAborted();
+  if (file) {
+    const bitmap = await decodeArtifactPng(file, signal ?? new AbortController().signal);
+    bitmap.close();
+  }
+  signal?.throwIfAborted();
   const files: RetainedFileInput[] = after && file ? [{ reference: after.screenshot, file }] : [];
   return updateBrowserLocalData('evidence_cases', current => {
     const existing = current.records.find(item => item.id === id) ?? null;
@@ -27,7 +33,7 @@ export async function changeEvidenceCase(previous: EvidenceCase | null, next: Ev
       : [...current.records, ...(after ? [after] : [])];
     const document = normalizeEvidenceCases(evidenceCaseStore(records));
     return { document, result: document.records };
-  }, { files });
+  }, { files, ...(signal ? { signal } : {}) });
 }
 export async function readEvidenceScreenshot(record: EvidenceCase) {
   const reference = readEvidenceCase(record).screenshot;

@@ -54,7 +54,7 @@
 <details class="payment-review" ontoggle={toggle}>
   <summary>Review a payment change</summary>
   {#if open}
-    <p>Compare a file you already trust with a new payment request. Review checks labelled BSB and account numbers, IBANs, international callback numbers and the outer Reply-To domain. It does not read scanned text or open email attachments.</p>
+    <p>Compare a file you already trust with a new payment request. Review checks labelled BSB and account numbers, IBANs, international callback numbers and the outer Reply-To domain. For a multipart email, select its invoice separately; the message body isn’t compared. Scanned text isn’t read.</p>
     <div class="file-pair">
       <LocalFileInput label="Earlier trusted file" bind:file={earlier} onselect={changed} accept=".pdf,.eml,.txt" maximumBytes={MAX_MESSAGE_INTAKE_BYTES} {disabled} />
       <LocalFileInput label="New payment request" bind:file={incoming} onselect={changed} accept=".pdf,.eml,.txt" maximumBytes={MAX_MESSAGE_INTAKE_BYTES} {disabled} />

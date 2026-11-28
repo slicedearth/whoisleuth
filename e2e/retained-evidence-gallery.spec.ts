@@ -17,9 +17,10 @@ test('screenshot search opens only deliberated retained PNGs and shows both matc
   const files = await openRetainedFiles(page);
   await files.getByLabel('Choose original files', { exact: true }).setInputFiles([
     { name: 'related.png', mimeType: 'image/png', buffer: Buffer.from(regionSearchPng(240, 210, [{ x: 103, y: 57, edge: 100 }])) },
+    { name: 'unrelated.png', mimeType: 'image/png', buffer: Buffer.from(regionSearchPng(225, 203)) },
     { name: 'not-selected.png', mimeType: 'image/png', buffer: Buffer.from(regionSearchPng(240, 210)) },
   ]);
-  await expect(files.getByRole('heading', { name: '2 selected · not saved', exact: true })).toBeVisible();
+  await expect(files.getByRole('heading', { name: '3 selected · not saved', exact: true })).toBeVisible();
   await files.getByRole('button', { name: 'Retain selected files', exact: true }).click();
   await expect(files.getByRole('button', { name: 'Download original related.png', exact: true })).toBeVisible();
   const stored = await readBrowserLocalCollection(page, 'cases');
@@ -47,6 +48,7 @@ test('screenshot search opens only deliberated retained PNGs and shows both matc
   }
   const candidate = search.getByRole('checkbox', { name: /^related\.png/u });
   await candidate.check();
+  await search.getByRole('checkbox', { name: /^unrelated\.png/u }).check();
   expect(await page.evaluate(() => Reflect.get(window, 'galleryOriginalReads'))).toBe(0);
   await search.getByRole('button', { name: 'Search selected images', exact: true }).click();
   await expect(search.getByRole('heading', { name: 'Screenshot search results' })).toBeFocused();
@@ -59,7 +61,7 @@ test('screenshot search opens only deliberated retained PNGs and shows both matc
     await useTheme(page, theme);
     await expectNoHorizontalOverflow(page);
   }
-  expect(await page.evaluate(() => Reflect.get(window, 'galleryOriginalReads'))).toBe(1);
+  expect(await page.evaluate(() => Reflect.get(window, 'galleryOriginalReads'))).toBe(2);
   expect(await readBrowserLocalCollection(page, 'cases')).toEqual(stored);
   expect(await storedFiles(page)).toEqual(bytes);
   expect(requests).toEqual([]);

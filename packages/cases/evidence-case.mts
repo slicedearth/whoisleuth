@@ -77,12 +77,17 @@ export function evidenceCaseSummary(raw: EvidenceCase): string {
 /** Project only independently located supplied claims; never retain complete URLs or addresses. */
 export function projectEvidenceEmail(report: MessageIntakeReport) {
   if (report.source.kind !== 'email') throw new TypeError('Select an email for local Case review.');
-  const parts = new Map(report.messageParts.map(item => [item.part, item.digestSha256]));
+  const parts = new Map<number, string | null>([[1, report.source.digestSha256]]);
+  for (const part of report.messageParts) {
+    const current = parts.get(part.part);
+    parts.set(part.part, current === undefined || current === part.digestSha256 ? part.digestSha256 : null);
+  }
   const leads: EvidenceLead[] = [], seen = new Set<string>();
   let omitted = false;
-  const add = (hostname: string, role: string, part: number) => {
+  const add = (observedHostname: string, role: string, part: number) => {
+    const hostname = observedHostname.toLowerCase().replace(/\.$/u, '');
     const partDigestSha256 = parts.get(part);
-    if (!partDigestSha256 || !ROLES.some(value => value === role)) { omitted = true; return; }
+    if (!partDigestSha256 || !isValidAsciiDomainName(hostname) || !ROLES.some(value => value === role)) { omitted = true; return; }
     const item = readLead({ hostname, role, part, partDigestSha256 }), key = JSON.stringify(item);
     if (seen.has(key)) return;
     if (leads.length === MAX_EVIDENCE_LEADS) { omitted = true; return; }

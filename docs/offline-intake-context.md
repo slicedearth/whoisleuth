@@ -8,9 +8,10 @@ links, consult reputation services, execute attachments or apply controls.
 In Lookup, open **Review a payment change** and select an earlier file you
 already trust and the new request. The local comparison reads labelled BSB and
 account pairs, IBANs and international callback numbers from extracted PDF or
-plain text or the outer EML body; for EML it also compares the outer Reply-To
-domain. It names each source location without displaying its full value. It does
-not OCR scans, open attachments, resolve contacts or verify account ownership.
+plain text or a single-part EML body; for EML it also compares the outer Reply-To
+domain. Multipart email bodies are not combined or compared; select the invoice
+separately. The review names each source location without displaying its full
+value. It does not OCR scans, review attachments, resolve contacts or verify account ownership.
 Missing, incomplete and conflicting inputs are not treated as matches. Confirm
 changes with an independently sourced contact, even if the sender looks familiar.
 Closing the review clears the files and comparison; neither is saved.

@@ -16,6 +16,7 @@ export const EVIDENCE_CASE_COMPATIBILITY = defineSchemaCompatibility({
 export const EVIDENCE_CASE_LIFECYCLE_FAMILY = /* @__PURE__ */ defineSchemaLifecycleFamily(/* @__PURE__ */ buildExtractedLifecycleFamily({
   id: 'evidence-cases', owner: 'packages/contracts/evidence-case.mts',
   serializerModule: 'packages/cases/evidence-case.mts', serializerExportName: 'serializeEvidenceCases',
+  serialisation: { indentSpaces: 0, terminalLf: false },
   plane: 'browser', projection: 'browser_import', retention: 'browser_indexeddb', notePolicy: 'allowed_bounded',
   includedCategories: ['case-title-and-id', 'selected-screenshot-reference', 'selected-email-reference-and-hostname-claims'],
   excludedCategories: ['original-file-bytes', 'email-addresses', 'complete-urls', 'source-filenames', 'inferred-domain'],

@@ -2,6 +2,7 @@
 // collection and preserves compact, diagnostics and enrichment response shapes.
 
 import { withoutHttpDeliveryMetadata } from './http-intelligence.mts';
+import { FULL_ONLY_AVAILABILITY_FIELDS } from './lookup-contract-primitives.mts';
 import { buildBulkComparisonEvidence } from './bulk-comparison-evidence.mts';
 import {
   failedReverseDnsIntelligence,
@@ -389,16 +390,11 @@ async function buildUnifiedLookupResponse(context: LookupResponseContext) {
       ? buildBulkComparisonEvidence(availability)
       : null;
     const {
-      credentialSurfaceProfile: _credentialSurfaceProfile,
-      structuredDataIdentity: _structuredDataIdentity,
-      technologyProfile: _technologyProfile,
-      pageRoleProfile: _pageRoleProfile,
-      clientBehaviorProfile: _clientBehaviorProfile,
-      securityPosture: _securityPosture,
       pageIdentity: richPageIdentity,
       http: richHttp,
       ...compactAvailability
     } = availability;
+    for (const key of FULL_ONLY_AVAILABILITY_FIELDS) delete compactAvailability[key];
     return {
       availability: {
         ...compactAvailability,
@@ -442,6 +438,7 @@ async function buildUnifiedLookupResponse(context: LookupResponseContext) {
     ? { version: THREAT_INTELLIGENCE_ENVELOPE_VERSION, providers: threatIntelligenceProviders }
     : null;
   const registrarRdapParsed = registrarRdap
+    && 'parsed' in registrarRdap
     && typeof registrarRdap.parsed === 'object'
     && registrarRdap.parsed
     && !Array.isArray(registrarRdap.parsed)

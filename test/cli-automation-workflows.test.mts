@@ -1170,6 +1170,28 @@ describe('resumable Bulk checkpoints', () => {
         () => parseBulkCheckpoint(JSON.stringify(fullResponse), { queries, deep: false, classifyQuery: classifiedDomain }),
         /invalid or duplicate result/u,
       );
+      for (const changes of [
+        { domain: 'another.example' },
+        { structuredDataIdentity: { status: 'success' } },
+        { pageIdentity: { publicationMetadata: { source: 'fixture' } } },
+        { http: { response: { deliveryMetadata: { source: 'fixture' } } } },
+        { http: { finalUrl: 'https://one.example/?reference=fixture' } },
+      ]) {
+        const changed = JSON.parse(checkpointText);
+        Object.assign(changed.results[0].result.availability, changes);
+        assert.throws(
+          () => parseBulkCheckpoint(JSON.stringify(changed), { queries, deep: false, classifyQuery: classifiedDomain }),
+          /invalid or duplicate result/u,
+        );
+      }
+      for (const inject of [
+        (data: Record<string, unknown>) => { data.registryAccess = { detail: 'Full Lookup only' }; },
+        (data: { rdap: Record<string, unknown> }) => { data.rdap.registrar = { status: 'success' }; },
+      ]) {
+        const changed = JSON.parse(checkpointText);
+        inject(changed.results[0].result.diagnostics);
+        assert.throws(() => parseBulkCheckpoint(JSON.stringify(changed), { queries, deep: false, classifyQuery: classifiedDomain }), /invalid or duplicate result/u);
+      }
 
       const malformedContext = JSON.parse(checkpointText);
       malformedContext.results[0].collectionContext.resolverServers = [''];

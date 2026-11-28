@@ -2,6 +2,7 @@ import type { SchemaCompatibilityDescriptor } from './schema-compatibility.mts';
 import type {
   SchemaLifecycleFamilyDefinition,
   SchemaLifecyclePrivacyProfile,
+  SchemaLifecycleSerialisationProfile,
 } from './schema-lifecycle.mts';
 
 export type ExtractedLifecycleHook = Readonly<{
@@ -33,6 +34,7 @@ export type ExtractedLifecycleFamilyOptions = Readonly<{
   owner: string;
   formats: readonly ExtractedLifecycleFormat[];
   serializerModule?: string; serializerExportName: string;
+  serialisation?: Pick<SchemaLifecycleSerialisationProfile, 'indentSpaces' | 'terminalLf'>;
   plane: 'browser' | 'node' | 'shared';
   projection: SchemaLifecyclePrivacyProfile['projection'];
   retention: SchemaLifecyclePrivacyProfile['retention'];
@@ -212,8 +214,8 @@ export function buildExtractedLifecycleFamily(
       mediaType: 'application/json' as const,
       encoding: 'utf-8' as const,
       bom: false as const,
-      indentSpaces: 2 as const,
-      terminalLf: true,
+      indentSpaces: options.serialisation?.indentSpaces ?? 2 as const,
+      terminalLf: options.serialisation?.terminalLf ?? true,
       propertyOrder: 'normalised_fixed' as const,
       canonicalisation: null,
       integrity: 'none' as const,

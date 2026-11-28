@@ -139,7 +139,8 @@ async function runUnifiedLookup(classified: ClassifiedQuery, options: LookupOpti
   if (classified.type === 'domain' && rdapEnabled && !fast && !compact) receipt?.admission('registrar_rdap', 'prerequisite_unavailable');
   const registrarRdapPromise = classified.type === 'domain' && rdapEnabled && !fast && !compact
     ? rdapPromise.then((record) => record && record.upstreamStatus === 200 && record.parsed
-        ? measure('registrar_rdap', () => fetchRegistrarRdap(classified.value, record))
+        ? measure('registrar_rdap', () => fetchRegistrarRdap(classified.value, record,
+            options.signal ? { signal: options.signal } : {}))
         : null)
     : null;
   const availabilityPromise = classified.type === 'domain' && availabilityEnabled

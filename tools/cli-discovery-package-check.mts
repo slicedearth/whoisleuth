@@ -3,6 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { requireJsonRecord as record, boundedUnpaddedText as boundedString } from './maintainer-tool-helpers.mts';
 import type { RunInstalledCli } from './installed-cli-check.mts';
 import { CLI_COMMANDS } from '../cli/command-reference.mts';
+import { selectedDkimExample } from '../fixtures/dkim-verification-example.mts';
 
 /** Installed discovery, help and planning checks; no collection is performed. */
 export async function checkInstalledCliDiscovery(temporaryRoot: string, packageVersion: string, run: RunInstalledCli): Promise<void> {
@@ -128,6 +129,16 @@ export async function checkInstalledCliDiscovery(temporaryRoot: string, packageV
     || JSON.stringify(mailHeaderReview).includes('private subject')
     || JSON.stringify(mailHeaderReview).includes('private body')) {
     throw new TypeError('Installed offline mail-header review did not preserve its privacy boundary.');
+  }
+  const { message: dkimMessage, key: dkimKey } = selectedDkimExample();
+  const dkimMessagePath = path.join(temporaryRoot, 'signed-message.eml');
+  const dkimKeyPath = path.join(temporaryRoot, 'selected-public-key.json');
+  await writeFile(dkimMessagePath, dkimMessage, { mode: 0o600 });
+  await writeFile(dkimKeyPath, dkimKey, { mode: 0o600 });
+  const dkim = await run(['verify-dkim', dkimMessagePath, dkimKeyPath, '--json', '--strict-exit'], 'offline DKIM verification');
+  if (record(JSON.parse(dkim), 'Installed DKIM result').state !== 'matches_supplied_key'
+    || /confidential|local@|supplied.*bytes|publicKeySpkiBase64/u.test(dkim)) {
+    throw new TypeError('Installed offline DKIM verification did not match the supplied evidence or preserve its privacy boundary.');
   }
   const catalogueCommands = commandCatalogue.commands.map((entry, index) => boundedString(
     record(entry, `Installed command catalogue entry ${index + 1}`).command,

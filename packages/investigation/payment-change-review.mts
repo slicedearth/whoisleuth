@@ -1,6 +1,6 @@
 import type { PDFWorker } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { assertMessageBytes } from './intake-report.mts';
-import { addressDomains, hasUnsupportedMailHeaderControls, lexicalSegments } from './mail-header-identity.mts';
+import { singleMailboxDomain } from './mail-header-identity.mts';
 import { phoneCandidateValue } from './intake-phones.mts';
 import { MAX_DOCUMENT_TEXT_BYTES } from '../contracts/document-intake.mts';
 
@@ -10,6 +10,7 @@ const PAYMENT_FIELDS = ['payment', 'replyTo', 'callback'] as const;
 type Position = Readonly<{ part: 'text' | 'plain' | 'html' | 'page' | 'reply-to'; page: number | null; line: number | null }>;
 type Coverage = 'observed' | 'not_found' | 'unreadable' | 'ambiguous' | 'incomplete';
 type Value = Readonly<{ value: string; positions: readonly Position[] }>;
+type Unusable = Extract<Coverage, 'ambiguous' | 'incomplete' | 'unreadable'>;
 type Observation = Readonly<{ state: Coverage; positions: readonly Position[]; value?: string }>;
 const MAX_LOCATIONS = 8;
 
@@ -30,18 +31,18 @@ function iban(value: string): string | null {
 function collectField() {
   const values = new Map<string, Position[]>();
   const positions: Position[] = [];
-  let unreadable = false, bounded = false;
+  const unusable = new Set<Unusable>();
   return {
-    add(entry: Value | { value: null; positions: readonly Position[] }) {
-      if (positions.length + entry.positions.length > MAX_LOCATIONS) { bounded = true; return; }
+    add(entry: Value | { value: null; positions: readonly Position[] }, reason: Unusable = 'unreadable') {
+      if (positions.length + entry.positions.length > MAX_LOCATIONS) { unusable.add('incomplete'); return; }
       positions.push(...entry.positions);
-      if (entry.value === null) unreadable = true;
+      if (entry.value === null) unusable.add(reason);
       else values.set(entry.value, [...(values.get(entry.value) ?? []), ...entry.positions]);
     },
     finish(incomplete = false): Observation {
-      if (values.size > 1) return { state: 'ambiguous', positions };
-      if (bounded || incomplete) return { state: 'incomplete', positions };
-      if (unreadable) return { state: 'unreadable', positions };
+      if (values.size > 1 || unusable.has('ambiguous')) return { state: 'ambiguous', positions };
+      if (unusable.has('incomplete') || incomplete) return { state: 'incomplete', positions };
+      if (unusable.has('unreadable')) return { state: 'unreadable', positions };
       if (!values.size) return { state: 'not_found', positions };
       const [value, foundAt] = values.entries().next().value!;
       return { state: 'observed', positions: foundAt, value };
@@ -93,7 +94,8 @@ async function readPaymentInput(bytes: Uint8Array, kind: PaymentInputFormat, rev
       fields.payment.add({
         value: bsb.value && number.value ? 'au:' + bsb.value + ':' + number.value : null,
         positions: [...bsb.positions, ...number.positions],
-      });
+      }, bsb.state === 'ambiguous' || number.state === 'ambiguous' ? 'ambiguous'
+        : bsb.state === 'incomplete' || number.state === 'incomplete' ? 'incomplete' : 'unreadable');
     }
   }
   const position = (part: Position['part'], page: number | null = null): Position => ({ part, page, line: null });
@@ -108,11 +110,9 @@ async function readPaymentInput(bytes: Uint8Array, kind: PaymentInputFormat, rev
       await reviewMessageInput(bytes, 'email', reviewedAt, undefined, {
         text: (value, format) => observe(value, position(format)),
         replyTo(headers) {
-          for (const header of headers) {
-            const mailbox = !hasUnsupportedMailHeaderControls(header) && lexicalSegments(header, ',', true);
-            const domain = headers.length === 1 && mailbox && mailbox.length === 1 ? addressDomains(mailbox)[0] : undefined;
-            fields.replyTo.add({ value: domain ?? null, positions: [position('reply-to')] });
-          }
+          if (!headers.length) return;
+          fields.replyTo.add({ value: headers.length === 1 ? singleMailboxDomain(headers[0]!) : null,
+            positions: [position('reply-to')] }, headers.length > 1 ? 'ambiguous' : 'unreadable');
         },
         incomplete() { incompleteText = true; },
       });

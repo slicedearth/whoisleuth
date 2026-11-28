@@ -15,7 +15,7 @@ import { WORKSPACE_ARCHIVE_VERSION, type WorkspaceArchiveDocument } from '../fro
 import type { EncryptedWorkspaceArchiveEnvelope } from '../frontend/src/lib/analysis/workspace-archive-crypto';
 import { richSourceQualifiedBulkSessionStore } from '../test/bulk-session-fixture.mts';
 import { BULK_SESSIONS_COLLECTION } from '../frontend/src/lib/browser-local-data-definitions';
-import { downloadWorkspaceArchive, downloadEncryptedWorkspaceArchive, reviewWorkspaceBackup, workspaceArchivePreview, workspaceArchiveSections, workspaceArchiveStatus } from './workspace-backup';
+import { downloadWorkspaceArchive, downloadEncryptedWorkspaceArchive, reviewWorkspaceBackup, workspaceArchivePreview, workspaceArchiveRegion, workspaceArchiveSections, workspaceArchiveStatus } from './workspace-backup';
 
 const NOW = '2026-07-14T08:00:00.000Z';
 
@@ -795,6 +795,18 @@ test('the dashboard encrypts and locally unlocks a portable workspace backup', a
     'inspect-archive', '--json',
   ], originalWorkspace);
 
+  const backup = workspaceArchiveRegion(page);
+  const toggleEncryption = backup.getByRole('button', { name: 'Download encrypted backup' });
+  await toggleEncryption.click();
+  for (const close of [backup.getByRole('button', { name: 'Cancel', exact: true }), toggleEncryption]) {
+    await backup.getByLabel(/^Passphrase/).fill(passphrase);
+    await backup.getByLabel('Confirm passphrase').fill(passphrase);
+    await close.click();
+    await toggleEncryption.click();
+    await expect(backup.getByLabel(/^Passphrase/)).toBeEmpty();
+    await expect(backup.getByLabel('Confirm passphrase')).toBeEmpty();
+  }
+  await toggleEncryption.click();
   const { download, content } = await downloadEncryptedWorkspaceArchive(page, passphrase);
   expect(download.suggestedFilename()).toMatch(/^whoisleuth-workspace-encrypted-\d{4}-\d{2}-\d{2}\.json$/);
   const envelope = JSON.parse(content) as EncryptedWorkspaceArchiveEnvelope;

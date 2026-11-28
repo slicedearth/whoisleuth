@@ -11,6 +11,10 @@ type JsonObject = { readonly [key: string]: JsonValue };
 
 const LOOKUP_CONTROL_CHAR_RE = /[\u0000-\u001f\u007f-\u009f]|\p{Default_Ignorable_Code_Point}/u;
 const MAX_LOOKUP_CONTRACT_HOST_LENGTH = 253;
+const FULL_ONLY_AVAILABILITY_FIELDS = Object.freeze([
+  'observationHostname', 'webObservationMode', 'credentialSurfaceProfile', 'structuredDataIdentity',
+  'technologyProfile', 'pageRoleProfile', 'clientBehaviorProfile', 'securityPosture',
+] as const);
 
 function isJsonObject(value: unknown): value is JsonObject {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -110,6 +114,7 @@ function validObservationDiagnostics(value: unknown): boolean {
 }
 
 export {
+  FULL_ONLY_AVAILABILITY_FIELDS,
   LOOKUP_CONTROL_CHAR_RE,
   isJsonObject,
   normalizedDomain,

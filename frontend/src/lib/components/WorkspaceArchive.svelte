@@ -68,6 +68,11 @@
   function downloadFile(output:{content:string;mimeType:string;filename:string}){
     downloadLocalFile(new Blob([output.content],{type:output.mimeType}), output.filename);
   }
+  function closeEncryptionForm(){
+    showEncryptionForm=false;
+    exportPassphrase='';
+    confirmPassphrase='';
+  }
 
   async function downloadUnencrypted(){
     busy=true;message='';
@@ -88,7 +93,7 @@
       const output=await createEncryptedWorkspaceArchiveDownload(exportPassphrase);
       downloadFile(output);
       preparedBackup=output.archive;
-      showEncryptionForm=false;
+      closeEncryptionForm();
       preparedAt=new Date().toISOString();
       message=`Prepared an encrypted workspace backup with ${output.archive.manifest.sectionCount} verified data sections. Check the downloaded file and keep its passphrase separately.`;
     }catch(cause){message=cause instanceof Error?cause.message:'Could not encrypt the workspace archive.';}
@@ -197,7 +202,7 @@
       <p>{importOnly ? 'Review a supported workspace backup before adding its selected records to this workspace.' : 'Download supported work from this workspace, or review a previous backup before adding it here.'}</p>
     </div>
     <div class="top-actions toolbar">
-      {#if !importOnly}<button class="primary" type="button" onclick={()=>showEncryptionForm=!showEncryptionForm} aria-expanded={showEncryptionForm} aria-controls={showEncryptionForm?'workspace-encryption-form':undefined} disabled={busy}>Download encrypted backup</button>{/if}
+      {#if !importOnly}<button class="primary" type="button" onclick={()=>{if(showEncryptionForm)closeEncryptionForm();else showEncryptionForm=true;}} aria-expanded={showEncryptionForm} aria-controls={showEncryptionForm?'workspace-encryption-form':undefined} disabled={busy}>Download encrypted backup</button>{/if}
       <label class="btn file-btn" class:disabled={busy}>Review backup file<input type="file" accept="application/json,.json" onchange={chooseFile} disabled={busy}></label>
     </div>
   </header>
@@ -222,7 +227,7 @@
       </label>
       <div class="encryption-actions">
         <button class="primary" type="submit" disabled={busy||!exportPassphrase||!confirmPassphrase}>Encrypt and download</button>
-        <button class="btn" type="button" onclick={()=>{showEncryptionForm=false;exportPassphrase='';confirmPassphrase='';}} disabled={busy}>Cancel</button>
+        <button class="btn" type="button" onclick={closeEncryptionForm} disabled={busy}>Cancel</button>
       </div>
     </form>
   {/if}

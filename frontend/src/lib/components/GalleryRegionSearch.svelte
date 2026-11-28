@@ -2,7 +2,7 @@
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import type { CaseRecord } from '#lib/cases.ts';
   import { gallerySelectionSignature, resolveGalleryFile, type GalleryFile, type GalleryFileReference } from '#lib/analysis/retained-evidence-gallery.ts';
-  import { readRetainedCaseFile } from '#lib/case-attachments.ts';
+  import { readSelectedCaseFileBodies } from '#lib/case-attachments.ts';
   import { captureConsoleReferenceScope, subscribeConsoleReferenceView } from '#lib/console-workflow-state.ts';
   import { readSearchPngSize, type LocalRegionSearchResult } from '#lib/image-region-search.ts';
   import { runInvestigationPackageWorker } from '#lib/investigation-package-worker.ts';
@@ -90,11 +90,20 @@
       return controller === current && signature === expected && scope.workspaceId === now.workspaceId && scope.generation === now.generation;
     };
     try {
-      const candidates: (Blob | null)[] = [];
-      for (const choice of selected) {
-        if (!owns()) return;
-        try { candidates.push(choice ? await readRetainedCaseFile(choice.attachment) : null); }
-        catch { candidates.push(null); }
+      const attachments = selected.flatMap(choice => choice ? [choice.attachment] : []);
+      if (attachments.length !== refs.length) return;
+      let candidates: (Blob | null)[];
+      try {
+        candidates = (await readSelectedCaseFileBodies(attachments)).map(item => item?.file ?? null);
+      } catch {
+        // Isolate an integrity failure without reopening other files on the
+        // normal path. Missing bodies already have per-file results.
+        candidates = [];
+        for (const attachment of attachments) {
+          if (!owns()) return;
+          try { candidates.push((await readSelectedCaseFileBodies([attachment]))[0]?.file ?? null); }
+          catch { candidates.push(null); }
+        }
       }
       if (!owns()) return;
       const next = await runInvestigationPackageWorker('regionSearch', { reference, candidates, region: box }, { signal: current.signal });

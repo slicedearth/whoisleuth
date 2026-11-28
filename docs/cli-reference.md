@@ -168,7 +168,9 @@ an invalid import is not treated as an empty document.
 
 `inspect-archive` reads current workspace archive v10 and exact versions 5–9. It
 reports section metadata and digest-only search results unless `--reveal` is
-explicitly selected. It never searches notes, contacts or arbitrary raw fields.
+explicitly selected. Search compares standalone target identities, not URLs,
+and skips known notes, contact and raw-data fields. Revealed values use the
+same canonical identity as the match.
 
 `export` reads supported saved Lookup versions 1–3 and writes current Lookup
 evidence schema 31. Supported schemas 27–30 and exact v1 schema 26 remain

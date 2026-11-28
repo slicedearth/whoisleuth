@@ -29,7 +29,7 @@ test('backup coverage distinguishes recorded provenance, distinct original bytes
   const coverage = workspaceBackupCoverage(source);
   assert.deepEqual(coverage.originals, { state: 'known', references: 2, files: 1, byteLength: BODY.byteLength });
   assert.deepEqual(coverage.sections.find(item => item.id === 'cases'), { id: 'cases', label: 'Cases', status: 'ready', recordCount: 2, reason: '' });
-  assert.deepEqual(coverage.localOnly, ['Saved review position', 'Unfinished Case forms', 'Certificate Transparency history']);
+  assert.deepEqual(coverage.localOnly, ['Evidence-first Cases', 'Saved review position', 'Unfinished Case forms', 'Certificate Transparency history']);
   assert.doesNotMatch(JSON.stringify(coverage), /first\.example|original\.txt|Analyst-retained source|digestSha256|downloaded|verified|restored/u);
   assert.deepEqual(source, before);
   assert.ok(Object.isFrozen(coverage) && Object.isFrozen(coverage.originals) && Object.isFrozen(coverage.sections));

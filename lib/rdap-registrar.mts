@@ -5,6 +5,7 @@ import { rdapAttempt } from './rdap-attempts.mts';
 import { MAX_RDAP_ENDPOINT_LENGTH } from './rdap-bootstrap.mts';
 import {
   fetchRdapDetailedWithTimeout,
+  RdapBodyAdmissionError,
   type RdapFetch,
   type RdapFetchResult,
 } from './rdap-transport.mts';
@@ -123,41 +124,41 @@ export async function fetchRegistrarRdapRecordWithParser(
   domain: string,
   registryRecord: RegistryRdapLinkSource | null | undefined,
   parseRdap: DomainParser,
-  options: { fetchUpstream?: RdapFetch } = {},
+  options: { fetchUpstream?: RdapFetch; signal?: AbortSignal } = {},
 ) {
+  const { signal } = options;
+  signal?.throwIfAborted();
   const canonical = canonicalRdapDomain(domain);
   if (!canonical) throw new Error('A valid domain is required for registrar RDAP.');
   const fetchUpstream = registrarRdapTransport(options.fetchUpstream);
 
-  return cached(`rdap-registrar:domain:${canonical}`, async () => {
-    const registryParsed = recordOrNull(registryRecord?.parsed);
-    const registryEndpoint =
-      typeof registryRecord?.rdapServer === 'string' ? registryRecord.rdapServer : null;
-    const endpoint = selectRegistrarRdapLink(
-      canonical,
-      registryParsed?.links,
-      registryEndpoint,
-    );
-    if (!endpoint) {
-      return {
-        status: 'unsupported',
-        detail: 'The registry did not publish a registrar RDAP link for this domain.',
-        endpoint: null,
-        transportSecurity: null,
-        upstreamStatus: null,
-        fetchedAt: null,
-        attempt: null,
-      };
-    }
+  const registryParsed = recordOrNull(registryRecord?.parsed);
+  const registryEndpoint = typeof registryRecord?.rdapServer === 'string' ? registryRecord.rdapServer : null;
+  const endpoint = selectRegistrarRdapLink(canonical, registryParsed?.links, registryEndpoint);
+  if (!endpoint) {
+    return {
+      status: 'unsupported',
+      detail: 'The registry did not publish a registrar RDAP link for this domain.',
+      endpoint: null,
+      transportSecurity: null,
+      upstreamStatus: null,
+      fetchedAt: null,
+      attempt: null,
+    };
+  }
 
+  const registryIdentity = registryEndpoint ? domainEndpointIdentity(registryEndpoint, canonical) : null;
+  return cached(`rdap-registrar:domain:${registryIdentity ?? ''}:${endpoint}`, async () => {
     let upstream: RdapFetchResult;
     try {
       upstream = await fetchUpstream(
         endpoint,
-        { headers: { Accept: 'application/rdap+json' } },
+        { headers: { Accept: 'application/rdap+json' }, ...(signal ? { signal } : {}) },
         REGISTRAR_RDAP_TIMEOUT_MS,
       );
     } catch (cause) {
+      signal?.throwIfAborted();
+      if (cause instanceof RdapBodyAdmissionError) throw registrarRdapError(endpoint, 'invalid_response', { status: cause.status, detail: cause.message });
       const error =
         cause && typeof cause === 'object' && !Array.isArray(cause)
           ? (cause as LooseRdapRecord)
@@ -170,8 +171,13 @@ export async function fetchRegistrarRdapRecordWithParser(
           : /exceeded \d+ bytes/i.test(detail)
             ? 'invalid_response'
             : 'network_error';
-      throw registrarRdapError(endpoint, outcome, { detail });
+      throw registrarRdapError(endpoint, outcome, { detail: outcome === 'timeout'
+        ? 'The registrar RDAP request timed out.'
+        : outcome === 'invalid_response'
+          ? 'The registrar RDAP response exceeded its size limit.'
+          : 'The registrar RDAP request failed.' });
     }
+    signal?.throwIfAborted();
 
     const selectedEndpoint = upstream.finalUrl || endpoint;
     if (
@@ -181,7 +187,7 @@ export async function fetchRegistrarRdapRecordWithParser(
         registryEndpoint,
       ) !== selectedEndpoint
     ) {
-      throw registrarRdapError(selectedEndpoint, 'invalid_response', {
+      throw registrarRdapError(endpoint, 'invalid_response', {
         status: upstream.status,
         detail:
           'The registrar endpoint redirected outside the eligible HTTPS domain-object URL boundary.',
@@ -256,7 +262,7 @@ export async function fetchRegistrarRdapRecordWithParser(
       parsed,
       attempt,
     };
-  });
+  }, signal);
 }
 
 export { registrarRdapTransport };

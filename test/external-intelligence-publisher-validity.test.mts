@@ -4,6 +4,7 @@ import { describe, test } from 'node:test';
 
 import { buildCaseExport, createCase, mergeCases, normalizeCaseStore } from '../frontend/src/lib/analysis/case-model.ts';
 import { buildCaseReport, buildCaseReportVerificationProjection } from '../frontend/src/lib/analysis/case-report.ts';
+import { matchCaseWithdrawals, reviewCaseWithdrawal } from '../frontend/src/lib/analysis/case-withdrawal-review.ts';
 import {
   mergeExternalIntelligenceIntoCase,
   parseExternalIntelligenceDocument,
@@ -101,6 +102,24 @@ describe('STIX publisher withdrawal and validity', () => {
     assert.equal(unsupported.items.length, 0);
     assert.deepEqual(unsupported.withdrawnExternalIds, []);
     assert.match(unsupported.exclusions[0]?.reason ?? '', /Unsupported/u);
+  });
+
+  test('an exact withdrawal surfaces its retained citations without rewriting the Case', () => {
+    const target = createCase({ domain: 'candidate.example', evidencePin: {
+      label: 'Original reviewed evidence', source: 'Selected fixture', value: 'Retained observation', observedAt: BEFORE,
+    } }, BEFORE);
+    const imported = mergeExternalIntelligenceIntoCase([target], target.id, preview([indicator('09'), indicator('10')]), BEFORE).record;
+    const id = indicator('09').id;
+    const pin = imported.evidencePins[0]!;
+    const saved = { ...imported, assertions: imported.assertions.map(claim => claim.provenance?.externalId === id
+      ? { ...claim, evidencePinIds: [pin.id] } : claim) };
+    const prior = structuredClone(saved);
+    const revoked = preview([indicator('09', { modified: NOW, revoked: true })]);
+    assert.deepEqual(matchCaseWithdrawals([saved], 'misp', revoked.withdrawnExternalIds), []);
+    const matches = matchCaseWithdrawals([saved], 'stix', revoked.withdrawnExternalIds);
+    assert.deepEqual(matches.map(item => item.assertions.map(claim => claim.provenance?.externalId)), [[id]]);
+    assert.deepEqual(reviewCaseWithdrawal(matches[0]!).pins, [pin]);
+    assert.deepEqual(saved, prior);
   });
 
   test('unrelated withdrawn context objects cannot crowd a claim withdrawal out of Case matching', () => {

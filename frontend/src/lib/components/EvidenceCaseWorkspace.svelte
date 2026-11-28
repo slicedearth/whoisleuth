@@ -44,11 +44,12 @@
   }
   async function commit(before: EvidenceCase | null, after: EvidenceCase | null, file?: Blob) {
     controller.signal.throwIfAborted();
-    const next = await changeEvidenceCase(before, after, file);
+    const next = await changeEvidenceCase(before, after, file, controller.signal);
     if (mounted) { revision++; records = next; loaded = true; }
   }
   async function create() {
     if (!png) return;
+    if (restore && !window.confirm('Discard the pending metadata restore and create a new Case?')) return;
     const file = png, record = await prepareEvidenceCase(title, file);
     await commit(null, record, file);
     status = 'Evidence Case and screenshot saved in this workspace.'; await open(record.id);
@@ -79,6 +80,11 @@
   function exportMetadata(record: EvidenceCase) {
     downloadLocalFile(new Blob([serializeEvidenceCases(evidenceCaseStore([record]))], { type: 'application/json' }), 'evidence-case.json');
     status = 'Prepared the plaintext Case metadata report. The original screenshot and email bytes are excluded.';
+  }
+  function restoreMetadata() {
+    const record = restore;
+    if (!record || ((title || png) && !window.confirm('Discard the unfinished Case form and restore this Case instead?'))) return;
+    void run(async () => { await commit(null, record); status = 'Case metadata restored; screenshot bytes were not imported.'; await open(record.id); });
   }
 </script>
 
@@ -138,7 +144,7 @@
         <p>Workspace backups and domain Case exports exclude these records. Restore one separately exported metadata report, then reattach its matching original PNG. Conflicting IDs are never overwritten.</p>
         <label>Evidence Case metadata file<input type="file" accept=".json,application/json" onchange={e => { const file = fileOf(e); void run(() => previewRestore(file)); }}></label>
         {#if restore}<p>{restore.title} · {restore.id} · {restore.messages.length} reviewed emails</p>
-          <button class="btn" onclick={() => { const record = restore!; void run(async () => { await commit(null, record); status = 'Case metadata restored; screenshot bytes were not imported.'; await open(record.id); }); }}>Restore Case metadata</button>
+          <button class="btn" onclick={restoreMetadata}>Restore Case metadata</button>
         {/if}
       </details>
     {/if}
