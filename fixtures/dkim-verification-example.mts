@@ -2,7 +2,7 @@ import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 
 /** Synthetic message, with independently specified canonical bytes for the signing operation. */
 export function selectedDkimExample(mode: 'relaxed' | 'simple' = 'relaxed', options: { empty?: boolean; lengthTag?: boolean } = {}) {
-  const pair = generateKeyPairSync('rsa', { modulusLength: 1024 });
+  const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const key = JSON.stringify({ signingDomain: 'sender.example', selector: 'release',
     publicKeySpkiBase64: pair.publicKey.export({ format: 'der', type: 'spki' }).toString('base64') });
   const from = 'From:  local@sender.example';
