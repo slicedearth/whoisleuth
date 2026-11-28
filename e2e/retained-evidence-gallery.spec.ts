@@ -9,6 +9,63 @@ import { readCaseAttachment } from '../packages/cases/case-attachment-model.mts'
 import { currentBrowserLocalDocument, expectFocusedResultsVisible, expectNoHorizontalOverflow, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
 import { productionChunkPath } from './production-build';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
+import { regionSearchPng } from '../fixtures/region-search-example.mts';
+
+test('screenshot search opens only deliberated retained PNGs and shows both matched regions', async ({ page }) => {
+  await openCasesView(page);
+  await createCase(page, 'earlier.example');
+  const files = await openRetainedFiles(page);
+  await files.getByLabel('Choose original files', { exact: true }).setInputFiles([
+    { name: 'related.png', mimeType: 'image/png', buffer: Buffer.from(regionSearchPng(240, 210, [{ x: 103, y: 57, edge: 100 }])) },
+    { name: 'not-selected.png', mimeType: 'image/png', buffer: Buffer.from(regionSearchPng(240, 210)) },
+  ]);
+  await expect(files.getByRole('heading', { name: '2 selected · not saved', exact: true })).toBeVisible();
+  await files.getByRole('button', { name: 'Retain selected files', exact: true }).click();
+  await expect(files.getByRole('button', { name: 'Download original related.png', exact: true })).toBeVisible();
+  const stored = await readBrowserLocalCollection(page, 'cases');
+  const bytes = await storedFiles(page);
+  const requests: string[] = [];
+  page.on('request', request => { if (/\/api\/(?:lookup|bulk|discover|ct-search)/u.test(request.url())) requests.push(request.url()); });
+  await page.goto('/monitor?view=relationships');
+  const gallery = page.getByRole('region', { name: 'Retained evidence gallery', exact: true });
+  await gallery.getByRole('combobox', { name: 'Evidence component' }).selectOption('png');
+  await gallery.getByText('Find a screenshot region in Cases', { exact: true }).press('Enter');
+  const search = gallery.getByRole('region', { name: 'Screenshot region search' });
+  await page.evaluate(() => {
+    const original = IDBObjectStore.prototype.get;
+    Reflect.set(window, 'galleryOriginalReads', 0);
+    IDBObjectStore.prototype.get = function (key) {
+      if (this.name === 'files') Reflect.set(window, 'galleryOriginalReads', Number(Reflect.get(window, 'galleryOriginalReads')) + 1);
+      return original.call(this, key);
+    };
+  });
+  await search.getByLabel('Screenshot to search from').setInputFiles({
+    name: 'received.png', mimeType: 'image/png', buffer: Buffer.from(regionSearchPng(160, 150, [{ x: 9, y: 13, edge: 80 }])),
+  });
+  for (const [field, value] of [['Left (px)', '9'], ['Top (px)', '13'], ['Width (px)', '80'], ['Height (px)', '80']] as const) {
+    await search.getByRole('spinbutton', { name: field, exact: true }).fill(value);
+  }
+  const candidate = search.getByRole('checkbox', { name: /^related\.png/u });
+  await candidate.check();
+  expect(await page.evaluate(() => Reflect.get(window, 'galleryOriginalReads'))).toBe(0);
+  await search.getByRole('button', { name: 'Search selected images', exact: true }).click();
+  await expect(search.getByRole('heading', { name: 'Screenshot search results' })).toBeFocused();
+  await expect(search.getByText('Visual lead', { exact: true })).toBeVisible();
+  await expect(search.getByText(/Retained file · 100 × 100 px/u)).toBeVisible();
+  const crop = search.getByRole('img', { name: 'Similar area of the retained image' }).locator('canvas');
+  expect(await crop.evaluate((canvas: HTMLCanvasElement) => canvas.getContext('2d')?.getImageData(0, 0, 1, 1).data[3])).toBe(255);
+  for (const [width, theme] of [[360, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+  }
+  expect(await page.evaluate(() => Reflect.get(window, 'galleryOriginalReads'))).toBe(1);
+  expect(await readBrowserLocalCollection(page, 'cases')).toEqual(stored);
+  expect(await storedFiles(page)).toEqual(bytes);
+  expect(requests).toEqual([]);
+  await candidate.uncheck();
+  await expect(search.getByRole('heading', { name: 'Screenshot search results' })).toHaveCount(0);
+});
 
 async function retainPair(page: Page) {
   const missing = { ...caseRecord({ domain: 'missing-original.example' }, '2026-09-01T00:00:00.000Z'), attachments: [readCaseAttachment({

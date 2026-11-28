@@ -658,6 +658,15 @@ files. If an original cannot be opened, use **Reference Case files** or
 file name. Changing either file or its source clears the comparison. Comparisons
 do not save anything or classify threats.
 
+In the gallery’s **PNG images** view, **Find a screenshot region in Cases**
+starts with a selected local PNG. Drag a rectangle or enter its pixel
+coordinates, then select up to eight retained PNGs. Only those originals are
+verified and searched. A visual lead shows both cropped regions and the
+retained file’s source. Flat or repeatedly matching regions may not yield a
+lead, and different scales, layouts or colours can be missed. Files must be
+still PNGs no larger than 8 MiB or eight megapixels each, with a 32-MiB
+combined input limit. Nothing is indexed, saved or sent.
+
 In **Timeline**, **Choose Case checkpoints** lets you pick two or three snapshots
 from one Case and compare any two of them, including snapshots that are not next
 to each other. Only the two selected points are compared, and the selection clears

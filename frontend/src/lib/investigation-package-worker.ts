@@ -1,5 +1,7 @@
 import { runBrowserWorkerOperation } from './browser-worker-operation.ts';
 import type { InvestigationPackageInputs, InvestigationPackageKind, InvestigationPackageRequest, InvestigationPackageResponse, InvestigationPackageResults } from './investigation-package-worker-model.ts';
+import { isRegionPreview } from './image-region-search.ts';
+import { REGION_SEARCH_MAX_FILES } from '../../../packages/comparison/image-region-search.mts';
 
 export function runInvestigationPackageWorker<Kind extends InvestigationPackageKind>(
   kind: Kind, input: InvestigationPackageInputs[Kind],
@@ -23,6 +25,12 @@ export function runInvestigationPackageWorker<Kind extends InvestigationPackageK
         if (reply.result?.method !== 'normalised-word-runs-v1' || !Array.isArray(reply.result.passages) || reply.result.passages.length > 256) throw new Error('Text comparison returned an unexpected result.');
       } else if (reply.kind === 'imageCompare') {
         if (reply.result?.method !== 'rgba-white-pixel-grid-v1' || !Array.isArray(reply.result.tiles) || reply.result.tiles.length > 1024) throw new Error('Image comparison returned an unexpected result.');
+      } else if (reply.kind === 'regionSearch') {
+        if (reply.result?.state !== 'insufficient_detail' && (reply.result?.state !== 'searched' || !isRegionPreview(reply.result.reference)
+          || !Array.isArray(reply.result.candidates) || reply.result.candidates.length > REGION_SEARCH_MAX_FILES
+          || reply.result.candidates.some(item => item?.state === 'lead' ? !isRegionPreview(item.preview)
+            : !['no_lead', 'ambiguous', 'undersampled', 'unavailable'].includes(item?.state))))
+          throw new Error('Region search returned an unexpected result.');
       } else if (reply.kind === 'capture') {
         if (!reply.result?.document || !Array.isArray(reply.result.captures) || !Array.isArray(reply.result.artifacts) || !Array.isArray(reply.result.matches)
           || !Array.isArray(reply.result.unusedIds) || !(reply.result.contents instanceof Map)) throw new Error('Capture processing returned an unexpected result.');

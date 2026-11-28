@@ -977,6 +977,9 @@ An explicit comparison opens only the selected pair, preserving each Case and
 file-source declaration. Prepared bytes and results stay in page memory, are
 excluded from printing and exports, and clear when the selection, source state,
 workspace or page changes. No content index, upload or collection is added.
+Screenshot region search reads one selected local PNG and up to eight selected
+retained originals after an explicit search. Regions and matches stay in memory
+and are not saved, sent, printed or exported.
 
 Imports and exports are deliberate local actions. Importers validate bounded
 envelopes before preview or merge; omission never deletes destination data.
