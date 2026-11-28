@@ -2,7 +2,6 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { onMount, setContext } from 'svelte';
-  import BrandMark from '#lib/components/BrandMark.svelte';
   import BrandWordmark from '#lib/components/BrandWordmark.svelte';
   import SiteFooter from '#lib/components/SiteFooter.svelte';
   import ThemeSelector from '#lib/components/ThemeSelector.svelte';
@@ -72,7 +71,7 @@
   <a class="skip-link" href="#main-content">Skip to main content</a>
   <div class="site-header">
   <header class="public-header">
-    <a class="public-brand" href="/"><span class="mark"><BrandMark /></span><span class="brand-copy"><strong><BrandWordmark /><span class="sr-only"> overview</span></strong><small>Domain intelligence</small></span></a>
+    <a class="public-brand" href="/"><span class="brand-copy"><strong><BrandWordmark /><span class="sr-only"> overview</span></strong><small>Domain intelligence console</small></span></a>
     <nav class="public-navigation-desktop" aria-label="Public navigation">
       {#each publicHeaderNavigation as item}
         {@const current = publicItemCurrent(item.href)}
@@ -118,10 +117,12 @@
   :global(:root[data-theme='light']) .site-header{border-bottom:1px solid var(--border);background:var(--panel);color:var(--text)}
   :global(:root[data-theme='light']) .public-header{border-bottom:0}
   .public-brand{display:flex;min-height:44px;align-items:center;gap:10px;font-family:var(--mono)}
-  .public-brand .mark{width:38px;height:38px}
+  /* The combined wordmark carries the magnifier, so the header shows no separate mark. On wider
+     screens the tagline sits beside it after a thin rule, keeping the header to one line. */
+  .public-brand .brand-copy{display:flex;align-items:center;gap:12px}
   .public-brand strong,.public-brand small{display:block}
-  .public-brand strong{font-size:1rem;letter-spacing:-.02em}
-  .public-brand small{margin-top:2px;color:var(--muted);font-size:var(--text-2xs)}
+  .public-brand strong{font-size:1.4rem}
+  .public-brand small{max-width:24ch;padding-left:12px;border-left:1px solid var(--border);color:var(--muted);font-size:var(--text-2xs);line-height:1.3}
   .public-navigation-desktop{--public-nav-control-h:38px;display:flex;align-items:center;gap:5px;margin:0}
   .public-navigation-desktop a,.public-navigation-desktop button,.public-navigation-mobile>a,.site-menu>summary{display:inline-flex;position:static;width:auto;height:var(--public-nav-control-h,44px);min-height:var(--public-nav-control-h,44px);align-items:center;justify-content:center;margin:0;padding:0 11px;border:1px solid transparent;border-radius:var(--radius-sm);color:var(--muted);background:transparent;font:650 var(--text-xs) var(--font-sans);white-space:nowrap}
   .public-navigation-desktop :global(.theme-selector){height:var(--public-nav-control-h);margin:0 5px;font-size:var(--text-xs)}
@@ -147,13 +148,14 @@
   .session-error{flex:1 0 100%;max-width:100%;margin:0;padding:8px 10px;border:1px dotted var(--danger);border-radius:var(--radius-sm);color:var(--danger);font:700 var(--text-2xs) var(--mono);line-height:1.45;overflow-wrap:anywhere}
   .public-content{width:100%;margin:0;padding:clamp(44px,7vw,82px) 0 0}
   .public-content.reference-page{padding-top:30px}
-  @container public-header (max-width:940px){
+  @container public-header (max-width:58.75rem){
+    .public-brand small{display:none}
     .console-label-full{display:none}
     .console-label-short{display:inline}
     .public-navigation-desktop{gap:2px}
     .public-navigation-desktop a,.public-navigation-desktop button{padding-inline:8px}
   }
-  @container public-header (max-width:780px){
+  @container public-header (max-width:48.75rem){
     .public-navigation-desktop{display:none}
     .public-navigation-mobile{display:flex;position:relative;flex:1 1 auto;align-items:center;justify-content:flex-end;gap:5px;--public-nav-control-h:44px}
   }
@@ -162,10 +164,8 @@
     .public-header{align-items:center;flex-direction:row;gap:6px;padding-block:12px}
     .public-brand{flex:0 0 auto}
     .public-brand{gap:6px}
-    .public-brand .mark{width:28px;height:28px}
     .public-brand .brand-copy{display:block}
-    .public-brand strong{font-size:.78rem}
-    .public-brand small{display:none}
+    .public-brand strong{font-size:1rem}
     .public-navigation-desktop{display:none}
     .public-navigation-mobile{display:flex;position:relative;flex:1 1 auto;align-items:center;justify-content:flex-end;gap:5px;--public-nav-control-h:44px}
     .public-navigation-mobile>a,.site-menu>summary{min-width:44px;padding-inline:7px;font-size:var(--text-2xs)}
@@ -175,9 +175,8 @@
   @media(max-width:440px){
     .public-header{gap:4px}
     .public-brand{gap:4px}
-    .public-brand .mark{width:20px;height:20px}
     .public-brand .brand-copy{display:block}
-    .public-brand strong{font-size:.75rem}
+    .public-brand strong{font-size:.95rem}
     .public-navigation-mobile{gap:3px}
     .public-navigation-mobile>a,.site-menu>summary{padding-inline:5px;font-size:var(--text-2xs);line-height:1}
     .public-navigation-mobile :global(.theme-selector){font-size:var(--text-2xs);line-height:1}

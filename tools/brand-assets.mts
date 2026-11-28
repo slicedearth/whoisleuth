@@ -36,8 +36,8 @@ async function main() {
     await page.setContent(`<style>html,body{margin:0}svg{display:block;width:100%;height:100%}</style>${brandTileSvg(0, 0.68)}`);
     const touchIcon = await page.screenshot({ type: 'png' });
     await page.setViewportSize({ width: 1280, height: 640 });
-    const renderedSocial = social.replace('<image href="logo.svg" x="70" y="58" width="398" height="60" />',
-      logo.replace('<svg ', '<svg x="70" y="58" width="398" height="60" '));
+    const renderedSocial = social.replace('<image href="logo.svg" x="70" y="58" width="310" height="60" />',
+      logo.replace('<svg ', '<svg x="70" y="58" width="310" height="60" '));
     if (renderedSocial === social) throw new Error('Social preview must reference the shared logo asset.');
     await page.setContent(`<style>html,body{margin:0}svg{display:block}</style>${renderedSocial}`);
     const socialPng = await page.screenshot({ type: 'png' });

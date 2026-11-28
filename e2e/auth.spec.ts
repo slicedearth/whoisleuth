@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures';
 import { TEST_SITE_PASSWORD } from './constants.ts';
 import { protectedDestinations } from '../frontend/src/lib/workspaces';
-import { expectVersionedSourceLink, openConsoleSettings } from './helpers';
+import { boundingBox, expectVersionedSourceLink, openConsoleSettings } from './helpers';
 
 // This spec starts with no session, overriding the project's default
 // authenticated storageState - it's the one place the login *form* itself
@@ -78,7 +78,8 @@ test('signs in through the login form and back out again', async ({ page }) => {
   await expect(publicFooter.locator('.new-tab')).toHaveCount(0);
   await expect(page.getByText('See the workflow', { exact: true })).toHaveCount(0);
   await expect.poll(() => publicSessionRequests).toBe(1);
-  await expect(page.getByRole('link', { name: 'Open console' })).toHaveAttribute('href', '/login');
+  const publicConsole = page.getByRole('banner').getByRole('link', { name: 'Open console' });
+  await expect(publicConsole).toHaveAttribute('href', '/login');
   await expect(page.getByRole('link', { name: 'Sign in to investigate' })).toHaveAttribute('href', '/login');
   await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
   const publicFooterBuild = await page.locator('footer.site-footer .footer-meta > p').evaluate((element) => {
@@ -206,6 +207,11 @@ test('signs in through the login form and back out again', async ({ page }) => {
   await page.goto('/');
   await expect(publicSignOutButton).toBeVisible();
   await expect(publicSignOutButton).toHaveCSS('white-space', 'nowrap');
+  await page.setViewportSize({ width: 860, height: 844 });
+  const [brandBox, linkBox] = await Promise.all([boundingBox(publicBrand), boundingBox(publicConsole)]);
+  expect(brandBox.x + brandBox.width).toBeLessThanOrEqual(linkBox.x);
+  expect(Math.min(brandBox.y + brandBox.height, linkBox.y + linkBox.height))
+    .toBeGreaterThan(Math.max(brandBox.y, linkBox.y));
   for (const viewportWidth of [390, 320]) {
     await page.setViewportSize({ width: viewportWidth, height: 844 });
     await expect(desktopPublicNavigation).toBeHidden();

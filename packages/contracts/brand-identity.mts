@@ -1,42 +1,53 @@
 /** Dependency-neutral vector geometry for the interface and downloadable assets. */
-// The mark is an octagonal lens split on its diagonal into two separately coloured halves, echoing
-// separately attributed evidence, with a detached handle. All parts are fills so no stroke maths
-// depends on the renderer.
-export const BRAND_MARK_VIEWBOX = '0 0 64 64';
-export const BRAND_MARK_PRIMARY = 'M39.54 42.79L34.53 47.8L15.77 47.8L2.5 34.53L2.5 15.77L7.51 10.76L13.38 16.63L10.8 19.21L10.8 31.09L19.21 39.5L31.09 39.5L33.67 36.92ZM41.06 47.78L47.78 41.06L61.51 54.79L54.79 61.51Z';
-export const BRAND_MARK_SECONDARY = 'M10.76 7.51L15.77 2.5L34.53 2.5L47.8 15.77L47.8 34.53L42.79 39.54L36.92 33.67L39.5 31.09L39.5 19.21L31.09 10.8L19.21 10.8L16.63 13.38Z';
-const MARK_LENS_TOP = 2.50;
-const MARK_LENS_BOTTOM = 47.80;
-const MARK_HANDLE_EXTENT = 61.51;
+// The mark is an octagonal lens with a detached, round-ended handle. One cut, parallel to the handle
+// at 55 degrees and offset toward the top-right corner, separates a thin glint (primary colour) from
+// the rest of the lens, which shares the handle's secondary colour. All parts are fills so no stroke
+// maths depends on the renderer.
+/** Full-detail paths in the wordmark's outline coordinates. A square crop presents the same drawing on its own. */
+export const BRAND_MARK_PRIMARY = 'M193.3375 -69.8L215.3075 -69.8L235.7475 -49.36L235.7475 -20.44L231.1275 -15.83L222.9575 -27.5L222.9575 -44.06L210.0075 -57.01L202.2975 -57.01Z';
+export const BRAND_MARK_SECONDARY = 'M226.7075 -11.4L215.3075 0L186.3875 0L165.9475 -20.44L165.9475 -49.36L186.0475 -69.46L194.7675 -57.01L191.6875 -57.01L178.7375 -44.06L178.7375 -25.74L191.6875 -12.79L210.0075 -12.79L219.2575 -22.04ZM231.8175 -3.44L241.7275 10.73L242.1075 11.34L242.4375 12L242.6975 12.68L242.8875 13.38L242.9975 14.1L243.0475 14.83L243.0175 15.56L242.9175 16.28L242.7475 16.99L242.5075 17.68L242.1975 18.34L241.8275 18.97L241.3975 19.56L240.9075 20.1L239.9875 21.01L239.4075 21.52L238.7675 21.96L238.0775 22.32L237.3475 22.58L236.5875 22.76L235.8175 22.83L235.0375 22.81L234.2675 22.7L233.5175 22.49L232.8075 22.19L232.1375 21.8L231.5175 21.33L230.9575 20.79L230.4775 20.18L221.3075 7.07Z';
+export const BRAND_MARK_BOUNDS = Object.freeze([165.9475, -69.8, 243.0475, 22.83] as const);
+const [markLeft, markTop, markRight, markBottom] = BRAND_MARK_BOUNDS;
+const markCentreX = (markLeft + markRight) / 2, markCentreY = (markTop + markBottom) / 2;
+const markFrame = 106.25; // square including the standalone mark's clear space
+export const BRAND_MARK_VIEWBOX = [markCentreX - markFrame / 2, markCentreY - markFrame / 2, markFrame, markFrame].join(' ');
 
-// Browser-tab and search-result icon: the same mark redrawn on a 16-unit grid so its straight
-// edges land on whole pixels at 16, 32 and 48px, on a dark tile that stays legible on any surface.
+// Browser-tab and search-result icon: the same construction redrawn on a 16-unit grid. The octagon's
+// straight edges land on whole pixels at 16, 32 and 48px; the cut and handle keep the mark's 55-degree
+// angle and proportions. It sits on a dark tile that stays legible on any surface.
 export const BRAND_FAVICON_VIEWBOX = '0 0 16 16';
-export const BRAND_FAVICON_PRIMARY = 'M8 12L5 12L2 9L2 5L5 2L5 5L4 6L4 8L6 10L8 10ZM12.5 11L14.75 13.25L13.25 14.75L11 12.5Z';
-export const BRAND_FAVICON_SECONDARY = 'M6 2L9 2L12 5L12 9L9 12L9 9L10 8L10 6L8 4L6 4Z';
+export const BRAND_FAVICON_PRIMARY = 'M6 1L9 1L12 4L12 8L11.35 8.65L10 6.72L10 5L8 3L7.4 3Z';
+export const BRAND_FAVICON_SECONDARY = 'M10.63 9.37L9 11L5 11L2 8L2 4L4.87 1.13L6.18 3L6 3L4 5L4 7L6 9L8 9L9.4 7.6ZM11.48 10.39L12.61 12L12.67 12.1L12.73 12.2L12.77 12.31L12.8 12.42L12.81 12.53L12.82 12.65L12.82 12.76L12.8 12.88L12.77 12.99L12.74 13.1L12.69 13.2L12.63 13.3L12.56 13.39L12.48 13.48L12.34 13.62L12.25 13.7L12.15 13.77L12.04 13.83L11.92 13.87L11.8 13.9L11.68 13.91L11.56 13.91L11.44 13.89L11.32 13.86L11.21 13.81L11.1 13.75L11 13.67L10.92 13.59L10.84 13.49L9.83 12.05Z';
 export const BRAND_FAVICON_TILE = '#111317';
 
-// Letterforms are outlined from IBM Plex Mono SemiBold (SIL Open Font License 1.1) at 100 units
-// with -3 tracking; the split octagonal O is original and repeats the mark. Outlines keep the
-// wordmark independent of installed fonts. Baseline is y=0.
-const WORDMARK_WIDTH = 573;
-const WORDMARK_CAP = 69.8;
-const WORDMARK_ASCENT = 74;
-const WORDMARK_DESCENT = 1.2;
-export const BRAND_WORDMARK_VIEWBOX = `0 ${-WORDMARK_ASCENT} ${WORDMARK_WIDTH} ${WORDMARK_ASCENT + WORDMARK_DESCENT}`;
-export const BRAND_WORDMARK_PRIMARY = 'M6.5 0 1.8 -69.8H13.1L15.3 -29.6L16.2 -13H17.1L24.1 -53.7H36.3L43.3 -13H44.2L45.1 -29.6L47.3 -69.8H58.2L53.5 0H36.6L30.4 -39.5H29.6L23.4 0ZM97.2 -30H76.8V0H63.7V-69.8H76.8V-40.8H97.2V-69.8H110.3V0H97.2ZM163.7 -10.4L170 -16.8L170 -53L153.2 -69.8L134.8 -69.8L128.4 -63.5L138.4 -55.9L141.1 -58.6L146.9 -58.6L156.4 -49.1L156.4 -20.7L153.7 -18ZM124.3 -59.4L118 -53L118 -16.8L134.8 0L153.2 0L159.6 -6.3L149.6 -13.9L146.9 -11.2L141.1 -11.2L131.6 -20.7L131.6 -49.1L134.3 -51.8ZM178.8 0V-9.8H194.5V-60H178.8V-69.8H223.2V-60H207.5V-9.8H223.2V0ZM257.2 1.2Q248.2 1.2 241.8 -1.9Q235.5 -5 231.5 -10.1L239.4 -18.3Q243.3 -13.8 247.8 -11.7Q252.4 -9.5 257.6 -9.5Q263.6 -9.5 266.8 -12.2Q270 -14.9 270 -20Q270 -24.2 267.6 -26.4Q265.2 -28.5 259.5 -29.4L252.1 -30.6Q242.4 -32.3 238.3 -37.6Q234.2 -43 234.2 -50.3Q234.2 -60.3 240.7 -65.7Q247.2 -71 258.7 -71Q266.9 -71 272.9 -68.4Q278.8 -65.8 282.4 -61.3L274.7 -53.1Q271.9 -56.4 268 -58.4Q264.1 -60.3 258.8 -60.3Q247.4 -60.3 247.4 -50.9Q247.4 -46.9 249.8 -44.8Q252.2 -42.7 258 -41.7L265.3 -40.4Q274.4 -38.7 278.8 -33.7Q283.2 -28.7 283.2 -20.9Q283.2 -16 281.5 -11.9Q279.8 -7.9 276.5 -5Q273.2 -2 268.4 -0.4Q263.5 1.2 257.2 1.2Z';
-export const BRAND_WORDMARK_SECONDARY = 'M292.2 -10.1H308.6V-63.9H292.2V-74H321.4V-10.1H337.9V0H292.2ZM373.2 1.2Q367 1.2 362.2 -0.7Q357.4 -2.6 354.1 -6.1Q350.9 -9.6 349.2 -14.6Q347.5 -19.5 347.5 -25.7Q347.5 -32 349.2 -37Q351 -42 354.2 -45.5Q357.4 -49 361.9 -50.9Q366.5 -52.8 372.2 -52.8Q377.8 -52.8 382.3 -51Q386.8 -49.1 389.9 -45.7Q393.1 -42.3 394.8 -37.5Q396.5 -32.7 396.5 -26.9V-22.7H360.3V-21.4Q360.3 -15.8 363.8 -12.3Q367.3 -8.9 373.6 -8.9Q378.4 -8.9 381.9 -10.8Q385.3 -12.8 387.6 -16L394.9 -8.7Q392.1 -4.6 386.8 -1.7Q381.4 1.2 373.2 1.2ZM372.3 -43.4Q366.9 -43.4 363.6 -40Q360.3 -36.6 360.3 -31V-30.3H383.7V-31.2Q383.7 -36.8 380.6 -40.1Q377.6 -43.4 372.3 -43.4ZM438.7 -9.1H438.2Q436.5 -4.9 432.9 -1.9Q429.4 1.2 423.1 1.2Q415.5 1.2 410.8 -3.9Q406 -8.9 406 -18.3V-51.6H418.8V-20.1Q418.8 -8.9 428.5 -8.9Q430.4 -8.9 432.2 -9.4Q434.1 -9.9 435.6 -10.9Q437 -12 437.9 -13.5Q438.7 -15 438.7 -17.1V-51.6H451.5V0H438.7ZM489.5 0Q482.1 0 478.6 -3.9Q475.1 -7.8 475.1 -14V-41.5H460.1V-51.6H470.3Q473.4 -51.6 474.7 -52.9Q476 -54.1 476 -57.3V-69.8H487.9V-51.6H508.9V-41.5H487.9V-10.1H508.9V0ZM520.5 -74H533.3V-42.5H533.8Q535.5 -46.7 539 -49.8Q542.6 -52.8 548.9 -52.8Q556.5 -52.8 561.2 -47.8Q566 -42.7 566 -33.3V0H553.2V-31.5Q553.2 -42.7 543.5 -42.7Q541.5 -42.7 539.7 -42.2Q537.9 -41.7 536.5 -40.6Q535 -39.6 534.1 -38.1Q533.3 -36.6 533.3 -34.5V0H520.5Z';
+// The wordmark is "WHOISleuth" with the mark itself as the O, scaled uniformly so its lens spans the
+// cap height (69.8 units; baseline y=0) and its handle drops below the baseline. WHOIS is outlined from
+// Manrope SemiBold and "leuth" from Manrope Light (SIL Open Font License 1.1), with the l and h
+// shortened to cap height. Neighbouring letter outlines share a common horizontal gap, measured
+// against the lens rather than its descending handle. The overall width and the glyph shapes are
+// preserved. Primary: the letters and the glint; secondary: the lens body and the handle.
+const WORDMARK_TOP = -71.21;
+const WORDMARK_BOTTOM = markBottom;
+const WORDMARK_WIDTH = 546.77;
+export const BRAND_WORDMARK_CAP_HEIGHT = 69.8;
+export const BRAND_WORDMARK_VIEWBOX = `0 ${WORDMARK_TOP} ${WORDMARK_WIDTH} ${WORDMARK_BOTTOM - WORDMARK_TOP}`;
+/** The wordmark's extent in outline units: its width, its top (above the baseline) and the bottom of the handle. */
+export const BRAND_WORDMARK_METRICS = Object.freeze({ width: WORDMARK_WIDTH, top: WORDMARK_TOP, bottom: WORDMARK_BOTTOM });
+const wordmarkLetters = 'M30.34 0L20.26 0L0 -69.8L10.61 -69.8L25.3 -17.01L39.99 -69.75L50.65 -69.8L65.34 -17.01L80.03 -69.8L90.69 -69.8L70.38 0L60.3 0L45.32 -52.2L30.34 0ZM110.844 0L100.714 0L100.714 -69.8L110.844 -69.8L110.844 -39.7L145.744 -39.7L145.744 -69.8L155.924 -69.8L155.924 0L145.744 0L145.744 -30.15L110.844 -30.15L110.844 0ZM255.901 0L245.771 0L245.771 -69.8L255.901 -69.8L255.901 0ZM294.474 1.45L294.474 1.45Q286.964 1.45 280.924 -1.14Q274.894 -3.73 270.984 -8.55Q267.084 -13.38 265.924 -20.02L265.924 -20.02L276.494 -21.62Q278.084 -15.22 283.174 -11.66Q288.264 -8.1 295.054 -8.1L295.054 -8.1Q299.274 -8.1 302.814 -9.43Q306.344 -10.76 308.504 -13.26Q310.664 -15.75 310.664 -19.24L310.664 -19.24Q310.664 -21.13 310.004 -22.59Q309.354 -24.04 308.214 -25.13Q307.074 -26.22 305.454 -27.02Q303.824 -27.82 301.884 -28.4L301.884 -28.4L284.004 -33.69Q281.384 -34.46 278.674 -35.7Q275.954 -36.94 273.704 -38.95Q271.444 -40.96 270.044 -43.94Q268.634 -46.92 268.634 -51.19L268.634 -51.19Q268.634 -57.63 271.954 -62.12Q275.274 -66.6 280.944 -68.9Q286.624 -71.21 293.644 -71.21L293.644 -71.21Q300.724 -71.11 306.324 -68.68Q311.924 -66.26 315.634 -61.73Q319.334 -57.2 320.744 -50.75L320.744 -50.75L309.884 -48.91Q309.164 -52.83 306.784 -55.67Q304.414 -58.51 300.964 -60.03Q297.524 -61.56 293.504 -61.61L293.504 -61.61Q289.624 -61.7 286.404 -60.44Q283.174 -59.18 281.264 -56.91Q279.354 -54.63 279.354 -51.67L279.354 -51.67Q279.354 -48.76 281.044 -46.97Q282.744 -45.18 285.234 -44.13Q287.734 -43.09 290.204 -42.41L290.204 -42.41L303.104 -38.78Q305.524 -38.1 308.604 -36.96Q311.684 -35.82 314.564 -33.78Q317.444 -31.75 319.334 -28.38Q321.234 -25.01 321.234 -19.92L321.234 -19.92Q321.234 -14.64 319.094 -10.64Q316.964 -6.64 313.254 -3.95Q309.544 -1.26 304.704 0.1Q299.854 1.45 294.474 1.45ZM336.828 0L331.258 0L331.258 -69.8L336.828 -69.8L336.828 0ZM371.332 1.45L371.332 1.45Q363.812 1.45 358.332 -1.91Q352.862 -5.28 349.852 -11.46Q346.852 -17.64 346.852 -26.08L346.852 -26.08Q346.852 -34.66 349.832 -40.89Q352.812 -47.11 358.262 -50.46Q363.722 -53.8 371.232 -53.8L371.232 -53.8Q378.842 -53.8 384.242 -50.34Q389.652 -46.87 392.482 -40.33Q395.322 -33.78 395.172 -24.57L395.172 -24.57L352.862 -24.57Q353.202 -15.17 357.662 -9.79L357.662 -9.79Q362.452 -3.97 371.232 -3.97L371.232 -3.97Q377.292 -3.97 381.822 -6.81Q386.352 -9.65 389.022 -14.93L389.022 -14.93L394.062 -12.7Q390.912 -5.91 384.952 -2.23Q378.982 1.45 371.332 1.45ZM352.952 -29.62L389.162 -29.62Q388.442 -38.1 384.512 -42.9L384.512 -42.9Q379.902 -48.52 371.332 -48.52L371.332 -48.52Q362.452 -48.52 357.662 -42.7L357.662 -42.7Q353.632 -37.81 352.952 -29.62L352.952 -29.62ZM426.283 1.21L426.283 1.21Q421.973 1.21 418.553 -0.05Q415.133 -1.31 412.613 -3.61Q410.093 -5.91 408.443 -9.04Q406.803 -12.17 406.003 -15.9Q405.203 -19.63 405.203 -23.7L405.203 -23.7L405.203 -52.35L410.823 -52.35L410.823 -25.11Q410.823 -20.16 411.813 -16.29Q412.813 -12.41 414.823 -9.69Q416.833 -6.98 419.863 -5.57Q422.893 -4.17 427.013 -4.17L427.013 -4.17Q431.273 -4.17 434.403 -5.65Q437.533 -7.12 439.543 -9.79Q441.553 -12.46 442.543 -16.12Q443.543 -19.78 443.543 -24.09L443.543 -24.09L443.543 -52.35L449.163 -52.35L449.163 0L444.073 0L444.073 -7.85Q441.413 -3.63 437.293 -1.45L437.293 -1.45Q432.393 1.21 426.283 1.21ZM492.776 -5.04L492.776 0Q488.606 0.92 484.536 0.7Q480.466 0.49 477.286 -1.14Q474.116 -2.76 472.516 -6.16L472.516 -6.16Q471.206 -8.92 471.056 -11.73Q470.916 -14.54 470.916 -18.18L470.916 -18.18L470.916 -47.26L459.186 -47.26L459.186 -52.35L470.916 -52.35L470.916 -66.89L476.536 -66.89L476.536 -52.35L492.776 -52.35L492.776 -47.26L476.536 -47.26L476.536 -18.27Q476.536 -14.98 476.606 -12.82Q476.676 -10.66 477.606 -8.87L477.606 -8.87Q479.346 -5.53 483.126 -4.82Q486.906 -4.12 492.776 -5.04L492.776 -5.04ZM546.77 0L541.14 0L541.14 -27.24Q541.14 -32.19 540.15 -36.06Q539.16 -39.94 537.14 -42.66Q535.13 -45.37 532.1 -46.78Q529.07 -48.18 524.95 -48.18L524.95 -48.18Q520.69 -48.18 517.56 -46.7Q514.43 -45.22 512.42 -42.56Q510.41 -39.89 509.42 -36.23Q508.42 -32.57 508.42 -28.26L508.42 -28.26L508.42 0L502.8 0L502.8 -69.8L507.89 -69.8L507.89 -44.5Q510.56 -48.71 514.68 -50.94L514.68 -50.94Q519.57 -53.56 525.68 -53.56L525.68 -53.56Q529.99 -53.56 533.41 -52.3Q536.83 -51.04 539.35 -48.74Q541.87 -46.44 543.52 -43.31Q545.17 -40.18 545.97 -36.45Q546.77 -32.72 546.77 -28.65L546.77 -28.65L546.77 0Z';
+export const BRAND_WORDMARK_PRIMARY = wordmarkLetters + BRAND_MARK_PRIMARY;
+export const BRAND_WORDMARK_SECONDARY = BRAND_MARK_SECONDARY;
 
-export const BRAND_PALETTE = Object.freeze({ primary: '#39adfd', secondary: '#6be1a3', lightPrimary: '#005b91', lightSecondary: '#006b49' });
+export const BRAND_PALETTE = Object.freeze({ primary: '#39adfd', secondary: '#6be1a3', lightPrimary: '#005b91', lightSecondary: '#008055' });
 
 const svg = (viewBox: string, body: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}"><title>WHOISleuth</title>${body}</svg>\n`;
 const pair = (primary: string, secondary: string, primaryPath: string, secondaryPath: string) =>
   `<path fill="${primary}" d="${primaryPath}"/><path fill="${secondary}" d="${secondaryPath}"/>`;
 const round = (value: number) => Number(value.toFixed(2));
+const colours = (light: boolean) => (light ? [BRAND_PALETTE.lightPrimary, BRAND_PALETTE.lightSecondary] : [BRAND_PALETTE.primary, BRAND_PALETTE.secondary]) as [string, string];
 
 /** The full-detail mark on a transparent background. */
 export function brandMarkSvg(light = false): string {
-  const [primary, secondary] = light ? [BRAND_PALETTE.lightPrimary, BRAND_PALETTE.lightSecondary] : [BRAND_PALETTE.primary, BRAND_PALETTE.secondary];
+  const [primary, secondary] = colours(light);
   return svg(BRAND_MARK_VIEWBOX, pair(primary, secondary, BRAND_MARK_PRIMARY, BRAND_MARK_SECONDARY));
 }
 
@@ -45,21 +56,17 @@ export function brandFaviconSvg(): string {
   return svg(BRAND_FAVICON_VIEWBOX, `<rect width="16" height="16" rx="3.5" fill="${BRAND_FAVICON_TILE}"/>${pair(BRAND_PALETTE.primary, BRAND_PALETTE.secondary, BRAND_FAVICON_PRIMARY, BRAND_FAVICON_SECONDARY)}`);
 }
 
-/** Full-detail mark on the dark tile, for 48px-and-larger icons. A square,
- * padded tile suits home-screen icons, where platforms apply their own corner mask. */
+/** Full-detail mark centred on the dark tile, for 48px-and-larger icons. A square, padded tile suits
+ * home-screen icons, where platforms apply their own corner mask. */
 export function brandTileSvg(radius = 14, scale = 0.8): string {
-  const offset = round((64 - (MARK_HANDLE_EXTENT - MARK_LENS_TOP) * scale) / 2 - MARK_LENS_TOP * scale);
-  return svg(BRAND_MARK_VIEWBOX, `<rect width="64" height="64"${radius ? ` rx="${radius}"` : ''} fill="${BRAND_FAVICON_TILE}"/><g transform="translate(${offset} ${offset}) scale(${scale})">${pair(BRAND_PALETTE.primary, BRAND_PALETTE.secondary, BRAND_MARK_PRIMARY, BRAND_MARK_SECONDARY)}</g>`);
+  const transform = `translate(32 32) scale(${64 * scale / markFrame}) translate(${-markCentreX} ${-markCentreY})`;
+  return svg('0 0 64 64', `<rect width="64" height="64"${radius ? ` rx="${radius}"` : ''} fill="${BRAND_FAVICON_TILE}"/><g transform="${transform}">${pair(BRAND_PALETTE.primary, BRAND_PALETTE.secondary, BRAND_MARK_PRIMARY, BRAND_MARK_SECONDARY)}</g>`);
 }
 
-/** Horizontal lockup: the lens spans the cap height and the handle drops below the baseline. */
+/** The combined wordmark on a transparent background, with a small margin. */
 export function brandLogoSvg(light = false): string {
-  const [primary, secondary] = light ? [BRAND_PALETTE.lightPrimary, BRAND_PALETTE.lightSecondary] : [BRAND_PALETTE.primary, BRAND_PALETTE.secondary];
-  const scale = WORDMARK_CAP / (MARK_LENS_BOTTOM - MARK_LENS_TOP);
-  const handleDepth = (MARK_HANDLE_EXTENT - MARK_LENS_TOP) * scale - WORDMARK_CAP;
-  const textX = (MARK_HANDLE_EXTENT - MARK_LENS_TOP) * scale + 0.16 * WORDMARK_CAP;
-  const pad = 4, top = -WORDMARK_ASCENT - pad;
-  const viewBox = [-pad, top, textX + WORDMARK_WIDTH + pad * 2, handleDepth + pad - top].map(round).join(' ');
-  const mark = `<g transform="translate(${round(-MARK_LENS_TOP * scale)} ${round(-WORDMARK_CAP - MARK_LENS_TOP * scale)}) scale(${round(scale * 1e4) / 1e4})">${pair(primary, secondary, BRAND_MARK_PRIMARY, BRAND_MARK_SECONDARY)}</g>`;
-  return svg(viewBox, `${mark}<g transform="translate(${round(textX)} 0)">${pair(primary, secondary, BRAND_WORDMARK_PRIMARY, BRAND_WORDMARK_SECONDARY)}</g>`);
+  const [primary, secondary] = colours(light);
+  const pad = 4;
+  const viewBox = [-pad, WORDMARK_TOP - pad, WORDMARK_WIDTH + pad * 2, WORDMARK_BOTTOM - WORDMARK_TOP + pad * 2].map(round).join(' ');
+  return svg(viewBox, pair(primary, secondary, BRAND_WORDMARK_PRIMARY, BRAND_WORDMARK_SECONDARY));
 }

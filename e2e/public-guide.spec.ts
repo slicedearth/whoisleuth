@@ -242,7 +242,9 @@ test('homepage presents plain-language goals, restrained branding, and synthetic
 
   await expect(page.getByRole('heading', { name: /Understand a domain.+Before you act/u })).toBeVisible();
   await expect(page.locator('.hero-kicker')).toHaveText('Domain intelligence console');
-  await expect(page.locator('.public-header .mark')).toHaveCount(1);
+  // The combined wordmark carries the magnifier, so the header shows one wordmark and no separate mark.
+  await expect(page.locator('.public-header .wordmark')).toHaveCount(1);
+  await expect(page.locator('.public-header .mark')).toHaveCount(0);
   await expect(page.locator('.hero .mark')).toHaveCount(0);
   await expect(page.locator('.goal-paths article')).toHaveCount(publicGuideGoals.length);
   for (const goal of publicGuideGoals) {

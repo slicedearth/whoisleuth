@@ -1,5 +1,4 @@
 <script lang="ts">
-  import BrandMark from './BrandMark.svelte';
   import BrandWordmark from './BrandWordmark.svelte';
   import SiteFooter from './SiteFooter.svelte';
 
@@ -13,7 +12,7 @@
 </svelte:head>
 
 <div class="error-shell">
-  <header><a class="brand" href="/" data-sveltekit-reload><span class="mark"><BrandMark /></span><strong><BrandWordmark /></strong></a></header>
+  <header><a class="brand" href="/" data-sveltekit-reload><strong><BrandWordmark /></strong></a></header>
   <main id="main-content">
     <p class="status">{status}</p>
     <h1>{missing ? 'Page not found' : 'Page unavailable'}</h1>
@@ -31,7 +30,7 @@
   .error-shell{display:flex;flex-direction:column;min-height:100svh;width:min(1100px,100%);margin:auto;padding:0 clamp(20px,4vw,48px)}
   header{padding:20px 0;border-bottom:1px solid var(--border)}
   .brand{display:inline-flex;align-items:center;gap:12px;min-height:44px;color:var(--text);text-decoration:none}
-  .mark{width:36px;height:36px;flex:none}
+  .brand strong{font-size:1.3rem}
   main{flex:1;padding:clamp(40px,8vh,100px) 0 0;max-width:720px}
   .status{font:700 var(--text-sm) var(--mono);color:var(--interface-accent);margin:0 0 16px}
   h1{font-size:clamp(2rem,5vw,3rem);line-height:1.15;margin:0 0 20px;overflow-wrap:anywhere}
