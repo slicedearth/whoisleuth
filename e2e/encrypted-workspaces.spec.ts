@@ -419,7 +419,7 @@ test('unfinished Case forms use the encrypted workspace and remain outside its p
   await details.getByLabel('Label', { exact: true }).fill('Protected unfinished fixture');
   await details.getByLabel('Fact', { exact: true }).fill('This recovery-only sentence must not enter a backup.');
   await expect(details.getByRole('status')).toContainText('Draft saved in this workspace');
-  await page.locator('.draft-inventory-disclosure > summary').click();
+  await page.locator('summary').filter({ hasText: /^Draft inventory$/u }).click();
   const inventory = page.getByRole('region', { name: 'Draft inventory', exact: true });
   await inventory.getByRole('button', { name: 'Read saved drafts', exact: true }).click();
   await inventory.getByRole('button', { name: 'View saved values', exact: true }).click();
@@ -441,7 +441,7 @@ test('unfinished Case forms use the encrypted workspace and remain outside its p
   expect(JSON.stringify(await decryptWorkspaceArchive(JSON.parse(content), BACKUP_PASSWORD))).not.toContain('recovery-only sentence');
   await switchWorkspace(page, 'Default');
   await page.getByRole('navigation', { name: 'Console', exact: true }).getByRole('link', { name: 'Cases', exact: true }).click();
-  await page.locator('.draft-inventory-disclosure > summary').click();
+  await page.locator('summary').filter({ hasText: /^Draft inventory$/u }).click();
   await inventory.getByRole('button', { name: 'Read saved drafts', exact: true }).click();
   await expect(inventory.getByRole('status')).toContainText('0 saved drafts');
   await expect(inventory).not.toContainText('recovery-only sentence');

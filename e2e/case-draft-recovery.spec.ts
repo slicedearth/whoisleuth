@@ -159,7 +159,7 @@ test('draft inventory reads saved copies without restoring forms and recovers fr
   await expect(form.getByRole('status')).toContainText('Draft saved in this workspace');
   const before = await readBrowserLocalCollection(page, 'case_drafts', { minimumRecords: 1 });
   await page.reload();
-  const disclosure = page.locator('.draft-inventory-disclosure');
+  const disclosure = page.locator('details').filter({ has: page.locator('summary').filter({ hasText: /^Draft inventory$/u }) });
   await expect(disclosure).toBeVisible();
   await expect(disclosure).not.toHaveAttribute('open', '');
   const toggle = disclosure.locator(':scope > summary');
@@ -219,7 +219,7 @@ test('draft inventory does not turn a readable copy into confirmation of an unkn
     await failNextBrowserLocalCollectionRead(page, 'case_drafts');
     await expect(form.getByRole('status')).toContainText('The write may have succeeded');
     await acknowledgement.release();
-    await page.locator('.draft-inventory-disclosure > summary').click();
+    await page.locator('summary').filter({ hasText: /^Draft inventory$/u }).click();
     const inventory = page.getByRole('region', { name: 'Draft inventory', exact: true });
     await expect(inventory.getByRole('alert')).toContainText('Unconfirmed writes in open forms · 1');
     await inventory.getByRole('button', { name: 'Read saved drafts', exact: true }).click();
@@ -289,7 +289,7 @@ test('deleting a Case also removes its unsubmitted recovery copies', async ({ pa
   const form = await pinForm(page);
   await form.getByLabel('Label', { exact: true }).fill('Delete this recovery copy with its Case');
   await expect(form.getByRole('status')).toContainText('Draft saved in this workspace');
-  await page.locator('.draft-inventory-disclosure > summary').click();
+  await page.locator('summary').filter({ hasText: /^Draft inventory$/u }).click();
   const inventory = page.getByRole('region', { name: 'Draft inventory', exact: true });
   await inventory.getByRole('button', { name: 'Read saved drafts', exact: true }).click();
   await expect(inventory.getByRole('status')).toContainText('1 saved draft');
