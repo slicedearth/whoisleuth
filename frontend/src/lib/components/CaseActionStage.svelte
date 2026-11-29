@@ -163,6 +163,14 @@
     return true;
   }
 
+  async function changeFormTarget(control: HTMLSelectElement, current: () => string, select: (id: string) => Promise<boolean>) {
+    // Keep the current target visible while its draft is being protected.
+    const next = control.value;
+    control.value = current();
+    await select(next);
+    control.value = current();
+  }
+
   async function saveAction() {
     selectionError = '';
     let input: ReturnType<typeof actionInput>;
@@ -252,7 +260,7 @@
     <CaseResponseObjectSelect {record} label="Objects concerned by this action" multiple bind:values={actionDraft.value.responseObjects} disabled={selectedActionIdentityLocked} />
     <p class="notice">Date and time fields use UTC.</p>
     {#if record.actions.length}
-      <label class="field">Action metadata<select value={actionDraft.value.selectedActionId} oninput={(event) => event.stopPropagation()} onchange={async (event) => { const select = event.currentTarget; await selectAction(select.value); select.value = actionDraft.value.selectedActionId; }}><option value="">Create a new action</option>{#each record.actions as action}<option value={action.id}>{action.type.replaceAll('_', ' ')} · {action.recipient}</option>{/each}</select></label>
+      <label class="field">Action metadata<select value={actionDraft.value.selectedActionId} oninput={(event) => event.stopPropagation()} onchange={(event) => void changeFormTarget(event.currentTarget, () => actionDraft.value.selectedActionId, selectAction)}><option value="">Create a new action</option>{#each record.actions as action}<option value={action.id}>{action.type.replaceAll('_', ' ')} · {action.recipient}</option>{/each}</select></label>
     {/if}
     {#if selectedActionIdentityLocked}<p class="notice">Submitted, acknowledged, and terminal action identity and recipient metadata are immutable. Update scheduling only, or create a linked follow-on action.</p>{/if}
     <div class="two-columns">
@@ -337,7 +345,7 @@
       <CasePacketCorrection {record} {mutationBusy} {persist} oncreated={async id => { await selectReceipt(id); await reviewRecipient(id); }} />
       {#if mode === 'advanced'}
         <CaseDraftRecovery draft={transitionDraft} />
-        {#if record.actions.length}<label class="field">Action for transition<select value={transitionDraft.value.transitionActionId} onchange={async (event) => { const select = event.currentTarget; await selectTransitionAction(select.value); select.value = transitionDraft.value.transitionActionId; }}><option value="">Select an action</option>{#each record.actions as action}<option value={action.id}>{action.type.replaceAll('_', ' ')} · {action.recipient}</option>{/each}</select></label>{/if}
+        {#if record.actions.length}<label class="field">Action for transition<select value={transitionDraft.value.transitionActionId} onchange={(event) => void changeFormTarget(event.currentTarget, () => transitionDraft.value.transitionActionId, selectTransitionAction)}><option value="">Select an action</option>{#each record.actions as action}<option value={action.id}>{action.type.replaceAll('_', ' ')} · {action.recipient}</option>{/each}</select></label>{/if}
         {#if transitionAction}
           <form class="transition-form" data-recovery-form={transitionDraft.form} aria-labelledby={`transition-title-${record.id}`} oninput={transitionDraft.changed} onsubmit={(event) => { event.preventDefault(); void addActionTransition(); }}>
             <p class="notice">Date and time fields use UTC.</p>

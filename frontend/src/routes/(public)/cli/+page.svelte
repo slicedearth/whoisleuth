@@ -117,13 +117,9 @@
   summary={['Collect domain evidence and review saved investigations from your terminal.']}
   sections={pageSections}
 >
-  {#snippet actions()}
-    <a class="btn" href="/cli/commands">Browse all commands</a>
-  {/snippet}
-
 <section class="cli-section quick-tasks" aria-labelledby="quick-tasks-title">
   <h2 id="quick-tasks-title" class="sr-only">Quick tasks</h2>
-  <p class="install-note">Needs Node.js 24 or later. <a href="#start">Installation steps</a></p>
+  <p class="quick-task-links"><a href="/cli/commands">All commands</a><a href="#start">Installation steps</a></p>
   <ul>
     {#each quickTasks as task (task.id)}
       <li>
@@ -292,8 +288,8 @@
   .sample-downloads{display:flex;align-items:center;flex-wrap:wrap;gap:.35rem;font-size:var(--text-xs);color:var(--muted)}
   .sample-downloads button{min-height:40px}
   .quick-tasks li > :global(.copyable-command){margin-block-start:auto}
-  .install-note{margin:0 0 10px;color:var(--muted);font-size:var(--text-sm)}
-  .install-note a{display:inline-flex;align-items:center;min-height:44px;font-weight:650}
+  .quick-tasks .quick-task-links{display:flex;align-items:center;flex-wrap:wrap;gap:0 16px;margin-bottom:10px}
+  .quick-task-links a{display:inline-flex;align-items:center;min-height:44px;font-weight:650}
   .cli-section{padding:36px 0;border-top:1px solid var(--border);scroll-margin-top:74px}.cli-section:first-child{padding-top:22px}.section-intro{max-width:790px;margin-bottom:24px}.section-intro h2{margin:.3rem 0 .65rem;font:700 clamp(1.5rem,3vw,2.25rem) var(--mono);letter-spacing:-.04em}.section-intro>p:not(.eyebrow){margin:0;color:var(--muted);line-height:1.65}
   .start-steps{display:grid;gap:0;margin:0;padding:0;list-style:none}.start-steps>li{display:grid;grid-template-columns:34px minmax(0,1fr);gap:14px;padding:18px 0;border-top:1px solid var(--border)}.start-steps>li:last-child{border-bottom:1px solid var(--border)}.start-steps>li>span{display:grid;width:27px;height:27px;place-items:center;border:1px solid var(--border);border-radius:50%;color:var(--interface-accent);font:750 var(--text-xs) var(--mono)}.start-steps h3{margin:2px 0 12px;font:700 var(--text-md) var(--mono)}.start-steps p{margin:0 0 13px;color:var(--muted);font-size:var(--text-sm);line-height:1.55}.start-steps :global(.copyable-command)+:global(.copyable-command){margin-top:7px}.update-instructions{margin-top:14px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}.update-instructions summary{padding:14px 16px;font:700 var(--text-xs) var(--mono)}.update-instructions>div{display:grid;gap:7px;padding:0 14px 14px}
   .start-notes{grid-template-columns:minmax(0,1fr) minmax(260px,.6fr);gap:10px;margin-top:14px}.start-notes>p{margin:0;padding:14px 16px;border-left:3px solid var(--interface-accent);background:var(--panel);color:var(--muted);font-size:var(--text-xs);line-height:1.55}.start-notes>p code{color:var(--accent)}.update-instructions{margin:0}

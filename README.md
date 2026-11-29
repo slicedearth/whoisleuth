@@ -1,5 +1,9 @@
-<p align="center"><img src="frontend/static/favicon.svg" width="64" height="64" alt="WHOISleuth mark" /></p>
-<h1 align="center">WHOISleuth</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="frontend/static/logo.svg" />
+    <img src="frontend/static/logo-light.svg" width="320" alt="WHOISleuth" />
+  </picture>
+</h1>
 
 <p align="center">
   <img src="https://img.shields.io/badge/licence-AGPL--3.0--only-blue.svg" alt="Licence: AGPL-3.0-only" />
