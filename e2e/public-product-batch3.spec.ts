@@ -21,6 +21,16 @@ function collectInvestigationRequests(page: Page): string[] {
   return requests;
 }
 
+async function visitPublicPage(page: Page, path: string) {
+  // Prerendered content can be ready before the public shell checks its session.
+  // Let that request settle before replacing the document with another visit.
+  const [session] = await Promise.all([
+    page.waitForResponse(response => new URL(response.url()).pathname === '/api/session'),
+    page.goto(path),
+  ]);
+  await session.finished();
+}
+
 test('CLI workflow recipes and review confirmation remain reachable without empty planning groups', async ({ page }, testInfo) => {
   await page.goto('/cli/commands');
   const workflows = page.locator('[aria-labelledby="runnable-recipes-title"]');
@@ -48,9 +58,9 @@ test('CLI workflow recipes and review confirmation remain reachable without empt
 
 test('offline Case file guidance is reachable from tasks and direct command links', async ({ page }, testInfo) => {
   const investigationRequests = collectInvestigationRequests(page);
-  await page.goto('/cli#tasks');
+  await visitPublicPage(page, '/cli#tasks');
   await expect(page.locator('#tasks a[href$="docs/cli.md#local-case-files"]')).toHaveCount(1);
-  await page.goto('/cli/commands#command-case');
+  await visitPublicPage(page, '/cli/commands#command-case');
   const command = page.locator('article[data-command-detail="case"]');
   await expect(command.getByRole('heading', { name: 'case', exact: true })).toBeVisible();
   await expect(command).toContainText('Mutations require --output');
@@ -77,18 +87,8 @@ test('offline Case file guidance is reachable from tasks and direct command link
 
 test('keeps desktop and narrow public navigation complete and request-free', async ({ page }) => {
   const investigationRequests = collectInvestigationRequests(page);
-  async function visitPublicPage(path: string) {
-    // Prerendered content can be visible before the route has hydrated. Wait
-    // for the public layout's existing on-mount session check before moving on.
-    const [session] = await Promise.all([
-      page.waitForResponse(response => new URL(response.url()).pathname === '/api/session'),
-      page.goto(path),
-    ]);
-    await session.finished();
-  }
-
   await page.setViewportSize({ width: 1280, height: 820 });
-  await visitPublicPage('/');
+  await visitPublicPage(page, '/');
 
   const navigation = page.getByRole('navigation', { name: 'Public navigation' });
   await expect(page.getByRole('link', { name: 'WHOISleuth overview' })).toHaveAttribute('href', '/');
@@ -97,7 +97,7 @@ test('keeps desktop and narrow public navigation complete and request-free', asy
   await expect(navigation.getByRole('link', { name: 'Resources' })).toHaveAttribute('href', '/resources');
   await expect(navigation.getByText('More', { exact: true })).toHaveCount(0);
 
-  await visitPublicPage('/resources');
+  await visitPublicPage(page, '/resources');
   let documentation = page.getByRole('navigation', { name: 'Documentation' });
   for (const [label, href] of [['Resources', '/resources'], ['CLI', '/cli'], ['Methodology', '/methodology'], ['Coverage', '/coverage'], ['Examples', '/examples']] as const) {
     await expect(documentation.getByRole('link', { name: label, exact: true })).toHaveAttribute('href', href);
@@ -113,7 +113,7 @@ test('keeps desktop and narrow public navigation complete and request-free', asy
     ['/coverage', 'Capability and registry coverage'],
     ['/examples', 'Prepare inputs and understand the output'],
   ] as const) {
-    await visitPublicPage(path);
+    await visitPublicPage(page, path);
     await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
     documentation = page.getByRole('navigation', { name: 'Documentation' });
     await expect(documentation.getByRole('link', { name: path === '/cli' ? 'CLI' : path === '/methodology' ? 'Methodology' : path === '/coverage' ? 'Coverage' : 'Examples', exact: true })).toHaveAttribute('aria-current', 'page');
@@ -124,7 +124,7 @@ test('keeps desktop and narrow public navigation complete and request-free', asy
   }
 
   await page.setViewportSize({ width: 1280, height: 820 });
-  await visitPublicPage('/cli');
+  await visitPublicPage(page, '/cli');
   await expect(page.locator('.reference-tree')).toBeVisible();
   await expect(page.locator('.page-sections')).toBeVisible();
   await expect(page.locator('.page-sections').getByRole('link', { name: 'Command reference' })).toHaveAttribute('href', '#commands');
@@ -157,7 +157,7 @@ test('keeps desktop and narrow public navigation complete and request-free', asy
   }
 
   await page.setViewportSize({ width: 320, height: 700 });
-  await visitPublicPage('/cli');
+  await visitPublicPage(page, '/cli');
   const siteMenu = page.locator('.site-menu');
   await siteMenu.getByText('Menu', { exact: true }).click();
   const mobileNavigation = siteMenu.getByRole('navigation', { name: 'Public navigation' });
@@ -229,16 +229,23 @@ test('reference pages expose the first recipe on mobile and constrain wide prose
   for (const theme of ['light', 'dark'] as const) {
     await useTheme(page, theme);
     await page.setViewportSize({ width: 320, height: 700 });
-    await page.goto('/cli');
-    // The quick tasks lead the page; installation remains one link away.
+    await visitPublicPage(page, '/cli');
+    // The quick tasks lead the page; both reference links remain available.
     const quickTasks = page.getByRole('region', { name: 'Quick tasks', exact: true });
     const firstTask = quickTasks.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Inspect a saved file', exact: true }) });
     const title = firstTask.getByRole('heading', { name: 'Inspect a saved file', exact: true });
     const copy = firstTask.getByRole('button', { name: 'Copy Inspect a saved file command', exact: true });
     const sample = firstTask.getByRole('button', { name: /^Earlier JSON\b/u });
     const command = firstTask.locator('code');
+    await expect(quickTasks.getByRole('link', { name: 'Browse all commands' })).toHaveAttribute('href', '/cli/commands');
     await expect(quickTasks.getByRole('link', { name: 'Installation steps' })).toHaveAttribute('href', '#start');
-    await expect(command).toBeInViewport({ ratio: 1 });
+    await expect(command).toBeVisible();
+    // Check actual viewport edges: WebKit rounds the command's fractional clip rect.
+    await expect.poll(() => command.evaluate(element => {
+      const { top, right, bottom, left } = element.getBoundingClientRect();
+      const { clientWidth, clientHeight } = document.documentElement;
+      return window.scrollY === 0 && top >= 0 && left >= 0 && bottom <= clientHeight && right <= clientWidth;
+    }), { message: 'The entire first CLI command fits without scrolling' }).toBe(true);
     await expect(copy).toBeInViewport({ ratio: 1 });
     await expect(sample).toBeInViewport({ ratio: 1 });
     // The task card puts a full-size copy target beside the title on narrow screens.

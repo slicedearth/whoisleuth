@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CLI_COMMANDS } from '../cli/arguments.mts';
-import { RUNNABLE_INVESTIGATION_PLAN_RECIPES } from '../cli/command-reference.mts';
+import { commandOwnsOption, RUNNABLE_INVESTIGATION_PLAN_RECIPES } from '../cli/command-reference.mts';
 import { buildShellCompletion } from '../cli/completion.mts';
 import { quoteCommandArgument } from '../packages/analysis/cli-command-builder.mts';
 import { unitTestExecutablePath } from '../tools/toolchain-compatibility.mts';
@@ -263,9 +263,9 @@ describe('CLI shell completion integration', () => {
     assert.equal(malformed.signal, null);
     assert.ok(Number.isInteger(malformed.status) && malformed.status! > 0);
     assert.notEqual(malformed.stderr.trim(), '');
+    const lookupPrefix = 'whoisleuth lookup --h';
     const cases = [
       ['whoisleuth completion ', ['bash', 'zsh', 'fish', 'powershell']],
-      ['whoisleuth lookup --h', ['--help', '--html']],
       ['whoisleuth lookup --observer ', []],
       ['whoisleuth case-pack package.json --audience ', ['internal', 'trusted', 'public']],
       ['whoisleuth lookup --palette ', ['auto', 'light', 'dark']],
@@ -284,7 +284,7 @@ describe('CLI shell completion integration', () => {
     ] as const;
     const complete = prepareFishCompletionBatch(
       script,
-      ['whoisleuth ', 'whoisleuth registry-scaffold --', ...cases.map(([line]) => line),
+      ['whoisleuth ', 'whoisleuth registry-scaffold --', lookupPrefix, ...cases.map(([line]) => line),
         'whoisleuth example.test --de', ...ranges.map(([line]) => line)],
       REPOSITORY_ROOT,
     );
@@ -292,8 +292,12 @@ describe('CLI shell completion integration', () => {
       assert.ok(complete('whoisleuth ').includes(command), command);
     for (const [line, expected] of cases)
       assert.deepEqual([...complete(line)].sort(), [...expected].sort(), line);
-    // Native Fish versions can also offer fuzzy matches such as --brand-profile.
-    // The contract here is that a valid direct target receives its lookup option.
+    // Fish versions can differ in which fuzzy matches they include. Keep exact
+    // prefix matches strict and admit only options that belong to Lookup.
+    const lookupOptions = complete(lookupPrefix);
+    assert.deepEqual(lookupOptions.filter(option => option.startsWith('--h')).sort(), ['--help', '--html']);
+    for (const option of lookupOptions)
+      assert.ok(option === '--help' || commandOwnsOption('lookup', option), `Unexpected Lookup suggestion: ${option}`);
     assert.ok(complete('whoisleuth example.test --de').includes('--deep'));
     const scaffold = complete('whoisleuth registry-scaffold --');
     assert.equal(scaffold.includes('--config'), false);

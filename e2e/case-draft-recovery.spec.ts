@@ -324,7 +324,17 @@ test('action metadata and transition drafts keep independent targets through sel
   const actions = stored.records[0]!.value.actions as { id: string; recipient: string }[];
   const first = actions.find(action => action.recipient === 'First fixture desk')!.id;
   const second = actions.find(action => action.recipient === 'Second fixture desk')!.id;
-  await stage.getByRole('combobox', { name: 'Action metadata', exact: true }).selectOption(first);
+  const actionSelector = stage.getByRole('combobox', { name: 'Action metadata', exact: true });
+  const recipient = stage.getByLabel('Recipient or internal owner', { exact: true });
+  // Observe the control during the change event, before the async draft read can finish.
+  expect(await actionSelector.evaluate((control, next) => {
+    if (!(control instanceof HTMLSelectElement)) throw new Error('Action selector is missing.');
+    control.value = next;
+    control.dispatchEvent(new Event('change', { bubbles: true }));
+    return control.value;
+  }, first)).toBe('');
+  await expect(recipient).toHaveValue('First fixture desk');
+  await expect(actionSelector).toHaveValue(first);
   await stage.getByLabel(/Contact limitations/).fill('Unsubmitted metadata for the first desk');
   await stage.getByRole('combobox', { name: 'Action for transition', exact: true }).selectOption(first);
   await stage.getByLabel('Bounded reference', { exact: true }).fill('first-desk-event-reference');
@@ -352,6 +362,11 @@ test('action metadata and transition drafts keep independent targets through sel
   expect(appended.occurredAt).toBe(recordedAt);
   expect(appended.nextState).toBe('ready_for_review');
   await expect(stage.getByLabel(/Contact limitations/)).toHaveValue('Unsubmitted metadata for the first desk');
+  await stage.getByRole('button', { name: 'Update metadata', exact: true }).click();
+  await expect.poll(async () => {
+    const cases = await readBrowserLocalCollection(page, 'cases');
+    return Object.fromEntries(cases.records[0]!.value.actions.map(action => [action.id, action.contactLimitations]));
+  }).toEqual({ [first]: ['Unsubmitted metadata for the first desk'], [second]: [] });
 });
 
 test('recovered malformed event times remain drafts instead of becoming current-time transitions', async ({ page }) => {
