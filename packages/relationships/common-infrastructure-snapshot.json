@@ -1,7 +1,7 @@
 {
   "schema": "whoisleuth.common-infrastructure",
   "version": 1,
-  "generatedAt": "2026-11-26T17:33:17.580Z",
+  "generatedAt": "2026-11-29T03:05:29.541Z",
   "source": {
     "project": "MISP warning-lists",
     "repository": "https://github.com/MISP/misp-warninglists",
@@ -18,9 +18,9 @@
       "category": "cloud_platform",
       "type": "cidr",
       "sourcePath": "https://ip-ranges.amazonaws.com/ip-ranges.json",
-      "sourceVersion": 20261126,
-      "sourceDate": "2026-11-26",
-      "sourceDigestSha256": "37299e8381ba622ae849b33d4e29aa3fd67fc4300b435a355d0b028782758609",
+      "sourceVersion": 20261128,
+      "sourceDate": "2026-11-28",
+      "sourceDigestSha256": "20f3ca1a3ecfa8996cfb770b4a67a6ca7e508f7f73ac83f2720980a3fffa30c1",
       "values": [
         "1.178.1.0/24",
         "1.178.100.0/22",
@@ -4178,7 +4178,7 @@
         "2c0f:f248::/32"
       ],
       "verification": {
-        "observedAt": "2026-11-26T17:33:17.580Z",
+        "observedAt": "2026-11-29T03:05:29.541Z",
         "rangesSha256": "062fcd25d844185a05c1ef42b1f713e2277b5cd6882211698d7177bdf8d5a7c7",
         "sources": [
           {
@@ -4198,9 +4198,9 @@
       "category": "cloud_platform",
       "type": "cidr",
       "sourcePath": "https://www.gstatic.com/ipranges/cloud.json",
-      "sourceVersion": 20261126,
-      "sourceDate": "2026-11-26",
-      "sourceDigestSha256": "494860ca5b921c4d392b767d0895e1370808685fcd2285c91d4759b145dbd871",
+      "sourceVersion": 20261128,
+      "sourceDate": "2026-11-28",
+      "sourceDigestSha256": "dec66cd2414cb0c90af640d07eff05fb67a8117f68390aa8835b39b4d0cb68ee",
       "values": [
         "104.154.113.0/24",
         "104.154.114.0/23",

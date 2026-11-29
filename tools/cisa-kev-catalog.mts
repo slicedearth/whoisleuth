@@ -9,9 +9,9 @@ import {
   projectCatalogue, parseKevSource,
 } from '../lib/cisa-kev-source.mts';
 
-const SOURCE_VERSION = '2026.11.25';
-const SOURCE_RELEASED_AT = '2026-11-25T19:48:12.4344Z';
-const SOURCE_SHA256 = 'a76360009e4a65794a2b8073df5475f7a787a3bb83c3bfad2b0c3434a067631a';
+const SOURCE_VERSION = '2026.11.27';
+const SOURCE_RELEASED_AT = '2026-11-27T18:03:12.5733Z';
+const SOURCE_SHA256 = '05be4bfcfd70004c57756f02231e308e4273cd0c0ae513695c91bf45de483b3d';
 const OUTPUT_PATH = 'lib/generated/cisa-kev-catalog.mts';
 const OUTPUT_DIGEST_PATH = 'lib/generated/cisa-kev-catalog.sha256';
 

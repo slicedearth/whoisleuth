@@ -508,7 +508,7 @@ Documentation in this project (excluding specifications) is licensed under
 CC-BY-4.0. See https://creativecommons.org/licenses/by/4.0/legalcode for
 the full license text.
 ================================================================================
-@napi-rs/canvas@1.2.0
+@napi-rs/canvas@1.2.1
 Relationship: transitive production dependency
 Declared licence: MIT
 Licence source: LICENSE
@@ -569,77 +569,77 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ================================================================================
-@napi-rs/canvas-android-arm64@1.2.0
+@napi-rs/canvas-android-arm64@1.2.1
 Relationship: transitive production dependency
 Declared licence: MIT
 Licence source: locked optional platform package metadata
 
 This optional platform package declares MIT. It is installed separately on supported platforms, not included in this artefact. Its installed package provides its own licence notices.
 ================================================================================
-@napi-rs/canvas-darwin-arm64@1.2.0
+@napi-rs/canvas-darwin-arm64@1.2.1
 Relationship: transitive production dependency
 Declared licence: MIT
 Licence source: locked optional platform package metadata
 
 This optional platform package declares MIT. It is installed separately on supported platforms, not included in this artefact. Its installed package provides its own licence notices.
 ================================================================================
-@napi-rs/canvas-darwin-x64@1.2.0
+@napi-rs/canvas-darwin-x64@1.2.1
 Relationship: transitive production dependency
 Declared licence: MIT
 Licence source: locked optional platform package metadata
 
 This optional platform package declares MIT. It is installed separately on supported platforms, not included in this artefact. Its installed package provides its own licence notices.
 ================================================================================
-@napi-rs/canvas-linux-arm-gnueabihf@1.2.0
+@napi-rs/canvas-linux-arm-gnueabihf@1.2.1
 Relationship: transitive production dependency
 Declared licence: MIT
 Licence source: locked optional platform package metadata
 
 This optional platform package declares MIT. It is installed separately on supported platforms, not included in this artefact. Its installed package provides its own licence notices.
 ================================================================================
-@napi-rs/canvas-linux-arm64-gnu@1.2.0
+@napi-rs/canvas-linux-arm64-gnu@1.2.1
 Relationship: transitive production dependency
 Declared licence: MIT
 Licence source: locked optional platform package metadata
 
 This optional platform package declares MIT. It is installed separately on supported platforms, not included in this artefact. Its installed package provides its own licence notices.
 ================================================================================
-@napi-rs/canvas-linux-arm64-musl@1.2.0
+@napi-rs/canvas-linux-arm64-musl@1.2.1
 Relationship: transitive production dependency
 Declared licence: MIT
 Licence source: locked optional platform package metadata
 
 This optional platform package declares MIT. It is installed separately on supported platforms, not included in this artefact. Its installed package provides its own licence notices.
 ================================================================================
-@napi-rs/canvas-linux-riscv64-gnu@1.2.0
+@napi-rs/canvas-linux-riscv64-gnu@1.2.1
 Relationship: transitive production dependency
 Declared licence: MIT
 Licence source: locked optional platform package metadata
 
 This optional platform package declares MIT. It is installed separately on supported platforms, not included in this artefact. Its installed package provides its own licence notices.
 ================================================================================
-@napi-rs/canvas-linux-x64-gnu@1.2.0
+@napi-rs/canvas-linux-x64-gnu@1.2.1
 Relationship: transitive production dependency
 Declared licence: MIT
 Licence source: locked optional platform package metadata
 
 This optional platform package declares MIT. It is installed separately on supported platforms, not included in this artefact. Its installed package provides its own licence notices.
 ================================================================================
-@napi-rs/canvas-linux-x64-musl@1.2.0
+@napi-rs/canvas-linux-x64-musl@1.2.1
 Relationship: transitive production dependency
 Declared licence: MIT
 Licence source: locked optional platform package metadata
 
 This optional platform package declares MIT. It is installed separately on supported platforms, not included in this artefact. Its installed package provides its own licence notices.
 ================================================================================
-@napi-rs/canvas-win32-arm64-msvc@1.2.0
+@napi-rs/canvas-win32-arm64-msvc@1.2.1
 Relationship: transitive production dependency
 Declared licence: MIT
 Licence source: locked optional platform package metadata
 
 This optional platform package declares MIT. It is installed separately on supported platforms, not included in this artefact. Its installed package provides its own licence notices.
 ================================================================================
-@napi-rs/canvas-win32-x64-msvc@1.2.0
+@napi-rs/canvas-win32-x64-msvc@1.2.1
 Relationship: transitive production dependency
 Declared licence: MIT
 Licence source: locked optional platform package metadata
@@ -5049,7 +5049,7 @@ LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ================================================================================
-import-in-the-middle@3.6.0
+import-in-the-middle@3.7.0
 Relationship: transitive production dependency
 Declared licence: Apache-2.0
 Licence source: LICENSE
@@ -6855,7 +6855,7 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ================================================================================
-tldts@7.5.5
+tldts@7.6.3
 Relationship: direct production dependency
 Declared licence: MIT
 Licence source: LICENSE
@@ -6874,7 +6874,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
  WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ================================================================================
-tldts-core@7.5.5
+tldts-core@7.6.3
 Relationship: transitive production dependency
 Declared licence: MIT
 Licence source: LICENSE
