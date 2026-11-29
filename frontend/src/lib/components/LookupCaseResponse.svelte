@@ -266,8 +266,9 @@
           select={changeIncident}
         />{/if}
       {#if record?.title}<p class="case-hint">{record.title}</p>{/if}
-      <details class="case-tool"
-        ><summary>Create a separate incident</summary><form
+      <details class="incident-creation compact-disclosure">
+        <summary>Create a separate incident</summary>
+        <form
           onsubmit={(event) => {
             event.preventDefault();
             void newIncident();
@@ -286,8 +287,8 @@
           <button class="btn" type="submit" disabled={actionBusy || !draft.incidentTitle.trim()}
             >Create incident with this evidence</button
           >
-        </form></details
-      >
+        </form>
+      </details>
     {/if}
     {#if caseSourceState === 'loading'}
       <p class="case-hint" role="status">Loading saved Case context…</p>
@@ -788,6 +789,22 @@
   .recheck-workspace {
     grid-column: 1/-1;
   }
+  .incident-creation {
+    min-width: 0;
+    margin-block-start: 12px;
+  }
+  .incident-creation > summary {
+    align-content: center;
+    overflow-wrap: anywhere;
+  }
+  .incident-creation > form {
+    display: grid;
+    gap: 10px;
+    padding: 0 12px 12px;
+  }
+  .incident-creation button {
+    justify-self: start;
+  }
   .case-tool {
     display: grid;
     align-content: start;
@@ -1051,7 +1068,14 @@
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
     gap: 8px;
   }
-  .response-actions ul {
+  .response-actions :global(article > details) {
+    margin-block-start: 8px;
+  }
+  .response-actions :global(article > details > summary) {
+    color: var(--muted);
+    font: 650 var(--text-2xs) var(--font-heading);
+  }
+  .response-actions :global(article > details > ul) {
     display: grid;
     gap: 4px;
     margin: 8px 0 0;
@@ -1060,8 +1084,6 @@
     font-size: var(--text-2xs);
     line-height: 1.45;
   }
-  .route-notes { margin-top: 8px; }
-  .route-notes > summary { cursor: pointer; color: var(--muted); font: 650 var(--text-2xs) var(--font-heading); }
   .coverage {
     margin-top: 10px;
     border: 1px solid var(--border);

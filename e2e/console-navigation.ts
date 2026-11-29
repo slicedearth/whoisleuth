@@ -29,7 +29,7 @@ export async function openConsoleView(page: Page, view: ConsoleView) {
   const needsDestination = view === 'cases' || url.pathname !== '/monitor'
     || monitoringViews.has(current) !== monitoringViews.has(view);
   if (needsDestination) {
-    const toggle = page.getByRole('button', { name: 'Toggle navigation', exact: true, includeHidden: true });
+    const toggle = page.getByRole('button', { name: /^(?:Toggle|Close) navigation$/u, includeHidden: true });
     await expect(toggle).toBeAttached();
     if (await toggle.isVisible() && await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
     await page.getByRole('navigation', { name: 'Console', exact: true }).getByRole('link', {

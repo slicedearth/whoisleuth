@@ -187,7 +187,7 @@ export async function useTheme(page: Page, preference: 'dark' | 'light' | 'syste
     // responsive controls, so wait for attachment before selecting visibility.
     await expect(page.getByRole('button', { name: /^Colour theme,/u, includeHidden: true })).not.toHaveCount(0);
     const trigger = page.getByRole('button', { name: /^Colour theme,/u });
-    const navigation = page.getByRole('button', { name: 'Toggle navigation', exact: true });
+    const navigation = page.getByRole('button', { name: /^(?:Toggle|Close) navigation$/u });
     const openedNavigation = !await trigger.isVisible();
     if (openedNavigation) {
       await expect(navigation).toBeVisible();
@@ -270,6 +270,15 @@ export async function openLookupOptionalSources(page: Page): Promise<void> {
   await expect(summary.locator('..')).toHaveAttribute('open', '');
 }
 
+export async function openLookupOverviewReviews(page: Page): Promise<void> {
+  const overview = page.getByRole('region', { name: 'Evidence overview', exact: true });
+  const summary = overview.getByText('Observations and next reviews', { exact: true });
+  const details = summary.locator('..');
+  await expect(summary).toBeVisible();
+  if (await details.getAttribute('open') === null) await summary.click();
+  await expect(details).toHaveJSProperty('open', true);
+}
+
 export async function expandLookupFamilies(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: 'Run lookup', exact: true })).toBeEnabled();
   const visibility = page.getByRole('group', { name: 'Evidence family visibility' });
@@ -334,7 +343,7 @@ export async function openBrandWorkbench(
   await expect(selector).toHaveValue(workbench);
 }
 
-/** Opens the console's storage and display disclosure, which holds storage, presentation, backend and homepage details. */
+/** Opens the console's storage and presentation settings. */
 export async function openConsoleSettings(page: Page): Promise<Locator> {
   const settings = page.getByRole('region', { name: 'Current investigation context', exact: true }).locator('details.context-settings');
   await expect(settings).toHaveCount(1);

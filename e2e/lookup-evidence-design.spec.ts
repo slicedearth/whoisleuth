@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { openLookupOptions, boundingBox, expectCentredStatusMarks, expectNoHorizontalOverflow } from './helpers';
+import { openLookupOverviewReviews, openLookupOptions, boundingBox, expectCentredStatusMarks, expectNoHorizontalOverflow } from './helpers';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import AxeBuilder from '@axe-core/playwright';
 import { sectionedLookupFixture } from './lookup-design-fixtures';
@@ -314,6 +314,7 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
   await expect(activationContext).toContainText('Cross-layer timing inconclusive');
 
   const atAGlance = page.locator('.at-a-glance');
+  await openLookupOverviewReviews(page);
   const nextReviewQueue = atAGlance.locator('.next-actions');
   await expect(nextReviewQueue).toHaveCount(1);
   const nextReviewCounts = await nextReviewQueue.evaluate((queue) => ({
@@ -1053,11 +1054,20 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
   await openLookupOptions(page);
   for (const disclosure of [page.locator('.collection-preflight'), page.locator('.score-detail').first()]) {
     const summary = disclosure.locator(':scope > summary');
-    await expect(summary).toHaveCount(1);
+    await expect(summary).toBeVisible();
+    await expect(summary).toHaveCSS('display', 'list-item');
+    const labelInset = () => summary.locator('.disclosure-heading').evaluate((label) => {
+      const heading = label.parentElement!;
+      const style = getComputedStyle(heading);
+      return label.getBoundingClientRect().left - heading.getBoundingClientRect().left
+        - parseFloat(style.paddingLeft) - parseFloat(style.borderLeftWidth);
+    });
+    const originalInset = await labelInset();
+    expect(originalInset).toBeGreaterThan(0);
     const wasOpen = await disclosure.getAttribute('open') !== null;
-    expect(await summary.evaluate(element => ({ display: getComputedStyle(element).display, marker: getComputedStyle(element).listStyleType }))).toEqual({ display: 'list-item', marker: wasOpen ? 'disclosure-open' : 'disclosure-closed' });
     await summary.focus(); await page.keyboard.press('Enter');
     await expect.poll(() => disclosure.getAttribute('open')).toBe(wasOpen ? null : '');
+    expect(Math.abs(await labelInset() - originalInset)).toBeLessThanOrEqual(0.5);
     await page.keyboard.press('Enter');
     await expect.poll(() => disclosure.getAttribute('open')).toBe(wasOpen ? '' : null);
   }

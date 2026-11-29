@@ -1,6 +1,6 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, test } from './fixtures';
-import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalCollectionReads, failBrowserLocalManifestWrites, migrateLegacyBrowserData, openBulkFilters, openBulkWorkspaceTools, openConsoleSettings, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, requiredValue, selectBulkResultView, useTheme } from './helpers';
+import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalCollectionReads, failBrowserLocalManifestWrites, migrateLegacyBrowserData, openBulkFilters, openBulkWorkspaceTools, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, requiredValue, selectBulkResultView, useTheme } from './helpers';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { WHOISLEUTH_APPLICATION_VERSION } from '../lib/application-version.mts';
@@ -430,10 +430,11 @@ test('the Dashboard waits for every collection and then presents only genuine fi
   await page.goto('/dashboard');
 
   await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
-  await openConsoleSettings(page);
-  await expect(page.getByRole('link', { name: /View public homepage/u })).toHaveAttribute('href', '/');
-  await expect(page.getByRole('link', { name: /View public homepage/u })).toHaveAttribute('target', '_blank');
-  await expect(page.getByRole('link', { name: /View public homepage/u })).toHaveAttribute('rel', 'noopener noreferrer');
+  const homepage = page.getByRole('region', { name: 'Current investigation context' }).getByRole('link', { name: /View public homepage/u });
+  await expect(homepage).toBeVisible();
+  await expect(homepage).toHaveAttribute('href', '/');
+  await expect(homepage).toHaveAttribute('target', '_blank');
+  await expect(homepage).toHaveAttribute('rel', 'noopener noreferrer');
   await expect(page.getByRole('heading', { name: 'Get started' })).toBeVisible();
   await expect(page.getByRole('link', { name: /Try the synthetic demo/u })).toHaveAttribute('href', '/demo');
   await expect(page.getByRole('textbox', { name: 'Investigate a target' })).toBeVisible();

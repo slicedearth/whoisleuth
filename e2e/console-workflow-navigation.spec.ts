@@ -5,7 +5,7 @@ import { COMMAND_NAVIGATION_READINESS, openInboxReview, inboxReviewControls } fr
 import { beginBrowserInteractionReadiness, isBrowserInteractionReadinessMarked, readBrowserInteractionReadiness } from './performance-sampling';
 import { caseRecord, createCase, snapshot, openCaseResponseWorkspace } from './case-test-fixtures';
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
-import { expectNoHorizontalOverflow, failNextBrowserLocalCollectionRead, failNextBrowserLocalManifestWrite, holdBrowserLocalTransaction, migrateLegacyBrowserData, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, useTheme } from './helpers';
+import { boundingBox, expectNoHorizontalOverflow, failNextBrowserLocalCollectionRead, failNextBrowserLocalManifestWrite, holdBrowserLocalTransaction, migrateLegacyBrowserData, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, useTheme } from './helpers';
 import { productionChunkPath } from './production-build';
 import { caseNumber } from '../packages/cases/case-workflow-metadata.mts';
 import { createWorkspace, indicator, namedDatabase, switchWorkspace } from './browser-workspace-fixtures';
@@ -262,6 +262,28 @@ test('held checkpoint reads cannot restore cleared references or cross an actual
   expect(collections).toEqual([]);
 });
 
+test('the empty Tab references tray stays compact at mobile and desktop widths', async ({ page }, testInfo) => {
+  await page.goto('/lookup');
+  const tray = page.getByRole('complementary', { name: 'Tab reference bench', exact: true });
+  const trigger = tray.getByText('Tab references', { exact: true });
+  const guidance = tray.locator('p');
+  for (const theme of ['light', 'dark'] as const) {
+    await useTheme(page, theme);
+    for (const width of [320, 1280]) {
+      await page.setViewportSize({ width, height: 700 });
+      await trigger.press('Enter');
+      await expect(guidance).toBeVisible();
+      // The empty state fits a short note below its own touch target.
+      expect((await boundingBox(tray)).height - (await boundingBox(trigger)).height).toBeLessThanOrEqual(64);
+      await expectNoHorizontalOverflow(page);
+      if (captureVisualEvidenceEnabled()) await tray.screenshot({ path: testInfo.outputPath(`empty-tab-references-${theme}-${width}.png`) });
+      await trigger.press('Enter');
+      await expect(guidance).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+    }
+  }
+});
+
 test('pinned checkpoints and successful Case visits survive Console navigation without retaining new evidence', async ({ page }, testInfo) => {
   const history = Array.from({ length: 5 }, (_, index) => snapshot({ id: `tray-snapshot-${index}`, capturedAt: `2000-01-0${index + 1}T00:00:00.000Z`, firstCapturedAt: `2000-01-0${index + 1}T00:00:00.000Z`, pageTitle: `Supplied observation ${index}` }));
   await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [
@@ -280,8 +302,13 @@ test('pinned checkpoints and successful Case visits survive Console navigation w
   await pin(ids[4]!).click(); await expect(page.getByRole('status').filter({ hasText: 'Four checkpoints are already pinned' })).toBeVisible();
   await page.getByRole('navigation', { name: 'Console', exact: true }).getByRole('link', { name: 'Lookup', exact: true }).click();
   await page.getByText('Tab references', { exact: true }).click();
-  const tray = page.getByText('Pinned checkpoints · 4 of 4', { exact: true }).and(page.locator('summary')).locator('..');
-  await tray.locator(':scope > summary').click();
+  const pinnedSummary = page.getByText('Pinned checkpoints · 4 of 4', { exact: true }).and(page.locator('summary'));
+  const visitSummary = page.getByText('Navigation trail · 1', { exact: true }).and(page.locator('summary'));
+  const [pinsPosition, visitsPosition] = await Promise.all([boundingBox(pinnedSummary), boundingBox(visitSummary)]);
+  expect(visitsPosition.x).toBeGreaterThan(pinsPosition.x + pinsPosition.width);
+  expect(Math.abs(visitsPosition.y - pinsPosition.y)).toBeLessThanOrEqual(1);
+  const tray = pinnedSummary.locator('..');
+  await pinnedSummary.click();
   const references = tray.getByRole('list', { name: 'Pinned Case checkpoint references', exact: true });
   await expect(references.locator('li')).toHaveCount(4);
   await expect(references).not.toContainText(ids[4]!);

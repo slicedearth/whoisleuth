@@ -6,6 +6,7 @@ import { expect, test } from './fixtures';
 import {
   expandLookupFamilies,
   expectNoHorizontalOverflow,
+  holdNextBrowserLocalCommitAcknowledgement,
   lookupDomainIdentity,
   migrateLegacyBrowserData,
   readBrowserLocalCollection,
@@ -272,10 +273,17 @@ test('partial Lookup evidence can be classified, monitored, rechecked, and revie
   await expect(monitorCase).toContainText(CASE_DOMAIN);
   await openCaseMetadata(page);
   const status = monitorCase.getByRole('combobox', { name: /^Status/u });
-  await status.selectOption('monitoring');
-  await expect(status).toHaveValue('monitoring');
-  await page.goBack();
-  await expect(page.getByRole('heading', { name: LOOKUP_TARGET, exact: true })).toBeVisible();
+  const acknowledgement = await holdNextBrowserLocalCommitAcknowledgement(page, 'cases');
+  try {
+    await status.selectOption('monitoring');
+    await acknowledgement.wait();
+    await expect(status).toHaveValue('monitoring');
+    await page.goBack();
+    await expect(page.getByRole('heading', { name: LOOKUP_TARGET, exact: true })).toBeVisible();
+    await expect(monitorCase).toHaveCount(0);
+  } finally {
+    await acknowledgement.release();
+  }
   await expandLookupFamilies(page);
   await expect(page.locator('.monitoring-warning')).toContainText(
     `This Case is marked Monitoring, but no readable watchlist currently contains ${LOOKUP_TARGET}.`,

@@ -204,13 +204,13 @@ test('malformed or unsupported capability reports degrade conservatively', async
     body: JSON.stringify({ version: 99, authoritative: true, features: [{ id: 'lookup', status: 'supported' }] }),
   }));
   await page.goto('/lookup');
-  const status = page.getByRole('note', { name: /backend capability report/i });
+  const status = page.getByRole('note', { name: 'Backend', exact: true });
   await expect(status).toBeVisible();
   await expect(status).toContainText('Unavailable');
   await expect(page.getByRole('heading', { name: 'Lookup' })).toBeVisible();
 });
 
-test('the serverless runtime is reported in the console storage and display details', async ({ page }) => {
+test('the serverless runtime is visible alongside the console task and workspace', async ({ page }) => {
   await page.route('**/api/capabilities', async (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
@@ -218,7 +218,12 @@ test('the serverless runtime is reported in the console storage and display deta
   }));
   await page.goto('/lookup');
 
-  await expect(await openConsoleSettings(page)).toContainText('Netlify');
+  const context = page.getByRole('region', { name: 'Current investigation context' });
+  const status = context.getByRole('note', { name: 'Backend', exact: true });
+  await expect(status).toBeVisible();
+  await expect(status).toContainText('Netlify');
+  const settings = await openConsoleSettings(page);
+  await expect(settings.getByText('Netlify', { exact: true })).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
   await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCSS('white-space', 'nowrap');
   await expect(page.getByRole('link', { name: 'Privacy' })).toHaveCount(1);

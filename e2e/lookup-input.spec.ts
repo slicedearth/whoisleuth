@@ -1,6 +1,6 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, test } from './fixtures';
-import { boundingBox, expandLookupFamilies, expectNoHorizontalOverflow, holdBrowserLocalReads, lookupDomainIdentity, openLookupOptionalSources, readBrowserLocalCollection, useTheme } from './helpers';
+import { boundingBox, expandLookupFamilies, expectNoHorizontalOverflow, holdBrowserLocalReads, lookupDomainIdentity, openLookupOverviewReviews, openLookupOptionalSources, readBrowserLocalCollection, useTheme } from './helpers';
 import { TEST_SITE_PASSWORD } from './constants.ts';
 import { readFile } from 'node:fs/promises';
 import { buildLookupEvidence } from '../frontend/src/lib/analysis/evidence-export';
@@ -124,6 +124,7 @@ test('unanswered Lookup questions link to existing evidence without initiating c
   await page.getByLabel('Analyst question').selectOption('incident');
   await page.locator('#query').fill('questions.invalid');
   await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
+  await openLookupOverviewReviews(page);
   const questions = page.locator('.open-questions');
   await expect(questions).toBeVisible();
   await questions.locator('summary').click();

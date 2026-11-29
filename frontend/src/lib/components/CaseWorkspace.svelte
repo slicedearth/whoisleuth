@@ -316,10 +316,12 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     }
     try {
       await refreshCases();
+      if (!mounted) return true;
       if (expandedId === persisted.id) showCasePage(persisted);
       caseMessage = `${operation === 'add' ? 'Added' : 'Removed'} an explicit brand profile association for ${persisted.domain}.${prunedNote(pruned)}`;
     }
     catch {
+      if (!mounted) return true;
       installCommittedCaseSnapshot(committedCases, 'partial');
       if (expandedId === persisted.id) showCasePage(persisted);
       caseMessage = `Brand profile association saved for ${persisted.domain}, but cases could not be reread. The complete committed case snapshot is shown locally; reload to retry the workspace read.${prunedNote(pruned)}`;
@@ -329,7 +331,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   }
   async function restoreAssociationFocus(id: string) {
     await tick();
-    if (selectedCase?.id !== id) return;
+    if (!mounted || selectedCase?.id !== id) return;
     const select = document.getElementById(`case-brand-profile-${id}`);
     if (select instanceof HTMLSelectElement && !select.disabled) select.focus();
     else document.getElementById(`case-brand-associations-region-${id}`)?.focus();
@@ -520,12 +522,15 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     }
   }
   async function refreshCases() {
+    // A save can finish after navigation; only the mounted workspace owns the refresh.
+    if (!mounted) return;
     const hadSnapshot = casesSourceState === 'ready';
     casesRefreshing = true;
     try {
       installCommittedCaseSnapshot(await loadCases());
     }
     catch (cause) {
+      if (!mounted) return;
       if (!hadSnapshot)
         casesSourceState = 'unavailable';
       const state = hadSnapshot ? 'partial'
@@ -534,10 +539,11 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
       throw cause;
     }
     finally {
-      casesRefreshing = false;
+      if (mounted) casesRefreshing = false;
     }
   }
   function installCommittedCaseSnapshot(records: CaseRecord[], state: ParentDomainCampaignSourceState = 'ready') {
+    if (!mounted) return;
     cases = records;
     casesSourceState = 'ready';
     const retainedIds = calibrationCaseIds.filter(id => records.some(record => record.id === id));
@@ -553,11 +559,13 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   }, success: string, record: CaseRecord | null = null) {
     try {
       await refreshCases();
+      if (!mounted) return;
       if (record && expandedId === record.id)
         showCasePage(record);
       caseMessage = `${success}${prunedNote(committed.pruned)}`;
     }
     catch {
+      if (!mounted) return;
       installCommittedCaseSnapshot(committed.cases, 'partial');
       if (record && expandedId === record.id)
         showCasePage(record);

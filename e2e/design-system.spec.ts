@@ -352,7 +352,7 @@ test('command palette hints are optional, context-aware and limited to the Conso
     await page.setViewportSize({ width, height: width === 320 ? 700 : 720 });
     await useTheme(page, theme);
     const appearance = page.getByRole('button', { name: /^Colour theme,/u });
-    const navigation = page.getByRole('button', { name: 'Toggle navigation', exact: true });
+    const navigation = page.getByRole('button', { name: /^(?:Toggle|Close) navigation$/u });
     const mobileNavigation = !await appearance.isVisible();
     if (mobileNavigation) await navigation.click();
     await appearance.click();

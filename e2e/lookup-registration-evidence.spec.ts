@@ -1,7 +1,7 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
-import { expandLookupFamilies, expectCentredStatusMarks, expectNoHorizontalOverflow, lookupDomainIdentity, migrateLegacyBrowserData, openLookupOptionalSources, readBrowserLocalCollection, useTheme } from './helpers';
+import { boundingBox, expandLookupFamilies, expectCentredStatusMarks, expectNoHorizontalOverflow, lookupDomainIdentity, migrateLegacyBrowserData, openLookupOverviewReviews, openLookupOptionalSources, readBrowserLocalCollection, useTheme } from './helpers';
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../frontend/src/lib/analysis/evidence-export';
@@ -59,6 +59,7 @@ test('long registration comparisons retain complete source values and a usable r
   });
   await page.locator('#query').fill('example.test');
   await page.getByRole('button', { name: 'Run lookup' }).click();
+  await openLookupOverviewReviews(page);
   const review = page.locator('.next-action[data-action-id="review-priority-conflict"]');
   await expect(review).toBeVisible();
   await expect(review).toHaveAttribute('data-contributing-fact-ids', 'lookup-decision:registry-whois-name-servers');
@@ -1551,7 +1552,7 @@ test('published response routes can be recorded in a local case with their prove
   await expect(responseWorkspace.getByRole('region', { name: 'Case response actions', exact: true })).toBeVisible();
 });
 
-test('catalogue reporting guidance is not presented as recorded before a Case records the route', async ({ page }) => {
+test('catalogue reporting guidance is not presented as recorded before a Case records the route', async ({ page }, testInfo) => {
   const entry = REGISTRAR_REPORTING_ROUTE_CATALOGUE.find((item) => item.reportingNotes.length > 0);
   expect(entry, 'a catalogue entry with reporting notes').toBeDefined();
   const now = new Date(`${entry!.reviewedAt}T12:00:00.000Z`);
@@ -1577,7 +1578,34 @@ test('catalogue reporting guidance is not presented as recorded before a Case re
   await expandLookupFamilies(page);
   const guidance = page.locator('section.response details.route-guidance');
   await expect(guidance).toHaveCount(1);
-  await guidance.locator(':scope > summary').press('Enter');
+  const guidanceSummary = guidance.locator(':scope > summary');
+  const scope = guidance.locator('..').getByText('Source scope and limits', { exact: true });
+  const incident = page.getByText('Create a separate incident', { exact: true });
+  const title = page.getByLabel('Incident title', { exact: true });
+  const typography = (summary: typeof guidanceSummary) => summary.evaluate(element => {
+    const { fontFamily, fontSize, fontWeight, color } = getComputedStyle(element);
+    return { fontFamily, fontSize, fontWeight, color };
+  });
+  await expect(title).toHaveCount(1);
+  await expect(title).toBeHidden();
+  for (const [width, theme] of [[320, 'light'], [1280, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    expect((await boundingBox(incident)).height).toBeGreaterThanOrEqual(44);
+    await expect(scope).toBeVisible();
+    expect(await typography(guidanceSummary)).toEqual(await typography(scope));
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) {
+      await incident.locator('..').screenshot({ path: testInfo.outputPath(`incident-disclosure-${theme}-${width}.png`) });
+      await guidance.locator('..').screenshot({ path: testInfo.outputPath(`route-disclosures-${theme}-${width}.png`) });
+    }
+  }
+  await incident.press('Enter');
+  await expect(title).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Create incident with this evidence', exact: true })).toBeDisabled();
+  await incident.press('Enter');
+  await expect(title).toBeHidden();
+  await guidanceSummary.press('Enter');
   await expect(guidance.getByRole('link', { name: new URL(entry!.officialSourceUrl).host })).toHaveAttribute('href', entry!.officialSourceUrl);
   await expect(guidance).not.toContainText(/recorded/iu);
 });

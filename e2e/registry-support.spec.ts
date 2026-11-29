@@ -344,12 +344,13 @@ test('the registry-support reference remains readable without horizontal overflo
   await expect(consoleNavigation).toHaveCSS('position', 'fixed');
   await expect(interpretation).toHaveCSS('position', 'static');
   await page.getByRole('button', { name: 'Toggle navigation' }).click();
-  await expect(page.getByRole('button', { name: 'Toggle navigation' })).toHaveAttribute('aria-expanded', 'true');
+  const close = page.getByRole('banner').getByRole('button', { name: 'Close navigation', exact: true });
+  await expect(close).toHaveAttribute('aria-expanded', 'true');
   await expect(consoleNavigation).toHaveCSS('transform', 'none');
   await expect(page.getByRole('navigation', { name: 'Reference' }).getByRole('link', { name: 'Registry support' })).toBeVisible();
   await expect(interpretation).toHaveCSS('position', 'static');
   await expect(interpretation).toHaveCSS('transform', 'none');
-  await page.getByRole('button', { name: 'Toggle navigation' }).click();
+  await close.click();
   await expect(page.getByRole('button', { name: 'Toggle navigation' })).toHaveAttribute('aria-expanded', 'false');
 
   const sectionIntros = page.locator('.section-intro');

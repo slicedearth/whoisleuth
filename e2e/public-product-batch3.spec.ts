@@ -174,6 +174,34 @@ test('keeps desktop and narrow public navigation complete and request-free', asy
   expect(investigationRequests).toEqual([]);
 });
 
+test('the narrow homepage menu closes on outside clicks without blocking other controls', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await visitPublicPage(page, '/');
+  const menu = page.locator('.site-menu');
+  const trigger = menu.getByText('Menu', { exact: true });
+  const navigation = menu.getByRole('navigation', { name: 'Public navigation' });
+
+  await trigger.press('Enter');
+  await expect(navigation).toBeVisible();
+  await navigation.click({ position: { x: 4, y: 4 } });
+  await expect(navigation).toBeVisible();
+  await page.getByRole('heading', { level: 1 }).click({ position: { x: 5, y: 8 } });
+  await expect(navigation).toBeHidden();
+
+  await trigger.click();
+  await expect(navigation).toBeVisible();
+  const theme = page.getByRole('banner').getByRole('button', { name: /^Colour theme,/u });
+  await theme.click();
+  await expect(navigation).toBeHidden();
+  await expect(theme).toHaveAttribute('aria-expanded', 'true');
+
+  await trigger.click();
+  await expect(theme).toHaveAttribute('aria-expanded', 'false');
+  await navigation.getByRole('link', { name: 'Demo', exact: true }).click();
+  await expect(page).toHaveURL('/demo');
+  await expect(navigation).toBeHidden();
+});
+
 test('long reference labels remain distinct and the mobile navigator works by keyboard', async ({ page }, testInfo) => {
   for (const theme of ['light', 'dark'] as const) {
     await useTheme(page, theme);

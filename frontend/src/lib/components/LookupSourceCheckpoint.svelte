@@ -38,25 +38,28 @@
 
 {#if facts.some(fact => fact.value !== null)}
   <details class="source-checkpoint compact-disclosure" bind:open bind:this={container}>
-    <summary>Pin {label} facts to Case</summary>
+    <summary><span class="evidence-summary-title">Pin {label} facts to Case</span></summary>
     {#if open}
-      {#if record}
-        <p class="destination">Saving to the Case for <strong>{record.domain}</strong>.</p>
-        <LookupEvidenceCheckpoint {facts} {pins} onsave={save} actionBusy={busy || !ready}
-          headingId={`${id}-facts`} title={`${label} facts`} allowTransition={false} />
-      {:else}
-        <p>Save this observation to a Case before selecting facts for later review.</p>
-        <button class="btn" type="button" disabled={busy || !ready} onclick={() => void create()}>Save lookup to Case</button>
-      {/if}
-      {#if !ready}<p>Case storage is not ready. Review the storage status in Case and response before saving.</p>{/if}
-      {#if message}<p role="status">{message}</p>{/if}
+      <div class="checkpoint-body">
+        {#if record}
+          <p class="destination">Saving to the Case for <strong>{record.domain}</strong>.</p>
+          <LookupEvidenceCheckpoint {facts} {pins} onsave={save} actionBusy={busy || !ready}
+            headingId={`${id}-facts`} title={`${label} facts`} allowTransition={false} />
+        {:else}
+          <p>Save this observation to a Case before selecting facts for later review.</p>
+          <button class="btn" type="button" disabled={busy || !ready} onclick={() => void create()}>Save lookup to Case</button>
+        {/if}
+        {#if !ready}<p>Case storage is not ready. Review the storage status in Case and response before saving.</p>{/if}
+        {#if message}<p role="status">{message}</p>{/if}
+      </div>
     {/if}
   </details>
 {/if}
 
 <style>
-  .source-checkpoint{margin-top:8px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel);min-width:0}
-  summary{min-height:34px;font-size:var(--text-xs);font-weight:650;color:var(--text)}
+  .source-checkpoint{margin-top:8px;min-width:0}
+  .source-checkpoint>summary{align-content:center;padding-inline:var(--card-pad);font-size:var(--text-md);overflow-wrap:anywhere}
+  .checkpoint-body{min-width:0;padding:0 var(--card-pad) 12px}
   p{margin:10px 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5;overflow-wrap:anywhere}
   .source-checkpoint :global(.checkpoint){padding:0;border:0;box-shadow:none;background:transparent}
 </style>

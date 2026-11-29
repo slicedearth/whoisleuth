@@ -159,24 +159,6 @@
     <p class="summary-omissions">Counts cover comparisons in this summary. {omittedComparisons.conflicts} additional disagreement{omittedComparisons.conflicts === 1 ? '' : 's'} and {omittedComparisons.uncertainties} unresolved comparison{omittedComparisons.uncertainties === 1 ? '' : 's'} remain in <a href="#registry">registration sources</a> or <a href="#web-evidence">web and DNS evidence</a>.</p>
   {/if}
 
-  {#if openQuestions.length}
-    <details class="open-questions">
-      <summary>Questions needing evidence ({openQuestions.length})</summary>
-      <ul>
-        {#each openQuestions as question (question.id)}
-          <li>
-            <strong>{question.question}</strong>
-            {#if question.requirements.length}
-              <ul>{#each question.requirements as requirement (requirement.id)}
-                <li><a href={requirement.href}>{requirement.label}</a><span> — {requirement.mode === 'local_review' ? 'local review' : 'source evidence'} · {requirement.state.replaceAll('_', ' ')}</span></li>
-              {/each}</ul>
-            {:else}<a href={question.href}>Review the conflicting or limited sources</a>{/if}
-          </li>
-        {/each}
-      </ul>
-    </details>
-  {/if}
-
   {#if selectedMetric}
     <section
       class={`metric-detail tone-${selectedMetric.presentation.tone}`}
@@ -206,6 +188,31 @@
         </p>
       {/if}
     </section>
+  {/if}
+
+  <details class="glance-details">
+    <summary>Observations and next reviews</summary>
+    {@render overviewReviews()}
+  </details>
+</section>
+
+{#snippet overviewReviews()}
+  {#if openQuestions.length}
+    <details class="open-questions">
+      <summary>Questions needing evidence ({openQuestions.length})</summary>
+      <ul>
+        {#each openQuestions as question (question.id)}
+          <li>
+            <strong>{question.question}</strong>
+            {#if question.requirements.length}
+              <ul>{#each question.requirements as requirement (requirement.id)}
+                <li><a href={requirement.href}>{requirement.label}</a><span> — {requirement.mode === 'local_review' ? 'local review' : 'source evidence'} · {requirement.state.replaceAll('_', ' ')}</span></li>
+              {/each}</ul>
+            {:else}<a href={question.href}>Review the conflicting or limited sources</a>{/if}
+          </li>
+        {/each}
+      </ul>
+    </details>
   {/if}
 
   <div class="glance-grid independent-grid">
@@ -259,17 +266,19 @@
       {/if}
     </section>
   </div>
-</section>
+{/snippet}
 
 <style>
-  .open-questions { margin-block-start: 16px; border-block-start: 1px solid var(--border); }
+  .open-questions { border-block-start: 1px solid var(--border); }
   .open-questions summary { min-height: 44px; padding-block: 12px; cursor: pointer; font-weight: 650; font-size: var(--text-sm); }
   .open-questions ul { display: grid; gap: 12px; padding-inline-start: 20px; font-size: var(--text-sm); }
   .open-questions ul ul { gap: 8px; margin-top: 8px; }
   .open-questions li { min-width: 0; overflow-wrap: anywhere; }
   .open-questions span { color: var(--muted); }
   .at-a-glance{container-type:inline-size;min-width:0;padding:var(--card-pad);border-color:var(--border-strong)}
-  .glance-header{display:grid;grid-template-columns:minmax(240px,.7fr) minmax(0,2fr);align-items:start;gap:18px}
+  .glance-details{margin-block-start:8px;border-block-start:1px solid var(--border)}
+  .glance-details>summary{min-height:44px;align-content:center;color:var(--accent);font:600 var(--text-sm) var(--font-heading);overflow-wrap:anywhere}
+  .glance-header{display:grid;grid-template-columns:minmax(240px,.7fr) minmax(0,2fr);align-items:start;gap:12px 18px}
   .glance-intro{min-width:0}
   h4{margin:0;font:700 var(--text-lg) var(--font-heading)}
   .glance-intro p{max-width:60ch;margin:6px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
@@ -337,6 +346,12 @@
     .metric-note{text-align:left}
   }
   @container(max-width:420px){
+    .metric-trigger{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"value action" "label label";gap:2px 6px;padding-block:5px}
+    .metric-value{grid-area:value}
+    .metric-label{grid-area:label}
+    .metric-action{grid-area:action}
+  }
+  @container(max-width:240px){
     .metrics{grid-template-columns:minmax(0,1fr)}
   }
   @media(max-width:520px){

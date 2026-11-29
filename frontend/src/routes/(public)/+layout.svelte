@@ -38,6 +38,10 @@
     if (siteMenu) siteMenu.open = false;
   }
 
+  function dismissSiteMenuOnOutsideClick(event: MouseEvent) {
+    if (siteMenu?.open && !event.composedPath().includes(siteMenu)) closeSiteMenu();
+  }
+
   async function checkSession(){
     try{
       const { response, body }=await requestJsonCapped('/api/session',{cache:'no-store'},{maximumBytes:SMALL_JSON_RESPONSE_BYTES,timeoutMs:10_000});
@@ -66,6 +70,8 @@
     }
   }
 </script>
+
+<svelte:document onclickcapture={dismissSiteMenuOnOutsideClick} />
 
 <div class="public-shell" class:documentation-shell={referenceSectionActive}>
   <a class="skip-link" href="#main-content">Skip to main content</a>

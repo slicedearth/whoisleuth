@@ -106,7 +106,7 @@
 <details class="dependency-review card">
   <summary>
     <span class="disclosure-heading">
-      <span>Service dependency review</span>
+      <span class="evidence-summary-title">Service dependency review</span>
       <span class="review-status" class:attention={review.state === 'review'}>{review.label}</span>
     </span>
   </summary>
@@ -195,7 +195,6 @@
 
 <style>
   .dependency-review{min-width:0;padding:0}
-  .dependency-review>summary{padding:12px 14px;cursor:pointer;font:700 var(--text-xs) var(--font-heading)}
   .dependency-review>summary:focus-visible,.limits>summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
   .review-status{color:var(--muted);font-size:var(--text-2xs);text-align:right}
   .review-status.attention{color:var(--amber)}
