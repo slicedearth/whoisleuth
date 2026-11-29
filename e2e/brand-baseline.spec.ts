@@ -3,7 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { openInboxReview, inboxReviewControls } from './console-navigation';
 import { expect, test } from './fixtures';
-import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalManifestWrites, failNextBrowserLocalManifestWrite, failNextBrowserLocalCollectionReadAfterWrite, holdBrowserLocalReads, holdBrowserLocalTransaction, migrateLegacyBrowserData, openBrandProfileList, openBrandWorkbench, readBrowserLocalCollection, requiredValue, useTheme } from './helpers';
+import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectCentredStatusMarks, expectNoHorizontalOverflow, failBrowserLocalManifestWrites, failNextBrowserLocalManifestWrite, failNextBrowserLocalCollectionReadAfterWrite, holdBrowserLocalReads, holdBrowserLocalTransaction, migrateLegacyBrowserData, openBrandProfileList, openBrandWorkbench, readBrowserLocalCollection, requiredValue, useTheme } from './helpers';
 import { createCase as makeCase } from '../packages/cases/case-record-operations.mts';
 import { readCaseAttachment } from '../packages/cases/case-attachment-model.mts';
 import { createPageBaseline } from '../packages/workspace/page-baseline.mts';
@@ -400,6 +400,28 @@ test('Brand tool and Assets navigation preserves each open draft without saving 
   expect(after.records).toEqual(before.records);
 });
 
+test('the Brands calendar displays distinct records scheduled for the same date', async ({ page }) => {
+  const date = '2026-08-01';
+  const startsAt = `${date}T00:00:00.000Z`;
+  const endsAt = '2026-08-02T00:00:00.000Z';
+  const profile = { ...profileFixture(),
+    protectionAttestations: ['registrar_mfa', 'registry_lock'].map(control => ({ control, state: 'observed', assertedAt: ISO, expiresAt: date })),
+    desiredPostureBaselines: [{ domain: 'stored.example', approvedChangeWindows: [
+      { id: 'dns-review', startsAt, endsAt, summary: 'Review DNS records' },
+      { id: 'mail-review', startsAt, endsAt, summary: 'Review mail settings' },
+    ] }],
+  };
+  await page.clock.setFixedTime(ISO);
+  await migrateLegacyBrowserData(page, { [PROFILES_KEY]: currentBrandProfileBrowserStore([profile]), [ACTIVE_KEY]: profile.id }, { destination: '/brands' });
+  const events = page.getByRole('region', { name: 'Renewal and posture calendar' }).getByRole('list', { name: 'Upcoming and due dates' });
+  await expect(events.getByRole('listitem')).toHaveCount(4);
+  for (const label of ['registrar mfa', 'registry lock', 'Review DNS records', 'Review mail settings']) {
+    await expect(events.getByText(label, { exact: false })).toBeVisible();
+  }
+  await page.setViewportSize({ width: 375, height: 780 });
+  await expectNoHorizontalOverflow(page);
+});
+
 test('account controls preserve failed and later drafts without refreshing untouched review dates', async ({ page }) => {
   const firstTime = '2026-09-09T01:00:00.000Z';
   const secondTime = '2026-09-09T02:00:00.000Z';
@@ -784,8 +806,13 @@ test('the active Brand Profile has a separate maintainable allowlist', async ({ 
   await allowlist.getByRole('region', { name: 'Domains', exact: true }).getByRole('button', { name: 'Add', exact: true }).click();
   await expect(allowlist.getByText('reviewed.example', { exact: true })).toBeVisible();
   await expect(allowlist.locator('li', { hasText: 'stored.example' })).toHaveCount(0);
-  await allowlist.getByLabel('Add registrar names').fill('Example Registrar');
-  await allowlist.getByRole('region', { name: 'Registrars', exact: true }).getByRole('button', { name: 'Add', exact: true }).click();
+  const registrarReferences = allowlist.locator('details.registrar-references');
+  const registrarInput = registrarReferences.getByLabel('Add registrar names');
+  await expect(registrarInput).toHaveCount(1);
+  await expect(registrarInput).toBeHidden();
+  await registrarReferences.locator('summary').press('Enter');
+  await registrarInput.fill('Example Registrar');
+  await registrarReferences.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(allowlist.getByText('Example Registrar', { exact: true })).toBeVisible();
   await expect(allowlist).toContainText('Unsaved allowlist changes');
   await allowlist.getByRole('button', { name: 'Save allowlist' }).click();
@@ -1707,11 +1734,14 @@ test('retained certificate events replay reviewed expectations without mobile ov
   await expect(replay).toContainText('1 retained event');
   await replay.getByRole('button', { name: 'Next', exact: true }).click();
   await expect(replay).toContainText('Aligned');
+  const certificateSummary = replay.locator('summary').filter({ hasText: /Certificate …/u });
+  await expectCentredStatusMarks(certificateSummary);
   await replay.getByText(/Certificate …/u).click();
   await expect(replay).toContainText('The retained event matches the reviewed expectation.');
   await expect(replay.getByRole('link', { name: 'stored.example' })).toHaveAttribute('href', '/cases?case=case-certificate-event&section=evidence');
 
   await page.setViewportSize({ width: 390, height: 844 });
+  await expectCentredStatusMarks(certificateSummary);
   await expectNoHorizontalOverflow(page);
 });
 

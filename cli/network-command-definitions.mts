@@ -1,5 +1,5 @@
 
-import { positional, OPTIONAL_FILE_POSITIONAL, constraint, EMPTY_CONSTRAINTS, commandSeed } from './command-definition.mts';
+import { positional, OPTIONAL_FILE_POSITIONAL, constraint, EMPTY_CONSTRAINTS, commandSeed, file } from './command-definition.mts';
 
 export const NETWORK_COMMAND_DEFINITIONS = Object.freeze({
   'peeringdb-context': commandSeed({
@@ -51,13 +51,14 @@ export const NETWORK_COMMAND_DEFINITIONS = Object.freeze({
     reference: {
       description: 'Search certificate-transparency observations for one bounded keyword.',
       example: 'whoisleuth ct-search "example brand" --json',
-      boundary: 'Certificate observations do not prove website activity, registration ownership, or malicious intent.',
+      boundary: 'Certificate observations do not prove website activity, registration ownership, or malicious intent. --previous requires unfiltered ct-search JSON output for the same keyword and identifies domains not listed in it. --new-only filters the display, so that output cannot serve as the next baseline. The earlier file is only read; not previously listed does not mean newly issued, registered or malicious.',
     },
-    collection: { scope: 'Accepts one bounded search keyword and queries the fixed certificate-transparency source.' },
+    collection: { scope: 'Accepts one bounded search keyword and queries the fixed certificate-transparency source; --previous reads one local ct-search JSON file capped at 8 MiB.' },
     summary: 'Search certificate observations',
-    options: ['--json', '--quiet', '--no-color'],
+    options: ['--previous', '--new-only', '--json', '--quiet', '--no-color'],
+    optionOverrides: { '--previous': file('Compare with unfiltered ct-search JSON output for the same keyword.') },
     positionals: Object.freeze([positional('keyword', 'text', 0, 1, [], 'argv_or_stdin')]),
-    constraints: EMPTY_CONSTRAINTS,
+    constraints: Object.freeze([constraint({ kind: 'requires_all', option: '--new-only', requiredOptions: ['--previous'] })]),
     handlerOwner: 'network',
     networkEffect: 'always_network',
     common: false,

@@ -8,8 +8,23 @@ import {
 } from '../frontend/src/lib/analysis/lookup-watchlist-handoff.ts';
 import { MAX_WATCHLIST_NAME_LENGTH } from '../frontend/src/lib/analysis/watchlist-store.ts';
 import { appendWatchlistScan } from '../frontend/src/lib/analysis/watchlist-history.ts';
+import { capturedWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
+import { classifyMxRecords } from '../lib/dns-mx.mts';
 
 describe('Lookup watchlist handoff', () => {
+  test('retains an explicit no-mail declaration without inferring it from historical or incomplete records', () => {
+    const scan = (mx: object, day: number, prior: Parameters<typeof appendWatchlistScan>[0] = null) =>
+      appendWatchlistScan(prior, [buildLookupWatchlistRecord('example.test', mx, 'deep')], {
+        mode: 'deep', checkedAt: `2026-09-0${day}T00:00:00Z`,
+      });
+    const historical = scan({ hasMx: false }, 1);
+    const empty = scan(classifyMxRecords([]), 2, historical.entry);
+    const declared = scan(classifyMxRecords([{ priority: 0, exchange: '.' }]), 3, empty.entry);
+    assert.deepEqual(empty.changes, []);
+    assert.deepEqual(declared.changes.map(c => [c.field, c.before, c.after]), [['hasNullMx', false, true]]);
+    assert.equal(declared.entry.results[0]?.hasNullMx, true);
+    assert.deepEqual(scan({ hasNullMx: null }, 4, declared.entry).changes, []);
+  });
   test('builds one bounded comparable record for the supplied observation target', () => {
     const record = buildLookupWatchlistRecord('Example.Test', {
       availability: 'registered',
@@ -42,6 +57,25 @@ describe('Lookup watchlist handoff', () => {
       inputHostname: 'example.test',
       availability: 'registered',
     }, 'fast'), null);
+  });
+
+  test('keeps a selected page out of homepage comparisons without losing registration evidence', () => {
+    const domain = 'scope.example';
+    const webCollectionQuality = capturedWebCollectionQuality('complete', 'complete');
+    const homepage = buildLookupWatchlistRecord(domain, {
+      registrar: 'Earlier registrar', webCollectionQuality, pageTitle: 'Homepage', hasPasswordField: false,
+    }, 'deep');
+    const selected = buildLookupWatchlistRecord(domain, {
+      webObservationMode: 'selected_url', registrar: 'Later registrar', webCollectionQuality,
+      pageTitle: 'Sign in', hasPasswordField: true, riskModelVersion: 7, riskScore: 81,
+    }, 'deep');
+    const first = appendWatchlistScan(null, [homepage], { mode: 'deep', checkedAt: '2026-09-03T00:00:00Z' });
+    const { entry, changes } = appendWatchlistScan(first.entry, [selected], { mode: 'deep', checkedAt: '2026-09-04T00:00:00Z' });
+    assert.deepEqual(changes.map(change => change.field), ['registrarName']);
+    assert.equal(entry.results[0]?.pageTitle, null);
+    assert.equal(entry.results[0]?.riskScore, null);
+    assert.equal(entry.baseline[0]?.pageTitle, 'Homepage');
+    assert.equal(entry.baseline[0]?.hasPasswordField, false);
   });
 
   test('creates stable names within the watchlist bound', () => {

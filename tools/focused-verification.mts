@@ -149,17 +149,25 @@ function nulPaths(value: string): readonly string[] {
   return Object.freeze(value.split('\0').filter(Boolean));
 }
 
-export function discoverFocusedVerificationPaths(since = 'HEAD', repositoryRoot = REPOSITORY_ROOT): readonly string[] {
+export function discoverFocusedVerificationChanges(since = 'HEAD', repositoryRoot = REPOSITORY_ROOT) {
   const base = gitOutput(['rev-parse', '--verify', '--end-of-options', `${since}^{commit}`], repositoryRoot).trim();
-  const tracked = nulPaths(gitOutput([
-    '-c', 'core.quotePath=false', 'diff', '--no-renames', '--name-only', '-z', '--diff-filter=ACMRTD', base, '--',
+  const records = nulPaths(gitOutput([
+    '-c', 'core.quotePath=false', 'diff', '--no-renames', '--name-status', '-z', '--diff-filter=ACMTD', base, '--',
   ], repositoryRoot));
+  if (records.length % 2 !== 0) throw new Error('Git changed-path discovery returned an incomplete record.');
+  const tracked: string[] = [];
+  const removedBrowserSpecs: string[] = [];
+  for (let index = 0; index < records.length; index += 2) {
+    const file = records[index + 1]!;
+    tracked.push(file);
+    if (records[index] === 'D' && isPlaywrightFunctionalSpec(file)) removedBrowserSpecs.push(file);
+  }
   const untracked = nulPaths(gitOutput([
     '-c', 'core.quotePath=false', 'ls-files', '--others', '--exclude-standard', '-z', '--',
   ], repositoryRoot));
   const paths = [...new Set([...tracked, ...untracked])].sort();
   if (!paths.length) throw new Error('Focused verification found no changed paths.');
-  return Object.freeze(paths);
+  return Object.freeze({ paths: Object.freeze(paths), removedBrowserSpecs: Object.freeze(removedBrowserSpecs.sort()) });
 }
 
 export function buildFocusedVerificationExecution(
@@ -301,7 +309,7 @@ export function renderExecutionPlan(
     ...(execution.scope === 'iteration'
       ? ['Iteration is not integration acceptance. Run the same selection without --iteration before completing the batch.'] : []),
     'This focused result covers the listed paths and checks only. Complete hosted checks are required before merge; release checks remain separate.',
-    `Full local scope: npm run ${plan.fullVerificationScript} -- --list. Omit -- --list to execute it.`,
+    `Optional full local CI reproduction: npm run ${plan.fullVerificationScript} -- --list. Omit -- --list to execute it.`,
     'Timing-sensitive changes also require npm run test:e2e:stress. Release-only checks, including the production dependency audit, follow docs/releasing.md.',
   ];
   return `${lines.join('\n')}\n`;
@@ -412,8 +420,9 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
   let failure: unknown;
   try {
     const options = parseFocusedVerificationOptions(args);
-    const paths = options.changed ? discoverFocusedVerificationPaths(options.since) : options.paths;
-    const plan = await createVerificationOwnershipPlan(paths);
+    const changes = options.changed ? discoverFocusedVerificationChanges(options.since)
+      : { paths: options.paths, removedBrowserSpecs: [] };
+    const plan = await createVerificationOwnershipPlan(changes.paths, changes.removedBrowserSpecs);
     const execution = buildFocusedVerificationExecution(plan, options);
     process.stdout.write(renderExecutionPlan(plan, execution));
     if (options.list) return 0;

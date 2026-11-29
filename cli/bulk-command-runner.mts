@@ -76,6 +76,17 @@ async function runBulkCommand(
         ...(dependencies.now ? { now: dependencies.now } : {}),
       })
     : null;
+  // Streaming writes each selected record once, as it settles; buffered output keeps input order.
+  const streaming = args.stream === true && args.output === 'jsonl' && !args.quiet;
+  const streamMetadata = { deep: args.deep, duplicates: parsed.duplicates, collectedTotal: parsed.queries.length, filter: args.filter };
+  const streamed = new Set<number>();
+  const streamItem = (item: BulkLookupResult) => {
+    if (!streaming || streamed.has(item.index)) return;
+    streamed.add(item.index);
+    if (!selectBulkItems([item], args.filter).length) return;
+    context.writeStdout(formatJsonLines([item], { ...streamMetadata, generatedAt: context.now() }));
+  };
+  for (const item of checkpoint?.initialResults ?? []) streamItem(item);
   const indicator = context.beginProgress(`Collecting 0 of ${parsed.queries.length} targets`);
   let completed = checkpoint?.initialResults.length || 0;
   const resumedItems = new Map((checkpoint?.initialResults ?? []).map((item) => [item.index, item]));
@@ -102,6 +113,7 @@ async function runBulkCommand(
         indicator.update(`Collected ${completed} of ${parsed.queries.length} targets`);
         eventProgress.emit({ event: 'item_settled', index: item.index, ok: item.ok });
         checkpoint?.record(observed);
+        streamItem(observed);
       },
     });
     items = items.map((item) => resumedItems.get(item.index) ?? settledItems.get(item.index) ?? {
@@ -109,6 +121,8 @@ async function runBulkCommand(
       observedAt: null,
       collectionOrigin: 'current_run' as const,
     });
+    // Records that never reached the settle callback, such as cancelled rows, still close the stream.
+    for (const item of items) streamItem(item);
   } finally {
     context.endProgress();
     try {
@@ -135,7 +149,7 @@ async function runBulkCommand(
   if (!args.quiet) {
     if (args.output === 'json') context.writeStdout(formatJsonDocument(selectedDocument));
     else if (args.output === 'junit') context.writeStdout(formatCliJunit(selectedDocument));
-    else if (args.output === 'jsonl') context.writeStdout(formatJsonLines(selectedItems, metadata));
+    else if (args.output === 'jsonl') { if (!streaming) context.writeStdout(formatJsonLines(selectedItems, metadata)); }
     else if (args.output === 'csv') context.writeStdout(formatBulkCsv(selectedItems));
     else if (args.output === 'csv_metadata') context.writeStdout(formatBulkCsv(selectedItems, selectedDocument));
     else if (args.output === 'domains') context.writeStdout(formatBulkDomainList(selectedItems));

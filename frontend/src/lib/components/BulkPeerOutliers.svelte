@@ -55,7 +55,7 @@
     </header>
 
     <div class="summary" role="group" aria-label="Peer comparison summary">
-      <span><strong>{matrix.cohortSize}</strong> compared</span>
+      <span><strong>{matrix.cohortSize}</strong> cohort rows</span>
       <span><strong>{matrix.dimensions.length}</strong> dimensions</span>
       <span><strong>{matrix.rows.length}</strong> uncommon rows</span>
       {#if matrix.profileContextExcludedRows}<span><strong>{matrix.profileContextExcludedRows}</strong> profile-context exclusions</span>{/if}
@@ -110,8 +110,10 @@
       {:else}
         <p class="empty">No uncommon row matches the current filters. Reset the view to review the complete local comparison.</p>
       {/if}
+    {:else if matrix.dimensions.length}
+      <p class="empty">No outliers were identified in dimensions with a usable baseline.</p>
     {:else}
-      <p class="empty">No value met the low-frequency threshold in this view.</p>
+      <p class="empty">No dimensions have enough comparable evidence yet.</p>
     {/if}
 
     <details>
@@ -154,7 +156,7 @@
   .row-list li .finding-strength{width:max-content;padding:2px 6px;border:1px solid color-mix(in srgb,var(--violet) 38%,var(--border));border-radius:999px;color:var(--violet);font:650 var(--text-2xs) var(--mono);text-transform:capitalize}
   .row-list li .finding-strength[data-strength='strong']{border-color:color-mix(in srgb,var(--source-network-stroke) 42%,var(--border));color:var(--source-network-text)}
   details{margin-top:12px;border-top:1px solid var(--border)}
-  summary{padding:11px 0;color:var(--text);font:680 var(--text-xs) var(--mono);cursor:pointer}
+  summary{padding:11px 0;color:var(--text);font:680 var(--text-xs) var(--font-heading);cursor:pointer}
   summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
   .baselines{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
   .baselines p{display:grid;gap:2px;margin:0;padding:8px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}

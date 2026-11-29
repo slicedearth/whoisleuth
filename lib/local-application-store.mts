@@ -4,8 +4,9 @@ import { lstat, mkdir, open, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { constants as sqlConstants, DatabaseSync } from 'node:sqlite';
 import { MAX_SELECTED_FILES, MAX_SELECTED_FILE_BYTES, MAX_SELECTED_FILE_TOTAL_BYTES } from '../packages/contracts/selected-file-limits.mts';
-import { readCaseAttachments } from '../packages/cases/case-attachment-model.mts';
-import { exact, array, digest } from '../packages/evidence/artifact-structure.mts';
+import { normalizeCaseStore } from '../packages/cases/case-migration-model.mts';
+import { exact, array, digest, record } from '../packages/evidence/artifact-structure.mts';
+import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
 import {
   LOCAL_APPLICATION_MAX_FILES, LOCAL_APPLICATION_MAX_MANIFEST_BYTES,
   localApplicationCollection, localApplicationCollections, localApplicationOperationId,
@@ -30,6 +31,30 @@ const TABLE_DEFINITIONS = [
 const TABLES = ['metadata', 'collections', 'records', 'files', 'receipts'];
 
 type FileIdentity = Readonly<{ dev: number; ino: number }>;
+
+function caseFileReferences(capture: LocalDataCapture): Map<string, number> {
+  const maximumBytes = localApplicationCollection('cases').maximumBytes;
+  const options = { maximumBytes, limits: boundedJsonLimitsForBytes(maximumBytes) };
+  const originals = capture.records.map(stored => {
+    const decoded = exact(parseBoundedJson(stored.payload, options), ['id', 'value'], 'Case record');
+    const value = record(decoded.value, 'Case');
+    if (decoded.id !== stored.lookupKey || value.id !== decoded.id) throw new TypeError('Invalid saved Case identity.');
+    return value;
+  });
+  const { cases } = normalizeCaseStore({ version: capture.manifest.schemaVersion, cases: originals });
+  if (capture.manifest.schemaVersion === CASE_SCHEMA_VERSION) {
+    const identities = new Map(originals.map(value => [value.id, value.domain]));
+    if (cases.length !== originals.length || cases.some(({ id, domain }) => identities.get(id) !== domain)) throw new TypeError('Invalid saved Case identity.');
+  }
+  const references = new Map<string, number>();
+  for (const item of cases) for (const attachment of item.attachments ?? []) {
+    const previous = references.get(attachment.digestSha256);
+    if (previous !== undefined && previous !== attachment.byteLength) throw new TypeError('Conflicting retained file lengths.');
+    references.set(attachment.digestSha256, attachment.byteLength);
+  }
+  return references;
+}
+
 function requirePrivateFile(stat: Stats, directory: boolean): void {
   if (directory ? !stat.isDirectory() : !stat.isFile() || stat.nlink !== 1 || stat.size > MAX_DATABASE_BYTES) {
     throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'The workspace must contain private regular files, not symbolic links or special files.');
@@ -106,7 +131,7 @@ export class LocalApplicationStore {
       }
       // Reject triggers, views, rewritten tables and extra schema before any
       // application query or write can invoke a changed database structure.
-      const counts = database.prepare('SELECT length(name) AS nameBytes, length(sql) AS sqlBytes FROM sqlite_schema LIMIT 17').all();
+      const counts = database.prepare('SELECT length(CAST(name AS BLOB)) AS nameBytes, length(CAST(sql AS BLOB)) AS sqlBytes FROM sqlite_schema LIMIT 17').all();
       if (counts.length > 16 || counts.some(row => Number(row.nameBytes) > 128 || Number(row.sqlBytes ?? 0) > 1_024)) throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'Unexpected workspace database structure.');
       const entries = database.prepare('SELECT type,name,sql FROM sqlite_schema').all();
       const tables = entries.filter(entry => entry.type === 'table');
@@ -118,8 +143,8 @@ export class LocalApplicationStore {
         || database.prepare('PRAGMA application_id').get()?.application_id !== APPLICATION_ID
         || database.prepare('PRAGMA journal_mode').get()?.journal_mode !== 'delete') throw new LocalWorkspaceError('LOCAL_DATA_FUTURE_SCHEMA', 'Unsupported workspace file version or journal mode.');
       database.exec('PRAGMA synchronous=FULL;');
-      const identityRow = database.prepare('SELECT key, length(value) AS bytes FROM metadata LIMIT 2').all();
-      if (identityRow.length !== 1 || identityRow[0]?.key !== 'workspaceId' || identityRow[0]?.bytes !== 36) throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'Invalid workspace identity.');
+      const identityRow = database.prepare('SELECT key = ? AS matches, length(CAST(value AS BLOB)) AS bytes FROM metadata LIMIT 2').all('workspaceId');
+      if (identityRow.length !== 1 || identityRow[0]?.matches !== 1 || identityRow[0]?.bytes !== 36) throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'Invalid workspace identity.');
       const workspaceId = localApplicationOperationId(database.prepare('SELECT value FROM metadata WHERE key=?').get('workspaceId')?.value);
       database.setAuthorizer((action, arg1, arg2, dbName, source) => {
         if (source || dbName && dbName !== 'main') return sqlConstants.SQLITE_DENY;
@@ -166,8 +191,9 @@ export class LocalApplicationStore {
       values = ids.map(id => {
         const definition = localApplicationCollection(id), manifest = this.#manifest(id);
         if (!manifest) throw new LocalWorkspaceError('LOCAL_DATA_MISSING', 'A workspace collection is missing.');
-        const sizes = this.#database.prepare('SELECT count(*) AS count, sum(length(CAST(payload AS BLOB))) AS bytes, max(length(key)) AS keyLength FROM records WHERE collection=?').get(id)!;
-        if (Number(sizes.count) !== manifest.recordCount || Number(sizes.bytes ?? 0) > definition.maximumBytes * 2 || Number(sizes.keyLength ?? 0) > 256) throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'Stored workspace records exceed their bounds.');
+        const sizes = this.#database.prepare('SELECT count(*) AS count, sum(length(CAST(payload AS BLOB))) AS bytes, max(length(CAST(key AS BLOB))) AS keyBytes FROM records WHERE collection=?').get(id)!;
+        // The transport caps keys at 256 UTF-16 code units (up to three UTF-8 bytes each).
+        if (Number(sizes.count) !== manifest.recordCount || Number(sizes.bytes ?? 0) > definition.maximumBytes * 2 || Number(sizes.keyBytes ?? 0) > 256 * 3) throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'Stored workspace records exceed their bounds.');
         const records = this.#database.prepare('SELECT key,ordinal,payload,bytes FROM records WHERE collection=? ORDER BY ordinal').all(id);
         if (records.some((record, index) => record.ordinal !== index)) throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'Stored workspace record order is invalid.');
         return { manifest, records: records.map(record => [record.key, record.payload, record.bytes]) };
@@ -202,7 +228,7 @@ export class LocalApplicationStore {
   }
 
   #receipt(id: string): string | null {
-    const row = this.#database.prepare('SELECT length(digest) AS bytes FROM receipts WHERE id=?').get(id);
+    const row = this.#database.prepare('SELECT length(CAST(digest AS BLOB)) AS bytes FROM receipts WHERE id=?').get(id);
     if (!row) return null;
     if (row.bytes !== 64) throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'Invalid workspace commit acknowledgement.');
     const value = this.#database.prepare('SELECT digest FROM receipts WHERE id=?').get(id)?.digest;
@@ -216,20 +242,16 @@ export class LocalApplicationStore {
     if (!/^[a-f0-9]{64}$/u.test(requestDigest)) throw new TypeError('Invalid transaction digest.');
     const captures = await Promise.all(change.collections.map(capture => readLocalApplicationCapture(localApplicationCaptureValue(capture))));
     const cases = captures.find(capture => capture.manifest.collection === 'cases');
-    const references = new Map<string, number>();
-    if (cases) for (const stored of cases.records) {
-      const decoded = exact(parseBoundedJson(stored.payload, { maximumBytes: localApplicationCollection('cases').maximumBytes, limits: boundedJsonLimitsForBytes(localApplicationCollection('cases').maximumBytes) }), ['id', 'value'], 'Case record');
-      const value = decoded.value as Record<string, unknown> | null;
-      for (const attachment of readCaseAttachments(value?.attachments) ?? []) {
-        const previous = references.get(attachment.digestSha256);
-        if (previous !== undefined && previous !== attachment.byteLength) throw new TypeError('Conflicting retained file lengths.');
-        references.set(attachment.digestSha256, attachment.byteLength);
-      }
-    }
+    const references = cases ? caseFileReferences(cases) : new Map<string, number>();
+    const removals = new Set<string>();
     let fileBytes = 0, fileCount = 0;
     for (const group of change.binaries) {
       if (!cases || group.collection !== 'cases') throw new TypeError('Files require an atomic Case change.');
-      for (const key of group.remove) if (references.has(key)) throw new TypeError('A retained file is still referenced by a Case.');
+      for (const key of group.remove) {
+        if (references.has(key)) throw new TypeError('A retained file is still referenced by a Case.');
+        digest(key, 'Retained file key');
+        removals.add(key);
+      }
       for (const record of group.writes) {
         if (record.collection !== 'cases' || record.codec !== 'json-v1' || references.get(record.lookupKey) !== record.payload.byteLength
           || ++fileCount > MAX_SELECTED_FILES || (fileBytes += record.payload.byteLength) > MAX_SELECTED_FILE_TOTAL_BYTES
@@ -237,6 +259,14 @@ export class LocalApplicationStore {
       }
     }
     await this.#check();
+    // Read and verify prior references only for an explicit removal. The
+    // expected manifest and idempotency receipt are checked again under lock.
+    const expectedCases = change.expected.get('cases');
+    let beforeCases: LocalDataCapture | undefined;
+    if (removals.size && expectedCases && !this.#receipt(operationId)) {
+      try { [beforeCases] = await this.capture(['cases']); }
+      catch (cause) { if (!this.#receipt(operationId)) throw cause; }
+    }
     let committed = false, commitAttempted = false;
     try {
       this.#database.exec('BEGIN IMMEDIATE');
@@ -254,6 +284,13 @@ export class LocalApplicationStore {
           if (records !== 0 || files !== 0) throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'An absent collection still has retained records or files. Nothing was replaced.');
         }
       }
+      if (removals.size) {
+        if (!expectedCases || !beforeCases || !localDataManifestMatches(beforeCases.manifest, expectedCases)) {
+          throw new LocalWorkspaceError('LOCAL_DATA_CONFLICT', 'The prior Case file references could not be verified against the expected workspace revision.');
+        }
+        const prior = caseFileReferences(beforeCases);
+        if ([...removals].some(key => !prior.has(key))) throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'A file removal has no reference in the prior Case revision.');
+      }
       for (const capture of captures) {
         const expected = change.expected.get(capture.manifest.collection);
         if (expected === undefined || capture.manifest.revision !== (expected?.revision ?? 0) + 1) throw new TypeError('A workspace write has an invalid expected revision.');
@@ -264,10 +301,9 @@ export class LocalApplicationStore {
         const insert = this.#database.prepare('INSERT INTO records VALUES (?,?,?,?,?)');
         for (const record of capture.records) insert.run(record.collection, record.lookupKey, record.ordinal, record.payload, record.payloadBytes);
       }
-      if (cases) {
-        const count = this.#database.prepare('SELECT count(*) AS count, max(length(key)) AS keyLength FROM files').get()!;
-        if (Number(count.count) > LOCAL_APPLICATION_MAX_FILES || Number(count.keyLength ?? 0) > 71) throw new TypeError('Workspace file inventory exceeds its bounds.');
-        for (const row of this.#database.prepare('SELECT key FROM files').all()) if (!references.has(String(row.key))) this.#database.prepare('DELETE FROM files WHERE key=?').run(row.key!);
+      if (removals.size) {
+        const remove = this.#database.prepare('DELETE FROM files WHERE key=?');
+        for (const key of removals) remove.run(key);
       }
       const write = this.#database.prepare('INSERT INTO files VALUES (?,?) ON CONFLICT(key) DO UPDATE SET content=excluded.content');
       for (const group of change.binaries) for (const record of group.writes) write.run(record.lookupKey, new Uint8Array(record.payload));

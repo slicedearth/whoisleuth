@@ -3,14 +3,7 @@
 // casing, ordering, or timestamp precision, so comparisons happen on a
 // canonical form while consumers retain the original source values.
 
-const REDACTION_MARKERS = [
-  /redacted/i,
-  /data protected/i,
-  /privacy protect/i,
-  /not disclosed/i,
-  /not published/i,
-  /masked/i,
-];
+import { isRedactionMarker } from '../packages/evidence/redaction-markers.mts';
 
 type UnknownRecord = Record<string, unknown>;
 type PublishedState = 'absent' | 'redacted' | 'value';
@@ -36,7 +29,7 @@ type SourceHealth = {
 
 function isRedacted(value: unknown): boolean {
   if (typeof value !== 'string') return false;
-  return REDACTION_MARKERS.some((re) => re.test(value));
+  return isRedactionMarker(value);
 }
 
 function publishedState(value: unknown): PublishedState {

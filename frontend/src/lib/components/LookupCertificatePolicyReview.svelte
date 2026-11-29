@@ -88,7 +88,7 @@
   .finding-state.complete{border-color:var(--border-strong);color:var(--text)}
   .finding-state.partial{border-color:color-mix(in srgb,var(--amber) 45%,var(--border));color:var(--amber)}
   .authorization-parameters{margin-top:10px;border-top:1px solid var(--border)}
-  .authorization-parameters summary{padding:10px 0;color:var(--text);font:650 var(--text-xs) var(--mono);cursor:pointer}
+  .authorization-parameters summary{padding:10px 0;color:var(--text);font:650 var(--text-xs) var(--font-heading);cursor:pointer}
   .authorization-parameters>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
   .authorization-parameters>p{margin:9px 0 0;color:var(--muted);font-size:var(--text-2xs);line-height:1.45}
   article p,article small{display:block;color:var(--muted);font-size:var(--text-xs);line-height:1.45}

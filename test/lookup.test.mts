@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { describe, test } from 'node:test';
 import { networkFeaturePolicy } from '../lib/feature-policy.mts';
 import { runUnifiedLookup } from '../lib/lookup.mts';
+import { collectSecurityTxt } from '../lib/security-txt.mts';
 import { buildLookupEvidence } from '../lib/evidence-export.mts';
 import { buildLookupEvidenceReport } from '../lib/evidence-report.mts';
 import { formatTerminalLookup } from '../cli/formatters/terminal-lookup.mts';
@@ -157,6 +158,39 @@ describe('runUnifiedLookup', () => {
     drained.resolve(null);
     await rejected;
     assert.equal(dependentCalls, 0);
+  });
+  test('cancellation reaches the started disclosure transport while the HTTP lease drains', async () => {
+    const transport = deferred<AbortSignal>();
+    const drained = deferred<void>();
+    const controller = new AbortController();
+    let completed = false;
+    const running = runUnifiedLookup(classifiedDomain, {
+      signal: controller.signal, waitForStartedCollectors: true, securityTxt: true,
+      fetchRdapRecord: async () => null,
+      buildWhoisChain: async () => [],
+      checkDomainAvailability: async () => ({ state: 'unknown', confidence: 'low', detail: 'Fixture source' }),
+      collectSecurityTxt: (hostname, options) => collectSecurityTxt(hostname, {
+        ...options,
+        fetchDetailed: async (_url, request) => {
+          assert.ok(request?.signal);
+          transport.resolve(request.signal);
+          await drained.promise;
+          request.signal.throwIfAborted();
+          throw new Error('The fixture transport should be cancelled');
+        },
+      }),
+    }).finally(() => { completed = true; });
+    const rejected = assert.rejects(running, { name: 'AbortError' });
+    const signal = await transport.promise;
+    controller.abort();
+    try {
+      assert.equal(signal.aborted, true);
+      await new Promise<void>(resolve => setImmediate(resolve));
+      assert.equal(completed, false);
+    } finally {
+      drained.resolve();
+      await rejected;
+    }
   });
   test('fast compact cancellation reaches registry collection and cannot return an incomplete observation', async () => {
     const started = deferred<void>();

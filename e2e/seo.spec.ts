@@ -72,11 +72,14 @@ test('public pages expose prerendered search and sharing metadata', async ({ req
       expect(breadcrumb).toBeTruthy();
       const items = breadcrumb?.itemListElement as StructuredData[];
       expect(items[0]).toMatchObject({ position: 1, name: 'Home', item: `${WHOISLEUTH_SITE_ORIGIN}/` });
-      expect(items[1]).toMatchObject({ position: 2, name: 'Resources', item: `${WHOISLEUTH_SITE_ORIGIN}/resources` });
-      if (path === '/resources') {
+      if (path === '/resources' || path === '/cli') {
         expect(items).toHaveLength(2);
+        expect(items[1]).toMatchObject({ position: 2, name: referenceDestination.label, item: canonical });
       } else {
         expect(items).toHaveLength(3);
+        expect(items[1]).toMatchObject(path === '/cli/commands'
+          ? { position: 2, name: 'CLI', item: `${WHOISLEUTH_SITE_ORIGIN}/cli` }
+          : { position: 2, name: 'Resources', item: `${WHOISLEUTH_SITE_ORIGIN}/resources` });
         expect(items[2]).toMatchObject({ position: 3, name: referenceDestination.label, item: canonical });
       }
     }

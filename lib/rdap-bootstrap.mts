@@ -253,12 +253,17 @@ function uniqueRdapBases(urls: unknown): string[] {
     });
 }
 
+function requireRdapBootstrapBases(bases: string[]): string[] {
+  if (!bases.length) throw new Error('IANA bootstrap lists a matching service but no eligible RDAP endpoint.');
+  return bases;
+}
+
 async function findRdapBases(type: string, value: string, options: BootstrapOptions = {}): Promise<string[]> {
   if (type === 'domain') {
     const bootstrap = await fetchBootstrap('dns', options);
     const tld = value.split('.').pop()?.toLowerCase() || '';
     for (const [tlds, urls] of bootstrap.services) {
-      if (tlds.some((entry) => entry.toLowerCase() === tld)) return uniqueRdapBases(urls);
+      if (tlds.some((entry) => entry.toLowerCase() === tld)) return requireRdapBootstrapBases(uniqueRdapBases(urls));
     }
     return [];
   }
@@ -279,7 +284,7 @@ async function findRdapBases(type: string, value: string, options: BootstrapOpti
         }
       }
     }
-    return best || [];
+    return best ? requireRdapBootstrapBases(best) : [];
   }
 
   if (type === 'asn') {
@@ -291,7 +296,7 @@ async function findRdapBases(type: string, value: string, options: BootstrapOpti
           ? range.split('-').map(Number)
           : [Number(range), Number(range)];
         if (start !== undefined && end !== undefined && number >= start && number <= end) {
-          return uniqueRdapBases(urls);
+          return requireRdapBootstrapBases(uniqueRdapBases(urls));
         }
       }
     }

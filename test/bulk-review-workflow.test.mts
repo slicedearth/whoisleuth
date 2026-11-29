@@ -10,7 +10,7 @@ import { buildBulkReviewManifest } from '../frontend/src/lib/analysis/bulk-revie
 import { sha256ArtifactDigestV2 } from '../frontend/src/lib/analysis/artifact-integrity.ts';
 import { buildBulkRetryPlan, preservePriorBulkResult } from '../frontend/src/lib/analysis/bulk-retry-plan.ts';
 import type { BulkSessionResult } from '../frontend/src/lib/analysis/bulk-session-model.ts';
-import { MAX_BULK_SESSION_ROWS } from '../packages/contracts/workspace-portability.mts';
+import { MAX_BULK_SESSION_ROWS, MAX_BULK_SESSION_SOURCES } from '../packages/contracts/workspace-portability.mts';
 import { verifyOfflineArtifact } from '../cli/artifact-verify.mts';
 import { capturedWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 
@@ -295,6 +295,46 @@ describe('Bulk evidence review workflow', () => {
     assert.equal(verification.state, 'verified');
   });
 
+  test('retains incomplete compact DNS sets and keeps source-health changes separate', () => {
+    const compact = (domain: string, status: 'success' | 'partial', a: string[]) => result(domain, {
+      sourceCoverage: [{ source: 'dns', state: status === 'success' ? 'complete' : 'partial', observedAt: OBSERVED_AT }],
+      dns: { status, records: { a, aaaa: [], cname: [], caa: [] } },
+    });
+    const complete = compact('left.example', 'success', ['192.0.2.10', '192.0.2.20']);
+    const partial = compact('right.example', 'partial', ['192.0.2.10']);
+    const rows = buildBulkDomainComparison(complete, partial, OBSERVED_AT, { now: Date.parse(GENERATED_AT) })?.rows;
+    const addresses = rows?.find(row => row.id === 'dns-a');
+    assert.deepEqual([addresses?.state, addresses?.right, addresses?.rightSourceState], ['unavailable', '192.0.2.10', 'partial']);
+    assert.equal(rows?.find(row => row.id === 'source-health')?.state, 'different');
+    const inconsistent = buildBulkDomainComparison(complete, { ...partial, sourceCoverage: complete.sourceCoverage })
+      ?.rows.find(row => row.id === 'dns-a');
+    assert.deepEqual([inconsistent?.state, inconsistent?.rightSourceState], ['unavailable', 'partial']);
+    assert.equal(buildBulkDomainComparison(complete, compact('right.example', 'success', ['192.0.2.10']))?.rows
+      .find(row => row.id === 'dns-a')?.state, 'different');
+  });
+
+  test('conflicting DNS summaries never pick the first source or manufacture exact equality', () => {
+    const prefix = `issuer.example; account=${'a'.repeat(280)}`;
+    const retained = (domain: string, suffix: string) => result(domain, {
+      dns: { status: 'success', records: {
+        a: ['192.0.2.10'], aaaa: [], cname: [], caa: [{ critical: 0, tag: 'issue', value: prefix + suffix }],
+      } },
+      sourceCoverage: [{ source: 'dns', state: 'complete' }],
+    });
+    const left = retained('left.example', 'one');
+    const right = retained('right.example', 'two');
+    const coverage = [right.sourceCoverage[0]!, { source: 'dns', state: 'partial' as const }];
+    const overflowing = [...Array.from({ length: MAX_BULK_SESSION_SOURCES * 4 }, () => coverage[0]!), coverage[1]!];
+    const hiddenDns = [...Array.from({ length: MAX_BULK_SESSION_SOURCES }, (_, index) => ({
+      source: `source-${index}`, state: 'complete' as const,
+    })), coverage[1]!];
+    for (const sourceCoverage of [coverage, [...coverage].reverse(), overflowing, [...overflowing].reverse(), hiddenDns]) {
+      const comparison = buildBulkDomainComparison(left, { ...right, sourceCoverage })?.rows.find(row => row.id === 'dns-a');
+      assert.deepEqual([comparison?.state, comparison?.rightSourceState], ['unavailable', 'unavailable']);
+    }
+    assert.equal(buildBulkDomainComparison(left, right)?.rows.find(row => row.id === 'dns-caa')?.state, 'different');
+  });
+
   test('compares bounded technology, issuer, and public-key evidence when retained', () => {
     const shared = {
       version: 1 as const,
@@ -305,9 +345,11 @@ describe('Bulk evidence review workflow', () => {
         spkiSha256: 'a'.repeat(64),
       },
     };
+    const quality = capturedWebCollectionQuality('complete', 'complete');
     const comparison = buildBulkDomainComparison(
-      result('left.example', { comparisonEvidence: shared }),
+      result('left.example', { comparisonEvidence: shared, webCollectionQuality: quality }),
       result('right.example', {
+        webCollectionQuality: quality,
         comparisonEvidence: {
           ...shared,
           technology: { ...shared.technology, ids: ['web-framework'] },
@@ -320,6 +362,18 @@ describe('Bulk evidence review workflow', () => {
     assert.equal(comparison?.rows.find((row) => row.id === 'technology')?.state, 'different');
     assert.equal(comparison?.rows.find((row) => row.id === 'tls-issuer')?.state, 'equal');
     assert.equal(comparison?.rows.find((row) => row.id === 'tls-spki')?.state, 'different');
+    for (const technology of [
+      { ...shared.technology, ids: ['shop-platform'], state: 'partial' as const },
+      { ...shared.technology, ids: ['shop-platform'], truncated: true },
+    ]) {
+      const limited = buildBulkDomainComparison(
+        result('left.example', { comparisonEvidence: shared, webCollectionQuality: quality }),
+        result('right.example', { comparisonEvidence: { ...shared, technology }, webCollectionQuality: quality }),
+        OBSERVED_AT,
+      )?.rows.find(row => row.id === 'technology');
+      assert.equal(limited?.state, 'unavailable');
+      assert.equal(limited?.right, 'shop-platform');
+    }
   });
 
   test('rejects re-digested comparison row omissions, reordering, and observation-time divergence', async () => {

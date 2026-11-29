@@ -2,10 +2,11 @@
   import type { BrandProfile } from '#lib/brand-profiles.ts';
   import type { BrandEditorField, BrandEditorValues } from '#lib/controllers/brand-profile-editor.ts';
   import BrandIdentityReferencesEditor from './BrandIdentityReferencesEditor.svelte';
+  import BrandCustomerActionEditor from './BrandCustomerActionEditor.svelte';
 
   const id = $props.id();
 
-  let { editing, values, setValue, officialChannels, rightsReferences, setOfficialChannels, setRightsReferences, pageBaseline, capturingIdentity, busy, saveDisabled=false, orphaned=false, disabledReason, captureSiteIdentity, save, close, formatDate }: {
+  let { editing, values, setValue, officialChannels, rightsReferences, setOfficialChannels, setRightsReferences, customerActionReferences, setCustomerActionReferences, pageBaseline, capturingIdentity, busy, saveDisabled=false, orphaned=false, disabledReason, captureSiteIdentity, save, close, formatDate }: {
     editing: boolean;
     values: BrandEditorValues;
     setValue: (field: BrandEditorField, value: string) => void;
@@ -13,6 +14,8 @@
     rightsReferences: BrandProfile['rightsReferences'];
     setOfficialChannels: (value: BrandProfile['officialChannels']) => void;
     setRightsReferences: (value: BrandProfile['rightsReferences']) => void;
+    customerActionReferences: NonNullable<BrandProfile['customerActionReferences']>;
+    setCustomerActionReferences: (value: NonNullable<BrandProfile['customerActionReferences']>) => void;
     pageBaseline: BrandProfile['pageBaseline'];
     capturingIdentity: boolean;
     busy: boolean;
@@ -72,6 +75,10 @@
     </div>
   </details>
   <details class="profile-options">
+    <summary>Customer-action references</summary>
+    <BrandCustomerActionEditor references={customerActionReferences} disabled={busy} onchange={setCustomerActionReferences} />
+  </details>
+  <details class="profile-options">
     <summary>Official-site identity</summary>
     <div class="identity-capture">
       <p>Capture a comparison baseline from the first official domain. The profile stores fingerprints and metadata, not page HTML.</p>
@@ -105,7 +112,7 @@
   .profile-identity{display:grid;gap:12px;max-width:70ch;margin:18px 0}
   .profile-identity textarea{min-height:82px}
   .profile-options{margin:0;border-top:1px solid var(--border)}
-  .profile-options>summary{padding:12px 0;cursor:pointer;font:650 var(--text-sm) var(--mono)}
+  .profile-options>summary{padding:12px 0;cursor:pointer;font:650 var(--text-sm) var(--font-heading)}
   .form footer{margin-top:18px}
   .draft-status{color:var(--muted);font-size:var(--text-sm);line-height:1.5}
   .form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:18px 0}

@@ -132,6 +132,46 @@ async function seedWork(page: import('@playwright/test').Page) {
   }, { clearStorage: true, destination: '/dashboard' });
 }
 
+test('a returning Dashboard with work due leads with that work, and investigation stays one step below', async ({ page }) => {
+  await seedWork(page);
+  const items = page.getByRole('list', { name: 'Items needing attention' });
+  const target = page.getByRole('textbox', { name: 'Investigate a target', exact: true });
+  await expect(items.getByRole('link').first()).toBeVisible();
+  // The first work item precedes the investigation form in reading order.
+  expect(await page.evaluate(() => {
+    const item = document.querySelector('[aria-label="Items needing attention"] a');
+    const form = document.querySelector('form.dashboard-lookup');
+    return Boolean(item && form && item.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING);
+  })).toBe(true);
+  await expect(page.getByRole('group', { name: 'Review counts' })).toBeVisible();
+  for (const theme of ['light', 'dark'] as const) {
+    await useTheme(page, theme);
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expectNoHorizontalOverflow(page);
+    }
+  }
+  await target.fill('new-target.example');
+  await expect(target).toHaveValue('new-target.example');
+});
+
+test('a draft typed before a failed Dashboard refresh keeps one usable, focused form', async ({ page }) => {
+  await seedWork(page);
+  await expect(page.getByRole('list', { name: 'Items needing attention' }).getByRole('link').first()).toBeVisible();
+  const target = page.getByRole('textbox', { name: 'Investigate a target', exact: true });
+  await target.fill('typed-before.example');
+  await failNextBrowserLocalCollectionRead(page, 'cases');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByRole('button', { name: 'Refresh saved-work summary', exact: true })).toBeEnabled();
+  await expect(page.getByRole('textbox', { name: 'Investigate a target', exact: true })).toHaveCount(1);
+  await expect(target).toBeFocused();
+  await expect(target).toHaveValue('typed-before.example');
+  await target.press('End');
+  await target.pressSequentially('s');
+  await expect(target).toHaveValue('typed-before.examples');
+  await expect(page.getByRole('button', { name: 'Open Lookup', exact: true })).toBeEnabled();
+});
+
 test('Dashboard opens its exact attention set and retains a direct recent Case destination', async ({ page }) => {
   const collectionRequests: string[] = [];
   await page.route('**/api/lookup**', async route => { collectionRequests.push(route.request().url()); await route.abort(); });
@@ -317,9 +357,9 @@ test('Console presentation preserves drafts, selected checkpoints and timeline e
   const ids = before.records[0]!.value.evidenceHistory.map(item => item.id);
   expect(ids).toHaveLength(2);
   for (const id of ids) await page.getByRole('button', { name: `Pin checkpoint ${id} for comparison`, exact: true }).click();
-  const presentationOptions = page.getByRole('region', { name: 'Current investigation context', exact: true }).getByText('Presentation', { exact: true });
-  await expect(presentationOptions.locator('..')).toHaveJSProperty('open', false);
-  await presentationOptions.focus(); await presentationOptions.press('Enter');
+  const settings = page.getByRole('region', { name: 'Current investigation context', exact: true }).locator('details.context-settings');
+  await expect(settings).toHaveJSProperty('open', false);
+  await settings.locator(':scope > summary').focus(); await settings.locator(':scope > summary').press('Enter');
   const presentation = page.getByRole('combobox', { name: 'Presentation in this tab', exact: true });
   await expect(presentation).toHaveValue('desk');
   await presentation.selectOption('bench');
@@ -392,8 +432,8 @@ test('Console presentation preserves drafts, selected checkpoints and timeline e
   expect(collectionRequests).toEqual([]);
   await presentation.selectOption('journal');
   await page.reload();
-  await expect(presentationOptions.locator('..')).toHaveJSProperty('open', false);
-  await presentationOptions.focus(); await presentationOptions.press('Enter');
+  await expect(settings).toHaveJSProperty('open', false);
+  await settings.locator(':scope > summary').focus(); await settings.locator(':scope > summary').press('Enter');
   await expect(presentation).toHaveValue('desk');
 });
 
@@ -537,7 +577,7 @@ test('tab favourites resolve exact retained Cases and canonical destinations wit
   } finally { await heldRead.evaluate(control => control.release()); await heldRead.dispose(); }
   await favourites.getByRole('combobox', { name: 'Case section', exact: true }).selectOption('evidence');
   await favourites.getByRole('button', { name: 'Add selected Case favourite', exact: true }).click();
-  const caseOptions = page.getByText('Case options', { exact: true }).and(page.locator('summary'));
+  const caseOptions = page.getByText('Case details and options', { exact: true }).and(page.locator('summary'));
   if (await caseOptions.locator('..').getAttribute('open') === null) await caseOptions.click();
   page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'Delete case', exact: true }).click();

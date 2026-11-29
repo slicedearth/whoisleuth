@@ -107,6 +107,8 @@ describe('abuse recipient resolver', () => {
     assert.equal(result.recipients[2]?.reviewAfter, '2026-08-01T00:00:00.000Z');
     assert.equal(result.recipients[3]?.kind, 'application_platform');
     assert.equal(result.recipients[3]?.actionType, 'network_hosting_report');
+    // Catalogue recheck dates become explicit instants so a recorded route keeps its deadline.
+    assert.equal(result.recipients[3]?.reviewAfter, '2027-03-04T00:00:00.000Z');
     assert.equal(result.recipients[4]?.kind, 'observed_edge');
     assert.match(result.recipients[4]?.limitations.join(' ') ?? '', /does not identify the origin host/i);
     assert.equal(result.recipients[5]?.contact, 'network-abuse@example.test');

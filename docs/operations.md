@@ -20,6 +20,8 @@ login and boolean session-status routes are the narrow anonymous API exceptions
 needed to enter the Console and render public navigation. Direct anonymous
 navigation to protected pages returns to sign-in.
 
+An absent or unusable Console password disables sign-in and stops the app
+accepting existing sessions, even when a separate signing key is set.
 Sessions are stateless and valid for the configured lifetime, which defaults
 to 7 days and cannot exceed 30 days. Invalid lifetime configuration prevents
 new sessions and rejects existing ones. Lowering the configured lifetime also
@@ -134,7 +136,8 @@ source revision.
 
 `frontend/static/social-preview.svg` is the canonical social-preview source.
 Run `node tools/brand-assets.mts --write` to render its 1280×640 PNG and derive
-the logo/favicon assets from their shared vector owner, then inspect the result.
+the logo, favicon and home-screen icon assets from their shared vector owner,
+then inspect the result at 16px in light and dark browser tabs.
 
 ## Optional external intelligence
 
@@ -183,6 +186,9 @@ is separate from domain-feed search and hosted monitoring. Its production-only
 worker and cache handle fixed public intelligence data, never analyst targets
 or saved investigations. After initial deployment and opt-in, data promotion,
 hold and rollback use existing site storage without a build.
+Registrar and infrastructure refreshes prepare review candidates; the signed-in
+campaign range picker can retrieve only the active infrastructure edition.
+CLI source sync is separate and runs under the local operator's scheduler.
 
 ## Request limits and operation admission
 
@@ -193,6 +199,7 @@ Express and functions share fixed-window request controls:
 | Login | 10 attempts per 5 minutes per IPv4 address or IPv6 /64 |
 | Lookup, RDAP, registry-scoped nameserver search, WHOIS, availability, Certificate Transparency, and posture | 1,000 requests per minute per client IP |
 | Scheduled-monitor management | 60 authenticated requests per minute per warm runtime and signed session, plus the general API limit |
+| Hosted infrastructure edition | 10 authenticated reads per minute per warm runtime and signed session, plus the general API limit and function edge limit |
 
 An exceeded limit returns HTTP 429 with `Retry-After`. The in-memory limiter is
 global to one Express process but local to each warm serverless instance. It is
@@ -290,11 +297,40 @@ The Blob SDK can retain internal retry timers after cancellation, but the
 invocation-bound transport prevents those retries from making further requests.
 The soft budget is not a guarantee of process termination at exactly 24 seconds.
 
+An optional alert webhook is off by default. Set
+`WHOISLEUTH_MONITOR_WEBHOOK_URL` to an HTTPS destination on the default port without
+credentials or a fragment, and optionally `WHOISLEUTH_MONITOR_WEBHOOK_SECRET` (32–256
+characters). After a scheduled run records at least one change, the worker posts
+one `whoisleuth.monitor-alert` version 1 JSON document with the generated
+`watchlistId`, run status, change count, check time and a fixed limitation.
+The ID is the opaque UUID in the authenticated scheduled-watchlist status; it
+lets the destination correlate alerts without receiving the name or domains.
+Existing internal IDs that are not UUIDs are not shared. With a secret,
+`X-WHOISleuth-Signature` carries
+`sha256=` and the hex HMAC-SHA256 of `<X-WHOISleuth-Timestamp>.<body>`. Verify
+the signature against the raw body and reject stale timestamps before acting.
+Delivery uses the address-checked
+fetch path. It stops at the earlier of five seconds or cycle cancellation,
+follows no redirect, ignores the response body and never retries. Alerts are
+best effort; a missing alert does not change the recorded run. An
+invalid value disables alerts only. Remove the URL and redeploy to stop alerts.
+
+The private scheduled-function log can include `alertWebhook`: configuration
+status (`disabled`, `unavailable` or `ready`) and counts of attempts, 2xx
+acknowledgements (`delivered`), non-2xx responses (`rejected`) and failures.
+An attempt not accounted for by an outcome ended without confirmation, for
+example at the cycle deadline. A 2xx response does not verify downstream
+handling. The log contains no destination, signature, watchlist ID or evidence.
+
 Ordinary browser watchlists are not uploaded automatically. A signed-in analyst
 must deliberately schedule one through Monitor and can replace, restore, pause,
 resume, or delete a watchlist from the hosted compact logical state. That delete
 rewrites the encrypted state object; it does not physically delete the Blob
 object.
+
+Management storage work is bounded by a deadline and stops waiting when the
+request is cancelled. If an update is not confirmed, refresh the hosted
+watchlists before retrying: a write already sent to storage may have committed.
 
 The authenticated management surface reports bounded count-only recovery
 categories when malformed, duplicate, excessive or inconsistent stored records

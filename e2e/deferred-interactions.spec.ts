@@ -465,9 +465,9 @@ test('measures a deferred public CLI command detail without collection', async (
     page,
     testInfo,
     interaction: 'cli_command_detail',
-    path: '/cli',
+    path: '/cli/commands',
     prepare: async () => {
-      await page.goto('/cli');
+      await page.goto('/cli/commands');
       await expect(detail).toHaveCount(0);
     },
     action: async () => {
@@ -498,9 +498,9 @@ test('measures request-free local filtering of the public CLI catalogue', async 
     page,
     testInfo,
     interaction: 'cli_catalogue_filter',
-    path: '/cli',
+    path: '/cli/commands',
     prepare: async () => {
-      await page.goto('/cli');
+      await page.goto('/cli/commands');
       await search.fill('workflow-');
       await expect(page.getByRole('status')).toContainText(`Showing 2 of ${CLI_COMMANDS.length} commands.`);
       await search.focus();

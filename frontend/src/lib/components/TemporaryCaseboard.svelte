@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PublisherValidity from '#lib/components/PublisherValidity.svelte';
   import { onMount, tick } from 'svelte';
   import type { CaseRecord } from '#lib/cases.ts';
   import { trackTransientCaseDraft } from '#lib/controllers/case-draft.svelte.ts';
@@ -126,7 +127,7 @@
                   <p>{item.source.value.statement}</p><p>{item.source.value.kind} · {item.source.value.state}{item.source.value.provenance ? ' · imported analyst declaration' : ' · analyst declaration'}</p>
                   {#if item.source.value.rationale}<p>{item.source.value.rationale}</p>{/if}
                   <p>Recorded <time datetime={item.source.value.createdAt}>{item.source.value.createdAt}</time>; updated <time datetime={item.source.value.updatedAt}>{item.source.value.updatedAt}</time>.</p>
-                  {#if item.source.value.provenance}<p>Declared source: {item.source.value.provenance.sourceName}{item.source.value.provenance.publisher ? ` · ${item.source.value.provenance.publisher}` : ''}. Source observation time: {item.source.value.provenance.observedAt ?? 'unavailable'}.</p>{/if}
+                  {#if item.source.value.provenance}<p>Declared source: {item.source.value.provenance.sourceName}{item.source.value.provenance.publisher ? ` · ${item.source.value.provenance.publisher}` : ''}. Source observation time: {item.source.value.provenance.observedAt ?? 'unavailable'}.</p>{#if item.source.value.provenance.publisherValidity}<p><PublisherValidity validity={item.source.value.provenance.publisherValidity} /></p>{/if}{/if}
                   <CaseLinkedEvidence pins={uniquePins} ids={item.source.value.evidencePinIds} relations={item.source.value.evidenceRelations ?? []} />
                 {:else}<p class="authored-text">{item.source.value.body}</p><time datetime={item.source.value.createdAt}>{item.source.value.createdAt}</time>{/if}
               {:else}<p>Reference {item.source?.state ?? 'unavailable'}. No source was substituted; temporary reasoning remains.</p>{/if}

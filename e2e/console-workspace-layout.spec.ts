@@ -93,7 +93,7 @@ test('optional Case covers and workspace markers stay temporary and retain exact
   await expect(cover.locator('time.updated')).toHaveAttribute('datetime', '2026-09-20T00:00:00.000Z');
   await expect(header).toHaveAttribute('href', href!);
   const workspace = page.getByRole('note', { name: 'Active workspace', exact: true });
-  const storage = page.locator('.console-context details.context-storage').filter({ has: page.getByText('Browser-local storage', { exact: true }) });
+  const storage = page.locator('.console-context details.context-settings');
   await expect(storage).toHaveJSProperty('open', false);
   await expect(storage.getByText('Workspace marker', { exact: true })).not.toBeVisible();
   await storage.locator(':scope > summary').focus();
@@ -288,6 +288,8 @@ test('Bulk keeps collection and result controls readable with a header-aware vie
   await page.goto('/bulk');
   await runBulkScan(page, targets);
   await selectBulkResultView(page, 'List');
+  // Reopen the collapsed inputs so the form and the results are checked together.
+  await page.getByRole('button', { name: 'Edit inputs', exact: true }).click();
   for (const theme of ['light', 'dark'] as const) {
     await useTheme(page, theme);
     for (const viewport of viewports) {

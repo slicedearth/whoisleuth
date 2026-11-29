@@ -4,13 +4,16 @@ import { createHash } from 'node:crypto';
 import { gzipSync, zipSync } from 'fflate';
 import { expect, test } from './fixtures';
 import { expectFocusedResultsVisible, expectNoHorizontalOverflow, failNextBrowserLocalCollectionReadAfterWrite, failNextBrowserLocalManifestWrite, holdBrowserLocalTransaction, readBrowserLocalCollection, runBulkScan, useTheme } from './helpers';
-import { createCase, openCaseResponseWorkspace, openCasesView } from './case-test-fixtures';
+import { createCase, openCaseResponseWorkspace, openCasesView, openSeededTimelineCase } from './case-test-fixtures';
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
 import { EXTERNAL_FINDINGS_VERSION } from '../packages/interchange/external-findings-import.mts';
 import { caseWorkspaceActionStatus } from './case-response-fixtures';
 import { caseStoreAtCapacity } from '../test/workspace-backup-capacity-fixture.mts';
 import { buildCaseExport, serializeCaseStore } from '../packages/cases/case-storage-model.mts';
 import { MAX_CASE_IMPORT_BYTES, MAX_CASE_STORE_BYTES } from '../packages/contracts/case-portability.mts';
+import { correctionFixture, CORRECTION_FIXTURE_TIME } from '../test/case-delivery-correction-fixture.mts';
+import { createCase as createCaseRecord, updateCase } from '../packages/cases/case-model.mts';
+import { externalIntelligenceAssertionContent, parseExternalIntelligenceDocument } from '../frontend/src/lib/analysis/external-intelligence-import.ts';
 
 // Bounded external evidence imports, Case management and Bulk handoff coverage.
 
@@ -670,8 +673,18 @@ test('STIX claims require an existing selected case and remain separate from col
         pattern_type: 'stix',
         pattern: "[domain-name:value = 'reported.invalid']",
         valid_from: '2026-07-28T01:00:00.000Z',
+        valid_until: '2099-01-01T00:00:00.000Z',
         labels: ['analyst-review'],
         confidence: 60,
+      },
+      {
+        type: 'indicator',
+        spec_version: '2.1',
+        id: 'indicator--00000000-0000-4000-8000-000000000106',
+        pattern_type: 'stix',
+        pattern: "[domain-name:value = 'withdrawn.invalid']",
+        valid_from: '2026-07-28T01:00:00.000Z',
+        revoked: true,
       },
       {
         type: 'relationship', spec_version: '2.1',
@@ -690,6 +703,10 @@ test('STIX claims require an existing selected case and remain separate from col
 
   await expect(externalImport.getByRole('heading', { name: /bundle--/ })).toBeVisible();
   await expect(externalImport).toContainText('1 accepted');
+  // The withdrawn indicator is an exclusion, and the accepted one keeps its validity window.
+  await expect(externalImport).toContainText('1 excluded');
+  await expect(externalImport.locator('.records')).not.toContainText('withdrawn.invalid');
+  await expect(externalImport.locator('.publisher-validity')).toHaveCount(1);
   const structure = externalImport.getByLabel('Interchange source structure', { exact: true });
   await structure.getByText('Source objects, relationships and transformations', { exact: true }).click();
   await expect(structure).toContainText('Relationships — preview only, not imported');
@@ -719,7 +736,88 @@ test('STIX claims require an existing selected case and remain separate from col
   await expect(response).toContainText('external import · open');
   await expect(response).toContainText('External review source');
   await expect(response).toContainText('File SHA-256');
+  await expect(response.locator('.publisher-validity time')).toHaveAttribute('datetime', '2099-01-01T00:00:00.000Z');
   await expect(response).toContainText('WHOISleuth did not collect or independently verify this claim');
+});
+
+test('a reported withdrawal traces exact claims across Cases without changing their decisions or receipts', async ({ page }, testInfo) => {
+  await page.clock.setFixedTime(CORRECTION_FIXTURE_TIME);
+  const fixture = correctionFixture();
+  const pin = fixture.record.evidencePins[0]!;
+  const indicator = { type: 'indicator', spec_version: '2.1', id: 'indicator--00000000-0000-4000-8000-000000000006',
+    pattern_type: 'stix', pattern: "[domain-name:value = 'example.test']", valid_from: CORRECTION_FIXTURE_TIME };
+  const bundle = { type: 'bundle', id: 'bundle--00000000-0000-4000-8000-000000000001', objects: [indicator] };
+  const preview = parseExternalIntelligenceDocument(bundle, 'a'.repeat(64), { now: CORRECTION_FIXTURE_TIME });
+  const claim = externalIntelligenceAssertionContent(preview.items[0]!, preview);
+  fixture.change({ assertion: { ...claim, evidencePinIds: [pin.id] } });
+  fixture.change({ decision: { summary: 'Revisit the observation', rationale: 'The supplied source needs a second review.', evidencePinIds: [pin.id] } });
+  fixture.change({ decision: { summary: 'Separate decision without the pin', rationale: 'Reviewed independently of the selected capture.' } });
+  const sent = await fixture.deliver();
+  const unrelated = await fixture.preparePacket(fixture.originalId, { category: 'A separate draft' });
+  const another = createCaseRecord({ domain: 'second.example', title: 'Other retained copy' }, CORRECTION_FIXTURE_TIME);
+  const other = updateCase([another], another.id, { assertion: claim }, CORRECTION_FIXTURE_TIME).record;
+  const nonmatch = createCaseRecord({ domain: 'example.test', title: 'Only the hostname matches' }, CORRECTION_FIXTURE_TIME);
+  await openSeededTimelineCase(page, fixture.record.domain, [fixture.record, other, nonmatch], CASE_SCHEMA_VERSION);
+  await page.getByRole('link', { name: 'All Cases', exact: true }).click();
+  const importer = page.locator('details').filter({ has: page.getByText('Import external observations and claims', { exact: true }) });
+  await importer.locator(':scope > summary').click();
+  const saveBefore = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 3 });
+  const blob = (name: string, json: unknown) => ({ name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(json)) });
+  await importer.locator(':scope > div input[type="file"]').first().setInputFiles(blob('withdrawal.stix.json', {
+    ...bundle, objects: [{ ...indicator, revoked: true }],
+  }));
+  await importer.getByText('Review reported withdrawals · 2 matching Cases', { exact: true }).click();
+  const review = importer.getByRole('region', { name: 'Reported withdrawal review' });
+  const chooser = review.getByRole('combobox', { name: 'Matching Case to review' });
+  await expect(chooser.getByRole('option', { name: /Only the hostname matches/u })).toHaveCount(0);
+  await chooser.selectOption(fixture.record.id);
+  await expect(review.getByRole('link', { name: 'Open Case assessment' })).toHaveAttribute('href', `/cases?case=${fixture.record.id}&section=assessment`);
+  await review.getByText('Linked pins (1) and decisions sharing them (1)', { exact: true }).click();
+  await expect(review.getByText('Revisit the observation', { exact: false })).toBeVisible();
+  await expect(review.getByText('Separate decision without the pin', { exact: false })).toHaveCount(0);
+  const packet = review.getByLabel('Earlier packet copies (JSON)');
+  await expect(review.getByText('Unknown · no verified copy')).toBeVisible();
+  await packet.setInputFiles(blob('different.json', unrelated.json));
+  await expect(review.getByRole('status')).toContainText('0 verified');
+  await expect(review.getByText('Unknown · no verified copy')).toBeVisible();
+  await packet.setInputFiles(blob('recorded.json', sent.packet.json));
+  await expect(review.getByText('1 linked pin ID in this verified copy')).toBeVisible();
+  for (const [width, theme] of [[390, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 844 }); await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await review.screenshot({ path: testInfo.outputPath(`withdrawal-${theme}-${width}.png`) });
+  }
+  await chooser.selectOption(other.id);
+  await expect(review.getByText('There are no retained pins', { exact: false })).toBeVisible();
+  await expect(packet).toHaveCount(0);
+  await chooser.selectOption(fixture.record.id);
+  await expect(review.getByText('Unknown · no verified copy')).toBeVisible();
+  await expect(importer.getByRole('button', { name: 'Merge assertions into case' })).toBeDisabled();
+  expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 3 })).records).toEqual(saveBefore.records);
+});
+
+test('MISP sightings qualify a claim in the preview without creating a retained finding of safety', async ({ page }) => {
+  await openCasesView(page);
+  await createCase(page, 'intake.example');
+  await page.getByRole('link', { name: 'All Cases', exact: true }).click();
+  const importer = page.locator('details').filter({ has: page.getByText('Import external observations and claims', { exact: true }) });
+  await importer.locator(':scope > summary').click();
+  const uuid = '00000000-0000-4000-8000-000000000091';
+  await importer.getByLabel('Choose an evidence file').setInputFiles({ name: 'sightings.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ Event: {
+    info: 'Example evidence', Attribute: [{ uuid, type: 'domain', value: 'intake.example' }],
+    Sighting: [{ uuid, type: '1', date_sighting: '1785376800', org_id: '7', Organisation: { id: '7', name: 'Example review team' }, source: 'private-reporter-note' }],
+  } })) });
+  await importer.getByText('MISP false-positive and expiry reports (1)', { exact: true }).click();
+  await expect(importer.getByText('Reported false positive', { exact: true })).toBeVisible();
+  await expect(importer).toContainText('Example review team');
+  await expect(importer).not.toContainText('private-reporter-note');
+  const before = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
+  await importer.getByLabel('Merge into existing case').selectOption(before.records[0]!.value.id);
+  await importer.getByRole('button', { name: 'Merge assertions into case' }).click();
+  await expect(caseWorkspaceActionStatus(page)).toContainText('Merged 1 external assertion');
+  const after = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
+  expect(after.records[0]!.value.assertions[0]).toMatchObject({ kind: 'unknown', state: 'open' });
+  expect(JSON.stringify(after)).not.toMatch(/Example review team|private-reporter-note/u);
 });
 
 test('deleting a case removes it after confirmation', async ({ page }) => {
@@ -727,7 +825,7 @@ test('deleting a case removes it after confirmation', async ({ page }) => {
   await createCase(page, 'delete-me.invalid');
 
   page.on('dialog', (dialog) => dialog.accept());
-  await page.getByText('Case options', { exact: true }).click();
+  await page.getByText('Case details and options', { exact: true }).click();
   await page.locator('.case-actions .danger').click();
 
   await expect(page.locator('.case-head', { hasText: 'delete-me.invalid' })).toHaveCount(0);

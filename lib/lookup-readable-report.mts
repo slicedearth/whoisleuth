@@ -1,6 +1,7 @@
 import { buildLookupEvidence } from './evidence-export.mts';
 import { formatLookupEvidenceMarkdown } from './evidence-report-markdown.mts';
 import { buildRegistryInsights } from './registry-insights.mts';
+import { capturedWebCollectionQuality, isWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import { WHOISLEUTH_SOURCE_REPOSITORY_URL } from '../packages/analysis/project-metadata.mts';
 import {
   buildPortableGeneratorMetadata,
@@ -249,6 +250,8 @@ function projectedAvailability(value: JsonObject): Record<string, unknown> {
     ? selectedObjectValues(tlsSource.certificate, ['fingerprintSha256'])
     : {};
   const technologyProfile = projectedTechnologyProfile(value.technologyProfile);
+  const pageIdentity = isJsonObject(value.pageIdentity) ? selectedObjectValues(value.pageIdentity, ['status', 'complete']) : null;
+  const quality = value.webCollectionQuality;
 
   return {
     ...selectedObjectValues(value, [
@@ -267,6 +270,10 @@ function projectedAvailability(value: JsonObject): Record<string, unknown> {
       'pageTitle',
       'hasPasswordField',
     ]),
+    ...(quality !== undefined ? {
+      webCollectionQuality: isWebCollectionQuality(quality) ? quality : capturedWebCollectionQuality('unknown', 'unknown'),
+    } : {}),
+    ...(pageIdentity ? { pageIdentity } : {}),
     dns,
     http: {
       ...selectedObjectValues(httpSource, ['status', 'observedAt', 'finalUrl', 'redirectCount']),

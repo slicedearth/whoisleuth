@@ -1,15 +1,19 @@
 import { normalizeDomain } from '../../../../packages/evidence/domain-name.mts';
 import type { CaseRecord } from './case-model.ts';
 import {
+  MAX_ASSERTION_PROVENANCE_MARKINGS,
   MAX_CASE_ASSERTIONS,
   mergeCaseAssertions,
   normalizeCaseAssertions,
   type CaseAssertionExternalEntityType,
   type CaseAssertionExternalProvenance,
+  type CaseAssertionPublisherValidity,
   type CaseAssertionRecord,
 } from './case-response-model.ts';
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { hasUnsafeRetainedText } from '../../../../packages/interchange/retained-text.mts';
+import { markingFromText, tlpLabel } from '../../../../packages/interchange/sharing-policy.mts';
+import { canonicalArtifactJsonV2 } from '../../../../packages/evidence/artifact-integrity.mts';
 import { recordOrNull } from '../../../../lib/json-record.mts';
 
 export const MAX_EXTERNAL_INTELLIGENCE_IMPORT_BYTES = 512 * 1024;
@@ -35,12 +39,21 @@ export type ExternalIntelligenceItem = Readonly<{
   confidence: number | null;
   labels: readonly string[];
   markings: readonly string[];
+  /** A STIX Indicator's stated validity window; null when the format states none. */
+  publisherValidity: CaseAssertionPublisherValidity | null;
 }>;
 
 export type ExternalIntelligenceExclusion = Readonly<{
   externalId: string | null;
   type: string;
   reason: string;
+}>;
+
+type MispSightingNote = Readonly<{
+  attributeId: string;
+  kind: 'false_positive' | 'expiry';
+  time: string | null;
+  organisation: string | null;
 }>;
 
 export type ExternalIntelligenceSourceInspection = Readonly<{
@@ -50,6 +63,7 @@ export type ExternalIntelligenceSourceInspection = Readonly<{
     sourceState: string; targetState: string; createdAt: string | null; modifiedAt: string | null; markings: readonly string[] }>[];
   omittedRelationships: number;
   transformations: readonly string[];
+  mispSightings?: Readonly<{ notes: readonly MispSightingNote[]; omitted: number }>;
 }>;
 
 export type ExternalIntelligencePreview = Readonly<{
@@ -61,6 +75,8 @@ export type ExternalIntelligencePreview = Readonly<{
   duplicatesSkipped: number;
   conflicts: readonly ExternalIntelligenceExclusion[];
   exclusions: readonly ExternalIntelligenceExclusion[];
+  /** Identifiers the publisher withdrew in this file, compared against a Case's earlier imports. */
+  withdrawnExternalIds: readonly string[];
   truncated: boolean;
   limitations: readonly string[];
   sourceInspection?: ExternalIntelligenceSourceInspection;
@@ -72,12 +88,21 @@ export type ExternalIntelligenceMergeResult = Readonly<{
   assertionsAdded: number;
   duplicatesSkipped: number;
   capacitySkipped: number;
+  /** Selected items whose publisher validity ended between preview and save. */
+  expiredSkipped: number;
 }>;
 
 type Candidate = Omit<ExternalIntelligenceItem, 'key'>;
 
 const SHA256_RE = /^[0-9a-f]{64}$/u;
 const STIX_ID_RE = /^[a-z0-9-]{1,80}--[0-9a-f-]{8,100}$/u;
+/** Context objects that are read for provenance and never imported as findings. */
+const STIX_CONTEXT_TYPES: readonly string[] = ['identity', 'marking-definition', 'observed-data', 'relationship'];
+
+/** A STIX identifier is `<type>--<UUID>`; one whose prefix names another type is malformed. */
+function stixIdMatchesType(id: string | null, type: string | null): boolean {
+  return Boolean(id && type && STIX_ID_RE.test(id) && id.slice(0, id.indexOf('--')) === type);
+}
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 
 const record = recordOrNull;
@@ -284,16 +309,117 @@ function stixPatternEntity(pattern: unknown): {
 
 function resolveStixMarkings(
   refs: unknown,
-  definitions: ReadonlyMap<string, string>,
-): string[] {
-  return stringList(refs, 12).map((item) => definitions.get(item) ?? item);
+  definitions: ReadonlyMap<string, string | null>,
+): string[] | null {
+  if (refs === undefined) return [];
+  if (!Array.isArray(refs) || refs.length > MAX_ASSERTION_PROVENANCE_MARKINGS) return null;
+  const markings = new Set<string>();
+  for (const ref of refs) {
+    const label = typeof ref === 'string' ? definitions.get(ref) : null;
+    if (!label) return null;
+    markings.add(label);
+  }
+  return [...markings].sort();
+}
+
+function hasStixMarkings(value: unknown): boolean {
+  return value !== undefined && !(Array.isArray(value) && value.length === 0);
+}
+
+/** An ordering key only: normalise the timezone without losing fractional precision. */
+function stixVersionTime(value: unknown): string | null {
+  const utc = iso(value);
+  if (!utc || typeof value !== 'string') return null;
+  const submillis = value.match(/\.\d{3}(\d+)/u)?.[1]?.replace(/0+$/u, '') ?? '';
+  return utc.slice(0, -1) + submillis;
+}
+
+/** Revocation is permanent within one consistent version chain (STIX 2.1 §3.6). */
+function currentStixRevisions(objects: readonly (Record<string, unknown> | null)[]): Readonly<{
+  current: ReadonlySet<Record<string, unknown>>;
+  superseded: ReadonlySet<Record<string, unknown>>;
+  unresolved: ReadonlyMap<string, string>;
+  withdrawn: ReadonlySet<string>;
+  excludedWithdrawals: ReadonlyMap<Record<string, unknown>, string>;
+}> {
+  const byId = new Map<string, Array<{ item: Record<string, unknown>; created: string | null; modified: string | null; creator: string | null }>>();
+  const excludedWithdrawals = new Map<Record<string, unknown>, string>();
+  for (const item of objects) {
+    const id = item ? text(item.id, 200) : null;
+    const type = item ? text(item.type, 80) : null;
+    // A copy whose identifier does not match its own type cannot join that ID's chain.
+    if (!item || !id || !stixIdMatchesType(id, type)) continue;
+    const created = stixVersionTime(item.created), modified = stixVersionTime(item.modified);
+    const creator = text(item.created_by_ref, 200);
+    if (item.revoked === true) {
+      const validCreator = creator?.startsWith('identity--') && UUID_RE.test(creator.slice('identity--'.length));
+      if (stixEntity(type, item)) {
+        const uuid = id.slice(id.indexOf('--') + 2);
+        if (!UUID_RE.test(uuid) || !validCreator || !created || !modified || modified <= created) {
+          excludedWithdrawals.set(item, 'A withdrawal on an observable requires a valid object ID, an identified producer, a creation time and a later modification time. This copy was excluded.');
+          continue;
+        }
+        // A name-based UUID does not disclose its namespace. The common SCO
+        // namespace is shared and cannot be used for versioning (STIX 2.1 §3.6).
+        if (uuid[14] === '5' || uuid[14] === '3') {
+          excludedWithdrawals.set(item, 'The name-based observable ID does not establish a producer-specific namespace. This withdrawal was not applied.');
+          continue;
+        }
+      }
+      if ((item.created_by_ref !== undefined && !validCreator) || (item.created !== undefined && !created)
+        || (item.modified !== undefined && !modified) || (created && modified && modified < created)) {
+        excludedWithdrawals.set(item, 'This withdrawal has invalid version metadata and cannot retire another copy.');
+        continue;
+      }
+    }
+    if (!modified && item.modified != null && item.modified !== '') throw new TypeError('STIX modified must include an explicit timezone.');
+    const revisions = byId.get(id) ?? [];
+    revisions.push({ item, modified, creator, created });
+    byId.set(id, revisions);
+  }
+  const current = new Set<Record<string, unknown>>();
+  const superseded = new Set<Record<string, unknown>>();
+  const unresolved = new Map<string, string>(), withdrawn = new Set<string>();
+  for (const [id, revisions] of byId) {
+    const versioned = revisions.filter((revision) => revision.modified !== null).length;
+    const hasWithdrawal = revisions.some((revision) => revision.item.revoked === true);
+    if (revisions.length > 1 && (versioned || hasWithdrawal)
+      && (new Set(revisions.flatMap((r) => r.creator ? [r.creator] : [])).size > 1
+        || new Set(revisions.flatMap((r) => r.created ? [r.created] : [])).size > 1)) {
+      unresolved.set(id, 'Copies with this STIX identifier disagree about the creator or creation time, so they cannot establish a single version chain.');
+      continue;
+    }
+    if (hasWithdrawal) { withdrawn.add(id); continue; }
+    // Unversioned objects (such as cyber observables) keep the existing duplicate handling.
+    if (revisions.length === 1 || versioned === 0) {
+      for (const revision of revisions) current.add(revision.item);
+      continue;
+    }
+    if (versioned !== revisions.length) {
+      unresolved.set(id, 'Copies of this STIX object mix versioned and unversioned records, so the current version cannot be established.');
+      continue;
+    }
+    const latest = revisions.reduce((value, revision) => revision.modified! > value ? revision.modified! : value, '');
+    const winners = revisions.filter((revision) => revision.modified === latest);
+    if (new Set(winners.map((revision) => canonicalArtifactJsonV2(revision.item))).size > 1) {
+      unresolved.set(id, 'Two different revisions of this STIX object share the latest modified time.');
+      continue;
+    }
+    for (const revision of revisions) {
+      if (revision.modified !== latest) superseded.add(revision.item);
+      else current.add(revision.item);
+    }
+  }
+  return { current, superseded, unresolved, withdrawn, excludedWithdrawals };
 }
 
 function parseStix(
   root: Record<string, unknown>,
+  now: number,
 ): Omit<ExternalIntelligencePreview, 'sourceDigestSha256' | 'items' | 'duplicatesSkipped' | 'conflicts' | 'truncated'> & {
   candidates: Candidate[];
 } {
+  const withdrawnExternalIds = new Set<string>();
   if (root.type !== 'bundle' || !Array.isArray(root.objects)) throw new Error('STIX import requires a STIX 2.1 bundle.');
   if (root.objects.length > MAX_EXTERNAL_INTELLIGENCE_OBJECTS) {
     throw new Error(`STIX bundles are limited to ${MAX_EXTERNAL_INTELLIGENCE_OBJECTS} objects.`);
@@ -302,30 +428,40 @@ function parseStix(
   if (objects.some((item) => item?.spec_version !== undefined && item.spec_version !== '2.1')) {
     throw new Error('Only STIX 2.1 objects are supported.');
   }
+  const revisions = currentStixRevisions(objects);
+  const reportedChains = new Set<string>();
   const identities = new Map<string, string | null>();
-  const markingDefinitions = new Map<string, string>();
-  const observations = new Map<string, { observedAt: string; creator: string | null }>();
+  const markingDefinitions = new Map<string, string | null>();
+  const observations = new Map<string, { observedAt: string; creator: string | null } | null>();
   for (const item of objects) {
-    if (!item) continue;
+    if (!item || !revisions.current.has(item)) continue;
     const id = text(item.id, 200);
+    // The claim cannot carry settings for individual fields borrowed from context.
+    const markedContext = hasStixMarkings(item.object_marking_refs) || hasStixMarkings(item.granular_markings);
     if (item.type === 'identity' && id) {
-      const name = text(item.name, 160);
-      if (name) identities.set(id, identities.has(id) && identities.get(id) !== name ? null : name);
+      const name = markedContext ? null : text(item.name, 160);
+      if (name || markedContext) identities.set(id, identities.has(id) && identities.get(id) !== name ? null : name);
     }
     if (item.type === 'marking-definition' && id) {
-      const definition = record(item.definition);
-      const label = item.definition_type === 'tlp'
-        ? `TLP:${text(definition?.tlp, 40)?.toUpperCase() ?? 'UNKNOWN'}`
-        : text(item.definition_type, 80) ?? id;
-      markingDefinitions.set(id, label);
+      const declared = !markedContext && item.definition_type === 'tlp' ? text(record(item.definition)?.tlp, 40) : null;
+      const marking = declared ? markingFromText(declared) : null;
+      const label = marking ? tlpLabel(marking) : null;
+      markingDefinitions.set(id, markingDefinitions.has(id) && markingDefinitions.get(id) !== label ? null : label);
     }
-    if (item.type === 'observed-data' && Array.isArray(item.object_refs)) {
+    if (item.type === 'observed-data' && item.revoked !== true && Array.isArray(item.object_refs)) {
+      const references = stringList(item.object_refs, 100);
+      if (markedContext) {
+        // Don't present an earlier unmarked time as the latest observation.
+        for (const reference of references) observations.set(reference, null);
+        continue;
+      }
       const observedAt = optionalIso(item.last_observed, 'STIX last_observed')
         ?? optionalIso(item.first_observed, 'STIX first_observed');
       if (observedAt) {
         const creator = text(item.created_by_ref, 200);
-        for (const reference of stringList(item.object_refs, 100)) {
+        for (const reference of references) {
           const prior = observations.get(reference);
+          if (prior === null) continue;
           if (!prior || observedAt > prior.observedAt) observations.set(reference, { observedAt, creator });
           else if (observedAt === prior.observedAt && creator !== prior.creator) {
             observations.set(reference, { observedAt, creator: null });
@@ -336,6 +472,8 @@ function parseStix(
   }
   const candidates: Candidate[] = [];
   const exclusions: ExternalIntelligenceExclusion[] = [];
+  const heldMarkingIds = new Set<string>();
+  const markingsById = new Map<string, Set<string>>();
   for (const item of objects) {
     if (!item) {
       exclusions.push(exclusion(null, null, 'Malformed STIX object.'));
@@ -347,11 +485,31 @@ function parseStix(
       exclusions.push(exclusion(item.id, item.type, 'Missing or invalid STIX type or identifier.'));
       continue;
     }
+    if (!stixIdMatchesType(externalId, type)) {
+      exclusions.push(exclusion(externalId, type, 'The STIX identifier names a different object type.'));
+      continue;
+    }
+    const invalidWithdrawal = revisions.excludedWithdrawals.get(item);
+    if (invalidWithdrawal) {
+      exclusions.push(exclusion(externalId, type, invalidWithdrawal));
+      continue;
+    }
     const direct = stixEntity(type, item);
+    // Version-chain outcomes apply to the whole ID, whatever its pattern, and are
+    // settled before importability so a withdrawal still reaches an earlier claim.
+    const chainReason = revisions.withdrawn.has(externalId) ? 'The publisher withdrew this STIX object (revoked). Revocation is permanent; no version of it is admitted.'
+      : revisions.unresolved.get(externalId);
+    if (chainReason) {
+      // Only an object that could have become a claim can withdraw one.
+      if (revisions.withdrawn.has(externalId) && (type === 'indicator' || direct)) withdrawnExternalIds.add(externalId);
+      if (!reportedChains.has(externalId) && !STIX_CONTEXT_TYPES.includes(type)) exclusions.push(exclusion(externalId, type, chainReason));
+      reportedChains.add(externalId);
+      continue;
+    }
     const patterned = type === 'indicator' && item.pattern_type === 'stix' ? stixPatternEntity(item.pattern) : null;
     const entity = direct ?? patterned;
     if (!entity) {
-      if (!['identity', 'marking-definition', 'observed-data', 'relationship'].includes(type)) {
+      if (!STIX_CONTEXT_TYPES.includes(type)) {
         exclusions.push(exclusion(externalId, type, 'Unsupported STIX object or indicator pattern.'));
       }
       continue;
@@ -361,10 +519,40 @@ function parseStix(
       exclusions.push(exclusion(externalId, type, 'The supported STIX entity value is malformed or unsafe.'));
       continue;
     }
+    if (revisions.superseded.has(item)) {
+      exclusions.push(exclusion(externalId, type, 'A later revision of this STIX object in the same bundle supersedes it.'));
+      continue;
+    }
+    if (item.revoked !== undefined && typeof item.revoked !== 'boolean') {
+      exclusions.push(exclusion(externalId, type, 'The STIX revoked property is malformed.'));
+      continue;
+    }
+    const markings = resolveStixMarkings(item.object_marking_refs, markingDefinitions);
+    if (!markings || hasStixMarkings(item.granular_markings)) {
+      heldMarkingIds.add(externalId);
+      exclusions.push(exclusion(null, type, 'This STIX object has field-level, unresolved, or over-limit markings that cannot be retained safely. No claim was imported.'));
+      continue;
+    }
+    let publisherValidity: CaseAssertionPublisherValidity | null = null;
+    if (type === 'indicator') {
+      const validFrom = optionalIso(item.valid_from, 'STIX valid_from');
+      const validUntil = optionalIso(item.valid_until, 'STIX valid_until');
+      if (validFrom && validUntil && Date.parse(validUntil) <= Date.parse(validFrom)) {
+        exclusions.push(exclusion(externalId, type, 'The STIX validity period is malformed: valid_until is not after valid_from.'));
+        continue;
+      }
+      if (validUntil && now >= Date.parse(validUntil)) {
+        exclusions.push(exclusion(externalId, type, `The publisher's validity period ended at ${validUntil}.`));
+        continue;
+      }
+      if (validFrom || validUntil) publisherValidity = { validFrom, validUntil };
+    }
     const observation = direct ? observations.get(externalId) : undefined;
     const creator = observation ? observation.creator : text(item.created_by_ref, 200);
     const publisher = identities.get(creator ?? '') ?? null;
-    if (type === 'indicator') optionalIso(item.valid_from, 'STIX valid_from');
+    const allMarkings = markingsById.get(externalId) ?? new Set<string>();
+    for (const marking of markings) allMarkings.add(marking);
+    markingsById.set(externalId, allMarkings);
     candidates.push({
       externalId,
       entityType: entity.entityType,
@@ -376,18 +564,25 @@ function parseStix(
       publisher,
       confidence: confidence(item.confidence),
       labels: stringList(item.labels),
-      markings: resolveStixMarkings(item.object_marking_refs, markingDefinitions),
+      markings,
+      publisherValidity,
     });
   }
   return {
     format: 'stix',
     sourceName: text(root.id, 160) ?? 'STIX 2.1 bundle',
     publisher: null,
-    candidates,
+    // An unmarked copy of the same current object cannot stand in for a held copy
+    // or erase a restriction on a matching value. Superseded revisions stay out.
+    candidates: candidates.filter(item => !heldMarkingIds.has(item.externalId!))
+      .map(item => ({ ...item, markings: [...markingsById.get(item.externalId!)!].sort() })),
     exclusions: exclusions.slice(0, MAX_EXTERNAL_INTELLIGENCE_EXCLUSIONS),
+    withdrawnExternalIds: [...withdrawnExternalIds].sort(),
     limitations: [
       'Only bounded domain, URL, IP, ASN, certificate, and simple exact-match Indicator objects are supported.',
-      'STIX observed-data times are retained as observation times. Indicator valid_from is validity metadata and is not relabelled as an observation time.',
+      'Supported whole-object TLP markings are retained. Claims with field-level, unresolved or over-limit markings are excluded; marked context is not used to populate observation times or publisher names.',
+      'STIX observed-data times are retained as observation times. Indicator valid_from and valid_until are kept as the publisher\'s validity window, not as observation times.',
+      'Only the latest revision of each STIX object is used. Withdrawn (revoked) objects and indicators whose validity has ended are listed as exclusions, not imported.',
       'Observable time and publisher come from the latest referenced observed-data record. Conflicting publishers at that time remain unknown; unreferenced identities are never treated as the publisher.',
       'WHOISleuth imports external claims as case assertions. It does not independently collect, verify, score, enrich, or act on them.',
     ],
@@ -429,6 +624,7 @@ function parseMisp(
   ];
   const candidates: Candidate[] = [];
   const exclusions: ExternalIntelligenceExclusion[] = [];
+  const withdrawnExternalIds = new Set<string>();
   for (const raw of event.Attribute) {
     const item = record(raw);
     if (!item) {
@@ -442,6 +638,7 @@ function parseMisp(
       continue;
     }
     if (item.deleted === true) {
+      withdrawnExternalIds.add(externalId.toLowerCase());
       exclusions.push(exclusion(externalId, type, 'Deleted MISP attributes are not imported.'));
       continue;
     }
@@ -471,6 +668,7 @@ function parseMisp(
         ...eventMarkings,
         ...mispDistribution(item.distribution, 'attribute-'),
       ].slice(0, 12),
+      publisherValidity: null,
     });
   }
   return {
@@ -479,6 +677,7 @@ function parseMisp(
     publisher,
     candidates,
     exclusions: exclusions.slice(0, MAX_EXTERNAL_INTELLIGENCE_EXCLUSIONS),
+    withdrawnExternalIds: [...withdrawnExternalIds].sort(),
     limitations: [
       'Only bounded domain, hostname, URL, IP, ASN, and SHA-256 certificate-fingerprint attributes are supported.',
       'MISP first_seen and last_seen are retained as observation metadata. Attribute timestamp is retained separately as record modification time.',
@@ -530,9 +729,49 @@ function finalizePreview(
     duplicatesSkipped,
     conflicts,
     exclusions: parsed.exclusions,
+    // Case matching is bounded by the source object limit, not by the displayed-diagnostics cap.
+    withdrawnExternalIds: parsed.withdrawnExternalIds.slice(0, MAX_EXTERNAL_INTELLIGENCE_OBJECTS),
     truncated: all.length > items.length || parsed.exclusions.length >= MAX_EXTERNAL_INTELLIGENCE_EXCLUSIONS,
     limitations: parsed.limitations,
   };
+}
+
+/** Only declared contrary/expiry opinions about admitted attributes are useful here.
+ * The MISP instance's local IDs and free-text sighting sources are not displayed. */
+function inspectMispSightings(event: Record<string, unknown>, accepted: ReadonlySet<string>) {
+  const notes = new Map<string, MispSightingNote>();
+  let omitted = 0;
+  const instanceId = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+    ? String(value) : typeof value === 'string' && /^\d{1,20}$/u.test(value) ? value : null;
+  function inspect(raw: unknown, enclosingId?: string) {
+    if (!Array.isArray(raw)) return;
+    for (const value of raw) {
+      const item = record(value);
+      if (!item) continue;
+      const kind = item.type === '1' || item.type === 1 ? 'false_positive'
+        : item.type === '2' || item.type === 2 ? 'expiry' : null;
+      if (!kind) continue;
+      const declaredId = typeof item.uuid === 'string' && UUID_RE.test(item.uuid) ? item.uuid.toLowerCase() : null;
+      const attributeId = enclosingId ?? declaredId;
+      if (!attributeId || !accepted.has(attributeId) || (enclosingId && item.uuid !== undefined && declaredId !== enclosingId)) continue;
+      const organisation = record(item.Organisation);
+      const organisationId = instanceId(item.org_id);
+      const organisationName = organisationId && organisationId === instanceId(organisation?.id) ? organisation?.name : null;
+      const name = typeof organisationName === 'string' && !hasUnsafeRetainedText(organisationName) ? text(organisationName, 120) : null;
+      const note = { attributeId, kind, time: epochIso(item.date_sighting), organisation: name } as const;
+      const key = JSON.stringify(note);
+      if (notes.has(key)) continue;
+      if (notes.size >= MAX_EXTERNAL_INTELLIGENCE_ITEMS) { omitted++; continue; }
+      notes.set(key, note);
+    }
+  }
+  inspect(event.Sighting);
+  for (const raw of event.Attribute as unknown[]) {
+    const attribute = record(raw);
+    const id = typeof attribute?.uuid === 'string' && UUID_RE.test(attribute.uuid) ? attribute.uuid.toLowerCase() : '';
+    if (attribute && accepted.has(id)) inspect(attribute.Sighting, id);
+  }
+  return { notes: [...notes.values()], omitted };
 }
 
 /** Source structure is a transient inspection, never an imported relationship. */
@@ -576,6 +815,7 @@ function inspectSourceStructure(root: Record<string, unknown>, preview: External
   }
   return { objectCount: objects.length, objectTypes: [...counts].map(([type, count]) => ({ type, count })),
     relationships, omittedRelationships: total - relationships.length,
+    ...(preview.format === 'misp' ? { mispSightings: inspectMispSightings(event!, accepted) } : {}),
     transformations: [
       'Only the selected normalised claims become open Case assertions. Relationship objects, descriptions and comments are not imported.',
       'Domains, addresses and identifiers are normalised; URL fragments are omitted. Review retained fields before sharing query-bearing URLs.',
@@ -588,14 +828,17 @@ function inspectSourceStructure(root: Record<string, unknown>, preview: External
 export function parseExternalIntelligenceDocument(
   value: unknown,
   sourceDigestSha256Raw: unknown,
+  options: Readonly<{ now?: unknown }> = {},
 ): ExternalIntelligencePreview {
   const sourceDigestSha256 = text(sourceDigestSha256Raw, 64)?.toLowerCase() ?? '';
   if (!SHA256_RE.test(sourceDigestSha256)) throw new Error('External intelligence requires the local source file SHA-256 digest.');
+  const evaluatedAt = options.now === undefined ? new Date().toISOString() : iso(options.now);
+  if (!evaluatedAt) throw new Error('External intelligence review requires a valid evaluation time.');
   assertExternalIntelligenceTreeBounds(value);
   const root = record(value);
   if (!root) throw new Error('External intelligence must be a JSON object.');
   if (root.type === 'bundle' || record(root.Event)) {
-    const preview = finalizePreview(root.type === 'bundle' ? parseStix(root) : parseMisp(root), sourceDigestSha256);
+    const preview = finalizePreview(root.type === 'bundle' ? parseStix(root, Date.parse(evaluatedAt)) : parseMisp(root), sourceDigestSha256);
     return { ...preview, sourceInspection: inspectSourceStructure(root, preview) };
   }
   throw new Error('The selected file is neither a supported STIX 2.1 bundle nor a MISP event.');
@@ -639,6 +882,7 @@ export function externalIntelligenceAssertionContent(
     confidence: item.confidence,
     labels: [...item.labels],
     markings: [...item.markings],
+    ...(item.publisherValidity ? { publisherValidity: { ...item.publisherValidity } } : {}),
   };
   const statement = `${preview.sourceName} reported ${item.entityType} ${item.entityValue} as an external ${item.claimType}.`;
   const record = normalizeCaseAssertions([{
@@ -689,8 +933,15 @@ export function mergeExternalIntelligenceIntoCase(
   const additions: CaseAssertionRecord[] = [];
   let duplicatesSkipped = 0;
   let capacitySkipped = 0;
+  let expiredSkipped = 0;
   const available = Math.max(0, MAX_CASE_ASSERTIONS - existing.assertions.length);
   for (const item of preview.items) {
+    // Admission is decided at save time, so an older preview cannot admit a claim
+    // whose publisher validity has since ended.
+    if (item.publisherValidity?.validUntil && Date.parse(now) >= Date.parse(item.publisherValidity.validUntil)) {
+      expiredSkipped += 1;
+      continue;
+    }
     const provenanceKey = [
       preview.sourceDigestSha256,
       item.externalId ?? '',
@@ -722,5 +973,6 @@ export function mergeExternalIntelligenceIntoCase(
     assertionsAdded: additions.length,
     duplicatesSkipped,
     capacitySkipped,
+    expiredSkipped,
   };
 }

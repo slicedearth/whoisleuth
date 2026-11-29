@@ -15,8 +15,8 @@ function fixture(name: string) {
 }
 
 const families = [
-  { routes: MAIL_REPORT_CANONICALIZATION_ROUTES, historicalVersion: 2, currentVersion: 3,
-    historical: 'extracted-domain-lifecycle/mail-report-review-v2', current: 'extracted-domain-lifecycle/mail-report-review-v3' },
+  { routes: MAIL_REPORT_CANONICALIZATION_ROUTES, historicalVersion: 2, currentVersion: 4,
+    historical: 'extracted-domain-lifecycle/mail-report-review-v2', current: 'extracted-domain-lifecycle/mail-report-review-v4' },
   { routes: CAMPAIGN_TEMPORAL_CANONICALIZATION_ROUTES, historicalVersion: 1, currentVersion: 2,
     historical: 'campaign-temporal-integrity-v1', current: 'extracted-domain-lifecycle/campaign-temporal-review-v2' },
 ] as const;

@@ -29,7 +29,7 @@ test('the console palette searches documentation without reading saved work or r
   await query.press('ArrowDown');
   await expect(destination).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL('/cli#command-verify-artifact');
+  await expect(page).toHaveURL('/cli/commands#command-verify-artifact');
   await expect(page.locator('[data-command-detail="verify-artifact"]')).toBeVisible();
 });
 
@@ -66,7 +66,7 @@ test('documentation search supports keyboard selection, focus recovery and priva
   await dialog.getByRole('searchbox').press('ArrowDown');
   await expect(destination).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL('/cli#command-verify-artifact');
+  await expect(page).toHaveURL('/cli/commands#command-verify-artifact');
   await expect(page.locator('[data-command-detail="verify-artifact"]')).toBeVisible();
   expect(requests).toEqual([]);
 });
@@ -90,19 +90,21 @@ test('every indexed destination exists and hidden guide sections open on direct 
 
 test('command contents follow the selected command and preserve subsection links', async ({ page }) => {
   await page.goto('/cli#command-bulk--inputs');
+  await expect(page).toHaveURL('/cli/commands#command-bulk--inputs');
+  const publicNav = page.getByRole('navigation', { name: 'Public navigation', exact: true });
+  await expect(publicNav.getByRole('link', { name: 'CLI', exact: true })).toHaveAttribute('aria-current', 'location');
+  await expect(publicNav.getByRole('link', { name: 'Resources', exact: true })).not.toHaveAttribute('aria-current');
+  await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'CLI', exact: true })).toHaveAttribute('href', '/cli');
   await expect(page.locator('#command-bulk--inputs')).toBeInViewport();
   await expect(page.locator('#command-bulk--inputs')).toContainText('4 in Fast mode; 2 in Deep mode');
   const contents = page.getByRole('navigation', { name: 'bulk command sections' });
-  const pageContents = page.getByRole('navigation', { name: 'CLI sections', exact: true });
-  await expect(pageContents.getByRole('link', { name: 'Command reference' })).toHaveAttribute('href', '#commands');
-  await expect(pageContents.getByRole('link', { name: 'Get started' })).toHaveCount(1);
   await expect(contents.getByRole('link', { name: 'All commands', exact: true })).toHaveCount(0);
   await expect(contents.getByRole('link', { name: 'Inputs and options' })).toHaveAttribute('href', '#command-bulk--inputs');
   await contents.getByRole('link', { name: 'Interpretation and limits' }).click();
   await expect(page.locator('#command-bulk--interpretation')).toHaveAttribute('open', '');
   await expect(page.locator('#command-bulk--interpretation')).toBeInViewport();
   await page.goBack();
-  await expect(page).toHaveURL('/cli#command-bulk--inputs');
+  await expect(page).toHaveURL('/cli/commands#command-bulk--inputs');
   await expect(page.locator('#command-bulk--inputs')).toBeInViewport();
   await page.getByRole('link', { name: /Back to \d+ filtered commands/u }).click();
   await expect(page.getByRole('searchbox', { name: 'Search commands' })).toBeVisible();

@@ -3,7 +3,6 @@ import {
   compareBulkSessions,
   deleteBulkSession as removeBulkSession,
   enforceBulkSessionStoreBudget,
-  mergeBulkSessions,
   normalizeBulkSession,
   prepareBulkSessionSave,
   bulkSessionSavePreviewIsCurrent,
@@ -79,21 +78,6 @@ export async function deleteBulkSession(expected: BulkSession): Promise<BulkSess
     );
     const sessions = boundedSessions(removeBulkSession(current, expected.id));
     return { document: sessions, result: sessions };
-  });
-}
-
-export async function importBulkSessions(value: unknown) {
-  return updateBrowserLocalData('bulk_sessions', (current) => {
-    const result = mergeBulkSessions(current, value);
-    return {
-      document: boundedSessions(result.sessions),
-      result: {
-        added: result.added,
-        updated: result.updated,
-        skipped: result.skipped,
-        pruned: result.pruned,
-      },
-    };
   });
 }
 

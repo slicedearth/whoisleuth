@@ -4,8 +4,11 @@ import { describe, test } from 'node:test';
 import { buildCliLookupBrief, formatCliLookupBrief } from '../cli/lookup-brief.mts';
 import { MAX_TERMINAL_VALUE_LENGTH } from '../cli/formatters/terminal.mts';
 import { runCli } from '../cli/runner.mts';
+import { buildCliLookupDocument, serializeCliLookupDocument } from '../cli/saved-lookup.mts';
 import EXIT_CODES from '../cli/exit-codes.mts';
+import { classifyQuery } from '../lib/classify.mts';
 import { parseRdap } from '../lib/rdap.mts';
+import { capturedWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 
 const NOW = '2026-08-05T02:00:00.000Z';
 
@@ -143,6 +146,40 @@ describe('CLI Lookup brief', () => {
     assert.ok(value.startsWith(title.slice(0, -1)));
     assert.doesNotMatch(rendered, /hidden-tail/);
     assert.equal(rendered.split('Page title:').length - 1, 1);
+  });
+
+  test('separates the registration target and observed host, without treating incomplete page checks as absence', () => {
+    const host = 'portal.example.test';
+    const source = lookup();
+    for (const [page, hasPasswordField] of [
+      ['complete', false], ['partial', false], ['partial', true], ['unavailable', false], [undefined, false],
+    ] as const) {
+      const raw = serializeCliLookupDocument(buildCliLookupDocument(host, classifyQuery(host), {
+        ...source,
+        availability: {
+          ...source.availability,
+          domain: source.registrableDomain,
+          source: 'rdap',
+          dnssec: 'signed',
+          // A historical Lookup without an explicit scope collected at the apex.
+          ...(page ? { observationHostname: host, webCollectionQuality: capturedWebCollectionQuality(page, 'unknown') } : {}),
+          hasPasswordField,
+          pageIdentity: { forms: { externalActionOrigins: [] } },
+        },
+      }, NOW, 'deep'));
+      const brief = buildCliLookupBrief(raw, NOW);
+      assert.equal(brief.target, source.registrableDomain);
+      assert.equal(brief.observationHostname, page ? host : source.registrableDomain);
+      assert.equal(brief.facts.find(item => item.id === 'registrar')?.source.id, 'rdap');
+      assert.equal(brief.facts.find(item => item.id === 'dnssec')?.source.id, 'rdap');
+      assert.equal(brief.sourceHealth.find(item => item.id === 'page_analysis')?.state, page ?? 'unknown');
+      const password = brief.facts.find(item => item.id === 'password-input');
+      if (page === 'complete') assert.match(password?.value ?? '', /^not observed/i);
+      else if (hasPasswordField) assert.match(password?.value ?? '', /^observed/i);
+      else assert.equal(password, undefined);
+      assert.equal(brief.facts.some(item => item.id === 'external-form-actions'), page === 'complete');
+      assert.equal(formatCliLookupBrief(brief).includes(host), page !== undefined);
+    }
   });
 
   test('surfaces local certificate warning data as a review lead rather than a verdict', () => {

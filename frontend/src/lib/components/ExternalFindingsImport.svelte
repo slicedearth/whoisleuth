@@ -269,7 +269,7 @@
       } else {
         if (!targetCaseId) throw new Error('Select an existing case before merging external intelligence.');
         const result = await importExternalIntelligence(targetCaseId, selected.document);
-        await reconcileCommitted(result.cases, `Merged ${result.assertionsAdded} external assertion${result.assertionsAdded === 1 ? '' : 's'} into ${result.record.domain}${result.duplicatesSkipped ? `; skipped ${result.duplicatesSkipped} existing assertion${result.duplicatesSkipped === 1 ? '' : 's'}` : ''}${result.capacitySkipped ? `; skipped ${result.capacitySkipped} at the case assertion limit` : ''}. No collection, scoring, or case creation was started.${casePruningNotice(result.pruned)}`);
+        await reconcileCommitted(result.cases, `Merged ${result.assertionsAdded} external assertion${result.assertionsAdded === 1 ? '' : 's'} into ${result.record.domain}${result.duplicatesSkipped ? `; skipped ${result.duplicatesSkipped} existing assertion${result.duplicatesSkipped === 1 ? '' : 's'}` : ''}${result.capacitySkipped ? `; skipped ${result.capacitySkipped} at the case assertion limit` : ''}${result.expiredSkipped ? `; skipped ${result.expiredSkipped} whose publisher validity ended after the preview` : ''}. No collection, scoring, or case creation was started.${casePruningNotice(result.pruned)}`);
       }
       clearPreview();
     } catch (cause) {
@@ -323,7 +323,7 @@
 
 <style>
   .external-import{margin-top:10px;padding:0}
-  summary{padding:12px 14px;cursor:pointer;font:700 var(--text-xs) var(--mono)}
+  summary{padding:12px 14px;cursor:pointer;font:700 var(--text-xs) var(--font-heading)}
   summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
   details[open]>summary{border-bottom:1px solid var(--border)}
   .import-body{display:grid;gap:10px;padding:13px}

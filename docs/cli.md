@@ -85,6 +85,8 @@ The launcher offers both offline actions. In the terminal browser, use the arrow
 keys to change panels, `/` to search, `?` for help and `q` to close. Omit
 `--browse` for ordinary output or add `--json` for scripts. Comparison panels
 retain source uncertainty; an unavailable value is not an observed absence.
+The [CLI quick tasks](https://www.whoisleuth.com/cli) offer a matching pair of
+fictional saved Lookups to try both commands without collecting a domain.
 
 Pasted URLs normally select only their hostname. To collect one particular
 page, use `whoisleuth lookup 'https://portal.example.test/review' --deep --exact-url`.
@@ -96,6 +98,34 @@ Pass `--source-edition FILE --source-digest sha256:…` with the independently
 recorded digest. An invalid or stale edition stops before collection. This
 does not add requests or automatically download a newer catalogue.
 
+To maintain a local source cache independently of Lookups, run or schedule:
+
+```bash
+whoisleuth sources sync sslbl certificate-cache.json
+whoisleuth sources sync kev known-exploited-cache.json
+whoisleuth lookup example.test --deep --source-cache certificate-cache.json
+```
+
+To recheck a retained leaf certificate without repeating the Lookup, use `whoisleuth view private-deep.json --source-cache certificate-cache.json --previous older-cache.json --json`. The earlier cache is optional; a reviewed `--source-edition FILE --source-digest sha256:…` can replace the selected cache. The report distinguishes TLS observation time from publisher, edition and review times. A new listing requires comparable publisher editions and the same observed leaf SHA-1. No match is not a safety verdict; no file, risk score or live source is changed.
+
+Use an absolute file path in an OS scheduler. A daily schedule is sufficient;
+do not run multiple certificate downloads within five minutes. Sync checks
+only the named publisher set, sends no investigation data and keeps the last
+accepted edition on a failed or held check (exit 4). It records an attempt in
+the selected SSLBL or KEV cache even when no edition changes. A recent attempt
+or unchanged source exits 0; an invalid existing file exits 2 without checking
+the publisher. Lookup reads one selected cache locally; it does not refresh it.
+An empty cache uses bundled data with a notice. A stale or unverifiable edition
+stops before collection.
+
+`whoisleuth sources sync registrar registrar-edition.json` and
+`whoisleuth sources sync infrastructure range-edition.json` prepare candidates
+and print their SHA-256 digest. They may leave the file untouched if there is no
+change to review. Review the exact file and keep its digest separately. Apply
+it using `--source-edition FILE --source-digest sha256:…` for registrar data or the campaign
+cohort review's local range picker for infrastructure. A digest is an integrity
+check, not a publisher signature.
+
 To continue a CLI Lookup in the browser, save the private original and create
 its separate replay file:
 
@@ -105,6 +135,9 @@ whoisleuth export lookup.json --output evidence.json
 ```
 
 Export validates the original; browser replay validates the exported file.
+Saved Lookups must bind an explicit observation hostname to the submitted
+host and registration evidence to its registrable domain. Historical Lookups
+without an explicit observation hostname retain their apex scope.
 Use `verify-artifact` separately when you need its structured verification
 report or a trusted checksum comparison. Interactive collection can instead
 save the same private format with `--browse --save-lookup lookup.json`.
@@ -143,6 +176,16 @@ saved CLI Lookup; they do not reconstruct it from a browser export.
 
 ### Local read-only tool adapter
 
+Use `whoisleuth mcp --preview-summary lookup.json evidence.json` for a local
+review of selected file identities, potential disclosure categories and the upper
+bound on directed Lookup comparisons. It prints no paths or evidence values.
+Digests can link matching files, so keep the summary private.
+
+Use `whoisleuth mcp --preview lookup.json evidence.json` for exact local tool
+responses as JSON lines, including plan modes and comparison directions. Treat
+those results as sensitive. Neither preview starts a session, contacts a provider
+or grants consent; choose one preview format at a time.
+
 A compatible MCP client can inspect deliberately selected evidence over local
 stdio. Configure it to launch the installed executable with these arguments:
 
@@ -160,8 +203,9 @@ comparison rows are paginated. Stop the client session to release the evidence.
 
 **Local does not mean private from the connected assistant.** Its client can
 send returned evidence to its model provider. Select only files you intend to
-share. Raw registry publications, contacts, free-text page data and Case notes
-are excluded from the tool view, but target names and selected evidence remain
+share. Only selected typed facts are returned. Raw publications, reporting
+contacts (including CAA values), free-text identities and page data, and Case
+notes are excluded, but target names and selected evidence remain
 sensitive. Tool read-only annotations describe behaviour; the restricted
 handlers and fixed file selection enforce it. Local stdio support depends on
 the client; this is not a hosted connector or a sandbox for the client itself.
@@ -244,7 +288,8 @@ The browser’s Watchlist History view offers the same settings and a plan downl
 
 `whoisleuth monitor-tick plan.json` is an offline preview. To execute one local
 cycle, use `monitor-tick plan.json --state monitor-state.json --approve-network
---json --output observations.json`. Each invocation starts at most two serial
+--json --output observations.json`; add `--events` for JSON Lines progress on
+standard error in place of the summary line. Each invocation starts at most two serial
 Lookups within the existing 24-second deadline. Invoke it again with the same
 plan/state to resume; it does not install a daemon or operating-system schedule.
 At most 100 distinct registrable domains are admitted. The daily attempt quota
@@ -338,6 +383,10 @@ whoisleuth commands --json
 whoisleuth manual | man -l -
 ```
 
+The website command reference separates **Conditional network** from
+**Network required**. Its **Network-capable** filter includes both. Check the
+command's options for the exact boundary: `doctor` runs offline by default.
+
 ## Collection boundaries
 
 For an explicit inherited-policy and direct parent-delegation review, use
@@ -423,6 +472,26 @@ The comparison reports a validity start only as context, because it dates a
 certificate rather than a public observation of the name, so it never shows an
 earlier registration on its own.
 
+To watch a brand keyword for certificates naming domains you have not seen,
+keep unfiltered JSON output and pass the previous file on the next run:
+
+```sh
+whoisleuth ct-search "example brand" --json > ct-earlier.json
+whoisleuth ct-search "example brand" --previous ct-earlier.json --json > ct-current.json
+```
+
+`--previous` reads only an earlier ct-search output for the same keyword and
+adds a `previous` section: registrable domains absent from it are not
+previously listed, alongside continuing and no-longer-listed counts.
+Use `--new-only` when you only want to view matches, hosts and issuance groups
+involving those domains. Its filtered output cannot be reused as a baseline.
+The earlier file is never modified and no state is written; a filtered,
+mismatched or invalid file stops before any request. Not previously listed
+means absent from the earlier bounded result, not newly issued, registered or
+malicious, and a truncated result on either side leaves the classification
+incomplete. Discover's certificate search keeps the same kind of per-query
+history in the browser.
+
 ### Selected network-directory context
 
 ```sh
@@ -496,6 +565,11 @@ displayed/destination pair for local hostname comparison. See the
 `--quiet` suppresses discovery guidance, and `--strict-exit` reports partial
 phone coverage as well as other incomplete intake work.
 
+To locate applied phone ranges in the exact original, use
+`intake text selected.txt --intake-context context.json --locate-selected`.
+The private passages are terminal-only and may contain nearby sensitive text.
+Review them locally; they are not part of the JSON report.
+
 ### Local IP-location database review
 
 `review-evidence query.json --mmdb selected.mmdb --json --strict-exit` reads
@@ -567,6 +641,19 @@ control. Missing or unselected supporting context stays partial (exit 4 under
 internal follow-up. See [internal containment](offline-intake-context.md#selected-internal-containment-handoff)
 for the complete input and audience limitations.
 
+### Registrar reporting routes
+
+`registrar-route` shows the reviewed reporting route for one registrar IANA ID,
+with what the registrar asks reporters to include. Without an ID it lists every
+catalogued route and its recheck date. The command is offline, and a route past
+its recheck date is withheld. Abuse contacts published in RDAP or WHOIS remain
+the primary routes.
+
+```bash
+whoisleuth registrar-route 1068
+whoisleuth registrar-route --json
+```
+
 ### Message-header review
 
 `mail-headers` parses only the bounded header block from a selected message file
@@ -581,6 +668,22 @@ positions and service identifiers. Evaluate the receiver boundary yourself; to
 record trust in one exact header, add `--trusted-auth-header 1:3` (message part 1,
 header 3). Repeat for separate headers. This annotates the supplied claim without
 validating it or extending trust to matching service names or nested messages.
+
+Use `verify-dkim message.eml selected-key.json --json --strict-exit` to
+check one outer signature independently against a selected public key. Supply
+the original CRLF message (up to 16 MiB) and a JSON file (up to 4 KiB) containing
+`signingDomain`, `selector` and `publicKeySpkiBase64`. The last value is
+the base64 DER SubjectPublicKeyInfo, not a private key or a whole DNS record.
+Use an independently sourced key and the exact domain and selector it belongs
+to. For multiple signatures, choose `--signature-index` in header order.
+
+The command supports whole-body RSA-SHA256 with 1024–4096-bit keys and simple
+or relaxed canonicalisation. Partial-body signatures are explicitly unavailable.
+It reports covered field positions, a message digest and separate header and
+body results; it does not print message content or key material. A match
+does not check DNS publication, signing policy, expiry, sender identity or
+authorisation. There are no requests. Under `--strict-exit`, a mismatch or
+unavailable check returns 4; otherwise exit 0 only means a report was produced.
 
 `intake pdf selected.pdf`, `intake docx selected.docx` and `intake har selected.har`
 use the same offline review as the browser. Document results include part hashes,
@@ -757,6 +860,25 @@ Working files contain private analyst content and file references, not attachmen
 bytes. Use `case-pack` for a reviewed audience projection and a separate evidence
 package for selected original files. Nothing is uploaded or reported automatically.
 
+To see what changed since a packet was sent, compare it with the packet prepared
+now. `--receipt-digest` takes the packet digest recorded on the delivery receipt
+and checks the baseline first:
+
+```sh
+whoisleuth case compare sent-packet.json --input current-packet.json \
+  --receipt-digest <64-hex receipt digest>
+```
+
+`case compare` also accepts two exports of one Case. Changes are grouped into
+claims and evidence, recipient and disclosure scope, and issuance details such
+as the generation time. Only fields, record IDs and change states are printed;
+add `--show-values` to include the values, or `--json` for the versioned
+`whoisleuth.cli.case-compare` report. An entry only in the baseline is absent
+from the comparison copy, not deleted from the Case. A baseline that does not
+match the receipt is reported without comparing and returns 4; an unreadable or
+mismatched pair of files returns 2. A matching digest identifies the packet
+recorded for the delivery, not its receipt by the recipient.
+
 ### Portable evidence files
 
 Package selected files without changing their bytes, then verify the ZIP offline:
@@ -911,14 +1033,26 @@ second input. Supply every input for an uncompleted step to use files instead,
 or override a connection with `--use-artifact <step-id>:<input-number>=<earlier-step-id>`.
 Input numbers start at 1 and refer to the fixed recipe's placeholders.
 `diff` compares saved observations of the same or different domains; `timeline`
-orders observations of one domain. Web-derived fields require complete collection
+orders observations of one domain. Timeline v2 keeps adjacent comparisons and
+adds a `scope_continuation` for fields whose previous matching hostname, homepage
+or registration publication was further back. The observation indices identify both
+endpoints; a difference describes that interval, not the intervening capture. DNS answer sets
+must be complete for the relevant type. Web-derived fields require complete collection
 for the relevant page or favicon; failed, partial and historical unknown collection
-keep their values visible without establishing equality or change. Source-health
-changes remain comparable separately. Candidate and domain-control intent inputs
-remain analyst selections. No external file is inferred or extracted automatically.
-`reconcile` lists each observation time and declared observer/vantage, keeping
-disagreement and unavailable evidence separate. Distinct labels do not verify
-independent collection; timing and shared caches can affect the comparison.
+keep their values visible without establishing equality or change. Truncated
+technology lists do not establish a change. Registry-published nameservers and
+DNSSEC stay separate from service-host observations; DNSSEC publication is not
+a validation result. A same-domain comparison does not treat a change of
+publication source or an inconclusive registration result as a registry change.
+Source-health changes and persistent registration conflicts
+remain visible, but a conflict alone is not a changed transition. Candidate and
+domain-control intent inputs remain analyst selections. No external file is inferred
+or extracted automatically.
+`reconcile` lists each observation time and declared observer/vantage. It
+compares eligible observations within one hostname or registration publication
+when there is a single comparable group. Other observations remain visible;
+two comparable groups are not pooled or chosen by input order. Distinct labels do
+not verify independent collection; timing and shared caches can affect results.
 
 `domain-control-flight-recorder` retains the last comparable complete observation
 across failed or partial collections. A changed recovery records the interval
@@ -997,6 +1131,14 @@ whoisleuth indicator-set stix indicators-r1.json --output indicators-r1.stix.jso
 whoisleuth indicator-set misp indicators-r1.json --output indicators-r1.misp.json
 ```
 
+Before applying an exported dnsmasq file elsewhere, use
+`whoisleuth indicator-set impact rules.txt --inventory known-good.json`.
+Supply a JSON array of unique `{"hostname":"status.example.test","role":"Status page"}`
+rows. The offline preview reports which supplied names match the exported IPv4
+sink rules, including their subdomains. It does not emulate the deployed
+resolver, check other record types or change any configuration. Use `--json`
+for local structured output; the matches may expose your inventory.
+
 Later plans embed the last manifest as `previous` and explicitly list `renewIds`
 or `withdrawIds`. New domains still require reviewed rows and selection.
 `reintroduceDomains` permits a previously withdrawn domain to receive a new
@@ -1020,7 +1162,17 @@ and machine output contains no ANSI or transient progress text.
   identifiers. Their source times are separate; ages are measured at output
   generation, not at a later replay.
 - `lookup --browse` provides an interactive terminal view; press `?` for keys.
-- `--events` writes versioned lifecycle events to stderr.
+- `--events` writes versioned lifecycle events to stderr as JSON Lines. In
+  `bulk` and `monitor-tick` each settled target or Lookup attempt adds one
+  record with its index and outcome only; no target or evidence is included.
+  For `monitor-tick`, `ok` is false for a recorded inconclusive attempt, even
+  when its Lookup returned a response.
+- `bulk --jsonl --stream` writes each selected record to stdout as its target
+  settles, in completion order. Records keep their input `index`; the default
+  `--jsonl` output waits for the run and keeps input order.
+- `bulk --resume` checks the saved result's target and rejects full Lookup
+  profiles. A checkpoint preserves observations; it does not verify that
+  their source details are authentic or current.
 - `--strict-exit` and `--fail-on` expose selected evidence states to automation.
 - `lookup --junit` reports retained diagnostic source states, not version or
   timing metadata. Nested diagnostic failures remain failures; target-bearing
@@ -1072,6 +1224,8 @@ profiles, add `--brand-id <exact-profile-id>` from the selected profile's `id`
 field; no first-profile default is chosen. Its private fields are not copied into
 results or checkpoints or sent to sources. Restore it explicitly when resuming.
 Danger matches report the scoring-model version and evidence quality. The
+coverage report does not count an incomplete or uninspected page as a complete
+credential review; this qualification does not change the model's weights. The
 threshold prioritises review, not confirmed maliciousness. Fast collection,
 missing Brand context or ineligible registration evidence cannot establish a
 match; exit **0** does not establish low risk, complete coverage or safety.
@@ -1087,7 +1241,15 @@ and Bulk output. Raw publications and extension fields are not interpreted as
 diagnostics, and missing health metadata remains unmeasured. Its text view groups
 collection states, sample counts and durations under each source. Observation
 durations and Lookup timings stay separate; merged-report distributions describe
-retained report statistics, not a new measurement of individual requests.
+retained report statistics, not a new measurement of individual requests. Within
+one run, exact canonical repeats of a validated Lookup document or Bulk-item
+record count once toward source-health samples; document counts still describe
+the supplied inputs. Merging target-free reports pools their reported samples
+without deduplication because overlap cannot be determined, so repeated
+observations may remain counted more than once. The existing JSON
+`reportsMerged` field identifies this path when non-zero; it does not add fields
+or alter the source-report v1 limitations list. Terminal output and the browser
+review show a fixed overlap warning for reports pooled through this path.
 
 After verifying a domain-control or Lookup-claim passport, `verify-artifact`
 suggests the compatible offline `interchange-report` command. Suggestions use
@@ -1098,8 +1260,12 @@ The text output of `brief` groups selected facts in an indented source tree.
 Each source keeps its collection state and observation time, including sources
 with no fact selected for the brief; that does not mean the source was empty.
 Conflicting values remain separate and include both the value state and source
-state. The brief uses retained evidence only. Use `--json` for the
-structured report, including its facts, source health, unknowns and action plan.
+state. Registration facts, including published DNSSEC status, belong to the
+registrable domain. Service collection keeps its own observed hostname.
+Incomplete or unknown page collection does not establish the absence of
+password fields or external form actions.
+Use `--json` for the structured report, which includes `observationHostname`
+(null if not recorded), facts, source health, unknowns and an action plan.
 
 `mail-review` keeps failed input targets, incomplete DNS coverage and original
 collection times visible. Source-output and review-generation times do not
@@ -1141,7 +1307,7 @@ separately describes import/export support and is not the full verifier inventor
 Run `whoisleuth <command> --help` for exact arguments, input ceilings, network
 effects and output formats. The packaged [CLI reference](cli-reference.md) gives
 the longer-lived compatibility and evidence contracts, while the generated
-[online command reference](https://www.whoisleuth.com/cli#commands) provides a searchable index.
+[online command reference](https://www.whoisleuth.com/cli/commands) provides a searchable index.
 
 ## Safety and limitations
 

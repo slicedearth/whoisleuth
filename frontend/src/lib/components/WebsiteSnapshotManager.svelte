@@ -330,7 +330,7 @@
   .dependency-transitions code{overflow-wrap:anywhere}
   .dependency-transitions p{margin:2px 0 0;color:var(--muted);font-size:var(--text-2xs);line-height:1.5}
   details{margin-top:10px}
-  summary{font:700 var(--text-xs) var(--mono)}
+  summary{font:700 var(--text-xs) var(--font-heading)}
   .saved-list li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--border);font-size:var(--text-xs)}
   .certificate-inventory{margin-top:14px;padding-top:14px;border-top:1px solid var(--border)}
   .certificate-inventory header{align-items:center}

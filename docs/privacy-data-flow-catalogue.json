@@ -5,8 +5,8 @@
     "capabilityManifest": {
       "schema": "whoisleuth.capability-manifest",
       "version": 1,
-      "capabilityCount": 36,
-      "cliOperationCount": 60,
+      "capabilityCount": 37,
+      "cliOperationCount": 63,
       "cliVariantCount": 18
     },
     "cliCommandCatalogue": {
@@ -14,10 +14,10 @@
       "version": 1
     },
     "schemaLifecycleRegistry": {
-      "familyCount": 22,
-      "compatibilityCount": 92,
-      "privacyProfileCount": 49,
-      "consumerFlowCount": 153,
+      "familyCount": 23,
+      "compatibilityCount": 93,
+      "privacyProfileCount": 50,
+      "consumerFlowCount": 154,
       "metadataVersions": [
         4
       ]
@@ -78,7 +78,7 @@
     {
       "id": "analyst_cases",
       "title": "Saved analyst Cases and Review Item lifecycle",
-      "requestPurpose": "Retain analyst-selected Case material, recheck questions, original files and separate image derivatives using the workspace codec; saved Case filters and Review Item state remain separate bounded collections.",
+      "requestPurpose": "Retain analyst-selected Case material, recheck questions, original files and image derivatives using the workspace codec. Browser-only evidence-first Cases keep a screenshot reference and selected email claims with part digests; their separate metadata report excludes originals. Saved filters and Review Item state remain separate.",
       "job": "respond",
       "executionPlanes": [
         "browser_local"
@@ -103,6 +103,7 @@
         "bounded_case_state",
         "recheck_question_context",
         "selected_original_files_and_provenance",
+        "selected_email_hostname_claims_and_part_digests",
         "selected_image_derivatives_and_regions",
         "saved_case_filters",
         "bounded_analyst_review_state"
@@ -1818,6 +1819,84 @@
       ]
     },
     {
+      "id": "retained_source_sync",
+      "title": "Bounded public source editions",
+      "requestPurpose": "Acquire a bounded public catalogue edition independently of any investigation.",
+      "job": "platform",
+      "executionPlanes": [
+        "local_cli_network",
+        "hosted_bounded_passive",
+        "optional_worker"
+      ],
+      "trigger": "variant_specific",
+      "networkMode": "conditional_bounded_passive",
+      "authorisation": "explicit_action",
+      "dataSent": [
+        "fixed_public_source_check"
+      ],
+      "dataDeliberatelyNotSent": [
+        "browser_local_records",
+        "unselected_local_files",
+        "cookies_and_session_data",
+        "unrelated_evidence_values",
+        "complete_query_bearing_urls",
+        "credentials"
+      ],
+      "recipientClasses": [
+        "fixed_public_source_publisher",
+        "configured_worker_store"
+      ],
+      "returnedDataCategories": [
+        "public_source_edition",
+        "source_health"
+      ],
+      "processingClasses": [
+        "transient_processing",
+        "deliberate_local_file_export",
+        "hosted_bounded_processing",
+        "configured_worker_storage",
+        "third_party_disclosure"
+      ],
+      "requestBudget": "collector_specific",
+      "responseBudget": "bounded_portable_document",
+      "concurrency": "command_bounded",
+      "retention": {
+        "mode": "local_output_deliberate",
+        "storageClass": "operator_controlled_local_output",
+        "durationControl": "no_automatic_retention_beyond_process_unless_operator_saves_output"
+      },
+      "exports": {
+        "mode": "local_output",
+        "classes": [
+          "operator_selected_local_output"
+        ]
+      },
+      "credentialModel": "variant_specific",
+      "credentialUse": "Credential use is stated by the selected conditional variant.",
+      "cancellation": "cooperative",
+      "partialResults": "fail_closed",
+      "outcomes": [
+        "complete",
+        "blocked",
+        "unavailable",
+        "stale"
+      ],
+      "normalisedOutcomes": {
+        "unavailable": "explicit_outcome",
+        "blocked": "explicit_outcome",
+        "partial": "not_declared_for_boundary",
+        "unsupported": "not_declared_for_boundary"
+      },
+      "documentStates": [],
+      "scoringEffect": "none",
+      "nonInferences": [
+        "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
+        "Refreshes use fixed publishers and do not receive investigation targets, evidence or workspace data.",
+        "An explicitly configured hosted worker retains public candidates, controls and active editions separately. The campaign reader is authenticated and reads one fixed active slot without fetching from publishers.",
+        "The CLI writes only the selected local cache or review file and does not install a schedule. Explicit Lookup cache selection does not contact the publisher."
+      ]
+    },
+    {
       "id": "reverse_dns",
       "title": "Public-address reverse DNS",
       "requestPurpose": "Resolve bounded reverse-DNS names for one public address.",
@@ -1983,7 +2062,8 @@
         "normalised_target",
         "registry_query",
         "dns_question",
-        "encrypted_compact_watchlist"
+        "encrypted_compact_watchlist",
+        "monitor_alert_summary"
       ],
       "dataDeliberatelyNotSent": [
         "browser_local_records",
@@ -1996,7 +2076,8 @@
       "recipientClasses": [
         "registry_service",
         "dns_resolver",
-        "configured_worker_store"
+        "configured_worker_store",
+        "configured_alert_destination"
       ],
       "returnedDataCategories": [
         "compact_monitoring_evidence",
@@ -2045,7 +2126,8 @@
       "nonInferences": [
         "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
         "The worker retains only the documented compact encrypted projection and is not general evidence custody.",
-        "Disabling collection does not delete retained ciphertext; deletion remains deliberate."
+        "Disabling collection does not delete retained ciphertext; deletion remains deliberate.",
+        "An optional operator-configured alert receives only a generated watchlist ID, run status, change count and check time with fixed schema and explanation. Names, domains and evidence are excluded; delivery stops with the monitoring cycle."
       ]
     },
     {
@@ -3110,7 +3192,7 @@
       "scoringEffect": "bounded_risk_and_acquisition_input",
       "nonInferences": [
         "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
-        "Fast and deep jobs use separate concurrency ceilings. Filters affect output only; collection failures and inconclusive authority states remain explicit in JSON, JSONL, and CSV. --csv-with-metadata adds source versions, separate observation and report times, collection origin and diagnostic states; --csv retains the compact columns. Failure policies evaluate all collected and restored results before output filtering. For danger review, explicitly select --deep and --brand-profile; use --brand-id to select one profile from a multi-profile export. The current canonical Risk model compares collected evidence with that local reference; Fast, missing or ineligible evidence cannot establish a threshold match. The heuristic review threshold is not a maliciousness or safety verdict. The profile is not sent to collectors, retained in checkpoints or copied into output.",
+        "Fast and deep jobs use separate concurrency ceilings. Filters affect output only; --jsonl --stream writes each selected record as its target settles, in completion order, so consumers reorder by index; collection failures and inconclusive authority states remain explicit in JSON, JSONL, and CSV. --csv-with-metadata adds source versions, separate observation and report times, collection origin and diagnostic states; --csv retains the compact columns. Failure policies evaluate all collected and restored results before output filtering. For danger review, explicitly select --deep and --brand-profile; use --brand-id to select one profile from a multi-profile export. The current canonical Risk model compares collected evidence with that local reference; Fast, missing or ineligible evidence cannot establish a threshold match. The heuristic review threshold is not a maliciousness or safety verdict. The profile is not sent to collectors, retained in checkpoints or copied into output.",
         "Only the source families eligible for the selected command and mode receive the bounded target representation.",
         "The plan variant is request-free; collection retains the selected command and mode's evidence and persistence contract."
       ],
@@ -3412,7 +3494,7 @@
       "command": "case",
       "capabilityFamilyId": "analyst_cases",
       "title": "Review and update ordinary local case files",
-      "requestPurpose": "Reads exact case schemas 15 or 16 or 17 or 18 or 19 or 20 or 21 or 22. Input is bounded to 16 MiB including formatting; the complete canonical case store must fit 4 MiB without pruning. Writes current schema 22.",
+      "requestPurpose": "Reads exact case schemas 15 or 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24. Input is bounded to 16 MiB including formatting; the complete canonical case store must fit 4 MiB without pruning. Writes current schema 24.",
       "collectionMode": "offline",
       "executionPlanes": [
         "local_cli_offline"
@@ -3472,7 +3554,7 @@
       "scoringEffect": "none",
       "nonInferences": [
         "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
-        "No database, browser launch, request or external report is created. Select --case-id when a file contains multiple cases. Existing files require --force; --expect-file-digest sha256:<digest> additionally checks the exact file reviewed earlier. Source and output leases reject concurrent changes. Interrupted .workflow.lock files require deliberate inspection. Recheck records supplied observations; it does not collect them. Not reproduced requires an existing saved question, a complete observation and comparable conditions. Working exports include private analyst content and file references, not attached file bytes.",
+        "No database, browser launch, request or external report is created. Select --case-id when a file contains multiple cases. Existing files require --force; --expect-file-digest sha256:<digest> additionally checks the exact file reviewed earlier. Source and output leases reject concurrent changes. Interrupted .workflow.lock files require deliberate inspection. Recheck records supplied observations; it does not collect them. Not reproduced requires an existing saved question, a complete observation and comparable conditions. Working exports include private analyst content and file references, not attached file bytes. Compare is read-only and prints values only with --show-values; a matching receipt digest identifies the packet, not its receipt by the recipient.",
         "The command reads only selected bounded local input and makes no network request.",
         "Output remains under the operator's local retention and deletion control."
       ],
@@ -3483,7 +3565,7 @@
       "command": "case-pack",
       "capabilityFamilyId": "portable_evidence",
       "title": "Build a reviewed case package",
-      "requestPurpose": "Reads one bounded case export from schemas 15 or 16 or 17 or 18 or 19 or 20 or 21 or 22 and writes a separate audience-specific Case-pack v2.",
+      "requestPurpose": "Reads one bounded case export from schemas 15 or 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 and writes a separate audience-specific Case-pack v2.",
       "collectionMode": "offline",
       "executionPlanes": [
         "local_cli_offline"
@@ -3913,7 +3995,7 @@
       "command": "ct-search",
       "capabilityFamilyId": "certificate_transparency",
       "title": "Search certificate observations",
-      "requestPurpose": "Accepts one bounded search keyword and queries the fixed certificate-transparency source.",
+      "requestPurpose": "Accepts one bounded search keyword and queries the fixed certificate-transparency source; --previous reads one local ct-search JSON file capped at 8 MiB.",
       "collectionMode": "network",
       "executionPlanes": [
         "local_cli_network"
@@ -3976,7 +4058,7 @@
       "scoringEffect": "none",
       "nonInferences": [
         "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
-        "Certificate observations do not prove website activity, registration ownership, or malicious intent.",
+        "Certificate observations do not prove website activity, registration ownership, or malicious intent. --previous requires unfiltered ct-search JSON output for the same keyword and identifies domains not listed in it. --new-only filters the display, so that output cannot serve as the next baseline. The earlier file is only read; not previously listed does not mean newly issued, registered or malicious.",
         "The bounded search term is sent to the fixed Certificate Transparency search service."
       ],
       "variants": []
@@ -5088,7 +5170,7 @@
       "command": "indicator-set",
       "capabilityFamilyId": "portable_evidence",
       "title": "Manage reviewed indicator revisions offline",
-      "requestPurpose": "Reads a selected 16 MiB revision plan or 4 MiB manifest. Makes no requests and does not alter the source file.",
+      "requestPurpose": "Reads a selected 16 MiB revision plan or 4 MiB manifest; impact reads a selected dnsmasq export and hostname inventory (up to 1 MiB each). Makes no requests and does not alter either source file.",
       "collectionMode": "offline",
       "executionPlanes": [
         "local_cli_offline"
@@ -6325,7 +6407,7 @@
       "scoringEffect": "none",
       "nonInferences": [
         "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
-        "Offline and read-only: inspect selected immutable evidence, verify artefacts, compare saved Lookups and prepare no-request collection plans. No arbitrary paths, shell commands, writes, live collection, public port or default file discovery. The connected client may send returned evidence to its model provider; acknowledge this at startup. Raw publications, contacts, page text and Case notes are not exposed. Stdout is reserved for protocol messages.",
+        "Offline and read-only: inspect selected immutable evidence, verify artefacts, compare saved Lookups and prepare no-request collection plans. No arbitrary paths, shell commands, writes, live collection, public port or default file discovery. The connected client may send returned evidence to its model provider; acknowledge this at startup. Raw publications, contacts, page text and Case notes are not exposed. --preview-summary prints local scope and potential disclosure categories only; use --preview for exact local tool-result JSON lines. Neither local preview connects a client or grants consent. In stdio mode stdout is reserved for protocol messages.",
         "The command reads only selected bounded local input and makes no network request.",
         "Output remains under the operator's local retention and deletion control."
       ],
@@ -6492,7 +6574,7 @@
       "scoringEffect": "none",
       "nonInferences": [
         "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
-        "Without --approve-network this is an offline preview. Execution requires --state and admits at most 100 distinct registrable domains. Purpose (Fast registration or Deep website/mail), cadence and review priority are independent. The existing dispatcher starts at most two serial Lookups within its 24-second cycle; a daily attempt quota, durable cursor, leases, oldest-due fairness and failure backoff survive resume. Attempts are saved before collection, including cancelled attempts. The private state is locked and atomically replaced; configuration changes require a deliberately new file. Do not run copied state files concurrently. Output is an ordinary Watchlist export; the first actual local cycle establishes its own baseline, rather than arbitrarily choosing among overlapping saved observations. No daemon, operating-system schedule, hosted setting, paid provider or automatic retry is enabled.",
+        "Without --approve-network this is an offline preview. Execution requires --state and admits at most 100 distinct registrable domains. Purpose (Fast registration or Deep website/mail), cadence and review priority are independent. The existing dispatcher starts at most two serial Lookups within its 24-second cycle; a daily attempt quota, durable cursor, leases, oldest-due fairness and failure backoff survive resume. Attempts are saved before collection, including cancelled attempts. The private state is locked and atomically replaced; configuration changes require a deliberately new file. Do not run copied state files concurrently. --events writes JSON Lines progress records to stderr as each Lookup attempt settles (outcome only, never evidence) and replaces the stderr summary; stdout is unchanged. Output is an ordinary Watchlist export; the first actual local cycle establishes its own baseline, rather than arbitrarily choosing among overlapping saved observations. No daemon, operating-system schedule, hosted setting, paid provider or automatic retry is enabled.",
         "A selected private local file retains compact evidence, quota counters and the existing dispatcher cursor; no hosted schedule is enabled.",
         "The plan selects collection purpose and cadence independently from review priority. No Brand-based risk score is calculated."
       ],
@@ -7082,6 +7164,77 @@
       "nonInferences": [
         "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
         "The command is offline, accepts 2 to 5 saved observations for one domain, and never treats labels as proof of network independence or majority agreement as truth.",
+        "The command reads only selected bounded local input and makes no network request.",
+        "Output remains under the operator's local retention and deletion control."
+      ],
+      "variants": []
+    },
+    {
+      "id": "command.cli.registrar-route",
+      "command": "registrar-route",
+      "capabilityFamilyId": "offline_review",
+      "title": "Show a registrar reporting route",
+      "requestPurpose": "Reads the embedded registrar reporting-route catalogue and performs no collection.",
+      "collectionMode": "offline",
+      "executionPlanes": [
+        "local_cli_offline"
+      ],
+      "trigger": "explicit_cli_command",
+      "networkMode": "none",
+      "authorisation": "explicit_action",
+      "dataSent": [
+        "none"
+      ],
+      "dataDeliberatelyNotSent": [
+        "no_network_request",
+        "no_third_party_disclosure",
+        "credentials",
+        "cookies_and_session_data",
+        "local_paths"
+      ],
+      "recipientClasses": [
+        "none"
+      ],
+      "returnedDataCategories": [
+        "bounded_local_derivation"
+      ],
+      "processingClasses": [
+        "transient_processing",
+        "deliberate_local_file_export",
+        "offline_processing_no_request"
+      ],
+      "requestBudget": "none",
+      "responseBudget": "bounded_local_input",
+      "concurrency": "none",
+      "retention": {
+        "mode": "local_output_deliberate",
+        "storageClass": "operator_controlled_local_output",
+        "durationControl": "no_automatic_retention_beyond_process_unless_operator_saves_output"
+      },
+      "exports": {
+        "mode": "local_output",
+        "classes": [
+          "operator_selected_local_output"
+        ]
+      },
+      "credentialModel": "none",
+      "credentialUse": "No operation credential is required.",
+      "cancellation": "bounded_atomic",
+      "partialResults": "all_or_nothing",
+      "outcomes": [
+        "complete"
+      ],
+      "normalisedOutcomes": {
+        "unavailable": "not_declared_for_boundary",
+        "blocked": "not_declared_for_boundary",
+        "partial": "not_declared_for_boundary",
+        "unsupported": "not_declared_for_boundary"
+      },
+      "documentStates": [],
+      "scoringEffect": "none",
+      "nonInferences": [
+        "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
+        "This command is offline. Routes are matched only by IANA ID and are withheld after their recheck date; contacts published in RDAP or WHOIS remain the primary routes.",
         "The command reads only selected bounded local input and makes no network request.",
         "Output remains under the operator's local retention and deletion control."
       ],
@@ -7805,9 +7958,84 @@
       "scoringEffect": "none",
       "nonInferences": [
         "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
-        "Accepts supported Lookup, Bulk or Bulk-item documents, or an unmixed set of source-reliability reports. Retains source states and timings but excludes targets, queries, endpoints and raw evidence.",
+        "Accepts supported Lookup, Bulk or Bulk-item documents, or an unmixed set of source-reliability reports. Exact canonical repeats of a validated Lookup document or Bulk-item record count once for source-health samples within this run; distinct evidence remains separate. Merged reports pool their target-free samples as reported because overlap cannot be determined. In JSON, the existing non-zero reportsMerged field identifies this path; the report fields remain unchanged. The output excludes targets, queries, endpoints and raw evidence.",
         "The command reads only selected bounded local input and makes no network request.",
         "Output remains under the operator's local retention and deletion control."
+      ],
+      "variants": []
+    },
+    {
+      "id": "command.cli.sources",
+      "command": "sources",
+      "capabilityFamilyId": "retained_source_sync",
+      "title": "Synchronise a public source edition",
+      "requestPurpose": "One source per run; up to five bounded fixed publisher requests, with no retries or target input.",
+      "collectionMode": "network",
+      "executionPlanes": [
+        "local_cli_network"
+      ],
+      "trigger": "explicit_cli_command",
+      "networkMode": "bounded_passive",
+      "authorisation": "explicit_action",
+      "dataSent": [
+        "fixed_public_source_check"
+      ],
+      "dataDeliberatelyNotSent": [
+        "browser_local_records",
+        "unselected_local_files",
+        "cookies_and_session_data",
+        "unrelated_evidence_values",
+        "complete_query_bearing_urls",
+        "credentials"
+      ],
+      "recipientClasses": [
+        "fixed_public_source_publisher"
+      ],
+      "returnedDataCategories": [
+        "bounded_portable_document",
+        "integrity_or_compatibility_state"
+      ],
+      "processingClasses": [
+        "transient_processing",
+        "deliberate_local_file_export",
+        "third_party_disclosure"
+      ],
+      "requestBudget": "collector_specific",
+      "responseBudget": "bounded_portable_document",
+      "concurrency": "command_bounded",
+      "retention": {
+        "mode": "local_output_deliberate",
+        "storageClass": "operator_controlled_local_output",
+        "durationControl": "no_automatic_retention_beyond_process_unless_operator_saves_output"
+      },
+      "exports": {
+        "mode": "local_output",
+        "classes": [
+          "operator_selected_local_output"
+        ]
+      },
+      "credentialModel": "none",
+      "credentialUse": "No operation credential is required.",
+      "cancellation": "cooperative",
+      "partialResults": "fail_closed",
+      "outcomes": [
+        "complete",
+        "blocked",
+        "unavailable"
+      ],
+      "normalisedOutcomes": {
+        "unavailable": "explicit_outcome",
+        "blocked": "explicit_outcome",
+        "partial": "not_declared_for_boundary",
+        "unsupported": "not_declared_for_boundary"
+      },
+      "documentStates": [],
+      "scoringEffect": "none",
+      "nonInferences": [
+        "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
+        "Fetches only fixed publishers, not investigation targets. SSLBL and KEV update a selected local cache and enforce a five-minute interval per cache, including failed attempts. Registrar and infrastructure write review candidates, not active data. A failed check keeps the last verified edition and exits 4.",
+        "Each explicit invocation fetches only the selected public catalogue and reads or writes only its selected local file and transient lock.",
+        "No lookup target, local file content or credentials are sent. Review candidates are not applied automatically."
       ],
       "variants": []
     },
@@ -8033,6 +8261,78 @@
       "variants": []
     },
     {
+      "id": "command.cli.verify-dkim",
+      "command": "verify-dkim",
+      "capabilityFamilyId": "offline_review",
+      "title": "Verify a DKIM signature against a supplied key",
+      "requestPurpose": "Reads an explicitly selected original message and one public-key declaration without network access.",
+      "collectionMode": "offline",
+      "executionPlanes": [
+        "local_cli_offline"
+      ],
+      "trigger": "explicit_cli_command",
+      "networkMode": "none",
+      "authorisation": "explicit_action",
+      "dataSent": [
+        "none"
+      ],
+      "dataDeliberatelyNotSent": [
+        "no_network_request",
+        "no_third_party_disclosure",
+        "credentials",
+        "cookies_and_session_data",
+        "local_paths"
+      ],
+      "recipientClasses": [
+        "none"
+      ],
+      "returnedDataCategories": [
+        "bounded_local_derivation"
+      ],
+      "processingClasses": [
+        "transient_processing",
+        "deliberate_local_file_export",
+        "offline_processing_no_request"
+      ],
+      "requestBudget": "none",
+      "responseBudget": "bounded_local_input",
+      "concurrency": "none",
+      "retention": {
+        "mode": "local_output_deliberate",
+        "storageClass": "operator_controlled_local_output",
+        "durationControl": "no_automatic_retention_beyond_process_unless_operator_saves_output"
+      },
+      "exports": {
+        "mode": "local_output",
+        "classes": [
+          "operator_selected_local_output"
+        ]
+      },
+      "credentialModel": "none",
+      "credentialUse": "No operation credential is required.",
+      "cancellation": "bounded_atomic",
+      "partialResults": "explicit_per_item",
+      "outcomes": [
+        "complete",
+        "partial"
+      ],
+      "normalisedOutcomes": {
+        "unavailable": "not_declared_for_boundary",
+        "blocked": "not_declared_for_boundary",
+        "partial": "explicit_outcome",
+        "unsupported": "not_declared_for_boundary"
+      },
+      "documentStates": [],
+      "scoringEffect": "none",
+      "nonInferences": [
+        "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
+        "Offline: no DNS requests or sender, expiry, policy, or authorisation verdict. The 4 KiB key declaration names the signing domain, selector and base64 public SPKI. Use an original CRLF message of at most 16 MiB. Partial-body signatures and algorithms other than RSA-SHA256 are unsupported. No message content or key material enters the report. With --strict-exit, mismatch or unavailable returns 4; otherwise exit 0 means the report was produced.",
+        "The command reads only selected bounded local input and makes no network request.",
+        "Output remains under the operator's local retention and deletion control."
+      ],
+      "variants": []
+    },
+    {
       "id": "command.cli.verify-signature",
       "command": "verify-signature",
       "capabilityFamilyId": "portable_evidence",
@@ -8171,7 +8471,7 @@
       "scoringEffect": "none",
       "nonInferences": [
         "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
-        "The command validates one saved Lookup or Lookup evidence export offline. Evidence exports, including browser downloads, use the same validation and summary as browser evidence replay. --browse opens the existing searchable terminal panels for a saved Lookup and reserves interactive stdin for navigation; it cannot be combined with redirected output. No file is modified and no source is contacted.",
+        "The command validates one saved Lookup or Lookup evidence export offline. Evidence exports, including browser downloads, use the same validation and summary as browser evidence replay. --browse opens the existing searchable terminal panels for a saved Lookup and reserves interactive stdin for navigation; it cannot be combined with redirected output. For a private Deep domain Lookup, --source-cache (or --source-edition with --source-digest) rechecks the retained leaf SHA-1 offline; --previous may select an earlier SSLBL cache. No file is modified and no source is contacted.",
         "The command reads only selected bounded local input and makes no network request.",
         "Output remains under the operator's local retention and deletion control."
       ],
@@ -8839,6 +9139,19 @@
       ]
     },
     {
+      "id": "evidence-cases",
+      "privacyClass": "analyst_authored_sensitive",
+      "compatibilityIds": [
+        "browser.evidence-cases"
+      ],
+      "privacyProfileIds": [
+        "evidence-cases.privacy"
+      ],
+      "consumerFlowIds": [
+        "evidence-cases.browser-evidence-cases.consumer"
+      ]
+    },
+    {
       "id": "external-observation-interchange",
       "privacyClass": "analyst_authored_sensitive",
       "compatibilityIds": [
@@ -9124,14 +9437,15 @@
       "schema": null,
       "lifecycleSchema": "whoisleuth.browser.brand-profile-store",
       "coverageClass": "registered_non_schema_identity",
-      "currentVersion": 11,
+      "currentVersion": 12,
       "supportedVersions": [
         6,
         7,
         8,
         9,
         10,
-        11
+        11,
+        12
       ],
       "futureVersionBehavior": "preserve_without_write",
       "migration": "normalize_to_current",
@@ -9241,7 +9555,7 @@
       "schema": null,
       "lifecycleSchema": "whoisleuth.browser.case-store",
       "coverageClass": "registered_non_schema_identity",
-      "currentVersion": 22,
+      "currentVersion": 24,
       "supportedVersions": [
         12,
         13,
@@ -9253,7 +9567,9 @@
         19,
         20,
         21,
-        22
+        22,
+        23,
+        24
       ],
       "futureVersionBehavior": "preserve_without_write",
       "migration": "normalize_to_current",
@@ -9296,6 +9612,24 @@
       "migration": "normalize_to_current",
       "writeSemantics": "normalized_rewrite",
       "byteBudget": 262144,
+      "storageClass": "browser_profile_storage",
+      "retentionControl": "browser_profile_and_user_controlled"
+    },
+    {
+      "id": "browser.evidence-cases",
+      "familyId": "evidence-cases",
+      "kind": "browser_store",
+      "schema": "whoisleuth.evidence-cases",
+      "lifecycleSchema": "whoisleuth.evidence-cases",
+      "coverageClass": "registered_schema",
+      "currentVersion": 1,
+      "supportedVersions": [
+        1
+      ],
+      "futureVersionBehavior": "preserve_without_write",
+      "migration": "exact_current_only",
+      "writeSemantics": "optimistic_replace",
+      "byteBudget": 524288,
       "storageClass": "browser_profile_storage",
       "retentionControl": "browser_profile_and_user_controlled"
     },
@@ -9710,7 +10044,7 @@
       "schema": "whoisleuth.case-response-review-inputs",
       "lifecycleSchema": "whoisleuth.case-response-review-inputs",
       "coverageClass": "registered_schema",
-      "currentVersion": 7,
+      "currentVersion": 8,
       "supportedVersions": [
         1,
         2,
@@ -9718,7 +10052,8 @@
         4,
         5,
         6,
-        7
+        7,
+        8
       ],
       "futureVersionBehavior": "reject",
       "migration": "read_only",
@@ -9863,14 +10198,15 @@
       "schema": "whoisleuth.brand-profiles",
       "lifecycleSchema": "whoisleuth.brand-profiles",
       "coverageClass": "registered_schema",
-      "currentVersion": 11,
+      "currentVersion": 12,
       "supportedVersions": [
         6,
         7,
         8,
         9,
         10,
-        11
+        11,
+        12
       ],
       "futureVersionBehavior": "reject",
       "migration": "normalize_to_current",
@@ -10018,7 +10354,7 @@
       "schema": "whoisleuth.case-report",
       "lifecycleSchema": "whoisleuth.case-report",
       "coverageClass": "registered_schema",
-      "currentVersion": 15,
+      "currentVersion": 16,
       "supportedVersions": [
         9,
         10,
@@ -10026,7 +10362,8 @@
         12,
         13,
         14,
-        15
+        15,
+        16
       ],
       "futureVersionBehavior": "reject",
       "migration": "read_only",
@@ -10042,7 +10379,7 @@
       "schema": "whoisleuth.case-response-packet",
       "lifecycleSchema": "whoisleuth.case-response-packet",
       "coverageClass": "registered_schema",
-      "currentVersion": 13,
+      "currentVersion": 14,
       "supportedVersions": [
         6,
         7,
@@ -10051,7 +10388,8 @@
         10,
         11,
         12,
-        13
+        13,
+        14
       ],
       "futureVersionBehavior": "reject",
       "migration": "read_only",
@@ -10067,7 +10405,7 @@
       "schema": null,
       "lifecycleSchema": "whoisleuth.case-export",
       "coverageClass": "registered_non_schema_identity",
-      "currentVersion": 22,
+      "currentVersion": 24,
       "supportedVersions": [
         12,
         13,
@@ -10079,7 +10417,9 @@
         19,
         20,
         21,
-        22
+        22,
+        23,
+        24
       ],
       "futureVersionBehavior": "reject",
       "migration": "normalize_to_current",
@@ -10391,11 +10731,12 @@
       "schema": "whoisleuth.mail-report-review",
       "lifecycleSchema": "whoisleuth.mail-report-review",
       "coverageClass": "registered_schema",
-      "currentVersion": 3,
+      "currentVersion": 4,
       "supportedVersions": [
         1,
         2,
-        3
+        3,
+        4
       ],
       "futureVersionBehavior": "not_applicable",
       "migration": "read_only",
@@ -11775,6 +12116,31 @@
       ]
     },
     {
+      "id": "evidence-cases.privacy",
+      "familyId": "evidence-cases",
+      "classification": "analyst_authored_sensitive",
+      "projection": "browser_import",
+      "includedCategories": [
+        "case-title-and-id",
+        "selected-screenshot-reference",
+        "selected-email-reference-and-hostname-claims"
+      ],
+      "excludedCategories": [
+        "original-file-bytes",
+        "email-addresses",
+        "complete-urls",
+        "source-filenames",
+        "inferred-domain"
+      ],
+      "notePolicy": "allowed_bounded",
+      "retention": "browser_indexeddb",
+      "network": "none",
+      "sharingReview": "not_applicable",
+      "consumerFlowIds": [
+        "evidence-cases.browser-evidence-cases.consumer"
+      ]
+    },
+    {
       "id": "external-interchange.privacy.case-merge",
       "familyId": "external-observation-interchange",
       "classification": "analyst_authored_sensitive",
@@ -12526,7 +12892,7 @@
       "acceptedContracts": [],
       "emittedContract": {
         "schema": "whoisleuth.mail-report-review",
-        "version": 3,
+        "version": 4,
         "discriminator": null
       },
       "privacyProfileId": "analyst-interchange.privacy",
@@ -12863,7 +13229,9 @@
             19,
             20,
             21,
-            22
+            22,
+            23,
+            24
           ],
           "mode": "direct",
           "discriminator": null
@@ -12871,7 +13239,7 @@
       ],
       "emittedContract": {
         "schema": "whoisleuth.browser.case-store",
-        "version": 22,
+        "version": 24,
         "discriminator": null
       },
       "privacyProfileId": "case.privacy.browser-state",
@@ -12900,7 +13268,9 @@
             19,
             20,
             21,
-            22
+            22,
+            23,
+            24
           ],
           "mode": "direct",
           "discriminator": null
@@ -12908,7 +13278,7 @@
       ],
       "emittedContract": {
         "schema": "whoisleuth.case-export",
-        "version": 22,
+        "version": 24,
         "discriminator": null
       },
       "privacyProfileId": "case.privacy.portable-output",
@@ -12937,7 +13307,9 @@
             19,
             20,
             21,
-            22
+            22,
+            23,
+            24
           ],
           "mode": "direct",
           "discriminator": null
@@ -13051,7 +13423,7 @@
       "acceptedContracts": [],
       "emittedContract": {
         "schema": "whoisleuth.case-export",
-        "version": 22,
+        "version": 24,
         "discriminator": null
       },
       "privacyProfileId": "case.privacy.portable-output",
@@ -13072,7 +13444,7 @@
       "acceptedContracts": [],
       "emittedContract": {
         "schema": "whoisleuth.case-response-packet",
-        "version": 13,
+        "version": 14,
         "discriminator": null
       },
       "privacyProfileId": "case.privacy.portable-output",
@@ -13101,7 +13473,8 @@
             10,
             11,
             12,
-            13
+            13,
+            14
           ],
           "mode": "direct",
           "discriminator": null
@@ -13133,7 +13506,8 @@
             10,
             11,
             12,
-            13
+            13,
+            14
           ],
           "mode": "direct",
           "discriminator": null
@@ -13157,7 +13531,7 @@
       "acceptedContracts": [],
       "emittedContract": {
         "schema": "whoisleuth.case-report",
-        "version": 15,
+        "version": 16,
         "discriminator": null
       },
       "privacyProfileId": "case.privacy.portable-output",
@@ -13185,7 +13559,8 @@
             12,
             13,
             14,
-            15
+            15,
+            16
           ],
           "mode": "embedded",
           "discriminator": null
@@ -13209,7 +13584,7 @@
       "acceptedContracts": [],
       "emittedContract": {
         "schema": "whoisleuth.case-response-review-inputs",
-        "version": 7,
+        "version": 8,
         "discriminator": null
       },
       "privacyProfileId": "case.privacy.portable-output",
@@ -13237,7 +13612,8 @@
             4,
             5,
             6,
-            7
+            7,
+            8
           ],
           "mode": "direct",
           "discriminator": null
@@ -13352,7 +13728,9 @@
             19,
             20,
             21,
-            22
+            22,
+            23,
+            24
           ],
           "mode": "direct",
           "discriminator": null
@@ -14577,6 +14955,36 @@
       "retentionEffect": "none",
       "processingClasses": [
         "transient_processing",
+        "offline_processing_no_request"
+      ],
+      "policyState": "current"
+    },
+    {
+      "id": "evidence-cases.browser-evidence-cases.consumer",
+      "familyId": "evidence-cases",
+      "plane": "browser",
+      "operation": "validate-and-produce",
+      "acceptedContracts": [
+        {
+          "schema": "whoisleuth.evidence-cases",
+          "versions": [
+            1
+          ],
+          "mode": "direct",
+          "discriminator": null
+        }
+      ],
+      "emittedContract": {
+        "schema": "whoisleuth.evidence-cases",
+        "version": 1,
+        "discriminator": null
+      },
+      "privacyProfileId": "evidence-cases.privacy",
+      "requestMode": "none",
+      "retentionEffect": "browser_indexeddb",
+      "processingClasses": [
+        "transient_processing",
+        "browser_local_retention",
         "offline_processing_no_request"
       ],
       "policyState": "current"
@@ -15811,7 +16219,8 @@
             8,
             9,
             10,
-            11
+            11,
+            12
           ],
           "mode": "direct",
           "discriminator": null
@@ -15819,7 +16228,7 @@
       ],
       "emittedContract": {
         "schema": "whoisleuth.browser.brand-profile-store",
-        "version": 11,
+        "version": 12,
         "discriminator": null
       },
       "privacyProfileId": "workspace.privacy.browser-state",
@@ -16159,7 +16568,8 @@
             8,
             9,
             10,
-            11
+            11,
+            12
           ],
           "mode": "direct",
           "discriminator": null
@@ -16183,7 +16593,7 @@
       "acceptedContracts": [],
       "emittedContract": {
         "schema": "whoisleuth.brand-profiles",
-        "version": 11,
+        "version": 12,
         "discriminator": null
       },
       "privacyProfileId": "workspace.privacy.portable-output",

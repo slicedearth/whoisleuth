@@ -1,13 +1,16 @@
 import { runBrowserWorkerOperation } from './browser-worker-operation.ts';
-import type { MessageIntakeRequest, MessageIntakeResponse } from './message-intake-worker-model.ts';
+import type { MessageIntakeRequest, MessageIntakeResponse, PaymentReviewRequest, PaymentReviewResponse, DkimReviewRequest, DkimReviewResponse } from './message-intake-worker-model.ts';
+import { DKIM_VERIFICATION_SCHEMA, DKIM_VERIFICATION_VERSION } from '../../../packages/contracts/dkim-verification.mts';
 import { MESSAGE_INTAKE_SCHEMA, MESSAGE_INTAKE_VERSION, MAX_INTAKE_LINKS } from '../../../packages/contracts/message-intake.mts';
 import { validateIntakeExtensions } from '../../../packages/investigation/intake-context.mts';
 import { validatePhoneReview } from '../../../packages/investigation/intake-phones.mts';
 
+const createWorker = () => new Worker(new URL('./workers/message-intake.worker.ts', import.meta.url), { type: 'module', name: 'message-intake' });
+
 export function runMessageIntakeWorker(request: MessageIntakeRequest, signal?: AbortSignal) {
   return runBrowserWorkerOperation(request, {
     ...(signal ? { signal } : {}),
-    createWorker: () => new Worker(new URL('./workers/message-intake.worker.ts', import.meta.url), { type: 'module', name: 'message-intake' }),
+    createWorker,
     messages: { cancelled: 'Input review cancelled. Nothing was saved.', unavailable: 'Local input review is unavailable. Nothing was saved.',
       timeout: 'Input review did not finish. Nothing was saved.', unreadable: 'Input review returned unreadable data.', send: 'The selected input could not be sent for local review.' },
     readResponse(value) {
@@ -17,6 +20,33 @@ export function runMessageIntakeWorker(request: MessageIntakeRequest, signal?: A
         || reply.result.targets.length !== reply.result.report.links.length) throw new Error('This input could not be reviewed. Check its format, size and nesting; PNGs must be still images. Nothing was saved.');
       validateIntakeExtensions(reply.result.report);
       validatePhoneReview(reply.result);
+      return reply.result;
+    },
+  });
+}
+
+export function runPaymentReviewWorker(request: PaymentReviewRequest, signal: AbortSignal) {
+  return runBrowserWorkerOperation(request, {
+    signal, createWorker,
+    messages: { cancelled: 'Payment comparison cancelled.', unavailable: 'Local comparison is unavailable.',
+      timeout: 'The selected files did not finish processing.', unreadable: 'The selected files could not be compared.', send: 'The selected files could not be read.' },
+    readResponse(value) {
+      const reply = value as PaymentReviewResponse | null;
+      if (reply?.kind !== 'payment-change') throw new Error('Select two supported, non-empty files to compare.');
+      return reply.result;
+    },
+  });
+}
+
+export function runDkimReviewWorker(request: DkimReviewRequest, signal: AbortSignal) {
+  return runBrowserWorkerOperation(request, {
+    signal, createWorker,
+    messages: { cancelled: 'DKIM verification cancelled.', unavailable: 'Local verification is unavailable.',
+      timeout: 'The selected DKIM evidence did not finish processing.', unreadable: 'DKIM evidence could not be checked.', send: 'The selected files could not be read.' },
+    readResponse(value) {
+      const reply = value as DkimReviewResponse | null;
+      if (reply?.kind !== 'dkim' || reply.result?.schema !== DKIM_VERIFICATION_SCHEMA || reply.result.schemaVersion !== DKIM_VERIFICATION_VERSION)
+        throw new Error('Select the original message and a UTF-8 public-key declaration within the file limits.');
       return reply.result;
     },
   });

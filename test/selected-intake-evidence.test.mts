@@ -1,10 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { reviewMessageInput } from '../packages/investigation/message-intake.mts';
 import { reviewPhoneCandidates, validatePhoneReview, MAX_SELECTED_INTAKE_PHONES } from '../packages/investigation/intake-phones.mts';
 import { MAX_INTAKE_INDICATOR_TEXT } from '../packages/investigation/intake-indicators.mts';
-import { applyIntakeContextInput, parseIntakeContextInput, withIntakeSelectedEvidence, validateIntakeExtensions, readIntakePhoneDeclaration, INTAKE_SELECTED_EVIDENCE_LIMITATIONS, type IntakeSelectedEvidenceInput } from '../packages/investigation/intake-context.mts';
+import { applyIntakeContextInput, parseIntakeContextInput, withIntakeSelectedEvidence, validateIntakeExtensions, readIntakePhoneDeclaration, locateIntakePhoneOccurrences, INTAKE_SELECTED_EVIDENCE_LIMITATIONS, type IntakeSelectedEvidenceInput } from '../packages/investigation/intake-context.mts';
 import { createLinkIntake, projectIntakeDestination } from '../packages/investigation/link-intake.mts';
 import { messageCaseEvidence } from '../packages/investigation/message-case-evidence.mts';
 import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts';
@@ -32,7 +35,7 @@ function selection(result: MessageIntakeResult, indexes = [0], supplied = declar
     phones: indexes.map(index => { const candidate = result.phoneReview!.candidates[index]!; return { start: candidate.start, end: candidate.end, declaration: supplied }; }), destinationPair: null };
 }
 
-test('URL-free plaintext phone candidates remain transient until a digest-and-span-bound selection', async () => {
+test('URL-free plaintext phone candidates remain transient until a digest-and-span-bound selection', async context => {
   const source = 'Fictional support: +1 202 555 0107\nPRIVATE-NOTE unrelated@example.test';
   const result = await reviewMessageInput(bytes(source), 'text', NOW);
   assert.equal(result.report.links.length, 0);
@@ -47,6 +50,24 @@ test('URL-free plaintext phone candidates remain transient until a digest-and-sp
   assert.equal(report.selectedEvidence!.phones[0]!.declaration.observedAt, null);
   assert.equal(report.selectedEvidence!.sourceDigestSha256, await sha256ArtifactBytes(bytes(source)));
   assert.doesNotMatch(JSON.stringify(report), /PRIVATE-NOTE|unrelated@/u);
+  const [excerpt] = await locateIntakePhoneOccurrences(bytes(source), report);
+  assert.equal(excerpt?.match, candidate.original);
+  assert.equal(excerpt?.before, 'Fictional support: ');
+  assert.equal(excerpt?.after, '');
+  await assert.rejects(locateIntakePhoneOccurrences(bytes(source.replace('Fictional', 'Different')), report), /source digest/u);
+  let stdout = '', stderr = '';
+  const directory = await mkdtemp(join(tmpdir(), 'phone-passage-'));
+  context.after(() => rm(directory, { recursive: true, force: true }));
+  const contextFile = join(directory, 'context.json');
+  await writeFile(contextFile, JSON.stringify({ schema: 'whoisleuth.intake-context', version: 2, context: null, review: selection(result) }));
+  const status = await runCli(['intake', 'text', 'original.txt', '--intake-context', contextFile, '--locate-selected'], {
+    now: () => NOW,
+    readBinaryArtifactInput: () => bytes(source),
+    stdout: { write(value) { stdout += value; } }, stderr: { write(value) { stderr += value; } },
+  });
+  assert.equal(status, 0, stderr);
+  assert.match(stdout, /Original plaintext passages .*\n.*Fictional support: \+1 202 555 0107/u);
+  assert.doesNotMatch(stdout, /PRIVATE-NOTE/u);
   assert.deepEqual(withIntakeSelectedEvidence({ ...result, report }, null), result.report);
 });
 

@@ -1,4 +1,6 @@
 import { normalizeCaseStore, parseStoreVersion } from '../../../packages/cases/case-migration-model.mts';
+import { evidenceCaseStore, normalizeEvidenceCases, serializeEvidenceCases } from '../../../packages/cases/evidence-case.mts';
+import { EVIDENCE_CASE_SCHEMA } from '../../../packages/contracts/evidence-case.mts';
 import { serializeCaseStore } from '../../../packages/cases/case-storage-model.mts';
 import type { CaseRecord } from '../../../packages/cases/case-model.mts';
 import {
@@ -116,7 +118,7 @@ import {
   LEGACY_WATCHLIST_KEY,
   LEGACY_WEBSITE_SNAPSHOTS_KEY,
 } from './browser-local-data-contract.ts';
-import { BROWSER_LOCAL_COLLECTION_MANIFEST, BROWSER_LOCAL_COLLECTION_MANIFEST_BY_ID } from '../../../packages/contracts/browser-local-collection-manifest.mts';
+import { BROWSER_LOCAL_COLLECTION_MANIFEST, BROWSER_LOCAL_COLLECTION_MANIFEST_BY_ID, FILESYSTEM_COLLECTION_MANIFEST } from '../../../packages/contracts/browser-local-collection-manifest.mts';
 import { CASE_DRAFT_SCHEMA, type CaseDraftStore } from '../../../packages/contracts/case-drafts.mts';
 import { emptyCaseDraftStore, normalizeCaseDraftStore, serializeCaseDraftStore, caseDraftStoreVersion } from '../../../packages/cases/case-drafts.mts';
 import { caseAttachmentReferences } from '../../../packages/cases/case-attachment-model.mts';
@@ -403,6 +405,16 @@ export const REVIEW_SESSION_COLLECTION = Object.freeze({
 } satisfies LocalDataCollectionDefinition<ReviewSessionStore>);
 
 const browserLocalCollectionsById = {
+  evidence_cases: {
+    ...BROWSER_LOCAL_COLLECTION_MANIFEST_BY_ID.evidence_cases,
+    legacyKey: 'whoisleuth-evidence-cases-v1', legacyRollback: false, empty: evidenceCaseStore,
+    acceptLegacyRoot: raw => record(raw)?.schema === EVIDENCE_CASE_SCHEMA && positiveVersion(record(raw)?.version) && Array.isArray(record(raw)?.records),
+    version: raw => record(raw)?.schema === EVIDENCE_CASE_SCHEMA && positiveVersion(record(raw)?.version) ? record(raw)!.version as number : null,
+    normalize: normalizeEvidenceCases, serialize: serializeEvidenceCases,
+    split: store => recordsFromArray(store.records, item => item.id),
+    binaryReferences: store => store.records.map(item => item.screenshot),
+    join: (records, version) => ({ schema: EVIDENCE_CASE_SCHEMA, version, records: arrayFromRecords(records) }),
+  } satisfies LocalDataCollectionDefinition<ReturnType<typeof evidenceCaseStore>>,
   review_session: REVIEW_SESSION_COLLECTION,
   case_drafts: CASE_DRAFTS_COLLECTION,
   case_views: CASE_VIEWS_COLLECTION,
@@ -432,6 +444,7 @@ export type BrowserLocalCollectionValueMap = {
 export const BROWSER_LOCAL_COLLECTIONS = Object.freeze(
   BROWSER_LOCAL_COLLECTION_MANIFEST.map(({ id }) => browserLocalCollectionsById[id]),
 );
+export const FILESYSTEM_COLLECTIONS = Object.freeze(FILESYSTEM_COLLECTION_MANIFEST.map(({ id }) => browserLocalCollectionsById[id]));
 
 function browserLocalCollectionDefinition(
   collection: BrowserLocalCollectionId,

@@ -39,7 +39,7 @@ export function webCollectionQualityForCapture(value: unknown, depth: string): W
   return normalizeWebCollectionQuality(value) ?? capturedWebCollectionQuality('unknown', 'unknown');
 }
 
-const PAGE_FIELDS = new Set(['activityStatus', 'pageTitle', 'hasPasswordField', 'hasExternalFormAction', 'hasExternalPasswordForm', 'phishingLanguageMatch', 'pageBaselineMatch']);
+const PAGE_FIELDS = new Set(['activityStatus', 'pageTitle', 'hasPasswordField', 'hasExternalFormAction', 'hasExternalPasswordForm', 'phishingLanguageMatch', 'pageBaselineMatch', 'trackingIdentifiers']);
 const FAVICON_FIELDS = new Set(['faviconHash', 'faviconPHash', 'faviconMatch', 'faviconNearMatch']);
 const COMBINED_FIELDS = new Set(['riskScore', 'riskFactors', 'riskModelVersion', 'opportunityScore', 'opportunityFactors', 'reusesOfficialAssets']);
 
@@ -49,6 +49,14 @@ export function webCollectionAllowsComparison(field: string, quality: WebCollect
   if (FAVICON_FIELDS.has(field)) return quality?.favicon === 'complete';
   if (COMBINED_FIELDS.has(field) && depth === 'deep') return quality?.combined === 'complete';
   return true;
+}
+
+/** A retained subset can still be inspected, but cannot vote as a complete set. */
+export function bulkTechnologyAllowsComparison(
+  technology: Readonly<{ state: string; truncated: boolean }> | undefined | null,
+  quality: WebCollectionQuality | undefined,
+): boolean {
+  return technology?.state === 'success' && !technology.truncated && quality?.page === 'complete';
 }
 
 /** Retain the measured score while qualifying incomplete inputs at presentation. */

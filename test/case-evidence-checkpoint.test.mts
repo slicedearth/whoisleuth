@@ -14,6 +14,7 @@ import { buildLookupAssetGraph } from '../packages/investigation/lookup-asset-gr
 import type { LookupEvidenceReplay } from '../frontend/src/lib/analysis/lookup-evidence-replay.ts';
 import { normalizeCaseEvidencePins } from '../frontend/src/lib/analysis/case-response-model.ts';
 import { LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../lib/evidence-export.mts';
+import { capturedWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import type { LookupHttpResponse } from '../lib/lookup-response-contract.mts';
 import { MAX_CASE_CHECKPOINT_FACTS } from '../packages/contracts/case-portability.mts';
 
@@ -140,6 +141,39 @@ function response(overrides: Partial<LookupHttpResponse> = {}): LookupHttpRespon
 }
 
 describe('case evidence checkpoints', () => {
+  test('compares complete page observations without pinning fallback negatives or discarding partial positives', () => {
+    const later = '2026-07-30T01:00:00.000Z';
+    const field = 'page.password_field';
+    function facts(quality: 'complete' | 'partial' | 'unavailable' | 'unknown', password: boolean, at: string) {
+      const base = response();
+      return buildLookupCheckpointFacts(response({ availability: {
+        ...base.availability, domain: 'checkpoint.example', hasPasswordField: password,
+        websiteProbeStatus: quality === 'unavailable' ? 'responded' : 'fetched',
+        webCollectionQuality: capturedWebCollectionQuality(quality, 'unknown'),
+        http: { status: 'success', observedAt: at, response: { status: quality === 'unavailable' ? 403 : 200,
+          bodyInspected: quality !== 'unavailable' } },
+      } }), { collectionDepth: 'deep' });
+    }
+    const before = facts('complete', true, OBSERVED_AT);
+    const pins = normalizeCaseEvidencePins(checkpointPinInputs(before, [field], {
+      checkpointId: 'page-checkpoint', transitionExpectations: { [field]: 'change' },
+    }), OBSERVED_AT);
+    assert.equal(pins.length, 1);
+    const observedAbsence = facts('complete', false, later);
+    const change = compareAcquisitionTransitionPins(pins, observedAbsence)[0];
+    assert.equal(change?.after, 'Not observed');
+    assert.equal(change?.transitionState, 'verified_change');
+    for (const quality of ['partial', 'unavailable', 'unknown'] as const) {
+      const incomplete = facts(quality, false, later);
+      assert.deepEqual(checkpointPinInputs(incomplete, [field]), []);
+      assert.equal(compareAcquisitionTransitionPins(pins, incomplete)[0]?.transitionState, 'indeterminate');
+      assert.ok(checkpointPinInputs(incomplete, ['http.response_status']).length, 'HTTP evidence is independent');
+    }
+    const partialPositive = checkpointPinInputs(facts('partial', true, later), [field])[0];
+    assert.equal(partialPositive?.value, 'Observed');
+    assert.equal(partialPositive?.completeness, 'partial');
+  });
+
   test('hostname changes do not become a changed or missing checkpoint at the original target', () => {
     const input = response({ availability: { ...response().availability, domain: 'checkpoint.example' } });
     const before = buildLookupCheckpointFacts(input, { collectionDepth: 'deep' });

@@ -12,6 +12,7 @@ import {
   SCHEDULED_MONITOR_STORE_NAME,
 } from '../../lib/scheduled-monitor-configuration.mts';
 import type { NetlifyBlobStore } from '../../lib/scheduled-monitor-netlify-store.mts';
+import type { MonitorWebhookCycleSummary } from '../../lib/monitor-webhook.mts';
 import { boundedNetlifyBlobFetch } from '../../lib/netlify-versioned-text-store.mts';
 import type { RuntimeOptions } from '../../lib/scheduled-monitor-runtime.mts';
 
@@ -26,6 +27,7 @@ type ScheduledMonitorLogInput = {
   processedDeliveries: unknown;
   lookupDeliveries: unknown;
   deferredDeliveries: unknown;
+  alertWebhook?: MonitorWebhookCycleSummary;
   [key: string]: unknown;
 };
 type ScheduledMonitorInvocationResult = {
@@ -34,6 +36,7 @@ type ScheduledMonitorInvocationResult = {
   processedDeliveries: number;
   lookupDeliveries: number;
   deferredDeliveries: number;
+  alertWebhook?: MonitorWebhookCycleSummary;
 };
 type ScheduledMonitorLogRecord = {
   schema: typeof SCHEDULED_MONITOR_LOG_SCHEMA;
@@ -45,6 +48,7 @@ type ScheduledMonitorLogRecord = {
   deferredDeliveries: number | null;
   deployContext: string | null;
   published: boolean | null;
+  alertWebhook?: MonitorWebhookCycleSummary;
 };
 type ScheduledFunctionOptions = Omit<RuntimeOptions, 'blobStore'> & {
   blobStoreFactory?: BlobStoreFactory;
@@ -72,10 +76,21 @@ function boundedLogCount(value: unknown): number | null {
     : null;
 }
 
+function boundedWebhookSummary(value: MonitorWebhookCycleSummary | undefined): MonitorWebhookCycleSummary | undefined {
+  if (!value) return undefined;
+  const { status, attempted, delivered, rejected, failed } = value;
+  if ((status !== 'ready' && status !== 'disabled' && status !== 'unavailable')
+    || [attempted, delivered, rejected, failed].some(count => boundedLogCount(count) === null)
+    || delivered + rejected + failed > attempted
+    || (status !== 'ready' && attempted > 0)) return undefined;
+  return { status, attempted, delivered, rejected, failed };
+}
+
 function scheduledMonitorLogRecord(
   result: ScheduledMonitorLogInput,
   deploy: ScheduledDeployContext | null | undefined,
 ): ScheduledMonitorLogRecord {
+  const alertWebhook = boundedWebhookSummary(result.alertWebhook);
   return {
     schema: SCHEDULED_MONITOR_LOG_SCHEMA,
     version: SCHEDULED_MONITOR_LOG_VERSION,
@@ -86,6 +101,7 @@ function scheduledMonitorLogRecord(
     deferredDeliveries: boundedLogCount(result.deferredDeliveries),
     deployContext: boundedLogString(deploy?.context),
     published: typeof deploy?.published === 'boolean' ? deploy.published : null,
+    ...(alertWebhook ? { alertWebhook } : {}),
   };
 }
 
@@ -99,6 +115,7 @@ async function runScheduledMonitorFunction(
     ...(options.lookup ? { lookup: options.lookup } : {}),
     ...(options.now ? { now: options.now } : {}),
     ...(options.randomUUID ? { randomUUID: options.randomUUID } : {}),
+    ...(options.deliverAlert ? { deliverAlert: options.deliverAlert } : {}),
   };
   if (configuration.status === 'ready') {
     const blobStoreFactory = options.blobStoreFactory || ((name, storeOptions) => getStore(name, storeOptions));

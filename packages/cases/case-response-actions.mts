@@ -1,4 +1,5 @@
 // Append-only response actions: transitions, reconciliation and bounded history.
+import { readCaseRouteGuidance } from './case-route-guidance.mts';
 import { readCaseEvidenceRequest, readCasePacketAmendment, assertEvidenceRequestEvent, assertEvidenceRequestHistory, assertEvidenceRequestTransition, assertPacketAmendment } from './case-requested-evidence.mts';
 import { readCaseDeliveryPacketReceipt, readCasePacketCorrection, assertDeliveryPacketReceipt, correctionDelivery } from './case-packet-correction.mts';
 import { MAX_INTAKE_LINKS, MAX_MESSAGE_PARTS, type MessageIntakeReport } from '../contracts/message-intake.mts';
@@ -482,6 +483,7 @@ function normalizeAction(
   const metadataUpdatedAt = iso(item.metadataUpdatedAt ?? item.updatedAt, createdAt, options);
   const updatedAt = Date.parse(latestEventAt) > Date.parse(metadataUpdatedAt) ? latestEventAt : metadataUpdatedAt;
   const contactSource = text(item.contactSource, MAX_RESPONSE_LABEL_LENGTH) || 'analyst_supplied';
+  const routeGuidance = readCaseRouteGuidance(item.routeGuidance, options.sourceVersion);
   const legacyPlatformReview = options.sourceVersion != null && options.sourceVersion < 15
     && item.type === 'security_contact_report'
     ? /^Official .+, reviewed (\d{4}-\d{2}-\d{2})$/u.exec(contactSource)
@@ -507,6 +509,7 @@ function normalizeAction(
       ? null
       : optionalIso(item.routeReviewAfter, options),
     contactLimitations: limitations(item.contactLimitations),
+    ...(routeGuidance ? { routeGuidance } : {}),
     dueAt: optionalIso(item.dueAt, options),
     state: history.state,
     reference: latestReference,
@@ -793,7 +796,7 @@ export function appendCaseActionTransition(
 }
 
 const ACTION_REVIEW_MATERIAL_FIELDS = [
-  'type', 'recipient', 'contactSource', 'routeObservedAt', 'routeReviewAfter', 'contactLimitations', 'originActionId', 'amendment', 'correction', 'responseObjects',
+  'type', 'recipient', 'contactSource', 'routeObservedAt', 'routeReviewAfter', 'contactLimitations', 'routeGuidance', 'originActionId', 'amendment', 'correction', 'responseObjects',
 ] as const satisfies readonly (keyof CaseActionRecord)[];
 
 export function updateCaseAction(
@@ -818,6 +821,12 @@ export function updateCaseAction(
     followUpAt: Object.hasOwn(patch, 'followUpAt') ? patch.followUpAt : existing.followUpAt,
     metadataUpdatedAt: now,
   };
+  // Guidance describes the recipient's own page, so it does not survive a change
+  // to a different recipient, route type or source unless new guidance is supplied.
+  if (!Object.hasOwn(patch, 'routeGuidance') && (['recipient', 'type', 'contactSource'] as const)
+    .some((field) => Object.hasOwn(patch, field) && patch[field] !== existing[field])) {
+    delete (metadata as { routeGuidance?: unknown }).routeGuidance;
+  }
   if (Object.hasOwn(patch, 'originActionId') && patch.originActionId !== null
     && (typeof patch.originActionId !== 'string' || patch.originActionId === id || !current.some((item) => item.id === patch.originActionId))) {
     throw new Error('A follow-on action requires a distinct existing originating action.');

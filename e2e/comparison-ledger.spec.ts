@@ -486,6 +486,7 @@ test('uses exact stacked cards without page overflow at narrow supported widths'
   await owner.selectOption(secondSelection ?? '');
   await expect(owner).toHaveValue(secondSelection ?? '');
   const card = review.locator('.ledger-cards article', { hasText: 'Registrar' });
+  await expect(card.locator('.exact-details')).toHaveCount(0);
   await card.locator('summary').focus();
   await expect(card.locator('summary')).toBeFocused();
   await card.locator('summary').press('Enter');
@@ -508,6 +509,9 @@ test('uses exact stacked cards without page overflow at narrow supported widths'
       await page.setViewportSize({ width, height: 1080 });
       const detail = width === 390 ? card.locator('.exact-details') : expanded;
       await expect(detail).toBeVisible();
+      const value = await detail.getByText('Registrar A', { exact: true }).boundingBox();
+      const metadata = await detail.getByText('Owner ID', { exact: true }).boundingBox();
+      expect(value!.y).toBeLessThan(metadata!.y);
       await detail.scrollIntoViewIfNeeded();
       await expectNoHorizontalOverflow(page);
       if (captureVisualEvidenceEnabled()) { await page.screenshot({ path: testInfo.outputPath(`exact-comparison-${theme}-${width}.png`) }); }

@@ -13,6 +13,7 @@
   import LookupEvidenceScope from './LookupEvidenceScope.svelte';
   import LookupSourceRefresh from '#lib/components/LookupSourceRefresh.svelte';
   import CollectionReceiptReview from './CollectionReceiptReview.svelte';
+  import StatusMark from './StatusMark.svelte';
 
   let {
     matrix,
@@ -169,7 +170,7 @@
                 data-evidence-state={entry.evidenceState}
                 data-tone={entry.statePresentation.tone}
               >
-                <span class="presentation-icon" data-icon={entry.statePresentation.icon} aria-hidden="true"></span>
+                <StatusMark name={entry.statePresentation.icon} circled className="presentation-icon" />
                 <span>{entry.statePresentation.label}</span>
                 <span class="sr-only">{entry.statePresentation.assistiveText}</span>
               </span>
@@ -179,7 +180,7 @@
                     data-contributor-id={contributor.id}
                     data-provenance={contributor.provenance}
                   >
-                    <span class="presentation-icon" data-icon={contributor.provenancePresentation.icon} aria-hidden="true"></span>
+                    <StatusMark name={contributor.provenancePresentation.icon} circled className="presentation-icon" />
                     <span class="contributor-copy"><strong>{contributor.label}</strong><small>{contributor.provenancePresentation.label}</small></span>
                     <span class="sr-only">{contributor.provenancePresentation.assistiveText}</span>
                   </li>
@@ -196,7 +197,7 @@
                 data-freshness={entry.freshness}
                 data-tone={entry.freshnessPresentation.tone}
               >
-                <span class="presentation-icon" data-icon={entry.freshnessPresentation.icon} aria-hidden="true"></span>
+                <StatusMark name={entry.freshnessPresentation.icon} circled className="presentation-icon" />
                 <span>{entry.freshnessPresentation.label}</span>
                 <span class="sr-only">{entry.freshnessPresentation.assistiveText}</span>
               </span>
@@ -289,7 +290,7 @@
   .outcome-records>li>div>span{margin-left:auto;text-align:right}
   .outcome-records span,.outcome-records small{color:var(--muted);font-size:var(--text-2xs)}
   .outcome-records small{display:block;margin-top:3px}
-  summary{padding:12px 0;color:var(--text);font:680 var(--text-xs) var(--mono);cursor:pointer}
+  summary{padding:12px 0;color:var(--text);font:680 var(--text-xs) var(--font-heading);cursor:pointer}
   summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
   .matrix{display:grid;gap:12px}
   .matrix-head,.quality-row{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(0,1fr) minmax(0,.65fr) minmax(0,1fr);gap:14px;align-items:start}
@@ -309,27 +310,13 @@
   .state.tone-neutral,.freshness.tone-neutral{border-color:var(--border-strong);color:var(--text)}
   .state.tone-caution,.freshness.tone-caution{border-color:var(--amber);border-style:dashed;color:var(--amber)}
   .state.tone-conflict,.freshness.tone-conflict{border-color:var(--danger);border-style:dashed;color:var(--danger)}
-  .presentation-icon{display:grid;flex:0 0 auto;width:14px;height:14px;place-items:center;border:1px solid currentColor;border-radius:50%;font:700 9px/1 var(--mono)}
-  .presentation-icon::before{content:'•'}
-  .presentation-icon[data-icon='evidence-observed']::before,.presentation-icon[data-icon='observation-current']::before{content:'●';font-size:6px}
-  .presentation-icon[data-icon='bounded-non-observation']::before{content:'○'}
-  .presentation-icon[data-icon='collection-not-run']::before,.presentation-icon[data-icon='state-not-applicable']::before{content:'−'}
-  .presentation-icon[data-icon='evidence-limited']::before{content:'◐'}
-  .presentation-icon[data-icon='source-unsupported']::before{content:'×'}
-  .presentation-icon[data-icon='source-unavailable']::before,.presentation-icon[data-icon='observation-stale']::before{content:'!'}
-  .presentation-icon[data-icon='state-unknown']::before{content:'?'}
-  .presentation-icon[data-icon='evidence-direct']::before{content:'D'}
-  .presentation-icon[data-icon='evidence-reported']::before{content:'P'}
-  .presentation-icon[data-icon='evidence-analyst-supplied']::before{content:'A'}
-  .presentation-icon[data-icon='evidence-derived']::before{content:'ƒ'}
   .contributors{display:grid;gap:4px;margin:7px 0 0;padding:0;list-style:none}
   .contributors li{display:grid;grid-template-columns:14px minmax(0,1fr);align-items:start;gap:5px;min-width:0;color:var(--muted)}
   .contributor-copy{display:grid;gap:3px;min-width:0}
   .contributors strong,.contributors small{overflow-wrap:anywhere}
   .contributors strong{color:var(--text);font-size:var(--text-2xs)}
   .contributors small{color:var(--muted);font:var(--text-2xs) var(--font-sans)}
-  .contributors .presentation-icon{margin-top:1px}
-  .contributors .presentation-icon::before{transform:translateY(.5px)}
+  .contributors :global(.presentation-icon){margin-top:1px}
   .truncated{display:block;width:max-content;margin-top:5px;color:var(--amber);font:650 var(--text-2xs) var(--mono)}
   .observation-time,.timing span,.supports{color:var(--text);font-size:var(--text-2xs);line-height:1.45;overflow-wrap:anywhere}
   .observed .freshness{margin-top:4px}

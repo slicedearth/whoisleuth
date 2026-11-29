@@ -18,6 +18,7 @@ import type { CliCommandContext } from './runner-types.mts';
 import { safeTerminalValue } from './formatters/terminal.mts';
 import { CliUsageError } from './errors.mts';
 import EXIT_CODES from './exit-codes.mts';
+import { runCaseCompareCommand } from './case-compare.mts';
 
 export type CaseCommandDependencies = {
   signal?: AbortSignal;
@@ -220,6 +221,11 @@ function formatCases(cases: readonly CaseRecord[], digest: string): string {
     for (const action of record.actions) {
       lines.push(`Action ${safeTerminalValue(action.id)} · ${action.type} · ${action.state}`,
         `  Objects: ${action.responseObjects?.map(object => `${object.kind}: ${safeTerminalValue(object.identifier)}`).join('; ') || 'unknown binding'}`);
+      if (action.routeGuidance) {
+        for (const note of action.routeGuidance.notes) lines.push(`  Recipient asks for: ${safeTerminalValue(note)}`);
+        lines.push(`  Guidance source: ${safeTerminalValue(action.routeGuidance.sourceUrl)}`);
+        if (action.routeGuidance.reviewAfter) lines.push(`  Guidance recheck: ${action.routeGuidance.reviewAfter}`);
+      }
       for (const event of action.history) lines.push(`  Event ${event.occurredAt} · ${event.sourceClass} · ${event.nextState}${event.objectOutcome ? ` · reported ${event.objectOutcome}` : ''}`,
         `    Scope: ${event.responseObjects?.map(object => `${object.kind}: ${safeTerminalValue(object.identifier)}`).join('; ') || 'unknown binding'}`);
     }
@@ -236,6 +242,7 @@ function formatCases(cases: readonly CaseRecord[], digest: string): string {
 
 export async function runCaseCommand(args: CaseArguments, dependencies: CaseCommandDependencies, context: CliCommandContext): Promise<number> {
   context.setFailureLabel('Local case operation');
+  if (args.operation === 'compare') return runCaseCompareCommand(args, context);
   try {
     const raw = args.source ? dependencies.caseFileInput ?? await context.readInput(args.source, MAX_EDITABLE_CASE_INPUT_BYTES, 'Case file') : null;
     const digest = raw === null ? null : `sha256:${createHash('sha256').update(raw).digest('hex')}`;

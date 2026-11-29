@@ -234,7 +234,8 @@ test('hermetic Case projection conserves source provenance through real model se
   assert.equal(reports.length, 13);
   assert.equal(
     reports.reduce((count, report) => count + report.assertionsVerified, 0),
-    36,
+    // The withdrawn managed-indicator export stays an exclusion, not an assertion.
+    35,
   );
   assert.equal(JSON.stringify(fixtures), originals);
 });

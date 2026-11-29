@@ -4,6 +4,8 @@
 import { caseDispositionSupportsDefensiveResponse } from '../cases/case-record-decisions.mts';
 import { normalizeDomain } from '../evidence/domain-name.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
+import { parseBoundedJson } from '../analysis/bounded-json.mts';
+import { array, exact, text } from '../evidence/artifact-structure.mts';
 import {
   DEFENSIVE_INDICATOR_EXPORT_VERSION,
   DEFENSIVE_INDICATOR_MANIFEST_SCHEMA,
@@ -17,6 +19,7 @@ export {
 } from '../contracts/analyst-interchange.mts';
 
 export const MAX_DEFENSIVE_INDICATORS = 2000;
+export const MAX_DNSMASQ_PREVIEW_BYTES = 1024 * 1024;
 export const MAX_DEFENSIVE_INDICATOR_INPUTS = MAX_DEFENSIVE_INDICATORS * 4;
 export const DEFENSIVE_INDICATOR_FORMATS = Object.freeze(['domains', 'hosts', 'dnsmasq', 'rpz'] as const);
 export type DefensiveIndicatorFormat = typeof DEFENSIVE_INDICATOR_FORMATS[number];
@@ -247,7 +250,51 @@ function formatHosts(domains: readonly string[], generatedAt: string): string {
 }
 
 function formatDnsmasq(domains: readonly string[], generatedAt: string): string {
-  return [...header('#', generatedAt, domains.length), ...domains.map((domain) => `address=/${domain}/0.0.0.0`)].join('\n');
+  return [...header('#', generatedAt, domains.length), ...domains.map(dnsmasqRule)].join('\n');
+}
+
+function dnsmasqRule(domain: string): string { return `address=/${domain}/0.0.0.0`; }
+
+/** Inspect only the exact dnsmasq subset this exporter emits, not arbitrary
+ * resolver configuration. A rule covers its name and dot-boundary children. */
+export function reviewDnsmasqIndicatorImpact(rulesText: string, inventoryText: string) {
+  if (rulesText.length > MAX_DNSMASQ_PREVIEW_BYTES || new TextEncoder().encode(rulesText).byteLength > MAX_DNSMASQ_PREVIEW_BYTES)
+    throw new TypeError('The selected rules exceed the preview byte limit.');
+  const rules = new Set<string>();
+  const lines = rulesText.split(/\r?\n/u);
+  if (lines.length > MAX_DEFENSIVE_INDICATORS + 12) throw new TypeError('The selected rules exceed the line limit.');
+  for (const line of lines) {
+    if (!line.trim() || line.startsWith('#')) continue;
+    const hostname = /^address=\/([^/]+)\/0\.0\.0\.0$/u.exec(line)?.[1];
+    if (!hostname || normalizeDomain(hostname) !== hostname || line !== dnsmasqRule(hostname))
+      throw new TypeError('Select an exported dnsmasq rule file with only exact domain-to-IPv4-sink lines.');
+    rules.add(hostname);
+    if (rules.size > MAX_DEFENSIVE_INDICATORS) throw new TypeError('The selected file contains too many rule domains.');
+  }
+  if (!rules.size) throw new TypeError('No supported dnsmasq rules were supplied.');
+  const inventory = array(parseBoundedJson(inventoryText, { label: 'Known-good inventory', maximumBytes: MAX_DNSMASQ_PREVIEW_BYTES }),
+    'Known-good inventory', MAX_DEFENSIVE_INDICATORS, 1);
+  const names = new Set<string>();
+  const matches: Array<{ hostname: string; role: string; rule: string }> = [];
+  for (const value of inventory) {
+    const item = exact(value, ['hostname', 'role'], 'Inventory row');
+    const hostname = normalizeDomain(text(item.hostname, 'Inventory hostname', 253));
+    const role = text(item.role, 'Inventory service role', 120);
+    if (!hostname || names.has(hostname)) throw new TypeError('Supply a unique valid hostname for each inventory row.');
+    names.add(hostname);
+    for (let suffix = hostname; suffix;) {
+      if (rules.has(suffix)) {
+        matches.push({ hostname, role, rule: dnsmasqRule(suffix) });
+        break;
+      }
+      const dot = suffix.indexOf('.');
+      suffix = dot < 0 ? '' : suffix.slice(dot + 1);
+    }
+  }
+  return { rules: rules.size, inventory: names.size, matches, limitations: [
+    'Matches describe the most specific matching exported IPv4 sink rule, not the resolver’s complete configuration or other record types.',
+    'Only the supplied inventory was checked. Nothing was applied or queried.',
+  ] };
 }
 
 function formatRpz(domains: readonly string[], generatedAt: string, includeWildcards: boolean): string {

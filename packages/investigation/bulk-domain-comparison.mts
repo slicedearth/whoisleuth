@@ -1,11 +1,14 @@
 import {
   normalizeBulkSessionResult,
+  retainedBulkDnsSourceState,
   type BulkSessionDnsEvidence,
+  type BulkSessionDnsRecordFamily,
   type BulkSessionResult,
   type BulkSessionSourceState,
 } from '../workspace/bulk-session-model.mts';
 import { SORTED_JSON_V2, sha256ArtifactDigestV2 } from '../evidence/artifact-integrity.mts';
-import { webCollectionAllowsComparison } from '../evidence/collection-quality.mts';
+import { bulkTechnologyAllowsComparison, webCollectionAllowsComparison } from '../evidence/collection-quality.mts';
+import { readDnsQueryOutcome } from '../evidence/dns-query-outcome.mts';
 import { BULK_REVIEW_STALE_AFTER_DAYS } from './bulk-review-policy.mts';
 import {
   BULK_DOMAIN_COMPARISON_EXPORT_VERSION,
@@ -72,6 +75,27 @@ type ComparisonOptions = Readonly<{
   leftEvidenceHref?: unknown;
   now?: number;
   rightEvidenceHref?: unknown;
+  scope?: Readonly<{ sameHostname: boolean; sameHomepage: boolean; selectedPage: boolean }>;
+}>;
+type ProjectionDetails = Readonly<{
+  registrySource?: 'rdap' | 'whois';
+  nameserversTruncated?: boolean;
+  dnsDiagnostics?: Readonly<Record<string, unknown>>;
+}>;
+
+type EvidenceScope = 'registration' | 'hostname' | 'page' | 'coverage';
+type Field = Readonly<{
+  id: string;
+  category: BulkDomainComparisonCategory;
+  scope: EvidenceScope;
+  label: string;
+  value: ReturnType<typeof normalized>;
+  display: string;
+  method: string;
+  source: string;
+  sourceState: BulkDomainComparisonSourceState;
+  limitation?: string;
+  limitations: readonly string[];
 }>;
 
 function text(value: unknown, maximum = 500): string {
@@ -110,7 +134,7 @@ function display(value: ComparableValue): string {
   }
   if (typeof value === 'boolean') return value ? 'Observed' : 'Not observed';
   if (typeof value === 'number') return String(value);
-  const values = [...new Set(value.map((item) => text(item, 253)).filter(Boolean))]
+  const values = [...new Set(value.map((item) => item.length > 253 ? `${text(item, 252)}…` : text(item, 253)).filter(Boolean))]
     .sort((left, right) => left.localeCompare(right))
     .slice(0, 100);
   return values.join(', ') || 'Not observed';
@@ -134,32 +158,37 @@ function unavailableSource(state: BulkDomainComparisonSourceState): boolean {
   return ['error', 'partial', 'skipped', 'unavailable', 'unsupported'].includes(state);
 }
 
-function state(
-  left: ComparableValue,
-  right: ComparableValue,
-  leftSourceState: BulkDomainComparisonSourceState,
-  rightSourceState: BulkDomainComparisonSourceState,
-  options: Readonly<{ conflicting?: boolean; retained?: boolean }> = {},
-): BulkDomainComparisonState {
-  if (options.retained === false) return 'not_recorded';
-  if (options.conflicting) return 'conflicting';
-  const leftValue = normalized(left);
-  const rightValue = normalized(right);
-  const leftMissing = leftValue === null || (Array.isArray(leftValue) && leftValue.length === 0);
-  const rightMissing = rightValue === null || (Array.isArray(rightValue) && rightValue.length === 0);
+function hasValue({ value }: Field): boolean {
+  return value !== null && (!Array.isArray(value) || value.length > 0);
+}
+
+export function bulkComparisonFieldCanReconcile(field: Field): boolean {
+  return !field.limitation && hasValue(field) && field.sourceState === 'complete'
+    && !(field.id === 'registration' && ['conflict', 'conflicting'].includes(String(field.value)));
+}
+
+function state(left: Field, right: Field, scoped: boolean): BulkDomainComparisonState {
+  if (!scoped) return 'not_recorded';
+  if (left.id === 'registration' && [left, right].some(({ value }) => value === 'conflict' || value === 'conflicting')) return 'conflicting';
+  if (left.limitation || right.limitation) {
+    return [left, right].some(field => field.limitation && field.scope === 'hostname' && field.sourceState === 'not_recorded')
+      ? 'not_recorded' : 'unavailable';
+  }
+  const leftMissing = !hasValue(left);
+  const rightMissing = !hasValue(right);
   if (leftMissing || rightMissing) {
     if (
-      (leftMissing && leftSourceState === 'not_recorded')
-      || (rightMissing && rightSourceState === 'not_recorded')
+      (leftMissing && left.sourceState === 'not_recorded')
+      || (rightMissing && right.sourceState === 'not_recorded')
     ) return 'not_recorded';
     if (
-      (leftMissing && unavailableSource(leftSourceState))
-      || (rightMissing && unavailableSource(rightSourceState))
+      (leftMissing && unavailableSource(left.sourceState))
+      || (rightMissing && unavailableSource(right.sourceState))
     ) return 'unavailable';
     if (leftMissing && rightMissing) return 'unavailable';
     return 'missing';
   }
-  return JSON.stringify(leftValue) === JSON.stringify(rightValue) ? 'equal' : 'different';
+  return JSON.stringify(left.value) === JSON.stringify(right.value) ? 'equal' : 'different';
 }
 
 function evidenceHref(value: unknown): string {
@@ -167,42 +196,35 @@ function evidenceHref(value: unknown): string {
 }
 
 function row(
-  id: string,
-  category: BulkDomainComparisonCategory,
-  label: string,
-  left: ComparableValue,
-  right: ComparableValue,
-  method: string,
-  context: Readonly<{
-    leftEvidenceHref: string;
-    leftSourceState: BulkDomainComparisonSourceState;
-    observedAt: string | null;
-    rightEvidenceHref: string;
-    rightSourceState: BulkDomainComparisonSourceState;
-    source: string;
-    webComparable?: boolean;
-  }>,
-  limitations: readonly string[] = [],
-  options: Readonly<{ conflicting?: boolean; retained?: boolean }> = {},
+  left: Field, right: Field, observedAt: string | null, options: ComparisonOptions,
+  profileContextsComparable: boolean, profileLimitations: readonly string[],
 ): BulkDomainComparisonRow {
+  const page = left.scope === 'page';
+  const scoped = !options.scope || (page ? options.scope.sameHomepage
+    : left.scope !== 'hostname' || options.scope.sameHostname);
+  const withholdProfile = left.id === 'official-assets' && !profileContextsComparable;
+  const differentPublication = options.allowSameDomain && left.scope === 'registration' && left.source !== right.source;
   return {
-    id,
-    category,
-    label,
-    left: options.retained === false ? 'Not recorded in compact Bulk evidence' : display(left),
-    right: options.retained === false ? 'Not recorded in compact Bulk evidence' : display(right),
-    state: context.webComparable === false ? 'unavailable' : state(left, right, context.leftSourceState, context.rightSourceState, options),
-    method: text(method, 320),
-    source: text(context.source, 80),
-    leftSourceState: context.leftSourceState,
-    rightSourceState: context.rightSourceState,
-    observedAt: context.observedAt,
-    leftEvidenceHref: context.leftEvidenceHref,
-    rightEvidenceHref: context.rightEvidenceHref,
-    limitations: [
-      ...(context.webComparable === false ? ['Incomplete or unknown web collection; retained values are not comparable.'] : []),
-      ...limitations,
-    ].map((item) => text(item, 320)).filter(Boolean).slice(0, 6),
+    id: left.id,
+    category: left.category,
+    label: left.label,
+    left: withholdProfile ? 'Not observed' : left.display,
+    right: withholdProfile ? 'Not observed' : right.display,
+    state: (withholdProfile || differentPublication) && scoped ? 'unavailable' : state(left, right, scoped),
+    method: page && options.scope?.selectedPage ? 'Bounded website observation; one or both captures concern a selected URL rather than the homepage' : left.method,
+    source: left.source === right.source ? left.source : `${left.source} / ${right.source}`,
+    leftSourceState: withholdProfile ? 'unavailable' : left.sourceState,
+    rightSourceState: withholdProfile ? 'unavailable' : right.sourceState,
+    observedAt,
+    leftEvidenceHref: evidenceHref(options.leftEvidenceHref),
+    rightEvidenceHref: evidenceHref(options.rightEvidenceHref),
+    limitations: [...new Set([
+      ...(!scoped ? ['The retained collection hostname differs or a selected URL has no retained complete path/query identity. Retained values cannot establish change at the same target.'] : []),
+      ...(differentPublication ? ['These values come from different registration publications and cannot establish change within one source.'] : []),
+      ...[left.limitation, right.limitation].filter((item): item is string => Boolean(item)),
+      ...left.limitations,
+      ...(withholdProfile ? profileLimitations : []),
+    ])].map(item => text(item, 320)).filter(Boolean).slice(0, 6),
   };
 }
 
@@ -222,40 +244,18 @@ function dnsValues(value: BulkSessionResult, type: keyof BulkSessionDnsEvidence[
     : records as string[];
 }
 
-function context(
-  left: BulkSessionResult,
-  right: BulkSessionResult,
-  source: string,
-  sources: readonly string[],
-  observedAt: string | null,
-  options: ComparisonOptions,
-) {
-  return {
-    source,
-    leftSourceState: sourceState(left, sources),
-    rightSourceState: sourceState(right, sources),
-    observedAt,
-    leftEvidenceHref: evidenceHref(options.leftEvidenceHref),
-    rightEvidenceHref: evidenceHref(options.rightEvidenceHref),
-  };
+function dnsFamilyState(diagnostic: unknown, aggregate: BulkDomainComparisonSourceState): BulkDomainComparisonSourceState {
+  if (!diagnostic || typeof diagnostic !== 'object') return aggregate === 'not_found' ? 'unavailable' : aggregate;
+  const { status, truncated, discarded } = diagnostic as Record<string, unknown>;
+  if (truncated === true || (typeof discarded === 'number' && discarded > 0)) return 'partial';
+  if (status === 'success') return 'complete';
+  if (status === 'not_found' && readDnsQueryOutcome(diagnostic)) return 'not_found';
+  if (status === 'error' || status === 'skipped' || status === 'unsupported') return status;
+  return 'unavailable';
 }
 
-function comparisonEvidenceContext(
-  left: BulkSessionResult,
-  right: BulkSessionResult,
-  family: 'technology' | 'tls',
-  base: ReturnType<typeof context>,
-) {
-  const stateFor = (value: BulkSessionResult): BulkDomainComparisonSourceState => {
-    const state = value.comparisonEvidence?.[family].state;
-    if (!state) return 'not_recorded';
-    return state === 'success' ? 'complete' : state;
-  };
-  return {
-    ...base,
-    leftSourceState: stateFor(left),
-    rightSourceState: stateFor(right),
-  };
+function completeDnsFamily(state: BulkDomainComparisonSourceState): boolean {
+  return state === 'complete' || state === 'not_found';
 }
 
 function freshness(
@@ -270,80 +270,161 @@ function freshness(
   };
 }
 
+/** One bounded field projection for comparison and multi-observation review. */
+export function projectBulkDomainComparison(raw: unknown, details: ProjectionDetails = {}) {
+  let sourceDnsStatus: string | null = null;
+  let incompleteDnsRecords: ReadonlySet<BulkSessionDnsRecordFamily> = new Set();
+  const result = normalizeBulkSessionResult(raw, undefined, retention => {
+    sourceDnsStatus = retention.sourceStatus;
+    incompleteDnsRecords = retention.incompleteRecords;
+  });
+  if (!result) return null;
+  const { registrySource, nameserversTruncated, dnsDiagnostics } = details;
+  const registry = registrySource === 'rdap' ? 'Registry RDAP publication'
+    : registrySource === 'whois' ? 'WHOIS publication' : 'Registry and registrar evidence';
+  const registryState = sourceState(result, registrySource ? [registrySource] : ['rdap', 'whois', 'availability']);
+  const dns = retainedBulkDnsSourceState(result);
+  // A saved Lookup can qualify independently retained families before compaction.
+  const preciseDns = dnsDiagnostics && result.dns
+    ? retainedBulkDnsSourceState({ ...result, dns: { ...result.dns, status: sourceDnsStatus } }) : dns;
+  const http = sourceState(result, ['http']);
+  const tls = sourceState(result, ['tls']);
+  const profile = result.profileContext;
+  const technology = result.comparisonEvidence?.technology;
+  const compactTls = result.comparisonEvidence?.tls;
+  const compactState = (state: NonNullable<typeof technology>['state'] | undefined): BulkDomainComparisonSourceState =>
+    !state ? 'not_recorded' : state === 'success' ? 'complete' : state;
+  const field = (
+    id: string, category: BulkDomainComparisonCategory, scope: EvidenceScope, label: string,
+    value: ComparableValue, method: string, source: string, collection: BulkDomainComparisonSourceState,
+    limitations: readonly string[] = [], limitation?: string,
+  ): Field => ({
+    id, category, scope, label, value: normalized(value), display: display(value), method, source,
+    sourceState: collection, limitations, ...(limitation ? { limitation } : {}),
+  });
+  const registration = (id: string, label: string, value: ComparableValue, method: string, category: BulkDomainComparisonCategory = 'registration') =>
+    field(id, category, 'registration', label, value, method, registry, registryState);
+  const familyState = (family: string) => dnsFamilyState(dnsDiagnostics?.[family], preciseDns);
+  const incompleteDns = 'Incomplete or unknown DNS collection; retained values cannot establish a complete set or an absence.';
+  const dnsSetField = (family: keyof BulkSessionDnsEvidence['records'], label: string) => {
+    const values = dnsValues(result, family);
+    const reported = familyState(family);
+    const incomplete = incompleteDnsRecords.has(family)
+      || readDnsQueryOutcome(dnsDiagnostics?.[family]) === 'records' && !values.length;
+    const coverage = incomplete && completeDnsFamily(reported) ? 'partial' : reported;
+    const complete = result.dns !== null && completeDnsFamily(coverage) && (coverage !== 'not_found' || !values.length);
+    const projected = field(`dns-${family}`, 'dns', 'hostname', label, values, 'Normalised exact retained DNS answer set',
+      'DNS evidence', coverage, [], complete ? undefined : incompleteDns);
+    // The bounded display may clip an opaque CAA value, but equality uses its whole retained text.
+    return family === 'caa' ? { ...projected, value: [...new Set(values)].sort() } : projected;
+  };
+  const mailField = (id: string, family: string, label: string, value: boolean | null) => {
+    const coverage = familyState(family);
+    // A collected positive signal does not need the whole set. A negative does.
+    const complete = completeDnsFamily(coverage) && (coverage !== 'not_found' || value !== true);
+    return field(id, 'mail', 'hostname', label, value, 'Compact Deep DNS observation', 'DNS evidence', coverage, [],
+      complete || value === true && coverage === 'partial' ? undefined : incompleteDns);
+  };
+  const a = dnsSetField('a', 'A records');
+  const aaaa = dnsSetField('aaaa', 'AAAA records');
+  const addressSetComplete = !a.limitation && !aaaa.limitation
+    && !result.relationship.sourceEvidence?.ip_address?.some(item => item.truncated);
+  const pageField = (
+    id: string, category: BulkDomainComparisonCategory, label: string, value: ComparableValue, method: string,
+    qualityField: string, options: {
+      limitations?: readonly string[]; source?: string; collection?: BulkDomainComparisonSourceState; truncated?: boolean;
+    } = {},
+  ) => field(id, category, 'page', label, value, method, options.source ?? 'HTTP and static page evidence',
+    options.collection ?? http, options.limitations,
+    !options.truncated && webCollectionAllowsComparison(qualityField, result.webCollectionQuality, result.scanDepth)
+      ? undefined : 'Incomplete or unknown web collection; retained values are not comparable.');
+  const fields = [
+    field('registration', 'registration', 'registration', 'Registration', result.availability === 'for_sale' ? 'registered' : result.availability,
+      'Authority-aware registration assessment, excluding website sale signals', 'Availability assessment', sourceState(result, ['availability']), [],
+      result.availability === 'unknown' || result.availability === 'error' ? 'Registration was not determined in this observation.' : undefined),
+    registration('registrar', 'Registrar', result.registrar, 'Normalised registrar display identity'),
+    registration('created', 'Created', result.createdDate, 'Source-reported lifecycle date', 'lifecycle'),
+    registration('expires', 'Expires', result.expiryDate, 'Source-reported lifecycle date', 'lifecycle'),
+    registrySource
+      ? field('nameservers', 'registration', 'registration', 'Registry-published nameservers', result.nameservers,
+        'Normalised retained publication set', registry, nameserversTruncated ? 'partial' : registryState, [],
+        nameserversTruncated ? 'The registration publication’s nameserver set was not retained in full.' : undefined)
+      : field('nameservers', 'infrastructure', 'hostname', 'Reported nameservers', result.nameservers, 'Normalised retained set', 'Registration or DNS evidence', sourceState(result, ['availability'])),
+    a,
+    aaaa,
+    dnsSetField('cname', 'CNAME records'),
+    dnsSetField('caa', 'CAA records'),
+    field('dnssec', 'registration', 'registration', 'DNSSEC publication', result.dnssec,
+      'Published registry DNSSEC status, not a DNSSEC proof', registry, registryState, [],
+      result.dnssec?.toLowerCase() === 'unknown' ? 'No DNSSEC status was published.' : undefined),
+    field('ip-addresses', 'infrastructure', 'hostname', 'Observed IP addresses', result.relationship.ipAddresses, 'Normalised exact set comparison',
+      'DNS evidence', addressSetComplete ? 'complete' : dns, ['Shared hosting and CDNs are common and do not prove common control.'],
+      addressSetComplete ? undefined : incompleteDns),
+    field('tls-source', 'certificate', 'hostname', 'TLS collection', tls, 'Retained compact source-state comparison', 'TLS evidence', tls),
+    field('certificate', 'certificate', 'hostname', 'Leaf certificate fingerprint', result.relationship.certificateFingerprint, 'Exact SHA-256 comparison', 'TLS evidence', tls, ['Multi-domain certificates and managed hosting are common.']),
+    field('tls-issuer', 'certificate', 'hostname', 'TLS issuer label', compactTls?.issuerLabel ?? null, 'Normalised retained issuer-label comparison', 'TLS evidence', compactState(compactTls?.state), ['Issuer labels are certificate metadata and do not establish common ownership or control.']),
+    field('tls-spki', 'certificate', 'hostname', 'TLS public-key fingerprint', compactTls?.spkiSha256 ?? null, 'Exact SPKI SHA-256 comparison', 'TLS evidence', compactState(compactTls?.state), ['Public-key reuse can be an investigative lead but does not establish ownership, intent, safety, or maliciousness.']),
+    mailField('mail', 'mx', 'MX observed', result.hasMx),
+    mailField('null-mx', 'mx', 'Null MX observed', result.hasNullMx),
+    mailField('spf', 'spf', 'SPF observed', result.hasSpf),
+    mailField('dmarc', 'dmarc', 'DMARC observed', result.hasDmarc),
+    pageField('website', 'web', 'Website activity', result.activityStatus, 'Bounded homepage observation', 'activityStatus'),
+    pageField('page-title', 'identity', 'Page title', result.pageTitle, 'Normalised bounded title equality', 'pageTitle'),
+    pageField('favicon', 'identity', 'Favicon fingerprint', result.faviconHash, 'Exact SHA-256 comparison', 'faviconHash'),
+    pageField('tracking', 'identity', 'Tracking identifiers', result.relationship.trackingIdentifiers, 'Normalised exact set comparison', 'trackingIdentifiers', {
+      limitations: ['Shared identifiers are an investigative lead, not proof of ownership.'],
+      truncated: result.relationship.sourceEvidence?.tracking_identifier?.some(item => item.truncated) ?? false,
+    }),
+    pageField('password-field', 'identity', 'Password field', result.hasPasswordField, 'Bounded static form observation', 'hasPasswordField'),
+    pageField('phishing-language', 'identity', 'Phishing-language indicator', result.phishingLanguageMatch, 'Bounded explainable page-language signal', 'phishingLanguageMatch',
+      { limitations: ['A wording match is a review lead, not proof of malicious intent.'] }),
+    pageField('official-assets', 'identity', 'Official asset reuse', result.reusesOfficialAssets, 'Configured Brand Profile comparison',
+      'reusesOfficialAssets', { source: 'Brand Profile comparison context', collection: profile.sourceState === 'ready' ? 'complete' : 'unavailable' }),
+    field('technology', 'technology', 'page', 'Technology identifiers', technology?.ids ?? [],
+      'Normalised exact set comparison of at most 12 curated identifiers', 'Bounded technology identifiers',
+      compactState(technology?.state), ['An unmatched identifier is not evidence that a technology is absent. Shared technologies do not establish common ownership or control.'],
+      technology && !bulkTechnologyAllowsComparison(technology, result.webCollectionQuality)
+        ? 'Incomplete or truncated technology collection; retained identifiers are not comparable.' : undefined),
+    field('source-health', 'source', 'coverage', 'Recorded source coverage', sourceSummary(result), 'Source-by-source compact state comparison',
+      'Recorded source coverage', sourceState(result, []), ['A source-state difference can reflect collection conditions rather than a domain change.']),
+  ];
+  return { domain: result.domain, profile, fields };
+}
+
+type ProjectedBulkComparison = NonNullable<ReturnType<typeof projectBulkDomainComparison>>;
+
+function sameBulkComparisonProfile(left: ProjectedBulkComparison['profile'], right: ProjectedBulkComparison['profile']): boolean {
+  return left.sourceState === 'ready' && right.sourceState === 'ready'
+    && left.activeProfileId === right.activeProfileId && left.profileUpdatedAt === right.profileUpdatedAt;
+}
+
 export function buildBulkDomainComparison(
   leftRaw: unknown,
   rightRaw: unknown,
   observedAtRaw: unknown = null,
   options: ComparisonOptions = {},
 ): BulkDomainComparison | null {
-  const left = normalizeBulkSessionResult(leftRaw);
-  const right = normalizeBulkSessionResult(rightRaw);
-  if (!left || !right || (left.domain === right.domain && !options.allowSameDomain)) return null;
+  const left = projectBulkDomainComparison(leftRaw);
+  const right = projectBulkDomainComparison(rightRaw);
+  return left && right ? compareProjectedBulkDomains(left, right, observedAtRaw, options) : null;
+}
+
+export function compareProjectedBulkDomains(
+  left: ProjectedBulkComparison,
+  right: ProjectedBulkComparison,
+  observedAtRaw: unknown,
+  options: ComparisonOptions = {},
+): BulkDomainComparison | null {
+  if (left.domain === right.domain && !options.allowSameDomain) return null;
   const observedAt = timestamp(observedAtRaw);
-  const registry = context(left, right, 'Registry and registrar evidence', ['rdap', 'availability'], observedAt, options);
-  const dns = context(left, right, 'DNS evidence', ['dns'], observedAt, options);
-  const http = context(left, right, 'HTTP and static page evidence', ['http'], observedAt, options);
-  const webContext = (field: string, base = http) => ({
-    ...base,
-    webComparable: webCollectionAllowsComparison(field, left.webCollectionQuality, left.scanDepth)
-      && webCollectionAllowsComparison(field, right.webCollectionQuality, right.scanDepth),
-  });
-  const tls = context(left, right, 'TLS evidence', ['tls'], observedAt, options);
-  const compactTechnology = comparisonEvidenceContext(left, right, 'technology', {
-    ...http,
-    source: 'Bounded technology identifiers',
-  });
-  const compactTls = comparisonEvidenceContext(left, right, 'tls', tls);
-  const source = context(left, right, 'Recorded source coverage', [], observedAt, options);
-  const profileContextsComparable = left.profileContext.sourceState === 'ready'
-    && right.profileContext.sourceState === 'ready'
-    && left.profileContext.activeProfileId === right.profileContext.activeProfileId
-    && left.profileContext.profileUpdatedAt === right.profileContext.profileUpdatedAt;
-  const profileContext = {
-    ...http,
-    source: 'Brand Profile comparison context',
-    leftSourceState: profileContextsComparable ? 'complete' as const : 'unavailable' as const,
-    rightSourceState: profileContextsComparable ? 'complete' as const : 'unavailable' as const,
-  };
-  const profileLimitations = profileContextsComparable
-    ? []
-    : [
-        left.profileContext.limitation,
-        right.profileContext.limitation,
-        'Official-asset comparison is withheld unless both rows retain the same ready Brand Profile provenance.',
-      ].filter(Boolean);
-  const registrationConflicting = [left.availability, right.availability]
-    .some((value) => ['conflict', 'conflicting'].includes(value.toLowerCase()));
-  const rows = [
-    row('registration', 'registration', 'Registration', left.availability, right.availability, 'Authority-aware compact availability state', registry, [], { conflicting: registrationConflicting }),
-    row('registrar', 'registration', 'Registrar', left.registrar, right.registrar, 'Normalised registrar display identity', registry),
-    row('created', 'lifecycle', 'Created', left.createdDate, right.createdDate, 'Source-reported lifecycle date', registry),
-    row('expires', 'lifecycle', 'Expires', left.expiryDate, right.expiryDate, 'Source-reported lifecycle date', registry),
-    row('nameservers', 'infrastructure', 'Nameservers', left.nameservers, right.nameservers, 'Normalised exact set comparison', registry),
-    row('dns-a', 'dns', 'A records', dnsValues(left, 'a'), dnsValues(right, 'a'), 'Normalised exact retained DNS answer set', dns),
-    row('dns-aaaa', 'dns', 'AAAA records', dnsValues(left, 'aaaa'), dnsValues(right, 'aaaa'), 'Normalised exact retained DNS answer set', dns),
-    row('dns-cname', 'dns', 'CNAME records', dnsValues(left, 'cname'), dnsValues(right, 'cname'), 'Normalised exact retained DNS answer set', dns),
-    row('dns-caa', 'dns', 'CAA records', dnsValues(left, 'caa'), dnsValues(right, 'caa'), 'Normalised exact retained DNS answer set', dns),
-    row('dnssec', 'dns', 'DNSSEC state', left.dnssec, right.dnssec, 'Separately attributed compact DNSSEC observation', dns),
-    row('ip-addresses', 'infrastructure', 'Observed IP addresses', left.relationship.ipAddresses, right.relationship.ipAddresses, 'Normalised exact set comparison', dns, ['Shared hosting and CDNs are common and do not prove common control.']),
-    row('tls-source', 'certificate', 'TLS collection', tls.leftSourceState, tls.rightSourceState, 'Retained compact source-state comparison', tls),
-    row('certificate', 'certificate', 'Leaf certificate fingerprint', left.relationship.certificateFingerprint, right.relationship.certificateFingerprint, 'Exact SHA-256 comparison', tls, ['Multi-domain certificates and managed hosting are common.']),
-    row('tls-issuer', 'certificate', 'TLS issuer label', left.comparisonEvidence?.tls.issuerLabel ?? null, right.comparisonEvidence?.tls.issuerLabel ?? null, 'Normalised retained issuer-label comparison', compactTls, ['Issuer labels are certificate metadata and do not establish common ownership or control.']),
-    row('tls-spki', 'certificate', 'TLS public-key fingerprint', left.comparisonEvidence?.tls.spkiSha256 ?? null, right.comparisonEvidence?.tls.spkiSha256 ?? null, 'Exact SPKI SHA-256 comparison', compactTls, ['Public-key reuse can be an investigative lead but does not establish ownership, intent, safety, or maliciousness.']),
-    row('mail', 'mail', 'MX observed', left.hasMx, right.hasMx, 'Compact Deep DNS observation', dns),
-    row('null-mx', 'mail', 'Null MX observed', left.hasNullMx, right.hasNullMx, 'Compact Deep DNS observation', dns),
-    row('spf', 'mail', 'SPF observed', left.hasSpf, right.hasSpf, 'Compact Deep DNS observation', dns),
-    row('dmarc', 'mail', 'DMARC observed', left.hasDmarc, right.hasDmarc, 'Compact Deep DNS observation', dns),
-    row('website', 'web', 'Website activity', left.activityStatus, right.activityStatus, 'Bounded homepage observation', webContext('activityStatus')),
-    row('page-title', 'identity', 'Page title', left.pageTitle, right.pageTitle, 'Normalised bounded title equality', webContext('pageTitle')),
-    row('favicon', 'identity', 'Favicon fingerprint', left.faviconHash, right.faviconHash, 'Exact SHA-256 comparison', webContext('faviconHash')),
-    row('tracking', 'identity', 'Tracking identifiers', left.relationship.trackingIdentifiers, right.relationship.trackingIdentifiers, 'Normalised exact set comparison', http, ['Shared identifiers are an investigative lead, not proof of ownership.']),
-    row('password-field', 'identity', 'Password field', left.hasPasswordField, right.hasPasswordField, 'Bounded static form observation', webContext('hasPasswordField')),
-    row('phishing-language', 'identity', 'Phishing-language indicator', left.phishingLanguageMatch, right.phishingLanguageMatch, 'Bounded explainable page-language signal', webContext('phishingLanguageMatch'), ['A wording match is a review lead, not proof of malicious intent.']),
-    row('official-assets', 'identity', 'Official asset reuse', profileContextsComparable ? left.reusesOfficialAssets : null, profileContextsComparable ? right.reusesOfficialAssets : null, 'Configured Brand Profile comparison', webContext('reusesOfficialAssets', profileContext), profileLimitations),
-    row('technology', 'technology', 'Technology identifiers', left.comparisonEvidence?.technology.ids ?? [], right.comparisonEvidence?.technology.ids ?? [], 'Normalised exact set comparison of at most 12 curated identifiers', compactTechnology, ['An unmatched identifier is not evidence that a technology is absent. Shared technologies do not establish common ownership or control.']),
-    row('source-health', 'source', 'Recorded source coverage', sourceSummary(left), sourceSummary(right), 'Source-by-source compact state comparison', source, ['A source-state difference can reflect collection conditions rather than a domain change.']),
-  ];
+  const profileContextsComparable = sameBulkComparisonProfile(left.profile, right.profile);
+  const profileLimitations = [
+    left.profile.limitation,
+    right.profile.limitation,
+    'Official-asset comparison is withheld unless both rows retain the same ready Brand Profile provenance.',
+  ].filter(Boolean);
+  // Both projections use the same bounded field order and vocabulary.
+  const rows = left.fields.map((field, index) => row(field, right.fields[index]!, observedAt, options, profileContextsComparable, profileLimitations));
   const counts: Record<BulkDomainComparisonState, number> = {
     conflicting: 0,
     different: 0,

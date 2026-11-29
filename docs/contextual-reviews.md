@@ -139,8 +139,10 @@ establish removal. Save or download the reusable input to add later observations
 
 ## Storefronts
 
-Schema: `whoisleuth.storefront-review.input`. `evidence` contains `official`,
-`candidate`, `authorisedComparator: true`, `resellerStatus` and `resellerSource`.
+Schema: `whoisleuth.storefront-review.input`, version 2. `evidence` contains
+`official`, `candidate`, `authorisedComparator: true`, `resellerStatus`,
+`resellerSource` and `reference`. Version 1 inputs, without `reference`, remain
+readable.
 Reseller status is `authorised`, `not_authorised` or `unknown`; a non-unknown
 declaration needs a source. Both observations use this shape:
 
@@ -158,6 +160,14 @@ Null means not reviewed; an empty array means no values were recorded. Policy
 and asset hashes are lowercase hexadecimal SHA-256. Checkout values are origins
 only. Exact shared values are displayed without a combined scam score. Check
 reseller, affiliate and regional-store authority before preparing a complaint.
+
+`reference` is `null` or a third observation in the same shape: a known store on
+the same platform or template, chosen by the analyst. For each category, values
+the official and candidate share are split into those the reference also shows,
+which are likely platform or template features, and those only the official and
+candidate share among the inspected examples. A category the reference did not
+review stays unknown. One reference gives context, not proof of fraud or
+authorisation.
 
 ## Connectors
 

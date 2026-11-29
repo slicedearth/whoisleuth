@@ -165,6 +165,10 @@ const KNOWN_CODEQL_FINDINGS: readonly KnownCodeqlFinding[] = Object.freeze([
   // The separate resolver action uses the same first middleware. The shared
   // API HTTP regression also proves saturation returns 429 before collection.
   Object.freeze({ ruleId: 'js/missing-rate-limiting', file: 'server.mts', primaryLocationLineHash: 'da29dc07c5796660:1', primaryLocationStartColumnFingerprint: '63', reason: 'false_positive' as const }),
+  // Archive history also runs the shared API limiter before authentication
+  // and a separate operation budget before collection. The shared API HTTP
+  // regression exercises this exact route and checks 429 and Retry-After.
+  Object.freeze({ ruleId: 'js/missing-rate-limiting', file: 'server.mts', primaryLocationLineHash: 'dcdef644c612b6ae:1', primaryLocationStartColumnFingerprint: '66', reason: 'false_positive' as const }),
   // Both optional-feed routes run apiRateLimit before authentication,
   // request parsing and service admission. The real HTTP regression in
   // domain-feed-api.test.mts verifies POST and method-fallback saturation,

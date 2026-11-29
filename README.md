@@ -51,6 +51,11 @@ the [application guide](docs/application-guide.md) covers tools and saved work.
 Collection and sharing are deliberate actions. WHOISleuth prepares response
 material; it does not submit reports.
 
+In a browser workspace, open **Cases → Evidence-first Cases** to start with a supplied PNG and a title even
+if no domain is known. Review an EML offline and choose which attributed
+hostname claims to retain. The separate Case metadata report works with zero
+leads and excludes original files. Keep the PNG separately for recovery.
+
 Monitoring plans show the workload a watchlist would create. The CLI can run an
 approved local monitoring cycle with per-domain purposes and cadences, bounded
 requests and resumable private state; see the [CLI guide](docs/cli.md).
@@ -112,9 +117,14 @@ npm exec --yes --ignore-scripts --package=@slicedearth/whoisleuth-cli -- whoisle
 tests, or the [CLI guide](docs/cli.md) for installed commands.
 
 Saved Lookups can be browsed in the terminal, and saved Lookups and evidence
-exports can be read and compared offline. The CLI also offers selected-file assistant access, reconnaissance
-imports, certificate and logo checks, and deliberate resolver or
+exports can be read and compared offline. A private Deep Lookup can be rechecked
+against a selected SSLBL edition without repeating collection. The CLI also offers
+target-free source-health summaries from saved Lookup and Bulk records,
+selected-file assistant access with a local scope summary and exact response
+preview, reconnaissance imports, certificate and logo checks, and deliberate resolver or
 network-directory reviews; see [first commands](docs/cli.md#first-commands).
+Optional public source editions can be refreshed separately, through
+the hosted worker or the CLI, without sending Lookup targets to publishers.
 
 For changes to the project, see [Contributing](CONTRIBUTING.md) and the
 [Code of Conduct](CODE_OF_CONDUCT.md).

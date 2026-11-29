@@ -69,7 +69,7 @@ export async function prepareLocalDocumentWrite(options: Readonly<{
   force: boolean;
   maximumInputBytes: number;
   maximumOutputBytes: number;
-  label: 'Workflow state' | 'Case' | 'Indicator revision' | 'Monitor state';
+  label: 'Workflow state' | 'Case' | 'Indicator revision' | 'Monitor state' | 'Source edition';
   allowSourceReplacement?: boolean;
   signal?: AbortSignal;
 }>) {

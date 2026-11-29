@@ -56,14 +56,14 @@
     background:rgb(var(--panel-rgb) / .72);
   }
   :global(:root[data-effects='minimal']) .goal-paths:not(.guide) article{background:var(--panel)}
-  h3{margin:0;font:700 clamp(1.05rem,2vw,1.28rem) var(--mono);letter-spacing:-.025em}
+  h3{margin:0;font:700 clamp(1.05rem,2vw,1.28rem) var(--font-heading);letter-spacing:-.025em}
   p{margin:9px 0 0;color:var(--muted);font-size:var(--text-sm);line-height:1.6}
   .requirements strong{color:var(--text);font-weight:650}
   ol{display:flex;align-items:center;flex-wrap:wrap;gap:6px 0;margin:22px 0 0;padding:0;list-style:none}
   li{display:flex;align-items:center;color:var(--text);font:650 var(--text-xs) var(--mono)}
   li:not(:last-child)::after{content:"→";margin:0 9px;color:var(--muted-subtle)}
-  li a{display:inline-flex;align-items:center;min-height:32px;padding:4px 2px;border-bottom:1px solid transparent;color:var(--text)}
-  li a:hover,li a:focus-visible{border-color:var(--accent);color:var(--accent)}
+  li a{display:inline-flex;align-items:center;min-height:32px;padding:4px 2px;color:var(--accent);text-decoration:underline;text-underline-offset:.18em}
+  li a:hover,li a:focus-visible{color:var(--text);text-decoration-thickness:2px}
   .path-actions{display:flex;flex-wrap:wrap;gap:0 20px;margin-top:auto;padding-top:16px}
   .path-actions a{display:inline-flex;min-height:44px;align-items:center;gap:6px;color:var(--accent);font:700 var(--text-xs) var(--mono);overflow-wrap:anywhere}
   .path-actions a:hover,.path-actions a:focus-visible{color:var(--text)}

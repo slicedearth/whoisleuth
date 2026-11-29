@@ -8,6 +8,46 @@ import AxeBuilder from '@axe-core/playwright';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { createHash } from 'node:crypto';
 
+test('a saved market-specific Brand reference qualifies the requested action without a lookup', async ({ page }) => {
+  await page.clock.setFixedTime('2026-10-02T12:00:00.000Z');
+  const lookups: string[] = [];
+  page.on('request', request => { if (isLookupEndpointUrl(request.url())) lookups.push(request.url()); });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/brands');
+  await page.getByRole('button', { name: 'New profile', exact: true }).click();
+  await page.getByLabel('Brand name', { exact: true }).fill('Example service');
+  await page.getByLabel('Official domains', { exact: true }).fill('example.test');
+  await page.getByText('Customer-action references', { exact: true }).click();
+  await page.getByRole('button', { name: 'Add customer-action reference' }).click();
+  const reference = page.getByRole('group', { name: 'Reference 1', exact: true });
+  await reference.getByRole('combobox', { name: 'Scenario', exact: true }).selectOption('outage');
+  await reference.getByLabel('Market', { exact: true }).fill('AU');
+  await reference.getByRole('combobox', { name: 'Expected action', exact: true }).selectOption('status_page');
+  await reference.getByLabel('Last reviewed', { exact: true }).fill('2026-10-01');
+  await reference.getByLabel('Public reference URL', { exact: true }).fill('https://status.example.test/updates');
+  await page.getByRole('button', { name: 'Save profile', exact: true }).click();
+  await expect(page.getByRole('status', { name: 'Brand Profile action status' })).toContainText('Saved "Example service"');
+  await page.goto('/lookup');
+  await page.getByText('Review a message, link or selected file', { exact: true }).click();
+  const intake = page.locator('details.intake');
+  await intake.getByLabel('Text to review').fill('Sign in to restore service after the outage.');
+  await intake.getByRole('button', { name: 'Review locally', exact: true }).click();
+  const compare = intake.getByText('Compare the requested action with Brand guidance', { exact: true });
+  await compare.click();
+  const panel = compare.locator('..');
+  await panel.getByRole('combobox', { name: 'Scenario', exact: true }).selectOption('outage');
+  await panel.getByLabel('Market', { exact: true }).fill('AU');
+  await panel.getByRole('combobox', { name: 'Action requested', exact: true }).selectOption('sign_in');
+  await panel.getByRole('button', { name: 'Compare with active Brand' }).click();
+  await expect(panel.getByRole('status')).toContainText('Different from this reference · Example service · AU');
+  await expect(panel.getByRole('status')).toContainText('https://status.example.test/updates');
+  await panel.getByLabel('Market', { exact: true }).fill('NZ');
+  await panel.getByRole('button', { name: 'Compare with active Brand' }).click();
+  await expect(panel.getByRole('status')).toContainText('Not covered · Example service · NZ');
+  expect(lookups).toEqual([]);
+  await expectNoHorizontalOverflow(page);
+});
+
 test('selected plaintext phones and supplied destination pairs retain only applied private observations', async ({ page }, testInfo) => {
   let requests = 0;
   await page.route(url => isLookupEndpointUrl(url.href), route => { requests++; return route.abort(); });
@@ -19,7 +59,8 @@ test('selected plaintext phones and supplied destination pairs retain only appli
   const source = '\uFEFF🧭 Support: +1 202 555 0107.\nOther: +1 202 555 0108.\nUnsupported: +1 202\u202e555 0109.\nPRIVATE-SURROUNDING';
   await intake.getByLabel('Text to review').fill(source);
   await intake.getByRole('button', { name: 'Review locally', exact: true }).click();
-  await expect(intake.getByRole('status')).toContainText('transient phone candidates: 3');
+  await expect(intake.getByRole('heading', { name: 'Review contact evidence' })).toBeFocused();
+  await expect(intake.getByText('3 phone candidates to review · no web link extracted.')).toBeVisible();
   const downloadReport = async () => {
     const [download] = await Promise.all([page.waitForEvent('download'), intake.getByRole('button', { name: 'Download review', exact: true }).click()]);
     const chunks: Buffer[] = [];
@@ -49,7 +90,12 @@ test('selected plaintext phones and supplied destination pairs retain only appli
   await selected.getByLabel('Destination evidence source label', { exact: true }).fill('Supplied redirect record');
   await selected.getByRole('combobox', { name: 'Destination evidence role', exact: true }).selectOption('supplied_redirect');
   await selected.getByRole('button', { name: 'Apply selected contact and destination evidence', exact: true }).click();
+  await expect(intake.getByText('1 selected phone occurrence · no web link extracted.')).toBeVisible();
   await expect(selected.getByRole('heading', { name: 'Applied selected evidence', exact: true })).toBeFocused();
+  await intake.getByRole('button', { name: 'Show exact passages in the selected original' }).click();
+  await expect(intake.locator('.private-excerpts mark')).toHaveText('+1 202 555 0107');
+  await expect(intake.locator('.private-excerpts')).toContainText('Support:');
+  await expect(intake.locator('.private-excerpts')).not.toContainText('PRIVATE-SURROUNDING');
   await expect(selected.getByRole('region', { name: 'Applied selected evidence', exact: true })).toContainText('different host');
   const report = JSON.parse(await downloadReport());
   expect(page.url()).toBe(initialUrl);
@@ -106,7 +152,7 @@ test('phone declarations support mixed provenance, keep exact occurrences and re
   const source = 'Support: +1 202 555 0107.\nCopied contact: +1 (202) 555-0107.\nSupport: +1 202 555 0107.';
   await intake.getByLabel('Text to review').fill(source);
   await intake.getByRole('button', { name: 'Review locally', exact: true }).click();
-  await expect(intake.getByRole('status')).toContainText('transient phone candidates: 3');
+  await expect(intake.getByText('3 phone candidates to review · no web link extracted.')).toBeVisible();
   await intake.getByText('Select phone candidates or compare supplied destinations', { exact: true }).click();
   const selected = intake.locator('.selected-evidence');
   for (const id of [1, 2, 3]) await selected.getByLabel(`Select phone candidate ${id}`, { exact: true }).check();
@@ -173,7 +219,7 @@ test('phone declarations support mixed provenance, keep exact occurrences and re
   expect((await downloadReview()).selectedEvidence.phones[0].declaration.sourceLabel).toBe('Occurrence-only declaration');
   await intake.getByLabel('Text to review').fill('New input: +1 202 555 0108.');
   await intake.getByRole('button', { name: 'Review locally', exact: true }).click();
-  await expect(intake.getByRole('status')).toContainText('transient phone candidates: 1');
+  await expect(intake.getByText('1 phone candidate to review · no web link extracted.')).toBeVisible();
   await selected.locator(':scope > summary').click();
   await selected.getByLabel('Select phone candidate 1', { exact: true }).check();
   await expect(selected.getByLabel('Phone source label', { exact: true })).toHaveValue('');

@@ -109,6 +109,24 @@ test('conditional 304 updates source check time without replacing acquisition or
   assert.equal((await domainFeedCacheStatus(directory, FEED, NOW + 40 * 60 * 60 * 1000)).stale, true);
 }));
 
+test('refresh cannot revalidate an unconditional response or reuse another feed’s snapshot', async () => temporary(async directory => {
+  await refreshDomainFeedCache({ directory, feedId: FEED, stagingFilename: staging(directory), now: () => NOW,
+    fetch: async () => feedResponse('exact.example\n') });
+  const before = await domainFeedCacheStatus(directory, FEED, NOW);
+  await assert.rejects(refreshDomainFeedCache({ directory, feedId: FEED, stagingFilename: staging(directory), now: () => NOW + 6000,
+    fetch: async (_url, init) => {
+      const headers = new Headers(init.headers);
+      assert.equal(headers.has('if-none-match') || headers.has('if-modified-since'), false);
+      return new Response(null, { status: 304 });
+    } }), /unavailable/u);
+  assert.deepEqual(await domainFeedCacheStatus(directory, FEED, NOW), before);
+  await rename(path.join(directory, `${FEED}.sqlite`), path.join(directory, 'tif-medium.sqlite'));
+  let requests = 0;
+  await assert.rejects(refreshDomainFeedCache({ directory, feedId: 'tif-medium', stagingFilename: staging(directory),
+    fetch: async () => { requests++; return feedResponse('different.example\n'); } }), /source identity mismatch/u);
+  assert.equal(requests, 0);
+}));
+
 test('completed acquisition clock follows a held scan and both acquisition/import clocks survive 304', async () => temporary(async directory => {
   let clock = NOW;
   let entered: (() => void) | null = null;

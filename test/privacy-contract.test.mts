@@ -615,7 +615,9 @@ const SHARED_PRIVACY_FACTS: readonly PrivacyFact[] = Object.freeze([
     clauses: [
       /selected Case follow-up calendar/iu,
       /stable Case reference by default/iu,
-      /domains, recipients, Case types/iu,
+      /investigated domains or observed hostnames/iu,
+      /recipients/iu,
+      /Case types/iu,
       /event details/iu,
       /separate opt-ins/iu,
     ],

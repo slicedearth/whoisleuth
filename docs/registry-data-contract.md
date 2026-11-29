@@ -51,8 +51,9 @@ full successful response contains:
   Maintainers can run `npm run sources:health` for the single offline status
   report covering this pinned catalogue and the other retained datasets and
   evaluation assets. A stale state does not claim that the projection is the
-  newest upstream release; source replacement still requires an explicitly
-  supplied pinned file and digest review through `npm run catalog:kev`.
+  newest upstream release. Replacing the bundled fallback requires a pinned
+  file and digest review through `npm run catalog:kev`. An opted-in deployment
+  can use a separate publisher-checked edition for Deep domain Lookup.
 - `availability.structuredDataIdentity`: for eligible deep non-compact domain
   results with captured HTML, a version-1 projection of publisher-declared
   JSON-LD. It retains only curated schema types, bounded labels, declared
@@ -795,6 +796,18 @@ provide one unambiguous numeric IANA ID. IANA accreditation status and ICANN
 compliance actions remain separately attributed, dated and source-health aware.
 They are operational provider context, not a registrar reputation score or
 evidence that the target is malicious, safe, owned or controlled.
+
+The same single IANA ID can match the checked-in registrar reporting-route
+catalogue (`packages/investigation/registrar-reporting-routes.mts`). Each entry
+records the registrar's own reporting page, a review date and a recheck deadline;
+an entry past its deadline is withheld rather than shown. A matched route is
+added to the Console's response routes and terminal Lookup output as a separately
+attributed recipient. It is evaluated when displayed, is not part of the Lookup
+response or exported evidence schema, and never replaces or reorders a route that
+RDAP or WHOIS published. `npm run registrar:routes:check` validates the catalogue,
+the offline source-health report flags it when a recheck is due, and
+`npm run registrar:routes:review` lists the entries to reread. The CLI's offline
+`registrar-route` command shows the same routes.
 
 The IDN analysis carries its own `mappingVersion`. Mapping version
 `tr39-18.0.0-bounded-ascii-v3` is a bounded, generated projection of Unicode

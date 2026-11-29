@@ -1,12 +1,12 @@
 import { Buffer } from 'node:buffer';
 
 import { CliUsageError } from './errors.mts';
-import { buildCliLookupDiff, type CliLookupDiffDocument } from './lookup-diff.mts';
+import { compareLookupProjections, lookupFieldScopeKey, projectLookupComparison, type CliLookupDiffDocument } from './lookup-diff.mts';
 import { parseSavedLookupDocument } from './saved-lookup.mts';
 import { safeTerminalValue } from './formatters/terminal-shared.mts';
 
 export const CLI_LOOKUP_TIMELINE_SCHEMA = 'whoisleuth.cli.lookup-timeline';
-export const CLI_LOOKUP_TIMELINE_VERSION = 1;
+export const CLI_LOOKUP_TIMELINE_VERSION = 2;
 export const MAX_LOOKUP_TIMELINE_OBSERVATIONS = 20;
 export const MAX_LOOKUP_TIMELINE_INPUT_BYTES = 32 * 1024 * 1024;
 
@@ -14,12 +14,14 @@ type TimelineObservation = Readonly<{
   index: number;
   generatedAt: string;
   mode: 'fast' | 'deep';
+  observationHostname: string | null;
 }>;
 
 type TimelineTransition = Readonly<{
   index: number;
   fromObservation: number;
   toObservation: number;
+  kind: 'adjacent' | 'scope_continuation';
   comparison: CliLookupDiffDocument['comparison'];
 }>;
 
@@ -63,12 +65,11 @@ function buildCliLookupTimeline(
   }
 
   const normalized = inputs.map((input, index) => ({
-    input,
-    document: parseSavedLookupDocument(input, { label: `Lookup timeline input ${index + 1}` }),
+    document: projectLookupComparison(parseSavedLookupDocument(input, { label: `Lookup timeline input ${index + 1}` })),
     inputIndex: index,
   }));
-  const domain = normalized[0]?.document.registrableDomain;
-  if (!domain || normalized.some((item) => item.document.registrableDomain !== domain)) {
+  const domain = normalized[0]?.document.domain;
+  if (!domain || normalized.some((item) => item.document.domain !== domain)) {
     throw new CliUsageError('Lookup timeline requires observations for exactly one domain.');
   }
   normalized.sort((left, right) => (
@@ -76,7 +77,7 @@ function buildCliLookupTimeline(
       || left.inputIndex - right.inputIndex
   ));
   for (let index = 1; index < normalized.length; index++) {
-    if (normalized[index - 1]?.document.generatedAt === normalized[index]?.document.generatedAt) {
+    if (Date.parse(normalized[index - 1]!.document.generatedAt) === Date.parse(normalized[index]!.document.generatedAt)) {
       throw new CliUsageError('Lookup timeline observation times must be unique.');
     }
   }
@@ -85,17 +86,34 @@ function buildCliLookupTimeline(
     index,
     generatedAt: item.document.generatedAt,
     mode: item.document.mode,
+    observationHostname: item.document.hostname,
   }));
-  const transitions = normalized.slice(1).map((current, index): TimelineTransition => {
-    const previous = normalized[index];
-    if (!previous) throw new TypeError('Lookup timeline ordering failed.');
-    const diff = buildCliLookupDiff(previous.input, current.input, generatedAt, { domainMode: 'same' });
-    return {
-      index,
-      fromObservation: index,
-      toObservation: index + 1,
-      comparison: diff.comparison,
-    };
+  const transitions: TimelineTransition[] = [];
+  const lastByField = new Map<string, Map<string, number>>();
+  normalized.forEach(({ document }, to) => {
+    const pairs = new Map<number, Set<string>>();
+    if (to > 0) pairs.set(to - 1, new Set()); // Always retain the complete chronological comparison.
+    for (const field of document.comparison.fields) {
+      const key = lookupFieldScopeKey(document, field);
+      if (key === null) continue;
+      const last = lastByField.get(field.id) ?? new Map<string, number>();
+      const from = last.get(key);
+      if (from !== undefined && from < to - 1) {
+        const ids = pairs.get(from) ?? new Set<string>();
+        ids.add(field.id);
+        pairs.set(from, ids);
+      }
+      last.set(key, to);
+      lastByField.set(field.id, last);
+    }
+    for (const [from, ids] of pairs) {
+      const select = (item: typeof document) => ids.size ? {
+        ...item, comparison: { ...item.comparison, fields: item.comparison.fields.filter(field => ids.has(field.id)) },
+      } : item;
+      const { comparison } = compareLookupProjections(select(normalized[from]!.document), select(document), generatedAt, { domainMode: 'same' });
+      transitions.push({ index: transitions.length, fromObservation: from, toObservation: to,
+        kind: ids.size ? 'scope_continuation' : 'adjacent', comparison });
+    }
   });
 
   const fields = {
@@ -115,7 +133,7 @@ function buildCliLookupTimeline(
     fields.missing += counts.missing;
     fields.notRecorded += counts.not_recorded;
     fields.unavailable += counts.unavailable;
-    if (counts.conflicting + counts.different > 0) transitionsWithObservedChanges += 1;
+    if (counts.different > 0) transitionsWithObservedChanges += 1;
   }
 
   return {
@@ -162,16 +180,18 @@ function formatCliLookupTimeline(document: LookupTimelineDocument): string {
     ));
     output.push(
       '',
-      `${safeTerminalValue(from?.generatedAt, 'Unavailable')} to ${safeTerminalValue(to?.generatedAt, 'Unavailable')}`,
-      `  Observed changes ${counts.conflicting + counts.different}`,
+      `${safeTerminalValue(from?.generatedAt, 'Unavailable')} (${safeTerminalValue(from?.observationHostname, 'unknown host')}) to ${safeTerminalValue(to?.generatedAt, 'Unavailable')} (${safeTerminalValue(to?.observationHostname, 'unknown host')})`,
+      ...(transition.kind === 'scope_continuation' ? ['  Previous observation of the same scope; intervening captures remain in the timeline.'] : []),
+      `  Observed changes ${counts.different}`,
+      `  Conflicting      ${counts.conflicting}`,
       `  One-sided fields ${counts.missing}`,
       `  Unavailable      ${counts.unavailable + counts.not_recorded}`,
     );
-    if (!changedRows.length) output.push('  No observed field changes in comparable evidence.');
+    if (!counts.different) output.push('  No observed changes in comparable fields between these captures.');
     for (const row of changedRows.slice(0, 10)) {
       output.push(`  ${safeTerminalValue(row.label)} [${safeTerminalValue(row.state).replaceAll('_', ' ')}]: ${safeTerminalValue(row.left)} -> ${safeTerminalValue(row.right)}`);
     }
-    if (changedRows.length > 10) output.push(`  ${changedRows.length - 10} additional changed fields omitted; use --json for the complete bounded comparison.`);
+    if (changedRows.length > 10) output.push(`  ${changedRows.length - 10} additional comparison rows omitted; use --json for the complete bounded comparison.`);
   }
   output.push('', 'Limitations:');
   for (const limitation of document.limitations) output.push(`  - ${safeTerminalValue(limitation)}`);

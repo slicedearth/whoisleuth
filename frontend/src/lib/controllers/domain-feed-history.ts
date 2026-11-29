@@ -15,13 +15,14 @@ export type DomainFeedHistoryState = Readonly<{
   busy: boolean;
   message: string;
 }>;
+export const MAX_FEED_CURSOR_CHARACTERS = 4096;
 export function parseDomainFeedHistoryCursor(
   text: string,
   feedId: string,
   selection: DomainFeedSelection,
 ): DomainFeedCursor {
-  if (typeof text !== 'string' || !text.trim() || text.length > 4096)
-    throw new TypeError('Paste one bounded saved feed cursor (at most 4,096 characters).');
+  if (typeof text !== 'string' || !text.trim() || text.length > MAX_FEED_CURSOR_CHARACTERS)
+    throw new TypeError('Choose or paste one saved feed cursor of at most 4,096 characters.');
   return normalizeDomainFeedCursor(JSON.parse(text), feedId, selection);
 }
 

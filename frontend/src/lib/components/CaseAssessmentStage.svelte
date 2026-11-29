@@ -1,4 +1,7 @@
 <script lang="ts">
+  import CaseEvidenceSetAsideReview from './CaseEvidenceSetAsideReview.svelte';
+  import CasePinDeliveryReview from './CasePinDeliveryReview.svelte';
+  import PublisherValidity from '#lib/components/PublisherValidity.svelte';
   import {
     CASE_ASSERTION_KINDS,
     CASE_ASSERTION_STATES,
@@ -166,6 +169,8 @@
       <ol class="records">{#each [...record.decisions].reverse() as decision}<li><strong>{decision.summary}</strong><p>{decision.rationale}</p><small>Confidence: {decision.confidence}{decision.confidenceBasis ? ` — ${decision.confidenceBasis}` : ''} · {decision.createdAt}</small><CaseLinkedEvidence pins={record.evidencePins} ids={decision.evidencePinIds} /></li>{/each}</ol>
     {/if}
   </details>
+  <CaseEvidenceSetAsideReview {record} />
+  {#key record}<CasePinDeliveryReview {record} />{/key}
 
   {#if mode === 'advanced'}
     <CaseAssessmentComparison {record} />
@@ -194,6 +199,7 @@
               {#if assertion.provenance}
                 <small>{assertion.provenance.format.toUpperCase()} · {assertion.provenance.sourceName}{assertion.provenance.publisher ? ` · ${assertion.provenance.publisher}` : ''}{assertion.provenance.externalId ? ` · ${assertion.provenance.externalId}` : ''}</small>
                 <small>File SHA-256 {assertion.provenance.sourceDigestSha256} · {assertion.provenance.observedAt ? `observed ${assertion.provenance.observedAt}` : 'observation time not declared'}{assertion.provenance.createdAt ? ` · created ${assertion.provenance.createdAt}` : ''}{assertion.provenance.modifiedAt ? ` · modified ${assertion.provenance.modifiedAt}` : ''}</small>
+                {#if assertion.provenance.publisherValidity}<small><PublisherValidity validity={assertion.provenance.publisherValidity} /></small>{/if}
                 {#if assertion.provenance.labels.length || assertion.provenance.markings.length}<small>{[...assertion.provenance.labels, ...assertion.provenance.markings].join(' · ')}</small>{/if}
               {/if}
               <small>Updated {assertion.updatedAt}</small>

@@ -135,7 +135,7 @@
   .cluster-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
   .cluster-head>div{min-width:0}
   .cluster-head span{color:var(--accent2);font:700 var(--text-2xs) var(--mono);text-transform:uppercase}
-  .cluster-head h3{margin:3px 0 2px;overflow-wrap:anywhere;font:700 var(--text-sm) var(--mono)}
+  .cluster-head h3{margin:3px 0 2px;overflow-wrap:anywhere;font:700 var(--text-sm) var(--font-heading)}
   .cluster-head small{color:var(--muted);font-size:var(--text-2xs)}
   .cluster-head>strong{flex:none;font:700 var(--text-lg) var(--mono)}
   .cluster-head>strong small{display:block;white-space:nowrap;color:var(--muted);font:600 var(--text-2xs) var(--mono)}
@@ -149,7 +149,7 @@
   .contributions code{overflow-wrap:anywhere;color:var(--muted);font-size:var(--text-2xs)}
   .message{color:var(--muted);font-size:var(--text-xs)}
   details{margin-top:10px;color:var(--muted);font-size:var(--text-xs)}
-  summary{cursor:pointer;font:700 var(--text-2xs) var(--mono)}
+  summary{cursor:pointer;font:700 var(--text-2xs) var(--font-heading)}
   details ul{padding-left:18px!important;list-style:disc!important;line-height:1.5}
   @media(max-width:760px){.cluster-grid,.filters{grid-template-columns:1fr}.section-head{display:block}.section-head>span{display:inline-block;margin-top:10px}}
 </style>

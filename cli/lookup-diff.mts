@@ -1,7 +1,8 @@
 import { buildBulkComparisonEvidence } from '../lib/bulk-comparison-evidence.mts';
 import { recordOrEmpty } from '../lib/bounded-contract-normalizers.mts';
 import {
-  buildBulkDomainComparison,
+  compareProjectedBulkDomains,
+  projectBulkDomainComparison,
   type BulkDomainComparison,
 } from '../packages/investigation/bulk-domain-comparison.mts';
 import { relationshipObservation } from '../packages/comparison/relationship-evidence.mts';
@@ -40,6 +41,8 @@ function stringList(value: unknown, maximum = 100): string[] {
   }))].slice(0, maximum);
 }
 
+const MAX_COMPARISON_NAMESERVERS = 20;
+
 function lifecycleValue(parsed: UnknownRecord, field: 'createdDate' | 'expiryDate'): string | null {
   const lifecycle = recordOrEmpty(parsed.lifecycle);
   return text(lifecycle[`${field}Iso`] ?? lifecycle[field] ?? parsed[`${field}Iso`] ?? parsed[field], 64);
@@ -76,16 +79,24 @@ function sourceCoverage(document: SavedLookupDocument, availability: UnknownReco
   return entries.map(([source, status]) => ({ source, state: sourceState(status) }));
 }
 
-function lookupComparisonInput(document: SavedLookupDocument): UnknownRecord {
+export function projectLookupComparison(document: SavedLookupDocument) {
   const availability = recordOrEmpty(document.availability);
   const rdapParsed = recordOrEmpty(recordOrEmpty(document.rdap).parsed);
   const whoisParsed = recordOrEmpty(recordOrEmpty(document.whois).parsed);
-  const preferredRegistry = Object.keys(rdapParsed).length ? rdapParsed : whoisParsed;
+  const registrySource = Object.keys(rdapParsed).length
+    || (!Object.keys(whoisParsed).length && availability.source === 'rdap') ? 'rdap' : 'whois';
+  const preferredRegistry = registrySource === 'rdap' ? rdapParsed : whoisParsed;
+  const attributedAvailability = availability.source === registrySource ? availability : {};
+  const publishedNameservers = preferredRegistry.nameservers ?? attributedAvailability.nameservers;
   const relationship = relationshipObservation(availability);
   const dns = recordOrEmpty(availability.dns);
-  const dnsRecords = recordOrEmpty(dns.records);
   const comparisonEvidence = buildBulkComparisonEvidence(availability);
-  return {
+  const credentialInputs = recordOrEmpty(recordOrEmpty(availability.credentialSurfaceProfile).inputs);
+  const passwordCount = recordOrEmpty(credentialInputs.categories).password;
+  const hasPasswordField = typeof availability.hasPasswordField === 'boolean' ? availability.hasPasswordField
+    : typeof passwordCount === 'number' && Number.isSafeInteger(passwordCount) && passwordCount >= 0
+      ? passwordCount > 0 : null;
+  const comparison = projectBulkDomainComparison({
     domain: document.registrableDomain,
     status: 'complete',
     availability: text(availability.state, 40) || 'unknown',
@@ -101,7 +112,7 @@ function lookupComparisonInput(document: SavedLookupDocument): UnknownRecord {
     webCollectionQuality: availability.webCollectionQuality,
     createdDate: lifecycleValue(preferredRegistry, 'createdDate'),
     expiryDate: lifecycleValue(preferredRegistry, 'expiryDate'),
-    nameservers: relationship.nameservers.length ? relationship.nameservers : stringList(preferredRegistry.nameservers, 20),
+    nameservers: stringList(publishedNameservers, MAX_COMPARISON_NAMESERVERS),
     hasMx: typeof availability.hasMx === 'boolean' ? availability.hasMx : null,
     hasNullMx: typeof availability.hasNullMx === 'boolean' ? availability.hasNullMx : null,
     hasSpf: typeof availability.hasSpf === 'boolean' ? availability.hasSpf : null,
@@ -112,27 +123,17 @@ function lookupComparisonInput(document: SavedLookupDocument): UnknownRecord {
     faviconPHash: relationship.faviconPHash,
     faviconMatch: false,
     faviconNearMatch: false,
-    reusesOfficialAssets: false,
+    reusesOfficialAssets: null,
     idnReferenceMatch: false,
     pageBaselineMatch: false,
     hasActiveBrandProfile: false,
-    hasPasswordField: recordOrEmpty(recordOrEmpty(availability.credentialSurfaceProfile).inputs).categories
-      ? Number(recordOrEmpty(recordOrEmpty(recordOrEmpty(availability.credentialSurfaceProfile).inputs).categories).password) > 0
-      : false,
+    hasPasswordField,
     hasExternalFormAction: null,
     phishingLanguageMatch: null,
     riskModelVersion: null,
     riskFactors: [],
-    dns: {
-      status: text(dns.status, 40),
-      records: {
-        a: stringList(dnsRecords.a),
-        aaaa: stringList(dnsRecords.aaaa),
-        cname: stringList(dnsRecords.cname),
-        caa: Array.isArray(dnsRecords.caa) ? dnsRecords.caa.slice(0, 100) : [],
-      },
-    },
-    dnssec: text(preferredRegistry.dnssec, 40),
+    dns: availability.dns,
+    dnssec: text(preferredRegistry.dnssec ?? attributedAvailability.dnssec, 40),
     comparisonEvidence,
     relationship,
     sourceCoverage: sourceCoverage(document, availability),
@@ -142,7 +143,31 @@ function lookupComparisonInput(document: SavedLookupDocument): UnknownRecord {
       profileUpdatedAt: null,
       limitation: '',
     },
+  }, {
+    registrySource,
+    nameserversTruncated: preferredRegistry.nameserversTruncated === true
+      || registrySource === 'whois' && preferredRegistry.fieldsTruncated === true
+      || Array.isArray(publishedNameservers) && publishedNameservers.length > MAX_COMPARISON_NAMESERVERS,
+    dnsDiagnostics: recordOrEmpty(dns.diagnostics),
+  });
+  if (!comparison) throw new CliUsageError('Lookup documents could not be compared.');
+  return {
+    domain: document.registrableDomain,
+    generatedAt: document.generatedAt,
+    mode: document.mode,
+    hostname: lookupObservationHostname(availability),
+    selectedPage: availability.webObservationMode === 'selected_url',
+    comparison,
   };
+}
+
+type LookupComparisonProjection = ReturnType<typeof projectLookupComparison>;
+
+/** Identity within one registrable domain; selected URLs do not retain exact page identity. */
+export function lookupFieldScopeKey(item: LookupComparisonProjection, field: LookupComparisonProjection['comparison']['fields'][number]): string | null {
+  if (field.scope === 'page' && item.selectedPage) return null;
+  if (field.scope === 'page' || field.scope === 'hostname') return item.hostname;
+  return field.scope === 'registration' ? field.source : item.domain;
 }
 
 function buildCliLookupDiff(
@@ -151,34 +176,50 @@ function buildCliLookupDiff(
   generatedAt = new Date().toISOString(),
   options: LookupDiffOptions = {},
 ): CliLookupDiffDocument {
-  const left = parseSavedLookupDocument(leftText, { label: 'Left lookup input' });
-  const right = parseSavedLookupDocument(rightText, { label: 'Right lookup input' });
+  return compareLookupProjections(
+    projectLookupComparison(parseSavedLookupDocument(leftText, { label: 'Left lookup input' })),
+    projectLookupComparison(parseSavedLookupDocument(rightText, { label: 'Right lookup input' })),
+    generatedAt, options,
+  );
+}
+
+export function compareLookupProjections(
+  left: LookupComparisonProjection,
+  right: LookupComparisonProjection,
+  generatedAt: string,
+  options: LookupDiffOptions = {},
+): CliLookupDiffDocument {
   const domainMode = options.domainMode === 'auto'
-    ? left.registrableDomain === right.registrableDomain ? 'same' : 'different'
+    ? left.domain === right.domain ? 'same' : 'different'
     : options.domainMode ?? 'different';
-  if (domainMode === 'different' && left.registrableDomain === right.registrableDomain) {
+  if (domainMode === 'different' && left.domain === right.domain) {
     throw new CliUsageError('Lookup diff requires documents for two different domains.');
   }
-  if (domainMode === 'same' && left.registrableDomain !== right.registrableDomain) {
+  if (domainMode === 'same' && left.domain !== right.domain) {
     throw new CliUsageError('Lookup history requires observations for the same domain.');
   }
-  const measuredComparison = buildBulkDomainComparison(
-    lookupComparisonInput(left),
-    lookupComparisonInput(right),
+  const sameHostname = left.hostname !== null && left.hostname === right.hostname;
+  const selectedPage = left.selectedPage || right.selectedPage;
+  const comparison = compareProjectedBulkDomains(
+    left.comparison, right.comparison,
     domainMode === 'same' ? right.generatedAt : null,
     {
       allowSameDomain: domainMode === 'same',
+      scope: {
+        sameHostname: domainMode === 'different' || sameHostname,
+        sameHomepage: domainMode === 'different' || (sameHostname && !selectedPage),
+        selectedPage,
+      },
       ...(domainMode === 'same' ? { now: Date.parse(right.generatedAt) } : {}),
     },
   );
-  if (!measuredComparison) throw new CliUsageError('Lookup documents could not be compared.');
-  const comparison = qualifyLookupComparison(measuredComparison, left, right, domainMode === 'same');
+  if (!comparison) throw new CliUsageError('Lookup documents could not be compared.');
   return {
     schema: CLI_LOOKUP_DIFF_SCHEMA,
     version: CLI_LOOKUP_DIFF_VERSION,
     generatedAt,
-    left: { domain: left.registrableDomain, generatedAt: left.generatedAt, mode: left.mode },
-    right: { domain: right.registrableDomain, generatedAt: right.generatedAt, mode: right.mode },
+    left: { domain: left.domain, generatedAt: left.generatedAt, mode: left.mode },
+    right: { domain: right.domain, generatedAt: right.generatedAt, mode: right.mode },
     comparison,
     limitations: [
       domainMode === 'same'
@@ -192,36 +233,6 @@ function buildCliLookupDiff(
   };
 }
 
-function qualifyLookupComparison(comparison: BulkDomainComparison, left: SavedLookupDocument, right: SavedLookupDocument, temporal: boolean): BulkDomainComparison {
-  const leftScope = recordOrEmpty(left.availability);
-  const rightScope = recordOrEmpty(right.availability);
-  const hostnameChanged = temporal && lookupObservationHostname(leftScope) !== lookupObservationHostname(rightScope);
-  const selectedPage = leftScope.webObservationMode === 'selected_url' || rightScope.webObservationMode === 'selected_url';
-  if (!hostnameChanged && !selectedPage) return comparison;
-  const limitation = 'The retained collection hostname differs or a selected URL has no retained complete path/query identity. Values remain visible, but those fields cannot establish change at the same target.';
-  const rows = comparison.rows.map((row) => {
-    const web = ['web', 'technology', 'identity'].includes(row.category);
-    const incomparable = hostnameChanged && !['registration', 'lifecycle', 'source'].includes(row.category)
-      || temporal && selectedPage && web;
-    return {
-      ...row,
-      ...(selectedPage && web ? { method: 'Bounded website observation; one or both captures concern a selected URL rather than the homepage' } : {}),
-      ...(incomparable ? {
-        state: 'not_recorded' as const,
-        source: `${row.source}; comparable target identity not recorded`,
-        leftSourceState: 'not_recorded' as const,
-        rightSourceState: 'not_recorded' as const,
-        limitations: [...row.limitations, limitation],
-      } : {}),
-    };
-  });
-  return {
-    ...comparison, rows,
-    counts: Object.fromEntries(Object.keys(comparison.counts).map((state) => [state, rows.filter((row) => row.state === state).length])) as BulkDomainComparison['counts'],
-    limitations: [...comparison.limitations, limitation],
-  };
-}
-
 function formatCliLookupDiff(document: CliLookupDiffDocument): string {
   const rows = document.comparison.rows.filter((row) => row.state !== 'equal');
   const output = [
@@ -230,7 +241,8 @@ function formatCliLookupDiff(document: CliLookupDiffDocument): string {
     `Left observed    ${safeTerminalValue(document.left.generatedAt)}`,
     `Right            ${safeTerminalValue(document.right.domain)}`,
     `Right observed   ${safeTerminalValue(document.right.generatedAt)}`,
-    `Changed          ${document.comparison.counts.different + document.comparison.counts.conflicting}`,
+    `Changed          ${document.comparison.counts.different}`,
+    `Conflicting      ${document.comparison.counts.conflicting}`,
     `One-sided        ${document.comparison.counts.missing}`,
     `Unavailable      ${document.comparison.counts.unavailable + document.comparison.counts.not_recorded}`,
     '',

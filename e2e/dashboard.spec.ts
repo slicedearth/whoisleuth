@@ -1,6 +1,6 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, test } from './fixtures';
-import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalCollectionReads, failBrowserLocalManifestWrites, migrateLegacyBrowserData, openBulkWorkspaceTools, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, requiredValue, selectBulkResultView, useTheme } from './helpers';
+import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalCollectionReads, failBrowserLocalManifestWrites, migrateLegacyBrowserData, openBulkFilters, openBulkWorkspaceTools, openConsoleSettings, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, requiredValue, selectBulkResultView, useTheme } from './helpers';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { WHOISLEUTH_APPLICATION_VERSION } from '../lib/application-version.mts';
@@ -15,7 +15,7 @@ import { WORKSPACE_ARCHIVE_VERSION, type WorkspaceArchiveDocument } from '../fro
 import type { EncryptedWorkspaceArchiveEnvelope } from '../frontend/src/lib/analysis/workspace-archive-crypto';
 import { richSourceQualifiedBulkSessionStore } from '../test/bulk-session-fixture.mts';
 import { BULK_SESSIONS_COLLECTION } from '../frontend/src/lib/browser-local-data-definitions';
-import { downloadWorkspaceArchive, downloadEncryptedWorkspaceArchive, reviewWorkspaceBackup, workspaceArchivePreview, workspaceArchiveSections, workspaceArchiveStatus } from './workspace-backup';
+import { downloadWorkspaceArchive, downloadEncryptedWorkspaceArchive, reviewWorkspaceBackup, workspaceArchivePreview, workspaceArchiveRegion, workspaceArchiveSections, workspaceArchiveStatus } from './workspace-backup';
 
 const NOW = '2026-07-14T08:00:00.000Z';
 
@@ -290,6 +290,61 @@ async function seedArchiveWorkspace(page: import('@playwright/test').Page) {
   await openDashboardSecondaryWorkspaces(page);
 }
 
+test('Dashboard opens the named saved Bulk session at its results without collecting', async ({ page }) => {
+  const store = richSourceQualifiedBulkSessionStore(2);
+  const original = store.sessions[0]!;
+  const second = {
+    ...original, id: 'second-saved-session', name: 'Second saved review',
+    domains: ['retained-second.example'], results: [{ ...original.results[0]!, domain: 'retained-second.example' }],
+  };
+  await page.setViewportSize({ width: 390, height: 844 });
+  await migrateLegacyBrowserData(page, { [BULK_SESSIONS_COLLECTION.legacyKey]: { ...store, sessions: [original, second] } }, { clearStorage: true, destination: '/dashboard' });
+  const sessions = page.getByRole('region', { name: 'Saved Bulk sessions', exact: true });
+  await expect(sessions.getByRole('link', { name: /Retained Bulk workload/u })).toBeVisible();
+  await expect(sessions.getByRole('link', { name: 'All sessions' })).toHaveAttribute('href', '/bulk#bulk-sessions-title');
+  const lookups: string[] = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/lookup') lookups.push(request.method());
+  });
+  await sessions.getByRole('link', { name: /Second saved review/u }).click();
+  const heading = page.getByRole('heading', { name: 'Results', exact: true });
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
+  await expect(page.getByText('retained-second.example', { exact: true })).toBeVisible();
+  await expect(page.getByText('item0000.example', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Scan [0-9]/u })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Edit inputs', exact: true }).click();
+  const domains = page.getByLabel('Domains', { exact: true });
+  await expect(domains).toHaveValue('retained-second.example');
+  await domains.fill('unsaved-input.example');
+  await openBulkFilters(page);
+  const coverage = page.getByRole('combobox', { name: 'Source coverage', exact: true });
+  await coverage.selectOption('unrecorded');
+  await expect(page.getByText('retained-second.example', { exact: true })).toHaveCount(0);
+
+  async function askToOpenOriginal() {
+    await page.getByRole('button', { name: 'Toggle navigation' }).click();
+    await page.getByRole('navigation', { name: 'Console' }).getByRole('link', { name: /^Dashboard/u }).click();
+    await sessions.getByRole('link', { name: /Retained Bulk workload/u }).click();
+    await expect(page.getByRole('button', { name: 'Keep current work' })).toBeVisible();
+  }
+  await askToOpenOriginal();
+  await page.getByRole('button', { name: 'Keep current work' }).click();
+  if (!await domains.isVisible()) await page.getByRole('button', { name: 'Edit inputs', exact: true }).click();
+  await expect(domains).toHaveValue('unsaved-input.example');
+  await openBulkFilters(page);
+  await expect(coverage).toHaveValue('unrecorded');
+  await askToOpenOriginal();
+  await page.getByRole('button', { name: 'Open saved session' }).click();
+  await expect(heading).toBeFocused();
+  await expect(page.getByText('item0000.example', { exact: true })).toBeVisible();
+  await expect(page.getByText('retained-second.example', { exact: true })).toHaveCount(0);
+  await openBulkFilters(page);
+  await expect(coverage).toHaveValue('');
+  expect(lookups).toEqual([]);
+  await expectNoHorizontalOverflow(page);
+});
+
 test('a rich 2,000-row Bulk workspace remains readable after saving and plain or encrypted restore', async ({ page }, testInfo) => {
   test.slow();
   const store = richSourceQualifiedBulkSessionStore();
@@ -375,22 +430,22 @@ test('the Dashboard waits for every collection and then presents only genuine fi
   await page.goto('/dashboard');
 
   await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
+  await openConsoleSettings(page);
   await expect(page.getByRole('link', { name: /View public homepage/u })).toHaveAttribute('href', '/');
   await expect(page.getByRole('link', { name: /View public homepage/u })).toHaveAttribute('target', '_blank');
   await expect(page.getByRole('link', { name: /View public homepage/u })).toHaveAttribute('rel', 'noopener noreferrer');
   await expect(page.getByRole('heading', { name: 'Get started' })).toBeVisible();
   await expect(page.getByRole('link', { name: /Try the synthetic demo/u })).toHaveAttribute('href', '/demo');
-  await expect(page.getByRole('link', { name: /Investigate one target/u })).toHaveAttribute('href', '/lookup');
+  await expect(page.getByRole('textbox', { name: 'Investigate a target' })).toBeVisible();
   await expect(page.getByRole('button', { name: /Start a guided investigation/u })).toBeVisible();
   await expect(page.getByRole('button', { name: /Import existing work/u })).toBeVisible();
-  // The four starting points form one row on wide screens and a balanced grid below it.
-  for (const [width, columns] of [[1440, 4], [1000, 2], [390, 1]] as const) {
+  for (const [width, columns] of [[1440, 3], [1000, 2], [390, 1]] as const) {
     await page.setViewportSize({ width, height: 900 });
     const boxes = await page.locator('.getting-started-action').evaluateAll((cards) => cards.map((card) => {
       const box = card.getBoundingClientRect();
       return { top: Math.round(box.top), height: Math.round(box.height) };
     }));
-    expect(boxes).toHaveLength(4);
+    expect(boxes).toHaveLength(3);
     expect(boxes.filter((box) => box.top === boxes[0]!.top)).toHaveLength(columns);
     expect(new Set(boxes.slice(0, columns).map((box) => box.height)).size).toBe(1);
     await expectNoHorizontalOverflow(page);
@@ -740,6 +795,18 @@ test('the dashboard encrypts and locally unlocks a portable workspace backup', a
     'inspect-archive', '--json',
   ], originalWorkspace);
 
+  const backup = workspaceArchiveRegion(page);
+  const toggleEncryption = backup.getByRole('button', { name: 'Download encrypted backup' });
+  await toggleEncryption.click();
+  for (const close of [backup.getByRole('button', { name: 'Cancel', exact: true }), toggleEncryption]) {
+    await backup.getByLabel(/^Passphrase/).fill(passphrase);
+    await backup.getByLabel('Confirm passphrase').fill(passphrase);
+    await close.click();
+    await toggleEncryption.click();
+    await expect(backup.getByLabel(/^Passphrase/)).toBeEmpty();
+    await expect(backup.getByLabel('Confirm passphrase')).toBeEmpty();
+  }
+  await toggleEncryption.click();
   const { download, content } = await downloadEncryptedWorkspaceArchive(page, passphrase);
   expect(download.suggestedFilename()).toMatch(/^whoisleuth-workspace-encrypted-\d{4}-\d{2}-\d{2}\.json$/);
   const envelope = JSON.parse(content) as EncryptedWorkspaceArchiveEnvelope;

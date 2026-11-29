@@ -218,6 +218,42 @@ test('time filters preserve all matching admitted events beyond the former displ
 });
 
 const CLOCK = '2026-09-10T10:00:00.000Z';
+test('selects expiry reminders per retained hostname without labelling historical scope as the apex', () => {
+  const apex = 'calendar.example';
+  const child = `login.${apex}`;
+  const sibling = `account.${apex}`;
+  const pin = (id: string, observationHostname: string | null, observedAt: string, value: string) => ({
+    id, field: 'tls.valid_to', label: 'Certificate expiry', source: 'Retained certificate',
+    ...(observationHostname ? { observationHostname } : {}), observedAt, value, createdAt: observedAt,
+  });
+  const record = normalizeCase({
+    id: 'scoped-calendar', domain: apex, createdAt: CLOCK, updatedAt: CLOCK,
+    evidencePins: [
+      pin('older-apex', apex, '2026-09-01T00:00:00Z', '2026-10-15T00:00:00Z'),
+      pin('latest-apex', apex, '2026-09-02T00:00:00Z', '2026-11-01T00:00:00Z'),
+      pin('child', child, '2026-09-03T00:00:00Z', '2026-12-01T00:00:00Z'),
+      pin('sibling', sibling, '2026-09-03T00:00:00Z', '2026-12-01T00:00:00Z'),
+      pin('historical', null, '2026-09-04T00:00:00Z', '2027-01-01T00:00:00Z'),
+    ],
+  }, undefined, CLOCK, CASE_SCHEMA_VERSION);
+  assert.ok(record);
+  const { events, dateLimitations } = collectCaseLifecycleEvents([record], false, CLOCK);
+  assert.equal(dateLimitations.length, 0);
+  assert.deepEqual(events.map(event => [event.observationHostname, event.startsAt]), [
+    [apex, '2026-10-02T00:00:00.000Z'],
+    [sibling, '2026-11-01T00:00:00.000Z'],
+    [child, '2026-11-01T00:00:00.000Z'],
+    [null, '2026-12-02T00:00:00.000Z'],
+  ]);
+  assert.equal(new Set(events.map(event => event.uid)).size, events.length);
+  assert.match(events.find(event => event.observationHostname === child)?.summary ?? '', /login\.calendar\.example/u);
+  assert.doesNotMatch(events.at(-1)?.summary ?? '', /calendar\.example/u);
+  assert.doesNotMatch(serializeCaseLifecycleCalendarEvents(events, { includeContext: true }, CLOCK), /calendar\.example/u);
+  const disclosed = serializeCaseLifecycleCalendarEvents(events, { includeDomain: true }, CLOCK).replaceAll(/\r\n /gu, '');
+  assert.match(disclosed, /login\.calendar\.example/u);
+  assert.match(disclosed, /account\.calendar\.example/u);
+});
+
 function calendarCase(id: string, actionCount = 1) {
   const record = normalizeCase({ id, domain: `${id}.test`, source: 'manual', createdAt: CLOCK, updatedAt: CLOCK,
     actions: Array.from({ length: actionCount }, (_, index) => ({ id: `action-${index}`, type: 'internal_review', recipient: `Private recipient ${index}`,

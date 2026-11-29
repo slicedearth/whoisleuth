@@ -15,6 +15,14 @@ Export preflight checks the explicit selection and reviewed dispositions separat
 
 Every file includes its generation time and a false-positive warning. These are heuristic candidate indicators, not declarations that a domain is malicious. WHOISleuth never applies, uploads, or submits the generated rules automatically. Review the domains and test the target resolver or blocking system before deployment.
 
+To check the scope of a dnsmasq export, run
+`whoisleuth indicator-set impact rules.txt --inventory known-good.json`.
+The inventory is a JSON array of unique, known-good hostnames with their roles,
+for example `[{"hostname":"status.example.test","role":"Status page"}]`.
+The preview identifies exact and descendant matches for the emitted IPv4 sink
+lines. It does not parse arbitrary resolver configuration, check other record
+types, query DNS or apply the rules. A zero means no matches in the supplied list.
+
 The response-policy export uses a 60-second TTL and a bounded 32-bit serial derived from the generation time. Its QNAME owners are relative and are interpreted beneath the policy-zone origin selected by the receiving DNS configuration; the `CNAME .` response target remains absolute. The hosts and dnsmasq formats use the local IPv4 sink address `0.0.0.0`; environments requiring a different policy should transform the reviewed file after export.
 
 STIX exports omit confidence and malicious-activity classifications. Risk scores are custom heuristic provenance. Version 2 uses Observed Data only when the source time is known; otherwise a Note preserves the candidate's context without inventing a sighting. Indicator validity begins at export creation, separately from source observation time.

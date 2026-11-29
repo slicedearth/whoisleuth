@@ -82,7 +82,7 @@
           {#snippet header()}<p>Both selected files match their declared SHA-256 and byte count. The manifest declarations themselves are not authenticated.</p>{/snippet}
           {#snippet left()}<section aria-label="First capture image"><h5>{selectedLeft.context.domain}</h5><p>Observed {selectedLeft.context.observedAt ?? 'at an unknown time'} · selected file {selectedLeft.id}</p><ArtifactPreview file={selectedLeft.file} mediaType="image/png" label="First capture" focusOnReady={false} /></section>{/snippet}
           {#snippet right()}<section aria-label="Second capture image"><h5>{selectedRight.context.domain}</h5><p>Observed {selectedRight.context.observedAt ?? 'at an unknown time'} · selected file {selectedRight.id}</p><ArtifactPreview file={selectedRight.file} mediaType="image/png" label="Second capture" focusOnReady={false} /></section>{/snippet}
-          {#snippet children()}<ImageChangeReview left={selectedLeft.file} right={selectedRight.file} contexts={[selectedLeft.context, selectedRight.context]} />{/snippet}
+          {#snippet children()}<ImageChangeReview left={selectedLeft.file} right={selectedRight.file} contexts={[selectedLeft.context, selectedRight.context]} active={active && open} />{/snippet}
         </ComparisonFrame>
       {/if}
     {/if}

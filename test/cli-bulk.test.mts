@@ -302,6 +302,53 @@ describe('bulk output and runner', () => {
     assert.deepEqual(output.summary, { collected: 2, matched: 2, succeeded: 1, failed: 1, duplicatesRemoved: 1 });
   });
 
+  test('streamed JSON Lines write each selected record as it settles and keep the input index', async () => {
+    const stdout = capture();
+    const writes: string[] = [];
+    const stream = { write(chunk: string) { writes.push(chunk); return stdout.stream.write(chunk); } } as unknown as typeof stdout.stream;
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    const code = await runCli(['bulk', '--jsonl', '--stream', '--concurrency', '2'], {
+      stdout: stream,
+      stderr: capture().stream,
+      now: () => '2026-07-14T00:00:00.000Z',
+      readBulkInput: async () => 'first.test\nsecond.test\nbad\n',
+      classifyQuery: (query) => {
+        if (query === 'bad') throw new Error('Invalid query');
+        return classified(query);
+      },
+      runUnifiedLookup: async (item) => {
+        if (item.value === 'first.test') await firstGate;
+        else queueMicrotask(releaseFirst);
+        return compactResult(item.value);
+      },
+    });
+    assert.equal(code, EXIT_CODES.PARTIAL_FAILURE);
+    const records = stdout.value().trim().split('\n').map((line) => JSON.parse(line));
+    assert.equal(writes.length, 3, 'one write per settled record');
+    assert.deepEqual(records.map((record) => record.query).sort(), ['bad', 'first.test', 'second.test']);
+    assert.notEqual(records[0].query, 'first.test', 'the delayed first target is not written first');
+    assert.deepEqual(new Set(records.map((record) => record.index)), new Set([0, 1, 2]));
+    assert.ok(records.every((record) => record.schema === 'whoisleuth.cli.bulk.item'));
+  });
+
+  test('streaming requires JSON Lines and respects output filters', async () => {
+    assert.throws(() => parseCliArguments(['bulk', '--stream']), CliUsageError);
+    assert.throws(() => parseCliArguments(['bulk', '--json', '--stream']), CliUsageError);
+    const streamed = parseCliArguments(['bulk', '--jsonl', '--stream']);
+    assert.equal(streamed.action === 'bulk' && streamed.stream, true);
+    const stdout = capture();
+    await runCli(['bulk', '--jsonl', '--stream', '--errors-only'], {
+      stdout: stdout.stream, stderr: capture().stream, now: () => '2026-07-14T00:00:00.000Z',
+      readBulkInput: async () => 'one.test\nbad\n',
+      classifyQuery: (query) => { if (query === 'bad') throw new Error('Invalid query'); return classified(query); },
+      runUnifiedLookup: async (item) => compactResult(item.value),
+    });
+    const lines = stdout.value().trim().split('\n');
+    assert.equal(lines.length, 1);
+    assert.equal(JSON.parse(lines[0]!).query, 'bad');
+  });
+
   test('CSV and domain-list output retain bounded DNS summaries', () => {
     const baseResult = compactResult('one.test');
     const result = {

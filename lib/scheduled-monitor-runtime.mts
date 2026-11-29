@@ -16,6 +16,11 @@ import {
 } from './scheduled-monitor-configuration.mts';
 import { runScheduledMonitorCycle } from './scheduled-monitor-cycle.mts';
 import {
+  buildMonitorAlert, deliverMonitorAlert, monitorWebhookConfiguration,
+  type MonitorWebhookCycleSummary,
+  type MonitorWebhookOutcome,
+} from './monitor-webhook.mts';
+import {
   emptyScheduledMonitorState,
   normalizeScheduledMonitorState,
   normalizeScheduledMonitorStateWithRecovery,
@@ -36,6 +41,8 @@ type RuntimeOptions = {
   lookup?: (domain: string, options: ScheduledMonitorLookupOptions) => Promise<unknown>;
   now?: () => number;
   randomUUID?: () => string;
+  /** Test seam for the optional alert transport. */
+  deliverAlert?: typeof deliverMonitorAlert;
 };
 type RepositoryRuntimeOptions = Pick<RuntimeOptions, 'env'> & { blobStore?: NetlifyBlobStore };
 
@@ -127,16 +134,35 @@ function createScheduledMonitorRuntime(options: RuntimeOptions = {}) {
     });
   });
   const blobStore = options.blobStore;
+  const webhook = monitorWebhookConfiguration(source);
+  const deliverAlert = options.deliverAlert ?? deliverMonitorAlert;
   return {
     ...configuration,
-    run: () => runScheduledMonitorCycle({
-      repository: (signal: AbortSignal) => createScheduledMonitorRepository({
-        env, blobStore: typeof blobStore === 'function' ? blobStore(signal) : blobStore,
-      }),
-      lookup,
-      ...(options.now ? { now: options.now } : {}),
-      randomUUID: options.randomUUID || randomUUID,
-    }),
+    run: async () => {
+      const counts = { attempted: 0, delivered: 0, rejected: 0, failed: 0 };
+      const result = await runScheduledMonitorCycle({
+        repository: (signal: AbortSignal) => createScheduledMonitorRepository({
+          env, blobStore: typeof blobStore === 'function' ? blobStore(signal) : blobStore,
+        }),
+        lookup,
+        ...(options.now ? { now: options.now } : {}),
+        randomUUID: options.randomUUID || randomUUID,
+        ...(webhook.status === 'ready' ? { onRunCompleted: async (summary, signal) => {
+          counts.attempted += 1;
+          let outcome: MonitorWebhookOutcome = 'failed';
+          try {
+            outcome = await deliverAlert(webhook, buildMonitorAlert(summary), {
+              ...(signal ? { signal } : {}), ...(options.now ? { now: options.now } : {}),
+            }) ?? 'failed';
+          } catch { /* Keep preparation or transport errors out of the log. */ }
+          if (!signal?.aborted) counts[outcome] += 1;
+        } } : {}),
+      });
+      // A cycle can end before an attempted delivery settles. Snapshot its
+      // counts so late completion cannot change the operator's observation.
+      const alertWebhook: MonitorWebhookCycleSummary = { status: webhook.status, ...counts };
+      return { ...result, alertWebhook };
+    },
   };
 }
 

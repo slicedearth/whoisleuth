@@ -4,7 +4,7 @@ import { expect, test } from './fixtures';
 import { expectNoHorizontalOverflow, useTheme } from './helpers';
 
 test('fixture command builder exposes its required command-owned profile', async ({ page }) => {
-  await page.goto('/cli#command-registry-scaffold');
+  await page.goto('/cli/commands#command-registry-scaffold');
   await page.getByText('Build this command', { exact: true }).click();
   const builder = page.getByRole('region', { name: 'Build registry-scaffold command' });
   await builder.getByText('Choose options', { exact: true }).click();
@@ -24,7 +24,7 @@ test('command builder uses literal arguments, shared constraints and accessible 
     const path = new URL(request.url()).pathname;
     if (path.startsWith('/api/') && !['/api/session', '/api/capabilities'].includes(path)) requests.push(path);
   });
-  await page.goto('/cli#command-lookup');
+  await page.goto('/cli/commands#command-lookup');
   await page.getByText('Build this command', { exact: true }).click();
   const builder = page.getByRole('region', { name: 'Build lookup command' });
   const target = builder.getByRole('textbox').first();
@@ -52,7 +52,7 @@ test('command builder uses literal arguments, shared constraints and accessible 
       if (width === 320 || width === 1280) if (captureVisualEvidenceEnabled()) { await builder.screenshot({ path: testInfo.outputPath(`builder-${theme}-${width}.png`) }); }
     }
   }
-  await expect(page).toHaveURL('/cli#command-lookup');
+  await expect(page).toHaveURL('/cli/commands#command-lookup');
   expect(requests).toEqual([]);
   await page.reload();
   await page.getByText('Build this command', { exact: true }).click();

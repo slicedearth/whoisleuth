@@ -2,13 +2,15 @@
   import { onDestroy, tick } from 'svelte';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import { downloadLocalFile } from '#lib/download-local-file.ts';
+  import LocalFileInput from './LocalFileInput.svelte';
   import {
     DomainFeedHistoryController,
+    MAX_FEED_CURSOR_CHARACTERS,
     parseDomainFeedHistoryCursor,
     type DomainFeedHistoryState,
   } from '#lib/controllers/domain-feed-history.ts';
   import type { PreparedDomainFeedReview } from '#lib/domain-feed-client.ts';
-  import type { DomainFeedCursor } from '../../../../packages/monitoring/domain-feed-history.mts';
+  import { normalizeDomainFeedCursor, type DomainFeedCursor } from '../../../../packages/monitoring/domain-feed-history.mts';
   import type { DomainFeedSelection } from '../../../../packages/monitoring/domain-feed.mts';
 
   let {
@@ -31,6 +33,9 @@
     message = $state(''),
     openedContext = $state(''),
     status = $state<HTMLParagraphElement>();
+  let fileCursor = $state.raw<DomainFeedCursor | null>(null);
+  let cursorFile = $state.raw<File | null>(null);
+  let fileRevision = 0;
   const controller = new DomainFeedHistoryController({
     context: () => getcontext(),
     publish: (value) => {
@@ -45,10 +50,28 @@
       openedContext = next;
       controller.changed();
       cursorText = '';
+      cursorFile = null;
+      fileCursor = null;
+      fileRevision++;
       message = '';
     }
   });
-  onDestroy(() => controller.dispose());
+  onDestroy(() => { fileRevision++; controller.dispose(); });
+  async function inspectCursorFile(file: File | null) {
+    const revision = ++fileRevision;
+    const context = getcontext();
+    fileCursor = null;
+    message = '';
+    if (!file) return;
+    cursorText = '';
+    try {
+      const bytes = await file.arrayBuffer();
+      if (revision !== fileRevision || context !== getcontext()) return;
+      fileCursor = parseDomainFeedHistoryCursor(new TextDecoder('utf-8', { fatal: true }).decode(bytes), feedId, getselection());
+    } catch (cause) {
+      if (revision === fileRevision && context === getcontext()) message = cause instanceof Error ? cause.message : 'The saved progress file could not be read.';
+    }
+  }
   async function load(cursor: DomainFeedCursor | null, fromText = false) {
     if (disabled || reviewState.busy) return;
     message = '';
@@ -56,7 +79,7 @@
       const selection = getselection();
       const selectedCursor = fromText
         ? parseDomainFeedHistoryCursor(cursorText, feedId, selection)
-        : cursor;
+        : cursor && normalizeDomainFeedCursor(cursor, feedId, selection);
       onstart();
       await controller.load(feedId, selection, selectedCursor);
     } catch (cause) {
@@ -96,10 +119,16 @@
   >
   <details
     ><summary>Resume from a saved cursor</summary>
+    <LocalFileInput label="Open saved progress file" accept=".json,application/json" maximumBytes={MAX_FEED_CURSOR_CHARACTERS * 4}
+      disabled={disabled || reviewState.busy} bind:file={cursorFile} onselect={inspectCursorFile} />
+    {#if fileCursor}
+      <p role="status">Progress for {fileCursor.feedId} matches the selected feed and rules. Review edition {fileCursor.sequence} within the saved range of {fileCursor.through}. No request has been made for this file.</p>
+    {/if}
     <label
       >Saved feed cursor<textarea
         bind:value={cursorText}
-        maxlength="4096"
+        oninput={() => { cursorFile = null; fileCursor = null; fileRevision++; }}
+        maxlength={MAX_FEED_CURSOR_CHARACTERS}
         rows="4"
         disabled={disabled || reviewState.busy}></textarea></label
     >
@@ -110,8 +139,8 @@
     >
     <button
       class="btn"
-      onclick={() => void load(null, true)}
-      disabled={disabled || reviewState.busy || !cursorText.trim()}
+      onclick={() => void load(fileCursor, !fileCursor)}
+      disabled={disabled || reviewState.busy || (!fileCursor && !cursorText.trim())}
       >Resume retained-edition review</button
     >
   </details>

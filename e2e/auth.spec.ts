@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures';
 import { TEST_SITE_PASSWORD } from './constants.ts';
 import { protectedDestinations } from '../frontend/src/lib/workspaces';
-import { expectVersionedSourceLink } from './helpers';
+import { boundingBox, expectVersionedSourceLink, openConsoleSettings } from './helpers';
 
 // This spec starts with no session, overriding the project's default
 // authenticated storageState - it's the one place the login *form* itself
@@ -78,7 +78,8 @@ test('signs in through the login form and back out again', async ({ page }) => {
   await expect(publicFooter.locator('.new-tab')).toHaveCount(0);
   await expect(page.getByText('See the workflow', { exact: true })).toHaveCount(0);
   await expect.poll(() => publicSessionRequests).toBe(1);
-  await expect(page.getByRole('link', { name: 'Open console' })).toHaveAttribute('href', '/login');
+  const publicConsole = page.getByRole('banner').getByRole('link', { name: 'Open console' });
+  await expect(publicConsole).toHaveAttribute('href', '/login');
   await expect(page.getByRole('link', { name: 'Sign in to investigate' })).toHaveAttribute('href', '/login');
   await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
   const publicFooterBuild = await page.locator('footer.site-footer .footer-meta > p').evaluate((element) => {
@@ -139,13 +140,9 @@ test('signs in through the login form and back out again', async ({ page }) => {
   await expect(loginForm).not.toBeVisible();
   await expect(page).toHaveURL('/lookup');
   await expect(page.getByRole('heading', { name: 'Lookup' })).toBeVisible();
-  const backendStatus = page.getByText('Backend · Express', { exact: true });
-  await expect(backendStatus).toBeVisible();
-  await expect(backendStatus).toHaveCSS('white-space', 'nowrap');
-  await expect(backendStatus).toHaveCSS('text-overflow', 'clip');
-  expect(await backendStatus.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(
-    await backendStatus.evaluate((element) => element.clientWidth + 1),
-  );
+  // A reachable backend is reported inside the storage and display disclosure rather than the context row.
+  await expect(page.getByRole('note', { name: /backend capability report is unavailable/u })).toHaveCount(0);
+  await expect(await openConsoleSettings(page)).toContainText('Express');
 
   const signOutButton = page.getByRole('button', { name: 'Sign out' });
   await expect(signOutButton).toBeVisible();
@@ -168,6 +165,7 @@ test('signs in through the login form and back out again', async ({ page }) => {
   await dashboardLink.click();
   await expect(page).toHaveURL('/dashboard');
   await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
+  await openConsoleSettings(page);
   const publicHomepageLink = page.getByRole('region', { name: 'Current investigation context' }).getByRole('link', { name: /View public homepage/u });
   await expect(page.getByRole('banner').getByRole('link', { name: /View public homepage/u })).toHaveCount(0);
   await expect(page.getByRole('link', { name: /View public homepage/u })).toHaveCount(1);
@@ -209,6 +207,11 @@ test('signs in through the login form and back out again', async ({ page }) => {
   await page.goto('/');
   await expect(publicSignOutButton).toBeVisible();
   await expect(publicSignOutButton).toHaveCSS('white-space', 'nowrap');
+  await page.setViewportSize({ width: 860, height: 844 });
+  const [brandBox, linkBox] = await Promise.all([boundingBox(publicBrand), boundingBox(publicConsole)]);
+  expect(brandBox.x + brandBox.width).toBeLessThanOrEqual(linkBox.x);
+  expect(Math.min(brandBox.y + brandBox.height, linkBox.y + linkBox.height))
+    .toBeGreaterThan(Math.max(brandBox.y, linkBox.y));
   for (const viewportWidth of [390, 320]) {
     await page.setViewportSize({ width: viewportWidth, height: 844 });
     await expect(desktopPublicNavigation).toBeHidden();

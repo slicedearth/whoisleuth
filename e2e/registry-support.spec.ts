@@ -156,11 +156,24 @@ test('the source review keeps exact rates without a decorative rate strip', asyn
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(report)),
   });
+  const overlap = page.getByRole('status').filter({ hasText: /overlap is unknown/u });
+  await expect(overlap).toHaveCount(0);
 
   const rdap = page.locator('.source-card').filter({ has: page.getByRole('heading', { name: 'RDAP', exact: true }) });
   await expect(rdap.locator('dl > div').filter({ hasText: 'Failure' })).toContainText('17%');
   await expect(rdap.locator('dl > div').filter({ hasText: 'p95 duration' })).toContainText('900 ms');
   await expect(page.locator('.rate-strip')).toHaveCount(0);
+
+  const merged = buildSourceReliabilityReport(JSON.stringify([
+    report,
+    { ...report, generatedAt: '2026-08-06T10:00:00.000Z' },
+  ]), '2026-08-07T10:00:00.000Z');
+  await reportInput.setInputFiles({
+    name: 'merged-source-report.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(merged)),
+  });
+  await expect(overlap).toBeVisible();
 
   await page.setViewportSize({ width: 320, height: 700 });
   await expect(rdap).toBeVisible();

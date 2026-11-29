@@ -230,7 +230,7 @@
   .review-heading,.queue-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:18px}
   .review-heading>div,.queue-heading>div,.queue-main{min-width:0}
   .review-heading h2,.review-heading p,.queue-heading h3,.queue-heading p{margin:0}
-  .review-heading h2{margin-top:3px;font:700 var(--text-lg) var(--mono)}
+  .review-heading h2{margin-top:3px;font:700 var(--text-lg) var(--font-heading)}
   .review-heading>div>p:last-child,.queue-heading p{margin-top:6px;color:var(--muted);font-size:var(--text-sm);line-height:1.5}
   .review-heading>strong{max-width:220px;color:var(--accent2);font:750 var(--text-xl) var(--mono);text-align:right;overflow-wrap:anywhere}
   .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;border:0}
@@ -245,7 +245,7 @@
   tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
   .mobile-matrix{display:none}
   .queue-heading{margin-top:22px}
-  .queue-heading h3{font:700 var(--text-md) var(--mono)}
+  .queue-heading h3{font:700 var(--text-md) var(--font-heading)}
   .queue-heading>span{flex:0 0 auto;color:var(--muted);font:650 var(--text-xs) var(--mono)}
   .filters{display:grid;grid-template-columns:repeat(3,minmax(130px,1fr)) auto;align-items:end;gap:8px;margin:14px 0}
   .filters label{display:grid;gap:5px;min-width:0;color:var(--muted);font:650 var(--text-2xs) var(--mono);text-transform:uppercase}
@@ -270,7 +270,7 @@
   .empty.incomplete{border-left:3px solid var(--amber)}
   .retention-note{margin-top:16px;padding:12px 14px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}
   .retention-note h3,.retention-note p{margin:0}
-  .retention-note h3{font:700 var(--text-sm) var(--mono)}
+  .retention-note h3{font:700 var(--text-sm) var(--font-heading)}
   .retention-note ul{margin:8px 0;padding-left:19px;color:var(--muted);font-size:var(--text-sm)}
   .retention-note p{color:var(--muted);font-size:var(--text-xs)}
   .limitations{margin:14px 0 0;padding-left:19px;color:var(--muted);font-size:var(--text-xs)}

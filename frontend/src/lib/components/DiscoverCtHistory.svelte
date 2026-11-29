@@ -228,7 +228,7 @@
 
 <style>
   .ct-history{margin-top:14px;padding-top:12px;border-top:1px solid var(--border)}
-  .ct-history>summary{color:var(--accent);cursor:pointer;font:600 var(--text-xs) var(--mono)}
+  .ct-history>summary{color:var(--accent);cursor:pointer;font:600 var(--text-xs) var(--font-heading)}
   .ct-history-list{display:grid;gap:7px;margin-top:10px}
   .ct-history article{display:flex;justify-content:space-between;gap:12px;padding:11px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel)}
   .ct-history article strong,.ct-history article small{display:block}

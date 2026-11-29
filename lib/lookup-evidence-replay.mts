@@ -43,32 +43,11 @@ import { dnsAddressFamilyEvidence } from '../packages/evidence/dns-query-outcome
 import { CLI_LOOKUP_SCHEMA } from '../packages/contracts/cli-lookup.mts';
 import { selectRegistrationCreation } from '../packages/evidence/prior-registration.mts';
 import { normalizeWebCollectionQuality, type WebCollectionQuality } from '../packages/evidence/collection-quality.mts';
-import { pageFieldEligibility } from '../packages/evidence/evidence-eligibility.mts';
+import { lookupEvidenceReplayPageFactComparable } from '../packages/evidence/evidence-eligibility.mts';
+export { LOOKUP_EVIDENCE_REPLAY_PAGE_FACT_FIELDS, lookupEvidenceReplayPageFactComparable } from '../packages/evidence/evidence-eligibility.mts';
 
 export const LOOKUP_EVIDENCE_REPLAY_MAX_BYTES = LOOKUP_EVIDENCE_PORTABLE_MAX_BYTES;
 export const LOOKUP_EVIDENCE_REPLAY_MAX_ENTRIES = LOOKUP_EVIDENCE_PORTABLE_MAX_ENTRIES;
-
-/** Page-derived replay facts and the retained collection field that qualifies each one. */
-export const LOOKUP_EVIDENCE_REPLAY_PAGE_FACT_FIELDS: Readonly<Record<string, string>> = Object.freeze({
-  'page.title': 'pageTitle',
-  'page.password-field': 'hasPasswordField',
-  'page.external-form-action': 'hasExternalFormAction',
-  'page.external-password-form': 'hasExternalPasswordForm',
-  'page.phishing-language': 'phishingLanguageMatch',
-});
-
-/**
- * Whether a page-derived fact in this replay can be compared as an observation,
- * using the shared page-field eligibility rules.
- */
-export function lookupEvidenceReplayPageFactComparable(
-  replay: Pick<LookupEvidenceReplay, 'webCollection' | 'sources'>,
-  factId: string,
-): boolean {
-  const field = LOOKUP_EVIDENCE_REPLAY_PAGE_FACT_FIELDS[factId];
-  if (!field) return true;
-  return pageFieldEligibility(field, replay.webCollection, replay.sources.find((item) => item.id === 'page-identity')).eligible;
-}
 
 export type LookupEvidenceReplaySource = Readonly<{
   id: string;

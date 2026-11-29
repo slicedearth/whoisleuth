@@ -45,6 +45,11 @@ export function renderCaseResponsePacket(packet: CaseResponsePacket): { markdown
           `- Route observed: ${recipientRoute.observedAt ?? 'Not provided'} (${recipientRoute.freshness})`,
           `- Route review after: ${recipientRoute.reviewAfter ?? 'Not provided'}`,
           `- Limitations: ${recipientRoute.limitations.length ? recipientRoute.limitations.map(escapeMarkdown).join('; ') : 'None recorded'}`,
+          ...(recipientRoute.routeGuidance ? [
+            ...recipientRoute.routeGuidance.notes.map((note) => `- Recipient asks for: ${escapeMarkdown(note)}`),
+            `- Recipient guidance source: ${escapeMarkdown(recipientRoute.routeGuidance.sourceUrl)}`,
+            ...(recipientRoute.routeGuidance.reviewAfter ? [`- Guidance recheck: ${recipientRoute.routeGuidance.reviewAfter}`] : []),
+          ] : []),
           '',
         ]
       : ['No profile-appropriate response route was bound to this packet.', '']),

@@ -1,8 +1,10 @@
 <script lang="ts">
   import Pagination from './Pagination.svelte';
-  import type { CaseDecisionQualityReport } from '#lib/analysis/case-decision-quality.ts';
+  import { buildCaseDecisionQualityReport } from '#lib/analysis/case-decision-quality.ts';
+  import type { CaseRecord } from '#lib/cases.ts';
   const PAGE_SIZE = 24;
-  let { report }: { report: CaseDecisionQualityReport } = $props();
+  let { records }: { records: readonly CaseRecord[] } = $props();
+  const report = $derived(buildCaseDecisionQualityReport(records));
   let page = $state(1);
   let pageScope = $state('');
   const pageCount = $derived(Math.max(1, Math.ceil(report.findings.length / PAGE_SIZE)));
@@ -48,5 +50,5 @@
 </section>
 
 <style>
-  .quality{min-width:0;margin-top:16px;padding:var(--card-pad)}header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}h2{margin:2px 0 0;font:700 var(--text-lg) var(--mono)}header p:not(.eyebrow),.empty,.limit,.quality>p{max-width:760px;margin:6px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}header>span{padding:7px 9px;border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--muted);font:var(--text-2xs) var(--mono)}header>span strong{color:var(--text);font-size:var(--text-sm)}ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:14px 0 0;padding:0;list-style:none}li{min-width:0;padding:11px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}li.high{border-color:color-mix(in srgb,var(--amber) 42%,var(--border))}li>div{display:flex;justify-content:space-between;gap:8px}li strong{font-size:var(--text-xs);line-height:1.4}li span,li p,li small{color:var(--muted);font-size:var(--text-2xs);line-height:1.45}li span{flex:0 0 auto;text-transform:capitalize}li p{margin:5px 0}li small{display:block;margin-bottom:6px;overflow-wrap:anywhere}li a{font:650 var(--text-2xs) var(--mono)}.limit{padding-top:10px;border-top:1px solid var(--border)}@media(max-width:760px){header{display:grid}ul{grid-template-columns:1fr}}
+  .quality{min-width:0;margin-top:16px;padding:var(--card-pad)}header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}h2{margin:2px 0 0;font:700 var(--text-lg) var(--font-heading)}header p:not(.eyebrow),.empty,.limit,.quality>p{max-width:760px;margin:6px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}header>span{padding:7px 9px;border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--muted);font:var(--text-2xs) var(--mono)}header>span strong{color:var(--text);font-size:var(--text-sm)}ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:14px 0 0;padding:0;list-style:none}li{min-width:0;padding:11px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}li.high{border-color:color-mix(in srgb,var(--amber) 42%,var(--border))}li>div{display:flex;justify-content:space-between;gap:8px}li strong{font-size:var(--text-xs);line-height:1.4}li span,li p,li small{color:var(--muted);font-size:var(--text-2xs);line-height:1.45}li span{flex:0 0 auto;text-transform:capitalize}li p{margin:5px 0}li small{display:block;margin-bottom:6px;overflow-wrap:anywhere}li a{font:650 var(--text-2xs) var(--mono)}.limit{padding-top:10px;border-top:1px solid var(--border)}@media(max-width:760px){header{display:grid}ul{grid-template-columns:1fr}}
 </style>

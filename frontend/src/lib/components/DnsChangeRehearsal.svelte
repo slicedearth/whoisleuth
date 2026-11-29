@@ -188,7 +188,7 @@
 
 <style>
   .rehearsal{margin-top:8px;border:1px solid var(--border);border-radius:var(--radius-sm)}
-  .rehearsal>summary{padding:9px 11px;cursor:pointer;font:600 var(--text-xs) var(--mono)}
+  .rehearsal>summary{padding:9px 11px;cursor:pointer;font:600 var(--text-xs) var(--font-heading)}
   .rehearsal-body{padding:0 11px 11px}
   .rehearsal-body>p,.limitation{color:var(--muted);font-size:var(--text-xs);line-height:1.55}
   .form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
@@ -208,7 +208,7 @@
   .findings article.state-ready{border-color:color-mix(in srgb,var(--success) 42%,var(--border))}
   .findings p{margin:4px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .result details{margin-top:8px}
-  .result details summary{font:600 var(--text-xs) var(--mono)}
+  .result details summary{font:600 var(--text-xs) var(--font-heading)}
   .result ol{margin:8px 0 0;padding-left:21px;color:var(--muted);font-size:var(--text-xs);line-height:1.55}
   .result ul{margin:8px 0 0;padding-left:21px;color:var(--muted);font-size:var(--text-xs);line-height:1.55}
   @media(max-width:680px){.form-grid{grid-template-columns:1fr}}

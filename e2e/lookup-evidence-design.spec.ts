@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { boundingBox, expectNoHorizontalOverflow } from './helpers';
+import { openLookupOptions, boundingBox, expectCentredStatusMarks, expectNoHorizontalOverflow } from './helpers';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import AxeBuilder from '@axe-core/playwright';
 import { sectionedLookupFixture } from './lookup-design-fixtures';
@@ -100,8 +100,8 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
   await expect(activeNavigation).toHaveAttribute('aria-current', 'location');
 
   await expect(page.getByRole('heading', { name: 'Overview', level: 3 })).toBeVisible();
-  // Key facts open the Overview with each value's source and state, using the
-  // same projection as the CLI terminal view.
+  // Key facts retain each value's source and state, using the same projection
+  // as the CLI terminal view.
   const keyFacts = page.getByRole('region', { name: 'Key facts' });
   await expect(keyFacts.locator('[data-fact-id="registration.registrar"] dd')).toContainText('Fixture Registrar LLC');
   await expect(keyFacts.locator('[data-fact-id="registration.registrar"] dd')).toContainText('Registry RDAP · success');
@@ -717,6 +717,20 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
   });
   await expect(rdapQualityRow.locator('.state .presentation-icon')).toHaveAttribute('aria-hidden', 'true');
   await expect(currentFreshness.locator('.presentation-icon')).toHaveAttribute('aria-hidden', 'true');
+  const providerMark = sourceQualityTable.locator('.presentation-icon[data-icon="evidence-reported"]').first();
+  const badgeViewport = page.viewportSize();
+  for (const theme of ['light', 'dark']) for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
+    await expect(providerMark).toBeVisible();
+    await expectCentredStatusMarks(sourceQualityTable);
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) {
+      await providerMark.locator('..').screenshot({ path: testInfo.outputPath(`provider-mark-${theme}-${width}.png`) });
+    }
+  }
+  await page.evaluate(value => { if (value) document.documentElement.dataset.theme = value; else delete document.documentElement.dataset.theme; }, originalTheme);
+  if (badgeViewport) await page.setViewportSize(badgeViewport);
 
   const limitationCell = sourceQualityTable.getByRole('cell', { name: 'Limitations for Reverse DNS' });
   await expect(limitationCell).toHaveAttribute('aria-colspan', '5');
@@ -1003,6 +1017,14 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
   await expect(mobileLifecycleGraphic).toBeHidden();
   const mobileTimeline = lifecycle.locator('ol[aria-label="Lookup lifecycle events"]');
   await expect(mobileTimeline).toBeVisible();
+  const connectingRows = mobileTimeline.locator('li:not(:last-child)');
+  await expect(connectingRows.first()).toBeVisible();
+  const offsets = await connectingRows.evaluateAll(rows => rows.map(row => {
+    const marker = row.querySelector('.event-marker')!.getBoundingClientRect();
+    const line = getComputedStyle(row, '::after');
+    return Math.abs(marker.left + marker.width / 2 - (row.getBoundingClientRect().left + parseFloat(line.left) + parseFloat(line.width) / 2));
+  }));
+  expect(offsets.filter(offset => !Number.isFinite(offset) || offset > 0.6)).toEqual([]);
   expect(await mobileTimeline.locator('li').evaluateAll((items) => items.every((item) => {
     const listRect = item.parentElement?.getBoundingClientRect();
     const itemRect = item.getBoundingClientRect();
@@ -1028,6 +1050,7 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
   await expect(sourceQualityTable).toBeVisible();
   await expect(sourceQualityTable.getByRole('columnheader')).toHaveCount(5);
   await expect(qualityRows.first().locator('.mobile-column-label')).toHaveText(['Source', 'State', 'Observed', 'Timing', 'Supports']);
+  await openLookupOptions(page);
   for (const disclosure of [page.locator('.collection-preflight'), page.locator('.score-detail').first()]) {
     const summary = disclosure.locator(':scope > summary');
     await expect(summary).toHaveCount(1);

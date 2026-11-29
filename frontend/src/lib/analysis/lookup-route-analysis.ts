@@ -3,6 +3,7 @@ import { outreachAction, type Contact } from '../drafts.ts';
 import { buildActivationContext } from './activation-context.ts';
 import { buildAcquisitionDueDiligence } from './acquisition-due-diligence.ts';
 import { resolveAbuseRecipients } from './abuse-recipient-resolver.ts';
+import { registrationResellers } from '../../../../packages/investigation/registration-resellers.mts';
 import { buildAnalystEvidencePivots } from './analyst-evidence-pivots.ts';
 import { buildBrandMimicryReview } from './brand-mimicry-review.ts';
 import { buildLookupCheckpointFacts } from './case-evidence-checkpoint.ts';
@@ -217,11 +218,15 @@ export function buildLookupRouteAnalysis(input: LookupRouteAnalysisInput) {
   );
   const abuseRecipientResolution = resolveAbuseRecipients({
     registryInsights,
+    registrarIanaId: rec(registrarStanding).ianaId,
+    registrationObservedAt: lookupObservedAt,
     availabilityAbuse: availability.abuse,
     securityTxt,
     networkContext: observedNetworkContext,
     technologyProfile,
+    ...(Number.isFinite(Date.parse(input.now)) ? { now: new Date(input.now) } : {}),
   });
+  const resellers = registrationResellers(result);
   const sourceOnlyCount = comparison.counts.rdap_only + comparison.counts.whois_only;
   const redactedComparisonCount = comparison.counts.rdap_redacted + comparison.counts.whois_redacted;
   const limitedComparisonCount = comparison.counts.rdap_unavailable
@@ -518,6 +523,7 @@ export function buildLookupRouteAnalysis(input: LookupRouteAnalysisInput) {
     expiryDate: lifecycleDates.expires,
     nameservers: Array.isArray(availability.nameservers) ? availability.nameservers : [],
     hasMx: availability.hasMx ?? null,
+    hasNullMx: availability.hasNullMx ?? null,
     hasSpf: availability.hasSpf ?? null,
     hasDmarc: availability.hasDmarc ?? null,
     activityStatus: boundedTechnologyText(availability.activityStatus, 40) || null,
@@ -565,6 +571,7 @@ export function buildLookupRouteAnalysis(input: LookupRouteAnalysisInput) {
     riskSensitivity,
     outreach,
     abuseRecipientResolution,
+    resellers,
     sourceOnlyCount,
     redactedComparisonCount,
     limitedComparisonCount,

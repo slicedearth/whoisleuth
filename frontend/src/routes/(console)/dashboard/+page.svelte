@@ -28,6 +28,8 @@
   let workspaceManagerRequested = $state(false);
   let lookupTarget = $state('');
   let recentCases = $state<BrowserLocalCollectionDocumentMap['cases']>([]);
+  let recentBulkSessions = $state<BrowserLocalCollectionDocumentMap['bulk_sessions']>([]);
+  const BULK_SESSION_STATE_LABELS = { complete: 'Complete', partial: 'Partial', cancelled: 'Cancelled' } as const;
 
   function openLookup(event: SubmitEvent) {
     event.preventDefault();
@@ -55,27 +57,37 @@
   let summaryGeneration = 0;
   let summaryQueued = false;
   let summaryRetryFocus: { origin: HTMLButtonElement; owner: HTMLElement | null } | null = null;
+  type SummaryCollection = typeof DASHBOARD_REQUIRED_COLLECTION_IDS[number];
+  const dirtyCollections = new Set<SummaryCollection>();
+  const retainedDocuments = new Map<SummaryCollection, unknown>();
+  const retainedCounts = new Map<SummaryCollection, number>();
+  const summaryDocumentIds = new Set<SummaryCollection>([...ANALYST_REVIEW_REQUIRED_COLLECTION_IDS, 'brand_profiles']);
 
-  async function refreshLocalSummary(message = '') {
+  async function refreshLocalSummary(message = '', collections: readonly SummaryCollection[] = DASHBOARD_REQUIRED_COLLECTION_IDS) {
     if (!mounted) return;
+    for (const collection of collections) dirtyCollections.add(collection);
+    const requested = [...dirtyCollections];
+    if (!requested.length) return;
     const generation = ++summaryGeneration;
     const current = () => mounted && generation === summaryGeneration;
     if (message) workspaceMutationStatus = message;
     summaryPending = true;
-    const results = await Promise.allSettled(DASHBOARD_REQUIRED_COLLECTION_IDS.map(async (collection) => ({
-      collection,
-      document: await readBrowserLocalData(collection),
-    })));
+    const results = await Promise.allSettled(requested.map(collection => readBrowserLocalData(collection)));
     if (!current()) return;
-    const documents = new Map<string, unknown>();
-    const sourceStates = results.map((result) => {
-      if (result.status === 'rejected') return { status: 'unavailable' as const };
-      documents.set(result.value.collection, result.value.document);
-      return {
-        status: 'ready' as const,
-        count: dashboardCollectionRecordCount(result.value.collection, result.value.document),
-      };
+    results.forEach((result, index) => {
+      const collection = requested[index]!;
+      if (result.status === 'rejected') {
+        retainedCounts.delete(collection);
+        retainedDocuments.delete(collection);
+      } else {
+        retainedCounts.set(collection, dashboardCollectionRecordCount(collection, result.value));
+        if (summaryDocumentIds.has(collection)) retainedDocuments.set(collection, result.value);
+      }
     });
+    dirtyCollections.clear();
+    const documents = new Map(retainedDocuments);
+    const sourceStates = DASHBOARD_REQUIRED_COLLECTION_IDS.map(collection => retainedCounts.has(collection)
+      ? { status: 'ready' as const, count: retainedCounts.get(collection)! } : { status: 'unavailable' as const });
     const nextWorkspaceState = dashboardWorkspaceState(sourceStates);
     const caseRecords = (documents.get('cases') ?? []) as BrowserLocalCollectionDocumentMap['cases'];
     const watchlists = (documents.get('watchlists') ?? {}) as BrowserLocalCollectionDocumentMap['watchlists'];
@@ -89,7 +101,7 @@
     let nextRecovery: 'read' | 'reload' = 'read';
     let nextAttention: DashboardAttentionSummaryModel | null = null;
     let nextAttentionUnavailable = false;
-    if (results.some(result => result.status === 'rejected')) {
+    if (sourceStates.some(state => state.status === 'unavailable')) {
       nextError = nextWorkspaceState === 'unavailable'
         ? 'One or more required saved collections are unavailable. WHOISleuth cannot classify this workspace as empty.'
         : 'Some saved collections are unavailable. Available saved work is still shown below.';
@@ -143,6 +155,8 @@
     workspaceState = nextWorkspaceState;
     counts = nextCounts;
     recentCases = [...caseRecords].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || left.id.localeCompare(right.id)).slice(0, 5);
+    recentBulkSessions = [...((documents.get('bulk_sessions') ?? []) as BrowserLocalCollectionDocumentMap['bulk_sessions'])]
+      .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || left.id.localeCompare(right.id)).slice(0, 3);
     attentionSummary = nextAttention;
     attentionUnavailable = nextAttentionUnavailable;
     summaryError = nextError;
@@ -166,14 +180,29 @@
     void refreshLocalSummary();
   }
 
-  function scheduleSummaryRefresh() {
-    if (!mounted || document.visibilityState === 'hidden' || summaryQueued) return;
+  function scheduleSummaryRefresh(collection?: SummaryCollection) {
+    if (!mounted) return;
+    for (const id of collection ? [collection] : DASHBOARD_REQUIRED_COLLECTION_IDS) dirtyCollections.add(id);
+    summaryGeneration++;
+    if (document.visibilityState === 'hidden' || summaryQueued) return;
     summaryQueued = true;
     queueMicrotask(() => {
       summaryQueued = false;
-      if (mounted) void refreshLocalSummary();
+      if (mounted) void refreshLocalSummary('', []);
     });
   }
+
+  // A returning analyst with items due starts from that work; otherwise investigation leads.
+  // The form itself never moves or unmounts: only the attention card changes position, and
+  // only while the form is idle, so a refresh can neither remove nor shift a form in use.
+  const wantsWorkAhead = $derived(workspaceState === 'returning' && Boolean(attentionSummary?.items.length));
+  let workAhead = $state(false);
+  let investigateForm = $state<HTMLFormElement>();
+  $effect(() => {
+    const desired = wantsWorkAhead;
+    const editing = Boolean(lookupTarget.trim()) || Boolean(investigateForm?.contains(document.activeElement));
+    if (desired !== workAhead && !editing) workAhead = desired;
+  });
 
   function countText(value: number | null): string {
     return value === null ? (summaryPending ? 'Loading' : 'Unavailable') : String(value);
@@ -189,9 +218,10 @@
 
   onMount(()=>{
     mounted = true;
-    const unsubscribe = DASHBOARD_REQUIRED_COLLECTION_IDS.map(collection => subscribeBrowserLocalData(collection, scheduleSummaryRefresh));
-    window.addEventListener('focus', scheduleSummaryRefresh);
-    document.addEventListener('visibilitychange', scheduleSummaryRefresh);
+    const refreshOnReturn = () => scheduleSummaryRefresh();
+    const unsubscribe = DASHBOARD_REQUIRED_COLLECTION_IDS.map(collection => subscribeBrowserLocalData(collection, () => scheduleSummaryRefresh(collection)));
+    window.addEventListener('focus', refreshOnReturn);
+    document.addEventListener('visibilitychange', refreshOnReturn);
     void refreshLocalSummary();
     const cancelIdlePreload = preloadOnIdle(preloadSecondaryWorkspaces);
     return () => {
@@ -199,8 +229,11 @@
       summaryGeneration += 1;
       summaryRetryFocus = null;
       for (const stop of unsubscribe) stop();
-      window.removeEventListener('focus', scheduleSummaryRefresh);
-      document.removeEventListener('visibilitychange', scheduleSummaryRefresh);
+      retainedDocuments.clear();
+      retainedCounts.clear();
+      dirtyCollections.clear();
+      window.removeEventListener('focus', refreshOnReturn);
+      document.removeEventListener('visibilitychange', refreshOnReturn);
       cancelIdlePreload();
       moduleController.abort();
     };
@@ -214,7 +247,8 @@
 </svelte:head>
 
 <PageHeading eyebrow="Console" title="Dashboard" description="Continue your work or investigate a new target." />
-<form class="dashboard-lookup" onsubmit={openLookup}>
+{#if workAhead && attentionSummary}<DashboardAttentionSummary summary={attentionSummary} />{/if}
+<form class="dashboard-lookup" bind:this={investigateForm} onsubmit={openLookup}>
   <label for="dashboard-target">Investigate a target</label>
   <div><input id="dashboard-target" bind:value={lookupTarget} maxlength="253" placeholder="Domain, IP address or ASN" autocomplete="off" autocapitalize="none" spellcheck="false"><button class="primary" type="submit" disabled={!lookupTarget.trim()}>Open Lookup</button></div>
   <nav aria-label="New investigation"><a class="text-link" href="/discover">Discover candidates</a><a class="text-link" href="/bulk">Triage a list</a>{#if workspaceState === 'returning'}<button type="button" class="link-action" onclick={() => openFirstUseTool('guide')}>Start a guided investigation</button>{/if}</nav>
@@ -238,26 +272,32 @@
   </div>
   <div class="getting-started-grid">
     <a class="getting-started-action card" href="/demo"><IntelligenceIcon name="analysis" size={22} /><span><strong>Try the synthetic demo</strong><small>Explore fixed fictional evidence.</small></span></a>
-    <a class="getting-started-action card" href="/lookup"><IntelligenceIcon name="lookup" size={22} /><span><strong>Investigate one target</strong><small>Choose a depth for a domain, IP address or ASN.</small></span></a>
     <button class="getting-started-action card" type="button" aria-expanded={firstUseTool === 'guide'} onpointerenter={preloadSecondaryWorkspaces} onfocus={preloadSecondaryWorkspaces} onclick={() => openFirstUseTool('guide')}><IntelligenceIcon name="case" size={22} /><span><strong>Start a guided investigation</strong><small>Review the suggested steps for a task.</small></span></button>
     <button class="getting-started-action card" type="button" aria-expanded={firstUseTool === 'import'} onpointerenter={preloadSecondaryWorkspaces} onfocus={preloadSecondaryWorkspaces} onclick={() => openFirstUseTool('import')}><IntelligenceIcon name="registry" size={22} /><span><strong>Import existing work</strong><small>Review a supported workspace backup before adding selected records.</small></span></button>
   </div>
 </section>
 {:else}
-<div class="dashboard-work-grid" aria-busy={summaryPending}>
-<div>
+{@const attentionBeside = (attentionSummary && !workAhead) || (!attentionSummary && attentionUnavailable)}
+<div class="dashboard-work-grid" class:single={!attentionBeside} aria-busy={summaryPending}>
+{#if attentionBeside}<div>
 {#if attentionSummary}
   <DashboardAttentionSummary summary={attentionSummary} />
-{:else if attentionUnavailable}
+{:else}
   <section class="dashboard-state card" role="status"><h2>Attention summary unavailable</h2><p>The review summary is unavailable. Open the available saved work below.</p></section>
 {/if}
-</div>
+</div>{/if}
 <section class="recent-cases" aria-labelledby="recent-cases-title">
   <header><h2 id="recent-cases-title" tabindex="-1">Recent Cases</h2><a href="/cases">All Cases</a></header>
   {#if recentCases.length}
     <ol>{#each recentCases as record}<li><a href={`/cases?case=${encodeURIComponent(record.id)}`}><strong>{record.domain}</strong><span>{statusLabel(record.status)} · <time datetime={record.updatedAt}>{formatEvidenceDate(record.updatedAt)}</time></span></a></li>{/each}</ol>
   {:else if counts.cases === null}<p>Cases could not be read.</p>
   {:else}<p>No Cases saved yet. Keep evidence from Lookup when you need to continue an investigation.</p>{/if}
+  {#if recentBulkSessions.length}
+    <section class="recent-bulk" aria-labelledby="recent-bulk-title">
+      <header><h3 id="recent-bulk-title">Saved Bulk sessions</h3><a href="/bulk#bulk-sessions-title">All sessions</a></header>
+      <ol>{#each recentBulkSessions as session}<li><a href={`/bulk?${new URLSearchParams({ session: session.id })}`}><strong>{session.name}</strong><span>{BULK_SESSION_STATE_LABELS[session.state]} · {session.results.length} of {session.domains.length} {session.domains.length === 1 ? 'target' : 'targets'} recorded · <time datetime={session.updatedAt}>{formatEvidenceDate(session.updatedAt)}</time></span></a></li>{/each}</ol>
+    </section>
+  {/if}
   <nav aria-label="Saved collections"><a href="/monitor?view=watchlists">Watchlists <span>{countText(counts.watchlists)}</span></a><a href="/brands">Brand profiles <span>{countText(counts.profiles)}</span></a></nav>
 </section>
 </div>
@@ -292,19 +332,19 @@
 {/if}
 
 <style>
-  .dashboard-lookup{padding:16px 0 22px;border-bottom:1px solid var(--border)}.dashboard-lookup>label{display:block;margin-bottom:8px;font-weight:650}.dashboard-lookup>div{display:flex;gap:8px}.dashboard-lookup input{min-width:0;flex:1}.dashboard-lookup nav{display:flex;flex-wrap:wrap;gap:10px 20px;margin-top:12px;font-size:var(--text-sm)}.link-action{padding:0;border:0;background:none;color:var(--accent);font:inherit;text-decoration:underline;text-underline-offset:3px}.dashboard-work-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,.48fr);gap:24px;align-items:start}.dashboard-work-grid>div{min-width:0}.recent-cases{min-width:0;margin-top:28px}.recent-cases header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.recent-cases h2{margin:0;font-size:var(--text-lg)}.recent-cases a{font-size:var(--text-sm)}.recent-cases ol{padding:0;list-style:none}.recent-cases li{border-bottom:1px solid var(--border)}.recent-cases li a{display:grid;gap:5px;padding:14px 0;overflow-wrap:anywhere}.recent-cases li span,.recent-cases>p{color:var(--muted);font-size:var(--text-xs);line-height:1.5}.recent-cases nav{display:grid;gap:8px;margin-top:22px}.recent-cases nav a{display:flex;justify-content:space-between;gap:10px}
+  .dashboard-lookup{padding:16px 0 22px;border-bottom:1px solid var(--border)}.dashboard-lookup>label{display:block;margin-bottom:8px;font-weight:650}.dashboard-lookup>div{display:flex;gap:8px}.dashboard-lookup input{min-width:0;flex:1}.dashboard-lookup nav{display:flex;flex-wrap:wrap;gap:10px 20px;margin-top:12px;font-size:var(--text-sm)}.link-action{padding:0;border:0;background:none;color:var(--accent);font:inherit;text-decoration:underline;text-underline-offset:3px}.dashboard-work-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,.48fr);gap:24px;align-items:start}.dashboard-work-grid>div{min-width:0}.dashboard-work-grid.single{grid-template-columns:minmax(0,1fr)}.recent-cases{min-width:0;margin-top:28px}.recent-cases header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.recent-cases h2{margin:0;font-size:var(--text-lg)}.recent-cases a{font-size:var(--text-sm)}.recent-cases ol{padding:0;list-style:none}.recent-cases li{border-bottom:1px solid var(--border)}.recent-cases li a{display:grid;gap:5px;padding:14px 0;overflow-wrap:anywhere}.recent-cases li span,.recent-cases>p{color:var(--muted);font-size:var(--text-xs);line-height:1.5}.recent-cases nav{display:grid;gap:8px;margin-top:22px}.recent-bulk{margin-top:22px}.recent-bulk header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.recent-bulk h3{margin:0;font-size:var(--text-md)}.recent-cases nav a{display:flex;justify-content:space-between;gap:10px}
   @media(max-width:1150px){.dashboard-work-grid{grid-template-columns:1fr}.recent-cases{margin-top:0}}
   @media(max-width:460px){.dashboard-lookup>div{flex-direction:column}}
-  .workspace-directory{margin:20px 0;padding:16px;scroll-margin-top:80px}.workspace-directory summary{font:700 var(--text-sm) var(--mono)}.workspace-directory-body{padding-top:18px}
+  .workspace-directory{margin:20px 0;padding:16px;scroll-margin-top:80px}.workspace-directory summary{font:700 var(--text-sm) var(--font-heading)}.workspace-directory-body{padding-top:18px}
   .workspace-mutation-status{margin:16px 0 0;padding:10px 12px;border-left:2px solid var(--accent2);background:color-mix(in srgb,var(--accent2) 7%,transparent);color:var(--text);font-size:var(--text-sm);line-height:1.5}
   .summary-error{margin:14px 0 0;color:var(--amber);font-size:var(--text-sm)}
   .summary-error:empty{display:none}
-  .secondary-launcher{display:flex;min-width:0;align-items:center;justify-content:space-between;gap:20px;margin-top:28px;padding:18px 20px}.secondary-launcher>div{min-width:0}.secondary-launcher h2{margin:3px 0 0;font:700 var(--text-lg) var(--mono)}.secondary-launcher>div>p:not(.eyebrow){max-width:74ch;margin:7px 0 0;color:var(--muted);font-size:var(--text-sm);line-height:1.5}.secondary-launcher button{flex:0 0 auto}
+  .secondary-launcher{display:flex;min-width:0;align-items:center;justify-content:space-between;gap:20px;margin-top:28px;padding:18px 20px}.secondary-launcher>div{min-width:0}.secondary-launcher h2{margin:3px 0 0;font:700 var(--text-lg) var(--font-heading)}.secondary-launcher>div>p:not(.eyebrow){max-width:74ch;margin:7px 0 0;color:var(--muted);font-size:var(--text-sm);line-height:1.5}.secondary-launcher button{flex:0 0 auto}
   .dashboard-section{margin-top:34px}
-  .dashboard-state{margin-top:28px;padding:20px}.dashboard-state h2{margin:3px 0 0;font:700 1.15rem var(--mono)}.dashboard-state>p:not(.eyebrow){max-width:760px;margin:7px 0 0;color:var(--muted);font-size:var(--text-sm);line-height:1.5}
-  .getting-started{container-type:inline-size}.getting-started-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}.getting-started-grid>*{min-width:0}@container (max-width:1019px){.getting-started-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@container (max-width:539px){.getting-started-grid{grid-template-columns:minmax(0,1fr)}}.getting-started-action{display:grid;grid-template-columns:34px minmax(0,1fr);gap:10px;align-items:start;min-width:0;padding:17px;text-align:left;color:var(--text)}button.getting-started-action{width:100%;font:inherit;cursor:pointer}.getting-started-action :global(svg){margin-top:1px;color:var(--accent)}.getting-started-action span{display:grid;gap:5px;min-width:0}.getting-started-action strong{font:700 var(--text-sm) var(--mono)}.getting-started-action small{color:var(--muted);font-size:var(--type-supporting-size);line-height:1.45;overflow-wrap:anywhere}.getting-started-action:hover,.getting-started-action:focus-visible{border-color:var(--accent);background:rgb(var(--accent-rgb) / .06)}
+  .dashboard-state{margin-top:28px;padding:20px}.dashboard-state h2{margin:3px 0 0;font:700 1.15rem var(--font-heading)}.dashboard-state>p:not(.eyebrow){max-width:760px;margin:7px 0 0;color:var(--muted);font-size:var(--text-sm);line-height:1.5}
+  .getting-started{container-type:inline-size}.getting-started-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}.getting-started-grid>*{min-width:0}@container (max-width:1019px){.getting-started-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@container (max-width:539px){.getting-started-grid{grid-template-columns:minmax(0,1fr)}}.getting-started-action{display:grid;grid-template-columns:34px minmax(0,1fr);gap:10px;align-items:start;min-width:0;padding:17px;text-align:left;color:var(--text)}button.getting-started-action{width:100%;font:inherit;cursor:pointer}.getting-started-action :global(svg){margin-top:1px;color:var(--accent)}.getting-started-action span{display:grid;gap:5px;min-width:0}.getting-started-action strong{font:700 var(--text-sm) var(--mono)}.getting-started-action small{color:var(--muted);font-size:var(--type-supporting-size);line-height:1.45;overflow-wrap:anywhere}.getting-started-action:hover,.getting-started-action:focus-visible{border-color:var(--accent);background:rgb(var(--accent-rgb) / .06)}
   .section-intro{max-width:760px;margin-bottom:14px}
-  .section-intro h2{margin:3px 0 0;font:700 1.15rem var(--mono)}
+  .section-intro h2{margin:3px 0 0;font:700 1.15rem var(--font-heading)}
   .section-intro>p:not(.eyebrow){margin:7px 0 0;color:var(--muted);font-size:var(--text-sm);line-height:1.55}
   @media(max-width:760px){.secondary-launcher{align-items:stretch;flex-direction:column}.secondary-launcher button{width:100%}}
 </style>

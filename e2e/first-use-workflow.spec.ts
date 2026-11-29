@@ -58,7 +58,9 @@ test('empty Monitor and Brands prioritise useful first actions across desktop an
       await form.getByLabel('Brand name', { exact: true }).fill('Example organisation');
       await form.getByLabel('Official domains', { exact: true }).fill('official.example');
       const options = form.locator('details.profile-options');
-      await expect(options).toHaveCount(3);
+      for (const label of ['Matching and mail settings', 'Rights and official channels', 'Customer-action references', 'Official-site identity']) {
+        await expect(options.locator(':scope > summary').filter({ hasText: label })).toBeVisible();
+      }
       for (const option of await options.all()) await expect(option).toHaveJSProperty('open', false);
       await capture(page, testInfo, `brand-first-profile-${theme}-${viewport.width}`);
       await options.filter({ has: page.getByText('Rights and official channels', { exact: true }) }).locator(':scope > summary').click();
@@ -83,8 +85,7 @@ test('retained guidance is compact beside the actual tool and expands through a 
   await page.getByRole('textbox', { name: 'Domain', exact: true }).fill('guide.example');
   await page.getByRole('button', { name: 'Start guide', exact: true }).click();
   await expect(page.locator('details.work-plan')).toHaveJSProperty('open', true);
-  // Navigate once before layout changes, rather than cancelling hover preloads
-  // on the outgoing dashboard during each viewport transition.
+  // Reuse one Lookup while checking layout and keyboard interaction.
   await page.goto('/lookup');
   for (const theme of ['light', 'dark'] as const) {
     await useTheme(page, theme);

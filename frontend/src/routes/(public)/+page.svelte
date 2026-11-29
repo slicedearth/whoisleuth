@@ -36,6 +36,7 @@
       <a class="primary" href="/demo">Explore the demo</a>
       <PublicConsoleCta />
     </div>
+    <p class="hero-alternatives">Prefer your own machine? <a href="/cli#start">Use the CLI</a> or <a href="/cli#local-application">run the console locally</a>.</p>
   </div>
   <div class="hero-preview">
     <HomepageProductPreview />
@@ -73,7 +74,8 @@
   .hero-actions a{display:inline-flex;min-height:44px;align-items:center;justify-content:center;padding:10px 16px;border-radius:var(--radius-sm);font:750 var(--text-xs) var(--font-sans)}
   .hero-actions > :global(a){min-height:44px}
   .hero-actions .primary{color:var(--primary-text);background:linear-gradient(135deg,var(--primary-start),var(--primary-end))}
-  .hero-preview{min-width:0}
+  .hero-alternatives{margin:16px 0 0;color:var(--muted);font-size:var(--text-xs)}.hero-alternatives a{display:inline-flex;align-items:center;min-height:24px;color:var(--accent);text-underline-offset:3px}
+  .hero-preview{container:homepage-preview / inline-size;min-width:0}
   .jobs,.evidence,.learn{padding:72px 0;border-top:1px solid var(--border)}
   .section-intro{max-width:780px;margin-bottom:30px}.section-intro h2,.principles h2{margin:.3rem 0 .7rem;font:700 clamp(1.65rem,3.5vw,2.55rem) var(--mono);letter-spacing:-.045em}.section-intro>p:not(.eyebrow),.principles p{color:var(--muted);line-height:1.65}
   .evidence{display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);gap:clamp(34px,7vw,82px);align-items:start}.evidence .section-intro{margin:0}.evidence-grid{display:grid}.evidence-grid article{display:grid;grid-template-columns:minmax(130px,.42fr) minmax(0,1fr);gap:24px;padding:18px 0;border-top:1px solid var(--border)}.evidence-grid article:last-child{border-bottom:1px solid var(--border)}.evidence-grid h3{margin:0;font:700 1rem var(--mono)}.evidence-grid p{margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.65}
@@ -81,5 +83,5 @@
   .principles{margin:35px 0;padding:clamp(24px,5vw,46px);box-shadow:none}.principles>div{max-width:780px}
   .all-resources{display:inline-flex;align-items:center;gap:6px;min-height:44px;margin-top:18px;color:var(--accent);font:700 var(--text-xs) var(--mono)}
   @media(max-width:980px){.hero{grid-template-columns:1fr}.hero-preview{max-width:760px}}
-  @media(max-width:680px){.hero{padding-bottom:62px}.hero h1{font-size:clamp(2.25rem,10vw,2.7rem)}.evidence{grid-template-columns:1fr}.evidence-grid article{grid-template-columns:1fr;gap:7px}.hero-preview :global(.preview-note){text-align:left}}
+  @media(max-width:680px){.hero{padding-bottom:62px}.hero h1{font-size:clamp(2.25rem,10vw,2.7rem)}.evidence{grid-template-columns:1fr}.evidence-grid article{grid-template-columns:1fr;gap:7px}}
 </style>

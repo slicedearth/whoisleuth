@@ -447,9 +447,11 @@ export function verifyConsumerRoundtrip(fixture: ConsumerFixture, result: Consum
 
 export function verifyConsumerCaseProjection(value: Value) {
   const original = JSON.stringify(value);
+  // Fixtures carry publisher validity windows, so review them at a fixed time.
   const imported = parseExternalIntelligenceDocument(
     value,
     createHash('sha256').update(original).digest('hex'),
+    { now: '2026-08-04T00:00:00.000Z' },
   );
   const record = createCase({ domain: 'candidate.example' }, '2026-08-04T00:00:00.000Z');
   const merged = mergeExternalIntelligenceIntoCase(
@@ -477,6 +479,10 @@ export function verifyConsumerCaseProjection(value: Value) {
       imported.items.map((item) => item[key]),
     );
   }
+  assert.deepEqual(
+    saved.assertions.map((item) => item.provenance?.publisherValidity ?? null),
+    imported.items.map((item) => item.publisherValidity),
+  );
   assert.equal(
     JSON.stringify(value),
     original,

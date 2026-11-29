@@ -41,7 +41,7 @@ export const PUBLIC_EXAMPLES_INDEX = {
       "title": "Importable public Case handoff",
       "format": "JSON",
       "command": "whoisleuth case-pack synthetic-cases.json --audience public --reviewed --json",
-      "summary": "A complete public Case-pack v2 built from one reserved-domain Case schema 22 record, with a verifiable digest.",
+      "summary": "A complete public Case-pack v2 built from one reserved-domain Case schema 24 record, with a verifiable digest.",
       "synthetic": true,
       "notice": "Synthetic reserved-domain example. It is not a live finding and no request was made.",
       "large": true
@@ -75,6 +75,28 @@ export const PUBLIC_EXAMPLES_INDEX = {
       "format": "JSON",
       "command": "whoisleuth case recheck synthetic-cases.json --input synthetic-recheck.json --output reviewed-cases.json",
       "summary": "An unavailable observation, not a removal or takedown conclusion.",
+      "synthetic": true,
+      "notice": "Synthetic reserved-domain example. It is not a live finding and no request was made.",
+      "large": false
+    },
+    {
+      "id": "saved-lookup-earlier",
+      "direction": "input",
+      "title": "Saved Lookup · earlier observation",
+      "format": "JSON",
+      "command": "whoisleuth view synthetic-lookup-earlier.json --browse",
+      "summary": "The first reserved-domain observation, suitable for offline inspection or comparison.",
+      "synthetic": true,
+      "notice": "Synthetic reserved-domain example. It is not a live finding and no request was made.",
+      "large": false
+    },
+    {
+      "id": "saved-lookup-later",
+      "direction": "input",
+      "title": "Saved Lookup · later observation",
+      "format": "JSON",
+      "command": "whoisleuth diff synthetic-lookup-earlier.json synthetic-lookup-later.json --json",
+      "summary": "A later observation of the same example domain with a changed IPv4 address.",
       "synthetic": true,
       "notice": "Synthetic reserved-domain example. It is not a live finding and no request was made.",
       "large": false

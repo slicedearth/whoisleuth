@@ -37,12 +37,12 @@ export function correctionFixture() {
       confirmations: Object.fromEntries(RESPONSE_AUTHORISATION_CONFIRMATION_IDS.map(id => [id, true])) } }, generatedAt);
     return packet;
   };
-  const deliver = async (id = originalId) => {
+  const deliver = async (id = originalId, packetChanges: Record<string, unknown> = {}) => {
     while (!['authorised', 'submitted'].includes(record.actions.find(action => action.id === id)!.state)) {
       const state = record.actions.find(action => action.id === id)!.state;
       transition(id, state === 'drafting' ? 'ready_for_review' : state === 'ready_for_review' ? 'reviewed' : 'authorised');
     }
-    const packet = await preparePacket(id), receipt = deliveryReceiptForPacket(packet.json);
+    const packet = await preparePacket(id, packetChanges), receipt = deliveryReceiptForPacket(packet.json);
     transition(id, 'submitted', { reference: `response-packet-sha256:${receipt.packetDigestSha256}`, responseObjects: receipt.responseObjects, packetReceipt: receipt });
     return { packet, receipt, event: record.actions.find(action => action.id === id)!.history.at(-1)! };
   };

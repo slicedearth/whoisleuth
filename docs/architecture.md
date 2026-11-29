@@ -66,10 +66,16 @@ are configured in `frontend/vite.config.ts`. Frontend imports use the native
 `#lib/*` package mapping with explicit extensions; its TypeScript project extends
 the framework's `$app/tsconfig`. Application version checks share the recorded
 build identity and have no periodic polling interval.
-The mark and outlined wordmark share vector geometry in
-`frontend/src/lib/brand-identity.ts`. `node tools/brand-assets.mts --write`
-regenerates the static logos, native-size favicons and social preview without
-external assets or font dependencies.
+The octagonal mark, its pixel-grid favicon drawing and the combined wordmark
+are defined in `packages/contracts/brand-identity.mts`. The mark's single
+cut runs parallel to its handle at 55 degrees, leaving a thin glint in the
+primary colour; the rest of the lens and the handle use the secondary colour.
+The wordmark's O and the larger icons reuse the same paths. Only the smallest
+favicons have a separate drawing, aligned to the pixel grid.
+`node tools/brand-assets.mts --write` regenerates the static wordmark logos, the
+tiled favicons (pixel-grid at 16 and 32px, full detail at 48px and above), the
+home-screen icon and the social preview without external assets or font
+dependencies. The wordmark's Manrope attribution is in `NOTICE`.
 The [contributor owner guide](../CONTRIBUTING.md#find-the-owner) locates the
 current components, controllers and adapters. CLI workflow
 recipe definitions supply both the command grammar choices and plan catalogue;

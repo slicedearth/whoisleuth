@@ -2,6 +2,8 @@ import { registryAccessProfileLabel } from '../registry-access.mts';
 import { isSupportedRegistryInsightsVersion } from '../../packages/contracts/registry-insights.mts';
 import { dnsAddressFamilyEvidence } from '../../packages/evidence/dns-query-outcome.mts';
 import { lookupCollectionReceiptReview } from '../../packages/evidence/lookup-collection-review.mts';
+import { resolveRegistrarReportingRoute } from '../../packages/investigation/registrar-reporting-routes.mts';
+import { registrationResellers } from '../../packages/investigation/registration-resellers.mts';
 import { appendTechnologyLines } from './terminal-technology.mts';
 import { appendDeliveryMetadataLines, appendPublicationMetadataLines } from './terminal-metadata.mts';
 import { securityPostureReview, summarizeSecurityPostureReview } from '../../lib/website-security-posture.mts';
@@ -233,7 +235,7 @@ function appendNetworkRegistrationLines(
 
 function formatTerminalLookup(
   document: TerminalRecord,
-  { detail = 'standard' }: { detail?: LookupTerminalDetail } = {},
+  { detail = 'standard', now = new Date() }: { detail?: LookupTerminalDetail; now?: Date } = {},
 ): string {
   const availability = terminalRecord(document.availability);
   const diagnostics = terminalRecord(document.diagnostics);
@@ -322,6 +324,23 @@ function formatTerminalLookup(
       }
       if (assessment.detail) registrationLines.push(`Standing detail ${safeTerminalValue(assessment.detail)}`);
       registrationLines.push('Standing scope Provider standing is context, not a classification of this domain.');
+      // Catalogue freshness is evaluated when the output is rendered, so a
+      // replayed lookup never presents a route past its review date.
+      const reporting = resolveRegistrarReportingRoute(registrarStanding.ianaId, now);
+      if (reporting.route) {
+        registrationLines.push(`Reporting route ${safeTerminalValue(reporting.route.registrarLabel)} · ${safeTerminalValue(reporting.route.contact)}`);
+        registrationLines.push(`Route source   ${safeTerminalValue(reporting.route.officialSourceUrl)} · reviewed ${reporting.route.reviewedAt}, recheck before ${reporting.route.reviewAfter}`);
+        if (detail === 'verbose') {
+          for (const note of reporting.route.reportingNotes) registrationLines.push(`Route note     ${safeTerminalValue(note)}`);
+        }
+      } else if (reporting.state === 'stale') {
+        registrationLines.push(`Reporting route ${safeTerminalValue(reporting.detail)}`);
+      }
+    }
+  }
+  if (detail !== 'summary') {
+    for (const reseller of registrationResellers(document)) {
+      registrationLines.push(`Reseller       ${safeTerminalValue(reseller.name)} · ${reseller.sources.join(', ')}`);
     }
   }
 

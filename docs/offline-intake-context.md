@@ -3,6 +3,30 @@
 Message intake remains local and inert. It does not resolve indicators, open
 links, consult reputation services, execute attachments or apply controls.
 
+## Payment changes
+
+In Lookup, open **Review a payment change** and select an earlier file you
+already trust and the new request. The local comparison reads labelled BSB and
+account pairs, IBANs and international callback numbers from extracted PDF or
+plain text or a single-part EML body; for EML it also compares the outer Reply-To
+domain. Multipart email bodies are not combined or compared; select the invoice
+separately. The review names each source location without displaying its full
+value. It does not OCR scans, review attachments, resolve contacts or verify account ownership.
+Missing, incomplete and conflicting inputs are not treated as matches. Confirm
+changes with an independently sourced contact, even if the sender looks familiar.
+Closing the review clears the files and comparison; neither is saved.
+
+## Check an original DKIM signature
+
+After reviewing a selected EML, open **Verify an original DKIM signature**.
+Supply an independently obtained public key declaration using the same input as
+the [offline CLI verifier](cli.md#message-header-review). No DNS query is made.
+Verification applies to the selected signature and exact original message:
+reported receiver claims remain separate, and the signature check is not saved
+with an intake report or Case. A key that cannot be obtained independently
+does not become a failed signature. A verified signature does not approve
+the sender's request or establish the key's current publication.
+
 ## Source-linked indicator review
 
 Version 2 of `whoisleuth.message-intake` adds literal IPv4/IPv6 observations and
@@ -46,6 +70,13 @@ snippet. Text ranges use zero-based, end-exclusive UTF-16 code-unit offsets;
 supplementary characters occupy two units. A declared source time is separate
 from the local review time. Identify manual transcription or OCR-derived text
 when that is how the supplied text was obtained.
+
+When no web link was extracted, keep the standalone review or attach it to a
+relevant Case; do not supply a substitute domain. **Show exact passages in the
+selected original** checks the source digest before showing bounded text around
+the applied ranges. The private passages are not included in a download, a
+printed review or a saved Case. In the CLI, add `--locate-selected` to a plaintext
+file review with version-2 selections to show the passages in terminal output.
 
 The browser provides a shared declaration for selected occurrences. Open
 **Declaration for candidate** to override a source label, role, observation time

@@ -1,7 +1,7 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
-import { expandLookupFamilies, expectNoHorizontalOverflow, lookupDomainIdentity, migrateLegacyBrowserData, openLookupOptionalSources, readBrowserLocalCollection, useTheme } from './helpers';
+import { expandLookupFamilies, expectCentredStatusMarks, expectNoHorizontalOverflow, lookupDomainIdentity, migrateLegacyBrowserData, openLookupOptionalSources, readBrowserLocalCollection, useTheme } from './helpers';
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../frontend/src/lib/analysis/evidence-export';
@@ -16,6 +16,8 @@ import { buildRegistryInsights } from '../lib/registry-insights.mts';
 import { CONFUSABLE_MAPPING_VERSION } from '../lib/idn-confusables.mts';
 import { GENERATED_CONFUSABLE_SOURCE as CONFUSABLE_MAPPING_SOURCE } from '../lib/generated/unicode-confusables.mts';
 import { parseRdap } from '../lib/rdap.mts';
+import { REGISTRAR_REPORTING_ROUTE_CATALOGUE } from '../packages/investigation/registrar-reporting-routes.mts';
+import { buildRegistrarStanding } from '../lib/registrar-standing.mts';
 import { inspectInvestigationPackage } from '../packages/investigation/investigation-package.mts';
 import { decryptInvestigationPackage } from '../packages/investigation/investigation-package-crypto.mts';
 import { verifyOfflineInvestigationPackage } from '../cli/investigation-package-review.mts';
@@ -649,7 +651,9 @@ test('deep Lookup presents registrar and observed network RDAP as separate sourc
   await expect(analystPivots).not.toHaveAttribute('open', '');
   await expect(analystPivots.getByText('External evidence pivots', { exact: true })).toBeVisible();
   await expect(analystPivots.getByText('Compare registration data', { exact: true })).toBeHidden();
-  await analystPivots.locator(':scope > summary').click();
+  const pivotsSummary = analystPivots.locator(':scope > summary');
+  await expectCentredStatusMarks(pivotsSummary);
+  await pivotsSummary.click();
   await expect(analystPivots.getByText(/does not contact these destinations/i)).toBeVisible();
   await expect(analystPivots.getByRole('link', { name: /Open ICANN Lookup/u })).toHaveAttribute(
     'href',
@@ -683,7 +687,7 @@ test('deep Lookup presents registrar and observed network RDAP as separate sourc
   await expect(section.getByText(/Published by the sponsoring registrar's RDAP service, not the registry/)).toBeVisible();
   const comparison = section.locator('.publication-comparison');
   await expect(comparison.getByText(/1 conflicts · 0 source-only · 0 redacted · 0 unavailable\/incomplete · 7 equivalent/)).toBeVisible();
-  await expect(comparison.getByText(/Differences often reflect update timing or disclosure policy/)).toBeVisible();
+  await expect(comparison.getByRole('note')).toContainText(/confirm the renewal deadline with the registrar/i);
   await expect(comparison.getByRole('row', { name: /Expires/ })).toContainText('2030-01-01T00:00:00Z');
   await expect(comparison.getByRole('row', { name: /Expires/ })).toContainText('2031-01-01');
   await expect(comparison.getByRole('row', { name: /Expires/ })).toContainText('Conflict');
@@ -730,7 +734,9 @@ test('deep Lookup presents registrar and observed network RDAP as separate sourc
   const networkRoute = responseRoutes.locator('.response-actions article').filter({ hasText: 'abuse@network.example' });
   await networkRoute.locator('.route-notes > summary').click();
   await expect(responseRoutes.getByText(/does not prove hosting responsibility/i)).toBeVisible();
-  await expect(responseRoutes.getByRole('button', { name: 'Record in case' })).toBeDisabled();
+  // Routes can be recorded only once a Case exists, so no record action is offered yet.
+  await expect(responseRoutes.getByRole('button', { name: 'Copy destination' }).first()).toBeVisible();
+  await expect(responseRoutes.getByRole('button', { name: 'Record in case' })).toHaveCount(0);
 
   const downloadPromise = page.waitForEvent('download');
   await page.locator('.export-menu > summary').click();
@@ -1543,6 +1549,37 @@ test('published response routes can be recorded in a local case with their prove
   await expect(responseWorkspace).toBeFocused();
   await expect(page.getByRole('navigation', { name: 'Case sections' }).getByRole('link', { name: 'Response', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(responseWorkspace.getByRole('region', { name: 'Case response actions', exact: true })).toBeVisible();
+});
+
+test('catalogue reporting guidance is not presented as recorded before a Case records the route', async ({ page }) => {
+  const entry = REGISTRAR_REPORTING_ROUTE_CATALOGUE.find((item) => item.reportingNotes.length > 0);
+  expect(entry, 'a catalogue entry with reporting notes').toBeDefined();
+  const now = new Date(`${entry!.reviewedAt}T12:00:00.000Z`);
+  const ianaId = String(entry!.ianaIds[0]);
+  await page.clock.setFixedTime(now);
+  await page.route('**/api/lookup?*', async (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      query: 'guidance-route.invalid',
+      type: 'domain',
+      registrableDomain: 'guidance-route.invalid',
+      availability: { state: 'registered', confidence: 'high', domain: 'guidance-route.invalid' },
+      registrarStanding: buildRegistrarStanding({ registrarIanaId: ianaId, now }),
+      rdap: { parsed: { registrarIanaId: ianaId } },
+      whois: { parsed: {}, chain: [] },
+      diagnostics: { rdap: { status: 'success' }, whois: { status: 'success' }, availability: { status: 'complete' } },
+    }),
+  }));
+
+  await page.locator('#query').fill('guidance-route.invalid');
+  await page.getByRole('button', { name: 'Run lookup' }).click();
+  await expandLookupFamilies(page);
+  const guidance = page.locator('section.response details.route-guidance');
+  await expect(guidance).toHaveCount(1);
+  await guidance.locator(':scope > summary').press('Enter');
+  await expect(guidance.getByRole('link', { name: new URL(entry!.officialSourceUrl).host })).toHaveAttribute('href', entry!.officialSourceUrl);
+  await expect(guidance).not.toContainText(/recorded/iu);
 });
 
 test('bounded WHOIS lifecycle and role-based contacts render in Lookup', async ({ page }) => {

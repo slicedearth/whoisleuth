@@ -9,6 +9,7 @@ import {
   projectLookupForReadableReport,
 } from '../lib/lookup-readable-report.mts';
 import { buildDecisionFacts } from '../packages/evidence/decision-fact.mts';
+import { capturedWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import {
   isJsonObject,
   type JsonObject,
@@ -348,6 +349,28 @@ describe('browser-local readable Lookup report', () => {
     assert.match(report, /# Lookup evidence report/u);
     assert.match(report, /Generator:\*\* WHOISleuth 1\\\.35\\\.0/u);
     assert.doesNotMatch(report, /Generated with WHOISleuth/u);
+  });
+
+  test('distinguishes an inspected page without a password field from incomplete inspection', () => {
+    const source = lookupResponse();
+    for (const [page, hasPasswordField, expected] of [
+      ['complete', true, 'Yes'],
+      ['complete', false, 'No'],
+      ['partial', false, 'Unknown'],
+      ['unavailable', false, 'Unknown'],
+      [null, false, 'Unknown'],
+    ] as const) {
+      const report = buildLookupReadableReport({
+        ...source,
+        availability: {
+          ...source.availability,
+          http: { status: 'success', bodyInspected: page === 'complete', response: { status: page === 'unavailable' ? 403 : 200 } },
+          hasPasswordField,
+          ...(page ? { webCollectionQuality: capturedWebCollectionQuality(page, 'unknown') } : {}),
+        },
+      }, { generatedAt: '2026-07-26T02:00:00.000Z', decisionFacts: reportFacts });
+      assert.ok(report.includes(`**Password field observed:** ${expected}\n`), `${page}: ${expected}`);
+    }
   });
 
   test('retains direct official notice evidence without turning provider standing into a domain verdict', () => {

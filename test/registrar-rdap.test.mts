@@ -6,6 +6,8 @@ import {
   selectRegistrarRdapLink,
 } from '../lib/rdap.mts';
 import { registrarRdapTransport } from '../lib/rdap-registrar.mts';
+import { RdapBodyAdmissionError } from '../lib/rdap-transport.mts';
+import { deferred } from './deferred.mts';
 
 type RegistrarFetch = NonNullable<
   NonNullable<Parameters<typeof fetchRegistrarRdapRecord>[2]>['fetchUpstream']
@@ -154,20 +156,39 @@ describe('registrar RDAP fetching', () => {
     assert.deepEqual(record, before);
   });
 
-  test('returns and caches a neutral unsupported result without fetching', async () => {
+  test('does not reuse a prior unsupported or successful result when the link changes', async () => {
     const domain = 'unsupported-registrar.example';
-    let calls = 0;
-    const options = {
-      fetchUpstream: async () => {
-        calls += 1;
-        return { status: 500, ok: false, text: '{}' };
-      },
+    const requests: string[] = [];
+    const fetchUpstream: RegistrarFetch = async url => {
+      requests.push(url);
+      return { status: 200, ok: true, text: JSON.stringify({ objectClassName: 'domain', ldhName: domain }) };
     };
-    const first = await fetchRegistrarRdapRecord(domain, registryRecord(domain, []), options);
-    const second = await fetchRegistrarRdapRecord(domain, registryRecord(domain, []), options);
-    assert.equal(first.status, 'unsupported');
-    assert.equal(second.status, 'unsupported');
-    assert.equal(calls, 0);
+    const collect = (links: unknown[]) => fetchRegistrarRdapRecord(domain, registryRecord(domain, links), { fetchUpstream });
+    const first = `https://registrar.test/first/domain/${domain}`;
+    const next = `https://registrar.test/next/domain/${domain}`;
+    assert.equal((await collect([])).status, 'unsupported');
+    assert.equal((await collect([link(first)])).endpoint, first);
+    assert.equal((await collect([link(first)])).endpoint, first);
+    assert.equal((await collect([link(next)])).endpoint, next);
+    assert.equal((await collect([])).status, 'unsupported');
+    assert.deepEqual(requests, [first, next]);
+  });
+
+  test('cancellation reaches the admitted registrar request and does not cache its late result', async () => {
+    const domain = 'cancel-registrar.example';
+    const record = registryRecord(domain, [link(`https://registrar.test/domain/${domain}`)]);
+    const controller = new AbortController(), started = deferred<AbortSignal | null | undefined>();
+    const held = deferred<Awaited<ReturnType<RegistrarFetch>>>();
+    const result = { status: 404, ok: false, text: '{"errorCode":404}' };
+    const pending = fetchRegistrarRdapRecord(domain, record, { signal: controller.signal,
+      fetchUpstream: async (_url, options) => { started.resolve(options.signal); return held.promise; } });
+    assert.equal(await started.promise, controller.signal);
+    controller.abort();
+    held.resolve(result);
+    await assert.rejects(pending, { name: 'AbortError' });
+    let requests = 0;
+    assert.equal((await fetchRegistrarRdapRecord(domain, record, { fetchUpstream: async () => { requests++; return result; } })).status, 'not_found');
+    assert.equal(requests, 1);
   });
 
   test('returns and caches a registrar 404 as diagnostic-only not_found', async () => {
@@ -183,6 +204,7 @@ describe('registrar RDAP fetching', () => {
     const first = await fetchRegistrarRdapRecord(domain, record, options);
     const second = await fetchRegistrarRdapRecord(domain, record, options);
     assert.equal(first.status, 'not_found');
+    assert.ok('parsed' in first && first.attempt);
     assert.equal(first.parsed, null);
     assert.equal(first.attempt.outcome, 'not_found');
     assert.equal(second.status, 'not_found');
@@ -231,13 +253,15 @@ describe('registrar RDAP fetching', () => {
       ['redirect-query-registrar.example', 'https://registrar.test/domain/redirect-query-registrar.example?view=full'],
       ['redirect-fragment-registrar.example', 'https://registrar.test/domain/redirect-fragment-registrar.example#record'],
     ] as const) {
-      const record = registryRecord(domain, [link(`https://registrar.test/domain/${domain}`)]);
+      const admittedEndpoint = `https://registrar.test/domain/${domain}`;
+      const record = registryRecord(domain, [link(admittedEndpoint)]);
       await assert.rejects(
         fetchRegistrarRdapRecord(domain, record, { fetchUpstream: async () => ({
           status: 200, ok: true, finalUrl,
           text: JSON.stringify({ objectClassName: 'domain', ldhName: domain.toUpperCase() }),
         }) }),
-        (error) => registrarAttemptOutcome(error) === 'invalid_response',
+        (error) => registrarAttemptOutcome(error) === 'invalid_response'
+          && registrarDiagnostic(error).endpoint === admittedEndpoint,
         domain
       );
     }
@@ -250,6 +274,7 @@ describe('registrar RDAP fetching', () => {
       ['json-registrar.example', async () => ({ status: 200, ok: true, text: '<html>' }), 'invalid_json'],
       ['timeout-registrar.example', async () => { const error = new Error('timed out'); error.name = 'AbortError'; throw error; }, 'timeout'],
       ['large-registrar.example', async () => { throw new Error('Response exceeded 2000000 bytes'); }, 'invalid_response'],
+      ['encoded-registrar.example', async () => { throw new RdapBodyAdmissionError(200, 'invalid_encoding'); }, 'invalid_response'],
     ];
     for (const [domain, fetchUpstream, expected] of scenarios) {
       const record = registryRecord(domain, [link(`https://registrar.test/domain/${domain}`)]);

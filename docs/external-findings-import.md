@@ -304,12 +304,51 @@ Complex STIX patterns, unsupported object and attribute types, deleted MISP
 attributes, malformed entity values, and STIX objects outside version 2.1 are
 not reinterpreted. Unsupported values are not copied into the exclusions list.
 
+Supported whole-object STIX TLP markings accompany the retained claim. If a
+claim has field-level markings, its marking definitions cannot be resolved to
+supported TLP labels, or its marking list exceeds the retained bound, the claim
+stays out of the Case. An unmarked copy in the same bundle cannot override this.
+Marked context objects do not supply retained publisher names or observation
+times. Keep the original file for any review that needs those fields.
+
+Only the latest revision of each STIX object, by `modified`, is used. Earlier
+revisions are listed as superseded. Two revisions with the same latest time that
+differ in content (not just key order) are refused together, as are copies that
+mix versioned and unversioned records. Copies that explicitly name different
+creators or creation times do not establish a single version chain or a
+withdrawal. If any qualifying copy in a consistent chain is withdrawn
+(`revoked`), no copy of that ID is imported: revocation is permanent, and a later
+version cannot reinstate it. An Indicator whose `valid_until` has passed is listed
+as an exclusion, and validity is checked again when you save, so an older preview
+cannot add a claim that has since expired. A withdrawn observed-data record does not
+date an observable. **Review reported withdrawals** finds retained Case
+assertions for the same source format and identifier, including deleted MISP
+attributes. Choose a matching Case to inspect its linked pins and decisions
+that cite those pins. Select earlier packet copies to check which linked pin
+IDs appear in a verified copy; missing copies or receipts remain unknown. A
+shared pin does not establish that a decision depended on the assertion, and
+matching an identifier does not authenticate the source. No earlier record is
+changed. A withdrawn Indicator need not
+have an importable pattern. An ordinary observable is not versioned: a withdrawal
+on it needs a producer reference, a creation time and a later modification time.
+Name-based observable IDs do not disclose their namespace. The import can review
+these observations but does not apply withdrawals to them, even if a producer
+used a private namespace. A bare flag or a mismatched object type cannot
+withdraw a valid copy.
+
 For every merged assertion, WHOISleuth stores the normalised entity, source-file
 SHA-256 digest, format, source name, publisher when declared, external
 identifier, external timestamps, confidence when declared, labels, and
-markings. The source digest identifies the exact local file used for the
+markings. From Case schema 24, an Indicator's `valid_from` and `valid_until`
+are kept as the publisher's validity window. The Case shows when that window
+starts, ends or has ended; an ended window does not close, remove or re-score
+the assertion. The source digest identifies the exact local file used for the
 review; it is not a signature or proof that the publisher created the file.
 Repeated merges from the same normalised source claim are idempotent.
+
+The MISP preview can also show declared false-positive and expiry sightings for
+supported attributes, with the source organisation and time when available.
+These reports are not imported or used to change a claim's status or score.
 
 Imported claims use the `unknown` assertion class because the file is an
 external assertion, not a WHOISleuth observation or an analyst-verified fact.

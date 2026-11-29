@@ -60,7 +60,7 @@
   header{display:flex;align-items:flex-start;justify-content:space-between;gap:18px}
   header>div{min-width:0}
   h2,p{margin:0}
-  h2{margin-top:3px;font:700 var(--text-lg) var(--mono)}
+  h2{margin-top:3px;font:700 var(--text-lg) var(--font-heading)}
   header p:last-child{max-width:72ch;margin-top:7px;color:var(--muted);font-size:var(--text-sm);line-height:1.5}
   header p,.source-state,.partial{overflow-wrap:anywhere}
   .metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}

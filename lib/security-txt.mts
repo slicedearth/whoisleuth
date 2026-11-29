@@ -14,6 +14,7 @@ type SecurityTxtDependencies = {
   fetchDetailed?: SecurityTxtFetch;
   readResponse?: SecurityTxtReader;
   now?: () => number;
+  signal?: AbortSignal;
 };
 type ParseOptions = {
   finalUrl?: string;
@@ -327,16 +328,22 @@ async function collectSecurityTxt(hostname: unknown, dependencies: SecurityTxtDe
   const requestedUrl = `https://${normalizedHostname}${SECURITY_TXT_PATH}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), SECURITY_TXT_TIMEOUT_MS);
+  const signal = dependencies.signal ? AbortSignal.any([dependencies.signal, controller.signal]) : controller.signal;
   let currentUrl = requestedUrl;
   let redirectCount = 0;
 
   try {
     while (true) {
+      signal.throwIfAborted();
       const result = await fetchDetailed(currentUrl, {
         headers: { accept: 'text/plain; charset=utf-8' },
-        signal: controller.signal,
+        signal,
       }, { maxRedirects: 0 });
       const response = result.response;
+      if (signal.aborted) {
+        await response.body?.cancel().catch(() => {});
+        signal.throwIfAborted();
+      }
       const redirectTarget = result.hops[0]?.location || null;
       if (redirectTarget) {
         await response.body?.cancel().catch(() => {});
@@ -385,6 +392,7 @@ async function collectSecurityTxt(hostname: unknown, dependencies: SecurityTxtDe
         });
       }
       const body = await readResponse(response, MAX_SECURITY_TXT_BYTES);
+      signal.throwIfAborted();
       const parsed = parseSecurityTxt(body.text, { finalUrl: finalFetchUrl, truncated: body.truncated, now: startedAt });
       return {
         ...parsed,
@@ -396,6 +404,7 @@ async function collectSecurityTxt(hostname: unknown, dependencies: SecurityTxtDe
       };
     }
   } catch (error) {
+    dependencies.signal?.throwIfAborted();
     const timedOut = controller.signal.aborted;
     return emptyResult('unavailable', timedOut
       ? 'The disclosure request timed out.'

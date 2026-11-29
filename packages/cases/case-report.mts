@@ -27,6 +27,7 @@ import { buildCaseResponseLifecycleSummary, CASE_EVIDENCE_RELATION_STANCES } fro
 import { normalizeCaseBrandProfileIds } from './case-brand-profile-references.mts';
 import { EVIDENCE_FOLLOW_UP_CASE_REPORT_SCHEMA_VERSION } from '../contracts/case-portability.mts';
 import { OBJECT_RESPONSE_CASE_REPORT_SCHEMA_VERSION } from '../contracts/case-portability.mts';
+import { DELIVERY_CORRECTION_CASE_REPORT_SCHEMA_VERSION } from '../contracts/case-portability.mts';
 import { CASE_DELIVERY_RECEIPT_LIMITATION } from './case-packet-correction.mts';
 import { CASE_RECHECK_CONDITIONS } from './case-recheck-model.mts';
 import { escapeCaseMarkdownInline as escapeMarkdownInline } from './case-markdown.mts';
@@ -386,6 +387,10 @@ export function buildCaseReportVerificationProjection(
 ) {
   const generated = buildCaseReport(caseRecord, options).json;
   if (schemaVersion === CASE_REPORT_SCHEMA_VERSION) return generated;
+  if (caseRecord.assertions.some(assertion => assertion.provenance?.publisherValidity !== undefined)) {
+    throw new TypeError('Published report formats before version 16 cannot declare publisher validity.');
+  }
+  if (schemaVersion === DELIVERY_CORRECTION_CASE_REPORT_SCHEMA_VERSION) return { ...generated, schemaVersion };
   if (schemaVersion === OBJECT_RESPONSE_CASE_REPORT_SCHEMA_VERSION) return { ...generated, schemaVersion };
   if (schemaVersion === EVIDENCE_FOLLOW_UP_CASE_REPORT_SCHEMA_VERSION) return { ...generated, schemaVersion };
   if (caseRecord.evidenceHistory.some(snapshot => snapshot.webCollectionQuality !== undefined)) {
@@ -632,6 +637,8 @@ function buildMarkdown(report: CaseReportJson, includeAttribution: boolean): str
           lines.push(`  External provenance: ${escapeMarkdownInline(assertion.provenance.format.toUpperCase())}; source ${escapeMarkdownInline(assertion.provenance.sourceName)}; file SHA-256 ${escapeMarkdownInline(assertion.provenance.sourceDigestSha256)}.`);
           if (assertion.provenance.publisher) lines.push(`  Publisher: ${escapeMarkdownInline(assertion.provenance.publisher)}`);
           if (assertion.provenance.externalId) lines.push(`  External ID: ${escapeMarkdownInline(assertion.provenance.externalId)}`);
+          const validity = assertion.provenance.publisherValidity;
+          if (validity) lines.push(`  Publisher validity: ${escapeMarkdownInline(validity.validFrom ?? 'unstated start')} to ${escapeMarkdownInline(validity.validUntil ?? 'no stated end')}`);
           if (assertion.provenance.observedAt) lines.push(`  Externally reported observation time: ${escapeMarkdownInline(assertion.provenance.observedAt)}`);
           if (assertion.provenance.labels.length) lines.push(`  Labels: ${escapeMarkdownInline(assertion.provenance.labels.join(', '))}`);
           if (assertion.provenance.markings.length) lines.push(`  Markings: ${escapeMarkdownInline(assertion.provenance.markings.join(', '))}`);

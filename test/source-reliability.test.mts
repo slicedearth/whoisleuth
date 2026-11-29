@@ -141,6 +141,72 @@ describe('privacy-safe source reliability report', () => {
     }
   });
 
+  test('counts exact canonical Lookup and Bulk-item evidence once per raw-input run', () => {
+    const good = lookupDocument();
+    const failed = lookupDocument({
+      diagnostics: {
+        ...lookupDocument().diagnostics,
+        rdap: { status: 'error' },
+      },
+    });
+    const normalizedDuplicate = structuredClone(failed);
+    normalizedDuplicate.generatedAt = '2026-07-15T01:00:00+01:00';
+    const reorderedDuplicate = Object.fromEntries(Object.entries(normalizedDuplicate).reverse());
+    const direct = buildSourceReliabilityReport(
+      JSON.stringify([good, failed, reorderedDuplicate]),
+      '2026-07-16T00:00:00.000Z',
+    );
+    const directRdap = direct.sources.find((source) => source.source === 'rdap');
+    assert.deepEqual(directRdap?.states, { error: 1, success: 1 });
+    assert.equal(directRdap?.rates.failure, 0.5);
+    assert.equal(direct.documentsReviewed, 3, 'The document count still describes supplied inputs.');
+
+    const result = (lookup: ReturnType<typeof lookupDocument>, index: number): BulkLookupResult => ({
+      ok: true,
+      index,
+      query: 'private-target.example',
+      classified: {
+        type: 'domain', value: 'private-target.example', inputHostname: 'private-target.example',
+        registrableDomain: 'private-target.example', isSubdomain: false,
+      },
+      result: lookup as Extract<BulkLookupResult, { ok: true }>['result'],
+    });
+    const metadata = { generatedAt: '2026-07-15T00:00:00.000Z', deep: true };
+    const goodItem = bulkJsonItem(result(good, 0), metadata);
+    const failedResult = result(failed, 1);
+    const failedItem = bulkJsonItem(failedResult, metadata);
+    const bulk = buildCliBulkDocument([result(good, 0), failedResult, failedResult], metadata);
+    const standaloneItems = buildSourceReliabilityReport(
+      JSON.stringify([goodItem, failedItem, failedItem]),
+      metadata.generatedAt,
+    );
+    const bulkContainer = buildSourceReliabilityReport(JSON.stringify(bulk), metadata.generatedAt);
+    for (const report of [standaloneItems, bulkContainer]) {
+      const rdap = report.sources.find((source) => source.source === 'rdap');
+      assert.deepEqual(rdap?.states, { error: 1, success: 1 });
+      assert.equal(rdap?.rates.failure, 0.5);
+    }
+
+    const containerAndItem = buildSourceReliabilityReport(
+      JSON.stringify([buildCliBulkDocument([result(good, 0), failedResult], metadata), failedItem]),
+      metadata.generatedAt,
+    );
+    assert.deepEqual(
+      containerAndItem.sources.find((source) => source.source === 'rdap')?.states,
+      { error: 1, success: 1 },
+      'A Bulk container is reduced to its exact item record so it matches Bulk-item input.',
+    );
+
+    const separateIndex = { ...failedItem, index: 2 };
+    const distinctEvidence = buildSourceReliabilityReport(
+      JSON.stringify([goodItem, failedItem, separateIndex]),
+      metadata.generatedAt,
+    );
+    const distinctRdap = distinctEvidence.sources.find((source) => source.source === 'rdap');
+    assert.deepEqual(distinctRdap?.states, { error: 2, success: 1 });
+    assert.equal(distinctRdap?.rates.failure, 0.6667, 'Distinct Bulk-item identities are not collapsed by query or state.');
+  });
+
   test('applies the canonical saved-Lookup shape and byte boundary before source projection', () => {
     assert.throws(
       () => buildSourceReliabilityReport(JSON.stringify({
@@ -298,6 +364,16 @@ describe('privacy-safe source reliability report', () => {
     ]);
     assert.deepEqual(merged.cohorts.lookupModes, { fast: 0, deep: 2, unknown: 0 });
     assert.match(formatSourceReliabilityReport(merged), /Reports merged: 2/u);
+
+    const legacyMerged = {
+      ...first,
+      reportsMerged: 1,
+      limitations: [...first.limitations,
+        'Merged duration timelines preserve only report generation times and source-level medians and p95 values; they are not reconstructed per-target timing samples.'],
+    };
+    const rereportedLegacy = buildSourceReliabilityReport(JSON.stringify(legacyMerged), '2026-07-19T00:00:00.000Z');
+    assert.equal(rereportedLegacy.reportsMerged, 1);
+    assert.deepEqual(rereportedLegacy.limitations, legacyMerged.limitations);
   });
 
   test('rejects unknown schemas and unbounded document collections', () => {
@@ -467,6 +543,38 @@ describe('privacy-safe source reliability report', () => {
       else if (mode === '--quiet') assert.equal(stdout, '');
       else assert.equal(stdout, formatSourceReliabilityReport(expected));
       assert.doesNotMatch(stdout, /private-target\.example|registry\.invalid|secret provider note/u);
+    }
+  });
+
+  test('labels pooled report samples in terminal output without changing the v1 JSON shape', async () => {
+    const first = buildSourceReliabilityReport(
+      JSON.stringify(lookupDocument()),
+      '2026-07-16T00:00:00.000Z',
+    );
+    const second = { ...first, generatedAt: '2026-07-17T00:00:00.000Z' };
+    const raw = JSON.stringify([first, second]);
+    const now = '2026-07-18T00:00:00.000Z';
+    for (const mode of ['--no-color', '--json']) {
+      let stdout = '', stderr = '';
+      const denied = () => { throw new Error('Source review attempted collection.'); };
+      const code = await runCli(['source-report', mode], {
+        stdout: { write(value) { stdout += value; } },
+        stderr: { write(value) { stderr += value; } },
+        readSourceReliabilityInput: async () => raw,
+        now: () => now,
+        runUnifiedLookup: denied, safeFetch: denied, resolvePublicAddresses: denied,
+        whoisQuery: denied, fetchHomepage: denied, collectTlsIntelligence: denied,
+      });
+      assert.equal(code, EXIT_CODES.SUCCESS);
+      assert.equal(stderr, '');
+      if (mode === '--json') {
+        const report = JSON.parse(stdout) as Record<string, unknown>;
+        assert.equal(report.reportsMerged, 2);
+        assert.equal(report.version, 1);
+        assert.doesNotMatch(JSON.stringify(report.limitations), /overlap is unknown/u);
+      } else {
+        assert.match(stdout, /Sample overlap is unknown/u);
+      }
     }
   });
 });

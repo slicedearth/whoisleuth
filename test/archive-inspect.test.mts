@@ -343,4 +343,18 @@ describe('offline workspace archive inspection', () => {
     const parsed = JSON.parse(json);
     assert.equal(parsed.search.results.some((result: { value?: string }) => result.value?.includes(controls)), true);
   });
+
+  test('matches only standalone target identities and does not descend into private subtrees', async () => {
+    const raw = JSON.stringify(await archiveWithUnknownPayload('future-identities', {
+      selected: { domain: 'Standalone.Invalid.' },
+      urlLike: { query: 'standalone.invalid/path?ref=fixture' },
+      notes: [{ hostname: 'standalone.invalid' }],
+      contacts: { domain: 'standalone.invalid' },
+      rawRdap: { target: 'standalone.invalid' },
+    }));
+    const report = await inspectWorkspaceArchive(raw, { search: 'standalone.invalid', reveal: true, requireMatch: true });
+    assert.equal(report.search.matchCount, 1);
+    assert.equal(report.search.results[0]?.value, 'standalone.invalid');
+    await assert.rejects(inspectWorkspaceArchive(raw, { search: 'standalone.invalid/path?ref=fixture', requireMatch: true }), /no exact canonical match/iu);
+  });
 });

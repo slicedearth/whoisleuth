@@ -4,6 +4,7 @@ import { rm, writeFile } from 'node:fs/promises';
 import { readBoundedRegularFileWithin } from '../lib/bounded-file.mts';
 import { requireJsonRecord as record } from './maintainer-tool-helpers.mts';
 import type { RunInstalledCli } from './installed-cli-check.mts';
+import { writeSourceCache } from '../cli/source-cache.mts';
 import { buildInvestigationPackage } from '../packages/investigation/investigation-package.mts';
 import { spawn } from 'node:child_process';
 import { CLI_PACKAGE_INSTALLED_CHECK_TIMEOUT_MS } from './installed-cli-check.mts';
@@ -70,6 +71,21 @@ export async function checkInstalledCliEvidence(repositoryRoot: string, temporar
     maximumBytes: 1024 * 1024, minimumBytes: 1, label: 'Public saved Lookup fixture',
   }), { flag: 'wx', mode: 0o600 });
   await writeFile(packageOpaque, new Uint8Array([0, 255, 128, 1]), { flag: 'wx', mode: 0o600 });
+  const preview = (await run(['mcp', '--preview', packageSource], 'offline disclosure preview')).trim().split('\n').map(line => JSON.parse(line));
+  if (!preview.some(row => row.tool === 'verify_evidence' && row.result?.state === 'structure_valid')
+    || preview.some(row => JSON.stringify(row).includes(packageSource))) throw new TypeError('Installed disclosure preview did not verify the file privately.');
+  const previewSummary = await run(['mcp', '--preview-summary', packageSource], 'offline disclosure scope summary');
+  if (!previewSummary.includes('WHOISleuth local MCP preview summary')
+    || !previewSummary.includes('evidence-1 · saved_lookup')
+    || !previewSummary.includes('Potential directed pairs: 0')
+    || previewSummary.includes(packageSource)
+    || previewSummary.includes('{"tool":')) {
+    throw new TypeError('Installed disclosure scope summary did not remain local, human-readable and path-free.');
+  }
+  const sourceCache = path.join(temporaryRoot, 'empty-sslbl-cache.json');
+  await writeFile(sourceCache, writeSourceCache({ source: 'sslbl', current: null, lastAttemptAt: '2026-08-01T00:00:00.000Z' }), { flag: 'wx', mode: 0o600 });
+  const review = record(JSON.parse(await run(['view', packageSource, '--source-cache', sourceCache, '--json'], 'offline certificate edition review')), 'Certificate edition review');
+  if (review.current !== null || review.change !== 'not_comparable') throw new TypeError('An empty SSLBL cache cannot establish certificate membership.');
   const packageCreation = await run(['manifest', packageSource, packageOpaque,
     '--workflow', 'Evidence review', '--package', '--output', packageOutput], 'evidence package creation');
   if (packageCreation !== '') throw new TypeError('Binary package creation emitted terminal content.');

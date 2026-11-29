@@ -3,8 +3,9 @@ import { readFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { BULK_REVIEW_MANIFEST_VERSION } from '../packages/contracts/investigation-portability.mts';
+import { capturedWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import { expect, test } from './fixtures';
-import { boundingBox, currentBrowserLocalDocument, expectNoHorizontalOverflow, expectNoHorizontalScrollContainers, failBrowserLocalCollectionReads, failNextBrowserLocalManifestWrite, failBrowserLocalReads, holdBrowserLocalReads, holdBrowserLocalTransaction, lookupDomainIdentity, migrateLegacyBrowserData, openBulkFilters, openBulkWorkspaceTools, pseudoContent, readBrowserLocalCollection, runBulkScan, selectBulkResultView, useTheme } from './helpers';
+import { boundingBox, currentBrowserLocalDocument, expectCentredStatusMarks, expectNoHorizontalOverflow, expectNoHorizontalScrollContainers, failBrowserLocalCollectionReads, failNextBrowserLocalManifestWrite, failBrowserLocalReads, holdBrowserLocalReads, holdBrowserLocalTransaction, lookupDomainIdentity, migrateLegacyBrowserData, openBulkFilters, openBulkWorkspaceTools, pseudoContent, readBrowserLocalCollection, runBulkScan, selectBulkResultView, useTheme } from './helpers';
 import { createCase } from '../packages/cases/case-model.mts';
 import { captureDownloads, invalidDomains } from './bulk-analysis-fixtures';
 
@@ -261,8 +262,10 @@ test('keeps the Bulk queue available when browser-local context cannot be loaded
   // Bulk panel disclosures share the circled toggle icon used across the console.
   const shortlistToggle = page.locator('button.mobile-disclosure-toggle', { hasText: 'Shortlist' });
   await expect(shortlistToggle.locator('.toggle-icon')).not.toHaveClass(/expanded/u);
+  await expectCentredStatusMarks(shortlistToggle);
   await shortlistToggle.click();
   await expect(shortlistToggle.locator('.toggle-icon')).toHaveClass(/expanded/u);
+  await expectCentredStatusMarks(shortlistToggle);
   await expect(page.locator('button.mobile-workspace-toggle .toggle-icon')).toHaveClass(/expanded/u);
   await expect(page.getByText(/The shortlist could not be read/u)).toBeVisible();
   await expect(page.getByText(/No shortlisted domains/u)).toHaveCount(0);
@@ -462,6 +465,36 @@ test('a small scan completes and reports the correct error count', async ({ page
   await expect(page.locator('td[data-label="Case"]').getByText('Rejected as not a lookup target')).toHaveCount(domains.length);
 });
 
+test('a completed scan leads with results and keeps its inputs one step away', async ({ page }) => {
+  await page.route('**/api/lookup?*', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+    availability: { applicable: true, domain: 'leading.example', state: 'registered', confidence: 'high' },
+    diagnostics: { version: 7, rdap: { status: 'complete' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
+  }) }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  const queue = page.locator('#domains');
+  await expect(queue).toBeVisible();
+  await page.getByLabel('Scan mode').selectOption('fast');
+  await queue.fill('leading.example\nsecond.example');
+  await page.getByRole('button', { name: 'Scan 2 domains', exact: true }).click();
+  const summary = page.getByRole('region', { name: /^Completed scan: 2 domains · Fast$/u });
+  await expect(summary).toBeFocused();
+  await expect(queue).toHaveCount(0);
+  await expect(summary.locator('dl[aria-label="Settled scan outcomes"]')).toContainText('Complete');
+  await expect(summary.getByRole('button', { name: 'Scan 2 domains', exact: true })).toBeEnabled();
+  await expect(page.locator('#results')).toBeVisible();
+  for (const theme of ['light', 'dark'] as const) {
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+  }
+
+  await summary.getByRole('button', { name: 'Edit inputs', exact: true }).click();
+  await expect(queue).toBeFocused();
+  await expect(queue).toHaveValue('leading.example\nsecond.example');
+  // Editing keeps the form open; nothing collapses while the draft is being changed.
+  await queue.fill('leading.example');
+  await expect(queue).toBeVisible();
+});
+
 test('a valid target the local hint cannot recognise keeps Case creation when its collection fails', async ({ page }) => {
   // A bare ASN with a leading zero is a valid target, though the local list heuristic cannot recognise it.
   await page.route('**/api/lookup?*', route => route.fulfill({ status: 400, contentType: 'application/json',
@@ -531,7 +564,7 @@ test('a delayed Case save does not take focus the analyst has moved elsewhere', 
     await create.focus();
     await page.keyboard.press('Enter');
     // The analyst moves on, then leaves that control, before the held save completes.
-    const queue = page.locator('#domains');
+    const queue = page.getByRole('button', { name: 'Edit inputs', exact: true });
     await queue.focus();
     await expect(queue).toBeFocused();
     await queue.blur();
@@ -903,6 +936,7 @@ test('supports focused review and an evidence-qualified two-domain comparison', 
           hasNullMx: !left,
           hasSpf: left,
           hasDmarc: false,
+          webCollectionQuality: capturedWebCollectionQuality('complete', 'not_collected'),
           dns: {
             status: 'success',
             records: { a: [], aaaa: [], cname: [], caa: [] },

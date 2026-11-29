@@ -139,12 +139,12 @@ class ScheduledMonitorRepository<State, Recovery = never> {
     return { ...this.inspect(raw.value), version: raw.version };
   }
 
-  async read(): Promise<State> {
-    return (await this.snapshot()).state;
+  async read(options: ScheduledMonitorOperationOptions = {}): Promise<State> {
+    return (await this.snapshot(options)).state;
   }
 
-  async readWithRecovery(): Promise<ScheduledMonitorStateInspection<State, Recovery>> {
-    const { state, recovery } = await this.snapshot();
+  async readWithRecovery(options: ScheduledMonitorOperationOptions = {}): Promise<ScheduledMonitorStateInspection<State, Recovery>> {
+    const { state, recovery } = await this.snapshot(options);
     return { state, recovery };
   }
 

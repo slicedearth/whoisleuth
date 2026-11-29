@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { runCli } from '../cli/runner.mts';
 import {
   buildDefensiveIndicatorExport,
   isDefensiveIndicatorCandidate,
@@ -152,4 +156,31 @@ test('reviewed export requires explicit selection and an analyst disposition whe
 
 test('rejects non-array input rather than traversing arbitrary objects', () => {
   assert.throws(() => buildDefensiveIndicatorExport({}), /requires an array/);
+});
+test('offline impact checks the emitted rule against exact and descendant inventory hosts', async context => {
+  const rule = buildDefensiveIndicatorExport([result('candidate.invalid')], { format: 'dnsmasq', generatedAt: NOW });
+  const directory = await mkdtemp(join(tmpdir(), 'dns-rule-impact-'));
+  context.after(() => rm(directory, { recursive: true, force: true }));
+  const rules = join(directory, 'rules.txt'), inventory = join(directory, 'inventory.json');
+  await writeFile(rules, rule.content);
+  await writeFile(inventory, JSON.stringify([
+    { hostname: 'candidate.invalid', role: 'Application' },
+    { hostname: 'status.candidate.invalid', role: 'Status page' },
+    { hostname: 'notcandidate.invalid', role: 'Different service' },
+  ]));
+  let stdout = '', stderr = '';
+  const deps = { stdout: { write(value: string) { stdout += value; } }, stderr: { write(value: string) { stderr += value; } },
+    runUnifiedLookup: () => { throw new Error('Impact review must not request a lookup.'); } };
+  const args = ['indicator-set', 'impact', rules, '--inventory', inventory, '--json'];
+  assert.equal(await runCli(args, deps), 0, stderr);
+  const report = JSON.parse(stdout);
+  assert.equal(report.inventory, 3);
+  assert.deepEqual(report.matches, [
+    { hostname: 'candidate.invalid', role: 'Application', rule: 'address=/candidate.invalid/0.0.0.0' },
+    { hostname: 'status.candidate.invalid', role: 'Status page', rule: 'address=/candidate.invalid/0.0.0.0' },
+  ]);
+  await writeFile(rules, 'address=/#/0.0.0.0');
+  stdout = '';
+  assert.equal(await runCli(args, deps), 2);
+  assert.equal(stdout, '');
 });

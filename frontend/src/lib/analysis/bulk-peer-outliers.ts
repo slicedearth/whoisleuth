@@ -1,6 +1,9 @@
 import type { ScanResult } from './bulk-result-model.ts';
+import { retainedBulkDnsSourceState } from './bulk-session-model.ts';
 import { classifyBulkSourceCoverage, limitedBulkSources } from './bulk-source-coverage.ts';
 import { rowsToCsv } from './utils.ts';
+import { bulkTechnologyAllowsComparison, webCollectionAllowsComparison } from '../../../../packages/evidence/collection-quality.mts';
+import { MAX_DOMAIN_NAME_LENGTH } from '../../../../packages/contracts/domain-name.mts';
 
 export type BulkPeerDimensionId =
   | 'activity'
@@ -95,10 +98,10 @@ function text(value: unknown, maximum = 300): string {
     .slice(0, maximum);
 }
 
-function normalizedSet(value: unknown): string | null {
+function normalizedSet(value: unknown, maximum = 180): string | null {
   if (!Array.isArray(value)) return null;
   const values = [...new Set(value
-    .map((item) => text(item, 180).toLowerCase().replace(/\.$/u, ''))
+    .map((item) => text(item, maximum).toLowerCase().replace(/\.$/u, ''))
     .filter(Boolean))]
     .sort();
   return values.length ? values.join(' | ') : null;
@@ -109,11 +112,11 @@ function mailPosture(row: ScanResult): string | null {
   const hasNullMx = row.saved.hasNullMx;
   const hasSpf = row.saved.hasSpf;
   const hasDmarc = row.saved.hasDmarc;
-  if ([hasMx, hasNullMx, hasSpf, hasDmarc].every((value) => value === null || value === undefined)) return null;
+  if (![hasMx, hasNullMx, hasSpf, hasDmarc].every(value => typeof value === 'boolean')) return null;
   return [
-    hasNullMx === true ? 'null MX' : hasMx === true ? 'MX present' : hasMx === false ? 'no MX observed' : 'MX unknown',
-    hasSpf === true ? 'SPF' : hasSpf === false ? 'no SPF observed' : 'SPF unknown',
-    hasDmarc === true ? 'DMARC' : hasDmarc === false ? 'no DMARC observed' : 'DMARC unknown',
+    hasNullMx ? 'null MX' : hasMx ? 'MX present' : 'no MX observed',
+    hasSpf ? 'SPF' : 'no SPF observed',
+    hasDmarc ? 'DMARC' : 'no DMARC observed',
   ].join(' · ');
 }
 
@@ -135,33 +138,37 @@ function observedRegistrar(row: ScanResult): string | null {
 }
 
 function dimensionValue(row: ScanResult, dimension: BulkPeerDimensionId): string | null {
+  const webComparable = (field: string) => webCollectionAllowsComparison(field, row.saved.webCollectionQuality, row.saved.scanDepth ?? 'unknown');
   if (dimension === 'registrar') return observedRegistrar(row);
   if (dimension === 'nameserver_set') return normalizedSet(row.nameservers);
-  if (dimension === 'mail_posture') return mailPosture(row);
-  if (dimension === 'activity') return text(row.activity, 80) || null;
+  if (dimension === 'mail_posture') return retainedBulkDnsSourceState(row) === 'complete' ? mailPosture(row) : null;
+  if (dimension === 'activity') return webComparable('activityStatus') ? text(row.saved.activityStatus, 80) || null : null;
   if (dimension === 'dnssec') return text(row.dnssec, 80) || null;
-  if (dimension === 'favicon') return text(row.faviconHash, 128) || null;
+  if (dimension === 'favicon') return webComparable('faviconHash') ? text(row.faviconHash, 128) || null : null;
   if (dimension === 'form_destination') {
-    return row.hasExternalFormAction === null
+    return row.hasExternalFormAction === null || !webComparable('hasExternalFormAction')
       ? null
       : row.hasExternalFormAction ? 'External form action observed' : 'No external form action observed';
   }
-  if (dimension === 'address_set') {
-    return normalizedSet([...(row.dns?.records.a ?? []), ...(row.dns?.records.aaaa ?? [])]);
+  if (dimension === 'address_set' || dimension === 'cname_set') {
+    if (!row.dns || retainedBulkDnsSourceState(row) !== 'complete') return null;
+    const observed = dimension === 'cname_set' ? row.dns.records.cname : [...row.dns.records.a, ...row.dns.records.aaaa];
+    return normalizedSet(observed, MAX_DOMAIN_NAME_LENGTH);
   }
-  if (dimension === 'cname_set') return normalizedSet(row.dns?.records.cname);
   if (dimension === 'certificate_fingerprint') {
     return text(row.relationship.certificateFingerprint, 128).toLowerCase() || null;
   }
   if (dimension === 'official_asset_host_set') {
-    if (row.saved.profileContext?.sourceState !== 'ready') return null;
+    if (row.saved.profileContext?.sourceState !== 'ready' || !webComparable('reusesOfficialAssets')) return null;
     return normalizedSet(row.relationship.officialAssetHosts);
   }
   if (dimension === 'tracking_identifier_set') {
-    return normalizedSet(row.relationship.trackingIdentifiers);
+    return webComparable('trackingIdentifiers') && !row.relationship.sourceEvidence?.tracking_identifier?.some(item => item.truncated)
+      ? normalizedSet(row.relationship.trackingIdentifiers) : null;
   }
   if (dimension === 'technology_set') {
-    return normalizedSet(row.comparisonEvidence?.technology.ids);
+    return bulkTechnologyAllowsComparison(row.comparisonEvidence?.technology, row.saved.webCollectionQuality)
+      ? normalizedSet(row.comparisonEvidence?.technology.ids) : null;
   }
   if (dimension === 'tls_issuer') {
     return text(row.comparisonEvidence?.tls.issuerLabel, 240).toLowerCase() || null;
@@ -262,7 +269,7 @@ export function buildBulkPeerOutlierMatrix(rows: readonly ScanResult[]): BulkPee
     limitations: [
       'Outliers are low-frequency values relative only to the current analyst-selected and filtered cohort.',
       'An uncommon value does not establish maliciousness, ownership, control, or misconfiguration.',
-      'Unavailable and unrecorded values are excluded rather than treated as differences.',
+      `A dimension needs at least ${MIN_COHORT} comparable rows. Incomplete DNS answers are excluded; source coverage is compared separately.`,
       ...(profileContextExcludedRows
         ? [`Official-asset outlier analysis excluded ${profileContextExcludedRows} row${profileContextExcludedRows === 1 ? '' : 's'} whose Brand Profile context was not ready.`]
         : []),

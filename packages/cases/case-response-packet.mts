@@ -378,6 +378,7 @@ function bindPacketRoute(
     reviewAfter,
     freshness: responseRouteFreshness(observedAt, reviewAfter, generatedAt),
     limitations: normalizeLimitations(action.contactLimitations),
+    ...(action.routeGuidance ? { routeGuidance: structuredClone(action.routeGuidance) } : {}),
   };
   const contacts: CaseResponsePacket['contacts'] = kind === 'manual' ? [] : [{
     kind,
@@ -824,6 +825,7 @@ function normalizeActionHistory(caseRecord: CaseRecord, input: CaseResponsePacke
       contactSource: text(action.contactSource, 120),
       routeObservedAt: timestamp(action.routeObservedAt),
       routeReviewAfter: timestamp(action.routeReviewAfter),
+      ...(action.routeGuidance ? { routeGuidance: structuredClone(action.routeGuidance) } : {}),
       state: text(action.state, 80),
       reference: text(action.reference, 500) || null,
       providerOutcome: text(action.providerOutcome, 80) || null,

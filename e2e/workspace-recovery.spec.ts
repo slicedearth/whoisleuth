@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
-import { readBrowserLocalCollection, expectNoHorizontalOverflow, useTheme } from './helpers';
+import { currentBrowserLocalDocument, migrateLegacyBrowserData, readBrowserLocalCollection, expectNoHorizontalOverflow, useTheme } from './helpers';
 import { directoryRows, namedDatabase, SELECTION } from './browser-workspace-fixtures';
 import { downloadWorkspaceArchive, reviewWorkspaceBackup, workspaceArchiveRegion } from './workspace-backup';
 import { openImageReview } from './case-image-fixtures';
@@ -68,6 +68,7 @@ test('downloaded backup and file packages rehearse independently without switchi
   await fileBackup.getByLabel('Confirm package passphrase', { exact: true }).fill(packagePassphrase);
   const pending = page.waitForEvent('download');
   await fileBackup.getByRole('button', { name: 'Download private package', exact: true }).click();
+  await expect(fileBackup.getByRole('status').filter({ hasText: '1 of 1 groups prepared here' })).toBeVisible();
   const filePackage = await readFile((await (await pending).path())!);
   const independent = (await decryptInvestigationPackage(filePackage, packagePassphrase)).review;
   expect(independent.identityVerified).toBe(true); expect(independent.contents.size).toBe(1);
@@ -171,6 +172,30 @@ test('downloaded backup and file packages rehearse independently without switchi
   await expect(archiveIndex).not.toContainText(`sha256:${createHash('sha256').update(content).digest('hex')}`);
   await expect(sourceIndex.locator('ol > li')).toHaveCount(0);
   await expect(panel(page).locator('.result')).toHaveCount(0);
+});
+
+test('selecting the next backup group retains keyboard focus and clears the previous group error', async ({ page }) => {
+  // Metadata-only fixtures deliberately leave both retained bodies unavailable.
+  const attachments: CaseAttachment[] = ['a', 'b'].map((id) => ({
+    id: `original-${id}`, fileName: `attachment-${id}.bin`, mediaType: 'application/octet-stream',
+    source: null, observedAt: null, retainedAt: NOW, byteLength: 40 * 1024 * 1024, digestSha256: `sha256:${id.repeat(64)}`,
+  }));
+  await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', {
+    cases: [{ ...createCase({ domain: 'recovery.example' }, NOW), attachments }],
+  }) }, { clearStorage: true, destination: '/dashboard' });
+  await downloadWorkspaceArchive(page);
+  const backup = page.locator('.file-backup');
+  await backup.locator(':scope > summary').click();
+  const group = backup.getByRole('combobox', { name: 'Backup file group', exact: true });
+  await expect(group.getByRole('option')).toHaveCount(2);
+  await group.selectOption('1');
+  await backup.getByRole('button', { name: 'Download private package', exact: true }).click();
+  await expect(backup.getByRole('alert')).toBeVisible();
+  await backup.getByRole('button', { name: 'Select next unprepared group', exact: true }).press('Enter');
+  await expect(group).toHaveValue('0');
+  await expect(group).toBeFocused();
+  await expect(backup.getByRole('alert')).toHaveCount(0);
+  await expect(backup.getByRole('status').filter({ hasText: '0 of 2 groups prepared' })).toBeVisible();
 });
 
 test('encrypted backup cannot create a plaintext rehearsal and leaving does not silently delete it', async ({ page }, testInfo) => {

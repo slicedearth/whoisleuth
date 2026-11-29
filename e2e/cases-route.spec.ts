@@ -84,6 +84,10 @@ test('the command palette includes the direct Cases destination', async ({ page 
   await expect(page.getByRole('heading', { name: 'Cases', exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Open a Case for a domain' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'No cases yet' })).toBeVisible();
+  // Filters, saved views and tag tools act on existing Cases, so an empty workspace has no choices to make.
+  const workspace = page.getByRole('region', { name: 'Cases', exact: true });
+  await expect(workspace.getByRole('combobox')).toHaveCount(0);
+  await expect(workspace.getByRole('button', { name: /export/iu }).first()).toBeDisabled();
 });
 
 test('missing direct Cases are explicit without selecting an unrelated record', async ({ page }) => {

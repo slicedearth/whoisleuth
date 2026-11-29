@@ -65,7 +65,7 @@
   .domains,.hosts{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
   code{max-width:100%;padding:3px 5px;overflow-wrap:anywhere;white-space:normal;border:1px solid var(--border);border-radius:var(--radius-sm);font-size:var(--text-2xs)}
   details{margin-top:8px}
-  summary{cursor:pointer;color:var(--muted);font:600 var(--text-2xs) var(--mono)}
+  summary{cursor:pointer;color:var(--muted);font:600 var(--text-2xs) var(--font-heading)}
   @media(max-width:900px){.group-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
   @media(max-width:640px){header{display:grid}.counts{justify-content:flex-start}.group-grid{grid-template-columns:minmax(0,1fr)}}
 </style>

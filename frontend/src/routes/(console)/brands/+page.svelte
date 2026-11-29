@@ -9,6 +9,8 @@
   import BrandAllowlistManager from '#lib/components/BrandAllowlistManager.svelte';
   import BrandReviewInbox from '#lib/components/BrandReviewInbox.svelte';
   import BrandAssetRegisterSummary from '#lib/components/BrandAssetRegisterSummary.svelte';
+  import BrandPostureCalendar from '#lib/components/BrandPostureCalendar.svelte';
+  import { reviewClock } from '#lib/review-clock.ts';
   import BrandReferenceReview from '#lib/components/BrandReferenceReview.svelte';
   import DeferredSurface from '#lib/components/DeferredSurface.svelte';
   import {
@@ -1119,7 +1121,7 @@
 {:else}
   {#if profiles.length}<details class="brand-profiles" bind:open={profilesOpen}><summary id="brand-profiles-summary">Brand profiles <span>{profiles.length}</span><small>{active ? `Active: ${active.name}` : 'No active profile'}</small></summary><div>{@render profilesList()}</div></details>{:else if !showForm}{@render profilesList()}{/if}
 {/if}
-{#if showForm}<BrandProfileEditor editing={Boolean(editing)} values={editorState.values} setValue={(field,value)=>profileEditor.setValue(field,value)} officialChannels={editorState.officialChannels} rightsReferences={editorState.rightsReferences} setOfficialChannels={value=>profileEditor.setOfficialChannels(value)} setRightsReferences={value=>profileEditor.setRightsReferences(value)} pageBaseline={editorState.baseline} capturingIdentity={editorState.capturing} busy={savingProfile} saveDisabled={profileWriteDisabled} orphaned={orphanedProfileDraft} disabledReason={siteIdentityReason} {captureSiteIdentity} save={orphanedProfileDraft?saveProfileAsNew:save} close={()=>profileEditor.close()} formatDate={baselineDate} />{/if}
+{#if showForm}<BrandProfileEditor editing={Boolean(editing)} values={editorState.values} setValue={(field,value)=>profileEditor.setValue(field,value)} officialChannels={editorState.officialChannels} rightsReferences={editorState.rightsReferences} setOfficialChannels={value=>profileEditor.setOfficialChannels(value)} setRightsReferences={value=>profileEditor.setRightsReferences(value)} customerActionReferences={editorState.customerActionReferences} setCustomerActionReferences={value=>profileEditor.setCustomerActionReferences(value)} pageBaseline={editorState.baseline} capturingIdentity={editorState.capturing} busy={savingProfile} saveDisabled={profileWriteDisabled} orphaned={orphanedProfileDraft} disabledReason={siteIdentityReason} {captureSiteIdentity} save={orphanedProfileDraft?saveProfileAsNew:save} close={()=>profileEditor.close()} formatDate={baselineDate} />{/if}
 {#if hasBrandWorkspace}
 
 <div id="brands-view-panel" role="tabpanel" aria-labelledby={`brands-tab-${brandsView}`}>
@@ -1168,6 +1170,7 @@
     <BrandReviewInbox inbox={brandReviewInbox} />
     {#if candidateReviewProfile}<DeferredSurface load={()=>import('#lib/components/BrandCandidateReviewWorkspace.svelte')} props={{active:candidateReviewProfile,onrefresh:refreshProfiles,disabled:profileWriteDisabled||active?.id!==candidateReviewProfile.id||activePreferenceSourceState!=='ready'}} loadingLabel="Loading retained candidate review…" unavailableLabel="Retained candidate review could not be loaded. No candidate state was changed." placeholder="workspace" />{/if}
     <BrandAssetRegisterSummary projection={brandAssetRegister} />
+    {#if brandsView === 'overview' && active}<BrandPostureCalendar profile={active} now={new Date($reviewClock).toISOString()} />{/if}
     {#if brandsView === 'overview' && active}<BrandReferenceReview profile={active} {cases} casesState={caseSourceState} />{/if}
     </div>
   </div>

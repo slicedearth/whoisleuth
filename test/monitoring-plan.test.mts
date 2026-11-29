@@ -5,11 +5,14 @@ import { MONITORING_PLAN_INPUT_SCHEMA, MONITORING_PLAN_VERSION } from '../packag
 import { normalizeWatchlistEntry } from '../packages/workspace/watchlist-history.mts';
 import { buildWatchlistExport } from '../packages/workspace/watchlist-store.mts';
 import { runCli } from '../cli/runner.mts';
+import { parseCliArguments } from '../cli/arguments.mts';
+import { CliUsageError } from '../cli/errors.mts';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { capturedWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import { cliInvocationNetworkEffect } from '../cli/command-reference.mts';
+import { deferred } from './deferred.mts';
 
 const AT = '2026-11-01T00:00:00.000Z';
 const selection = (watchlists: unknown, overrides = {}) => ({ schema: MONITORING_PLAN_INPUT_SCHEMA,
@@ -114,7 +117,7 @@ async function localHarness(t: TestContext, input: unknown) {
   let collect = async () => ({ availability: { state: 'registered', nameservers: ['ns.example'], hasMx: true, hasSpf: false, hasDmarc: true,
     activityStatus: 'active', pageTitle: 'Selected website', hasPasswordField: true, hasExternalPasswordForm: false,
     webCollectionQuality: capturedWebCollectionQuality('complete', 'complete'), ignoredPrivateField: 'not retained' }, diagnostics: { rdap: { status: 'success' } } });
-  return { plan, state, root, calls, advance: (hours: number) => { now = new Date(Date.parse(now) + hours * 3_600_000).toISOString(); },
+  return { plan, state, root, calls, stderr: () => stderr, advance: (hours: number) => { now = new Date(Date.parse(now) + hours * 3_600_000).toISOString(); },
     setCollect: (callback: typeof collect) => { collect = callback; },
     async run(extra: string[] = [], signal?: AbortSignal) {
       stdout = ''; stderr = '';
@@ -156,6 +159,56 @@ test('the real command previews without requests and executes resumable priority
   assert.deepEqual((await readdir(h.root)).sort(), ['plan.json', 'state.json']);
   assert.notEqual((await h.run(['--approve-network', '--output', h.state, '--force'])).code, 0);
   assert.equal(h.calls.length, 3);
+});
+
+test('monitor-tick events stream attempt outcomes on stderr without domains or evidence', async t => {
+  const h = await localHarness(t, selection({ One: entry(['alpha.example', 'beta.example']) }));
+  for (const first of ['unknown', 'rejected']) {
+    const outcomes = [first, 'registered'];
+    h.setCollect((async () => {
+      const state = outcomes.shift();
+      if (state === 'rejected') throw new Error('collector unavailable for beta.example');
+      return { availability: { state }, diagnostics: {} };
+    }) as never);
+    const run = await h.run(['--approve-network', '--events']);
+    const events = run.stderr.trim().split('\n').map(line => JSON.parse(line));
+    assert.deepEqual(events.map(event => event.event), ['started', 'item_settled', 'item_settled', 'completed']);
+    assert.deepEqual(events.filter(event => event.event === 'item_settled').map(({ index, ok }) => ({ index, ok })),
+      [{ index: 0, ok: false }, { index: 1, ok: true }]);
+    assert.equal((await h.readState()).scheduler.watchlists[0].status, 'partial');
+    assert.ok(events.every(event => event.schema === 'whoisleuth.cli.progress' && event.command === 'monitor-tick'));
+    assert.equal(events.at(-1).exitCode, run.code);
+    assert.doesNotMatch(run.stderr, /alpha\.example|beta\.example|collector unavailable/u, 'events carry no target or error text');
+    assert.ok(JSON.parse(run.stdout).watchlists, 'stdout keeps the Watchlist export');
+    h.advance(24);
+  }
+  assert.throws(() => parseCliArguments(['monitor-tick', h.plan, '--events']), CliUsageError);
+});
+
+test('monitor-tick cancellation ends the event stream even if an active lookup finishes later', async t => {
+  const h = await localHarness(t, selection({ One: entry(['alpha.example']) }));
+  const controller = new AbortController();
+  const entered = deferred<void>();
+  const release = deferred<void>();
+  h.setCollect(async () => {
+    entered.resolve();
+    await release.promise;
+    throw new Error('A delayed lookup failed after cancellation');
+  });
+  const pending = h.run(['--approve-network', '--events'], controller.signal);
+  try {
+    await Promise.race([entered.promise, pending.then(() => assert.fail('The lookup never started.'))]);
+    controller.abort();
+    const result = await pending;
+    assert.equal(result.code, 130);
+    assert.deepEqual(result.stderr.trim().split('\n').map(line => JSON.parse(line).event), ['started', 'cancelled']);
+    release.resolve();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(h.stderr(), result.stderr);
+  } finally {
+    release.resolve();
+    await pending;
+  }
 });
 
 test('daily attempts, cancellation and exact configuration binding survive real file resumes', async t => {

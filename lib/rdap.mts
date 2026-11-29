@@ -76,7 +76,7 @@ async function fetchRdapRecord<const T extends string>(
 async function fetchRegistrarRdapRecord(
   domain: string,
   registryRecord: RegistryRdapLinkSource | null | undefined,
-  options: { fetchUpstream?: RdapFetch } = {},
+  options: { fetchUpstream?: RdapFetch; signal?: AbortSignal } = {},
 ) {
   return fetchRegistrarRdapRecordWithParser(
     domain,

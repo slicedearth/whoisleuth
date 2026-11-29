@@ -105,7 +105,8 @@ class MemoryVersionedTextStore implements VersionedTextStore {
 async function harness({
   lookup,
   enqueue,
-}: Partial<Pick<ScheduledMonitorDispatcherOptions, 'lookup' | 'enqueue'>> = {}) {
+  onRunCompleted,
+}: Partial<Pick<ScheduledMonitorDispatcherOptions, 'lookup' | 'enqueue' | 'onRunCompleted'>> = {}) {
   let now = START;
   let id = 0;
   const rawStore = new MemoryVersionedTextStore();
@@ -138,6 +139,7 @@ async function harness({
     }),
     now: () => now,
     randomUUID: () => `generated-${String(++id).padStart(8, '0')}`,
+    ...(onRunCompleted ? { onRunCompleted } : {}),
   });
   return {
     dispatcher,
@@ -281,6 +283,32 @@ test('lookup misses and failures complete as partial without erasing conclusive 
   assert.deepEqual(record.entry.results.map((item) => item.availability), ['unknown', 'error']);
   assert.deepEqual(record.entry.baseline.map((item) => item.availability), ['available', 'available']);
   assert.equal(required(record.entry.history.at(-1)).changeCount, 0);
+});
+
+test('a completed run with changes reports one bounded summary and alert failure does not affect it', async () => {
+  const summaries: unknown[] = [];
+  const h = await harness({ onRunCompleted: async (summary) => { summaries.push(summary); throw new Error('alert transport down'); } });
+  await h.seed([scheduledWatchlist()]);
+  await h.dispatcher.tick();
+  await h.dispatcher.continue(required(h.deliveries.at(-1)).message);
+  assert.equal(await h.dispatcher.continue(required(h.deliveries.at(-1)).message), 'complete');
+  assert.equal(summaries.length, 1);
+  const summary = summaries[0] as Record<string, unknown>;
+  assert.deepEqual(Object.keys(summary).sort(), ['changes', 'checkedAt', 'status', 'watchlistId']);
+  assert.equal(summary.changes, 2);
+  assert.equal(summary.status, 'complete');
+  assert.doesNotMatch(JSON.stringify(summary), /alpha\.example|beta\.example|registrar/iu);
+  assert.equal(required(h.deliveries.at(-1)).message.kind, 'tick', 'the follow-up tick is still published');
+});
+
+test('a completed run without changes does not report a summary', async () => {
+  const summaries: unknown[] = [];
+  const h = await harness({ lookup: async () => { throw new Error('upstream unavailable'); }, onRunCompleted: (summary) => { summaries.push(summary); } });
+  await h.seed([scheduledWatchlist()]);
+  await h.dispatcher.tick();
+  await h.dispatcher.continue(required(h.deliveries.at(-1)).message);
+  assert.equal(await h.dispatcher.continue(required(h.deliveries.at(-1)).message), 'partial');
+  assert.deepEqual(summaries, []);
 });
 
 test('duplicate cursors resume current progress and expired leases can be reclaimed', async () => {

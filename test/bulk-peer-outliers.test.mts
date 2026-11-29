@@ -6,6 +6,7 @@ import {
   filterBulkPeerOutlierRows,
 } from '../frontend/src/lib/analysis/bulk-peer-outliers.ts';
 import type { ScanResult } from '../frontend/src/lib/analysis/bulk-result-model.ts';
+import { capturedWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 
 function row(domain: string, overrides: Partial<ScanResult> = {}): ScanResult {
   return {
@@ -25,6 +26,8 @@ function row(domain: string, overrides: Partial<ScanResult> = {}): ScanResult {
       capturedAt: '2026-07-31T00:00:00.000Z',
       source: 'lookup',
       scanDepth: 'deep',
+      webCollectionQuality: capturedWebCollectionQuality('complete', 'complete'),
+      activityStatus: 'active',
       availability: 'registered',
       confidence: 'high',
       registrarName: 'Common Registrar',
@@ -230,6 +233,28 @@ test('peer outliers omit official-asset claims for rows without ready profile co
   assert.match(matrix.limitations.join(' '), /Official-asset outlier analysis excluded 1 row/u);
 });
 
+test('partial page and capped technology observations cannot vote as complete sets', () => {
+  const usual = ['a.example', 'b.example', 'c.example', 'd.example'].map(domain => row(domain, {
+    hasExternalFormAction: true,
+    sourceCoverage: [{ source: 'http', state: 'complete' }],
+  }));
+  const limited = row('limited.example', {
+    saved: { ...row('limited.example').saved, webCollectionQuality: capturedWebCollectionQuality('partial', 'complete') },
+    hasExternalFormAction: false,
+    sourceCoverage: [{ source: 'http', state: 'partial' }],
+    comparisonEvidence: {
+      ...row('limited.example').comparisonEvidence!,
+      technology: { state: 'success', ids: ['one-retained-identifier'], truncated: true },
+    },
+  });
+  const matrix = buildBulkPeerOutlierMatrix([...usual, limited]);
+  for (const id of ['form_destination', 'technology_set']) {
+    assert.equal(matrix.dimensions.find(item => item.id === id)?.excludedCount, 1);
+    assert.equal(matrix.rows.some(item => item.findings.some(finding => finding.dimension === id)), false);
+  }
+  assert.ok(matrix.rows.find(item => item.domain === limited.domain)?.findings.some(finding => finding.dimension === 'source_coverage'));
+});
+
 test('source-coverage outliers ignore expected unpublished registry protocols', () => {
   const matrix = buildBulkPeerOutlierMatrix([
     row('one.example'),
@@ -256,6 +281,59 @@ test('source-coverage outliers ignore expected unpublished registry protocols', 
     'limited: whois',
   );
   assert.match(matrix.limitations.join(' '), /expected unpublished registry protocols/i);
+});
+
+test('incomplete DNS does not vote in exact-set or mail comparisons', () => {
+  const dns = (address: string, cname: string, status: string | null = 'success') => ({
+    status, records: { a: [address], aaaa: [], cname: [cname], caa: [] },
+  });
+  const commonDns = dns('192.0.2.10', 'shared.example');
+  const common = ['one.example', 'two.example', 'three.example'].map(domain => row(domain, { dns: commonDns }));
+  const incompleteMail = row('unrecorded-mail.example', { dns: commonDns });
+  incompleteMail.saved.hasSpf = null;
+  const retained = row('uncommon.example', { dns: dns('192.0.2.20', 'other.example') });
+  // Older compact results can retain a completed DNS block without a separate coverage summary.
+  retained.sourceCoverage = [{ source: 'rdap', state: 'complete' }];
+  retained.saved.hasDmarc = false;
+  const limited = row('partial.example', {
+    dns: dns('192.0.2.30', 'partial-target.example', 'partial'),
+    sourceCoverage: [{ source: 'rdap', state: 'complete' }, { source: 'dns', state: 'partial' }],
+  });
+  limited.saved.hasSpf = false;
+  const contradictory = row('contradictory.example', { dns: dns('192.0.2.40', 'conflicting-target.example', 'error') });
+  const unrecorded = row('unrecorded.example', {
+    dns: dns('192.0.2.50', 'unrecorded-target.example', null), sourceCoverage: [],
+  });
+  const foreignStatus = row('foreign-status.example', {
+    dns: dns('192.0.2.60', 'foreign-status-target.example', 'complete'), sourceCoverage: [],
+  });
+
+  const matrix = buildBulkPeerOutlierMatrix([...common, incompleteMail, retained, limited, contradictory, unrecorded, foreignStatus]);
+  for (const id of ['address_set', 'cname_set', 'mail_posture'] as const) {
+    const dimension = matrix.dimensions.find(candidate => candidate.id === id);
+    const eligible = id === 'mail_posture' ? 4 : 5;
+    assert.equal(dimension?.observedCount, eligible);
+    assert.equal(dimension?.excludedCount, matrix.cohortSize - eligible);
+    assert.deepEqual(matrix.rows.filter(item => item.findings.some(finding => finding.dimension === id))
+      .map(item => item.domain), [retained.domain]);
+  }
+  assert.deepEqual(matrix.rows.find(item => item.domain === limited.domain)?.findings.map(finding => finding.dimension),
+    ['source_coverage']);
+});
+
+test('CNAME outliers distinguish complete hostnames that share a long prefix', () => {
+  const prefix = `${'a'.repeat(63)}.${'b'.repeat(63)}.${'c'.repeat(63)}.`;
+  const scan = (domain: string, suffix: string) => {
+    const current = row(domain);
+    current.dns!.records.cname = [`${prefix}${suffix}.example`];
+    return current;
+  };
+  const matrix = buildBulkPeerOutlierMatrix([
+    scan('one.example', 'common'), scan('two.example', 'common'), scan('three.example', 'common'),
+    scan('different.example', 'distinct'),
+  ]);
+  const found = matrix.rows.find(item => item.domain === 'different.example')?.findings.find(item => item.dimension === 'cname_set');
+  assert.deepEqual([found?.value, found?.baselineValue], [`${prefix}distinct.example`, `${prefix}common.example`]);
 });
 
 test('outlier export is formula-safe and includes the local baseline', () => {

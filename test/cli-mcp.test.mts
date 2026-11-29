@@ -11,12 +11,14 @@ import EXIT_CODES from '../cli/exit-codes.mts';
 
 const NOW = '2026-11-01T00:00:00.000Z';
 function observation(address: string, at: string) {
-  return serializeCliLookupDocument(buildCliLookupDocument('example.test', classifyQuery('example.test'), {
+  return serializeCliLookupDocument(buildCliLookupDocument('portal.example.test', classifyQuery('portal.example.test'), {
     rdap: { data: { publication: 'private-registry-payload' }, parsed: { registrar: { name: 'Example Registrar' },
       entitiesByRole: { registrant: [{ email: 'private-contact@example.test' }] } } },
     whois: { chain: [{ response: 'private-whois-publication' }] },
     availability: { domain: 'example.test', observationHostname: 'portal.example.test', state: 'registered',
-      pageTitle: 'private-page-text', dns: { status: 'success', records: { a: [address] } } },
+      pageTitle: 'private-page-text', dns: { status: 'success', observedAt: 'private-source-time', records: {
+        a: [address], caa: [{ critical: 0, tag: 'iodef', value: 'mailto:mcp-reporting-contact@example.test' }],
+      } } },
     diagnostics: { rdap: { status: 'success' }, whois: { status: 'success' } },
   }, at, 'deep'));
 }
@@ -56,9 +58,45 @@ test('real CLI stdio inspects frozen selected evidence, compares and plans witho
   const files = { 'left.json': observation('192.0.2.10', '2026-10-30T00:00:00.000Z'),
     'right.json': observation('192.0.2.20', '2026-10-31T00:00:00.000Z') };
   const original = files['left.json'];
+  assert.match(original, /mcp-reporting-contact/u, 'the selected file retains the reporting contact');
   const server = session(files);
   t.after(() => server.input.end());
   assert.equal((await server.initialise()).result.serverInfo.name, 'whoisleuth-evidence');
+  let preview = '';
+  assert.equal(await runCli(['mcp', '--preview', ...Object.keys(files)], {
+    stdout: new Writable({ write(chunk, _encoding, done) { preview += chunk; done(); } }),
+    stderr: new PassThrough(), readDiffInput: path => files[path as keyof typeof files], now: () => NOW,
+    runUnifiedLookup: () => assert.fail('Preview must not collect'),
+  }), EXIT_CODES.SUCCESS);
+  const lines = preview.trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(new Set(lines.map(line => line.tool)).size, 5);
+  assert.ok(lines.some(line => line.tool === 'compare_observations' && line.arguments.leftId === 'evidence-2'));
+  assert.ok(lines.some(line => line.tool === 'plan_collection' && line.arguments.mode === 'deep'));
+  const asn = 'AS64496';
+  const mixed = { ...files, 'network.json': serializeCliLookupDocument(buildCliLookupDocument(asn, classifyQuery(asn), {
+    rdap: { parsed: { name: 'Example ASN' } }, diagnostics: { rdap: { status: 'success' }, whois: { status: 'skipped' } },
+  }, NOW, 'fast')) };
+  let summary = '';
+  assert.equal(await runCli(['mcp', '--preview-summary', ...Object.keys(mixed)], {
+    stdout: new Writable({ write(chunk, _encoding, done) { summary += chunk; done(); } }),
+    stderr: new PassThrough(), readDiffInput: path => mixed[path as keyof typeof mixed], now: () => NOW,
+    runUnifiedLookup: () => assert.fail('Summary must not collect'),
+  }), EXIT_CODES.SUCCESS);
+  assert.match(summary, /Selected files: 3/u);
+  assert.match(summary, /evidence-1 · saved_lookup ·/u);
+  assert.match(summary, /SHA-256 [a-f0-9]{64}/u);
+  assert.match(summary, /registration-state/u);
+  assert.match(summary, /source-health/u);
+  assert.match(summary, /Potential directed pairs: 2 \(upper bound/u);
+  assert.match(summary, /row counts were not computed/u);
+  assert.match(summary, /Exact preview: whoisleuth mcp --preview /u);
+  assert.doesNotMatch(summary, /private-registry-payload|private-contact|private-whois-publication|private-page-text|mcp-reporting-contact|private-source-time|(?:left|right|network)\.json|portal\.example\.test|AS64496/u);
+  assert.doesNotMatch(summary, /^\{"tool":/mu, 'The summary is human-readable, not the exact NDJSON preview.');
+  for (const line of lines) {
+    const response = await server.call(line.tool, line.arguments);
+    assert.deepEqual(line.result, JSON.parse(response.content[0].text));
+  }
+  assert.doesNotMatch(preview, /private-registry-payload|private-contact|private-whois-publication|private-page-text|mcp-reporting-contact|private-source-time|left\.json|right\.json/u);
   const listed = JSON.parse((await server.call('list_evidence')).content[0].text);
   assert.equal(listed.evidence.length, 2);
   assert.equal(listed.evidence[0].digestSha256, createHash('sha256').update(original).digest('hex'));
@@ -67,12 +105,18 @@ test('real CLI stdio inspects frozen selected evidence, compares and plans witho
   assert.equal(inspected.observationHostname, 'portal.example.test');
   assert.equal(inspected.observedAt, '2026-10-30T00:00:00.000Z');
   const rows: Record<string, unknown>[] = [];
+  let totalRows = 0;
   let offset: number | null = 0;
   while (offset !== null) {
     const result = await server.call('compare_observations', { leftId: 'evidence-1', rightId: 'evidence-2', offset });
     assert.notEqual(result.isError, true);
-    const comparison = JSON.parse(result.content[0].text); rows.push(...comparison.rows); offset = comparison.projection.nextOffset;
+    const comparison = JSON.parse(result.content[0].text);
+    rows.push(...comparison.rows);
+    totalRows = comparison.projection.totalRows;
+    assert.equal(Object.values(comparison.counts as Record<string, number>).reduce((sum, count) => sum + count, 0), totalRows);
+    offset = comparison.projection.nextOffset;
   }
+  assert.equal(rows.length, totalRows);
   assert.ok(rows.some(row => row.category === 'dns' && row.state === 'different'
     && String(row.left).includes('192.0.2.10') && String(row.right).includes('192.0.2.20')));
   const plan = JSON.parse((await server.call('plan_collection', { id: 'evidence-1', mode: 'deep' })).content[0].text);
@@ -87,11 +131,13 @@ test('real CLI stdio inspects frozen selected evidence, compares and plans witho
   assert.equal(verified.state, 'structure_valid');
   server.input.end();
   assert.equal(await server.running, EXIT_CODES.SUCCESS, server.stderr());
-  assert.doesNotMatch(server.protocolText(), /private-registry-payload|private-contact|private-whois-publication|private-page-text|left\.json|right\.json/u);
+  assert.doesNotMatch(server.protocolText(), /private-registry-payload|private-contact|private-whois-publication|private-page-text|mcp-reporting-contact|private-source-time|left\.json|right\.json/u);
 });
 
 test('MCP requires startup disclosure and rejects redirected or stdin selection before reading evidence', async () => {
-  for (const argv of [ ['mcp', '--stdio', 'input.json'], ['mcp', '--stdio', '--allow-model-disclosure', '-'],
+  for (const argv of [ ['mcp', 'input.json'], ['mcp', '--preview', '--stdio', '--allow-model-disclosure', 'input.json'],
+    ['mcp', '--preview-summary', '--preview', 'input.json'], ['mcp', '--preview-summary', '--stdio', '--allow-model-disclosure', 'input.json'],
+    ['mcp', '--allow-model-disclosure', 'input.json'], ['mcp', '--stdio', 'input.json'], ['mcp', '--stdio', '--allow-model-disclosure', '-'],
     ['mcp', '--stdio', '--allow-model-disclosure', 'input.json', '--output', 'result.json'] ]) {
     const code = await runCli(argv, { stdout: new PassThrough(), stderr: new PassThrough(),
       readDiffInput: () => assert.fail('Invalid MCP startup must not read files') });

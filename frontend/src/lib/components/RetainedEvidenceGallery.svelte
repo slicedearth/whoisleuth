@@ -24,6 +24,7 @@
     onpin?: ((cluster: WebsiteProfileCluster, domain: string, caseId?: string) => void | Promise<void>) | null;
   } = $props();
   let query = $state(''), facet = $state<'profiles' | 'png' | 'text'>('profiles'), page = $state(1);
+  let regionSearchOpen = $state(false);
   let leftKey = $state(''), rightKey = $state(''), error = $state(''), busy = $state(false);
   let prepared = $state.raw<{ signature: string; files: readonly Blob[] } | null>(null);
   let textResult = $state.raw<TextPassageComparison | null>(null);
@@ -45,7 +46,7 @@
     ? { left, right, files: prepared.files } : null);
 
   function invalidate() { controller?.abort(); controller = null; prepared = null; textResult = null; error = ''; busy = false; }
-  $effect(() => { facet; untrack(() => { leftKey = ''; rightKey = ''; page = 1; invalidate(); }); });
+  $effect(() => { facet; untrack(() => { leftKey = ''; rightKey = ''; page = 1; regionSearchOpen = false; invalidate(); }); });
   $effect(() => { query; untrack(() => { page = 1; }); });
   $effect(() => { selectedSignature; casesState; untrack(invalidate); });
   $effect(() => { const lastPage = pageCount; untrack(() => { page = Math.min(page, lastPage); }); });
@@ -126,7 +127,7 @@
 
 <section class="retained-gallery card" aria-labelledby="retained-gallery-title">
   <h2 id="retained-gallery-title">Retained evidence gallery</h2>
-  <p>Search saved profile relationships or compare two deliberately selected files across Cases.</p>
+  <p>Review saved profile relationships, compare selected files or find a screenshot region across Cases.</p>
   <div class="filters">
     <label>Evidence component<select bind:value={facet}><option value="profiles">Website profiles</option><option value="png">PNG images</option><option value="text">Text passages</option></select></label>
     <label>Search retained metadata<input type="search" maxlength="200" bind:value={query} placeholder={facet === 'profiles' ? 'Domain, technology or evidence type' : 'Case, domain, filename or source'} /></label>
@@ -138,6 +139,11 @@
   {:else if casesState !== 'ready'}
     <LocalCollectionState state={casesState} loadingTitle="Opening retained file metadata" loadingDetail="Reading Case references without opening originals." title="Case references unavailable" detail="The collection could not be read. Missing files or matches are not inferred." />
   {:else}
+    {#if facet === 'png'}<details ontoggle={event => { regionSearchOpen = event.currentTarget.open; }}>
+      <summary>Find a screenshot region in Cases</summary>
+      {#if regionSearchOpen}<DeferredSurface load={() => import('./GalleryRegionSearch.svelte')}
+        props={{ cases, visibleFiles }} loadingLabel="Opening screenshot search…" unavailableLabel="Screenshot search could not be opened." />{/if}
+    </details>{/if}
     <section class="selection-shelf" aria-label="Selected comparison files">
       <h3>Comparison pair</h3>
       <div class="filters">

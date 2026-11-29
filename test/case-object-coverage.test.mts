@@ -1,7 +1,34 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildCaseIncidentCoverage } from '../packages/cases/case-object-coverage.mts';
+import { buildCaseExposureRows, caseExposureObjectKey } from '../packages/cases/case-exposure-review.mts';
+import { readIncidentStages } from '../packages/investigation/incident-sequence-review.mts';
 import { correctionFixture } from './case-delivery-correction-fixture.mts';
+
+test('customer exposure separates a provider-reported removal, an exact recheck and an unlinked stage', async () => {
+  const fixture = correctionFixture();
+  await fixture.deliver();
+  fixture.transition(fixture.originalId, 'acknowledged', { sourceClass: 'provider', reference: 'EXAMPLE-REPORT',
+    providerOutcome: 'provider_reports_resolved', responseObjects: [fixture.objects[1]!], objectOutcome: 'removed' });
+  const when = fixture.time();
+  fixture.change({ observedEffectReview: { state: 'still_observed', observedAt: when, sourceClass: 'analyst',
+    source: 'Retained advert review', completeness: 'complete', responseObject: fixture.objects[0]! } });
+  const objects = buildCaseIncidentCoverage(fixture.record);
+  const stages = readIncidentStages(['listing', 'checkout', 'other_listing'].map(id => ({
+    id, kind: id === 'checkout' ? 'payment' : 'navigation', basis: 'reported_action',
+    description: 'A reported stage', occurredAt: when, hostname: fixture.record.domain,
+    source: 'Supplied report', reference: id, referenceSha256: null, completeness: 'partial', limitations: [],
+  })));
+  const selected = new Map([['listing', caseExposureObjectKey(objects[0]!)], ['checkout', caseExposureObjectKey(objects[1]!)]]);
+  const [listing, checkout, unlinked] = buildCaseExposureRows(stages, objects, selected);
+  assert.equal(listing?.stage.basis, 'reported_action');
+  assert.equal(listing?.rechecks[0]?.state, 'still_observed');
+  assert.equal(listing?.responseEvents.length, 0);
+  assert.equal(checkout?.responseEvents[0]?.outcome, 'removed');
+  assert.equal(checkout?.rechecks.length, 0);
+  assert.equal(unlinked?.object, null);
+  assert.deepEqual(unlinked?.rechecks, []);
+});
 
 test('packet preparation does not become delivery; repeated exact receipts retain their own identities and clocks', async () => {
   const fixture = correctionFixture();

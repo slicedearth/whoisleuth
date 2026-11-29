@@ -12,6 +12,7 @@ const PRERENDERED_ROUTE_DEFINITIONS = Object.freeze([
   { path: '/bulk', indexed: false },
   { path: '/cases', indexed: false },
   { path: '/cli', indexed: true },
+  { path: '/cli/commands', indexed: true },
   { path: '/contact', indexed: false },
   { path: '/coverage', indexed: true },
   { path: '/dashboard', indexed: false },
@@ -48,6 +49,7 @@ const NON_INDEXED_PRERENDERED_ROUTES = Object.freeze(
 );
 
 const PRERENDERED_HTML_FILE_OVERRIDES = Object.freeze([
+  ['/cli', 'cli.html'],
   ['/resources', 'resources.html'],
 ] as const);
 

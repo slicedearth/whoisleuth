@@ -1,6 +1,6 @@
 {
   "profileVersion": 1,
-  "inventoryFingerprint": "1e796c8c52d9995835f77be33a2ccf821ae52f308ae881560b58afe8f915f99b",
+  "inventoryFingerprint": "3e6c2c62337f44f5835dc839930557f89b88df3698844876bbd366cb521b5993",
   "provenance": [
     {
       "id": "browser-local-start-60400ba9",
@@ -29,6 +29,13 @@
       "environmentClass": "linux-x64-chromium-node24-ci",
       "sampleBasis": "complete-four-shard-functional-run",
       "sampleCount": 4
+    },
+    {
+      "id": "browser-ci-44872744236-1",
+      "lane": "browser",
+      "environmentClass": "linux-x64-chromium-node24-ci",
+      "sampleBasis": "complete-functional-shard-run",
+      "sampleCount": 8
     }
   ],
   "files": [
@@ -42,37 +49,37 @@
     {
       "file": "e2e/analyst-context.spec.ts",
       "lane": "browser",
-      "weightMs": 13181,
+      "weightMs": 9627,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/analyst-operations.spec.ts",
       "lane": "browser",
-      "weightMs": 46603,
+      "weightMs": 34784,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/analyst-undo-conflicts.spec.ts",
       "lane": "browser",
-      "weightMs": 12447,
+      "weightMs": 9444,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/appearance.spec.ts",
       "lane": "browser",
-      "weightMs": 10791,
+      "weightMs": 20329,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/auth.setup.ts",
       "lane": "browser_setup",
-      "weightMs": 48,
-      "sampleCount": 4,
-      "provenanceId": "browser-ci-35503813573-1"
+      "weightMs": 33,
+      "sampleCount": 8,
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/auth.spec.ts",
@@ -84,9 +91,9 @@
     {
       "file": "e2e/brand-asset-register.spec.ts",
       "lane": "browser",
-      "weightMs": 9000,
+      "weightMs": 7997,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/brand-baseline.spec.ts",
@@ -96,25 +103,39 @@
       "provenanceId": "browser-ci-35503813573-1"
     },
     {
+      "file": "e2e/brand-candidate-outcomes.spec.ts",
+      "lane": "browser",
+      "weightMs": 14652,
+      "sampleCount": 1,
+      "provenanceId": "browser-ci-44872744236-1"
+    },
+    {
+      "file": "e2e/brand-keyword-campaign.spec.ts",
+      "lane": "browser",
+      "weightMs": 12372,
+      "sampleCount": 1,
+      "provenanceId": "browser-ci-44872744236-1"
+    },
+    {
       "file": "e2e/brand-profile-capacity.spec.ts",
       "lane": "browser",
-      "weightMs": 40638,
+      "weightMs": 25951,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/browser-local-data-worker.spec.ts",
       "lane": "browser",
-      "weightMs": 11695,
+      "weightMs": 8981,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/browser-workspaces.spec.ts",
       "lane": "browser",
-      "weightMs": 41479,
+      "weightMs": 31894,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/bulk-analysis.spec.ts",
@@ -126,16 +147,23 @@
     {
       "file": "e2e/bulk-columns.spec.ts",
       "lane": "browser",
-      "weightMs": 8501,
+      "weightMs": 6188,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
+    },
+    {
+      "file": "e2e/bulk-managed-indicators.spec.ts",
+      "lane": "browser",
+      "weightMs": 11633,
+      "sampleCount": 1,
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/bulk-presentation.spec.ts",
       "lane": "browser",
-      "weightMs": 23896,
+      "weightMs": 18939,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/bulk-session-workflows.spec.ts",
@@ -147,9 +175,9 @@
     {
       "file": "e2e/candidate-handoff.spec.ts",
       "lane": "browser",
-      "weightMs": 2123,
+      "weightMs": 1452,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/capabilities.spec.ts",
@@ -168,23 +196,23 @@
     {
       "file": "e2e/capture-network-boundary.spec.ts",
       "lane": "browser",
-      "weightMs": 3058,
+      "weightMs": 7905,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/case-after-action.spec.ts",
       "lane": "browser",
-      "weightMs": 3391,
+      "weightMs": 2271,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/case-assessment-comparison.spec.ts",
       "lane": "browser",
-      "weightMs": 6044,
+      "weightMs": 3391,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/case-attachments.spec.ts",
@@ -196,44 +224,65 @@
     {
       "file": "e2e/case-brand-association.spec.ts",
       "lane": "browser",
-      "weightMs": 61220,
+      "weightMs": 55260,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
+    },
+    {
+      "file": "e2e/case-delivery-correction.spec.ts",
+      "lane": "browser",
+      "weightMs": 5384,
+      "sampleCount": 1,
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/case-draft-recovery.spec.ts",
       "lane": "browser",
-      "weightMs": 25133,
+      "weightMs": 50316,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
+    },
+    {
+      "file": "e2e/case-evidence-relationships.spec.ts",
+      "lane": "browser",
+      "weightMs": 14219,
+      "sampleCount": 1,
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/case-evidence-selection.spec.ts",
       "lane": "browser",
-      "weightMs": 6996,
+      "weightMs": 7285,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/case-evidence-workflows.spec.ts",
       "lane": "browser",
-      "weightMs": 36908,
+      "weightMs": 45892,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/case-file-export.spec.ts",
       "lane": "browser",
-      "weightMs": 6002,
+      "weightMs": 9885,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
+    },
+    {
+      "file": "e2e/case-followup-views.spec.ts",
+      "lane": "browser",
+      "weightMs": 11846,
+      "sampleCount": 1,
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/case-images.spec.ts",
       "lane": "browser",
-      "weightMs": 36607,
+      "weightMs": 23761,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/case-import-workflows.spec.ts",
@@ -245,23 +294,44 @@
     {
       "file": "e2e/case-incidents.spec.ts",
       "lane": "browser",
-      "weightMs": 19626,
+      "weightMs": 13892,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
+    },
+    {
+      "file": "e2e/case-object-response.spec.ts",
+      "lane": "browser",
+      "weightMs": 20781,
+      "sampleCount": 1,
+      "provenanceId": "browser-ci-44872744236-1"
+    },
+    {
+      "file": "e2e/case-packet-files.spec.ts",
+      "lane": "browser",
+      "weightMs": 18765,
+      "sampleCount": 1,
+      "provenanceId": "browser-ci-44872744236-1"
+    },
+    {
+      "file": "e2e/case-packet-ownership.spec.ts",
+      "lane": "browser",
+      "weightMs": 31504,
+      "sampleCount": 1,
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/case-packet-print.spec.ts",
       "lane": "browser",
-      "weightMs": 7130,
+      "weightMs": 9605,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/case-recheck-questions.spec.ts",
       "lane": "browser",
-      "weightMs": 10528,
+      "weightMs": 8259,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/case-relationship-workflows.spec.ts",
@@ -269,6 +339,13 @@
       "weightMs": 48574,
       "sampleCount": 1,
       "provenanceId": "browser-ci-35503813573-1"
+    },
+    {
+      "file": "e2e/case-requested-evidence.spec.ts",
+      "lane": "browser",
+      "weightMs": 14898,
+      "sampleCount": 1,
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/case-response-lifecycle.spec.ts",
@@ -280,9 +357,9 @@
     {
       "file": "e2e/case-response-queue.spec.ts",
       "lane": "browser",
-      "weightMs": 9755,
+      "weightMs": 7944,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/case-response-stages.spec.ts",
@@ -294,16 +371,23 @@
     {
       "file": "e2e/case-review-return.spec.ts",
       "lane": "browser",
-      "weightMs": 41370,
+      "weightMs": 54010,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
+    },
+    {
+      "file": "e2e/case-tag-batch.spec.ts",
+      "lane": "browser",
+      "weightMs": 7084,
+      "sampleCount": 1,
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/case-views.spec.ts",
       "lane": "browser",
-      "weightMs": 13430,
+      "weightMs": 10365,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/case-workspace-navigation.spec.ts",
@@ -329,9 +413,9 @@
     {
       "file": "e2e/collection-pagination.spec.ts",
       "lane": "browser",
-      "weightMs": 9893,
+      "weightMs": 6990,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/comparison-ledger.spec.ts",
@@ -350,9 +434,9 @@
     {
       "file": "e2e/console-presentation.spec.ts",
       "lane": "browser",
-      "weightMs": 47873,
+      "weightMs": 25001,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/console-workflow-navigation.spec.ts",
@@ -367,6 +451,20 @@
       "weightMs": 31672,
       "sampleCount": 1,
       "provenanceId": "browser-ci-35503813573-1"
+    },
+    {
+      "file": "e2e/copy-button.component.spec.ts",
+      "lane": "browser",
+      "weightMs": 3538,
+      "sampleCount": 1,
+      "provenanceId": "browser-ci-44872744236-1"
+    },
+    {
+      "file": "e2e/credential-form-semantics.spec.ts",
+      "lane": "browser",
+      "weightMs": 350,
+      "sampleCount": 1,
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/dashboard.spec.ts",
@@ -413,23 +511,30 @@
     {
       "file": "e2e/discover.spec.ts",
       "lane": "browser",
-      "weightMs": 54764,
+      "weightMs": 53737,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
+    },
+    {
+      "file": "e2e/domain-feed-candidates.spec.ts",
+      "lane": "browser",
+      "weightMs": 8865,
+      "sampleCount": 1,
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/encrypted-workspaces.spec.ts",
       "lane": "browser",
-      "weightMs": 104108,
+      "weightMs": 82178,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/evidence-debt.spec.ts",
       "lane": "browser",
-      "weightMs": 13341,
+      "weightMs": 11068,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/first-use-workflow.spec.ts",
@@ -446,18 +551,25 @@
       "provenanceId": "browser-ci-35503813573-1"
     },
     {
+      "file": "e2e/identity-event-intake.spec.ts",
+      "lane": "browser",
+      "weightMs": 6134,
+      "sampleCount": 1,
+      "provenanceId": "browser-ci-44872744236-1"
+    },
+    {
       "file": "e2e/investigation-guide.spec.ts",
       "lane": "browser",
-      "weightMs": 61578,
+      "weightMs": 50056,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/investigation-package.spec.ts",
       "lane": "browser",
-      "weightMs": 57847,
+      "weightMs": 60800,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/investigation-search.spec.ts",
@@ -469,23 +581,23 @@
     {
       "file": "e2e/local-application.spec.ts",
       "lane": "browser",
-      "weightMs": 53577,
+      "weightMs": 54511,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/local-data-platform.spec.ts",
       "lane": "browser",
-      "weightMs": 11907,
+      "weightMs": 10140,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/lookup-anchor-navigation.spec.ts",
       "lane": "browser",
-      "weightMs": 16576,
+      "weightMs": 10090,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/lookup-case-monitoring.spec.ts",
@@ -504,30 +616,30 @@
     {
       "file": "e2e/lookup-graph-coverage.spec.ts",
       "lane": "browser",
-      "weightMs": 37063,
+      "weightMs": 30701,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/lookup-input.spec.ts",
       "lane": "browser",
-      "weightMs": 49822,
+      "weightMs": 36859,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/lookup-interaction-design.spec.ts",
       "lane": "browser",
-      "weightMs": 18476,
+      "weightMs": 17656,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/lookup-network-evidence.spec.ts",
       "lane": "browser",
-      "weightMs": 57048,
+      "weightMs": 70496,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/lookup-registration-evidence.spec.ts",
@@ -553,30 +665,30 @@
     {
       "file": "e2e/lookup-source-progress.spec.ts",
       "lane": "browser",
-      "weightMs": 20608,
+      "weightMs": 15347,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/lookup-source-refresh.spec.ts",
       "lane": "browser",
-      "weightMs": 8368,
+      "weightMs": 14706,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/lookup-storage-state.spec.ts",
       "lane": "browser",
-      "weightMs": 3040,
+      "weightMs": 2549,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/lookup-workspace-navigation.spec.ts",
       "lane": "browser",
-      "weightMs": 15973,
+      "weightMs": 11266,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/mail-report-workbench.spec.ts",
@@ -586,6 +698,13 @@
       "provenanceId": "browser-ci-35503813573-1"
     },
     {
+      "file": "e2e/message-intake.spec.ts",
+      "lane": "browser",
+      "weightMs": 9352,
+      "sampleCount": 1,
+      "provenanceId": "browser-ci-44872744236-1"
+    },
+    {
       "file": "e2e/mobile-nav.spec.ts",
       "lane": "browser",
       "weightMs": 6691,
@@ -593,39 +712,60 @@
       "provenanceId": "browser-ci-35503813573-1"
     },
     {
+      "file": "e2e/native-tab-boundary.spec.ts",
+      "lane": "browser",
+      "weightMs": 1698,
+      "sampleCount": 1,
+      "provenanceId": "browser-ci-44872744236-1"
+    },
+    {
       "file": "e2e/network-controls.spec.ts",
       "lane": "browser",
-      "weightMs": 6035,
+      "weightMs": 4537,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
+    },
+    {
+      "file": "e2e/offline-evidence-programme.spec.ts",
+      "lane": "browser",
+      "weightMs": 8985,
+      "sampleCount": 1,
+      "provenanceId": "browser-ci-44872744236-1"
+    },
+    {
+      "file": "e2e/operations-case-scope.spec.ts",
+      "lane": "browser",
+      "weightMs": 3550,
+      "sampleCount": 1,
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/origin-guard.spec.ts",
       "lane": "browser",
-      "weightMs": 469,
+      "weightMs": 1147,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/parent-domain-campaign-scope.spec.ts",
       "lane": "browser",
-      "weightMs": 10275,
+      "weightMs": 8941,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/privacy-data-flow-catalogue.spec.ts",
       "lane": "browser",
-      "weightMs": 10339,
+      "weightMs": 6323,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/public-contact.spec.ts",
       "lane": "browser",
-      "weightMs": 2046,
+      "weightMs": 1153,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/public-guide.spec.ts",
@@ -633,6 +773,13 @@
       "weightMs": 20248,
       "sampleCount": 1,
       "provenanceId": "browser-ci-35503813573-1"
+    },
+    {
+      "file": "e2e/public-link-inspector.spec.ts",
+      "lane": "browser",
+      "weightMs": 5915,
+      "sampleCount": 1,
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/public-product-batch3.spec.ts",
@@ -651,30 +798,37 @@
     {
       "file": "e2e/retained-evidence-capacity.spec.ts",
       "lane": "browser",
-      "weightMs": 43852,
+      "weightMs": 27119,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
+    },
+    {
+      "file": "e2e/retained-evidence-gallery.spec.ts",
+      "lane": "browser",
+      "weightMs": 30633,
+      "sampleCount": 1,
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/retained-review-worker.spec.ts",
       "lane": "browser",
-      "weightMs": 35000,
+      "weightMs": 24780,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/review-session.spec.ts",
       "lane": "browser",
-      "weightMs": 13490,
+      "weightMs": 21552,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/risk-calibration-dashboard.spec.ts",
       "lane": "browser",
-      "weightMs": 9089,
+      "weightMs": 5958,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/selected-case-context.spec.ts",
@@ -693,30 +847,37 @@
     {
       "file": "e2e/shortlist-storage.spec.ts",
       "lane": "browser",
-      "weightMs": 1850,
+      "weightMs": 1526,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/skip-navigation.spec.ts",
       "lane": "browser",
-      "weightMs": 1956,
+      "weightMs": 1410,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/static-html-evidence.spec.ts",
       "lane": "browser",
-      "weightMs": 1333,
+      "weightMs": 1088,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/submitted-drafts.spec.ts",
       "lane": "browser",
-      "weightMs": 19558,
+      "weightMs": 13182,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
+    },
+    {
+      "file": "e2e/template-lesson-revision.spec.ts",
+      "lane": "browser",
+      "weightMs": 11969,
+      "sampleCount": 1,
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/theme.spec.ts",
@@ -728,23 +889,30 @@
     {
       "file": "e2e/watchlist-storage.spec.ts",
       "lane": "browser",
-      "weightMs": 5605,
+      "weightMs": 15935,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
+    },
+    {
+      "file": "e2e/web-archive-history.spec.ts",
+      "lane": "browser",
+      "weightMs": 10998,
+      "sampleCount": 1,
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/website-profile-clusters.spec.ts",
       "lane": "browser",
-      "weightMs": 24135,
+      "weightMs": 14921,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/workspace-backup-capacity.spec.ts",
       "lane": "browser",
-      "weightMs": 25892,
+      "weightMs": 19975,
       "sampleCount": 1,
-      "provenanceId": "browser-ci-35503813573-1"
+      "provenanceId": "browser-ci-44872744236-1"
     },
     {
       "file": "e2e/workspace-recovery.spec.ts",
@@ -1870,13 +2038,6 @@
       "file": "test/demo-model.test.mts",
       "lane": "unit",
       "weightMs": 19,
-      "sampleCount": 3,
-      "provenanceId": "unit-local-structural-ownership-20260906"
-    },
-    {
-      "file": "test/dependency-review-workflow.test.mts",
-      "lane": "unit",
-      "weightMs": 2,
       "sampleCount": 3,
       "provenanceId": "unit-local-structural-ownership-20260906"
     },

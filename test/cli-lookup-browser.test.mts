@@ -312,6 +312,7 @@ describe('lookup terminal evidence browser', () => {
       assert.match(rendered, new RegExp(`${label.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}:`));
       assert.match(rendered, /lines \d+-\d+\/\d+/u);
       assert.match(rendered, finalDisclosure);
+      assert.match(rendered, /\? help.*q quit/u);
       assert.ok(rendered.trimEnd().split('\n').every((line) => terminalDisplayWidth(line) <= 40));
     }
   });

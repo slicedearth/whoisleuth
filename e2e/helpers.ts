@@ -215,6 +215,22 @@ export async function expectFocusedResultsVisible(page: Page, results: Locator, 
   await expect(firstResult).toBeInViewport({ ratio: 1 });
 }
 
+export async function expectCentredStatusMarks(scope: Locator) {
+  const marks = scope.locator('svg.status-mark:visible');
+  await expect(marks.first()).toBeVisible();
+  const geometry = await marks.evaluateAll(elements => elements.map(element => {
+    const ink = element.querySelector<SVGGraphicsElement>('.ink');
+    const bounds = ink?.getBBox();
+    const matrix = ink?.getScreenCTM();
+    if (!bounds || !matrix || (bounds.width === 0 && bounds.height === 0)) return null;
+    const glyph = new DOMPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2).matrixTransform(matrix);
+    const box = element.getBoundingClientRect();
+    return { name: element.getAttribute('data-icon'), offsetX: Math.abs(glyph.x - (box.left + box.width / 2)),
+      offsetY: Math.abs(glyph.y - (box.top + box.height / 2)) };
+  }));
+  expect(geometry.filter(value => !value || value.offsetX > 0.6 || value.offsetY > 0.6)).toEqual([]);
+}
+
 export async function expectNoHorizontalOverflow(page: Page) {
   // Viewport updates can precede media-query layout. Wait for rendered fit
   // within the normal assertion deadline; persistent overflow still fails.
@@ -238,7 +254,16 @@ export async function expectNoHorizontalOverflow(page: Page) {
   }, OVERFLOW_TOLERANCE_PX), { message: 'horizontal overflow: rendered content must fit the viewport' }).toBeNull();
 }
 
+/** Reopens the Lookup setup (depth, sources, preflight and intake tools) that a shown result collapses. */
+export async function openLookupOptions(page: Page): Promise<void> {
+  const toggle = page.getByRole('button', { name: 'Lookup options', exact: true });
+  if (await toggle.count() === 0) return;
+  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
+
 export async function openLookupOptionalSources(page: Page): Promise<void> {
+  await openLookupOptions(page);
   const summary = page.locator('.optional-sources > summary');
   await expect(summary).toBeVisible();
   if (await summary.locator('..').getAttribute('open') === null) await summary.click();
@@ -307,6 +332,15 @@ export async function openBrandWorkbench(
   await expect(selector).toBeEnabled();
   if (await selector.inputValue() !== workbench) await selector.selectOption(workbench);
   await expect(selector).toHaveValue(workbench);
+}
+
+/** Opens the console's storage and display disclosure, which holds storage, presentation, backend and homepage details. */
+export async function openConsoleSettings(page: Page): Promise<Locator> {
+  const settings = page.getByRole('region', { name: 'Current investigation context', exact: true }).locator('details.context-settings');
+  await expect(settings).toHaveCount(1);
+  if (!await settings.evaluate((element) => (element as HTMLDetailsElement).open)) await settings.locator(':scope > summary').click();
+  await expect(settings).toHaveJSProperty('open', true);
+  return settings;
 }
 
 export async function openBulkWorkspaceTools(
@@ -782,6 +816,9 @@ export async function pseudoContent(locator: Locator, pseudo: '::before' | '::af
 // Fills Bulk's domain queue and runs it to completion. Shared by every Bulk
 // spec that needs a finished scan rather than just the empty queue state.
 export async function runBulkScan(page: Page, domains: string[]) {
+  // A completed run shrinks the inputs to an editable summary.
+  const edit = page.getByRole('button', { name: 'Edit inputs', exact: true });
+  if (await edit.isVisible()) await edit.click();
   await page.locator('#domains').fill(domains.join('\n'));
   await page.getByRole('button', { name: `Scan ${domains.length} domain${domains.length === 1 ? '' : 's'}` }).click();
   await expect(page.locator('.status')).toHaveText(`Completed ${domains.length} of ${domains.length} lookups.`, {

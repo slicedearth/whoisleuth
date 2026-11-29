@@ -7,13 +7,19 @@ import {
 import { ctInclusionFixture, timestampTokenFixture } from '../fixtures/cryptographic-proofs.mts';
 import { expectNoHorizontalOverflow, useTheme } from './helpers';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
+import { sectionedLookupFixture } from './lookup-design-fixtures';
+import { deferred } from '../test/deferred.mts';
 
 test('selected proof files are reviewed locally with separate cryptographic results and no collection', async ({ page }, testInfo) => {
   let requests = 0;
   await page.route('**/api/lookup**', route => { requests++; return route.abort(); });
   await page.goto('/lookup');
-  await page.locator('details.replay > summary').click();
-  const proof = page.locator('details.proof-review');
+  const replay = page.locator('details.replay');
+  const summary = replay.locator(':scope > summary');
+  await expect(summary).toBeVisible();
+  const proof = replay.locator('details.proof-review');
+  await expect(proof).toHaveCount(0);
+  await summary.press('Enter');
   await proof.locator(':scope > summary').click();
   const ct = await ctInclusionFixture();
   for (const [label, value] of [
@@ -211,6 +217,37 @@ test('offline replay uses isolated graph identifiers and has no live evidence li
   await expect(replay.locator('.comparison-status.status-success')).toHaveAttribute('role', 'status');
   expect(lookupRequests).toBe(requestBaseline);
   await expect(page).toHaveURL(/\/lookup$/u);
+});
+
+test('an arriving Lookup does not take focus out of an open offline replay', async ({ page }) => {
+  const domain = 'focus-replay.invalid';
+  const request = deferred<void>();
+  const answer = deferred<void>();
+  await page.route('**/api/lookup?*', async route => {
+    request.resolve();
+    await answer.promise;
+    await route.fulfill({ json: sectionedLookupFixture(domain) });
+  });
+  try {
+    await page.goto('/lookup');
+    await page.locator('#query').fill(domain);
+    await page.getByRole('button', { name: 'Run lookup' }).click();
+    await request.promise;
+    const replay = page.locator('details.replay');
+    await replay.locator(':scope > summary').press('Enter');
+    const file = replay.locator('input[type="file"]').first();
+    await file.focus();
+    await expect(file).toBeFocused();
+    answer.resolve();
+    await expect(page.locator('#result')).toBeVisible();
+    const options = page.getByRole('button', { name: 'Lookup options' });
+    await expect(options).toHaveAttribute('aria-expanded', 'true');
+    await expect(file).toBeFocused();
+    await options.press('Enter');
+    await expect(file).toBeHidden();
+  } finally {
+    answer.resolve();
+  }
 });
 
 test('offline replay announces malformed files as errors and incomplete success as partial', async ({ page }) => {

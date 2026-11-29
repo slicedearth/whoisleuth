@@ -79,6 +79,8 @@ test('held domain file reading cannot replace a typed and admitted queue', { tag
   await page.getByRole('button', { name: 'Scan 1 domain', exact: true }).click();
   await page.evaluate(() => (window as typeof window & { releaseDomainFile?: (value: string) => void }).releaseDomainFile?.('older.example'));
   await expect.poll(() => page.evaluate(() => (window as typeof window & { domainFileReleased?: boolean }).domainFileReleased)).toBe(true);
+  // The completed run collapses the queue; reopening it shows the typed draft survived.
+  await page.getByRole('button', { name: 'Edit inputs', exact: true }).click();
   await expect(page.getByLabel('Domains', { exact: true })).toHaveValue('newer.example');
   await expect(page.getByText(/Loaded.*held-domains.txt/u)).toHaveCount(0);
   await expect(page.getByText('Completed 1 of 1 lookups.', { exact: true })).toBeVisible();
@@ -90,6 +92,7 @@ test('saved Bulk results retain admitted targets and mode after next-run draft e
   await migrateLegacyBrowserData(page, { 'whoisleuth-bulk-sessions-v1': currentBulkSessionBrowserStore([session]) });
   await openBulkWorkspaceTools(page);
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: session.name, exact: true }) }).getByRole('button', { name: 'Load', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit inputs', exact: true }).click();
   await page.getByLabel('Domains', { exact: true }).fill('next-draft.example');
   const mode = page.getByRole('combobox', { name: 'Scan mode', exact: true });
   await mode.selectOption('fast');
@@ -385,6 +388,7 @@ test('isolates saved-session controls while an active scan owns the result state
   const savedSessions = page.getByRole('region', { name: 'Saved Bulk sessions' });
   const saved = savedSessions.getByRole('article').filter({ hasText: 'Saved review' });
 
+  await page.getByRole('button', { name: 'Edit inputs', exact: true }).click();
   await page.locator('#domains').fill('active-review.invalid');
   await page.getByRole('button', { name: 'Scan 1 domain' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Scanning 1 domain…' })).toBeVisible();

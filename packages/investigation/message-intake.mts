@@ -18,8 +18,14 @@ import { MAX_MESSAGE_INTAKE_BYTES,
 
 const HTML_TEXT_BLOCK = /^(?:address|article|aside|blockquote|body|dd|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|table|tr|ul)$/u;
 
+export type SelectedEmailObserver = Readonly<{
+  text: (value: string, format: 'plain' | 'html') => void;
+  replyTo: (headers: readonly string[]) => void;
+  incomplete: () => void;
+}>;
+
 /** All parsing is inert. Only HTTP(S) link targets are offered for deliberate collection. */
-export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeKind, reviewedAt: string, qrText?: readonly string[]): Promise<MessageIntakeResult> {
+export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeKind, reviewedAt: string, qrText?: readonly string[], selectedEmail?: SelectedEmailObserver): Promise<MessageIntakeResult> {
   const base = await createIntakeReport(bytes, kind, reviewedAt);
   if (!['text', 'email', 'calendar', 'qr'].includes(kind)) throw new TypeError('Use the selected-file intake entry point for this format.');
   const links = createLinkIntake(), indicators = createIndicatorIntake(), identities: MessageIdentity[] = [], authenticationClaims: MessageAuthenticationClaim[] = [];
@@ -31,10 +37,10 @@ export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeK
   let reviewedParts = 0, unreviewedAttachments = 0, decodedBytes = 0;
   const text = (value: string, source: 'text' | 'calendar', partId: string, includeIndicators = true) => {
     for (const hint of requestedActionHints(value)) actionHints.add(hint);
-    links.addText(value, source);
+    links.addText(value, source, kind === 'email' ? { partId, page: null } : undefined);
     if (includeIndicators) indicators.addText(value, source, { partId, page: null });
   };
-  function html(value: string, partId: string) {
+  function html(value: string, partId: string, observer?: SelectedEmailObserver) {
     // parse5 never renders, loads resources, or runs supplied script.
     let allocated = 0;
     const htmlBound = new Error('HTML work bound');
@@ -46,7 +52,7 @@ export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeK
         createTextNode(...args) { admit(); return defaultTreeAdapter.createTextNode(...args); },
         createCommentNode(...args) { admit(); return defaultTreeAdapter.createCommentNode(...args); },
       } });
-    } catch (cause) { if (cause !== htmlBound) throw cause; bounds.add('HTML nodes'); return; }
+    } catch (cause) { if (cause !== htmlBound) throw cause; bounds.add('HTML nodes'); observer?.incomplete(); return; }
     const queue: Array<DefaultTreeAdapterTypes.Node | null> = [tree];
     const indicatorText: string[] = [];
     let indicatorCharacters = 0, indicatorOverflow = false;
@@ -65,7 +71,7 @@ export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeK
     while (queue.length) {
       const node = queue.pop()!;
       if (node === null) { appendIndicatorText('\n'); continue; }
-      if (++nodes > MAX_MESSAGE_HTML_NODES) { bounds.add('HTML nodes'); break; }
+      if (++nodes > MAX_MESSAGE_HTML_NODES) { bounds.add('HTML nodes'); observer?.incomplete(); break; }
       if ('tagName' in node) {
         const attrs = new Map(node.attrs.map(attr => [attr.name, attr.value]));
         if (node.tagName === 'a' && attrs.has('href')) {
@@ -76,10 +82,10 @@ export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeK
             if ('value' in child) shown.push(child.value);
             if ('childNodes' in child) children.push(...child.childNodes);
           }
-          links.add(attrs.get('href')!, 'html_link', shown.reverse().join('').trim());
+          links.add(attrs.get('href')!, 'html_link', shown.reverse().join('').trim(), null, 0, { partId, page: null });
         }
-        if (node.tagName === 'form' && attrs.has('action')) links.add(attrs.get('action')!, 'html_form');
-        if ((node.tagName === 'iframe' || node.tagName === 'frame') && attrs.has('src')) links.add(attrs.get('src')!, 'html_frame');
+        if (node.tagName === 'form' && attrs.has('action')) links.add(attrs.get('action')!, 'html_form', '', null, 0, { partId, page: null });
+        if ((node.tagName === 'iframe' || node.tagName === 'frame') && attrs.has('src')) links.add(attrs.get('src')!, 'html_frame', '', null, 0, { partId, page: null });
         if (node.tagName === 'script' || node.tagName === 'style') continue;
         if (HTML_TEXT_BLOCK.test(node.tagName)) {
           appendIndicatorText('\n');
@@ -94,7 +100,11 @@ export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeK
       }
       if ('childNodes' in node) for (let index = node.childNodes.length - 1; index >= 0; index--) queue.push(node.childNodes[index]!);
     }
-    if (!indicatorOverflow) indicators.addText(indicatorText.join(''), 'text', { partId, page: null });
+    if (!indicatorOverflow) {
+      const visibleText = indicatorText.join('');
+      indicators.addText(visibleText, 'text', { partId, page: null });
+      observer?.text(visibleText, 'html');
+    } else observer?.incomplete();
   }
   function calendar(value: string, partId: string) {
     const unfolded = value.replace(/\r?\n[ \t]/gu, '');
@@ -138,7 +148,25 @@ export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeK
     const part = ++reviewedParts;
     messageParts.push({ part, parentPart, digestSha256: parentPart === null ? base.source.digestSha256 : await sha256ArtifactBytes(input), byteLength: input.byteLength });
     headers(mail, part);
-    if (mail.text) text(mail.text, 'text', `message-${part}`);
+    const observer = parentPart === null ? selectedEmail : undefined;
+    observer?.replyTo(mail.headers.filter(header => header.key === 'reply-to').map(header => header.value));
+    if (observer) {
+      const types = mail.headers.filter(header => header.key === 'content-type');
+      const outerType = types[0]?.value.split(';', 1)[0]?.trim().toLowerCase() ?? 'text/plain';
+      // PostalMime exposes joined/synthesised text, not source-owned body
+      // parts. Never assemble a payment destination from such a join.
+      if (types.length > 1 || !['text/plain', 'text/html'].includes(outerType) || mail.attachments.length) {
+        observer.incomplete();
+        return;
+      }
+      if (outerType === 'text/html' && mail.html) html(mail.html, 'message-1', observer);
+      else if (outerType === 'text/plain' && mail.text) observer.text(mail.text, 'plain');
+      else observer.incomplete();
+      return;
+    }
+    if (mail.text) {
+      text(mail.text, 'text', `message-${part}`);
+    }
     if (mail.html) html(mail.html, `message-${part}`);
     for (const attachment of mail.attachments) {
       if (reviewedParts >= MAX_MESSAGE_PARTS) { bounds.add('Message parts'); unreviewedAttachments++; continue; }

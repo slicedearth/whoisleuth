@@ -2,9 +2,9 @@ import { abortable } from './abort.mts';
 import { parseEditionState } from './retained-source-channel.mts';
 import { admitRetainedSourceData, type LookupSourceEditions } from './retained-source-data.mts';
 import { InvalidVersionedTextEntry, type ConditionalVersionedTextReader } from './netlify-versioned-text-store.mts';
-import { HOSTED_SOURCE_IDS, type HostedSourceId } from '../packages/contracts/retained-source-edition.mts';
+import { LOOKUP_SOURCE_IDS, type LookupSourceId } from '../packages/contracts/retained-source-edition.mts';
 
-type ReadResult = { [Source in HostedSourceId]: { source: Source; data: NonNullable<LookupSourceEditions[Source]> } }[HostedSourceId];
+type ReadResult = { [Source in LookupSourceId]: { source: Source; data: NonNullable<LookupSourceEditions[Source]> } }[LookupSourceId];
 const STORE_TIMEOUT_MS = 1_200;
 const CACHE_TTL_MS = 10 * 60_000;
 const ERROR_BACKOFF_MS = 60_000;
@@ -18,8 +18,8 @@ export function createRetainedLookupSourceReader(openStore: (signal: AbortSignal
     readAt: number;
     pending?: Promise<ReadResult | undefined> | undefined;
   };
-  const cache = new Map<HostedSourceId, Entry>();
-  function read(source: HostedSourceId): Promise<ReadResult | undefined> {
+  const cache = new Map<LookupSourceId, Entry>();
+  function read(source: LookupSourceId): Promise<ReadResult | undefined> {
     const entry = cache.get(source) ?? { expires: 0, readAt: 0 };
     cache.set(source, entry);
     const time = now();
@@ -53,7 +53,7 @@ export function createRetainedLookupSourceReader(openStore: (signal: AbortSignal
         const active = parseEditionState(stored.value).current;
         if (active) {
           const admitted = await admitRetainedSourceData(active, source, new Date(time));
-          entry.cached = { edition: admitted, version: stored.version };
+          if (admitted.source !== 'infrastructure') entry.cached = { edition: admitted, version: stored.version };
         }
       } catch { /* Fall back to bundled data, not to corrupt or unverified data. */ }
       return entry.cached?.edition;
@@ -61,7 +61,7 @@ export function createRetainedLookupSourceReader(openStore: (signal: AbortSignal
     return entry.pending;
   }
   return async (signal?: AbortSignal): Promise<LookupSourceEditions> => {
-    const editions = await abortable(() => Promise.all(HOSTED_SOURCE_IDS.map(read)), signal);
+    const editions = await abortable(() => Promise.all(LOOKUP_SOURCE_IDS.map(read)), signal);
     const sslbl = editions.find(edition => edition?.source === 'sslbl');
     const kev = editions.find(edition => edition?.source === 'kev');
     const registrar = editions.find(edition => edition?.source === 'registrar');

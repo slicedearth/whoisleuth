@@ -1,7 +1,7 @@
 import { parseBoundedJson } from '../analysis/bounded-json.mts';
 import { exact, text } from '../evidence/artifact-structure.mts';
 import { readEditableCaseExport } from '../cases/case-export-input.mts';
-import { MAX_CONTEXT_INPUT_BYTES, DOMAIN_HISTORY_LEGACY_INPUT_VERSION, type ContextReview } from '../contracts/context-review.mts';
+import { MAX_CONTEXT_INPUT_BYTES, DOMAIN_HISTORY_LEGACY_INPUT_VERSION, STOREFRONT_LEGACY_INPUT_VERSION, type ContextReview } from '../contracts/context-review.mts';
 import { DOMAIN_HISTORY_INPUT_SCHEMA, DOMAIN_HISTORY_INPUT_VERSION, reviewDomainHistory } from './domain-history-review.mts';
 import { PLATFORM_CONTINUITY_INPUT_SCHEMA, PLATFORM_CONTINUITY_INPUT_VERSION, reviewPlatformContinuity } from './platform-continuity-review.mts';
 import { STOREFRONT_INPUT_SCHEMA, STOREFRONT_INPUT_VERSION, reviewStorefront } from './storefront-review.mts';
@@ -22,7 +22,9 @@ export function reviewContextInput(raw: unknown, reviewedAt: string): ContextRev
     return reviewDomainHistory(selected, evidence.declarations, reviewedAt, input.version);
   }
   if (input.schema === PLATFORM_CONTINUITY_INPUT_SCHEMA && input.version === PLATFORM_CONTINUITY_INPUT_VERSION) return reviewPlatformContinuity(input.evidence, reviewedAt);
-  if (input.schema === STOREFRONT_INPUT_SCHEMA && input.version === STOREFRONT_INPUT_VERSION) return reviewStorefront(input.evidence, reviewedAt);
+  if (input.schema === STOREFRONT_INPUT_SCHEMA && (input.version === STOREFRONT_INPUT_VERSION || input.version === STOREFRONT_LEGACY_INPUT_VERSION)) {
+    return reviewStorefront(input.evidence, reviewedAt, input.version);
+  }
   if (input.schema === CONNECTOR_INPUT_SCHEMA && input.version === CONNECTOR_INPUT_VERSION) return reviewConnectorProvenance(input.evidence, reviewedAt);
   if (input.schema === INCIDENT_SEQUENCE_INPUT_SCHEMA && input.version === INCIDENT_SEQUENCE_INPUT_VERSION) return reviewIncidentSequence(input.evidence, reviewedAt);
   throw new TypeError('Unsupported context review schema or version.');

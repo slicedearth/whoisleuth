@@ -1,7 +1,8 @@
+import { readCaseRouteGuidance } from './case-route-guidance.mts';
 import { readCaseEvidenceRequest, readCasePacketAmendment, assertEvidenceRequestEvent, assertEvidenceRequestHistory, assertPacketAmendmentSelection, type CaseEvidenceRequest, type CaseAmendmentAction } from './case-requested-evidence.mts';
 import { readCaseDeliveryPacketReceipt, readCasePacketCorrection, assertDeliveryPacketReceipt, correctionDelivery } from './case-packet-correction.mts';
 import { CASE_SELECTED_EVIDENCE_SOURCE_LIMITATION } from './case-evidence-links.mts';
-import { CASE_RESPONSE_PACKET_SCHEMA, OBJECT_RESPONSE_CASE_PACKET_VERSION, OBJECT_RESPONSE_CASE_REVIEW_INPUTS_VERSION } from '../contracts/case-portability.mts';
+import { CASE_RESPONSE_PACKET_SCHEMA, DELIVERY_CORRECTION_CASE_RESPONSE_PACKET_VERSION, DELIVERY_CORRECTION_CASE_REVIEW_INPUTS_VERSION, OBJECT_RESPONSE_CASE_PACKET_VERSION, OBJECT_RESPONSE_CASE_REVIEW_INPUTS_VERSION } from '../contracts/case-portability.mts';
 import type { CaseActionRecord, CaseActionTransitionEvent } from './case-response-records.mts';
 import { assertBoundedJsonStructure } from '../analysis/bounded-json.mts';
 import { assertCaseResponseRecipientAction } from './case-response-review-inputs.mts';
@@ -293,10 +294,12 @@ function validateVersionedCaseResponsePacket(
     | typeof LATEST_PUBLIC_CASE_RESPONSE_PACKET_VERSION
     | typeof EVIDENCE_FOLLOW_UP_CASE_RESPONSE_PACKET_VERSION
     | typeof OBJECT_RESPONSE_CASE_PACKET_VERSION
+    | typeof DELIVERY_CORRECTION_CASE_RESPONSE_PACKET_VERSION
     | typeof CASE_RESPONSE_PACKET_VERSION,
 ): CaseResponseReviewedInputCheck {
   const hasPlatformRoutes = version >= PUBLISHED_V2_3_CASE_RESPONSE_PACKET_VERSION;
   const hasActionBinding = version >= PUBLISHED_V2_2_CASE_RESPONSE_PACKET_VERSION;
+  const hasRouteGuidance = version > DELIVERY_CORRECTION_CASE_RESPONSE_PACKET_VERSION;
   const root = exact(value, [
     'schema', 'schemaVersion', 'generatedAt', 'reviewRequired', 'submissionPerformed', 'profile', 'case',
     'incident', 'contacts', 'selectedEvidence', 'contradictions', 'readiness', 'artefactReferences',
@@ -382,9 +385,10 @@ function validateVersionedCaseResponsePacket(
   let lineageComplete = true;
   if (hasActionBinding) {
     if (root.recipientRoute !== null) {
-      recipientRoute = exact(root.recipientRoute, [
+      recipientRoute = exactOptional(root.recipientRoute, [
         'actionId', 'kind', 'contact', 'source', 'observedAt', ...(hasPlatformRoutes ? ['reviewAfter'] : []), 'freshness', 'limitations',
-      ], 'Case-response recipient route');
+      ], hasRouteGuidance ? ['routeGuidance'] : [], 'Case-response recipient route');
+      readCaseRouteGuidance(recipientRoute.routeGuidance);
       text(recipientRoute.actionId, 'Case-response recipient action id', 64);
       enumeration(recipientRoute.kind, [...(hasPlatformRoutes ? RESPONSE_CONTACT_KINDS : PRE_PLATFORM_CONTACT_KINDS), 'manual'], 'Case-response recipient kind');
       text(recipientRoute.contact, 'Case-response recipient value', MAX_RESPONSE_RECIPIENT_LENGTH);
@@ -598,7 +602,8 @@ function validateVersionedCaseResponsePacket(
       'historyLimitations', 'transitions', 'createdAt', 'updatedAt',
       ...(hasActionBinding ? ['routeObservedAt'] : []),
       ...(hasPlatformRoutes ? ['routeReviewAfter'] : []),
-    ], [...(Number(root.schemaVersion) >= 11 ? ['amendment'] : []), ...(version >= 12 ? ['responseObjects'] : []), ...(version >= 13 ? ['correction'] : [])], 'Case-response escalation action');
+    ], [...(Number(root.schemaVersion) >= 11 ? ['amendment'] : []), ...(version >= 12 ? ['responseObjects'] : []), ...(version >= 13 ? ['correction'] : []), ...(hasRouteGuidance ? ['routeGuidance'] : [])], 'Case-response escalation action');
+    readCaseRouteGuidance(action.routeGuidance);
     readCaseResponseObjects(action.responseObjects);
     readCasePacketAmendment(action.amendment);
     if (readCasePacketCorrection(action.correction) && action.amendment) throw new TypeError('Correction and provider amendment must remain separate.');
@@ -800,6 +805,7 @@ function validateVersionedCaseResponsePacket(
     contract: CASE_RESPONSE_REVIEW_INPUTS_SCHEMA,
     version: version === CASE_RESPONSE_PACKET_VERSION
       ? CASE_RESPONSE_REVIEW_INPUTS_VERSION
+      : version === DELIVERY_CORRECTION_CASE_RESPONSE_PACKET_VERSION ? DELIVERY_CORRECTION_CASE_REVIEW_INPUTS_VERSION
       : version === OBJECT_RESPONSE_CASE_PACKET_VERSION ? OBJECT_RESPONSE_CASE_REVIEW_INPUTS_VERSION
       : version === EVIDENCE_FOLLOW_UP_CASE_RESPONSE_PACKET_VERSION ? EVIDENCE_FOLLOW_UP_CASE_RESPONSE_REVIEW_INPUTS_VERSION
       : version === LATEST_PUBLIC_CASE_RESPONSE_PACKET_VERSION ? LATEST_PUBLIC_CASE_RESPONSE_REVIEW_INPUTS_VERSION
@@ -851,6 +857,7 @@ function validateVersionedCaseResponsePacket(
  * outer packet integrity before treating any input as admitted. */
 export function inspectCaseResponsePacketSemantics(value: UnknownRecord): CaseResponseReviewedInputCheck | null {
   if (value.schema !== CASE_RESPONSE_PACKET_SCHEMA) fail('Case-response packet schema');
+  if (value.schemaVersion === DELIVERY_CORRECTION_CASE_RESPONSE_PACKET_VERSION) return validateVersionedCaseResponsePacket(value, DELIVERY_CORRECTION_CASE_RESPONSE_PACKET_VERSION);
   if (value.schemaVersion === OBJECT_RESPONSE_CASE_PACKET_VERSION) return validateVersionedCaseResponsePacket(value, OBJECT_RESPONSE_CASE_PACKET_VERSION);
   if (value.schemaVersion === EVIDENCE_FOLLOW_UP_CASE_RESPONSE_PACKET_VERSION) return validateVersionedCaseResponsePacket(value, EVIDENCE_FOLLOW_UP_CASE_RESPONSE_PACKET_VERSION);
   if (value.schemaVersion === LATEST_PUBLIC_CASE_RESPONSE_PACKET_VERSION) return validateVersionedCaseResponsePacket(value, LATEST_PUBLIC_CASE_RESPONSE_PACKET_VERSION);

@@ -91,38 +91,65 @@ export const PUBLIC_CLI_GUIDANCE = {
   },
   "commonWorkflows": [
     {
+      "id": "plan",
+      "input": "Domain name",
+      "output": "Collection plan",
       "label": "Plan before collection",
       "command": "whoisleuth lookup example.test --deep --plan --json"
     },
     {
+      "id": "review",
+      "input": "Review input",
+      "output": "Evidence review",
       "label": "Review supplied evidence offline",
       "command": "whoisleuth review-evidence evidence.json --json"
     },
     {
+      "id": "inspect",
+      "input": "Saved Lookup",
+      "output": "Terminal view",
       "label": "Browse a saved Lookup offline",
-      "command": "whoisleuth view lookup.json --browse"
+      "command": "whoisleuth view synthetic-lookup-earlier.json --browse"
     },
     {
+      "id": "browse-diff",
+      "input": "Saved Lookup",
+      "output": "Terminal view",
       "label": "Explore a retained comparison",
-      "command": "whoisleuth diff earlier.json later.json --browse"
+      "command": "whoisleuth diff synthetic-lookup-earlier.json synthetic-lookup-later.json --browse"
     },
     {
+      "id": "compare",
+      "input": "Saved Lookup",
+      "output": "Comparison report",
       "label": "Compare retained observations",
-      "command": "whoisleuth diff earlier.json later.json --json"
+      "command": "whoisleuth diff synthetic-lookup-earlier.json synthetic-lookup-later.json --json"
     },
     {
+      "id": "recipes",
+      "input": "No file",
+      "output": "Recipe list",
       "label": "Discover fixed workflow recipes",
       "command": "whoisleuth workflow-plan --list --json"
     },
     {
+      "id": "open-case",
+      "input": "Domain name",
+      "output": "Case file",
       "label": "Create an offline case file",
       "command": "whoisleuth case open --domain example.test --output cases.json"
     },
     {
+      "id": "explain",
+      "input": "Recipe ID",
+      "output": "Recipe plan",
       "label": "Explain one recipe",
       "command": "whoisleuth workflow-plan --explain evidence-handoff"
     },
     {
+      "id": "case-handoff",
+      "input": "Case file",
+      "output": "Handoff packet",
       "label": "Prepare a reviewed public handoff",
       "command": "whoisleuth case-pack cases.json --audience public --reviewed --json"
     }

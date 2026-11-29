@@ -1,6 +1,6 @@
 import { zipSync } from 'fflate';
 import { parseBoundedJson, boundedJsonLimitsForBytes } from '../analysis/bounded-json.mts';
-import { BROWSER_LOCAL_COLLECTION_MANIFEST, BROWSER_LOCAL_COLLECTION_MANIFEST_BY_ID } from '../contracts/browser-local-collection-manifest.mts';
+import { FILESYSTEM_COLLECTION_MANIFEST, BROWSER_LOCAL_COLLECTION_MANIFEST_BY_ID } from '../contracts/browser-local-collection-manifest.mts';
 import { LOCAL_WORKSPACE_MAX_FILES } from '../contracts/local-application.mts';
 import { MAX_SELECTED_FILES, MAX_SELECTED_FILE_BYTES, MAX_SELECTED_FILE_TOTAL_BYTES } from '../contracts/selected-file-limits.mts';
 import { array, digest, enumeration, exact, integer, iso, text } from '../evidence/artifact-structure.mts';
@@ -12,14 +12,14 @@ export const LOCAL_APPLICATION_MAX_FILES = LOCAL_WORKSPACE_MAX_FILES;
 export const LOCAL_APPLICATION_MAX_MANIFEST_BYTES = 2_048;
 // JSON escaping can double each already-encoded record; record envelopes and
 // removal identities have separate space. File bodies travel as bytes, not base64.
-export const LOCAL_APPLICATION_MAX_JSON_BYTES = BROWSER_LOCAL_COLLECTION_MANIFEST.reduce((sum, definition) =>
+export const LOCAL_APPLICATION_MAX_JSON_BYTES = FILESYSTEM_COLLECTION_MANIFEST.reduce((sum, definition) =>
   sum + definition.maximumBytes * 4 + definition.maximumRecords * 2_048 + LOCAL_APPLICATION_MAX_MANIFEST_BYTES, 0)
   + LOCAL_APPLICATION_MAX_FILES * 80;
 export const LOCAL_APPLICATION_MAX_TRANSFER_BYTES = LOCAL_APPLICATION_MAX_JSON_BYTES + MAX_SELECTED_FILE_TOTAL_BYTES + (MAX_SELECTED_FILES + 1) * 512;
 export const LOCAL_APPLICATION_READ_REQUEST_BYTES = 16_384;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-const COLLECTION_IDS = BROWSER_LOCAL_COLLECTION_MANIFEST.map(definition => definition.id);
+const COLLECTION_IDS = FILESYSTEM_COLLECTION_MANIFEST.map(definition => definition.id);
 
 export type LocalApplicationStorageRequest =
   | Readonly<{ operation: 'manifests' | 'capture'; collections: readonly string[] }>

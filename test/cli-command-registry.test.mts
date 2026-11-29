@@ -172,6 +172,8 @@ function minimumArguments(command: CliCommand): readonly string[] {
   // Recipe discovery is a purpose-specific mode: the mechanical grammar permits
   // either two positional values or one of these discovery options.
   if (command === 'workflow-plan') argv.push('--list');
+  // Exercise the local mode without granting disclosure for a protocol session.
+  if (command === 'mcp') argv.push('--preview');
   // Case creation can omit a source; the minimal read operation cannot.
   if (command === 'case') argv.push('cases.json');
   return Object.freeze(argv);
@@ -575,7 +577,7 @@ describe('canonical CLI command registry', () => {
       'doctor', 'lookup', 'bulk', 'discover-scan', 'monitor-tick', 'workflow-run',
     ]);
     assert.deepEqual(Object.entries(effects).filter(([, effect]) => effect === 'always_network').map(([command]) => command), [
-      'ct-search', 'posture', 'resolver-compare', 'peeringdb-context', 'archive-history', 'http', 'tls', 'dnssec-validate', 'mail-transport', 'monitor-once',
+      'sources', 'ct-search', 'posture', 'resolver-compare', 'peeringdb-context', 'archive-history', 'http', 'tls', 'dnssec-validate', 'mail-transport', 'monitor-once',
     ]);
 
     const catalogue = buildCliCommandCatalogue({

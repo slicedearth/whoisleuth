@@ -13,11 +13,10 @@
   import LookupAssessment from '#lib/components/LookupAssessment.svelte';
   import LookupFamilySummary from '#lib/components/LookupFamilySummary.svelte';
   import LookupEvidenceReplay from '#lib/components/LookupEvidenceReplay.svelte';
-  import LookupEvidenceCheckpoint from '#lib/components/LookupEvidenceCheckpoint.svelte';
-  import LookupSourceCheckpoint from '#lib/components/LookupSourceCheckpoint.svelte';
   import type { CheckpointFact } from '#lib/analysis/case-evidence-checkpoint.ts';
   import LookupForm from '#lib/components/LookupForm.svelte';
   import MessageIntake from '#lib/components/MessageIntake.svelte';
+  import PaymentChangeReview from '#lib/components/PaymentChangeReview.svelte';
   import LookupTaskGuidance from '#lib/components/LookupTaskGuidance.svelte';
   import LookupEvidenceSection from '#lib/components/LookupEvidenceSection.svelte';
   import LookupRegistrySection from '#lib/components/LookupRegistrySection.svelte';
@@ -114,6 +113,7 @@
       revision: lookupRequestController.revision,
       evidence: caseEvidence,
       depth: lookupEvidenceDepth,
+      observedAt: lookupObservedAt,
     }),
     load: loadWatchlists,
     save: saveSingleDomainWatchlist,
@@ -367,6 +367,17 @@
     lookupSession.selectTask(value);
     writeLookupPresentation(localStorage, { task: session.task });
   }
+  // Tuck setup under the query when a result arrives, unless the analyst is
+  // already working there. Read focus before the update can hide the control.
+  let lookupSetupOpen = $state(false);
+  let presentedResponse: unknown = null;
+  const lookupResultShown = $derived(Boolean(session.observation.response));
+  $effect.pre(() => {
+    const response = session.observation.response;
+    if (response === presentedResponse) return;
+    presentedResponse = response;
+    lookupSetupOpen = Boolean(response && document.activeElement?.closest('[data-lookup-setup]'));
+  });
   function invalidateLookupForInputChange() {
     lookupSession.invalidateInput();
   }
@@ -603,6 +614,9 @@
   onsubmit={submit}
   oncancel={cancelLookup}
   onquerychange={handleLookupQueryChange}
+  collapsible={lookupResultShown}
+  bind:setupOpen={lookupSetupOpen}
+  setupControls="lookup-setup-extras"
 >
   {#snippet guidance()}
     <LookupTaskGuidance
@@ -618,6 +632,7 @@
   {/snippet}
 </LookupForm>
 
+<div id="lookup-setup-extras" data-lookup-setup hidden={lookupResultShown && !lookupSetupOpen}>
 <MessageIntake
   headingLevel={2}
   disabled={session.loading}
@@ -630,20 +645,23 @@
   }}
 />
 
+<PaymentChangeReview disabled={session.loading} />
+
 <LookupSavedContextPreview query={session.request.query} />
+
+<LookupEvidenceReplay />
+</div>
 
 {#if profileContextLimitation}<p class="local-context-status" role="status"
     >{profileContextLimitation}</p
   >{/if}
-
-<LookupEvidenceReplay />
 
 {#if session.loading && !session.observation.response}
   <LookupResultSkeleton />
 {/if}
 
 {#if session.observation.response}
-  <section class="result-root" id="result" use:evidenceLinkNavigation>
+  <section class="result-root" id="result" aria-labelledby="lookup-result-title" use:evidenceLinkNavigation>
     <LookupResultHeader
       title={show(
         session.observation.response.inputHostname ||
@@ -696,8 +714,6 @@
 
     {#snippet overviewSection()}
       <LookupEvidenceSection id="overview" title="Overview" family="overview">
-        <LookupKeyFacts facts={keyFacts} />
-
         <LookupAtAGlance
           reviewActions={lookupReviewActionModel}
           {lookupDecisionFacts}
@@ -705,6 +721,8 @@
           readiness={lookupClaimReadiness}
           omittedComparisons={lookupAnalysis.lookupDecisionSupport.omittedCounts}
         />
+
+        <LookupKeyFacts facts={keyFacts} />
 
         {#if availability.applicable !== false}
           <LookupAssessment
@@ -719,7 +737,7 @@
           />
         {/if}
 
-        <details class="detailed-assessment card" bind:open={session.observation.assessmentOpen}>
+        <details class="detailed-assessment" bind:open={session.observation.assessmentOpen}>
           <summary>
             <span class="assessment-summary-copy"
               ><strong>Assessment detail</strong><small
@@ -806,17 +824,17 @@
     {/snippet}
 
     {#snippet sourceCheckpoint(category: CheckpointFact['category'], label: string)}
-      {#if session.observation.response?.type === 'domain'}
+      {@const facts = checkpointFacts.filter((fact) => fact.category === category)}
+      {#if session.observation.response?.type === 'domain' && facts.some(fact => fact.value !== null)}
         {#key session.observation.response}
-          <LookupSourceCheckpoint
-            {label}
-            facts={checkpointFacts.filter((fact) => fact.category === category)}
-            record={caseRecord}
-            ready={caseState.sourceState === 'ready'}
-            busy={caseState.busy}
-            status={caseState.status}
-            oncreate={caseActions.open}
-            onsave={caseActions.saveCheckpoint}
+          <DeferredSurface
+            load={() => import('#lib/components/LookupSourceCheckpoint.svelte')}
+            loadingLabel="Loading Case pin controls…"
+            unavailableLabel="The Case pin controls could not be loaded."
+            props={{
+              label, facts, record: caseRecord, ready: caseState.sourceState === 'ready', busy: caseState.busy,
+              status: caseState.status, oncreate: caseActions.open, onsave: caseActions.saveCheckpoint,
+            }}
           />
         {/key}
       {/if}
@@ -915,6 +933,7 @@
                 reporting: {
                   outreach,
                   recipientResolution: abuseRecipientResolution,
+                  resellers: lookupAnalysis.resellers,
                   draftStatus: session.observation.draftStatus,
                   copyDraft,
                 },
@@ -924,11 +943,11 @@
               }}
             />
             {#if caseRecord && checkpointFacts.length && session.task === 'acquisition'}
-              <LookupEvidenceCheckpoint
-                facts={checkpointFacts}
-                pins={caseRecord.evidencePins}
-                onsave={caseActions.saveCheckpoint}
-                actionBusy={caseState.busy}
+              <DeferredSurface
+                load={() => import('#lib/components/LookupEvidenceCheckpoint.svelte')}
+                loadingLabel="Loading the evidence checkpoint…"
+                unavailableLabel="The evidence checkpoint could not be loaded."
+                props={{ facts: checkpointFacts, pins: caseRecord.evidencePins, onsave: caseActions.saveCheckpoint, actionBusy: caseState.busy }}
               />
             {/if}
           {/if}
@@ -1029,17 +1048,20 @@
   .evidence-sections {
     display: flow-root;
   }
+  .result-root > :global(.local-nav-shell) {
+    margin-top: 8px;
+  }
   .detailed-assessment {
     margin-top: 12px;
-    padding: 0;
-    overflow: hidden;
+    border-block: 1px solid var(--border);
   }
   .detailed-assessment > summary {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 18px;
-    padding: 14px;
+    min-height: 44px;
+    padding: 10px 0;
     cursor: pointer;
     list-style: none;
   }
@@ -1053,7 +1075,7 @@
   }
   .detailed-assessment > summary strong {
     color: var(--text);
-    font: 700 var(--text-sm) var(--mono);
+    font: 700 var(--text-sm) var(--font-heading);
   }
   .detailed-assessment > summary small {
     color: var(--muted);
@@ -1075,10 +1097,9 @@
   }
   .detailed-assessment[open] > summary {
     border-bottom: 1px solid var(--border);
-    background: var(--panel-raised);
   }
   .detailed-assessment-body {
-    padding: 0 14px 14px;
+    padding-block: 4px 12px;
   }
   .portable-evidence-status {
     margin: 12px 0 0;

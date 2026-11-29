@@ -403,7 +403,7 @@ test('text fields retain a visible focus outline in forced-colours mode', async 
 
 test('forced colours preserve active navigation and disclosure affordances', async ({ page }) => {
   await page.emulateMedia({ forcedColors: 'active' });
-  await page.goto('/cli#command-commands');
+  await page.goto('/cli/commands#command-commands');
 
   const activeNavigation = page.locator('.reference-tree a[aria-current="page"]');
   const navigationOutline = await activeNavigation.evaluate((element) => {

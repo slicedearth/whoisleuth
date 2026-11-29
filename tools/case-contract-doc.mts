@@ -114,6 +114,9 @@ Case schema ${CASE_BROWSER_SUPPORTED_VERSIONS.at(-1)}, report schema ${CASE_REPO
 response-packet schema ${CASE_RESPONSE_PACKET_OUTPUT_VERSIONS.at(-1)}, review-input version ${CASE_RESPONSE_REVIEW_INPUTS_VERSION}, and workspace
 archive schema ${SUPPORTED_WORKSPACE_ARCHIVE_VERSIONS.at(-1)}.
 
+Recorded registrar guidance can carry a catalogue recheck date separately from
+the contact's observation and review times. A missing guidance date stays absent.
+
 Application patches do not create new format epochs. Release verification also
 checks the actual preceding public tag's durable commitments against this checkout.
 

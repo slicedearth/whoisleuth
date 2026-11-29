@@ -19,6 +19,7 @@ import {
 import { readRequestTextCapped } from '../lib/http.mts';
 import scheduledMonitorManagementHandler, * as scheduledMonitorManagementModule from '../netlify/functions/scheduled-monitor-management.mts';
 import { requiredValue } from './value-assertions.mts';
+import { deferred } from './deferred.mts';
 import {
   MAX_SCHEDULED_MONITOR_MANAGEMENT_BODY_BYTES,
   runScheduledMonitorManagementFunction,
@@ -199,6 +200,77 @@ test('the published web boundary preserves authenticated management behavior', a
   assert.equal(response.headers.get('Cache-Control'), 'no-store');
   assert.deepEqual((await response.json()).state.watchlists, []);
   assert.equal(constructions, 1);
+});
+
+test('the management deadline reaches both the Blob transport and a held read', async (t) => {
+  const deadline = new AbortController();
+  t.mock.method(AbortSignal, 'timeout', () => deadline.signal);
+  const entered = deferred<AbortSignal>();
+  const reply = deferred<Response>();
+  t.after(() => reply.resolve(new Response(null, { status: 404 })));
+  t.mock.method(globalThis, 'fetch', (_input: unknown, init: RequestInit) => {
+    entered.resolve(requiredValue(init.signal));
+    return reply.promise;
+  });
+  const pending = runScheduledMonitorManagementRequest(new Request('https://console.example/api/scheduled-monitor', {
+    headers: authenticatedHeaders(),
+  }), { deploy: { published: true } }, {
+    env: readyEnv(),
+    blobStoreFactory: (_name, transport) => ({
+      async getWithMetadata() { await transport.fetch('https://storage.example/fixture'); return null; },
+      async set() { return assert.fail('A read cannot write'); },
+    }),
+  });
+  const transportSignal = await entered.promise;
+  assert.equal(transportSignal.aborted, false);
+  deadline.abort();
+  const response = await pending;
+  assert.equal(transportSignal.aborted, true);
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get('Cache-Control'), 'no-store');
+  assert.equal((await response.json()).errorCode, SCHEDULED_MONITOR_UNAVAILABLE_CODE);
+});
+
+test('cancelling after an admitted write does not claim the hosted state was unchanged', async (t) => {
+  const controller = new AbortController();
+  const entered = deferred<void>();
+  const release = deferred<void>();
+  const settled = deferred<void>();
+  t.after(() => release.resolve());
+  const store = new FakeBlobStore();
+  const options: ManagementFunctionOptions = {
+    env: readyEnv(),
+    now: () => Date.parse(NOW),
+    randomUUID: () => 'generated-00000001',
+    blobStoreFactory: () => ({
+      getWithMetadata: store.getWithMetadata.bind(store),
+      async set(...args) {
+        entered.resolve();
+        await release.promise;
+        const result = await store.set(...args);
+        settled.resolve();
+        return result;
+      },
+    }),
+  };
+  const pending = runScheduledMonitorManagementRequest(new Request('https://console.example/api/scheduled-monitor', {
+    method: 'POST', headers: authenticatedHeaders(), signal: controller.signal,
+    body: JSON.stringify({ action: 'create', name: 'Review domains', entry: fixtureEntry(), intervalHours: 24 }),
+  }), { deploy: { published: true } }, options);
+  await entered.promise;
+  controller.abort();
+  const response = await pending;
+  assert.equal(response.status, 503);
+  const body = await response.json();
+  assert.equal(body.errorCode, SCHEDULED_MONITOR_UNAVAILABLE_CODE);
+  assert.match(body.error, /not confirmed.*refresh/iu);
+  release.resolve();
+  await settled.promise;
+  assert.equal(store.writes, 1);
+  const refreshed = await runScheduledMonitorManagementRequest(new Request('https://console.example/api/scheduled-monitor', {
+    headers: authenticatedHeaders(),
+  }), { deploy: { published: true } }, options);
+  assert.equal((await refreshed.json()).state.watchlists[0].name, 'Review domains');
 });
 
 test('the web boundary rejects an unauthenticated request before reading its body', async () => {

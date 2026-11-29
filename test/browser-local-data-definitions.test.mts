@@ -134,6 +134,7 @@ describe('browser-local collection definitions', () => {
       return definition.schemaVersion + 1;
     };
     const futureRoots: Record<string, unknown> = {
+      evidence_cases: { schema: 'whoisleuth.evidence-cases', version: futureVersion('evidence_cases'), records: [] },
       campaigns: { version: futureVersion('campaigns'), campaigns: [] },
       brand_profiles: { version: futureVersion('brand_profiles'), profiles: [] },
       watchlists: { schema: 'whoisleuth.watchlists', version: futureVersion('watchlists'), watchlists: {} },

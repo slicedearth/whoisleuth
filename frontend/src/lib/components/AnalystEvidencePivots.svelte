@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { AnalystEvidencePivot } from '#lib/analysis/analyst-evidence-pivots.ts';
   import IntelligenceIcon from './IntelligenceIcon.svelte';
+  import DisclosureToggleIcon from './DisclosureToggleIcon.svelte';
 
   let { pivots }: { pivots: AnalystEvidencePivot[] } = $props();
 </script>
@@ -8,7 +9,8 @@
 {#if pivots.length}
   <details class="analyst-pivots card">
     <summary>
-      <span>
+      <DisclosureToggleIcon />
+      <span class="summary-copy">
         <span class="eyebrow">Analyst tools</span>
         <span class="summary-title" role="heading" aria-level="4">External evidence pivots</span>
         <span class="summary-detail">Optional passive destinations derived from validated evidence</span>
@@ -70,9 +72,7 @@
   .analyst-pivots{padding:0;overflow:hidden}
   summary{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;padding:16px 18px;cursor:pointer;list-style:none}
   summary::-webkit-details-marker{display:none}
-  summary>span:first-child{display:grid;min-width:0}
-  summary::before{content:">";align-self:center;color:var(--accent2);font:800 var(--text-sm) var(--mono);transition:transform .16s ease}
-  details[open]>summary::before{transform:rotate(90deg)}
+  .summary-copy{display:grid;min-width:0}
   .summary-title{margin-top:2px;color:var(--text);font:700 var(--text-md) var(--mono)}
   .summary-detail{margin-top:4px;color:var(--muted);font-size:var(--text-xs)}
   .count{display:grid;width:30px;height:30px;flex:0 0 auto;place-items:center;border:1px solid rgb(var(--accent2-rgb) / .45);border-radius:50%;background:rgb(var(--accent2-rgb) / .08);color:var(--accent2);font:700 var(--text-xs) var(--mono)}
@@ -101,5 +101,4 @@
     .pivot-icon{width:34px;height:34px}
     li>.btn{grid-column:1/-1;width:100%}
   }
-  @media(prefers-reduced-motion:reduce){summary::before{transition:none}}
 </style>

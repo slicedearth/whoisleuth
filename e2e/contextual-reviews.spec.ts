@@ -162,6 +162,27 @@ test('storefront review requires current authority and preserves a failed-save d
   await review.getByLabel('Official hostname').fill('different.example.test'); await expect(report).toHaveCount(0);
 });
 
+test('a same-platform reference separates template values from those only the official and candidate share', async ({ page }) => {
+  const review = await openReview(page, 'Storefront and official-site comparison');
+  const legacy = contextInputs()[2]!;
+  const evidence = legacy.evidence as Record<string, unknown>;
+  const input = { schema: legacy.schema, version: 2, evidence: { ...evidence, reference: { ...(evidence.candidate as Record<string, unknown>), hostname: 'reference.example.test', assetHashes: null } } };
+  await review.getByLabel('Load an earlier storefront review input').setInputFiles({ name: 'storefront-v2.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(input)) });
+  await expect(review.getByRole('checkbox', { name: /Add a known store on the same platform/u })).toBeChecked();
+  await review.getByRole('checkbox', { name: /I own or am authorised/u }).check();
+  await review.getByRole('button', { name: 'Compare storefront evidence' }).click();
+  const comparison = review.getByRole('table', { name: 'Official, candidate and same-platform reference storefront evidence' });
+  await expect(comparison).toContainText('Also on the reference');
+  await expect(comparison).toContainText('Reference not inspected for this category');
+  for (const theme of ['light', 'dark'] as const) {
+    await useTheme(page, theme);
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expectNoHorizontalOverflow(page);
+    }
+  }
+});
+
 test('domain-history scopes survive report download, print, retention and related-target navigation', async ({ page }, testInfo) => {
   let selected = historyCase();
   selected.evidenceHistory = selected.evidenceHistory.map(snapshot => ({ ...snapshot, inputHostname: 'login.example.test', observationHostname: 'login.example.test' }));
@@ -261,8 +282,14 @@ test('domain-history declarations remain qualified and an empty Case does not cl
 
 test('incident sequence keeps source provenance, unknown times and chosen order through a Case save', async ({ page }, testInfo) => {
   const now = '2026-09-22T00:00:00.000Z';
-  const initial = createCaseRecord({ domain: 'example.test' }, now);
-  const selected = updateCase([initial], initial.id, { evidencePin: { label: 'Recorded page prompt', value: 'A credential form was visible.', source: 'Selected capture', observedAt: null, completeness: 'partial', limitations: ['Only the visible form was captured.'] } }, now).record;
+  const initial = createCaseRecord({ domain: 'example.test', incidentTarget: 'https://example.test/supplied-listing' }, now);
+  const target = initial.workflowMetadata!.incidentTargets[0]!;
+  const selected = updateCase([initial], initial.id, {
+    evidencePin: { label: 'Recorded page prompt', value: 'A credential form was visible.', source: 'Selected capture', observedAt: null, completeness: 'partial', limitations: ['Only the visible form was captured.'] },
+    observedEffectReview: { state: 'still_observed', sourceClass: 'analyst', source: 'Selected follow-up capture',
+      observedAt: now, completeness: 'partial', limitations: ['The checkout was outside the capture.'],
+      responseObject: { kind: 'other', identifier: target.url, incidentTargetId: target.id } },
+  }, now).record;
   await openSeededTimelineCase(page, selected.domain, [selected], CASE_SCHEMA_VERSION); await openCaseSection(page, 'Evidence');
   const entry = page.locator('.context-entry'); await entry.locator(':scope > summary').click();
   await entry.getByRole('button', { name: 'Trace an incident', exact: true }).click();
@@ -277,6 +304,15 @@ test('incident sequence keeps source provenance, unknown times and chosen order 
   await expect(review.getByRole('heading', { name: 'Selected stage order' })).toBeFocused();
   await expect(review.getByRole('list', { name: 'Incident stage draft' }).locator(':scope > li').first()).toContainText('retained observation');
   await review.getByRole('button', { name: 'Review incident sequence', exact: true }).click();
+  const exposure = review.getByRole('region', { name: 'What can customers still encounter?' });
+  await expect(exposure).toBeVisible();
+  await exposure.getByRole('combobox', { name: 'Exact response object for stage 1', exact: true }).selectOption({ label: 'other · https://example.test/supplied-listing' });
+  const observedStage = exposure.getByRole('listitem').filter({ hasText: 'A credential form was visible.' });
+  await expect(observedStage.getByText(target.url, { exact: true })).toBeVisible();
+  await expect(observedStage).toContainText('still observed · partial coverage');
+  await expect(observedStage).toContainText('Selected follow-up capture');
+  await expect(observedStage).toContainText('The checkout was outside the capture.');
+  await expect(exposure.getByRole('listitem').filter({ hasText: 'The reporter entered a password' })).not.toContainText('Selected follow-up capture');
   const report = review.getByRole('region', { name: 'Incident sequence', exact: true });
   await expect(report).toContainText('retained observations: 1; imported records: 0; reported actions: 1');
   await expect(report).toContainText('Time not supplied'); await expect(report).toContainText('Only the visible form was captured.');
@@ -288,6 +324,8 @@ test('incident sequence keeps source provenance, unknown times and chosen order 
     for (const width of [320, 390, 1024, 1280]) {
       await page.setViewportSize({ width, height: 900 });
       await expectNoHorizontalOverflow(page);
+      if (captureVisualEvidenceEnabled() && (width === 390 || width === 1280))
+        await observedStage.screenshot({ path: testInfo.outputPath(`exposure-${theme}-${width}.png`) });
       await stageKind.focus();
       for (const control of [stageKind, evidenceBasis]) {
         if (control === evidenceBasis) await page.keyboard.press('Tab');

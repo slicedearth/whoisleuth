@@ -7,7 +7,7 @@
   import PublicExampleGallery from './PublicExampleGallery.svelte';
   import { PUBLIC_CLI_INDEX } from '#lib/generated/public-cli-index.ts';
   import { PUBLIC_EXAMPLES_INDEX } from '#lib/generated/public-examples-index.ts';
-  import { commandReferenceSections, resolveCommandReferenceHash } from '#lib/public-cli-sections.ts';
+  import { CLI_REFERENCE_FILTER_KEYS, CLI_REFERENCE_NETWORK_LABELS, commandReferenceSections, resolveCommandReferenceHash } from '#lib/public-cli-sections.ts';
   import { revealDocumentationTarget } from '#lib/documentation-anchors.ts';
   import { preloadOnIdle } from '#lib/idle-preload.ts';
   import { handlesLocalLink } from '#lib/link-activation.ts';
@@ -24,6 +24,10 @@
   let group = $state('all');
   let mode = $state('all');
   let commonOnly = $state(false);
+  let exampleInput = $state('');
+  let exampleOutput = $state('');
+  const exampleInputs = [...new Set(PUBLIC_CLI_INDEX.examples.map(example => example.input))].sort();
+  const exampleOutputs = [...new Set(PUBLIC_CLI_INDEX.examples.map(example => example.output))].sort();
   let expandedId = $state('');
   let loadingId = $state('');
   let loadError = $state('');
@@ -46,9 +50,11 @@
     const needle = query.trim().toLowerCase();
     return PUBLIC_CLI_INDEX.commands.filter((command) => (
       (group === 'all' || command.group === group)
-      && (mode === 'all' || command.mode === mode)
+      && (mode === 'all' || (mode === 'network' ? command.networkEffect !== 'offline' : command.networkEffect === mode))
       && (!commonOnly || command.common)
-      && (!needle || `${command.id} ${command.summary} ${command.group} ${command.mode}`.toLowerCase().includes(needle))
+      && (!(exampleInput || exampleOutput) || PUBLIC_CLI_INDEX.examples.some(example => example.command === command.id
+        && (!exampleInput || example.input === exampleInput) && (!exampleOutput || example.output === exampleOutput)))
+      && (!needle || `${command.id} ${command.summary} ${command.group} ${command.options} ${CLI_REFERENCE_NETWORK_LABELS[command.networkEffect]} ${PUBLIC_CLI_INDEX.examples.filter(example => example.command === command.id).map(example => example.input + ' ' + example.output).join(' ')}`.toLowerCase().includes(needle))
     ));
   });
 
@@ -217,6 +223,8 @@
 
   function resetFilters() {
     query = '';
+    exampleInput = '';
+    exampleOutput = '';
     group = 'all';
     mode = 'all';
     commonOnly = false;
@@ -224,12 +232,14 @@
 
   function readFiltersFromLocation() {
     const url = new URL(location.href);
-    const nextGroup = url.searchParams.get('group') ?? 'all';
-    const nextMode = url.searchParams.get('mode') ?? 'all';
-    query = url.searchParams.get('q') ?? '';
+    const nextGroup = url.searchParams.get(CLI_REFERENCE_FILTER_KEYS.group) ?? 'all';
+    const nextMode = url.searchParams.get(CLI_REFERENCE_FILTER_KEYS.mode) ?? 'all';
+    query = url.searchParams.get(CLI_REFERENCE_FILTER_KEYS.query) ?? '';
     group = nextGroup === 'all' || PUBLIC_CLI_INDEX.groups.includes(nextGroup as (typeof PUBLIC_CLI_INDEX.groups)[number]) ? nextGroup : 'all';
-    mode = nextMode === 'all' || PUBLIC_CLI_INDEX.modes.includes(nextMode as (typeof PUBLIC_CLI_INDEX.modes)[number]) ? nextMode : 'all';
-    commonOnly = url.searchParams.get('common') === '1';
+    mode = Object.hasOwn(CLI_REFERENCE_NETWORK_LABELS, nextMode) ? nextMode : 'all';
+    commonOnly = url.searchParams.get(CLI_REFERENCE_FILTER_KEYS.common) === '1';
+    exampleInput = exampleInputs.find(value => value === url.searchParams.get(CLI_REFERENCE_FILTER_KEYS.input)) ?? '';
+    exampleOutput = exampleOutputs.find(value => value === url.searchParams.get(CLI_REFERENCE_FILTER_KEYS.output)) ?? '';
   }
 
   function syncFiltersToLocation() {
@@ -238,10 +248,12 @@
     if (changingCommand) return;
     const url = new URL(location.href);
     const values = [
-      ['q', query.trim()],
-      ['group', group === 'all' ? '' : group],
-      ['mode', mode === 'all' ? '' : mode],
-      ['common', commonOnly ? '1' : ''],
+      [CLI_REFERENCE_FILTER_KEYS.query, query.trim()],
+      [CLI_REFERENCE_FILTER_KEYS.group, group === 'all' ? '' : group],
+      [CLI_REFERENCE_FILTER_KEYS.mode, mode === 'all' ? '' : mode],
+      [CLI_REFERENCE_FILTER_KEYS.common, commonOnly ? '1' : ''],
+      [CLI_REFERENCE_FILTER_KEYS.input, exampleInput],
+      [CLI_REFERENCE_FILTER_KEYS.output, exampleOutput],
     ] as const;
     for (const [key, value] of values) {
       if (value) url.searchParams.set(key, value);
@@ -289,6 +301,8 @@
     group;
     mode;
     commonOnly;
+    exampleInput;
+    exampleOutput;
     if (urlSyncReady && typeof location !== 'undefined') syncFiltersToLocation();
   });
 
@@ -296,21 +310,25 @@
 
 <section
   class="catalogue"
+  id="commands"
   class:reading-command={Boolean(expandedId)}
   aria-labelledby={expandedId ? 'selected-command-title' : 'cli-catalogue-title'}
   data-testid="public-cli-catalogue"
   data-client-ready={clientReady ? 'true' : 'false'}
 >
   {#if navigationError}<p role="status">{navigationError}</p>{/if}
-  <div class="catalogue-heading" hidden={Boolean(expandedId)}>
-    <div><p class="eyebrow">Command reference</p><h2 id="cli-catalogue-title">All commands</h2><p>Find a command by name or task, then open its usage, options and examples.</p></div>
-  </div>
+  <h2 class="sr-only" id="cli-catalogue-title" hidden={Boolean(expandedId)}>All commands</h2>
 
   <form class="filters" hidden={Boolean(expandedId)} onsubmit={(event) => event.preventDefault()} aria-label="Filter CLI commands">
-    <label class="search"><span>Search commands</span><input type="search" bind:value={query} disabled={!clientReady} placeholder="Command or purpose" autocomplete="off"></label>
+    <label class="search"><span>Search commands</span><input type="search" bind:value={query} disabled={!clientReady} placeholder="Command, purpose or option" autocomplete="off"></label>
     <label><span>Group</span><select bind:value={group} disabled={!clientReady}><option value="all">All groups</option>{#each PUBLIC_CLI_INDEX.groups as item}<option value={item}>{labelToken(item)}</option>{/each}</select></label>
-    <label><span>Mode</span><select bind:value={mode} disabled={!clientReady}><option value="all">All modes</option>{#each PUBLIC_CLI_INDEX.modes as item}<option value={item}>{labelToken(item)}</option>{/each}</select></label>
+    <label><span>Mode</span><select bind:value={mode} disabled={!clientReady}><option value="all">All modes</option>{#each Object.entries(CLI_REFERENCE_NETWORK_LABELS) as [value, label]}<option {value}>{label}</option>{/each}</select></label>
     <label class="check"><input type="checkbox" bind:checked={commonOnly} disabled={!clientReady}><span>Common commands only</span></label>
+    <details class="example-filters" open={Boolean(exampleInput || exampleOutput) || undefined}>
+      <summary>Find a worked example by input or output</summary>
+      <label><span>Example input</span><select bind:value={exampleInput} disabled={!clientReady}><option value="">Any input</option>{#each exampleInputs as value}<option {value}>{value}</option>{/each}</select></label>
+      <label><span>Example output</span><select bind:value={exampleOutput} disabled={!clientReady}><option value="">Any output</option>{#each exampleOutputs as value}<option {value}>{value}</option>{/each}</select></label>
+    </details>
   </form>
   <p class="filter-status" hidden={Boolean(expandedId)} role="status" aria-live="polite">Showing {filtered.length} of {PUBLIC_CLI_INDEX.commandCount} commands.</p>
   {#if loadError}<div class="load-error" role="alert"><p>{loadError}</p><small>{DEFERRED_MODULE_RECOVERY_DETAIL}</small><button type="button" onclick={reloadDeferredModulePage}>Reload page</button></div>{/if}
@@ -329,7 +347,7 @@
           <a href={`#command-${command.id}`} aria-label={`Direct link to ${command.id} command`} onclick={(event) => navigateToCommand(event, command.id)}>Direct link</a>
         </nav>
         <label class="command-jump"><span>Jump to command</span><select value={command.id} onchange={selectCommand}>{#each PUBLIC_CLI_INDEX.commands as item}<option value={item.id}>{item.id}</option>{/each}</select></label>
-        <p>{labelToken(command.group)} · {labelToken(command.mode)}{command.common ? ' · Common' : ''}</p>
+        <p>{labelToken(command.group)} · {CLI_REFERENCE_NETWORK_LABELS[command.networkEffect]}{command.common ? ' · Common' : ''}</p>
         <h2 id="selected-command-title"><code>{command.id}</code></h2>
         <p class="command-purpose">{command.summary}</p>
         <nav class="command-contents" aria-label={`${command.id} command sections`}>
@@ -408,7 +426,7 @@
               onclick={(event) => navigateToCommand(event, command.id)}
             >
               <span class="command-copy">
-                <span class="command-identity"><code>{command.id}</code><small>{labelToken(command.group)} · {labelToken(command.mode)}{command.common ? ' · Common' : ''}</small></span>
+                <span class="command-identity"><code>{command.id}</code><small>{labelToken(command.group)} · {CLI_REFERENCE_NETWORK_LABELS[command.networkEffect]}{command.common ? ' · Common' : ''}</small></span>
                 <span class="command-summary" id={`command-summary-${command.id}`}>{command.summary}</span>
               </span>
               <span class="command-action">{loadingId === command.id ? 'Loading…' : 'View command'}</span>
@@ -431,9 +449,11 @@
 </section>
 
 <style>
+  .example-filters{grid-column:1/-1}.example-filters summary{cursor:pointer;color:var(--accent)}.example-filters label{margin-top:8px}
   .command-description{margin:0 0 20px;max-width:75ch;font-size:var(--text-sm);line-height:1.65;overflow-wrap:anywhere}
-  .catalogue-heading>div{max-width:720px}.catalogue-heading h2,.recipes h3{margin:.3rem 0 .55rem;font:700 clamp(1.45rem,2.5vw,1.9rem)/1.3 var(--font-sans);letter-spacing:-.025em}.catalogue-heading p:not(.eyebrow),.recipes p{margin:0;color:var(--muted);line-height:1.6}
-  .filters{display:grid;position:sticky;z-index:6;top:8px;grid-template-columns:minmax(200px,1fr) 145px 130px auto;gap:8px;align-items:end;margin-top:22px;padding:13px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}.filters label{display:grid;gap:6px;min-width:0}.filters label>span{color:var(--muted);font:650 var(--text-2xs) var(--mono)}.filters input[type='search'],.filters select{width:100%;min-width:0;padding-block:9px}.filters .check{display:flex;min-height:40px;align-items:center;gap:8px;padding:0 5px}.filters .check input{width:18px;height:18px;margin:0}.filters .check span{color:var(--text)}
+  .catalogue{min-width:0;padding-bottom:36px;scroll-margin-top:var(--reference-anchor-offset)}
+  .recipes h3{margin:.3rem 0 .55rem;font:700 clamp(1.45rem,2.5vw,1.9rem)/1.3 var(--font-sans);letter-spacing:-.025em}.recipes p{margin:0;color:var(--muted);line-height:1.6}
+  .filters{display:grid;position:sticky;z-index:6;top:8px;grid-template-columns:minmax(0,1fr) max-content max-content auto;gap:8px;align-items:end;padding:13px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}.filters label{display:grid;gap:6px;min-width:0}.filters label>span{color:var(--muted);font:650 var(--text-2xs) var(--mono)}.filters input[type='search'],.filters select{width:100%;min-width:0;padding-block:9px}.filters .check{display:flex;min-height:40px;align-items:center;gap:8px;padding:0 5px}.filters .check input{width:18px;height:18px;margin:0}.filters .check span{color:var(--text)}
   .filter-status{margin:10px 0;color:var(--muted);font-size:var(--text-2xs)}.load-error{display:flex;min-width:0;align-items:center;justify-content:space-between;gap:12px;padding:10px;border-left:2px dotted var(--muted);background:var(--panel-raised);color:var(--muted);font-size:var(--text-xs)}.load-error p,.load-error small{margin:0;overflow-wrap:anywhere}.load-error p{color:var(--danger)}.load-error small{flex:1}.load-error button{flex:0 0 auto}
   [hidden] { display: none; }
   .command-jump { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 28px; }
@@ -468,7 +488,7 @@
   .command-detail-navigation { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; margin-bottom: 22px; }
   .command-detail-navigation a { display: inline-flex; align-items: center; min-height: 40px; padding-block: 6px; color: var(--accent); font: 650 var(--text-xs) var(--mono); }
   .command-detail-heading>p { margin: 0; color: var(--muted); font: 650 var(--text-2xs) var(--mono); }
-  .command-detail-heading h2 { margin: 8px 0 10px; font: 750 clamp(1.55rem,4vw,2.25rem) var(--mono); letter-spacing: -.04em; overflow-wrap: anywhere; }
+  .command-detail-heading h2 { margin: 8px 0 10px; font: 750 clamp(1.55rem,4vw,2.25rem) var(--font-heading); letter-spacing: -.04em; overflow-wrap: anywhere; }
   .command-detail-heading h2 code { color: var(--accent); }
   .command-detail-heading .command-purpose { max-width: 75ch; color: var(--text); font: 400 var(--text-sm)/1.6 var(--font-sans); }
   .command-contents{display:flex;flex-wrap:wrap;gap:4px 20px;margin-top:20px}
@@ -518,7 +538,7 @@
   .related-commands a code { color: var(--accent); font-size: var(--text-xs); }
   .related-commands a span { color: var(--muted); font-size: var(--text-xs); line-height: 1.5; }
   .contract-details { margin-top: 12px; border: 0; border-block: 1px solid var(--border); border-radius: 0; background: transparent; }
-  .contract-details summary { min-height: 48px; padding: 12px 4px; font: 700 var(--text-xs) var(--mono); }
+  .contract-details summary { min-height: 48px; padding: 12px 4px; font: 700 var(--text-xs) var(--font-heading); }
   .contract-details summary:hover { background: var(--control-hover); }
   .boundary p { margin: 0; padding: 0 4px 20px; color: var(--muted); font-size: var(--text-sm); line-height: 1.65; }
   .contract-details dl { margin: 0; padding: 0 4px; }

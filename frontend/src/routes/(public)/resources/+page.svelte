@@ -80,6 +80,10 @@
 
 <section id="start" class="resource-section" aria-labelledby="start-title">
   <div class="section-intro"><h2 id="start-title">Choose a task</h2></div>
+  <!-- A compact index first, so every task is visible before the detailed paths. -->
+  <ul class="task-index" aria-label="Tasks">
+    {#each publicGuideGoals as goal (goal.id)}<li><a href={`#${goal.id}`}>{goal.title}</a></li>{/each}
+  </ul>
   <PublicGoalPaths goals={publicGuideGoals} linkSteps ariaLabel="Common WHOISleuth tasks" />
 </section>
 
@@ -177,22 +181,26 @@
   </dl>
 </details>
 
-<section id="faq" class="resource-section" aria-labelledby="faq-title">
-  <div class="section-intro"><h2 id="faq-title">Common questions</h2><p>Practical answers about interpretation, privacy and saved investigation work.</p></div>
+<details id="faq" class="resource-section reference-fold">
+  <summary><h2 id="faq-title">Common questions</h2></summary>
+  <p>Practical answers about interpretation, privacy and saved investigation work.</p>
   <div class="faq-list">
     {#each guideFaqs as item}
       <details id={`question-${documentationAnchor(item.question)}`}><summary>{item.question}</summary><p>{item.answer}</p></details>
     {/each}
   </div>
-</section>
+</details>
 
-<section id="mistakes" class="resource-section" aria-labelledby="mistakes-title">
-  <div class="section-intro"><h2 id="mistakes-title">Common interpretation mistakes</h2></div>
+<details id="mistakes" class="resource-section reference-fold">
+  <summary><h2 id="mistakes-title">Common interpretation mistakes</h2></summary>
   <ul class="mistake-list">{#each commonMistakes as item}<li>{item}</li>{/each}</ul>
-</section>
+</details>
 </PublicReferenceDocument>
 
 <style>
+  .task-index{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:8px;margin:0 0 18px;padding:0;list-style:none}
+  .task-index a{display:flex;align-items:center;min-height:44px;padding:10px 14px;border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text);font:650 var(--text-sm)/1.35 var(--font-sans);overflow-wrap:anywhere}
+  .task-index a:hover,.task-index a:focus-visible{border-color:var(--accent);color:var(--accent)}
   .tool-guide{display:grid;gap:8px}.tool-entry{border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}
   .tool-entry summary{padding:18px;font:400 var(--text-sm)/1.5 var(--font-sans)}.tool-entry summary>span{display:inline-grid;gap:6px;max-width:calc(100% - 28px);vertical-align:top}.tool-entry summary strong{color:var(--accent);font-size:var(--text-md)}.tool-entry summary span span{color:var(--muted)}.tool-entry dl{padding:0 18px 18px}
   .reference-fold{border-inline:0;border-bottom:0;border-radius:0;background:transparent}.reference-fold summary{padding:0 0 16px}.reference-fold h2{display:inline;font:700 clamp(1.45rem,2.5vw,1.9rem)/1.3 var(--font-sans)}.reference-fold>p{color:var(--muted);line-height:1.6}

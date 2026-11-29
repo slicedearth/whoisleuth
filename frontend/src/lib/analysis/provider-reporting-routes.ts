@@ -45,6 +45,8 @@ type CatalogueEntry = Readonly<{
 const REVIEWED_AT = '2026-09-04';
 const REVIEW_AFTER = '2027-03-04';
 const ROLES: readonly ProviderReportingRole[] = Object.freeze(['application_platform', 'observed_edge']);
+const APPLICATION_PLATFORM_LIMITATION = 'An application-platform indicator does not prove that the provider account serves the reviewed content or that this route covers the incident.';
+const OBSERVED_EDGE_LIMITATION = 'The indicator describes an observed edge, proxy, CDN or security service. It does not identify the origin host or establish content responsibility.';
 
 /**
  * Small, explicitly reviewed catalogue of official provider-published routes.
@@ -61,7 +63,7 @@ export const PROVIDER_REPORTING_ROUTE_CATALOGUE: readonly CatalogueEntry[] = Obj
     officialSourceUrl: 'https://www.netlify.com/legal/terms-of-use/',
     reviewedAt: REVIEWED_AT,
     reviewAfter: REVIEW_AFTER,
-    limitation: 'An application-platform indicator does not prove that the provider account serves the reviewed content or that this route covers the incident.',
+    limitation: APPLICATION_PLATFORM_LIMITATION,
   }),
   Object.freeze({
     providerId: 'vercel',
@@ -72,7 +74,7 @@ export const PROVIDER_REPORTING_ROUTE_CATALOGUE: readonly CatalogueEntry[] = Obj
     officialSourceUrl: 'https://vercel.com/legal/acceptable-use-policy',
     reviewedAt: REVIEWED_AT,
     reviewAfter: REVIEW_AFTER,
-    limitation: 'An application-platform indicator does not prove that the provider account serves the reviewed content or that this route covers the incident.',
+    limitation: APPLICATION_PLATFORM_LIMITATION,
   }),
   Object.freeze({
     providerId: 'cloudflare',
@@ -83,7 +85,7 @@ export const PROVIDER_REPORTING_ROUTE_CATALOGUE: readonly CatalogueEntry[] = Obj
     officialSourceUrl: 'https://www.cloudflare.com/trust-hub/abuse-approach/',
     reviewedAt: REVIEWED_AT,
     reviewAfter: REVIEW_AFTER,
-    limitation: 'The indicator describes an observed edge, proxy, CDN or security service. It does not identify the origin host or establish content responsibility.',
+    limitation: OBSERVED_EDGE_LIMITATION,
   }),
   Object.freeze({
     providerId: 'fastly',
@@ -94,7 +96,84 @@ export const PROVIDER_REPORTING_ROUTE_CATALOGUE: readonly CatalogueEntry[] = Obj
     officialSourceUrl: 'https://www.fastly.com/acceptable-use',
     reviewedAt: REVIEWED_AT,
     reviewAfter: REVIEW_AFTER,
-    limitation: 'The indicator describes an observed edge, proxy, CDN or security service. It does not identify the origin host or establish content responsibility.',
+    limitation: OBSERVED_EDGE_LIMITATION,
+  }),
+  Object.freeze({
+    providerId: 'shopify',
+    providerLabel: 'Shopify',
+    role: 'application_platform',
+    channel: 'url',
+    contact: 'https://www.shopify.com/legal/tools/report-an-issue/report-a-merchant',
+    officialSourceUrl: 'https://www.shopify.com/legal/tools/report-an-issue/report-a-merchant',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    limitation: APPLICATION_PLATFORM_LIMITATION,
+  }),
+  Object.freeze({
+    providerId: 'wix',
+    providerLabel: 'Wix',
+    role: 'application_platform',
+    channel: 'url',
+    contact: 'https://www.wix.com/abuse',
+    officialSourceUrl: 'https://www.wix.com/abuse',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    limitation: APPLICATION_PLATFORM_LIMITATION,
+  }),
+  Object.freeze({
+    providerId: 'squarespace',
+    providerLabel: 'Squarespace',
+    role: 'application_platform',
+    channel: 'url',
+    contact: 'https://support.squarespace.com/hc/en-us/articles/11580957865869-Submit-an-abuse-report-for-a-site-hosted-on-Squarespace',
+    officialSourceUrl: 'https://support.squarespace.com/hc/en-us/articles/11580957865869-Submit-an-abuse-report-for-a-site-hosted-on-Squarespace',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    limitation: APPLICATION_PLATFORM_LIMITATION,
+  }),
+  Object.freeze({
+    providerId: 'webflow',
+    providerLabel: 'Webflow',
+    role: 'application_platform',
+    channel: 'url',
+    contact: 'https://support.webflow.com/resources/report-abuse',
+    officialSourceUrl: 'https://support.webflow.com/resources/report-abuse',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    limitation: APPLICATION_PLATFORM_LIMITATION,
+  }),
+  Object.freeze({
+    providerId: 'framer',
+    providerLabel: 'Framer',
+    role: 'application_platform',
+    channel: 'email',
+    contact: 'abuse@framer.com',
+    officialSourceUrl: 'https://www.framer.com/legal/acceptable-use-policy',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    limitation: APPLICATION_PLATFORM_LIMITATION,
+  }),
+  Object.freeze({
+    providerId: 'weebly',
+    providerLabel: 'Weebly',
+    role: 'application_platform',
+    channel: 'url',
+    contact: 'https://www.weebly.com/app/help/intg/contact-pages/spam',
+    officialSourceUrl: 'https://www.weebly.com/app/help/intg/contact-pages/spam',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    limitation: APPLICATION_PLATFORM_LIMITATION,
+  }),
+  Object.freeze({
+    providerId: 'cloudfront',
+    providerLabel: 'Amazon CloudFront (AWS)',
+    role: 'observed_edge',
+    channel: 'url',
+    contact: 'https://support.aws.amazon.com/#/contacts/report-abuse',
+    officialSourceUrl: 'https://repost.aws/knowledge-center/report-aws-abuse',
+    reviewedAt: '2026-11-23',
+    reviewAfter: '2027-05-23',
+    limitation: OBSERVED_EDGE_LIMITATION,
   }),
 ]);
 

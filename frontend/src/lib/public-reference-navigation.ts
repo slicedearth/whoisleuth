@@ -33,6 +33,7 @@ export const PUBLIC_REFERENCE_GROUPS: readonly PublicReferenceGroup[] = Object.f
   Object.freeze({
     label: 'Reference',
     items: Object.freeze([
+      destination('/cli/commands'),
       destination('/methodology'),
       destination('/coverage'),
     ]),

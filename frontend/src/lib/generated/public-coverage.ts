@@ -33,22 +33,22 @@ export const PUBLIC_COVERAGE = {
     }
   ],
   "summary": {
-    "capabilityFamilies": 36,
-    "cliOperations": 60,
+    "capabilityFamilies": 37,
+    "cliOperations": 63,
     "registrySnapshot": {
       "schema": "whoisleuth\u002eregistry-standards-coverage",
       "version": 1,
-      "verifiedAt": "2026-11-21",
+      "verifiedAt": "2026-11-24",
       "counts": {
-        "activeTlds": 1436,
+        "activeTlds": 1435,
         "countryCode": 309,
-        "nonCountryCode": 1127,
-        "generic": 1109,
+        "nonCountryCode": 1126,
+        "generic": 1108,
         "genericRestricted": 3,
         "sponsored": 14,
         "infrastructure": 1,
         "rdapBootstrapServiceGroups": 592,
-        "genericAndRestrictedRdapCovered": 1112,
+        "genericAndRestrictedRdapCovered": 1111,
         "sponsoredRdapCovered": 12,
         "infrastructureRdapCovered": 0
       },
@@ -1030,6 +1030,34 @@ export const PUBLIC_COVERAGE = {
       ]
     },
     {
+      "id": "retained_source_sync",
+      "title": "Bounded public source editions",
+      "job": "platform",
+      "implemented": true,
+      "reviewBasis": "Versioned capability contract and deterministic repository verification",
+      "optionalOrConfigurationDependent": true,
+      "executionPlanes": [
+        "local_cli_network",
+        "hosted_bounded_passive",
+        "optional_worker"
+      ],
+      "scanModes": [],
+      "networkMode": "conditional_bounded_passive",
+      "runtimeAvailability": "not_evaluated_by_public_catalogue",
+      "outcomes": [
+        "complete",
+        "blocked",
+        "unavailable",
+        "stale"
+      ],
+      "partialResultContract": "fail_closed",
+      "limitations": [
+        "Refreshes use fixed publishers and do not receive investigation targets, evidence or workspace data.",
+        "An explicitly configured hosted worker retains public candidates, controls and active editions separately. The campaign reader is authenticated and reads one fixed active slot without fetching from publishers.",
+        "The CLI writes only the selected local cache or review file and does not install a schedule. Explicit Lookup cache selection does not contact the publisher."
+      ]
+    },
+    {
       "id": "workflow_execution",
       "title": "Approved local CLI workflow execution",
       "job": "investigate",
@@ -1085,7 +1113,8 @@ export const PUBLIC_COVERAGE = {
       "partialResultContract": "explicit_per_source",
       "limitations": [
         "The worker retains only the documented compact encrypted projection and is not general evidence custody.",
-        "Disabling collection does not delete retained ciphertext; deletion remains deliberate."
+        "Disabling collection does not delete retained ciphertext; deletion remains deliberate.",
+        "An optional operator-configured alert receives only a generated watchlist ID, run status, change count and check time with fixed schema and explanation. Names, domains and evidence are excluded; delivery stops with the monitoring cycle."
       ]
     },
     {

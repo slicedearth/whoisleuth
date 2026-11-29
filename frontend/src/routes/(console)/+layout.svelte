@@ -12,7 +12,6 @@
   import { preloadBestEffort, preloadOnIdle } from '#lib/idle-preload.ts';
   import { CAPABILITY_CONTEXT, fetchCapabilities, type CapabilityReport } from '#lib/capabilities.ts';
   import { requestJsonCapped, SMALL_JSON_RESPONSE_BYTES } from '#lib/bounded-json-response.ts';
-  import BrandMark from '#lib/components/BrandMark.svelte';
   import BrandWordmark from '#lib/components/BrandWordmark.svelte';
   import CommandPalette from '#lib/components/CommandPalette.svelte';
   import ConsoleLoading from '#lib/components/ConsoleLoading.svelte';
@@ -159,6 +158,15 @@
     (localData.state === 'ready' ? document.querySelector<HTMLElement>('#main-content') : storageErrorHeading)?.focus();
   }
 
+  async function createEvidenceCaseStorage(){
+    if (localData.state !== 'error' || localData.code !== 'LOCAL_DATA_MISSING') return;
+    if (!window.confirm('Create empty evidence Case and, if missing, saved-view storage? This cannot recover previously saved records. Existing records and original files must remain intact.')) return;
+    localData={state:'initializing'};
+    localData=await initializeBrowserLocalData({createMissingCollections:['evidence_cases','case_views']});
+    await tick();
+    (localData.state === 'ready' ? document.querySelector<HTMLElement>('#main-content') : storageErrorHeading)?.focus();
+  }
+
   async function logout(){
     if(signingOut)return;
     if(hasUnprotectedCaseDrafts()&&!window.confirm('Some case edits are not saved. Sign out and lose those edits?'))return;
@@ -299,6 +307,11 @@
             <p>This adds only empty saved-view storage. All other collections must be readable, and no retained records or files may exist without their metadata. Previously saved views require backup recovery instead.</p>
             <button class="btn" type="button" onclick={createSavedViewStorage}>Create saved-view storage</button>
           </details>
+          <details class="storage-upgrade">
+            <summary>Workspace created before evidence-first Cases?</summary>
+            <p>Create only the missing evidence Case and saved-view collections. If either previously held data here, recover from a known-good copy instead.</p>
+            <button class="btn" type="button" onclick={createEvidenceCaseStorage}>Create evidence Case storage</button>
+          </details>
         {/if}
       {/if}
       <p class="login-links"><a href="/privacy">Review storage and privacy details</a></p>
@@ -306,12 +319,16 @@
   </div>
   <section class="workspace-recovery card"><DeferredSurface load={() => import('#lib/components/BrowserWorkspaceManager.svelte')} props={{}} loadingLabel="Reading workspace recovery options." unavailableLabel="Workspace recovery could not be loaded. Reload the page to retry." /></section>
 {:else}
-  <div class="shell" class:open={navOpen}>
+  <!-- Preload on deliberate navigation, not when resizing or passing over console links. -->
+  <div class="shell" class:open={navOpen} data-sveltekit-preload-data="tap">
     <a class="skip-link" href="#main-content">Skip to main content</a>
     <header class="site-header" bind:this={consoleHeader} inert={commandOpen} aria-hidden={commandOpen?'true':undefined}>
-      <a href="/dashboard"><span class="mark small"><BrandMark /></span><span class="console-brand-copy"><strong><BrandWordmark /><span class="sr-only"> Dashboard</span></strong><small>Domain intelligence console</small></span></a>
+      <a href="/dashboard"><span class="console-brand-copy"><strong><BrandWordmark /><span class="sr-only"> Dashboard</span></strong><small>Domain intelligence console</small></span></a>
       <div class="console-header-actions">
-        <button class="command-trigger" type="button" aria-label="Search console navigation" aria-keyshortcuts="Control+k Meta+k" bind:this={commandTrigger} onpointerenter={() => preloadBestEffort(() => import('#lib/console-command-navigation.ts'))} onfocus={() => preloadBestEffort(() => import('#lib/console-command-navigation.ts'))} onclick={()=>void openCommandPalette()}><span class="shortcut-wide" aria-hidden="true">(Ctrl/⌘ K)</span><span class="command-icon" aria-hidden="true"><IntelligenceIcon name="command" size={18} /></span><strong>Search</strong></button>
+        <div class="command-control">
+          <button class="command-trigger" type="button" aria-label="Search console navigation" aria-keyshortcuts="Control+k Meta+k" bind:this={commandTrigger} onpointerenter={() => preloadBestEffort(() => import('#lib/console-command-navigation.ts'))} onfocus={() => preloadBestEffort(() => import('#lib/console-command-navigation.ts'))} onclick={()=>void openCommandPalette()}><span class="command-icon" aria-hidden="true"><IntelligenceIcon name="command" size={18} /></span><span class="command-label">Search</span></button>
+          <kbd class="shortcut-wide" aria-hidden="true">Ctrl/⌘ K</kbd>
+        </div>
         <span class="sign-out-control">
           <button class="console-sign-out" type="button" disabled={signingOut} onclick={logout}>{signingOut?'Signing out…':'Sign out'}</button>
           {#if logoutError}<span class="sign-out-error" role="alert">{logoutError}</span>{/if}
@@ -322,7 +339,7 @@
     <aside id="console-navigation" bind:this={navigationPanel} inert={commandOpen} aria-hidden={commandOpen?'true':undefined}>
       <div class="terminal-strip" aria-hidden="true"><span class="prompt-sigil">❯</span><span>guest@whoisleuth / console</span></div>
       <button class="navigation-drawer-close" type="button" aria-label="Close navigation" onclick={()=>void closeNavigation()}><IntelligenceIcon name="close" size={18} /></button>
-      <a class="brand" href="/dashboard"><span class="mark"><BrandMark /></span><span><strong><BrandWordmark /></strong><small>Domain intelligence console</small></span></a>
+      <a class="brand" href="/dashboard"><span><strong><BrandWordmark /></strong><small>Domain intelligence console</small></span></a>
       <nav aria-label="Console">
         {#each consoleNavigationGroups as navigationGroup}
           <div class="console-nav-group" role="group" aria-labelledby={`console-group-${navigationGroup.label.toLowerCase().replaceAll(' ', '-').replace('&', 'and')}`}>
@@ -340,32 +357,41 @@
     </aside>
     {#if navOpen}<button class="scrim" tabindex="-1" aria-hidden="true" onclick={()=>void closeNavigation()}></button>{/if}
     <main id="main-content" data-presentation={presentation} use:keepFocusBelow={() => consoleHeader} class:wide-workspace={wideWorkspace} tabindex="-1" inert={navOpen||commandOpen} aria-hidden={navOpen||commandOpen?'true':undefined}>
+      <!-- One mount point for Tab references keeps its selections across presentation changes; CSS places it in the context row. -->
+      <div class="console-top">
       <section class="console-context" aria-label="Current investigation context">
         <BrowserWorkspaceIndicator compact>
         {#snippet layout(identity, markerControls)}
         <div class="context-bar">
           <p class="context-task" role="note" aria-label="Current task"><span>Task ·</span> <strong>{currentTask}</strong></p>
-          <span class="context-backend" role="note" title={capabilityStatusDetail()} aria-label={capabilityStatusDetail()}><span>Backend ·</span> <strong>{capabilityStatus()}</strong></span>
           {@render identity()}
+          {#if capabilitiesChecked && !capabilities}<span class="context-backend" role="note" title={capabilityStatusDetail()} aria-label={capabilityStatusDetail()}><span>Backend ·</span> <strong>{capabilityStatus()}</strong></span>{/if}
         </div>
         <div class="context-details">
-          <details class="context-storage">
-            <summary>{localApplication ? 'Filesystem storage · plaintext' : 'Browser-local storage'}</summary>
-            {@render markerControls()}
-            <p>{localApplication ? 'Saved records and original files remain in the selected filesystem workspace. Encrypted backups are separate.' : 'Saved records remain in this browser’s selected workspace. Opening another workspace replaces this page; other tabs keep their own selection.'}</p>
-            <p>{capabilityStatusDetail()} This is the reported configuration, not a live source-health check.</p>
+          <details class="context-storage context-settings">
+            <summary>Storage and display{#if localApplication} <span class="context-storage-mode">Filesystem · plaintext</span>{/if}</summary>
+            <div class="context-settings-body">
+              <div class="context-settings-group">
+                <p class="context-settings-label">{localApplication ? 'Filesystem storage · plaintext' : 'Browser-local storage'}</p>
+                <p>{localApplication ? 'Saved records and original files remain in the selected filesystem workspace. Encrypted backups are separate.' : 'Saved records remain in this browser’s selected workspace. Opening another workspace replaces this page; other tabs keep their own selection.'}</p>
+                {@render markerControls()}
+              </div>
+              <div class="context-settings-group presentation-options">
+                <label class="presentation-choice">Presentation in this tab
+                  <select bind:value={presentation} onchange={event => { if (event.currentTarget.value === 'bench') tabReferencesOpen = true; }}>
+                    <option value="desk">Analyst Desk</option>
+                    <option value="bench">Evidence Bench</option>
+                    <option value="journal">Field Journal</option>
+                  </select>
+                </label>
+              </div>
+              <div class="context-settings-group">
+                <p class="context-backend">Backend · <strong>{capabilityStatus()}</strong></p>
+                <p>{capabilities ? 'Reported configuration, not a live source-health check.' : capabilityStatusDetail()}</p>
+                <a class="context-homepage" href={publicHomepage.href} target="_blank" rel="noopener noreferrer" aria-label="View public homepage. Opens in a new tab.">View public homepage</a>
+              </div>
+            </div>
           </details>
-          <details class="context-storage presentation-options">
-            <summary>Presentation</summary>
-            <label class="presentation-choice">Presentation in this tab
-              <select bind:value={presentation} onchange={event => { if (event.currentTarget.value === 'bench') tabReferencesOpen = true; }}>
-                <option value="desk">Analyst Desk</option>
-                <option value="bench">Evidence Bench</option>
-                <option value="journal">Field Journal</option>
-              </select>
-            </label>
-          </details>
-          <a class="context-homepage" href={publicHomepage.href} target="_blank" rel="noopener noreferrer" aria-label="View public homepage. Opens in a new tab.">View public homepage</a>
         </div>
         {/snippet}
         </BrowserWorkspaceIndicator>
@@ -373,7 +399,7 @@
       </section>
       <div class="presentation-workspace" class:references-open={tabReferencesOpen}>
         <aside class="tab-references" aria-label="Tab reference bench">
-          <details class="context-storage" bind:open={tabReferencesOpen}>
+          <details class="context-storage tab-reference-disclosure" bind:open={tabReferencesOpen}>
             <summary>Tab references</summary>
             {#if tabReferencesOpen}
               {#if referenceViewPresent}
@@ -386,6 +412,7 @@
           {#if investigationGuideRequested}<DeferredSurface load={() => import('#lib/components/InvestigationGuide.svelte')} props={{revealOnMount:revealInvestigationGuideOnMount}} loadingLabel="Loading the investigation guide." unavailableLabel="The investigation guide could not be loaded." placeholder="workspace" />{/if}
           {@render children()}
         </div>
+      </div>
       </div>
       <SiteFooter console />
     </main>
@@ -402,26 +429,51 @@
   .presentation-workspace{display:grid;gap:16px;min-width:0}
   .investigation-content,.tab-references{min-width:0}
   .tab-references:has(details[open]){padding:12px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel)}
+  /* Desk and Field Journal: the closed disclosure sits at the end of the context row and opens full width beneath it. */
+  .console-top{display:grid;grid-template-columns:minmax(0,1fr) auto;min-width:0}
+  .console-top>.console-context{grid-column:1;grid-row:1}
+  main:not([data-presentation='bench']) .presentation-workspace{display:contents}
+  main:not([data-presentation='bench']) .tab-references{grid-column:2;grid-row:1;align-self:stretch;display:flex;align-items:center;margin-bottom:16px;padding-left:16px;border-bottom:1px solid var(--border);font:400 var(--text-xs)/1.5 var(--font-sans)}
+  main:not([data-presentation='bench']) .tab-references:has(details[open]){grid-column:1/-1;grid-row:2;display:block;padding:12px;font-size:var(--text-sm)}
+  /* An open storage and display panel grows the row; keep Tab references level with its summary. */
+  main:not([data-presentation='bench']) .console-top:has(.context-settings[open]) .tab-references{align-items:flex-start}
+  main:not([data-presentation='bench']) .investigation-content{grid-column:1/-1}
+  main[data-presentation='bench'] .presentation-workspace{grid-column:1/-1}
   @media(min-width:1600px){
     main[data-presentation='bench'].wide-workspace{width:100%}
     [data-presentation='bench'] .presentation-workspace.references-open{grid-template-columns:minmax(0,1fr) minmax(20rem,28rem);align-items:start}
     [data-presentation='bench'] .presentation-workspace.references-open>.investigation-content{grid-column:1;grid-row:1}
     [data-presentation='bench'] .presentation-workspace.references-open>.tab-references{grid-column:2;grid-row:1}
   }
-  @media print{.presentation-options,.tab-references{display:none!important}.presentation-workspace{display:block!important}}
-  .console-context{min-width:0;margin-bottom:18px;padding:12px 14px 4px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel);font:400 var(--text-xs)/1.5 var(--font-sans)}
-  .context-bar{display:flex;align-items:center;gap:8px 20px;flex-wrap:wrap;min-width:0}
+  @media print{.presentation-options,.tab-references,.tab-reference-disclosure{display:none!important}.presentation-workspace{display:block!important}}
+  /* One slim row: the active task, backend and workspace, with storage and presentation details on demand. */
+  .console-context{display:flex;flex-wrap:wrap;align-items:center;gap:0 20px;min-width:0;margin-bottom:16px;padding-bottom:2px;border-bottom:1px solid var(--border);font:400 var(--text-xs)/1.5 var(--font-sans)}
+  .context-bar{display:flex;flex:1 1 auto;align-items:center;gap:4px 20px;flex-wrap:wrap;min-width:0}
+  .context-bar :global(.workspace-scope.compact){flex:0 1 auto}
+  .context-bar :global(.workspace-scope a),.context-homepage{display:inline-flex;align-items:center;min-height:24px}
   .context-task,.context-backend{display:flex;align-items:baseline;gap:8px;margin:0;font:inherit}
   .context-task>span{color:var(--muted)}
   .context-task>strong,.context-backend>strong{color:var(--text);font-weight:600}
   .context-backend{max-width:100%;color:var(--muted);white-space:nowrap;text-overflow:clip}
   .context-storage{margin-top:0;font:inherit;color:var(--muted)}
-  .context-details{display:flex;flex-wrap:wrap;gap:0 16px;align-items:start;min-width:0;margin-top:8px;padding-top:2px;border-top:1px solid var(--border)}
+  .context-details{display:flex;flex-wrap:wrap;gap:0 16px;align-items:center;min-width:0}
+  .console-context:has(details[open])>.context-details{flex:1 1 100%}
+  .console-context>:global(:not(.context-bar):not(.context-details)){flex:1 1 100%}
   .context-details>details{min-width:0;max-width:100%;flex:0 1 auto}
   .context-details>details[open]{flex:1 1 100%}
   .context-homepage{display:inline-flex;align-items:center;align-self:center;min-height:24px;color:var(--accent);text-underline-offset:3px}
   .context-storage>summary{min-height:44px;display:list-item;align-content:center;cursor:pointer;width:fit-content;max-width:100%;padding-block:8px}
+  @media(pointer:fine){.console-context .context-storage>summary,.tab-reference-disclosure>summary{min-height:32px;padding-block:4px}}
+  /* Match the summary height so the task row and Tab references share a centre line. */
+  @media(pointer:fine) and (min-width:721px){.context-bar{min-height:32px}}
   .context-storage>p{max-width:85ch;line-height:1.6;margin:6px 0 12px}
+  .context-storage-mode{margin-left:4px;color:var(--text);font-weight:600}
+  .context-settings-body{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:12px 24px;padding:4px 0 12px}
+  .context-settings-group{min-width:0}
+  .context-settings-group p{max-width:70ch;line-height:1.6;margin:0 0 8px}
+  .context-settings-group strong,.context-settings-label{color:var(--text);font-weight:600}
+  .context-settings-label{margin-bottom:4px!important}
+  .context-settings .presentation-choice{margin-block:0}
   .workspace-recovery{width:min(760px,calc(100% - 32px));margin:20px auto;padding:20px}
   .workspace-error{display:flex;justify-content:center;margin:40px 16px 20px}.workspace-access{width:min(480px,100%);padding:clamp(20px,4vw,34px);min-width:0;overflow-wrap:anywhere}
   .storage-upgrade{margin-top:16px}.storage-upgrade>summary{min-height:44px;cursor:pointer}.storage-upgrade button{min-height:44px;max-width:100%;padding:8px 13px;white-space:normal}
@@ -433,17 +485,30 @@
   .sign-out-control{position:relative;display:inline-flex}
   .sign-out-error{position:absolute;z-index:20;top:calc(100% + 8px);right:0;width:min(300px,calc(100vw - 32px));padding:9px 11px;border:1px solid var(--danger);border-radius:var(--radius-sm);background:var(--panel);box-shadow:0 8px 24px rgb(var(--shadow-rgb) / .28);color:var(--danger);font-size:var(--text-2xs);line-height:1.4}
   .console-nav-group+.console-nav-group{margin-top:14px;padding-top:0}
-  .command-trigger{display:flex;min-height:var(--console-control-height);align-items:center;gap:7px;padding:0 10px;border:1px solid var(--quiet-control-border);border-radius:var(--radius-sm);background:var(--panel);color:var(--text);font:600 var(--text-xs) var(--font-sans);white-space:nowrap}
+  /* The button spans both tracks; the decorative shortcut reserves its own width without changing the accessible name. */
+  .command-control{display:grid;grid-template-columns:auto auto;align-items:center}
+  /* The shortcut hint is drawn over the Search button's right edge so the two read as one control.
+     It stays outside the button, so the button's visible label (Search) remains part of its accessible
+     name; clicks pass through the hint to the button. */
+  .command-trigger{grid-area:1/1/2/3;display:grid;grid-template-columns:subgrid;min-height:var(--console-control-height);align-items:center;padding:0 0 0 12px;border:1px solid var(--quiet-control-border);border-radius:var(--radius-sm);background:var(--panel);color:var(--text);font:600 var(--text-xs) var(--font-sans);white-space:nowrap}
   .command-trigger:hover,.command-trigger:focus-visible{border-color:var(--accent);color:var(--accent);background:rgb(var(--accent-rgb) / .07)}
-  .command-trigger span{padding:2px 4px;border:1px solid var(--border);border-radius:4px;color:var(--text);font:var(--text-2xs) var(--mono)}
-  .command-trigger .command-icon{display:none;padding:0;border:0;color:currentColor}
-  .command-trigger strong{font:inherit}
-  @media(max-width:900px){.command-trigger{width:var(--console-icon-control-width);padding:0;justify-content:center}.command-trigger span{padding:0;border:0}.command-trigger .shortcut-wide,.command-trigger strong{display:none}.command-trigger .command-icon{display:grid;place-items:center}}
+  .shortcut-wide{grid-area:1/2;margin-inline:.65em 8px;padding:2px 5px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--muted);font:var(--text-2xs) var(--mono);white-space:nowrap;pointer-events:none}
+  .command-trigger:hover+.shortcut-wide,.command-trigger:focus-visible+.shortcut-wide{border-color:rgb(var(--accent-rgb) / .45);color:var(--accent)}
+  .command-icon{display:none}
+  @media(max-width:900px){.command-trigger{display:flex;width:var(--console-icon-control-width);padding:0;justify-content:center}.shortcut-wide,.command-label{display:none}.command-icon{display:grid;place-items:center}}
   @media(max-width:720px){
-    .console-context{margin-bottom:8px}
+    .console-context{gap:0 14px;margin-bottom:10px}
+    .console-top>.console-context{grid-column:1/-1}
+    /* Tab references shares the last context row on phones; it drops below when either disclosure opens or a storage warning needs the room. */
+    main:not([data-presentation='bench']) .tab-references{grid-column:1/-1;grid-row:1;align-self:end;justify-self:end;margin:0 0 12px;padding-left:0;border-bottom:0}
+    main:not([data-presentation='bench']) .console-top:is(:has(.context-settings[open]),:has(.context-storage-mode)) .tab-references,
+    main:not([data-presentation='bench']) .tab-references:has(details[open]){grid-row:2;justify-self:stretch;margin:-10px 0 10px}
     .presentation-workspace{gap:8px}
-    .context-bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 12px}
-    .context-bar :global(.workspace-scope){grid-column:1/-1}
+    .context-bar{gap:2px 14px}
+    .context-bar :global(.workspace-scope.compact){flex:0 1 auto}
     .context-details{gap:0 14px}
+    /* Keep the storage summary on its own line, clear of the Tab references control that shares it. */
+    main:not([data-presentation='bench']) .context-details{flex:1 1 100%;padding-inline-end:9rem}
+    main:not([data-presentation='bench']) .console-context:is(:has(.context-settings[open]),:has(.context-storage-mode)) .context-details{padding-inline-end:0}
   }
 </style>

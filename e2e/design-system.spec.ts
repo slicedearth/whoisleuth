@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { expectNoHorizontalOverflow, openLookupOptionalSources, useTheme } from './helpers';
+import { boundingBox, expectNoHorizontalOverflow, openLookupOptionalSources, useTheme } from './helpers';
 import AxeBuilder from '@axe-core/playwright';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { protectedDestinations } from '../frontend/src/lib/workspaces';
@@ -106,13 +106,24 @@ test('the protected Console opens through an intentional responsive loading stat
   await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
 });
 
-test('the console command palette filters destinations and remains keyboard operable', async ({ page }) => {
+test('the console command palette filters destinations and remains keyboard operable', async ({ page, browserName }) => {
   const commandCount = consoleCommandNavigation.length;
   await page.goto('/dashboard');
   const trigger = page.getByRole('button', { name: 'Search console navigation' });
+  const shortcut = page.getByRole('banner').getByText('Ctrl/⌘ K', { exact: true });
   await expect(trigger).toBeVisible();
-  await expect(trigger.locator('.shortcut-wide')).toBeVisible();
-  await expect(trigger.locator('.shortcut-wide')).toHaveText('(Ctrl/⌘ K)');
+  await expect(shortcut).toBeVisible();
+  const label = trigger.getByText('Search', { exact: true });
+  // At larger reading sizes the shortcut must leave the label readable and remain part of the hit target.
+  await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+  const [labelBox, shortcutBox] = await Promise.all([boundingBox(label), boundingBox(shortcut)]);
+  expect(shortcutBox.x).toBeGreaterThan(labelBox.x + labelBox.width);
+  await page.mouse.click(shortcutBox.x + shortcutBox.width / 2, shortcutBox.y + shortcutBox.height / 2);
+  await expect(page.getByRole('dialog', { name: 'Go to' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await page.evaluate(() => { document.documentElement.style.removeProperty('font-size'); });
+  // The visible hint is decorative; aria-keyshortcuts carries the contract.
   await expect(trigger).toHaveAttribute('aria-keyshortcuts', 'Control+k Meta+k');
   await expect(trigger.locator('.command-icon')).toHaveCount(1);
   await expect(trigger.locator('.command-icon')).toBeHidden();
@@ -142,21 +153,19 @@ test('the console command palette filters destinations and remains keyboard oper
   await search.press('ArrowDown');
   await expect(search).toHaveAttribute('aria-activedescendant', 'command-option-1');
   await expect(dialog.getByRole('option').nth(1)).toHaveAttribute('aria-selected', 'true');
-  await search.press('Tab');
+  // On macOS, WebKit uses Option–Tab to include every control in native keyboard navigation.
+  const nextControl = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
+  await search.press(nextControl);
   const shortcuts = dialog.locator('.shortcut-help > summary');
   await expect(shortcuts).toBeFocused();
   await shortcuts.press('Enter');
   await expect(dialog.locator('.shortcut-help')).toContainText('Select the first or last destination');
   await shortcuts.press('Enter');
-  await shortcuts.press('Tab');
-  await expect(dialog.getByRole('button', { name: 'Close command palette' })).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(dialog.getByRole('button', { name: 'Pages and tools', exact: true })).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(dialog.getByRole('button', { name: 'Saved work', exact: true })).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(dialog.getByRole('button', { name: 'Documentation', exact: true })).toBeFocused();
-  await page.keyboard.press('Tab');
+  for (const name of ['Close command palette', 'Pages and tools', 'Saved work', 'Documentation']) {
+    await page.keyboard.press(nextControl);
+    await expect(dialog.getByRole('button', { name, exact: true })).toBeFocused();
+  }
+  await page.keyboard.press(nextControl);
   await expect(search).toBeFocused();
   await search.fill('whois');
   await expect(dialog.getByRole('option', { name: /Lookup/ })).toBeVisible();
@@ -227,8 +236,8 @@ test('the console command palette filters destinations and remains keyboard oper
 
   await page.setViewportSize({ width: 320, height: 640 });
   await expect(trigger).toBeVisible();
-  await expect(trigger.locator('.shortcut-wide')).toHaveCount(1);
-  await expect(trigger.locator('.shortcut-wide')).toBeHidden();
+  await expect(shortcut).toHaveCount(1);
+  await expect(shortcut).toBeHidden();
   const compactIcon = trigger.locator('.command-icon');
   await expect(compactIcon).toBeVisible();
   const compactIconSvg = compactIcon.locator('svg');

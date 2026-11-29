@@ -416,7 +416,7 @@
   .template-fields .wide{grid-column:1/-1}
   .stage-editor{display:grid;gap:8px;margin:14px 0}
   .stage-editor details{border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface)}
-  .stage-editor summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px;font:700 var(--text-xs) var(--mono)}
+  .stage-editor summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px;font:700 var(--text-xs) var(--font-heading)}
   .include-step,.approval{display:flex;align-items:center;gap:7px}
   .include-step{padding:0 11px 9px;font:700 var(--text-2xs) var(--mono)}
   .stage-editor fieldset{display:grid;gap:9px;margin:0;padding:0 11px 12px;border:0}

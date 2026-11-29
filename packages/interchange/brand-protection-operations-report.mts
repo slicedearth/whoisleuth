@@ -112,6 +112,14 @@ function validTimestamp(value: unknown): string | null {
   return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null;
 }
 
+/** The report's time bounds; an action is in view when its latest applied event falls inside them. */
+export function operationsReportWindowBounds(value: unknown, now: string): Readonly<{ startTime: number | null; endTime: number }> {
+  const endTime = Date.parse(now);
+  const window = reportWindow(value);
+  const days = window === 'all' ? null : Number.parseInt(window, 10);
+  return { startTime: days === null ? null : endTime - days * 86_400_000, endTime };
+}
+
 function reportWindow(value: unknown): OperationsReportWindow {
   return typeof value === 'string' && (OPERATIONS_REPORT_WINDOWS as readonly string[]).includes(value)
     ? value as OperationsReportWindow
@@ -158,10 +166,8 @@ function calculateBrandProtectionOperationsReport(
   contribute: (row: OperationsReportContributor) => void,
 ): BrandProtectionOperationsReport {
   const generatedAt = validTimestamp(options.now) ?? new Date().toISOString();
-  const endTime = Date.parse(generatedAt);
   const window = reportWindow(options.window);
-  const days = window === 'all' ? null : Number.parseInt(window, 10);
-  const startTime = days === null ? null : endTime - days * 86_400_000;
+  const { startTime, endTime } = operationsReportWindowBounds(window, generatedAt);
   const sourceState = options.sourceState ?? 'ready';
   const cases = records.slice(0, MAX_OPERATIONS_REPORT_CASES);
   let actionsBeyondLimit = 0;

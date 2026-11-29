@@ -11,6 +11,7 @@ import { runCli } from '../cli/runner.mts';
 import { runInvestigationRecipe } from '../cli/investigation-run.mts';
 import { buildInvestigationPlan } from '../cli/investigation-plan.mts';
 import { validateWorkflowResult } from '../cli/investigation-artifacts.mts';
+import { buildCliLookupTimeline } from '../cli/lookup-timeline.mts';
 import { commandOptionSpec, commandHelp } from '../cli/command-reference.mts';
 
 const NOW = '2026-08-05T05:00:00.000Z';
@@ -239,6 +240,16 @@ describe('typed fixed-workflow artefact reuse', () => {
     const retried = await retainedTriage([], JSON.stringify(first));
     assert.equal(retried.state, 'partial');
     assert.equal(retried.completedSteps.length, 3);
+  });
+
+  test('earlier adjacent-only timelines keep their retained identity but are not newly produced reports', () => {
+    const step = buildInvestigationPlan('historical-comparison', 'example.test', NOW).steps.find(item => item.command === 'timeline')!;
+    const report = buildCliLookupTimeline([JSON.stringify(LOOKUP), JSON.stringify({ ...LOOKUP, generatedAt: '2026-08-06T00:00:00Z' })], NOW);
+    const earlier = { ...report, version: 1, observations: report.observations.map(({ observationHostname: _host, ...row }) => row),
+      transitions: report.transitions.map(({ kind: _kind, ...row }) => row) };
+    assert.equal(validateWorkflowResult(step, earlier, true).version, 1);
+    assert.throws(() => validateWorkflowResult(step, earlier, false));
+    assert.throws(() => validateWorkflowResult(step, { ...earlier, version: 99 }, true));
   });
 
   test('identities use deterministic code-unit ordering, preserve clocks and reject future or malformed reusable output', () => {

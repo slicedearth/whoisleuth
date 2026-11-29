@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures';
 import { normalizeCapabilities } from '../frontend/src/lib/capabilities';
 import { CAPABILITY_MANIFEST } from '../packages/contracts/capability-manifest.mts';
-import { expectNoHorizontalOverflow, useTheme } from './helpers';
+import { expectNoHorizontalOverflow, openConsoleSettings, useTheme } from './helpers';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 
 const lookupPlanFeatures = CAPABILITY_MANIFEST.capabilities.flatMap(item => item.legacyCapability ? [{
@@ -204,11 +204,13 @@ test('malformed or unsupported capability reports degrade conservatively', async
     body: JSON.stringify({ version: 99, authoritative: true, features: [{ id: 'lookup', status: 'supported' }] }),
   }));
   await page.goto('/lookup');
-  await expect(page.getByText('Backend · Unavailable', { exact: true })).toBeVisible();
+  const status = page.getByRole('note', { name: /backend capability report/i });
+  await expect(status).toBeVisible();
+  await expect(status).toContainText('Unavailable');
   await expect(page.getByRole('heading', { name: 'Lookup' })).toBeVisible();
 });
 
-test('the serverless runtime label fits the desktop session row without truncation', async ({ page }) => {
+test('the serverless runtime is reported in the console storage and display details', async ({ page }) => {
   await page.route('**/api/capabilities', async (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
@@ -216,13 +218,8 @@ test('the serverless runtime label fits the desktop session row without truncati
   }));
   await page.goto('/lookup');
 
-  const backendStatus = page.getByText('Backend · Netlify', { exact: true });
-  await expect(backendStatus).toBeVisible();
-  await expect(backendStatus).toHaveCSS('white-space', 'nowrap');
-  await expect(backendStatus).toHaveCSS('text-overflow', 'clip');
-  expect(await backendStatus.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(
-    await backendStatus.evaluate((element) => element.clientWidth + 1),
-  );
+  await expect(await openConsoleSettings(page)).toContainText('Netlify');
+  await expectNoHorizontalOverflow(page);
   await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCSS('white-space', 'nowrap');
   await expect(page.getByRole('link', { name: 'Privacy' })).toHaveCount(1);
 });

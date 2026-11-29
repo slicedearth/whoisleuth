@@ -135,6 +135,7 @@ test('navigation, tool guide, and reference guide use one canonical product voca
     { href: '/demo', label: 'Demo' },
     { href: '/resources', label: 'Resources' },
     { href: '/cli', label: 'CLI' },
+    { href: '/cli/commands', label: 'CLI commands' },
     { href: '/methodology', label: 'Methodology' },
     { href: '/coverage', label: 'Coverage' },
     { href: '/examples', label: 'Examples' },
@@ -150,7 +151,7 @@ test('navigation, tool guide, and reference guide use one canonical product voca
     PUBLIC_REFERENCE_DESTINATIONS.map(({ href, label }) => ({ href, label })),
   );
   assert.deepEqual(publicPrimaryNavigation.map((item) => item.label), ['Demo', 'Resources', 'CLI']);
-  assert.deepEqual(publicReferenceNavigation.map((item) => item.href), ['/methodology', '/coverage', '/examples', '/link-inspector']);
+  assert.deepEqual(publicReferenceNavigation.map((item) => item.href), ['/cli/commands', '/methodology', '/coverage', '/examples', '/link-inspector']);
   assert.deepEqual(publicPolicyNavigation.map((item) => item.label), ['Privacy', 'Terms', 'Request policy', 'Contact']);
   // Derived consumers must not repeat the independent vocabulary expectation.
   const cli = publicPrimaryNavigation.find(item => item.href === '/cli');

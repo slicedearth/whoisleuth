@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onDestroy, tick } from 'svelte';
   import { LOOKUP_INVALID_QUERY_MESSAGE } from '#lib/analysis/lookup-response.ts';
-  import type { PriorRegistrationReview } from '../../../../packages/evidence/prior-registration.mts';
   import { CT_DATE_LABELS } from '../../../../packages/investigation/ct-results.mts';
   import { EVIDENCE_INELIGIBLE_LABELS } from '../../../../packages/evidence/evidence-eligibility.mts';
   import { tokenLabel } from '../../../../packages/analysis/display-label.mts';
@@ -11,46 +10,12 @@
   import IntelligenceIcon from './IntelligenceIcon.svelte';
   import { casesForDomain } from '../../../../packages/cases/case-selection.mts';
   import type { CaseRecord } from '#lib/analysis/case-model.ts';
-  import type { BulkRiskPresentation } from '#lib/analysis/bulk-route-model.ts';
+  import type { BulkResultDisplayRow } from '#lib/analysis/bulk-route-model.ts';
   import type { BulkSortKey as SortKey } from '#lib/analysis/bulk-sort.ts';
   import type { BrowserLocalCollectionLoadState } from '#lib/browser-local-data-service.ts';
   import { BULK_RESULT_COLUMNS, DEFAULT_BULK_RESULT_COLUMNS, type BulkResultColumn } from '../../../../packages/workspace/bulk-columns.mts';
 
   type CaseOption = Readonly<{ value: string; label: string }>;
-  type DraftAction = { mailto: string; body: string };
-  type CtEvidence = { firstObservedAt: string | null; lastObservedAt: string | null; hostnameCount: number; certificateCount: number; chronologyContradicted: boolean; validityRange: { first: string; last: string } | null; priorRegistration: PriorRegistrationReview };
-  type ResultRow = {
-    resultIndex: number;
-    domain: string;
-    shortlisted: boolean;
-    unicodeDomain: string;
-    mixedScript: boolean;
-    referenceMatch: boolean;
-    trusted: string;
-    profileContextReady: boolean;
-    profileContextLimitation: string;
-    faviconMatch: boolean;
-    faviconNearMatch: boolean;
-    reusesOfficialAssets: boolean;
-    hasPasswordField: boolean;
-    phishingLanguageMatch: string;
-    ct: CtEvidence | null;
-    popularity: { rank: number; listSha256: string } | null;
-    errorRow: boolean;
-    error: string;
-    availability: string;
-    confidence: string;
-    risk: BulkRiskPresentation;
-    highRisk: boolean;
-    activity: string;
-    registrar: string;
-    mutationLabel: string;
-    caseRecord: { id: string; disposition: string } | null;
-    outreach: DraftAction | null;
-    responseHref: string;
-    reviewState: string;
-  };
-
   let {
     rows,
     columns = DEFAULT_BULK_RESULT_COLUMNS,
@@ -76,7 +41,7 @@
     caseSourceState = 'ready',
     reviewSourceState = 'ready',
   }: {
-    rows: ResultRow[];
+    rows: readonly BulkResultDisplayRow[];
     columns?: readonly BulkResultColumn[];
     setColumns: (value: BulkResultColumn[]) => void;
     caseRecords?: CaseRecord[];
@@ -249,7 +214,7 @@
 {#if caseStatus}<p class="draft-status" role="status" aria-live="polite">{caseStatus}</p>{/if}
 
 <style>
-  .column-picker{margin:10px 0}.column-picker summary{cursor:pointer;font:650 var(--text-xs) var(--mono)}.column-picker fieldset{display:flex;flex-wrap:wrap;gap:10px 18px;min-width:0;margin:10px 0;padding:10px;border:1px solid var(--border);border-radius:var(--radius-sm)}.column-picker legend{font:650 var(--text-xs) var(--mono)}.column-picker label{display:flex;align-items:center;gap:6px;min-height:32px;font-size:var(--text-sm);cursor:pointer}.column-picker input{width:16px;height:16px;min-height:0}.column-picker p{margin:8px 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5;overflow-wrap:anywhere}
+  .column-picker{margin:10px 0}.column-picker summary{cursor:pointer;font:650 var(--text-xs) var(--font-heading)}.column-picker fieldset{display:flex;flex-wrap:wrap;gap:10px 18px;min-width:0;margin:10px 0;padding:10px;border:1px solid var(--border);border-radius:var(--radius-sm)}.column-picker legend{font:650 var(--text-xs) var(--mono)}.column-picker label{display:flex;align-items:center;gap:6px;min-height:32px;font-size:var(--text-sm);cursor:pointer}.column-picker input{width:16px;height:16px;min-height:0}.column-picker p{margin:8px 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5;overflow-wrap:anywhere}
   .sort{min-height:auto;min-width:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-transform:inherit;letter-spacing:inherit;cursor:pointer}
   .local-source-warning{padding:9px 11px;border:1px dotted var(--muted);border-radius:var(--radius-sm);color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .domain{display:flex;gap:7px}

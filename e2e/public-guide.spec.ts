@@ -17,15 +17,23 @@ test('CLI guide previews actual terminal panels and generated command output wit
   await demo.getByRole('button', { name: 'DNS', exact: true }).click();
   const frame = demo.locator('textarea:visible');
   await expect(frame).toHaveValue(/192\.0\.2\.10/u);
+  const lights = demo.locator('.terminal-lights > i');
+  await expect(lights).toHaveCount(3);
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     for (const theme of ['light', 'dark'] as const) {
       await useTheme(page, theme);
       await expectNoHorizontalOverflow(page);
+      expect(await lights.evaluateAll(dots => dots.every(dot => {
+        const bounds = dot.getBoundingClientRect();
+        const holder = dot.parentElement!.getBoundingClientRect();
+        return bounds.height > 0 && bounds.width === bounds.height
+          && Math.abs(bounds.top + bounds.height / 2 - holder.top - holder.height / 2) <= 0.5;
+      }))).toBe(true);
       if (captureVisualEvidenceEnabled()) await testInfo.attach(`terminal-preview-${width}-${theme}`, { body: await demo.screenshot(), contentType: 'image/png' });
     }
   }
-  await page.goto('/cli#command-lookup');
+  await page.goto('/cli/commands#command-lookup');
   const command = page.locator('[data-command-detail="lookup"]');
   const preview = command.getByTestId('public-example-gallery');
   await preview.getByRole('button', { name: /^Open synthetic output for / }).click();
@@ -48,6 +56,7 @@ test('application version checks omit the current document URL and investigation
     if (pathname.startsWith('/api/') && !['/api/session', '/api/capabilities'].includes(pathname)) collections.push(pathname);
   });
   await page.goto('/cli?q=private-review-marker#commands');
+  await expect(page).toHaveURL(/\/cli\/commands\?q=private-review-marker#commands$/u);
   await expect(page.getByTestId('public-cli-catalogue')).toHaveAttribute('data-client-ready', 'true');
   const requested = page.waitForRequest(request => new URL(request.url()).pathname === '/_app/version.json');
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
@@ -176,6 +185,7 @@ test('public task guides and reference sections are available before client hydr
     await expect(page).toHaveURL(/\/cli#start$/u);
     await commands.click();
     await expect(page).toHaveURL(/\/cli#commands$/u);
+    await expect(page.locator('#commands a[href="/cli/commands"]')).toBeVisible();
   } finally {
     await context.close();
   }
@@ -193,7 +203,7 @@ test('installation modes stay accessible without collecting evidence or opening 
     Object.defineProperty(indexedDB, 'open', { value: () => { scope.guideStorageAttempts++; throw new Error('Public guide must not open saved work'); } });
   });
   await page.goto('/cli#choose-mode');
-  await expect(page.getByTestId('public-cli-catalogue')).toHaveAttribute('data-client-ready', 'true');
+  await expect(page.getByRole('heading', { name: 'Choose how to run WHOISleuth', exact: true })).toBeVisible();
   const modes = page.getByRole('region', { name: 'Choose how to run WHOISleuth', exact: true });
   for (const width of [320, 1280]) for (const theme of ['light', 'dark'] as const) {
     await page.setViewportSize({ width, height: width === 320 ? 700 : 720 });
@@ -232,7 +242,9 @@ test('homepage presents plain-language goals, restrained branding, and synthetic
 
   await expect(page.getByRole('heading', { name: /Understand a domain.+Before you act/u })).toBeVisible();
   await expect(page.locator('.hero-kicker')).toHaveText('Domain intelligence console');
-  await expect(page.locator('.public-header .mark')).toHaveCount(1);
+  // The combined wordmark carries the magnifier, so the header shows one wordmark and no separate mark.
+  await expect(page.locator('.public-header .wordmark')).toHaveCount(1);
+  await expect(page.locator('.public-header .mark')).toHaveCount(0);
   await expect(page.locator('.hero .mark')).toHaveCount(0);
   await expect(page.locator('.goal-paths article')).toHaveCount(publicGuideGoals.length);
   for (const goal of publicGuideGoals) {
@@ -326,6 +338,59 @@ test('homepage presents plain-language goals, restrained branding, and synthetic
   expect(sourceStateColors.unavailable).toBe(sourceStateColors.muted);
   expect(sourceStateColors.unavailable).not.toBe(sourceStateColors.warning);
   await expectNoHorizontalOverflow(page);
+});
+
+test('homepage preview follows its column width and preserves the chosen evidence example', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  const preview = page.getByRole('region', { name: 'Synthetic WHOISleuth console preview', exact: true });
+  const lookup = preview.locator('.lookup-panel');
+  const candidates = preview.locator('.discover-panel');
+  const monitor = preview.locator('.monitor-panel');
+  const candidate = candidates.getByRole('button', { name: /^examplesh0p\.example\b/u });
+  const longName = candidates.getByText('exampleshop-login.example', { exact: true });
+  await candidate.click();
+  await expect(candidate).toHaveAttribute('aria-pressed', 'true');
+
+  for (const theme of ['light', 'dark'] as const) {
+    await useTheme(page, theme);
+    // The page stacks below 981px, so at 960px the preview has more room
+    // than it does in its side-by-side column at 1040px.
+    for (const width of [1440, 1040, 960]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(lookup).toBeVisible();
+      await expect(candidates).toBeVisible();
+      await expect(monitor).toBeVisible();
+      await expect(candidate).toHaveAttribute('aria-pressed', 'true');
+      await expect(longName).toBeVisible();
+      await expect.poll(() => longName.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+      await expect.poll(async () => {
+        const [lookupBox, candidatesBox] = await Promise.all([lookup.boundingBox(), candidates.boundingBox()]);
+        if (!lookupBox || !candidatesBox) return false;
+        return width === 1040
+          ? lookupBox.y + lookupBox.height <= candidatesBox.y + 1
+          : candidatesBox.x + candidatesBox.width <= lookupBox.x + 1;
+      }).toBe(true);
+      await expect(preview.getByText('Observed', { exact: true })).toHaveClass(/\bfactual\b/u);
+      await expect(preview.getByText('Review', { exact: true })).toHaveClass(/\bwarn\b/u);
+      await expectNoHorizontalOverflow(page);
+      if (captureVisualEvidenceEnabled() && width !== 960) {
+        await page.locator('.hero').screenshot({ path: testInfo.outputPath(`homepage-preview-${theme}-${width}.png`) });
+      }
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(candidates).toHaveCount(1);
+    await expect(candidates).toBeHidden();
+    await expect(monitor).toHaveCount(1);
+    await expect(monitor).toBeHidden();
+    const picker = preview.getByRole('combobox', { name: 'Example domain' });
+    await expect(picker).toBeVisible();
+    await expect(picker.locator('option:checked')).toHaveText('examplesh0p.example');
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) {
+      await page.locator('.hero').screenshot({ path: testInfo.outputPath(`homepage-preview-${theme}-390.png`) });
+    }
+  }
 });
 
 test('public resources offer task-specific source boundaries on desktop and mobile', async ({ page }, testInfo) => {
@@ -450,9 +515,10 @@ test('public guide explains tasks, result states, glossary terms, and common que
   await expect(page.locator('.glossary-grid').getByText('Website profile snapshot', { exact: true })).toBeVisible();
   await expect(page.locator('.faq-list details')).toHaveCount(guideFaqs.length);
 
-  const question = page.getByText('Does WHOISleuth decide whether a domain is malicious?', { exact: true });
-  await question.click();
-  await expect(page.getByText('No. It organises observed evidence and provides an explainable Risk score for prioritisation.')).toBeVisible();
+  await page.locator('#faq > summary').click();
+  const [firstFaq] = guideFaqs;
+  await page.getByText(firstFaq!.question, { exact: true }).click();
+  await expect(page.getByText(firstFaq!.answer, { exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Try the synthetic demo' })).toHaveAttribute('href', '/demo');
   await expect(page.locator('.reference-actions').getByRole('link', { name: 'Open console' })).toHaveAttribute('href', '/dashboard');
   await expect(page.getByRole('link', { name: 'Sign in to investigate' })).toHaveCount(0);

@@ -1,8 +1,9 @@
 import path from 'node:path';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { requireJsonRecord as record, boundedUnpaddedText as boundedString } from './maintainer-tool-helpers.mts';
 import type { RunInstalledCli } from './installed-cli-check.mts';
 import { CLI_COMMANDS } from '../cli/command-reference.mts';
+import { selectedDkimExample } from '../fixtures/dkim-verification-example.mts';
 
 /** Installed discovery, help and planning checks; no collection is performed. */
 export async function checkInstalledCliDiscovery(temporaryRoot: string, packageVersion: string, run: RunInstalledCli): Promise<void> {
@@ -79,6 +80,11 @@ export async function checkInstalledCliDiscovery(temporaryRoot: string, packageV
   const registrySupport = await run(['registry-support', 'example.test', '--json'], 'registry-support');
   const registryDocument = record(JSON.parse(registrySupport), 'Installed registry-support output');
   if (registryDocument.schema !== 'whoisleuth.cli.registry-support') throw new TypeError('Installed offline registry-support command returned the wrong schema.');
+  const registrarRoutes = record(JSON.parse(await run(['registrar-route', '--json'], 'registrar-route')), 'Installed registrar-route output');
+  const routeCatalogue = record(registrarRoutes.catalogue, 'Installed registrar-route catalogue');
+  if (registrarRoutes.schema !== 'whoisleuth.cli.registrar-route' || !Array.isArray(routeCatalogue.entries) || routeCatalogue.entries.length === 0) {
+    throw new TypeError('Installed offline registrar-route command returned the wrong document.');
+  }
   const discovery = await run([
     'discover',
     'example.test',
@@ -97,6 +103,11 @@ export async function checkInstalledCliDiscovery(temporaryRoot: string, packageV
   if (!discoveryScanHelp.includes('whoisleuth discover-scan') || !discoveryScanHelp.includes('This command performs network collection.')) {
     throw new TypeError('Installed discover-scan help did not preserve its explicit network boundary.');
   }
+  const invalidSourceCache = path.join(temporaryRoot, 'source-cache.json');
+  await writeFile(invalidSourceCache, '{}\n', { mode: 0o600 });
+  await run(['sources', 'sync', 'sslbl', invalidSourceCache], 'source sync invalid cache rejected', 2, /existing file.*not a valid source cache/u);
+  await run(['lookup', 'example.test', '--deep', '--source-cache', invalidSourceCache], 'Lookup invalid source cache rejected', 2, /No collection was started/u);
+  if (await readFile(invalidSourceCache, 'utf8') !== '{}\n') throw new TypeError('Installed source sync overwrote a file it did not own.');
   const mailHeaderFixture = path.join(temporaryRoot, 'message.eml');
   await writeFile(mailHeaderFixture, [
     'Authentication-Results: mx.example.test; spf=pass; dkim=pass; dmarc=pass',
@@ -118,6 +129,16 @@ export async function checkInstalledCliDiscovery(temporaryRoot: string, packageV
     || JSON.stringify(mailHeaderReview).includes('private subject')
     || JSON.stringify(mailHeaderReview).includes('private body')) {
     throw new TypeError('Installed offline mail-header review did not preserve its privacy boundary.');
+  }
+  const { message: dkimMessage, key: dkimKey } = selectedDkimExample();
+  const dkimMessagePath = path.join(temporaryRoot, 'signed-message.eml');
+  const dkimKeyPath = path.join(temporaryRoot, 'selected-public-key.json');
+  await writeFile(dkimMessagePath, dkimMessage, { mode: 0o600 });
+  await writeFile(dkimKeyPath, dkimKey, { mode: 0o600 });
+  const dkim = await run(['verify-dkim', dkimMessagePath, dkimKeyPath, '--json', '--strict-exit'], 'offline DKIM verification');
+  if (record(JSON.parse(dkim), 'Installed DKIM result').state !== 'matches_supplied_key'
+    || /confidential|local@|supplied.*bytes|publicKeySpkiBase64/u.test(dkim)) {
+    throw new TypeError('Installed offline DKIM verification did not match the supplied evidence or preserve its privacy boundary.');
   }
   const catalogueCommands = commandCatalogue.commands.map((entry, index) => boundedString(
     record(entry, `Installed command catalogue entry ${index + 1}`).command,

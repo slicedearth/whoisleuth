@@ -24,7 +24,7 @@ import { browseLookupOperation, canBrowseLookup } from './lookup-browser.mts';
 import { writePrivateFile } from './output-file.mts';
 import { prepareLookupCollectionTarget, prepareSelectedLookupUrl } from '../packages/evidence/lookup-target.mts';
 import type { LookupCollectionReceipt } from '../packages/evidence/lookup-collection-receipt.mts';
-import { MAX_RETAINED_SOURCE_EDITION_BYTES } from '../packages/contracts/retained-source-edition.mts';
+import { MAX_CLI_SOURCE_CACHE_BYTES, MAX_RETAINED_SOURCE_EDITION_BYTES } from '../packages/contracts/retained-source-edition.mts';
 import { admitRetainedSourceData, type LookupSourceEditions } from '../lib/retained-source-data.mts';
 import { SOURCE_EDITION_DIGEST } from '../packages/evidence/retained-source-edition.mts';
 
@@ -102,12 +102,29 @@ async function runLookupCommand(
       const text = await context.readInput(args.sourceEdition.path, MAX_RETAINED_SOURCE_EDITION_BYTES, 'Source edition');
       const edition = await admitRetainedSourceData({ text, digest: args.sourceEdition.digest }, undefined, new Date(context.now()));
       dependencies.signal?.throwIfAborted();
-      if (!edition.current) throw new TypeError();
+      if (!edition.current || edition.source === 'infrastructure') throw new TypeError();
       sourceEditions = edition.source === 'sslbl' ? { sslbl: edition.data }
         : edition.source === 'kev' ? { kev: edition.data } : { registrar: edition.data };
     } catch {
       dependencies.signal?.throwIfAborted();
       throw new CliUsageError('Could not verify a current Lookup edition from that file and digest. No collection was started.');
+    }
+  }
+  if (args.sourceCache) {
+    if (classified.type !== 'domain' || args.sourceCache === '-') {
+      throw new CliUsageError('--source-cache requires a local cache file and a Deep domain Lookup.');
+    }
+    try {
+      const { readSourceCache } = await import('./source-cache.mts');
+      const text = await context.readInput(args.sourceCache, MAX_CLI_SOURCE_CACHE_BYTES, 'Source edition cache');
+      const { admitted } = await readSourceCache(text, new Date(context.now()));
+      dependencies.signal?.throwIfAborted();
+      if (!admitted) context.writeStderr('No edition has been accepted in this cache; using bundled data.\n');
+      else if (!admitted.current) throw new TypeError();
+      else sourceEditions = admitted.source === 'sslbl' ? { sslbl: admitted.data } : { kev: admitted.data };
+    } catch {
+      dependencies.signal?.throwIfAborted();
+      throw new CliUsageError('Could not verify a current Lookup edition from that cache. No collection was started.');
     }
   }
 

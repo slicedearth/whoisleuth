@@ -10,23 +10,10 @@ import {
   commandHelp,
 } from './command-reference.mts';
 import { boundedCliErrorMessage, CliUsageError } from './errors.mts';
-import {
-  evidenceCommandFailureLabel,
-  isEvidenceCommand,
-  runEvidenceCommand,
-} from './evidence-command-runner.mts';
 import EXIT_CODES from './exit-codes.mts';
 import { readCliHeaderInput, readCliTextInput } from './input.mts';
 import { INLINE_CLI_COMMANDS, runInlineCommand } from './inline-command-runner.mts';
-import {
-  canLaunchInteractiveCli,
-  launchInteractiveCli,
-  type InteractiveLauncherInput,
-  type InteractiveLauncherOutput,
-} from './interactive-launcher.mts';
-import {
-  MAX_OFFLINE_PASSPHRASE_FILE_BYTES,
-} from './artifact-verify.mts';
+import type { InteractiveLauncherInput, InteractiveLauncherOutput } from './interactive-launcher.mts';
 import { cleanupPendingOutputFiles, createBufferedOutput, writePrivateFile, MAX_CLI_OUTPUT_BYTES } from './output-file.mts';
 import { createTerminalProgress, type TerminalProgress } from './progress.mts';
 import type { CliProgressEvents } from './progress-events.mts';
@@ -141,6 +128,7 @@ async function runParsedCli(args: CliArguments, dependencies: CliDependencies = 
     const readPassphraseSource = async (source: string): Promise<string> => {
       let passphraseText: string;
       try {
+        const { MAX_OFFLINE_PASSPHRASE_FILE_BYTES } = await import('./artifact-verify.mts');
         passphraseText = dependencies.readPassphraseFile
           ? await dependencies.readPassphraseFile(source)
           : await readInput(source, MAX_OFFLINE_PASSPHRASE_FILE_BYTES, 'Passphrase file');
@@ -208,6 +196,7 @@ async function runParsedCli(args: CliArguments, dependencies: CliDependencies = 
       return await runDiscoveryScanCommand(args, dependencies, commandContext);
     }
     if (handlerOwner === 'evidence') {
+      const { evidenceCommandFailureLabel, isEvidenceCommand, runEvidenceCommand } = await import('./evidence-command-runner.mts');
       if (!isEvidenceCommand(args)) throw new Error('Evidence command registry ownership is inconsistent.');
       failureLabel = evidenceCommandFailureLabel(args.action);
       const evidenceStdout = args.action !== 'sign-artifact' && args.output === 'terminal'
@@ -270,6 +259,7 @@ async function runCliCommand(argv: unknown, dependencies: CliDependencies = {}):
   const stderr = dependencies.stderr || process.stderr;
   const environment = dependencies.environment || process.env;
   if (Array.isArray(argv) && argv.length === 0) {
+    const { canLaunchInteractiveCli, launchInteractiveCli } = await import('./interactive-launcher.mts');
     const input = (dependencies.stdin || process.stdin) as InteractiveLauncherInput;
     const output = stdout as InteractiveLauncherOutput;
     const supportsInteractiveLaunch = dependencies.canLaunchInteractiveCli || canLaunchInteractiveCli;

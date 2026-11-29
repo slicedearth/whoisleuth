@@ -34,6 +34,8 @@ type CaseArguments = {
   noteSource: string | null;
   inputSource: string | null;
   expectedFileDigest: string | null;
+  receiptDigest: string | null;
+  showValues: boolean;
   output: 'terminal' | 'json';
 } & TerminalOptions;
 
@@ -76,12 +78,22 @@ type MailHeadersArguments = {
   output: 'terminal' | 'json';
 } & TerminalOptions;
 
+type VerifyDkimArguments = {
+  action: 'verify-dkim';
+  messageSource: string;
+  keySource: string;
+  signatureIndex?: number;
+  strictExit: boolean;
+  output: 'terminal' | 'json';
+} & TerminalOptions;
+
 type IntakeArguments = {
   action: 'intake';
   kind: import('../packages/contracts/message-intake.mts').MessageIntakeKind;
   reportedActions: readonly import('../packages/contracts/message-intake.mts').IdentityAction[];
   trustedAuthHeaders?: readonly string[];
   intakeContextSource?: string;
+  locateSelected?: boolean;
   pageOrigin?: string;
   source: string | null;
   output: 'terminal' | 'json';
@@ -107,6 +119,7 @@ type IndicatorSetArguments = {
   action: 'indicator-set';
   operation: (typeof CLI_INDICATOR_OPERATIONS)[number];
   source: string | null;
+  inventorySource?: string;
   output: 'terminal' | 'json';
 } & TerminalOptions;
 
@@ -147,9 +160,24 @@ function parseCaseArguments(parsed: ParsedCommandArguments<CaseArguments['action
   const noteSource = parsed.optionValue('--note-file');
   const inputSource = parsed.optionValue('--input');
   const expectedFileDigest = parsed.optionValue('--expect-file-digest');
+  const receiptDigest = parsed.optionValue('--receipt-digest');
+  const showValues = parsed.hasOption('--show-values');
   if (source === '-' || inputSource === '-' || noteSource === '-')
     throw new CliUsageError('Case operations require selected files, not stdin.');
   if (operation !== 'open' && !source) throw new CliUsageError(`${operation} requires a Case file.`);
+  if (operation !== 'compare' && (receiptDigest !== null || showValues))
+    throw new CliUsageError('--receipt-digest and --show-values belong to case compare.');
+  if (operation === 'compare') {
+    if (!inputSource) throw new CliUsageError('case compare requires the comparison file with --input.');
+    if (parsed.hasOption('--output') || caseId || domain || title || newIncident || text !== null || noteSource !== null || expectedFileDigest !== null)
+      throw new CliUsageError('case compare is read-only and accepts only a baseline file, --input, --receipt-digest, --show-values and output presentation options.');
+    if (receiptDigest !== null && !/^[a-f0-9]{64}$/u.test(receiptDigest))
+      throw new CliUsageError('--receipt-digest requires the 64 lowercase hexadecimal characters recorded on the delivery receipt.');
+    return {
+      action: 'case', operation, source, caseId, domain, title, newIncident, text, noteSource, inputSource, expectedFileDigest,
+      receiptDigest, showValues, output: jsonOutput(parsed), ...terminalOptions(parsed),
+    };
+  }
   if (operation !== 'show' && !parsed.hasOption('--output'))
     throw new CliUsageError('Case mutations require --output; nothing was changed.');
   if (operation === 'open' && !domain) throw new CliUsageError('case open requires --domain.');
@@ -188,6 +216,8 @@ function parseCaseArguments(parsed: ParsedCommandArguments<CaseArguments['action
     noteSource,
     inputSource,
     expectedFileDigest,
+    receiptDigest,
+    showValues,
     output: jsonOutput(parsed),
     ...terminalOptions(parsed),
   };
@@ -217,6 +247,15 @@ export const REVIEW_ARGUMENT_PARSERS = Object.freeze({
       ? { trustedAuthHeaders: parsed.optionValues('--trusted-auth-header') }
       : {}),
   }),
+  'verify-dkim': (parsed: ParsedCommandArguments<VerifyDkimArguments['action']>): VerifyDkimArguments => ({
+    action: 'verify-dkim',
+    messageSource: parsed.positionalValue('message')!,
+    keySource: parsed.positionalValue('key')!,
+    ...(parsed.hasOption('--signature-index') ? { signatureIndex: Number(parsed.optionValue('--signature-index')) } : {}),
+    strictExit: parsed.hasOption('--strict-exit'),
+    output: jsonOutput(parsed),
+    ...terminalOptions(parsed),
+  }),
   intake: (parsed: ParsedCommandArguments<IntakeArguments['action']>): IntakeArguments => ({
     action: 'intake',
     kind: parsed.positionalValue(
@@ -226,6 +265,7 @@ export const REVIEW_ARGUMENT_PARSERS = Object.freeze({
       '--reported-action',
     ) as readonly import('../packages/contracts/message-intake.mts').IdentityAction[],
     ...(parsed.hasOption('--intake-context') ? { intakeContextSource: parsed.optionValue('--intake-context')! } : {}),
+    ...(parsed.hasOption('--locate-selected') ? { locateSelected: true } : {}),
     ...(parsed.hasOption('--page-origin') ? { pageOrigin: parsed.optionValue('--page-origin')! } : {}),
     ...(parsed.hasOption('--trusted-auth-header')
       ? { trustedAuthHeaders: parsed.optionValues('--trusted-auth-header') }
@@ -246,13 +286,16 @@ export const REVIEW_ARGUMENT_PARSERS = Object.freeze({
   }),
   brief: (parsed: ParsedCommandArguments<BriefArguments['action']>): BriefArguments => singleInputAction('brief', parsed),
   case: parseCaseArguments,
-  'indicator-set': (parsed: ParsedCommandArguments<IndicatorSetArguments['action']>): IndicatorSetArguments => ({
-    action: 'indicator-set',
-    operation: parsed.positionalValue('operation') as (typeof CLI_INDICATOR_OPERATIONS)[number],
-    source: parsed.positionalValue('source'),
-    output: jsonOutput(parsed),
-    ...terminalOptions(parsed),
-  }),
+  'indicator-set': (parsed: ParsedCommandArguments<IndicatorSetArguments['action']>): IndicatorSetArguments => {
+    const operation = parsed.positionalValue('operation') as IndicatorSetArguments['operation'];
+    const source = parsed.positionalValue('source');
+    const inventorySource = parsed.optionValue('--inventory');
+    if (operation === 'impact') {
+      if (!source || source === '-' || !inventorySource || inventorySource === '-' || parsed.hasOption('--output') || parsed.hasOption('--force'))
+        throw new CliUsageError('indicator-set impact requires selected rules and --inventory files. It reports to standard output only.');
+    } else if (inventorySource) throw new CliUsageError('--inventory applies only to indicator-set impact.');
+    return { action: 'indicator-set', operation, source, ...(inventorySource ? { inventorySource } : {}), output: jsonOutput(parsed), ...terminalOptions(parsed) };
+  },
   'case-pack': (parsed: ParsedCommandArguments<CasePackArguments['action']>): CasePackArguments => ({
     action: 'case-pack',
     source: parsed.positionalValue('source'),

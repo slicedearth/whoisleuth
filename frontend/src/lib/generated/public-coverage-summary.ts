@@ -33,22 +33,22 @@ export const PUBLIC_COVERAGE_SUMMARY = {
     }
   ],
   "summary": {
-    "capabilityFamilies": 36,
-    "cliOperations": 60,
+    "capabilityFamilies": 37,
+    "cliOperations": 63,
     "registrySnapshot": {
       "schema": "whoisleuth\u002eregistry-standards-coverage",
       "version": 1,
-      "verifiedAt": "2026-11-21",
+      "verifiedAt": "2026-11-24",
       "counts": {
-        "activeTlds": 1436,
+        "activeTlds": 1435,
         "countryCode": 309,
-        "nonCountryCode": 1127,
-        "generic": 1109,
+        "nonCountryCode": 1126,
+        "generic": 1108,
         "genericRestricted": 3,
         "sponsored": 14,
         "infrastructure": 1,
         "rdapBootstrapServiceGroups": 592,
-        "genericAndRestrictedRdapCovered": 1112,
+        "genericAndRestrictedRdapCovered": 1111,
         "sponsoredRdapCovered": 12,
         "infrastructureRdapCovered": 0
       },

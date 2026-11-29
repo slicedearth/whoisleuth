@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, test } from './fixtures';
 import { expandLookupFamilies, expectNoHorizontalOverflow, useTheme } from './helpers';
 import { sectionedLookupFixture } from './lookup-design-fixtures';
@@ -10,6 +11,75 @@ function analystQuestion(page: import('@playwright/test').Page) {
   return page.getByRole('region', { name: 'Question and depth guidance' })
     .getByLabel('Analyst question');
 }
+
+test('Lookup leads with scoped evidence and keeps a long subject readable across themes and widths', async ({ page }, testInfo) => {
+  const domain = 'example.test';
+  const hostname = `account-access-verification-and-recovery-notifications.regional-service-gateway.${domain}`;
+  const fixture = sectionedLookupFixture(domain);
+  Object.assign(fixture, { query: hostname, inputHostname: hostname, isSubdomain: true });
+  Object.assign(fixture.availability, { observationHostname: hostname, deepScanComplete: false });
+  let requests = 0;
+  await page.route('**/api/lookup?*', async (route) => {
+    requests += 1;
+    expect(new URL(route.request().url()).searchParams.get('q')).toBe(hostname);
+    await route.fulfill({ json: fixture });
+  });
+  await page.goto('/lookup');
+  await page.locator('#query').fill(hostname);
+  await page.getByRole('radio', { name: /Deep/u }).check();
+  await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
+
+  const result = page.getByRole('region', { name: hostname, exact: true });
+  const header = result.locator('.result-head');
+  const subject = header.getByRole('heading', { name: hostname, exact: true });
+  const depth = header.getByText('Deep lookup', { exact: true });
+  const keepCase = header.getByRole('link', { name: 'Keep in Case', exact: true });
+  const exportControl = header.locator('.export-menu > summary');
+  const overview = result.getByRole('region', { name: 'Evidence overview', exact: true });
+  const facts = result.getByRole('region', { name: 'Key facts', exact: true });
+  await expect(header).toContainText(`Registration: ${domain}. DNS, TLS and web observation target: ${hostname}.`);
+  await expect(overview).toBeVisible();
+  await expect(facts).toBeVisible();
+  await expect(overview.getByRole('heading', { name: 'Next review', exact: true })).toBeVisible();
+  const limited = overview.locator('button[data-metric-id="limited"]');
+  await expect(limited).toHaveAttribute('data-count', /^[1-9]\d*$/u);
+
+  for (const theme of ['light', 'dark'] as const) {
+    await useTheme(page, theme);
+    for (const width of [320, 1440]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await expect(subject).toBeVisible();
+      await expect(depth).toBeVisible();
+      await expect(keepCase).toBeVisible();
+      await expect(exportControl).toBeVisible();
+      await expect.poll(async () => {
+        const [titleBox, depthBox, overviewBox, factsBox, keepBox, exportBox] = await Promise.all([
+          subject.boundingBox(), depth.boundingBox(), overview.boundingBox(), facts.boundingBox(),
+          keepCase.boundingBox(), exportControl.boundingBox(),
+        ]);
+        if (!titleBox || !depthBox || !overviewBox || !factsBox || !keepBox || !exportBox) return false;
+        const contextFits = width === 320
+          ? depthBox.y >= titleBox.y + titleBox.height - 1
+          : depthBox.x >= titleBox.x + titleBox.width - 1;
+        return contextFits && overviewBox.y + overviewBox.height <= factsBox.y + 1
+          && Math.abs(keepBox.y - exportBox.y) <= 1;
+      }).toBe(true);
+      if (width === 320) {
+        await expect(result.getByLabel('Jump to section')).toBeVisible();
+      } else {
+        await expect(result.getByRole('navigation', { name: 'Result sections' })).toBeVisible();
+      }
+      await expectNoHorizontalOverflow(page);
+      if (captureVisualEvidenceEnabled()) {
+        await result.evaluate(element => element.scrollIntoView({ block: 'start', behavior: 'instant' }));
+        await page.screenshot({ path: testInfo.outputPath(`lookup-hierarchy-${theme}-${width}.png`) });
+      }
+    }
+  }
+  await limited.click();
+  await expect(limited).toHaveAttribute('aria-expanded', 'true');
+  expect(requests).toBe(1);
+});
 
 test('Lookup accepts exact HTTP evidence bounds and rejects an over-bound success response', async ({ page }) => {
   await page.route('**/api/lookup?*', async (route) => {

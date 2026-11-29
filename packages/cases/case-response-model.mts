@@ -73,6 +73,7 @@ import {
 } from './case-response-values.mts';
 import { isValidAsciiHostname } from '../contracts/domain-name.mts';
 import { readCaseRecheckContext } from './case-recheck-model.mts';
+import { readCaseAssertionPublisherValidity } from './case-assertion-publisher-validity.mts';
 import { readCaseResponseObject } from './case-response-object.mts';
 import { normalizeInfrastructureObservation } from '../investigation/infrastructure-observation.mts';
 
@@ -408,23 +409,6 @@ export function appendCaseDecision(
   return normalizeCaseDecisions([...current, created], now, validPinIds);
 }
 
-export function mergeCaseEvidencePins(
-  local: readonly CaseEvidencePin[],
-  imported: readonly CaseEvidencePin[],
-  fallback: string,
-): CaseEvidencePin[] {
-  return normalizeCaseEvidencePins([...local, ...imported], fallback);
-}
-
-export function mergeCaseDecisions(
-  local: readonly CaseDecisionRecord[],
-  imported: readonly CaseDecisionRecord[],
-  fallback: string,
-  validPinIds?: ReadonlySet<string>,
-): CaseDecisionRecord[] {
-  return normalizeCaseDecisions([...local, ...imported], fallback, validPinIds);
-}
-
 function assertionProvenanceList(value: unknown, maximum: number): string[] {
   if (!Array.isArray(value)) return [];
   const output = new Set<string>();
@@ -462,6 +446,9 @@ function normalizeAssertionProvenance(
     && item.confidence <= 100
     ? item.confidence
     : null;
+  // The qualification travels with the claim or the record is refused; it is
+  // never dropped to leave an unqualified external assertion.
+  const publisherValidity = readCaseAssertionPublisherValidity(item.publisherValidity, options.sourceVersion);
   return {
     origin: 'external_import',
     format: item.format as CaseAssertionExternalFormat,
@@ -477,6 +464,7 @@ function normalizeAssertionProvenance(
     confidence,
     labels: assertionProvenanceList(item.labels, MAX_ASSERTION_PROVENANCE_LABELS),
     markings: assertionProvenanceList(item.markings, MAX_ASSERTION_PROVENANCE_MARKINGS),
+    ...(publisherValidity ? { publisherValidity } : {}),
   };
 }
 
@@ -638,14 +626,6 @@ export function mergeCaseAssertions(
   return normalizeCaseAssertions([...local, ...imported], fallback, validPinIds);
 }
 
-export function mergeCaseManualTrail(
-  local: readonly CaseManualTrailEvent[],
-  imported: readonly CaseManualTrailEvent[],
-  fallback: string,
-): CaseManualTrailEvent[] {
-  return normalizeCaseManualTrail([...local, ...imported], fallback);
-}
-
 function sightingSourceClass(state: CaseSightingState): CaseSightingRecord['sourceClass'] {
   if (state === 'observed_by_deployment') return 'deployment';
   if (state === 'reported_by_provider') return 'provider';
@@ -724,15 +704,6 @@ export function appendCaseSighting(
   if (!created) throw new Error('A sighting requires a source and explicit source-qualified state.');
   assertSightingCaptureReferences([created], attachments);
   return normalizeCaseSightings([...current, created], now, validPinIds);
-}
-
-export function mergeCaseSightings(
-  local: readonly CaseSightingRecord[],
-  imported: readonly CaseSightingRecord[],
-  fallback: string,
-  validPinIds?: ReadonlySet<string>,
-): CaseSightingRecord[] {
-  return normalizeCaseSightings([...local, ...imported], fallback, validPinIds);
 }
 
 export function buildCaseInvestigationTrail(

@@ -39,6 +39,7 @@ export type BrandEditorState = Readonly<{
   values: BrandEditorValues;
   officialChannels: BrandProfile['officialChannels'];
   rightsReferences: BrandProfile['rightsReferences'];
+  customerActionReferences: NonNullable<BrandProfile['customerActionReferences']>;
   baseline: BrandProfile['pageBaseline'];
   faviconPHash: string;
   saving: boolean;
@@ -63,6 +64,7 @@ export class BrandProfileEditorController {
     values: editorValues(null),
     officialChannels: [],
     rightsReferences: [],
+    customerActionReferences: [],
     baseline: null,
     faviconPHash: '',
     saving: false,
@@ -103,6 +105,7 @@ export class BrandProfileEditorController {
       values: editorValues(detached, official),
       officialChannels: detached?.officialChannels.map((value) => ({ ...value })) ?? [],
       rightsReferences: detached?.rightsReferences.map((value) => ({ ...value })) ?? [],
+      customerActionReferences: detached?.customerActionReferences ?? [],
       baseline: normalizePageBaseline(detached?.pageBaseline),
       faviconPHash: detached?.officialFaviconPHash ?? '',
     });
@@ -151,6 +154,10 @@ export class BrandProfileEditorController {
     this.#revision.changed();
     this.#update({ rightsReferences: structuredClone(value) });
   }
+  setCustomerActionReferences(value: NonNullable<BrandProfile['customerActionReferences']>): void {
+    this.#revision.changed();
+    this.#update({ customerActionReferences: structuredClone(value) });
+  }
 
   saveAsNew(): void {
     this.#revision.changed();
@@ -176,6 +183,7 @@ export class BrandProfileEditorController {
       expected,
       officialChannels,
       rightsReferences,
+      customerActionReferences,
       faviconPHash,
       baseline,
     } = this.#state;
@@ -195,6 +203,7 @@ export class BrandProfileEditorController {
         trademarkRegistration: values.trademarkRegistration,
         officialChannels: structuredClone(officialChannels),
         rightsReferences: structuredClone(rightsReferences),
+        customerActionReferences: structuredClone(customerActionReferences),
         officialFaviconHash: values.faviconHash,
         officialFaviconPHash: faviconPHash,
         pageBaseline: structuredClone(baseline),

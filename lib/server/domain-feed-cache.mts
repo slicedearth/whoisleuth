@@ -73,14 +73,15 @@ async function openSnapshot(directory: string, feedId: string): Promise<Database
   } catch (error) { database.close(); throw error; }
 }
 
-function readCacheMetadata(database: DatabaseSync): CacheMetadata {
-  const row = database.prepare('SELECT value FROM metadata WHERE id = 1').get();
+function readCacheMetadata(database: DatabaseSync, feedId: string): CacheMetadata {
+  const row = database.prepare('SELECT value FROM metadata WHERE id = 1 AND length(CAST(value AS BLOB)) <= ?').get(16 * 1024);
   if (typeof row?.value !== 'string' || Buffer.byteLength(row.value) > 16 * 1024) throw new Error('Invalid cache metadata.');
   const result = JSON.parse(row.value) as CacheMetadata;
   if (!result || Object.keys(result).sort().join(',') !== 'checkedAt,etag,modified,snapshot') throw new Error('Invalid cache metadata.');
   if (!result.snapshot || !/^sha256:[a-f0-9]{64}$/u.test(result.snapshot.revision)
     || normalizeExplicitIsoTimestamp(result.checkedAt) !== result.checkedAt || !Number.isFinite(Date.parse(result.snapshot.importedAt))) throw new Error('Invalid cache metadata.');
   if (Object.keys(result.snapshot).sort().join(',') !== 'acquiredAt,bytes,declaredPublishedAt,declaredVersion,feedId,importedAt,revision,rows') throw new Error('Invalid cache snapshot fields.');
+  if (result.snapshot.feedId !== feedId) throw new Error('Cache source identity mismatch.');
   buildDomainFeedReview(result.snapshot, normalizeDomainFeedSelection({ hosts: ['validation.invalid'] }), [], { matched: null, omitted: null, truncated: false });
   if (result.etag !== conditionalHeader(result.etag) || result.modified !== conditionalHeader(result.modified)) throw new Error('Invalid cache validators.');
   return result;
@@ -97,8 +98,7 @@ async function domainFeedCacheStatus(directory: string, feedId: string, now = Da
   const database = await openSnapshot(directory, feedId);
   if (!database) return { feedId, cached: false, metadata: null, checkedAt: null, stale: true, error: null };
   try {
-    const saved = readCacheMetadata(database);
-    if (saved.snapshot.feedId !== feedId) throw new Error('Cache source identity mismatch.');
+    const saved = readCacheMetadata(database, feedId);
     return { feedId, cached: true, metadata: saved.snapshot, checkedAt: saved.checkedAt,
       stale: isStale(saved, now), error: null };
   } finally { database.close(); }
@@ -108,8 +108,7 @@ async function queryDomainFeedCache(directory: string, feedId: string, selection
   const database = await openSnapshot(directory, feedId);
   if (!database) return { stale: true, review: null, error: 'No retained snapshot is available.' };
   try {
-    const saved = readCacheMetadata(database);
-    if (saved.snapshot.feedId !== feedId) throw new Error('Cache source identity mismatch.');
+    const saved = readCacheMetadata(database, feedId);
     const normalized = normalizeDomainFeedSelection(selection);
     // Query work runs in a deadline-owned worker, including literal substring scans.
     if (!Number.isInteger(limit) || limit < 1 || limit > DOMAIN_FEED_MAX_RESULTS) throw new Error('Invalid result bound.');
@@ -139,8 +138,7 @@ async function queryDomainFeedHistory(directory: string, feedId: string, input: 
   const selection = normalizeDomainFeedSelection(input), database = await openSnapshot(directory, feedId);
   if (!database) throw new Error('No retained snapshot is available.');
   try {
-    const current = readCacheMetadata(database).snapshot;
-    if (current.feedId !== feedId) throw new Error('Cache source identity mismatch.');
+    const current = readCacheMetadata(database, feedId).snapshot;
     const history = readFeedHistory(database, current);
     if (!history.epoch) throw new Error('This cache predates edition history. A successful refresh is required.');
     const latest = history.editions.at(-1)!.sequence;
@@ -197,7 +195,7 @@ async function refreshDomainFeedCache(options: { directory: string; feedId: stri
   let retained: CacheMetadata | null = null, historyReady = false;
   try {
     if (previous) {
-      retained = readCacheMetadata(previous);
+      retained = readCacheMetadata(previous, options.feedId);
       historyReady = previous.prepare('PRAGMA user_version').get()?.user_version === 2;
     }
   } finally { previous?.close(); }
@@ -209,7 +207,7 @@ async function refreshDomainFeedCache(options: { directory: string; feedId: stri
   const definition = domainFeedDefinition(options.feedId)!;
   const fetchFeed = options.fetch ?? (async (url, init) => (await safeFetchDetailed(url, init, { maxRedirects: 0 })).response);
   const response = await fetchFeed(definition.url, { headers, signal, redirect: 'manual', credentials: 'omit', referrerPolicy: 'no-referrer' });
-  if (response.status === 304 && retained && historyReady) {
+  if (response.status === 304 && retained && (headers.has('if-none-match') || headers.has('if-modified-since'))) {
     await response.body?.cancel().catch(() => {});
     signal.throwIfAborted();
     const database = new DatabaseSync(filename, { allowExtension: false, defensive: true, timeout: 0 });

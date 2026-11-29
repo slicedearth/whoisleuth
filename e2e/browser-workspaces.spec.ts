@@ -78,6 +78,7 @@ test('tabs retain their own selection and open-workspace deletion is refused wit
     await expect(indicator(page)).toHaveText('Default');
     const panel = manager(page);
     await panel.getByRole('button', { name: `Delete workspace ${row.name}`, exact: true }).click();
+    await expect(panel.getByText(/Case metadata report and private original PNG separately/iu)).toBeVisible();
     await panel.getByLabel('Type the workspace name to confirm').fill(row.name);
     await panel.getByRole('button', { name: 'Delete workspace data', exact: true }).click();
     await expect(panel.getByRole('alert')).toContainText('open in another tab');

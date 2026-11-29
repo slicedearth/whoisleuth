@@ -1,7 +1,7 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, test } from './fixtures';
 import { sectionedLookupFixture } from './lookup-design-fixtures';
-import { expectNoHorizontalOverflow, failNextBrowserLocalManifestWrite, readBrowserLocalCollection, useTheme } from './helpers';
+import { openLookupOptions, expectNoHorizontalOverflow, failNextBrowserLocalManifestWrite, readBrowserLocalCollection, useTheme } from './helpers';
 
 test('selected URL collection is deliberate and retains scope without its path or query in a Case', async ({ page }, testInfo) => {
   const hostname = 'portal.example.test';
@@ -44,6 +44,8 @@ test('selected URL collection is deliberate and retains scope without its path o
   await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
   await expect(page.locator('.result-head')).toContainText(hostname);
   await expect(page.getByRole('button', { name: 'Run lookup', exact: true })).toBeEnabled();
+  // A shown result collapses the setup; the selected-URL option stays one disclosure away.
+  await openLookupOptions(page);
   await selection.check();
   await page.locator('#query').fill(`${selected}-changed`);
   await expect(selection).not.toBeChecked();

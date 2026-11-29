@@ -49,7 +49,7 @@
   article strong{margin-top:3px;font-size:var(--text-xs)}
   article p{margin:5px 0 0;color:var(--muted);font-size:var(--text-2xs);line-height:1.45}
   details{margin-top:9px}
-  summary{color:var(--muted);font:650 var(--text-2xs) var(--mono);cursor:pointer}
+  summary{color:var(--muted);font:650 var(--text-2xs) var(--font-heading);cursor:pointer}
   summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
   details ul{margin:7px 0 0;padding-left:18px;color:var(--muted);font-size:var(--text-2xs);line-height:1.5}
   @media(max-width:760px){.context-grid{grid-template-columns:minmax(0,1fr)}}

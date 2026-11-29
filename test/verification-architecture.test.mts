@@ -21,7 +21,7 @@ import {
   buildFocusedVerificationExecution,
   assertFocusedBrowserCoverage,
   focusedBrowserLanes,
-  discoverFocusedVerificationPaths,
+  discoverFocusedVerificationChanges,
   parseFocusedVerificationOptions,
   renderExecutionPlan,
 } from '../tools/focused-verification.mts';
@@ -393,7 +393,7 @@ describe('verification architecture contracts', () => {
     assert.ok(plan.focusedUnitChecks.length > 0);
     assert.ok(plan.focusedBrowserChecks.includes('e2e/dashboard.spec.ts'));
     assert.equal(plan.userFacingBrowserRequired, true);
-    assert.match(JSON.stringify(plan), /Focused checks support iteration only/u);
+    assert.match(plan.interpretation[0]!, /selected local scope.*do not establish merge or release readiness/u);
     assert.ok(plan.focusedUnitChecks.every((file) => /^test\/[^/]+\.test\.mts$/u.test(file)));
     assert.ok(plan.focusedBrowserChecks.every(isPlaywrightFunctionalSpec));
 
@@ -605,7 +605,7 @@ describe('verification architecture contracts', () => {
     const graph = { modules: [{ source: file, dependencies: [{ module: 'svelte', resolved: 'node_modules/svelte/src/index.js' }] }] } as Parameters<typeof leafComponentContracts>[1];
     const contracts = leafComponentContracts([file], graph, [spec]);
     assert.deepEqual(contracts.get(file), [spec]);
-    const plan = buildVerificationOwnershipPlan([file], new Map(), new Map(), new Map(), contracts);
+    const plan = buildVerificationOwnershipPlan([file], { componentContracts: contracts });
     assert.deepEqual(plan.focusedBrowserChecks, [spec]);
     assert.equal(plan.fullVerificationScript, 'verification:ci');
     assert.equal(leafComponentContracts([file], graph, []).size, 0);
@@ -617,9 +617,9 @@ describe('verification architecture contracts', () => {
 
   test('an extracted frontend helper inherits its persistence owner without a filename registration', () => {
     const file = 'frontend/src/lib/ordinary-transaction-helper.ts';
-    const plan = buildVerificationOwnershipPlan([file], new Map(), new Map(), new Map([
+    const plan = buildVerificationOwnershipPlan([file], { routeConsumers: new Map([
       [file, ['frontend/src/lib/browser-local-data.ts', 'frontend/src/routes/(console)/bulk/+page.svelte']],
-    ]));
+    ]) });
     assert.ok(plan.impactAreas.includes('browser-local persistence and migration behaviour'));
     assert.ok(plan.focusedUnitChecks.includes('test/workspace-rollback.test.mts'));
     assert.ok(plan.focusedBrowserChecks.includes('e2e/watchlist-storage.spec.ts'));
@@ -678,12 +678,14 @@ describe('verification architecture contracts', () => {
 
   test('resolves ordinary components to existing route coverage without registering component names', () => {
     const ordinary = 'frontend/src/lib/components/NewOrdinaryPanel.svelte';
-    const discovered = buildVerificationOwnershipPlan([ordinary], new Map(), new Map(),
-      new Map([[ordinary, ['frontend/src/routes/(public)/resources/+page.svelte']]]));
+    const discovered = buildVerificationOwnershipPlan([ordinary], {
+      routeConsumers: new Map([[ordinary, ['frontend/src/routes/(public)/resources/+page.svelte']]]),
+    });
     assert.ok(discovered.focusedBrowserChecks.includes('e2e/public-guide.spec.ts'));
     assert.equal(discovered.focusedBrowserChecks.includes('e2e/bulk-analysis.spec.ts'), false);
-    const unexplained = buildVerificationOwnershipPlan([ordinary], new Map(), new Map(),
-      new Map([[ordinary, ['frontend/src/routes/(console)/unclassified/+page.svelte']]]));
+    const unexplained = buildVerificationOwnershipPlan([ordinary], {
+      routeConsumers: new Map([[ordinary, ['frontend/src/routes/(console)/unclassified/+page.svelte']]]),
+    });
     assert.deepEqual(unexplained.focusedBrowserChecks, readVerificationTestInventory().filter(isPlaywrightFunctionalSpec).sort());
     assert.deepEqual(unexplained.assignments[0]!.selectionNotes, [
       'Full browser coverage: no classified route owner for frontend/src/routes/(console)/unclassified/+page.svelte.',
@@ -693,8 +695,9 @@ describe('verification architecture contracts', () => {
     assert.ok(explanation.includes('Full browser coverage: no classified route owner'));
     assert.deepEqual(discovered.assignments[0]!.selectionNotes, []);
     const stage = 'frontend/src/lib/components/CaseHistoryStage.svelte';
-    const known = buildVerificationOwnershipPlan([stage], new Map(), new Map(),
-      new Map([[stage, ['frontend/src/routes/(console)/cases/+page.svelte']]]));
+    const known = buildVerificationOwnershipPlan([stage], {
+      routeConsumers: new Map([[stage, ['frontend/src/routes/(console)/cases/+page.svelte']]]),
+    });
     assert.deepEqual(known.focusedBrowserChecks, buildVerificationOwnershipPlan([stage]).focusedBrowserChecks);
   });
 
@@ -702,8 +705,9 @@ describe('verification architecture contracts', () => {
     const helper = 'frontend/src/lib/controllers/ordinary-reference-filter.ts';
     const unit = 'test/ordinary-reference-filter.test.mts';
     const route = 'frontend/src/routes/(public)/resources/+page.svelte';
-    const plan = buildVerificationOwnershipPlan([helper], new Map([[helper, [unit]]]), new Map(),
-      new Map([[helper, [route]]]));
+    const plan = buildVerificationOwnershipPlan([helper], {
+      importedTests: new Map([[helper, [unit]]]), routeConsumers: new Map([[helper, [route]]]),
+    });
     assert.ok(plan.focusedUnitChecks.includes(unit));
     assert.ok(plan.focusedBrowserChecks.includes('e2e/public-guide.spec.ts'));
     assert.ok(plan.focusedBrowserChecks.includes('e2e/accessibility.spec.ts'));
@@ -715,8 +719,9 @@ describe('verification architecture contracts', () => {
       'Full browser coverage: no consuming route could be established for this interface.',
     ]);
     assert.deepEqual(missing.focusedBrowserChecks, readVerificationTestInventory().filter(isPlaywrightFunctionalSpec).sort());
-    const unknown = buildVerificationOwnershipPlan([helper], new Map(), new Map(),
-      new Map([[helper, ['frontend/src/routes/(console)/new-workflow/+page.svelte']]]));
+    const unknown = buildVerificationOwnershipPlan([helper], {
+      routeConsumers: new Map([[helper, ['frontend/src/routes/(console)/new-workflow/+page.svelte']]]),
+    });
     assert.deepEqual(unknown.focusedBrowserChecks, missing.focusedBrowserChecks);
   });
 
@@ -943,6 +948,17 @@ describe('verification architecture contracts', () => {
     }
   });
 
+  test('a timing-data refresh checks scheduling and journey coverage without running browsers', async () => {
+    const plan = await createVerificationOwnershipPlan([VERIFICATION_TIMING_PROFILE_PATH]);
+    assert.deepEqual(plan.conservativeFallbackPaths, []);
+    assert.deepEqual(plan.focusedUnitChecks, ['test/verification-architecture.test.mts']);
+    const execution = buildFocusedVerificationExecution(plan);
+    assert.deepEqual(execution.browserSpecs, []);
+    assert.ok(execution.commands.some(command => command.id === 'verification:timing:check'));
+    assert.ok(execution.commands.some(command => command.id === 'verification:journeys:check'));
+    assert.equal(execution.commands.some(command => command.id === 'build'), false);
+  });
+
   test('focused discovery includes both execution owners and rejects missing or unexpected specifications', () => {
     const specs = ['e2e/dashboard.spec.ts', 'e2e/console-loading.spec.ts'];
     assert.deepEqual(focusedBrowserLanes(specs), [
@@ -1123,6 +1139,10 @@ describe('verification architecture contracts', () => {
       git('init', '--quiet');
       git('config', 'user.name', 'Fixture Maintainer');
       git('config', 'user.email', 'maintainer@example.invalid');
+      const retired = 'e2e/retired-journey.spec.ts';
+      const replacement = 'e2e/accessibility.spec.ts';
+      mkdirSync(path.join(directory, 'e2e'));
+      writeFileSync(path.join(directory, retired), 'export {};\n');
       for (const file of ['committed.ts', 'staged.ts', 'working.ts', 'deleted.ts']) writeFileSync(path.join(directory, file), 'export const value = 1;\n');
       git('add', '.'); git('-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'Initial fixture');
       const base = git('rev-parse', 'HEAD');
@@ -1132,13 +1152,27 @@ describe('verification architecture contracts', () => {
       writeFileSync(path.join(directory, 'working.ts'), 'export const value = 2;\n');
       writeFileSync(path.join(directory, 'new.ts'), 'export const value = 2;\n');
       rmSync(path.join(directory, 'deleted.ts'));
-      assert.deepEqual(discoverFocusedVerificationPaths(base, directory), ['committed.ts', 'deleted.ts', 'new.ts', 'staged.ts', 'working.ts']);
-      assert.deepEqual(discoverFocusedVerificationPaths('HEAD', directory), ['deleted.ts', 'new.ts', 'staged.ts', 'working.ts']);
+      assert.deepEqual(discoverFocusedVerificationChanges(base, directory).paths, ['committed.ts', 'deleted.ts', 'new.ts', 'staged.ts', 'working.ts']);
+      assert.deepEqual(discoverFocusedVerificationChanges('HEAD', directory).paths, ['deleted.ts', 'new.ts', 'staged.ts', 'working.ts']);
       // Git normally collapses this into one rename destination. Both owners
       // must be checked even when moving unchanged bytes to another subsystem.
       git('mv', 'committed.ts', 'renamed.ts');
-      assert.deepEqual(discoverFocusedVerificationPaths('HEAD', directory), ['committed.ts', 'deleted.ts', 'new.ts', 'renamed.ts', 'staged.ts', 'working.ts']);
-      assert.throws(() => discoverFocusedVerificationPaths('absent-revision', directory), /Git changed-path discovery failed/u);
+      assert.deepEqual(discoverFocusedVerificationChanges('HEAD', directory).paths, ['committed.ts', 'deleted.ts', 'new.ts', 'renamed.ts', 'staged.ts', 'working.ts']);
+      assert.throws(() => discoverFocusedVerificationChanges('absent-revision', directory), /Git changed-path discovery failed/u);
+
+      git('mv', retired, replacement);
+      const renamed = discoverFocusedVerificationChanges('HEAD', directory);
+      assert.ok(renamed.paths.includes(retired) && renamed.paths.includes(replacement));
+      assert.deepEqual(renamed.removedBrowserSpecs, [retired]);
+      assert.throws(() => buildVerificationOwnershipPlan([retired]), /no focused browser check/u);
+      const plan = buildVerificationOwnershipPlan([retired, replacement], { removedBrowserSpecs: renamed.removedBrowserSpecs });
+      assert.deepEqual(plan.focusedBrowserChecks, [replacement]);
+      assert.ok(plan.mandatorySpecialisedChecks.includes('analyst-journey-assurance'));
+      assert.ok(plan.mandatorySpecialisedChecks.includes('browser-timing-plan'));
+      assert.match(renderExecutionPlan(plan, buildFocusedVerificationExecution(plan)), /Git reports this specification removed/u);
+      const beforeRename = git('rev-parse', 'HEAD');
+      git('-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'Move fixture');
+      assert.deepEqual(discoverFocusedVerificationChanges(beforeRename, directory).removedBrowserSpecs, [retired]);
     } finally { rmSync(directory, { recursive: true, force: true }); }
   });
 

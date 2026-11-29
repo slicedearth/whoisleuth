@@ -50,7 +50,14 @@ narrow screens one pane shows at a time. **Back to queue** returns without clear
 filters or selections, and Escape closes inspection when you are not editing.
 Inspecting an item does not select it for a batch action.
 
-Open **Presentation** in the console context to choose a layout for this tab:
+Before you create another Case, Bulk's Review view and the Brand candidate
+inspector list saved Cases that already retain exactly the same hostname: as a
+Lookup snapshot, evidence pin, incident link or imported claim, with the latest
+observation date. Only identical hostnames match, and a match does not link or
+merge the Cases or show that they share an operator.
+
+Open **Storage and display** above the page heading and choose a **Presentation in
+this tab**:
 
 - **Analyst Desk** is the balanced default.
 - **Evidence Bench** gives the evidence inspector more room and shows pinned
@@ -119,7 +126,10 @@ Dashboard is the authenticated starting point. A new workspace offers a few
 first actions: explore the demo, investigate a target, start a guide or import an
 existing workspace. Once you have saved work, it shows what needs attention,
 what is overdue or changed since review, and your Case and watchlist counts, each
-linking to the matching review. Viewing Dashboard does not mark anything reviewed.
+linking to the matching review. When items need attention, they come first,
+above **Investigate a target**, with compact review counts below the items.
+The form stays where it is while you are typing in it. Viewing Dashboard does
+not mark anything reviewed.
 
 **Search saved work** finds Cases, Lookups and other retained records in this
 browser. Results are paged, and the coverage note lists any collection that
@@ -230,6 +240,8 @@ result that simply reuses a submitted report.
 
 Lookup accepts one domain, IP address or ASN. A pasted URL is reduced to its
 hostname; credentials, unsupported schemes and ambiguous input are rejected.
+Once a result is shown, the preflight, optional sources and intake tools fold
+under **Lookup options**; the query, analyst question and depth stay visible.
 
 **Collection preflight** lists the sources that will run for the target and this
 deployment, with optional providers shown separately. Each source's **Data and
@@ -416,6 +428,12 @@ keeps the source's observation time and limitations; undated values cannot be
 saved as dated checkpoints. If a save fails, your selection stays for another try;
 a new Lookup clears it.
 
+Only a complete page inspection can establish that a page cue was not observed.
+A partial page can retain a positive observation, but cannot confirm absence or
+change. Replayed registry nameservers stay with the registrable domain, separate
+from exact-host DNS; an unscoped nameserver summary remains visible in replay
+without becoming a checkpoint.
+
 In **Source quality**, open the source-record review to refresh a source and
 compare it with the original Lookup or its previous refresh. **Original and
 refreshed observations** shows the original fact times beside the latest refresh
@@ -474,6 +492,11 @@ Bulk compares many domains at once: up to 500 in Fast mode and up to 50 in
 compact Deep mode. Each domain is a separate request, so progress and pacing stay
 visible.
 
+When a scan finishes, its inputs shrink to a short summary with the outcome
+counts so the results come first. **Edit inputs** reopens the domain list, and
+the scan button runs the same list again. Loading domains from a group, file or
+saved session reopens the list automatically.
+
 Filters separate registered, unregistered, inconclusive, failed and
 source-limited results. Candidates from a Certificate Transparency search show
 their earliest and latest certificate observations, and are marked **Certificate
@@ -488,6 +511,7 @@ You can save Bulk sessions, named views and per-domain review state. Saved
 sessions contain your targets, so treat them as investigation data.
 
 - **Load** restores a saved session's results without collecting again.
+- A named session on Dashboard opens its recorded results directly. If the tab already has Bulk work, choose whether to replace that working view. Saved records are not changed. **Edit inputs** opens the queue for a new scan.
 - **Resume unstarted** keeps those results and collects only the domains that
   have none.
 - **Retry failed** collects failed rows again.
@@ -536,7 +560,8 @@ before saving yours.
 
 **Preview domain exclusions** compares the saved and draft allowlists against up
 to 200 example domains, which you can also pick from saved Cases. Registrar
-entries do not affect Discover filtering. Account controls keep their own review
+entries are optional notes under **Registrar reference entries**; they do not
+affect Discover filtering or scores. Account controls keep their own review
 dates; saving or reconfirming one updates only that statement.
 
 Profile values are your expectations, not live observations. Settings reviews
@@ -568,12 +593,27 @@ Other Brand views include:
 - a posture matrix across saved baselines and observations;
 - domain-control passports and desired-state review;
 - DMARC and TLS aggregate-report summaries from local files;
-- an inbox of Cases associated with the Brand; and
+- an inbox of Cases associated with the Brand;
 - a read-only **Brand asset register** joining profile scope, associated Cases
-  and direct leads from saved evidence.
+  and direct leads from saved evidence; and
+- a read-only **renewal and posture calendar** on the Overview, listing the
+  planned renewal reviews, approved change windows and account-control expiry
+  dates retained in the profile for the next 90 days, with each official
+  domain's latest reviewed transfer lock, DNSSEC and CAA state. It makes no
+  request. Registry expiry is not part of the settings review, so open a
+  Lookup for a domain's current expiry date.
 
 Mail reports stay in the current tab; their rows and policies are searchable,
-and exports keep every parsed row. Saved page baselines keep their original
+and exports keep every parsed row. Resends are grouped by reporter, report ID,
+period and scope, before their labels are shortened for display. XML character
+references in those fields identify the same report as their literal characters.
+Matching copies count once and both files
+stay listed. Tag formatting and structural indentation do not affect the content
+comparison; field text, preserved spacing and attribute values do. Copies whose content differs, that are incomplete or
+whose period is missing are flagged and left out of the totals; a flagged group
+shows only the period its copies share, and each report keeps its own dates. The same report
+ID reused for another period is treated as a separate report, and overlapping
+periods from one reporter are flagged without adjusting the totals. Saved page baselines keep their original
 fingerprint method until you refresh them. See the
 [storage compatibility reference](browser-local-data.md) for supported formats.
 
@@ -591,7 +631,9 @@ and in **Needs action** at the same time, and only recorded deadlines are shown.
 
 Each view names the saved records it opens. If a collection cannot be read, its
 counts show as unavailable rather than zero; reload to try again. Use **Search**
-(Ctrl/⌘ K) anywhere in the console to find a page or a saved record.
+(Ctrl/⌘ K) anywhere in the console to find a page or a saved record. **Storage and
+display**, above each page heading, shows where saved records are kept, which
+backend reported the console's capabilities, and a link to the public homepage.
 
 Watchlist History includes a monitoring workload plan. Set a default purpose and
 cadence, then override individual domains without changing the saved watchlist.
@@ -616,6 +658,15 @@ files. If an original cannot be opened, use **Reference Case files** or
 file name. Changing either file or its source clears the comparison. Comparisons
 do not save anything or classify threats.
 
+In the gallery’s **PNG images** view, **Find a screenshot region in Cases**
+starts with a selected local PNG. Drag a rectangle or enter its pixel
+coordinates, then select up to eight retained PNGs. Only those originals are
+verified and searched. A visual lead shows both cropped regions and the
+retained file’s source. Flat or repeatedly matching regions may not yield a
+lead, and different scales, layouts or colours can be missed. Files must be
+still PNGs no larger than 8 MiB or eight megapixels each, with a 32-MiB
+combined input limit. Nothing is indexed, saved or sent.
+
 In **Timeline**, **Choose Case checkpoints** lets you pick two or three snapshots
 from one Case and compare any two of them, including snapshots that are not next
 to each other. Only the two selected points are compared, and the selection clears
@@ -628,8 +679,12 @@ workspace; **All Cases** returns to the list with your filters. A direct Case li
 opens that record in your own browser workspace. If saved Cases cannot be read,
 the page says so and suggests reloading rather than showing an empty list.
 
-Times in the Case header, **Case options** and **History** are shown in UTC, and
-their **Copy** controls keep the exact stored value.
+The Case header shows its title, status and disposition with the main actions;
+the Case number, record time and source are in **Case details and options**.
+Times there and in **History** are shown in UTC, and their **Copy** controls keep
+the exact stored value. A new Case with no evidence starts with its first step;
+the checks before pausing or closing appear once it has evidence, conclusions or
+actions, or its status changes.
 
 **Saved Case views** keep a status, disposition, search and sort combination.
 Name a view and choose **Save as new view**; **Apply view** filters the current
@@ -677,6 +732,20 @@ evidence or its observation time. If a later report reuses one you submitted,
 record that link; if you cannot tell how a source was produced, leave its
 independence unknown. Response material carries the relevant shared-source note
 without copying your private relationship notes.
+
+In Assessment, **Check which recorded deliveries included a pin** compares a selected pin with earlier packet files and the Case’s recorded receipts. Only an integrity-verified matching copy can show inclusion or omission. A missing copy is unknown; nothing is sent or saved.
+
+In Assessment, **What still stands if one pin is set aside?** takes one cited pin
+and lists each assertion and decision that cites it: whether other supporting or
+cited evidence remains, whether that evidence is recorded as derived from or
+sharing a source with the pin, whether it shares a collection checkpoint,
+imported content or declared source with it, or whether none remains. When a
+statement's other evidence falls into more than one of these groups, each group
+is named for that statement, including when it cited the pin as contradicting or
+unresolved. Remaining
+evidence is never called independent, because no recorded relationship does not
+prove an independent observation, and a decision citation does not state
+support. It changes nothing.
 
 **Copy citation** on a pin or Lookup checkpoint copies just that fact, its source,
 observation time and completeness. **Preview report** shows the selected notes and
@@ -786,8 +855,10 @@ Evidence gaps uses each source's own date and pages through every record.
 The calendar shows every matching follow-up across all Cases, with completed
 actions and earlier reviews under its history filter. Event times use your
 browser's time zone. Select events to export them (up to 32 MiB); conflicting or
-unknown expiry dates need review before they can be scheduled. Event identifiers
-are stable, so replace an older calendar import instead of adding a duplicate.
+unknown expiry dates need review before they can be scheduled. Certificate and
+security.txt reminders follow the hostname actually observed, rather than the
+Case's domain. Historical pins without a hostname are not labelled as evidence
+for the apex. Replace an older calendar import rather than adding another copy.
 
 Guides list matching Cases in their Case selector; a Case for a different target
 does not supply the current guide's handoff assessment.
@@ -840,7 +911,24 @@ carried into a response packet.
 **Exact incident-object coverage** shows, for each link, your status, the actions
 bound to it and any independent observations. Delivery receipts record each
 packet's generation time, version, audience and digest separately from the
-delivery time; preparing a packet alone records no delivery. One reporting action
+delivery time; preparing a packet alone records no delivery. When you choose the packet's
+Case action, **What this request covers** lists its recorded objects, any open
+incident link it leaves untouched (and which other action covers it), whether it
+reaches beyond the specific pages in evidence, and collateral concerns found in
+retained evidence, such as recorded mail configuration or other hostnames under
+the domain. Mail is reported for a requested host only from that host's own latest
+snapshot; a whole-domain request names any child host whose latest snapshot recorded
+mail. Snapshots that could each be the latest decide only when they agree about
+mail; when they disagree, no result is given, and a host requested both as a domain
+and as a hostname is described once. Where nothing
+was retained, the effect is stated as unknown. In the packet's
+**Export and record** step, **Compare with a sent packet** checks a selected
+packet file against a recorded receipt and, when it matches, shows what the
+current prepared packet changes: claims and evidence, recipient and disclosure
+scope, and issuance details. **Evidence at delivery** separates items in that
+verified copy from current selections whose pin dates are later than delivery.
+A pin date can come from an import or migration; it does not establish when
+the evidence reached this workspace or what an analyst knew. One reporting action
 can cover up to 20 objects (domains, hostnames, pages, adverts, social or
 messaging posts, storefronts, apps and others). For each provider response, choose
 which objects it covers: acknowledgement is not removal, and a partial fix applies
@@ -848,7 +936,20 @@ only to the objects you select. Closing one object leaves the others and the Cas
 status unchanged, and closing the whole Case remains a separate decision. No
 control submits a report or starts collection.
 
-Operations reports and campaigns offer a drill-down to the Cases behind each count.
+In **Trace an incident**, review the retained sequence and optionally link
+each stage to an exact Case response object. **What can customers still
+encounter?** puts the selected stage, recorded provider response and latest
+saved recheck together without treating them as equivalent. An unlinked stage
+stays unconfirmed; ordering does not verify navigation. The links are
+temporary and the review makes no requests.
+
+Operations reports and campaigns offer a drill-down to the Cases behind each count. The
+operations report also shows **Response history by recipient** for its selected
+time window: for each recipient and route you used, how many requests were sent, acknowledged and left
+without a recorded response, the recorded outcomes, and the median time to
+acknowledgement across exact submitted-then-acknowledged pairs. Routes are grouped
+by their exact recorded address: a web form keeps its path, query and fragment, and
+an email address its local part. It is your own history, not a rating, and an acknowledgement is not observed remediation.
 Provider outcomes stay separate from independent reviews, and downloaded reports
 contain counts only.
 
@@ -857,6 +958,19 @@ for the selected Case types, each with a preparation checklist. For a custom hos
 advert, choose its platform yourself for this visit. Always confirm the current
 route before opening it; WHOISleuth only drafts the action and never submits a
 complaint.
+
+When a Lookup resolves one registrar IANA ID that is in the reviewed registrar
+catalogue, **Case and response** also offers that registrar's own reporting route
+next to the contacts the registration sources published. It shows what the
+registrar asks reporters to include, the page it was taken from and its recheck
+date, and it disappears once that date passes. It never replaces a published
+route. If both sources give the same destination, Lookup shows one contact and
+keeps the guidance with its own attribution. Recording it in a Case preserves
+the notes, source page and guidance recheck date for the Case and its response
+packets. Any reseller the registration sources
+name is listed with the sources that named it. Reviewed routes for detected site builders, commerce platforms and edge
+services work the same way. The CLI shows the registrar route in terminal Lookup
+output, and `registrar-route` lists the catalogue offline.
 
 Packet preflight checks the selected evidence, recipient scope, privacy,
 redactions, authority, freshness and contradictions, and drafts stay available
@@ -942,11 +1056,14 @@ reloaded later, and connector secrets are left out. See
 
 **Retained files** also accepts original files without a capture manifest. Check the
 file name, optional source and observation time, then choose **Retain selected
-files**. The workspace stores the exact bytes (encrypted when workspace encryption
+files**. If a saved Case already retains a file with the same SHA-256 digest, the
+selection says which Case and when it was observed; this does not link the Cases. The workspace stores the exact bytes (encrypted when workspace encryption
 is on), and downloads are checked against their recorded size and digest. JSON
 backups contain only file references, so after preparing a backup, open **Back up
 referenced files separately** and export every listed group, with **Encrypt package
-download** if needed.
+download** if needed. The group list marks packages prepared during this review
+and offers the next unprepared group. It does not confirm downloaded files;
+verify those in recovery.
 
 To test recovery, review the downloaded backup and open **Rehearse recovery in a
 separate workspace**. Create a destination and restore the backup's evidence
@@ -999,9 +1116,15 @@ Later comparison is explicit. It preserves collection-condition changes,
 unavailable components and incompatible model versions instead of treating
 omission as removal.
 
+Saving a Lookup to a watchlist uses the observation time, not the save time.
+An older observation cannot replace a newer check. Selected-page Lookups can
+contribute registration and DNS facts, but not page-specific evidence to the
+homepage comparison.
+
 The Monitor follow-up calendar exports only selected dated records. It names
-the stable case reference by default; investigated domains, recipients, case
-types and event details require separate disclosure choices.
+the stable case reference by default; investigated domains or observed
+hostnames, recipients, case types and event details require separate disclosure
+choices.
 
 ### Defensive and assurance outputs
 
@@ -1090,7 +1213,7 @@ domain is available, affordable or transferable.
 
 Offline Risk calibration measures the model against your own reviewed data and
 does not change the running model; see the
-[CLI risk-calibrate command](https://www.whoisleuth.com/cli#command-risk-calibrate).
+[CLI risk-calibrate command](https://www.whoisleuth.com/cli/commands#command-risk-calibrate).
 The Case export for calibration is a snapshot taken when you open its review, with
 a separate Case ID for each incident; reopen the review to include later edits.
 For a fair measurement, label examples from independent evidence before looking
@@ -1165,8 +1288,8 @@ and conversion losses, and keeps the source file's digest.
 
 The CLI can verify supported files, compare saved observations, inspect workspace
 archives and prepare sharing reviews offline; see
-[offline artefact verification](https://www.whoisleuth.com/cli#command-verify-artifact)
-and the [interchange fidelity report](https://www.whoisleuth.com/cli#command-interchange-report).
+[offline artefact verification](https://www.whoisleuth.com/cli/commands#command-verify-artifact)
+and the [interchange fidelity report](https://www.whoisleuth.com/cli/commands#command-interchange-report).
 
 ### Browser and CLI handoffs
 

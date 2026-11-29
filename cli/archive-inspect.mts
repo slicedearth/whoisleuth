@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
+import { isIP } from 'node:net';
 import { domainToASCII } from 'node:url';
 
 import {
@@ -7,6 +8,7 @@ import {
   readWorkspaceArchive,
 } from '../packages/workspace/workspace-archive.mts';
 import { canonicalArtifactJson, canonicalArtifactJsonV2 } from '../packages/evidence/artifact-integrity.mts';
+import { isValidAsciiHostname } from '../packages/contracts/domain-name.mts';
 import { parseArchiveContentDigest } from './archive-content-digest.mts';
 import { verifyOfflineWorkspaceArchive } from './artifact-verify.mts';
 import { safeTerminalValue } from './formatters/terminal.mts';
@@ -73,6 +75,7 @@ const SEARCHABLE_FIELDS = new Set([
   'target',
 ]);
 const CONTROL_RE = /[\u0000-\u001f\u007f]/u;
+const PRIVATE_SEARCH_FIELDS = /^(?:.*notes|contacts?|registrant|raw.*|(?:whois|rdap)raw)$/iu;
 
 function record(value: unknown): UnknownRecord | null {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -80,23 +83,25 @@ function record(value: unknown): UnknownRecord | null {
     : null;
 }
 
-function normalizeSearch(value: unknown): string | null {
-  if (value === null || value === undefined || value === '') return null;
+function normalizeSearch(value: unknown): string | null | undefined {
+  if (value === null || value === undefined || value === '') return undefined;
   if (typeof value !== 'string'
     || value.length > MAX_ARCHIVE_SEARCH_LENGTH
     || CONTROL_RE.test(value)) {
     throw new TypeError(`Archive search must be at most ${MAX_ARCHIVE_SEARCH_LENGTH} control-free characters.`);
   }
-  const normalized = canonicalSearchValue(value);
-  if (!normalized) throw new TypeError('Archive search must not be empty.');
-  return normalized;
+  const trimmed = value.trim();
+  if (!trimmed || /^\.+$/u.test(trimmed)) throw new TypeError('Archive search must not be empty.');
+  return canonicalSearchValue(trimmed);
 }
 
-function canonicalSearchValue(value: string): string {
-  const normalized = value.trim().toLowerCase().replace(/\.+$/u, '');
-  if (!normalized) return '';
-  const ascii = domainToASCII(normalized);
-  return ascii || normalized;
+function canonicalSearchValue(value: string): string | null {
+  if (value.length > MAX_ARCHIVE_SEARCH_LENGTH || /[\s/\\?@#%\u0000-\u001f\u007f]/u.test(value)) return null;
+  const normalized = value.toLowerCase();
+  if (isIP(normalized)) return normalized;
+  if (normalized.includes(':')) return null;
+  const ascii = domainToASCII(normalized).replace(/\.$/u, '');
+  return isValidAsciiHostname(ascii, { requireDot: false }) ? ascii : null;
 }
 
 function valueDigest(value: string): string {
@@ -151,6 +156,7 @@ function searchSection(
       const entries = Object.entries(object);
       if (entries.length > 300) state.truncated = true;
       for (const [field, child] of entries.slice(0, 300)) {
+        if (PRIVATE_SEARCH_FIELDS.test(field)) continue;
         if (SEARCHABLE_FIELDS.has(field) && typeof child === 'string') {
           const normalized = canonicalSearchValue(child);
           if (normalized === search) {
@@ -158,7 +164,7 @@ function searchSection(
               section,
               field,
               valueDigestSha256: valueDigest(normalized),
-              ...(reveal ? { value: child.slice(0, MAX_ARCHIVE_SEARCH_LENGTH) } : {}),
+              ...(reveal ? { value: normalized } : {}),
             }));
             if (results.length >= MAX_ARCHIVE_SEARCH_MATCHES) {
               state.truncated = true;
@@ -197,7 +203,7 @@ export async function inspectWorkspaceArchive(
   }
   const search = normalizeSearch(options.search);
   const reveal = options.reveal === true;
-  if (reveal && !search) throw new TypeError('--reveal requires --search.');
+  if (reveal && search === undefined) throw new TypeError('--reveal requires --search.');
   const results: ArchiveSearchMatch[] = [];
   const searchState = { visited: 0, truncated: false };
   if (search) {
@@ -206,7 +212,7 @@ export async function inspectWorkspaceArchive(
       if (results.length >= MAX_ARCHIVE_SEARCH_MATCHES || searchState.truncated) break;
     }
   }
-  if (options.requireMatch === true && search && results.length === 0) {
+  if (options.requireMatch === true && search !== undefined && results.length === 0) {
     if (searchState.truncated) {
       throw new TypeError('Archive search reached a configured bound before an exact canonical match could be established.');
     }
@@ -241,7 +247,7 @@ export async function inspectWorkspaceArchive(
       checksum: section.checksum,
     }))),
     search: Object.freeze({
-      requested: search !== null,
+      requested: search !== undefined,
       revealValues: reveal,
       matchCount: results.length,
       truncated: searchState.truncated || results.length >= MAX_ARCHIVE_SEARCH_MATCHES,
@@ -251,7 +257,7 @@ export async function inspectWorkspaceArchive(
       'Inspection validates the archive and reports bounded section metadata without printing retained evidence by default.',
       'The content digest covers ordered section identities and normalised content after excluding each section export timestamp. Equality detects matching retained archive content but does not authenticate its source or accuracy.',
       'Use the versioned contentDigest identity for new comparisons. The compatibility contentDigestSha256 field and bare expected hashes retain the original locale-sensitive digest; they are not a cross-locale identity guarantee.',
-      'Search checks exact values in a small allowlist of target fields and never searches analyst notes, contacts, or raw evidence.',
+      'Search compares standalone target identities and skips known notes, contact and raw-data fields.',
       ...(reveal
         ? ['Search values were revealed only because the operator supplied --reveal; handle the output as sensitive evidence.']
         : ['Search results contain field names and digests only. A digest does not authenticate or establish the accuracy of a retained value.']),

@@ -5,7 +5,7 @@
 // observation. Lookup replay, key-fact inferences, prior-registration review,
 // Bulk and the CLI use these rules so each surface qualifies evidence alike.
 
-import { webCollectionAllowsComparison, type WebCollectionQuality } from './collection-quality.mts';
+import { isWebCollectionQuality, webCollectionAllowsComparison, type WebCollectionQuality } from './collection-quality.mts';
 
 export type EvidenceIneligibleReason =
   | 'source_failed'
@@ -74,6 +74,43 @@ export function pageFieldEligibility(
   }
   const source = sourceEligibility(pageSource, { requireExplicitComplete: true });
   return source.eligible ? ELIGIBLE : ineligible(source.reason === 'source_failed' ? 'collection_incomplete' : 'collection_unknown');
+}
+
+/** Qualify a retained Lookup page field without treating invalid metadata as a legacy omission. */
+export function retainedPageFieldEligibility(
+  field: string,
+  observation: Readonly<{ webCollectionQuality?: unknown; pageIdentity?: unknown }>,
+): EvidenceEligibility {
+  const { webCollectionQuality, pageIdentity } = observation;
+  if (webCollectionQuality !== undefined && !isWebCollectionQuality(webCollectionQuality)) {
+    return ineligible('collection_unknown');
+  }
+  const source = pageIdentity && typeof pageIdentity === 'object' && !Array.isArray(pageIdentity)
+    ? pageIdentity as Record<string, unknown> : null;
+  return pageFieldEligibility(field, webCollectionQuality, source
+    ? { state: source.status, complete: typeof source.complete === 'boolean' ? source.complete : null }
+    : null);
+}
+
+/** Page-derived replay facts and the retained collection field that qualifies each one. */
+export const LOOKUP_EVIDENCE_REPLAY_PAGE_FACT_FIELDS: Readonly<Record<string, string>> = Object.freeze({
+  'page.title': 'pageTitle',
+  'page.password-field': 'hasPasswordField',
+  'page.external-form-action': 'hasExternalFormAction',
+  'page.external-password-form': 'hasExternalPasswordForm',
+  'page.phishing-language': 'phishingLanguageMatch',
+});
+
+export function lookupEvidenceReplayPageFactComparable(
+  replay: Readonly<{
+    webCollection?: WebCollectionQuality;
+    sources: readonly Readonly<{ id: string; state: string; complete: boolean | null }>[];
+  }>,
+  factId: string,
+): boolean {
+  const field = LOOKUP_EVIDENCE_REPLAY_PAGE_FACT_FIELDS[factId];
+  if (!field) return true;
+  return pageFieldEligibility(field, replay.webCollection, replay.sources.find(item => item.id === 'page-identity')).eligible;
 }
 
 /** A certificate observation's earliest date is usable only when its first and last dates agree in order. */

@@ -5,12 +5,14 @@
     brandProtectionOperationsReportFilename,
     buildBrandProtectionOperationsReport,
     buildBrandProtectionOperationsReview,
+    operationsReportWindowBounds,
     serializeBrandProtectionOperationsReport,
     type OperationsReportSourceState,
     type OperationsReportWindow,
   } from '#lib/analysis/brand-protection-operations-report.ts';
   import OperationsContributors from './OperationsContributors.svelte';
   import OperationsCaseScope from './OperationsCaseScope.svelte';
+  import CaseRecipientHistory from './CaseRecipientHistory.svelte';
 
   let {
     records,
@@ -145,16 +147,17 @@
     <ul class="limitations">{#each report.limitations as limitation}<li>{limitation}</li>{/each}</ul>
   </details>
   {#if message}<p class="message" role="status">{message}</p>{/if}
+  {#if sourceState === 'ready'}<CaseRecipientHistory {records} window={operationsReportWindowBounds(window, reviewNow)} windowLabel={windowLabel()} />{/if}
 </section>
 
 <style>
   .operations-report{display:grid;gap:14px;margin-top:14px;padding:var(--card-pad)}
-  header{display:flex;align-items:start;justify-content:space-between;gap:18px}h2,p{margin:0}header h2{margin-top:3px;font:700 var(--text-lg) var(--mono)}header p:last-child{max-width:760px;margin-top:7px;color:var(--muted);font-size:var(--text-sm);line-height:1.5}
+  header{display:flex;align-items:start;justify-content:space-between;gap:18px}h2,p{margin:0}header h2{margin-top:3px;font:700 var(--text-lg) var(--font-heading)}header p:last-child{max-width:760px;margin-top:7px;color:var(--muted);font-size:var(--text-sm);line-height:1.5}
   .report-controls{display:flex;flex-wrap:wrap;gap:12px;padding:12px;border:1px solid var(--border);border-radius:var(--radius-md)}.report-controls legend{padding:0 5px;color:var(--muted);font:600 var(--text-2xs) var(--mono)}.report-controls label{min-width:min(220px,100%)}
   .source-state,.scope{padding:11px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);font-size:var(--text-sm);line-height:1.5}.source-state{color:var(--muted)}.source-state.unavailable{border-color:var(--muted);border-style:dotted;color:var(--muted)}
   .metric-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.metric-grid article{display:grid;min-width:0;gap:4px;padding:12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}.metric-grid article.attention{border-color:rgb(var(--amber-rgb) / .45)}.metric-grid strong{font:750 var(--text-xl) var(--mono)}.metric-grid span{font:700 var(--text-xs) var(--mono)}.metric-grid small{color:var(--muted);font-size:var(--text-2xs);line-height:1.4;overflow-wrap:anywhere}
   .duration-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}.duration-grid article{display:grid;gap:5px;min-width:0;padding:10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}.duration-grid strong,.duration-grid span{font:700 var(--text-xs) var(--mono)}.duration-grid small{color:var(--muted);line-height:1.5}
-  details{border-top:1px solid var(--border);padding-top:11px}summary{cursor:pointer;font:650 var(--text-xs) var(--mono)}.exact-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:12px}.exact-grid h3{margin:0 0 7px;font:700 var(--text-sm) var(--mono)}dl{display:grid;gap:5px;margin:0}dl div{display:flex;justify-content:space-between;gap:10px;padding-bottom:4px;border-bottom:1px dotted var(--border);font-size:var(--text-xs)}dt{overflow-wrap:anywhere}dd{margin:0;font:700 var(--text-xs) var(--mono)}.omissions,.limitations,.message{margin-top:10px;color:var(--muted);font-size:var(--text-xs);line-height:1.5}.limitations{padding-left:20px}.message{color:var(--accent)}
+  details{border-top:1px solid var(--border);padding-top:11px}summary{cursor:pointer;font:650 var(--text-xs) var(--font-heading)}.exact-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:12px}.exact-grid h3{margin:0 0 7px;font:700 var(--text-sm) var(--font-heading)}dl{display:grid;gap:5px;margin:0}dl div{display:flex;justify-content:space-between;gap:10px;padding-bottom:4px;border-bottom:1px dotted var(--border);font-size:var(--text-xs)}dt{overflow-wrap:anywhere}dd{margin:0;font:700 var(--text-xs) var(--mono)}.omissions,.limitations,.message{margin-top:10px;color:var(--muted);font-size:var(--text-xs);line-height:1.5}.limitations{padding-left:20px}.message{color:var(--accent)}
   @media(max-width:850px){.metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
   @media(max-width:560px){header,.report-controls{display:grid}.metric-grid,.exact-grid,.duration-grid{grid-template-columns:1fr}header button,.report-controls select{width:100%}}
 </style>

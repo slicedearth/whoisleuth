@@ -6,9 +6,9 @@
   import { downloadLocalFile } from '#lib/download-local-file.ts';
   import EvidencePackageEncryption from './EvidencePackageEncryption.svelte';
 
-  let { getFiles, workflow, disabled = false, onbusy = () => {}, onmessage, requireEncryption = false, validateSelection, allowBagIt = false }: {
+  let { getFiles, workflow, disabled = false, onbusy = () => {}, onmessage, onprepared, requireEncryption = false, validateSelection, allowBagIt = false }: {
     getFiles: (signal: AbortSignal) => Promise<readonly SelectedInvestigationFile[]>;
-    workflow: string; disabled?: boolean; onbusy?: (value: boolean) => void; onmessage?: (value: string) => void;
+    workflow: string; disabled?: boolean; onbusy?: (value: boolean) => void; onmessage?: (value: string) => void; onprepared?: () => void;
     requireEncryption?: boolean; validateSelection?: () => Promise<void>; allowBagIt?: boolean;
   } = $props();
   let folderSupported = $state(false), busy = $state(false), stopping = $state(false);
@@ -82,6 +82,7 @@
         const count = prepared.manifest.artifacts.length;
         message = `Prepared ${bagit ? 'an unencrypted BagIt ZIP' : protect ? 'an encrypted package' : 'a private package'} of ${count} unchanged file${count === 1 ? '' : 's'} for download.${verifyEncrypted ? ' The encrypted container and every file passed read-back verification.' : bagit ? ' All declared checksums passed read-back verification.' : ''} Confirm that the download completed; this is not a complete workspace backup.`;
       }
+      if (!disposed && !current.signal.aborted) onprepared?.();
     } catch (cause) {
       if (writtenFolder) error = `Folder ${writtenFolder} was written, but verification did not complete. Inspect it before using or sharing it. No browser records were changed.`;
       else if (cause instanceof DOMException && cause.name === 'AbortError') message = 'Export cancelled. No browser records were changed.';

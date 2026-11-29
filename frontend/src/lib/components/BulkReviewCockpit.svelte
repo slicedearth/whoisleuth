@@ -8,6 +8,7 @@
   import { openRetainedPeek } from '#lib/controllers/retained-peek-key.ts';
   import Pagination from './Pagination.svelte';
   import { casesForDomain } from '../../../../packages/cases/case-selection.mts';
+  import CasePriorSightings from './CasePriorSightings.svelte';
   import type { CaseRecord } from '#lib/analysis/case-model.ts';
   import {
     nextBulkReviewIndex,
@@ -166,6 +167,7 @@
         {#if !caseAvailable}<span class="unavailable-action">Case unavailable</span>{:else if current.caseRecord}<a class="btn" href={`/monitor?case=${encodeURIComponent(current.caseRecord.id)}`}>Open case</a>{:else if currentCases.length}<span>Choose an incident below.</span>{:else}<button class="btn" type="button" onclick={() => trackCase(current.resultIndex)}>Create case</button>{/if}
         <button class="btn accent" type="button" aria-keyshortcuts={enabled ? 'Alt+I' : undefined} onclick={() => inspectDomain(current.resultIndex)}>Inspect in Lookup</button>
       </div>
+      {#if caseAvailable}<CasePriorSightings records={caseRecords} hostname={current.domain} />{/if}
       <div class="handoffs">
         {#if caseAvailable && currentCases.length > 1}<CasePicker id="bulk-review-incident" records={currentCases} selectedId={current.caseRecord?.id ?? ''} select={(id) => selectIncident(current!.domain, id)} />{/if}
         <label>
@@ -237,7 +239,7 @@
   .result-queue span { color: var(--muted); font-size: var(--text-xs); }
   .result-queue button { justify-self: start; min-height: 44px; }
   header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
-  h2,p{margin:0}h2{margin-top:4px;font:700 var(--text-lg) var(--mono)}
+  h2,p{margin:0}h2{margin-top:4px;font:700 var(--text-lg) var(--font-heading)}
   header p:not(.eyebrow){max-width:720px;margin-top:7px;color:var(--muted);font-size:var(--text-sm);line-height:1.5}
   header .active{border-color:var(--accent);color:var(--accent)}
   .review-progress{display:flex;gap:9px;margin-top:14px;color:var(--muted);font:var(--text-xs) var(--mono)}
@@ -246,7 +248,7 @@
   .identity{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px}
   .identity>div{flex:1 1 12rem;min-width:0}
   .identity small{color:var(--muted);font:var(--text-2xs) var(--mono);text-transform:uppercase}
-  h3{margin:3px 0 0;font:700 var(--text-lg) var(--mono);overflow-wrap:anywhere}
+  h3{margin:3px 0 0;font:700 var(--text-lg) var(--font-heading);overflow-wrap:anywhere}
   .review-state{padding:4px 7px;border:1px solid var(--border);border-radius:999px;color:var(--muted);font:650 var(--text-2xs) var(--mono);text-transform:capitalize;white-space:nowrap}
   .state-reviewed{border-color:color-mix(in srgb,var(--success) 45%,var(--border));color:var(--success)}
   .state-reviewing{border-color:color-mix(in srgb,var(--amber) 45%,var(--border));color:var(--amber)}
@@ -277,7 +279,7 @@
   .freshness[data-state="stale"] strong{color:var(--amber)}
   .freshness small{margin-left:auto;text-align:right}
   .retry-plan{margin-top:12px;border-top:1px solid var(--border)}
-  .retry-plan>summary{padding:11px 0;color:var(--accent);font:700 var(--text-xs) var(--mono);cursor:pointer}
+  .retry-plan>summary{padding:11px 0;color:var(--accent);font:700 var(--text-xs) var(--font-heading);cursor:pointer}
   .retry-plan>summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
   .retry-plan dl{margin:9px 0}
   .retry-plan ul{margin:8px 0;padding-left:18px}

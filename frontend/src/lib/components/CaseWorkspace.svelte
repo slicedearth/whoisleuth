@@ -62,6 +62,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   import { MAX_CASE_BATCH_MUTATIONS } from '../../../../packages/cases/case-batch-limits.mts';
   import CaseStorageReview from '#lib/components/CaseStorageReview.svelte';
   import PageHeading from '#lib/components/PageHeading.svelte';
+  import { isLocalApplication } from '#lib/local-application-context.ts';
   let { initialCases = null, initialMessage = '', onchange }: {
     initialCases?: CaseRecord[] | null;
     initialMessage?: string;
@@ -97,6 +98,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   let newDomain = $state('');
   let openingCase = $state(false);
   let draftInventoryOpen = $state(false);
+  let evidenceCasesVisited = $state(false);
   let incidentDraftDirty = $state(false);
   trackTransientCaseDraft(() => incidentDraftDirty || Boolean(expandedId && (
     noteDraft.length || tagDraft !== tagExpected.join(', ')
@@ -706,6 +708,12 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
       {trackDomain} {openingCase} caseCount={cases.length} calibrationSelectedCount={calibrationCaseIds.length}
       {downloadCases} {reviewCalibrationDataset} {importCaseFile} message="" />
     <CaseIncidentForm records={cases} initialDomain={newDomain} create={createIncident} created={openCreatedIncident} ondirty={(dirty) => incidentDraftDirty = dirty} />
+    <details class="draft-inventory-disclosure" ontoggle={e => { if (e.currentTarget.open) evidenceCasesVisited = true; }}>
+      <summary>Evidence-first Cases</summary>
+      {#if evidenceCasesVisited && isLocalApplication()}<p>Evidence-first Cases are available in browser workspaces only. This filesystem workspace supports domain Cases and their attachments.</p>
+      {:else if evidenceCasesVisited}<DeferredSurface load={() => import('#lib/components/EvidenceCaseWorkspace.svelte')} props={{}}
+        loadingLabel="Opening evidence Cases…" unavailableLabel="Evidence Cases could not be opened. Saved work has not changed." />{/if}
+    </details>
     {#if calibrationReview}
       <DeferredSurface load={() => import('#lib/components/CalibrationExportReview.svelte')}
         loadingLabel="Loading calibration export review…" unavailableLabel="Calibration export review could not be loaded."
@@ -713,6 +721,8 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
           cancel: () => calibrationWorkspace.cancel() }} />
     {/if}
 
+    {#if cases.length}
+      <!-- Filters, saved views and tag organisation act on existing Cases, so an empty workspace omits them. -->
       <CaseFilters
         status={statusFilter} setStatus={(value) => changeCaseView(() => statusFilter = value)}
         disposition={dispositionFilter} setDisposition={(value) => changeCaseView(() => dispositionFilter = value)}
@@ -720,14 +730,13 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
         sort={caseSort} setSort={(value) => changeCaseView(() => caseSort = value)}
         statusOptions={CASE_STATUSES} dispositionOptions={CASE_DISPOSITIONS}
         clear={() => changeCaseView(clearCaseFilters)} matchedCount={filteredCases.length} totalCount={cases.length} />
-    <CaseSavedViews filters={currentFilters} onapply={(view) => changeCaseView(() => {
-      statusFilter = view.status; dispositionFilter = view.disposition; caseSearch = view.search; caseSort = view.sort;
-    })} />
-    <details class="advanced-case-tools" bind:open={tagMode}>
-      <summary>Organise Case tags{tagCaseIds.length ? ` · ${tagCaseIds.length} selected` : ''}</summary>
-      <CaseTagBatch selectedIds={tagCaseIds} disabled={casesRefreshing} onclear={clearTagSelection} captureSelection={tagSelectionRevision.capture} onpreview={previewTagBatch} onapply={applyTagBatch} />
-    </details>
-    {#if cases.length}
+      <CaseSavedViews filters={currentFilters} onapply={(view) => changeCaseView(() => {
+        statusFilter = view.status; dispositionFilter = view.disposition; caseSearch = view.search; caseSort = view.sort;
+      })} />
+      <details class="advanced-case-tools" bind:open={tagMode}>
+        <summary>Organise Case tags{tagCaseIds.length ? ` · ${tagCaseIds.length} selected` : ''}</summary>
+        <CaseTagBatch selectedIds={tagCaseIds} disabled={casesRefreshing} onclear={clearTagSelection} captureSelection={tagSelectionRevision.capture} onpreview={previewTagBatch} onapply={applyTagBatch} />
+      </details>
       <CaseList
         records={pagedCases} {selectCase} {calibrationMode} {calibrationCaseIds} {toggleCalibrationCase} formatDate={date}
         {tagMode} {tagCaseIds} {toggleTagCase} tagSelectionDisabled={casesRefreshing}
@@ -741,7 +750,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     {/if}
     <details class="advanced-case-tools">
       <summary>Advanced Case tools</summary>
-      <button class="btn" type="button" aria-pressed={calibrationMode} onclick={() => { calibrationWorkspace.cancel(); calibrationMode = !calibrationMode; }}>{calibrationMode ? 'Finish selecting calibration Cases' : 'Select Cases for calibration export'}</button>
+      {#if cases.length}<button class="btn" type="button" aria-pressed={calibrationMode} onclick={() => { calibrationWorkspace.cancel(); calibrationMode = !calibrationMode; }}>{calibrationMode ? 'Finish selecting calibration Cases' : 'Select Cases for calibration export'}</button>{/if}
       <DeferredSurface load={() => import('#lib/components/RiskCalibrationDashboard.svelte')} props={{}}
         loadingLabel="Loading risk-calibration reference…" unavailableLabel="Risk-calibration reference could not be loaded." />
     </details>
@@ -760,7 +769,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   .case-workspace { min-width: 0; --control-h: 44px; }
   .refresh-status { margin: 10px 2px; color: var(--muted); font-size: var(--text-xs); }
   .advanced-case-tools { margin: 16px 0; padding-block: 12px; border-block: 1px solid var(--border); }
-  .advanced-case-tools summary { cursor: pointer; font: 650 var(--text-sm) var(--mono); }
+  .advanced-case-tools summary { cursor: pointer; font: 650 var(--text-sm) var(--font-heading); }
   .advanced-case-tools > button { margin-top: 12px; }
   .draft-inventory-disclosure{margin-block:12px;min-width:0}.draft-inventory-disclosure>summary{cursor:pointer;min-height:44px;display:list-item;align-content:center;font-weight:650}
   .message { color: var(--accent); font-size: var(--text-sm); overflow-wrap: anywhere; }

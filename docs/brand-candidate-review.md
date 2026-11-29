@@ -12,6 +12,8 @@ not add it to a Watchlist preview. Search, order and page stay in place when you
 choose **Back to queue**. Focus an Inspect button and press P to open it by
 keyboard; the shortcut is not active while editing a field. On narrow screens,
 the inspector replaces the queue until you return.
+The inspector also lists any saved Case that already retains this exact
+domain, with where it was retained and when; it does not link the Cases.
 
 Select individual candidates to shortlist, dismiss with a reason and expiry,
 defer until review, or preview an exact Watchlist destination. Selections across
@@ -203,7 +205,9 @@ replies. Negative filtering applies before each bounded page, not afterwards.
 
 Progress stays in page memory unless deliberately downloaded with **Download
 progress after reviewed page** (or the explicit gap-acknowledgement variant).
-Paste that JSON under **Resume from a saved cursor** to resume. Cursors bind the
+Open the JSON file or paste its contents under **Resume from a saved cursor**.
+Opening a file previews its progress locally; choose **Resume retained-edition
+review** to send the request. Cursors bind the
 source, retained cache identity and literal rules; they do not authenticate an
 analyst decision or record a Brand/campaign identity. They can include the last
 reviewed hostname, so review them before sharing. Changed matching rules or a
@@ -225,10 +229,18 @@ Run `plan` before `export` to inspect each duplicate/rejected outcome.
 
 ## Storage and sharing
 
-Brand Profile schema 11 adds revisioned keyword campaign intent to the existing
+Brand Profile schema 11 added revisioned keyword campaign intent to the existing
 candidate observations and scoped exceptions. Versions 6–10 remain readable
 without invented campaign intent; versions 6–9 receive no invented candidate
-provenance. Watchlist schema 6
+provenance. Version 12 adds optional **Customer-action references**: one dated
+expectation per exact scenario and market, with a reviewed public source URL.
+In local message intake, use **Compare the requested action with Brand
+guidance** to compare the analyst-selected action with the active profile.
+Other markets, missing or future-dated references remain not covered. This is
+a comparison with a declared reference, not sender verification or a phishing
+decision. These references do not affect matching, Risk or collection.
+
+Watchlist schema 6
 retains context metadata, nullable local password-form attribution and paused
 [membership recovery](browser-local-data.md) for older over-capacity records.
 Versions 2–5 remain readable; older evidence receives no invented context. New fields

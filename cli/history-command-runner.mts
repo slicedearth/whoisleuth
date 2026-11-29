@@ -51,7 +51,6 @@ async function runMcpCommand(
   args: Extract<HistoryCommandArguments, { action: 'mcp' }>, dependencies: HistoryCommandDependencies, context: CliCommandContext,
 ): Promise<number> {
   context.setFailureLabel('Local evidence MCP');
-  const { serveReadOnlyMcp } = await import('./mcp-server.mts');
   const inputs: string[] = [];
   let total = 0;
   for (const source of args.sources) {
@@ -62,6 +61,18 @@ async function runMcpCommand(
     if (total > MAX_MCP_TOTAL_BYTES) throw new CliUsageError('Selected evidence exceeds the combined MCP byte limit.');
     inputs.push(input);
   }
+  if (args.mode !== 'stdio') {
+    const { prepareMcpEvidence, previewMcpEvidence, formatMcpEvidencePreviewSummary } = await import('./mcp-evidence.mts');
+    const selected = await prepareMcpEvidence(inputs);
+    if (args.mode === 'summary') {
+      context.writeStdout(formatMcpEvidencePreviewSummary(selected));
+      return EXIT_CODES.SUCCESS;
+    }
+    const reviewedAt = context.now();
+    for (const line of previewMcpEvidence(selected, () => reviewedAt)) context.writeStdout(`${line}\n`);
+    return EXIT_CODES.SUCCESS;
+  }
+  const { serveReadOnlyMcp } = await import('./mcp-server.mts');
   context.writeStderr('Read-only local evidence session. Selected results may be sent to the connected client’s model provider. No live collection or writes are available.\n');
   await serveReadOnlyMcp({ inputs, input: dependencies.stdin || process.stdin, output: context.stdout,
     version: context.packageVersion, now: context.now, diagnostic: context.writeStderr,
@@ -94,6 +105,7 @@ async function runViewCommand(
     : await context.readInput(args.source, MAX_SAVED_LOOKUP_INPUT_BYTES, 'Saved Lookup');
   if (isLookupEvidenceText(input)) {
     context.setFailureLabel('Lookup evidence export');
+    if (args.edition) throw new CliUsageError('Certificate edition review requires a private saved Deep domain Lookup, not an evidence export.');
     if (browser) throw new CliUsageError('--browse opens saved Lookups. Omit it to read an evidence export.');
     const { buildCliLookupEvidenceView, formatCliLookupEvidenceView } = await import('./lookup-evidence-replay.mts');
     const evidence = await buildCliLookupEvidenceView(input, context.now());
@@ -102,7 +114,11 @@ async function runViewCommand(
     return EXIT_CODES.SUCCESS;
   }
   const document = parseCliLookupDocument(input);
-  if (browser) await browseLookupDocument(document, browser);
+  if (args.edition) {
+    const { reviewCertificateEdition, formatCertificateEditionReview } = await import('./certificate-edition-review.mts');
+    const review = await reviewCertificateEdition(document, args.edition, args.previousCache, context.readInput, context.now());
+    if (!args.quiet) context.writeStdout(args.output === 'json' ? formatJsonDocument(review) : context.terminal(formatCertificateEditionReview(review), args.color));
+  } else if (browser) await browseLookupDocument(document, browser);
   else if (!args.quiet) context.writeStdout(args.output === 'json'
     ? formatJsonDocument(document) : context.terminal(formatTerminalLookup(document, { detail: 'verbose' }), args.color));
   return EXIT_CODES.SUCCESS;

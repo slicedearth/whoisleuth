@@ -6,7 +6,8 @@ import {
 } from '../packages/investigation/har-host-summary.mts';
 import { reviewIdentityIncident } from '../packages/investigation/identity-incident-review.mts';
 import { intakeIndicators, intakeIndicatorSource } from '../packages/investigation/intake-indicators.mts';
-import { MAX_INTAKE_CONTEXT_BYTES, applyIntakeContextInput } from '../packages/investigation/intake-context.mts';
+import { MAX_INTAKE_CONTEXT_BYTES, applyIntakeContextInput, locateIntakePhoneOccurrences } from '../packages/investigation/intake-context.mts';
+import { safeTerminalValue } from './formatters/terminal.mts';
 import { selectReceiverTrust, authenticationHeaderLabel } from '../packages/investigation/mail-authentication-review.mts';
 import type { CliArguments } from './arguments.mts';
 import type { CliCommandContext } from './runner-types.mts';
@@ -107,6 +108,8 @@ export function formatMessageIntake(report: MessageIntakeReport, options: Readon
 
 export async function runIntakeCommand(args: Extract<CliArguments, { action: 'intake' }>, dependencies: IntakeCommandDependencies, context: CliCommandContext): Promise<number> {
   context.setFailureLabel('Message intake');
+  if (args.locateSelected && (args.kind !== 'text' || !args.source || args.source === '-' || !args.intakeContextSource || args.output === 'json' || args.quiet))
+    throw new CliUsageError('--locate-selected needs a selected plaintext file and --intake-context. Use terminal output without --quiet.');
   if (MESSAGE_INTAKE_INPUTS[args.kind].binary && (!args.source || args.source === '-')) throw new CliUsageError('Binary intake requires a selected file; binary stdin is not accepted.');
   let bytes: Uint8Array;
   if (dependencies.readBinaryArtifactInput && args.source && args.source !== '-') bytes = await dependencies.readBinaryArtifactInput(args.source);
@@ -129,6 +132,16 @@ export async function runIntakeCommand(args: Extract<CliArguments, { action: 'in
       if (summariseHarHosts(entries).pageEvidence === 'document') throw new CliUsageError('The archive records a document request, so its page origin is used instead of a selection.');
       if (!harRecordedOrigins(entries).includes(args.pageOrigin)) throw new CliUsageError('--page-origin must be one of the origins recorded in the archive.');
     }
+    let privatePassages = '';
+    if (args.locateSelected) {
+      try {
+        const located = await locateIntakePhoneOccurrences(bytes, report);
+        privatePassages = ['\nOriginal plaintext passages (private, not part of the report)', ...located.map(excerpt =>
+          `  [${excerpt.start}, ${excerpt.end}) · ${safeTerminalValue(excerpt.before + excerpt.match + excerpt.after)}`), ''].join('\n');
+      } catch (cause) {
+        throw new CliUsageError(cause instanceof Error ? cause.message : 'The selected phone ranges could not be verified.');
+      }
+    }
     dependencies.signal?.throwIfAborted();
     if (!args.quiet && result.phoneReview && (result.phoneReview.candidates.length || result.phoneReview.state === 'partial')) {
       const phones = result.phoneReview;
@@ -141,7 +154,7 @@ export async function runIntakeCommand(args: Extract<CliArguments, { action: 'in
         '',
       ].join('\n'));
     }
-    if (!args.quiet) context.writeStdout(args.output === 'json' ? formatJsonDocument(report) : context.terminal(formatMessageIntake(report, { selectedPageOrigin: args.pageOrigin ?? null }), args.color));
+    if (!args.quiet) context.writeStdout(args.output === 'json' ? formatJsonDocument(report) : context.terminal(formatMessageIntake(report, { selectedPageOrigin: args.pageOrigin ?? null }) + privatePassages, args.color));
     return args.strictExit && (report.coverage.state === 'partial' || result.phoneReview?.state === 'partial') ? EXIT_CODES.PARTIAL_FAILURE : EXIT_CODES.SUCCESS;
   } finally { bytes.fill(0); }
 }

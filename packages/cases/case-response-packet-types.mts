@@ -1,3 +1,4 @@
+import type { CaseRouteGuidance } from './case-route-guidance.mts';
 import type { CASE_RESPONSE_PACKET_SCHEMA, CASE_RESPONSE_PACKET_VERSION } from '../contracts/case-portability.mts';
 import type { SORTED_JSON_V2 } from '../evidence/artifact-integrity.mts';
 import type { CaseRecord } from './case-model.mts';
@@ -167,6 +168,7 @@ export type CaseResponsePacket = {
     reviewAfter: string | null;
     freshness: 'current' | 'stale' | 'unknown';
     limitations: string[];
+    routeGuidance?: CaseRouteGuidance;
   } | null;
   actionBinding: {
     state: 'selected' | 'not_selected';
@@ -219,6 +221,7 @@ export type CaseResponsePacket = {
     contactSource: string;
     routeObservedAt: string | null;
     routeReviewAfter: string | null;
+    routeGuidance?: CaseRouteGuidance;
     state: string;
     reference: string | null;
     providerOutcome: string | null;

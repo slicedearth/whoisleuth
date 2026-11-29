@@ -263,4 +263,21 @@ describe('IANA RDAP bootstrap cache', () => {
     assert.equal(ipv6ToBigInt('::ffff:127.0.0.1'), (0xffffn << 32n) + 0x7f000001n);
     assert.deepEqual(await findRdapBases('ipv6', '::ffff:127.0.0.1'), ['https://embedded.example/']);
   });
+
+  test('a listed service without an eligible endpoint is not an unlisted service or a less-specific match', async () => {
+    const requests: string[] = [];
+    const response = (services: string[][][]) => ({ ok: true, status: 200, text: JSON.stringify({ services }) });
+    const fetchUpstream = async (url: string) => {
+      requests.push(url);
+      if (url.endsWith('/dns.json')) return response([[['example'], ['https://rdap.example:8443/']]]);
+      if (url.endsWith('/ipv4.json')) return response([
+        [['192.0.0.0/16'], ['https://other.example/']], [['192.0.2.0/24'], ['https://rdap.example:8443/']],
+      ]);
+      throw new Error('No object request expected.');
+    };
+    assert.equal(await fetchRdapRecordWithParser('domain', 'unlisted.invalid', parseRdap, { fetchUpstream }), null);
+    await assert.rejects(fetchRdapRecordWithParser('domain', 'listed.example', parseRdap, { fetchUpstream }), /no eligible RDAP endpoint/u);
+    await assert.rejects(fetchRdapRecordWithParser('ipv4', '192.0.2.10', parseRdap, { fetchUpstream }), /no eligible RDAP endpoint/u);
+    assert.equal(requests.length, 2);
+  });
 });

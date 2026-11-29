@@ -419,7 +419,7 @@ test('unfinished Case forms use the encrypted workspace and remain outside its p
   await details.getByLabel('Label', { exact: true }).fill('Protected unfinished fixture');
   await details.getByLabel('Fact', { exact: true }).fill('This recovery-only sentence must not enter a backup.');
   await expect(details.getByRole('status')).toContainText('Draft saved in this workspace');
-  await page.locator('.draft-inventory-disclosure > summary').click();
+  await page.locator('summary').filter({ hasText: /^Draft inventory$/u }).click();
   const inventory = page.getByRole('region', { name: 'Draft inventory', exact: true });
   await inventory.getByRole('button', { name: 'Read saved drafts', exact: true }).click();
   await inventory.getByRole('button', { name: 'View saved values', exact: true }).click();
@@ -441,7 +441,7 @@ test('unfinished Case forms use the encrypted workspace and remain outside its p
   expect(JSON.stringify(await decryptWorkspaceArchive(JSON.parse(content), BACKUP_PASSWORD))).not.toContain('recovery-only sentence');
   await switchWorkspace(page, 'Default');
   await page.getByRole('navigation', { name: 'Console', exact: true }).getByRole('link', { name: 'Cases', exact: true }).click();
-  await page.locator('.draft-inventory-disclosure > summary').click();
+  await page.locator('summary').filter({ hasText: /^Draft inventory$/u }).click();
   await inventory.getByRole('button', { name: 'Read saved drafts', exact: true }).click();
   await expect(inventory.getByRole('status')).toContainText('0 saved drafts');
   await expect(inventory).not.toContainText('recovery-only sentence');
@@ -576,7 +576,7 @@ for (const condition of ['empty', 'retained-record', 'retained-file', 'other-mis
     await expect(page.getByRole('heading', { name: 'Browser-local data unavailable', exact: true })).toBeVisible();
     await expect(page.locator('#main-content')).toHaveCount(0);
     expect(await snapshot()).toEqual(before);
-    const upgrade = page.locator('.storage-upgrade');
+    const upgrade = page.locator('.storage-upgrade').filter({ has: page.getByRole('button', { name: 'Create saved-view storage', includeHidden:true }) });
     await upgrade.locator(':scope > summary').click();
     const create = upgrade.getByRole('button', { name: 'Create saved-view storage', exact: true });
     if (condition === 'empty') {

@@ -285,8 +285,8 @@ export class BulkSessionWorkspace {
     });
   }
 
-  async refresh(): Promise<void> {
-    if (this.#disposed || this.#state.busy || !this.#storage) return;
+  async refresh(): Promise<boolean> {
+    if (this.#disposed || this.#state.busy || !this.#storage) return false;
     this.#update({ busy: true });
     try {
       this.#update({
@@ -295,10 +295,12 @@ export class BulkSessionWorkspace {
         refreshRequired: false,
         status: 'Saved sessions reloaded. Review the list before saving again.',
       });
+      return !this.#disposed;
     } catch {
       this.setStatus(
         'Saved sessions could not be reloaded. The previous save outcome has not changed.',
       );
+      return false;
     } finally {
       this.#update({ busy: false });
     }

@@ -7,12 +7,15 @@ import { classifyQuery } from '../lib/classify.mts';
 export const WORKFLOW_NOW = '2026-08-22T00:00:00.000Z';
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'));
 
-export function workflowLookupResult(domain = 'example.test') {
+export function workflowLookupResult(target = 'example.test') {
+  const classified = classifyQuery(target);
+  if (classified.type !== 'domain') throw new TypeError('Workflow Lookup fixtures require a domain.');
+  const domain = classified.registrableDomain;
   return {
     rdap: { parsed: { domain, registrar: { name: 'Example Registrar' }, nameservers: [`ns1.${domain}`], statuses: ['clientTransferProhibited'] } },
     whois: { skipped: true, chain: [] },
-    availability: { applicable: true, domain, observationHostname: domain, state: 'registered', confidence: 'high', deepScanComplete: true,
-      dns: { status: 'success', records: { a: ['192.0.2.1'], ns: [`ns1.${domain}`], mx: [], caa: [] }, delegation: { status: 'success', records: { ds: [] } } },
+    availability: { applicable: true, domain, observationHostname: classified.inputHostname, state: 'registered', confidence: 'high', deepScanComplete: true,
+      dns: { status: 'success', records: { a: ['192.0.2.1'], ns: [`ns1.${classified.inputHostname}`], mx: [], caa: [] }, delegation: { domain, status: 'success', records: { ds: [] } } },
       tls: { status: 'unsupported' }, http: { status: 'unavailable' }, pageIdentity: { status: 'unavailable' },
     },
     diagnostics: { rdap: { status: 'success', observedAt: WORKFLOW_NOW }, whois: { status: 'skipped' }, availability: { status: 'complete' } },

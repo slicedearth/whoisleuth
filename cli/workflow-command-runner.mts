@@ -1,3 +1,4 @@
+import { createCliProgressEvents } from './progress-events.mts';
 import type { CliArguments } from './arguments.mts';
 import { formatCliJunit } from './ci-report.mts';
 import { formatDomainControlMonitor, runDomainControlMonitor } from './domain-control-monitor.mts';
@@ -79,12 +80,18 @@ async function runMonitorTickCommand(args: Extract<WorkflowCommandArguments, { a
     const plan = readLocalMonitoringPlan(checkpoint.sourceInput!, context.now());
     const state = await prepareLocalMonitorState(plan, checkpoint.destinationInput, context.now());
     const lookup = dependencies.runUnifiedLookup ?? (await import('../lib/lookup.mts')).runUnifiedLookup;
+    const events = createCliProgressEvents(context.stderr, { command: 'monitor-tick', enabled: args.events === true, now: context.now });
+    context.setEventProgress(events);
+    events.emit({ event: 'started' });
     const result = await runLocalMonitorTick({ plan, state, lookup, persist: checkpoint.checkpoint, now: context.now,
+      onLookupSettled: ({ attempt, ok }) => events.emit({ event: 'item_settled', index: attempt - 1, ok }),
       ...(dependencies.signal ? { signal: dependencies.signal } : {}) });
-    if (!args.quiet) context.writeStderr(`Local monitoring: ${result.status}; ${result.lookupDeliveries} lookup attempt(s); ${result.stopReason}. Daily attempts: ${result.state.quota.attempts}/${plan.localLimits.maxLookupsPerDay}.\n`);
-    if (result.stopReason === 'cancelled') return EXIT_CODES.CANCELLED;
+    if (!args.quiet && !events.enabled) context.writeStderr(`Local monitoring: ${result.status}; ${result.lookupDeliveries} lookup attempt(s); ${result.stopReason}. Daily attempts: ${result.state.quota.attempts}/${plan.localLimits.maxLookupsPerDay}.\n`);
+    if (result.stopReason === 'cancelled') { events.emit({ event: 'cancelled', reason: result.stopReason }); return EXIT_CODES.CANCELLED; }
     if (!args.quiet) context.writeStdout(formatJsonDocument(result.watchlists));
-    return result.status === 'partial' ? EXIT_CODES.PARTIAL_FAILURE : EXIT_CODES.SUCCESS;
+    const exitCode = result.status === 'partial' ? EXIT_CODES.PARTIAL_FAILURE : EXIT_CODES.SUCCESS;
+    events.emit({ event: 'completed', state: result.status, reason: result.stopReason, exitCode });
+    return exitCode;
   } finally {
     if (await checkpoint.release()) throw new CliUsageError('Local monitoring completed, but file lease cleanup could not be confirmed. Inspect its state directory.');
   }

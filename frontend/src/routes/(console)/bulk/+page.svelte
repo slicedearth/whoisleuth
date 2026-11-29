@@ -200,13 +200,17 @@
   // Progress updates must not rerun result analysis between batched publications.
   const results = $derived(scan.results);
   let status = $state('');
+  // Any explicit change to the draft reopens a collapsed scan summary.
+  let queueOpenRequest = $state(0);
+  let queueRestoreRequest = $state(0);
   const domainImport = new BulkDomainImport(value => {
-    if (value.input !== undefined) input = value.input;
+    if (value.input !== undefined) { input = value.input; queueOpenRequest++; }
     status = value.status;
   });
-  function setDomainInput(value: string) {
+  function setDomainInput(value: string, open = true) {
     domainImport.changed();
     input = value;
+    if (open) queueOpenRequest++;
   }
   let indicatorFormat = $state<'domains' | 'hosts' | 'dnsmasq' | 'rpz' | 'stix' | 'misp'>(
     'domains',
@@ -265,6 +269,8 @@
   let localContextStatus = $state('');
   let workspaceToolsOpen = $state(false);
   let workspaceTool = $state<WorkspaceTool>('sessions');
+  let sessionToOpen = $state.raw<BulkSession | null>(null);
+  let sessionLinkStatus = $state('');
   let mobileResultView = $state<MobileResultView>('list');
   let bulkReviewApi: BulkReviewApi | null = null;
   let relationshipApi: RelationshipApi | null = null;
@@ -786,7 +792,58 @@
     target?.focus({ preventScroll: true });
   }
 
+  async function openLinkedSession(requestedUrl: string) {
+    const requestedIds = routePage.url.searchParams.getAll('session');
+    if (!requestedIds.length) return;
+    const id = requestedIds.length === 1 && requestedIds[0]!.length <= 128 ? requestedIds[0] : '';
+    if (id) await sessionWorkspace.ensureLoaded();
+    if (moduleController.signal.aborted || routePage.url.href !== requestedUrl) return;
+    const session = id && sessionWorkspace.state.sessions.find(value => value.id === id);
+    if (!session || sessionWorkspace.state.sourceState !== 'ready') {
+      sessionLinkStatus = 'This saved session could not be read in the current workspace. Your Bulk work has not changed.';
+      return;
+    }
+    if (input.trim() || results.length || scan.running || sessionState.busy) {
+      sessionToOpen = session;
+      return;
+    }
+    openLinkedSessionResults(session);
+  }
+
+  async function confirmLinkedSession() {
+    const requested = sessionToOpen;
+    if (!requested || scan.running || sessionState.busy) return;
+    const requestedUrl = routePage.url.href;
+    const draftRevision = queueOpenRequest;
+    const draftMode = mode;
+    const draftPacing = pacing;
+    const priorResults = results;
+    const refreshed = await sessionWorkspace.refresh();
+    if (moduleController.signal.aborted || requestedUrl !== routePage.url.href || sessionToOpen !== requested) return;
+    const current = sessionWorkspace.state.sessions.find(value => value.id === requested.id);
+    if (!refreshed || !current || current.name !== requested.name
+      || current.updatedAt !== requested.updatedAt || current.inputDigest !== requested.inputDigest) {
+      sessionLinkStatus = 'This saved session changed or could not be read. Reopen it from the Dashboard to review the current version.';
+      sessionToOpen = null;
+      return;
+    }
+    if (scan.running || sessionState.busy || draftRevision !== queueOpenRequest || draftMode !== mode || draftPacing !== pacing || priorResults !== results) {
+      sessionLinkStatus = 'The current Bulk work changed. Review the draft before choosing whether to open the saved session.';
+      return;
+    }
+    if (openLinkedSessionResults(current)) sessionToOpen = null;
+  }
+
+  function openLinkedSessionResults(session: BulkSession) {
+    if (!loadSavedBulkSession(session)) return false;
+    // A direct link names the saved results, not filters from another session.
+    clearFilters();
+    selectResultView('list');
+    return true;
+  }
+
   onMount(() => {
+    const requestedUrl = routePage.url.href;
     const handoffNavigation =
       routePage.url.searchParams.has('source') && routePage.url.searchParams.has('handoff');
     const investigationTarget =
@@ -822,7 +879,10 @@
       async () => {
         if (moduleController.signal.aborted) return;
         restorationPending = false;
-        if (routePage.url.hash !== '#bulk-sessions-title') return;
+        if (routePage.url.hash !== '#bulk-sessions-title') {
+          if (!handoffNavigation && !investigationTarget && routePage.url.href === requestedUrl) await openLinkedSession(requestedUrl);
+          return;
+        }
         workspaceToolsOpen = true;
         workspaceTool = 'sessions';
         await sessionWorkspace.ensureLoaded();
@@ -1132,11 +1192,14 @@
       sessionWorkspace.setStatus(
         'Wait for saved Brand Profile context to finish loading before restoring a saved session.',
       );
-      return;
+      return false;
     }
-    if (!sessionWorkspace.select(session)) return;
+    if (!sessionWorkspace.select(session)) return false;
+    const origin = document.activeElement;
     mode = session.mode;
-    setDomainInput(session.domains.join('\n'));
+    setDomainInput(session.domains.join('\n'), false);
+    queueRestoreRequest++;
+    const restoreRequest = queueRestoreRequest;
     const current = currentProfileContext();
     let quarantined = 0;
     const restoredResults = session.results.map((row) => {
@@ -1154,9 +1217,14 @@
     view.page = 1;
     status = `Loaded ${session.name}: ${results.length} of ${session.domains.length} rows settled. Contact records were not retained.${quarantined ? ` Withheld profile-derived trust, matches, and Risk for ${quarantined} row${quarantined === 1 ? '' : 's'} whose saved provenance does not match the current settled profile context.` : ''}`;
     void ensurePrimaryResultContext();
-    requestAnimationFrame(() =>
-      document.querySelector('#results')?.scrollIntoView({ behavior: 'auto' }),
-    );
+    void tick().then(() => {
+      if (moduleController.signal.aborted || queueRestoreRequest !== restoreRequest
+        || (document.activeElement !== origin && document.activeElement !== document.body)) return;
+      const target = document.getElementById(restoredResults.length ? 'bulk-results-title' : 'bulk-empty-session');
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: 'start' });
+    });
+    return true;
   }
   async function resumeSavedBulkSession(session: BulkSession) {
     if (scan.running || sessionState.busy) {
@@ -1171,7 +1239,7 @@
       );
       return;
     }
-    loadSavedBulkSession(session);
+    if (!loadSavedBulkSession(session)) return;
     const { pendingDomains: pending } = planBulkSessionResume(session);
     if (!pending.length) {
       sessionWorkspace.setStatus(
@@ -1445,6 +1513,18 @@
 <svelte:head><title>Bulk · WHOISleuth</title></svelte:head>
 <PageHeading eyebrow="Investigate" title="Bulk" description="Compare multiple domains and retry inconclusive results." />
 {#if monitorReview}<MonitorMembershipReview preview={monitorReview} busy={monitorBusy} confirm={confirmMonitorSave} cancel={() => monitorActions.cancel()} />{/if}
+{#if sessionToOpen}
+  <section class="card linked-session" aria-labelledby="linked-session-title">
+    <h2 id="linked-session-title">Open {sessionToOpen.name}?</h2>
+    <p>Opening it replaces the current Bulk draft and results in this tab. Saved sessions are not changed and no lookup is made.</p>
+    <button type="button" class="btn" onclick={() => void confirmLinkedSession()} disabled={scan.running || sessionState.busy}>Open saved session</button>
+    <button type="button" class="btn" onclick={() => { sessionToOpen = null; sessionLinkStatus = 'Kept the current Bulk work.'; }}>Keep current work</button>
+  </section>
+{/if}
+<p class="linked-session-status" role="status">{sessionLinkStatus}</p>
+{#if sessionState.currentId && !results.length && !scan.running}
+  <p id="bulk-empty-session" tabindex="-1">No recorded results in this saved session. Open Workspace tools to resume unstarted rows explicitly.</p>
+{/if}
 <BulkScanQueue
   lookupDisabledReason={lookupDisabled?(lookupDisabled.reason||'Lookup is disabled by deployment policy.'):''}
   scanLimitations={scanLimitations.map((item)=>item.id.replaceAll('_',' '))}
@@ -1478,6 +1558,9 @@
   completed={scan.completed}
   total={scan.total}
   {status}
+  hasResults={results.length > 0}
+  openRequest={queueOpenRequest}
+  restoreRequest={queueRestoreRequest}
 />
 
 <p class="local-context-status" role="status">{localContextStatus}</p>
@@ -1508,14 +1591,14 @@
           props={{
             sessions: sessionState.sessions, currentSessionId: sessionState.currentId, saveName: sessionState.name,
             setSaveName: (value: string) => sessionWorkspace.setName(value), saveCurrent: () => sessionWorkspace.save(),
-            loadSession: loadSavedBulkSession, resumeSession: resumeSavedBulkSession,
+            loadSession: (session: BulkSession) => { loadSavedBulkSession(session); }, resumeSession: resumeSavedBulkSession,
             deleteSession: (session: BulkSession) => sessionWorkspace.remove(session), exportSessions: () => sessionWorkspace.export(),
             status: sessionState.status,
             canSave: !scan.running && !sessionState.busy && !sessionState.retention && !sessionState.refreshRequired && results.length > 0,
             profileContextLoading: profileSourceState === 'loading', running: scan.running || sessionState.busy,
             sourceState: sessionState.sourceState, retention: sessionState.retention,
             confirmRetention: () => sessionWorkspace.confirmRetention(), cancelRetention: () => sessionWorkspace.cancelRetention(),
-            refreshRequired: sessionState.refreshRequired, refreshSessions: () => sessionWorkspace.refresh(),
+            refreshRequired: sessionState.refreshRequired, refreshSessions: async () => { await sessionWorkspace.refresh(); },
           }}
           onready={restoreBulkSessionsTarget}
           loadingLabel="Loading saved Bulk sessions from this browser."
@@ -1543,8 +1626,8 @@
 <p class="review-status" role="status" aria-label="Bulk review action status" aria-atomic="true">{bulkReviewStatus}</p>
 
 {#if results.length}
-  <section id="results" class="triage card" tabindex="-1">
-    <div class="results-heading"><h2>Results</h2><p>{filtered.length} of {results.length} rows · {selectedRows.length} selected</p></div>
+  <section id="results" class="triage card" tabindex="-1" aria-labelledby="bulk-results-title">
+    <div class="results-heading"><h2 id="bulk-results-title" tabindex="-1">Results</h2><p>{filtered.length} of {results.length} rows · {selectedRows.length} selected</p></div>
     <div class="mobile-result-switcher workspace-view-nav" role="group" aria-label="Bulk result view">
       <button type="button" aria-controls="bulk-review-panel" aria-pressed={mobileResultView==='review'} onpointerenter={()=>preloadResultView('review')} onfocus={()=>preloadResultView('review')} onclick={()=>selectResultView('review')}>Review</button>
       <button type="button" aria-controls="bulk-list-panel" aria-pressed={mobileResultView==='list'} onpointerenter={()=>preloadResultView('list')} onfocus={()=>preloadResultView('list')} onclick={()=>selectResultView('list')}>List</button>
@@ -1644,12 +1727,15 @@
 </BulkMobileDisclosure>
 
 <style>
-  .local-context-status {
+  .linked-session { padding: var(--card-pad); margin-block: 12px; overflow-wrap: anywhere; }
+  .linked-session button { margin-inline-end: 6px; }
+  #bulk-results-title { scroll-margin-block-start: 80px; }
+  :is(.local-context-status, .linked-session-status) {
     margin: 12px 0 0;
     color: var(--amber);
     font-size: var(--text-sm);
   }
-  .local-context-status:empty {
+  :is(.local-context-status, .linked-session-status):empty {
     display: none;
   }
   .review-status {

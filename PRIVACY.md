@@ -370,7 +370,10 @@ summary, optional deadline, preparation notes and selected pin identities.
 Amendments link to those request events without rewriting the original packet.
 These records stay browser-local until exported; public Case packs exclude them.
 Newly recorded packet deliveries can also retain the prepared packet's version,
-digest, recipient and exact response-object scope. A correction or withdrawal
+digest, recipient and exact response-object scope. The pin delivery review reads
+only the packet copies you select; it keeps matched digests and pin IDs in page
+memory, without storing copies, changing a receipt or contacting a recipient.
+A correction or withdrawal
 draft references one such receipt, its changed assertion, reason and selected
 evidence. Historical digest-only records acquire no fabricated receipt. Full
 local exports preserve the relationship. Trusted Case packs omit the correction
@@ -387,11 +390,20 @@ expiry and withdrawal records. Previewing or revising them makes no requests;
 only deliberate downloads create output files. STIX and MISP exports are not
 submitted or applied automatically. Content digests do not authenticate authors.
 
-Current Case schema 22 is written for new saves. Exact public v1 Case schema 12
-and earlier v2 schemas 13–21 remain readable and migrate directly; migrated
+STIX imports retain supported whole-object TLP markings and exclude claims whose
+markings cannot be represented. Marked context does not supply retained
+publisher names or observation times. MISP false-positive and expiry sightings
+are preview-only; their free-text sources are not shown or saved.
+Withdrawal review matches the selected file's record identifiers against
+retained assertions and reads selected packet copies locally. It does not save
+the copies, modify Case records, or contact a recipient.
+
+Current Case schema 24 is written for new saves. It can also keep the validity
+window a STIX publisher stated for an imported Indicator. Exact public v1 Case
+schema 12 and earlier v2 schemas 13–23 remain readable and migrate directly; migrated
 fields can remain null, unknown or blank because WHOISleuth does not reconstruct
 them from weaker evidence.
-Case report v15 JSON and Markdown do not add the snapshot hostname.
+Case report v16 JSON and Markdown do not add the snapshot hostname.
 Optional per-sighting encounter/capture context records a fixed channel and
 device class, a declared two-letter country code, whether a reviewed path was
 supplied, and an optional local capture-file reference. These are declarations,
@@ -577,14 +589,21 @@ Registrar standing is matched locally using only the numeric IANA ID already
 present in registration evidence. Lookup makes no additional IANA or ICANN
 request for it.
 
-An optional hosted source-edition worker contacts fixed public certificate and
-known-exploited catalogue publishers independently of lookups. Its site store
-contains bounded public projections, digests and controls. Authenticated
+An optional hosted source-edition worker contacts fixed public certificate,
+known-exploited, registrar-standing and infrastructure publishers independently
+of lookups. Its site store contains bounded public projections, digests and
+controls. Registrar and infrastructure candidates require operator review. Authenticated
 production Deep domain Lookup reads fixed edition keys, not target-derived
 keys. Neither the store nor those publishers receive targets, certificates,
-Cases, sessions or workspaces from this feature. Explicitly selected CLI
-Lookup editions and campaign range files are read locally, never uploaded;
-the browser selection is not saved.
+Cases, sessions or workspaces from this feature. The campaign's optional
+hosted-edition action sends a signed-in request to the same site without a
+campaign ID or target; the server reads one fixed active range edition.
+Explicitly selected CLI Lookup editions and campaign range files are read
+locally, never uploaded. The browser selection is not saved.
+The explicit CLI `sources sync` command checks only fixed public publishers.
+It stores the selected public candidate or cache and its check metadata in one
+operator-selected file. It does not send that file, any investigation data or
+credentials. Normal Lookup does not refresh the file or install a schedule.
 
 Optional scheduled monitoring is disabled by default. When configured, the
 worker retains only the bounded application-encrypted compact watchlist
@@ -592,7 +611,9 @@ projection and ordinary object metadata needed to operate it. The hosting
 Blob store receives ciphertext, not the browser workspace or the key embedded
 in that object. The configured worker runtime receives the encryption key
 through its deployment environment, so an operator or hosting runtime with
-environment access can decrypt the state while configured. Deleting a
+environment access can decrypt the state while configured. Anyone signed in
+to the same deployment can view and manage the hosted watchlists and their
+retained evidence; ordinary browser-local watchlists remain separate. Deleting a
 scheduled watchlist rewrites the encrypted logical state; it does not delete
 the Blob object. Disabling collection also leaves the object in place. Physical
 object deletion is a separate deployment-operator action through the hosting
@@ -602,6 +623,20 @@ Each scheduled run uses the Fast compact collection contract: registration-led
 RDAP and the bounded authoritative DNS fallback where required. It omits WHOIS,
 HTTP, TLS, page, and optional intelligence collection, so a scheduled result is
 not a current website or page-content check.
+
+An operator can also configure an optional monitoring alert webhook; it is off
+by default. After a scheduled run records at least one change, the worker posts
+one HTTPS request to the operator-configured destination containing only the
+generated watchlist ID, the run status, the change count, the check time and a
+fixed limitation. The ID lets the recipient correlate alerts for the same
+watchlist. The alert never sends watchlist names, domains, observations,
+evidence, contacts or analyst notes. The destination receives the deployment's
+outbound IP address and processes the alert under its own terms. Delivery uses
+the address-checked fetch path, stops with the monitoring cycle, follows no
+redirect, reads no response body and is not retried.
+The private scheduled-function log can record configuration status and aggregate
+delivery counts under the hosting provider's log retention. These entries do not
+contain the destination, signature, watchlist ID, targets or evidence.
 
 When malformed, duplicate, excessive or inconsistent scheduled-monitor state
 is recovered, the authenticated management response can include an ephemeral
@@ -642,7 +677,10 @@ Opening an official platform reporting route is deliberate external navigation.
 WHOISleuth does not prefetch the route or submit Case data. The destination or
 local mail application receives only what ordinary navigation and the analyst's
 later form or email entry provides, under that provider's own terms and privacy
-notice.
+notice. The same applies to a catalogued registrar reporting route, which is
+matched locally from the registrar IANA ID already in the Lookup evidence.
+Recording that route in a Case also keeps the registrar's published reporting
+notes and page address with it, in the Case, its exports and response packets.
 
 ## Local CLI and active operations
 
@@ -660,13 +698,17 @@ The optional `mcp --stdio --allow-model-disclosure` adapter exposes only
 explicitly selected, immutable local file snapshots to a compatible connected
 client. Tools can list identities, inspect minimised facts, verify artefacts,
 compare observations and prepare no-request plans. They cannot write, collect,
-run commands or read another path. Raw registry publications, contacts,
-free-text page data and Case notes are excluded. Selected snapshots stay in
+run commands or read another path. The typed tool view excludes raw
+publications, reporting contacts (including CAA values), free-text identities
+and page data, and Case notes. Selected snapshots stay in
 process memory until the session ends; no index, background access or public
 listener is created. The connected client may send returned evidence to its
 model provider. Local transport and read-only annotations do not prevent that
 disclosure or sandbox the client; startup acknowledgement and deliberate file
-selection are required.
+selection are required. `mcp --preview` prints the same minimised projections to
+local stdout without connecting a client or granting that acknowledgement.
+`mcp --preview-summary` shows scope, digests and size, not paths or evidence
+values. Digests can still link matching files; keep both previews private.
 
 The offline BIMI certificate review reads only deliberately selected certificate
 PEM, CA-anchor PEM and optional SVG material. Parsing, decompression, path and
@@ -800,6 +842,17 @@ retaining the unredacted original requires a separate choice. Reported account
 actions can be recorded as analyst claims and select recovery guidance. They
 do not establish account compromise.
 
+Payment change review compares two explicitly selected PDF, TXT or EML files in
+a local worker. Only field states and source locations are shown. Payment details,
+message values and the comparison are not saved, transmitted or exported.
+
+Selected DKIM verification reads only the original message and a deliberately
+supplied public key declaration. Its result includes the message digest,
+signing domain and selector, covered field names and positions, and check
+states. It transmits nothing, does not retain original bytes, field values or
+key material, and is not included in browser downloads or saved Case reviews.
+CLI output can be saved by the operator.
+
 The public Link Inspector processes one supplied HTTP(S) link or bounded pasted
 plain text in page memory, without sign-in, uploads, target requests or saved
 workspace access. Ordinary page assets and session checks can contact this site;
@@ -819,12 +872,19 @@ ordinary Case summary pins include counts and digests, not those values.
 Plain-text phone candidates remain in the temporary intake until deliberately
 selected. A selected observation retains its exact original spelling, source
 digest, UTF-16 text range, and supplied source/time/basis/role declarations;
-the surrounding snippet is excluded. A manual displayed/destination pair retains
+the surrounding snippet is excluded. An explicit locator can show a bounded
+private passage from the digest-matching original in the current browser view
+or CLI terminal, but does not add it to the portable report. A manual displayed/destination pair retains
 minimised host/origin evidence and its declarations, while exact private URLs
 remain transient. These selected values can still be sensitive. Private intake
 attachments are excluded from trusted and public Case packs; unsupported
 interchange mappings carry an omission limitation rather than inventing a field.
 No telephone, destination or reputation service is contacted.
+
+Optional Brand customer-action references retain a scenario, market, expected
+action, review date and selected public source URL in the local Brand Profile.
+They travel in explicit Brand and workspace exports. The comparison uses a
+selected action locally; it does not fetch the reference or record the comparison.
 
 Internal containment handoffs contain only selected retained follow-up
 assertions and linked pins after audience projection and explicit disclosure
@@ -847,6 +907,17 @@ bounded transport connection and can retain ordinary network metadata. DNSSEC,
 TLSA/DANE, PKIX, STARTTLS and address-authentication states remain separate.
 
 ## Imports, exports and sensitive files
+
+Evidence-first Cases retain an analyst title, generated Case ID, creation time
+and the selected PNG's digest, length and private original bytes in the active
+browser workspace (not the standalone filesystem app). A supplied EML is reviewed locally; saving retains only its digest,
+length, review time, coverage and explicitly selected hostname claims with
+their roles, message part numbers and part digests. No email bytes, filenames,
+addresses or complete URLs are retained by this workflow. No lookup is made.
+The separate plaintext Case metadata report excludes originals and is not in
+portable workspace backups. Keep the private original separately; restoring
+metadata does not restore bytes. Deleting the last reference removes the
+workspace's retained copy, not downloaded files or backups.
 
 Portable evidence packages process selected JSON, screenshots and opaque files
 locally. File bytes are unchanged and unredacted by packaging;
@@ -901,6 +972,9 @@ without running document scripts, following links or making page requests.
 Capture attachment checks compare selected bytes with manifest declarations;
 matching bytes do not authenticate the capture. Review state is held in page
 memory and cleared when closed or when the page is left.
+Changed-region previews draw the same crop from the two verified selections in
+memory. Excluded pixels are covered in the preview only; no cropped file is
+created and the originals are not redacted or changed.
 
 Temporary Brand review references select an existing compact page baseline and
 PNG references from explicitly associated Cases. Context labels and choices
@@ -914,6 +988,9 @@ An explicit comparison opens only the selected pair, preserving each Case and
 file-source declaration. Prepared bytes and results stay in page memory, are
 excluded from printing and exports, and clear when the selection, source state,
 workspace or page changes. No content index, upload or collection is added.
+Screenshot region search reads one selected local PNG and up to eight selected
+retained originals after an explicit search. Regions and matches stay in memory
+and are not saved, sent, printed or exported.
 
 Imports and exports are deliberate local actions. Importers validate bounded
 envelopes before preview or merge; omission never deletes destination data.
@@ -1000,9 +1077,9 @@ Different exports have different sensitivity:
 - Case, workspace, Case-pack, graph, campaign and response files can identify
   investigated targets or contain analyst-authored material; and
 - selected Case follow-up calendars identify only the stable Case reference by
-  default. Investigated domains, recipients, Case types and event details are
-  separate opt-ins, and a calendar or synchronisation provider can retain any
-  field the analyst chooses to include; and
+  default. Investigated domains or observed hostnames, recipients, Case types
+  and event details are separate opt-ins. A calendar or synchronisation
+  provider can retain any field the analyst chooses to include; and
 - defensive exports contain reviewed selected domains and rollback metadata but
   are never uploaded or applied automatically.
 

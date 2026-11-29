@@ -1,0 +1,106 @@
+// Offline comparison of two exports of one Case or two response packets. It
+// reuses the console's admission and comparison, prints fields and record IDs
+// by default, and prints values only when asked. Invalid input is a usage
+// error; a baseline that does not match a supplied receipt digest is reported
+// without comparing, so a mismatch never looks like an ordinary difference.
+
+import { readCaseHandoffCopy, compareCaseHandoffCopies, MAX_CASE_HANDOFF_INPUT_BYTES, type CaseHandoffCopy } from '../packages/cases/case-handoff-comparison.mts';
+import { groupCaseHandoffComparison, verifyCaseSentPacket } from '../packages/cases/case-delivery-comparison.mts';
+import type { CliArguments } from './arguments.mts';
+import type { CliCommandContext } from './runner-types.mts';
+import { safeTerminalValue } from './formatters/terminal.mts';
+import { CliUsageError } from './errors.mts';
+import EXIT_CODES from './exit-codes.mts';
+
+export const CLI_CASE_COMPARE_SCHEMA = 'whoisleuth.cli.case-compare';
+export const CLI_CASE_COMPARE_VERSION = 1;
+
+type CaseArguments = Extract<CliArguments, { action: 'case' }>;
+
+const LIMITATIONS = [
+  'Entries only in the baseline are absent from the comparison copy, not deleted from the Case.',
+  'A matching receipt digest identifies the packet recorded for a delivery; it does not show that the recipient received or accepted it.',
+  'This comparison makes no request and writes no file.',
+] as const;
+
+async function readCopy(context: CliCommandContext, source: string, label: string): Promise<CaseHandoffCopy> {
+  const text = await context.readInput(source, MAX_CASE_HANDOFF_INPUT_BYTES, label);
+  try {
+    return await readCaseHandoffCopy(new TextEncoder().encode(text));
+  } catch (cause) {
+    throw new CliUsageError(`${label}: ${cause instanceof Error ? cause.message : 'the file could not be read.'}`);
+  }
+}
+
+function describe(copy: CaseHandoffCopy) {
+  return { kind: copy.kind, version: copy.version, exportedAt: copy.exportedAt, fileDigest: copy.digest };
+}
+
+export async function runCaseCompareCommand(args: CaseArguments, context: CliCommandContext): Promise<number> {
+  const baseline = await readCopy(context, args.source!, 'Baseline file');
+  const comparison = await readCopy(context, args.inputSource!, 'Comparison file');
+  const receipt = args.receiptDigest === null ? null
+    : await verifyCaseSentPacket(baseline, { caseId: baseline.caseId, target: baseline.domain, packetDigestSha256: args.receiptDigest, packetVersion: baseline.version });
+  let groups: ReturnType<typeof groupCaseHandoffComparison> = [];
+  if (receipt?.state !== 'mismatched') {
+    let compared: ReturnType<typeof compareCaseHandoffCopies>;
+    try { compared = compareCaseHandoffCopies(baseline, comparison); }
+    catch (cause) { throw new CliUsageError(cause instanceof Error ? cause.message : 'The files cannot be compared.'); }
+    groups = groupCaseHandoffComparison(compared, baseline.kind);
+  }
+  const document = {
+    schema: CLI_CASE_COMPARE_SCHEMA,
+    version: CLI_CASE_COMPARE_VERSION,
+    generatedAt: context.now(),
+    case: { id: baseline.caseId, domain: baseline.domain },
+    baseline: describe(baseline),
+    comparison: describe(comparison),
+    receipt: args.receiptDigest === null ? null : { digestSha256: args.receiptDigest, ...receipt! },
+    valuesIncluded: args.showValues,
+    groups: groups.map(({ group, label, comparison: grouped }) => ({
+      group, label, counts: grouped.counts,
+      rows: grouped.rows.filter((row) => row.state !== 'unchanged').map((row) => ({
+        field: row.field, recordId: row.recordId, order: row.order, state: row.state,
+        ...(args.showValues ? { baseline: row.baseline ?? null, comparison: row.comparison ?? null } : {}),
+      })),
+    })),
+    limitations: LIMITATIONS,
+  };
+  if (args.output === 'json') context.writeStdout(`${JSON.stringify(document)}\n`);
+  else context.writeStdout(context.terminal(formatComparison(document), args.color));
+  return receipt?.state === 'mismatched' ? EXIT_CODES.PARTIAL_FAILURE : EXIT_CODES.SUCCESS;
+}
+
+const STATE_LABELS = { changed: 'changed', baseline_only: 'only in baseline', comparison_only: 'only in comparison', unchanged: 'unchanged' } as const;
+
+function formatComparison(document: {
+  case: { id: string; domain: string };
+  baseline: ReturnType<typeof describe>;
+  comparison: ReturnType<typeof describe>;
+  receipt: { state: string; reason?: string } | null;
+  valuesIncluded: boolean;
+  groups: { label: string; counts: Record<string, number>; rows: { field: string; recordId: string | null; order: boolean; state: keyof typeof STATE_LABELS; baseline?: unknown; comparison?: unknown }[] }[];
+}): string {
+  const kind = (copy: ReturnType<typeof describe>) => `${copy.kind === 'response_packet' ? 'response packet' : 'Case export'} v${copy.version} · ${safeTerminalValue(copy.exportedAt, 'time not recorded')}`;
+  const lines = [
+    `Case ${safeTerminalValue(document.case.id)} · ${safeTerminalValue(document.case.domain)}`,
+    `Baseline: ${kind(document.baseline)}`,
+    `Comparison: ${kind(document.comparison)}`,
+  ];
+  if (document.receipt) {
+    lines.push(document.receipt.state === 'matched' ? 'Receipt: the baseline matches the recorded packet digest.'
+      : `Receipt: ${safeTerminalValue(document.receipt.reason)} Nothing was compared.`);
+  }
+  for (const group of document.groups) {
+    const changes = group.rows.length;
+    lines.push('', `${group.label}: ${changes ? `${changes} change${changes === 1 ? '' : 's'}` : 'no changes'}`);
+    for (const row of group.rows) {
+      lines.push(`  ${STATE_LABELS[row.state]} · ${safeTerminalValue(row.field)}${row.order ? ' (record order)' : ''}${row.recordId ? ` · ${safeTerminalValue(row.recordId)}` : ''}`);
+      if (document.valuesIncluded) {
+        lines.push(`    baseline: ${safeTerminalValue(JSON.stringify(row.baseline ?? null))}`, `    comparison: ${safeTerminalValue(JSON.stringify(row.comparison ?? null))}`);
+      }
+    }
+  }
+  lines.push('', document.valuesIncluded ? 'Long values are shortened here; use --json for complete values.' : 'Values are omitted; add --show-values to print them.', ...LIMITATIONS, '');
+  return lines.join('\n');
+}

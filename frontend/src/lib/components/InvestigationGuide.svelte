@@ -1,5 +1,6 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
+  import StatusMark from './StatusMark.svelte';
   import { caseWorkspaceHref as caseSectionHref } from '#lib/analysis/case-response-stage.ts';
   import { page } from '$app/state';
   import { onMount, tick } from 'svelte';
@@ -653,7 +654,7 @@ import { isExpectedBrowserLocalDataFailure } from '#lib/browser-local-data-conte
                     <ul>
                       {#each handoffReadiness.checks as check}
                         <li class:caution={check.state === 'caution'} class:block={check.state === 'block'}>
-                          <span aria-hidden="true">{check.state === 'pass' ? '✓' : check.state === 'caution' ? '!' : '×'}</span>
+                          <StatusMark name={check.state === 'pass' ? 'check' : check.state === 'caution' ? 'warning' : 'cross'} />
                           <span><strong>{check.label}</strong><small>{check.detail}</small></span>
                         </li>
                       {/each}
@@ -864,10 +865,10 @@ import { isExpectedBrowserLocalDataFailure } from '#lib/browser-local-data-conte
   .local-context-error{margin:8px 0 0;color:var(--amber);font-size:var(--text-sm);line-height:1.45}
   .current-action{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(250px,.85fr);gap:24px;align-items:start;margin-top:16px;padding:0;scroll-margin-top:88px}
   .step-number{margin:0;color:var(--accent);font:700 var(--text-2xs) var(--mono);text-transform:uppercase}
-  .action-copy h2{margin:4px 0 5px;font:700 var(--text-md) var(--mono)}
+  .action-copy h2{margin:4px 0 5px;font:700 var(--text-md) var(--font-heading)}
   .action-copy>p{max-width:72ch;margin:0;color:var(--muted);font-size:var(--text-sm);line-height:1.5}
   .action-copy>.step-number{color:var(--accent);font:700 var(--text-2xs) var(--mono)}
-  .action-copy h3{margin:13px 0 6px;color:var(--text);font:700 var(--text-xs) var(--mono)}
+  .action-copy h3{margin:13px 0 6px;color:var(--text);font:700 var(--text-xs) var(--font-heading)}
   .action-instructions{display:grid;gap:6px;max-width:72ch;margin:0;padding-left:20px;color:var(--muted);font-size:var(--text-sm);line-height:1.5}
   .completion-check{margin-top:16px;padding-top:12px;border-top:1px solid var(--border)}
   .completion-check h3{margin:0 0 7px}
@@ -899,14 +900,13 @@ import { isExpectedBrowserLocalDataFailure } from '#lib/browser-local-data-conte
   .handoff-readiness li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px;color:var(--success)}
   .handoff-readiness li.caution{color:var(--amber)}
   .handoff-readiness li.block{color:var(--danger)}
-  .handoff-readiness li>span:first-child{font:700 var(--text-xs) var(--mono)}
   .handoff-readiness li strong,.handoff-readiness li small{display:block}
   .handoff-readiness li strong{color:var(--text);font-size:var(--text-xs)}
   .handoff-readiness li small{margin-top:1px;color:var(--muted);font-size:var(--text-xs);line-height:1.45}
   .handoff-readiness>p{margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.45}
   .complete-handoff{margin-top:12px;max-width:780px}
   .guide-complete{margin-top:16px;padding:0}
-  .guide-complete h2{margin:4px 0 6px;font:700 var(--text-md) var(--mono)}
+  .guide-complete h2{margin:4px 0 6px;font:700 var(--text-md) var(--font-heading)}
   .guide-complete>p{margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.45}
   .compact{flex:none;padding:8px 10px;font-size:var(--text-xs)}
   .plan-toggle{margin-top:10px}
@@ -932,7 +932,7 @@ import { isExpectedBrowserLocalDataFailure } from '#lib/browser-local-data-conte
   dd{min-width:0;margin:0;font-size:var(--text-xs);line-height:1.45;overflow-wrap:anywhere}
   .secondary-details{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;margin-top:10px}
   .secondary-details>details{flex:1 1 300px;min-width:0;border-top:1px solid var(--border)}
-  .secondary-details>details>summary{padding:12px 0;font:700 var(--text-xs) var(--mono)}
+  .secondary-details>details>summary{padding:12px 0;font:700 var(--text-xs) var(--font-heading)}
   .evidence-checkpoint p{margin:0;padding:0 10px 10px;color:var(--muted);font-size:var(--text-2xs);line-height:1.45}
   .guide-controls{display:flex;flex-wrap:wrap;gap:6px;padding:0 10px 10px}
   .guide-options .error{margin:0 10px 10px}

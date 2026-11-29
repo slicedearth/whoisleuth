@@ -20,12 +20,43 @@ const selectedDocuments = [
   { kind: 'har', bytes: harWithMeasuredDuration, hostname: 'request.example' },
 ] as const;
 
+test('payment change review compares selected invoice text without exposing payment values', async ({ page }) => {
+  const { collectionCount } = await openOfflineIntake(page);
+  await page.getByText('Review a payment change', { exact: true }).press('Enter');
+  const earlier = 'BSB: 000-000\nAccount number: 123456789';
+  const later = 'BSB: 000-000\nAccount number: 987654321';
+  await page.getByLabel('Earlier trusted file', { exact: true }).setInputFiles({
+    name: 'earlier.pdf', mimeType: 'application/pdf', buffer: Buffer.from(selectedPdfFixture(false, earlier.split('\n'))),
+  });
+  await page.getByLabel('New payment request', { exact: true }).setInputFiles({
+    name: 'later.pdf', mimeType: 'application/pdf', buffer: Buffer.from(selectedPdfFixture(false, later.split('\n'))),
+  });
+  await page.getByRole('button', { name: 'Compare payment details', exact: true }).click();
+  const payment = page.locator('details.payment-review');
+  await expect(payment).toContainText('Different supplied values');
+  await expect(payment).toContainText('Page 1');
+  await expect(payment).not.toContainText(/123456789|987654321/u);
+  for (const [width, theme] of [[360, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+  }
+  await payment.locator('summary').click();
+  await payment.locator('summary').click();
+  await expect(payment.getByRole('button', { name: 'Compare payment details', exact: true })).toBeDisabled();
+  expect(collectionCount()).toBe(0);
+});
+
 async function openOfflineIntake(page: Page) {
   let collections = 0;
   await page.route(url => isLookupEndpointUrl(url.href), route => { collections++; return route.abort(); });
   await page.goto('/lookup');
-  await page.getByText('Review a message, link or selected file', { exact: true }).click();
-  return { intake: page.locator('details.intake'), collectionCount: () => collections };
+  const intake = page.locator('details.intake');
+  const summary = intake.locator(':scope > summary');
+  await expect(summary).toBeVisible();
+  await expect(intake.getByLabel('Input type')).toHaveCount(0);
+  await summary.press('Enter');
+  return { intake, collectionCount: () => collections };
 }
 
 async function reviewDocument(intake: Locator, document: typeof selectedDocuments[number]) {

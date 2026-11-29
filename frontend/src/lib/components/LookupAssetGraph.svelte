@@ -178,7 +178,7 @@
   .lenses button.active span{border-color:color-mix(in srgb,var(--accent) 45%,var(--border));color:var(--accent)}
   .lenses button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
   details{margin-top:10px;border-top:1px solid var(--border)}
-  summary{padding:11px 0;color:var(--text);font:680 var(--text-xs) var(--mono);cursor:pointer}
+  summary{padding:11px 0;color:var(--text);font:680 var(--text-xs) var(--font-heading);cursor:pointer}
   summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
   .edge-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:0;padding:0;list-style:none}
   .search{display:grid;gap:5px;max-width:36rem;font-size:var(--text-xs);color:var(--muted)}

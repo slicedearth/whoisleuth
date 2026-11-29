@@ -20,9 +20,13 @@
 
 <style>
   .result-section {
-    --section-accent: var(--accent2);
+    --section-accent: var(--text);
     margin-top: 26px;
   }
+  .family-overview {
+    margin-top: 16px;
+  }
+  /* The topology key and these headings identify the same evidence families. */
   .family-registry {
     --section-accent: var(--evidence-registry);
   }
@@ -47,23 +51,13 @@
     gap: 10px;
     margin: 0 0 12px;
     color: var(--section-accent);
-    font: 700 var(--text-2xs) var(--mono);
-    letter-spacing: 0.09em;
-    text-transform: uppercase;
-  }
-  h3::before {
-    content: '//';
-    color: var(--muted);
+    font: 700 var(--text-sm) var(--font-heading);
   }
   h3::after {
     content: '';
     flex: 1;
     height: 1px;
-    background: linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--section-accent) 60%, var(--border)),
-      var(--border) 42%
-    );
+    background: var(--border);
   }
   .result-section > :global(.card),
   .result-section > :global(.evidence-component) {

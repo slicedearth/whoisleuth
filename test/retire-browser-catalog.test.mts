@@ -78,6 +78,7 @@ describe('pinned browser-library catalogue projection', () => {
     ]);
     assert.match(expectedDigest.trim(), /^[a-f0-9]{64}$/u);
     assert.equal(moduleDigest(moduleText), expectedDigest.trim());
+    assert.equal(moduleText, renderModule(RETIRE_BROWSER_CATALOG.components));
   });
 
   test('keeps generated provenance synchronized with the maintenance tool', () => {

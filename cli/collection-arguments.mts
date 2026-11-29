@@ -30,12 +30,14 @@ type LookupArguments = {
   brandProfileSource?: string;
   brandProfileId?: string;
   sourceEdition?: Readonly<{ path: string; digest: string }>;
+  sourceCache?: string;
 } & TerminalOptions;
 
 type BulkArguments = {
   action: 'bulk';
   source: string | null;
   output: 'terminal' | 'json' | 'jsonl' | 'csv' | 'csv_metadata' | 'domains' | 'queries' | 'junit';
+  stream?: true;
   deep: boolean;
   concurrency: number;
   checkpoint: string | null;
@@ -118,6 +120,7 @@ function parseLookupArguments(parsed: ParsedCommandArguments<LookupArguments['ac
     ...(parsed.optionValue('--source-edition') ? {
       sourceEdition: { path: parsed.optionValue('--source-edition')!, digest: parsed.optionValue('--source-digest')! },
     } : {}),
+    ...(parsed.optionValue('--source-cache') ? { sourceCache: parsed.optionValue('--source-cache')! } : {}),
   };
 }
 
@@ -136,6 +139,7 @@ function parseBulkArguments(parsed: ParsedCommandArguments<BulkArguments['action
     action: 'bulk',
     source: parsed.positionalValue('source'),
     output,
+    ...(parsed.hasOption('--stream') ? { stream: true as const } : {}),
     deep,
     concurrency:
       parsed.integerOption('--concurrency') ?? commandDefaultNumber('bulk', '--concurrency', deep),

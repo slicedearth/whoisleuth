@@ -1,4 +1,5 @@
 <script module lang="ts">
+  import PublisherValidity from '#lib/components/PublisherValidity.svelte';
   import type { ExternalFindingsDocument } from '#lib/analysis/external-findings-import.ts';
   import type { ExternalIntelligencePreview } from '#lib/analysis/external-intelligence-import.ts';
 
@@ -9,6 +10,7 @@
 
 <script lang="ts">
   import Pagination from './Pagination.svelte';
+  import CaseWithdrawalReview from './CaseWithdrawalReview.svelte';
   import ImportedFindingExplanation from './ImportedFindingExplanation.svelte';
   import type { SelectedFindingOriginal } from '#lib/analysis/selected-finding-original.ts';
   import { externalFindingCaseProjection } from '#lib/analysis/external-findings-import.ts';
@@ -16,6 +18,7 @@
   import type { ExternalFindingConversionReport } from '#lib/analysis/external-findings-converters.ts';
   import type { CaseRecord } from '#lib/analysis/case-model.ts';
   import { caseNumber } from '../../../../packages/cases/case-workflow-metadata.mts';
+  import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
 
   let { preview, selectedOriginal = null, conversionReport, cases, applying, onimport, oncancel }: {
     preview: ExternalImportPreview;
@@ -31,6 +34,7 @@
   let page = $state(1);
   let diagnosticPage = $state(1);
   let relationshipPage = $state(1);
+  let sightingPage = $state(1);
   let excluded = $state<number[]>([]);
   let targetCaseId = $state('');
   const findings = $derived(preview.kind === 'findings' ? preview.document : null);
@@ -46,6 +50,7 @@
     : (conversionReport?.exclusions ?? []).map((item) => ({ label: `Row ${item.row}`, reference: null, reason: item.reason })));
   const diagnosticPageCount = $derived(Math.max(1, Math.ceil(diagnostics.length / PAGE_SIZE)));
   const inspection = $derived(intelligence?.sourceInspection);
+  const mispSightings = $derived(inspection?.mispSightings);
 
   function select(index: number, included: boolean) {
     if (applying) return;
@@ -98,6 +103,21 @@
       {#if inspection.omittedRelationships}<p class="warning">{inspection.omittedRelationships} additional source relationships exceed the preview bound.</p>{/if}
     </details>
   {/if}
+  {#if mispSightings?.notes.length}
+    <details>
+      <summary>MISP false-positive and expiry reports ({mispSightings.notes.length})</summary>
+      <p>These are source reports about the listed attributes, not a safety verdict or a withdrawal. They are not retained on import.</p>
+      <ul class="diagnostic-list">
+        {#each mispSightings.notes.slice((sightingPage - 1) * PAGE_SIZE, sightingPage * PAGE_SIZE) as note}
+          <li><strong>{note.kind === 'false_positive' ? 'Reported false positive' : 'Declared expiry'}</strong>
+            <p>{note.organisation ?? 'Organisation not declared'} · {formatEvidenceDate(note.time)}</p>
+            <p>Attribute <code>{note.attributeId}</code></p></li>
+        {/each}
+      </ul>
+      {#if mispSightings.omitted}<p>Additional sighting entries not shown: {mispSightings.omitted}.</p>{/if}
+      <Pagination currentPage={sightingPage} pageCount={Math.ceil(mispSightings.notes.length / PAGE_SIZE)} setPage={(next) => { sightingPage = next; }} ariaLabel="MISP sighting report pages" />
+    </details>
+  {/if}
   <div class="selection">
     <p role="status" aria-live="polite">{selectedCount} of {total} {noun}{total === 1 ? '' : 's'} selected</p>
     <button type="button" class="btn small" disabled={applying || selectedCount === total} onclick={() => { excluded = []; }}>Select all {noun}s</button>
@@ -138,6 +158,7 @@
           <p class="metadata">{item.entityType} · {item.claimType}{item.confidence === null ? '' : ` · confidence ${item.confidence}`}</p>
           <p>{item.publisher ?? intelligence.publisher ?? 'Publisher not declared'}{item.markings.length ? ` · ${item.markings.join(', ')}` : ''}</p>
           <p class="metadata">{item.observedAt ? `Observed ${item.observedAt}` : 'Observation time not declared'}{item.createdAt ? ` · created ${item.createdAt}` : ''}{item.modifiedAt ? ` · modified ${item.modifiedAt}` : ''}</p>
+          {#if item.publisherValidity}<p class="metadata"><PublisherValidity validity={item.publisherValidity} /></p>{/if}
           <details>
             <summary>Retained fields for claim {index + 1}</summary>
             <!-- svelte-ignore a11y_no_noninteractive_tabindex -- the named scroll region provides keyboard access to every retained field -->
@@ -154,6 +175,9 @@
       <ul class="diagnostic-list">{#each diagnostics.slice((diagnosticPage - 1) * PAGE_SIZE, diagnosticPage * PAGE_SIZE) as item}<li><strong>{item.label}</strong>{#if item.reference}<span>{item.reference}</span>{/if}<p>{item.reason}</p></li>{/each}</ul>
       <Pagination currentPage={diagnosticPage} pageCount={diagnosticPageCount} setPage={(next) => { diagnosticPage = next; }} ariaLabel="Import diagnostic pages" />
     </details>
+  {/if}
+  {#if intelligence?.withdrawnExternalIds.length}
+    <CaseWithdrawalReview {cases} format={intelligence.format} withdrawnIds={intelligence.withdrawnExternalIds} />
   {/if}
   {#if cases.length || intelligence}
     <label class="case-target">Merge into existing case<select bind:value={targetCaseId} disabled={applying || !total}><option value="">{findings?'Resolve by domain only when unambiguous':'Select a case'}</option>{#each cases as record}<option value={record.id}>{record.title || record.domain} · {record.domain} · Case …{caseNumber(record.id).slice(-8)}</option>{/each}</select></label>

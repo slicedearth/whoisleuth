@@ -68,6 +68,11 @@
   function downloadFile(output:{content:string;mimeType:string;filename:string}){
     downloadLocalFile(new Blob([output.content],{type:output.mimeType}), output.filename);
   }
+  function closeEncryptionForm(){
+    showEncryptionForm=false;
+    exportPassphrase='';
+    confirmPassphrase='';
+  }
 
   async function downloadUnencrypted(){
     busy=true;message='';
@@ -88,7 +93,7 @@
       const output=await createEncryptedWorkspaceArchiveDownload(exportPassphrase);
       downloadFile(output);
       preparedBackup=output.archive;
-      showEncryptionForm=false;
+      closeEncryptionForm();
       preparedAt=new Date().toISOString();
       message=`Prepared an encrypted workspace backup with ${output.archive.manifest.sectionCount} verified data sections. Check the downloaded file and keep its passphrase separately.`;
     }catch(cause){message=cause instanceof Error?cause.message:'Could not encrypt the workspace archive.';}
@@ -197,7 +202,7 @@
       <p>{importOnly ? 'Review a supported workspace backup before adding its selected records to this workspace.' : 'Download supported work from this workspace, or review a previous backup before adding it here.'}</p>
     </div>
     <div class="top-actions toolbar">
-      {#if !importOnly}<button class="primary" type="button" onclick={()=>showEncryptionForm=!showEncryptionForm} aria-expanded={showEncryptionForm} aria-controls={showEncryptionForm?'workspace-encryption-form':undefined} disabled={busy}>Download encrypted backup</button>{/if}
+      {#if !importOnly}<button class="primary" type="button" onclick={()=>{if(showEncryptionForm)closeEncryptionForm();else showEncryptionForm=true;}} aria-expanded={showEncryptionForm} aria-controls={showEncryptionForm?'workspace-encryption-form':undefined} disabled={busy}>Download encrypted backup</button>{/if}
       <label class="btn file-btn" class:disabled={busy}>Review backup file<input type="file" accept="application/json,.json" onchange={chooseFile} disabled={busy}></label>
     </div>
   </header>
@@ -222,7 +227,7 @@
       </label>
       <div class="encryption-actions">
         <button class="primary" type="submit" disabled={busy||!exportPassphrase||!confirmPassphrase}>Encrypt and download</button>
-        <button class="btn" type="button" onclick={()=>{showEncryptionForm=false;exportPassphrase='';confirmPassphrase='';}} disabled={busy}>Cancel</button>
+        <button class="btn" type="button" onclick={closeEncryptionForm} disabled={busy}>Cancel</button>
       </div>
     </form>
   {/if}
@@ -245,6 +250,7 @@
   {/if}
 
   <p class="privacy-note">Backups can include Case notes and other analyst records. Encryption protects the downloaded file, not an open Console. Unfinished Case forms, sessions, passwords, API credentials, hosted-monitor keys, raw upstream payloads and tab state are never included.</p>
+  {#if !localApplication}<p class="privacy-note">Evidence-first Cases are backed up separately. In Cases, download each evidence Case metadata report and separately keep its private original PNG.</p>{/if}
   {#if !importOnly}<details class="archive-details">
     <summary>How workspace backups work</summary>
     <p>Each backup has a versioned manifest and a SHA-256 checksum for every section, and its format, size, versions and integrity are checked before the merge preview appears. Existing work merges by each data type's usual rules, and nothing missing from the backup is deleted.</p>
@@ -290,7 +296,7 @@
 </section>
 
 <style>
-  .workspace-archive{margin-top:34px;padding:21px}.section-head{align-items:flex-start}.section-head h2,.preview h3,.encryption-form h3{margin:3px 0 0;font:700 1.15rem var(--mono)}.section-head>div>p:not(.eyebrow),.privacy-note,.archive-details,.preview>p,.preview li p,.encryption-form>div>p:not(.eyebrow){color:var(--muted);font-size:var(--text-xs);line-height:1.55}.section-head>div>p:not(.eyebrow){max-width:720px;margin:7px 0 0}.privacy-note{margin:14px 0 0;padding:11px 12px;border-left:2px solid var(--amber);background:color-mix(in srgb,var(--amber) 7%,transparent)}.encryption-form{display:grid;grid-template-columns:minmax(220px,1.3fr) repeat(2,minmax(180px,1fr));gap:12px;align-items:end;margin-top:16px;padding:16px;border:1px solid color-mix(in srgb,var(--accent) 35%,var(--border));border-radius:var(--radius-sm);background:color-mix(in srgb,var(--accent) 4%,var(--panel-raised))}.encryption-form>div>p:not(.eyebrow){max-width:500px;margin:6px 0 0}.encryption-actions{display:flex;grid-column:2/-1;justify-content:flex-end;gap:8px;align-items:center}.import-unlock{grid-template-columns:minmax(260px,1fr) minmax(220px,1fr) auto}.import-unlock .encryption-actions{grid-column:auto}.archive-details{margin-top:12px}.archive-details summary{cursor:pointer;color:var(--text);font:700 var(--text-xs) var(--mono)}.archive-details p{max-width:880px;margin:8px 0 0}.unencrypted-download,.rollback-copy{margin-top:4px}.file-btn.disabled{opacity:.55;pointer-events:none}.preview{margin-top:18px;padding-top:18px;border-top:1px solid var(--border)}.preview>header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}.preview>header>span{color:var(--muted);font-size:var(--text-2xs);text-align:right}.preview>p{margin:9px 0 12px}.preview ul{display:grid;gap:7px;margin:0;padding:0;list-style:none}.preview li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;align-items:center;padding:11px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}.preview li.unsupported{border-style:dotted}.preview li.blocked{border-color:color-mix(in srgb,var(--danger) 42%,var(--border))}.preview li label{display:flex;min-width:0;gap:10px;align-items:flex-start}.preview li label>span{display:grid;min-width:0;gap:3px}.preview li strong{overflow-wrap:anywhere;font:700 var(--text-xs) var(--mono)}.preview li small{color:var(--muted);font-size:var(--text-2xs);overflow-wrap:anywhere}.preview li .state{color:var(--accent2);font:700 var(--text-2xs) var(--mono);text-transform:uppercase}.preview li.unsupported .state{color:var(--muted)}.preview li.blocked .state{color:var(--danger)}.preview li p{grid-column:1/-1;margin:0 0 0 26px}.preview-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:13px}.status{margin:13px 0 0;color:var(--muted);font-size:var(--text-xs)}
+  .workspace-archive{margin-top:34px;padding:21px}.section-head{align-items:flex-start}.section-head h2,.preview h3,.encryption-form h3{margin:3px 0 0;font:700 1.15rem var(--font-heading)}.section-head>div>p:not(.eyebrow),.privacy-note,.archive-details,.preview>p,.preview li p,.encryption-form>div>p:not(.eyebrow){color:var(--muted);font-size:var(--text-xs);line-height:1.55}.section-head>div>p:not(.eyebrow){max-width:720px;margin:7px 0 0}.privacy-note{margin:14px 0 0;padding:11px 12px;border-left:2px solid var(--amber);background:color-mix(in srgb,var(--amber) 7%,transparent)}.encryption-form{display:grid;grid-template-columns:minmax(220px,1.3fr) repeat(2,minmax(180px,1fr));gap:12px;align-items:end;margin-top:16px;padding:16px;border:1px solid color-mix(in srgb,var(--accent) 35%,var(--border));border-radius:var(--radius-sm);background:color-mix(in srgb,var(--accent) 4%,var(--panel-raised))}.encryption-form>div>p:not(.eyebrow){max-width:500px;margin:6px 0 0}.encryption-actions{display:flex;grid-column:2/-1;justify-content:flex-end;gap:8px;align-items:center}.import-unlock{grid-template-columns:minmax(260px,1fr) minmax(220px,1fr) auto}.import-unlock .encryption-actions{grid-column:auto}.archive-details{margin-top:12px}.archive-details summary{cursor:pointer;color:var(--text);font:700 var(--text-xs) var(--font-heading)}.archive-details p{max-width:880px;margin:8px 0 0}.unencrypted-download,.rollback-copy{margin-top:4px}.file-btn.disabled{opacity:.55;pointer-events:none}.preview{margin-top:18px;padding-top:18px;border-top:1px solid var(--border)}.preview>header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}.preview>header>span{color:var(--muted);font-size:var(--text-2xs);text-align:right}.preview>p{margin:9px 0 12px}.preview ul{display:grid;gap:7px;margin:0;padding:0;list-style:none}.preview li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;align-items:center;padding:11px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}.preview li.unsupported{border-style:dotted}.preview li.blocked{border-color:color-mix(in srgb,var(--danger) 42%,var(--border))}.preview li label{display:flex;min-width:0;gap:10px;align-items:flex-start}.preview li label>span{display:grid;min-width:0;gap:3px}.preview li strong{overflow-wrap:anywhere;font:700 var(--text-xs) var(--mono)}.preview li small{color:var(--muted);font-size:var(--text-2xs);overflow-wrap:anywhere}.preview li .state{color:var(--accent2);font:700 var(--text-2xs) var(--mono);text-transform:uppercase}.preview li.unsupported .state{color:var(--muted)}.preview li.blocked .state{color:var(--danger)}.preview li p{grid-column:1/-1;margin:0 0 0 26px}.preview-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:13px}.status{margin:13px 0 0;color:var(--muted);font-size:var(--text-xs)}
   @media(max-width:980px){.encryption-form,.import-unlock{grid-template-columns:1fr 1fr}.encryption-form>div,.encryption-actions{grid-column:1/-1}}
   @media(max-width:700px){.workspace-archive{padding:16px}.section-head,.preview>header{align-items:stretch;flex-direction:column}.top-actions,.top-actions .btn,.top-actions .primary,.preview-actions,.preview-actions button{width:100%}.top-actions,.encryption-form,.import-unlock,.preview-actions{display:grid;grid-template-columns:minmax(0,1fr)}.encryption-form>div,.encryption-actions{grid-column:auto}.encryption-actions{display:grid}.encryption-actions button{width:100%}.preview>header>span{text-align:left}.preview li{grid-template-columns:minmax(0,1fr)}.preview li .state{margin-left:26px}}
 </style>

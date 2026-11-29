@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { verifyOfflineArtifact } from '../cli/artifact-verify.mts';
+import { buildLookupReplayCheckpointFacts } from '../frontend/src/lib/analysis/case-evidence-checkpoint.ts';
 import {
   buildLookupReplayCaseEvidence,
   LOOKUP_EVIDENCE_REPLAY_MAX_BYTES,
@@ -106,6 +107,41 @@ function evidence(overrides: Record<string, unknown> = {}): Record<string, unkno
     ...overrides,
   };
 }
+
+test('Case pins retain registry nameservers at the apex and omit an unscoped fallback', async () => {
+  const at = '2026-07-31T00:00:00.000Z';
+  for (const published of [true, false]) {
+    const document = buildLookupEvidence({
+      type: 'domain',
+      query: 'login.example.test',
+      inputHostname: 'login.example.test',
+      registrableDomain: 'example.test',
+      isSubdomain: true,
+      rdap: { fetchedAt: at, parsed: { domain: 'example.test',
+        ...(published ? { nameservers: ['ns.registry.example'] } : {}) } },
+      diagnostics: { rdap: { status: 'success', fetchedAt: at }, whois: { status: 'skipped' } },
+      availability: {
+        applicable: true, state: 'registered', confidence: 'high',
+        domain: 'example.test', observationHostname: 'login.example.test',
+        nameservers: ['ns.delegation.example'],
+        dns: { status: 'success', complete: true, observedAt: at, records: { ns: ['ns.service.example'] } },
+      },
+    }, { generatedAt: at });
+    const replay = await parseLookupEvidenceReplay(JSON.stringify(document));
+    const retained = replay.facts.find(fact => fact.id === 'registration.nameservers');
+    const pin = buildLookupReplayCheckpointFacts(replay).find(fact => fact.field.endsWith('.nameservers'));
+    if (published) {
+      assert.equal(retained?.sourceId, 'rdap');
+      assert.equal(pin?.field, 'registration.nameservers');
+      assert.equal(pin?.category, 'registration');
+      assert.equal(pin?.observationHostname, 'example.test');
+      assert.equal(pin?.value, 'ns.registry.example');
+    } else {
+      assert.equal(retained?.value, 'ns.delegation.example');
+      assert.equal(pin, undefined, 'the displayed fallback is not an exact-host DNS observation');
+    }
+  }
+});
 
 function rebuildCurrentRegistryDerivations(document: Record<string, unknown>): void {
   const sources = document.sources as Record<string, Record<string, unknown>>;

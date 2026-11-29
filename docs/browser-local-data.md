@@ -48,6 +48,20 @@ Anyone able to use the browser profile, a privileged extension or the device
 may be able to read them. Named workspaces can instead use the encrypted codec
 described below. Clearing site data removes every local workspace.
 
+Evidence-first Cases are available in browser workspaces, not the standalone
+filesystem application. They use a distinct versioned collection, not a placeholder
+domain in the domain Case store. Up to 32 Cases share a 512-KiB metadata budget;
+distinct screenshot references share a 64-MiB byte budget. Each Case references one analyst-selected PNG and up to 12 selected email reviews
+of at most 32 independently attributed hostname claims each. No filename, raw
+email, address or complete URL is retained by the email review. The provider
+saves screenshot bytes atomically with the reference; viewing or downloading
+an original requires a separate action. Deletion releases the last reference.
+Portable workspace backups and domain Case exports exclude this collection.
+Download each Case metadata report separately, keep its original PNG, restore
+the metadata, then select the matching PNG. A report never overwrites an
+existing ID. An encrypted full-workspace copy includes the collection and
+checks available originals using the same provider as other retained files.
+
 Case attachment references contain filenames, declared sources and observation
 times, retention times, byte counts and SHA-256 digests. Database version 2 adds
 a `files` object store to the existing `records` and `manifests` stores. Original

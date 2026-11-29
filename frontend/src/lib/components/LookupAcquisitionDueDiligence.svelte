@@ -216,7 +216,7 @@
 
 <style>
   .acquisition{min-width:0;padding:0}
-  .acquisition>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;cursor:pointer;font:700 var(--text-xs) var(--mono)}
+  .acquisition>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;cursor:pointer;font:700 var(--text-xs) var(--font-heading)}
   .acquisition>summary:focus-visible,.limits>summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
   .acquisition>summary span:last-child{color:var(--muted);font-size:var(--text-2xs);text-align:right}
   .acquisition>summary span.attention{color:var(--amber)}
@@ -258,7 +258,7 @@
   .check{display:flex;align-items:flex-start;gap:8px;color:var(--text);font-size:var(--text-xs);line-height:1.4}
   .check input{margin-top:2px}
   .decision-workspace .btn{justify-self:start}
-  .limits>summary{color:var(--muted);font:650 var(--text-2xs) var(--mono);cursor:pointer}
+  .limits>summary{color:var(--muted);font:650 var(--text-2xs) var(--font-heading);cursor:pointer}
   @media(max-width:760px){
     .acquisition>summary{align-items:flex-start}
     .acquisition>summary span:last-child{max-width:48%}

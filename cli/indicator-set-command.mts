@@ -6,6 +6,8 @@ import type { CliCommandContext } from './runner-types.mts';
 
 import { safeTerminalValue } from './formatters/terminal.mts';
 import EXIT_CODES from './exit-codes.mts';
+import { MAX_DNSMASQ_PREVIEW_BYTES, reviewDnsmasqIndicatorImpact } from '../packages/interchange/defensive-indicator-export.mts';
+import { CliUsageError } from './errors.mts';
 
 export type IndicatorSetCommandDependencies = {
   signal?: AbortSignal;
@@ -13,6 +15,23 @@ export type IndicatorSetCommandDependencies = {
 };
 
 export async function runIndicatorSetCommand(args: Extract<CliArguments, { action: 'indicator-set' }>, dependencies: IndicatorSetCommandDependencies, context: CliCommandContext): Promise<number> {
+  if (args.operation === 'impact') {
+    context.setFailureLabel('DNS rule impact');
+    const [rules, inventory] = await Promise.all([
+      context.readInput(args.source, MAX_DNSMASQ_PREVIEW_BYTES, 'Selected dnsmasq export'),
+      context.readInput(args.inventorySource!, MAX_DNSMASQ_PREVIEW_BYTES, 'Known-good inventory'),
+    ]);
+    let report: ReturnType<typeof reviewDnsmasqIndicatorImpact>;
+    try { report = reviewDnsmasqIndicatorImpact(rules, inventory); }
+    catch (cause) { throw new CliUsageError(cause instanceof Error ? cause.message : 'The selected rule or inventory could not be read.'); }
+    dependencies.signal?.throwIfAborted();
+    if (!args.quiet) {
+      const summary = `${report.matches.length} of ${report.inventory} supplied hostnames match ${report.rules} reviewed rule${report.rules === 1 ? '' : 's'}.`;
+      const lines = [summary, ...report.matches.map(row => `${row.hostname} · ${safeTerminalValue(row.role)} · ${row.rule}`), ...report.limitations, ''];
+      context.writeStdout(args.output === 'json' ? `${JSON.stringify(report)}\n` : context.terminal(lines.join('\n'), args.color));
+    }
+    return EXIT_CODES.SUCCESS;
+  }
   context.setFailureLabel('Indicator revision');
   const raw = dependencies.readArtifactInput ? await dependencies.readArtifactInput(args.source)
     : await context.readInput(args.source, args.operation === 'revise' ? MAX_MANAGED_INDICATOR_PLAN_BYTES : MAX_MANAGED_INDICATOR_SET_BYTES, 'Indicator input');

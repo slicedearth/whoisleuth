@@ -7,6 +7,7 @@ import { type CliCommand, type CliHelpGroup } from '../packages/contracts/cli-co
 import { CLI_FAIL_POLICIES_BY_COMMAND, type CliFailPolicyCommand } from './fail-policy.mts';
 import { MAX_INVESTIGATION_MANIFEST_ARTIFACTS } from '../packages/investigation/investigation-manifest.mts';
 import { IDENTITY_ACTIONS } from '../packages/contracts/message-intake.mts';
+import { MAX_DKIM_SIGNATURES } from '../packages/contracts/dkim-verification.mts';
 import { bulkQueryLimit, bulkConcurrencyLimit } from '../lib/bulk-limits.mts';
 import { RECON_JSONL_FORMATS } from '../packages/contracts/external-observation-interchange.mts';
 
@@ -82,8 +83,8 @@ type CliCommandDefinition = Readonly<{
   }>;
 }>;
 
-const CLI_CASE_OPERATIONS = ['show', 'open', 'note', 'pin', 'link', 'withdraw-link', 'assess', 'recheck', 'incident-link', 'action', 'action-event', 'recheck-question', 'close-object'] as const;
-const CLI_INDICATOR_OPERATIONS = ['revise', 'inspect', 'stix', 'misp'] as const;
+const CLI_CASE_OPERATIONS = ['show', 'compare', 'open', 'note', 'pin', 'link', 'withdraw-link', 'assess', 'recheck', 'incident-link', 'action', 'action-event', 'recheck-question', 'close-object'] as const;
+const CLI_INDICATOR_OPERATIONS = ['revise', 'inspect', 'stix', 'misp', 'impact'] as const;
 
 const CLI_META_ACTIONS: readonly CliMetaAction[] = Object.freeze([
   Object.freeze({
@@ -250,6 +251,8 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--trusted-auth-header': optionDefinition('text', 'Select a recognised receiver header by part:header-index. This records analyst trust, not independent authentication; repeat for separate headers.', { occurrence: 'repeatable' }),
   '--page-origin': optionDefinition('text', 'For HAR intake without a recorded document request, select which recorded origin was the page. The terminal summary labels it as your selection.'),
   '--intake-context': optionDefinition('file', 'Read one selected version-1 distribution declaration or version-2 digest-bound phone/destination selection file. Declarations remain attributed claims.'),
+  '--locate-selected': flag('Show private excerpts at explicitly selected phone ranges in the exact matching plaintext original. Terminal output only.'),
+  '--inventory': optionDefinition('file', 'Select an offline known-good hostname inventory for indicator-set impact.'),
   '--package': flag('Verify a portable evidence ZIP or encrypted package rather than a single report.'),
   '--folder': file('Verify the evidence package within this selected folder.'),
   '--quiet': flag('Suppress ordinary terminal presentation.', 'idempotent'),
@@ -277,13 +280,15 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--strict-exit': flag('Use the command’s strict outcome policy when deciding the exit status.'),
   '--brand-profile': file('Read a local Brand Profile export for danger-policy comparisons; no additional requests or profile retention.'),
   '--brand-id': text('Select an exact profile ID when --brand-profile contains multiple profiles.'),
-  '--source-edition': file('Apply one reviewed local certificate, known-exploited or registrar edition to a Deep domain Lookup.'),
+  '--source-edition': file('Apply a reviewed local edition to a Deep Lookup, or recheck a saved Deep Lookup against SSLBL.'),
   '--source-digest': text('Verify the edition against its separately obtained sha256: digest.'),
+  '--source-cache': file('Read an SSLBL or KEV cache for a Deep Lookup, or SSLBL for offline certificate review; never refresh it.'),
   '--fail-on': optionDefinition('policy_list', 'Return a failure-policy exit status for the selected comma-separated outcomes.', {
     values: (command) => CLI_FAIL_POLICIES_BY_COMMAND[command as CliFailPolicyCommand] ?? [],
   }),
   '--events': flag('Emit collection progress events on stderr.'),
   '--jsonl': flag('Write one JSON record per line.'),
+  '--stream': flag('With --jsonl, write each record as its target settles, in completion order; each record keeps its input index.'),
   '--csv': flag('Write compact CSV rows.'),
   '--csv-with-metadata': flag('Write CSV with source, observation-time and collection-state metadata.'),
   '--domains': flag('Write the selected domain names only.'),
@@ -319,6 +324,7 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--acquisition-only': flag('Present only acquisition candidates.'),
   '--suppressed-only': flag('Present only candidates suppressed by the allowlist.'),
   '--selectors': text('Supply explicit DKIM selectors; no selector enumeration is performed.', true),
+  '--signature-index': integer('Choose the DKIM signature ordinal in original header order when more than one is present.', () => Object.freeze([BASE_INTEGER_RANGE(1, MAX_DKIM_SIGNATURES)]), () => null),
   '--retired-selectors': text('Supply previously retired DKIM selectors for review.', true),
   '--mail-profile': enumeration('Choose the expected mail posture for the review.', ['standard', 'defensive-no-mail', 'parked'], 'standard'),
   '--sarif': flag('Write the posture review as SARIF.'),
@@ -346,6 +352,7 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--audience': enumeration('Choose the export audience and its field-disclosure policy.', ['internal', 'trusted', 'public']),
   '--reviewed': flag('Confirm the required human review of the exported material.'),
   '--previous': file('Compare against this earlier retained report.'),
+  '--new-only': flag('Keep only results absent from the --previous output.'),
   '--ct-results': file('Read certificate-log search JSON written by ct-search --json.'),
   '--archive-history': file('Read web archive history JSON written by archive-history --json.'),
   '--state': file('Retain bounded local monitoring progress and attempt accounting in this private file.'),
@@ -362,7 +369,8 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--use-artifact': optionDefinition('text', 'Connect a step input to an earlier compatible output.', { occurrence: 'repeatable' }),
   '--confirm-review': optionDefinition('text', 'Confirm human review for the named step in this invocation.', { occurrence: 'repeatable' }),
   '--approve-network': flag('Approve the workflow’s declared network steps for this invocation.'),
-  '--preview': flag('Inspect validated retained outputs, unresolved inputs and remaining approvals without executing or writing a checkpoint.'),
+  '--preview': flag('Preview locally without running a workflow, writing a checkpoint or opening an MCP session.'),
+  '--preview-summary': flag('Summarise selected MCP evidence and potential disclosure scope locally without printing tool results or starting a client session.'),
   '--left-session': text('Select the left-hand retained capture session.', true),
   '--right-session': text('Select the right-hand retained capture session.', true),
   '--compact': flag('Write a compact report presentation.'),
@@ -374,6 +382,8 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--note-file': file('Read note text from a selected local file.'),
   '--input': file('Read the selected local input file.'),
   '--expect-file-digest': text('Require the input file to match this SHA-256 digest.'),
+  '--receipt-digest': text('Require the baseline response packet to match this recorded delivery-receipt digest.'),
+  '--show-values': flag('Include the compared values; otherwise only fields, record IDs and change states are shown.'),
 } as const satisfies Readonly<Record<string, CliOptionDefinition>>);
 
 type CliOption = keyof typeof CLI_OPTION_DEFINITIONS;

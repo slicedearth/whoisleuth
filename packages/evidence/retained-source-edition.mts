@@ -11,7 +11,7 @@ export function isRetainedSourceId(value: unknown): value is RetainedSourceId {
   return RETAINED_SOURCE_IDS.some(id => id === value);
 }
 
-async function digestSourceEdition(text: string): Promise<string> {
+export async function digestSourceEdition(text: string): Promise<string> {
   if (!text.length || text.length > MAX_RETAINED_SOURCE_EDITION_BYTES) throw new TypeError('Source edition is empty or too large.');
   const bytes = new TextEncoder().encode(text);
   if (bytes.byteLength > MAX_RETAINED_SOURCE_EDITION_BYTES) throw new TypeError('Source edition is too large.');

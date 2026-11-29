@@ -21,7 +21,7 @@ import { runCli } from '../cli/runner.mts';
 import { writePrivateFile } from '../cli/output-file.mts';
 import { lookupStrictExitFindings } from '../cli/strict-exit.mts';
 import type { BulkLookupResult } from '../cli/bulk.mts';
-import type { ClassifiedQuery } from '../lib/classify.mts';
+import { classifyQuery, type ClassifiedQuery } from '../lib/classify.mts';
 import { deferred } from './deferred.mts';
 
 const NOW = '2026-08-01T00:00:00.000Z';
@@ -36,7 +36,7 @@ test('comparison terminal projections remove display controls without mutating J
   })) };
   const diff = { ...base, comparison, limitations: [hostile] };
   const timeline = { ...buildCliLookupTimeline([left, right], NOW),
-    transitions: [{ index: 0, fromObservation: 0, toObservation: 1, comparison }], limitations: [hostile] };
+    transitions: [{ index: 0, fromObservation: 0, toObservation: 1, kind: 'adjacent' as const, comparison }], limitations: [hostile] };
   const original = buildCliLookupReconciliation([left, right], NOW);
   const reconciliation = { ...original,
     observations: original.observations.map(item => ({ ...item, observerLabel: hostile, vantageLabel: hostile })),
@@ -110,7 +110,9 @@ function lookupResult(domain: string, status = 'success', address?: string) {
       domain,
       state: 'registered',
       confidence: 'high',
-      dns: { status: 'success', records: { a: [address ?? (domain.startsWith('left') ? '192.0.2.10' : '192.0.2.20')] } },
+      dns: { status: 'success', records: {
+        a: [address ?? (domain.startsWith('left') ? '192.0.2.10' : '192.0.2.20')], aaaa: [], cname: [], caa: [],
+      } },
     },
     diagnostics: {
       version: 8,
@@ -136,6 +138,158 @@ function savedLookup(
     collectionContext,
   ));
 }
+
+function scopedLookup(
+  hostname: string, timestamp: string, address: string,
+  options: { dnssec?: string; nameserver?: string; nameserversTruncated?: boolean; publisher?: 'whois'; registration?: string;
+    dns?: Record<string, unknown>; technology?: { status: string; ids: string[] } } = {},
+) {
+  const domain = 'example.test';
+  const source = lookupResult(domain, 'success', address);
+  const publication = { ...source.rdap.parsed, dnssec: options.dnssec ?? 'signed', nameservers: [options.nameserver ?? 'registry.example'],
+    ...(options.nameserversTruncated ? { nameserversTruncated: true } : {}) };
+  return JSON.stringify(buildCliLookupDocument(hostname, classifyQuery(hostname), {
+    ...source,
+    ...(options.publisher === 'whois' ? { rdap: null, whois: { parsed: publication }, diagnostics: {
+      ...source.diagnostics, rdap: { status: 'error' }, whois: { status: 'success' },
+    } } : { rdap: { parsed: publication } }),
+    availability: {
+      ...source.availability, observationHostname: hostname,
+      state: options.registration ?? 'registered',
+      dns: options.dns ?? { status: 'success', records: { a: [address], ns: ['resolver.example'] } },
+      webCollectionQuality: capturedWebCollectionQuality('complete', 'complete'),
+      ...(options.technology ? { technologyProfile: {
+        status: options.technology.status, findings: options.technology.ids.map(id => ({ id })),
+      } } : {}),
+    },
+  }, timestamp, 'deep'));
+}
+
+test('keeps registry publication separate from service scope and resolver nameservers', () => {
+  const left = scopedLookup('example.test', NOW, '192.0.2.1');
+  const right = scopedLookup('child.example.test', '2026-08-02T00:00:00.000Z', '192.0.2.2', {
+    dnssec: 'unsigned', nameserver: 'new-registry.example',
+  });
+  const { rows } = buildCliLookupDiff(left, right, NOW, { domainMode: 'same' }).comparison;
+  const publication = rows.find(row => row.id === 'dnssec');
+  assert.equal(publication?.state, 'different');
+  assert.equal(publication?.category, 'registration');
+  assert.deepEqual([publication?.leftSourceState, publication?.rightSourceState], ['complete', 'complete']);
+  assert.deepEqual(rows.filter(row => row.id === 'nameservers').map(row => [row.state, row.left, row.right]),
+    [['different', 'registry.example', 'new-registry.example']]);
+  assert.equal(rows.find(row => row.id === 'dns-a')?.state, 'not_recorded');
+});
+
+test('timeline retains chronology and reports a change at the same host across an intervening child observation', () => {
+  const first = scopedLookup('example.test', NOW, '192.0.2.1');
+  const child = scopedLookup('child.example.test', '2026-08-02T00:00:00Z', '192.0.2.8');
+  const last = scopedLookup('example.test', '2026-08-03T00:00:00Z', '192.0.2.2');
+  const result = buildCliLookupTimeline([last, child, first], NOW);
+  assert.deepEqual(result.observations.map(item => item.observationHostname), ['example.test', 'child.example.test', 'example.test']);
+  assert.equal(result.summary.transitionsWithObservedChanges, 1);
+  const continued = result.transitions.find(item => item.kind === 'scope_continuation')!;
+  assert.deepEqual([continued.fromObservation, continued.toObservation], [0, 2]);
+  assert.deepEqual(continued.comparison.rows.filter(row => row.id === 'dns-a').map(row => [row.state, row.left, row.right]),
+    [['different', '192.0.2.1', '192.0.2.2']]);
+  assert.ok(!continued.comparison.rows.some(row => row.id === 'nameservers'));
+  assert.deepEqual(result.transitions.filter(item => item.kind === 'adjacent').map(item => item.comparison.rows.find(row => row.id === 'dns-a')?.state),
+    ['not_recorded', 'not_recorded']);
+});
+
+test('reconciles an eligible hostname cohort regardless of file order and never chooses between two cohorts', () => {
+  const apex = scopedLookup('example.test', NOW, '192.0.2.1');
+  const child = scopedLookup('child.example.test', '2026-08-02T00:00:00.000Z', '192.0.2.2');
+  const nextApex = scopedLookup('example.test', '2026-08-03T00:00:00.000Z', '192.0.2.1');
+  for (const inputs of [[apex, child, nextApex], [child, nextApex, apex], [nextApex, apex, child]]) {
+    const field = buildCliLookupReconciliation(inputs, NOW).fields.find(row => row.id === 'dns-a');
+    assert.equal(field?.state, 'agreement');
+    assert.deepEqual(field?.values.filter(value => value.comparable).map(value => value.value), ['192.0.2.1', '192.0.2.1']);
+    const excluded = field?.values.find(value => !value.comparable);
+    assert.deepEqual([excluded?.value, excluded?.sourceState], ['192.0.2.2', 'complete']);
+  }
+  const secondChild = scopedLookup('child.example.test', '2026-08-04T00:00:00.000Z', '192.0.2.2');
+  const ambiguous = buildCliLookupReconciliation([apex, child, nextApex, secondChild], NOW).fields.find(row => row.id === 'dns-a');
+  assert.equal(ambiguous?.state, 'non_comparable');
+  assert.ok(ambiguous?.values.every(value => !value.comparable));
+});
+
+test('does not count persistent conflicts or incomplete technology sets as temporal changes', () => {
+  const earlier = scopedLookup('example.test', NOW, '192.0.2.1', {
+    registration: 'conflict', technology: { status: 'success', ids: ['platform', 'framework'] },
+  });
+  const later = scopedLookup('example.test', '2026-08-02T00:00:00.000Z', '192.0.2.1', {
+    registration: 'conflict', technology: { status: 'partial', ids: ['platform'] },
+  });
+  const timeline = buildCliLookupTimeline([earlier, later], NOW);
+  assert.equal(timeline.summary.transitionsWithObservedChanges, 0);
+  assert.equal(timeline.summary.fields.conflicting, 1);
+  assert.equal(timeline.transitions[0]?.comparison.rows.find(row => row.id === 'technology')?.state, 'unavailable');
+  assert.match(formatCliLookupTimeline(timeline), /Registration \[conflicting\]/u);
+});
+
+test('only complete DNS families and determinate registration participate in temporal comparison', () => {
+  const next = '2026-08-02T00:00:00.000Z';
+  const make = (at: string, partial: boolean, registration: string, dnssec: string) => scopedLookup('example.test', at, '192.0.2.1', {
+    registration, dnssec,
+    dns: {
+      status: partial ? 'partial' : 'success',
+      records: { a: partial ? ['192.0.2.1'] : ['192.0.2.1', '192.0.2.2'], aaaa: [partial ? '2001:db8::2' : '2001:db8::1'] },
+      diagnostics: { a: { status: 'success', detail: 'records', truncated: partial, discarded: 0 },
+        aaaa: { status: 'success', detail: 'records', truncated: false, discarded: 0 } },
+    },
+  });
+  const earlier = make(NOW, false, 'for_sale', 'signed');
+  const later = make(next, true, 'registered', 'unknown');
+  const timeline = buildCliLookupTimeline([earlier, later], next);
+  const rows = new Map(timeline.transitions[0]?.comparison.rows.map(row => [row.id, row]));
+  assert.deepEqual([rows.get('dns-a')?.state, rows.get('dns-a')?.right, rows.get('dns-a')?.rightSourceState],
+    ['unavailable', '192.0.2.1', 'partial']);
+  assert.deepEqual([rows.get('dns-aaaa')?.state, rows.get('dns-aaaa')?.rightSourceState], ['different', 'complete']);
+  assert.equal(rows.get('source-health')?.state, 'different');
+  assert.equal(rows.get('registration')?.state, 'equal');
+  assert.equal(rows.get('dnssec')?.state, 'unavailable');
+  const unknown = make(NOW, false, 'unknown', 'unknown');
+  assert.equal(buildCliLookupReconciliation([unknown, make(next, false, 'unknown', 'unknown')], next)
+    .fields.find(field => field.id === 'registration')?.state, 'non_comparable');
+  assert.equal(buildCliLookupDiff(unknown, later, next, { domainMode: 'same' }).comparison.rows
+    .find(field => field.id === 'registration')?.state, 'unavailable');
+});
+
+test('saved Lookup comparison does not mistake omitted or capped answers for a complete set', () => {
+  const next = '2026-08-02T00:00:00.000Z';
+  const retained = Array.from({ length: 101 }, (_, index) => `192.0.2.${index + 1}`);
+  const make = (at: string, records: Record<string, unknown>, detail = 'records') => scopedLookup('example.test', at, '192.0.2.1', {
+    dns: { status: 'success', records, diagnostics: { a: { status: detail === 'records' ? 'success' : 'not_found', detail },
+      aaaa: { status: 'success', detail: 'records' } } },
+  });
+  const earlier = make(NOW, { a: ['192.0.2.1'], aaaa: ['2001:db8::1'] });
+  const omitted = make(next, { aaaa: ['2001:db8::2'] });
+  const absent = make(next, { a: [], aaaa: ['2001:db8::2'] }, 'no_data');
+  const compare = (left: string, right: string) => buildCliLookupDiff(left, right, next, { domainMode: 'same' }).comparison.rows;
+  assert.equal(compare(earlier, omitted).find(row => row.id === 'dns-a')?.state, 'unavailable');
+  assert.equal(compare(earlier, omitted).find(row => row.id === 'dns-aaaa')?.state, 'different');
+  assert.equal(compare(earlier, absent).find(row => row.id === 'dns-a')?.state, 'missing');
+  const cappedLeft = make(NOW, { a: retained, aaaa: ['2001:db8::1'] });
+  const cappedRight = make(next, { a: [...retained.slice(0, -1), '192.0.2.200'], aaaa: ['2001:db8::1'] });
+  const capped = compare(cappedLeft, cappedRight).find(row => row.id === 'dns-a');
+  assert.deepEqual([capped?.state, capped?.leftSourceState, capped?.rightSourceState], ['unavailable', 'partial', 'partial']);
+});
+
+test('registration publication changes and partial nameserver sets do not establish same-source drift', () => {
+  const next = '2026-08-02T00:00:00.000Z';
+  const last = '2026-08-03T00:00:00.000Z';
+  const first = scopedLookup('example.test', NOW, '192.0.2.1');
+  const fallback = scopedLookup('example.test', next, '192.0.2.1', { publisher: 'whois', nameserver: 'different.example' });
+  const agreement = scopedLookup('example.test', last, '192.0.2.1');
+  const changed = buildCliLookupTimeline([first, fallback], last).transitions[0]?.comparison.rows.find(row => row.id === 'nameservers');
+  assert.deepEqual([changed?.state, changed?.left, changed?.right], ['unavailable', 'registry.example', 'different.example']);
+  const field = buildCliLookupReconciliation([fallback, agreement, first], last).fields.find(row => row.id === 'nameservers');
+  assert.equal(field?.state, 'agreement');
+  assert.deepEqual(field?.values.map(value => value.comparable), [false, true, true]);
+  const limited = scopedLookup('example.test', last, '192.0.2.1', { nameserver: 'retained.example', nameserversTruncated: true });
+  assert.equal(buildCliLookupDiff(first, limited, last, { domainMode: 'same' }).comparison.rows
+    .find(row => row.id === 'nameservers')?.state, 'unavailable');
+});
 
 describe('CLI automation arguments', () => {
   test('parses opt-in output, strict-exit, event, diff, manual, and checkpoint controls', () => {
@@ -749,7 +903,7 @@ describe('direct reports and saved Lookup diff', () => {
         ...lookupResult(domain), availability: { ...lookupResult(domain).availability,
           activityStatus: 'active', pageTitle: 'Example account', http: { status: state.http },
           ...(quality ? { webCollectionQuality: quality } : {}),
-          credentialSurfaceProfile: { inputs: { categories: { password: state.password ? 1 : 0 } } },
+          hasPasswordField: state.password,
         },
       }, `2026-07-0${index + 1}T00:00:00.000Z`, 'deep');
       const saved = parseSavedLookupDocument(JSON.stringify(document));
@@ -857,7 +1011,7 @@ describe('direct reports and saved Lookup diff', () => {
     const direct = buildCliLookupDiff(left, right, NOW);
     assert.equal(direct.schema, 'whoisleuth.cli.lookup-diff');
     assert.ok(direct.comparison.counts.different + direct.comparison.counts.conflicting > 0);
-    assert.equal(direct.comparison.rows.find((row) => row.id === 'official-assets')?.state, 'equal');
+    assert.equal(direct.comparison.rows.find((row) => row.id === 'official-assets')?.state, 'unavailable');
     assert.equal(direct.comparison.rows.find((row) => row.id === 'official-assets')?.left, 'Not observed');
     assert.equal(direct.comparison.rows.find((row) => row.id === 'official-assets')?.right, 'Not observed');
     assert.equal(direct.comparison.rows.find((row) => row.id === 'ip-addresses')?.state, 'different');
@@ -1016,6 +1170,28 @@ describe('resumable Bulk checkpoints', () => {
         () => parseBulkCheckpoint(JSON.stringify(fullResponse), { queries, deep: false, classifyQuery: classifiedDomain }),
         /invalid or duplicate result/u,
       );
+      for (const changes of [
+        { domain: 'another.example' },
+        { structuredDataIdentity: { status: 'success' } },
+        { pageIdentity: { publicationMetadata: { source: 'fixture' } } },
+        { http: { response: { deliveryMetadata: { source: 'fixture' } } } },
+        { http: { finalUrl: 'https://one.example/?reference=fixture' } },
+      ]) {
+        const changed = JSON.parse(checkpointText);
+        Object.assign(changed.results[0].result.availability, changes);
+        assert.throws(
+          () => parseBulkCheckpoint(JSON.stringify(changed), { queries, deep: false, classifyQuery: classifiedDomain }),
+          /invalid or duplicate result/u,
+        );
+      }
+      for (const inject of [
+        (data: Record<string, unknown>) => { data.registryAccess = { detail: 'Full Lookup only' }; },
+        (data: { rdap: Record<string, unknown> }) => { data.rdap.registrar = { status: 'success' }; },
+      ]) {
+        const changed = JSON.parse(checkpointText);
+        inject(changed.results[0].result.diagnostics);
+        assert.throws(() => parseBulkCheckpoint(JSON.stringify(changed), { queries, deep: false, classifyQuery: classifiedDomain }), /invalid or duplicate result/u);
+      }
 
       const malformedContext = JSON.parse(checkpointText);
       malformedContext.results[0].collectionContext.resolverServers = [''];

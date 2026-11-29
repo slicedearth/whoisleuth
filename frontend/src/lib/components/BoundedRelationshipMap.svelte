@@ -267,7 +267,7 @@
   .relationship-map{container-type:inline-size;min-width:0;margin:13px 0;padding:13px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel)}
   .direction-marker{fill:var(--muted)}
   header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
-  h3{margin:2px 0 0;font:700 var(--text-sm) var(--mono)}
+  h3{margin:2px 0 0;font:700 var(--text-sm) var(--font-heading)}
   .map-summary{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:5px}
   .map-summary span,.map-summary strong{padding:3px 7px;border:1px solid var(--border);border-radius:999px;color:var(--muted);font:650 var(--text-2xs) var(--mono);white-space:nowrap}
   .map-summary strong{color:var(--amber)}

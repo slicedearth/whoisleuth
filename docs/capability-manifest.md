@@ -56,13 +56,14 @@ This catalogue describes existing execution, disclosure, retention and assurance
 | `offline_review` — Bounded local CLI review and derivation | investigate | explicit cli command | local cli offline | offline | none | none | none | none | local output deliberate | local output | none | explicit action |
 | `portable_evidence` — Portable evidence, verification and reviewed hand-off | assure | variant specific | browser local<br>local cli offline | offline | none | none | none | variant specific | local output deliberate | deliberate bounded | none | explicit action |
 | `runtime_diagnostics` — CLI runtime diagnostics | platform | explicit cli command | local cli offline<br>local cli network | offline | conditional bounded passive | fixed diagnostic probe | dns resolver<br>target public service<br>registry service | none | local output deliberate | metadata only | none | explicit network approval |
+| `retained_source_sync` — Bounded public source editions | platform | variant specific | local cli network<br>hosted bounded passive<br>optional worker | None | conditional bounded passive | fixed public source check | fixed public source publisher<br>configured worker store | variant specific | local output deliberate | local output | none | explicit action |
 | `workflow_execution` — Approved local CLI workflow execution | investigate | explicit cli command | local cli offline<br>local cli network | offline<br>fast<br>deep | conditional bounded passive | normalised target<br>registry query<br>whois query<br>dns question<br>public ip address<br>homepage request<br>tls handshake<br>mta sts policy request | registry service<br>dns resolver<br>target public service | none | local output deliberate | local output | none | explicit network approval |
-| `scheduled_monitoring` — Optional scheduled monitoring worker | assure | operator schedule | optional worker | fast<br>compact<br>monitor | bounded passive | normalised target<br>registry query<br>dns question<br>encrypted compact watchlist | registry service<br>dns resolver<br>configured worker store | worker encryption key | worker compact encrypted | deliberate bounded | none | worker configuration |
+| `scheduled_monitoring` — Optional scheduled monitoring worker | assure | operator schedule | optional worker | fast<br>compact<br>monitor | bounded passive | normalised target<br>registry query<br>dns question<br>encrypted compact watchlist<br>monitor alert summary | registry service<br>dns resolver<br>configured worker store<br>configured alert destination | worker encryption key | worker compact encrypted | deliberate bounded | none | worker configuration |
 | `distributed_budgets` — Optional distributed operation budgets | platform | deployment configuration | hosted bounded passive | None | conditional bounded passive | operation control metadata | configured control provider | deployment optional | control only | metadata only | none | deployment configuration |
 
 ## CLI operation catalogue
 
-The public command catalogue keeps its version 1 offline/network label for all 60 installed CLI operations. These operation records retain the more precise plane, activation, credential, export and scoring contract.
+The public command catalogue keeps its version 1 offline/network label for all 63 installed CLI operations. These operation records retain the more precise plane, activation, credential, export and scoring contract.
 
 | Operation | Capability family | Legacy collection | Trigger | Planes | Network | Disclosure | Recipients | Credentials | Retention | Export | Scoring | Authorisation |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -70,6 +71,7 @@ The public command catalogue keeps its version 1 offline/network label for all 6
 | `command.cli.doctor` | `runtime_diagnostics` | network | explicit cli command | local cli offline<br>local cli network | conditional bounded passive | fixed diagnostic probe | dns resolver<br>target public service<br>registry service | none | local output deliberate | metadata only | none | explicit network approval |
 | `command.cli.commands` | `offline_review` | offline | explicit cli command | local cli offline | none | none | none | none | local output deliberate | metadata only | none | explicit action |
 | `command.cli.manual` | `offline_review` | offline | explicit cli command | local cli offline | none | none | none | none | local output deliberate | metadata only | none | explicit action |
+| `command.cli.sources` | `retained_source_sync` | network | explicit cli command | local cli network | bounded passive | fixed public source check | fixed public source publisher | none | local output deliberate | local output | none | explicit action |
 | `command.cli.manifest` | `portable_evidence` | offline | explicit cli command | local cli offline | none | none | none | optional secret passphrase file | local output deliberate | deliberate bounded | none | explicit action |
 | `command.cli.map-observations` | `offline_review` | offline | explicit cli command | local cli offline | none | none | none | none | local output deliberate | local output | none | explicit action |
 | `command.cli.oam-export` | `portable_evidence` | offline | explicit cli command | local cli offline | none | none | none | none | local output deliberate | deliberate bounded | none | explicit action |
@@ -90,6 +92,7 @@ The public command catalogue keeps its version 1 offline/network label for all 6
 | `command.cli.registry-support` | `offline_review` | offline | explicit cli command | local cli offline | none | none | none | none | local output deliberate | local output | none | explicit action |
 | `command.cli.registry-doctor` | `offline_review` | offline | explicit cli command | local cli offline | none | none | none | none | local output deliberate | local output | none | explicit action |
 | `command.cli.registry-cohort` | `offline_review` | offline | explicit cli command | local cli offline | none | none | none | none | local output deliberate | local output | none | explicit action |
+| `command.cli.registrar-route` | `offline_review` | offline | explicit cli command | local cli offline | none | none | none | none | local output deliberate | local output | none | explicit action |
 | `command.cli.registry-scaffold` | `offline_review` | offline | explicit cli command | local cli offline | none | none | none | none | local output deliberate | local output | none | explicit action |
 | `command.cli.risk-calibrate` | `offline_review` | offline | explicit cli command | local cli offline | none | none | none | none | local output deliberate | local output | none | explicit action |
 | `command.cli.lookalike-calibrate` | `offline_review` | offline | explicit cli command | local cli offline | none | none | none | none | local output deliberate | local output | none | explicit action |
@@ -103,6 +106,7 @@ The public command catalogue keeps its version 1 offline/network label for all 6
 | `command.cli.page-compare` | `offline_review` | offline | explicit cli command | local cli offline | none | none | none | none | local output deliberate | local output | none | explicit action |
 | `command.cli.mail-review` | `offline_review` | offline | explicit cli command | local cli offline | none | none | none | none | local output deliberate | local output | none | explicit action |
 | `command.cli.mail-headers` | `offline_review` | offline | explicit cli command | local cli offline | none | none | none | none | local output deliberate | local output | none | explicit action |
+| `command.cli.verify-dkim` | `offline_review` | offline | explicit cli command | local cli offline | none | none | none | none | local output deliberate | local output | none | explicit action |
 | `command.cli.intake` | `offline_review` | offline | explicit cli command | local cli offline | none | none | none | none | local output deliberate | local output | none | explicit action |
 | `command.cli.review-evidence` | `portable_evidence` | offline | explicit cli command | local cli offline | none | none | none | none | local output deliberate | deliberate bounded | none | explicit action |
 | `command.cli.brief` | `offline_review` | offline | explicit cli command | local cli offline | none | none | none | none | local output deliberate | local output | none | explicit action |
@@ -227,6 +231,7 @@ Runtime configuration and admission remain with their existing enforcement owner
 | `offline_review` | none | bounded local input | none | variant specific | variant specific | complete<br>partial<br>blocked<br>unsupported<br>unavailable<br>stale | None |
 | `portable_evidence` | none | bounded portable document | none | variant specific | variant specific | complete<br>partial<br>blocked<br>unsupported<br>unavailable<br>stale | None |
 | `runtime_diagnostics` | collector specific | bounded runtime report | command bounded | variant specific | variant specific | complete<br>partial<br>blocked<br>unsupported<br>unavailable<br>budget exhausted | None |
+| `retained_source_sync` | collector specific | bounded portable document | command bounded | cooperative | fail closed | complete<br>blocked<br>unavailable<br>stale | None |
 | `workflow_execution` | variant specific | bounded local input | command bounded | step stops admission | explicit step | complete<br>partial<br>blocked | complete<br>partial<br>awaiting network approval<br>awaiting analyst selection<br>awaiting review confirmation<br>step failed |
 | `scheduled_monitoring` | worker cycle | bounded compact state | worker bounded | queue stops admission | explicit per source | complete<br>partial<br>blocked<br>unavailable<br>budget exhausted | None |
 | `distributed_budgets` | control provider specific | bounded runtime report | none | not applicable | fail closed | complete<br>budget exhausted<br>unavailable | None |
@@ -239,6 +244,7 @@ Runtime configuration and admission remain with their existing enforcement owner
 | `command.cli.doctor` | variant specific | bounded runtime report | command bounded | client stops waiting | explicit per source | complete<br>partial | None |
 | `command.cli.commands` | none | bounded runtime report | none | not applicable | all or nothing | complete | None |
 | `command.cli.manual` | none | bounded runtime report | none | not applicable | all or nothing | complete | None |
+| `command.cli.sources` | collector specific | bounded portable document | command bounded | cooperative | fail closed | complete<br>blocked<br>unavailable | None |
 | `command.cli.manifest` | none | bounded portable document | none | bounded atomic | all or nothing | complete | None |
 | `command.cli.map-observations` | none | bounded local input | none | bounded atomic | explicit per item | complete<br>partial | None |
 | `command.cli.oam-export` | none | bounded portable document | none | bounded atomic | explicit per item | complete<br>partial | None |
@@ -259,6 +265,7 @@ Runtime configuration and admission remain with their existing enforcement owner
 | `command.cli.registry-support` | none | bounded local input | none | bounded atomic | all or nothing | complete | None |
 | `command.cli.registry-doctor` | none | bounded local input | none | bounded atomic | explicit per source | complete<br>partial | None |
 | `command.cli.registry-cohort` | none | bounded local input | none | bounded atomic | explicit per item | complete<br>partial | None |
+| `command.cli.registrar-route` | none | bounded local input | none | bounded atomic | all or nothing | complete | None |
 | `command.cli.registry-scaffold` | none | bounded local input | none | not applicable | all or nothing | complete | None |
 | `command.cli.risk-calibrate` | none | bounded local input | none | bounded atomic | all or nothing | complete | None |
 | `command.cli.lookalike-calibrate` | none | bounded local input | none | bounded atomic | all or nothing | complete | None |
@@ -272,6 +279,7 @@ Runtime configuration and admission remain with their existing enforcement owner
 | `command.cli.page-compare` | none | bounded local input | none | bounded atomic | explicit per source | complete<br>partial | None |
 | `command.cli.mail-review` | none | bounded local input | none | bounded atomic | explicit per item | complete<br>partial | None |
 | `command.cli.mail-headers` | none | bounded local input | none | bounded atomic | explicit per item | complete<br>partial | None |
+| `command.cli.verify-dkim` | none | bounded local input | none | bounded atomic | explicit per item | complete<br>partial | None |
 | `command.cli.intake` | none | bounded local input | none | bounded atomic | explicit per item | complete<br>partial | None |
 | `command.cli.review-evidence` | none | bounded portable document | none | bounded atomic | explicit document | complete<br>partial<br>blocked | None |
 | `command.cli.brief` | none | bounded local input | none | bounded atomic | explicit per source | complete<br>partial | None |
@@ -463,6 +471,12 @@ Runtime configuration and admission remain with their existing enforcement owner
 
 - Network diagnostics run only with the explicit network option and use fixed diagnostic targets.
 
+### Bounded public source editions
+
+- Refreshes use fixed publishers and do not receive investigation targets, evidence or workspace data.
+- An explicitly configured hosted worker retains public candidates, controls and active editions separately. The campaign reader is authenticated and reads one fixed active slot without fetching from publishers.
+- The CLI writes only the selected local cache or review file and does not install a schedule. Explicit Lookup cache selection does not contact the publisher.
+
 ### Approved local CLI workflow execution
 
 - Only installed fixed-recipe steps can run, and each network invocation requires explicit approval.
@@ -472,6 +486,7 @@ Runtime configuration and admission remain with their existing enforcement owner
 
 - The worker retains only the documented compact encrypted projection and is not general evidence custody.
 - Disabling collection does not delete retained ciphertext; deletion remains deliberate.
+- An optional operator-configured alert receives only a generated watchlist ID, run status, change count and check time with fixed schema and explanation. Names, domains and evidence are excluded; delivery stops with the monitoring cycle.
 
 ### Optional distributed operation budgets
 
@@ -486,6 +501,7 @@ Runtime configuration and admission remain with their existing enforcement owner
 | `command.cli.doctor` | Network diagnostics are opt-in and use only fixed public diagnostic destinations. |
 | `command.cli.commands` | The command emits fixed installed metadata and makes no network request or local evidence read. |
 | `command.cli.manual` | The command emits fixed installed metadata and makes no network request or local evidence read. |
+| `command.cli.sources` | Each explicit invocation fetches only the selected public catalogue and reads or writes only its selected local file and transient lock.<br>No lookup target, local file content or credentials are sent. Review candidates are not applied automatically. |
 | `command.cli.manifest` | The command reads only selected bounded local input and makes no network request.<br>Output remains under the operator's local retention and deletion control. |
 | `command.cli.map-observations` | The command reads only selected bounded local input and makes no network request.<br>Output remains under the operator's local retention and deletion control. |
 | `command.cli.oam-export` | The command reads only selected bounded local input and makes no network request.<br>Output remains under the operator's local retention and deletion control. |
@@ -506,6 +522,7 @@ Runtime configuration and admission remain with their existing enforcement owner
 | `command.cli.registry-support` | The command reads only selected bounded local input and makes no network request.<br>Output remains under the operator's local retention and deletion control. |
 | `command.cli.registry-doctor` | The command reads only selected bounded local input and makes no network request.<br>Output remains under the operator's local retention and deletion control. |
 | `command.cli.registry-cohort` | The command reads only selected bounded local input and makes no network request.<br>Output remains under the operator's local retention and deletion control. |
+| `command.cli.registrar-route` | The command reads only selected bounded local input and makes no network request.<br>Output remains under the operator's local retention and deletion control. |
 | `command.cli.registry-scaffold` | The command reads only selected bounded local input and makes no network request.<br>Output remains under the operator's local retention and deletion control. |
 | `command.cli.risk-calibrate` | The command reads only selected bounded local input and makes no network request.<br>Output remains under the operator's local retention and deletion control. |
 | `command.cli.lookalike-calibrate` | The command reads only selected bounded local input and makes no network request.<br>Output remains under the operator's local retention and deletion control. |
@@ -519,6 +536,7 @@ Runtime configuration and admission remain with their existing enforcement owner
 | `command.cli.page-compare` | The command reads only selected bounded local input and makes no network request.<br>Output remains under the operator's local retention and deletion control. |
 | `command.cli.mail-review` | The command reads only selected bounded local input and makes no network request.<br>Output remains under the operator's local retention and deletion control. |
 | `command.cli.mail-headers` | The command reads only selected bounded local input and makes no network request.<br>Output remains under the operator's local retention and deletion control. |
+| `command.cli.verify-dkim` | The command reads only selected bounded local input and makes no network request.<br>Output remains under the operator's local retention and deletion control. |
 | `command.cli.intake` | The command reads only selected bounded local input and makes no network request.<br>Output remains under the operator's local retention and deletion control. |
 | `command.cli.review-evidence` | The command reads only selected bounded local input and makes no network request.<br>Output remains under the operator's local retention and deletion control. |
 | `command.cli.brief` | The command reads only selected bounded local input and makes no network request.<br>Output remains under the operator's local retention and deletion control. |

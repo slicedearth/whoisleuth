@@ -3,6 +3,8 @@ import { lstat } from 'node:fs/promises';
 
 import { recordOrNull } from '../lib/bounded-contract-normalizers.mts';
 import { readBoundedRegularTextFile } from '../lib/bounded-file.mts';
+import { LOOKUP_DIAGNOSTICS_VERSION, LOOKUP_LEGACY_DIAGNOSTICS_VERSION } from '../lib/lookup-diagnostics.mts';
+import { validCompactLookupAvailability } from '../lib/lookup-response-contract.mts';
 import { scanBoundedJson } from '../packages/analysis/bounded-json.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
 import type { ClassifiedQuery } from '../lib/classify.mts';
@@ -18,6 +20,7 @@ const MAX_CHECKPOINT_OBJECT_KEYS = 256;
 const MAX_CHECKPOINT_ARRAY_ITEMS = 1_024;
 const MAX_CHECKPOINT_STRING_LENGTH = 32_768;
 const COMPACT_RESULT_KEYS = new Set(['availability', 'diagnostics']);
+const COMPACT_DIAGNOSTIC_KEYS = new Set(['version', 'rdap', 'whois', 'availability', 'timing']);
 
 type BulkCheckpointDocument = Readonly<{
   schema: typeof CLI_BULK_CHECKPOINT_SCHEMA;
@@ -65,12 +68,20 @@ function isBoundedCheckpointJson(value: unknown, depth = 0): boolean {
     && entries.every(([key, item]) => key.length <= 128 && isBoundedCheckpointJson(item, depth + 1));
 }
 
-function normalizeCompactResult(value: unknown): Record<string, unknown> | null {
+function normalizeCompactResult(value: unknown, classified: ClassifiedQuery): Record<string, unknown> | null {
   const result = recordOrNull(value);
   if (!result || !isBoundedCheckpointJson(result)) return null;
   const keys = Object.keys(result);
   if (keys.length !== COMPACT_RESULT_KEYS.size || keys.some((key) => !COMPACT_RESULT_KEYS.has(key))) return null;
-  if (!recordOrNull(result.availability) || !recordOrNull(result.diagnostics)) return null;
+  const availability = recordOrNull(result.availability), diagnostics = recordOrNull(result.diagnostics);
+  const rdap = recordOrNull(diagnostics?.rdap);
+  if (!availability || !diagnostics || (diagnostics.version !== LOOKUP_DIAGNOSTICS_VERSION && diagnostics.version !== LOOKUP_LEGACY_DIAGNOSTICS_VERSION)
+    || Object.keys(diagnostics).some(key => !COMPACT_DIAGNOSTIC_KEYS.has(key))
+    || !rdap || Object.hasOwn(rdap, 'registrar') || !recordOrNull(diagnostics.whois)
+    || (diagnostics.availability !== undefined && !recordOrNull(diagnostics.availability))) return null;
+  if (classified.type === 'domain') {
+    if (!validCompactLookupAvailability(availability, classified.value)) return null;
+  } else if (Object.keys(availability).length !== 2 || availability.applicable !== false || availability.type !== classified.type) return null;
   return result;
 }
 
@@ -113,11 +124,11 @@ function normalizeCheckpointResult(
       ...(collectionContext ? { collectionContext } : {}),
     };
   }
-  const result = normalizeCompactResult(item.result);
-  if (item.ok !== true || !result) return null;
+  if (item.ok !== true) return null;
   const classified = classifyQuery(query);
+  const result = normalizeCompactResult(item.result, classified);
   const storedClassified = recordOrNull(item.classified);
-  if (storedClassified?.type !== classified.type || storedClassified.value !== classified.value) return null;
+  if (!result || storedClassified?.type !== classified.type || storedClassified.value !== classified.value) return null;
   return {
     index: Number(index), query, ok: true, classified, result, observedAt,
     ...(collectionContext ? { collectionContext } : {}),

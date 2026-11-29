@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PublisherValidity from '#lib/components/PublisherValidity.svelte';
   import type { buildCaseReport } from '../../../../packages/cases/case-report.mts';
   import CaseEvidenceFact from './CaseEvidenceFact.svelte';
   import EvidenceTimestamp from './EvidenceTimestamp.svelte';
@@ -36,7 +37,7 @@
   <section><h3>Analyst decisions · {report.analystResponse.decisions.length}</h3><ol>{#each report.analystResponse.decisions as decision}<li><h4>{decision.summary}</h4><p>{decision.rationale}</p><p>Confidence: {decision.confidence}{decision.confidenceBasis ? ` · ${decision.confidenceBasis}` : ''}</p><EvidenceTimestamp value={decision.createdAt} label="decision time" /><CasePreparedReferences {report} statement={{ kind: 'decision', id: decision.id }} /></li>{/each}</ol></section>
   {/if}
   {#if report.analystResponse.assertions.length}
-  <section><h3>Assertions · {report.analystResponse.assertions.length}</h3><ol>{#each report.analystResponse.assertions as assertion}<li><h4>{assertion.statement}</h4><p>{assertion.kind.replaceAll('_', ' ')} · {assertion.state}</p>{#if assertion.rationale}<p>{assertion.rationale}</p>{/if}{#if assertion.provenance}<p>Imported from {assertion.provenance.sourceName}{assertion.provenance.publisher ? ` · ${assertion.provenance.publisher}` : ''}</p>{/if}<CasePreparedReferences {report} statement={{ kind: 'assertion', id: assertion.id }} /></li>{/each}</ol></section>
+  <section><h3>Assertions · {report.analystResponse.assertions.length}</h3><ol>{#each report.analystResponse.assertions as assertion}<li><h4>{assertion.statement}</h4><p>{assertion.kind.replaceAll('_', ' ')} · {assertion.state}</p>{#if assertion.rationale}<p>{assertion.rationale}</p>{/if}{#if assertion.provenance}<p>Imported from {assertion.provenance.sourceName}{assertion.provenance.publisher ? ` · ${assertion.provenance.publisher}` : ''}</p>{#if assertion.provenance.publisherValidity}<p><PublisherValidity validity={assertion.provenance.publisherValidity} /></p>{/if}{/if}<CasePreparedReferences {report} statement={{ kind: 'assertion', id: assertion.id }} /></li>{/each}</ol></section>
   {/if}
   {#if report.analystResponse.actions.length}
   <section><h3>Response history · {report.analystResponse.actions.length}</h3><ol>{#each report.analystResponse.actions as action}<li><h4>{action.recipient}</h4><p>{action.type.replaceAll('_', ' ')} · {action.state.replaceAll('_', ' ')}</p>{#if action.providerOutcome}<p>Provider-reported: {action.providerOutcome.replaceAll('_', ' ')}</p>{/if}{#if action.reference}<p>Reference: {action.reference}</p>{/if}{#if action.outcome}<p>{action.outcome}</p>{/if}</li>{/each}</ol></section>

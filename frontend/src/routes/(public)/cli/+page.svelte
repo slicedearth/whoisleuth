@@ -1,14 +1,34 @@
 <script lang="ts">
   import CopyableCommand from '#lib/components/CopyableCommand.svelte';
-  import PublicCliExplorer from '#lib/components/PublicCliExplorer.svelte';
+  import CopyButton from '#lib/components/CopyButton.svelte';
   import PublicReferenceDocument from '#lib/components/PublicReferenceDocument.svelte';
   import PublicSeo from '#lib/components/PublicSeo.svelte';
   import IntelligenceIcon from '#lib/components/IntelligenceIcon.svelte';
   import PublicTerminalDemo from '#lib/components/PublicTerminalDemo.svelte';
   import { PUBLIC_CLI_GUIDANCE } from '#lib/generated/public-cli-guidance.ts';
   import { PUBLIC_CLI_INDEX } from '#lib/generated/public-cli-index.ts';
+  import { PUBLIC_EXAMPLE_LOADERS, type PublicExampleOutput } from '#lib/generated/public-examples.ts';
+  import { downloadLocalFile } from '#lib/download-local-file.ts';
+  import { loadDeferredModule } from '#lib/deferred-module.ts';
+  import { PUBLIC_CLI_LOOKUP_SAMPLES } from '../../../../../packages/contracts/public-product.mts';
   import { WHOISLEUTH_SOURCE_REPOSITORY_URL } from '../../../../../packages/analysis/project-metadata.mts';
+  import { onDestroy, onMount } from 'svelte';
+  import { goto } from '$app/navigation';
+  import { CLI_REFERENCE_FILTER_KEYS, resolveCommandReferenceHash } from '#lib/public-cli-sections.ts';
   const localMode = PUBLIC_CLI_GUIDANCE.operationModes.find(mode => mode.id === 'local-console');
+
+  // Command details and searches used to live on this page; keep their earlier links working.
+  function followMovedReference() {
+    const { hash, search } = window.location;
+    const params = new URLSearchParams(search);
+    const legacyFilters = (!hash || hash === '#commands') && Object.values(CLI_REFERENCE_FILTER_KEYS).some(key => params.has(key));
+    if (resolveCommandReferenceHash(hash) || legacyFilters) void goto(`/cli/commands${search}${hash}`, { replaceState: true });
+  }
+  onMount(() => {
+    followMovedReference();
+    window.addEventListener('hashchange', followMovedReference);
+    return () => window.removeEventListener('hashchange', followMovedReference);
+  });
 
   const pageSections = [
     { href: '#start', label: 'Get started' },
@@ -45,6 +65,36 @@
     return command.match(/^whoisleuth\s+([^\s]+)/u)?.[1] ?? '';
   }
 
+  // The first things most visitors come to do, each with what goes in, what comes out and
+  // whether anything leaves the device. Commands come from the generated CLI guidance.
+  const workflow = (id: (typeof PUBLIC_CLI_GUIDANCE.commonWorkflows)[number]['id']) => {
+    const found = PUBLIC_CLI_GUIDANCE.commonWorkflows.find((item) => item.id === id);
+    if (!found) throw new Error(`The CLI guidance has no "${id}" workflow.`);
+    return found.command;
+  };
+  const quickTasks = [
+    { id: 'inspect', label: 'Inspect a saved file', input: 'A saved Lookup JSON file', output: 'A navigable terminal view', requests: 'No request', command: workflow('inspect'), samples: ['earlier'] },
+    { id: 'compare', label: 'Compare observations', input: 'Two saved Lookup files', output: 'A JSON comparison report', requests: 'No request', command: workflow('compare'), samples: ['earlier', 'later'] },
+    { id: 'plan', label: 'Plan a lookup', input: 'A domain name', output: 'The planned sources and limits as JSON', requests: 'No request; the plan does not collect', command: workflow('plan'), samples: [] },
+  ] as const;
+  const sampleDownloads = new AbortController();
+  let downloading = $state(false), sampleError = $state(''), sampleStatus = $state('');
+  onDestroy(() => sampleDownloads.abort());
+
+  async function downloadSample(when: keyof typeof PUBLIC_CLI_LOOKUP_SAMPLES) {
+    if (downloading) return;
+    downloading = true; sampleError = ''; sampleStatus = '';
+    const { signal } = sampleDownloads;
+    try {
+      const sample = await loadDeferredModule<PublicExampleOutput>(PUBLIC_EXAMPLE_LOADERS[PUBLIC_CLI_LOOKUP_SAMPLES[when].id], { signal });
+      if (signal.aborted) return;
+      downloadLocalFile(new Blob([sample.content], { type: sample.mediaType }), sample.downloadName);
+      sampleStatus = `${sample.downloadName} downloaded.`;
+    } catch {
+      if (!signal.aborted) sampleError = 'The sample could not be opened. Try again or open the Examples page.';
+    } finally { if (!signal.aborted) downloading = false; }
+  }
+
   const commonTaskGroups = jobDefinitions.map((job) => ({
     ...job,
     tasks: PUBLIC_CLI_GUIDANCE.commonWorkflows.filter((workflow) => {
@@ -68,8 +118,33 @@
   sections={pageSections}
 >
   {#snippet actions()}
-    <a class="btn" href="#commands">Browse all commands</a>
+    <a class="btn" href="/cli/commands">Browse all commands</a>
   {/snippet}
+
+<section class="cli-section quick-tasks" aria-labelledby="quick-tasks-title">
+  <h2 id="quick-tasks-title" class="sr-only">Quick tasks</h2>
+  <p class="install-note">Needs Node.js 24 or later. <a href="#start">Installation steps</a></p>
+  <ul>
+    {#each quickTasks as task (task.id)}
+      <li>
+        <header><h3>{task.label}</h3><CopyButton value={task.command} description={`Copy ${task.label} command`} /></header>
+        <dl><div><dt>In</dt><dd>{task.input}</dd></div><div><dt>Out</dt><dd>{task.output}</dd></div><div><dt>Requests</dt><dd>{task.requests}</dd></div></dl>
+        {#if task.samples.length}
+          <div class="sample-downloads" role="group" aria-label={`Fictional inputs for ${task.label}`}>
+            <span>{task.samples.length === 1 ? 'Fictional sample:' : 'Fictional samples:'}</span>
+            {#each task.samples as sample}
+              {@const label = sample === 'earlier' ? 'Earlier JSON' : 'Later JSON'}
+              <button class="btn small" type="button" aria-disabled={downloading} aria-label={`${label} — download sample for ${task.label}`} onclick={() => void downloadSample(sample)}>{label}</button>
+            {/each}
+          </div>
+        {/if}
+        <CopyableCommand command={task.command} compact showCopy={false} />
+      </li>
+    {/each}
+  </ul>
+  <p class="sr-only" role="status">{sampleStatus}</p>
+  {#if sampleError}<p role="alert">{sampleError} <a href="/examples">Open examples</a></p>{/if}
+</section>
 
 <section class="cli-section" id="start" aria-labelledby="start-title">
   <div class="section-intro"><h2 id="start-title">Run the CLI locally</h2><p>Node.js 24 or later.</p></div>
@@ -109,8 +184,9 @@
   <PublicTerminalDemo />
 </section>
 
-<section class="cli-section" id="commands" aria-label="Command reference">
-  <PublicCliExplorer />
+<section class="cli-section" id="commands" aria-labelledby="commands-title">
+  <div class="section-intro"><h2 id="commands-title">Command reference</h2><p>Search all {PUBLIC_CLI_INDEX.commands.length} commands by task, network mode and output, then open one for its options, request boundary and examples.</p></div>
+  <a class="primary" href="/cli/commands">Browse the command reference <IntelligenceIcon name="arrow-right" size={16} /></a>
 </section>
 
 <section class="cli-section browser-handoff" id="browser-handoff" aria-labelledby="browser-handoff-title">
@@ -205,6 +281,19 @@
 </PublicReferenceDocument>
 
 <style>
+  .quick-tasks ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:10px;margin:0;padding:0;list-style:none}
+  .quick-tasks li{display:flex;flex-direction:column;gap:8px;min-width:0;padding:16px;border:1px solid var(--border);border-radius:var(--radius-sm)}
+  .quick-tasks h3{margin:0;font:700 var(--text-sm)/1.35 var(--font-sans)}
+  .quick-tasks li header{display:flex;gap:8px;align-items:center;justify-content:space-between;min-width:0}
+  .quick-tasks li header :global(button){min-height:44px}
+  .quick-tasks p,.quick-tasks dl{margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
+  .quick-tasks dl{display:grid;gap:2px}.quick-tasks dl div{display:flex;gap:6px;min-width:0}
+  .quick-tasks dt{flex:none;min-width:4.6rem;color:var(--text);font-weight:650}.quick-tasks dd{margin:0;min-width:0;overflow-wrap:anywhere}
+  .sample-downloads{display:flex;align-items:center;flex-wrap:wrap;gap:.35rem;font-size:var(--text-xs);color:var(--muted)}
+  .sample-downloads button{min-height:40px}
+  .quick-tasks li > :global(.copyable-command){margin-block-start:auto}
+  .install-note{margin:0 0 10px;color:var(--muted);font-size:var(--text-sm)}
+  .install-note a{display:inline-flex;align-items:center;min-height:44px;font-weight:650}
   .cli-section{padding:36px 0;border-top:1px solid var(--border);scroll-margin-top:74px}.cli-section:first-child{padding-top:22px}.section-intro{max-width:790px;margin-bottom:24px}.section-intro h2{margin:.3rem 0 .65rem;font:700 clamp(1.5rem,3vw,2.25rem) var(--mono);letter-spacing:-.04em}.section-intro>p:not(.eyebrow){margin:0;color:var(--muted);line-height:1.65}
   .start-steps{display:grid;gap:0;margin:0;padding:0;list-style:none}.start-steps>li{display:grid;grid-template-columns:34px minmax(0,1fr);gap:14px;padding:18px 0;border-top:1px solid var(--border)}.start-steps>li:last-child{border-bottom:1px solid var(--border)}.start-steps>li>span{display:grid;width:27px;height:27px;place-items:center;border:1px solid var(--border);border-radius:50%;color:var(--interface-accent);font:750 var(--text-xs) var(--mono)}.start-steps h3{margin:2px 0 12px;font:700 var(--text-md) var(--mono)}.start-steps p{margin:0 0 13px;color:var(--muted);font-size:var(--text-sm);line-height:1.55}.start-steps :global(.copyable-command)+:global(.copyable-command){margin-top:7px}.update-instructions{margin-top:14px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}.update-instructions summary{padding:14px 16px;font:700 var(--text-xs) var(--mono)}.update-instructions>div{display:grid;gap:7px;padding:0 14px 14px}
   .start-notes{grid-template-columns:minmax(0,1fr) minmax(260px,.6fr);gap:10px;margin-top:14px}.start-notes>p{margin:0;padding:14px 16px;border-left:3px solid var(--interface-accent);background:var(--panel);color:var(--muted);font-size:var(--text-xs);line-height:1.55}.start-notes>p code{color:var(--accent)}.update-instructions{margin:0}

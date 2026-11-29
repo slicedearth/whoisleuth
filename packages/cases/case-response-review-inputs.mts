@@ -1,4 +1,5 @@
 // Exact, bounded validation of current and published response-review inputs.
+import { readCaseRouteGuidance, sameCaseRouteGuidance } from './case-route-guidance.mts';
 import { readCaseEvidenceRequest, readCasePacketAmendment, assertEvidenceRequestEvent, assertEvidenceRequestHistory, assertPacketAmendmentSelection, type CaseEvidenceRequest, type CaseAmendmentAction } from './case-requested-evidence.mts';
 import { readCaseDeliveryPacketReceipt, readCasePacketCorrection, assertDeliveryPacketReceipt, correctionDelivery } from './case-packet-correction.mts';
 import { CASE_SELECTED_EVIDENCE_SOURCE_LIMITATION } from './case-evidence-links.mts';
@@ -24,6 +25,7 @@ import {
   MAX_RESPONSE_SELECTED_EVIDENCE,
   MAX_RESPONSE_VALUE_LENGTH,
   PUBLISHED_V2_2_CASE_RESPONSE_REVIEW_INPUTS_VERSION,
+  DELIVERY_CORRECTION_CASE_REVIEW_INPUTS_VERSION,
   PUBLISHED_V2_3_CASE_RESPONSE_REVIEW_INPUTS_VERSION,
   SUPPORTED_CASE_RESPONSE_REVIEW_INPUTS_VERSIONS,
 } from '../contracts/case-portability.mts';
@@ -217,7 +219,8 @@ export function assertCaseResponseRecipientAction(
     || route.contact !== action.recipient
     || route.source !== (action.contactSource || 'analyst supplied')
     || route.observedAt !== action.routeObservedAt
-    || (hasReviewAfter && route.reviewAfter !== action.routeReviewAfter)) {
+    || (hasReviewAfter && route.reviewAfter !== action.routeReviewAfter)
+    || !sameCaseRouteGuidance(readCaseRouteGuidance(route.routeGuidance), readCaseRouteGuidance(action.routeGuidance))) {
     throw new TypeError('Case-response recipient route must match its selected action.');
   }
 }
@@ -238,6 +241,7 @@ export function validateCaseResponseReviewInputs(value: unknown): Readonly<Recor
   }
   const hasPlatformRoutes = version >= PUBLISHED_V2_3_CASE_RESPONSE_REVIEW_INPUTS_VERSION;
   const hasActionBinding = version >= PUBLISHED_V2_2_CASE_RESPONSE_REVIEW_INPUTS_VERSION;
+  const hasRouteGuidance = version > DELIVERY_CORRECTION_CASE_REVIEW_INPUTS_VERSION;
   const source = exactReviewRecord(
     value,
     (hasActionBinding ? CASE_RESPONSE_REVIEW_INPUT_KEYS : PUBLISHED_V2_CASE_RESPONSE_REVIEW_INPUT_KEYS).filter(key => version >= 7 || key !== 'sourceQualifications'),
@@ -299,7 +303,8 @@ export function validateCaseResponseReviewInputs(value: unknown): Readonly<Recor
   if (hasActionBinding && source.recipientRoute !== null) {
     const route = exactReviewRecord(source.recipientRoute, [
       'actionId', 'kind', 'contact', 'source', 'observedAt', ...(hasPlatformRoutes ? ['reviewAfter'] : []), 'freshness', 'limitations',
-    ], 'Case-response recipient route');
+    ], 'Case-response recipient route', hasRouteGuidance ? ['routeGuidance'] : []);
+    readCaseRouteGuidance(route.routeGuidance);
     reviewText(route.actionId, 64, 'Case-response recipient action id');
     reviewEnum(route.kind, [...(hasPlatformRoutes ? RESPONSE_CONTACT_KINDS : [...PRE_PLATFORM_CONTACT_KINDS]), 'manual'], 'Case-response recipient kind');
     reviewText(route.contact, 320, 'Case-response recipient value');
@@ -424,7 +429,8 @@ export function validateCaseResponseReviewInputs(value: unknown): Readonly<Recor
       ...(hasPlatformRoutes ? ['routeReviewAfter'] : []),
       'providerOutcome', 'outcomeDetail', 'originActionId', 'historyOmitted',
       'historyLimitations', 'transitions', 'createdAt', 'updatedAt',
-    ], 'Case-response escalation action', [...(version >= 5 ? ['amendment'] : []), ...(version >= 6 ? ['responseObjects'] : []), ...(version >= 7 ? ['correction'] : [])]);
+    ], 'Case-response escalation action', [...(version >= 5 ? ['amendment'] : []), ...(version >= 6 ? ['responseObjects'] : []), ...(version >= 7 ? ['correction'] : []), ...(hasRouteGuidance ? ['routeGuidance'] : [])]);
+    readCaseRouteGuidance(action.routeGuidance);
     readCaseResponseObjects(action.responseObjects);
     readCasePacketAmendment(action.amendment);
     if (readCasePacketCorrection(action.correction) && action.amendment) throw new TypeError('Correction and provider amendment must remain separate.');

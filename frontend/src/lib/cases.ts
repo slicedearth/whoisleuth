@@ -494,6 +494,7 @@ export async function importExternalIntelligence(
   assertionsAdded: number;
   duplicatesSkipped: number;
   capacitySkipped: number;
+  expiredSkipped: number;
   cases: CaseRecord[];
   pruned: number;
 }> {
@@ -507,6 +508,7 @@ export async function importExternalIntelligence(
         assertionsAdded: merged.assertionsAdded,
         duplicatesSkipped: merged.duplicatesSkipped,
         capacitySkipped: merged.capacitySkipped,
+        expiredSkipped: merged.expiredSkipped,
       },
     };
   });

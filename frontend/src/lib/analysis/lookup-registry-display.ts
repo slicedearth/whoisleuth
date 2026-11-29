@@ -36,6 +36,8 @@ function assessment(status: string, rdapStatus?: string, whoisStatus?: string): 
   )[status] || status;
 }
 
+const DELEGATION_AND_STATUS_FIELDS = new Set(['DNSSEC', 'Name servers', 'Statuses']);
+
 function publicationAssessment(status: string): string {
   return (
     {
@@ -236,6 +238,16 @@ export function buildLookupRegistryDisplay(input: {
               ? 'warn'
               : '',
   }));
+  const differingFields = publicationRows.filter((row) => row.status === 'conflict');
+  const delegationAndStatusConflicts = differingFields
+    .filter((row) => DELEGATION_AND_STATUS_FIELDS.has(row.label))
+    .map((row) => row.label);
+  const registrarLagHint = delegationAndStatusConflicts.length
+    ? `Registry and registrar RDAP differ on ${delegationAndStatusConflicts.join(', ')}. This can reflect when each source updated. Compare the published values and observation times before drawing a conclusion.`
+    : null;
+  const registrarExpiryHint = differingFields.some((row) => row.label === 'Expires')
+    ? 'The published expiry dates differ. A registry can extend its date automatically even if the registrant has not renewed. Confirm the renewal deadline with the registrar.'
+    : null;
   const comparisonMetrics = [...comparisonRows, ...publicationRows].reduce(
     (counts, row) => {
       if (row.status === 'equivalent') counts.equivalent += 1;
@@ -379,6 +391,8 @@ export function buildLookupRegistryDisplay(input: {
         registrarPublicationComparison.counts.registrar_incomplete
       } unavailable/incomplete · ${registrarPublicationComparison.counts.equivalent} equivalent`,
       comparisonRows: publicationRows,
+      lagHint: registrarLagHint,
+      expiryHint: registrarExpiryHint,
     },
     diagnosticLabel,
     diagnosticDetail,

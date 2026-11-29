@@ -11,24 +11,24 @@
   },
   "startingCurrentProtection": {
     "browserCase": {
-      "version": 22,
+      "version": 24,
       "path": "read-write-exact-current"
     },
     "portableCase": {
-      "version": 22,
+      "version": 24,
       "path": "export-import-non-destructive-merge"
     },
     "caseReport": {
-      "version": 15,
+      "version": 16,
       "path": "current-writer"
     },
     "responsePacket": {
-      "version": 13,
+      "version": 14,
       "path": "current-writer-and-offline-verifier"
     },
     "cliCasePack": {
       "version": 2,
-      "caseVersion": 22,
+      "caseVersion": 24,
       "path": "current-writer-browser-import-and-offline-verifier"
     },
     "workspaceArchive": {
@@ -47,7 +47,7 @@
         "id": "browser.cases",
         "kind": "browser_store",
         "schema": null,
-        "currentVersion": 22,
+        "currentVersion": 24,
         "supportedVersions": [
           12,
           13,
@@ -59,7 +59,9 @@
           19,
           20,
           21,
-          22
+          22,
+          23,
+          24
         ],
         "acceptsUnversionedLegacy": false,
         "futureVersionBehavior": "preserve_without_write",
@@ -72,7 +74,7 @@
         "id": "derived.case-response-review-inputs",
         "kind": "derived",
         "schema": "whoisleuth.case-response-review-inputs",
-        "currentVersion": 7,
+        "currentVersion": 8,
         "supportedVersions": [
           1,
           2,
@@ -80,7 +82,8 @@
           4,
           5,
           6,
-          7
+          7,
+          8
         ],
         "acceptsUnversionedLegacy": false,
         "futureVersionBehavior": "reject",
@@ -93,7 +96,7 @@
         "id": "export.case-report",
         "kind": "export",
         "schema": "whoisleuth.case-report",
-        "currentVersion": 15,
+        "currentVersion": 16,
         "supportedVersions": [
           9,
           10,
@@ -101,7 +104,8 @@
           12,
           13,
           14,
-          15
+          15,
+          16
         ],
         "acceptsUnversionedLegacy": false,
         "futureVersionBehavior": "reject",
@@ -114,7 +118,7 @@
         "id": "export.case-response-packet",
         "kind": "export",
         "schema": "whoisleuth.case-response-packet",
-        "currentVersion": 13,
+        "currentVersion": 14,
         "supportedVersions": [
           6,
           7,
@@ -123,7 +127,8 @@
           10,
           11,
           12,
-          13
+          13,
+          14
         ],
         "acceptsUnversionedLegacy": false,
         "futureVersionBehavior": "reject",
@@ -136,7 +141,7 @@
         "id": "export.cases",
         "kind": "export",
         "schema": null,
-        "currentVersion": 22,
+        "currentVersion": 24,
         "supportedVersions": [
           12,
           13,
@@ -148,7 +153,9 @@
           19,
           20,
           21,
-          22
+          22,
+          23,
+          24
         ],
         "acceptsUnversionedLegacy": false,
         "futureVersionBehavior": "reject",
@@ -236,7 +243,7 @@
         "futureVersionBehaviour": "preserve_without_write",
         "migrationTarget": {
           "schema": "whoisleuth.browser.case-store",
-          "version": 22
+          "version": 24
         },
         "canonicalisation": null,
         "byteBudget": 4194304,
@@ -256,7 +263,7 @@
         "futureVersionBehaviour": "preserve_without_write",
         "migrationTarget": {
           "schema": "whoisleuth.browser.case-store",
-          "version": 22
+          "version": 24
         },
         "canonicalisation": null,
         "byteBudget": 4194304,
@@ -276,7 +283,7 @@
         "futureVersionBehaviour": "preserve_without_write",
         "migrationTarget": {
           "schema": "whoisleuth.browser.case-store",
-          "version": 22
+          "version": 24
         },
         "canonicalisation": null,
         "byteBudget": 4194304,
@@ -296,7 +303,7 @@
         "futureVersionBehaviour": "preserve_without_write",
         "migrationTarget": {
           "schema": "whoisleuth.browser.case-store",
-          "version": 22
+          "version": 24
         },
         "canonicalisation": null,
         "byteBudget": 4194304,
@@ -316,7 +323,7 @@
         "futureVersionBehaviour": "preserve_without_write",
         "migrationTarget": {
           "schema": "whoisleuth.browser.case-store",
-          "version": 22
+          "version": 24
         },
         "canonicalisation": null,
         "byteBudget": 4194304,
@@ -336,7 +343,7 @@
         "futureVersionBehaviour": "preserve_without_write",
         "migrationTarget": {
           "schema": "whoisleuth.browser.case-store",
-          "version": 22
+          "version": 24
         },
         "canonicalisation": null,
         "byteBudget": 4194304,
@@ -356,7 +363,7 @@
         "futureVersionBehaviour": "preserve_without_write",
         "migrationTarget": {
           "schema": "whoisleuth.browser.case-store",
-          "version": 22
+          "version": 24
         },
         "canonicalisation": null,
         "byteBudget": 4194304,
@@ -376,7 +383,7 @@
         "futureVersionBehaviour": "preserve_without_write",
         "migrationTarget": {
           "schema": "whoisleuth.browser.case-store",
-          "version": 22
+          "version": 24
         },
         "canonicalisation": null,
         "byteBudget": 4194304,
@@ -396,7 +403,7 @@
         "futureVersionBehaviour": "preserve_without_write",
         "migrationTarget": {
           "schema": "whoisleuth.browser.case-store",
-          "version": 22
+          "version": 24
         },
         "canonicalisation": null,
         "byteBudget": 4194304,
@@ -416,7 +423,7 @@
         "futureVersionBehaviour": "preserve_without_write",
         "migrationTarget": {
           "schema": "whoisleuth.browser.case-store",
-          "version": 22
+          "version": 24
         },
         "canonicalisation": null,
         "byteBudget": 4194304,
@@ -428,6 +435,46 @@
         "key": "browser.cases@22",
         "compatibilityId": "browser.cases",
         "version": 22,
+        "lifecycle": "legacy",
+        "readable": true,
+        "emitted": false,
+        "exactKeys": false,
+        "extensionPolicy": "discard_bounded",
+        "futureVersionBehaviour": "preserve_without_write",
+        "migrationTarget": {
+          "schema": "whoisleuth.browser.case-store",
+          "version": 24
+        },
+        "canonicalisation": null,
+        "byteBudget": 4194304,
+        "fixtureIds": [
+          "browser-case-v22"
+        ]
+      },
+      {
+        "key": "browser.cases@23",
+        "compatibilityId": "browser.cases",
+        "version": 23,
+        "lifecycle": "legacy",
+        "readable": true,
+        "emitted": false,
+        "exactKeys": false,
+        "extensionPolicy": "discard_bounded",
+        "futureVersionBehaviour": "preserve_without_write",
+        "migrationTarget": {
+          "schema": "whoisleuth.browser.case-store",
+          "version": 24
+        },
+        "canonicalisation": null,
+        "byteBudget": 4194304,
+        "fixtureIds": [
+          "browser-case-v23"
+        ]
+      },
+      {
+        "key": "browser.cases@24",
+        "compatibilityId": "browser.cases",
+        "version": 24,
         "lifecycle": "current",
         "readable": true,
         "emitted": true,
@@ -438,7 +485,7 @@
         "canonicalisation": null,
         "byteBudget": 4194304,
         "fixtureIds": [
-          "browser-case-v22"
+          "browser-case-v24"
         ]
       },
       {
@@ -547,6 +594,23 @@
         "key": "derived.case-response-review-inputs@7",
         "compatibilityId": "derived.case-response-review-inputs",
         "version": 7,
+        "lifecycle": "legacy",
+        "readable": true,
+        "emitted": false,
+        "exactKeys": true,
+        "extensionPolicy": "reject",
+        "futureVersionBehaviour": "reject",
+        "migrationTarget": null,
+        "canonicalisation": "sorted-json-v2",
+        "byteBudget": null,
+        "fixtureIds": [
+          "case-response-review-inputs-v7"
+        ]
+      },
+      {
+        "key": "derived.case-response-review-inputs@8",
+        "compatibilityId": "derived.case-response-review-inputs",
+        "version": 8,
         "lifecycle": "current",
         "readable": true,
         "emitted": true,
@@ -557,7 +621,7 @@
         "canonicalisation": "sorted-json-v2",
         "byteBudget": null,
         "fixtureIds": [
-          "case-response-review-inputs-v7"
+          "case-response-review-inputs-v8"
         ]
       },
       {
@@ -649,6 +713,23 @@
         "key": "export.case-report@15",
         "compatibilityId": "export.case-report",
         "version": 15,
+        "lifecycle": "legacy",
+        "readable": true,
+        "emitted": false,
+        "exactKeys": true,
+        "extensionPolicy": "reject",
+        "futureVersionBehaviour": "reject",
+        "migrationTarget": null,
+        "canonicalisation": null,
+        "byteBudget": null,
+        "fixtureIds": [
+          "case-report-v15"
+        ]
+      },
+      {
+        "key": "export.case-report@16",
+        "compatibilityId": "export.case-report",
+        "version": 16,
         "lifecycle": "current",
         "readable": true,
         "emitted": true,
@@ -659,7 +740,7 @@
         "canonicalisation": null,
         "byteBudget": null,
         "fixtureIds": [
-          "case-report-v15"
+          "case-report-v16"
         ]
       },
       {
@@ -734,6 +815,23 @@
         "key": "export.case-response-packet@13",
         "compatibilityId": "export.case-response-packet",
         "version": 13,
+        "lifecycle": "legacy",
+        "readable": true,
+        "emitted": false,
+        "exactKeys": true,
+        "extensionPolicy": "reject",
+        "futureVersionBehaviour": "reject",
+        "migrationTarget": null,
+        "canonicalisation": "sorted-json-v2",
+        "byteBudget": null,
+        "fixtureIds": [
+          "case-response-packet-v13"
+        ]
+      },
+      {
+        "key": "export.case-response-packet@14",
+        "compatibilityId": "export.case-response-packet",
+        "version": 14,
         "lifecycle": "current",
         "readable": true,
         "emitted": true,
@@ -744,7 +842,7 @@
         "canonicalisation": "sorted-json-v2",
         "byteBudget": null,
         "fixtureIds": [
-          "case-response-packet-v13"
+          "case-response-packet-v14"
         ]
       },
       {
@@ -827,7 +925,7 @@
         "futureVersionBehaviour": "reject",
         "migrationTarget": {
           "schema": "whoisleuth.case-export",
-          "version": 22
+          "version": 24
         },
         "canonicalisation": null,
         "byteBudget": 16777216,
@@ -847,7 +945,7 @@
         "futureVersionBehaviour": "reject",
         "migrationTarget": {
           "schema": "whoisleuth.case-export",
-          "version": 22
+          "version": 24
         },
         "canonicalisation": null,
         "byteBudget": 16777216,
@@ -867,7 +965,7 @@
         "futureVersionBehaviour": "reject",
         "migrationTarget": {
           "schema": "whoisleuth.case-export",
-          "version": 22
+          "version": 24
         },
         "canonicalisation": null,
         "byteBudget": 16777216,
@@ -887,7 +985,7 @@
         "futureVersionBehaviour": "reject",
         "migrationTarget": {
           "schema": "whoisleuth.case-export",
-          "version": 22
+          "version": 24
         },
         "canonicalisation": null,
         "byteBudget": 16777216,
@@ -907,7 +1005,7 @@
         "futureVersionBehaviour": "reject",
         "migrationTarget": {
           "schema": "whoisleuth.case-export",
-          "version": 22
+          "version": 24
         },
         "canonicalisation": null,
         "byteBudget": 16777216,
@@ -927,7 +1025,7 @@
         "futureVersionBehaviour": "reject",
         "migrationTarget": {
           "schema": "whoisleuth.case-export",
-          "version": 22
+          "version": 24
         },
         "canonicalisation": null,
         "byteBudget": 16777216,
@@ -947,7 +1045,7 @@
         "futureVersionBehaviour": "reject",
         "migrationTarget": {
           "schema": "whoisleuth.case-export",
-          "version": 22
+          "version": 24
         },
         "canonicalisation": null,
         "byteBudget": 16777216,
@@ -967,7 +1065,7 @@
         "futureVersionBehaviour": "reject",
         "migrationTarget": {
           "schema": "whoisleuth.case-export",
-          "version": 22
+          "version": 24
         },
         "canonicalisation": null,
         "byteBudget": 16777216,
@@ -987,7 +1085,7 @@
         "futureVersionBehaviour": "reject",
         "migrationTarget": {
           "schema": "whoisleuth.case-export",
-          "version": 22
+          "version": 24
         },
         "canonicalisation": null,
         "byteBudget": 16777216,
@@ -1007,7 +1105,7 @@
         "futureVersionBehaviour": "reject",
         "migrationTarget": {
           "schema": "whoisleuth.case-export",
-          "version": 22
+          "version": 24
         },
         "canonicalisation": null,
         "byteBudget": 16777216,
@@ -1020,6 +1118,48 @@
         "key": "export.cases@22",
         "compatibilityId": "export.cases",
         "version": 22,
+        "lifecycle": "legacy",
+        "readable": true,
+        "emitted": false,
+        "exactKeys": true,
+        "extensionPolicy": "reject",
+        "futureVersionBehaviour": "reject",
+        "migrationTarget": {
+          "schema": "whoisleuth.case-export",
+          "version": 24
+        },
+        "canonicalisation": null,
+        "byteBudget": 16777216,
+        "fixtureIds": [
+          "case-export-v22",
+          "case-export-v22-context"
+        ]
+      },
+      {
+        "key": "export.cases@23",
+        "compatibilityId": "export.cases",
+        "version": 23,
+        "lifecycle": "legacy",
+        "readable": true,
+        "emitted": false,
+        "exactKeys": true,
+        "extensionPolicy": "reject",
+        "futureVersionBehaviour": "reject",
+        "migrationTarget": {
+          "schema": "whoisleuth.case-export",
+          "version": 24
+        },
+        "canonicalisation": null,
+        "byteBudget": 16777216,
+        "fixtureIds": [
+          "case-export-v23",
+          "case-export-v23-route-guidance"
+        ]
+      },
+      {
+        "key": "export.cases@24",
+        "compatibilityId": "export.cases",
+        "version": 24,
         "lifecycle": "current",
         "readable": true,
         "emitted": true,
@@ -1030,8 +1170,8 @@
         "canonicalisation": null,
         "byteBudget": 16777216,
         "fixtureIds": [
-          "case-export-v22",
-          "case-export-v22-context"
+          "case-export-v24",
+          "case-export-v24-publisher-validity"
         ]
       },
       {
@@ -1059,7 +1199,9 @@
           "cli-case-pack-v2-case-v19-current",
           "cli-case-pack-v2-case-v20-current",
           "cli-case-pack-v2-case-v21-current",
-          "cli-case-pack-v2-case-v22-current"
+          "cli-case-pack-v2-case-v22-current",
+          "cli-case-pack-v2-case-v23-current",
+          "cli-case-pack-v2-case-v24-current"
         ]
       },
       {
@@ -1097,6 +1239,8 @@
           "workspace-archive-v10-case-v20-empty-current",
           "workspace-archive-v10-case-v21-empty-current",
           "workspace-archive-v10-case-v22-empty-current",
+          "workspace-archive-v10-case-v23-empty-current",
+          "workspace-archive-v10-case-v24-empty-current",
           "workspace-archive-v10-empty-current"
         ]
       },
@@ -1223,140 +1367,168 @@
         "key": "browser.cases@12",
         "target": {
           "schema": "whoisleuth.browser.case-store",
-          "version": 22
+          "version": 24
         }
       },
       {
         "key": "browser.cases@13",
         "target": {
           "schema": "whoisleuth.browser.case-store",
-          "version": 22
+          "version": 24
         }
       },
       {
         "key": "browser.cases@14",
         "target": {
           "schema": "whoisleuth.browser.case-store",
-          "version": 22
+          "version": 24
         }
       },
       {
         "key": "browser.cases@15",
         "target": {
           "schema": "whoisleuth.browser.case-store",
-          "version": 22
+          "version": 24
         }
       },
       {
         "key": "browser.cases@16",
         "target": {
           "schema": "whoisleuth.browser.case-store",
-          "version": 22
+          "version": 24
         }
       },
       {
         "key": "browser.cases@17",
         "target": {
           "schema": "whoisleuth.browser.case-store",
-          "version": 22
+          "version": 24
         }
       },
       {
         "key": "browser.cases@18",
         "target": {
           "schema": "whoisleuth.browser.case-store",
-          "version": 22
+          "version": 24
         }
       },
       {
         "key": "browser.cases@19",
         "target": {
           "schema": "whoisleuth.browser.case-store",
-          "version": 22
+          "version": 24
         }
       },
       {
         "key": "browser.cases@20",
         "target": {
           "schema": "whoisleuth.browser.case-store",
-          "version": 22
+          "version": 24
         }
       },
       {
         "key": "browser.cases@21",
         "target": {
           "schema": "whoisleuth.browser.case-store",
-          "version": 22
+          "version": 24
+        }
+      },
+      {
+        "key": "browser.cases@22",
+        "target": {
+          "schema": "whoisleuth.browser.case-store",
+          "version": 24
+        }
+      },
+      {
+        "key": "browser.cases@23",
+        "target": {
+          "schema": "whoisleuth.browser.case-store",
+          "version": 24
         }
       },
       {
         "key": "export.cases@12",
         "target": {
           "schema": "whoisleuth.case-export",
-          "version": 22
+          "version": 24
         }
       },
       {
         "key": "export.cases@13",
         "target": {
           "schema": "whoisleuth.case-export",
-          "version": 22
+          "version": 24
         }
       },
       {
         "key": "export.cases@14",
         "target": {
           "schema": "whoisleuth.case-export",
-          "version": 22
+          "version": 24
         }
       },
       {
         "key": "export.cases@15",
         "target": {
           "schema": "whoisleuth.case-export",
-          "version": 22
+          "version": 24
         }
       },
       {
         "key": "export.cases@16",
         "target": {
           "schema": "whoisleuth.case-export",
-          "version": 22
+          "version": 24
         }
       },
       {
         "key": "export.cases@17",
         "target": {
           "schema": "whoisleuth.case-export",
-          "version": 22
+          "version": 24
         }
       },
       {
         "key": "export.cases@18",
         "target": {
           "schema": "whoisleuth.case-export",
-          "version": 22
+          "version": 24
         }
       },
       {
         "key": "export.cases@19",
         "target": {
           "schema": "whoisleuth.case-export",
-          "version": 22
+          "version": 24
         }
       },
       {
         "key": "export.cases@20",
         "target": {
           "schema": "whoisleuth.case-export",
-          "version": 22
+          "version": 24
         }
       },
       {
         "key": "export.cases@21",
         "target": {
           "schema": "whoisleuth.case-export",
-          "version": 22
+          "version": 24
+        }
+      },
+      {
+        "key": "export.cases@22",
+        "target": {
+          "schema": "whoisleuth.case-export",
+          "version": 24
+        }
+      },
+      {
+        "key": "export.cases@23",
+        "target": {
+          "schema": "whoisleuth.case-export",
+          "version": 24
         }
       },
       {
@@ -1503,8 +1675,28 @@
         "sha256": "7010199e6260e52c6df5daffe2b2e1b910530a3305e011270d72df80de8c0c57",
         "contentDigestSha256": null,
         "version": 22,
-        "expectation": "accepted_exact",
+        "expectation": "normalises_to_current_output",
         "shapeId": "case.browser-store.v22"
+      },
+      {
+        "id": "browser-case-v23",
+        "path": "test/fixtures/case-lifecycle/browser-case-v23.json",
+        "bytes": 3312,
+        "sha256": "3a292e30ab04a5683cab4ce5c0ff52f7fb875b883bdd1fd133e118ce345b3f3e",
+        "contentDigestSha256": null,
+        "version": 23,
+        "expectation": "normalises_to_current_output",
+        "shapeId": "case.browser-store.v23"
+      },
+      {
+        "id": "browser-case-v24",
+        "path": "test/fixtures/case-lifecycle/browser-case-v24.json",
+        "bytes": 3312,
+        "sha256": "f014fd5ea8a80211fdd8d96e07e07a3407a41bf9893dbf27470924ae5f6b023d",
+        "contentDigestSha256": null,
+        "version": 24,
+        "expectation": "accepted_exact",
+        "shapeId": "case.browser-store.v24"
       },
       {
         "id": "case-export-v12-public",
@@ -1623,7 +1815,7 @@
         "sha256": "4b31e8e94b653072801c7af90031cf9a3cf4ff36eff8907d9eab14a06130f714",
         "contentDigestSha256": null,
         "version": 22,
-        "expectation": "accepted_exact",
+        "expectation": "normalises_to_current_output",
         "shapeId": "case.export.v22"
       },
       {
@@ -1635,6 +1827,46 @@
         "version": 22,
         "expectation": "accepted_exact",
         "shapeId": "case.export.v22"
+      },
+      {
+        "id": "case-export-v23",
+        "path": "test/fixtures/case-lifecycle/case-export-v23.json",
+        "bytes": 3356,
+        "sha256": "8142d84c525ae50e14688433329db875118c821098b43f4fbbd558e639ce9d34",
+        "contentDigestSha256": null,
+        "version": 23,
+        "expectation": "normalises_to_current_output",
+        "shapeId": "case.export.v23"
+      },
+      {
+        "id": "case-export-v23-route-guidance",
+        "path": "test/fixtures/case-lifecycle/case-export-v23-route-guidance.json",
+        "bytes": 3620,
+        "sha256": "63d6211e90ce98481fb2041fe31328b5a242e3b389bf9e8d99dd9adb3999712c",
+        "contentDigestSha256": null,
+        "version": 23,
+        "expectation": "accepted_exact",
+        "shapeId": "case.export.v23"
+      },
+      {
+        "id": "case-export-v24",
+        "path": "test/fixtures/case-lifecycle/case-export-v24.json",
+        "bytes": 3356,
+        "sha256": "46eafc1837878fe83b10677cb6eda7416a6f475cf8faa606cecb916e42940bae",
+        "contentDigestSha256": null,
+        "version": 24,
+        "expectation": "accepted_exact",
+        "shapeId": "case.export.v24"
+      },
+      {
+        "id": "case-export-v24-publisher-validity",
+        "path": "test/fixtures/case-lifecycle/case-export-v24-publisher-validity.json",
+        "bytes": 4806,
+        "sha256": "7587c6b62e5003990a5537db800729c06353e3a65d05e5446960f2fc94781710",
+        "contentDigestSha256": null,
+        "version": 24,
+        "expectation": "accepted_exact",
+        "shapeId": "case.export.v24"
       },
       {
         "id": "case-report-v10",
@@ -1697,6 +1929,16 @@
         "shapeId": "case.report.v15"
       },
       {
+        "id": "case-report-v16",
+        "path": "test/fixtures/case-lifecycle/case-report-v16.json",
+        "bytes": 4894,
+        "sha256": "fd4aa26567ea1249f1b4b0c9403b27da55b78d9d1a3bc9d5bb2fb12fcf0d386c",
+        "contentDigestSha256": null,
+        "version": 16,
+        "expectation": "accepted_exact",
+        "shapeId": "case.report.v16"
+      },
+      {
         "id": "case-report-v9",
         "path": "test/fixtures/case-lifecycle/case-report-v9.json",
         "bytes": 2761,
@@ -1745,6 +1987,16 @@
         "version": 13,
         "expectation": "accepted_exact",
         "shapeId": "case.response-packet.v13"
+      },
+      {
+        "id": "case-response-packet-v14",
+        "path": "test/fixtures/case-lifecycle/case-response-packet-v14.json",
+        "bytes": 12276,
+        "sha256": "087963781089e82752abb23da0268f14e16867bb58f18aef99fd903d2a45bfbb",
+        "contentDigestSha256": "sha256:5c5c5e7d844e3d15c98616948dbba658a86597043374c12eb6266defa1f777fe",
+        "version": 14,
+        "expectation": "accepted_exact",
+        "shapeId": "case.response-packet.v14"
       },
       {
         "id": "case-response-packet-v6-public",
@@ -1855,6 +2107,16 @@
         "version": 7,
         "expectation": "accepted_exact",
         "shapeId": "case.response-review-inputs.v7"
+      },
+      {
+        "id": "case-response-review-inputs-v8",
+        "path": "test/fixtures/case-lifecycle/case-response-review-inputs-v8.json",
+        "bytes": 7634,
+        "sha256": "e9fdd1cccefbb7da89a94b12e327ef4f5311ff7cf49251a66add824c16373c35",
+        "contentDigestSha256": null,
+        "version": 8,
+        "expectation": "accepted_exact",
+        "shapeId": "case.response-review-inputs.v8"
       },
       {
         "id": "cli-case-pack-v2-case-v12-public",
@@ -1977,6 +2239,26 @@
         "shapeId": "case.cli-pack.current"
       },
       {
+        "id": "cli-case-pack-v2-case-v23-current",
+        "path": "test/fixtures/case-lifecycle/cli-case-pack-v2-case-v23-current.json",
+        "bytes": 9875,
+        "sha256": "0d6a60cfb0b4f1da3a4f2d9a6cb30f99f5e8e91d80569361e4618842e2ba1529",
+        "contentDigestSha256": "sha256:d18c8758ace978fd5f7ee8bc0c7539649c6d81230e060fba4c250b0181cf17ec",
+        "version": 2,
+        "expectation": "accepted_exact",
+        "shapeId": "case.cli-pack.current"
+      },
+      {
+        "id": "cli-case-pack-v2-case-v24-current",
+        "path": "test/fixtures/case-lifecycle/cli-case-pack-v2-case-v24-current.json",
+        "bytes": 9875,
+        "sha256": "a7893f76c9423846f9027da8b7453e0f5fdace41c7fb1a9c4c020b4ececb150b",
+        "contentDigestSha256": "sha256:d721949cd954bb569da19675df30215750fc469d666f67a2af561ce30b7460d2",
+        "version": 2,
+        "expectation": "accepted_exact",
+        "shapeId": "case.cli-pack.current"
+      },
+      {
         "id": "encrypted-workspace-archive-v1",
         "path": "test/fixtures/case-lifecycle/encrypted-workspace-archive-v1.json",
         "bytes": 7502,
@@ -2021,6 +2303,26 @@
         "path": "test/fixtures/case-lifecycle/workspace-archive-v10-case-v22-empty-current.json",
         "bytes": 7616,
         "sha256": "811ec22a98cd924c5de4fdff5952b7f996592cb7b653a3ed0fd2aa8cb26ddf09",
+        "contentDigestSha256": null,
+        "version": 10,
+        "expectation": "accepted_exact",
+        "shapeId": "case.workspace-archive.v10"
+      },
+      {
+        "id": "workspace-archive-v10-case-v23-empty-current",
+        "path": "test/fixtures/case-lifecycle/workspace-archive-v10-case-v23-empty-current.json",
+        "bytes": 7616,
+        "sha256": "403ce6004834cb0d740f7fce7744f6e3986a47e4ed7925785924cbc22acca62e",
+        "contentDigestSha256": null,
+        "version": 10,
+        "expectation": "accepted_exact",
+        "shapeId": "case.workspace-archive.v10"
+      },
+      {
+        "id": "workspace-archive-v10-case-v24-empty-current",
+        "path": "test/fixtures/case-lifecycle/workspace-archive-v10-case-v24-empty-current.json",
+        "bytes": 7616,
+        "sha256": "f67d2b71d963ab89e5fdf8a058a4016ef8f4576680bc6fdd85e552da6ec64520",
         "contentDigestSha256": null,
         "version": 10,
         "expectation": "accepted_exact",
@@ -2187,6 +2489,22 @@
         "target": null
       },
       {
+        "id": "case.browser-store.v23",
+        "versions": [
+          23
+        ],
+        "normalisation": "project_known_fields",
+        "target": null
+      },
+      {
+        "id": "case.browser-store.v24",
+        "versions": [
+          24
+        ],
+        "normalisation": "project_known_fields",
+        "target": null
+      },
+      {
         "id": "case.export.v12",
         "versions": [
           12
@@ -2275,6 +2593,22 @@
         "target": null
       },
       {
+        "id": "case.export.v23",
+        "versions": [
+          23
+        ],
+        "normalisation": "preserve_document",
+        "target": null
+      },
+      {
+        "id": "case.export.v24",
+        "versions": [
+          24
+        ],
+        "normalisation": "preserve_document",
+        "target": null
+      },
+      {
         "id": "case.response-packet.v6",
         "versions": [
           6
@@ -2339,6 +2673,14 @@
         "target": null
       },
       {
+        "id": "case.report.v16",
+        "versions": [
+          16
+        ],
+        "normalisation": "preserve_document",
+        "target": null
+      },
+      {
         "id": "case.response-packet.v7",
         "versions": [
           7
@@ -2395,6 +2737,14 @@
         "target": null
       },
       {
+        "id": "case.response-packet.v14",
+        "versions": [
+          14
+        ],
+        "normalisation": "preserve_signed_document",
+        "target": null
+      },
+      {
         "id": "case.response-review-inputs.v1",
         "versions": [
           1
@@ -2446,6 +2796,14 @@
         "id": "case.response-review-inputs.v7",
         "versions": [
           7
+        ],
+        "normalisation": "preserve_signed_document",
+        "target": null
+      },
+      {
+        "id": "case.response-review-inputs.v8",
+        "versions": [
+          8
         ],
         "normalisation": "preserve_signed_document",
         "target": null
@@ -2887,7 +3245,7 @@
       {
         "id": "case.browser-store.json",
         "versions": [
-          22
+          24
         ],
         "mediaType": "application/json",
         "encoding": "utf-8",
@@ -2903,7 +3261,7 @@
       {
         "id": "case.export.json",
         "versions": [
-          22
+          24
         ],
         "mediaType": "application/json",
         "encoding": "utf-8",
@@ -2925,7 +3283,8 @@
           12,
           13,
           14,
-          15
+          15,
+          16
         ],
         "mediaType": "application/json",
         "encoding": "utf-8",
@@ -2948,7 +3307,8 @@
           10,
           11,
           12,
-          13
+          13,
+          14
         ],
         "mediaType": "application/json",
         "encoding": "utf-8",
@@ -3037,7 +3397,9 @@
               19,
               20,
               21,
-              22
+              22,
+              23,
+              24
             ],
             "mode": "direct",
             "discriminator": null
@@ -3045,7 +3407,7 @@
         ],
         "emittedContract": {
           "compatibilityId": "browser.cases",
-          "version": 22,
+          "version": 24,
           "discriminator": null
         },
         "shapeIds": [
@@ -3059,7 +3421,9 @@
           "case.browser-store.v19",
           "case.browser-store.v20",
           "case.browser-store.v21",
-          "case.browser-store.v22"
+          "case.browser-store.v22",
+          "case.browser-store.v23",
+          "case.browser-store.v24"
         ],
         "boundProfileIds": [
           "case.browser-store.bounds",
@@ -3092,7 +3456,9 @@
               19,
               20,
               21,
-              22
+              22,
+              23,
+              24
             ],
             "mode": "direct",
             "discriminator": null
@@ -3110,7 +3476,9 @@
           "case.export.v19",
           "case.export.v20",
           "case.export.v21",
-          "case.export.v22"
+          "case.export.v22",
+          "case.export.v23",
+          "case.export.v24"
         ],
         "boundProfileIds": [
           "case.portable.bounds",
@@ -3131,11 +3499,11 @@
         "acceptedContracts": [],
         "emittedContract": {
           "compatibilityId": "export.cases",
-          "version": 22,
+          "version": 24,
           "discriminator": null
         },
         "shapeIds": [
-          "case.export.v22"
+          "case.export.v24"
         ],
         "boundProfileIds": [
           "case.portable.bounds",
@@ -3164,7 +3532,8 @@
               12,
               13,
               14,
-              15
+              15,
+              16
             ],
             "mode": "embedded",
             "discriminator": null
@@ -3178,7 +3547,8 @@
           "case.report.v12",
           "case.report.v13",
           "case.report.v14",
-          "case.report.v15"
+          "case.report.v15",
+          "case.report.v16"
         ],
         "boundProfileIds": [
           "case.domain.bounds"
@@ -3198,11 +3568,11 @@
         "acceptedContracts": [],
         "emittedContract": {
           "compatibilityId": "export.case-report",
-          "version": 15,
+          "version": 16,
           "discriminator": null
         },
         "shapeIds": [
-          "case.report.v15"
+          "case.report.v16"
         ],
         "boundProfileIds": [
           "case.domain.bounds"
@@ -3231,7 +3601,8 @@
               10,
               11,
               12,
-              13
+              13,
+              14
             ],
             "mode": "direct",
             "discriminator": null
@@ -3246,7 +3617,8 @@
           "case.response-packet.v10",
           "case.response-packet.v11",
           "case.response-packet.v12",
-          "case.response-packet.v13"
+          "case.response-packet.v13",
+          "case.response-packet.v14"
         ],
         "boundProfileIds": [
           "case.packet.bounds"
@@ -3274,7 +3646,8 @@
               10,
               11,
               12,
-              13
+              13,
+              14
             ],
             "mode": "direct",
             "discriminator": null
@@ -3289,7 +3662,8 @@
           "case.response-packet.v10",
           "case.response-packet.v11",
           "case.response-packet.v12",
-          "case.response-packet.v13"
+          "case.response-packet.v13",
+          "case.response-packet.v14"
         ],
         "boundProfileIds": [
           "case.packet.bounds"
@@ -3310,11 +3684,11 @@
         "acceptedContracts": [],
         "emittedContract": {
           "compatibilityId": "export.case-response-packet",
-          "version": 13,
+          "version": 14,
           "discriminator": null
         },
         "shapeIds": [
-          "case.response-packet.v13"
+          "case.response-packet.v14"
         ],
         "boundProfileIds": [
           "case.packet.bounds"
@@ -3342,7 +3716,8 @@
               4,
               5,
               6,
-              7
+              7,
+              8
             ],
             "mode": "direct",
             "discriminator": null
@@ -3356,7 +3731,8 @@
           "case.response-review-inputs.v4",
           "case.response-review-inputs.v5",
           "case.response-review-inputs.v6",
-          "case.response-review-inputs.v7"
+          "case.response-review-inputs.v7",
+          "case.response-review-inputs.v8"
         ],
         "boundProfileIds": [
           "case.packet.bounds"
@@ -3376,11 +3752,11 @@
         "acceptedContracts": [],
         "emittedContract": {
           "compatibilityId": "derived.case-response-review-inputs",
-          "version": 7,
+          "version": 8,
           "discriminator": null
         },
         "shapeIds": [
-          "case.response-review-inputs.v7"
+          "case.response-review-inputs.v8"
         ],
         "boundProfileIds": [
           "case.packet.bounds"
@@ -3438,7 +3814,9 @@
               19,
               20,
               21,
-              22
+              22,
+              23,
+              24
             ],
             "mode": "direct",
             "discriminator": null
@@ -3446,7 +3824,7 @@
         ],
         "emittedContract": {
           "compatibilityId": "export.cases",
-          "version": 22,
+          "version": 24,
           "discriminator": null
         },
         "shapeIds": [
@@ -3457,7 +3835,9 @@
           "case.export.v19",
           "case.export.v20",
           "case.export.v21",
-          "case.export.v22"
+          "case.export.v22",
+          "case.export.v23",
+          "case.export.v24"
         ],
         "boundProfileIds": [
           "case.editable.bounds",
@@ -3488,7 +3868,9 @@
               19,
               20,
               21,
-              22
+              22,
+              23,
+              24
             ],
             "mode": "direct",
             "discriminator": null
@@ -3508,6 +3890,8 @@
           "case.export.v20",
           "case.export.v21",
           "case.export.v22",
+          "case.export.v23",
+          "case.export.v24",
           "case.cli-pack.current"
         ],
         "boundProfileIds": [
@@ -3843,7 +4227,8 @@
             10,
             11,
             12,
-            13
+            13,
+            14
           ],
           "structureHookId": "case.packet.structure",
           "integrityHookId": "case.packet.verify"

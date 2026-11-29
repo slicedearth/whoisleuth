@@ -7,8 +7,7 @@ import { prepareRetainedSourceData } from '../lib/retained-source-data.mts';
 import { MAX_SSLBL_SOURCE_BYTES, buildSslblSnapshotData, parseSslblCertificateCsv } from '../lib/sslbl-source.mts';
 import { parseBoundedJsonObject } from '../packages/analysis/bounded-json.mts';
 import { MAX_SNAPSHOT_BYTES } from '../packages/contracts/common-infrastructure.mts';
-import { encodeRetainedSourceEdition, isRetainedSourceId } from '../packages/evidence/retained-source-edition.mts';
-import { admitInfrastructureEdition } from '../packages/relationships/infrastructure-edition.mts';
+import { isRetainedSourceId } from '../packages/evidence/retained-source-edition.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
 import { buildCommonInfrastructureSnapshot } from './common-infrastructure-snapshot.mts';
 import {
@@ -52,12 +51,7 @@ export async function prepareSourceEdition(args: readonly string[], now = new Da
   } else {
     throw new TypeError(USAGE);
   }
-  const edition = source === 'infrastructure'
-    ? await encodeRetainedSourceEdition(source, projection)
-    : await prepareRetainedSourceData(source, projection, now);
-  if (source === 'infrastructure' && !admitInfrastructureEdition(projection, now).current) {
-    throw new TypeError('Infrastructure edition is outside its review window.');
-  }
+  const edition = await prepareRetainedSourceData(source, projection, now);
   await writePrivateFile(output, edition.text);
   return { source, digest: edition.digest, bytes: Buffer.byteLength(edition.text) };
 }
