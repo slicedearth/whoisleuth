@@ -1,7 +1,7 @@
 {
   "schema": "whoisleuth.common-infrastructure",
   "version": 1,
-  "generatedAt": "2026-11-29T03:05:29.541Z",
+  "generatedAt": "2026-11-29T06:23:09.205Z",
   "source": {
     "project": "MISP warning-lists",
     "repository": "https://github.com/MISP/misp-warninglists",
@@ -10,7 +10,7 @@
   },
   "freshnessDays": 30,
   "maximumEntries": 20000,
-  "entryCount": 4643,
+  "entryCount": 4644,
   "sources": [
     {
       "id": "amazon-aws",
@@ -18,9 +18,9 @@
       "category": "cloud_platform",
       "type": "cidr",
       "sourcePath": "https://ip-ranges.amazonaws.com/ip-ranges.json",
-      "sourceVersion": 20261128,
-      "sourceDate": "2026-11-28",
-      "sourceDigestSha256": "20f3ca1a3ecfa8996cfb770b4a67a6ca7e508f7f73ac83f2720980a3fffa30c1",
+      "sourceVersion": 20261129,
+      "sourceDate": "2026-11-29",
+      "sourceDigestSha256": "937b754675868b3653121c04cbcc432169357a2eb4547256ac78d55849403f25",
       "values": [
         "1.178.1.0/24",
         "1.178.100.0/22",
@@ -31,6 +31,7 @@
         "1.178.64.0/23",
         "1.178.72.0/21",
         "1.178.8.0/22",
+        "1.178.86.0/24",
         "1.178.88.0/21",
         "1.179.101.0/24",
         "1.179.102.0/23",
@@ -4178,7 +4179,7 @@
         "2c0f:f248::/32"
       ],
       "verification": {
-        "observedAt": "2026-11-29T03:05:29.541Z",
+        "observedAt": "2026-11-29T06:23:09.205Z",
         "rangesSha256": "062fcd25d844185a05c1ef42b1f713e2277b5cd6882211698d7177bdf8d5a7c7",
         "sources": [
           {
