@@ -100,7 +100,13 @@
     const selector = event.currentTarget as HTMLElement;
     if (!(next instanceof Node) || !selector.contains(next)) open = false;
   }
+
+  function dismissOnOutsideClick(event: MouseEvent) {
+    if (open && !event.composedPath().includes(control)) open = false;
+  }
 </script>
+
+<svelte:document onclickcapture={dismissOnOutsideClick} />
 
 {#snippet themeSymbol(value: ThemePreference)}
   <svg
