@@ -2,7 +2,7 @@ import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-cont
 import { expect, test } from './fixtures';
 import { expectLookupTargetAligned, sectionedLookupFixture } from './lookup-design-fixtures';
 import { productionChunkPath } from './production-build';
-import { expectNoHorizontalOverflow, useTheme } from './helpers';
+import { expectNoHorizontalOverflow, openLookupOverviewReviews, useTheme } from './helpers';
 import { skippedTlsObservation } from '../lib/tls-intelligence.mts';
 import { analyzeWebsiteTechnology } from '../lib/website-technology.mts';
 import { analyzeStructuredDataIdentity } from '../lib/structured-data-identity.mts';
@@ -161,6 +161,7 @@ test('Lookup section and mapped-evidence navigation settle at the requested anch
   await expect(page.getByRole('button', { name: 'Collapse details: Registration evidence' })).toBeVisible();
   await expectLookupTargetAligned(page, '#evidence-registry');
 
+  await openLookupOverviewReviews(page);
   const delegatedQualityLink = page.getByRole('link', { name: /^Review limited or stale sources/u }).first();
   await expect(delegatedQualityLink).toBeVisible();
   await expect(delegatedQualityLink).toHaveAttribute('href', '#evidence-quality');

@@ -42,11 +42,13 @@ test('selected Case context follows tool navigation without changing saved evide
   const shellContext = page.getByRole('region', { name: 'Current investigation context', exact: true });
   await expect(consoleWorkspaceIdentity(page)).toHaveText('Default');
   await expect(shellContext.getByRole('note', { name: 'Current task', exact: true })).toContainText('Bulk');
+  const backend = shellContext.getByRole('note', { name: 'Backend', exact: true });
+  await expect(backend).toBeVisible();
+  await expect(backend).toHaveAccessibleDescription(/not a live source-health check/u);
   const storage = shellContext.locator('details.context-settings');
   await expect(storage).not.toHaveAttribute('open');
   await storage.locator(':scope > summary').focus(); await page.keyboard.press('Enter');
   await expect(storage).toHaveAttribute('open', '');
-  await expect(storage).toContainText('not a live source-health check');
   await page.keyboard.press('Enter');
   await expect(storage).not.toHaveAttribute('open');
   const context = page.getByRole('region', { name: 'Selected Case', exact: true });

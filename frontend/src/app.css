@@ -667,6 +667,20 @@ summary::marker { color: var(--interface-accent); }
 :where(.shell details > summary) { list-style-type: "▶\2002\2009"; }
 :where(.shell details[open] > summary) { list-style-type: "▼\2002\2009"; }
 .shell summary::marker { font: .85em var(--font-sans); }
+/* Shared disclosure headings keep a fixed marker slot regardless of font coverage. */
+:where(.shell details > summary:has(> .disclosure-heading)) { list-style-type: none; }
+:where(.shell details > summary:has(> .disclosure-heading))::-webkit-details-marker { display: none; }
+:where(.shell details > summary:has(> .disclosure-heading))::before {
+  content: "";
+  display: inline-block;
+  inline-size: .65em;
+  block-size: .65em;
+  margin-inline-end: .5em;
+  vertical-align: .05em;
+  background: var(--interface-accent);
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+:where(.shell details[open] > summary:has(> .disclosure-heading))::before { transform: rotate(90deg); }
 .disclosure-heading { display: inline-flex; width: calc(100% - 1.5em); min-width: 0; align-items: baseline; justify-content: space-between; gap: 12px; vertical-align: top; }
 .disclosure-heading > * { min-width: 0; overflow-wrap: anywhere; }
 details.card > summary { padding: 15px var(--card-pad); cursor: pointer; font: 700 var(--text-sm) var(--font-heading); }
@@ -1010,6 +1024,7 @@ main { grid-area: main; width: min(1280px,100%); margin: auto; padding: 30px cla
   .evidence-status, .chip, .badge { border: 1px solid ButtonText; background: Canvas; color: CanvasText; }
   .evidence-status.success, .evidence-status.partial, .evidence-status.error { border-style: solid; }
   summary::marker { color: LinkText; }
+  :where(.shell details > summary:has(> .disclosure-heading))::before { background: LinkText; forced-color-adjust: none; }
   svg [stroke]:not([stroke="none"]) { stroke: CanvasText; }
   svg [fill]:not([fill="none"]) { fill: CanvasText; }
 }
