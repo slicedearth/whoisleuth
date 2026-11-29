@@ -340,6 +340,59 @@ test('homepage presents plain-language goals, restrained branding, and synthetic
   await expectNoHorizontalOverflow(page);
 });
 
+test('homepage preview follows its column width and preserves the chosen evidence example', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  const preview = page.getByRole('region', { name: 'Synthetic WHOISleuth console preview', exact: true });
+  const lookup = preview.locator('.lookup-panel');
+  const candidates = preview.locator('.discover-panel');
+  const monitor = preview.locator('.monitor-panel');
+  const candidate = candidates.getByRole('button', { name: /^examplesh0p\.example\b/u });
+  const longName = candidates.getByText('exampleshop-login.example', { exact: true });
+  await candidate.click();
+  await expect(candidate).toHaveAttribute('aria-pressed', 'true');
+
+  for (const theme of ['light', 'dark'] as const) {
+    await useTheme(page, theme);
+    // The page stacks below 981px, so at 960px the preview has more room
+    // than it does in its side-by-side column at 1040px.
+    for (const width of [1440, 1040, 960]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(lookup).toBeVisible();
+      await expect(candidates).toBeVisible();
+      await expect(monitor).toBeVisible();
+      await expect(candidate).toHaveAttribute('aria-pressed', 'true');
+      await expect(longName).toBeVisible();
+      await expect.poll(() => longName.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+      await expect.poll(async () => {
+        const [lookupBox, candidatesBox] = await Promise.all([lookup.boundingBox(), candidates.boundingBox()]);
+        if (!lookupBox || !candidatesBox) return false;
+        return width === 1040
+          ? lookupBox.y + lookupBox.height <= candidatesBox.y + 1
+          : candidatesBox.x + candidatesBox.width <= lookupBox.x + 1;
+      }).toBe(true);
+      await expect(preview.getByText('Observed', { exact: true })).toHaveClass(/\bfactual\b/u);
+      await expect(preview.getByText('Review', { exact: true })).toHaveClass(/\bwarn\b/u);
+      await expectNoHorizontalOverflow(page);
+      if (captureVisualEvidenceEnabled() && width !== 960) {
+        await page.locator('.hero').screenshot({ path: testInfo.outputPath(`homepage-preview-${theme}-${width}.png`) });
+      }
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(candidates).toHaveCount(1);
+    await expect(candidates).toBeHidden();
+    await expect(monitor).toHaveCount(1);
+    await expect(monitor).toBeHidden();
+    const picker = preview.getByRole('combobox', { name: 'Example domain' });
+    await expect(picker).toBeVisible();
+    await expect(picker.locator('option:checked')).toHaveText('examplesh0p.example');
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) {
+      await page.locator('.hero').screenshot({ path: testInfo.outputPath(`homepage-preview-${theme}-390.png`) });
+    }
+  }
+});
+
 test('public resources offer task-specific source boundaries on desktop and mobile', async ({ page }, testInfo) => {
   await page.goto('/resources');
 
