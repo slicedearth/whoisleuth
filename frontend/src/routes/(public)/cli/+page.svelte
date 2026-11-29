@@ -119,7 +119,7 @@
 >
 <section class="cli-section quick-tasks" aria-labelledby="quick-tasks-title">
   <h2 id="quick-tasks-title" class="sr-only">Quick tasks</h2>
-  <p class="quick-task-links"><a href="/cli/commands">Browse all commands</a><a href="#start">Installation steps</a></p>
+  <p class="quick-task-links"><a href="/cli/commands">All commands</a><a href="#start">Installation steps</a></p>
   <ul>
     {#each quickTasks as task (task.id)}
       <li>

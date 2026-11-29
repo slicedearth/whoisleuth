@@ -237,15 +237,19 @@ test('reference pages expose the first recipe on mobile and constrain wide prose
     const copy = firstTask.getByRole('button', { name: 'Copy Inspect a saved file command', exact: true });
     const sample = firstTask.getByRole('button', { name: /^Earlier JSON\b/u });
     const command = firstTask.locator('code');
-    await expect(quickTasks.getByRole('link', { name: 'Browse all commands' })).toHaveAttribute('href', '/cli/commands');
+    await expect(quickTasks.getByRole('link', { name: 'All commands', exact: true })).toHaveAttribute('href', '/cli/commands');
     await expect(quickTasks.getByRole('link', { name: 'Installation steps' })).toHaveAttribute('href', '#start');
     await expect(command).toBeVisible();
     // Check actual viewport edges: WebKit rounds the command's fractional clip rect.
     await expect.poll(() => command.evaluate(element => {
       const { top, right, bottom, left } = element.getBoundingClientRect();
       const { clientWidth, clientHeight } = document.documentElement;
-      return window.scrollY === 0 && top >= 0 && left >= 0 && bottom <= clientHeight && right <= clientWidth;
-    }), { message: 'The entire first CLI command fits without scrolling' }).toBe(true);
+      return {
+        scrollY: window.scrollY,
+        above: Math.max(0, -top), left: Math.max(0, -left),
+        below: Math.max(0, bottom - clientHeight), right: Math.max(0, right - clientWidth),
+      };
+    }), { message: 'The entire first CLI command fits without scrolling' }).toEqual({ scrollY: 0, above: 0, left: 0, below: 0, right: 0 });
     await expect(copy).toBeInViewport({ ratio: 1 });
     await expect(sample).toBeInViewport({ ratio: 1 });
     // The task card puts a full-size copy target beside the title on narrow screens.
