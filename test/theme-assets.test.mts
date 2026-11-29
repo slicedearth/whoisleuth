@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { parseFragment } from 'parse5';
 import {
   brandFaviconSvg, brandLogoSvg, brandMarkSvg, brandTileSvg,
   BRAND_FAVICON_PRIMARY, BRAND_FAVICON_SECONDARY, BRAND_MARK_PRIMARY, BRAND_MARK_SECONDARY, BRAND_MARK_VIEWBOX,
@@ -96,5 +97,15 @@ test('the favicon contains complete native-size PNG entries and public surfaces 
   const head = appHtml.indexOf('%sveltekit.head%');
   const theme = appHtml.indexOf('<script src="/theme-init.js"></script>');
   assert.ok(head >= 0 && theme >= 0 && head < theme, 'the generated CSP policy precedes theme initialisation');
-  assert.match(readme, /^<p align="center"><img src="frontend\/static\/favicon\.svg" width="64" height="64" alt="WHOISleuth mark" \/><\/p>\n<h1 align="center">WHOISleuth<\/h1>/);
+  const [readmeTitle] = parseFragment(readme.split('\n\n', 1)[0]!).childNodes;
+  assert.ok(readmeTitle && 'tagName' in readmeTitle && readmeTitle.tagName === 'h1');
+  const picture = readmeTitle.childNodes.find(node => 'tagName' in node && node.tagName === 'picture');
+  assert.ok(picture && 'tagName' in picture);
+  const dark = picture.childNodes.find(node => 'tagName' in node && node.tagName === 'source');
+  const fallback = picture.childNodes.find(node => 'tagName' in node && node.tagName === 'img');
+  assert.ok(dark && 'attrs' in dark && fallback && 'attrs' in fallback);
+  assert.equal(dark.attrs.find(attr => attr.name === 'media')?.value, '(prefers-color-scheme: dark)');
+  assert.equal(dark.attrs.find(attr => attr.name === 'srcset')?.value, 'frontend/static/logo.svg');
+  assert.equal(fallback.attrs.find(attr => attr.name === 'src')?.value, 'frontend/static/logo-light.svg');
+  assert.equal(fallback.attrs.find(attr => attr.name === 'alt')?.value, 'WHOISleuth');
 });
