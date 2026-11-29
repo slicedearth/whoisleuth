@@ -26,7 +26,7 @@
 </script>
 
 {#if groups.length}
-  <section class="key-facts card" aria-labelledby="lookup-key-facts-title">
+  <section class="key-facts" aria-labelledby="lookup-key-facts-title">
     <h4 id="lookup-key-facts-title">Key facts</h4>
     <div class="groups">
       {#each groups as group (group.section)}
@@ -50,12 +50,12 @@
 {/if}
 
 <style>
-  .key-facts{container-type:inline-size;display:grid;gap:12px;min-width:0;padding:var(--card-pad)}
-  h4{margin:0;font:700 var(--text-md)/1.3 var(--mono)}
+  .key-facts{container-type:inline-size;display:grid;gap:12px;min-width:0;margin-block:16px;padding:4px 0}
+  h4{margin:0;font:700 var(--text-md)/1.3 var(--font-heading)}
   .groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px;align-items:start}
   .group{min-width:0}
   .group-heading{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px;padding-bottom:6px;border-bottom:1px solid var(--border)}
-  h5{margin:0;color:var(--muted);font:650 var(--text-2xs) var(--mono);letter-spacing:.06em;text-transform:uppercase}
+  h5{margin:0;color:var(--muted);font:650 var(--text-xs) var(--font-heading)}
   .group-heading a{color:var(--accent);font-size:var(--text-xs)}
   dl{display:grid;margin:0}
   dl>div{display:grid;grid-template-columns:minmax(7.5rem,.42fr) minmax(0,1fr);gap:2px 12px;padding:7px 0;border-bottom:1px solid var(--border)}

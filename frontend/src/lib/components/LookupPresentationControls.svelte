@@ -24,11 +24,11 @@
 </section>
 
 <style>
-  .presentation{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin:18px 0 0;padding-block:10px;border-block:1px solid var(--border)}
+  .presentation{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin-block:8px}
   .presentation h3{margin:0;font:650 var(--text-sm) var(--font-sans)}
   .section-visibility{display:grid;gap:5px;color:var(--muted);font:600 var(--text-xs) var(--mono)}
-  .section-visibility>div{display:flex;gap:6px}
-  .section-visibility button{min-height:var(--control-h);padding:0 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--text);font:650 var(--text-2xs) var(--mono);white-space:nowrap}
+  .section-visibility>div{display:flex;flex-wrap:wrap;gap:6px}
+  .section-visibility button{min-height:var(--control-h);padding:0 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel);color:var(--text);font:650 var(--text-xs) var(--font-sans);white-space:nowrap}
   .section-visibility button:hover:not([aria-disabled='true']),.section-visibility button:focus-visible{border-color:var(--accent);color:var(--accent)}
   .section-visibility button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
   .section-visibility button[aria-disabled='true']{cursor:not-allowed;opacity:.45}

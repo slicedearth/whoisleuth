@@ -100,8 +100,8 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
   await expect(activeNavigation).toHaveAttribute('aria-current', 'location');
 
   await expect(page.getByRole('heading', { name: 'Overview', level: 3 })).toBeVisible();
-  // Key facts open the Overview with each value's source and state, using the
-  // same projection as the CLI terminal view.
+  // Key facts retain each value's source and state, using the same projection
+  // as the CLI terminal view.
   const keyFacts = page.getByRole('region', { name: 'Key facts' });
   await expect(keyFacts.locator('[data-fact-id="registration.registrar"] dd')).toContainText('Fixture Registrar LLC');
   await expect(keyFacts.locator('[data-fact-id="registration.registrar"] dd')).toContainText('Registry RDAP · success');

@@ -47,46 +47,55 @@
   }
 </script>
 
-<div class="result-head">
-  <div>
-    <p class="eyebrow">Result</p>
-    <h2>{title}</h2>
-    <p class="result-context"><span>{depth === 'deep' ? 'Deep' : 'Fast'} lookup</span>{#if observationTime}<time datetime={observationTime}>Latest recorded time {formatEvidenceDate(observationTime)}</time>{:else}<span>Source and response times unavailable</span>{/if}</p>
+<header class="result-head">
+  <div class="result-subject">
+    <p class="eyebrow">Lookup result</p>
+    <h2 id="lookup-result-title">{title}</h2>
     {#if isSubdomain}
       <p>Registration: {registrableDomain}.{' '}{#if depth === 'deep' && observationHostname}DNS, TLS and web observation target: {observationHostname}.{:else}Submitted hostname: {inputHostname}.{/if}</p>
     {/if}
     {#if selectedUrl}<p>Web evidence concerns the selected URL, not a homepage check. Its request path is shown in HTTP evidence; queries are omitted.</p>{/if}
   </div>
-  <div class="result-actions">
-    <span class="chip {availability.className}">{availability.label}</span>
-    {#if caseHref}<a class="btn" href={caseHref} onclick={(event) => { if (handlesLocalLink(event)) onCaseOpen(); }}>{caseLabel}</a>{/if}
-    <details class="export-menu" bind:open={exportMenuOpen}>
-      <summary class="btn">Export</summary>
-      <div class="export-options" role="group" aria-label="Export Lookup result">
-        {#if onReportExport}
-          <button type="button" onclick={() => runExport(() => onReportExport(includeAttribution))}>Download report</button>
-          <label class="export-choice">
-            <input type="checkbox" bind:checked={includeAttribution}>
-            <span>Include generator footer</span>
-          </label>
-        {/if}
-        {#if onBriefExport}
-          <button type="button" onclick={() => runExport(onBriefExport)}>Download brief</button>
-        {/if}
-        <button type="button" onclick={() => runExport(onExport)}>Export evidence JSON</button>
-      </div>
-    </details>
+  <div class="result-trailing">
+    <div class="result-context">
+      <span>{depth === 'deep' ? 'Deep' : 'Fast'} lookup</span>
+      <span class="chip {availability.className}">{availability.label}</span>
+      {#if observationTime}<span class="result-time">Latest recorded time <time datetime={observationTime}>{formatEvidenceDate(observationTime)}</time></span>{:else}<span class="result-time">Source and response times unavailable</span>{/if}
+    </div>
+    <div class="result-actions">
+      {#if caseHref}<a class="btn" href={caseHref} onclick={(event) => { if (handlesLocalLink(event)) onCaseOpen(); }}>{caseLabel}</a>{/if}
+      <details class="export-menu" bind:open={exportMenuOpen}>
+        <summary class="btn">Export</summary>
+        <div class="export-options" role="group" aria-label="Export Lookup result">
+          {#if onReportExport}
+            <button type="button" onclick={() => runExport(() => onReportExport(includeAttribution))}>Download report</button>
+            <label class="export-choice">
+              <input type="checkbox" bind:checked={includeAttribution}>
+              <span>Include generator footer</span>
+            </label>
+          {/if}
+          {#if onBriefExport}
+            <button type="button" onclick={() => runExport(onBriefExport)}>Download brief</button>
+          {/if}
+          <button type="button" onclick={() => runExport(onExport)}>Export evidence JSON</button>
+        </div>
+      </details>
+    </div>
   </div>
-</div>
+</header>
 
 <style>
-  .result-head{display:flex;align-items:end;justify-content:space-between;gap:12px 20px;margin:30px 0 0}
-  .result-head h2{margin:0;font:700 clamp(1.5rem,3.4vw,2rem) var(--font-heading);letter-spacing:-.03em;overflow-wrap:anywhere}
-  .result-head p{margin:6px 0 0;color:var(--muted);font-size:var(--text-xs)}
-  .result-head>div:first-child{min-width:0;flex:1}
-  .result-context{display:flex;flex-wrap:wrap;gap:4px 14px;line-height:1.5}
-  .result-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-  .result-actions .chip{text-transform:capitalize;font-size:var(--text-xs)}
+  .result-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,max-content);align-items:start;gap:12px 24px;margin:24px 0 0;padding-block-end:12px;border-block-end:1px solid var(--border)}
+  .result-subject,.result-trailing{min-width:0}
+  .result-head h2{margin:0;font:700 clamp(1.25rem,3vw,1.95rem)/1.25 var(--mono);letter-spacing:-.03em;overflow-wrap:anywhere}
+  .result-head p{margin:5px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.45;overflow-wrap:anywhere}
+  .result-subject .eyebrow{margin:0 0 4px}
+  .result-trailing{display:grid;gap:8px;max-width:23rem}
+  .result-context{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px 10px;color:var(--muted);font-size:var(--text-xs);line-height:1.45}
+  .result-context .chip{text-transform:capitalize;font-size:var(--text-xs)}
+  .result-time{flex-basis:100%;text-align:end;overflow-wrap:anywhere}
+  .result-time time{font-family:var(--mono)}
+  .result-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px}
   .export-menu{position:relative}
   .export-menu>summary{display:list-item;align-content:center;cursor:pointer;list-style:disclosure-closed inside}
   .export-menu[open]>summary{list-style-type:disclosure-open}
@@ -96,8 +105,11 @@
   .export-options button:hover,.export-options button:focus-visible{background:rgb(var(--accent-rgb) / .09);color:var(--accent)}
   .export-choice{display:flex;align-items:flex-start;gap:8px;padding:8px 10px;border-top:1px solid var(--border);color:var(--muted);font:var(--text-2xs) var(--mono);line-height:1.4;cursor:pointer}.export-choice input{flex:0 0 auto;margin-top:2px}
   @media(max-width:650px){
-    .result-head{align-items:flex-start;flex-direction:column}
-    .result-actions{width:100%;justify-content:space-between}
+    .result-head{grid-template-columns:minmax(0,1fr)}
+    .result-trailing{max-width:none}
+    .result-context,.result-actions{justify-content:flex-start}
+    .result-time{text-align:start}
+    .export-menu{margin-inline-start:auto}
     .export-options{right:0;max-width:calc(100vw - 40px)}
   }
 </style>

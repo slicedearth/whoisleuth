@@ -123,7 +123,6 @@
 <section class="at-a-glance card" aria-labelledby="lookup-at-a-glance-title">
   <header class="glance-header">
     <div class="glance-intro">
-      <p class="eyebrow">Retained evidence</p>
       <h4 id="lookup-at-a-glance-title">Evidence overview</h4>
       <p>Review source coverage and disagreements before recording an assessment.</p>
     </div>
@@ -263,26 +262,26 @@
 </section>
 
 <style>
-  .open-questions { margin-block: 16px; border-block: 1px solid var(--border); }
+  .open-questions { margin-block-start: 16px; border-block-start: 1px solid var(--border); }
   .open-questions summary { min-height: 44px; padding-block: 12px; cursor: pointer; font-weight: 650; font-size: var(--text-sm); }
   .open-questions ul { display: grid; gap: 12px; padding-inline-start: 20px; font-size: var(--text-sm); }
   .open-questions ul ul { gap: 8px; margin-top: 8px; }
   .open-questions li { min-width: 0; overflow-wrap: anywhere; }
   .open-questions span { color: var(--muted); }
-  .at-a-glance{container-type:inline-size;min-width:0;padding:var(--card-pad)}
+  .at-a-glance{container-type:inline-size;min-width:0;padding:var(--card-pad);border-color:var(--border-strong)}
   .glance-header{display:grid;grid-template-columns:minmax(240px,.7fr) minmax(0,2fr);align-items:start;gap:18px}
   .glance-intro{min-width:0}
-  h4{margin:2px 0 0;font:700 var(--text-lg) var(--mono)}
-  .glance-header p:not(.eyebrow){max-width:660px;margin:6px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
+  h4{margin:0;font:700 var(--text-lg) var(--font-heading)}
+  .glance-intro p{max-width:60ch;margin:6px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;min-width:0;width:100%}
-  .metric-trigger{display:grid;grid-template-columns:auto minmax(0,1fr) auto;min-width:0;min-height:44px;align-items:center;gap:7px;padding:7px 9px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--muted);font:var(--text-2xs) var(--mono);text-align:left;cursor:pointer}
+  .metric-trigger{display:grid;grid-template-columns:auto minmax(0,1fr) auto;min-width:0;min-height:44px;align-items:center;gap:7px;padding:7px 9px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--muted);font:var(--text-xs) var(--font-sans);text-align:left;cursor:pointer}
   .metric-trigger:hover{border-color:var(--border-strong);background:var(--control-hover)}
   .metric-trigger.selected{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 7%,var(--panel-raised))}
   .metric-trigger:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
   .metric-action{color:var(--accent);font-size:var(--text-2xs)}
   .metric-value{display:inline-flex;align-items:center;gap:6px;min-width:0}
   .metric-label{min-width:0;overflow-wrap:break-word}
-  .metric-value>strong{color:var(--text);font-size:var(--text-sm)}
+  .metric-value>strong{color:var(--text);font:700 var(--text-sm) var(--mono)}
   .metrics .tone-caution .metric-value>strong,.metrics .tone-caution :global(.metric-icon){color:var(--amber)}
   .metrics .tone-conflict .metric-value>strong,.metrics .tone-conflict :global(.metric-icon){color:var(--danger)}
   .metric-detail{min-width:0;margin-top:10px;padding:12px 0;border-top:1px solid var(--border-strong)}
@@ -306,9 +305,9 @@
   .metric-detail .metric-omitted{overflow-wrap:anywhere}
   .metric-omitted a{white-space:normal}
   .metric-note{grid-column:1/-1;max-width:none;margin:0;color:var(--muted);font-size:var(--text-2xs);line-height:1.45;text-align:right;overflow-wrap:anywhere}
-  .glance-grid{grid-template-columns:minmax(0,1fr);gap:18px;margin-top:18px}
+  .glance-grid{grid-template-columns:minmax(0,1fr);gap:16px 24px;margin-top:16px}
   .glance-grid>section{min-width:0;padding:16px 0 0;border-top:1px solid var(--border)}
-  h5{margin:0 0 9px;font:700 var(--text-xs) var(--mono)}
+  h5{margin:0 0 9px;font:700 var(--text-sm) var(--font-heading)}
   .signals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:0;padding:0;list-style:none}
   .signals li{display:grid;grid-template-columns:8px minmax(0,1fr);gap:8px;min-width:0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .signals li>span{width:7px;height:7px;margin-top:4px;border:2px solid var(--muted);border-radius:50%}
@@ -322,7 +321,7 @@
   .next-actions{display:grid}
   .review-action{min-width:0;padding:12px 0;border-top:1px solid var(--border)}
   .review-action:first-child{border-top:0}
-  .next-action strong{color:var(--text);font:700 var(--text-xs) var(--mono)}
+  .next-action strong{color:var(--accent);font:700 var(--text-xs) var(--font-heading)}
   .next-action span,.next-action small{color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .next-action small{color:var(--text)}
   .action-counts{margin:0 0 7px;color:var(--muted);font-size:var(--text-2xs);line-height:1.45}.action-counts span{display:block}.action-counts strong{color:var(--text)}

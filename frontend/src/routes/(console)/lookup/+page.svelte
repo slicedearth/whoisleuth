@@ -661,7 +661,7 @@
 {/if}
 
 {#if session.observation.response}
-  <section class="result-root" id="result" use:evidenceLinkNavigation>
+  <section class="result-root" id="result" aria-labelledby="lookup-result-title" use:evidenceLinkNavigation>
     <LookupResultHeader
       title={show(
         session.observation.response.inputHostname ||
@@ -714,8 +714,6 @@
 
     {#snippet overviewSection()}
       <LookupEvidenceSection id="overview" title="Overview" family="overview">
-        <LookupKeyFacts facts={keyFacts} />
-
         <LookupAtAGlance
           reviewActions={lookupReviewActionModel}
           {lookupDecisionFacts}
@@ -723,6 +721,8 @@
           readiness={lookupClaimReadiness}
           omittedComparisons={lookupAnalysis.lookupDecisionSupport.omittedCounts}
         />
+
+        <LookupKeyFacts facts={keyFacts} />
 
         {#if availability.applicable !== false}
           <LookupAssessment
@@ -737,7 +737,7 @@
           />
         {/if}
 
-        <details class="detailed-assessment card" bind:open={session.observation.assessmentOpen}>
+        <details class="detailed-assessment" bind:open={session.observation.assessmentOpen}>
           <summary>
             <span class="assessment-summary-copy"
               ><strong>Assessment detail</strong><small
@@ -1048,17 +1048,20 @@
   .evidence-sections {
     display: flow-root;
   }
+  .result-root > :global(.local-nav-shell) {
+    margin-top: 8px;
+  }
   .detailed-assessment {
     margin-top: 12px;
-    padding: 0;
-    overflow: hidden;
+    border-block: 1px solid var(--border);
   }
   .detailed-assessment > summary {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 18px;
-    padding: 14px;
+    min-height: 44px;
+    padding: 10px 0;
     cursor: pointer;
     list-style: none;
   }
@@ -1072,7 +1075,7 @@
   }
   .detailed-assessment > summary strong {
     color: var(--text);
-    font: 700 var(--text-sm) var(--mono);
+    font: 700 var(--text-sm) var(--font-heading);
   }
   .detailed-assessment > summary small {
     color: var(--muted);
@@ -1094,10 +1097,9 @@
   }
   .detailed-assessment[open] > summary {
     border-bottom: 1px solid var(--border);
-    background: var(--panel-raised);
   }
   .detailed-assessment-body {
-    padding: 0 14px 14px;
+    padding-block: 4px 12px;
   }
   .portable-evidence-status {
     margin: 12px 0 0;
