@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { boundingBox, expectNoHorizontalOverflow, expectVersionedSourceLink, openConsoleSettings, useTheme } from './helpers';
+import { boundingBox, expectNoHorizontalOverflow, expectVersionedSourceLink, useTheme } from './helpers';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 
 const VIEWPORTS = [
@@ -22,7 +22,7 @@ for (const viewport of VIEWPORTS) {
   test.describe(`mobile navigation @ ${viewport.label}`, () => {
     test.use({ viewport: { width: viewport.width, height: viewport.height } });
 
-    test('header keeps sign out accessible while the drawer opens without overflow', async ({ page }, testInfo) => {
+    test('header keeps sign out accessible while the drawer opens without overflow', async ({ page, browserName }, testInfo) => {
       await page.goto('/lookup');
 
       // Exactly one visible WHOISleuth logo/title (the header's, not the
@@ -41,8 +41,9 @@ for (const viewport of VIEWPORTS) {
 
       const header = page.locator('.shell > header');
       const signOutButton = header.getByRole('button', { name: 'Sign out' });
-      await openConsoleSettings(page);
-      const homepage = page.getByRole('region', { name: 'Current investigation context' }).getByRole('link', { name: /View public homepage/u });
+      const context = page.getByRole('region', { name: 'Current investigation context' });
+      const homepage = context.getByRole('link', { name: /View public homepage/u });
+      await expect(context.getByText('Storage and display', { exact: true }).locator('..')).toHaveJSProperty('open', false);
       await expect(header.getByRole('link', { name: /View public homepage/u })).toHaveCount(0);
       await expect(homepage).toHaveAttribute('href', '/');
       await expect(homepage).toHaveAttribute('target', '_blank');
@@ -52,6 +53,7 @@ for (const viewport of VIEWPORTS) {
         await useTheme(page, theme);
         await page.evaluate(() => document.fonts.ready);
         await expect(header.getByRole('link', { name: 'WHOISleuth Dashboard', exact: true })).toBeVisible();
+        await expect(context.getByRole('note', { name: 'Backend', exact: true })).toBeVisible();
         await expect(homepage).toBeVisible();
         await expect(header.getByRole('button', { name: 'Search console navigation', exact: true })).toBeVisible();
         await expect(signOutButton).toBeVisible();
@@ -88,6 +90,7 @@ for (const viewport of VIEWPORTS) {
       await expect(toggle).toHaveAttribute('aria-label', 'Toggle navigation');
       const drawer = page.locator('#console-navigation');
       await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(toggle.locator('[data-icon="menu"]')).toBeVisible();
       await expect(shell).not.toHaveClass(/open/);
       await expect(drawer).toHaveCSS('visibility', 'hidden');
 
@@ -97,26 +100,32 @@ for (const viewport of VIEWPORTS) {
         expect(await drawer.evaluate((element) => element.contains(document.activeElement))).toBe(false);
       }
 
+      const menuBox = await boundingBox(toggle);
       await toggle.click();
       await expect(toggle).toHaveAttribute('aria-expanded', 'true');
       await expect(shell).toHaveClass(/open/);
       await expect(drawer).toHaveCSS('visibility', 'visible');
       await expect(page.locator('#main-content')).toHaveAttribute('inert', '');
 
-      const closeButton = drawer.getByRole('button', { name: 'Close navigation' });
+      const closeButton = header.getByRole('button', { name: 'Close navigation', exact: true });
       await expect(closeButton).toBeFocused();
+      await expect(closeButton.locator('[data-icon="close"]')).toBeVisible();
+      await expect(drawer.getByRole('button', { name: 'Close navigation', exact: true })).toHaveCount(0);
+      expect(await boundingBox(closeButton)).toEqual(menuBox);
       await closeButton.hover();
-      // The drawer covers page content, so it must be opaque, and its close
-      // control is a full touch target on its own row above the first group.
+      // The drawer covers page content, so it must be opaque and the header
+      // toggle must stay reachable while it is open.
       expect(await drawer.evaluate((element) => {
         const match = getComputedStyle(element).backgroundColor.match(/rgba?\(([^)]+)\)/u);
         return match ? Number(match[1]!.split(',')[3] ?? 1) : 0;
       })).toBe(1);
-      const closeBox = await boundingBox(closeButton);
-      expect(closeBox.width).toBeGreaterThanOrEqual(44);
-      expect(closeBox.height).toBeGreaterThanOrEqual(44);
-      const firstGroup = await boundingBox(drawer.locator('.console-nav-group .eyebrow').first());
-      expect(closeBox.y + closeBox.height).toBeLessThanOrEqual(firstGroup.y);
+      // macOS WebKit uses Option+Tab to include links and buttons in the tab order.
+      const tabModifier = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+' : '';
+      await page.keyboard.press(`${tabModifier}Tab`);
+      expect(await drawer.evaluate(element => element.contains(document.activeElement))).toBe(true);
+      await page.keyboard.press(`${tabModifier}Shift+Tab`);
+      await expect(closeButton).toBeFocused();
+      if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`private-drawer-dark-${viewport.label}.png`), animations: 'disabled' });
 
       const lastDrawerControl = drawer.locator('a[href], button:not([disabled])').last();
       const headerBrand = page.locator('.shell > header > a');
@@ -153,7 +162,11 @@ for (const viewport of VIEWPORTS) {
       expect(signOutBox.y + signOutBox.height).toBeLessThanOrEqual(headerBox.y + headerBox.height + 1);
 
       await expectNoHorizontalOverflow(page);
-
+      await closeButton.click();
+      await expect(toggle.locator('[data-icon="menu"]')).toBeVisible();
+      await expect(toggle).toBeFocused();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(drawer).toHaveCSS('visibility', 'hidden');
     });
 
   });

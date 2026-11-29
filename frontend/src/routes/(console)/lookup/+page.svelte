@@ -1116,10 +1116,8 @@
   }
   .advanced-block {
     min-width: 0;
+    margin-block-start: var(--card-pad);
     scroll-margin-top: var(--local-nav-anchor-offset, 88px);
-  }
-  .advanced-block + .advanced-block {
-    margin-top: 14px;
   }
   .advanced-block > h4 {
     margin: 0 0 10px;

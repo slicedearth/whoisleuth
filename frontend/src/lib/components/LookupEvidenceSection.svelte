@@ -66,4 +66,10 @@
   .result-section > :global(:nth-child(2)) {
     margin-top: 0;
   }
+  .result-section :global(details.card:not(details details) > summary) {
+    font-size: var(--text-md);
+  }
+  .result-section :global(summary) {
+    user-select: none;
+  }
 </style>

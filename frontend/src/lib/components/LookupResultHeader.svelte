@@ -97,8 +97,7 @@
   .result-time time{font-family:var(--mono)}
   .result-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px}
   .export-menu{position:relative}
-  .export-menu>summary{display:list-item;align-content:center;cursor:pointer;list-style:disclosure-closed inside}
-  .export-menu[open]>summary{list-style-type:disclosure-open}
+  .export-menu>summary{display:list-item;align-content:center;cursor:pointer;list-style-position:inside}
   .export-menu>summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
   .export-options{position:absolute;z-index:18;top:calc(100% + 6px);right:0;display:grid;min-width:210px;padding:5px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel);box-shadow:0 14px 34px rgb(var(--shadow-rgb) / .24)}
   .export-options button{width:100%;padding:9px 10px;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--text);font:650 var(--text-xs) var(--mono);text-align:left;cursor:pointer}

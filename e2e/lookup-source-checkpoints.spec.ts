@@ -159,7 +159,16 @@ test('pins source-local facts through the Case writer and preserves selections a
   await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
   await page.getByRole('button', { name: 'Expand details: Web and DNS evidence', exact: true }).click();
   const dns = page.locator('.source-checkpoint', { has: page.locator('summary', { hasText: 'Pin DNS facts to Case' }) });
-  await dns.locator('summary').click();
+  const pinHeading = dns.locator(':scope > summary');
+  const pinLabel = pinHeading.getByText('Pin DNS facts to Case', { exact: true });
+  const dnsHeading = page.getByLabel('DNS evidence', { exact: true }).locator(':scope > summary');
+  const gutter = (heading: typeof pinHeading) => heading.evaluate(element => (
+    element.getBoundingClientRect().left - element.parentElement!.getBoundingClientRect().left
+    + parseFloat(getComputedStyle(element).paddingInlineStart)
+  ));
+  await pinLabel.dblclick();
+  expect(await page.evaluate(() => window.getSelection()?.toString())).toBe('');
+  if (await dns.getAttribute('open') === null) await pinHeading.press('Enter');
   await dns.getByRole('button', { name: 'Save lookup to Case', exact: true }).click();
   const nameservers = dns.getByRole('checkbox', { name: /^Nameservers /u });
   await expect(nameservers).toBeFocused();
@@ -185,6 +194,8 @@ test('pins source-local facts through the Case writer and preserves selections a
     await useTheme(page, theme);
     for (const width of [320, 1280]) {
       await page.setViewportSize({ width, height: 900 });
+      expect(await gutter(pinHeading)).toBeCloseTo(await gutter(dnsHeading), 0);
+      await expect(pinLabel).toHaveCSS('font-size', await dnsHeading.locator('.evidence-summary-title').evaluate(element => getComputedStyle(element).fontSize));
       await dns.scrollIntoViewIfNeeded();
       await expectNoHorizontalOverflow(page);
       if (captureVisualEvidenceEnabled()) { await page.screenshot({ path: testInfo.outputPath(`source-checkpoint-${theme}-${width}.png`) }); }

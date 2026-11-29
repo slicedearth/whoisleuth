@@ -79,7 +79,7 @@
   {#if view.checkpoints.length}
     <details bind:open={checkpointsOpen}>
       <summary id="console-pinned-checkpoints">Pinned checkpoints · {view.checkpoints.length} of 4</summary>
-      <p>Exact references in this tab, not duplicate evidence. They survive Console navigation and clear on lock, sign-out or leaving the Console.</p>
+      <p>Pins link to retained evidence and clear when you lock, sign out or leave the console.</p>
       {#if phase === 'loading'}<p role="status">Reading retained checkpoints…</p>{/if}
       {#if phase === 'unavailable'}<p role="alert">The retained Cases could not be read. References remain pinned; no replacement was selected.</p><button type="button" class="btn small" onclick={() => void refresh()}>Retry checkpoint read</button>{/if}
       <ul aria-label="Pinned Case checkpoint references">
@@ -103,7 +103,7 @@
   {#if view.visits.length}
     <details>
       <summary>Navigation trail · {view.visits.length}</summary>
-      <p>Successful navigation in this tab, not observed relationships. Infrastructure links restore the query, filters and view position, then read current retained sources.</p>
+      <p>Navigation in this tab, not observed relationships. Infrastructure links restore the view and read current retained sources.</p>
       <nav aria-label="Visited Console contexts"><ol>{#each view.visits as visit, index}<li>
         {#if visit.kind === 'case'}<a href={caseWorkspaceHref(visit.caseId, visit.section)}>{index + 1}. Case <code>{visit.caseId}</code> · {CASE_WORKSPACE_SECTIONS.find(section => section.id === visit.section)?.label}</a>
         {:else}<a href={consoleInfrastructureHref(visit.id)}>{index + 1}. Retained identity <code>{visit.label}</code><small>{visit.view.query ? `Query: ${visit.view.query} · ` : ''}Inventory page {visit.view.page} · history page {visit.view.historyPage} · source page {visit.view.relationshipPage}</small></a>{/if}
@@ -114,5 +114,21 @@
 </div>
 
 <style>
-  .reference-view{min-width:0;margin-top:8px;font-size:var(--text-xs)}details{min-width:0}summary{min-height:44px;align-content:center;cursor:pointer;width:fit-content;max-width:100%;overflow-wrap:anywhere}p{line-height:1.6;color:var(--muted)}ul,ol{padding:0;list-style:none;display:grid;gap:8px}li{display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-width:0}label{display:flex;gap:8px;align-items:start;flex:1 1 20rem;min-width:0;min-height:44px}label input{flex:none;width:18px;height:18px;margin-top:3px}label span{min-width:0;overflow-wrap:anywhere}code,small{display:block;white-space:normal;overflow-wrap:anywhere;margin-top:4px}small{color:var(--muted)}a,button{min-height:44px;align-content:center;max-width:100%;overflow-wrap:anywhere}.actions{display:flex;flex-wrap:wrap;gap:8px}nav code{display:inline}@media print{.reference-view{display:none!important}}
+  .reference-view{display:flex;flex-wrap:wrap;align-items:flex-start;gap:0 14px;min-width:0;font-size:var(--text-xs)}
+  details{min-width:0;max-width:100%}
+  details[open]{flex:1 1 100%}
+  summary{min-height:44px;align-content:center;cursor:pointer;width:fit-content;max-width:100%;overflow-wrap:anywhere}
+  @media(pointer:fine){summary{min-height:32px}}
+  p{margin:0 0 8px;line-height:1.5;color:var(--muted)}
+  ul,ol{margin:0 0 8px;padding:0;list-style:none;display:grid;gap:6px}
+  li{display:flex;gap:4px 8px;align-items:center;flex-wrap:wrap;min-width:0}
+  label{display:flex;gap:8px;align-items:start;flex:1 1 12rem;min-width:0;min-height:44px}
+  label input{flex:none;width:18px;height:18px;margin-top:3px}
+  label span{min-width:0;overflow-wrap:anywhere}
+  code,small{display:block;white-space:normal;overflow-wrap:anywhere;margin-top:2px}
+  small{color:var(--muted)}
+  a,button{min-height:44px;align-content:center;max-width:100%;overflow-wrap:anywhere}
+  .actions{display:flex;flex-wrap:wrap;gap:6px}
+  nav code{display:inline}
+  @media print{.reference-view{display:none!important}}
 </style>

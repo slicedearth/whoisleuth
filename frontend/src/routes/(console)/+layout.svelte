@@ -204,7 +204,7 @@
   async function openNavigation(){
     navOpen=true;
     await tick();
-    visibleFocusables(navigationPanel)[0]?.focus();
+    navigationToggle?.focus();
   }
 
   async function closeNavigation(returnFocus=true){
@@ -265,7 +265,7 @@
   }
   function runtimeLabel(){return capabilities?.runtime==='netlify'?'Netlify':capabilities?.runtime==='express'?'Express':'Hosted';}
   function capabilityStatus(){return capabilitiesChecked?(capabilities?runtimeLabel():'Unavailable'):'Checking…';}
-  function capabilityStatusDetail(){return capabilitiesChecked?(capabilities?`Network capabilities reported by the ${runtimeLabel()} runtime.`:'The backend capability report is unavailable.'):'Checking the backend capability report.';}
+  function capabilityStatusDetail(){return capabilitiesChecked?(capabilities?'Reported configuration, not a live source-health check.':'The backend capability report is unavailable.'):'Checking the backend capability report.';}
 </script>
 
 <svelte:head><meta name="robots" content="noindex, nofollow"></svelte:head>
@@ -333,12 +333,11 @@
           <button class="console-sign-out" type="button" disabled={signingOut} onclick={logout}>{signingOut?'Signing out…':'Sign out'}</button>
           {#if logoutError}<span class="sign-out-error" role="alert">{logoutError}</span>{/if}
         </span>
-        <button class="navigation-toggle" type="button" aria-label="Toggle navigation" aria-expanded={navOpen} aria-controls="console-navigation" bind:this={navigationToggle} onclick={toggleNavigation}><IntelligenceIcon name="menu" size={18} /></button>
+        <button class="navigation-toggle" type="button" aria-label={navOpen ? 'Close navigation' : 'Toggle navigation'} aria-expanded={navOpen} aria-controls="console-navigation" bind:this={navigationToggle} onclick={toggleNavigation}><IntelligenceIcon name={navOpen ? 'close' : 'menu'} size={18} /></button>
       </div>
     </header>
     <aside id="console-navigation" bind:this={navigationPanel} inert={commandOpen} aria-hidden={commandOpen?'true':undefined}>
       <div class="terminal-strip" aria-hidden="true"><span class="prompt-sigil">❯</span><span>guest@whoisleuth / console</span></div>
-      <button class="navigation-drawer-close" type="button" aria-label="Close navigation" onclick={()=>void closeNavigation()}><IntelligenceIcon name="close" size={18} /></button>
       <a class="brand" href="/dashboard"><span><strong><BrandWordmark /></strong><small>Domain intelligence console</small></span></a>
       <nav aria-label="Console">
         {#each consoleNavigationGroups as navigationGroup}
@@ -364,8 +363,9 @@
         {#snippet layout(identity, markerControls)}
         <div class="context-bar">
           <p class="context-task" role="note" aria-label="Current task"><span>Task ·</span> <strong>{currentTask}</strong></p>
+          <p class="context-backend" role="note" aria-label="Backend" title={capabilityStatusDetail()}><span>Backend ·</span> <strong>{capabilityStatus()}</strong></p>
           {@render identity()}
-          {#if capabilitiesChecked && !capabilities}<span class="context-backend" role="note" title={capabilityStatusDetail()} aria-label={capabilityStatusDetail()}><span>Backend ·</span> <strong>{capabilityStatus()}</strong></span>{/if}
+          <a class="context-homepage" href={publicHomepage.href} target="_blank" rel="noopener noreferrer" aria-label="View public homepage. Opens in a new tab.">View public homepage</a>
         </div>
         <div class="context-details">
           <details class="context-storage context-settings">
@@ -385,11 +385,6 @@
                   </select>
                 </label>
               </div>
-              <div class="context-settings-group">
-                <p class="context-backend">Backend · <strong>{capabilityStatus()}</strong></p>
-                <p>{capabilities ? 'Reported configuration, not a live source-health check.' : capabilityStatusDetail()}</p>
-                <a class="context-homepage" href={publicHomepage.href} target="_blank" rel="noopener noreferrer" aria-label="View public homepage. Opens in a new tab.">View public homepage</a>
-              </div>
             </div>
           </details>
         </div>
@@ -404,7 +399,7 @@
             {#if tabReferencesOpen}
               {#if referenceViewPresent}
                 <DeferredSurface load={() => import('#lib/components/ConsoleReferenceView.svelte')} props={{}} loadingLabel="Opening tab reference view…" unavailableLabel="Tab references could not be displayed. Saved evidence has not changed." />
-              {:else}<p>No checkpoints or Case visits are retained in this tab. Use <strong>Pin checkpoint</strong> in a Case evidence timeline to keep an exact reference alongside your work.</p>{/if}
+              {:else}<p class="tab-reference-empty">No tab references yet. Use <strong>Pin checkpoint</strong> in a Case timeline.</p>{/if}
             {/if}
           </details>
         </aside>
@@ -428,13 +423,14 @@
   .presentation-choice select{min-height:44px;width:100%;min-width:0}
   .presentation-workspace{display:grid;gap:16px;min-width:0}
   .investigation-content,.tab-references{min-width:0}
-  .tab-references:has(details[open]){padding:12px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel)}
-  /* Desk and Field Journal: the closed disclosure sits at the end of the context row and opens full width beneath it. */
+  .tab-references{font:400 var(--text-xs)/1.5 var(--font-sans)}
+  .tab-references:has(details[open]){padding:4px 10px 8px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel)}
+  /* Desk and Field Journal: the disclosure sits at the end of the context row and opens beneath it. */
   .console-top{display:grid;grid-template-columns:minmax(0,1fr) auto;min-width:0}
   .console-top>.console-context{grid-column:1;grid-row:1}
   main:not([data-presentation='bench']) .presentation-workspace{display:contents}
-  main:not([data-presentation='bench']) .tab-references{grid-column:2;grid-row:1;align-self:stretch;display:flex;align-items:center;margin-bottom:16px;padding-left:16px;border-bottom:1px solid var(--border);font:400 var(--text-xs)/1.5 var(--font-sans)}
-  main:not([data-presentation='bench']) .tab-references:has(details[open]){grid-column:1/-1;grid-row:2;display:block;padding:12px;font-size:var(--text-sm)}
+  main:not([data-presentation='bench']) .tab-references{grid-column:2;grid-row:1;align-self:stretch;display:flex;align-items:center;margin-bottom:16px;padding-inline-start:16px;border-bottom:1px solid var(--border)}
+  main:not([data-presentation='bench']) .tab-references:has(details[open]){grid-column:1/-1;grid-row:2;display:block;justify-self:end;inline-size:fit-content;max-inline-size:100%;margin-bottom:8px;padding-inline-start:10px}
   /* An open storage and display panel grows the row; keep Tab references level with its summary. */
   main:not([data-presentation='bench']) .console-top:has(.context-settings[open]) .tab-references{align-items:flex-start}
   main:not([data-presentation='bench']) .investigation-content{grid-column:1/-1}
@@ -450,7 +446,7 @@
   .console-context{display:flex;flex-wrap:wrap;align-items:center;gap:0 20px;min-width:0;margin-bottom:16px;padding-bottom:2px;border-bottom:1px solid var(--border);font:400 var(--text-xs)/1.5 var(--font-sans)}
   .context-bar{display:flex;flex:1 1 auto;align-items:center;gap:4px 20px;flex-wrap:wrap;min-width:0}
   .context-bar :global(.workspace-scope.compact){flex:0 1 auto}
-  .context-bar :global(.workspace-scope a),.context-homepage{display:inline-flex;align-items:center;min-height:24px}
+  .context-bar :global(.workspace-scope a){display:inline-flex;align-items:center;min-height:24px}
   .context-task,.context-backend{display:flex;align-items:baseline;gap:8px;margin:0;font:inherit}
   .context-task>span{color:var(--muted)}
   .context-task>strong,.context-backend>strong{color:var(--text);font-weight:600}
@@ -466,7 +462,7 @@
   @media(pointer:fine){.console-context .context-storage>summary,.tab-reference-disclosure>summary{min-height:32px;padding-block:4px}}
   /* Match the summary height so the task row and Tab references share a centre line. */
   @media(pointer:fine) and (min-width:721px){.context-bar{min-height:32px}}
-  .context-storage>p{max-width:85ch;line-height:1.6;margin:6px 0 12px}
+  .tab-reference-empty{margin:0}
   .context-storage-mode{margin-left:4px;color:var(--text);font-weight:600}
   .context-settings-body{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:12px 24px;padding:4px 0 12px}
   .context-settings-group{min-width:0}
@@ -500,9 +496,9 @@
     .console-context{gap:0 14px;margin-bottom:10px}
     .console-top>.console-context{grid-column:1/-1}
     /* Tab references shares the last context row on phones; it drops below when either disclosure opens or a storage warning needs the room. */
-    main:not([data-presentation='bench']) .tab-references{grid-column:1/-1;grid-row:1;align-self:end;justify-self:end;margin:0 0 12px;padding-left:0;border-bottom:0}
+    main:not([data-presentation='bench']) .tab-references{grid-column:1/-1;grid-row:1;align-self:end;justify-self:end;margin:0 0 12px;padding-inline-start:0;border-bottom:0}
     main:not([data-presentation='bench']) .console-top:is(:has(.context-settings[open]),:has(.context-storage-mode)) .tab-references,
-    main:not([data-presentation='bench']) .tab-references:has(details[open]){grid-row:2;justify-self:stretch;margin:-10px 0 10px}
+    main:not([data-presentation='bench']) .tab-references:has(details[open]){grid-row:2;justify-self:stretch;inline-size:auto;margin:-10px 0 10px}
     .presentation-workspace{gap:8px}
     .context-bar{gap:2px 14px}
     .context-bar :global(.workspace-scope.compact){flex:0 1 auto}

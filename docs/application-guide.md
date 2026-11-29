@@ -66,6 +66,8 @@ this tab**:
   reading layout.
 
 The layout lasts while the console is open in this tab and changes nothing else.
+**View public homepage**, next to the task, backend and workspace, opens the public site
+in a new tab.
 
 Brand candidate **Explainable pattern groups** shows the candidates behind each
 matching rule, with their review status, declarations and exceptions. Groups follow
@@ -347,7 +349,11 @@ time, even after you edit the form. **Open saved Case** opens the matching Case,
 and its **Return to Lookup** link brings back this result without collecting again
 (within the current browser session).
 
-**Key facts** opens the Overview with the registrar, registration dates, statuses
+The **Evidence overview** shows the coverage counts by default. Select a count
+to inspect its evidence, or open **Observations and next reviews** for the
+observations, open questions and suggested checks.
+
+**Key facts** shows the registrar, registration dates, statuses
 and nameservers, then the IP addresses, final website origin, HTTP status and TLS
 certificate. Each value names its source and state; registration values come from
 registry RDAP before WHOIS, and a value that was not collected or not reported
