@@ -9,7 +9,9 @@ import { caseRecheckComparisonBlockers, caseRecheckAnswerContext, assertCaseObje
 import { buildCaseReport } from '../packages/cases/case-report.mts';
 import { buildCaseResponseReviewInputs, validateCaseResponseReviewInputs } from '../packages/cases/case-response-packet.mts';
 import { normalizeSnapshot, compareCaseEvidence } from '../packages/cases/case-evidence-model.mts';
-import { caseClosureProviderBlocker, caseClosureActionBlocker, caseClosureHistoryQualification } from '../packages/cases/case-response-outcomes.mts';
+import { caseClosureProviderBlocker, caseClosureActionBlocker, caseClosureHistoryQualification, caseObjectReturnReview } from '../packages/cases/case-response-outcomes.mts';
+import { prepareCaseAdvertisementPin } from '../packages/cases/case-advertisement-context.mts';
+import { postClosureFixture } from './post-closure-fixture.mts';
 const NOW = '2026-09-01T10:00:00.000Z', AFTER = '2026-09-02T10:00:00.000Z';
 function scoped() {
   let record = createCase({ domain: 'incident.example', incidentTarget: 'https://incident.example/one' }, NOW);
@@ -26,6 +28,36 @@ function submitted() {
   for (const state of ['ready_for_review', 'reviewed', 'authorised', 'submitted']) input.record = transition(input.record, state);
   return input;
 }
+
+test('post-closure return requires a later comparable observation of the exact object', () => {
+  const { closed, returned, returnAt, responseObject, review } = postClosureFixture();
+  assert.equal(caseObjectReturnReview(closed)[0]?.returned, null);
+  const lead = caseObjectReturnReview(returned)[0]!;
+  assert.equal(lead.returned?.observedAt, returnAt);
+  assert.deepEqual(lead.object, responseObject);
+  assert.deepEqual(returned.closures, closed.closures);
+  assert.equal(returned.status, closed.status);
+  for (const limited of [{ comparable: false }, { completeness: 'partial' }, { other: true }]) {
+    assert.equal(caseObjectReturnReview(review(closed, returnAt, 'still_observed', limited))[0]?.returned, null);
+  }
+  const conflicted = review(returned, returnAt, 'not_reproduced');
+  assert.equal(caseObjectReturnReview(conflicted)[0]?.returned, null);
+});
+
+test('an advertisement library entry is retained as a claim on the selected object, not a captured page', () => {
+  const { record, objects } = scoped();
+  const advertisement = { ...objects[0]!, kind: 'advertisement' as const };
+  const details = { library: 'Example transparency library', creativeId: 'CREATIVE-7', advertiser: 'Displayed trading name', market: 'AU', lastShown: '2026-08-31' };
+  const pin = prepareCaseAdvertisementPin(record, JSON.stringify(advertisement), details);
+  const saved = updateCase([record], record.id, { evidencePin: pin }, AFTER).record.evidencePins[0]!;
+  assert.deepEqual(saved.responseObject, advertisement);
+  assert.equal(saved.observedAt, null);
+  assert.equal(saved.observationHostname, undefined);
+  assert.equal(saved.completeness, 'unknown');
+  assert.match(saved.value, /CREATIVE-7.*Last shown \(platform reported\): 2026-08-31/su);
+  assert.throws(() => prepareCaseAdvertisementPin(record, JSON.stringify(objects[0]), details), /advertisement object/u);
+  assert.throws(() => prepareCaseAdvertisementPin(record, JSON.stringify(advertisement), { ...details, advertiser: 'private@example.invalid' }), /without URLs or addresses/u);
+});
 test('one shared receipt can cover two exact objects without applying a partial result to both', () => {
   const { record: before, objects } = submitted();
   const record = transition(before, 'acknowledged', { sourceClass: 'provider', reference: 'TICKET-EXAMPLE', providerOutcome: 'provider_reports_resolved', responseObjects: [objects[0]], objectOutcome: 'removed' });

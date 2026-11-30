@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, isLookupEndpointUrl } from './fixtures';
 import { correctionFixture } from '../test/case-delivery-correction-fixture.mts';
+import { postClosureFixture } from '../test/post-closure-fixture.mts';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { createCase, updateCase } from '../packages/cases/case-record-operations.mts';
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
@@ -21,6 +22,46 @@ function fixture() {
   }, before).record;
   return { record, objects };
 }
+
+test('a post-closure cue stays scoped and an advertisement library date is not an observation', async ({ page }) => {
+  const { returned, returnAt, responseObject } = postClosureFixture();
+  await page.clock.setFixedTime(returnAt);
+  await openSeededTimelineCase(page, returned.domain, [returned], CASE_SCHEMA_VERSION);
+  await openCaseResponseWorkspace(page, '', 'quick');
+  await openCaseSection(page, 'Response');
+  const status = page.getByRole('list', { name: 'Exact objects previously not reproduced' });
+  await expect(status).toContainText('Possible return — review');
+  await expect(status).toContainText(responseObject.identifier);
+  const initial = (await readBrowserLocalCollection(page, 'cases')).records[0]!.value;
+  expect(initial.closures).toEqual(returned.closures);
+  await openCaseSection(page, 'Evidence');
+  const observation = page.getByRole('region', { name: 'Case observations' });
+  const disclosure = observation.getByText('Record an advertisement library entry', { exact: true });
+  if (!(await disclosure.isVisible())) await observation.getByText('Pin an observed fact', { exact: true }).click();
+  await disclosure.click();
+  const form = observation.getByRole('form', { name: 'Pin advertisement library details' });
+  const advertisement = { ...responseObject, kind: 'advertisement' as const };
+  await form.getByLabel('Exact advertisement link').selectOption(JSON.stringify(advertisement));
+  await form.getByLabel('Library name').fill('Example transparency record');
+  await form.getByLabel('Creative ID').fill('EXAMPLE-CREATIVE-5');
+  await form.getByLabel('Last shown by the platform').fill('2026-08-31');
+  for (const theme of ['light', 'dark'] as const) {
+    await useTheme(page, theme);
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(form).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+    }
+  }
+  await form.getByRole('button', { name: 'Pin library details' }).click();
+  await expect(caseWorkspaceActionStatus(page)).toContainText('Pinned platform-reported advertisement details.');
+  const saved = (await readBrowserLocalCollection(page, 'cases')).records[0]!.value;
+  expect(saved.evidencePins.find(pin => pin.value.includes('EXAMPLE-CREATIVE-5'))).toMatchObject({
+    responseObject: advertisement, observedAt: null, completeness: 'unknown',
+  });
+  expect(saved.closures).toEqual(initial.closures);
+  expect(saved.status).toBe(initial.status);
+});
 
 test('exact affected subset survives failed writes and committed refresh failure without duplicating the shared receipt', async ({ page }) => {
   const { record, objects } = fixture();

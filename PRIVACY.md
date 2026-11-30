@@ -847,6 +847,10 @@ The forwarded-email comparison reads selected EML files locally, returns only
 file-position and digest matches and review coverage, and does not store or
 export the comparison. File names are shown in the current view only.
 
+Pinning an advertisement library entry deliberately saves the typed creative
+details in the current Case, bound to its already selected incident link.
+It does not retrieve the record, open its landing page or retain a capture.
+
 Payment change review compares two explicitly selected PDF, TXT or EML files in
 a local worker. Only field states and source locations are shown. Payment details,
 message values and the comparison are not saved, transmitted or exported.

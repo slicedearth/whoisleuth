@@ -18,6 +18,7 @@
   import DocumentationSearch from './DocumentationSearch.svelte';
   import CaseEvidenceRelationships from './CaseEvidenceRelationships.svelte';
   import CaseResponseObjectSelect from './CaseResponseObjectSelect.svelte';
+  import CaseAdvertisementEvidence from './CaseAdvertisementEvidence.svelte';
   import { selectedCaseResponseObject } from '../../../../packages/cases/case-response-object.mts';
   import { CASE_SIGHTING_CHANNELS, CASE_SIGHTING_DEVICES } from '../../../../packages/cases/case-sighting-context.mts';
 
@@ -155,6 +156,7 @@
       <button class="primary" type="submit" disabled={pinDraft.state.busy || mutationBusy}>Pin evidence</button>
       <CaseDraftRecovery draft={pinDraft} />
     </form>
+    <CaseAdvertisementEvidence {record} mutationBusy={mutationBusy || pinDraft.state.busy} {persist} />
     <DocumentationSearch initialQuery="evidence" label="Evidence guidance" />
     {#if record.evidencePins.length}
       <ol class="records">

@@ -13,7 +13,8 @@
   import { selectedCaseResponseObject, caseResponseObjectChoices } from '../../../../packages/cases/case-response-object.mts';
   import CaseLinkedEvidence from './CaseLinkedEvidence.svelte';
   import { CASE_RECHECK_CONDITIONS } from '../../../../packages/cases/case-recheck-model.mts';
-  import { caseClosureReviewBlocker, caseClosureActionBlocker, caseClosureHistoryQualification } from '../../../../packages/cases/case-response-outcomes.mts';
+  import { caseClosureReviewBlocker, caseClosureActionBlocker, caseClosureHistoryQualification, caseObjectReturnReview } from '../../../../packages/cases/case-response-outcomes.mts';
+  import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
 
   let { record, mode, mutationBusy, persist }: {
     record: CaseRecord;
@@ -37,6 +38,7 @@
     closureLimitations: '', responseObject: ''
   });
   const responseLifecycle = $derived(buildCaseResponseLifecycleSummary(record));
+  const returnReviews = $derived(caseObjectReturnReview(record));
   const closureNeedsReview = $derived(closureDraft.value.closureReason === 'independently_not_reproduced' || closureDraft.value.closureReason === 'infrastructure_changed');
   const closureNeedsAction = $derived(closureDraft.value.closureReason === 'provider_reported_resolution_not_independently_checked');
   const closureObject = $derived(caseResponseObjectChoices(record).find(choice => choice.value === closureDraft.value.responseObject)?.object);
@@ -78,6 +80,25 @@
     <summary>{mode === 'quick' ? 'Record recheck outcome and closure' : 'Review independent observations and record closure'}</summary>
     <div class="response-form remediation-review">
       <p class="notice">Provider responses, independent observations and analyst closure are separate records.</p>
+      {#if returnReviews.length}
+        <details open={returnReviews.some(review => review.returned)} class="return-review">
+          <summary>Post-closure rechecks</summary>
+          <ul aria-label="Exact objects previously not reproduced">
+            {#each returnReviews as { closure, baseline, object, returned } (closure.id)}
+              <li>
+                <strong>{returned ? 'Possible return — review' : 'Previously not reproduced'}</strong>
+                <p>{object.identifier}</p>
+                {#if returned}
+                  <p>Later comparable recheck: {formatEvidenceDate(returned.observedAt)}. The original closure is unchanged.</p>
+                  {#if returned.evidencePinId}<CaseLinkedEvidence pins={record.evidencePins} ids={[returned.evidencePinId]} />{/if}
+                {:else}
+                  <p>{baseline.followUpAt ? `Recorded follow-up: ${formatEvidenceDate(baseline.followUpAt)}.` : 'Consider recording a dated follow-up for this exact object.'} No qualifying return is established.</p>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        </details>
+      {/if}
       <a class="btn" href={`/lookup?q=${encodeURIComponent(caseLookupTarget(record))}&case=${encodeURIComponent(record.id)}`}>Prepare a recheck for {caseLookupTarget(record)}</a>
       <dl class="separate-times">
         <div><dt>Provider outcome time</dt><dd>{responseLifecycle.latestProviderOutcome ? `${responseLifecycle.latestProviderOutcome.occurredAt} · ${responseLifecycle.latestProviderOutcome.outcome.replaceAll('_', ' ')}` : `Withheld — ${responseLifecycle.providerOutcomeState}`}</dd></div>
@@ -133,3 +154,11 @@
   </details>
 
 </section>
+
+<style>
+  .return-review { min-width: 0; overflow-wrap: anywhere; }
+  .return-review summary { cursor: pointer; }
+  .return-review ul { padding-inline-start: 1.35rem; }
+  .return-review li + li { margin-top: .5rem; }
+  .return-review p { margin-block: .2rem; }
+</style>

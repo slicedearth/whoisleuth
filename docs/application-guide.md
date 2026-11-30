@@ -904,6 +904,12 @@ complete linked review. When assessing DNS removal, repeat observations of the s
 hostname and compare both IPv4 and IPv6: no address records is not the same as a
 missing name, and a timeout shows neither.
 
+**Post-closure rechecks** shows saved follow-up dates for exact objects and
+suggests a dated follow-up where none was recorded. **Possible return — review**
+needs a later, complete review of the same object and question under comparable
+conditions. It is a review cue, not a new collection, a provider outcome or
+reopening of the original closure.
+
 The reporting-route review lists every saved route, including platform reports.
 Filter by review state or search by domain, recipient or source, and use
 **Refresh local review** to recheck the saved dates.
@@ -952,6 +958,12 @@ encounter?** puts the selected stage, recorded provider response and latest
 saved recheck together without treating them as equivalent. An unlinked stage
 stays unconfirmed; ordering does not verify navigation. The links are
 temporary and the review makes no requests.
+
+Under **Pin an observed fact**, use **Record an advertisement library entry**
+to select a saved exact advertisement link and attach platform-reported
+creative details. The platform's last-shown date is not the analyst's
+observation time. Retain a supplied capture separately and bind its evidence
+to the same ad only if it actually describes that creative.
 
 Operations reports and campaigns offer a drill-down to the Cases behind each count. The
 operations report also shows **Response history by recipient** for its selected
