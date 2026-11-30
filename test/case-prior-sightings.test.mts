@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { createCase, updateCase } from '../packages/cases/case-model.mts';
-import { casePriorFileSightings, casePriorHostnameSightings } from '../packages/cases/case-prior-sightings.mts';
+import { casePriorFileSightings, casePriorHostnameSightings, reviewCaseIndicatorSightings } from '../packages/cases/case-prior-sightings.mts';
+import { parseExternalIntelligenceDocument, mergeExternalIntelligenceIntoCase } from '../frontend/src/lib/analysis/external-intelligence-import.ts';
+import { CERTIFICATE_OBSERVATION_ROWS_SCHEMA } from '../packages/contracts/external-observation-interchange.mts';
 
 const NOW = '2026-10-03T10:00:00.000Z';
 const LATER = '2026-10-04T10:00:00.000Z';
@@ -66,4 +68,33 @@ test('matches retained files only by exact digest', () => {
   assert.deepEqual(casePriorFileSightings([record], digest.toUpperCase()).cases.map((item) => item.sources), [['attachment']]);
   assert.deepEqual(casePriorFileSightings([record], 'b'.repeat(64)).cases, []);
   assert.deepEqual(casePriorFileSightings([record], 'not-a-digest').cases, []);
+});
+
+test('an advisory finds exact retained evidence without counting its own previous import', () => {
+  const host = 'portal.example.test', fingerprint = 'a'.repeat(64);
+  const external = { Event: { Attribute: [
+    { uuid: '00000000-0000-4000-8000-000000000001', type: 'hostname', value: host },
+    { uuid: '00000000-0000-4000-8000-000000000002', type: 'x509-fingerprint-sha256', value: fingerprint },
+    { uuid: '00000000-0000-4000-8000-000000000003', type: 'url', value: 'https://irrelevant.example.test/' },
+  ] } };
+  const parsed = parseExternalIntelligenceDocument(external, 'b'.repeat(64), { now: LATER });
+  const submitted = createCase({ domain: 'example.test', evidence: { inputHostname: host, observationHostname: 'example.test', capturedAt: NOW, availability: 'registered' } }, NOW);
+  const captured = createCase({ domain: 'review.example.test', evidencePin: pin(host, NOW) }, NOW);
+  const certificate = createCase({ domain: 'cert.example.test', evidencePin: {
+    ...pin('cert.example.test', NOW), field: 'fingerprintSha256', value: fingerprint,
+    sourceSchema: { collection: 'external_observations', schema: CERTIFICATE_OBSERVATION_ROWS_SCHEMA, version: 1 },
+  } }, NOW);
+  const unrelated = createCase({ domain: 'unrelated.example.test', evidencePin: pin('portal.example.test.other.test', NOW) }, NOW);
+  const prior = mergeExternalIntelligenceIntoCase([unrelated], unrelated.id, parsed, NOW).record;
+  const revised = parseExternalIntelligenceDocument(external, 'c'.repeat(64), { now: LATER });
+  for (const preview of [parsed, revised]) {
+    const review = reviewCaseIndicatorSightings([captured, submitted, certificate, prior], preview);
+    assert.equal(review.unsupported, 1);
+    const hostname = review.indicators.find(item => item.type === 'hostname');
+    const cert = review.indicators.find(item => item.type === 'certificate');
+    assert.deepEqual(hostname?.cases.map(item => [item.caseId, item.sources, item.latestObservedAt]), [
+      [captured.id, ['evidence_pin'], NOW], [submitted.id, ['lookup_submitted'], null],
+    ]);
+    assert.deepEqual(cert?.cases.map(item => [item.caseId, item.sources]), [[certificate.id, ['certificate_pin']]]);
+  }
 });

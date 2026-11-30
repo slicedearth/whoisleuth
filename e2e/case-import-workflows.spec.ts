@@ -651,6 +651,8 @@ test('portable WACZ evidence verifies package fixity before using the WARC priva
 
 test('STIX claims require an existing selected case and remain separate from collected evidence', async ({ page }, testInfo) => {
   await openCasesView(page);
+  await createCase(page, 'reported.invalid');
+  await page.getByRole('link', { name: 'All Cases', exact: true }).click();
   await createCase(page, 'intelligence-case.invalid');
   await page.getByRole('link', { name: 'All Cases', exact: true }).click();
   const externalImport = page.locator('details', { hasText: 'Import external observations and claims' });
@@ -707,6 +709,13 @@ test('STIX claims require an existing selected case and remain separate from col
   await expect(externalImport).toContainText('1 excluded');
   await expect(externalImport.locator('.records')).not.toContainText('withdrawn.invalid');
   await expect(externalImport.locator('.publisher-validity')).toHaveCount(1);
+  const storedBeforeReview = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 2 });
+  await externalImport.getByText('Check selected claims against saved Cases', { exact: true }).click();
+  const matches = externalImport.getByRole('region', { name: 'Saved Case indicator matches' });
+  await expect(matches.getByRole('link', { name: 'reported.invalid' })).toBeVisible();
+  await expect(matches).toContainText('Case domain');
+  await expect(matches.locator('time')).toHaveCount(0);
+  expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 2 })).records).toEqual(storedBeforeReview.records);
   const structure = externalImport.getByLabel('Interchange source structure', { exact: true });
   await structure.getByText('Source objects, relationships and transformations', { exact: true }).click();
   await expect(structure).toContainText('Relationships — preview only, not imported');

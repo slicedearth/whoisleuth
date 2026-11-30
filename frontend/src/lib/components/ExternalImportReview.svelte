@@ -11,6 +11,7 @@
 <script lang="ts">
   import Pagination from './Pagination.svelte';
   import CaseWithdrawalReview from './CaseWithdrawalReview.svelte';
+  import CaseIntelligenceSightings from './CaseIntelligenceSightings.svelte';
   import ImportedFindingExplanation from './ImportedFindingExplanation.svelte';
   import type { SelectedFindingOriginal } from '#lib/analysis/selected-finding-original.ts';
   import { externalFindingCaseProjection } from '#lib/analysis/external-findings-import.ts';
@@ -178,6 +179,9 @@
   {/if}
   {#if intelligence?.withdrawnExternalIds.length}
     <CaseWithdrawalReview {cases} format={intelligence.format} withdrawnIds={intelligence.withdrawnExternalIds} />
+  {/if}
+  {#if intelligence?.items.length}
+    <CaseIntelligenceSightings {cases} file={intelligence} {excluded} />
   {/if}
   {#if cases.length || intelligence}
     <label class="case-target">Merge into existing case<select bind:value={targetCaseId} disabled={applying || !total}><option value="">{findings?'Resolve by domain only when unambiguous':'Select a case'}</option>{#each cases as record}<option value={record.id}>{record.title || record.domain} · {record.domain} · Case …{caseNumber(record.id).slice(-8)}</option>{/each}</select></label>
