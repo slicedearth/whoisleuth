@@ -9,6 +9,7 @@ import { MAX_SCHEMA_LIFECYCLE_FIXTURE_BYTES, prepareSchemaLifecycleRepositorySna
 import { createVerificationOwnershipPlan } from '../tools/verification-ownership.mts';
 import { buildFocusedVerificationExecution } from '../tools/focused-verification.mts';
 import { readVerificationTestInventory } from '../tools/verification-timing-profile.mts';
+import { isPlaywrightFunctionalSpec } from '../tools/playwright-execution-contract.mts';
 
 const NOW = '2026-08-16T00:00:00.000Z';
 function cloneRegistry(): Array<Record<string, unknown>> {
@@ -37,7 +38,8 @@ describe('repository integration closure', () => {
     const paths = ['frontend/src/lib/components/PublicGoalPaths.svelte', 'packages/comparison/favicon-similarity.mts',
       'package.json', 'test/support/current-case.mts', 'frontend/src/lib/components/CopyButton.svelte',
       'frontend/src/routes/(public)/demo/+page.svelte', '.prettierrc.json',
-      'lib/lookup-progress.mts', 'packages/evidence/decision-fact.mts', 'cli/command-definition.mts'];
+      'lib/lookup-progress.mts', 'packages/evidence/decision-fact.mts', 'cli/command-definition.mts',
+      'frontend/src/lib/components/EvidencePackageInput.svelte'];
     const plan = await createVerificationOwnershipPlan(paths);
     assert.equal(plan.interpretation.some(note => note.startsWith('Dependency analysis failed')), false);
     const assignments = new Map(plan.assignments.map(assignment => [assignment.changedPath, assignment]));
@@ -47,6 +49,7 @@ describe('repository integration closure', () => {
     const metadata = assignments.get(paths[2]!)!;
     const unitCount = readVerificationTestInventory().filter(file => file.startsWith('test/')).length;
     const fixture = assignments.get(paths[3]!)!;
+    const evidenceInput = assignments.get(paths[10]!)!;
     // Report all selection mismatches together. An early incidental assertion
     // must not hide later under-selection or unnecessary whole-suite fallbacks.
     assert.deepEqual({
@@ -84,6 +87,11 @@ describe('repository integration closure', () => {
         browser: assignments.get(file)!.userFacingBrowserRequired,
       })),
       cliLookup: assignments.get(paths[9]!)!.focusedBrowserChecks.includes('e2e/lookup-evidence-design.spec.ts'),
+      evidenceInput: {
+        cases: evidenceInput.focusedBrowserChecks.includes('e2e/case-sent-packet-comparison.spec.ts'),
+        packages: evidenceInput.focusedBrowserChecks.includes('e2e/investigation-package.spec.ts'),
+        bounded: evidenceInput.focusedBrowserChecks.length < readVerificationTestInventory().filter(isPlaywrightFunctionalSpec).length,
+      },
     }, {
       component: { guide: true, accessibility: true, bulk: false, caseImport: false, guideUnit: true, cliUnit: false },
       helper: { consumer: true, bounded: true },
@@ -92,6 +100,7 @@ describe('repository integration closure', () => {
       compile: true, first: 'browser-discovery', leaf: ['e2e/copy-button.component.spec.ts'], demo: true,
       editor: { unit: [], browser: [] },
       shared: [{ lookup: true, browser: true }, { lookup: true, browser: true }], cliLookup: false,
+      evidenceInput: { cases: true, packages: true, bounded: true },
     });
   });
 

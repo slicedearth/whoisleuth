@@ -445,7 +445,8 @@ export function createVerificationRules(
       matches: (value: string) =>
         value.startsWith('frontend/src/') &&
         !CASE_FORM_COMPONENT.test(value) &&
-        (value === 'frontend/src/lib/cases.ts' ||
+        (value.startsWith('frontend/src/routes/(console)/cases/') ||
+          value === 'frontend/src/lib/cases.ts' ||
           /\/(?:Case|case-)[^/]*\.(?:svelte|ts|mts)$/u.test(value)),
       focusedUnit: unit(
         'test/case-model.test.mts',
