@@ -15,6 +15,7 @@ import { browserRouteReferences, browserTestsForRoutes } from './browser-route-i
 import type { ICruiseResult, IOptions } from 'dependency-cruiser';
 import { createVerificationRules, selectBrowserSpecs, type SpecialisedCheck, type VerificationRule } from './verification-policy.mts';
 import { indexRuntimeConsumers, describeRuntimeImportGaps } from './runtime-test-consumers.mts';
+import { privacyCatalogueWordingPaths } from './verification-catalogue-impact.mts';
 export type { SpecialisedCheck } from './verification-policy.mts';
 
 export const VERIFICATION_OWNERSHIP_MAP_VERSION = 3;
@@ -181,11 +182,12 @@ type VerificationImpact = Readonly<{
   routeConsumers?: ReadonlyMap<string, readonly string[]>;
   componentContracts?: ReadonlyMap<string, readonly string[]>;
   removedBrowserSpecs?: readonly string[];
+  catalogueWordingPaths?: readonly string[];
 }>;
 
 export function buildVerificationOwnershipPlan(rawPaths: readonly string[], {
   importedTests = new Map(), importedBrowserTests = new Map(), routeConsumers = new Map(),
-  componentContracts = new Map(), removedBrowserSpecs = [],
+  componentContracts = new Map(), removedBrowserSpecs = [], catalogueWordingPaths = [],
 }: VerificationImpact = {}): VerificationOwnershipPlan {
   validateRules();
   if (!Array.isArray(rawPaths) || rawPaths.length < 1 || rawPaths.length > MAX_VERIFICATION_CHANGED_PATHS) {
@@ -248,7 +250,9 @@ export function buildVerificationOwnershipPlan(rawPaths: readonly string[], {
         ? [unclassifiedRoutes.length
           ? `Full browser coverage: no classified route owner for ${unclassifiedRoutes.join(', ')}.`
           : 'Full browser coverage: no consuming route could be established for this interface.']
-        : []),
+        : catalogueWordingPaths.includes(changedPath)
+          ? ['Git and the generator agree that only catalogue wording changed. Keep the privacy, schema and browser owners without the runtime fallback.']
+          : []),
       focusedUnitChecks,
       focusedBrowserChecks,
       mandatorySpecialisedChecks: /^test\/[^/]+\.test\.mts$/u.test(changedPath) ? specialised()
@@ -317,15 +321,20 @@ export function dependencyAnalysisFailure(stage: string, error: unknown): string
 
 export async function createVerificationOwnershipPlan(
   rawPaths: readonly string[], removedBrowserSpecs: readonly string[] = [],
+  baseline?: Readonly<{ base: string; repositoryRoot?: string }>,
 ): Promise<VerificationOwnershipPlan> {
   const initial = buildVerificationOwnershipPlan(rawPaths, { removedBrowserSpecs });
+  const catalogueWordingPaths = baseline
+    ? await privacyCatalogueWordingPaths(initial.changedPaths, baseline.base, baseline.repositoryRoot ?? REPOSITORY_ROOT) : [];
   // The timing profile is read and validated by its owner, not imported by
   // the application. A timing refresh is not a missing runtime consumer.
   const importedPaths = initial.changedPaths.filter((file) => /\.(?:[cm]?[jt]s|json|svelte)$/u.test(file)
     && file !== VERIFICATION_TIMING_PROFILE_PATH
+    && !catalogueWordingPaths.includes(file)
     && !['editor-configuration', CONSERVATIVE_FALLBACK.id].includes(ownershipRule(file).id)
     && !file.startsWith('e2e/') && !/^test\/[^/]+\.test\.mts$/u.test(file));
-  if (!importedPaths.length) return initial;
+  if (!importedPaths.length) return !catalogueWordingPaths.length ? initial
+    : buildVerificationOwnershipPlan(rawPaths, { removedBrowserSpecs, catalogueWordingPaths });
   const inventory = readVerificationTestInventory().filter((file) => file.startsWith('test/'));
   const browserInventory = functionalBrowserInventory();
   let selection: ReadonlyMap<string, readonly string[]>;
@@ -410,7 +419,7 @@ export async function createVerificationOwnershipPlan(
     explanation = dependencyAnalysisFailure(stage, error);
   }
   const plan = buildVerificationOwnershipPlan(rawPaths, {
-    importedTests: selection, importedBrowserTests: browserSelection, routeConsumers, componentContracts, removedBrowserSpecs,
+    importedTests: selection, importedBrowserTests: browserSelection, routeConsumers, componentContracts, removedBrowserSpecs, catalogueWordingPaths,
   });
   return Object.freeze({ ...plan, interpretation: Object.freeze([...plan.interpretation, explanation]) });
 }

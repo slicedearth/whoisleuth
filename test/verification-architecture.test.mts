@@ -47,6 +47,10 @@ import {
   leafComponentContracts,
   readVerificationSourceInventory,
 } from '../tools/verification-ownership.mts';
+import { privacyCatalogueWordingPaths } from '../tools/verification-catalogue-impact.mts';
+import { PRIVACY_CATALOGUE_FIXTURE_FILE, PRIVACY_CATALOGUE_JSON_FILE, renderPrivacyCatalogueFixtureMetadata } from '../tools/privacy-data-flow-catalogue.mts';
+import { renderPrivacyDataFlowCatalogueJson } from '../tools/privacy-data-flow-catalogue-renderer.mts';
+import { serialisePrivacyDataFlowCatalogue } from '../packages/contracts/privacy-data-flow-catalogue.mts';
 
 function rawProfile(): Record<string, unknown> {
   return JSON.parse(readFileSync(new URL(`../${VERIFICATION_TIMING_PROFILE_PATH}`, import.meta.url), 'utf8')) as Record<string, unknown>;
@@ -1125,6 +1129,69 @@ describe('verification architecture contracts', () => {
     ]) {
       assert.throws(() => parseFocusedVerificationOptions(args), /Usage/u);
     }
+  });
+
+  test('proven catalogue wording retains privacy checks without the missing-consumer fallback', async () => {
+    const directory = mkdtempSync(path.join(tmpdir(), 'whoisleuth-catalogue-impact-'));
+    const git = (...args: string[]) => {
+      const result = spawnSync('git', args, { cwd: directory, encoding: 'utf8' });
+      assert.ifError(result.error);
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim();
+    };
+    const files = [PRIVACY_CATALOGUE_JSON_FILE, PRIVACY_CATALOGUE_FIXTURE_FILE];
+    const writePair = (json: string) => {
+      writeFileSync(path.join(directory, files[0]!), json);
+      writeFileSync(path.join(directory, files[1]!), renderPrivacyCatalogueFixtureMetadata(json));
+    };
+    const commit = () => {
+      git('add', ...files);
+      git('-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'Retain catalogue fixture');
+      return git('rev-parse', 'HEAD');
+    };
+    try {
+      git('init', '--quiet');
+      git('config', 'user.name', 'Fixture Maintainer');
+      git('config', 'user.email', 'maintainer@example.invalid');
+      for (const file of files) mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
+      const current = renderPrivacyDataFlowCatalogueJson();
+      const earlier = JSON.parse(current);
+      const caseFlow = earlier.cliOperationFlows.find((row: { command: string }) => row.command === 'case');
+      caseFlow.nonInferences[1] = 'Earlier wording for the local Case command.';
+      writePair(serialisePrivacyDataFlowCatalogue(earlier));
+      const wordingBase = commit();
+
+      // A still-valid modification to a structured retention field cannot
+      // take the presentation-only path even with coherent fixture metadata.
+      caseFlow.retention.durationControl = 'different_retention_control';
+      writePair(serialisePrivacyDataFlowCatalogue(earlier));
+      const structuralBase = commit();
+      writePair(current);
+
+      const changes = discoverFocusedVerificationChanges(wordingBase, directory);
+      assert.deepEqual(changes.paths, files);
+      assert.equal(changes.base, wordingBase);
+      const plan = await createVerificationOwnershipPlan(changes.paths, changes.removedBrowserSpecs, { ...changes, repositoryRoot: directory });
+      assert.match(renderExecutionPlan(plan, buildFocusedVerificationExecution(plan)), /only catalogue wording changed/u);
+      assert.ok(plan.focusedUnitChecks.includes('test/privacy-data-flow-catalogue.test.mts'));
+      assert.ok(plan.focusedUnitChecks.includes('test/privacy-contract.test.mts'));
+      assert.ok(!plan.focusedUnitChecks.includes('test/abort.test.mts'));
+      assert.ok(plan.focusedBrowserChecks.includes('e2e/privacy-data-flow-catalogue.spec.ts'));
+      assert.ok(plan.mandatorySpecialisedChecks.includes('privacy-catalogue'));
+      assert.ok(plan.mandatorySpecialisedChecks.includes('schema-inventory'));
+
+      for (const base of [structuralBase, '0'.repeat(40), 'HEAD']) {
+        assert.deepEqual(await privacyCatalogueWordingPaths(files, base, directory), []);
+      }
+      const wide = await createVerificationOwnershipPlan([PRIVACY_CATALOGUE_JSON_FILE], [], { base: structuralBase, repositoryRoot: directory });
+      assert.ok(wide.focusedUnitChecks.includes('test/abort.test.mts'));
+      assert.ok(wide.interpretation.some(line => line.includes('Complete unit fallback')));
+
+      writeFileSync(path.join(directory, PRIVACY_CATALOGUE_FIXTURE_FILE), renderPrivacyCatalogueFixtureMetadata('wrong bytes'));
+      assert.deepEqual(await privacyCatalogueWordingPaths(files, wordingBase, directory), []);
+      writePair(current + ' ');
+      assert.deepEqual(await privacyCatalogueWordingPaths(files, wordingBase, directory), []);
+    } finally { rmSync(directory, { recursive: true, force: true }); }
   });
 
   test('a focused batch includes committed, staged, working and new files from its explicit baseline', () => {

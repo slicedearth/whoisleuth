@@ -167,7 +167,7 @@ export function discoverFocusedVerificationChanges(since = 'HEAD', repositoryRoo
   ], repositoryRoot));
   const paths = [...new Set([...tracked, ...untracked])].sort();
   if (!paths.length) throw new Error('Focused verification found no changed paths.');
-  return Object.freeze({ paths: Object.freeze(paths), removedBrowserSpecs: Object.freeze(removedBrowserSpecs.sort()) });
+  return Object.freeze({ base, paths: Object.freeze(paths), removedBrowserSpecs: Object.freeze(removedBrowserSpecs.sort()) });
 }
 
 export function buildFocusedVerificationExecution(
@@ -420,9 +420,8 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
   let failure: unknown;
   try {
     const options = parseFocusedVerificationOptions(args);
-    const changes = options.changed ? discoverFocusedVerificationChanges(options.since)
-      : { paths: options.paths, removedBrowserSpecs: [] };
-    const plan = await createVerificationOwnershipPlan(changes.paths, changes.removedBrowserSpecs);
+    const changes = options.changed ? discoverFocusedVerificationChanges(options.since) : null;
+    const plan = await createVerificationOwnershipPlan(changes?.paths ?? options.paths, changes?.removedBrowserSpecs, changes ?? undefined);
     const execution = buildFocusedVerificationExecution(plan, options);
     process.stdout.write(renderExecutionPlan(plan, execution));
     if (options.list) return 0;
