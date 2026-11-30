@@ -3,6 +3,11 @@
 Message intake remains local and inert. It does not resolve indicators, open
 links, consult reputation services, execute attachments or apply controls.
 
+Calendar attachment URLs are supplied references, not inspected documents.
+The report counts these and inline or unsupported attachments as unreviewed.
+For URLs embedded in other links, the review shows the supplied origin and
+encoded destination separately. Neither proves a redirect was followed.
+
 ## Payment changes
 
 In Lookup, open **Review a payment change** and select an earlier file you

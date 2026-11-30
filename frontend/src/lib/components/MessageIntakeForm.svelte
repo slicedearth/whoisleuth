@@ -38,6 +38,7 @@
   let controller: AbortController | null = null;
   const PAGE_SIZE = 10;
   const links = $derived(result?.report.links.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE) ?? []);
+  const linksById = $derived(new Map(result?.report.links.map(link => [link.id, link])));
   function clearExcerpts() { excerptRevision++; excerpts = null; locating = false; excerptError = ''; }
   function clearReview() { controller?.abort(); controller = null; busy = false; result = null; reviewedFile = null; error = ''; message = ''; retainOriginal = false; page = 1; contextPending = false; clearExcerpts(); }
   function changeKind() { clearReview(); file = null; }
@@ -115,10 +116,19 @@
       {/if}
       <ol class="links" start={(page - 1) * PAGE_SIZE + 1}>
         {#each links as link (link.id)}
+          {@const parent = link.parentId ? linksById.get(link.parentId) : undefined}
           <li>
-            <strong>{link.origin}</strong>
-            <p class="meta">{link.source.replaceAll('_', ' ')}{link.parentId ? ` · supplied inside ${link.parentId}` : ''}{link.location ? ` · ${link.location.partId}${link.location.page ? ` · page ${link.location.page}` : ''}` : ''}</p>
-            {#if link.displayedHostname}<p>Displayed: <code>{link.displayedHostname}</code>{link.displayedDestination === 'different_host' ? ' — different from the link destination' : ''}</p>{/if}
+            {#if parent}
+              <dl class="link-path" aria-label="Supplied link and encoded destination">
+                {#if parent.displayedHostname}<div><dt>Displayed hostname</dt><dd><code>{parent.displayedHostname}</code></dd></div>{/if}
+                <div><dt>Supplied link origin</dt><dd><code>{parent.origin}</code></dd></div>
+                <div><dt>Encoded destination · not visited</dt><dd><strong>{link.origin}</strong></dd></div>
+              </dl>
+            {:else}
+              <strong>{link.origin}</strong>
+              {#if link.displayedHostname}<p>Displayed: <code>{link.displayedHostname}</code>{link.displayedDestination === 'different_host' ? ' — different from the link destination' : ''}</p>{/if}
+            {/if}
+            <p class="meta">{parent ? 'URL value supplied inside a link' : link.source.replaceAll('_', ' ')}{link.location ? ` · ${link.location.partId}${link.location.page ? ` · page ${link.location.page}` : ''}` : ''}</p>
             {#if link.authorisation}
               <div class="auth"><svelte:element this={subheadingTag} class="subheading">{link.authorisation.kind === 'device_code_reference' ? 'Device-code page reference' : 'Authorisation request parameters'}</svelte:element>
                 <AuthorisationLinkFacts review={link.authorisation} />
@@ -174,6 +184,11 @@
 <style>
   .body,fieldset,.links>li,.auth{display:grid;gap:12px;min-width:0}.body{padding-block:14px}fieldset{border:0;padding:0;margin:0}label{display:grid;gap:6px;min-width:0;font-size:var(--text-sm)}input,select,textarea{min-width:0;max-width:100%}textarea{width:100%;resize:vertical}summary{cursor:pointer;min-height:32px;padding-block:4px;line-height:1.5}summary:focus-visible,button:focus-visible{outline:2px solid var(--focus);outline-offset:3px}p,.heading,.subheading{margin:0;overflow-wrap:anywhere}p,li{font-size:var(--text-xs);line-height:1.6}.heading{font-size:var(--text-md)}.subheading{font-size:var(--text-sm)}p{max-width:85ch}code,strong{overflow-wrap:anywhere}.meta{color:var(--muted)}.links{display:grid;gap:20px;margin:0;padding-left:24px}.links>li{display:list-item;border-top:1px solid var(--border);padding-top:12px}.links>li>*+*{margin-top:8px}.actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}button{justify-self:start;max-width:100%;white-space:normal;text-align:center}.auth{padding:12px;background:var(--panel);border-radius:var(--radius-sm)}.exact{display:block;white-space:pre-wrap;font-size:var(--text-xs);padding-block:8px}.notice,[role=alert]{color:var(--amber)}.retain{display:flex;align-items:start;gap:8px;font-size:var(--text-xs)}.retain input{flex:none;margin-top:4px}.status:empty{display:none}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}@media(max-width:480px){.actions>*{flex:1 1 160px}}
   .private-excerpts{display:grid;gap:8px;min-width:0}
+  .link-path{margin:0;display:grid;gap:.3rem;min-width:0}
+  .link-path div{display:grid;grid-template-columns:minmax(0,13rem) minmax(0,1fr);gap:.25rem .75rem}
+  .link-path dt{color:var(--muted)}
+  .link-path dd{margin:0;min-width:0;overflow-wrap:anywhere}
+  @media(max-width:480px){.link-path div{grid-template-columns:minmax(0,1fr)}}
   .private-excerpts code{white-space:pre-wrap}
   @media print{.private-excerpts{display:none}}
 </style>

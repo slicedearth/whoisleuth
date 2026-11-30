@@ -30,8 +30,12 @@ export function formatMessageIntake(report: MessageIntakeReport, options: Readon
     if (header.duplicateOf) lines.push(`  Duplicate of header ${header.duplicateOf} in this part.`);
     lines.push(...header.issues.map(issue => `  ${issue}`));
   }
+  const linksById = new Map(report.links.map(link => [link.id, link]));
   for (const link of report.links) {
-    lines.push(`${link.id}: ${link.origin} · ${link.source.replaceAll('_', ' ')}${link.parentId ? ` · supplied inside ${link.parentId}` : ''}`);
+    const parent = link.parentId ? linksById.get(link.parentId) : undefined;
+    lines.push(parent
+      ? `${link.id}: ${link.origin} · encoded destination (not visited) in ${parent.origin} (${parent.id})`
+      : `${link.id}: ${link.origin} · ${link.source.replaceAll('_', ' ')}`);
     if (link.displayedHostname) lines.push(`  Displayed: ${link.displayedHostname} · ${link.displayedDestination.replaceAll('_', ' ')}`);
     if (link.authorisation) {
       lines.push(`  Authorisation: ${link.authorisation.kind.replaceAll('_', ' ')} · client ${link.authorisation.clientId ?? 'not retained or ambiguous'}`);

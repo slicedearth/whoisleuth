@@ -12,11 +12,27 @@ import { requestedActionHints } from './requested-action-hints.mts';
 import { reviewMailAuthentication, aggregateMailAuthentication } from './mail-authentication-review.mts';
 import { MAX_AUTHENTICATION_HEADERS, type MailAuthenticationHeader } from '../contracts/mail-authentication.mts';
 import { MAX_MESSAGE_INTAKE_BYTES,
-  MAX_MESSAGE_PARTS, MAX_MESSAGE_DEPTH, MAX_MESSAGE_HTML_NODES,
+  MAX_MESSAGE_PARTS, MAX_MESSAGE_DEPTH, MAX_MESSAGE_HTML_NODES, MAX_INTAKE_URL_LENGTH,
   type IntakeLink, type MessageActionHint, type MessageIdentity, type MessageAuthenticationClaim,
   type MessageIntakeKind, type MessageIntakeResult } from '../contracts/message-intake.mts';
 
 const HTML_TEXT_BLOCK = /^(?:address|article|aside|blockquote|body|dd|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|table|tr|ul)$/u;
+const MAX_CALENDAR_LINES = 50_000;
+const CALENDAR_LINK_FIELDS = new Set(['URL', 'DESCRIPTION', 'LOCATION', 'X-ALT-DESC', 'ATTACH']);
+
+function calendarField(line: string) {
+  let quoted = false, start = 0;
+  const fields: string[] = [];
+  for (let index = 0; index < Math.min(line.length, MAX_INTAKE_URL_LENGTH); index++) {
+    const char = line[index];
+    if (char === '"') quoted = !quoted;
+    if (quoted || (char !== ';' && char !== ':')) continue;
+    fields.push(line.slice(start, index));
+    start = index + 1;
+    if (char === ':') return { parameters: fields.slice(1), value: line.slice(start) };
+  }
+  return null;
+}
 
 export type SelectedEmailObserver = Readonly<{
   text: (value: string, format: 'plain' | 'html') => void;
@@ -109,11 +125,25 @@ export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeK
   function calendar(value: string, partId: string) {
     const unfolded = value.replace(/\r?\n[ \t]/gu, '');
     // No attendee names, addresses, descriptions or event identifiers enter the report.
-    for (const line of unfolded.split(/\r?\n/u)) {
-      const colon = line.indexOf(':');
-      if (colon < 0) continue;
-      const key = line.slice(0, colon).split(';', 1)[0]?.toUpperCase();
-      if (['URL', 'DESCRIPTION', 'LOCATION', 'X-ALT-DESC'].includes(key ?? '')) text(line.slice(colon + 1).replace(/\\n/giu, '\n').replace(/\\([,;\\])/gu, '$1'), 'calendar', partId);
+    let lines = 0;
+    for (const [line] of unfolded.matchAll(/[^\r\n]+/gu)) {
+      if (++lines > MAX_CALENDAR_LINES) { bounds.add('Calendar lines'); break; }
+      const name = /^[A-Z-]{1,32}(?=[:;]|$)/iu.exec(line)?.[0]?.toUpperCase();
+      if (!name || !CALENDAR_LINK_FIELDS.has(name)) continue;
+      const field = calendarField(line);
+      if (name === 'ATTACH') {
+        // A supplied URI can be reviewed as text; its body, like inline
+        // binary data, was not inspected or opened.
+        unreviewedAttachments++;
+        if (!field || field.parameters.some(parameter => /^ENCODING=/iu.test(parameter))) continue;
+        const valueTypes = field.parameters.filter(parameter => /^VALUE=/iu.test(parameter));
+        if (valueTypes.length && (valueTypes.length !== 1 || !/^VALUE=(?:URI|"URI")$/iu.test(valueTypes[0]!))) continue;
+        links.add(field.value, 'calendar', '', null, 0, { partId, page: null });
+      } else if (field) {
+        text(field.value.replace(/\\n/giu, '\n').replace(/\\([,;\\])/gu, '$1'), 'calendar', partId);
+      } else {
+        bounds.add('Unreviewed calendar field');
+      }
     }
   }
   function identity(part: number, role: MessageIdentity['role'], domains: readonly string[]) {

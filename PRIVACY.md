@@ -836,7 +836,8 @@ Private backups and internal and trusted packs keep retained ranks; public packs
 Message intake processes selected text, email, calendar, still PNG, PDF, DOCX and HAR files
 locally, without opening links or executing attachments. Exact URLs remain in
 the temporary review; downloaded summaries omit paths, queries, fragments,
-message bodies, subjects and address local parts. Selecting a destination fills
+message bodies, subjects and address local parts. Calendar attachment references
+can contribute hostnames; their bodies are not fetched or decoded. Selecting a destination fills
 Lookup without starting collection. Saving a review in a Case is explicit;
 retaining the unredacted original requires a separate choice. Reported account
 actions can be recorded as analyst claims and select recovery guidance. They
