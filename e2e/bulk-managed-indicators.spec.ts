@@ -65,6 +65,38 @@ async function openRetainedIndicators(page: import('@playwright/test').Page) {
   return section;
 }
 
+test('a verified indicator revision compares exact query names in just one local snapshot', async ({ page }) => {
+  const now = '2026-10-04T00:00:00.000Z';
+  const domains = ['www.example.test', 'edge.example.test', 'example.test'];
+  const revision = (await buildManagedIndicatorRevision({ name: 'Selected indicator fixture', basis: 'Reviewed records',
+    expiresAt: '2026-11-04T00:00:00.000Z', selectedDomains: domains,
+    rows: domains.map(domain => ({ domain, availability: 'registered', risk: 85, analystDisposition: 'suspicious', profileContext: { sourceState: 'ready' } })),
+  }, now)).manifest;
+  const collection: string[] = [];
+  page.on('request', request => { if (new URL(request.url()).pathname.startsWith('/api/')) collection.push(request.url()); });
+  await page.goto('/bulk'); await openBulkWorkspaceTools(page, 'indicators');
+  const section = page.getByRole('region', { name: 'Indicator revisions', exact: true });
+  await section.getByLabel('Preview a retained revision').setInputFiles({
+    name: 'revision.json', mimeType: 'application/json', buffer: Buffer.from(serializeManagedIndicatorSet(revision)),
+  });
+  const toggle = section.getByText('Compare with a saved DNS snapshot', { exact: true });
+  await toggle.press('Enter');
+  const review = section.getByRole('region', { name: 'Exact DNS name comparison', exact: true });
+  await review.getByLabel('Saved infrastructure snapshot', { exact: true }).setInputFiles('test/fixtures/infrastructure-observations/infrastructure-observation-v1.json');
+  await expect(review.getByRole('status')).toContainText('1 exact name matched across 4 selected DNS rows');
+  const list = review.getByRole('list', { name: 'Exact queried-name matches', exact: true });
+  await expect(list).toContainText('www.example.test');
+  await expect(list).not.toContainText('edge.example.test');
+  await list.getByText('2 matching DNS rows · 1 retained identity', { exact: true }).click();
+  await expect(list.getByRole('list', { name: 'DNS observation rows' })).toContainText('Selected DNS fixture');
+  await expect(list.getByRole('list', { name: 'DNS observation rows' })).not.toContainText('198.51.100.1');
+  await page.setViewportSize({ width: 320, height: 700 }); await useTheme(page, 'dark');
+  await expectNoHorizontalOverflow(page);
+  await toggle.press('Enter'); await expect(review).toHaveCount(0);
+  await toggle.press('Enter'); await expect(review.getByRole('status')).toHaveCount(0);
+  expect(collection.filter(url => /\/api\/(?:lookup|bulk|discover|ct-search)/u.test(url))).toEqual([]);
+});
+
 test('retained indicators require an explicit reviewed withdrawal and preserve native identities without storage or collection', async ({ page }, info) => {
   const section = await openRetainedIndicators(page);
   const before = await readBrowserLocalCollection(page, 'cases');

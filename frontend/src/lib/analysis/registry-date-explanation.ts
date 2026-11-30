@@ -1,4 +1,5 @@
 import { registryDateIso } from '../../../../packages/evidence/registry-dates.mts';
+import { describeRegistryExpiryEvents } from '../../../../packages/evidence/registry-expiry-events.mts';
 import { MAX_LOOKUP_DISPLAY_ARRAY_ITEMS, MAX_LOOKUP_DISPLAY_VALUE_LENGTH } from './lookup-display-shared.ts';
 import type { RegistrationTraceState } from './lookup-registry-display.ts';
 
@@ -10,11 +11,6 @@ export const REGISTRY_DATE_FIELDS = [
 export type RegistryDateField = typeof REGISTRY_DATE_FIELDS[number]['key'];
 export type RegistryDateState = RegistrationTraceState | 'not_collected';
 type ExactValue = Readonly<{ value: string | null; state: 'present' | 'missing' | 'invalid' | 'oversized' }>;
-
-const EXPIRY_EVENTS = [
-  { action: 'expiration', label: 'Registry expiry event' },
-  { action: 'registrar expiration', label: 'Registrar registration expiration event' },
-] as const;
 
 function own(value: unknown, key: string): unknown {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
@@ -39,30 +35,6 @@ function pair(value: unknown, field: RegistryDateField, path: string) {
         : calculated === companion.value ? 'The current parser reproduces the supplied ISO companion.'
           : 'The supplied ISO companion differs from the current parser result.';
   return { path, source, companion, calculated, check };
-}
-
-/** Describe observed canonical event types without substituting lifecycle fields. */
-function explainExpiryEvents(parsed: unknown, publication: RegistryDateState) {
-  const events = own(parsed, 'events');
-  const inventory = Array.isArray(events) ? events.slice(0, MAX_LOOKUP_DISPLAY_ARRAY_ITEMS) : [];
-  const partial = publication !== 'complete' || !Array.isArray(events) || events.length > inventory.length
-    || inventory.some(event => typeof own(event, 'action') !== 'string')
-    || own(parsed, 'eventsTruncated') === true || own(parsed, 'serverTruncated') === true;
-  return EXPIRY_EVENTS.map(({ action, label }) => {
-    const dates = new Map<string, string>();
-    let invalid = false;
-    for (const event of inventory) {
-      if (own(event, 'action') !== action) continue;
-      const value = exactValue(own(event, 'date')).value;
-      const iso = value === null ? null : registryDateIso(value);
-      if (value !== null && iso !== null) dates.set(value, iso);
-      else invalid = true;
-    }
-    const state = new Set(dates.values()).size > 1 ? 'conflicting'
-      : partial || invalid ? 'incomplete'
-      : dates.size ? 'reported' : 'not_reported';
-    return { action, label, state, dates: [...dates.keys()] };
-  });
 }
 
 /** Explain only retained date pairs; never recover source locations or fill absent companions. */
@@ -95,7 +67,7 @@ export function explainRegistryDate(parsed: unknown, field: RegistryDateField, k
       : `The RDAP parser selects the latest valid ${field === 'expiryDate' ? 'expiration' : 'last changed'} event before adding the ISO companion.`;
   return {
     state, variants, aliasesDiffer, limitations, rule,
-    expiryEvents: field === 'expiryDate' && kind === 'rdap' && (state === 'complete' || state === 'partial') ? explainExpiryEvents(parsed, state) : [],
+    expiryEvents: field === 'expiryDate' && kind === 'rdap' && (state === 'complete' || state === 'partial') ? describeRegistryExpiryEvents(parsed, state === 'complete') : [],
     provenance: kind === 'whois'
       ? 'The parsed record does not identify the selected WHOIS hop or line for this field.'
       : 'The lifecycle summary does not identify a unique original RDAP event or event index.',

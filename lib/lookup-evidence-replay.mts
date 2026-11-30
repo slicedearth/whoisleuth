@@ -42,6 +42,8 @@ import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.
 import { dnsAddressFamilyEvidence } from '../packages/evidence/dns-query-outcome.mts';
 import { CLI_LOOKUP_SCHEMA } from '../packages/contracts/cli-lookup.mts';
 import { selectRegistrationCreation } from '../packages/evidence/prior-registration.mts';
+import { describeRegistryExpiryEvents } from '../packages/evidence/registry-expiry-events.mts';
+import { normalizeDomain } from '../packages/evidence/domain-name.mts';
 import { normalizeWebCollectionQuality, type WebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import { lookupEvidenceReplayPageFactComparable } from '../packages/evidence/evidence-eligibility.mts';
 export { LOOKUP_EVIDENCE_REPLAY_PAGE_FACT_FIELDS, lookupEvidenceReplayPageFactComparable } from '../packages/evidence/evidence-eligibility.mts';
@@ -85,6 +87,9 @@ export type LookupEvidenceReplay = Readonly<{
    * inferences. The displayed Created fact may come from a less complete source.
    */
   registrationCreation?: Readonly<{ createdAt: string; source: string }>;
+  /** Requested only by the temporary Brand portfolio review, never an export field. */
+  registrationExpiry?: Readonly<{ domain: string; observedAt: string | null; sourceState: string;
+    events: ReturnType<typeof describeRegistryExpiryEvents> }>;
   caseDomain: string | null;
   targetType: string;
   availability: string;
@@ -357,7 +362,7 @@ function validateDocumentShape(value: unknown): void {
 
 export async function parseLookupEvidenceReplay(
   input: string,
-  options: Readonly<{ expectedSha256?: string }> = {},
+  options: Readonly<{ expectedSha256?: string; includeRegistrationExpiry?: true }> = {},
 ): Promise<LookupEvidenceReplay> {
   const bytes = new TextEncoder().encode(input).byteLength;
   if (!bytes) throw new Error('The evidence file is empty.');
@@ -700,6 +705,15 @@ export async function parseLookupEvidenceReplay(
     'Missing or unsupported evidence remains unavailable and is not evidence of absence, safety, or equivalence.',
   ], MAX_LIMITATIONS);
 
+  const expiryDomain = options.includeRegistrationExpiry && query.type === 'domain' ? normalizeDomain(query.registrableDomain) : null;
+  const publicationDomain = expiryDomain ? normalizeDomain(rdapParsed.domain) : null;
+  const registrationExpiry = expiryDomain ? {
+    domain: expiryDomain, sourceState: rdapSourceState,
+    observedAt: publicationDomain === expiryDomain ? timestamp(rdap.fetchedAt) ?? timestamp(record(diagnostics.rdap).fetchedAt) : null,
+    events: describeRegistryExpiryEvents(publicationDomain === expiryDomain ? rdapParsed : null,
+      rdapSourceState === 'success' && publicationDomain === expiryDomain),
+  } : null;
+
   return {
     version: 1,
     schemaVersion,
@@ -711,6 +725,7 @@ export async function parseLookupEvidenceReplay(
     ...(availability.webObservationMode === 'selected_url' ? { webObservationMode: 'selected_url' as const } : {}),
     ...(webCollection ? { webCollection } : {}),
     ...(registrationCreation ? { registrationCreation } : {}),
+    ...(registrationExpiry ? { registrationExpiry } : {}),
     observationHostname: lookupObservationHostname({
       ...availability, domain: availability.domain ?? query.registrableDomain,
     }),

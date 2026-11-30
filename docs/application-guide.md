@@ -604,6 +604,13 @@ saved page baseline has no original pixels and is not selectable for image
 comparison. Only the chosen originals are read, and choices clear when you
 close the panel or leave the page.
 
+**Review expiry across Brands** organises selected Lookup evidence files for
+domains declared official in your current profiles. The ledger keeps registry
+expiry and registrar registration-expiration events separate, with the source
+observation time distinct from the saved-file export time. It neither checks
+renewal or billing nor treats a past observation as current. Select up to 24
+files with 20 MiB total; nothing is imported or collected.
+
 **Review domain feed candidates** matches a local list of domains against chosen
 terms or exact hostnames, then lets you pick which results to keep before handing
 them to a Watchlist. See the [candidate-review guide](brand-candidate-review.md).
@@ -1280,7 +1287,11 @@ applied automatically.
 For revisions, open **Bulk → Workspace tools → Indicator revisions**. Preview
 a retained manifest, then choose whether to use it as the baseline. **Review
 deadlines** shows upcoming expiries in a selected 7-, 30- or 90-day window,
-with expired and withdrawn counts kept separate. Explicitly
+with expired and withdrawn counts kept separate. **Compare with a saved DNS
+snapshot** compares that exact revision with one selected infrastructure
+snapshot. It matches queried names only and keeps the source, time, outcome
+and coverage of each retained row. No match or unavailable row is not evidence
+of absence, and a match is not a visit or verdict. Explicitly
 add eligible shortlisted candidates, renew selected review windows or withdraw
 specific identities. Review the change list and download the manifest plus the
 required STIX or MISP file. Nothing is saved to the browser workspace.

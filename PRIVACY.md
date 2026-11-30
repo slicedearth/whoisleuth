@@ -1032,9 +1032,17 @@ created and the originals are not redacted or changed.
 Temporary Brand review references select an existing compact page baseline and
 PNG references from explicitly associated Cases. Context labels and choices
 stay in page memory; only an explicitly selected original or comparison pair is
-read. Panel
-closure, Brand or Case source refresh, navigation and reload discard the review.
+read. Panel closure, Brand or Case source refresh, navigation and reload discard
+the review.
 It is excluded from printing and exports and does not change saved evidence.
+
+The Brand renewal ledger reads explicitly selected bounded Lookup evidence files
+locally and shows only typed expiry events for declared official domains in
+current profiles. The indicator DNS comparison reads one selected infrastructure
+snapshot and checks exact queried names against the verified revision already in
+view; answer values, source URLs and indicator notes do not enter the result.
+These views make no requests, do not import or store records, and clear when
+closed or when the reviewed source or workspace changes.
 
 The retained evidence gallery searches current Case-file metadata and saved
 website-profile contributions locally. Search reads no original file bodies.
