@@ -1,4 +1,4 @@
-import { caseWorkspaceHref } from './case-response-stage.ts';
+import { caseObjectReturnAnchor, caseWorkspaceHref } from './case-response-stage.ts';
 import { caseLookupTarget } from '../../../../packages/cases/case-evidence-model.mts';
 import type { CaseRecord } from './case-model.ts';
 import { caseStatusIsClosed, isReviewedCaseDisposition } from './case-record-decisions.ts';
@@ -9,6 +9,7 @@ export { ANALYST_REVIEW_QUEUE_OPTIONS, type AnalystReviewQueue } from '../../../
 import { normalizeExplicitIsoTimestamp as timestamp } from '../../../../packages/evidence/observation.mts';
 import { latestObservationCohort } from '../../../../packages/evidence/latest-observations.mts';
 import { caseActionSchedule, caseRequestedEvidenceQueue } from '../../../../packages/cases/case-response-queue.mts';
+import { caseObjectReturnReview } from '../../../../packages/cases/case-response-outcomes.mts';
 import {
   ANALYST_REVIEW_EVIDENCE_FAMILIES,
   ANALYST_REVIEW_KINDS,
@@ -537,28 +538,33 @@ function caseItems(records: readonly CaseRecord[], nowIso: string): AnalystRevie
         waitingOn,
       }, nowIso, [action.providerOutcome, requests.map(request => [request.eventId, request.request, request.concurrent])]));
     }
+    const returnReviews = new Map((record.closures?.records.length ? caseObjectReturnReview(record) : [])
+      .flatMap(entry => entry.returned && Date.parse(entry.returned.createdAt) <= Date.parse(nowIso)
+        ? [[entry.returned.id, entry] as const] : []));
     for (const review of (record.observedEffects?.reviews ?? []).slice(-40)) {
       const dueAt = timestamp(review.followUpAt);
-      if (!dueAt) continue;
-      const overdue = Date.parse(dueAt) <= Date.parse(nowIso);
+      const returnReview = returnReviews.get(review.id);
+      if (!dueAt && !returnReview) continue;
+      const overdue = dueAt !== null && Date.parse(dueAt) <= Date.parse(nowIso);
       items.push(withReviewMetadata({
         id: `observed-effect:${record.id}:${review.id}`,
         kind: 'observed_effect_review',
         priority: overdue ? 'urgent' : review.state === 'still_observed' || review.state === 'unavailable' ? 'high' : 'normal',
-        title: `Independent effect follow-up for ${record.domain}`,
-        detail: `${review.state.replaceAll('_', ' ')} · ${review.source} · ${review.completeness}`,
-        source: 'Independent saved observed-effect review',
+        title: returnReview ? `Possible return for ${record.domain}` : `Independent effect follow-up for ${record.domain}`,
+        detail: returnReview ? `Later comparable observation for the same ${returnReview.object.kind.replaceAll('_', ' ')}. Review it alongside the observation used for closure.`
+          : `${review.state.replaceAll('_', ' ')} · ${review.source} · ${review.completeness}`,
+        source: returnReview ? 'Saved exact-object recheck' : 'Independent saved observed-effect review',
         sourceIds: ['observed_effect_review'],
         caseDomain: record.domain,
         observedAt: timestamp(review.observedAt) ?? '',
         dueAt,
         completeness: review.completeness === 'complete' ? 'complete' : review.completeness === 'partial' ? 'partial' : 'inconclusive',
-        nextAction: 'follow_up',
-        href: caseWorkspaceHref(record.id, 'response'),
+        nextAction: returnReview ? 'review' : 'follow_up',
+        href: `${caseWorkspaceHref(record.id, 'response')}${returnReview ? `#${caseObjectReturnAnchor(record.id, returnReview.closure.id)}` : ''}`,
         retryHref: null,
         caseId: record.id,
         dismissalTarget: null,
-      }, nowIso));
+      }, nowIso, returnReview ? [returnReview.closure.id, returnReview.baseline.id, review.evidencePinId] : undefined));
     }
   }
   return items;

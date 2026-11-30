@@ -160,8 +160,11 @@
     void tick().then(() => {
       if (!current || !targetId) return;
       const target = document.getElementById(targetId);
-      if (!target?.closest(`[data-case-detail]`)) return;
-      if (target instanceof HTMLDetailsElement) target.open = true;
+      const detail = target?.closest('[data-case-detail]');
+      if (!target || detail?.getAttribute('data-case-detail') !== record.id || target.closest('[hidden]')) return;
+      for (let element: HTMLElement | null = target; element && element !== detail; element = element.parentElement) {
+        if (element instanceof HTMLDetailsElement) element.open = true;
+      }
       const heading = target.querySelector<HTMLElement>(':scope > summary') ?? target;
       if (restoreSubmittedFocus(origin, heading, target)) {
         heading.scrollIntoView({ block: 'center', behavior: 'instant' });

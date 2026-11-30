@@ -913,7 +913,9 @@ missing name, and a timeout shows neither.
 suggests a dated follow-up where none was recorded. **Possible return — review**
 needs a later, complete review of the same object and question under comparable
 conditions. It is a review cue, not a new collection, a provider outcome or
-reopening of the original closure.
+reopening of the original closure. The Review inbox shows the same cue even
+without a scheduled follow-up. Open it to compare the earlier and later evidence
+for the exact object without changing the closure.
 
 The reporting-route review lists every saved route, including platform reports.
 Filter by review state or search by domain, recipient or source, and use

@@ -4,7 +4,7 @@
   import type { CaseRecord } from '../cases.ts';
   import { buildCaseResponseLifecycleSummary } from '#lib/analysis/case-response-model.ts';
   import { list } from '#lib/analysis/case-response-form-values.ts';
-  import type { CaseResponsePresentation, PersistCaseResponse } from '#lib/analysis/case-response-stage.ts';
+  import { caseObjectReturnAnchor, type CaseResponsePresentation, type PersistCaseResponse } from '#lib/analysis/case-response-stage.ts';
   import { createCaseDraft } from '#lib/controllers/case-draft.svelte.ts';
   import CaseDraftRecovery from './CaseDraftRecovery.svelte';
   import CaseRecheckReview from './CaseRecheckReview.svelte';
@@ -85,12 +85,23 @@
           <summary>Post-closure rechecks</summary>
           <ul aria-label="Exact objects previously not reproduced">
             {#each returnReviews as { closure, baseline, object, returned } (closure.id)}
-              <li>
+              <li id={caseObjectReturnAnchor(record.id, closure.id)} tabindex="-1">
                 <strong>{returned ? 'Possible return — review' : 'Previously not reproduced'}</strong>
                 <p>{object.identifier}</p>
                 {#if returned}
-                  <p>Later comparable recheck: {formatEvidenceDate(returned.observedAt)}. The original closure is unchanged.</p>
-                  {#if returned.evidencePinId}<CaseLinkedEvidence pins={record.evidencePins} ids={[returned.evidencePinId]} />{/if}
+                  <div class="return-evidence">
+                    <section aria-label="Earlier recheck evidence">
+                      <strong>Earlier recheck · not reproduced</strong>
+                      <p>{formatEvidenceDate(baseline.observedAt)} · {baseline.source}</p>
+                      {#if baseline.evidencePinId}<CaseLinkedEvidence pins={record.evidencePins} ids={[baseline.evidencePinId]} />{/if}
+                    </section>
+                    <section aria-label="Later recheck evidence">
+                      <strong>Later comparable recheck · still observed</strong>
+                      <p>{formatEvidenceDate(returned.observedAt)} · {returned.source}</p>
+                      {#if returned.evidencePinId}<CaseLinkedEvidence pins={record.evidencePins} ids={[returned.evidencePinId]} />{/if}
+                    </section>
+                  </div>
+                  <p>The original closure is unchanged.</p>
                 {:else}
                   <p>{baseline.followUpAt ? `Recorded follow-up: ${formatEvidenceDate(baseline.followUpAt)}.` : 'Consider recording a dated follow-up for this exact object.'} No qualifying return is established.</p>
                 {/if}
@@ -161,4 +172,7 @@
   .return-review ul { padding-inline-start: 1.35rem; }
   .return-review li + li { margin-top: .5rem; }
   .return-review p { margin-block: .2rem; }
+  .return-review li:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+  .return-evidence { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .5rem; margin-block: .5rem; }
+  .return-evidence section { min-width: 0; padding: .6rem; border: 1px solid var(--border); border-radius: var(--radius-sm); }
 </style>

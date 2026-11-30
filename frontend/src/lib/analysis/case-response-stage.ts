@@ -70,6 +70,10 @@ export function caseNoticeIntakeRequest(hash: string, caseId: string) {
   return { anchorId, selection: match ? { actionId: match[1]!, eventId: match[2]! } : null };
 }
 
+export function caseObjectReturnAnchor(caseId: string, closureId: string): string {
+  return `case-response-return-${caseId}-${closureId}`;
+}
+
 export type PersistCaseResponse = (
   patch: CaseResponseMutation,
   success: string,

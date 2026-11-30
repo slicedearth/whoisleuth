@@ -9,7 +9,7 @@ import { buildCaseExport } from '../packages/cases/case-storage-model.mts';
 import { openSeededTimelineCase, openCaseResponseWorkspace } from './case-test-fixtures';
 import { openCaseClassification, openCaseSection } from './console-navigation';
 import { caseWorkspaceActionStatus } from './case-response-fixtures';
-import { expectNoHorizontalOverflow, failNextBrowserLocalManifestWrite, failNextBrowserLocalCollectionReadAfterWrite, readBrowserLocalCollection, useTheme } from './helpers';
+import { expectNoHorizontalOverflow, failNextBrowserLocalManifestWrite, failNextBrowserLocalCollectionReadAfterWrite, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
 
 const before = '2026-09-01T10:00:00.000Z', after = '2026-09-02T10:00:00.000Z';
 function fixture() {
@@ -22,6 +22,32 @@ function fixture() {
   }, before).record;
   return { record, objects };
 }
+
+test('the Review inbox opens both exact-object observations for a return without a due date', async ({ page }) => {
+  const { returned, returnAt, responseObject } = postClosureFixture();
+  await page.clock.setFixedTime(returnAt);
+  await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [returned] } }, { destination: '/monitor?view=inbox&queue=all' });
+  const inbox = page.getByRole('region', { name: 'Review inbox', exact: true });
+  await inbox.getByRole('button', { name: `Inspect review: Possible return for ${returned.domain}` }).click();
+  const review = inbox.getByRole('link', { name: 'Review', exact: true });
+  await review.press('Enter');
+  const row = page.getByRole('list', { name: 'Exact objects previously not reproduced' }).locator(':scope > li')
+    .filter({ hasText: responseObject.identifier });
+  await expect(row).toBeVisible();
+  const earlier = row.getByRole('region', { name: 'Earlier recheck evidence' });
+  const later = row.getByRole('region', { name: 'Later recheck evidence' });
+  await earlier.getByText('Linked evidence (1)', { exact: true }).click();
+  await later.getByText('Linked evidence (1)', { exact: true }).click();
+  await expect(earlier).toContainText('Supplied not reproduced observation');
+  await expect(later).toContainText('Supplied still observed observation');
+  for (const [width, theme] of [[390, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 900 }); await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+  }
+  const saved = (await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records[0]!.value;
+  expect(saved.closures).toEqual(returned.closures);
+  expect(saved.status).toBe(returned.status);
+});
 
 test('a post-closure cue stays scoped and an advertisement library date is not an observation', async ({ page }) => {
   const { returned, returnAt, responseObject } = postClosureFixture();
