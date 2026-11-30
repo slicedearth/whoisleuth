@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
 import { DEFAULT_DATABASE, directoryRows, indicator, namedDatabase, openArchive, openManager, SELECTION, switchWorkspace } from './browser-workspace-fixtures';
-import { expectNoHorizontalOverflow, failNextBrowserLocalManifestWrite, useTheme } from './helpers';
+import { expectNoHorizontalOverflow, failNextBrowserLocalManifestWrite, openDashboardSecondaryWorkspaces, useTheme } from './helpers';
 import { downloadEncryptedWorkspaceArchive } from './workspace-backup';
 import { createCase } from '../packages/cases/case-record-operations.mts';
 import { buildWorkspaceArchive, readWorkspaceArchive } from '../packages/workspace/workspace-archive.mts';
@@ -497,8 +497,14 @@ test('encrypted workspace stays locked across reloads and supports a separately 
     await expect(peer.locator('body')).not.toContainText(DOMAIN);
   } finally { await peer.close(); }
 
+  await openDashboardSecondaryWorkspaces(page);
+  const query = page.getByRole('searchbox', { name: 'Search saved work', exact: true });
+  await query.fill(DOMAIN);
+  const results = page.getByRole('list', { name: 'Local investigation search results' });
+  await expect(results).toContainText(DOMAIN);
   await page.getByRole('button', { name: 'Lock workspace', exact: true }).click();
   await expect(page.getByRole('heading', { name: `Unlock ${row.name}`, exact: true })).toBeVisible();
+  await expect(results).toHaveCount(0);
   await expect(page.locator('body')).not.toContainText(DOMAIN);
   await unlock(page, row.name);
   await expect(page.getByRole('link', { name: 'Privacy (opens in a new tab)', exact: true })).toHaveAttribute('target', '_blank');

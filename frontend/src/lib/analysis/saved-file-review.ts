@@ -1,8 +1,7 @@
 import { boundedJsonLimitsForBytes, parseBoundedJsonObject } from '../../../../packages/analysis/bounded-json.mts';
-import { CASE_EXPORT_COMPATIBILITY, ENCRYPTED_WORKSPACE_ARCHIVE_COMPATIBILITY, WORKSPACE_ARCHIVE_COMPATIBILITY, MAX_ENCRYPTED_WORKSPACE_ARCHIVE_BYTES } from '../../../../packages/contracts/case-portability.mts';
+import { CASE_EXPORT_COMPATIBILITY, ENCRYPTED_WORKSPACE_ARCHIVE_COMPATIBILITY, WORKSPACE_ARCHIVE_COMPATIBILITY, MAX_CASE_IMPORT_BYTES, MAX_ENCRYPTED_WORKSPACE_ARCHIVE_BYTES } from '../../../../packages/contracts/case-portability.mts';
 import { CLI_LOOKUP_COMPATIBILITY } from '../../../../packages/contracts/cli-lookup.mts';
 import { LOOKUP_EVIDENCE_COMPATIBILITY } from '../../../../packages/contracts/lookup-evidence.mts';
-import { mergeCases } from '../../../../packages/cases/case-migration-model.mts';
 
 const formats = [
   { id: 'replay', label: 'Lookup replay', contract: LOOKUP_EVIDENCE_COMPATIBILITY, versionField: 'schemaVersion' },
@@ -43,10 +42,8 @@ export async function identifySavedFile(file: Blob) {
     supported: version !== null && format.contract.supportedVersions.includes(version) };
 }
 
-/** A trial import into an empty in-memory collection; never read or write the current workspace. */
-export async function previewSavedCaseFile(file: Blob) {
-  const value = await readSavedFile(file, CASE_EXPORT_COMPATIBILITY.byteBudget!);
-  if (!declaresOrdinaryCaseExport(value)) throw new TypeError('Select an ordinary Case export.');
-  const { cases, skipped, brandProfileReferencesOmitted, authoredHistoryOmitted, evidenceHistoryOmitted } = mergeCases([], value);
-  return { count: cases.length, skipped, brandProfileReferencesOmitted, authoredHistoryOmitted, evidenceHistoryOmitted };
+/** Decode the chosen Case file. The shared merge admits its exact export form. */
+export async function readCaseImportFile(file: Blob) {
+  if (file.size > MAX_CASE_IMPORT_BYTES) throw new RangeError(`Case imports are limited to ${MAX_CASE_IMPORT_BYTES} bytes.`);
+  return readSavedFile(file, MAX_CASE_IMPORT_BYTES);
 }

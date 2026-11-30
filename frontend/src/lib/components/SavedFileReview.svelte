@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte';
-  import { identifySavedFile, previewSavedCaseFile } from '#lib/analysis/saved-file-review.ts';
+  import { onDestroy, onMount, tick } from 'svelte';
+  import { identifySavedFile } from '#lib/analysis/saved-file-review.ts';
   import { captureConsoleReferenceScope, subscribeConsoleReferenceView } from '#lib/console-workflow-state.ts';
+  import CaseImportReview from './CaseImportReview.svelte';
   import CopyableCommand from './CopyableCommand.svelte';
   import DeferredSurface from './DeferredSurface.svelte';
 
@@ -10,14 +11,15 @@
   let opened = $state(false);
   let selected = $state.raw<{ file: File | null; format: Format } | null>(null);
   let replayFile = $state.raw<File | null>(null);
-  let casePreview = $state.raw<Awaited<ReturnType<typeof previewSavedCaseFile>> | null>(null);
+  let caseFile = $state.raw<File | null>(null);
+  let fileInput = $state<HTMLInputElement>();
   let busy = $state(false), message = $state(''), error = $state('');
   let generation = 0;
   const loadReplay = () => import('./LookupEvidenceReplayForm.svelte');
 
   function clear() {
     generation++;
-    selected = null; replayFile = null; casePreview = null;
+    selected = null; replayFile = null; caseFile = null;
     busy = false; message = ''; error = '';
   }
   onDestroy(clear);
@@ -57,23 +59,25 @@
     const { file, format } = choice;
     if (format.id === 'private_lookup') return;
     if (format.id === 'replay') { replayFile = file; selected = null; return; }
+    if (format.id === 'cases') { caseFile = file; selected = null; message = ''; return; }
     const turn = generation;
     busy = true; error = '';
     try {
-      if (format.id === 'cases') {
-        const preview = await previewSavedCaseFile(file);
-        if (turn === generation) casePreview = preview;
-      } else {
-        await onworkspace(file);
-        if (turn === generation) message = format.id === 'encrypted_workspace'
-          ? 'Opened the backup review. The selected file is still locked.'
-          : 'Opened the workspace backup preview. Nothing was imported.';
-      }
+      await onworkspace(file);
+      if (turn === generation) message = format.id === 'encrypted_workspace'
+        ? 'Opened the backup review. The selected file is still locked.'
+        : 'Opened the workspace backup preview. Nothing was imported.';
     } catch {
       if (turn === generation) error = 'The selected file could not be opened in its review. Nothing was imported.';
     } finally {
       if (turn === generation) { busy = false; selected = null; }
     }
+  }
+
+  async function closeCasePreview(restoreFocus: boolean) {
+    caseFile = null;
+    await tick();
+    if (restoreFocus && fileInput?.isConnected && document.activeElement === document.body) fileInput.focus();
   }
 </script>
 
@@ -82,7 +86,7 @@
   <summary>Review a saved file</summary>
   {#if opened}<div class="body">
     <p>Identify one local JSON file before opening its review. Choosing a file does not import, unlock, upload or collect anything.</p>
-    <label>Choose saved JSON <input type="file" accept="application/json,.json" disabled={busy} onchange={event => void select(event)} /></label>
+    <label>Choose saved JSON <input bind:this={fileInput} type="file" accept="application/json,.json" disabled={busy || !!caseFile} onchange={event => void select(event)} /></label>
     <p role="status">{busy ? 'Reading the selected file…' : message}</p>
     {#if error}<p role="alert">{error}</p>{/if}
     {#if selected?.format.supported}
@@ -93,19 +97,13 @@
         <button class="btn" type="button" disabled={busy} onclick={() => void review()}>{selected.format.id === 'replay' ? 'Open Lookup replay' : selected.format.id === 'cases' ? 'Preview Case export' : 'Open backup review'}</button>
       {/if}
     {/if}
-    {#if casePreview}
-      <div role="region" aria-label="Read-only Case export preview">
-        <p>{casePreview.count} readable {casePreview.count === 1 ? 'Case' : 'Cases'} · {casePreview.skipped} skipped. This is a trial read, not a comparison with your workspace.</p>
-        {#if casePreview.brandProfileReferencesOmitted || casePreview.authoredHistoryOmitted || casePreview.evidenceHistoryOmitted}
-          <p>Not admitted by the reader: {casePreview.brandProfileReferencesOmitted} Brand references, {casePreview.authoredHistoryOmitted} authored history records and {casePreview.evidenceHistoryOmitted} evidence snapshots.</p>
-        {/if}
-        <a href="/cases">Open Cases for deliberate import</a>
-      </div>
+    {#if caseFile}
+      <CaseImportReview file={caseFile} onclose={closeCasePreview} oncommitted={(_, status) => { message = status; }} />
     {/if}
     {#if replayFile}
       {#key replayFile}<DeferredSurface load={loadReplay} props={{ initialFile: replayFile }} loadingLabel="Opening Lookup replay…" unavailableLabel="Lookup replay could not be opened." />{/key}
     {/if}
-    {#if !busy && (selected || replayFile || casePreview || message || error)}<button class="btn" type="button" onclick={clear}>Clear file review</button>{/if}
+    {#if !busy && !caseFile && (selected || replayFile || message || error)}<button class="btn" type="button" onclick={clear}>Clear file review</button>{/if}
   </div>{/if}
 </details>
 

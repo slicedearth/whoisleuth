@@ -16,7 +16,7 @@
   } from '#lib/analysis/investigation-search.ts';
   import type { InvestigationSearchSession } from '#lib/investigation-search-session.ts';
 
-  let { session, loadError = '', compact = false, onopen }: { session: InvestigationSearchSession | null; loadError?: string; compact?: boolean; onopen?: (href: string) => void | Promise<void> } = $props();
+  let { session, loadError = '', compact = false, refreshing = false, onopen }: { session: InvestigationSearchSession | null; loadError?: string; compact?: boolean; refreshing?: boolean; onopen?: (href: string) => void | Promise<void> } = $props();
   let queryInput = $state<HTMLInputElement>();
   const instanceId = $props.id();
   onMount(() => { if (compact) queryInput?.focus(); });
@@ -35,7 +35,11 @@
   let completed = $state.raw<{ session: InvestigationSearchSession; query: string; page: number; response: InvestigationSearchResponse } | null>(null);
   let focusRequest: { query: string; page: number } | null = null;
   const index = $derived(session?.summary ?? null);
-  const response = $derived(completed?.session === session && completed?.query === query ? completed.response : null);
+  // The parent remounts this view when the workspace scope changes. Only the
+  // same query and page may keep their previous rows during an index swap.
+  const response = $derived(index?.state === 'ready' && !queryError && completed?.query === query
+    && (completed.session === session || completed.page === resultPage) ? completed.response : null);
+  const showingPreviousIndex = $derived(refreshing || Boolean(response && completed?.session !== session));
   const pageCount = $derived(Math.max(1, Math.ceil((response?.totalMatches ?? 0) / MAX_INVESTIGATION_SEARCH_RESULTS)));
   const currentPage = $derived(Math.min(completed?.page ?? 1, pageCount));
   const recentResults = $derived(index?.recentResults ?? []);
@@ -49,12 +53,12 @@
     const currentSession = session;
     const currentQuery = query;
     const page = resultPage;
-    if (!currentSession) return;
+    if (!currentSession) { completed = null; pending = false; return; }
     let active = true;
     pending = true;
     queryError = '';
     void currentSession.search(currentQuery, { page }).then(async (result: InvestigationSearchResponse) => {
-      if (!active) return;
+      if (!active || session !== currentSession) return;
       completed = { session: currentSession, query: currentQuery, page, response: result };
       pending = false;
       if (focusRequest && focusRequest.query === currentQuery && focusRequest.page === page) {
@@ -65,7 +69,7 @@
         resultList?.scrollIntoView({ block: 'start' });
       }
     }).catch(() => {
-      if (!active) return;
+      if (!active || session !== currentSession) return;
       pending = false;
       queryError = 'Saved-work search could not return results. Reload the page to retry.';
     });
@@ -167,6 +171,7 @@
     placeholder="Domain, case, brand, or IP"
   >
   <p class="search-note">This searches only data already retained in this workspace. It does not contact a provider or start a new check.</p>
+  {#if showingPreviousIndex}<p class="state-row" role="status">Updating saved work. Results shown are from the previous index.</p>{/if}
 
   <details class="search-details">
     <summary aria-live="polite">{loadError || (index && index.state !== 'ready') ? 'Search unavailable' : sourceWarnings.length || index?.truncated ? 'Search incomplete' : 'Search details'}</summary>

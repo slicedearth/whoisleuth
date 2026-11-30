@@ -145,13 +145,17 @@ not mark anything reviewed.
 browser. Results are paged, and the coverage note lists any collection that
 could not be searched. Open **Retained history** on a result to see each saved
 observation and its sources; its first and last dates describe when evidence was
-saved, not when an indicator appeared or disappeared.
+saved, not when an indicator appeared or disappeared. When saved work changes,
+an open search keeps its query and shows the previous results until the index
+refreshes. Locking or switching workspaces clears that search.
 
 Open **Saved-work tools → Review a saved file** if you are not sure what a JSON
 file contains. Selecting it identifies the claimed format only. Open its replay
-or backup review separately, or preview how many Cases its reader admits into
-an empty collection before deciding whether to import it from Cases. A private
-CLI Lookup stays private; use the export command shown to make a browser replay.
+or backup review separately. **Preview Case export** shows what would be added,
+changed or omitted in this workspace, just like **Import Cases JSON** on the
+Cases page. No Cases are written until you choose **Merge reviewed Cases**.
+If the workspace changed in the meantime, review the file again before merging.
+A private CLI Lookup stays private; use the export command shown to make a browser replay.
 
 **Browse retained infrastructure** lists saved domains, hostnames, addresses,
 certificates, nameserver sets and HTTP origins. Filter by text, source or date,
@@ -981,7 +985,11 @@ current prepared packet changes: claims and evidence, recipient and disclosure
 scope, and issuance details. **Evidence at delivery** separates items in that
 verified copy from current selections whose pin dates are later than delivery.
 A pin date can come from an import or migration; it does not establish when
-the evidence reached this workspace or what an analyst knew. One reporting action
+the evidence reached this workspace or what an analyst knew.
+**Check supporting files against this delivery** compares the packet's declared
+SHA-256 digests and byte lengths against the verified files in a selected evidence
+package. It shows missing, unverifiable and unreferenced files separately.
+Matching files do not prove what was transferred or received. One reporting action
 can cover up to 20 objects (domains, hostnames, pages, adverts, social or
 messaging posts, storefronts, apps and others). For each provider response, choose
 which objects it covers: acknowledgement is not removal, and a partial fix applies

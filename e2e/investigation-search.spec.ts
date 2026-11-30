@@ -1,6 +1,7 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, test } from './fixtures';
-import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectFocusedResultsVisible, expectNoHorizontalOverflow, failBrowserLocalCollectionReads, failBrowserLocalReads, holdBrowserLocalReads, migrateLegacyBrowserData, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, useTheme } from './helpers';
+import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectFocusedResultsVisible, expectNoHorizontalOverflow, failBrowserLocalCollectionReads, failBrowserLocalReads, holdBrowserLocalReads, holdNextBrowserLocalCommitAcknowledgement, migrateLegacyBrowserData, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, useTheme } from './helpers';
+import { openCaseSection } from './console-navigation';
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
 import { productionChunkPath } from './production-build';
 import { normalizeCaseStore } from '../packages/cases/case-migration-model.mts';
@@ -791,4 +792,48 @@ test('saved-work search indexes a rich admitted Case workspace off the main thre
       peakMemoryAvailable: false,
     }), contentType: 'application/json' });
   } finally { await probe.evaluate((value) => value.finish()).catch(() => undefined); await probe.dispose(); }
+
+  await page.goto('/cases?case=capacity-case-499');
+  await openCaseSection(page, 'History');
+  const note = page.getByRole('textbox', { name: 'Add note', exact: true });
+  await note.fill('Routine review note.');
+  const acknowledgement = await holdNextBrowserLocalCommitAcknowledgement(page, 'cases');
+  try {
+    await page.getByRole('button', { name: 'Add note', exact: true }).click();
+    await acknowledgement.wait();
+    await page.getByRole('button', { name: 'Search console navigation', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Go to' });
+    await dialog.getByRole('button', { name: 'Saved work', exact: true }).click();
+    const search = dialog.getByRole('searchbox', { name: 'Search saved work' });
+    await search.fill('ns-11.capture-3.item-499.example');
+    const results = dialog.getByRole('list', { name: 'Local investigation search results' });
+    await expect(results).toContainText('ns-11.capture-3.item-499.example');
+    const editProbe = await dialog.evaluateHandle(element => {
+      const worker = window.Worker;
+      const result = { hidden: false, ready: false, workers: 0 };
+      const observer = new MutationObserver(() => {
+        if (!element.querySelector('[aria-label="Local investigation search results"]')) result.hidden = true;
+      });
+      observer.observe(element, { childList: true, subtree: true });
+      window.Worker = class extends worker {
+        constructor(url: string | URL, options?: WorkerOptions) {
+          super(url, options);
+          if (options?.name !== 'saved-work-search') return;
+          result.workers++;
+          this.addEventListener('message', event => { if (event.data?.kind === 'build') result.ready = true; });
+        }
+      };
+      return { result, stop: () => { observer.disconnect(); window.Worker = worker; } };
+    });
+    try {
+      await acknowledgement.release();
+      await expect.poll(() => editProbe.evaluate(value => value.result.ready)).toBe(true);
+      await expect(results).toContainText('ns-11.capture-3.item-499.example');
+      await expect(dialog.getByText('Updating saved work.', { exact: false })).toHaveCount(0);
+      await expect(search).toHaveValue('ns-11.capture-3.item-499.example');
+      expect(await editProbe.evaluate(value => value.result)).toEqual({ ready: true, hidden: false, workers: 1 });
+    } finally { await editProbe.evaluate(value => value.stop()); await editProbe.dispose(); }
+    await page.keyboard.press('Escape');
+    await expect(note).toHaveValue('');
+  } finally { await acknowledgement.release(); }
 });

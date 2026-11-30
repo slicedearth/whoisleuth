@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { identifySavedFile, previewSavedCaseFile } from '../frontend/src/lib/analysis/saved-file-review.ts';
-import { createCase } from '../packages/cases/case-record-operations.mts';
-import { buildCaseExport } from '../packages/cases/case-storage-model.mts';
+import { identifySavedFile, readCaseImportFile } from '../frontend/src/lib/analysis/saved-file-review.ts';
+import { createCase, updateCase } from '../packages/cases/case-record-operations.mts';
+import { buildCaseExport, caseStoreSavePreviewIsCurrent, prepareCaseImport } from '../packages/cases/case-storage-model.mts';
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
 import { buildLookupEvidence } from '../lib/evidence-export.mts';
 
@@ -24,18 +24,36 @@ test('saved-file selection recognises the published forms without returning priv
     assert.equal(result?.supported, true);
     assert.doesNotMatch(JSON.stringify(result), /selected\.example|private\.example|Confidential/u);
   }
-  assert.deepEqual(await previewSavedCaseFile(json(cases)), {
-    count: 1, skipped: 0, brandProfileReferencesOmitted: 0, authoredHistoryOmitted: 0, evidenceHistoryOmitted: 0,
-  });
+});
+
+test('Case import reviews the actual changes against the saved Cases without changing them', async () => {
+  const newer = '2026-11-02T00:00:00.000Z';
+  const existing = createCase({ domain: 'existing.example' }, now);
+  const unchanged = createCase({ domain: 'unchanged.example' }, now);
+  const incoming = createCase({ domain: 'incoming.example' }, now);
+  const saved = [existing, unchanged];
+  const changed = updateCase(saved, existing.id, { tags: ['review'] }, newer).record;
+  const file = json(buildCaseExport([changed, unchanged, incoming], newer));
+  const review = prepareCaseImport(saved, await readCaseImportFile(file));
+  assert.equal(review.added, 1);
+  assert.equal(review.updated, 1);
+  assert.deepEqual(review.changes.map(item => [item.domain, item.kind]).sort(), [
+    ['existing.example', 'update'], ['incoming.example', 'add'],
+  ]);
+  assert.deepEqual(existing.tags, []);
+  assert.deepEqual(review.cases.find(record => record.id === existing.id)?.tags, ['review']);
+  assert.equal(prepareCaseImport(review.cases, await readCaseImportFile(file)).changes.length, 0);
+  const peer = updateCase(saved, existing.id, { note: 'Same-clock local change' }, now).cases;
+  assert.equal(caseStoreSavePreviewIsCurrent(peer, review), false);
 });
 
 test('future, malformed and ambiguous exports do not silently route into an importer', async () => {
   const future = json({ version: CASE_SCHEMA_VERSION + 1, cases: [] });
   assert.equal((await identifySavedFile(future))?.supported, false);
-  await assert.rejects(previewSavedCaseFile(future));
+  assert.throws(() => prepareCaseImport([], { version: CASE_SCHEMA_VERSION + 1, cases: [] }));
   const bad = json({ schema: 'not-a-saved-format', version: CASE_SCHEMA_VERSION, cases: [] });
   assert.equal(await identifySavedFile(bad), null);
-  await assert.rejects(previewSavedCaseFile(bad));
+  await assert.rejects(async () => prepareCaseImport([], await readCaseImportFile(bad)));
   assert.equal(await identifySavedFile(json({ version: CASE_SCHEMA_VERSION, cases: [], packet: {}, integrity: {} })), null);
   await assert.rejects(identifySavedFile(new Blob(['{"version":1,"version":2,"cases":[]}'])));
   await assert.rejects(identifySavedFile(new Blob([new Uint8Array([0xc0, 0xaf])])));

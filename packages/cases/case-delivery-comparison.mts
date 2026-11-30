@@ -134,3 +134,29 @@ export function caseDeliveryEvidenceTiming(
   });
   return { included, laterDated: additional.filter(row => row.datedLater), availabilityUnknown: additional.filter(row => !row.datedLater) };
 }
+
+/** Compare declarations in a receipt-matched packet with an integrity-verified
+ * package. The package verifier, not the packet or a filename, admits bytes. */
+export function compareCaseDeliveryOriginals(
+  references: readonly CaseResponsePacket['artefactReferences'][number][],
+  verifiedEntries: readonly Readonly<{ id: string; contentDigestSha256: string; byteLength: number }>[],
+) {
+  const byDigest = new Map<string, typeof verifiedEntries[number][]>();
+  for (const entry of verifiedEntries) {
+    const copies = byDigest.get(entry.contentDigestSha256) ?? [];
+    copies.push(entry);
+    byDigest.set(entry.contentDigestSha256, copies);
+  }
+  // Packet references use bare hex; the verified manifest uses prefixed digests.
+  const declarations = new Set<string>();
+  const rows = references.map(reference => {
+    const digest = `sha256:${reference.digestSha256}`;
+    declarations.add(digest);
+    const candidates = byDigest.get(digest) ?? [];
+    const matches = candidates.filter(entry => entry.byteLength === reference.byteLength);
+    const state = reference.byteLength === null ? 'length_undeclared'
+      : matches.length ? 'matched' : candidates.length ? 'length_mismatch' : 'not_found';
+    return { id: reference.id, label: reference.label, state, matchingIds: matches.map(entry => entry.id) } as const;
+  });
+  return { rows, unreferencedIds: verifiedEntries.filter(entry => !declarations.has(entry.contentDigestSha256)).map(entry => entry.id) };
+}

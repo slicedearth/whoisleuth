@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import type { CaseRecord } from '../../../../packages/cases/case-record-contracts.mts';
   import type { CaseResponsePacket } from '../../../../packages/cases/case-response-packet-types.mts';
   import { MAX_CASE_HANDOFF_INPUT_BYTES, compareCaseHandoffCopies, readCaseHandoffCopy, type CaseHandoffCopy } from '../../../../packages/cases/case-handoff-comparison.mts';
@@ -10,6 +10,8 @@
   } from '../../../../packages/cases/case-delivery-comparison.mts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import { caseDeliveryNoticeHref } from '#lib/analysis/case-response-stage.ts';
+  import { captureConsoleReferenceScope, subscribeConsoleReferenceView } from '#lib/console-workflow-state.ts';
+  import CaseDeliveryOriginals from './CaseDeliveryOriginals.svelte';
   import CaseHandoffComparisonView from './CaseHandoffComparisonView.svelte';
 
   // Compares the packet that was actually sent with the packet prepared now.
@@ -42,6 +44,13 @@
     if (input) input.value = '';
   }
   onDestroy(reset);
+  onMount(() => {
+    const owner = captureConsoleReferenceScope();
+    return subscribeConsoleReferenceView(() => {
+      const next = captureConsoleReferenceScope();
+      if (next.workspaceId !== owner.workspaceId || next.generation !== owner.generation) reset();
+    });
+  });
 
   async function selectFile(event: Event) {
     const control = event.currentTarget as HTMLInputElement, file = control.files?.[0];
@@ -68,6 +77,7 @@
   }
 </script>
 
+<svelte:window onpagehide={reset} />
 <section class="sent-comparison" aria-label="Changes since a recorded delivery">
   <label for={`${id}-delivery`}>Recorded delivery</label>
   <select id={`${id}-delivery`} bind:value={deliveryKey} onchange={reset}>
@@ -83,6 +93,9 @@
     {#if activeVerification?.state === 'mismatched'}<p role="alert">{activeVerification.reason} Nothing was compared.</p>{/if}
     {#if activeVerification?.state === 'matched'}
       <p role="status">Matches the packet recorded for this delivery.</p>
+      {#if sent}
+        {#key sent}<CaseDeliveryOriginals references={sent.record.artefactReferences as CaseResponsePacket['artefactReferences']} />{/key}
+      {/if}
       {#if timing}
         <details class="evidence-timing">
           <summary>Evidence at delivery and added to the current packet</summary>

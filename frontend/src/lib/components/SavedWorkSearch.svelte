@@ -6,42 +6,59 @@
   import { readBrowserLocalData, subscribeBrowserLocalData } from '#lib/browser-local-data-service.ts';
   import { createInvestigationSearchSession, type InvestigationSearchSession } from '#lib/investigation-search-session.ts';
   import type { InvestigationStoreName } from '#lib/analysis/investigation-projection.ts';
-  import { readConsoleReferenceView, subscribeConsoleReferenceView, type VisitedConsoleInfrastructure } from '#lib/console-workflow-state.ts';
+  import { captureConsoleReferenceScope, readConsoleReferenceView, subscribeConsoleReferenceView, type VisitedConsoleInfrastructure } from '#lib/console-workflow-state.ts';
 
   let { compact = false, onopen }: { compact?: boolean; onopen?: (href: string) => void | Promise<void> } = $props();
   let session = $state.raw<InvestigationSearchSession | null>(null);
   let loadError = $state('');
+  let refreshing = $state(false);
+  let scopeKey = $state(0);
   let infrastructureOpen = $state(false);
   let references = $state(readConsoleReferenceView());
   const requestedVisit = $derived(!compact ? page.url.searchParams.get('infrastructure') : null);
   const restored = $derived(references.visits.find((visit): visit is VisitedConsoleInfrastructure => visit.kind === 'infrastructure' && String(visit.id) === requestedVisit));
   $effect(() => { if (requestedVisit !== null || !compact && page.url.hash === '#retained-infrastructure') infrastructureOpen = true; });
   let controller: AbortController | undefined;
+  let active = false;
+  let queued = false;
   const collections = ['cases', 'campaigns', 'brand_profiles', 'relationship_observations'] as const;
 
+  function replaceSession(next: InvestigationSearchSession | null) {
+    const previous = session;
+    session = next;
+    previous?.dispose();
+  }
+
+  function queueRefresh() {
+    if (!active || queued) return;
+    queued = true;
+    // One provider transaction can notify several collections synchronously.
+    // While building, one pending refresh is enough to cover later changes.
+    if (!controller) queueMicrotask(() => { if (active && queued && !controller) void refresh(); });
+  }
+
   async function refresh() {
-    controller?.abort();
+    queued = false;
     const request = new AbortController();
     controller = request;
-    session?.dispose();
-    session = null;
-    loadError = '';
-    const results = await Promise.allSettled([
-      readBrowserLocalData('cases'), readBrowserLocalData('campaigns'),
-      readBrowserLocalData('brand_profiles'), readBrowserLocalData('relationship_observations'),
-    ]);
-    if (request.signal.aborted) return;
-    if (results.every(result => result.status === 'rejected')) {
-      loadError = 'Saved work could not be loaded. Try searching again.';
-      return;
-    }
-    const [cases, campaigns, profiles, relationships] = results;
-    const unavailable: InvestigationStoreName[] = [];
-    if (cases.status === 'rejected') unavailable.push('cases');
-    if (campaigns.status === 'rejected') unavailable.push('campaigns');
-    if (profiles.status === 'rejected') unavailable.push('brandProfiles');
-    if (relationships.status === 'rejected') unavailable.push('relationshipObservations');
+    refreshing = session !== null;
     try {
+      const results = await Promise.allSettled([
+        readBrowserLocalData('cases'), readBrowserLocalData('campaigns'),
+        readBrowserLocalData('brand_profiles'), readBrowserLocalData('relationship_observations'),
+      ]);
+      if (request.signal.aborted) return;
+      if (results.every(result => result.status === 'rejected')) {
+        replaceSession(null);
+        loadError = 'Saved work could not be loaded. Try searching again.';
+        return;
+      }
+      const [cases, campaigns, profiles, relationships] = results;
+      const unavailable: InvestigationStoreName[] = [];
+      if (cases.status === 'rejected') unavailable.push('cases');
+      if (campaigns.status === 'rejected') unavailable.push('campaigns');
+      if (profiles.status === 'rejected') unavailable.push('brandProfiles');
+      if (relationships.status === 'rejected') unavailable.push('relationshipObservations');
       const loaded = await createInvestigationSearchSession({
         cases: cases.status === 'fulfilled' ? cases.value : undefined,
         campaigns: campaigns.status === 'fulfilled' ? campaigns.value : undefined,
@@ -49,21 +66,59 @@
         relationshipObservations: relationships.status === 'fulfilled' ? relationships.value : undefined,
       }, unavailable, { signal: request.signal });
       if (request.signal.aborted) { loaded.dispose(); return; }
-      session = loaded;
+      replaceSession(loaded);
+      loadError = '';
     } catch {
-      if (!request.signal.aborted) loadError = 'Saved-work search could not be prepared. No saved records were changed.';
+      if (!request.signal.aborted) {
+        replaceSession(null);
+        loadError = 'Saved-work search could not be prepared. No saved records were changed.';
+      }
+    } finally {
+      if (controller === request) {
+        controller = undefined;
+        if (active && queued) void refresh();
+        else refreshing = false;
+      }
     }
   }
 
+  function clear() {
+    active = false; queued = false;
+    controller?.abort(); controller = undefined;
+    replaceSession(null);
+    loadError = ''; refreshing = false;
+    scopeKey++;
+  }
+
   onMount(() => {
-    void refresh();
-    const stopReferences = subscribeConsoleReferenceView(() => { references = readConsoleReferenceView(); });
-    const subscriptions = collections.map(collection => subscribeBrowserLocalData(collection, () => void refresh()));
-    return () => { stopReferences(); controller?.abort(); session?.dispose(); subscriptions.forEach(unsubscribe => unsubscribe()); };
+    let scope = captureConsoleReferenceScope();
+    active = scope.workspaceId !== null;
+    queueRefresh();
+    const stopReferences = subscribeConsoleReferenceView(() => {
+      const next = captureConsoleReferenceScope();
+      if (next.workspaceId !== scope.workspaceId || next.generation !== scope.generation) clear();
+      references = readConsoleReferenceView();
+    });
+    const subscriptions = collections.map(collection => subscribeBrowserLocalData(collection, queueRefresh));
+    const resume = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      const next = captureConsoleReferenceScope();
+      active = next.workspaceId !== null && next.workspaceId === scope.workspaceId;
+      scope = next;
+      queueRefresh();
+    };
+    window.addEventListener('pageshow', resume);
+    return () => {
+      window.removeEventListener('pageshow', resume);
+      stopReferences(); clear(); subscriptions.forEach(unsubscribe => unsubscribe());
+    };
   });
 </script>
 
-<InvestigationSearch {session} {loadError} {compact} {...(onopen ? {onopen} : {})} />
+<svelte:window onpagehide={clear} />
+{#key scopeKey}
+  <InvestigationSearch {session} {loadError} {compact} {refreshing} {...(onopen ? {onopen} : {})} />
+{/key}
 {#if !compact}
   <details id="retained-infrastructure" class="infrastructure-disclosure card" open={infrastructureOpen} ontoggle={event => { if (event.currentTarget.isConnected) infrastructureOpen = event.currentTarget.open; }}>
     <summary>Browse retained infrastructure</summary>

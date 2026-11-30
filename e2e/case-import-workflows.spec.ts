@@ -57,6 +57,9 @@ test('a complete maximum-size Case file imports without losing records or notes'
   const input = page.getByRole('region', { name: 'Case workspace controls' }).getByLabel('Import Cases JSON', { exact: true });
   const start = performance.now();
   await input.setInputFiles({ name: 'complete-cases.json', mimeType: 'application/json', buffer: Buffer.from(raw) });
+  const preview = page.getByRole('region', { name: 'Case import preview', exact: true });
+  await expect(preview).toContainText('500 new');
+  await preview.getByRole('button', { name: 'Merge reviewed Cases' }).click();
   await expect(caseWorkspaceActionStatus(page)).toContainText('Imported 500 new and 0 merged cases.');
   const imported = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 500 });
   const retained = imported.records.map(record => record.value);
@@ -68,7 +71,7 @@ test('a complete maximum-size Case file imports without losing records or notes'
     notes: retained.reduce((sum, record) => sum + record.notes.length, 0), hostElapsedMs: performance.now() - start,
   })) });
   await input.setInputFiles({ name: 'over-bound-cases.json', mimeType: 'application/json', buffer: Buffer.alloc(MAX_CASE_IMPORT_BYTES + 1, 32) });
-  await expect(caseWorkspaceActionStatus(page)).toContainText(`Case imports are limited to ${MAX_CASE_IMPORT_BYTES} bytes.`);
+  await expect(preview.getByRole('alert')).toContainText(`Case imports are limited to ${MAX_CASE_IMPORT_BYTES} bytes.`);
   const after = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 500 });
   expect(after.records).toEqual(imported.records);
   await expectNoHorizontalOverflow(page);
@@ -841,7 +844,7 @@ test('deleting a case removes it after confirmation', async ({ page }) => {
   await expect(page.locator('.case-head', { hasText: 'delete-me.invalid' })).toHaveCount(0);
 });
 
-test('a case file imports and merges through the Cases toolbar', async ({ page }) => {
+test('a Case file needs a fresh workspace preview before the toolbar can merge it', async ({ page }, testInfo) => {
   await openCasesView(page);
   await createCase(page, 'local.invalid');
   await page.getByRole('link', { name: 'All Cases', exact: true }).click();
@@ -874,6 +877,30 @@ test('a case file imports and merges through the Cases toolbar', async ({ page }
     buffer: Buffer.from(JSON.stringify(importPayload)),
   });
 
+  const preview = page.getByRole('region', { name: 'Case import preview', exact: true });
+  await expect(preview).toContainText('1 new · 0 existing Cases changed · 0 skipped');
+  await preview.getByText('See new and changed Cases', { exact: true }).click();
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 844 }); await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await preview.screenshot({ path: testInfo.outputPath(`case-import-${width}-${theme}.png`) });
+  }
+  const merge = preview.getByRole('button', { name: 'Merge reviewed Cases' });
+  const before = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
+  expect(before.records.map(item => item.value.domain)).toEqual(['local.invalid']);
+  const peer = await page.context().newPage();
+  try {
+    await peer.goto('/cases');
+    await createCase(peer, 'peer-change.example');
+    const afterPeer = await readBrowserLocalCollection(peer, 'cases', { minimumRecords: 2 });
+    await merge.click();
+    await expect(preview.getByRole('alert')).toContainText('Saved Cases changed');
+    await expect(merge).toHaveCount(0);
+    expect(await readBrowserLocalCollection(page, 'cases', { minimumRecords: 2 })).toEqual(afterPeer);
+    await preview.getByRole('button', { name: 'Review again' }).click();
+    await expect(preview).toContainText('1 new · 0 existing Cases changed');
+    await merge.click();
+  } finally { await peer.close(); }
   await expect(caseWorkspaceActionStatus(page).filter({ hasText: 'Imported 1 new' })).toBeVisible();
   await expect(page.locator('.case-head', { hasText: 'local.invalid' })).toBeVisible();
   await expect(page.locator('.case-head', { hasText: 'imported.invalid' })).toBeVisible();

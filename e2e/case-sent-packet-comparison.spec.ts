@@ -6,6 +6,9 @@ import { expectNoHorizontalOverflow, readBrowserLocalCollection, useTheme } from
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
 import { correctionFixture } from '../test/case-delivery-correction-fixture.mts';
 import { caseDeliveryKey } from '../packages/cases/case-delivery-comparison.mts';
+import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts';
+import { encodeInvestigationPackageEntries, investigationPackageEntryPath, prepareInvestigationPackageEntries } from '../packages/investigation/investigation-package.mts';
+import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 
 test('review a notice with the selected resend rather than another delivery on the same action', async ({ page }) => {
   const fixture = correctionFixture();
@@ -40,6 +43,76 @@ test('review a notice with the selected resend rather than another delivery on t
   }
   expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records).toEqual(before.records);
   expect(lookups).toBe(0);
+});
+
+test('a recorded delivery checks supporting files only after both the packet and the package verify', async ({ page }, testInfo) => {
+  const fixture = correctionFixture(), encoder = new TextEncoder();
+  const matched = encoder.encode('First selected file');
+  const undeclaredLength = encoder.encode('Size not declared in the packet');
+  const absent = encoder.encode('File not in this package');
+  const extra = encoder.encode('Not referenced by the packet');
+  const reference = async (id: string, label: string, content: Uint8Array, byteLength: number | null = content.byteLength) => ({
+    id, label, byteLength, digestSha256: (await sha256ArtifactBytes(content)).slice('sha256:'.length), mediaType: 'application/octet-stream',
+    capturedAt: '2026-10-01T00:00:00.000Z', source: 'Local fixture',
+  });
+  const sent = await fixture.deliver(fixture.originalId, { artefactReferences: await Promise.all([
+    reference('matched', 'Matching original', matched), reference('missing', 'Absent original', absent),
+    reference('unmeasured', 'Earlier unmeasured original', undeclaredLength, null),
+  ]) });
+  expect(sent.packet.json.artefactReferences).toHaveLength(3);
+  const withoutReferences = await fixture.deliver(fixture.originalId, { category: 'Separate delivery, no references' });
+  const prepared = await prepareInvestigationPackageEntries({
+    workflow: 'Selected supporting files', configurationDigestSha256: null,
+    artifacts: [matched, undeclaredLength, extra].map(content => ({ content, mediaType: 'application/octet-stream' })),
+  }, '2026-10-03T00:01:00.000Z', '2.11.0');
+  const valid = encodeInvestigationPackageEntries(prepared.files);
+  const tampered = new Map(prepared.files);
+  tampered.set(investigationPackageEntryPath(prepared.manifest.artifacts[0]!.id), encoder.encode('Different bytes'));
+  const bad = encodeInvestigationPackageEntries(tampered);
+  const zip = (bytes: Uint8Array) => ({ name: 'selected.zip', mimeType: 'application/zip', buffer: Buffer.from(bytes) });
+  const json = (document: unknown) => ({ name: 'packet.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(document)) });
+  const requests: string[] = [];
+  await page.route(url => isLookupEndpointUrl(url.href), route => { requests.push(route.request().url()); return route.abort(); });
+  await openSeededTimelineCase(page, fixture.record.domain, [fixture.record], CASE_SCHEMA_VERSION);
+  const before = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
+  const packet = await openCasePacket(page);
+  await openPacketWizardStep(packet, 'Export and record');
+  await packet.getByText('Compare with a sent packet', { exact: true }).click();
+  const region = packet.getByRole('region', { name: 'Changes since a recorded delivery', exact: true });
+  const delivery = region.getByRole('combobox', { name: 'Recorded delivery' });
+  await delivery.selectOption(caseDeliveryKey(fixture.originalId, sent.event.id));
+  const selected = region.getByLabel('Packet file that was sent (JSON)');
+  const disclosure = region.getByText('Check supporting files against this delivery', { exact: true });
+  await selected.setInputFiles(json(withoutReferences.packet.json));
+  await expect(region.getByRole('alert')).toContainText('Nothing was compared');
+  await expect(disclosure).toHaveCount(0);
+  await selected.setInputFiles(json(sent.packet.json));
+  await disclosure.click();
+  const files = region.getByRole('region', { name: 'Supporting files for the recorded delivery' });
+  const input = files.getByLabel('Choose a supporting evidence package');
+  await expect(input).toBeVisible();
+  await input.setInputFiles(zip(bad));
+  await expect(files.getByRole('alert')).toContainText('No comparison was made');
+  await expect(files.getByRole('list', { name: 'Packet file references' })).toHaveCount(0);
+  await input.setInputFiles(zip(valid));
+  await expect(files.getByRole('status')).toContainText('1 of 3 packet file references matched · 1 verified package file');
+  const rows = files.getByRole('list', { name: 'Packet file references' }).getByRole('listitem');
+  await expect(rows.filter({ hasText: 'Matching original' })).toContainText('Matches SHA-256 and byte length');
+  await expect(rows.filter({ hasText: 'Absent original' })).toContainText('No matching file in this package');
+  await expect(rows.filter({ hasText: 'Earlier unmeasured original' })).toContainText('does not declare a byte length');
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 844 }); await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await files.screenshot({ path: testInfo.outputPath(`supporting-files-${width}-${theme}.png`) });
+  }
+  await delivery.selectOption(caseDeliveryKey(fixture.originalId, withoutReferences.event.id));
+  await expect(files).toHaveCount(0);
+  await selected.setInputFiles(json(withoutReferences.packet.json));
+  await disclosure.click();
+  await expect(files).toContainText('declares no supporting file references');
+  await expect(input).toHaveCount(0);
+  expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records).toEqual(before.records);
+  expect(requests).toEqual([]);
 });
 
 test('an analyst can trace uncited pins to verified packet copies without treating a missing copy as an omission', async ({ page }) => {

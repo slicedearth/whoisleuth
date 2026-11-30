@@ -38,11 +38,16 @@ test('Dashboard reviews selected saved formats locally before opening their dedi
 
   await choose('cases.json', json(buildCaseExport([input], NOW)));
   await expect(picker.getByRole('status')).toContainText('Ordinary Case export');
-  await expect(picker.getByRole('region', { name: 'Read-only Case export preview' })).toHaveCount(0);
+  const casePreview = picker.getByRole('region', { name: 'Case import preview', exact: true });
+  await expect(casePreview).toHaveCount(0);
   await picker.getByRole('button', { name: 'Preview Case export' }).click();
-  await expect(picker.getByRole('region', { name: 'Read-only Case export preview' })).toContainText('1 readable Case');
-  await expect(picker.getByRole('link', { name: 'Open Cases for deliberate import' })).toHaveAttribute('href', '/cases');
-  await expect(picker).not.toContainText(input.domain);
+  await expect(casePreview).toContainText('1 new · 0 existing Cases changed · 0 skipped');
+  await casePreview.getByText('See new and changed Cases', { exact: true }).click();
+  await expect(casePreview.getByText(input.domain, { exact: false })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records).toEqual(before);
+  await casePreview.getByRole('button', { name: 'Close Case preview' }).click();
+  await expect(picker.getByLabel('Choose saved JSON')).toBeFocused();
 
   await choose('private.json', await readFile(resolve('test/fixtures/cli-lookup-v1.json')));
   await expect(picker.getByRole('status')).toContainText('Private CLI Lookup');
@@ -73,6 +78,12 @@ test('Dashboard reviews selected saved formats locally before opening their dedi
     await useTheme(page, theme);
     await expectNoHorizontalOverflow(page);
   }
+  await choose('cases.json', json(buildCaseExport([input], NOW)));
+  await picker.getByRole('button', { name: 'Preview Case export' }).click();
+  await casePreview.getByRole('button', { name: 'Merge reviewed Cases' }).click();
+  await expect(picker.getByRole('status')).toContainText('Imported 1 new');
+  expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 2 })).records.map(item => item.value.domain).sort())
+    .toEqual([retained.domain, input.domain].sort());
 });
 
 async function expectSelectedOptionFits(select: import('@playwright/test').Locator) {
@@ -1001,6 +1012,7 @@ test('workspace selection reuses verified content while preview and merge see pe
       name: 'same-incident.json', mimeType: 'application/json',
       buffer: Buffer.from(JSON.stringify(archive.sections.cases)),
     });
+    await peer.getByRole('region', { name: 'Case import preview' }).getByRole('button', { name: 'Merge reviewed Cases' }).click();
     await expect(peer.getByRole('status', { name: 'Case workspace action status' })).toContainText('Imported 1 new');
     await readBrowserLocalCollection(peer, 'cases', { minimumRecords: 2 });
     await cases.getByRole('checkbox').check();
