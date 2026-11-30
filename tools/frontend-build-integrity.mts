@@ -131,7 +131,7 @@ export type FrontendBuildIntegritySnapshot = Readonly<{
 
 type InventoryOptions = Readonly<{
   repositoryRelative: boolean;
-  omit?: ReadonlySet<string>;
+  omitFinderMetadata?: boolean;
 }>;
 
 function inventoryBudget(): InventoryBudget {
@@ -241,7 +241,7 @@ function inventoryDirectory(
       }
       if (!childStat.isFile()) throw new TypeError(`Frontend build inventory rejects special files: ${childRepositoryPath}.`);
       const identityPath = options.repositoryRelative ? childRepositoryPath : childWithinRoot;
-      if (options.omit?.has(identityPath)) continue;
+      if (options.omitFinderMetadata && entry.name === '.DS_Store') continue;
       files.push(planFile(child, identityPath, budget));
     }
   };
@@ -296,7 +296,9 @@ function buildConfigurationFiles(repositoryRoot: string, known: ReadonlySet<stri
 function sourceIdentity(repositoryRoot: string): TreeIdentity {
   const budget = inventoryBudget();
   const planned: PlannedFile[] = SOURCE_DIRECTORIES.flatMap((directory) => (
-    inventoryDirectory(repositoryRoot, directory, { repositoryRelative: true }, budget)
+    // Finder metadata next to compiled sources is neither a build input nor
+    // materialised by the clean browser checkout. Keep static inputs exact.
+    inventoryDirectory(repositoryRoot, directory, { repositoryRelative: true, omitFinderMetadata: directory !== 'frontend/static' }, budget)
   ));
   for (const relative of SOURCE_FILES) {
     planned.push(planFile(path.join(repositoryRoot, relative), relative, budget));

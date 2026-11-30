@@ -120,6 +120,10 @@ npm run verification:focused
 The plan explains selected owners and import dependents. Pass explicit
 repository-relative paths after `--` to narrow the declared scope, or
 `--since=<base-commit>` to include a batch's local commits and working changes.
+For targeted local browser diagnosis, repeat `--browser-spec=e2e/<name>.spec.ts`
+for exact specs in the plan. The runner lists the browser specs left out and
+keeps the other selected checks. This cannot be combined with `--iteration` or
+used as evidence that the full browser selection passed.
 Documentation
 changes select offline document checks; documents included in the CLI also
 select package-document checks. Unit selection retains resolved runtime consumers,

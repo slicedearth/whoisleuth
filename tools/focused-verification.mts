@@ -46,10 +46,11 @@ export type FocusedVerificationOptions = Readonly<{
   iteration?: true;
   paths: readonly string[];
   since?: string;
+  browserSpecs?: readonly string[];
 }>;
 
 export type FocusedVerificationExecution = Readonly<{
-  scope: 'iteration' | 'integration';
+  scope: 'iteration' | 'integration' | 'browser-subset';
   commands: readonly FocusedCommand[];
   browserSpecs: readonly string[];
   cleanupBrowserArtifacts: boolean;
@@ -115,21 +116,25 @@ export function parseFocusedVerificationOptions(args: readonly string[]): Focuse
   const iterationCount = options.filter(value => value === '--iteration').length;
   const sinceOptions = options.filter(value => value.startsWith('--since='));
   const since = sinceOptions[0]?.slice('--since='.length);
+  const browserPrefix = '--browser-spec=';
+  const browserSpecs = options.filter(value => value.startsWith(browserPrefix)).map(value => value.slice(browserPrefix.length));
   const paths = [
-    ...options.filter((value) => value !== '--list' && value !== '--changed' && value !== '--iteration' && !value.startsWith('--since=')),
+    ...options.filter((value) => value !== '--list' && value !== '--changed' && value !== '--iteration' && !value.startsWith('--since=') && !value.startsWith(browserPrefix)),
     ...explicitPaths,
   ];
   if (listCount > 1 || changedCount > 1 || iterationCount > 1 || paths.some((value) => value.startsWith('-'))
-    || (changedCount > 0 && paths.length > 0) || sinceOptions.length > 1
+    || (changedCount > 0 && paths.length > 0) || sinceOptions.length > 1 || (iterationCount && browserSpecs.length)
     || (since !== undefined && (!since || since.length > 320 || /^[\s-]|[\s\0]/u.test(since) || changedCount || paths.length))) {
-    throw new TypeError('Usage: node tools/focused-verification.mts [--list] [--iteration] [--changed | --since=<commit> | [--] <changed-path> ...]');
+    throw new TypeError('Usage: node tools/focused-verification.mts [--list] [--iteration | --browser-spec=<selected-spec> ...] [--changed | --since=<commit> | [--] <changed-path> ...]');
   }
+  if (browserSpecs.length) focusedBrowserLanes(browserSpecs);
   return Object.freeze({
     list: listCount === 1,
     changed: changedCount === 1 || paths.length === 0,
     paths: Object.freeze(paths),
     ...(iterationCount ? { iteration: true as const } : {}),
     ...(since === undefined ? {} : { since }),
+    ...(browserSpecs.length ? { browserSpecs: Object.freeze(browserSpecs) } : {}),
   });
 }
 
@@ -172,21 +177,29 @@ export function discoverFocusedVerificationChanges(since = 'HEAD', repositoryRoo
 
 export function buildFocusedVerificationExecution(
   plan: VerificationOwnershipPlan,
-  options: Pick<FocusedVerificationOptions, 'iteration'> = {},
+  options: Pick<FocusedVerificationOptions, 'iteration' | 'browserSpecs'> = {},
 ): FocusedVerificationExecution {
+  const requested = options.browserSpecs;
+  if (requested) {
+    if (options.iteration || !requested.length) throw new TypeError('Choose a nonempty browser subset without --iteration.');
+    focusedBrowserLanes(requested);
+    const outsidePlan = requested.filter(spec => !plan.focusedBrowserChecks.includes(spec));
+    if (outsidePlan.length) throw new TypeError(`Browser specs not selected by the ownership plan: ${outsidePlan.join(', ')}.`);
+  }
+  const discoverySpecs = requested ?? plan.focusedBrowserChecks;
   const commands: FocusedCommand[] = [];
   const unitChecks = plan.focusedUnitChecks.filter(file => !isNodeIntegrationTest(file));
   const integrationChecks = plan.focusedUnitChecks.filter(isNodeIntegrationTest);
   const browserPaths = plan.assignments.filter(assignment => assignment.focusedBrowserChecks.length).map(assignment => assignment.changedPath);
-  if (plan.focusedBrowserChecks.length) {
+  if (discoverySpecs.length) {
     // Discovery loads the real configuration and selected specifications but
     // does not start the server, setup, or a browser. A broken import should
     // fail before unit coverage, package assembly, or a production build.
     commands.push(Object.freeze({
       id: 'browser-discovery', executable: process.execPath,
       selectedBy: browserPaths,
-      args: Object.freeze([PLAYWRIGHT_CLI, 'test', ...plan.focusedBrowserChecks,
-        ...focusedBrowserLanes(plan.focusedBrowserChecks).map(lane => `--project=${lane.project}`), '--list', '--reporter=json']),
+      args: Object.freeze([PLAYWRIGHT_CLI, 'test', ...discoverySpecs,
+        ...focusedBrowserLanes(discoverySpecs).map(lane => `--project=${lane.project}`), '--list', '--reporter=json']),
       environment: Object.freeze({ CI: '', WHOISLEUTH_E2E_USE_BUILD: '0', WHOISLEUTH_E2E_PERFORMANCE_FIRST: '1', PLAYWRIGHT_JSON_OUTPUT_FILE: '' }),
     }));
   }
@@ -261,7 +274,7 @@ export function buildFocusedVerificationExecution(
     if (!commands.some((command) => command.id === script)) commands.push(npmCommand(script, selectedBy));
   }
 
-  const browserSpecs = Object.freeze(options.iteration ? [] : [...plan.focusedBrowserChecks]);
+  const browserSpecs = Object.freeze(options.iteration ? [] : [...discoverySpecs]);
   if (browserSpecs.length && !commands.some((command) => command.id === 'build')) {
     commands.push(npmCommand('build', browserPaths));
   }
@@ -272,12 +285,12 @@ export function buildFocusedVerificationExecution(
     || commands.some((command) => command.id === 'build' || command.id === 'frontend:loading-report');
 
   return Object.freeze({
-    scope: options.iteration ? 'iteration' : 'integration',
+    scope: options.iteration ? 'iteration' : requested ? 'browser-subset' : 'integration',
     commands: Object.freeze(commands),
     browserSpecs,
     cleanupBrowserArtifacts: producesBrowserArtifacts,
     deferredSpecialisedChecks: Object.freeze([...deferred].sort()),
-    deferredBrowserSpecs: Object.freeze(options.iteration ? [...plan.focusedBrowserChecks] : []),
+    deferredBrowserSpecs: Object.freeze(plan.focusedBrowserChecks.filter(spec => !browserSpecs.includes(spec))),
     deferredIntegrationChecks: Object.freeze(options.iteration ? integrationChecks : []),
   });
 }
@@ -308,6 +321,8 @@ export function renderExecutionPlan(
     ...(execution.deferredIntegrationChecks.length ? [`Integration execution deferred: ${execution.deferredIntegrationChecks.join(', ')}.`] : []),
     ...(execution.scope === 'iteration'
       ? ['Iteration is not integration acceptance. Run the same selection without --iteration before completing the batch.'] : []),
+    ...(execution.scope === 'browser-subset'
+      ? [`Local browser subset: ${execution.browserSpecs.length} of ${plan.focusedBrowserChecks.length} selected specs. This is not the full local browser plan.`] : []),
     'This focused result covers the listed paths and checks only. Complete hosted checks are required before merge; release checks remain separate.',
     `Optional full local CI reproduction: npm run ${plan.fullVerificationScript} -- --list. Omit -- --list to execute it.`,
     'Timing-sensitive changes also require npm run test:e2e:stress. Release-only checks, including the production dependency audit, follow docs/releasing.md.',
@@ -420,6 +435,7 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
   let failure: unknown;
   try {
     const options = parseFocusedVerificationOptions(args);
+    if (options.browserSpecs && process.env.CI) throw new Error('--browser-spec is for local diagnosis only.');
     const changes = options.changed ? discoverFocusedVerificationChanges(options.since) : null;
     const plan = await createVerificationOwnershipPlan(changes?.paths ?? options.paths, changes?.removedBrowserSpecs, changes ?? undefined);
     const execution = buildFocusedVerificationExecution(plan, options);

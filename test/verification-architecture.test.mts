@@ -1131,6 +1131,26 @@ describe('verification architecture contracts', () => {
     }
   });
 
+  test('the explicit local browser subset retains other planned checks and identifies every browser omission', () => {
+    const spec = 'e2e/lookup-evidence-design.spec.ts';
+    const plan = buildVerificationOwnershipPlan([
+      'frontend/src/lib/components/LookupAtAGlance.svelte', spec, 'e2e/lookup-anchor-navigation.spec.ts',
+      'test/lookup-claim-readiness.test.mts',
+    ]);
+    const full = buildFocusedVerificationExecution(plan);
+    const opts = parseFocusedVerificationOptions([`--browser-spec=${spec}`, '--list']);
+    const subset = buildFocusedVerificationExecution(plan, opts);
+    assert.deepEqual(subset.browserSpecs, [spec]);
+    assert.ok(subset.deferredBrowserSpecs.includes('e2e/lookup-anchor-navigation.spec.ts'));
+    assert.equal(subset.browserSpecs.length + subset.deferredBrowserSpecs.length, full.browserSpecs.length);
+    assert.deepEqual(subset.commands[0]?.args.filter(arg => arg.endsWith('.spec.ts')), [spec]);
+    assert.deepEqual(subset.commands.slice(1), full.commands.slice(1));
+    assert.match(renderExecutionPlan(plan, subset), /Local browser subset: 1 of \d+/u);
+    assert.throws(() => parseFocusedVerificationOptions([`--browser-spec=${spec}`, `--browser-spec=${spec}`]), /unique/u);
+    assert.throws(() => parseFocusedVerificationOptions([`--browser-spec=${spec}`, '--iteration']), /Usage/u);
+    assert.throws(() => buildFocusedVerificationExecution(plan, { browserSpecs: ['e2e/workspace-recovery.spec.ts'] }), /not selected/u);
+  });
+
   test('proven catalogue wording retains privacy checks without the missing-consumer fallback', async () => {
     const directory = mkdtempSync(path.join(tmpdir(), 'whoisleuth-catalogue-impact-'));
     const git = (...args: string[]) => {

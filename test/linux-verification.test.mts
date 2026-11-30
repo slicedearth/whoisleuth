@@ -29,6 +29,7 @@ describe('isolated Linux verification', () => {
     for (const args of [
       ['--focused'], ['--focused', '--changed'], ['--focused', '--list'],
       ['--focused', '../outside.mts'], ['--focused', '/absolute.mts'], ['--focused', 'tools/../outside.mts'],
+      ['--focused', '--browser-spec=e2e/dashboard.spec.ts', 'e2e/dashboard.spec.ts'],
       ['--focused', 'tools/$(command).mts'],
       ['--focused', 'test/linux-verification.test.mts', 'test/linux-verification.test.mts'],
       ['--focused', '--full'], ['--group=unknown'], ['--group=unit', '--full'],

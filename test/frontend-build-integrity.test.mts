@@ -109,6 +109,7 @@ function initialiseFixtureCheckout(root: string): void {
     'frontend/build/',
     'frontend/build-identity.json',
     'frontend/.svelte-kit/',
+    '.DS_Store',
     '',
   ].join('\n'));
   mkdirSync(path.join(root, 'node_modules'));
@@ -141,6 +142,21 @@ function writeDiagnosticFixture(root: string, environment: NodeJS.ProcessEnv) {
 }
 
 describe('hosted browser workspace diagnostics', () => {
+  test('ignores Finder metadata next to compiled sources but still fingerprints static inputs', (context) => {
+    const repository = fixtureRepository(context);
+    initialiseFixtureCheckout(repository);
+    write(repository, 'lib/.DS_Store', 'local Finder metadata');
+    const snapshot = recordFrontendBuildIntegrity(repository, ENVIRONMENT);
+    assert.equal(snapshot.source.files.some(file => file.path === 'lib/.DS_Store'), false);
+    const workspace = createHostedBrowserWorkspace(repository, ENVIRONMENT);
+    context.after(workspace.dispose);
+    assert.deepEqual(assertFrontendBuildIntegrity(workspace.root, ENVIRONMENT), snapshot);
+    assert.equal(existsSync(path.join(workspace.root, 'lib/.DS_Store')), false);
+    assert.equal(existsSync(path.join(repository, 'lib/.DS_Store')), true);
+    write(repository, 'frontend/static/.DS_Store', 'static input');
+    assert.throws(() => assertFrontendBuildIntegrity(repository, ENVIRONMENT), /stale or mixed/u);
+  });
+
   test('preserves hoisted and workspace-local dependencies without builder intermediates', (context) => {
     const repository = fixtureRepository(context);
     initialiseFixtureCheckout(repository);
