@@ -6,6 +6,8 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { buildCaseExport } from '../packages/cases/case-storage-model.mts';
 import { buildCaseResponsePacket } from '../packages/cases/case-response-packet.mts';
+import { caseDeliveryKey } from '../packages/cases/case-delivery-comparison.mts';
+import { correctionFixture } from '../test/case-delivery-correction-fixture.mts';
 import { holdPacketFileDigest } from './held-packet-digest';
 import { canonicalArtifactJsonV2 } from '../packages/evidence/artifact-integrity.mts';
 import { createCase, updateCase } from '../packages/cases/case-record-operations.mts';
@@ -45,6 +47,39 @@ function reviewed(current: CaseRecord) {
   return file;
 }
 function upload(value: unknown) { return { name: 'review-return.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)) }; }
+
+test('two recorded deliveries only compare after both selected packets match', async ({ page }) => {
+  const fixture = correctionFixture();
+  const first = await fixture.deliver();
+  const second = await fixture.deliver(fixture.originalId, { observedHarm: 'A later fictional observation was clarified.' });
+  await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [fixture.record] }) }, {
+    clearStorage: true, destination: `/cases?case=${fixture.record.id}&section=response`,
+  });
+  const saved = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
+  await page.getByText('Compare Case exports or response packets', { exact: true }).click();
+  const comparison = page.getByRole('region', { name: 'Read-only Case export comparison', exact: true });
+  const status = comparison.getByRole('status', { name: 'Case export comparison status', exact: true });
+  await comparison.getByRole('checkbox', { name: 'Verify both packets against recorded deliveries', exact: true }).check();
+  const left = comparison.getByLabel('Baseline export (JSON)'), right = comparison.getByLabel('Comparison export (JSON)');
+  const leftReceipt = comparison.getByLabel('Baseline recorded delivery'), rightReceipt = comparison.getByLabel('Comparison recorded delivery');
+  const firstKey = caseDeliveryKey(fixture.originalId, first.event.id), secondKey = caseDeliveryKey(fixture.originalId, second.event.id);
+  await expect(left).toBeDisabled();
+  await leftReceipt.selectOption(firstKey);
+  await expect(rightReceipt.locator('option:disabled')).toHaveJSProperty('value', firstKey);
+  await rightReceipt.selectOption(secondKey);
+  await left.setInputFiles(upload(first.packet.json));
+  await right.setInputFiles(upload(first.packet.json));
+  await expect(comparison.getByRole('alert')).toContainText('canonical digest differs');
+  await expect(status).toContainText('Comparison unavailable');
+  await right.setInputFiles(upload(second.packet.json));
+  await expect(comparison.getByText('Packet matches the baseline delivery receipt.')).toBeVisible();
+  await expect(comparison.getByText('Packet matches the comparison delivery receipt.')).toBeVisible();
+  await expect(status).toContainText(/[1-9]\d* changed/u);
+  await rightReceipt.selectOption('');
+  await expect(status).toContainText('Comparison unavailable');
+  await expect(right).toBeDisabled();
+  expect(await readBrowserLocalCollection(page, 'cases')).toEqual(saved);
+});
 
 test('selected Case exports compare read-only with exact records, replacement and disposal', async ({ page }, testInfo) => {
   const { section, current } = await seed(page);

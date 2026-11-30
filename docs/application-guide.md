@@ -322,7 +322,10 @@ MIME email, calendar invitations and still PNGs. It separates the displayed
 hostname, supplied link and any encoded destination. It does not visit them.
 Calendar attachment bodies remain uninspected. Choosing a destination fills Lookup without
 starting a request. Exact URLs stay in a private disclosure and are left out of
-the review download. Email authentication results are grouped by message part;
+the review download. **Check earlier sightings in saved Cases** compares one
+extracted hostname or the exact selected file with this workspace's saved Cases.
+The result identifies retained matches, not corroboration or related incidents.
+Email authentication results are grouped by message part;
 **Review reported authentication sources** shows the reporting service and any
 malformed or duplicated values, and the receiver-trust checkboxes record your
 judgement of those exact headers.
@@ -844,8 +847,11 @@ from an export has not necessarily been deleted from the Case. It accepts the sa
 Case and packet versions as the CLI, including older files, but not CLI packs or
 a mix of the two kinds. Use **Use a package for the baseline** or **Use a package
 for the comparison** to select a response packet entry from a ZIP or encrypted
-evidence package without extracting a file. This does not check a delivery receipt.
-Nothing is saved, and closing the comparison releases the copies.
+evidence package without extracting a file. When two deliveries have exact
+receipts, **Verify both packets against recorded deliveries** checks each selected
+packet before comparison. A match identifies the recorded packet, not receipt
+or acceptance by its intended recipient. Nothing is saved, and closing the
+comparison releases the copies.
 
 On narrow screens, **Inspect values** opens the selected before-and-after pair
 under its row. On wider screens it opens the detail panel. **Close values**

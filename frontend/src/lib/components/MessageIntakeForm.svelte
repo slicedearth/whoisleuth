@@ -17,6 +17,7 @@
   import IdentityEventEvidence from './IdentityEventEvidence.svelte';
   import IntakeContextEvidence from './IntakeContextEvidence.svelte';
   import BrandCustomerActionReview from './BrandCustomerActionReview.svelte';
+  import MessageCaseSightings from './MessageCaseSightings.svelte';
   import { locateIntakePhoneOccurrences, withIntakeDistributionContext } from '../../../../packages/investigation/intake-context.mts';
 
   let { onselect, onsave, reviewContent, disabled = false, headingLevel = 3 }: {
@@ -149,6 +150,9 @@
         {/each}
       </ol>
       {#if report.links.length > PAGE_SIZE}<Pagination currentPage={page} pageCount={Math.ceil(report.links.length / PAGE_SIZE)} setPage={next => page = next} ariaLabel="Extracted destination pages" />{/if}
+      {#if report.links.length || (file && file === reviewedFile)}{#key report.source.digestSha256}
+        <MessageCaseSightings hostnames={[...new Set(report.links.map(link => link.hostname))]} originalDigest={file && file === reviewedFile ? report.source.digestSha256 : null} />
+      {/key}{/if}
       {#key report.source.digestSha256}<IntakeContextEvidence {report} headingTag={subheadingTag} phoneReview={result.phoneReview} disabled={disabled || saving} onpending={pending => { contextPending = pending; if (pending) clearExcerpts(); }} onchange={context => { if (result && !saving && !disabled) result = { ...result, report: withIntakeDistributionContext(result.report, context) }; }} onreviewchange={updated => { if (result && !saving && !disabled) { clearExcerpts(); result = { ...result, report: updated }; } }} />{/key}
       {#if selectedCount}
         <div class="private-excerpts">

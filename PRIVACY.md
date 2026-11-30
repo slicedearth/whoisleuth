@@ -449,6 +449,8 @@ packets also stays in page memory. The full private copies, file digests and
 selected-value views are not saved, uploaded or added to recipient attachments. Replacing a file,
 clearing or closing the comparison, or leaving the Case releases those temporary
 references. Saved work is not used as an implicit comparison baseline.
+Optional delivery comparison checks both selected packets against their local
+receipts in memory; it does not notify recipients or verify external delivery.
 
 Brand Profiles can retain official-channel URLs and handles, rights owners,
 registration identifiers, jurisdictions, source URLs and review notes. These
@@ -853,6 +855,10 @@ Lookup without starting collection. Saving a review in a Case is explicit;
 retaining the unredacted original requires a separate choice. Reported account
 actions can be recorded as analyst claims and select recovery guidance. They
 do not establish account compromise.
+The optional sightings check compares one chosen destination hostname or the
+selected file's whole-file digest with retained Case metadata in the open
+workspace. It does not read saved original bytes, open the destination, upload,
+link, or save a match, or add it to the review download.
 
 The forwarded-email comparison reads selected EML files locally, returns only
 file-position and digest matches and review coverage, and does not store or

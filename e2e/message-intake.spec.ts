@@ -1,11 +1,59 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
+import { createHash } from 'node:crypto';
 import { test, expect, isLookupEndpointUrl } from './fixtures';
 import { openSeededTimelineCase, caseRecord } from './case-test-fixtures';
 import { openCaseSection } from './console-navigation';
-import { expectNoHorizontalOverflow, readBrowserLocalCollection, useTheme } from './helpers';
+import { currentBrowserLocalDocument, expectNoHorizontalOverflow, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
 import { CASE_SCHEMA_VERSION } from '../packages/cases/case-record-contracts.mts';
 import AxeBuilder from '@axe-core/playwright';
 import { selectedDkimExample } from '../fixtures/dkim-verification-example.mts';
+
+test('message intake checks one exact destination or selected file without collecting or changing Cases', async ({ page }, testInfo) => {
+  const bytes = Buffer.from('From: sender@identity.example\r\nContent-Type: text/plain\r\n\r\nhttps://child.example.test/token https://other.example.test/');
+  const digestSha256 = `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
+  const records = [caseRecord({ id: 'exact-destination-case', domain: 'child.example.test' }), caseRecord({ id: 'parent-case', domain: 'example.test' }),
+    { ...caseRecord({ id: 'saved-file-case', domain: 'file-review.example.test' }), attachments: [{ id: 'earlier-message', fileName: 'last-review.eml',
+      mediaType: 'application/octet-stream', byteLength: bytes.length, digestSha256, source: 'Selected fixture', observedAt: null, retainedAt: '2026-06-01T00:00:00.000Z' }] }];
+  await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: records }) }, { clearStorage: true, destination: '/lookup' });
+  const before = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 3 });
+  let collections = 0;
+  await page.route(url => isLookupEndpointUrl(url.href), route => { collections++; return route.abort(); });
+  await page.getByText('Review a message, link or selected file', { exact: true }).click();
+  const intake = page.locator('details.intake');
+  await intake.getByLabel('Input type').selectOption('email');
+  await intake.getByLabel('Select a file', { exact: true }).setInputFiles({ name: 'message.eml', mimeType: 'message/rfc822', buffer: bytes });
+  await intake.getByRole('button', { name: 'Review locally', exact: true }).click();
+  const summary = intake.getByText('Check earlier sightings in saved Cases', { exact: true });
+  await summary.press('Enter');
+  const panel = intake.getByRole('region', { name: 'Local sightings check', exact: true });
+  const value = panel.getByLabel('Value to check');
+  await expect(value.locator('option')).toHaveCount(4);
+  const check = panel.getByRole('button', { name: 'Check saved Cases' });
+  await expect(check).toBeDisabled();
+  await value.selectOption({ label: 'Destination · child.example.test' });
+  await check.press('Enter');
+  const hostMatches = panel.getByRole('region', { name: 'Earlier sightings of child.example.test', exact: true });
+  await expect(hostMatches.getByRole('link')).toHaveCount(1);
+  await expect(hostMatches.getByRole('link')).toHaveAttribute('href', /case=exact-destination-case/u);
+  await expect(hostMatches).toContainText('observation time not recorded');
+  await value.selectOption({ label: 'Destination · other.example.test' });
+  await expect(hostMatches).toHaveCount(0);
+  await check.click();
+  await expect(panel.getByRole('status')).toContainText('No exact match');
+  await value.selectOption({ label: 'Identical selected file' });
+  await check.click();
+  const fileMatches = panel.getByRole('region', { name: 'Matching file references in saved Cases' });
+  await expect(fileMatches.getByRole('link')).toHaveAttribute('href', /case=saved-file-case/u);
+  await expect(fileMatches).toContainText('retained file');
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 844 }); await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) { await panel.scrollIntoViewIfNeeded(); await page.screenshot({ path: testInfo.outputPath(`local-sightings-${width}-${theme}.png`) }); }
+  }
+  await summary.press('Enter'); await expect(panel).toHaveCount(0);
+  expect(await readBrowserLocalCollection(page, 'cases')).toEqual(before);
+  expect(collections).toBe(0);
+});
 
 test('compare forwarded email files and review a representative without any lookup', async ({ page }) => {
   let requests = 0;
