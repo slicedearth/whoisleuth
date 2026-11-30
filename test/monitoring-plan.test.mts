@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { buildMonitoringPlan } from '../packages/monitoring/monitoring-plan.mts';
+import { buildMonitoringPlan, reviewMonitoringCapacity } from '../packages/monitoring/monitoring-plan.mts';
 import { MONITORING_PLAN_INPUT_SCHEMA, MONITORING_PLAN_VERSION } from '../packages/contracts/monitoring-plan.mts';
 import { normalizeWatchlistEntry } from '../packages/workspace/watchlist-history.mts';
 import { buildWatchlistExport } from '../packages/workspace/watchlist-store.mts';
@@ -87,9 +87,33 @@ test('the production CLI reviews the same local plan with valid JSON and quiet o
   assert.equal(requests, 0);
   assert.equal(stderr, '');
   stdout = '';
+  assert.equal(await runCli(['review-evidence', 'plan.json'], dependencies), 0);
+  assert.match(stdout, /Nominal recurring attempts per day: 1.*Weekly checks: 0/u);
+  assert.doesNotMatch(stdout, /shortfall/u);
+  stdout = '';
   assert.equal(await runCli(['review-evidence', 'plan.json', '--quiet'], dependencies), 0);
   assert.equal(stdout, '');
   assert.equal(requests, 0);
+});
+
+test('nominal capacity distinguishes recurring shortfall from a weekly alignment peak', () => {
+  const watchlists = { One: entry(['regular.example', 'weekly.example']), Two: entry(['weekly.example']) };
+  const targetPolicies = [{ domain: 'weekly.example', purpose: 'registration', intervalHours: 168, priority: 'p3' }];
+  const mixed = buildMonitoringPlan(selection(watchlists, { intervalHours: 6, maxLookupsPerDay: 4, targetPolicies }), AT);
+  assert.equal(mixed.counts.plannedLookupsPerWeek, 29);
+  const review = reviewMonitoringCapacity(mixed);
+  assert.equal(review.recurringDaily, 4);
+  assert.equal(review.weeklyTargets, 1);
+  assert.equal(review.weeklyShortfall, 1);
+  assert.equal(review.alignedDayShortfall, 1);
+
+  const adequateWeek = buildMonitoringPlan(selection(watchlists, { intervalHours: 12, maxLookupsPerDay: 3, targetPolicies: [
+    ...targetPolicies, { domain: 'regular.example', purpose: 'registration', intervalHours: 24, priority: 'p3' },
+  ] }), AT);
+  assert.equal(reviewMonitoringCapacity(adequateWeek).weeklyShortfall, 0);
+  const weeklyOnly = buildMonitoringPlan(selection(watchlists, { intervalHours: 168, maxLookupsPerDay: 1 }), AT);
+  assert.equal(reviewMonitoringCapacity(weeklyOnly).weeklyShortfall, 0);
+  assert.equal(reviewMonitoringCapacity(weeklyOnly).alignedDayShortfall, 1);
 });
 
 test('per-domain purpose, cadence and priority remain independent and version-1 plans keep their defaults', () => {

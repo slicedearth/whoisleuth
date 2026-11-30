@@ -14,6 +14,20 @@ export function monitoringPriorityRank(priority: WatchPriority): number {
   return priority === 'unassigned' ? WATCH_PRIORITIES.length : WATCH_PRIORITIES.findIndex(item => item.value === priority);
 }
 
+/** Nominal cadence, independent of the next actual due times or scheduler. */
+export function reviewMonitoringCapacity(plan: Pick<ReturnType<typeof buildMonitoringPlan>, 'targets' | 'counts' | 'localLimits'>) {
+  let recurringDaily = 0, weeklyTargets = 0;
+  for (const { intervalHours } of plan.targets) {
+    if (intervalHours === 168) weeklyTargets++;
+    else recurringDaily += 24 / intervalHours;
+  }
+  const dailyQuota = plan.localLimits.maxLookupsPerDay, weeklyQuota = dailyQuota * 7;
+  const alignedDay = recurringDaily + weeklyTargets;
+  return { recurringDaily, weeklyTargets, dailyQuota, weeklyQuota, alignedDay,
+    weeklyShortfall: Math.max(0, plan.counts.plannedLookupsPerWeek - weeklyQuota),
+    alignedDayShortfall: Math.max(0, alignedDay - dailyQuota) };
+}
+
 /** Read-only workload preview. It never grants collection or changes a schedule. */
 export function buildMonitoringPlan(value: unknown, generatedAt = new Date().toISOString()) {
   const input = exactOptional(value, ['schema', 'version', 'watchlists', 'purpose', 'intervalHours'], ['targetPolicies', 'maxLookupsPerDay'], 'Monitoring plan input');

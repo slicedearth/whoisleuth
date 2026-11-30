@@ -190,13 +190,6 @@
     </section>
   {/if}
 
-  <details class="glance-details">
-    <summary>Observations and next reviews</summary>
-    {@render overviewReviews()}
-  </details>
-</section>
-
-{#snippet overviewReviews()}
   {#if openQuestions.length}
     <details class="open-questions">
       <summary>Questions needing evidence ({openQuestions.length})</summary>
@@ -214,6 +207,14 @@
       </ul>
     </details>
   {/if}
+
+  <details class="glance-details">
+    <summary>Observations and next reviews</summary>
+    {@render overviewReviews()}
+  </details>
+</section>
+
+{#snippet overviewReviews()}
 
   <div class="glance-grid independent-grid">
     <section aria-labelledby="lookup-key-findings-title">

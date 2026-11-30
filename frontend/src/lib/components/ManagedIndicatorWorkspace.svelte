@@ -5,6 +5,7 @@
   import { buildManagedIndicatorRevision, compareManagedIndicatorRevisions, managedIndicatorState, parseManagedIndicatorJson, readManagedIndicatorSet, MAX_INDICATOR_REVIEW_BASIS, type ManagedIndicatorSet, type ManagedIndicatorChange } from '../../../../packages/interchange/managed-indicator-set.mts';
   import { exportManagedIndicators } from '../../../../packages/interchange/managed-indicator-export.mts';
   import { MAX_MANAGED_INDICATOR_SET_BYTES } from '../../../../packages/contracts/analyst-interchange.mts';
+  import ManagedIndicatorDeadlines from './ManagedIndicatorDeadlines.svelte';
 
   let { rows, selectedDomains, officialDomains, allowlistedDomains, contextReady }: {
     rows: readonly unknown[]; selectedDomains: readonly string[]; officialDomains: readonly string[];
@@ -101,10 +102,12 @@
       <h3>{incoming.manifest.name} · revision {incoming.manifest.revision}</h3>
       <p>Retained identities: {incoming.manifest.entries.length} · {incoming.manifest.id}</p>
       <p>Digest verification checks content, not authorship. {incoming.changes ? `${incoming.changes.length} changes against the selected predecessor.` : 'Earlier revisions were not supplied for comparison.'}</p>
+      {#key incoming.manifest.revisionId}<ManagedIndicatorDeadlines manifest={incoming.manifest} />{/key}
       <ul>{#each incoming.manifest.entries as entry}<li>{entry.domain} · {managedIndicatorState(entry, reviewedAt)} · expires {entry.expiresAt}</li>{/each}</ul>
       <button type="button" class="btn" onclick={useIncoming}>Use this revision as baseline</button>
     </div>
   {/if}
+  {#if baseline && !incoming}{#key baseline.revisionId}<ManagedIndicatorDeadlines manifest={baseline} />{/key}{/if}
   <form aria-label="Prepare indicator revision" oninput={invalidatePlan} onsubmit={event => { event.preventDefault(); void prepare(event.submitter); }}>
     <div class="field"><label for={`${id}-name`}>Set name</label><input id={`${id}-name`} bind:value={name} maxlength="120" required readonly={baseline !== null}></div>
     {#if baseline}<p id={`${id}-baseline`} tabindex="-1">Baseline revision {baseline.revision} · retained identities: {baseline.entries.length}</p>{/if}

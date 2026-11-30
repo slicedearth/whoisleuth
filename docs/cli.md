@@ -280,7 +280,9 @@ legal assurance. Incomplete or mismatching checks return 4 with `--strict-exit`.
 existing watchlist-store or export format, `purpose` (`registration` for Fast
 or `configuration` for Deep) and `intervalHours` (6, 12, 24 or 168).
 `review-evidence plan.json --json` previews distinct targets, overlapping
-memberships and planned Lookups per week. Optional `targetPolicies` entries
+memberships and planned Lookups per week. Omit `--json` to also see nominal
+capacity against the local daily quota and an aligned-weekly-check scenario.
+These are not predictions of due times or catch-up work. Optional `targetPolicies` entries
 contain an exact active `domain`, `purpose`, `intervalHours` and `priority`
 (`p1`–`p4` or `unassigned`); `maxLookupsPerDay` bounds local attempts. Version 1 remains readable
 with its global settings. Request counts, storage and cost remain unestimated.
@@ -1152,6 +1154,11 @@ whoisleuth verify-artifact indicators-r1.json --strict-exit
 whoisleuth indicator-set stix indicators-r1.json --output indicators-r1.stix.json
 whoisleuth indicator-set misp indicators-r1.json --output indicators-r1.misp.json
 ```
+
+The text view of `indicator-set inspect` lists the 30-day UTC review workload
+and earliest upcoming deadline, separate from expired and withdrawn counts.
+`--json` still emits the verified revision itself. No deadlines are scheduled
+or applied to another system.
 
 Before applying an exported dnsmasq or RPZ file elsewhere, use
 `whoisleuth indicator-set impact rules.txt --inventory known-good.json`.

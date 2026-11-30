@@ -87,6 +87,10 @@ test('watchlist workload preview separates purpose and cadence without collectin
   await plan.getByRole('combobox', { name: 'Collection purpose', exact: true }).selectOption('configuration');
   await plan.getByRole('combobox', { name: 'Check interval', exact: true }).selectOption('6');
   await expect(plan.locator('dd').nth(1)).toHaveText('28');
+  const capacity = plan.getByRole('region', { name: 'Local monitoring capacity' });
+  await plan.getByLabel('Local daily attempt quota').selectOption({ label: '1 Lookup attempts' });
+  await expect(capacity).toContainText('Nominal weekly shortfall: 21');
+  await expect(capacity).toContainText('Recurring daily shortfall: 3');
   await plan.getByText('Targets and execution requirements', { exact: true }).click();
   await expect(plan).toContainText('example.test');
   await expect(plan).toContainText('Deep collection is not available in hosted monitoring');
@@ -95,6 +99,7 @@ test('watchlist workload preview separates purpose and cadence without collectin
   await plan.getByRole('combobox', { name: 'Domain check interval', exact: true }).selectOption('24');
   await plan.getByRole('combobox', { name: 'Domain review priority', exact: true }).selectOption('p1');
   await expect(plan.locator('dd').nth(1)).toHaveText('7');
+  await expect(capacity).not.toContainText('shortfall');
   await expect(plan.getByRole('combobox', { name: 'Collection purpose', exact: true })).toHaveValue('configuration');
   const downloaded = page.waitForEvent('download');
   await plan.getByRole('button', { name: 'Download local monitoring plan', exact: true }).click();

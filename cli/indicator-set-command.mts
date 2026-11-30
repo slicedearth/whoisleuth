@@ -1,4 +1,4 @@
-import { buildManagedIndicatorRevision, managedIndicatorState, parseManagedIndicatorJson, readManagedIndicatorSet } from '../packages/interchange/managed-indicator-set.mts';
+import { buildManagedIndicatorRevision, managedIndicatorState, parseManagedIndicatorJson, readManagedIndicatorSet, reviewManagedIndicatorDeadlines } from '../packages/interchange/managed-indicator-set.mts';
 import { exportManagedIndicators } from '../packages/interchange/managed-indicator-export.mts';
 import { MAX_MANAGED_INDICATOR_PLAN_BYTES, MAX_MANAGED_INDICATOR_SET_BYTES } from '../packages/contracts/analyst-interchange.mts';
 import type { CliArguments } from './arguments.mts';
@@ -56,6 +56,15 @@ export async function runIndicatorSetCommand(args: Extract<CliArguments, { actio
     const lines = [`${safeTerminalValue(manifest.name)} · revision ${manifest.revision}`, `Set ${manifest.id}`, `Content digest ${manifest.integrity.digestSha256}`,
       'Content verified; authorship and earlier revisions are not authenticated.'];
     if (revision) lines.push(`Changes: ${revision.changes.length} · unchanged: ${revision.unchanged} · excluded candidates: ${revision.exclusions.length}`);
+    if (args.operation === 'inspect') {
+      const deadlines = reviewManagedIndicatorDeadlines(manifest, now, 30);
+      if (!deadlines) lines.push('Deadline review unavailable: the review time precedes this revision.');
+      else {
+        lines.push(`Review deadlines through ${deadlines.through}: ${deadlines.upcoming.length} upcoming · ${deadlines.expired} expired · ${deadlines.withdrawn} withdrawn.`);
+        const next = deadlines.upcoming[0];
+        if (next) lines.push(`Earliest upcoming deadline: ${next.domain} · ${next.expiresAt}.`);
+      }
+    }
     for (const entry of manifest.entries) lines.push(`${entry.domain} · ${managedIndicatorState(entry, now)} · ${entry.id}`,
       `  Review expires ${entry.expiresAt} · source observed ${entry.observation.observedAt ?? 'time unavailable'}`,
       `  ${safeTerminalValue(entry.reviewBasis)}`);

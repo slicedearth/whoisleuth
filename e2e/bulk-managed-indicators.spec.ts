@@ -20,6 +20,16 @@ test('near-limit indicator files survive browser renewal, download and reimport 
   const section = page.getByRole('region', { name: 'Indicator revisions', exact: true });
   await section.getByLabel('Preview a retained revision').setInputFiles({ name: 'large.json', mimeType: 'application/json', buffer: Buffer.from(serializeManagedIndicatorSet(baseline)) });
   await expect(section.getByLabel('Imported indicator revision preview')).toContainText('Retained identities: 1000');
+  const disclosure = section.getByText('Review deadlines', { exact: true });
+  await disclosure.press('Enter');
+  const deadlines = section.getByRole('region', { name: 'Managed indicator deadlines' });
+  const counts = deadlines.getByRole('status').filter({ hasText: /upcoming/u });
+  await expect(counts).toContainText('1000 upcoming · 0 expired · 0 withdrawn');
+  await expect(deadlines.getByRole('listitem')).toHaveCount(12);
+  await deadlines.getByLabel('Upcoming window').selectOption({ label: '7 days' });
+  await expect(counts).toContainText('0 upcoming');
+  await expect(deadlines.getByRole('listitem')).toHaveCount(0);
+  await disclosure.press('Enter'); await expect(deadlines).toHaveCount(0);
   await section.getByRole('button', { name: 'Use this revision as baseline' }).click();
   const form = section.getByRole('form', { name: 'Prepare indicator revision' });
   await form.getByLabel(`Renew ${baseline.entries[0]!.domain}`, { exact: true }).check();

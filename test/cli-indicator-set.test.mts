@@ -36,6 +36,10 @@ test('indicator grammar and installed-style offline operations retain native rev
   const raw = await readFile(output, 'utf8'), manifest = await readManagedIndicatorSet(JSON.parse(raw));
   assert.doesNotMatch(raw, /PRIVATE-RAW-CANARY/); assert.equal(await readFile(input, 'utf8'), before);
   const show = await invoke(['indicator-set', 'inspect', output]); assert.equal(show.code, 0, show.stderr); assert.match(show.stdout, /revision 1/);
+  assert.match(show.stdout, /1 upcoming · 0 expired · 0 withdrawn/u);
+  assert.match(show.stdout, /Earliest upcoming deadline: candidate\.example\.test/u);
+  const structured = await invoke(['indicator-set', 'inspect', output, '--json']);
+  assert.deepEqual(JSON.parse(structured.stdout), manifest);
   for (const operation of ['stix', 'misp']) {
     const exported = await invoke(['indicator-set', operation, output]); assert.equal(exported.code, 0, exported.stderr);
     const document = JSON.parse(exported.stdout);

@@ -314,6 +314,18 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
   await expect(activationContext).toContainText('Cross-layer timing inconclusive');
 
   const atAGlance = page.locator('.at-a-glance');
+  const overviewReviews = atAGlance.getByText('Observations and next reviews', { exact: true }).locator('..');
+  const openQuestions = atAGlance.getByText(/^Questions needing evidence \([1-9]\d*\)$/u);
+  await expect(openQuestions).toBeVisible();
+  await expect(overviewReviews).toHaveJSProperty('open', false);
+  const questions = openQuestions.locator('..').locator(':scope > ul > li');
+  const totalQuestions = Number((await openQuestions.textContent())?.match(/\((\d+)\)/u)?.[1]);
+  await expect(questions).toHaveCount(totalQuestions);
+  await expect(questions.first()).toBeHidden();
+  await openQuestions.press('Enter');
+  await expect(questions.first().getByRole('link').first()).toBeVisible();
+  await expect(overviewReviews).toHaveJSProperty('open', false);
+  await openQuestions.press('Enter');
   await openLookupOverviewReviews(page);
   const nextReviewQueue = atAGlance.locator('.next-actions');
   await expect(nextReviewQueue).toHaveCount(1);

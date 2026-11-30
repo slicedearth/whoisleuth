@@ -21,6 +21,7 @@
   <div class="explanation-body">
     <label>Lifecycle date<select bind:value={selected}>{#each REGISTRY_DATE_FIELDS as field}<option value={field.key}>{field.label}</option>{/each}</select></label>
     <p>Compare the parser-selected text with the ISO value supplied by each publication. Copy preserves the exact retained value.</p>
+    {#if selected === 'expiryDate'}<p>Registry expiry and registrar registration expiration are separate RDAP events. The dates may differ; neither is a confirmation of renewal.</p>{/if}
     <div class="date-sources">{#each sources as source (source.label)}
       <section aria-label={`${source.label} date explanation`}>
         <h4>{source.label}</h4><p class="source-state">Publication: {source.state.replaceAll('_', ' ')}</p>
@@ -33,6 +34,17 @@
             <dt>Current conversion check</dt><dd>{variant.check}{#if variant.calculated !== null}<code dir="ltr">{variant.calculated}</code>{/if}</dd>
           </dl>
         {/each}
+        {#if source.expiryEvents.length}<dl class="expiry-events">
+          {#each source.expiryEvents as event (event.action)}
+            <dt>{event.label} (<code>{event.action}</code>)</dt>
+            <dd>
+              {#if event.state === 'conflicting'}<span>Different dates were retained; none selected here.</span>
+              {:else if event.state === 'incomplete'}<span>Incomplete or invalid event evidence; no complete date established.</span>
+              {:else if event.state === 'not_reported'}<span>Not reported in this publication.</span>{/if}
+              {#each event.dates as date}<code dir="ltr">{date}</code>{/each}
+            </dd>
+          {/each}
+        </dl>{/if}
         <details class="method"><summary>Selection and provenance</summary><p>{source.rule}</p><p>{source.provenance}</p>{#each source.limitations as limitation}<p>{limitation}</p>{/each}</details>
       </section>
     {/each}</div>

@@ -52,6 +52,24 @@ function profileFixture() {
   };
 }
 
+test('the Brand calendar prepares a Fast Lookup for the selected official domain without collecting', async ({ page }) => {
+  await migrateLegacyBrowserData(page, { [PROFILES_KEY]: currentBrandProfileBrowserStore([
+    { ...profileFixture(), officialDomains: ['stored.example', 'second.example'] },
+  ]), [ACTIVE_KEY]: 'profile-1' }, { destination: '/brands' });
+  const queries: string[] = [];
+  await page.route('**/api/lookup?*', route => { queries.push(route.request().url()); return route.abort(); });
+  const calendar = page.getByRole('region', { name: 'Renewal and posture calendar', exact: true });
+  const link = calendar.getByRole('link', { name: 'Prepare expiry Lookup for second.example', exact: true });
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 844 }); await useTheme(page, theme);
+    await expect(link).toBeVisible(); await expectNoHorizontalOverflow(page);
+  }
+  await link.press('Enter');
+  await expect(page).toHaveURL(/\/lookup\?q=second\.example&depth=fast#query$/u);
+  await expect(page.locator('#query')).toHaveValue('second.example');
+  expect(queries).toEqual([]);
+});
+
 test('selected mark certificates are reviewed offline without retaining original files in a Brand', async ({ page }, testInfo) => {
   await page.clock.setFixedTime(new Date(BIMI_REVIEW_TIME));
   const input = await bimiCertificateFixture();

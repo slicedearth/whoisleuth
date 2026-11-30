@@ -651,8 +651,8 @@ Other Brand views include:
   planned renewal reviews, approved change windows and account-control expiry
   dates retained in the profile for the next 90 days, with each official
   domain's latest reviewed transfer lock, DNSSEC and CAA state. It makes no
-  request. Registry expiry is not part of the settings review, so open a
-  Lookup for a domain's current expiry date.
+  request. Registry expiry is not part of the settings review. **Prepare expiry
+  Lookup** fills an exact official domain in Fast Lookup without starting it.
 
 Mail reports stay in the current tab; their rows and policies are searchable,
 and exports keep every parsed row. Resends are grouped by reporter, report ID,
@@ -688,6 +688,9 @@ backend reported the console's capabilities, and a link to the public homepage.
 
 Watchlist History includes a monitoring workload plan. Set a default purpose and
 cadence, then override individual domains without changing the saved watchlist.
+The capacity preview compares the selected cadence with the local UTC-day quota,
+including a scenario where all weekly checks fall on one day. It does not forecast
+due times or catch-up work.
 Download the plan for the CLI's `monitor-tick`, which previews it offline and, only
 with explicit network approval, runs one collection cycle with private resumable
 state. No background schedule is installed, and the resulting Watchlist export
@@ -1266,7 +1269,9 @@ expiry, provenance, exclusions and rollback guidance. They are not uploaded or
 applied automatically.
 
 For revisions, open **Bulk → Workspace tools → Indicator revisions**. Preview
-a retained manifest, then choose whether to use it as the baseline. Explicitly
+a retained manifest, then choose whether to use it as the baseline. **Review
+deadlines** shows upcoming expiries in a selected 7-, 30- or 90-day window,
+with expired and withdrawn counts kept separate. Explicitly
 add eligible shortlisted candidates, renew selected review windows or withdraw
 specific identities. Review the change list and download the manifest plus the
 required STIX or MISP file. Nothing is saved to the browser workspace.
@@ -1331,6 +1336,9 @@ In Lookup's Registration section, **Explain a lifecycle date** shows the origina
 text the parser used for Created, Expires or Last updated, its ISO form and a
 conversion check. **Selection and provenance** explains which rule chose the
 value. A date with no time is not treated as an exact event time.
+Under **Expires**, the view also lists the published `expiration` and
+`registrar expiration` events separately. A date published by one source is not
+substituted for a date missing from the other, and neither confirms renewal.
 
 For IP addresses and ASNs, registration and routing use their own records, and
 domain availability does not apply.

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { WatchlistEntry } from '#lib/watchlists.ts';
-  import { buildMonitoringPlan, type MonitoringTargetPolicy } from '../../../../packages/monitoring/monitoring-plan.mts';
+  import { buildMonitoringPlan, reviewMonitoringCapacity, type MonitoringTargetPolicy } from '../../../../packages/monitoring/monitoring-plan.mts';
   import { MONITORING_PLAN_INPUT_SCHEMA, MONITORING_PLAN_VERSION, MONITORING_PURPOSES, type MonitoringPurpose } from '../../../../packages/contracts/monitoring-plan.mts';
   import { ALLOWED_SCHEDULE_INTERVAL_HOURS, MAX_SCHEDULED_DOMAINS } from '../../../../packages/monitoring/scheduled-monitor-model.mts';
   import { WATCH_PRIORITIES } from '../../../../packages/workspace/brand-candidate-workflow.mts';
@@ -19,6 +19,7 @@
   const defaults = $derived(buildMonitoringPlan(baseInput));
   const input = $derived({ ...baseInput, targetPolicies: Object.values(policies).filter(policy => defaults.targets.some(target => target.domain === policy.domain)), maxLookupsPerDay });
   const plan = $derived(buildMonitoringPlan(input));
+  const capacity = $derived(reviewMonitoringCapacity(plan));
   const selected = $derived(plan.targets.find(target => target.domain === selectedDomain) ?? plan.targets[0]);
   const dailyOptions = $derived([...new Set([Math.min(MAX_SCHEDULED_DOMAINS, Math.max(1, plan.targets.length)), MAX_SCHEDULED_DOMAINS,
     MAX_SCHEDULED_DOMAINS * 24 / Math.min(...ALLOWED_SCHEDULE_INTERVAL_HOURS)])].sort((a, b) => a - b));
@@ -54,6 +55,13 @@
   </dl>
   <p>Source families: {plan.sources.map(source => LOOKUP_SOURCE_LABELS[source]).join(', ')}. Enabled capabilities, caching and source responses determine the actual request count.</p>
   <label class="quota">Local daily attempt quota<select bind:value={maxLookupsPerDay}>{#each dailyOptions as attempts}<option value={attempts}>{attempts} Lookup attempts</option>{/each}</select></label>
+  {#if plan.targets.length}<section class="capacity" aria-label="Local monitoring capacity" aria-live="polite">
+    <p><strong>Nominal quota:</strong> {capacity.weeklyQuota} attempts per week at {capacity.dailyQuota} per UTC day.</p>
+    <p><strong>Cadence:</strong> {capacity.recurringDaily} recurring attempts per day. {#if capacity.weeklyTargets}If all {capacity.weeklyTargets} weekly checks fall on the same day, that day needs {capacity.alignedDay} attempts.{/if}</p>
+    {#if capacity.weeklyShortfall}<p>Nominal weekly shortfall: <strong>{capacity.weeklyShortfall}</strong>.</p>{/if}
+    {#if capacity.alignedDayShortfall}<p>{capacity.weeklyTargets ? 'Aligned day shortfall' : 'Recurring daily shortfall'}: <strong>{capacity.alignedDayShortfall}</strong>.</p>{/if}
+    <p>This does not predict due times, missed checks or catch-up work.</p>
+  </section>{/if}
   <button class="btn" type="button" disabled={!canExecute} onclick={() => downloadLocalFile(new Blob([`${JSON.stringify(input, null, 2)}\n`], { type: 'application/json' }), 'monitoring-plan.json')}>Download local monitoring plan</button>
   <p>Run <code>whoisleuth monitor-tick monitoring-plan.json</code> to preview it offline. Collection requires a separate explicit approval and private state file.</p>
   <details><summary>Targets and execution requirements</summary>
@@ -75,6 +83,7 @@
   label{display:grid;gap:6px;font-size:var(--text-sm);min-width:0}
   select{width:100%;min-width:0}
   .quota{max-width:26rem;margin:14px 0}code{overflow-wrap:anywhere}
+  .capacity{border-inline-start:2px solid var(--border);padding-inline-start:.75rem;margin-block:.75rem}.capacity p{margin-block:.25rem}
   dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
   dl div{min-width:0}dt{color:var(--muted);font-size:var(--text-xs)}dd{margin:4px 0 0;font-weight:600;overflow-wrap:anywhere}
   li{overflow-wrap:anywhere}details details{margin-top:12px}
