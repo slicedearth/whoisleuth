@@ -30,6 +30,12 @@ does not evaluate wildcard precedence, parse arbitrary resolver configuration,
 check other record types, query DNS or apply the rules. A zero means no matches
 in the supplied list.
 
+For an earlier and proposed export, add `--previous earlier.zone` to the impact
+command. It uses the same selected inventory for both files and shows which
+hostnames gain or lose potential coverage. A more specific rule replacing a
+broader one is not a coverage loss if the same hostname is still matched. This is
+a comparison of the selected exports, not a deployment or a resolver simulation.
+
 The response-policy export uses a 60-second TTL and a bounded 32-bit serial derived from the generation time. Its QNAME owners are relative and are interpreted beneath the policy-zone origin selected by the receiving DNS configuration; the `CNAME .` response target remains absolute. The hosts and dnsmasq formats use the local IPv4 sink address `0.0.0.0`; environments requiring a different policy should transform the reviewed file after export.
 
 STIX exports omit confidence and malicious-activity classifications. Risk scores are custom heuristic provenance. Version 2 uses Observed Data only when the source time is known; otherwise a Note preserves the candidate's context without inventing a sighting. Indicator validity begins at export creation, separately from source observation time.

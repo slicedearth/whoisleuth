@@ -120,6 +120,7 @@ type IndicatorSetArguments = {
   operation: (typeof CLI_INDICATOR_OPERATIONS)[number];
   source: string | null;
   inventorySource?: string;
+  previousRuleSource?: string;
   output: 'terminal' | 'json';
 } & TerminalOptions;
 
@@ -290,11 +291,15 @@ export const REVIEW_ARGUMENT_PARSERS = Object.freeze({
     const operation = parsed.positionalValue('operation') as IndicatorSetArguments['operation'];
     const source = parsed.positionalValue('source');
     const inventorySource = parsed.optionValue('--inventory');
+    const previousRuleSource = parsed.optionValue('--previous');
     if (operation === 'impact') {
       if (!source || source === '-' || !inventorySource || inventorySource === '-' || parsed.hasOption('--output') || parsed.hasOption('--force'))
         throw new CliUsageError('indicator-set impact requires selected rules and --inventory files. It reports to standard output only.');
+      if (previousRuleSource === '-') throw new CliUsageError('--previous requires a selected earlier DNS rule file.');
     } else if (inventorySource) throw new CliUsageError('--inventory applies only to indicator-set impact.');
-    return { action: 'indicator-set', operation, source, ...(inventorySource ? { inventorySource } : {}), output: jsonOutput(parsed), ...terminalOptions(parsed) };
+    else if (previousRuleSource) throw new CliUsageError('--previous applies only to indicator-set impact.');
+    return { action: 'indicator-set', operation, source, ...(inventorySource ? { inventorySource } : {}),
+      ...(previousRuleSource ? { previousRuleSource } : {}), output: jsonOutput(parsed), ...terminalOptions(parsed) };
   },
   'case-pack': (parsed: ParsedCommandArguments<CasePackArguments['action']>): CasePackArguments => ({
     action: 'case-pack',

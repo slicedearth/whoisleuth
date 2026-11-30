@@ -6,7 +6,7 @@ import type { CliCommandContext } from './runner-types.mts';
 
 import { safeTerminalValue } from './formatters/terminal.mts';
 import EXIT_CODES from './exit-codes.mts';
-import { MAX_DNS_RULE_PREVIEW_BYTES, reviewDefensiveIndicatorImpact } from '../packages/interchange/defensive-indicator-export.mts';
+import { compareDefensiveIndicatorImpact, MAX_DNS_RULE_PREVIEW_BYTES, reviewDefensiveIndicatorImpact } from '../packages/interchange/defensive-indicator-export.mts';
 import { CliUsageError } from './errors.mts';
 
 export type IndicatorSetCommandDependencies = {
@@ -17,18 +17,27 @@ export type IndicatorSetCommandDependencies = {
 export async function runIndicatorSetCommand(args: Extract<CliArguments, { action: 'indicator-set' }>, dependencies: IndicatorSetCommandDependencies, context: CliCommandContext): Promise<number> {
   if (args.operation === 'impact') {
     context.setFailureLabel('DNS rule impact');
-    const [rules, inventory] = await Promise.all([
+    const [rules, inventory, previous] = await Promise.all([
       context.readInput(args.source, MAX_DNS_RULE_PREVIEW_BYTES, 'Selected DNS rule export'),
       context.readInput(args.inventorySource!, MAX_DNS_RULE_PREVIEW_BYTES, 'Known-good inventory'),
+      args.previousRuleSource ? context.readInput(args.previousRuleSource, MAX_DNS_RULE_PREVIEW_BYTES, 'Earlier DNS rule export') : null,
     ]);
-    let report: ReturnType<typeof reviewDefensiveIndicatorImpact>;
-    try { report = reviewDefensiveIndicatorImpact(rules, inventory); }
+    let report: ReturnType<typeof reviewDefensiveIndicatorImpact> | ReturnType<typeof compareDefensiveIndicatorImpact>;
+    try { report = previous === null ? reviewDefensiveIndicatorImpact(rules, inventory) : compareDefensiveIndicatorImpact(previous, rules, inventory); }
     catch (cause) { throw new CliUsageError(cause instanceof Error ? cause.message : 'The selected rule or inventory could not be read.'); }
     dependencies.signal?.throwIfAborted();
     if (!args.quiet) {
-      const summary = `${report.matches.length} of ${report.inventory} supplied hostnames match ${report.rules} reviewed rule${report.rules === 1 ? '' : 's'}.`;
-      const lines = [summary, ...report.matches.map(row => `${row.hostname} · ${safeTerminalValue(row.role)} · ${row.rule}`), ...report.limitations, ''];
-      context.writeStdout(args.output === 'json' ? `${JSON.stringify(report)}\n` : context.terminal(lines.join('\n'), args.color));
+      if (args.output === 'json') context.writeStdout(`${JSON.stringify(report)}\n`);
+      else {
+        const describe = (row: ReturnType<typeof reviewDefensiveIndicatorImpact>['matches'][number]) => `${row.hostname} · ${safeTerminalValue(row.role)} · ${row.rule}`;
+        const lines = 'newlyCovered' in report ? [
+          `Compared ${report.previousRules} earlier and ${report.proposedRules} proposed rules for ${report.inventory} supplied hostnames.`,
+          `Newly covered: ${report.newlyCovered.length}`, ...report.newlyCovered.map(describe),
+          `No longer covered: ${report.noLongerCovered.length}`, ...report.noLongerCovered.map(describe),
+          `Still covered: ${report.stillCovered} · Still uncovered: ${report.stillUncovered}`,
+        ] : [`${report.matches.length} of ${report.inventory} supplied hostnames match ${report.rules} reviewed rule${report.rules === 1 ? '' : 's'}.`, ...report.matches.map(describe)];
+        context.writeStdout(context.terminal([...lines, ...report.limitations, ''].join('\n'), args.color));
+      }
     }
     return EXIT_CODES.SUCCESS;
   }

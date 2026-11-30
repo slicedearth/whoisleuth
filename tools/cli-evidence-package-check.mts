@@ -201,4 +201,16 @@ export async function checkInstalledCliEvidence(repositoryRoot: string, temporar
   const createdIndicators = record(JSON.parse(await run(['indicator-set', 'revise', indicatorPlan, '--json'], 'managed indicator creation')), 'Created indicator manifest');
   if (createdIndicators.revision !== 1 || !Array.isArray(createdIndicators.entries) || createdIndicators.entries.length !== 1
     || record(createdIndicators.entries[0], 'Created indicator').domain !== 'selected.example.test') throw new TypeError('Installed indicator revision did not use the selected eligible input.');
+
+  const earlierRules = path.join(temporaryRoot, 'earlier-rules.txt');
+  const proposedRules = path.join(temporaryRoot, 'proposed-rules.txt');
+  const inventory = path.join(temporaryRoot, 'dns-rule-inventory.json');
+  await writeFile(earlierRules, 'address=/old.example.test/0.0.0.0\n', { flag: 'wx', mode: 0o600 });
+  await writeFile(proposedRules, 'address=/new.example.test/0.0.0.0\n', { flag: 'wx', mode: 0o600 });
+  await writeFile(inventory, JSON.stringify(['status.old.example.test', 'new.example.test'].map(hostname => ({ hostname, role: 'Synthetic service' }))), { flag: 'wx', mode: 0o600 });
+  const impact = record(JSON.parse(await run(['indicator-set', 'impact', proposedRules, '--previous', earlierRules, '--inventory', inventory, '--json'], 'offline DNS rule coverage change')), 'Rule impact delta');
+  if (!Array.isArray(impact.newlyCovered) || impact.newlyCovered.length !== 1 || record(impact.newlyCovered[0], 'Added coverage').hostname !== 'new.example.test'
+    || !Array.isArray(impact.noLongerCovered) || impact.noLongerCovered.length !== 1 || record(impact.noLongerCovered[0], 'Removed coverage').hostname !== 'status.old.example.test') {
+    throw new TypeError('Installed rule impact comparison did not preserve the direction and scope of both changes.');
+  }
 }

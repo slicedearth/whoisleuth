@@ -284,8 +284,7 @@ function formatDnsmasq(domains: readonly string[], generatedAt: string): string 
 
 function dnsmasqRule(domain: string): string { return `address=/${domain}/0.0.0.0`; }
 
-/** Inspect the exporter’s dnsmasq or RPZ subset, not arbitrary DNS policy. */
-export function reviewDefensiveIndicatorImpact(rulesText: string, inventoryText: string) {
+function readDefensiveRules(rulesText: string, allowExplicitEmpty = false) {
   if (rulesText.length > MAX_DNS_RULE_PREVIEW_BYTES || new TextEncoder().encode(rulesText).byteLength > MAX_DNS_RULE_PREVIEW_BYTES)
     throw new TypeError('The selected rules exceed the preview byte limit.');
   const exactRules = new Set<string>(), wildcardRules = new Set<string>();
@@ -308,26 +307,62 @@ export function reviewDefensiveIndicatorImpact(rulesText: string, inventoryText:
     if (exactRules.size > MAX_DEFENSIVE_INDICATORS || wildcardRules.size > MAX_DEFENSIVE_INDICATORS)
       throw new TypeError('The selected file contains too many rule domains.');
   }
-  if (!exactRules.size || [...wildcardRules].some(host => !exactRules.has(host)))
+  const prefix = rpz ? ';' : '#';
+  const generatedAt = timestamp(lines[1]?.slice(`${prefix} Generated `.length));
+  const explicitEmpty = allowExplicitEmpty && generatedAt && header(prefix, generatedAt, 0).every((line, index) => lines[index] === line);
+  if ((!exactRules.size && !explicitEmpty) || [...wildcardRules].some(host => !exactRules.has(host)))
     throw new TypeError('No supported rule set was supplied; RPZ wildcard rules require their companion exact rules.');
+  return { exactRules, wildcardRules, rpz };
+}
+
+function readDefensiveImpactInventory(inventoryText: string) {
   const inventory = array(parseBoundedJson(inventoryText, { label: 'Known-good inventory', maximumBytes: MAX_DNS_RULE_PREVIEW_BYTES }),
     'Known-good inventory', MAX_DEFENSIVE_INDICATORS, 1);
   const names = new Set<string>();
-  const matches: Array<{ hostname: string; role: string; rule: string }> = [];
-  for (const value of inventory) {
+  return inventory.map(value => {
     const item = exact(value, ['hostname', 'role'], 'Inventory row');
     const hostname = normalizeDomain(text(item.hostname, 'Inventory hostname', 253));
     const role = text(item.role, 'Inventory service role', 120);
     if (!hostname || names.has(hostname)) throw new TypeError('Supply a unique valid hostname for each inventory row.');
     names.add(hostname);
+    return { hostname, role };
+  });
+}
+
+function checkDefensiveImpact({ exactRules, wildcardRules, rpz }: ReturnType<typeof readDefensiveRules>, inventory: ReturnType<typeof readDefensiveImpactInventory>) {
+  const matches: Array<{ hostname: string; role: string; rule: string }> = [];
+  for (const { hostname, role } of inventory) {
     const matched = ruleDomains(hostname, exactRules, rpz ? wildcardRules : exactRules).next().value;
     if (matched) matches.push({ hostname, role, rule: rpz ? `${hostname === matched ? '' : '*.'}${matched} CNAME .` : dnsmasqRule(matched) });
   }
-  return { rules: exactRules.size + wildcardRules.size, inventory: names.size, matches, limitations: [
+  return { rules: exactRules.size + wildcardRules.size, inventory: inventory.length, matches, limitations: [
     rpz ? 'Matches show potential exact or wildcard overlap in the exported zone, not wildcard precedence or the resolver’s effective policy.'
       : 'Matches describe the most specific matching exported IPv4 sink rule, not the resolver’s complete configuration or other record types.',
     'Only the supplied inventory was checked. Nothing was applied or queried.',
   ] };
+}
+
+/** Inspect the exporter’s dnsmasq or RPZ subset, not arbitrary DNS policy. */
+export function reviewDefensiveIndicatorImpact(rulesText: string, inventoryText: string) {
+  return checkDefensiveImpact(readDefensiveRules(rulesText), readDefensiveImpactInventory(inventoryText));
+}
+
+/** Compare potential coverage of the same inventory, never effective DNS policy. */
+export function compareDefensiveIndicatorImpact(previousText: string, proposedText: string, inventoryText: string) {
+  const previousRules = readDefensiveRules(previousText, true), proposedRules = readDefensiveRules(proposedText, true);
+  const inventory = readDefensiveImpactInventory(inventoryText);
+  const before = checkDefensiveImpact(previousRules, inventory), after = checkDefensiveImpact(proposedRules, inventory);
+  const previousNames = new Set(before.matches.map(row => row.hostname));
+  const proposedNames = new Set(after.matches.map(row => row.hostname));
+  const newlyCovered = after.matches.filter(row => !previousNames.has(row.hostname));
+  const noLongerCovered = before.matches.filter(row => !proposedNames.has(row.hostname));
+  const stillCovered = before.matches.length - noLongerCovered.length;
+  return {
+    previousRules: before.rules, proposedRules: after.rules, inventory: inventory.length,
+    newlyCovered, noLongerCovered, stillCovered, stillUncovered: inventory.length - before.matches.length - newlyCovered.length,
+    limitations: ['Coverage means a potential match in the selected exports only. Wildcard precedence, other record types and the resolver’s effective policy were not evaluated.',
+      'Only the supplied inventory was checked. Nothing was applied or queried.'],
+  };
 }
 
 function formatRpz(domains: readonly string[], generatedAt: string, includeWildcards: boolean): string {

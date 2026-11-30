@@ -1140,6 +1140,13 @@ does not evaluate wildcard precedence, emulate a deployed resolver, check other
 record types or change any configuration. Use `--json`
 for local structured output; the matches may expose your inventory.
 
+For a revision, run `whoisleuth indicator-set impact proposed.zone --previous
+earlier.zone --inventory known-good.json` (on one line). It reports names that
+gain or lose potential coverage and counts names whose coverage is unchanged.
+Both exports and the inventory are limited to 1 MiB each. A generated zero-rule
+export is valid for a comparison; blank or unsupported files are not treated as
+empty policy. The original single-file output is unchanged.
+
 Later plans embed the last manifest as `previous` and explicitly list `renewIds`
 or `withdrawIds`. New domains still require reviewed rows and selection.
 `reintroduceDomains` permits a previously withdrawn domain to receive a new

@@ -366,7 +366,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "respond",
       "common": false,
       "networkEffect": "offline",
-      "options": "--help --output --force --config --profile --palette --inventory --json --quiet --no-color"
+      "options": "--help --output --force --config --profile --palette --inventory --previous --json --quiet --no-color"
     },
     {
       "id": "case-pack",
