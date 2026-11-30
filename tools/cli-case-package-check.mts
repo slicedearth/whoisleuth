@@ -52,6 +52,14 @@ export async function checkInstalledCaseFiles(temporaryRoot: string, run: RunIns
   await writeFile(inputFile, JSON.stringify({ label: 'New pin', value: 'Observation', unexpected: true }));
   await run(['case', 'pin', file, '--input', inputFile, '--output', file, '--force'], 'offline Case lossy-input refusal', 2, /Pin field unexpected/u);
   if (!(await bytes()).equals(original)) throw new TypeError('Installed Case refusal modified its source.');
+  await writeFile(inputFile, JSON.stringify(opened));
+  const comparison = JSON.parse(await run(['case', 'compare', inputFile, '--input', file, '--json'], 'offline Case comparison'));
+  const changes = comparison.groups?.find((group: { group: string }) => group.group === 'evidence')?.rows;
+  if (comparison.valuesIncluded !== false || !changes?.some((row: { field: string; state: string }) => row.field === 'notes' && row.state === 'comparison_only')
+    || JSON.stringify(comparison).includes(note)) {
+    throw new TypeError('Installed Case comparison did not report the added note without revealing its text.');
+  }
+  await run(['case', 'compare', inputFile, '--input', file, '--browse'], 'offline Case browser non-terminal refusal', 2, /interactive terminal input and output/u);
   const verifiedCase = JSON.parse(await run(['verify-artifact', file, '--json', '--strict-exit'], 'offline ordinary Case verification'));
   if (verifiedCase.artifact?.kind !== 'case_export' || verifiedCase.state !== 'structure_valid' || verifiedCase.checks?.contentIntegrity !== 'not_checked') {
     throw new TypeError('Installed ordinary Case verification confused structure and byte integrity.');

@@ -26,7 +26,7 @@ import type { CliCommandContext } from './runner-types.mts';
 import { MAX_SAVED_LOOKUP_INPUT_BYTES, parseCliLookupDocument } from './saved-lookup.mts';
 import { formatTerminalLookup } from './formatters/terminal.mts';
 import { CLI_LOOKUP_DIFF_SCHEMA } from './lookup-diff.mts';
-import { browseLookupDocument, browseLookupComparison, canBrowseLookup, type LookupBrowserOptions } from './lookup-browser.mts';
+import { browseLookupDocument, browseLookupComparison, offlineBrowserOptions } from './lookup-browser.mts';
 import type { BoundedTextStream } from './bulk.mts';
 import type { TerminalEnvironment } from './terminal-presentation.mts';
 import { HISTORY_INLINE_COMMANDS } from './inline-command-families.mts';
@@ -78,21 +78,6 @@ async function runMcpCommand(
     version: context.packageVersion, now: context.now, diagnostic: context.writeStderr,
     ...(dependencies.signal ? { signal: dependencies.signal } : {}) });
   return EXIT_CODES.SUCCESS;
-}
-
-function offlineBrowserOptions(
-  sources: readonly (string | null)[], dependencies: HistoryCommandDependencies, context: CliCommandContext, color: boolean,
-): LookupBrowserOptions {
-  if (sources.some((source) => !source || source === '-')) {
-    throw new CliUsageError('--browse requires named files because interactive stdin is reserved for navigation.');
-  }
-  const input = dependencies.stdin || process.stdin;
-  const environment = dependencies.environment || process.env;
-  if (!canBrowseLookup(input, context.stdout, environment)) {
-    throw new CliUsageError('--browse requires interactive terminal input and output. Omit it when redirecting.');
-  }
-  return { input, output: context.stdout, environment, color, palette: context.presentation(color).palette,
-    ...(dependencies.signal ? { signal: dependencies.signal } : {}) };
 }
 
 async function runViewCommand(

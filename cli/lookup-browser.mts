@@ -4,6 +4,8 @@ import { canReadInteractiveLine, type TerminalInput as LookupBrowserInput } from
 import type { LookupSourceSettlement } from '../lib/lookup.mts';
 import type { UnknownRecord } from './saved-lookup.mts';
 import type { CliLookupDiffDocument } from './lookup-diff.mts';
+import type { CliCommandContext } from './runner-types.mts';
+import { CliUsageError } from './errors.mts';
 import { safeTerminalValue } from './formatters/terminal.mts';
 import {
   terminalPresentation,
@@ -78,6 +80,27 @@ function canBrowseLookup(
     && !(Number.isFinite(output?.columns) && Number(output?.columns) < 40)
     && !(Number.isFinite(output?.rows) && Number(output?.rows) < MIN_LOOKUP_BROWSER_HEIGHT)
     && environment.TERM !== 'dumb';
+}
+
+export type OfflineBrowserDependencies = Readonly<{
+  stdin?: LookupBrowserInput;
+  environment?: TerminalEnvironment;
+  signal?: AbortSignal;
+}>;
+
+export function offlineBrowserOptions(
+  sources: readonly (string | null)[], dependencies: OfflineBrowserDependencies, context: CliCommandContext, color: boolean,
+): LookupBrowserOptions {
+  if (sources.some(source => !source || source === '-')) {
+    throw new CliUsageError('--browse requires named files because interactive stdin is reserved for navigation.');
+  }
+  const input = dependencies.stdin || process.stdin;
+  const environment = dependencies.environment || process.env;
+  if (!canBrowseLookup(input, context.stdout, environment)) {
+    throw new CliUsageError('--browse requires interactive terminal input and output. Omit it when redirecting.');
+  }
+  return { input, output: context.stdout, environment, color, palette: context.presentation(color).palette,
+    ...(dependencies.signal ? { signal: dependencies.signal } : {}) };
 }
 
 type InternalLookupBrowserOptions = LookupBrowserOptions & Readonly<{
@@ -559,12 +582,14 @@ function browseLookupDocument(document: UnknownRecord, options: LookupBrowserOpt
   return runLookupBrowserSession({ ...options, document }).then(() => undefined);
 }
 
+export function browseOfflinePanels(
+  query: string, mode: string, panels: readonly LookupBrowserPanel[], options: LookupBrowserOptions,
+): Promise<void> {
+  return runLookupBrowserSession({ ...options, document: { query, mode }, panels }).then(() => undefined);
+}
+
 function browseLookupComparison(document: CliLookupDiffDocument, options: LookupBrowserOptions): Promise<void> {
-  return runLookupBrowserSession({
-    ...options,
-    document: { query: `${document.left.domain} ↔ ${document.right.domain}`, mode: 'offline comparison' },
-    panels: buildLookupDiffBrowserPanels(document),
-  }).then(() => undefined);
+  return browseOfflinePanels(`${document.left.domain} ↔ ${document.right.domain}`, 'offline comparison', buildLookupDiffBrowserPanels(document), options);
 }
 
 function browseLookupOperation(options: LookupBrowserOperationOptions): Promise<UnknownRecord> {

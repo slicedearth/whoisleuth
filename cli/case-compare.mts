@@ -5,11 +5,12 @@
 // without comparing, so a mismatch never looks like an ordinary difference.
 
 import { readCaseHandoffCopy, compareCaseHandoffCopies, MAX_CASE_HANDOFF_INPUT_BYTES, type CaseHandoffCopy } from '../packages/cases/case-handoff-comparison.mts';
-import { groupCaseHandoffComparison, verifyCaseSentPacket } from '../packages/cases/case-delivery-comparison.mts';
+import { groupCaseHandoffComparison, verifyCaseSentPacket, type CaseHandoffChangeGroup } from '../packages/cases/case-delivery-comparison.mts';
 import type { CliArguments } from './arguments.mts';
 import type { CliCommandContext } from './runner-types.mts';
 import { safeTerminalValue } from './formatters/terminal.mts';
 import { CliUsageError } from './errors.mts';
+import type { OfflineBrowserDependencies, LookupBrowserPanel } from './lookup-browser.mts';
 import EXIT_CODES from './exit-codes.mts';
 
 export const CLI_CASE_COMPARE_SCHEMA = 'whoisleuth.cli.case-compare';
@@ -36,7 +37,9 @@ function describe(copy: CaseHandoffCopy) {
   return { kind: copy.kind, version: copy.version, exportedAt: copy.exportedAt, fileDigest: copy.digest };
 }
 
-export async function runCaseCompareCommand(args: CaseArguments, context: CliCommandContext): Promise<number> {
+export async function runCaseCompareCommand(args: CaseArguments, dependencies: OfflineBrowserDependencies, context: CliCommandContext): Promise<number> {
+  const browser = args.browse ? await import('./lookup-browser.mts') : null;
+  const browserOptions = browser?.offlineBrowserOptions([args.source, args.inputSource], dependencies, context, args.color);
   const baseline = await readCopy(context, args.source!, 'Baseline file');
   const comparison = await readCopy(context, args.inputSource!, 'Comparison file');
   const receipt = args.receiptDigest === null ? null
@@ -66,21 +69,24 @@ export async function runCaseCompareCommand(args: CaseArguments, context: CliCom
     })),
     limitations: LIMITATIONS,
   };
-  if (args.output === 'json') context.writeStdout(`${JSON.stringify(document)}\n`);
+  if (browser && browserOptions) await browser.browseOfflinePanels(document.case.domain, 'offline Case comparison', comparisonPanels(document), browserOptions);
+  else if (args.output === 'json') context.writeStdout(`${JSON.stringify(document)}\n`);
   else context.writeStdout(context.terminal(formatComparison(document), args.color));
   return receipt?.state === 'mismatched' ? EXIT_CODES.PARTIAL_FAILURE : EXIT_CODES.SUCCESS;
 }
 
 const STATE_LABELS = { changed: 'changed', baseline_only: 'only in baseline', comparison_only: 'only in comparison', unchanged: 'unchanged' } as const;
 
-function formatComparison(document: {
+type ComparisonView = {
   case: { id: string; domain: string };
   baseline: ReturnType<typeof describe>;
   comparison: ReturnType<typeof describe>;
   receipt: { state: string; reason?: string } | null;
   valuesIncluded: boolean;
-  groups: { label: string; counts: Record<string, number>; rows: { field: string; recordId: string | null; order: boolean; state: keyof typeof STATE_LABELS; baseline?: unknown; comparison?: unknown }[] }[];
-}): string {
+  groups: { group: CaseHandoffChangeGroup; label: string; rows: { field: string; recordId: string | null; order: boolean; state: keyof typeof STATE_LABELS; baseline?: unknown; comparison?: unknown }[] }[];
+};
+
+function comparisonOverview(document: ComparisonView): string[] {
   const kind = (copy: ReturnType<typeof describe>) => `${copy.kind === 'response_packet' ? 'response packet' : 'Case export'} v${copy.version} · ${safeTerminalValue(copy.exportedAt, 'time not recorded')}`;
   const lines = [
     `Case ${safeTerminalValue(document.case.id)} · ${safeTerminalValue(document.case.domain)}`,
@@ -91,16 +97,35 @@ function formatComparison(document: {
     lines.push(document.receipt.state === 'matched' ? 'Receipt: the baseline matches the recorded packet digest.'
       : `Receipt: ${safeTerminalValue(document.receipt.reason)} Nothing was compared.`);
   }
-  for (const group of document.groups) {
-    const changes = group.rows.length;
-    lines.push('', `${group.label}: ${changes ? `${changes} change${changes === 1 ? '' : 's'}` : 'no changes'}`);
-    for (const row of group.rows) {
-      lines.push(`  ${STATE_LABELS[row.state]} · ${safeTerminalValue(row.field)}${row.order ? ' (record order)' : ''}${row.recordId ? ` · ${safeTerminalValue(row.recordId)}` : ''}`);
-      if (document.valuesIncluded) {
-        lines.push(`    baseline: ${safeTerminalValue(JSON.stringify(row.baseline ?? null))}`, `    comparison: ${safeTerminalValue(JSON.stringify(row.comparison ?? null))}`);
-      }
+  return lines;
+}
+
+function comparisonGroupLines(group: ComparisonView['groups'][number], valuesIncluded: boolean): string[] {
+  const changes = group.rows.length;
+  const lines = [`${group.label}: ${changes ? `${changes} change${changes === 1 ? '' : 's'}` : 'no changes'}`];
+  for (const row of group.rows) {
+    lines.push(`  ${STATE_LABELS[row.state]} · ${safeTerminalValue(row.field)}${row.order ? ' (record order)' : ''}${row.recordId ? ` · ${safeTerminalValue(row.recordId)}` : ''}`);
+    if (valuesIncluded) {
+      lines.push(`    baseline: ${safeTerminalValue(JSON.stringify(row.baseline ?? null))}`, `    comparison: ${safeTerminalValue(JSON.stringify(row.comparison ?? null))}`);
     }
   }
-  lines.push('', document.valuesIncluded ? 'Long values are shortened here; use --json for complete values.' : 'Values are omitted; add --show-values to print them.', ...LIMITATIONS, '');
-  return lines.join('\n');
+  return lines;
+}
+
+function comparisonLimitations(document: ComparisonView): string[] {
+  return [document.valuesIncluded ? 'Long values are shortened here; use --json for complete values.' : 'Values are omitted; add --show-values to print them.', ...LIMITATIONS];
+}
+
+function formatComparison(document: ComparisonView): string {
+  return [
+    ...comparisonOverview(document),
+    ...document.groups.flatMap(group => ['', ...comparisonGroupLines(group, document.valuesIncluded)]),
+    '', ...comparisonLimitations(document), '',
+  ].join('\n');
+}
+
+function comparisonPanels(document: ComparisonView): LookupBrowserPanel[] {
+  const tabs = { evidence: 'Evidence', recipient_scope: 'Scope', issuance: 'Issuance' } as const;
+  return [{ id: 'overview', label: 'Overview', lines: [...comparisonOverview(document), '', ...comparisonLimitations(document)] },
+    ...document.groups.map(group => ({ id: group.group, label: tabs[group.group], lines: comparisonGroupLines(group, document.valuesIncluded) }))];
 }

@@ -358,7 +358,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "respond",
       "common": true,
       "networkEffect": "offline",
-      "options": "--help --output --force --config --profile --palette --case-id --domain --title --new-incident --text --note-file --input --expect-file-digest --receipt-digest --show-values --json --no-color"
+      "options": "--help --output --force --config --profile --palette --case-id --domain --title --new-incident --text --note-file --input --expect-file-digest --receipt-digest --show-values --browse --json --no-color"
     },
     {
       "id": "indicator-set",

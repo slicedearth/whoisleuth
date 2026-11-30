@@ -872,8 +872,10 @@ whoisleuth case compare sent-packet.json --input current-packet.json \
 `case compare` also accepts two exports of one Case. Changes are grouped into
 claims and evidence, recipient and disclosure scope, and issuance details such
 as the generation time. Only fields, record IDs and change states are printed;
-add `--show-values` to include the values, or `--json` for the versioned
-`whoisleuth.cli.case-compare` report. An entry only in the baseline is absent
+add `--show-values` to include the values. Add `--browse` to navigate and search
+the same groups in an interactive terminal (press `?` for keys). For scripts,
+omit `--browse` and use `--json` for the versioned `whoisleuth.cli.case-compare`
+report. An entry only in the baseline is absent
 from the comparison copy, not deleted from the Case. A baseline that does not
 match the receipt is reported without comparing and returns 4; an unreadable or
 mismatched pair of files returns 2. A matching digest identifies the packet

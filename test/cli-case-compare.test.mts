@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import { test, type TestContext } from 'node:test';
 
 import { parseCliArguments } from '../cli/arguments.mts';
@@ -25,13 +26,23 @@ async function directory(context: TestContext): Promise<string> {
   return root;
 }
 
-async function invoke(args: string[]) {
+async function invoke(args: string[], keys?: string) {
   let stdout = '', stderr = '';
+  const stdin = Object.assign(new PassThrough(), { isTTY: true, isRaw: false, setRawMode(value: boolean) { this.isRaw = value; } });
+  stdin.pause();
+  let started = false;
   const denied = () => { throw new Error('Offline comparison attempted collection.'); };
-  const code = await runCli(args, { stdout: { write(value) { stdout += value; } }, stderr: { write(value) { stderr += value; } },
+  const code = await runCli(args, { stdout: { isTTY: keys !== undefined, columns: 100, write(value) {
+    stdout += value;
+    if (keys && !started && value.includes('\u001b[?1049h')) {
+      started = true;
+      queueMicrotask(() => stdin.write(keys));
+    }
+  } }, stderr: { write(value) { stderr += value; } },
+    stdin, ...(keys ? { environment: { TERM: 'xterm' }, signal: AbortSignal.timeout(5_000) } : {}),
     now: () => NOW, runUnifiedLookup: denied, safeFetch: denied, resolvePublicAddresses: denied,
     whoisQuery: denied, fetchHomepage: denied, collectTlsIntelligence: denied });
-  return { code, stdout, stderr };
+  return { code, stdout, stderr, raw: stdin.isRaw };
 }
 
 function packetInput(actionId: string) {
@@ -54,6 +65,7 @@ async function laterPacket(): Promise<string> {
 
 test('case compare is offline, read-only and requires an explicit comparison file', () => {
   assert.equal(cliInvocationNetworkEffect('case', ['compare', 'a.json', '--input', 'b.json']), 'offline');
+  assert.equal(cliInvocationNetworkEffect('case', ['compare', 'a.json', '--input', 'b.json', '--browse']), 'offline');
   assert.equal(parseCliArguments(['case', 'compare', 'a.json', '--input', 'b.json']).action, 'case');
   for (const argv of [
     ['case', 'compare', 'a.json'],
@@ -61,7 +73,40 @@ test('case compare is offline, read-only and requires an explicit comparison fil
     ['case', 'compare', 'a.json', '--input', 'b.json', '--receipt-digest', 'sha256:abc'],
     ['case', 'compare', 'a.json', '--input', 'b.json', '--case-id', 'x'],
     ['case', 'show', 'a.json', '--show-values'],
+    ['case', 'show', 'a.json', '--browse'],
+    ['case', 'compare', 'a.json', '--input', 'b.json', '--browse', '--json'],
+    ['case', 'compare', '-', '--input', 'b.json', '--browse'],
   ]) assert.throws(() => parseCliArguments(argv), { message: /.+/u }, argv.join(' '));
+});
+
+test('case compare browses the same grouped changes offline, without values unless requested', async (context) => {
+  const root = await directory(context);
+  const before = join(root, 'sent.json'), after = join(root, 'current.json');
+  await writeFile(before, sentText);
+  await writeFile(after, await laterPacket());
+  const argv = ['case', 'compare', before, '--input', after, '--browse'];
+  const redirected = await invoke(argv);
+  assert.equal(redirected.code, EXIT_CODES.USAGE);
+  assert.match(redirected.stderr, /interactive terminal input and output/u);
+  assert.equal(redirected.stdout, '');
+
+  const masked = await invoke([...argv, '--receipt-digest', sent.integrity.digestSha256], '234q');
+  assert.equal(masked.code, EXIT_CODES.SUCCESS, masked.stderr);
+  assert.match(masked.stdout, /Receipt: the baseline matches/u);
+  assert.match(masked.stdout, /Claims and evidence:/u);
+  assert.match(masked.stdout, /Recipient and disclosure scope:/u);
+  assert.match(masked.stdout, /Issuance details:/u);
+  assert.match(masked.stdout, /changed · generatedAt/u);
+  assert.doesNotMatch(masked.stdout, /baseline: "|comparison: "/u);
+  assert.ok(masked.stdout.endsWith('\u001b[?25h\u001b[?1049l'));
+  assert.equal(masked.raw, false);
+  const revealed = await invoke([...argv, '--show-values'], '4q');
+  assert.equal(revealed.code, EXIT_CODES.SUCCESS, revealed.stderr);
+  assert.match(revealed.stdout, /baseline: "2026-08-22T00:00:00\.000Z"/u);
+  const mismatch = await invoke([...argv, '--receipt-digest', 'f'.repeat(64)], 'q');
+  assert.equal(mismatch.code, EXIT_CODES.PARTIAL_FAILURE);
+  assert.match(mismatch.stdout, /canonical digest\s+differs\. Nothing was compared/u);
+  assert.doesNotMatch(mismatch.stdout, /changed · generatedAt/u);
 });
 
 test('a matching receipt digest compares the packets and keeps values opt-in', async (context) => {

@@ -19,9 +19,9 @@ import { safeTerminalValue } from './formatters/terminal.mts';
 import { CliUsageError } from './errors.mts';
 import EXIT_CODES from './exit-codes.mts';
 import { runCaseCompareCommand } from './case-compare.mts';
+import type { OfflineBrowserDependencies } from './lookup-browser.mts';
 
-export type CaseCommandDependencies = {
-  signal?: AbortSignal;
+export type CaseCommandDependencies = OfflineBrowserDependencies & {
   caseFileInput?: string;
 };
 
@@ -242,7 +242,7 @@ function formatCases(cases: readonly CaseRecord[], digest: string): string {
 
 export async function runCaseCommand(args: CaseArguments, dependencies: CaseCommandDependencies, context: CliCommandContext): Promise<number> {
   context.setFailureLabel('Local case operation');
-  if (args.operation === 'compare') return runCaseCompareCommand(args, context);
+  if (args.operation === 'compare') return runCaseCompareCommand(args, dependencies, context);
   try {
     const raw = args.source ? dependencies.caseFileInput ?? await context.readInput(args.source, MAX_EDITABLE_CASE_INPUT_BYTES, 'Case file') : null;
     const digest = raw === null ? null : `sha256:${createHash('sha256').update(raw).digest('hex')}`;
