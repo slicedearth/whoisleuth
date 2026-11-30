@@ -78,6 +78,35 @@ test('downloaded backup and file packages rehearse independently without switchi
   const coverage = panel(page).locator('.backup-coverage');
   await coverage.locator(':scope > summary').click();
   await expect(coverage).toContainText('2 Case file references require 1 distinct original file (');
+  const checkSummary = workspaceArchiveRegion(page).getByText('Check backup files without restoring', { exact: true });
+  const databases = () => page.evaluate(async () => (await indexedDB.databases()).map(info => info.name).sort());
+  const observedDatabases = await databases();
+  await checkSummary.click();
+  const check = workspaceArchiveRegion(page).getByRole('region', { name: 'Backup file check', exact: true });
+  await check.getByText('See which originals still need a match', { exact: true }).click();
+  const missing = check.getByRole('region', { name: 'Originals not matched in this check', exact: true });
+  await expect(missing.getByText(`sha256:${createHash('sha256').update(bytes).digest('hex')}`, { exact: true })).toBeVisible();
+  await check.getByLabel('Choose originals to check').setInputFiles({ name: 'same-name.png', mimeType: 'image/png', buffer: Buffer.alloc(bytes.length, 1) });
+  await expect(check.getByRole('status')).toContainText('0 of 1 required originals matched · 1 not matched');
+  await expect(check.getByRole('status')).toContainText('1 unrelated file');
+  await check.getByLabel('Choose a backup evidence package').setInputFiles({ name: 'files.wlep', mimeType: 'application/octet-stream', buffer: filePackage });
+  const checkPassphrase = check.getByLabel('Unlock package passphrase');
+  await expect(checkPassphrase).toBeVisible();
+  await expect(check.getByRole('status')).toContainText('0 of 1 required originals matched');
+  await checkPassphrase.fill(packagePassphrase); await checkPassphrase.press('Enter');
+  await expect(check.getByRole('status')).toContainText('1 of 1 required originals matched · 0 not matched');
+  await expect(check.getByText('See which originals still need a match', { exact: true })).toHaveCount(0);
+  expect(await databases()).toEqual(observedDatabases);
+  expect((await readBrowserLocalCollection(page, 'cases')).records).toEqual(before.records);
+  expect(await page.evaluate(key => sessionStorage.getItem(key), SELECTION)).toBe(originalSelection);
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 844 }); await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await check.screenshot({ path: testInfo.outputPath(`backup-preflight-${width}-${theme}.png`) });
+  }
+  await checkSummary.click(); await expect(check).toHaveCount(0); await checkSummary.click();
+  await expect(check.getByRole('status')).toContainText('0 of 1 required originals matched');
+  await checkSummary.click();
   const recovery = await start(page);
   await recovery.getByText('Recovery set index', { exact: true }).click();
   const archiveIndex = recovery.getByRole('region', { name: 'Selected workspace backup', exact: true });

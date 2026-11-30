@@ -7,8 +7,10 @@
   import { readCaseHandoffCopy } from '../../../../packages/cases/case-handoff-comparison.mts';
   import { caseDeliveryCopyKey, caseRecordedDeliveries, compareCaseDeliveryOriginals } from '../../../../packages/cases/case-delivery-comparison.mts';
   import type { CaseResponsePacket } from '../../../../packages/cases/case-response-packet-types.mts';
+  import { casePacketReadingSummary, type CasePacketReadingInput } from '../../../../packages/cases/case-response-packet-render.mts';
   import { MAX_DOMAIN_CONTROL_MANIFEST_BYTES } from '../../../../packages/contracts/domain-control-manifest.mts';
   import CasePacketOriginalMatches from './CasePacketOriginalMatches.svelte';
+  import CasePacketReadingSummary from './CasePacketReadingSummary.svelte';
 
   let { file, packaged }: {
     file: Blob;
@@ -16,22 +18,15 @@
   } = $props();
   type MatchedDelivery = Readonly<{ key: string; actionId: string; eventId: string; recipient: string; occurredAt: string }>;
   type ReadingSource = Pick<CaseResponsePacket, 'profile' | 'incident' | 'provenance'>
-    & Partial<Pick<CaseResponsePacket, 'actionBinding' | 'recipientRoute' | 'escalationHistory' | 'authorisation' | 'selectedEvidence' | 'contradictions'>>;
+    & Partial<Pick<CaseResponsePacket, 'authorisation'>> & CasePacketReadingInput;
   function readingContents(record: Readonly<Record<string, unknown>>) {
     // Only called after packet admission. Older versions omit these fields;
     // do not use the first historical action as the selected request.
-    const { profile, incident, provenance, actionBinding, recipientRoute, escalationHistory, authorisation, selectedEvidence, contradictions } = record as ReadingSource;
-    const actionId = actionBinding?.selectedActionId;
-    const action = actionId ? escalationHistory?.find(item => item.actionId === actionId) : undefined;
-    const correction = action?.correction;
+    const source = record as ReadingSource;
+    const { profile, incident, provenance, authorisation, selectedEvidence, contradictions } = source;
     return {
       subject: profile.subject, audience: profile.audience, status: authorisation?.status ?? null,
-      action: action ? {
-        type: correction ? (correction.purpose === 'correction' ? 'Correction request' : 'Retraction request') : action.type.replaceAll('_', ' '),
-        recipient: recipientRoute?.contact ?? action.recipient,
-        objects: action.responseObjects ?? [], statement: correction?.correctedStatement ?? null,
-      } : null,
-      hasActionBinding: actionBinding !== undefined,
+      summary: casePacketReadingSummary(source),
       incident,
       evidence: selectedEvidence ?? null,
       contradictions: contradictions ?? null,
@@ -129,15 +124,10 @@
         <dl>
           <div><dt>Audience</dt><dd>{contents.audience}</dd></div>
           <div><dt>Authorisation in this copy</dt><dd>{contents.status === 'authorised' ? 'Recorded as authorised' : contents.status === 'draft' ? 'Draft' : 'Not recorded in this format'}</dd></div>
-          <div><dt>Requested action</dt><dd>{contents.action?.type ?? (contents.hasActionBinding ? 'No action selected' : 'Not recorded in this format')}</dd></div>
-          {#if contents.action?.recipient}<div><dt>Selected recipient</dt><dd>{contents.action.recipient}</dd></div>{/if}
           <div><dt>Incident observed</dt><dd>{formatEvidenceDate(contents.incident.observedAt)}</dd></div>
         </dl>
-        {#if contents.action?.statement}<p>{contents.action.statement}</p>{/if}
-        {#if contents.action?.objects.length}
-          <h5>Objects named in the request</h5>
-          <ul>{#each contents.action.objects as object}<li>{object.kind.replaceAll('_', ' ')} · <span>{object.identifier}</span></li>{/each}</ul>
-        {/if}
+        <CasePacketReadingSummary summary={contents.summary} />
+        {#if contents.summary.action?.correctedStatement}<p>{contents.summary.action.correctedStatement}</p>{/if}
         <h5>Incident described in the packet</h5>
         <p>{contents.incident.observedHarm}</p>
         <ul aria-label="Incident URLs">{#each contents.incident.abusiveUrls as url}<li>{url}</li>{/each}</ul>

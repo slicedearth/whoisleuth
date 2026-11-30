@@ -1105,8 +1105,18 @@ or record a submission.
 The recipient can review the saved package on the Dashboard, then open its
 response packet and choose **Read verified packet**. The action, selected
 evidence and limitations come from that file, not the recipient’s workspace.
+The same at-a-glance view in the sender preview and saved-packet reader shows
+the request, named objects, selected evidence and checks that still need review.
+An older packet can leave any of these fields unrecorded.
 Supporting file matches and local receipt checks stay separate. The same
 reading view works for a standalone verified packet JSON, with no Case import.
+
+In **Compare with a sent packet**, select the delivery and either its standalone
+packet or the ZIP or encrypted evidence package you kept. For a package, unlock
+it if needed, then choose the response packet entry and check it against the
+receipt. Only a match can be compared with the current packet. Supporting files
+in the same package are checked separately. Closing the comparison clears the
+selection without extracting a file or changing the Case.
 
 In **Requested evidence and amendments**, choose a recorded packet delivery,
 confirm its SHA-256 digest (**Copy digest** copies it in full), and record the
@@ -1167,6 +1177,11 @@ referenced files separately** and export every listed group, with **Encrypt pack
 download** if needed. The group list marks packages prepared during this review
 and offers the next unprepared group. It does not confirm downloaded files;
 verify those in recovery.
+
+After reviewing a downloaded backup, **Check backup files without restoring**
+can match selected originals and verified evidence packages against all the
+reviewed backup's references. The check keeps only matches in the open preview.
+It does not create a workspace or verify a restore.
 
 To test recovery, review the downloaded backup and open **Rehearse recovery in a
 separate workspace**. Create a destination and restore the backup's evidence

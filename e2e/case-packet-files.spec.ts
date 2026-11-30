@@ -207,6 +207,14 @@ test('downloads the exact packet with only checked originals and reads it in a c
   await packet.getByRole('button', { name: 'Export JSON draft or authorised packet', exact: true }).click();
   expect(await readFile((await (await savedJson).path())!)).toEqual(bundledPacket);
   expect(await readBrowserLocalCollection(page, 'cases')).toEqual(before);
+  await packet.getByRole('button', { name: 'Preview printable report', exact: true }).click();
+  const report = page.getByRole('dialog', { name: 'recipient-files.example', exact: true });
+  const senderOverview = report.getByRole('region', { name: 'Packet at a glance', exact: true });
+  await expect(senderOverview).toBeVisible();
+  const senderValues = await senderOverview.locator('dd').allTextContents();
+  expect(senderValues).toContain('Internal review desk');
+  if (captureVisualEvidenceEnabled()) await senderOverview.screenshot({ path: testInfo.outputPath('sent-packet-overview.png') });
+  await report.getByRole('button', { name: 'Close report', exact: true }).click();
 
   await review.getByLabel('Encrypt package download', { exact: true }).uncheck();
   const extraDownloads: string[] = [];
@@ -247,6 +255,11 @@ test('downloads the exact packet with only checked originals and reads it in a c
     await expect(verified).toContainText('1 of 1 packet file references matched');
     await verified.getByText('Read verified packet', { exact: true }).click();
     const contents = verified.getByRole('region', { name: 'Verified packet contents', exact: true });
+    const recipientOverview = contents.getByRole('region', { name: 'Packet at a glance', exact: true });
+    await expect(recipientOverview).toBeVisible();
+    expect(await recipientOverview.locator('dd').allTextContents()).toEqual(senderValues);
+    await expectNoHorizontalOverflow(recipient);
+    if (captureVisualEvidenceEnabled()) await recipientOverview.screenshot({ path: testInfo.outputPath('received-packet-overview.png') });
     await expect(contents).toContainText('internal review');
     await expect(contents).toContainText('A source-qualified observation for manual review.');
     await expect(contents.getByRole('link')).toHaveCount(0);

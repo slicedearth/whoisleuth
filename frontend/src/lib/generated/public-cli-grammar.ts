@@ -4079,7 +4079,7 @@ export const PUBLIC_CLI_GRAMMAR = {
 "case": {
   "parserKey": "case",
   "bootstrapProfile": "allowed",
-  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[102], SHARED_OPTIONS[103], SHARED_OPTIONS[104], SHARED_OPTIONS[105], SHARED_OPTIONS[106], SHARED_OPTIONS[107], SHARED_OPTIONS[108], SHARED_OPTIONS[109], SHARED_OPTIONS[110], SHARED_OPTIONS[111], SHARED_OPTIONS[33], SHARED_OPTIONS[7], SHARED_OPTIONS[10]],
+  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[102], SHARED_OPTIONS[103], SHARED_OPTIONS[104], SHARED_OPTIONS[105], SHARED_OPTIONS[106], SHARED_OPTIONS[107], SHARED_OPTIONS[108], SHARED_OPTIONS[109], SHARED_OPTIONS[110], SHARED_OPTIONS[86], SHARED_OPTIONS[18], SHARED_OPTIONS[111], SHARED_OPTIONS[33], SHARED_OPTIONS[7], SHARED_OPTIONS[10]],
   "positionals": [
     {
       "name": "operation",
@@ -4142,6 +4142,20 @@ export const PUBLIC_CLI_GRAMMAR = {
       "option": "--browse",
       "excludedOptions": [
         "--json"
+      ]
+    },
+    {
+      "kind": "requires_all",
+      "option": "--manifest-entry",
+      "requiredOptions": [
+        "--receipt-digest"
+      ]
+    },
+    {
+      "kind": "requires_all",
+      "option": "--passphrase-file",
+      "requiredOptions": [
+        "--manifest-entry"
       ]
     }
   ],

@@ -132,6 +132,9 @@ test('reviews a packaged response packet and its supporting files without import
     await read.focus(); await read.press('Enter');
     const contents = packetView.getByRole('region', { name: 'Verified packet contents', exact: true });
     await expect(contents).toContainText('Recorded as authorised');
+    const overview = contents.getByRole('region', { name: 'Packet at a glance', exact: true });
+    await overview.getByText(/^Exact objects named in the request/u).click();
+    for (const object of fixture.objects) await expect(overview.getByRole('listitem').filter({ hasText: object.identifier })).toBeVisible();
     await expect(contents).toContainText('Example review desk');
     await expect(contents).toContainText('Correction observation');
     await expect(contents).toContainText('Fixture corrected capture');
@@ -178,7 +181,7 @@ test('reviews a packaged response packet and its supporting files without import
   await input.setInputFiles(asFile(withExtra.bytes));
   await trigger.click();
   await expect(supportingFiles).toContainText('No supporting files are declared in this packet');
-  await expect(supportingFiles).toContainText('1 verified package file without a declared digest');
+  await expect(supportingFiles).toContainText('packet. 1 verified package file without a declared digest');
   await supportingFiles.getByText('Package files with no reference in the packet', { exact: true }).click();
   await expect(supportingFiles.getByRole('listitem')).toHaveText('artifact-2');
 
@@ -189,6 +192,10 @@ test('reviews a packaged response packet and its supporting files without import
   await expect(supportingFiles).toContainText('does not declare a file inventory');
   await packetView.getByText('Read verified packet', { exact: true }).click();
   const legacy = packetView.getByRole('region', { name: 'Verified packet contents', exact: true });
+  const overview = legacy.getByRole('region', { name: 'Packet at a glance', exact: true });
+  for (const field of ['Requested action', 'Selected evidence', 'Required checks needing review']) {
+    await expect(overview.getByText(field, { exact: true }).locator('..')).toContainText('Not recorded in this format');
+  }
   await expect(legacy).toContainText('Selected evidence is not recorded separately');
   await expect(legacy).not.toContainText('No evidence was selected');
   await expect(rows).toHaveCount(0);

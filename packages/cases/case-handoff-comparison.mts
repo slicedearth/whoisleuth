@@ -3,6 +3,7 @@ import { CASE_RESPONSE_PACKET_SCHEMA, MAX_EDITABLE_CASE_INPUT_BYTES } from '../c
 import { MAX_DOMAIN_CONTROL_MANIFEST_BYTES } from '../contracts/domain-control-manifest.mts';
 import { boundedJsonLimitsForBytes, parseBoundedJsonObject } from '../analysis/bounded-json.mts';
 import { canonicalArtifactJsonV2, sha256ArtifactBytes } from '../evidence/artifact-integrity.mts';
+import type { InvestigationPackageEntryReview } from '../investigation/investigation-package.mts';
 import { validateCaseResponsePacket } from './case-response-packet-validation.mts';
 
 // The CLI applies its non-workspace artefact byte bound to response packets.
@@ -53,6 +54,27 @@ export async function readCaseHandoffCopy(bytes: Uint8Array): Promise<CaseHandof
     exportedAt: (root.exportedAt as string | undefined) ?? null, digest: await sha256ArtifactBytes(bytes),
     record: (root.cases as Record<string, unknown>[])[0]!,
   };
+}
+
+type PackageEntries = Readonly<{ identityVerified: boolean; entries: readonly InvestigationPackageEntryReview[] }>;
+
+/** The container check admits bytes, not the response packet's own contract. */
+export function verifiedResponsePacketEntries(review: PackageEntries) {
+  return review.identityVerified ? review.entries.filter(item => item.state === 'identity_verified'
+    && item.entry.schema === CASE_RESPONSE_PACKET_SCHEMA).map(item => item.entry) : [];
+}
+
+export async function readPackagedResponsePacket(review: PackageEntries, entryId: string,
+  readBytes: (entryId: string) => Uint8Array | undefined | Promise<Uint8Array | undefined>): Promise<CaseHandoffCopy> {
+  const selected = verifiedResponsePacketEntries(review).find(entry => entry.id === entryId);
+  if (!selected || selected.byteLength > MAX_DOMAIN_CONTROL_MANIFEST_BYTES) throw new TypeError('Select one verified response packet entry within its byte limit.');
+  const bytes = await readBytes(entryId);
+  if (!bytes || bytes.byteLength !== selected.byteLength) throw new TypeError('The selected packet bytes do not match the package entry.');
+  const copy = await readCaseHandoffCopy(bytes);
+  if (copy.kind !== 'response_packet' || copy.digest !== selected.contentDigestSha256) {
+    throw new TypeError('The selected packet does not match the package entry.');
+  }
+  return copy;
 }
 
 function identifiedRecords(value: unknown, identity: 'id' | 'actionId'): Map<string, unknown> | null {

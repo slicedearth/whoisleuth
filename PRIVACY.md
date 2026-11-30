@@ -957,6 +957,10 @@ files deliberately selected and verified for that download. Originals keep their
 unredacted bytes; the full Case is not included. A recipient can read a verified
 packet in page memory without opening its URLs, importing a Case or uploading
 the packet. Preparing or downloading a package does not record or send a delivery.
+Browser and CLI delivery comparison can check an explicitly selected packet entry
+from a local ZIP or encrypted package. No extracted file is written or uploaded.
+The browser clears the selection when the comparison closes, and terminal values
+are omitted unless requested.
 
 BagIt exports include unchanged selected files and source declarations in an
 unencrypted ZIP or new folder. BagIt review reads only selected local files;
@@ -1065,6 +1069,10 @@ decryption happen in browser memory using password-based authenticated
 encryption. The passphrase and derived key are not persisted or sent. Encryption
 protects the downloaded file while locked, not an open Console or an unencrypted working workspace,
 malicious extension, compromised device or weak passphrase.
+
+The backup file check reads only selected originals or evidence packages and
+keeps matches by digest and byte length in the open preview. It does not write
+files or create, restore or change a workspace.
 
 Recovery rehearsal restores a reviewed backup into a new, separately named
 browser-local workspace without switching the active workspace. An encrypted

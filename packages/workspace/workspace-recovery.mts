@@ -94,9 +94,10 @@ export function formatRecoverySetInventory(backup: RetainedFileReference & Reado
   ].join('\n');
 }
 
-export type RecoveryFile = Readonly<{
-  digestSha256: string; byteLength: number;
+type RequiredRecoveryFile = RetainedFileReference & Readonly<{
   references: readonly Readonly<{ caseId: string; attachment: CaseAttachment }>[];
+}>;
+export type RecoveryFile = RequiredRecoveryFile & Readonly<{
   state: 'missing' | 'unverified';
   /** Group-level read failure, not proof that this individual file is damaged. */
   failure?: OriginalFileReadFailure;
@@ -115,14 +116,8 @@ export async function inspectRecoveryFiles(archive: ReviewedWorkspaceArchive,
 export async function inspectCaseOriginalFiles(rows: readonly Pick<CaseRecord, 'id' | 'attachments'>[],
   read: (group: readonly CaseAttachment[]) => Promise<ReadonlyMap<string, Blob | null>>,
   signal?: AbortSignal, classifyFailure?: (cause: unknown) => OriginalFileReadFailure) {
-  if (!Array.isArray(rows) || rows.length > MAX_CASES) throw new Error('Case records cannot be inspected for required files.');
   signal?.throwIfAborted();
-  const references = new Map<string, { caseId: string; attachment: CaseAttachment }[]>();
-  for (const row of rows) for (const attachment of readCaseAttachments(row.attachments) ?? []) {
-    const existing = references.get(attachment.digestSha256) ?? [];
-    existing.push({ caseId: row.id, attachment }); references.set(attachment.digestSha256, existing);
-  }
-  const groups = retainedFileGroups([...references.values()].flatMap(items => items.map(item => item.attachment)));
+  const { references, groups } = caseOriginalRequirements(rows);
   let verified = 0, missing = 0, unverified = 0, bytes = 0;
   const checklist: RecoveryFile[] = [];
   for (const group of groups) {
@@ -153,6 +148,28 @@ export function workspaceAttachmentGroups(archive: ReviewedWorkspaceArchive): re
   return retainedFileGroups(archiveCaseRecords(archive).flatMap(row => readCaseAttachments(row?.attachments) ?? []));
 }
 
+function caseOriginalRequirements(rows: readonly Pick<CaseRecord, 'id' | 'attachments'>[]) {
+  if (!Array.isArray(rows) || rows.length > MAX_CASES) throw new Error('Case records cannot be inspected for required files.');
+  const references = new Map<string, { caseId: string; attachment: CaseAttachment }[]>();
+  for (const row of rows) for (const attachment of readCaseAttachments(row.attachments) ?? []) {
+    const existing = references.get(attachment.digestSha256) ?? [];
+    existing.push({ caseId: row.id, attachment }); references.set(attachment.digestSha256, existing);
+  }
+  const groups = retainedFileGroups([...references.values()].flatMap(items => items.map(item => item.attachment)));
+  return { references, groups };
+}
+
+/** A selection check and a restored workspace use the same required originals. */
+export function workspaceOriginalRequirements(archive: ReviewedWorkspaceArchive): ReadonlyMap<string, RequiredRecoveryFile> {
+  const { references, groups } = caseOriginalRequirements(archiveCaseRecords(archive));
+  return new Map(groups.flat().map(({ digestSha256, byteLength }) => [digestSha256,
+    { digestSha256, byteLength, references: references.get(digestSha256)! }]));
+}
+
+export function matchesRecoveryOriginal(expected: ReadonlyMap<string, RetainedFileReference>, selected: RetainedFileReference): boolean {
+  return expected.get(selected.digestSha256)?.byteLength === selected.byteLength;
+}
+
 function archiveCaseRecords(archive: ReviewedWorkspaceArchive): Pick<CaseRecord, 'id' | 'attachments'>[] {
   const section = archive.sections.find(item => item.id === 'cases');
   if (!section || section.status !== 'ready') throw new Error('Required file coverage cannot be determined from an unsupported Case section.');
@@ -161,8 +178,8 @@ function archiveCaseRecords(archive: ReviewedWorkspaceArchive): Pick<CaseRecord,
   return rows;
 }
 
-/** Match complete selected bytes to the downloaded backup, never filenames. */
-export async function matchRecoveryFiles(groups: readonly (readonly CaseAttachment[])[], input: readonly Blob[]): Promise<readonly RetainedFileInput[]> {
+/** Admit the complete selection before reading, then check one body at a time. */
+export async function* identifySelectedRecoveryFiles(input: readonly Blob[], signal?: AbortSignal): AsyncGenerator<RetainedFileInput> {
   if (!Array.isArray(input) || !input.length || input.length > MAX_SELECTED_FILES) throw new Error(`Select 1–${MAX_SELECTED_FILES} files per operation.`);
   let bytes = 0;
   const files = input.map(file => {
@@ -170,15 +187,26 @@ export async function matchRecoveryFiles(groups: readonly (readonly CaseAttachme
     bytes += file.size;
     return file.slice();
   });
+  for (const file of files) {
+    signal?.throwIfAborted();
+    const body = new Uint8Array(await file.arrayBuffer());
+    let digestSha256: string;
+    try {
+      if (body.byteLength !== file.size) throw new Error('The selected file length changed while reading.');
+      digestSha256 = await sha256ArtifactBytes(body);
+    } finally { body.fill(0); }
+    signal?.throwIfAborted();
+    yield { reference: { digestSha256, byteLength: file.size }, file };
+  }
+}
+
+/** Match complete selected bytes to the downloaded backup, never filenames. */
+export async function matchRecoveryFiles(groups: readonly (readonly CaseAttachment[])[], input: readonly Blob[]): Promise<readonly RetainedFileInput[]> {
   const expected = new Map(groups.flat().map(item => [item.digestSha256, item]));
   const matched = new Map<string, RetainedFileInput>();
-  for (const file of files) {
-    const body = new Uint8Array(await file.arrayBuffer());
-    try {
-      const digest = await sha256ArtifactBytes(body), reference = expected.get(digest);
-      if (!reference || reference.byteLength !== body.byteLength) throw new Error('A selected file does not match any file reference in this backup. No files from this operation were added.');
-      matched.set(digest, { reference: { digestSha256: digest, byteLength: reference.byteLength }, file });
-    } finally { body.fill(0); }
+  for await (const item of identifySelectedRecoveryFiles(input)) {
+    if (!matchesRecoveryOriginal(expected, item.reference)) throw new Error('A selected file does not match any file reference in this backup. No files from this operation were added.');
+    matched.set(item.reference.digestSha256, item);
   }
   return [...matched.values()];
 }

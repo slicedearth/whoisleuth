@@ -929,7 +929,7 @@ const SHARED_COMMAND_OPTIONS = [
     "option": "--manifest-entry",
     "scope": "command",
     "usage": "--manifest-entry \u003cmanifest-entry>",
-    "description": "Select an artefact entry from the supplied manifest.",
+    "description": "Select an artefact entry from the supplied manifest or baseline evidence package.",
     "values": [
       "artifact-1",
       "artifact-2",
@@ -5317,10 +5317,10 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "case",
       "summary": "Review and update ordinary local case files",
-      "description": "Show, compare or open a local case, append a note or evidence pin, link evidence, record an assessment or offline recheck, retain an incident-link, create an action, append an action-event, save a recheck-question, or close-object. JSON mutations use --input; notes use --text or --note-file. Link input contains fromPinId, toPinId, kind and basis. Action-event input contains id and transition. Explicit responseObjects bind an action; a typed objectOutcome requires an explicit affected subset on its event. Object closure never closes other objects or the case. Mutations require --output and write the complete current case export. Compare reads two exports of one Case or two response packets (the second with --input) and groups changes into claims and evidence, recipient and disclosure scope, and issuance details; --receipt-digest first checks the baseline packet against a recorded delivery receipt.",
+      "description": "Show, compare or open a local case, append a note or evidence pin, link evidence, record an assessment or offline recheck, retain an incident-link, create an action, append an action-event, save a recheck-question, or close-object. JSON mutations use --input; notes use --text or --note-file. Link input contains fromPinId, toPinId, kind and basis. Action-event input contains id and transition. Explicit responseObjects bind an action; a typed objectOutcome requires an explicit affected subset on its event. Object closure never closes other objects or the case. Mutations require --output and write the complete current case export. Compare reads two exports of one Case or two response packets (the second with --input) and groups changes into claims and evidence, recipient and disclosure scope, and issuance details; --receipt-digest checks the baseline packet against a recorded delivery receipt. For a baseline ZIP or encrypted evidence package, select an exact response packet with --manifest-entry and supply --receipt-digest. Use --passphrase-file only for an encrypted baseline.",
       "group": "respond",
       "common": true,
-      "usage": "whoisleuth case \u003cshow|compare|open|note|pin|link|withdraw-link|assess|recheck|incident-link|action|action-event|recheck-question|close-object> [\u003csource>] [--text \u003cvalue>|--note-file \u003cfile>] [--case-id \u003cvalue>] [--domain \u003cvalue>] [--title \u003cvalue>] [--new-incident] [--input \u003cfile>] [--expect-file-digest \u003cvalue>] [--receipt-digest \u003cvalue>] [--show-values] [--browse] [--json] [--no-color]",
+      "usage": "whoisleuth case \u003cshow|compare|open|note|pin|link|withdraw-link|assess|recheck|incident-link|action|action-event|recheck-question|close-object> [\u003csource>] [--text \u003cvalue>|--note-file \u003cfile>] [--case-id \u003cvalue>] [--domain \u003cvalue>] [--title \u003cvalue>] [--new-incident] [--input \u003cfile>] [--expect-file-digest \u003cvalue>] [--receipt-digest \u003cvalue>] [--manifest-entry \u003cmanifest-entry>] [--passphrase-file \u003cfile>] [--show-values] [--browse] [--json] [--no-color]",
       "example": "whoisleuth case open --domain example.test --output cases.json\n  whoisleuth case show cases.json\n  whoisleuth case note cases.json --text \"Review the retained observation\" --output cases.json --force\n  whoisleuth case compare sent-packet.json --input current-packet.json --receipt-digest \u003c64-hex receipt digest> --browse",
       "boundary": "No database, web browser, request or external report is created. Select --case-id when a file contains multiple cases. Existing files require --force; --expect-file-digest sha256:\u003cdigest> additionally checks the exact file reviewed earlier. Source and output leases reject concurrent changes. Interrupted .workflow.lock files require deliberate inspection. Recheck records supplied observations; it does not collect them. Not reproduced requires an existing saved question, a complete observation and comparable conditions. Working exports include private analyst content and file references, not attached file bytes. Compare is read-only. --browse requires an interactive terminal and cannot be combined with --json. Values are included only with --show-values; a matching receipt digest identifies the packet, not its receipt by the recipient.",
       "collection": {
@@ -5372,12 +5372,14 @@ export const PUBLIC_CLI_CATALOGUE = {
         "--input",
         "--expect-file-digest",
         "--receipt-digest",
+        "--manifest-entry",
+        "--passphrase-file",
         "--show-values",
         "--browse",
         "--json",
         "--no-color"
       ],
-      "options": [SHARED_COMMAND_OPTIONS[0], SHARED_COMMAND_OPTIONS[1], SHARED_COMMAND_OPTIONS[2], SHARED_COMMAND_OPTIONS[3], SHARED_COMMAND_OPTIONS[4], SHARED_COMMAND_OPTIONS[5], SHARED_COMMAND_OPTIONS[105], SHARED_COMMAND_OPTIONS[106], SHARED_COMMAND_OPTIONS[107], SHARED_COMMAND_OPTIONS[108], SHARED_COMMAND_OPTIONS[109], SHARED_COMMAND_OPTIONS[110], SHARED_COMMAND_OPTIONS[111], SHARED_COMMAND_OPTIONS[112], SHARED_COMMAND_OPTIONS[113], SHARED_COMMAND_OPTIONS[114], SHARED_COMMAND_OPTIONS[33], SHARED_COMMAND_OPTIONS[7], SHARED_COMMAND_OPTIONS[10]],
+      "options": [SHARED_COMMAND_OPTIONS[0], SHARED_COMMAND_OPTIONS[1], SHARED_COMMAND_OPTIONS[2], SHARED_COMMAND_OPTIONS[3], SHARED_COMMAND_OPTIONS[4], SHARED_COMMAND_OPTIONS[5], SHARED_COMMAND_OPTIONS[105], SHARED_COMMAND_OPTIONS[106], SHARED_COMMAND_OPTIONS[107], SHARED_COMMAND_OPTIONS[108], SHARED_COMMAND_OPTIONS[109], SHARED_COMMAND_OPTIONS[110], SHARED_COMMAND_OPTIONS[111], SHARED_COMMAND_OPTIONS[112], SHARED_COMMAND_OPTIONS[113], SHARED_COMMAND_OPTIONS[86], SHARED_COMMAND_OPTIONS[18], SHARED_COMMAND_OPTIONS[114], SHARED_COMMAND_OPTIONS[33], SHARED_COMMAND_OPTIONS[7], SHARED_COMMAND_OPTIONS[10]],
       "networkEffect": "offline",
       "disclosureClass": "none",
       "explicitAuthorisationRequired": false,

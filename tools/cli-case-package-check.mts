@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { readBoundedRegularFile } from '../lib/bounded-file.mts';
 import { CASE_SCHEMA_VERSION, MAX_EDITABLE_CASE_OUTPUT_BYTES } from '../packages/contracts/case-portability.mts';
+import { MAX_DOMAIN_CONTROL_MANIFEST_BYTES } from '../packages/contracts/domain-control-manifest.mts';
 
 import type { RunInstalledCli } from './installed-cli-check.mts';
 
@@ -84,5 +86,21 @@ export async function checkInstalledCaseFiles(temporaryRoot: string, run: RunIns
   const incomplete = JSON.parse(await run(['verify-artifact', '--package', partialFile, '--json', '--strict-exit'], 'offline missing Case original refusal', 4));
   if (incomplete.state !== 'partial' || incomplete.checks?.contentIntegrity !== 'verified' || incomplete.package?.caseFiles?.[0]?.missing !== 1) {
     throw new TypeError('Installed package verification treated a missing Case original as complete.');
+  }
+
+  const response = join(temporaryRoot, 'saved-response.json'), sentPackage = join(temporaryRoot, 'sent-response.wlep');
+  const fixture = await readBoundedRegularFile(fileURLToPath(new URL('../test/fixtures/case-lifecycle/case-response-packet-v14.json', import.meta.url)), {
+    maximumBytes: MAX_DOMAIN_CONTROL_MANIFEST_BYTES, minimumBytes: 1, label: 'Synthetic response packet fixture',
+  });
+  await writeFile(response, fixture, { flag: 'wx', mode: 0o600 });
+  await run(['manifest', originalFile, response, '--workflow', 'Response review', '--package', '--output', sentPackage,
+    '--passphrase-file', passphraseFile], 'offline packaged response preparation');
+  const sent = JSON.parse(fixture.toString('utf8'));
+  const receiptDigest = sent.integrity.digestSha256;
+  const packaged = JSON.parse(await run(['case', 'compare', sentPackage, '--input', response, '--manifest-entry', 'artifact-2',
+    '--receipt-digest', receiptDigest, '--passphrase-file', passphraseFile, '--json'], 'offline packaged delivery comparison'));
+  if (packaged.receipt?.state !== 'matched' || packaged.baseline?.fileDigest !== `sha256:${createHash('sha256').update(fixture).digest('hex')}`
+    || packaged.groups?.some((group: { rows: unknown[] }) => group.rows.length) || packaged.valuesIncluded !== false) {
+    throw new TypeError('Installed packaged delivery comparison lost the exact packet entry or removed its disclosure boundary.');
   }
 }

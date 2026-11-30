@@ -4,12 +4,14 @@
 // error; a baseline that does not match a supplied receipt digest is reported
 // without comparing, so a mismatch never looks like an ordinary difference.
 
-import { readCaseHandoffCopy, compareCaseHandoffCopies, MAX_CASE_HANDOFF_INPUT_BYTES, type CaseHandoffCopy } from '../packages/cases/case-handoff-comparison.mts';
+import { readCaseHandoffCopy, readPackagedResponsePacket, compareCaseHandoffCopies, MAX_CASE_HANDOFF_INPUT_BYTES, type CaseHandoffCopy } from '../packages/cases/case-handoff-comparison.mts';
 import { groupCaseHandoffComparison, verifyCaseSentPacket, type CaseHandoffChangeGroup } from '../packages/cases/case-delivery-comparison.mts';
+import { hasEncryptedInvestigationPackagePrefix, MAX_ENCRYPTED_INVESTIGATION_PACKAGE_BYTES } from '../packages/contracts/investigation-package-limits.mts';
+import { readBoundedRegularFile } from '../lib/bounded-file.mts';
 import type { CliArguments } from './arguments.mts';
 import type { CliCommandContext } from './runner-types.mts';
 import { safeTerminalValue } from './formatters/terminal.mts';
-import { CliUsageError } from './errors.mts';
+import { boundedCliErrorMessage, boundedCliInputError, CliUsageError } from './errors.mts';
 import type { OfflineBrowserDependencies, LookupBrowserPanel } from './lookup-browser.mts';
 import EXIT_CODES from './exit-codes.mts';
 
@@ -33,6 +35,43 @@ async function readCopy(context: CliCommandContext, source: string, label: strin
   }
 }
 
+async function readPackagedBaseline(args: CaseArguments, entryId: string, context: CliCommandContext, signal?: AbortSignal) {
+  const { inspectInvestigationPackage } = await import('../packages/investigation/investigation-package.mts');
+  let input: Uint8Array;
+  try {
+    input = await readBoundedRegularFile(args.source!, { maximumBytes: MAX_ENCRYPTED_INVESTIGATION_PACKAGE_BYTES,
+      minimumBytes: 22, label: 'Baseline evidence package', ...(signal ? { signal } : {}) });
+  } catch (cause) {
+    signal?.throwIfAborted();
+    throw boundedCliInputError(cause, 'Baseline evidence package');
+  }
+  let inspected: Awaited<ReturnType<typeof inspectInvestigationPackage>> | undefined;
+  let plaintext: Uint8Array | undefined;
+  try {
+    if (hasEncryptedInvestigationPackagePrefix(input)) {
+      if (!args.passphraseSource) throw new CliUsageError('Encrypted baseline packages require --passphrase-file.');
+      const { decryptInvestigationPackage } = await import('../packages/investigation/investigation-package-crypto.mts');
+      const unlocked = await decryptInvestigationPackage(input, await context.readPassphraseSource(args.passphraseSource));
+      plaintext = unlocked.bytes;
+      inspected = unlocked.review;
+    } else {
+      if (args.passphraseSource) throw new CliUsageError('The selected baseline package is not encrypted.');
+      inspected = await inspectInvestigationPackage(input);
+    }
+    signal?.throwIfAborted();
+    const copy = await readPackagedResponsePacket(inspected, entryId, id => inspected?.contents.get(id));
+    signal?.throwIfAborted();
+    return copy;
+  } catch (cause) {
+    signal?.throwIfAborted();
+    if (cause instanceof CliUsageError) throw cause;
+    throw new CliUsageError(`Baseline evidence package: ${boundedCliErrorMessage(cause, 'The selected packet could not be verified.')}`);
+  } finally {
+    input.fill(0); plaintext?.fill(0);
+    for (const bytes of inspected?.contents.values() ?? []) bytes.fill(0);
+  }
+}
+
 function describe(copy: CaseHandoffCopy) {
   return { kind: copy.kind, version: copy.version, exportedAt: copy.exportedAt, fileDigest: copy.digest };
 }
@@ -40,7 +79,9 @@ function describe(copy: CaseHandoffCopy) {
 export async function runCaseCompareCommand(args: CaseArguments, dependencies: OfflineBrowserDependencies, context: CliCommandContext): Promise<number> {
   const browser = args.browse ? await import('./lookup-browser.mts') : null;
   const browserOptions = browser?.offlineBrowserOptions([args.source, args.inputSource], dependencies, context, args.color);
-  const baseline = await readCopy(context, args.source!, 'Baseline file');
+  const baseline = args.packageEntryId
+    ? await readPackagedBaseline(args, args.packageEntryId, context, dependencies.signal)
+    : await readCopy(context, args.source!, 'Baseline file');
   const comparison = await readCopy(context, args.inputSource!, 'Comparison file');
   const receipt = args.receiptDigest === null ? null
     : await verifyCaseSentPacket(baseline, { caseId: baseline.caseId, target: baseline.domain, packetDigestSha256: args.receiptDigest, packetVersion: baseline.version });

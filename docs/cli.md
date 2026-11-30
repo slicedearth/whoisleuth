@@ -869,6 +869,20 @@ whoisleuth case compare sent-packet.json --input current-packet.json \
   --receipt-digest <64-hex receipt digest>
 ```
 
+If you kept the sent packet in an evidence package, first use
+`verify-artifact --package --json` to identify its entry, then select it explicitly:
+
+```sh
+whoisleuth case compare sent.zip --manifest-entry artifact-2 \
+  --receipt-digest "$RECEIPT_DIGEST" --input current-packet.json
+```
+
+Set `RECEIPT_DIGEST` to the digest from the recorded delivery. For an encrypted
+baseline use the `.wlep` file and `--passphrase-file ./passphrase.txt` for both
+commands. The package and selected packet are checked without extracting files;
+the comparison's baseline file digest identifies the packet bytes, not the ZIP.
+The second input remains a standalone JSON packet.
+
 `case compare` also accepts two exports of one Case. Changes are grouped into
 claims and evidence, recipient and disclosure scope, and issuance details such
 as the generation time. Only fields, record IDs and change states are printed;

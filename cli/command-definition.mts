@@ -339,7 +339,7 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--passphrase-file': file('Read the archive passphrase from a local file, not a command-line value.'),
   '--manifest': file('Use the selected investigation manifest.'),
   '--bagit': flag('Verify the selected package as BagIt 1.0.'),
-  '--manifest-entry': enumeration('Select an artefact entry from the supplied manifest.', Array.from({ length: MAX_INVESTIGATION_MANIFEST_ARTIFACTS }, (_, index) => `artifact-${index + 1}`)),
+  '--manifest-entry': enumeration('Select an artefact entry from the supplied manifest or baseline evidence package.', Array.from({ length: MAX_INVESTIGATION_MANIFEST_ARTIFACTS }, (_, index) => `artifact-${index + 1}`)),
   '--search': text('Search the selected local archive.'),
   '--require-match': flag('Require the local archive search to find a match.'),
   '--reveal': flag('Include retained values otherwise redacted by archive inspection.'),

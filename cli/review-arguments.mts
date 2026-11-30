@@ -35,6 +35,8 @@ type CaseArguments = {
   inputSource: string | null;
   expectedFileDigest: string | null;
   receiptDigest: string | null;
+  packageEntryId?: string;
+  passphraseSource?: string;
   showValues: boolean;
   browse?: true;
   output: 'terminal' | 'json';
@@ -163,6 +165,8 @@ function parseCaseArguments(parsed: ParsedCommandArguments<CaseArguments['action
   const inputSource = parsed.optionValue('--input');
   const expectedFileDigest = parsed.optionValue('--expect-file-digest');
   const receiptDigest = parsed.optionValue('--receipt-digest');
+  const packageEntryId = parsed.optionValue('--manifest-entry');
+  const passphraseSource = parsed.optionValue('--passphrase-file');
   const showValues = parsed.hasOption('--show-values');
   const browse = parsed.hasOption('--browse');
   if (source === '-' || inputSource === '-' || noteSource === '-')
@@ -171,15 +175,20 @@ function parseCaseArguments(parsed: ParsedCommandArguments<CaseArguments['action
   if (operation !== 'compare' && (receiptDigest !== null || showValues))
     throw new CliUsageError('--receipt-digest and --show-values belong to case compare.');
   if (operation !== 'compare' && browse) throw new CliUsageError('--browse belongs to case compare.');
+  if (operation !== 'compare' && (packageEntryId !== null || passphraseSource !== null))
+    throw new CliUsageError('--manifest-entry and --passphrase-file belong to case compare with a baseline package.');
   if (operation === 'compare') {
     if (!inputSource) throw new CliUsageError('case compare requires the comparison file with --input.');
     if (parsed.hasOption('--output') || caseId || domain || title || newIncident || text !== null || noteSource !== null || expectedFileDigest !== null)
-      throw new CliUsageError('case compare is read-only and accepts only a baseline file, --input, --receipt-digest, --show-values and output presentation options.');
+      throw new CliUsageError('case compare is read-only. Choose a baseline and a comparison file without mutation options.');
     if (receiptDigest !== null && !/^[a-f0-9]{64}$/u.test(receiptDigest))
       throw new CliUsageError('--receipt-digest requires the 64 lowercase hexadecimal characters recorded on the delivery receipt.');
+    if (passphraseSource === '-') throw new CliUsageError('--passphrase-file requires a separate local file.');
     return {
       action: 'case', operation, source, caseId, domain, title, newIncident, text, noteSource, inputSource, expectedFileDigest,
-      receiptDigest, showValues, ...(browse ? { browse: true as const } : {}), output: jsonOutput(parsed), ...terminalOptions(parsed),
+      receiptDigest, showValues, ...(packageEntryId === null ? {} : { packageEntryId }),
+      ...(passphraseSource === null ? {} : { passphraseSource }),
+      ...(browse ? { browse: true as const } : {}), output: jsonOutput(parsed), ...terminalOptions(parsed),
     };
   }
   if (operation !== 'show' && !parsed.hasOption('--output'))

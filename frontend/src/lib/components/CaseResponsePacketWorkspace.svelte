@@ -128,6 +128,7 @@
   let printTrigger = $state<HTMLButtonElement>();
   let previewFreshnessChanged = $state(false);
   let disclosureOpen = $state(false), disclosureNotes = $state(false);
+  let sentComparisonOpen = $state(false);
   let disclosurePair = $state.raw<{ internal: CaseReportPreview; recipient: PreparedPacket; notes: boolean } | null>(null);
   let disclosureGeneration = 0, disposed = false;
   let previousDisclosureContext: string | null = null;
@@ -509,7 +510,7 @@
 
   async function setPacketWizardStep(value: number) {
     const phase = Math.max(1, Math.min(packetWizardSteps.length, Math.trunc(value)));
-    if (phase !== packetWizardStep) invalidatePacketWork(true);
+    if (phase !== packetWizardStep) { invalidatePacketWork(true); sentComparisonOpen = false; }
     packetWizardStep = phase;
     const generation = operationGeneration, caseId = record.id;
     await tick();
@@ -548,7 +549,7 @@
 
 {#if visible}
   <details class="response-packet" id={`case-response-preflight-${record.id}`} bind:this={packetElement} bind:open={packetOpen}
-    ontoggle={event => { if (!event.currentTarget.open) invalidatePacketWork(true); }}>
+    ontoggle={event => { if (!event.currentTarget.open) { invalidatePacketWork(true); sentComparisonOpen = false; } }}>
     <summary>Prepare a reviewed abuse evidence packet</summary>
     <form class="response-form packet-form" onsubmit={(event) => event.preventDefault()}>
       <section class="approval-summary" aria-labelledby={`packet-approval-title-${record.id}`}>
@@ -704,9 +705,9 @@
             {#if disclosurePair}<CaseDisclosureComparison internal={disclosurePair.internal} recipient={disclosurePair.recipient.built.json} />{/if}
           </details>
           {#if caseRecordedDeliveries(record).length}
-            <details class="internal-disclosure">
+            <details class="internal-disclosure" bind:open={sentComparisonOpen}>
               <summary>Compare with a sent packet</summary>
-              <CaseSentPacketComparison {record} current={manualPreview && previewIsCurrent ? manualPreview.built.json : null} />
+              {#if sentComparisonOpen}<CaseSentPacketComparison {record} current={manualPreview && previewIsCurrent ? manualPreview.built.json : null} />{/if}
             </details>
           {/if}
           {#if manualPreview}

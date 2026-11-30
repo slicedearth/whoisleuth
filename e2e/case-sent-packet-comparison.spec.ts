@@ -8,6 +8,7 @@ import { correctionFixture } from '../test/case-delivery-correction-fixture.mts'
 import { caseDeliveryKey } from '../packages/cases/case-delivery-comparison.mts';
 import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts';
 import { encodeInvestigationPackageEntries, investigationPackageEntryPath, prepareInvestigationPackageEntries } from '../packages/investigation/investigation-package.mts';
+import { encryptInvestigationPackage } from '../packages/investigation/investigation-package-crypto.mts';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 
 test('review a notice with the selected resend rather than another delivery on the same action', async ({ page }) => {
@@ -147,12 +148,25 @@ test('an analyst can trace uncited pins to verified packet copies without treati
   }
 });
 
-test('a sent packet is compared with the current packet only after it matches its recorded delivery', async ({ page }) => {
+test('a sent packet is compared with the current packet only after it matches its recorded delivery', async ({ page }, testInfo) => {
   await page.clock.setFixedTime('2026-10-03T12:00:00.000Z');
   const fixture = correctionFixture();
-  const delivered = await fixture.deliver();
+  const original = new TextEncoder().encode('One shared original');
+  const delivered = await fixture.deliver(fixture.originalId, { artefactReferences: [{ id: 'shared-original', label: 'One shared original',
+    byteLength: original.byteLength, digestSha256: (await sha256ArtifactBytes(original)).slice('sha256:'.length),
+    mediaType: 'application/octet-stream', capturedAt: '2026-10-01T00:00:00.000Z', source: 'Supplied fixture' }] });
+  expect(delivered.packet.json.artefactReferences).toHaveLength(1);
   const unrelated = await fixture.preparePacket(fixture.originalId, { category: 'A different retained review' });
+  const { files } = await prepareInvestigationPackageEntries({ workflow: 'Selected sent package', configurationDigestSha256: null,
+    artifacts: [{ content: JSON.stringify(unrelated.json) }, { content: JSON.stringify(delivered.packet.json) },
+      { content: original, mediaType: 'application/octet-stream' }],
+  }, '2026-10-03T10:30:00.000Z', '2.11.0');
+  const passphrase = 'Synthetic sent package fixture';
+  const encrypted = await encryptInvestigationPackage(encodeInvestigationPackageEntries(files), passphrase);
+  const requests: string[] = [];
+  await page.route(url => isLookupEndpointUrl(url.href), route => { requests.push(route.request().url()); return route.abort(); });
   await openSeededTimelineCase(page, fixture.record.domain, [fixture.record], CASE_SCHEMA_VERSION);
+  const before = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
   await openCaseResponseWorkspace(page, '', 'quick');
   const packet = await openCasePacket(page);
 
@@ -214,6 +228,35 @@ test('a sent packet is compared with the current packet only after it matches it
       expect(await panel.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
     }
   }
+
+  const packageFile = panel.getByLabel('Or choose the sent evidence package');
+  await packageFile.setInputFiles({ name: 'sent.wlep', mimeType: 'application/octet-stream', buffer: Buffer.from(encrypted) });
+  await expect(evidence).toHaveCount(0);
+  await expect(panel.getByRole('combobox', { name: 'Response packet entry' })).toHaveCount(0);
+  const unlock = panel.getByLabel('Unlock package passphrase');
+  await unlock.fill(passphrase); await unlock.press('Enter');
+  const entry = panel.getByRole('combobox', { name: 'Response packet entry' });
+  const check = panel.getByRole('button', { name: 'Check selected packet against delivery' });
+  await expect(check).toBeDisabled();
+  await expect(entry.getByRole('option')).toHaveCount(3);
+  await entry.selectOption('artifact-1'); await check.press('Enter');
+  await expect(panel.getByRole('alert')).toContainText('Nothing was compared');
+  await expect(evidence).toHaveCount(0);
+  await entry.selectOption('artifact-2'); await check.press('Enter');
+  await expect(evidence).toBeVisible();
+  const included = panel.getByRole('region', { name: 'Supporting files in the selected sent package' });
+  await expect(included.getByRole('status')).toContainText('1 of 1 packet file references matched');
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 844 }); await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await included.screenshot({ path: testInfo.outputPath(`sent-package-${width}-${theme}.png`) });
+  }
+  await panel.getByRole('button', { name: 'Clear selected package' }).press('Enter');
+  await expect(packageFile).toBeFocused();
+  await expect(entry).toHaveCount(0);
+  await expect(evidence).toHaveCount(0);
+  expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records).toEqual(before.records);
+  expect(requests).toEqual([]);
 });
 
 test('two deliveries with the same event ID on different actions are listed and checked separately', async ({ page }) => {

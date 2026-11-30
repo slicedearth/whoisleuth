@@ -24,7 +24,7 @@
     {/each}
   </ul>
 {:else}
-  <p role="status">No supporting files are declared in this packet.{#if extra} {extraSummary}{/if}</p>
+  <p role="status">No supporting files are declared in this packet.{#if extra}{' '}{extraSummary}{/if}</p>
 {/if}
 {#if extra}
   <details><summary>{selectedNames ? 'Selected files with no reference in the packet' : 'Package files with no reference in the packet'}</summary><ul>{#each comparison.unreferencedIds as id (id)}<li>{selectedNames?.get(id) ?? id}</li>{/each}</ul></details>

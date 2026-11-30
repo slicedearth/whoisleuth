@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -14,6 +14,9 @@ import { CLI_CASE_COMPARE_SCHEMA } from '../cli/case-compare.mts';
 import type { CaseResponsePacket } from '../packages/cases/case-response-packet-types.mts';
 import { buildCaseResponsePacket } from '../packages/cases/case-response-packet.mts';
 import { mergeCases } from '../packages/cases/case-migration-model.mts';
+import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts';
+import { encodeInvestigationPackageEntries, investigationPackageEntryPath, prepareInvestigationPackageEntries } from '../packages/investigation/investigation-package.mts';
+import { encryptInvestigationPackage } from '../packages/investigation/investigation-package-crypto.mts';
 
 const NOW = '2026-09-13T12:00:00.000Z';
 const FIXTURES = new URL('./fixtures/case-lifecycle/', import.meta.url);
@@ -76,7 +79,53 @@ test('case compare is offline, read-only and requires an explicit comparison fil
     ['case', 'show', 'a.json', '--browse'],
     ['case', 'compare', 'a.json', '--input', 'b.json', '--browse', '--json'],
     ['case', 'compare', '-', '--input', 'b.json', '--browse'],
+    ['case', 'compare', 'source.zip', '--input', 'b.json', '--manifest-entry', 'artifact-2'],
+    ['case', 'compare', 'a.json', '--input', 'b.json', '--passphrase-file', 'secret.txt'],
+    ['case', 'compare', 'source.wlep', '--input', 'b.json', '--manifest-entry', 'artifact-2', '--receipt-digest', sent.integrity.digestSha256, '--passphrase-file', '-'],
+    ['case', 'show', 'source.zip', '--manifest-entry', 'artifact-2', '--receipt-digest', sent.integrity.digestSha256],
   ]) assert.throws(() => parseCliArguments(argv), { message: /.+/u }, argv.join(' '));
+});
+
+test('case compare admits only the explicitly selected packet in a verified ZIP or encrypted baseline', async context => {
+  const root = await directory(context);
+  const comparison = await laterPacket();
+  const prepared = await prepareInvestigationPackageEntries({ workflow: 'Selected response review', configurationDigestSha256: null,
+    artifacts: [{ content: comparison }, { content: sentText }, { content: new Uint8Array([1, 2, 3]), mediaType: 'application/octet-stream' }],
+  }, NOW, '2.11.0');
+  const zip = encodeInvestigationPackageEntries(prepared.files);
+  const phrase = 'Synthetic package comparison fixture';
+  const locked = await encryptInvestigationPackage(zip, phrase);
+  const altered = new Map(prepared.files);
+  altered.set(investigationPackageEntryPath('artifact-3'), new Uint8Array([3, 2, 1]));
+  const file = (name: string) => join(root, name);
+  const after = file('comparison.json'), key = file('passphrase.txt');
+  await writeFile(after, comparison); await writeFile(key, `${phrase}\n`, { mode: 0o600 });
+  await writeFile(file('sent.zip'), zip); await writeFile(file('sent.wlep'), locked);
+  await writeFile(file('altered.zip'), encodeInvestigationPackageEntries(altered));
+  const files = (await readdir(root)).sort();
+  const args = (name: string, id = 'artifact-2') => ['case', 'compare', file(name), '--input', after,
+    '--manifest-entry', id, '--receipt-digest', sent.integrity.digestSha256, '--json'];
+  assert.equal(cliInvocationNetworkEffect('case', args('sent.zip').slice(1)), 'offline');
+  const result = await invoke(args('sent.zip'));
+  assert.equal(result.code, EXIT_CODES.SUCCESS, result.stderr);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.baseline.fileDigest, await sha256ArtifactBytes(new TextEncoder().encode(sentText)));
+  assert.equal(report.receipt.state, 'matched');
+  assert.equal(report.valuesIncluded, false);
+  assert.ok(report.groups.some((group: { rows: unknown[] }) => group.rows.length));
+  const encrypted = await invoke([...args('sent.wlep'), '--passphrase-file', key]);
+  assert.equal(encrypted.code, EXIT_CODES.SUCCESS, encrypted.stderr);
+  assert.deepEqual(JSON.parse(encrypted.stdout), report);
+  assert.doesNotMatch(encrypted.stdout + encrypted.stderr, /Synthetic package comparison fixture/u);
+  const unrelated = await invoke(args('sent.zip', 'artifact-1'));
+  assert.equal(unrelated.code, EXIT_CODES.PARTIAL_FAILURE);
+  assert.deepEqual(JSON.parse(unrelated.stdout).groups, []);
+  for (const argv of [args('sent.zip', 'artifact-3'), args('altered.zip'), args('sent.wlep'), [...args('sent.zip'), '--passphrase-file', key]]) {
+    const refused = await invoke(argv);
+    assert.equal(refused.code, EXIT_CODES.USAGE, refused.stderr);
+    assert.equal(refused.stdout, '');
+  }
+  assert.deepEqual((await readdir(root)).sort(), files);
 });
 
 test('case compare browses the same grouped changes offline, without values unless requested', async (context) => {
