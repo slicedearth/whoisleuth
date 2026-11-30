@@ -847,6 +847,9 @@ The forwarded-email comparison reads selected EML files locally, returns only
 file-position and digest matches and review coverage, and does not store or
 export the comparison. File names are shown in the current view only.
 
+Top-level domain application review compares exact labels with a selected CSV
+in the browser. The file, its digest and matches are not uploaded or saved.
+
 Pinning an advertisement library entry deliberately saves the typed creative
 details in the current Case, bound to its already selected incident link.
 It does not retrieve the record, open its landing page or retain a capture.

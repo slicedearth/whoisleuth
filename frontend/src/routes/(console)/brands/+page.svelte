@@ -117,6 +117,11 @@
       load: () => import('#lib/components/BrandCertificateEventReplay.svelte'),
       retainDraft: false,
     },
+    applications: {
+      label: 'Top-level domain applications',
+      load: () => import('#lib/components/BrandTldApplicationReview.svelte'),
+      retainDraft: false,
+    },
     attestations: {
       label: 'Reviewed account controls',
       load: () => import('#lib/components/BrandProtectionAttestations.svelte'),
@@ -1146,6 +1151,8 @@
         <DeferredSurface load={brandWorkbenches.posture.load} props={{active,disabledReason:postureReason,auditing,results:auditResults,audit,retainObservation}} loadingLabel="Loading the current-settings review." unavailableLabel="The current-settings review could not be loaded." placeholder="workspace" />
       {:else if brandWorkbench==='certificates'&&active}
         <DeferredSurface load={brandWorkbenches.certificates.load} props={{active,cases,unavailable:certificateReplayUnavailable}} loadingLabel="Loading certificate events." unavailableLabel="Certificate events could not be loaded." placeholder="workspace" />
+      {:else if brandWorkbench==='applications'&&brandsView==='tools'}
+        {#key active.id}<DeferredSurface load={brandWorkbenches.applications.load} props={{active}} loadingLabel="Loading application comparison." unavailableLabel="The application comparison could not be loaded." placeholder="workspace" />{/key}
       {/if}
       {/if}
       {#if openedDraftTools.tools.includes('mail')}

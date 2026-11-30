@@ -1,5 +1,18 @@
 # Review candidates before monitoring
 
+## Compare top-level domain applications
+
+In **Brands → Tools → Top-level domain applications**, select a dated
+Applications CSV downloaded from the [official Applications
+register](https://newgtldprogram-aps.icann.org/applications). Clear source
+filters first: a download only covers the returned rows. Confirm the exact
+single-label terms suggested from the active Brand. The review preserves each
+matching application ID and its reported status, including inactive records.
+It does not compare variants, verify the register's current status, establish
+rights or file an objection. Nothing is uploaded or stored.
+
+## Review selected candidates
+
 In Discover, select exact domains and choose **Retain selected for Brand review**.
 This saves a nomination and its bounded source context, not a Lookup result.
 In Brands, **Candidate review** shows matching reasons, full observed hostnames,
