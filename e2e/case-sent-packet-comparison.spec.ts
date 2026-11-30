@@ -115,13 +115,27 @@ test('a sent packet is compared with the current packet only after it matches it
   const issuance = panel.locator('details', { has: page.locator('summary', { hasText: 'Issuance details' }) });
   await expect(issuance).not.toHaveAttribute('open');
 
-  await evidence.getByRole('button', { name: /Inspect values for Incident/u }).click();
-  await expect(evidence.getByRole('region', { name: 'Claims and evidence: selected values' })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const trigger = evidence.getByRole('button', { name: /Inspect values for Incident/u });
+  const row = evidence.getByRole('listitem').filter({ has: trigger });
+  const values = evidence.getByRole('region', { name: 'Claims and evidence: selected values' });
+  await trigger.press('Enter');
+  await expect(values.getByRole('heading', { name: 'Incident', exact: true })).toBeFocused();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await expect(row.getByRole('region', { name: 'Claims and evidence: selected values' })).toBeVisible();
+  await values.getByRole('button', { name: 'Close values' }).press('Enter');
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(values).toHaveCount(0);
+  await expect(evidence.getByLabel('Show unchanged content')).not.toBeChecked();
+  await trigger.press('Enter');
 
   for (const theme of ['light', 'dark'] as const) {
     await useTheme(page, theme);
-    for (const width of [390, 1280]) {
+    for (const width of [320, 1280]) {
       await page.setViewportSize({ width, height: 844 });
+      await expect(values).toBeVisible();
+      await expect(row.getByRole('region', { name: 'Claims and evidence: selected values' })).toHaveCount(width === 320 ? 1 : 0);
       await expectNoHorizontalOverflow(page);
       // An ancestor can clip overflow, so check the panel itself as well as the page.
       expect(await panel.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);

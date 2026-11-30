@@ -147,6 +147,12 @@ could not be searched. Open **Retained history** on a result to see each saved
 observation and its sources; its first and last dates describe when evidence was
 saved, not when an indicator appeared or disappeared.
 
+Open **Saved-work tools → Review a saved file** if you are not sure what a JSON
+file contains. Selecting it identifies the claimed format only. Open its replay
+or backup review separately, or preview how many Cases its reader admits into
+an empty collection before deciding whether to import it from Cases. A private
+CLI Lookup stays private; use the export command shown to make a browser replay.
+
 **Browse retained infrastructure** lists saved domains, hostnames, addresses,
 certificates, nameserver sets and HTTP origins. Filter by text, source or date,
 then inspect an identity to see its dated sources and direct relationships.
@@ -814,6 +820,10 @@ from an export has not necessarily been deleted from the Case. It accepts the sa
 Case and packet versions as the CLI, including older files, but not CLI packs,
 encrypted containers or a mix of the two kinds. Nothing is saved, and closing the
 comparison releases the copies.
+
+On narrow screens, **Inspect values** opens the selected before-and-after pair
+under its row. On wider screens it opens the detail panel. **Close values**
+returns keyboard focus to the same row without changing the filter or page.
 
 An open Case stays selected while you move between console tools, with its
 hypotheses, pins, decisions, response history and follow-up dates close at hand.

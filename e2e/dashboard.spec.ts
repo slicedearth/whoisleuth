@@ -1,13 +1,17 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
-import { expect, test } from './fixtures';
+import { expect, isLookupEndpointUrl, test } from './fixtures';
 import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalCollectionReads, failBrowserLocalManifestWrites, migrateLegacyBrowserData, openBulkFilters, openBulkWorkspaceTools, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, requiredValue, selectBulkResultView, useTheme } from './helpers';
 import { spawnSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { WHOISLEUTH_APPLICATION_VERSION } from '../lib/application-version.mts';
 import type { ArchiveInspectionReport } from '../cli/archive-inspect.mts';
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
 import { formattedCaseNumber } from '../packages/cases/case-workflow-metadata.mts';
 import { normalizeCaseStore } from '../packages/cases/case-migration-model.mts';
+import { createCase } from '../packages/cases/case-record-operations.mts';
+import { buildCaseExport } from '../packages/cases/case-storage-model.mts';
+import { buildLookupEvidence } from '../lib/evidence-export.mts';
 import { canonicalArtifactJson, sha256ArtifactDigest } from '../frontend/src/lib/analysis/artifact-integrity';
 import { createCase as createCaseInBrowser } from './case-test-fixtures';
 import { INVESTIGATION_GUIDE_KEY } from '../frontend/src/lib/investigation-guide-storage';
@@ -18,6 +22,54 @@ import { BULK_SESSIONS_COLLECTION } from '../frontend/src/lib/browser-local-data
 import { downloadWorkspaceArchive, downloadEncryptedWorkspaceArchive, reviewWorkspaceBackup, workspaceArchivePreview, workspaceArchiveRegion, workspaceArchiveSections, workspaceArchiveStatus } from './workspace-backup';
 
 const NOW = '2026-07-14T08:00:00.000Z';
+
+test('Dashboard reviews selected saved formats locally before opening their dedicated previews', async ({ page }) => {
+  const retained = createCase({ domain: 'already-saved.example' }, NOW);
+  const input = createCase({ domain: 'selected-private.example' }, NOW);
+  let lookups = 0;
+  await page.route(url => isLookupEndpointUrl(url.href), route => { lookups++; return route.abort(); });
+  await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [retained] } }, { destination: '/dashboard' });
+  await openDashboardSecondaryWorkspaces(page);
+  await page.getByText('Review a saved file', { exact: true }).click();
+  const picker = page.locator('details.saved-file');
+  const choose = async (name: string, payload: Buffer) => picker.getByLabel('Choose saved JSON').setInputFiles({ name, mimeType: 'application/json', buffer: payload });
+  const json = (value: unknown) => Buffer.from(JSON.stringify(value));
+  const before = (await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records;
+
+  await choose('cases.json', json(buildCaseExport([input], NOW)));
+  await expect(picker.getByRole('status')).toContainText('Ordinary Case export');
+  await expect(picker.getByRole('region', { name: 'Read-only Case export preview' })).toHaveCount(0);
+  await picker.getByRole('button', { name: 'Preview Case export' }).click();
+  await expect(picker.getByRole('region', { name: 'Read-only Case export preview' })).toContainText('1 readable Case');
+  await expect(picker.getByRole('link', { name: 'Open Cases for deliberate import' })).toHaveAttribute('href', '/cases');
+  await expect(picker).not.toContainText(input.domain);
+
+  await choose('private.json', await readFile(resolve('test/fixtures/cli-lookup-v1.json')));
+  await expect(picker.getByRole('status')).toContainText('Private CLI Lookup');
+  await expect(picker).toContainText('whoisleuth export lookup.json --output evidence.json');
+  await expect(picker.getByRole('button', { name: 'Open Lookup replay' })).toHaveCount(0);
+  await choose('replay.json', json(buildLookupEvidence({ query: 'replay.example', type: 'domain', registrableDomain: 'replay.example' }, { generatedAt: NOW })));
+  await expect(picker.getByRole('status')).toContainText('Lookup replay');
+  await expect(picker.getByText('Retained normalised facts', { exact: true })).toHaveCount(0);
+  await picker.getByRole('button', { name: 'Open Lookup replay' }).click();
+  await expect(picker.getByText('Retained normalised facts', { exact: true })).toBeVisible();
+  await picker.getByRole('button', { name: 'Clear file review' }).click();
+  await expect(picker.getByText('Retained normalised facts', { exact: true })).toHaveCount(0);
+
+  await choose('backup.json', await readFile(resolve('test/fixtures/case-lifecycle/encrypted-workspace-archive-v1.json')));
+  await expect(picker.getByRole('status')).toContainText('Encrypted workspace backup');
+  await expect(workspaceArchiveStatus(page)).not.toContainText('Encrypted backup selected');
+  await picker.getByRole('button', { name: 'Open backup review' }).click();
+  await expect(workspaceArchiveStatus(page)).toContainText('Encrypted backup selected');
+  await expect(workspaceArchivePreview(page)).toHaveCount(0);
+  expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records).toEqual(before);
+  expect(lookups).toBe(0);
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+  }
+});
 
 async function expectSelectedOptionFits(select: import('@playwright/test').Locator) {
   const fit = await select.evaluate((element: HTMLSelectElement) => {

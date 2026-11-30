@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy, onMount } from 'svelte';
   import {
     buildLookupReplayCaseEvidence,
     LOOKUP_EVIDENCE_REPLAY_MAX_BYTES,
@@ -21,6 +22,8 @@
     LOOKUP_EVIDENCE_REPLAY_DIFF_NO_CHANGES,
   } from '#lib/analysis/lookup-evidence-replay-diff.ts';
 
+  let { initialFile }: { initialFile?: File } = $props();
+
   let replay = $state<LookupEvidenceReplay | null>(null);
   let status = $state('');
   let loading = $state(false);
@@ -42,10 +45,14 @@
   let replayGeneration = 0;
   let comparisonGeneration = 0;
 
-  async function load(event: Event) {
+  function load(event: Event) {
     const control = event.currentTarget as HTMLInputElement;
     const file = control.files?.[0];
-    if (!file) return;
+    control.value = '';
+    if (file) void reviewFile(file);
+  }
+
+  async function reviewFile(file: File) {
     const generation = ++replayGeneration;
     comparisonGeneration += 1;
     comparisonLoading = false;
@@ -85,9 +92,11 @@
       statusState = 'error';
     } finally {
       if (generation === replayGeneration) loading = false;
-      control.value = '';
     }
   }
+
+  onMount(() => { if (initialFile) void reviewFile(initialFile); });
+  onDestroy(() => { replayGeneration++; comparisonGeneration++; });
 
   async function saveReplayToCase() {
     const caseDomain = replay?.caseDomain;

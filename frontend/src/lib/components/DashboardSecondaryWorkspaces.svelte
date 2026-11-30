@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import BrowserLookupHandoff from '#lib/components/BrowserLookupHandoff.svelte';
   import SavedWorkSearch from '#lib/components/SavedWorkSearch.svelte';
+  import SavedFileReview from '#lib/components/SavedFileReview.svelte';
   import InvestigationTemplateManager from '#lib/components/InvestigationTemplateManager.svelte';
   import WorkspaceArchive from '#lib/components/WorkspaceArchive.svelte';
   import InvestigationPackage from '#lib/components/InvestigationPackage.svelte';
@@ -61,6 +62,11 @@
     workspaceMessage = workspaceMessage ? `${resultMessage} ${workspaceMessage}` : resultMessage;
   }
 
+  async function openWorkspaceReview(file: Blob) {
+    if (!workspaceArchive) throw new Error('Workspace review is unavailable.');
+    await workspaceArchive.reviewFile(file);
+  }
+
   function startGuide(event: SubmitEvent) {
     event.preventDefault();
     guideError = '';
@@ -102,6 +108,7 @@
   <h2 id="secondary-workspaces-title" tabindex="-1">{mode === 'all' ? 'Saved-work tools' : mode === 'guide' ? 'Start a guided investigation' : 'Import existing work'}</h2>
   <p class="workspace-message" role="status" aria-live="polite">{workspaceMessage}</p>
 
+  {#if mode !== 'guide'}<SavedFileReview onworkspace={openWorkspaceReview} />{/if}
   {#if mode === 'all'}
     <BrowserLookupHandoff />
     <SavedWorkSearch />
@@ -141,10 +148,7 @@
 
   {#if mode === 'all'}<InvestigationTemplateManager {templates} loadState={templateLoadState} onchange={(value) => { templates = value; if (!value.some((item) => item.id === guideTemplateId)) guideTemplateId = ''; }} />{/if}
   {#if mode !== 'guide'}
-    <InvestigationPackage onworkspace={async file => {
-      if (!workspaceArchive) throw new Error('Workspace review is unavailable.');
-      await workspaceArchive.reviewFile(file);
-    }} />
+    <InvestigationPackage onworkspace={openWorkspaceReview} />
     <WorkspaceArchive bind:this={workspaceArchive} onimport={handleArchiveImport} importOnly={mode === 'import'} />
   {/if}
   {#if mode === 'all'}
