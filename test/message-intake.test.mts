@@ -9,6 +9,7 @@ import { MAX_INTAKE_LINKS, MAX_MESSAGE_INTAKE_BYTES, MAX_MESSAGE_DEPTH } from '.
 import { identityRecoveryFollowUp, reviewIdentityIncident } from '../packages/investigation/identity-incident-review.mts';
 import { compareCaseIncomingNotice, appendCaseAction, appendCaseActionTransition } from '../packages/cases/case-response-actions.mts';
 import { createCase, updateCase } from '../packages/cases/case-model.mts';
+import { correctionFixture } from './case-delivery-correction-fixture.mts';
 
 const now = '2026-09-22T00:00:00Z';
 const bytes = (value: string) => new TextEncoder().encode(value);
@@ -96,6 +97,29 @@ test('notice references distinguish submission from acknowledgement and incomple
     const review = compareCaseIncomingNotice(incomplete, report, { reference: 'unrecorded', now });
     assert.equal(review.comparisons.find(row => row.label === 'Delivery reference')!.state, 'unknown');
   }
+});
+
+test('notice comparison distinguishes receipt-backed resends from other submitted-state updates', async () => {
+  const fixture = correctionFixture();
+  const first = await fixture.deliver();
+  const second = await fixture.deliver(fixture.originalId, { category: 'A separately prepared follow-up' });
+  fixture.transition(fixture.originalId, 'submitted', { providerOutcome: 'no_response', reference: 'CHECK-ONLY' });
+  fixture.transition(fixture.originalId, 'acknowledged', { sourceClass: 'provider', reference: 'ACKNOWLEDGEMENT' });
+  const action = fixture.record.actions[0]!;
+  const { report } = await reviewMessageInput(bytes('Selected local notice'), 'text', fixture.time());
+  const compare = (reference: string, deliveryEventId?: string) => compareCaseIncomingNotice(action, report, {
+    reference, ...(deliveryEventId ? { deliveryEventId } : {}), now: fixture.time(),
+  }).comparisons.find(row => row.label === 'Delivery reference')?.state;
+  assert.equal(second.event.previousState, 'submitted');
+  assert.equal(second.event.applied, true);
+  assert.notEqual(second.event.reference, first.event.reference);
+  assert.equal(compare(first.event.reference!), 'match');
+  assert.equal(compare(second.event.reference!), 'match');
+  assert.equal(compare('CHECK-ONLY'), 'mismatch');
+  assert.equal(compare('ACKNOWLEDGEMENT'), 'mismatch');
+  assert.equal(compare(first.event.reference!, second.event.id), 'mismatch');
+  assert.equal(compare(second.event.reference!, second.event.id), 'match');
+  assert.equal(compare(second.event.reference!, 'missing-event'), 'unknown');
 });
 
 test('a requested recovery follow-up remains open after an external resolution', () => {

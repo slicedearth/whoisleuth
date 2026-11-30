@@ -16,7 +16,7 @@
   import { handlesLocalLink } from '#lib/link-activation.ts';
   import { keepFocusBelow } from '#lib/visible-focus.ts';
   import { restoreSubmittedFocus } from '#lib/controllers/submitted-draft.ts';
-  import { CASE_WORKSPACE_SECTIONS, caseWorkspaceHref, caseWorkspaceSection, type CaseWorkspaceSection } from '#lib/analysis/case-response-stage.ts';
+  import { CASE_WORKSPACE_SECTIONS, caseNoticeIntakeRequest, caseWorkspaceHref, caseWorkspaceSection, type CaseWorkspaceSection } from '#lib/analysis/case-response-stage.ts';
   import type { BrandProfile } from '#lib/brand-profiles.ts';
   import {
     CASE_DISPOSITIONS,
@@ -78,7 +78,7 @@
   });
   const deepLinkTargetId = $derived(page.url.searchParams.get('response') === '1'
     ? `case-response-preflight-${record.id}`
-    : page.url.hash.startsWith('#case-response-') ? page.url.hash.slice(1) : null);
+    : caseNoticeIntakeRequest(page.url.hash, record.id)?.anchorId ?? (page.url.hash.startsWith('#case-response-') ? page.url.hash.slice(1) : null));
   let deepLinkNavigation: { href: string; caseId: string; origin: Element | null } | null = null;
   beforeNavigate(({ to }) => {
     const destination = to?.url;

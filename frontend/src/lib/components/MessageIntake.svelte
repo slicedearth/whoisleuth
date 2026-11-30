@@ -3,12 +3,12 @@
   import type MessageIntakeForm from './MessageIntakeForm.svelte';
   import DeferredSurface from './DeferredSurface.svelte';
 
-  let props: ComponentProps<typeof MessageIntakeForm> = $props();
+  let { anchorId, ...props }: ComponentProps<typeof MessageIntakeForm> & { anchorId?: string } = $props();
   const load = () => import('./MessageIntakeForm.svelte');
   let opened = $state(false);
 </script>
 
-<details class="intake" ontoggle={(event) => { if (event.currentTarget.open) opened = true; }}>
+<details id={anchorId} class="intake" ontoggle={(event) => { if (event.currentTarget.open) opened = true; }}>
   <summary>Review a message, link or selected file</summary>
   {#if opened}
     <DeferredSurface {load} {props} loadingLabel="Opening local intake…" unavailableLabel="Local intake could not be opened." />

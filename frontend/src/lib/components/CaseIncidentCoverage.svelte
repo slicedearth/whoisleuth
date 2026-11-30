@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { CaseRecord } from '#lib/cases.ts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
+  import { caseDeliveryNoticeHref } from '#lib/analysis/case-response-stage.ts';
   import { buildCaseIncidentCoverage } from '../../../../packages/cases/case-workflow-metadata.mts';
   let { record }: { record: CaseRecord } = $props();
   const id = $props.id();
@@ -171,6 +172,7 @@
                                 : 'Retained but not applied to current state'} · {event.provenance}</small
                             >
                             {#if event.reference}<small>Reference: {event.reference}</small>{/if}
+                            {#if event.applied}<a href={caseDeliveryNoticeHref(record.id, context.actionId, event.id)}>Review a notice for this delivery</a>{/if}
                             {#if event.packetReceipt}
                               <small
                                 >Packet recipient: {event.packetReceipt.recipient} · audience

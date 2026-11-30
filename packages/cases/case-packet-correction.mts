@@ -21,6 +21,13 @@ export type CasePacketCorrection = Readonly<{
   reason: string; previousStatement: string; correctedStatement: string;
   evidencePinIds: readonly string[]; profile: typeof RESPONSE_PACKET_PROFILE_IDS[number];
 }>;
+
+/** A same-state update is a delivery only when it carries its own packet receipt. */
+export function isCaseDeliveryEvent(event: CaseActionTransitionEvent): boolean {
+  return event.sourceClass === 'analyst' && event.nextState === 'submitted'
+    && (event.previousState === 'authorised' || (event.previousState === 'submitted' && Boolean(event.packetReceipt)));
+}
+
 const id = (value: unknown, label: string) => {
   const result = text(value, label, 64);
   if (!/^[A-Za-z0-9_-]{1,64}$/u.test(result)) throw new TypeError(`${label} is invalid.`);

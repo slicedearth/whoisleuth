@@ -890,6 +890,11 @@ submit or copy them before moving to another browser. Response dates and times u
 UTC.
 
 Receipts record an event time, reference, optional evidence pin and limitations.
+Select **Review a notice for this delivery** from a recorded delivery to open
+local intake with that event selected. Compare the supplied notice reference
+with that delivery, not another send or a later acknowledgement. A repeat
+submission needs its own packet receipt to count as a resend. Matching a reference
+or sender domain does not authenticate the notice or change the Case.
 **Prepare a recheck** opens Lookup without collecting anything. In **Record a
 recheck**, select a saved pin to use its source, observation time and
 completeness, or clear **Use selected source details** and choose **Enter a manual

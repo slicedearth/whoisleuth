@@ -1,11 +1,46 @@
-import { expect, test } from './fixtures';
+import { expect, test, isLookupEndpointUrl } from './fixtures';
 import { openSeededTimelineCase, openCaseResponseWorkspace } from './case-test-fixtures';
 import { openPacketWizardStep } from './case-response-fixtures';
 import { openCasePacket } from './console-navigation';
-import { expectNoHorizontalOverflow, useTheme } from './helpers';
+import { expectNoHorizontalOverflow, readBrowserLocalCollection, useTheme } from './helpers';
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
 import { correctionFixture } from '../test/case-delivery-correction-fixture.mts';
 import { caseDeliveryKey } from '../packages/cases/case-delivery-comparison.mts';
+
+test('review a notice with the selected resend rather than another delivery on the same action', async ({ page }) => {
+  const fixture = correctionFixture();
+  const first = await fixture.deliver();
+  const second = await fixture.deliver(fixture.originalId, { category: 'A separately prepared follow-up' });
+  let lookups = 0;
+  await page.route(url => isLookupEndpointUrl(url.href), route => { lookups++; return route.abort(); });
+  await openSeededTimelineCase(page, fixture.record.domain, [fixture.record], CASE_SCHEMA_VERSION);
+  const before = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
+  const packet = await openCasePacket(page);
+  await openPacketWizardStep(packet, 'Export and record');
+  await packet.getByText('Compare with a sent packet', { exact: true }).click();
+  const comparison = packet.getByRole('region', { name: 'Changes since a recorded delivery' });
+  await comparison.getByRole('combobox', { name: 'Recorded delivery', exact: true }).selectOption(caseDeliveryKey(fixture.originalId, second.event.id));
+  await comparison.getByRole('link', { name: 'Review a notice for this delivery' }).click();
+  const intake = page.locator('details.intake');
+  await expect(intake).toHaveAttribute('open', '');
+  await intake.getByLabel('Input type').selectOption('text');
+  await intake.getByRole('textbox', { name: 'Text to review' }).fill('Fictional response notice');
+  await intake.getByRole('button', { name: 'Review locally' }).click();
+  const notice = intake.locator('details.notice');
+  await expect(notice).toHaveAttribute('open', '');
+  await expect(notice.getByText('Selected recorded delivery:', { exact: true })).toBeVisible();
+  const reference = notice.getByLabel('Reference in the notice');
+  await reference.fill(first.event.reference!);
+  await expect(notice.getByText('Delivery reference · mismatch', { exact: true })).toBeVisible();
+  await reference.fill(second.event.reference!);
+  await expect(notice.getByText('Delivery reference · match', { exact: true })).toBeVisible();
+  for (const [width, theme] of [[390, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 900 }); await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+  }
+  expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records).toEqual(before.records);
+  expect(lookups).toBe(0);
+});
 
 test('an analyst can trace uncited pins to verified packet copies without treating a missing copy as an omission', async ({ page }) => {
   const fixture = correctionFixture();

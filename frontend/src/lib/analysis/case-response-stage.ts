@@ -54,6 +54,22 @@ export function caseWorkspaceHref(id: string, section: CaseWorkspaceSection = 's
   return `/cases?${params}`;
 }
 
+export function caseNoticeIntakeId(caseId: string): string {
+  return `case-response-observation-notice-${caseId}`;
+}
+
+export function caseDeliveryNoticeHref(caseId: string, actionId: string, eventId: string): string {
+  return `${caseWorkspaceHref(caseId, 'evidence')}#${caseNoticeIntakeId(caseId)}:${encodeURIComponent(actionId)}:${encodeURIComponent(eventId)}`;
+}
+
+export function caseNoticeIntakeRequest(hash: string, caseId: string) {
+  const anchorId = caseNoticeIntakeId(caseId);
+  const prefix = `#${anchorId}:`;
+  if (!hash.startsWith(prefix)) return null;
+  const match = /^([A-Za-z0-9_-]{1,64}):([A-Za-z0-9_-]{1,64})$/u.exec(hash.slice(prefix.length, prefix.length + 130));
+  return { anchorId, selection: match ? { actionId: match[1]!, eventId: match[2]! } : null };
+}
+
 export type PersistCaseResponse = (
   patch: CaseResponseMutation,
   success: string,

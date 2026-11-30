@@ -9,6 +9,7 @@
     type CaseSentPacketVerification,
   } from '../../../../packages/cases/case-delivery-comparison.mts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
+  import { caseDeliveryNoticeHref } from '#lib/analysis/case-response-stage.ts';
   import CaseHandoffComparisonView from './CaseHandoffComparisonView.svelte';
 
   // Compares the packet that was actually sent with the packet prepared now.
@@ -74,6 +75,7 @@
     {#each deliveries as item (item.key)}<option value={item.key}>{item.receipt.recipient} · {formatEvidenceDate(item.event.occurredAt)} · packet v{item.receipt.packetVersion}</option>{/each}
   </select>
   {#if delivery}
+    <a href={caseDeliveryNoticeHref(record.id, delivery.action.id, delivery.event.id)}>Review a notice for this delivery</a>
     <label for={`${id}-file`}>Packet file that was sent (JSON)</label>
     <input bind:this={input} id={`${id}-file`} type="file" accept="application/json,.json" onchange={(event) => void selectFile(event)}>
     {#if busy}<p role="status">Checking the selected packet…</p>{/if}
