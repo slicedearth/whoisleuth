@@ -1,8 +1,7 @@
 // Offline comparison of two exports of one Case or two response packets. It
 // reuses the console's admission and comparison, prints fields and record IDs
 // by default, and prints values only when asked. Invalid input is a usage
-// error; a baseline that does not match a supplied receipt digest is reported
-// without comparing, so a mismatch never looks like an ordinary difference.
+// error; any supplied receipt mismatch withholds the complete comparison.
 
 import { readCaseHandoffCopy, readPackagedResponsePacket, compareCaseHandoffCopies, MAX_CASE_HANDOFF_INPUT_BYTES, type CaseHandoffCopy } from '../packages/cases/case-handoff-comparison.mts';
 import { groupCaseHandoffComparison, verifyCaseSentPacket, type CaseHandoffChangeGroup } from '../packages/cases/case-delivery-comparison.mts';
@@ -35,27 +34,30 @@ async function readCopy(context: CliCommandContext, source: string, label: strin
   }
 }
 
-async function readPackagedBaseline(args: CaseArguments, entryId: string, context: CliCommandContext, signal?: AbortSignal) {
+async function readPackagedCopy(source: string, entryId: string, passphraseSource: string | undefined,
+  side: 'Baseline' | 'Comparison', context: CliCommandContext, signal?: AbortSignal) {
   const { inspectInvestigationPackage } = await import('../packages/investigation/investigation-package.mts');
+  const label = `${side} evidence package`;
   let input: Uint8Array;
   try {
-    input = await readBoundedRegularFile(args.source!, { maximumBytes: MAX_ENCRYPTED_INVESTIGATION_PACKAGE_BYTES,
-      minimumBytes: 22, label: 'Baseline evidence package', ...(signal ? { signal } : {}) });
+    input = await readBoundedRegularFile(source, { maximumBytes: MAX_ENCRYPTED_INVESTIGATION_PACKAGE_BYTES,
+      minimumBytes: 22, label, ...(signal ? { signal } : {}) });
   } catch (cause) {
     signal?.throwIfAborted();
-    throw boundedCliInputError(cause, 'Baseline evidence package');
+    throw boundedCliInputError(cause, label);
   }
   let inspected: Awaited<ReturnType<typeof inspectInvestigationPackage>> | undefined;
   let plaintext: Uint8Array | undefined;
   try {
     if (hasEncryptedInvestigationPackagePrefix(input)) {
-      if (!args.passphraseSource) throw new CliUsageError('Encrypted baseline packages require --passphrase-file.');
+      const flag = side === 'Baseline' ? '--passphrase-file' : '--comparison-passphrase-file';
+      if (!passphraseSource) throw new CliUsageError(`Encrypted ${side.toLowerCase()} packages require ${flag}.`);
       const { decryptInvestigationPackage } = await import('../packages/investigation/investigation-package-crypto.mts');
-      const unlocked = await decryptInvestigationPackage(input, await context.readPassphraseSource(args.passphraseSource));
+      const unlocked = await decryptInvestigationPackage(input, await context.readPassphraseSource(passphraseSource));
       plaintext = unlocked.bytes;
       inspected = unlocked.review;
     } else {
-      if (args.passphraseSource) throw new CliUsageError('The selected baseline package is not encrypted.');
+      if (passphraseSource) throw new CliUsageError(`The selected ${side.toLowerCase()} package is not encrypted.`);
       inspected = await inspectInvestigationPackage(input);
     }
     signal?.throwIfAborted();
@@ -65,7 +67,7 @@ async function readPackagedBaseline(args: CaseArguments, entryId: string, contex
   } catch (cause) {
     signal?.throwIfAborted();
     if (cause instanceof CliUsageError) throw cause;
-    throw new CliUsageError(`Baseline evidence package: ${boundedCliErrorMessage(cause, 'The selected packet could not be verified.')}`);
+    throw new CliUsageError(`${label}: ${boundedCliErrorMessage(cause, 'The selected packet could not be verified.')}`);
   } finally {
     input.fill(0); plaintext?.fill(0);
     for (const bytes of inspected?.contents.values() ?? []) bytes.fill(0);
@@ -76,17 +78,26 @@ function describe(copy: CaseHandoffCopy) {
   return { kind: copy.kind, version: copy.version, exportedAt: copy.exportedAt, fileDigest: copy.digest };
 }
 
+async function verifyReceipt(copy: CaseHandoffCopy, digestSha256: string) {
+  return { digestSha256, ...await verifyCaseSentPacket(copy, {
+    caseId: copy.caseId, target: copy.domain, packetDigestSha256: digestSha256, packetVersion: copy.version,
+  }) };
+}
+
 export async function runCaseCompareCommand(args: CaseArguments, dependencies: OfflineBrowserDependencies, context: CliCommandContext): Promise<number> {
   const browser = args.browse ? await import('./lookup-browser.mts') : null;
   const browserOptions = browser?.offlineBrowserOptions([args.source, args.inputSource], dependencies, context, args.color);
   const baseline = args.packageEntryId
-    ? await readPackagedBaseline(args, args.packageEntryId, context, dependencies.signal)
+    ? await readPackagedCopy(args.source!, args.packageEntryId, args.passphraseSource, 'Baseline', context, dependencies.signal)
     : await readCopy(context, args.source!, 'Baseline file');
-  const comparison = await readCopy(context, args.inputSource!, 'Comparison file');
-  const receipt = args.receiptDigest === null ? null
-    : await verifyCaseSentPacket(baseline, { caseId: baseline.caseId, target: baseline.domain, packetDigestSha256: args.receiptDigest, packetVersion: baseline.version });
+  const comparison = args.comparisonPackageEntryId
+    ? await readPackagedCopy(args.inputSource!, args.comparisonPackageEntryId, args.comparisonPassphraseSource, 'Comparison', context, dependencies.signal)
+    : await readCopy(context, args.inputSource!, 'Comparison file');
+  const receipt = args.receiptDigest === null ? null : await verifyReceipt(baseline, args.receiptDigest);
+  const comparisonReceipt = args.comparisonReceiptDigest ? await verifyReceipt(comparison, args.comparisonReceiptDigest) : undefined;
+  const mismatch = receipt?.state === 'mismatched' || comparisonReceipt?.state === 'mismatched';
   let groups: ReturnType<typeof groupCaseHandoffComparison> = [];
-  if (receipt?.state !== 'mismatched') {
+  if (!mismatch) {
     let compared: ReturnType<typeof compareCaseHandoffCopies>;
     try { compared = compareCaseHandoffCopies(baseline, comparison); }
     catch (cause) { throw new CliUsageError(cause instanceof Error ? cause.message : 'The files cannot be compared.'); }
@@ -99,7 +110,8 @@ export async function runCaseCompareCommand(args: CaseArguments, dependencies: O
     case: { id: baseline.caseId, domain: baseline.domain },
     baseline: describe(baseline),
     comparison: describe(comparison),
-    receipt: args.receiptDigest === null ? null : { digestSha256: args.receiptDigest, ...receipt! },
+    receipt,
+    ...(comparisonReceipt ? { comparisonReceipt } : {}),
     valuesIncluded: args.showValues,
     groups: groups.map(({ group, label, comparison: grouped }) => ({
       group, label, counts: grouped.counts,
@@ -113,7 +125,7 @@ export async function runCaseCompareCommand(args: CaseArguments, dependencies: O
   if (browser && browserOptions) await browser.browseOfflinePanels(document.case.domain, 'offline Case comparison', comparisonPanels(document), browserOptions);
   else if (args.output === 'json') context.writeStdout(`${JSON.stringify(document)}\n`);
   else context.writeStdout(context.terminal(formatComparison(document), args.color));
-  return receipt?.state === 'mismatched' ? EXIT_CODES.PARTIAL_FAILURE : EXIT_CODES.SUCCESS;
+  return mismatch ? EXIT_CODES.PARTIAL_FAILURE : EXIT_CODES.SUCCESS;
 }
 
 const STATE_LABELS = { changed: 'changed', baseline_only: 'only in baseline', comparison_only: 'only in comparison', unchanged: 'unchanged' } as const;
@@ -123,6 +135,7 @@ type ComparisonView = {
   baseline: ReturnType<typeof describe>;
   comparison: ReturnType<typeof describe>;
   receipt: { state: string; reason?: string } | null;
+  comparisonReceipt?: { state: string; reason?: string };
   valuesIncluded: boolean;
   groups: { group: CaseHandoffChangeGroup; label: string; rows: { field: string; recordId: string | null; order: boolean; state: keyof typeof STATE_LABELS; baseline?: unknown; comparison?: unknown }[] }[];
 };
@@ -137,6 +150,10 @@ function comparisonOverview(document: ComparisonView): string[] {
   if (document.receipt) {
     lines.push(document.receipt.state === 'matched' ? 'Receipt: the baseline matches the recorded packet digest.'
       : `Receipt: ${safeTerminalValue(document.receipt.reason)} Nothing was compared.`);
+  }
+  if (document.comparisonReceipt) {
+    lines.push(document.comparisonReceipt.state === 'matched' ? 'Comparison receipt: the second packet matches its recorded digest.'
+      : `Comparison receipt: ${safeTerminalValue(document.comparisonReceipt.reason)} Nothing was compared.`);
   }
   return lines;
 }

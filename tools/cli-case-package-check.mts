@@ -103,4 +103,11 @@ export async function checkInstalledCaseFiles(temporaryRoot: string, run: RunIns
     || packaged.groups?.some((group: { rows: unknown[] }) => group.rows.length) || packaged.valuesIncluded !== false) {
     throw new TypeError('Installed packaged delivery comparison lost the exact packet entry or removed its disclosure boundary.');
   }
+  const compared = JSON.parse(await run(['case', 'compare', response, '--receipt-digest', receiptDigest,
+    '--input', sentPackage, '--comparison-manifest-entry', 'artifact-2', '--comparison-passphrase-file', passphraseFile,
+    '--comparison-receipt-digest', receiptDigest, '--json'], 'offline comparison package receipt binding'));
+  if (compared.receipt?.state !== 'matched' || compared.comparisonReceipt?.state !== 'matched'
+    || compared.comparison?.fileDigest !== packaged.baseline.fileDigest || compared.valuesIncluded !== false) {
+    throw new TypeError('Installed comparison did not verify the selected second package entry against its receipt.');
+  }
 }

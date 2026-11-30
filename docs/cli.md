@@ -891,7 +891,20 @@ Set `RECEIPT_DIGEST` to the digest from the recorded delivery. For an encrypted
 baseline use the `.wlep` file and `--passphrase-file ./passphrase.txt` for both
 commands. The package and selected packet are checked without extracting files;
 the comparison's baseline file digest identifies the packet bytes, not the ZIP.
-The second input remains a standalone JSON packet.
+
+To compare two recorded deliveries, provide each receipt digest. The second
+packet can be standalone JSON or an explicitly selected entry from a separate
+ZIP or WLEP package:
+
+```sh
+whoisleuth case compare first.zip --manifest-entry artifact-2 \
+  --receipt-digest "$FIRST_RECEIPT_DIGEST" --input second.wlep \
+  --comparison-manifest-entry artifact-1 --comparison-receipt-digest "$SECOND_RECEIPT_DIGEST" \
+  --comparison-passphrase-file ./comparison-passphrase.txt --json
+```
+
+Either side can be encrypted with its own passphrase file. The report adds a
+`comparisonReceipt` result only when the second digest was supplied.
 
 `case compare` also accepts two exports of one Case. Changes are grouped into
 claims and evidence, recipient and disclosure scope, and issuance details such
@@ -900,8 +913,8 @@ add `--show-values` to include the values. Add `--browse` to navigate and search
 the same groups in an interactive terminal (press `?` for keys). For scripts,
 omit `--browse` and use `--json` for the versioned `whoisleuth.cli.case-compare`
 report. An entry only in the baseline is absent
-from the comparison copy, not deleted from the Case. A baseline that does not
-match the receipt is reported without comparing and returns 4; an unreadable or
+from the comparison copy, not deleted from the Case. A packet that does not
+match its supplied receipt is reported without comparing and returns 4; an unreadable or
 mismatched pair of files returns 2. A matching digest identifies the packet
 recorded for the delivery, not its receipt by the recipient.
 

@@ -973,8 +973,10 @@ compared field values unless requested. Evidence-pin and withdrawal reviews can
 also match a selected package entry to a local receipt. They keep only the
 matching receipt identities and pin IDs as results in the open review. The
 read-only comparison of two response packets can select an entry from a package
-on either side. It keeps only the selected packets in page memory and does not
-check a delivery receipt.
+on either side. A free comparison does not verify delivery receipts. In the
+recorded-delivery comparison, each packet is checked against its own selected
+receipt or, in the CLI, against the digest you supply. This identifies the
+recorded copy, not its delivery to the intended recipient.
 
 BagIt exports include unchanged selected files and source declarations in an
 unencrypted ZIP or new folder. BagIt review reads only selected local files;

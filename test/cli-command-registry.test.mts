@@ -130,6 +130,11 @@ function withGrammarOption(
 ): string[] {
   const specification = commandOptionSpec(command, option);
   assert.ok(specification && specification.arity === 1, `${command} ${option}`);
+  if (command === 'case' && ['--manifest-entry', '--comparison-manifest-entry'].includes(option)) {
+    const argv = ['case', 'compare', 'baseline.json', '--input', 'comparison.json', '--receipt-digest', 'a'.repeat(64)];
+    if (option === '--comparison-manifest-entry') argv.push('--comparison-receipt-digest', 'b'.repeat(64));
+    return [...argv, option, value];
+  }
   let argv = withoutOption(MINIMUM_ARGUMENTS[command], option, 1);
   if (command === 'workflow-plan' && option === '--explain') argv = ['workflow-plan'];
   if (option === '--fail-on') argv = argv.filter((argument) => argument !== '--plan');

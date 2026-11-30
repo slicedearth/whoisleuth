@@ -83,6 +83,9 @@ test('case compare is offline, read-only and requires an explicit comparison fil
     ['case', 'compare', 'a.json', '--input', 'b.json', '--passphrase-file', 'secret.txt'],
     ['case', 'compare', 'source.wlep', '--input', 'b.json', '--manifest-entry', 'artifact-2', '--receipt-digest', sent.integrity.digestSha256, '--passphrase-file', '-'],
     ['case', 'show', 'source.zip', '--manifest-entry', 'artifact-2', '--receipt-digest', sent.integrity.digestSha256],
+    ['case', 'compare', 'a.json', '--input', 'b.json', '--comparison-receipt-digest', sent.integrity.digestSha256],
+    ['case', 'compare', 'a.json', '--input', 'b.zip', '--comparison-manifest-entry', 'artifact-2', '--receipt-digest', sent.integrity.digestSha256],
+    ['case', 'compare', 'a.json', '--input', 'b.json', '--comparison-passphrase-file', 'passphrase.txt'],
   ]) assert.throws(() => parseCliArguments(argv), { message: /.+/u }, argv.join(' '));
 });
 
@@ -111,6 +114,7 @@ test('case compare admits only the explicitly selected packet in a verified ZIP 
   const report = JSON.parse(result.stdout);
   assert.equal(report.baseline.fileDigest, await sha256ArtifactBytes(new TextEncoder().encode(sentText)));
   assert.equal(report.receipt.state, 'matched');
+  assert.equal(Object.hasOwn(report, 'comparisonReceipt'), false);
   assert.equal(report.valuesIncluded, false);
   assert.ok(report.groups.some((group: { rows: unknown[] }) => group.rows.length));
   const encrypted = await invoke([...args('sent.wlep'), '--passphrase-file', key]);
@@ -126,6 +130,42 @@ test('case compare admits only the explicitly selected packet in a verified ZIP 
     assert.equal(refused.stdout, '');
   }
   assert.deepEqual((await readdir(root)).sort(), files);
+});
+
+test('case compare binds two recorded packets to independent receipts without extracting packages', async context => {
+  const root = await directory(context);
+  const later = await laterPacket(), laterDigest = JSON.parse(later).integrity.digestSha256;
+  assert.notEqual(laterDigest, sent.integrity.digestSha256);
+  const prepared = await prepareInvestigationPackageEntries({ workflow: 'Selected response copies', configurationDigestSha256: null,
+    artifacts: [{ content: sentText }, { content: later }],
+  }, NOW, '2.11.0');
+  const zip = encodeInvestigationPackageEntries(prepared.files);
+  const phrase = 'Synthetic second-copy comparison fixture';
+  const [first, second, key] = ['first.zip', 'second.wlep', 'comparison-key.txt'].map(name => join(root, name)) as [string, string, string];
+  await writeFile(first, zip);
+  await writeFile(second, await encryptInvestigationPackage(zip, phrase));
+  await writeFile(key, `${phrase}\n`, { mode: 0o600 });
+  const argv = ['case', 'compare', first, '--manifest-entry', 'artifact-1', '--receipt-digest', sent.integrity.digestSha256,
+    '--input', second, '--comparison-manifest-entry', 'artifact-2', '--comparison-passphrase-file', key, '--json'];
+  const run = await invoke([...argv, '--comparison-receipt-digest', laterDigest]);
+  assert.equal(run.code, EXIT_CODES.SUCCESS, run.stderr);
+  const report = JSON.parse(run.stdout);
+  assert.equal(report.receipt.state, 'matched');
+  assert.deepEqual(report.comparisonReceipt, { digestSha256: laterDigest, state: 'matched' });
+  assert.equal(report.comparison.fileDigest, await sha256ArtifactBytes(new TextEncoder().encode(later)));
+  assert.ok(report.groups[2].rows.some((row: { field: string }) => row.field === 'generatedAt'));
+  assert.doesNotMatch(run.stdout + run.stderr, /Synthetic second-copy comparison fixture|"baseline":"/u);
+
+  const mismatch = await invoke([...argv, '--comparison-receipt-digest', sent.integrity.digestSha256]);
+  const withheld = JSON.parse(mismatch.stdout);
+  assert.equal(mismatch.code, EXIT_CODES.PARTIAL_FAILURE);
+  assert.equal(withheld.receipt.state, 'matched');
+  assert.equal(withheld.comparisonReceipt.state, 'mismatched');
+  assert.deepEqual(withheld.groups, []);
+  const locked = await invoke([...argv.filter(flag => flag !== '--comparison-passphrase-file' && flag !== key), '--comparison-receipt-digest', laterDigest]);
+  assert.equal(locked.code, EXIT_CODES.USAGE);
+  assert.equal(locked.stdout, '');
+  assert.deepEqual((await readdir(root)).sort(), ['comparison-key.txt', 'first.zip', 'second.wlep']);
 });
 
 test('case compare browses the same grouped changes offline, without values unless requested', async (context) => {

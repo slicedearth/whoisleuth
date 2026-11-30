@@ -235,6 +235,7 @@ const integer = (description: string, ranges: (command: CliCommand) => readonly 
   optionDefinition('integer', description, { integerRanges: ranges, defaultValue })
 );
 
+const MANIFEST_ENTRY_IDS = Array.from({ length: MAX_INVESTIGATION_MANIFEST_ARTIFACTS }, (_, index) => `artifact-${index + 1}`);
 const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--input-format': enumeration('Select the local observation input format.', ['mapping', ...RECON_JSONL_FORMATS], 'mapping'),
   '--stdio': flag('Serve the optional local read-only MCP protocol on stdin/stdout.'),
@@ -339,7 +340,9 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--passphrase-file': file('Read the archive passphrase from a local file, not a command-line value.'),
   '--manifest': file('Use the selected investigation manifest.'),
   '--bagit': flag('Verify the selected package as BagIt 1.0.'),
-  '--manifest-entry': enumeration('Select an artefact entry from the supplied manifest or baseline evidence package.', Array.from({ length: MAX_INVESTIGATION_MANIFEST_ARTIFACTS }, (_, index) => `artifact-${index + 1}`)),
+  '--manifest-entry': enumeration('Select an artefact entry from the supplied manifest or baseline evidence package.', MANIFEST_ENTRY_IDS),
+  '--comparison-manifest-entry': enumeration('Select the response packet entry from the comparison evidence package.', MANIFEST_ENTRY_IDS),
+  '--comparison-passphrase-file': file('Read the comparison package passphrase from a separate local file.'),
   '--search': text('Search the selected local archive.'),
   '--require-match': flag('Require the local archive search to find a match.'),
   '--reveal': flag('Include retained values otherwise redacted by archive inspection.'),
@@ -384,6 +387,7 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--input': file('Read the selected local input file.'),
   '--expect-file-digest': text('Require the input file to match this SHA-256 digest.'),
   '--receipt-digest': text('Require the baseline response packet to match this recorded delivery-receipt digest.'),
+  '--comparison-receipt-digest': text('Require the comparison response packet to match its own recorded delivery-receipt digest.'),
   '--show-values': flag('Include the compared values; otherwise only fields, record IDs and change states are shown.'),
 } as const satisfies Readonly<Record<string, CliOptionDefinition>>);
 
