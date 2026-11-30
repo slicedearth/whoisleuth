@@ -25,16 +25,28 @@ import { downloadWorkspaceArchive, downloadEncryptedWorkspaceArchive, reviewWork
 
 const NOW = '2026-07-14T08:00:00.000Z';
 
-test('Dashboard reviews selected saved formats locally before opening their dedicated previews', async ({ page }) => {
+test('Dashboard reviews selected saved formats locally before opening their dedicated previews', async ({ page }, testInfo) => {
   const retained = createCase({ domain: 'already-saved.example' }, NOW);
   const input = createCase({ domain: 'selected-private.example' }, NOW);
   let lookups = 0;
   await page.route(url => isLookupEndpointUrl(url.href), route => { lookups++; return route.abort(); });
   await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [retained] } }, { destination: '/dashboard' });
-  await openDashboardSecondaryWorkspaces(page);
-  await page.getByText('Review a saved file', { exact: true }).click();
+  const reviewFile = page.getByRole('button', { name: 'Review a saved file', exact: true });
+  await expect(page.getByRole('heading', { name: 'Saved-work tools', exact: true })).toHaveCount(0);
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await reviewFile.scrollIntoViewIfNeeded();
+    await expect(reviewFile).toBeInViewport({ ratio: 1 });
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`review-launcher-${width}-${theme}.png`) });
+  }
+  await reviewFile.focus(); await reviewFile.press('Enter');
   const picker = page.locator('details.saved-file');
-  const choose = async (name: string, payload: Buffer) => picker.getByLabel('Choose saved file').setInputFiles({ name, mimeType: 'application/json', buffer: payload });
+  const fileInput = picker.getByLabel('Choose saved file');
+  await expect(fileInput).toBeFocused();
+  await expect(fileInput).toBeInViewport({ ratio: 1 });
+  const choose = async (name: string, payload: Buffer) => fileInput.setInputFiles({ name, mimeType: 'application/json', buffer: payload });
   const json = (value: unknown) => Buffer.from(JSON.stringify(value));
   const before = (await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records;
 
@@ -106,7 +118,7 @@ test('Dashboard verifies a response packet before matching exact saved receipts'
   page.on('request', request => {
     if (new URL(request.url()).pathname.startsWith('/api/')) requests.push(request.url());
   });
-  await page.getByText('Review a saved file', { exact: true }).click();
+  await page.getByText('Saved file review', { exact: true }).click();
   const picker = page.locator('details.saved-file');
   const input = picker.getByLabel('Choose saved file');
   const panel = picker.getByRole('region', { name: 'Response packet verification' });
@@ -627,6 +639,10 @@ test('the Dashboard waits for every collection and then presents only genuine fi
   await expect(page.getByRole('heading', { name: 'Follow a guided investigation' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Back up or move saved work' })).toHaveCount(0);
   await expect(page.getByRole('combobox', { name: 'Guide' })).toBeVisible();
+  await page.getByRole('button', { name: /Import existing work/u }).click();
+  await expect(page.getByRole('heading', { name: 'Import a workspace', exact: true })).toBeVisible();
+  await expect(page.locator('.saved-file')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Review a saved file', exact: true })).toBeVisible();
 });
 
 test('the Dashboard keeps review counts neutral rather than implying an outcome in the dark theme', async ({ page }) => {

@@ -4,6 +4,7 @@
   import type { CaseRecord } from '../../../../packages/cases/case-record-contracts.mts';
   import type { buildCaseResponseReviewInputs } from '../../../../packages/cases/case-response-packet.mts';
   import type { CaseResponsePacket } from '../../../../packages/cases/case-response-packet-types.mts';
+  import { compareCaseDeliveryOriginals } from '../../../../packages/cases/case-delivery-comparison.mts';
   import { canonicalArtifactJsonV2 } from '../../../../packages/evidence/artifact-integrity.mts';
   import { prepareCaseAttachmentExport, readRetainedCaseFile } from '#lib/case-attachments.ts';
   import { MAX_PACKET_SHARING_FILES, MAX_PACKET_SHARING_FILE_BYTES, readPacketFileSharingMetadata } from '../../../../packages/cases/case-packet-sharing.mts';
@@ -11,6 +12,7 @@
   import { captureConsoleReferenceScope, subscribeConsoleReferenceView } from '#lib/console-workflow-state.ts';
   import { evidenceTime } from '#lib/analysis/evidence-time.ts';
   import EvidenceFileExport from './EvidenceFileExport.svelte';
+  import CasePacketOriginalMatches from './CasePacketOriginalMatches.svelte';
   import Pagination from './Pagination.svelte';
 
   let { record, material, identity, packetHandoff }: {
@@ -35,6 +37,11 @@
   const selected = $derived(references.filter(item => selectedIds.includes(item.id)));
   const packagePacket = $derived(packetHandoff?.packet ?? null);
   const verifiedSelection = $derived(selected.length > 0 && selected.every(file => caseOriginalFileState(inspection, file) === 'verified'));
+  const packageFileMatches = $derived(packagePacket && verifiedSelection
+    ? compareCaseDeliveryOriginals(packagePacket.artefactReferences, selected.map(({ id, digestSha256, byteLength }) => ({
+      id, contentDigestSha256: digestSha256, byteLength,
+    }))) : null);
+  const selectedNames = $derived(new Map(selected.map(file => [file.id, file.fileName])));
   const currentPage = $derived(Math.min(page, Math.max(1, Math.ceil(references.length / 10))));
   const rows = $derived(references.slice((currentPage - 1) * 10, currentPage * 10));
   const unmatched = $derived(material.artefactReferences.filter(reference => !references.some(file =>
@@ -205,6 +212,7 @@
             {#if packagePacket.recipientRoute}<p>Selected recipient: {packagePacket.recipientRoute.contact}</p>{/if}
             <p>Packet SHA-256: <code>{packagePacket.integrity.digestSha256}</code></p>
             <ul aria-label="Selected original files">{#each selected as file (file.id)}<li>{file.fileName} · {file.byteLength.toLocaleString('en-AU')} bytes</li>{/each}</ul>
+            {#if packageFileMatches}<CasePacketOriginalMatches comparison={packageFileMatches} {selectedNames} />{/if}
           </section>
         {/if}
         {#if !packetHandoff || packagePacket}

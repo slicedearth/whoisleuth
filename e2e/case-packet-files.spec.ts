@@ -155,7 +155,9 @@ test('downloads the exact packet with only checked originals and reads it in a c
   const summary = review.getByRole('region', { name: 'Recipient package contents', exact: true });
   const download = review.getByRole('button', { name: 'Download private package', exact: true });
   const prepare = review.getByRole('button', { name: 'Prepare exact packet copy', exact: true });
-  await review.getByRole('checkbox', { name: /^selected\.json/u }).check();
+  const named = review.getByRole('checkbox', { name: /^selected\.json/u });
+  const unrelated = review.getByRole('checkbox', { name: /^other\.json/u });
+  await unrelated.check();
   await review.getByRole('button', { name: 'Check selected originals', exact: true }).click();
   await expect(review.getByRole('status', { name: 'Recipient original-file check' })).toContainText('1 verified');
   await expect(download).toHaveCount(0);
@@ -163,6 +165,19 @@ test('downloads the exact packet with only checked originals and reads it in a c
   await expect(review.getByRole('button', { name: 'Refresh exact packet copy', exact: true })).toBeFocused();
   await expect(summary).toContainText('Draft packet');
   await expect(summary).toContainText('Internal review desk');
+  const references = summary.getByRole('list', { name: 'Packet file references', exact: true });
+  await expect(references).toContainText('selected.json · No matching file selected for this package');
+  await expect(summary.getByRole('status')).toContainText('0 of 1 packet file references matched · 1 selected file');
+  await summary.getByText('Selected files with no reference in the packet', { exact: true }).click();
+  await expect(summary.getByText('other.json', { exact: true })).toBeVisible();
+  await expect(download).toBeEnabled();
+  await expect(named).not.toBeChecked();
+  await unrelated.uncheck(); await named.check();
+  await expect(summary).toHaveCount(0); // The newly selected original has not been checked.
+  await review.getByRole('button', { name: 'Check selected originals', exact: true }).click();
+  await expect(references).toContainText('Matches SHA-256 and byte length');
+  await expect(summary.getByRole('status')).toContainText('1 of 1 packet file references matched');
+  await expect(summary.getByText('Selected files with no reference in the packet', { exact: true })).toHaveCount(0);
   const listed = summary.getByRole('list', { name: 'Selected original files' }).getByRole('listitem');
   await expect(listed).toHaveCount(1); await expect(listed).toContainText('selected.json');
   const expectedDigest = await summary.locator('code').textContent();
@@ -212,11 +227,19 @@ test('downloads the exact packet with only checked originals and reads it in a c
   try {
     const recipient = await context.newPage();
     await recipient.goto('/dashboard');
-    await recipient.getByRole('button', { name: /^Import existing work/u }).click();
+    await expect(recipient.getByRole('heading', { name: 'Get started', exact: true })).toBeVisible();
+    const reviewFile = recipient.getByRole('button', { name: 'Review a saved file', exact: true });
+    await reviewFile.focus(); await reviewFile.press('Enter');
+    const picker = recipient.locator('details.saved-file');
+    const choose = picker.getByLabel('Choose saved file');
+    await expect(choose).toBeFocused();
+    await expect(choose).toBeInViewport({ ratio: 1 });
     const packages = recipient.getByRole('region', { name: 'Package and review evidence files' });
     const collectionRequests: string[] = [];
     recipient.on('request', request => { if (new URL(request.url()).pathname.startsWith('/api/')) collectionRequests.push(request.url()); });
-    await packages.getByLabel('Review evidence package', { exact: true }).setInputFiles({ name: 'selected.wlep', mimeType: 'application/octet-stream', buffer: encrypted });
+    await choose.setInputFiles({ name: 'selected.wlep', mimeType: 'application/octet-stream', buffer: encrypted });
+    await expect(packages.getByLabel('Unlock package passphrase', { exact: true })).toHaveCount(0);
+    await picker.getByRole('button', { name: 'Review evidence package', exact: true }).click();
     const unlock = packages.getByLabel('Unlock package passphrase', { exact: true });
     await unlock.fill(passphrase); await unlock.press('Enter');
     await packages.getByRole('button', { name: 'Review response packet artifact-1', exact: true }).click();

@@ -154,8 +154,9 @@ saved, not when an indicator appeared or disappeared. When saved work changes,
 an open search keeps its query and shows the previous results until the index
 refreshes. Locking or switching workspaces clears that search.
 
-Open **Saved-work tools → Review a saved file** to identify a JSON file, ZIP
-archive or encrypted evidence package. Identification is not verification.
+On the Dashboard, choose **Review a saved file** to identify a JSON file, ZIP
+archive or encrypted evidence package. Identification is not verification, and
+opening the picker does not import anything.
 **Verify response packet** checks the selected file's integrity. **Read verified
 packet** shows the request, selected evidence and limitations. You can also
 check for exact matches against saved delivery receipts in this workspace; a
@@ -168,8 +169,8 @@ response packet** validates that entry and checks its declared supporting files
 against the other verified files by digest and length. Missing files and
 references that cannot be checked are shown separately. This does not import a
 Case or require a receipt. For BagIt, use the dedicated review format selector.
-In a new workspace, open **Import existing work** to reach the same saved-file
-tools without importing a Case.
+In a new workspace, **Import existing work** remains a separate way to open
+the workspace backup tools.
 **Preview Case export** shows what would be added,
 changed or omitted in this workspace, just like **Import Cases JSON** on the
 Cases page. No Cases are written until you choose **Merge reviewed Cases**.
@@ -1094,7 +1095,10 @@ observation.
 To hand off one file, open **Package response packet with selected originals**
 in **Local handoff**. Prepare the exact packet, check the originals you intend
 to share, and review the packet digest, audience and file list before downloading
-the ZIP or encrypted package. The files are checked again before download.
+the ZIP or encrypted package. The preview shows which packet references match
+the checked selection by SHA-256 and byte length, which are not included or
+cannot be compared, and which selected files have no reference. The selection
+stays yours; the preview does not add files. The files are checked again before download.
 Originals are not redacted, and the package does not include a full Case export
 or record a submission.
 

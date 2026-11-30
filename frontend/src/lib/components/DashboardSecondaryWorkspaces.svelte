@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import BrowserLookupHandoff from '#lib/components/BrowserLookupHandoff.svelte';
   import SavedWorkSearch from '#lib/components/SavedWorkSearch.svelte';
-  import SavedFileReview from '#lib/components/SavedFileReview.svelte';
+  import SavedFileReview, { type SavedFileOpenRequest } from '#lib/components/SavedFileReview.svelte';
   import InvestigationTemplateManager from '#lib/components/InvestigationTemplateManager.svelte';
   import WorkspaceArchive from '#lib/components/WorkspaceArchive.svelte';
   import InvestigationPackage from '#lib/components/InvestigationPackage.svelte';
@@ -18,9 +18,10 @@
     formatBrowserSupportDiagnostics,
   } from '#lib/browser-support-diagnostics.ts';
 
-  let { onsummarychange, mode = 'all' }: {
+  let { onsummarychange, mode = 'all', savedFileOpenRequest }: {
     onsummarychange?: (message?: string) => void | Promise<void>;
     mode?: 'all' | 'guide' | 'import';
+    savedFileOpenRequest?: SavedFileOpenRequest | undefined;
   } = $props();
 
   const publicResource = publicResources[0];
@@ -113,8 +114,8 @@
   <h2 id="secondary-workspaces-title" tabindex="-1">{mode === 'all' ? 'Saved-work tools' : mode === 'guide' ? 'Start a guided investigation' : 'Import existing work'}</h2>
   <p class="workspace-message" role="status" aria-live="polite">{workspaceMessage}</p>
 
-  {#if mode !== 'guide'}<SavedFileReview onworkspace={openWorkspaceReview} onpackage={openPackageReview} />{/if}
   {#if mode === 'all'}
+    <SavedFileReview openRequest={savedFileOpenRequest} onworkspace={openWorkspaceReview} onpackage={openPackageReview} />
     <BrowserLookupHandoff />
     <SavedWorkSearch />
   {/if}

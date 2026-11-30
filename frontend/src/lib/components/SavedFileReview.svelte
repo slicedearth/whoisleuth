@@ -1,3 +1,7 @@
+<script module lang="ts">
+  export type SavedFileOpenRequest = Readonly<{ focusOwner: Element | null }>;
+</script>
+
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
   import { identifySavedFile } from '#lib/analysis/saved-file-review.ts';
@@ -6,9 +10,10 @@
   import CopyableCommand from './CopyableCommand.svelte';
   import DeferredSurface from './DeferredSurface.svelte';
 
-  let { onworkspace, onpackage }: {
+  let { onworkspace, onpackage, openRequest }: {
     onworkspace: (file: File) => Promise<void>;
     onpackage: (file: File) => Promise<boolean>;
+    openRequest?: SavedFileOpenRequest | undefined;
   } = $props();
   type Format = NonNullable<Awaited<ReturnType<typeof identifySavedFile>>>;
   let opened = $state(false);
@@ -29,6 +34,21 @@
     workspace: 'Open backup review',
     encrypted_workspace: 'Open backup review',
   } as const;
+
+  $effect(() => {
+    if (!openRequest) return;
+    const { focusOwner } = openRequest;
+    opened = true;
+    let current = true;
+    void tick().then(() => {
+      // Loading the workspace tools can take long enough for the analyst to
+      // move elsewhere. Open the picker without taking focus back from them.
+      if (!current || document.activeElement !== focusOwner || !fileInput?.isConnected || fileInput.disabled) return;
+      fileInput.focus({ preventScroll: true });
+      fileInput.scrollIntoView({ block: 'center', behavior: 'instant' });
+    });
+    return () => { current = false; };
+  });
 
   function clear() {
     generation++;
@@ -107,7 +127,7 @@
 
 <svelte:window onpagehide={clear} />
 <details bind:open={opened} ontoggle={event => { if (!event.currentTarget.open) clear(); }} class="card saved-file">
-  <summary>Review a saved file</summary>
+  <summary>Saved file review</summary>
   {#if opened}<div class="body">
     <p>Identify a local JSON, ZIP or encrypted <code>.wlep</code> file. Selecting it does not import or upload anything.</p>
     <label>Choose saved file <input bind:this={fileInput} type="file" accept="application/json,application/zip,.json,.zip,.wlep" disabled={busy || !!caseFile} onchange={event => void select(event)} /></label>

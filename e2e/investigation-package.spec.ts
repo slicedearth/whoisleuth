@@ -35,7 +35,7 @@ test('routes selected ZIP and encrypted evidence packages from the saved-file pi
   page.on('request', request => {
     if (new URL(request.url()).pathname.startsWith('/api/')) requests.push(request.url());
   });
-  await page.getByText('Review a saved file', { exact: true }).click();
+  await page.getByText('Saved file review', { exact: true }).click();
   const picker = page.locator('details.saved-file');
   const input = picker.getByLabel('Choose saved file');
   const review = picker.getByRole('button', { name: 'Review evidence package', exact: true });
@@ -172,6 +172,15 @@ test('reviews a packaged response packet and its supporting files without import
   await expect(panel).toContainText('Some files were rejected');
   await expect(trigger).toHaveCount(0);
   await expect(packetView).toHaveCount(0);
+
+  const undeclared = await fixture.preparePacket(fixture.originalId);
+  const withExtra = await makePackage([packetFile(JSON.stringify(undeclared.json)), { content: other, mediaType: 'application/octet-stream' }]);
+  await input.setInputFiles(asFile(withExtra.bytes));
+  await trigger.click();
+  await expect(supportingFiles).toContainText('No supporting files are declared in this packet');
+  await expect(supportingFiles).toContainText('1 verified package file without a declared digest');
+  await supportingFiles.getByText('Package files with no reference in the packet', { exact: true }).click();
+  await expect(supportingFiles.getByRole('listitem')).toHaveText('artifact-2');
 
   const historical = await makePackage([packetFile(await readFile('test/fixtures/case-lifecycle/case-response-packet-v6.json', 'utf8'))]);
   await input.setInputFiles(asFile(historical.bytes));
