@@ -897,6 +897,12 @@ after a reload, but unfinished drafts are not included in exports or backups, so
 submit or copy them before moving to another browser. Response dates and times use
 UTC.
 
+The recipient preview flags recognised sharing markings on the prepared
+fields and included or explicitly linked claims. **Check selected JSON sharing
+metadata**, in the separate original-file preparation, checks up to eight
+selected, verified JSON files of up to 1 MiB each. A byte check does not check
+sharing metadata, and a metadata check does not clear a file for sharing.
+
 Receipts record an event time, reference, optional evidence pin and limitations.
 Select **Review a notice for this delivery** from a recorded delivery to open
 local intake with that event selected. Compare the supplied notice reference

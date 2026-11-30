@@ -23,9 +23,41 @@ import { validateOfflineArtifactStructure } from '../cli/offline-artifact-valida
 import { buildCaseResponseReviewInputs } from '../packages/cases/case-response-packet.mts';
 import { validateCaseResponseReviewInputs } from '../packages/cases/case-response-review-inputs.mts';
 import { renderCaseResponsePacket } from '../packages/cases/case-response-packet-render.mts';
+import { MAX_PACKET_SHARING_FILE_BYTES, readPacketFileSharingMetadata, reviewPacketSharingMetadata } from '../packages/cases/case-packet-sharing.mts';
 
 const NOW = '2026-07-28T02:00:00.000Z';
 const responseObject = { kind: 'domain' as const, identifier: 'report.example', incidentTargetId: null };
+
+test('packet sharing review finds only included contradictions and marked claims linked to selected evidence', () => {
+  let record = reviewedCase();
+  const selected = record.evidencePins[0]!;
+  const provenance = { origin: 'external_import', format: 'stix', sourceName: 'Selected source', publisher: null,
+    sourceDigestSha256: 'a'.repeat(64), externalId: null, entityType: 'domain', entityValue: record.domain,
+    observedAt: null, createdAt: null, modifiedAt: null, confidence: null, labels: [], markings: ['TLP:AMBER', 'Other restriction'] };
+  for (const [kind, statement, evidencePinIds, markings] of [
+    ['unknown', 'Not linked', [], ['TLP:RED']], ['unknown', 'Linked', [selected.id], provenance.markings],
+    ['contradiction', 'Included by the writer', [], ['TLP:GREEN']],
+  ] as const) {
+    record = updateCase([record], record.id, { assertion: { kind, statement, evidencePinIds, provenance: { ...provenance, markings } } }, NOW).record;
+  }
+  const before = JSON.stringify(record);
+  const material = buildCaseResponseReviewInputs(record, { ...packetInput(record), selectedEvidencePinIds: [selected.id] }, NOW);
+  const result = reviewPacketSharingMetadata(record, material);
+  assert.deepEqual(result.claims.map(item => [item.disclosed, item.pins.map(pin => pin.id), item.markings, item.otherMarkings]), [
+    [false, [selected.id], ['TLP:AMBER'], true], [true, [], ['TLP:GREEN'], false],
+  ]);
+  assert.doesNotMatch(JSON.stringify(result), /Not linked|TLP:RED|Selected source/u);
+  assert.equal(reviewPacketSharingMetadata(record, buildCaseResponseReviewInputs(record, packetInput(record), NOW)).claims.length, 1);
+  assert.equal(JSON.stringify(record), before);
+  assert.equal(JSON.stringify(material).includes('TLP:AMBER'), false);
+});
+
+test('selected original checks return metadata only and reject duplicate keys or excess bytes', async () => {
+  const result = await readPacketFileSharingMetadata(new Blob(['{"markings":["TLP:RED"],"email":"not returned","text":"TLP:GREEN"}']));
+  assert.deepEqual(result, { markings: ['TLP:RED'], riskyKeyCount: 1 });
+  await assert.rejects(readPacketFileSharingMetadata(new Blob(['{"tlp":"red","tlp":"clear"}'])));
+  await assert.rejects(readPacketFileSharingMetadata(new Blob([new Uint8Array(MAX_PACKET_SHARING_FILE_BYTES + 1)])), RangeError);
+});
 
 function reviewedCase() {
   const created = createCase({

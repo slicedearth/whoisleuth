@@ -202,6 +202,13 @@ the recipient projection; notes enter the internal side only when selected.
 The comparison is excluded from printing and every recipient export and is
 cleared on close, packet refresh, source/options changes, section changes or navigation.
 Recipient reading modes use only the actual packet and do not change its bytes.
+The recipient review checks structured sharing metadata in the prepared fields
+and in retained claims explicitly linked to selected pins or included as
+contradictions. A separate deliberate check reads up to eight selected,
+verified JSON originals of up to 1 MiB each and displays recognised markings
+and counts of potentially sensitive field names, not those fields' values.
+The check stays in page memory and does not save, upload, redact or clear
+anything for sharing.
 Pinned checkpoint references and the bounded Console navigation trail
 remain in tab memory. They contain exact Case/checkpoint or retained-infrastructure
 identifiers, display labels, section choices, search/filter text and view positions,

@@ -596,7 +596,7 @@
       {#if packetWizardStep === 2}
         <section id={`packet-wizard-step-${record.id}-4`} class="wizard-panel" tabindex="-1" aria-labelledby={`packet-wizard-title-${record.id}-4`}>
           <header><div><p class="eyebrow">Review</p><h4 id={`packet-wizard-title-${record.id}-4`}>Privacy, redaction and optional capture</h4></div><span>Phase 2</span></header>
-          {#if packetReview.material}<CasePacketDisclosure material={packetReview.material} retainedPinCount={record.evidencePins.length} />{:else}<p>Complete the blocked incident and recipient inputs to preview the selected copy.</p>{/if}
+          {#if packetReview.material}<CasePacketDisclosure material={packetReview.material} {record} />{:else}<p>Complete the blocked incident and recipient inputs to preview the selected copy.</p>{/if}
           {#if packetReview.material}<CaseEvidenceLineage {record} pinIds={packetReview.material.selectedEvidence.map(pin => pin.id)} packet />{/if}
           {#if packetOpen && packetReview.material}<CasePacketAttachmentReview {record} material={packetReview.material} identity={packetMaterialSignature()} />{/if}
           <div class="privacy-review"><section><strong>Profile redactions</strong><ul>{#each packetProfilePreview.redactions as item}<li>{item}</li>{/each}</ul></section><section><strong>Profile exclusions</strong><ul>{#each packetProfilePreview.excludedEvidence as item}<li>{item}</li>{/each}</ul></section></div>

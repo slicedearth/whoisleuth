@@ -8,7 +8,7 @@ import { openRetainedFiles, storedFiles } from './case-attachment-fixtures';
 import { expectNoHorizontalOverflow, readBrowserLocalCollection, useTheme } from './helpers';
 import { inspectInvestigationPackage } from '../packages/investigation/investigation-package.mts';
 
-const original = Buffer.from('{"observation":"Exact recipient fixture bytes"}\n');
+const original = Buffer.from('{"observation":"Exact recipient fixture bytes","markings":["TLP:AMBER"],"email":"private-fixture-value"}\n');
 async function prepareReview(page: Page) {
   const now = '2000-01-03T00:00:00.000Z'; await page.clock.setFixedTime(now);
   const record = caseRecord({ id: 'recipient-files', domain: 'recipient-files.example', actions: [currentActionFixture({
@@ -81,10 +81,17 @@ test('recipient file preparation distinguishes references from verified bytes an
   await expect(review.getByRole('button', { name: 'Download private package', exact: true })).toHaveCount(0);
   await review.getByRole('button', { name: 'Check selected originals', exact: true }).click();
   await expect(review.getByRole('status', { name: 'Recipient original-file check', exact: true })).toContainText('1 reference · 1 verified · 0 missing · 0 unverified');
+  const fileRow = review.getByRole('listitem').filter({ has: first });
+  await expect(fileRow).toContainText('Sharing metadata: not checked');
+  await review.getByRole('button', { name: 'Check selected JSON sharing metadata', exact: true }).click();
+  await expect(fileRow).toContainText('TLP:AMBER');
+  await expect(review.getByRole('status', { name: 'Original-file sharing metadata' })).toContainText('1 of 1 selected files');
+  await expect(review).not.toContainText('private-fixture-value');
   await expect(review.locator('.check-context time')).toHaveAttribute('datetime', '2000-01-03T00:00:00.000Z');
   await expect(review.locator('.check-comparison')).toHaveCount(0);
   await expect(other).toHaveAccessibleName(/Not checked/u);
   await other.check();
+  await expect(fileRow).toContainText('Sharing metadata: not checked');
   await expect(review.getByRole('button', { name: 'Download private package', exact: true })).toHaveCount(0);
   await page.clock.setFixedTime('2000-01-03T00:01:00.000Z');
   await review.getByRole('button', { name: 'Check all Case originals', exact: true }).click();
