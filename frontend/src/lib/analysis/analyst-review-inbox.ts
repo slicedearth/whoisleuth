@@ -9,7 +9,8 @@ export { ANALYST_REVIEW_QUEUE_OPTIONS, type AnalystReviewQueue } from '../../../
 import { normalizeExplicitIsoTimestamp as timestamp } from '../../../../packages/evidence/observation.mts';
 import { latestObservationCohort } from '../../../../packages/evidence/latest-observations.mts';
 import { caseActionSchedule, caseRequestedEvidenceQueue } from '../../../../packages/cases/case-response-queue.mts';
-import { caseObjectReturnReview } from '../../../../packages/cases/case-response-outcomes.mts';
+import { caseObjectReturnReview, caseRecheckEvidenceWindow } from '../../../../packages/cases/case-response-outcomes.mts';
+import { formatEvidenceDate } from './evidence-time.ts';
 import {
   ANALYST_REVIEW_EVIDENCE_FAMILIES,
   ANALYST_REVIEW_KINDS,
@@ -546,7 +547,9 @@ function caseItems(records: readonly CaseRecord[], nowIso: string): AnalystRevie
       const returnReview = returnReviews.get(review.id);
       if (!dueAt && !returnReview) continue;
       const overdue = dueAt !== null && Date.parse(dueAt) <= Date.parse(nowIso);
-      items.push(withReviewMetadata({
+      const window = returnReview?.window ?? (Date.parse(review.createdAt) <= Date.parse(nowIso) ? caseRecheckEvidenceWindow(record, review) : null);
+      const comparison = window ? ` Evidence window: ${formatEvidenceDate(window.start)} to ${formatEvidenceDate(window.end)}${window.between.length ? ` · ${window.between.length} intervening ${window.between.length === 1 ? 'check' : 'checks'}` : ''}.` : '';
+      const item = withReviewMetadata({
         id: `observed-effect:${record.id}:${review.id}`,
         kind: 'observed_effect_review',
         priority: overdue ? 'urgent' : review.state === 'still_observed' || review.state === 'unavailable' ? 'high' : 'normal',
@@ -564,7 +567,9 @@ function caseItems(records: readonly CaseRecord[], nowIso: string): AnalystRevie
         retryHref: null,
         caseId: record.id,
         dismissalTarget: null,
-      }, nowIso, returnReview ? [returnReview.closure.id, returnReview.baseline.id, review.evidencePinId] : undefined));
+      }, nowIso, returnReview ? [returnReview.closure.id, returnReview.baseline.id, review.evidencePinId] : undefined);
+      // Presentation of existing evidence is not a new review decision or a new item identity.
+      items.push({ ...item, detail: item.detail + comparison });
     }
   }
   return items;

@@ -23,12 +23,16 @@ function fixture() {
   return { record, objects };
 }
 
-test('the Review inbox opens both exact-object observations for a return without a due date', async ({ page }) => {
-  const { returned, returnAt, responseObject } = postClosureFixture();
+test('the Review inbox opens the exact evidence window for a return without a due date', async ({ page }) => {
+  const { closed, returnAt, responseObject, review: saveReview } = postClosureFixture();
+  const unavailableAt = '2026-09-03T11:00:00.000Z';
+  const failed = saveReview(closed, unavailableAt, 'unavailable', { completeness: 'partial' });
+  const returned = saveReview(failed, returnAt, 'still_observed');
   await page.clock.setFixedTime(returnAt);
   await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [returned] } }, { destination: '/monitor?view=inbox&queue=all' });
   const inbox = page.getByRole('region', { name: 'Review inbox', exact: true });
   await inbox.getByRole('button', { name: `Inspect review: Possible return for ${returned.domain}` }).click();
+  await expect(inbox).toContainText('1 intervening check');
   const review = inbox.getByRole('link', { name: 'Review', exact: true });
   await review.press('Enter');
   const row = page.getByRole('list', { name: 'Exact objects previously not reproduced' }).locator(':scope > li')
@@ -40,6 +44,15 @@ test('the Review inbox opens both exact-object observations for a return without
   await later.getByText('Linked evidence (1)', { exact: true }).click();
   await expect(earlier).toContainText('Supplied not reproduced observation');
   await expect(later).toContainText('Supplied still observed observation');
+  await expect(later.locator('time').first()).toHaveAttribute('datetime', returnAt);
+  const checks = row.locator('details').filter({ has: page.getByText('Checks between observations (1)', { exact: true }) });
+  await checks.locator('summary').click();
+  await expect(checks.locator('time')).toHaveAttribute('datetime', unavailableAt);
+  await expect(checks).toContainText(/unavailable · partial/u);
+  await page.getByText('Compare this recheck with its baseline', { exact: true }).click();
+  const baseline = page.getByRole('region', { name: 'Baseline evidence', exact: true });
+  await baseline.getByText('Linked evidence (1)', { exact: true }).click();
+  await expect(baseline).toContainText('Original condition observed');
   for (const [width, theme] of [[390, 'dark'], [1280, 'light']] as const) {
     await page.setViewportSize({ width, height: 900 }); await useTheme(page, theme);
     await expectNoHorizontalOverflow(page);

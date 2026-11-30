@@ -13,7 +13,8 @@
   import { selectedCaseResponseObject, caseResponseObjectChoices } from '../../../../packages/cases/case-response-object.mts';
   import CaseLinkedEvidence from './CaseLinkedEvidence.svelte';
   import { CASE_RECHECK_CONDITIONS } from '../../../../packages/cases/case-recheck-model.mts';
-  import { caseClosureReviewBlocker, caseClosureActionBlocker, caseClosureHistoryQualification, caseObjectReturnReview } from '../../../../packages/cases/case-response-outcomes.mts';
+  import { caseClosureReviewBlocker, caseClosureActionBlocker, caseClosureHistoryQualification, caseObjectReturnReview, caseRecheckEvidenceWindow } from '../../../../packages/cases/case-response-outcomes.mts';
+  import CaseRecheckEvidenceWindow from './CaseRecheckEvidenceWindow.svelte';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
 
   let { record, mode, mutationBusy, persist }: {
@@ -84,23 +85,12 @@
         <details open={returnReviews.some(review => review.returned)} class="return-review">
           <summary>Post-closure rechecks</summary>
           <ul aria-label="Exact objects previously not reproduced">
-            {#each returnReviews as { closure, baseline, object, returned } (closure.id)}
+            {#each returnReviews as { closure, baseline, object, returned, window } (closure.id)}
               <li id={caseObjectReturnAnchor(record.id, closure.id)} tabindex="-1">
                 <strong>{returned ? 'Possible return — review' : 'Previously not reproduced'}</strong>
                 <p>{object.identifier}</p>
-                {#if returned}
-                  <div class="return-evidence">
-                    <section aria-label="Earlier recheck evidence">
-                      <strong>Earlier recheck · not reproduced</strong>
-                      <p>{formatEvidenceDate(baseline.observedAt)} · {baseline.source}</p>
-                      {#if baseline.evidencePinId}<CaseLinkedEvidence pins={record.evidencePins} ids={[baseline.evidencePinId]} />{/if}
-                    </section>
-                    <section aria-label="Later recheck evidence">
-                      <strong>Later comparable recheck · still observed</strong>
-                      <p>{formatEvidenceDate(returned.observedAt)} · {returned.source}</p>
-                      {#if returned.evidencePinId}<CaseLinkedEvidence pins={record.evidencePins} ids={[returned.evidencePinId]} />{/if}
-                    </section>
-                  </div>
+                {#if window}
+                  <CaseRecheckEvidenceWindow {window} returned />
                   <p>The original closure is unchanged.</p>
                 {:else}
                   <p>{baseline.followUpAt ? `Recorded follow-up: ${formatEvidenceDate(baseline.followUpAt)}.` : 'Consider recording a dated follow-up for this exact object.'} No qualifying return is established.</p>
@@ -125,10 +115,14 @@
       <CaseRecheckReview bind:this={recheckReview} {record} {mode} {mutationBusy} {persist} />
       {#if record.observedEffects.reviews.length}
         <ol class="records embedded-records" aria-label="Independent observed-effect reviews">
-          {#each [...record.observedEffects.reviews].reverse() as review}
+          {#each [...record.observedEffects.reviews].reverse() as review (review.id)}
+            {@const window = caseRecheckEvidenceWindow(record, review)}
             <li><strong>{review.state.replaceAll('_', ' ')}</strong><p>{review.source}</p><p>Object: {review.responseObject ? `${review.responseObject.kind.replaceAll('_', ' ')} · ${review.responseObject.identifier}` : 'Unknown binding'}{review.objectOutcome ? ` · observed ${review.objectOutcome.replaceAll('_', ' ')}` : ''}</p>
               {#if review.recheck}<p><strong>{review.recheck.question}</strong><br>{review.recheck.targetHostname} · {review.recheck.conditions}<br><small>Conditions: {CASE_RECHECK_CONDITIONS[review.recheck.conditionsMatch]} · question {review.recheck.questionId}</small></p>{/if}
-              <small>Review ID {review.id} · {review.observedAt} · {review.sourceClass} · {review.completeness}</small>{#if review.evidencePinId}<CaseLinkedEvidence pins={record.evidencePins} ids={[review.evidencePinId]} />{/if}{#if review.sightingId}<small>Sighting: {review.sightingId}</small>{/if}{#if review.followUpAt}<small>Scheduled follow-up: {review.followUpAt}</small>{/if}{#if review.limitations.length}<small>Limitations: {review.limitations.join('; ')}</small>{/if}</li>
+              <small>Review ID {review.id} · {review.observedAt} · {review.sourceClass} · {review.completeness}</small>
+              {#if window}<details><summary>Compare this recheck with its baseline</summary><CaseRecheckEvidenceWindow {window} /></details>
+              {:else if review.evidencePinId}<CaseLinkedEvidence pins={record.evidencePins} ids={[review.evidencePinId]} />{/if}
+              {#if review.sightingId}<small>Sighting: {review.sightingId}</small>{/if}{#if review.followUpAt}<small>Scheduled follow-up: {review.followUpAt}</small>{/if}{#if review.limitations.length}<small>Limitations: {review.limitations.join('; ')}</small>{/if}</li>
           {/each}
         </ol>
       {/if}
@@ -173,6 +167,4 @@
   .return-review li + li { margin-top: .5rem; }
   .return-review p { margin-block: .2rem; }
   .return-review li:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
-  .return-evidence { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .5rem; margin-block: .5rem; }
-  .return-evidence section { min-width: 0; padding: .6rem; border: 1px solid var(--border); border-radius: var(--radius-sm); }
 </style>

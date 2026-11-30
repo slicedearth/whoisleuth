@@ -925,6 +925,12 @@ reopening of the original closure. The Review inbox shows the same cue even
 without a scheduled follow-up. Open it to compare the earlier and later evidence
 for the exact object without changing the closure.
 
+An **Evidence window** pairs the two dated observations for a comparable
+exact-object recheck. Open either evidence pin and review any intervening checks
+of the same question, including partial or unavailable ones. The dates bound
+the observations, not a removal or return time, continuous state, or the effect
+of a report.
+
 The reporting-route review lists every saved route, including platform reports.
 Filter by review state or search by domain, recipient or source, and use
 **Refresh local review** to recheck the saved dates.

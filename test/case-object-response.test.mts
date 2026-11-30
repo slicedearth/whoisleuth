@@ -9,7 +9,7 @@ import { caseRecheckComparisonBlockers, caseRecheckAnswerContext, assertCaseObje
 import { buildCaseReport } from '../packages/cases/case-report.mts';
 import { buildCaseResponseReviewInputs, validateCaseResponseReviewInputs } from '../packages/cases/case-response-packet.mts';
 import { normalizeSnapshot, compareCaseEvidence } from '../packages/cases/case-evidence-model.mts';
-import { caseClosureProviderBlocker, caseClosureActionBlocker, caseClosureHistoryQualification, caseObjectReturnReview } from '../packages/cases/case-response-outcomes.mts';
+import { caseClosureProviderBlocker, caseClosureActionBlocker, caseClosureHistoryQualification, caseObjectReturnReview, caseRecheckEvidenceWindow } from '../packages/cases/case-response-outcomes.mts';
 import { prepareCaseAdvertisementPin } from '../packages/cases/case-advertisement-context.mts';
 import { postClosureFixture } from './post-closure-fixture.mts';
 const NOW = '2026-09-01T10:00:00.000Z', AFTER = '2026-09-02T10:00:00.000Z';
@@ -42,6 +42,29 @@ test('post-closure return requires a later comparable observation of the exact o
   }
   const conflicted = review(returned, returnAt, 'not_reproduced');
   assert.equal(caseObjectReturnReview(conflicted)[0]?.returned, null);
+});
+
+test('evidence windows retain exact dated endpoints and show only checks of the same question between them', () => {
+  const { closed, returnAt, review } = postClosureFixture();
+  const earlier = closed.observedEffects.reviews[0]!;
+  const failedAt = '2026-09-03T11:00:00.000Z';
+  const failed = review(closed, failedAt, 'unavailable', { completeness: 'partial' });
+  const other = review(failed, '2026-09-03T12:00:00.000Z', 'still_observed', { other: true });
+  const record = review(other, returnAt, 'still_observed');
+  const lead = caseObjectReturnReview(record)[0]!;
+  assert.equal(lead.window?.start, earlier.observedAt);
+  assert.equal(lead.window?.end, returnAt);
+  assert.equal(lead.window?.before.id, earlier.evidencePinId);
+  assert.equal(lead.window?.after.id, lead.returned?.evidencePinId);
+  assert.deepEqual(lead.window?.between.map(check => [check.observedAt, check.state, check.completeness]), [[failedAt, 'unavailable', 'partial']]);
+
+  const baseline = caseRecheckEvidenceWindow(record, earlier);
+  assert.equal(baseline?.before.id, earlier.recheck!.baselinePinId);
+  assert.equal(baseline?.end, earlier.observedAt);
+  assert.equal(baseline?.between.length, 0);
+  assert.equal(caseRecheckEvidenceWindow(record, { ...earlier, sourceClass: 'import' }), null);
+  assert.equal(caseRecheckEvidenceWindow(record, { ...earlier, observedAt: '2026-09-02T12:00:00.000Z' }), null);
+  assert.equal(caseRecheckEvidenceWindow({ ...record, evidencePins: record.evidencePins.filter(pin => pin.id !== baseline?.before.id) }, earlier), null);
 });
 
 test('an advertisement library entry is retained as a claim on the selected object, not a captured page', () => {
