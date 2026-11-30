@@ -33,7 +33,7 @@
       if (token !== generation || expected !== key || !open) return;
       const retained = await readRetainedCaseFile(file);
       if (token !== generation || expected !== key || !open) return;
-      bytes = await readVerifiedRetainedFileBytes(file, retained);
+      bytes = await readVerifiedRetainedFileBytes({ digestSha256: file.digestSha256, byteLength: file.byteLength }, retained);
       if (token !== generation || expected !== key || !open) return;
       result = { key: expected, context: compareSavedRegistrationBoundaries(new TextDecoder('utf-8', { fatal: true }).decode(bytes), domain, date) };
     } catch {
