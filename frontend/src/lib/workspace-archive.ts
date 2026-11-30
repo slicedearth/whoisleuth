@@ -23,6 +23,8 @@ import type { AnyLocalDataCollectionDefinition } from './browser-local-data-cont
 import { guardedWorkspaceRollback, guardedWorkspaceSettingsRollback } from './analysis/workspace-rollback.ts';
 import { rethrowUnknownWorkspaceCommit } from './analysis/workspace-import-outcome.ts';
 import { WORKSPACE_ARCHIVE_COLLECTIONS as SECTION_COLLECTIONS } from '../../../packages/contracts/browser-local-collection-manifest.mts';
+import { caseStoreSavePreviewIsCurrent, prepareCaseImport, type CaseImportPreview } from '../../../packages/cases/case-storage-model.mts';
+import type { CaseRecord } from '../../../packages/cases/case-record-contracts.mts';
 
 export { MAX_WORKSPACE_ARCHIVE_BYTES } from './analysis/workspace-archive.ts';
 export {
@@ -46,6 +48,10 @@ export type WorkspaceImportSummary = {
   evidenceHistoryOmitted: number;
 };
 
+export class WorkspaceCaseReviewChangedError extends Error {
+  constructor() { super('Saved Cases changed after this review. Refresh the Case change preview before adding the selected data.'); }
+}
+
 function importSummary(
   id: string,
   result: Pick<WorkspaceImportSummary, 'added' | 'updated' | 'skipped'> & Partial<Omit<WorkspaceImportSummary, 'id'>>,
@@ -67,6 +73,7 @@ async function localInput() {
   const documents = await readBrowserLocalDataCollections(SECTION_COLLECTIONS.map(([, collection]) => collection));
   return {
     ...Object.fromEntries(SECTION_COLLECTIONS.map(([section, collection]) => [section, documents[collection]])),
+    cases: documents.cases,
     settings: {
       activeProfileId: activeProfileId(),
       theme: readThemePreference(),
@@ -128,7 +135,15 @@ export async function prepareLocalWorkspaceArchive(raw: unknown) {
   return Object.freeze({
     read: archive.read,
     preview,
-    merge: async (selectedIds: string[]) => mergeWorkspacePreview(await preview(selectedIds), selectedIds),
+    reviewCases: async (selectedIds: readonly string[]) => {
+      const input = await localInput();
+      const checked = archive.preview(input, { selectedSectionIds: selectedIds });
+      const section = checked.sections.find(item => item.id === 'cases' && item.status === 'ready' && item.selected);
+      if (!section) throw new Error('The Cases section is not ready for this selection. Review the backup sections before adding data.');
+      return { preview: checked, cases: prepareCaseImport(input.cases, section.data) };
+    },
+    merge: async (selectedIds: string[], reviewedCases: CaseImportPreview | null = null) =>
+      mergeWorkspacePreview(await preview(selectedIds), selectedIds, reviewedCases),
   });
 }
 
@@ -185,12 +200,14 @@ export async function mergeLocalWorkspaceArchive(raw: unknown, selectedIds: stri
 async function mergeWorkspacePreview(
   preview: WorkspacePreview,
   selectedIds: string[],
+  reviewedCases: CaseImportPreview | null,
 ) {
   const selected = new Set(selectedIds);
   const sections = preview.sections.filter((section) => section.status === 'ready' && selected.has(section.id));
   if (!sections.length) throw new Error('Select at least one supported archive section to merge.');
   const settingsSnapshot = snapshotSettings();
   const dataSections = sections.filter((section) => section.id !== 'settings');
+  if (reviewedCases && !dataSections.some(section => section.id === 'cases')) throw new WorkspaceCaseReviewChangedError();
   const definitionEntries = await Promise.all(SECTION_COLLECTIONS.map(async ([section, collection]) => [
     section,
     await browserLocalDataCollection(collection),
@@ -211,6 +228,10 @@ async function mergeWorkspacePreview(
         const next = new Map(documents);
         const summaries: WorkspaceImportSummary[] = [];
         const input = Object.fromEntries(SECTION_COLLECTIONS.map(([section, collection]) => [section, documents.get(collection)]));
+        // The provider can retry this callback against another tab's write.
+        if (reviewedCases && !caseStoreSavePreviewIsCurrent(input.cases as CaseRecord[], reviewedCases)) {
+          throw new WorkspaceCaseReviewChangedError();
+        }
         for (const result of mergeReadyWorkspaceArchiveData(input, dataSections, preview.generatedAt)) {
           const definition = definitionBySection.get(result.id);
           if (!definition) throw new Error('The selected workspace section has no storage owner.');
@@ -228,6 +249,7 @@ async function mergeWorkspacePreview(
       results.push(importSummary(settingsSection.id, result));
     }
   } catch (cause) {
+    if (!dataApplied && cause instanceof WorkspaceCaseReviewChangedError) throw cause;
     rethrowUnknownWorkspaceCommit(cause);
     let fullyRestored = true;
     try {

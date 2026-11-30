@@ -53,6 +53,15 @@ test('downloaded backup and file packages rehearse independently without switchi
   const before = await readBrowserLocalCollection(page, 'cases');
   const originalSelection = await page.evaluate(key => sessionStorage.getItem(key), SELECTION);
   const { content } = await downloadWorkspaceArchive(page);
+  const archiveRegion = workspaceArchiveRegion(page);
+  await archiveRegion.getByText('Storage and backup health', { exact: true }).click();
+  const footprintSummary = archiveRegion.getByText('Space used by this workspace', { exact: true });
+  await footprintSummary.click();
+  const footprint = archiveRegion.getByRole('region', { name: 'Workspace storage breakdown' });
+  const casesSize = footprint.getByText('Cases', { exact: true }).locator('..');
+  await expect(casesSize).toContainText(`1 distinct original referenced · ${bytes.byteLength.toLocaleString('en-AU')} bytes`);
+  await expect(casesSize).toContainText(/\d+ records? · [\d,]+ bytes of [\d,]+ bytes/u);
+  await footprintSummary.click(); await expect(footprint).toHaveCount(0);
   const preparedCoverage = page.locator('.backup-coverage');
   await preparedCoverage.locator(':scope > summary').click();
   await expect(preparedCoverage).toContainText('2 Case file references require 1 distinct original file (');

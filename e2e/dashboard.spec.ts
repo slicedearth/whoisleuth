@@ -9,7 +9,7 @@ import type { ArchiveInspectionReport } from '../cli/archive-inspect.mts';
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
 import { formattedCaseNumber } from '../packages/cases/case-workflow-metadata.mts';
 import { normalizeCaseStore } from '../packages/cases/case-migration-model.mts';
-import { createCase } from '../packages/cases/case-record-operations.mts';
+import { createCase, updateCase } from '../packages/cases/case-record-operations.mts';
 import { buildCaseExport } from '../packages/cases/case-storage-model.mts';
 import { buildLookupEvidence } from '../lib/evidence-export.mts';
 import { correctionFixture } from '../test/case-delivery-correction-fixture.mts';
@@ -17,7 +17,7 @@ import { caseDeliveryKey } from '../packages/cases/case-delivery-comparison.mts'
 import { canonicalArtifactJson, sha256ArtifactDigest } from '../frontend/src/lib/analysis/artifact-integrity';
 import { createCase as createCaseInBrowser } from './case-test-fixtures';
 import { INVESTIGATION_GUIDE_KEY } from '../frontend/src/lib/investigation-guide-storage';
-import { WORKSPACE_ARCHIVE_VERSION, type WorkspaceArchiveDocument } from '../frontend/src/lib/analysis/workspace-archive';
+import { buildWorkspaceArchive, WORKSPACE_ARCHIVE_VERSION, type WorkspaceArchiveDocument } from '../frontend/src/lib/analysis/workspace-archive';
 import type { EncryptedWorkspaceArchiveEnvelope } from '../frontend/src/lib/analysis/workspace-archive-crypto';
 import { richSourceQualifiedBulkSessionStore } from '../test/bulk-session-fixture.mts';
 import { BULK_SESSIONS_COLLECTION } from '../frontend/src/lib/browser-local-data-definitions';
@@ -1153,6 +1153,50 @@ test('workspace selection reuses verified content while preview and merge see pe
   } finally {
     await peer.close();
   }
+});
+
+test('workspace backup shows exact Case changes and requires refresh after a peer edit', async ({ page }, testInfo) => {
+  const local = { ...createCase({ domain: 'merge-review.example', note: 'Keep the saved review note' }, NOW), id: 'merge-review-case' };
+  const changedAt = '2026-07-15T08:00:00.000Z';
+  const incoming = updateCase([local], local.id, { note: 'Note added by the backup' }, changedAt).record;
+  const addedNote = incoming.notes.find(note => note.body === 'Note added by the backup')!;
+  const archive = await buildWorkspaceArchive({ cases: [incoming] }, { generatedAt: changedAt });
+  await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [local] }) }, { destination: '/dashboard' });
+  const before = (await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records;
+  await reviewWorkspaceBackup(page, { name: 'changed-case-backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)) });
+  const preview = workspaceArchivePreview(page);
+  await preview.getByText('Review exact Case changes', { exact: true }).click();
+  const changes = preview.getByRole('region', { name: 'Proposed Case changes' });
+  const selector = changes.getByLabel('Existing Case to inspect');
+  await selector.selectOption(local.id);
+  await changes.getByRole('button', { name: `Inspect values for Notes ${addedNote.id}`, exact: true }).press('Enter');
+  const values = changes.getByRole('region', { name: 'Selected Case merge values' });
+  await expect(values.getByRole('region', { name: 'Proposed Case text', exact: true })).toContainText('Note added by the backup');
+  await expect(values.getByRole('region', { name: 'Saved Case value', exact: true })).toContainText('Not present');
+  expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records).toEqual(before);
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 844 }); await useTheme(page, theme);
+    await values.scrollIntoViewIfNeeded(); await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`workspace-case-merge-${width}-${theme}.png`) });
+  }
+  const peer = await page.context().newPage();
+  try {
+    await peer.goto('/monitor?view=cases');
+    await createCaseInBrowser(peer, 'peer-merge-review.example');
+    await readBrowserLocalCollection(peer, 'cases', { minimumRecords: 2 });
+    const add = preview.getByRole('button', { name: 'Add selected data' });
+    await add.click();
+    await expect(workspaceArchiveStatus(page)).toContainText('Saved Cases changed after this review');
+    await expect(add).toBeDisabled();
+    expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 2 })).records.find(item => item.value.id === local.id)).toEqual(before[0]);
+    await changes.getByRole('button', { name: 'Refresh Case change preview' }).click();
+    await expect(add).toBeEnabled();
+    await add.click();
+    await expect(workspaceArchiveStatus(page)).toContainText('Added backup data');
+    const after = (await readBrowserLocalCollection(page, 'cases', { minimumRecords: 2 })).records;
+    expect(after.find(item => item.value.id === local.id)?.value.notes.map((note: { body: string }) => note.body).sort()).toEqual(['Keep the saved review note', 'Note added by the backup']);
+    expect(after.some(item => item.value.domain === 'peer-merge-review.example')).toBe(true);
+  } finally { await peer.close(); }
 });
 
 test('workspace application skips the same malformed Brand Profile identifiers as preview', async ({ page }) => {

@@ -91,7 +91,10 @@ function identifiedRecords(value: unknown, identity: 'id' | 'actionId'): Map<str
 
 /** No write projection or import permission is produced. All admitted members
  * participate; records align by exact IDs and other values compare as a whole. */
-export function compareCaseHandoffCopies(baseline: CaseHandoffCopy | null, comparison: CaseHandoffCopy | null) {
+export function compareCaseHandoffCopies(
+  baseline: Pick<CaseHandoffCopy, 'kind' | 'caseId' | 'domain' | 'record'> | null,
+  comparison: Pick<CaseHandoffCopy, 'kind' | 'caseId' | 'domain' | 'record'> | null,
+) {
   const rows: CaseHandoffChangeRow[] = [];
   const counts: Record<CaseHandoffChange, number> = { unchanged: 0, changed: 0, baseline_only: 0, comparison_only: 0 };
   if (!baseline || !comparison) return { state: 'unavailable' as const, rows, counts };

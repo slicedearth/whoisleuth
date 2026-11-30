@@ -1371,7 +1371,14 @@ workspace, while downloaded files stay wherever you saved them. Read failures,
 quota errors and unsupported versions are always reported rather than hidden.
 
 Import checks the whole archive before merging, and a section missing from the
-archive never deletes local data. Encrypted archives protect the downloaded file;
+archive never deletes local data. **Review exact Case changes** compares one saved
+Case with the proposed result of the existing merge rules. Inspect what would be
+added or changed, or show the unchanged values. If saved
+Cases change after this review, refresh the comparison before adding data.
+**Space used by this workspace** shows recorded collection sizes, local limits and
+the distinct original-file bytes referenced per collection. It does not read or
+verify original bytes, measure physical disk use or predict free browser quota.
+Encrypted archives protect the downloaded file;
 they do not protect an open console. See the
 [Case and workspace contracts](case-contracts.md) for supported versions and
 [browser-local data](browser-local-data.md) for migration, concurrency, quota,

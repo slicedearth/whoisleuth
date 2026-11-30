@@ -1078,6 +1078,10 @@ malicious extension, compromised device or weak passphrase.
 The backup file check reads only selected originals or evidence packages and
 keeps matches by digest and byte length in the open preview. It does not write
 files or create, restore or change a workspace.
+Exact Case changes in the backup review compare a saved Case with its proposed
+merge in page memory, without writing data or opening original files. The on-demand
+workspace storage breakdown reads collection sizes and existing file references,
+not original file bodies; it does not save or export the breakdown.
 
 Recovery rehearsal restores a reviewed backup into a new, separately named
 browser-local workspace without switching the active workspace. An encrypted

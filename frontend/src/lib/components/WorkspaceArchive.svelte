@@ -7,6 +7,8 @@
   import IntelligenceIcon from './IntelligenceIcon.svelte';
   import WorkspaceRecovery from './WorkspaceRecovery.svelte';
   import WorkspaceBackupFileCheck from './WorkspaceBackupFileCheck.svelte';
+  import WorkspaceCaseMergeReview from './WorkspaceCaseMergeReview.svelte';
+  import WorkspaceStorageFootprint from './WorkspaceStorageFootprint.svelte';
   import WorkspaceFileBackup from './WorkspaceFileBackup.svelte';
   import { hasUnlockedBrowserWorkspace } from '#lib/browser-workspace-unlock.ts';
   import { currentBrowserWorkspaceId, DEFAULT_BROWSER_WORKSPACE } from '#lib/browser-workspace-context.ts';
@@ -23,6 +25,7 @@
     inspectEncryptedWorkspaceArchive,
     isEncryptedWorkspaceArchive,
     prepareLocalWorkspaceArchive,
+    WorkspaceCaseReviewChangedError,
   } from '#lib/workspace-archive.ts';
   import type { WorkspaceImportSummary } from '#lib/workspace-archive.ts';
   import { restoreLegacyBrowserData } from '#lib/browser-local-data-service.ts';
@@ -31,6 +34,7 @@
 
   type ArchiveReview = Awaited<ReturnType<typeof prepareLocalWorkspaceArchive>>;
   type WorkspacePreview = Awaited<ReturnType<ArchiveReview['preview']>>;
+  type ReviewedCases = Awaited<ReturnType<ArchiveReview['reviewCases']>>['cases'];
 
   let { onimport, importOnly = false }:{onimport?:(message:string)=>void|Promise<void>;importOnly?:boolean}=$props();
   let archiveReview=$state.raw<ArchiveReview|null>(null);
@@ -51,18 +55,41 @@
   let defaultWorkspace=$state(true);
   let localApplication=$state(false);
   let preparedAt=$state<string|null>(null);
+  let caseReview=$state.raw<ReviewedCases|null>(null);
+  let caseReviewOpen=$state(false), caseReviewStale=$state(false), caseReviewError=$state('');
   onMount(() => { localApplication=isLocalApplication(); defaultWorkspace=!localApplication && currentBrowserWorkspaceId()===DEFAULT_BROWSER_WORKSPACE; });
 
   function selected(id:string){return selectedIds.includes(id);}
+  function clearCaseReview(){
+    caseReview=null;caseReviewOpen=false;caseReviewStale=false;caseReviewError='';
+  }
   async function toggle(id:string,checked:boolean){
     const nextIds=checked?[...new Set([...selectedIds,id])]:selectedIds.filter((item)=>item!==id);
     selectedIds=nextIds;
+    if(!nextIds.includes('cases'))clearCaseReview();
     if(!archiveReview)return;
     busy=true;
     try{
       preview=await archiveReview.preview(nextIds);
       selectedIds=preview.sections.filter((section)=>section.status==='ready'&&section.selected).map((section)=>section.id);
+      if(!selectedIds.includes('cases'))clearCaseReview();
     }catch(cause){message=cause instanceof Error?cause.message:'Could not update the workspace selection preview.';}
+    finally{busy=false;}
+  }
+
+  async function reviewCaseChanges(){
+    if(!archiveReview||busy||!selected('cases'))return;
+    busy=true;caseReviewError='';
+    try{
+      const checked=await archiveReview.reviewCases(selectedIds);
+      preview=checked.preview;
+      selectedIds=preview.sections.filter(section=>section.status==='ready'&&section.selected).map(section=>section.id);
+      if(caseReviewStale)message='Case change preview refreshed. Review the current differences before adding data.';
+      caseReview=checked.cases;caseReviewStale=false;
+    }catch(cause){
+      if(caseReview){caseReview=null;caseReviewStale=true;}
+      caseReviewError=cause instanceof Error?cause.message:'Could not check the proposed Case changes.';
+    }
     finally{busy=false;}
   }
 
@@ -115,6 +142,7 @@
 
   export async function reviewFile(file:Blob):Promise<void>{
     if(busy)throw new Error('Finish the current workspace operation before opening another file.');
+    clearCaseReview();
     archiveReview=null;preview=null;selectedIds=[];encryptedImportValue=null;importPassphrase='';message='';encryptedSource=false;archiveFile=null;
     busy=true;
     try{
@@ -156,10 +184,10 @@
   }
 
   async function apply(){
-    if(!archiveReview)return;
+    if(!archiveReview||busy||caseReviewStale)return;
     busy=true;message='';
     try{
-      const result=await archiveReview.merge(selectedIds);
+      const result=await archiveReview.merge(selectedIds,caseReview);
       const totals=result.results.reduce(
         (sum:Omit<WorkspaceImportSummary,'id'>,item)=>({
           added:sum.added+item.added,
@@ -175,13 +203,17 @@
       const pruning=result.results.filter(item=>item.pruned).map(item=>`${item.pruned} ${item.id==='relationshipObservations'?'relationship group':'evidence snapshot'}${item.pruned===1?'':'s'} pruned to fit`).join(', ');
       const resultMessage=`Added backup data from ${result.results.length} sections: ${totals.added} new, ${totals.updated} existing matches, ${totals.skipped} skipped${totals.brandProfileReferencesOmitted?`, ${totals.brandProfileReferencesOmitted} Brand Profile reference${totals.brandProfileReferencesOmitted===1?'':'s'} omitted beyond the retained bounds`:''}${totals.authoredHistoryOmitted?`, ${totals.authoredHistoryOmitted} malformed, duplicate or over-limit authored-history record${totals.authoredHistoryOmitted===1?'':'s'} omitted`:''}${totals.evidenceHistoryOmitted?`, ${totals.evidenceHistoryOmitted} imported evidence snapshot${totals.evidenceHistoryOmitted===1?'':'s'} omitted to preserve local history`:''}${pruning?`, ${pruning}`:''}.`;
       archiveReview=null;preview=null;selectedIds=[];archiveFile=null;
+      clearCaseReview();
       message=resultMessage;
       try {
         await onimport?.(resultMessage);
       } catch {
         message=`${resultMessage} The Dashboard summary could not be refreshed; reload it to reread the saved workspace.`;
       }
-    }catch(cause){message=cause instanceof Error?cause.message:'Workspace archive import failed.';}
+    }catch(cause){
+      if(cause instanceof WorkspaceCaseReviewChangedError){caseReview=null;caseReviewStale=true;caseReviewOpen=true;}
+      message=cause instanceof Error?cause.message:'Workspace archive import failed.';
+    }
     finally{busy=false;await tick();importStatus?.focus();}
   }
 
@@ -209,6 +241,7 @@
   </header>
   <BrowserWorkspaceIndicator destination />
   {#if !importOnly && !localApplication}<BrowserStorageHealth {preparedAt} />{/if}
+  {#if !importOnly && localApplication}<WorkspaceStorageFootprint />{/if}
   {#if localApplication && preparedAt}<p>Backup prepared during this visit: {formatEvidenceDate(preparedAt)}. Check the downloaded file; a prepared download is not a verified restore.</p>{/if}
   {#if preparedBackup}{#key preparedBackup}<WorkspaceFileBackup archive={preparedBackup} />{/key}{/if}
 
@@ -283,9 +316,22 @@
           </li>
         {/each}
       </ul>
+      {#if selected('cases')}
+        <details class="archive-details" bind:open={caseReviewOpen}
+          ontoggle={event=>{if(event.currentTarget.open&&!caseReview&&!caseReviewStale&&!caseReviewError)void reviewCaseChanges();}}>
+          <summary>Review exact Case changes</summary>
+          {#if caseReviewOpen}<section class="case-merge-review" aria-label="Proposed Case changes">
+            <p>Compare a saved Case with the result of applying the backup's merge rules. No data or original files are written by this review.</p>
+            {#if caseReviewStale}<p role="status">Saved Cases changed. Refresh this preview before adding the selected data.</p>{/if}
+            {#if caseReviewError}<p role="alert">{caseReviewError}</p>{/if}
+            {#if caseReview}{#key caseReview}<WorkspaceCaseMergeReview review={caseReview} disabled={busy} />{/key}{/if}
+            <button class="btn" type="button" disabled={busy} onclick={()=>void reviewCaseChanges()}>Refresh Case change preview</button>
+          </section>{/if}
+        </details>
+      {/if}
       <div class="preview-actions">
-        <button class="primary" type="button" onclick={apply} disabled={busy||!selectedIds.length}>Add selected data</button>
-        <button class="btn" type="button" onclick={()=>{archiveReview=null;preview=null;selectedIds=[];archiveFile=null;message='Preview cancelled.';}} disabled={busy}>Cancel</button>
+        <button class="primary" type="button" onclick={apply} disabled={busy||caseReviewStale||!selectedIds.length}>Add selected data</button>
+        <button class="btn" type="button" onclick={()=>{archiveReview=null;preview=null;selectedIds=[];archiveFile=null;clearCaseReview();message='Preview cancelled.';}} disabled={busy}>Cancel</button>
       </div>
       {#if archiveReview}{#key archiveReview}<WorkspaceBackupFileCheck readArchive={archiveReview.read} disabled={busy} />{/key}{/if}
       {#if localApplication}
@@ -298,6 +344,7 @@
 </section>
 
 <style>
+  .case-merge-review{display:grid;min-width:0;gap:.55rem}.case-merge-review button{justify-self:start;max-width:100%;white-space:normal}
   .workspace-archive{margin-top:34px;padding:21px}.section-head{align-items:flex-start}.section-head h2,.preview h3,.encryption-form h3{margin:3px 0 0;font:700 1.15rem var(--font-heading)}.section-head>div>p:not(.eyebrow),.privacy-note,.archive-details,.preview>p,.preview li p,.encryption-form>div>p:not(.eyebrow){color:var(--muted);font-size:var(--text-xs);line-height:1.55}.section-head>div>p:not(.eyebrow){max-width:720px;margin:7px 0 0}.privacy-note{margin:14px 0 0;padding:11px 12px;border-left:2px solid var(--amber);background:color-mix(in srgb,var(--amber) 7%,transparent)}.encryption-form{display:grid;grid-template-columns:minmax(220px,1.3fr) repeat(2,minmax(180px,1fr));gap:12px;align-items:end;margin-top:16px;padding:16px;border:1px solid color-mix(in srgb,var(--accent) 35%,var(--border));border-radius:var(--radius-sm);background:color-mix(in srgb,var(--accent) 4%,var(--panel-raised))}.encryption-form>div>p:not(.eyebrow){max-width:500px;margin:6px 0 0}.encryption-actions{display:flex;grid-column:2/-1;justify-content:flex-end;gap:8px;align-items:center}.import-unlock{grid-template-columns:minmax(260px,1fr) minmax(220px,1fr) auto}.import-unlock .encryption-actions{grid-column:auto}.archive-details{margin-top:12px}.archive-details summary{cursor:pointer;color:var(--text);font:700 var(--text-xs) var(--font-heading)}.archive-details p{max-width:880px;margin:8px 0 0}.unencrypted-download,.rollback-copy{margin-top:4px}.file-btn.disabled{opacity:.55;pointer-events:none}.preview{margin-top:18px;padding-top:18px;border-top:1px solid var(--border)}.preview>header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}.preview>header>span{color:var(--muted);font-size:var(--text-2xs);text-align:right}.preview>p{margin:9px 0 12px}.preview ul{display:grid;gap:7px;margin:0;padding:0;list-style:none}.preview li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;align-items:center;padding:11px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}.preview li.unsupported{border-style:dotted}.preview li.blocked{border-color:color-mix(in srgb,var(--danger) 42%,var(--border))}.preview li label{display:flex;min-width:0;gap:10px;align-items:flex-start}.preview li label>span{display:grid;min-width:0;gap:3px}.preview li strong{overflow-wrap:anywhere;font:700 var(--text-xs) var(--mono)}.preview li small{color:var(--muted);font-size:var(--text-2xs);overflow-wrap:anywhere}.preview li .state{color:var(--accent2);font:700 var(--text-2xs) var(--mono);text-transform:uppercase}.preview li.unsupported .state{color:var(--muted)}.preview li.blocked .state{color:var(--danger)}.preview li p{grid-column:1/-1;margin:0 0 0 26px}.preview-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:13px}.status{margin:13px 0 0;color:var(--muted);font-size:var(--text-xs)}
   @media(max-width:980px){.encryption-form,.import-unlock{grid-template-columns:1fr 1fr}.encryption-form>div,.encryption-actions{grid-column:1/-1}}
   @media(max-width:700px){.workspace-archive{padding:16px}.section-head,.preview>header{align-items:stretch;flex-direction:column}.top-actions,.top-actions .btn,.top-actions .primary,.preview-actions,.preview-actions button{width:100%}.top-actions,.encryption-form,.import-unlock,.preview-actions{display:grid;grid-template-columns:minmax(0,1fr)}.encryption-form>div,.encryption-actions{grid-column:auto}.encryption-actions{display:grid}.encryption-actions button{width:100%}.preview>header>span{text-align:left}.preview li{grid-template-columns:minmax(0,1fr)}.preview li .state{margin-left:26px}}

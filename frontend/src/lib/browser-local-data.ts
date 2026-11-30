@@ -52,6 +52,14 @@ export {
   type BrowserLocalDataInitialization, type LegacyRollbackCopyResult, type BrowserLocalDataCommitListener,
 } from './browser-local-data-content.ts';
 
+export type WorkspaceCollectionFootprint = Readonly<{
+  id: string;
+  label: string;
+  recorded: Readonly<{ count: number; bytes: number }> | null;
+  limitBytes: number;
+  referencedOriginals?: Readonly<{ count: number; bytes: number }> | null;
+}>;
+
 export class BrowserLocalDataProvider {
   readonly databaseName: string;
   readonly codec: BrowserLocalDataCodec;
@@ -163,6 +171,31 @@ export class BrowserLocalDataProvider {
     for (const definition of definitions) await this.#requireDefinition(definition);
     const snapshots = await this.#readSnapshots(definitions);
     return new Map(definitions.map((definition, index) => [definition.id, snapshots[index]!.document]));
+  }
+
+  /** Report admitted metadata only, never binary bodies or physical quota usage. */
+  async readFootprint(): Promise<readonly WorkspaceCollectionFootprint[]> {
+    const definitions = [...this.#definitions.values()];
+    this.#assertDefinitionBatch(definitions);
+    const manifests = await this.#readManifestState(definitions);
+    return Promise.all(definitions.map(async definition => {
+      let manifest = manifests.get(definition.id);
+      let referencedOriginals: WorkspaceCollectionFootprint['referencedOriginals'];
+      if (definition.binaryReferences) {
+        referencedOriginals = null;
+        if (manifest) {
+          try {
+            const snapshot = await this.#readSnapshot(definition);
+            const originals = collectionBinaryReferences(definition, snapshot.document);
+            manifest = snapshot.manifest;
+            referencedOriginals = { count: originals.size, bytes: [...originals.values()].reduce((sum, item) => sum + item.byteLength, 0) };
+          } catch { /* An unavailable reference projection is not an empty collection. */ }
+        }
+      }
+      return { id: definition.id, label: definition.label, limitBytes: definition.maximumBytes,
+        recorded: manifest ? { count: manifest.recordCount, bytes: manifest.serializedBytes } : null,
+        ...(referencedOriginals === undefined ? {} : { referencedOriginals }) };
+    }));
   }
 
   /** Metadata is verified once; only explicitly requested file bodies are read. */
