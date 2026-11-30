@@ -1,7 +1,8 @@
 import { runBrowserWorkerOperation } from './browser-worker-operation.ts';
-import type { MessageIntakeRequest, MessageIntakeResponse, PaymentReviewRequest, PaymentReviewResponse, DkimReviewRequest, DkimReviewResponse } from './message-intake-worker-model.ts';
+import type { MessageIntakeRequest, MessageIntakeResponse, PaymentReviewRequest, PaymentReviewResponse,
+  DkimReviewRequest, DkimReviewResponse, MessageBatchRequest, MessageBatchResponse } from './message-intake-worker-model.ts';
 import { DKIM_VERIFICATION_SCHEMA, DKIM_VERIFICATION_VERSION } from '../../../packages/contracts/dkim-verification.mts';
-import { MESSAGE_INTAKE_SCHEMA, MESSAGE_INTAKE_VERSION, MAX_INTAKE_LINKS } from '../../../packages/contracts/message-intake.mts';
+import { MESSAGE_INTAKE_SCHEMA, MESSAGE_INTAKE_VERSION, MAX_INTAKE_LINKS, MAX_MESSAGE_BATCH_GROUPS } from '../../../packages/contracts/message-intake.mts';
 import { validateIntakeExtensions } from '../../../packages/investigation/intake-context.mts';
 import { validatePhoneReview } from '../../../packages/investigation/intake-phones.mts';
 
@@ -20,6 +21,20 @@ export function runMessageIntakeWorker(request: MessageIntakeRequest, signal?: A
         || reply.result.targets.length !== reply.result.report.links.length) throw new Error('This input could not be reviewed. Check its format, size and nesting; PNGs must be still images. Nothing was saved.');
       validateIntakeExtensions(reply.result.report);
       validatePhoneReview(reply.result);
+      return reply.result;
+    },
+  });
+}
+
+export function runMessageBatchWorker(request: MessageBatchRequest, signal: AbortSignal) {
+  return runBrowserWorkerOperation(request, {
+    signal, createWorker,
+    messages: { cancelled: 'Email comparison cancelled.', unavailable: 'Local email comparison is unavailable.',
+      timeout: 'The selected emails did not finish processing.', unreadable: 'The selected emails could not be compared.', send: 'The selected files could not be read.' },
+    readResponse(value) {
+      const reply = value as MessageBatchResponse | null;
+      if (reply?.kind !== 'email-batch' || reply.result.files.length !== request.files.length || reply.result.groups.length > MAX_MESSAGE_BATCH_GROUPS)
+        throw new Error('Select two to twelve EML files, up to 16 MiB combined.');
       return reply.result;
     },
   });

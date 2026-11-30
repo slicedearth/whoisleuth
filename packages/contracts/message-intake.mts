@@ -30,6 +30,8 @@ export type IdentityAction = typeof IDENTITY_ACTIONS[number]['id'];
 export type IdentityReviewStep = Readonly<{ id: string; title: string; detail: string }>;
 // Byte admission, extraction work and decoded pixels are independent bounds.
 export const MAX_MESSAGE_INTAKE_BYTES = 16 * 1024 * 1024;
+export const MAX_MESSAGE_BATCH_FILES = 12;
+export const MAX_MESSAGE_BATCH_GROUPS = 25;
 export const MAX_MESSAGE_PARTS = 256;
 export const MAX_MESSAGE_DEPTH = 12;
 export const MAX_MESSAGE_HTML_NODES = 50_000;

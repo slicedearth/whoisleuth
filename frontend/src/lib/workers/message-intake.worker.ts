@@ -1,12 +1,13 @@
-import { runMessageIntakeOperation, runPaymentReviewOperation, runDkimReviewOperation,
+import { runMessageIntakeOperation, runPaymentReviewOperation, runDkimReviewOperation, runMessageBatchOperation,
   type MessageIntakeRequest, type MessageIntakeResponse, type PaymentReviewRequest, type PaymentReviewResponse,
-  type DkimReviewRequest, type DkimReviewResponse } from '../message-intake-worker-model.ts';
+  type DkimReviewRequest, type DkimReviewResponse, type MessageBatchRequest, type MessageBatchResponse } from '../message-intake-worker-model.ts';
 
-type Request = MessageIntakeRequest | PaymentReviewRequest | DkimReviewRequest;
-const worker = self as unknown as { postMessage(response: MessageIntakeResponse | PaymentReviewResponse | DkimReviewResponse): void; onmessage: ((event: MessageEvent<Request>) => void) | null };
+type Request = MessageIntakeRequest | PaymentReviewRequest | DkimReviewRequest | MessageBatchRequest;
+const worker = self as unknown as { postMessage(response: MessageIntakeResponse | PaymentReviewResponse | DkimReviewResponse | MessageBatchResponse): void; onmessage: ((event: MessageEvent<Request>) => void) | null };
 let started = false;
 async function review(request: Request) {
   if (request.kind === 'dkim') return runDkimReviewOperation(request);
+  if (request.kind === 'email-batch') return runMessageBatchOperation(request);
   if (request.kind === 'pdf' || (request.kind === 'payment-change' && [request.earlier.kind, request.incoming.kind].includes('pdf')))
     return (await import('../pdf-intake-worker.ts')).runPdfIntakeOperation(request);
   return request.kind === 'payment-change' ? runPaymentReviewOperation(request) : runMessageIntakeOperation(request);

@@ -843,6 +843,10 @@ retaining the unredacted original requires a separate choice. Reported account
 actions can be recorded as analyst claims and select recovery guidance. They
 do not establish account compromise.
 
+The forwarded-email comparison reads selected EML files locally, returns only
+file-position and digest matches and review coverage, and does not store or
+export the comparison. File names are shown in the current view only.
+
 Payment change review compares two explicitly selected PDF, TXT or EML files in
 a local worker. Only field states and source locations are shown. Payment details,
 message values and the comparison are not saved, transmitted or exported.

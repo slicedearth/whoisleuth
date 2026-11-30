@@ -7,6 +7,37 @@ import { CASE_SCHEMA_VERSION } from '../packages/cases/case-record-contracts.mts
 import AxeBuilder from '@axe-core/playwright';
 import { selectedDkimExample } from '../fixtures/dkim-verification-example.mts';
 
+test('compare forwarded email files and review a representative without any lookup', async ({ page }) => {
+  let requests = 0;
+  await page.route(url => isLookupEndpointUrl(url.href), route => { requests++; return route.abort(); });
+  await page.goto('/lookup');
+  await page.getByText('Review a message, link or selected file', { exact: true }).click();
+  const intake = page.locator('details.intake');
+  await intake.getByLabel('Input type').selectOption('email');
+  await intake.getByText('Compare forwarded email files', { exact: true }).click();
+  const batch = intake.getByRole('region', { name: 'Forwarded email comparison' });
+  const original = 'From: sender@message.example\r\nContent-Type: text/plain\r\n\r\nhttps://supplied.example/private';
+  await batch.getByLabel('Select EML files').setInputFiles(['first', 'second'].map(name => ({
+    name: `${name}.eml`, mimeType: 'message/rfc822',
+    buffer: Buffer.from(`Subject: ${name}\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=report\r\n\r\n--report\r\nContent-Type: message/rfc822\r\n\r\n${original}\r\n--report--\r\n`),
+  })));
+  await batch.getByRole('button', { name: 'Compare selected emails' }).click();
+  await batch.getByText('Same message bytes in 2 selected files').click();
+  await expect(batch.getByText('second.eml · attached email, part 2')).toBeVisible();
+  await batch.getByRole('button', { name: 'Review first.eml' }).click();
+  await expect(intake.getByRole('button', { name: 'Use supplied.example in Lookup', exact: true })).toBeVisible();
+  expect(requests).toBe(0);
+  for (const theme of ['dark', 'light'] as const) {
+    await useTheme(page, theme);
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expectNoHorizontalOverflow(page);
+    }
+  }
+  await batch.getByRole('button', { name: 'Clear selected emails' }).click();
+  await expect(batch.getByText('Same message bytes in 2 selected files')).toHaveCount(0);
+});
+
 test('DKIM verification is separate from reported authentication and the intake download', async ({ page }) => {
   let lookups = 0;
   await page.route(url => isLookupEndpointUrl(url.href), route => { lookups++; return route.abort(); });

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ForwardedMessageReview from './ForwardedMessageReview.svelte';
   import { onDestroy, tick } from 'svelte';
   import type { Snippet } from 'svelte';
   import { MAX_MESSAGE_INTAKE_BYTES, MESSAGE_INTAKE_KINDS, MESSAGE_INTAKE_INPUTS, type MessageIntakeKind, type MessageIntakeResult } from '../../../../packages/contracts/message-intake.mts';
@@ -31,6 +32,7 @@
   let busy = $state(false), saving = $state(false), error = $state(''), message = $state(''), retainOriginal = $state(false), page = $state(1);
   let heading = $state<HTMLElement>();
   let contextPending = $state(false);
+  let forwardedOpen = $state(false);
   let excerpts = $state.raw<Awaited<ReturnType<typeof locateIntakePhoneOccurrences>> | null>(null);
   let locating = $state(false), excerptError = $state('');
   let excerptRevision = 0;
@@ -41,7 +43,7 @@
   const linksById = $derived(new Map(result?.report.links.map(link => [link.id, link])));
   function clearExcerpts() { excerptRevision++; excerpts = null; locating = false; excerptError = ''; }
   function clearReview() { controller?.abort(); controller = null; busy = false; result = null; reviewedFile = null; error = ''; message = ''; retainOriginal = false; page = 1; contextPending = false; clearExcerpts(); }
-  function changeKind() { clearReview(); file = null; }
+  function changeKind() { clearReview(); file = null; forwardedOpen = false; }
   onDestroy(() => { controller?.abort(); excerptRevision++; });
   async function locate() {
     if (!result || !reviewedFile || locating || contextPending) return;
@@ -94,6 +96,12 @@
         accept={MESSAGE_INTAKE_INPUTS[kind].accept} onselect={clearReview} />
       <button type="button" class="btn" onclick={() => void review()}>Review locally</button>
     </fieldset>
+    {#if kind === 'email'}
+      <details bind:open={forwardedOpen}>
+        <summary>Compare forwarded email files</summary>
+        {#if forwardedOpen}<ForwardedMessageReview disabled={disabled || busy || saving} onreview={(selected) => { file = selected; void review(); }} />{/if}
+      </details>
+    {/if}
     {#if busy}<div class="actions"><span role="status">Reviewing selected input…</span><button type="button" class="btn" onclick={() => { clearReview(); message = 'Review cancelled. Nothing was saved.'; }}>Cancel review</button></div>{/if}
     {#if error}<p role="alert">{error}</p>{/if}
     {#if result}

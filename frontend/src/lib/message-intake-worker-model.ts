@@ -1,8 +1,10 @@
-import { MESSAGE_INTAKE_KINDS, MAX_MESSAGE_INTAKE_BYTES, type MessageIntakeKind, type MessageIntakeResult } from '../../../packages/contracts/message-intake.mts';
+import { MESSAGE_INTAKE_KINDS, MAX_MESSAGE_INTAKE_BYTES, MAX_MESSAGE_BATCH_FILES, MAX_MESSAGE_BATCH_GROUPS,
+  type MessageIntakeKind, type MessageIntakeResult } from '../../../packages/contracts/message-intake.mts';
 import { reviewSelectedInput } from '../../../packages/investigation/selected-input-review.mts';
 import type { PDFWorker } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { compareSelectedPaymentInputs, PAYMENT_INPUT_FORMATS, type PaymentChangeReview, type PaymentInputFormat } from '../../../packages/investigation/payment-change-review.mts';
 import { MAX_DKIM_KEY_BYTES, MAX_DKIM_MESSAGE_BYTES, type DkimVerification } from '../../../packages/contracts/dkim-verification.mts';
+import { reviewMessageInput } from '../../../packages/investigation/message-intake.mts';
 
 export type MessageIntakeRequest = Readonly<{ kind: MessageIntakeKind; file: Blob; reviewedAt: string }>;
 export type MessageIntakeResponse = Readonly<{ kind: 'review'; result: MessageIntakeResult }> | Readonly<{ kind: 'error' }>;
@@ -11,6 +13,51 @@ export type PaymentReviewRequest = Readonly<{ kind: 'payment-change'; earlier: P
 export type PaymentReviewResponse = Readonly<{ kind: 'payment-change'; result: PaymentChangeReview }> | Readonly<{ kind: 'error' }>;
 export type DkimReviewRequest = Readonly<{ kind: 'dkim'; message: Blob; key: Blob; signatureIndex?: number }>;
 export type DkimReviewResponse = Readonly<{ kind: 'dkim'; result: DkimVerification }> | Readonly<{ kind: 'error' }>;
+
+export type MessageBatchRequest = Readonly<{ kind: 'email-batch'; files: readonly Blob[]; reviewedAt: string }>;
+export type MessageBatchReview = Readonly<{
+  files: readonly ('reviewed' | 'partial' | 'unavailable')[];
+  groups: readonly Readonly<{ digest: string; entries: readonly Readonly<{ file: number; part: number; originalFile: boolean }>[] }>[];
+  omittedGroups: number;
+}>;
+export type MessageBatchResponse = Readonly<{ kind: 'email-batch'; result: MessageBatchReview }> | Readonly<{ kind: 'error' }>;
+
+export async function runMessageBatchOperation(request: MessageBatchRequest): Promise<MessageBatchResponse> {
+  const selected = request.files;
+  if (!Array.isArray(selected) || selected.length < 2 || selected.length > MAX_MESSAGE_BATCH_FILES
+    || selected.some(file => !(file instanceof Blob) || file.size < 1)
+    || selected.reduce((total, file) => total + file.size, 0) > MAX_MESSAGE_INTAKE_BYTES) return { kind: 'error' };
+  const files: ('reviewed' | 'partial' | 'unavailable')[] = [];
+  const outerDigests: string[] = [];
+  type Occurrence = { file: number; part: number; originalFile: boolean };
+  const byDigest = new Map<string, Occurrence[]>();
+  for (const [file, blob] of selected.entries()) {
+    let bytes: Uint8Array | undefined;
+    try {
+      bytes = new Uint8Array(await blob.arrayBuffer());
+      const parts = new Map<string, Occurrence>();
+      const { report } = await reviewMessageInput(bytes, 'email', request.reviewedAt, undefined, undefined, identity => {
+        if (!parts.has(identity.digestSha256)) parts.set(identity.digestSha256,
+          { file, part: identity.part, originalFile: identity.parentPart === null });
+      });
+      files.push(report.coverage.state);
+      outerDigests.push(report.source.digestSha256);
+      for (const [digest, occurrence] of parts) {
+        const group = byDigest.get(digest);
+        if (group) group.push(occurrence); else byDigest.set(digest, [occurrence]);
+      }
+    } catch {
+      files.push('unavailable');
+      outerDigests.push('');
+    } finally { bytes?.fill(0); }
+  }
+  const groups = [...byDigest].flatMap(([digest, entries]) => entries.length > 1
+    && (entries.some(entry => entry.originalFile) || new Set(entries.map(entry => outerDigests[entry.file])).size > 1)
+    ? [{ digest, entries }] : []);
+  return { kind: 'email-batch', result: {
+    files, groups: groups.slice(0, MAX_MESSAGE_BATCH_GROUPS), omittedGroups: Math.max(0, groups.length - MAX_MESSAGE_BATCH_GROUPS),
+  } };
+}
 
 export async function runMessageIntakeOperation(request: MessageIntakeRequest, pdfWorker?: PDFWorker): Promise<MessageIntakeResponse> {
   let bytes: Uint8Array | null = null;

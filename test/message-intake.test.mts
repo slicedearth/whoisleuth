@@ -4,6 +4,7 @@ import PostalMime from 'postal-mime';
 import { createLinkIntake, refangIntakeUrl } from '../packages/investigation/link-intake.mts';
 import { reviewMessageInput } from '../packages/investigation/message-intake.mts';
 import { formatMessageIntake } from '../cli/intake-command.mts';
+import { runMessageBatchOperation } from '../frontend/src/lib/message-intake-worker-model.ts';
 import { MAX_INTAKE_LINKS, MAX_MESSAGE_INTAKE_BYTES, MAX_MESSAGE_DEPTH } from '../packages/contracts/message-intake.mts';
 import { identityRecoveryFollowUp, reviewIdentityIncident } from '../packages/investigation/identity-incident-review.mts';
 import { compareCaseIncomingNotice, appendCaseAction, appendCaseActionTransition } from '../packages/cases/case-response-actions.mts';
@@ -325,6 +326,23 @@ test('terminal intake distinguishes a supplied link from its unvisited encoded v
   const { report } = await reviewMessageInput(bytes('https://wrapper.example/?url=https%3A%2F%2Ftarget.example%2Fprivate%3Fkey%3Dheld'), 'text', now);
   assert.match(formatMessageIntake(report), /https:\/\/target\.example · encoded destination \(not visited\) in https:\/\/wrapper\.example/u);
   assert.doesNotMatch(formatMessageIntake(report), /key=held|\/private/u);
+});
+
+test('selected email comparison groups exact nested originals, not shared attachments or similar content', async () => {
+  const original = 'From: sender@original.example\r\nContent-Type: text/plain\r\n\r\nPrivate subject matter.';
+  const calendar = 'BEGIN:VCALENDAR\r\nURL:https://meeting.example/\r\nEND:VCALENDAR';
+  const wrap = (subject: string, attached: string) => [
+    `Subject: ${subject}`, 'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary=copy', '',
+    '--copy', 'Content-Type: message/rfc822', '', attached,
+    '--copy', 'Content-Type: text/calendar', '', calendar, '--copy--', '',
+  ].join('\r\n');
+  const files = [wrap('private-first', original), wrap('private-second', original), wrap('private-third', original + ' Changed.')].map(text => new Blob([text]));
+  const response = await runMessageBatchOperation({ kind: 'email-batch', files, reviewedAt: now });
+  assert.equal(response.kind, 'email-batch');
+  assert.equal(response.result.groups.length, 1);
+  assert.deepEqual(response.result.groups[0]?.entries, [{ file: 0, part: 2, originalFile: false }, { file: 1, part: 2, originalFile: false }]);
+  assert.doesNotMatch(JSON.stringify(response), /private-|Private subject matter|meeting\.example/u);
+  assert.deepEqual(await runMessageBatchOperation({ kind: 'email-batch', files: [files[0]!], reviewedAt: now }), { kind: 'error' });
 });
 
 test('intake rejects unsupported and oversized inputs before parsing', async () => {

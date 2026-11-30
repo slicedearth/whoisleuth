@@ -40,8 +40,10 @@ export type SelectedEmailObserver = Readonly<{
   incomplete: () => void;
 }>;
 
+type EmailPartDigest = MessageIntakeResult['report']['messageParts'][number];
+
 /** All parsing is inert. Only HTTP(S) link targets are offered for deliberate collection. */
-export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeKind, reviewedAt: string, qrText?: readonly string[], selectedEmail?: SelectedEmailObserver): Promise<MessageIntakeResult> {
+export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeKind, reviewedAt: string, qrText?: readonly string[], selectedEmail?: SelectedEmailObserver, onEmailPart?: (value: EmailPartDigest) => void): Promise<MessageIntakeResult> {
   const base = await createIntakeReport(bytes, kind, reviewedAt);
   if (!['text', 'email', 'calendar', 'qr'].includes(kind)) throw new TypeError('Use the selected-file intake entry point for this format.');
   const links = createLinkIntake(), indicators = createIndicatorIntake(), identities: MessageIdentity[] = [], authenticationClaims: MessageAuthenticationClaim[] = [];
@@ -176,7 +178,9 @@ export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeK
     try { mail = await PostalMime.parse(input, { maxNestingDepth: MAX_MESSAGE_DEPTH, maxHeadersSize: 256 * 1024, rfc822Attachments: true, forceRfc822Attachments: true, attachmentEncoding: 'arraybuffer' }); }
     catch { throw new TypeError('The message could not be decoded within the MIME nesting and header limits. No input was retained.'); }
     const part = ++reviewedParts;
-    messageParts.push({ part, parentPart, digestSha256: parentPart === null ? base.source.digestSha256 : await sha256ArtifactBytes(input), byteLength: input.byteLength });
+    const identity = { part, parentPart, digestSha256: parentPart === null ? base.source.digestSha256 : await sha256ArtifactBytes(input), byteLength: input.byteLength };
+    messageParts.push(identity);
+    onEmailPart?.(identity);
     headers(mail, part);
     const observer = parentPart === null ? selectedEmail : undefined;
     observer?.replyTo(mail.headers.filter(header => header.key === 'reply-to').map(header => header.value));
