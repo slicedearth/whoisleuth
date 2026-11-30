@@ -243,6 +243,18 @@ function dueTime(record: ScheduledWatchlist): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+/** Select from one state snapshot without claiming a lease or changing evidence. */
+export function selectScheduledMonitorTick(state: ScheduledMonitorState, nowMs: number, staleRunMs: number) {
+  const active = state.activeRun;
+  const updatedAt = active ? Date.parse(active.updatedAt) : NaN;
+  const expired = active && (!Number.isFinite(updatedAt) || nowMs - updatedAt >= staleRunMs) ? active : null;
+  const run = expired ? null : active;
+  const leaseUntil = run?.lease && Date.parse(run.lease.expiresAt) > nowMs ? run.lease.expiresAt : null;
+  const due = state.watchlists.filter(watchlist => watchlist.enabled && watchlist.id !== active?.watchlistId && dueTime(watchlist) <= nowMs)
+    .sort((left, right) => dueTime(left) - dueTime(right) || left.id.localeCompare(right.id));
+  return { expired, run, leaseUntil, due };
+}
+
 function repositoryContract(value: unknown): value is ScheduledMonitorRepositoryContract {
   const record = plainRecord(value);
   return Boolean(record
@@ -323,67 +335,53 @@ export class ScheduledMonitorDispatcher {
     const timestamp = new Date(nowMs).toISOString();
     const outcome = await this.repository.update((state) => {
       let changed = false;
-      const active = state.activeRun;
-      if (active) {
-        const updatedAt = Date.parse(active.updatedAt);
-        if (!Number.isFinite(updatedAt) || nowMs - updatedAt >= this.staleRunMs) {
-          const watchlist = state.watchlists.find((item) => item.id === active.watchlistId);
-          if (watchlist) {
-            watchlist.status = active.cursor > 0 ? 'partial' : 'failed';
-            watchlist.lastError = active.cursor > 0
-              ? `The previous scheduled scan expired after ${active.cursor} of ${active.sources.length} lookups; prior evidence was retained.`
-              : 'The previous scheduled scan expired before any lookup completed; prior evidence was retained.';
-            watchlist.updatedAt = timestamp;
-            watchlist.nextRunAt = new Date(nowMs + SCHEDULED_MONITOR_RETRY_DELAY_MS).toISOString();
-          }
-          state.activeRun = null;
-          changed = true;
-        } else {
-          const leaseExpiresAt = active.lease ? Date.parse(active.lease.expiresAt) : null;
-          if (active.lease
-            && leaseExpiresAt !== null
-            && Number.isFinite(leaseExpiresAt)
-            && leaseExpiresAt > nowMs) {
-            return { state, result: { status: 'busy', delivery: null }, changed: false };
-          }
-          if (active.lease) {
-            active.lease = null;
-            active.updatedAt = timestamp;
-            changed = true;
-          }
-          return {
-            state,
-            result: {
-              status: 'queued',
-              delivery: scheduledMonitorContinueDelivery(active.id, active.cursor),
-            },
-            changed,
-          };
+      const { expired, run, leaseUntil, due } = selectScheduledMonitorTick(state, nowMs, this.staleRunMs);
+      if (expired) {
+        const watchlist = state.watchlists.find((item) => item.id === expired.watchlistId);
+        if (watchlist) {
+          watchlist.status = expired.cursor > 0 ? 'partial' : 'failed';
+          watchlist.lastError = expired.cursor > 0
+            ? `The previous scheduled scan expired after ${expired.cursor} of ${expired.sources.length} lookups; prior evidence was retained.`
+            : 'The previous scheduled scan expired before any lookup completed; prior evidence was retained.';
+          watchlist.updatedAt = timestamp;
+          watchlist.nextRunAt = new Date(nowMs + SCHEDULED_MONITOR_RETRY_DELAY_MS).toISOString();
         }
+        state.activeRun = null;
+        changed = true;
+      } else if (run) {
+        if (leaseUntil) return { state, result: { status: 'busy', delivery: null }, changed: false };
+        if (run.lease) {
+          run.lease = null;
+          run.updatedAt = timestamp;
+          changed = true;
+        }
+        return {
+          state,
+          result: { status: 'queued', delivery: scheduledMonitorContinueDelivery(run.id, run.cursor) },
+          changed,
+        };
       }
 
-      const due = state.watchlists
-        .filter((watchlist) => watchlist.enabled && dueTime(watchlist) <= nowMs)
-        .sort((left, right) => dueTime(left) - dueTime(right) || left.id.localeCompare(right.id))[0];
-      if (!due) return { state, result: { status: 'idle', delivery: null }, changed };
+      const next = due[0];
+      if (!next) return { state, result: { status: 'idle', delivery: null }, changed };
 
       assertScheduledMonitorStaticBudget(state);
       const runId = this.newId();
       state.activeRun = {
         id: runId,
-        watchlistId: due.id,
-        watchlistRevision: due.revision,
+        watchlistId: next.id,
+        watchlistRevision: next.revision,
         cursor: 0,
-        sources: due.sources.map(({ domain }) => ({ domain })),
+        sources: next.sources.map(({ domain }) => ({ domain })),
         results: [],
         errorCount: 0,
         startedAt: timestamp,
         updatedAt: timestamp,
         lease: null,
       };
-      due.status = 'queued';
-      due.lastError = null;
-      due.updatedAt = timestamp;
+      next.status = 'queued';
+      next.lastError = null;
+      next.updatedAt = timestamp;
       return {
         state,
         result: {

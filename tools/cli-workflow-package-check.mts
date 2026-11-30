@@ -174,6 +174,16 @@ async function checkInstalledIntakeAndContext(repositoryRoot: string, temporaryR
   if (plan.mode !== 'deep' || record(plan.counts, 'Plan counts').plannedLookupsPerWeek !== 7 || plan.changesSchedules !== false) throw new TypeError('Installed monitoring plan changed workload or execution boundaries.');
   const localPlan = record(JSON.parse(await run(['monitor-tick', planFile, '--json'], 'offline local monitoring preview')), 'Installed local monitoring preview');
   if (localPlan.mode !== 'deep' || localPlan.networkRequestsMade !== false || localPlan.changesSchedules !== false) throw new TypeError('Installed local monitoring preview changed its no-request boundary.');
+  const { readLocalMonitoringPlan, prepareLocalMonitorState } = await import('../cli/local-monitor.mts');
+  const monitorState = path.join(temporaryRoot, 'selected-monitoring-state.json');
+  const stateContent = JSON.stringify(await prepareLocalMonitorState(readLocalMonitoringPlan(await readFile(planFile, 'utf8'), now), null, now));
+  await writeFile(monitorState, stateContent, { mode: 0o600, flag: 'wx' });
+  const localPreviewText = await run(['monitor-tick', planFile, '--state', monitorState, '--preview-state', '--json'], 'offline state-aware monitoring preview');
+  const localPreview = record(JSON.parse(localPreviewText), 'Installed state-aware monitoring preview');
+  if (record(localPreview.next, 'Initial dispatch').action !== 'start' || localPreview.networkRequestsMade !== false
+    || localPreview.stateChanged !== false || localPreviewText.includes('example.test') || await readFile(monitorState, 'utf8') !== stateContent) {
+    throw new TypeError('Installed state preview lost its dispatch or read-only boundary.');
+  }
   const contextFile = path.join(temporaryRoot, 'selected-service-context.json');
   await writeFile(contextFile, JSON.stringify({ schema: SELECTED_SERVICE_CONTEXT_INPUT_SCHEMA, version: SELECTED_SERVICE_CONTEXT_VERSION,
     role: 'research_scanner', targets: ['192.0.2.1'], provenance: {}, warningListJson: JSON.stringify({ name: 'Synthetic scanner range',

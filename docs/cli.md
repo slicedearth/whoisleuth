@@ -288,7 +288,15 @@ contain an exact active `domain`, `purpose`, `intervalHours` and `priority`
 with its global settings. Request counts, storage and cost remain unestimated.
 The browser’s Watchlist History view offers the same settings and a plan download.
 
-`whoisleuth monitor-tick plan.json` is an offline preview. To execute one local
+`whoisleuth monitor-tick plan.json` previews planned workload offline. Add
+`--preview-state --state monitor-state.json` to inspect an existing matching
+state file. It shows which groups are due, held by a lease, waiting or backing
+off, the initial dispatch choice, and remaining UTC-day attempts. It
+prints no hostnames, observations or lease tokens, takes no lease and writes no
+file. This is a snapshot, not a prediction of further dispatch or completion.
+State preview cannot be combined with network approval or file output.
+
+To execute one local
 cycle, use `monitor-tick plan.json --state monitor-state.json --approve-network
 --json --output observations.json`; add `--events` for JSON Lines progress on
 standard error in place of the summary line. Each invocation starts at most two serial

@@ -398,7 +398,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "assure",
       "common": false,
       "networkEffect": "conditional_network",
-      "options": "--help --output --force --config --profile --palette --state --approve-network --json --events --quiet --no-color"
+      "options": "--help --output --force --config --profile --palette --state --preview-state --approve-network --json --events --quiet --no-color"
     },
     {
       "id": "assurance",

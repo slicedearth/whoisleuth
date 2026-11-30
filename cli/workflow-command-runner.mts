@@ -62,12 +62,15 @@ type WorkflowCommandArguments = Extract<CliArguments, { action: WorkflowInlineCo
 
 async function runMonitorTickCommand(args: Extract<WorkflowCommandArguments, { action: 'monitor-tick' }>, dependencies: WorkflowCommandDependencies, context: CliWorkflowContext): Promise<number> {
   context.setFailureLabel('Local monitoring');
-  const { readLocalMonitoringPlan, prepareLocalMonitorState, runLocalMonitorTick } = await import('./local-monitor.mts');
+  const { readLocalMonitoringPlan, prepareLocalMonitorState, previewLocalMonitorTick, runLocalMonitorTick } = await import('./local-monitor.mts');
   const { MAX_LOCAL_MONITOR_STATE_BYTES } = await import('../packages/contracts/monitoring-plan.mts');
   if (!args.approveNetwork) {
     const raw = dependencies.readArtifactInput ? await dependencies.readArtifactInput(args.source) : await context.readInput(args.source, MAX_WATCHLIST_IMPORT_BYTES, 'Monitoring plan');
-    const plan = readLocalMonitoringPlan(raw, context.now());
-    if (!args.quiet) context.writeStdout(formatJsonDocument(plan));
+    const at = context.now(), plan = readLocalMonitoringPlan(raw, at);
+    const preview = args.previewState
+      ? previewLocalMonitorTick(plan, await prepareLocalMonitorState(plan, await context.readInput(args.stateSource!, MAX_LOCAL_MONITOR_STATE_BYTES, 'Local monitor state'), at), at)
+      : plan;
+    if (!args.quiet) context.writeStdout(formatJsonDocument(preview));
     return EXIT_CODES.SUCCESS;
   }
   if (!args.stateSource) throw new CliUsageError('Explicit monitoring execution requires one private --state file.');

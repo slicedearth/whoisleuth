@@ -750,7 +750,10 @@ cursor/lease in a selected private plaintext file. File locks and atomic writes
 protect local progress; no hosted store, paid provider, daemon or operating-system
 schedule is enabled. Raw responses, exact page URLs, private watchlist context
 and Brand-based scoring are excluded from monitor state. Input/output and state
-file retention remain under the operator’s control.
+file retention remain under the operator’s control. The offline state preview
+reads one explicitly selected matching state file and reports group timing and
+remaining attempts without printing targets, observations or lease tokens. It
+makes no requests, takes no lease and writes no file.
 
 Selected shared-service/scanner context compares
 identifiers already in the view with one local warning-list file and optional

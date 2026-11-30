@@ -356,6 +356,7 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--ct-results': file('Read certificate-log search JSON written by ct-search --json.'),
   '--archive-history': file('Read web archive history JSON written by archive-history --json.'),
   '--state': file('Retain bounded local monitoring progress and attempt accounting in this private file.'),
+  '--preview-state': flag('Inspect initial dispatch and available attempts from the selected local monitor state, without executing or writing.'),
   '--limit': integer('Limit the number of watchlist targets checked in this run.', () => Object.freeze([BASE_INTEGER_RANGE(1, 20)]), () => 20),
   '--marking': enumeration('Declare the information-sharing marking.', ['clear', 'green', 'amber', 'amber-strict', 'red']),
   '--recipient-scope': enumeration('Declare the intended recipient scope.', ['public', 'community', 'organization', 'named-recipients']),
