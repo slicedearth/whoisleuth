@@ -56,6 +56,14 @@ Lookup snapshot, evidence pin, incident link or imported claim, with the latest
 observation date. Only identical hostnames match, and a match does not link or
 merge the Cases or show that they share an operator.
 
+An exact hostname sighting with a date can also be checked against one
+selected, saved domain history report from its matched Case. Open **Registration
+context from saved evidence**, then **Compare with saved registration
+boundaries** to see which declared dates the latest dated evidence precedes.
+The same check is available beside matching hostnames in external intelligence
+preview. Missing report bytes or undated evidence cannot establish the order;
+a saved declaration is not a verified registration or ownership event.
+
 Open **Storage and display** above the page heading and choose a **Presentation in
 this tab**:
 

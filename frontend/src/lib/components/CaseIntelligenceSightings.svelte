@@ -4,6 +4,7 @@
   import type { ExternalIntelligencePreview } from '#lib/analysis/external-intelligence-import.ts';
   import { caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
+  import CaseSightingRegistrationContext from './CaseSightingRegistrationContext.svelte';
 
   let { cases, file, excluded }: { cases: readonly CaseRecord[]; file: ExternalIntelligencePreview; excluded: readonly number[] } = $props();
   let open = $state(false), selectedKey = $state('');
@@ -30,10 +31,13 @@
         </label>
         <ul>
           {#each selected.cases as sighting (sighting.caseId)}
+            {@const record = selected.type === 'hostname' ? cases.find(item => item.id === sighting.caseId) : undefined}
             <li>
               <a href={caseWorkspaceHref(sighting.caseId, 'evidence')}>{sighting.caseTitle ?? sighting.caseDomain}</a>
               <p>{sighting.sources.map(source => CASE_PRIOR_SIGHTING_SOURCE_LABELS[source]).join(' · ')}</p>
-              {#if sighting.latestObservedAt}<p>Latest dated evidence: <time datetime={sighting.latestObservedAt}>{formatEvidenceDate(sighting.latestObservedAt)}</time></p>{/if}
+              {#if sighting.latestObservedAt}<p>Latest dated evidence: <time datetime={sighting.latestObservedAt}>{formatEvidenceDate(sighting.latestObservedAt)}</time></p>
+              {:else}<p>Observation time not recorded.</p>{/if}
+              {#if record}<CaseSightingRegistrationContext {record} hostname={selected.value} observedAt={sighting.latestObservedAt} />{/if}
             </li>
           {/each}
         </ul>

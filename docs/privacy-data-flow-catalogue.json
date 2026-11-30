@@ -5170,7 +5170,7 @@
       "command": "indicator-set",
       "capabilityFamilyId": "portable_evidence",
       "title": "Manage reviewed indicator revisions offline",
-      "requestPurpose": "Reads a selected 16 MiB revision plan or 4 MiB manifest; impact reads a selected dnsmasq or RPZ export and hostname inventory (up to 1 MiB each). Makes no requests and does not alter either source file.",
+      "requestPurpose": "Reads a selected 16 MiB revision plan or 4 MiB manifest; impact reads one or two selected dnsmasq or RPZ exports and one hostname inventory (up to 1 MiB each). Makes no requests and does not alter any source file.",
       "collectionMode": "offline",
       "executionPlanes": [
         "local_cli_offline"

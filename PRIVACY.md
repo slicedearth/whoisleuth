@@ -1109,7 +1109,10 @@ and a source-qualified summary through existing Case controls. Incident, platfor
 storefront reviews also retain their reusable metadata input; names, stable
 object IDs, origins, source references and analyst declarations may be sensitive.
 Domain-history input downloads contain the selected Case but are not duplicated
-in its storage. Connector reports exclude raw configuration, local paths,
+in its storage. Registration context beside an earlier sighting reads only the
+saved domain history report you select, checks it against its local file
+identity, and displays the relevant declared dates without retaining a new
+comparison. Connector reports exclude raw configuration, local paths,
 arguments, environment/header values, authentication material and URL paths or
 queries; names, package identities, origins and metadata counts remain visible.
 No file is uploaded, software executed or endpoint contacted by these reviews.
