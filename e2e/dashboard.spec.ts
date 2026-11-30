@@ -13,6 +13,7 @@ import { createCase } from '../packages/cases/case-record-operations.mts';
 import { buildCaseExport } from '../packages/cases/case-storage-model.mts';
 import { buildLookupEvidence } from '../lib/evidence-export.mts';
 import { correctionFixture } from '../test/case-delivery-correction-fixture.mts';
+import { caseDeliveryKey } from '../packages/cases/case-delivery-comparison.mts';
 import { canonicalArtifactJson, sha256ArtifactDigest } from '../frontend/src/lib/analysis/artifact-integrity';
 import { createCase as createCaseInBrowser } from './case-test-fixtures';
 import { INVESTIGATION_GUIDE_KEY } from '../frontend/src/lib/investigation-guide-storage';
@@ -89,7 +90,15 @@ test('Dashboard reviews selected saved formats locally before opening their dedi
 
 test('Dashboard verifies a response packet before matching exact saved receipts', async ({ page }, testInfo) => {
   const fixture = correctionFixture();
-  const { packet } = await fixture.deliver();
+  const { packet, event } = await fixture.deliver();
+  const repeated = await fixture.deliver(fixture.originalId, { category: 'Packet with two recorded receipts' });
+  fixture.transition(fixture.originalId, 'submitted', {
+    reference: `response-packet-sha256:${repeated.receipt.packetDigestSha256}`,
+    responseObjects: repeated.receipt.responseObjects,
+    packetReceipt: repeated.receipt,
+  });
+  const resend = fixture.record.actions.find(item => item.id === fixture.originalId)!.history.at(-1)!;
+  expect(resend.id).not.toEqual(repeated.event.id);
   const unsent = await fixture.preparePacket(fixture.originalId, { category: 'Prepared separately' });
   const requests: string[] = [];
   await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [fixture.record] } }, { destination: '/dashboard' });
@@ -102,6 +111,10 @@ test('Dashboard verifies a response packet before matching exact saved receipts'
   const input = picker.getByLabel('Choose saved file');
   const panel = picker.getByRole('region', { name: 'Response packet verification' });
   const match = panel.getByRole('button', { name: 'Match against saved delivery receipts' });
+  const link = panel.getByRole('link', { name: 'Open recorded delivery' });
+  const matchingDelivery = panel.getByLabel('Matching recorded delivery');
+  const anchor = (eventId: string) => `case-response-delivery-${fixture.record.id}:${fixture.originalId}:${eventId}`;
+  const href = (eventId: string) => `/cases?case=${fixture.record.id}&section=response#${anchor(eventId)}`;
   const before = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
   async function select(value: unknown) {
     await input.setInputFiles({ name: 'packet.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value, null, 2)) });
@@ -114,11 +127,12 @@ test('Dashboard verifies a response packet before matching exact saved receipts'
   // Receipts use the canonical packet, not a digest of its on-disk JSON layout.
   await select(packet.json);
   await expect(panel).toContainText('Packet integrity verified');
-  await expect(panel.getByRole('link', { name: 'Open Case response' })).toHaveCount(0);
+  await expect(link).toHaveCount(0);
   await match.focus();
   await match.press('Enter');
   await expect(panel).toContainText('Matches 1 saved delivery receipt');
-  await expect(panel.getByRole('link', { name: 'Open Case response' })).toHaveAttribute('href', `/cases?case=${fixture.record.id}&section=response`);
+  await expect(link).toHaveAttribute('href', href(event.id));
+  await expect(matchingDelivery).toHaveCount(0);
   for (const width of [320, 390, 1280]) for (const theme of ['light', 'dark'] as const) {
     await page.setViewportSize({ width, height: 900 });
     await useTheme(page, theme);
@@ -130,7 +144,7 @@ test('Dashboard verifies a response packet before matching exact saved receipts'
   await expect(panel).toContainText('Packet integrity verified');
   await match.click();
   await expect(panel).toContainText('No matching delivery receipt');
-  await expect(panel.getByRole('link', { name: 'Open Case response' })).toHaveCount(0);
+  await expect(link).toHaveCount(0);
 
   await select({ ...packet.json, generatedAt: '2026-09-30T10:00:00.000Z' });
   await expect(panel.getByRole('alert')).toContainText('could not be verified');
@@ -138,8 +152,31 @@ test('Dashboard verifies a response packet before matching exact saved receipts'
   await picker.getByRole('button', { name: 'Clear file review' }).click();
   await expect(input).toBeFocused();
   await expect(panel).toHaveCount(0);
-  expect(await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).toEqual(before);
+
+  await select(repeated.packet.json);
+  await match.click();
+  await expect(panel).toContainText('Matches 2 saved delivery receipts');
+  await expect(matchingDelivery).toBeVisible();
+  await expect(link).toHaveCount(0);
+  await matchingDelivery.selectOption(caseDeliveryKey(fixture.originalId, resend.id));
+  await expect(link).toHaveAttribute('href', href(resend.id));
+  await matchingDelivery.selectOption(caseDeliveryKey(fixture.originalId, repeated.event.id));
+  await expect(link).toHaveAttribute('href', href(repeated.event.id));
+  await page.setViewportSize({ width: 320, height: 844 });
+  await expectNoHorizontalOverflow(page);
   expect(requests).toEqual([]);
+  await link.focus();
+  await link.press('Enter');
+  const selected = page.locator(`[id="${anchor(repeated.event.id)}"]`);
+  await expect(selected).toBeFocused();
+  await expect(selected).toContainText(repeated.event.occurredAt);
+  await expect(selected).toContainText('Local recorded receipt');
+  await expect(page.locator(`[id="${anchor(resend.id)}"]`)).not.toBeFocused();
+  await expectNoHorizontalOverflow(page);
+  if (captureVisualEvidenceEnabled()) await selected.screenshot({ path: testInfo.outputPath('exact-delivery-320-dark.png') });
+  await page.goto(href('no-longer-retained'));
+  await expect(page.getByRole('status').filter({ hasText: 'That recorded delivery is no longer available' })).toBeVisible();
+  expect(await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).toEqual(before);
 });
 
 async function expectSelectedOptionFits(select: import('@playwright/test').Locator) {

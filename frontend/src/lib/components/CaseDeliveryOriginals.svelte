@@ -4,19 +4,13 @@
   import type { CaseResponsePacket } from '../../../../packages/cases/case-response-packet-types.mts';
   import { runInvestigationPackageWorker } from '#lib/investigation-package-worker.ts';
   import EvidencePackageInput from './EvidencePackageInput.svelte';
+  import CasePacketOriginalMatches from './CasePacketOriginalMatches.svelte';
 
   let { references }: { references: readonly CaseResponsePacket['artefactReferences'][number][] } = $props();
   let open = $state(false);
   let comparison = $state.raw<ReturnType<typeof compareCaseDeliveryOriginals> | null>(null);
   let busy = $state(false), error = $state('');
   let controller: AbortController | null = null;
-  const matched = $derived(comparison?.rows.filter(row => row.state === 'matched').length ?? 0);
-  const states = {
-    matched: 'Matches SHA-256 and byte length',
-    not_found: 'No matching file in this package',
-    length_undeclared: 'Not comparable: the packet does not declare a byte length',
-    length_mismatch: 'Not comparable: the digest matches but the byte length differs',
-  } as const;
 
   function clear() {
     controller?.abort(); controller = null;
@@ -55,27 +49,15 @@
       <EvidencePackageInput label="Choose a supporting evidence package" disabled={busy} onselect={clear} onreview={review} />
       {#if busy}<p role="status">Checking the package and its files…</p>{/if}
       {#if error}<p role="alert">{error}</p>{/if}
-      {#if comparison}
-        <p role="status">{matched} of {comparison.rows.length} packet file references matched · {comparison.unreferencedIds.length} verified package {comparison.unreferencedIds.length === 1 ? 'file' : 'files'} without a declared digest.</p>
-        <ul aria-label="Packet file references">
-          {#each comparison.rows as row (row.id)}
-            <li><strong>{row.label}</strong> · {states[row.state]}{row.matchingIds.length ? ` · ${row.matchingIds.join(', ')}` : ''}</li>
-          {/each}
-        </ul>
-        {#if comparison.unreferencedIds.length}
-          <details><summary>Package files with no reference in the packet</summary><ul>{#each comparison.unreferencedIds as id (id)}<li>{id}</li>{/each}</ul></details>
-        {/if}
-        <p>This identifies bytes in the selected package, not what was transferred or received.</p>
-      {/if}
+      {#if comparison}<CasePacketOriginalMatches {comparison} />{/if}
     {/if}
   </section>{/if}
 </details>
 
 <style>
   section { min-width: 0; display: grid; gap: .55rem; margin-block: .55rem; overflow-wrap: anywhere; }
-  p, ul { margin: 0; }
-  p, li, summary { font-size: var(--text-xs); }
+  p { margin: 0; }
+  p, summary { font-size: var(--text-xs); }
   summary { cursor: pointer; }
-  ul { padding-inline-start: 1.4rem; }
   p[role='alert'] { color: var(--danger); }
 </style>

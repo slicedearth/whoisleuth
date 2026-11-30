@@ -1,7 +1,7 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, test } from './fixtures';
 import { currentBrowserLocalDocument, expectNoHorizontalOverflow, migrateLegacyBrowserData, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, useTheme } from './helpers';
-import { buildInvestigationPackage, inspectInvestigationPackage } from '../packages/investigation/investigation-package.mts';
+import { buildInvestigationPackage, inspectInvestigationPackage, investigationPackageEntryPath } from '../packages/investigation/investigation-package.mts';
 import { buildWorkspaceArchive } from '../packages/workspace/workspace-archive.mts';
 import { createCase } from '../packages/cases/case-record-operations.mts';
 import { unzipSync, zipSync } from 'fflate';
@@ -10,6 +10,7 @@ import { dirname } from 'node:path';
 import { writeInvestigationFolder } from '../cli/investigation-folder.mts';
 import { MAX_INVESTIGATION_MANIFEST_ARTIFACT_BYTES } from '../packages/investigation/investigation-manifest.mts';
 import { captureReviewFixture } from '../test/capture-review-fixture.mts';
+import { correctionFixture } from '../test/case-delivery-correction-fixture.mts';
 import { expectedIconPixels } from '../test/favicon-image-fixtures.mts';
 import { productionChunkPath } from './production-build';
 import { decryptInvestigationPackage, encryptInvestigationPackage } from '../packages/investigation/investigation-package-crypto.mts';
@@ -68,6 +69,103 @@ test('routes selected ZIP and encrypted evidence packages from the saved-file pi
   await expect(heading).toBeFocused();
   await expect(panel).toContainText('Encrypted container authenticated');
   await expect(password).toHaveCount(0);
+  expect(await readBrowserLocalCollection(page, 'cases')).toEqual(before);
+  expect(requests).toEqual([]);
+});
+
+test('reviews a packaged response packet and its supporting files without importing a Case', async ({ page }, testInfo) => {
+  const panel = await openPackages(page), before = await readBrowserLocalCollection(page, 'cases');
+  const requests: string[] = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/')) requests.push(request.url());
+  });
+  const encoder = new TextEncoder();
+  const matching = encoder.encode('Selected original');
+  const unmeasured = encoder.encode('Original with no declared length');
+  const absent = encoder.encode('Original not carried in this package');
+  const other = encoder.encode('Other verified bytes');
+  const reference = async (id: string, label: string, content: Uint8Array, byteLength: number | null = content.byteLength) => ({
+    id, label, byteLength, digestSha256: (await sha256ArtifactBytes(content)).slice('sha256:'.length),
+    mediaType: 'application/octet-stream', capturedAt: NOW, source: 'Selected fixture original',
+  });
+  const fixture = correctionFixture();
+  const { packet } = await fixture.deliver(fixture.originalId, { artefactReferences: await Promise.all([
+    reference('present', 'Matching original', matching), reference('absent', 'Absent original', absent),
+    reference('unmeasured', 'Unmeasured original', unmeasured, null),
+  ]) });
+  const packetFile = (content: string) => ({ content, mediaType: 'application/json' as const });
+  const built = await makePackage([packetFile(JSON.stringify(packet.json)),
+    ...[matching, unmeasured, other].map(content => ({ content, mediaType: 'application/octet-stream' as const }))]);
+  const passphrase = 'local fixture review passphrase';
+  const input = panel.getByLabel('Review evidence package', { exact: true });
+  const trigger = panel.getByRole('button', { name: 'Review response packet artifact-1', exact: true });
+  const packetView = panel.getByRole('region', { name: 'Response packet verification', exact: true });
+  const packetHeading = packetView.getByRole('heading', { name: 'Review response packet artifact-1', exact: true });
+  const supportingFiles = packetView.getByRole('region', { name: 'Supporting files in this package', exact: true });
+  const rows = supportingFiles.getByRole('list', { name: 'Packet file references' }).getByRole('listitem');
+  for (const encrypted of [false, true]) {
+    const width = encrypted ? 320 : 1280;
+    await page.setViewportSize({ width, height: 900 });
+    await input.setInputFiles(encrypted
+      ? { name: 'selected.wlep', mimeType: 'application/octet-stream', buffer: Buffer.from(await encryptInvestigationPackage(built.bytes, passphrase)) }
+      : asFile(built.bytes));
+    if (encrypted) {
+      const password = panel.getByLabel('Unlock package passphrase', { exact: true });
+      await expect(password).toBeVisible();
+      await expect(trigger).toHaveCount(0);
+      await password.fill(passphrase);
+      await password.press('Enter');
+    }
+    await trigger.focus();
+    await trigger.press('Enter');
+    await expect(packetHeading).toBeFocused();
+    await expect(packetHeading).toBeInViewport({ ratio: 1 });
+    const banner = await page.getByRole('banner').boundingBox();
+    expect(banner).not.toBeNull();
+    expect((await packetHeading.boundingBox())!.y).toBeGreaterThanOrEqual(banner!.y + banner!.height);
+    await expect(packetView).toContainText('Packet integrity verified');
+    await expect(supportingFiles).toContainText('1 of 3 packet file references matched · 1 verified package file');
+    await expect(rows.filter({ hasText: 'Matching original' })).toContainText('Matches SHA-256 and byte length · artifact-2');
+    await expect(rows.filter({ hasText: 'Absent original' })).toContainText('No matching file in this package');
+    await expect(rows.filter({ hasText: 'Unmeasured original' })).toContainText('does not declare a byte length');
+    await packetView.getByRole('button', { name: 'Match against saved delivery receipts' }).click();
+    await expect(packetView).toContainText('No matching delivery receipt in this workspace');
+    await expect(rows).toHaveCount(3);
+    for (const theme of ['light', 'dark'] as const) {
+      await useTheme(page, theme);
+      await expectNoHorizontalOverflow(page);
+      if (captureVisualEvidenceEnabled()) {
+        await packetView.evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' }));
+        await packetView.screenshot({ path: testInfo.outputPath(`packaged-packet-${width}-${theme}.png`) });
+      }
+    }
+    await panel.getByRole('button', { name: 'Close response packet review artifact-1', exact: true }).click();
+    await expect(trigger).toBeFocused();
+    await expect(packetView).toHaveCount(0);
+    await panel.getByRole('button', { name: 'Close package review', exact: true }).click();
+  }
+
+  const invalidPacket = await makePackage([packetFile(JSON.stringify({ ...packet.json, generatedAt: NOW }))]);
+  await input.setInputFiles(asFile(invalidPacket.bytes));
+  await expect(panel).toContainText('Every file matches its manifest');
+  await trigger.click();
+  await expect(packetView.getByRole('alert')).toContainText('could not be verified');
+  await expect(supportingFiles).toHaveCount(0);
+
+  const corruptPackage = unzipSync(built.bytes);
+  const originalPath = investigationPackageEntryPath('artifact-2');
+  corruptPackage[originalPath] = encoder.encode('Different original');
+  await input.setInputFiles(asFile(zipSync(corruptPackage)));
+  await expect(panel).toContainText('Some files were rejected');
+  await expect(trigger).toHaveCount(0);
+  await expect(packetView).toHaveCount(0);
+
+  const historical = await makePackage([packetFile(await readFile('test/fixtures/case-lifecycle/case-response-packet-v6.json', 'utf8'))]);
+  await input.setInputFiles(asFile(historical.bytes));
+  await trigger.click();
+  await expect(packetView).toContainText('Packet integrity verified');
+  await expect(supportingFiles).toContainText('does not declare a file inventory');
+  await expect(rows).toHaveCount(0);
   expect(await readBrowserLocalCollection(page, 'cases')).toEqual(before);
   expect(requests).toEqual([]);
 });

@@ -397,6 +397,18 @@ test('reviews retained case, website and watchlist changes without turning incom
   await expect(sourceRow.locator('.state-label')).toHaveText('Collection changed');
   await expect(partialWebsiteRow).toHaveCount(0);
   await sourceRow.getByRole('checkbox').check();
+  const back = review.getByRole('button', { name: 'Back to summary', exact: true });
+  await page.setViewportSize({ width: 320, height: 844 });
+  await back.scrollIntoViewIfNeeded();
+  await expectNoHorizontalOverflow(page);
+  if (captureVisualEvidenceEnabled()) await review.locator('.exact-rows .report-actions').screenshot({ path: testInfo.outputPath('back-to-comparison-summary-mobile.png') });
+  await back.focus();
+  await back.press('Enter');
+  await expect(coverage).toBeFocused();
+  await expect(coverage).toHaveAttribute('aria-pressed', 'true');
+  await expect(coverage).toBeInViewport();
+  await expect(review.getByRole('button', { name: 'Download selected rows (1)', exact: true })).toBeEnabled();
+  await page.setViewportSize({ width: 1280, height: 900 });
   await incomplete.click();
   await expect(sourceRow).toHaveCount(0);
   await expect(partialWebsiteRow.locator('.state-label')).toHaveText('Incomplete comparison');

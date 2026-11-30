@@ -98,12 +98,20 @@
   let rowFilter = $state<RowGroup | null>(null);
   const activeGroup = $derived(groups.find(group => group.id === rowFilter && group.rows.length > 0));
   let rowHeading = $state<HTMLHeadingElement>();
+  let rowSummary = $state<HTMLElement>();
 
   async function showRows(group: RowGroup | null) {
     const current = details;
     rowFilter = group;
     await tick();
     if (current === details) rowHeading?.focus();
+  }
+
+  function returnToSummary() {
+    const target = rowSummary?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]:enabled')
+      ?? rowSummary?.querySelector<HTMLHeadingElement>('h4');
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'center', behavior: 'instant' });
   }
 
   let reportSelection = $state.raw<ReturnType<typeof selectComparisonReportRows> | null>(null);
@@ -257,8 +265,8 @@
       {#snippet header()}
         <div><p class="eyebrow">Selected retained comparison</p><h3 id="selected-comparison-title">{selectedItem.label}</h3></div>
         <a class="owner-link" href={selectedItem.ownerHref}>Open owning record <IntelligenceIcon name="arrow-right" size={16} /></a>
-        <section class="row-summary" aria-labelledby="retained-row-summary">
-          <h4 id="retained-row-summary">Exact-row summary</h4>
+        <section class="row-summary" aria-labelledby="retained-row-summary" bind:this={rowSummary}>
+          <h4 id="retained-row-summary" tabindex="-1">Exact-row summary</h4>
           <div class="row-groups">
             {#each groups as group (group.id)}
               <button class="btn" type="button" aria-pressed={activeGroup?.id === group.id}
@@ -316,7 +324,12 @@
       </section>
       <section class="exact-rows" id="retained-exact-rows" aria-labelledby="retained-exact-row-title">
         <h4 id="retained-exact-row-title" bind:this={rowHeading} tabindex="-1">{activeGroup ? `${activeGroup.label} · exact rows` : 'Exact retained rows'}</h4>
-        {#if activeGroup}<button class="btn" type="button" onclick={() => void showRows(null)}>Show all exact rows</button>{/if}
+        {#if activeGroup}
+          <div class="report-actions">
+            <button class="btn" type="button" onclick={returnToSummary}>Back to summary</button>
+            <button class="btn" type="button" onclick={() => void showRows(null)}>Show all exact rows</button>
+          </div>
+        {/if}
         <ComparisonLedgerRows
           rows={activeGroup?.rows ?? details.rows}
           totalRows={details.totalRows}

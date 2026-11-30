@@ -70,6 +70,19 @@ export function caseNoticeIntakeRequest(hash: string, caseId: string) {
   return { anchorId, selection: match ? { actionId: match[1]!, eventId: match[2]! } : null };
 }
 
+export function caseRecordedDeliveryPrefix(caseId: string): string {
+  return `case-response-delivery-${caseId}:`;
+}
+
+export function caseRecordedDeliveryAnchor(caseId: string, actionId: string, eventId: string): string {
+  // Retained action and event identifiers cannot contain the separator.
+  return `${caseRecordedDeliveryPrefix(caseId)}${actionId}:${eventId}`;
+}
+
+export function caseRecordedDeliveryHref(caseId: string, actionId: string, eventId: string): string {
+  return `${caseWorkspaceHref(caseId, 'response')}#${caseRecordedDeliveryAnchor(caseId, actionId, eventId)}`;
+}
+
 export function caseObjectReturnAnchor(caseId: string, closureId: string): string {
   return `case-response-return-${caseId}-${closureId}`;
 }

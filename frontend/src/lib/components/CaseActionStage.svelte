@@ -10,7 +10,7 @@
   import type { CaseRecord, CaseActionRecord, CaseActionState } from '../cases.ts';
   import { isLegalCaseActionTransition, providerOutcomeRequiresObjectScope, type CaseActionEventSourceClass } from '#lib/analysis/case-response-model.ts';
   import { isoFromUtcInput, utcInputFromIso, utcDateTimeInputAttributes, list } from '#lib/analysis/case-response-form-values.ts';
-  import type { CaseResponsePresentation, PersistCaseResponse } from '#lib/analysis/case-response-stage.ts';
+  import { caseRecordedDeliveryAnchor, type CaseResponsePresentation, type PersistCaseResponse } from '#lib/analysis/case-response-stage.ts';
   import { createCaseDraft } from '#lib/controllers/case-draft.svelte.ts';
   import CaseDraftRecovery from './CaseDraftRecovery.svelte';
   import CaseEvidencePinSelect from './CaseEvidencePinSelect.svelte';
@@ -311,7 +311,10 @@
           {#if action.providerOutcome}<p>Latest typed provider outcome: {action.providerOutcome.replaceAll('_', ' ')}{action.outcome ? ` · ${action.outcome}` : ''}</p>{:else if action.outcome}<p>Recorded legacy outcome detail: {action.outcome}</p>{/if}
           <ol class="transition-timeline" aria-label={`Transitions for ${action.recipient}`}>
             {#each action.history as event}
-              <li data-applied={event.applied}>
+              {@const delivery = event.applied && event.packetReceipt?.caseId === record.id}
+              <li data-applied={event.applied}
+                id={delivery ? caseRecordedDeliveryAnchor(record.id, action.id, event.id) : undefined}
+                tabindex="-1">
                 <strong>{event.previousState ?? 'none'} → {event.nextState.replaceAll('_', ' ')}</strong>
                 <span>{event.occurredAt} · {event.sourceClass.replaceAll('_', ' ')} · {event.provenance}</span>
                 <small>Event ID {event.id} · {event.applied ? 'applied to projection' : 'retained concurrent conflict'}</small>

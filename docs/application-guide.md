@@ -92,11 +92,12 @@ trying again.
 In **Retained change review**, choose a comparison. Its exact-row summary
 separates changes in retained observations from changes in coverage and rows
 that could not be compared. Choose a group to go to those rows, or show all
-exact rows, including equivalent evidence. Counts cover available rows only.
+exact rows, including equivalent evidence. **Back to summary** returns to the
+selected group without clearing report selections. Counts cover available rows only.
 Select the rows you want and use **Download selected rows** for a plain-text
 report of those values, their source states, times and limitations. Nothing is
-selected for you. Selected values
-may still be private, so review the file before sharing. The report is for reading,
+selected for you. Selected values may still be private, so review the file
+before sharing. The report is for reading,
 not for importing, and it reflects the comparison on screen; reload to include
 changes made elsewhere.
 
@@ -157,10 +158,16 @@ Open **Saved-work tools → Review a saved file** to identify a JSON file, ZIP
 archive or encrypted evidence package. Identification is not verification.
 **Verify response packet** checks the selected file's integrity. You can then
 check for exact matches against saved delivery receipts in this workspace; a
-match does not confirm delivery. **Review evidence package** opens the selected
+match does not confirm delivery. **Open recorded delivery** goes to the exact
+event in the Case action timeline. If several match, choose one first.
+**Review evidence package** opens the selected
 ZIP or `.wlep` in the package reviewer without choosing it again. Encrypted
-contents still need their passphrase. For BagIt, use the dedicated review format
-selector. **Preview Case export** shows what would be added,
+contents still need their passphrase. Inside a verified package, **Review
+response packet** validates that entry and checks its declared supporting files
+against the other verified files by digest and length. Missing files and
+references that cannot be checked are shown separately. This does not import a
+Case or require a receipt. For BagIt, use the dedicated review format selector.
+**Preview Case export** shows what would be added,
 changed or omitted in this workspace, just like **Import Cases JSON** on the
 Cases page. No Cases are written until you choose **Merge reviewed Cases**.
 If the workspace changed in the meantime, review the file again before merging.

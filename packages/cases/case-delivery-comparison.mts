@@ -135,8 +135,9 @@ export function caseDeliveryEvidenceTiming(
   return { included, laterDated: additional.filter(row => row.datedLater), availabilityUnknown: additional.filter(row => !row.datedLater) };
 }
 
-/** Compare declarations in a receipt-matched packet with an integrity-verified
- * package. The package verifier, not the packet or a filename, admits bytes. */
+/** Compare declarations in a validated packet with an integrity-verified
+ * package. The package verifier, not the packet or a filename, admits bytes.
+ * Matching a recorded delivery is a separate check. */
 export function compareCaseDeliveryOriginals(
   references: readonly CaseResponsePacket['artefactReferences'][number][],
   verifiedEntries: readonly Readonly<{ id: string; contentDigestSha256: string; byteLength: number }>[],

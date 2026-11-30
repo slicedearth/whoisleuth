@@ -16,7 +16,8 @@
   import { handlesLocalLink } from '#lib/link-activation.ts';
   import { keepFocusBelow } from '#lib/visible-focus.ts';
   import { restoreSubmittedFocus } from '#lib/controllers/submitted-draft.ts';
-  import { CASE_WORKSPACE_SECTIONS, caseNoticeIntakeRequest, caseWorkspaceHref, caseWorkspaceSection, type CaseWorkspaceSection } from '#lib/analysis/case-response-stage.ts';
+  import { CASE_WORKSPACE_SECTIONS, caseNoticeIntakeRequest, caseRecordedDeliveryAnchor, caseRecordedDeliveryPrefix, caseWorkspaceHref, caseWorkspaceSection, type CaseWorkspaceSection } from '#lib/analysis/case-response-stage.ts';
+  import { caseRecordedDeliveries } from '../../../../packages/cases/case-delivery-comparison.mts';
   import type { BrandProfile } from '#lib/brand-profiles.ts';
   import {
     CASE_DISPOSITIONS,
@@ -79,6 +80,10 @@
   const deepLinkTargetId = $derived(page.url.searchParams.get('response') === '1'
     ? `case-response-preflight-${record.id}`
     : caseNoticeIntakeRequest(page.url.hash, record.id)?.anchorId ?? (page.url.hash.startsWith('#case-response-') ? page.url.hash.slice(1) : null));
+  const deliveryUnavailable = $derived(activeSection === 'response'
+    && deepLinkTargetId?.startsWith(caseRecordedDeliveryPrefix(record.id))
+    && !caseRecordedDeliveries(record).some(({ action, event }) =>
+      caseRecordedDeliveryAnchor(record.id, action.id, event.id) === deepLinkTargetId));
   let deepLinkNavigation: { href: string; caseId: string; origin: Element | null } | null = null;
   beforeNavigate(({ to }) => {
     const destination = to?.url;
@@ -204,6 +209,7 @@
         onclick={(event) => { if (handlesLocalLink(event)) { event.preventDefault(); void selectSection(section.id); } }}>{section.label}</a>
     {/each}
   </nav>
+  {#if deliveryUnavailable}<p role="status">That recorded delivery is no longer available in this Case. No other delivery was selected.</p>{/if}
   <CaseResponseWorkspace {record} onsaved={refreshCases} oncommitted={installCommittedCaseSnapshot} onmessage={setMessage}
     {activeSection} {selectSection} advancedInitially={page.url.searchParams.get('response') === '1' || page.url.hash.startsWith('#case-response-')}>
     {#snippet summary()}
