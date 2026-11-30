@@ -191,6 +191,13 @@ test('Dashboard verifies a response packet before matching exact saved receipts'
   await expect(page.locator(`[id="${anchor(resend.id)}"]`)).not.toBeFocused();
   await expectNoHorizontalOverflow(page);
   if (captureVisualEvidenceEnabled()) await selected.screenshot({ path: testInfo.outputPath('exact-delivery-320-dark.png') });
+  await selected.getByRole('button', { name: 'Compare this delivery', exact: true }).press('Enter');
+  const comparison = page.getByRole('region', { name: 'Changes since a recorded delivery', exact: true });
+  await expect(comparison.getByRole('combobox', { name: 'Recorded delivery', exact: true })).toHaveValue(caseDeliveryKey(fixture.originalId, repeated.event.id));
+  const sentFile = comparison.getByLabel('Packet file that was sent (JSON)', { exact: true });
+  await expect(sentFile).toBeFocused();
+  await expect(sentFile).toBeInViewport({ ratio: 1 });
+  await expect(comparison.getByRole('region', { name: 'Claims and evidence' })).toHaveCount(0);
   await page.goto(href('no-longer-retained'));
   await expect(page.getByRole('status').filter({ hasText: 'That recorded delivery is no longer available' })).toBeVisible();
   expect(await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).toEqual(before);

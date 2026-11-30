@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { casePacketReadingSummary } from '../../../../packages/cases/case-response-packet-render.mts';
+  import type { casePacketReadingSummary } from '../../../../packages/cases/case-response-packet-render.mts';
 
   let { summary }: { summary: ReturnType<typeof casePacketReadingSummary> } = $props();
   const unavailable = 'Not recorded in this format';
@@ -34,11 +34,15 @@
 </section>
 
 <style>
-  .packet-overview { display: grid; gap: .55rem; padding: .7rem 0; border-block: 1px solid var(--border); min-width: 0; overflow-wrap: anywhere; }
+  .packet-overview { container-type: inline-size; display: grid; gap: .55rem; padding: .7rem 0; border-block: 1px solid var(--border); min-width: 0; overflow-wrap: anywhere; }
   dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .5rem 1rem; }
   dl, dd, p, ul { margin: 0; font-size: var(--text-sm); }
   dt { font-size: var(--text-xs); font-weight: 650; }
   dd { min-width: 0; }
   ul { padding-inline-start: 1.2rem; }
   summary { min-height: 2rem; align-content: center; font-size: var(--text-sm); cursor: pointer; }
+  @container (max-width: 28rem) {
+    dl { grid-template-columns: minmax(0, 1fr); gap: .4rem; }
+    dl > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: baseline; gap: .5rem; }
+  }
 </style>

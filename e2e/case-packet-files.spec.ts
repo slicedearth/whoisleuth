@@ -258,6 +258,12 @@ test('downloads the exact packet with only checked originals and reads it in a c
     const recipientOverview = contents.getByRole('region', { name: 'Packet at a glance', exact: true });
     await expect(recipientOverview).toBeVisible();
     expect(await recipientOverview.locator('dd').allTextContents()).toEqual(senderValues);
+    const paired = await recipientOverview.locator('dl > div').first().evaluate(row => {
+      const label = row.querySelector('dt')!.getBoundingClientRect();
+      const value = row.querySelector('dd')!.getBoundingClientRect();
+      return value.left >= label.right && value.top < label.bottom;
+    });
+    expect(paired).toBe(true);
     await expectNoHorizontalOverflow(recipient);
     if (captureVisualEvidenceEnabled()) await recipientOverview.screenshot({ path: testInfo.outputPath('received-packet-overview.png') });
     await expect(contents).toContainText('internal review');

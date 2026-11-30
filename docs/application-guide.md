@@ -1117,6 +1117,11 @@ it if needed, then choose the response packet entry and check it against the
 receipt. Only a match can be compared with the current packet. Supporting files
 in the same package are checked separately. Closing the comparison clears the
 selection without extracting a file or changing the Case.
+Use **Compare this delivery** in the recorded action history to open the same
+comparison with that delivery selected. It does not prepare or select a packet.
+The evidence-pin and reported-withdrawal reviews can also add an explicitly
+selected packet from an evidence package to their local receipt checks. Up to
+eight verified copies can contribute; an unchecked delivery remains unknown.
 
 In **Requested evidence and amendments**, choose a recorded packet delivery,
 confirm its SHA-256 digest (**Copy digest** copies it in full), and record the

@@ -18,16 +18,18 @@
   import CaseActionReceipt from './CaseActionReceipt.svelte';
   import CasePacketCorrection from './CasePacketCorrection.svelte';
   import type { CaseDeliveryPacketReceipt } from '../../../../packages/cases/case-packet-correction.mts';
+  import { caseDeliveryKey } from '../../../../packages/cases/case-delivery-comparison.mts';
   import CaseRequestedEvidence from './CaseRequestedEvidence.svelte';
   import CaseResponseObjectSelect from './CaseResponseObjectSelect.svelte';
   import { selectedCaseResponseObject, CASE_RESPONSE_OBJECT_OUTCOMES, type CaseResponseObjectOutcome } from '../../../../packages/cases/case-response-object.mts';
 
-  let { record, mode, mutationBusy, persist, onadvanced }: {
+  let { record, mode, mutationBusy, persist, onadvanced, oncomparedelivery }: {
     record: CaseRecord;
     mode: CaseResponsePresentation;
     mutationBusy: boolean;
     persist: PersistCaseResponse;
     onadvanced: () => void;
+    oncomparedelivery: (key: string, origin: Element | null) => void;
   } = $props();
 
   let expanded = $state(false);
@@ -321,6 +323,7 @@
                 {#if event.providerOutcome}<p>Provider outcome: {event.providerOutcome.replaceAll('_', ' ')}{event.outcomeDetail ? ` · ${event.outcomeDetail}` : ''}</p>{:else if event.outcomeDetail}<p>Recorded outcome detail: {event.outcomeDetail}</p>{/if}
                 {#if event.reference}<p>Reference: {event.reference}</p>{/if}
                 {#if event.packetReceipt}<small>Retained packet v{event.packetReceipt.packetVersion} · generated {event.packetReceipt.packetGeneratedAt} · recipient {event.packetReceipt.recipient} · audience {event.packetReceipt.profile}. Local recorded receipt, not external acceptance or authenticated authorship.</small>{/if}
+                {#if delivery}<button class="btn small" type="button" onclick={() => oncomparedelivery(caseDeliveryKey(action.id, event.id), document.activeElement)}>Compare this delivery</button>{/if}
                 {#if event.responseObjects?.length}<small>Event scope: {event.responseObjects.map(object => `${object.kind.replaceAll('_', ' ')}: ${object.identifier}`).join('; ')}</small>{/if}
                 {#if event.objectOutcome}<p>Reported object outcome: {event.objectOutcome.replaceAll('_', ' ')} · {event.sourceClass}. Not independently verified by this event.</p>{/if}
                 {#if event.evidencePinId}<CaseLinkedEvidence pins={record.evidencePins} ids={[event.evidencePinId]} />{/if}

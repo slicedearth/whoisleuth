@@ -14,6 +14,7 @@ import { MAX_CASE_IMPORT_BYTES, MAX_CASE_STORE_BYTES } from '../packages/contrac
 import { correctionFixture, CORRECTION_FIXTURE_TIME } from '../test/case-delivery-correction-fixture.mts';
 import { createCase as createCaseRecord, updateCase } from '../packages/cases/case-model.mts';
 import { externalIntelligenceAssertionContent, parseExternalIntelligenceDocument } from '../frontend/src/lib/analysis/external-intelligence-import.ts';
+import { buildInvestigationPackage } from '../packages/investigation/investigation-package.mts';
 
 // Bounded external evidence imports, Case management and Bulk handoff coverage.
 
@@ -793,7 +794,12 @@ test('a reported withdrawal traces exact claims across Cases without changing th
   await packet.setInputFiles(blob('different.json', unrelated.json));
   await expect(review.getByRole('status')).toContainText('0 verified');
   await expect(review.getByText('Unknown · no verified copy')).toBeVisible();
-  await packet.setInputFiles(blob('recorded.json', sent.packet.json));
+  const savedCopy = await buildInvestigationPackage({ workflow: 'Earlier response review', configurationDigestSha256: null,
+    artifacts: [{ content: JSON.stringify(sent.packet.json) }] }, CORRECTION_FIXTURE_TIME, '2.11.0');
+  await review.getByText('Use an earlier packet from a package', { exact: true }).click();
+  await review.getByLabel('Earlier evidence package').setInputFiles({ name: 'recorded.zip', mimeType: 'application/zip', buffer: Buffer.from(savedCopy.bytes) });
+  await review.getByRole('combobox', { name: 'Response packet entry' }).selectOption('artifact-1');
+  await review.getByRole('button', { name: 'Add packet to this check' }).press('Enter');
   await expect(review.getByText('1 linked pin ID in this verified copy')).toBeVisible();
   for (const [width, theme] of [[390, 'dark'], [1280, 'light']] as const) {
     await page.setViewportSize({ width, height: 844 }); await useTheme(page, theme);

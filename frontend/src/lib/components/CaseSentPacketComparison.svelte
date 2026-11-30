@@ -1,9 +1,8 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
   import type { CaseRecord } from '../../../../packages/cases/case-record-contracts.mts';
   import type { CaseResponsePacket } from '../../../../packages/cases/case-response-packet-types.mts';
-  import { MAX_CASE_HANDOFF_INPUT_BYTES, compareCaseHandoffCopies, readCaseHandoffCopy, readPackagedResponsePacket,
-    verifiedResponsePacketEntries, type CaseHandoffCopy } from '../../../../packages/cases/case-handoff-comparison.mts';
+  import { MAX_CASE_HANDOFF_INPUT_BYTES, compareCaseHandoffCopies, readCaseHandoffCopy, type CaseHandoffCopy } from '../../../../packages/cases/case-handoff-comparison.mts';
   import {
     caseDeliveryEvidenceTiming, caseHandoffCopyFromPacket, caseRecordedDeliveries, compareCaseDeliveryOriginals, groupCaseHandoffComparison, verifyCaseSentPacket,
     type CaseRecordedDelivery,
@@ -12,12 +11,11 @@
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import { caseDeliveryNoticeHref } from '#lib/analysis/case-response-stage.ts';
   import { captureConsoleReferenceScope, subscribeConsoleReferenceView } from '#lib/console-workflow-state.ts';
-  import { runInvestigationPackageWorker } from '#lib/investigation-package-worker.ts';
-  import type { BrowserInvestigationPackageReview } from '#lib/investigation-package-worker-model.ts';
+  import { restoreSubmittedFocus } from '#lib/controllers/submitted-draft.ts';
   import CaseDeliveryOriginals from './CaseDeliveryOriginals.svelte';
   import CasePacketOriginalMatches from './CasePacketOriginalMatches.svelte';
   import CaseHandoffComparisonView from './CaseHandoffComparisonView.svelte';
-  import EvidencePackageInput from './EvidencePackageInput.svelte';
+  import CasePacketPackagePicker, { type PackageSupportingFiles } from './CasePacketPackagePicker.svelte';
 
   // Compares the packet that was actually sent with the packet prepared now.
   // Nothing is imported or saved; the selected file stays in page memory.
@@ -30,21 +28,17 @@
   let verifiedIdentity = $state('');
   let busy = $state(false), error = $state('');
   let input = $state<HTMLInputElement>();
-  let packageInput = $state<ReturnType<typeof EvidencePackageInput>>();
-  let packageControl = $state<HTMLInputElement>();
-  let selectedPackage = $state.raw<Pick<BrowserInvestigationPackageReview, 'entries' | 'identityVerified' | 'contents'> | null>(null);
-  let entryId = $state('');
-  let packageRequest: AbortController | null = null;
+  let packageInput = $state<ReturnType<typeof CasePacketPackagePicker>>();
+  let supportingFiles = $state.raw<PackageSupportingFiles | null>(null);
   let generation = 0;
   const delivery = $derived(deliveries.find((item) => item.key === deliveryKey) ?? null);
   const identity = (item: CaseRecordedDelivery) => JSON.stringify([item.key, item.receipt.caseId, item.receipt.target,
     item.receipt.packetVersion, item.receipt.packetDigestSha256, item.event.occurredAt]);
   const activeVerification = $derived(delivery && verifiedIdentity === identity(delivery) ? verification : null);
-  const packageEntries = $derived(selectedPackage ? verifiedResponsePacketEntries(selectedPackage) : []);
   const references = $derived(Array.isArray(sent?.record.artefactReferences)
     ? sent.record.artefactReferences as CaseResponsePacket['artefactReferences'] : null);
-  const packageFiles = $derived(references && selectedPackage && activeVerification?.state === 'matched'
-    ? compareCaseDeliveryOriginals(references, selectedPackage.entries.filter(item => item.entry.id !== entryId).map(item => item.entry)) : null);
+  const packageFiles = $derived(references && supportingFiles && activeVerification?.state === 'matched'
+    ? compareCaseDeliveryOriginals(references, supportingFiles) : null);
   const groups = $derived(sent && current && activeVerification?.state === 'matched'
     ? groupCaseHandoffComparison(compareCaseHandoffCopies(sent, caseHandoffCopyFromPacket(current)), 'response_packet')
     : []);
@@ -55,15 +49,10 @@
 
   function clearResult() {
     generation++;
-    sent = null; verification = null; verifiedIdentity = ''; error = ''; busy = false;
-  }
-  function clearPackage() {
-    packageRequest?.abort(); packageRequest = null;
-    selectedPackage = null; entryId = '';
-    clearResult();
+    sent = null; verification = null; verifiedIdentity = ''; supportingFiles = null; error = ''; busy = false;
   }
   function reset() {
-    clearPackage(); packageInput?.reset();
+    clearResult(); packageInput?.reset();
     if (input) input.value = '';
   }
   onDestroy(reset);
@@ -74,6 +63,16 @@
       if (next.workspaceId !== owner.workspaceId || next.generation !== owner.generation) reset();
     });
   });
+
+  export async function selectRecordedDelivery(key: string, focusOwner: Element | null) {
+    if (!deliveries.some(item => item.key === key)) return;
+    reset(); deliveryKey = key;
+    const revision = generation;
+    await tick();
+    if (revision === generation && delivery?.key === key && restoreSubmittedFocus(focusOwner, input, input)) {
+      input?.scrollIntoView({ block: 'center', behavior: 'instant' });
+    }
+  }
 
   async function selectFile(event: Event) {
     const control = event.currentTarget as HTMLInputElement, file = control.files?.[0];
@@ -91,45 +90,7 @@
     finally { bytes.fill(0); }
   }
 
-  async function reviewPackage(file: Blob, passphrase?: string): Promise<boolean> {
-    const chosen = delivery;
-    if (!chosen) return false;
-    const revision = ++generation, request = new AbortController();
-    const chosenIdentity = identity(chosen);
-    packageRequest = request; busy = true; error = '';
-    try {
-      const reviewed = await runInvestigationPackageWorker('inspect', { file, ...(passphrase === undefined ? {} : { passphrase }) }, { signal: request.signal });
-      if (revision !== generation || !delivery || identity(delivery) !== chosenIdentity) return false;
-      if (!reviewed.identityVerified) {
-        error = 'Not all package files matched their manifest. Nothing was compared.';
-        return true;
-      }
-      const entries = verifiedResponsePacketEntries(reviewed);
-      if (!entries.length) {
-        error = 'This package contains no response packet entries. Nothing was compared.';
-        return true;
-      }
-      const contents = new Map<string, Blob>();
-      for (const { id } of entries) {
-        const file = reviewed.contents.get(id);
-        if (file) contents.set(id, file);
-      }
-      selectedPackage = { identityVerified: true, entries: reviewed.entries, contents };
-      return true;
-    } catch {
-      if (revision === generation) error = 'The package could not be verified. Check the file and, if encrypted, its passphrase. Nothing was compared.';
-      return false;
-    } finally { if (revision === generation) { packageRequest = null; busy = false; } }
-  }
-
-  async function comparePackageEntry() {
-    const review = selectedPackage, selection = entryId;
-    const file = review?.contents.get(selection);
-    if (!review || !file) return;
-    await verify(() => readSelectedBytes(file, bytes => readPackagedResponsePacket(review, selection, () => bytes)));
-  }
-
-  async function verify(read: () => Promise<CaseHandoffCopy>) {
+  async function verify(read: () => CaseHandoffCopy | Promise<CaseHandoffCopy>, files: PackageSupportingFiles | null = null) {
     clearResult();
     const revision = generation;
     const chosen = delivery;
@@ -142,6 +103,7 @@
       const result = await verifyCaseSentPacket(copy, chosen.receipt);
       if (revision !== generation || !delivery || identity(delivery) !== chosenIdentity) return;
       sent = result.state === 'matched' ? copy : null; verification = result; verifiedIdentity = chosenIdentity;
+      supportingFiles = result.state === 'matched' ? files : null;
     } catch (cause) {
       if (revision === generation) error = cause instanceof Error ? cause.message : 'The selected packet could not be read.';
     } finally { if (revision === generation) busy = false; }
@@ -159,19 +121,8 @@
     <a href={caseDeliveryNoticeHref(record.id, delivery.action.id, delivery.event.id)}>Review a notice for this delivery</a>
     <label for={`${id}-file`}>Packet file that was sent (JSON)</label>
     <input bind:this={input} id={`${id}-file`} type="file" accept="application/json,.json" onchange={(event) => void selectFile(event)}>
-    <EvidencePackageInput bind:this={packageInput} bind:control={packageControl} label="Or choose the sent evidence package" disabled={busy} onselect={clearPackage} onreview={reviewPackage} />
-    {#if selectedPackage}
-      <p role="status">Package files verified. Choose the response packet to check against the delivery.</p>
-      <label for={`${id}-entry`}>Response packet entry</label>
-      <select id={`${id}-entry`} bind:value={entryId} onchange={clearResult} disabled={busy}>
-        <option value="">Choose a packet entry</option>
-        {#each packageEntries as entry (entry.id)}
-          <option value={entry.id}>{entry.id} · packet v{entry.version ?? 'unknown'} · {entry.byteLength.toLocaleString('en-AU')} bytes</option>
-        {/each}
-      </select>
-      <div class="package-actions"><button class="btn" type="button" disabled={busy || !entryId} onclick={() => void comparePackageEntry()}>Check selected packet against delivery</button>
-        <button class="btn" type="button" onclick={() => { reset(); packageControl?.focus(); }}>Clear selected package</button></div>
-    {/if}
+    <CasePacketPackagePicker bind:this={packageInput} label="Or choose the sent evidence package" disabled={busy}
+      confirmLabel="Check selected packet against delivery" onchange={clearResult} onpacket={(copy, files) => verify(() => copy, files)} />
     {#if busy}<p role="status">Checking the selected file…</p>{/if}
     {#if error}<p role="alert">{error}</p>{/if}
     {#if activeVerification?.state === 'mismatched'}<p role="alert">{activeVerification.reason} Nothing was compared.</p>{/if}
@@ -238,8 +189,6 @@
   h5 { font: 650 var(--text-sm) var(--font-heading); }
   select { width: 100%; }
   select, input[type='file'] { max-width: 100%; }
-  .package-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-  .package-actions button { max-width: 100%; white-space: normal; }
   details > summary { cursor: pointer; font-size: var(--text-xs); }
   .evidence-timing>div{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr));margin-block:10px}
   .evidence-timing ul{margin:6px 0;padding-inline-start:18px;overflow-wrap:anywhere;font-size:var(--text-xs)}

@@ -77,6 +77,7 @@
 
   let mutationBusy = $state(false);
   let actionStage = $state<ReturnType<typeof CaseActionStage>>();
+  let packetWorkspace = $state<ReturnType<typeof CaseResponsePacketWorkspace>>();
   let outcomeStage = $state<ReturnType<typeof CaseOutcomeStage>>();
   const investigationContext = $derived(caseInvestigationContext(record));
   const reviewNow = $derived(new Date($reviewClock).toISOString());
@@ -336,8 +337,10 @@
       <div class="case-section" role="group" hidden={activeSection !== 'response'} aria-label="Case response workspace">
       <CaseResponseQueue {record} {mutationBusy} onaction={openQueuedAction} onrecheck={openQueuedRecheck} onrequest={openRequestedEvidence} />
       <CaseIdentityReview {record} {mutationBusy} {persist} {persistOperation} />
-      <CaseActionStage bind:this={actionStage} {record} {mutationBusy} {persist} mode={presentationMode} onadvanced={() => void openAdvancedStage('response_decision')} />
+      <CaseActionStage bind:this={actionStage} {record} {mutationBusy} {persist} mode={presentationMode} onadvanced={() => void openAdvancedStage('response_decision')}
+        oncomparedelivery={(key, origin) => void packetWorkspace?.openComparisonForDelivery(key, origin)} />
       <CaseResponsePacketWorkspace
+        bind:this={packetWorkspace}
         {record}
         visible={activeSection === 'response'}
         {onmessage}

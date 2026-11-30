@@ -129,6 +129,8 @@
   let previewFreshnessChanged = $state(false);
   let disclosureOpen = $state(false), disclosureNotes = $state(false);
   let sentComparisonOpen = $state(false);
+  let sentComparison = $state<ReturnType<typeof CaseSentPacketComparison>>();
+  let comparisonLaunch = 0;
   let disclosurePair = $state.raw<{ internal: CaseReportPreview; recipient: PreparedPacket; notes: boolean } | null>(null);
   let disclosureGeneration = 0, disposed = false;
   let previousDisclosureContext: string | null = null;
@@ -508,15 +510,29 @@
     await onpacketexported(lastPacketExport);
   }
 
-  async function setPacketWizardStep(value: number) {
+  async function setPacketWizardStep(value: number, focusPhase = true) {
     const phase = Math.max(1, Math.min(packetWizardSteps.length, Math.trunc(value)));
     if (phase !== packetWizardStep) { invalidatePacketWork(true); sentComparisonOpen = false; }
     packetWizardStep = phase;
     const generation = operationGeneration, caseId = record.id;
     await tick();
-    if (generation !== operationGeneration || record.id !== caseId || !packetIsOpen() || packetWizardStep !== phase) return;
+    if (!focusPhase || generation !== operationGeneration || record.id !== caseId || !packetIsOpen() || packetWizardStep !== phase) return;
     const phaseTarget = [1, 4, 8][phase - 1];
     document.getElementById(`packet-wizard-step-${caseId}-${phaseTarget}`)?.focus({ preventScroll: true });
+  }
+
+  export async function openComparisonForDelivery(key: string, focusOwner: Element | null) {
+    if (!visible || disposed || !caseRecordedDeliveries(record).some(item => item.key === key)) return;
+    if (packetBusy) { onmessage('Finish the current packet action before opening a delivery comparison.'); return; }
+    const request = ++comparisonLaunch, caseId = record.id, scope = captureConsoleReferenceScope();
+    packetOpen = true;
+    const transition = setPacketWizardStep(3, false);
+    const generation = operationGeneration;
+    sentComparisonOpen = true;
+    await transition;
+    if (request !== comparisonLaunch || generation !== operationGeneration || record.id !== caseId
+      || !packetIsOpen() || !sentComparisonOpen || !sameScope(scope, captureConsoleReferenceScope())) return;
+    await sentComparison?.selectRecordedDelivery(key, focusOwner);
   }
 
   async function focusPacketReview(target: PacketApprovalTarget | 'matrix') {
@@ -707,7 +723,7 @@
           {#if caseRecordedDeliveries(record).length}
             <details class="internal-disclosure" bind:open={sentComparisonOpen}>
               <summary>Compare with a sent packet</summary>
-              {#if sentComparisonOpen}<CaseSentPacketComparison {record} current={manualPreview && previewIsCurrent ? manualPreview.built.json : null} />{/if}
+              {#if sentComparisonOpen}<CaseSentPacketComparison bind:this={sentComparison} {record} current={manualPreview && previewIsCurrent ? manualPreview.built.json : null} />{/if}
             </details>
           {/if}
           {#if manualPreview}

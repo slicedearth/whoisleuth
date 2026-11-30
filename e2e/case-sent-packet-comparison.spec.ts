@@ -116,20 +116,30 @@ test('a recorded delivery checks supporting files only after both the packet and
   expect(requests).toEqual([]);
 });
 
-test('an analyst can trace uncited pins to verified packet copies without treating a missing copy as an omission', async ({ page }) => {
+test('an analyst can trace uncited pins to verified packet copies without treating a missing copy as an omission', async ({ page }, testInfo) => {
   const fixture = correctionFixture();
   const included = fixture.record.evidencePins[0]!;
   fixture.change({ evidencePin: { label: included.label, source: 'Selected fixture', value: 'Another observation', observedAt: '2026-09-24T00:00:00Z' } });
   const omitted = fixture.record.evidencePins.at(-1)!;
   const sent = await fixture.deliver(fixture.originalId, { selectedEvidencePinIds: [included.id] });
   const unrelated = await fixture.preparePacket(fixture.originalId, { category: 'A different packet' });
+  fixture.change({ action: { type: 'internal_review', recipient: 'Follow-up review desk', contactSource: 'Reviewed fixture route',
+    routeObservedAt: '2026-10-03T10:00:00.000Z', routeReviewAfter: '2026-10-05T10:00:00.000Z', responseObjects: fixture.objects } });
+  const followUp = await fixture.deliver(fixture.record.actions.at(-1)!.id, { selectedEvidencePinIds: [omitted.id] });
+  const { files } = await prepareInvestigationPackageEntries({ workflow: 'Review earlier disclosure', configurationDigestSha256: null,
+    artifacts: [unrelated.json, followUp.packet.json].map(value => ({ content: JSON.stringify(value) })),
+  }, '2026-10-04T00:00:00.000Z', '2.11.0');
+  const phrase = 'Synthetic earlier packet fixture';
+  const encrypted = await encryptInvestigationPackage(encodeInvestigationPackageEntries(files), phrase);
   await openSeededTimelineCase(page, fixture.record.domain, [fixture.record], CASE_SCHEMA_VERSION);
+  const before = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
   await openCaseResponseWorkspace(page, '', 'quick', 'Assessment');
   await page.getByText('Check which recorded deliveries included a pin', { exact: true }).click();
   const panel = page.getByRole('region', { name: 'Evidence pin delivery review' });
   await expect(panel.getByRole('option', { name: /Correction observation · Fixture corrected capture/u })).toHaveCount(1);
   await expect(panel.getByRole('option', { name: /Correction observation · Selected fixture/u })).toHaveCount(1);
-  await panel.getByRole('combobox').selectOption(included.id);
+  const pin = panel.getByRole('combobox', { name: 'Evidence pin' });
+  await pin.selectOption(included.id);
   const row = panel.getByRole('listitem').filter({ hasText: sent.receipt.recipient });
   await expect(row).toContainText('Unknown');
   const file = (json: unknown) => ({ name: 'packet.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(json)) });
@@ -139,13 +149,34 @@ test('an analyst can trace uncited pins to verified packet copies without treati
   await expect(row).toContainText('Unknown');
   await input.setInputFiles(file(sent.packet.json));
   await expect(row).toContainText('Included in this verified copy');
-  await panel.getByRole('combobox').selectOption(omitted.id);
+  await pin.selectOption(omitted.id);
   await expect(row).toContainText('Not included in this verified copy');
-  for (const [width, theme] of [[390, 'dark'], [1280, 'light']] as const) {
+  const followUpRow = panel.getByRole('listitem').filter({ hasText: followUp.receipt.recipient });
+  await panel.getByText('Use an earlier packet from a package', { exact: true }).press('Enter');
+  await panel.getByLabel('Earlier evidence package').setInputFiles({ name: 'earlier.wlep', mimeType: 'application/octet-stream', buffer: Buffer.from(encrypted) });
+  const unlock = panel.getByLabel('Unlock package passphrase');
+  await unlock.fill(phrase); await unlock.press('Enter');
+  const entry = panel.getByRole('combobox', { name: 'Response packet entry' });
+  const add = panel.getByRole('button', { name: 'Add packet to this check' });
+  await entry.selectOption('artifact-1'); await add.press('Enter');
+  await expect(panel.getByRole('status', { name: 'Checked packet copies' })).toContainText('did not match a usable receipt');
+  await expect(followUpRow).toContainText('Unknown');
+  await entry.selectOption('artifact-2'); await add.press('Enter');
+  await expect(panel.getByRole('status', { name: 'Checked packet copies' })).toContainText('2 verified packet inventories');
+  await expect(followUpRow).toContainText('Included in this verified copy');
+  await expect(row).toContainText('Not included in this verified copy');
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
     await page.setViewportSize({ width, height: 844 }); await useTheme(page, theme);
     await expectNoHorizontalOverflow(page);
     expect(await panel.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+    if (captureVisualEvidenceEnabled()) await panel.screenshot({ path: testInfo.outputPath(`packaged-pin-history-${width}-${theme}.png`) });
   }
+  await panel.getByRole('button', { name: 'Clear checked copies' }).press('Enter');
+  await expect(input).toBeFocused();
+  await expect(followUpRow).toContainText('Unknown');
+  await expect(row).toContainText('Unknown');
+  await expect(entry).toHaveCount(0);
+  expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records).toEqual(before.records);
 });
 
 test('a sent packet is compared with the current packet only after it matches its recorded delivery', async ({ page }, testInfo) => {
