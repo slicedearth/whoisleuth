@@ -1,7 +1,7 @@
 import { hasUnsafeRetainedText } from '../interchange/retained-text.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { selectedCaseResponseObject } from './case-response-object.mts';
-import type { CaseRecord } from './case-record-contracts.mts';
+import type { CaseRecord, CaseResponseMutation } from './case-record-contracts.mts';
 
 export const ADVERTISEMENT_LIBRARY_SOURCE = 'Analyst-supplied advertisement transparency record';
 
@@ -37,5 +37,5 @@ export function prepareCaseAdvertisementPin(record: CaseRecord, selected: string
     source: ADVERTISEMENT_LIBRARY_SOURCE, sourceState: 'reported', observedAt: null,
     completeness: 'unknown', responseObject,
     limitations: ['Platform-reported information, not proof of authorisation, delivery or observed landing-page content.'],
-  } as const;
+  } satisfies NonNullable<CaseResponseMutation['evidencePin']>;
 }

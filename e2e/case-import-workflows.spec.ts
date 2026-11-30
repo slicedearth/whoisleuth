@@ -653,6 +653,7 @@ test('STIX claims require an existing selected case and remain separate from col
   await openCasesView(page);
   await createCase(page, 'reported.invalid');
   await page.getByRole('link', { name: 'All Cases', exact: true }).click();
+  await expect(page).toHaveURL(/\/cases$/u);
   await createCase(page, 'intelligence-case.invalid');
   await page.getByRole('link', { name: 'All Cases', exact: true }).click();
   const externalImport = page.locator('details', { hasText: 'Import external observations and claims' });

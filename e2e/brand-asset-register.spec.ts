@@ -75,11 +75,10 @@ test('review a selected application CSV against the current Brand without changi
   const profile = profileFixture({ name: 'example' });
   await migrateLegacyBrowserData(page, {
     [PROFILES_KEY]: currentBrandProfileBrowserStore([profile]), [ACTIVE_KEY]: PROFILE_ID,
-  });
-  await page.goto('/brands?workbench=applications');
+  }, { destination: '/brands?workbench=applications' });
   const review = page.getByRole('region', { name: 'Compare top-level domain applications' });
   await expect(review).toBeVisible();
-  const before = await readBrowserLocalCollection(page, 'brandProfiles');
+  const before = await readBrowserLocalCollection(page, 'brand_profiles', { minimumRecords: 1 });
   await review.getByLabel('Select Applications CSV').setInputFiles({ name: 'applications.csv', mimeType: 'text/csv',
     buffer: Buffer.from('Primary String,Application ID,Applicant Name,Application Status\nexample,APP-7,Example Registry,Deactivated\nexamples,APP-8,Example Registry,Active\n') });
   await review.getByLabel('Date you obtained the CSV').fill('2026-11-20');
@@ -87,7 +86,7 @@ test('review a selected application CSV against the current Brand without changi
   const matches = review.getByRole('list', { name: 'Matching application records' });
   await expect(matches.getByRole('listitem')).toHaveCount(1);
   await expect(matches).toContainText('.example · Deactivated');
-  expect((await readBrowserLocalCollection(page, 'brandProfiles')).records).toEqual(before.records);
+  expect((await readBrowserLocalCollection(page, 'brand_profiles')).records).toEqual(before.records);
   for (const theme of ['dark', 'light'] as const) {
     await useTheme(page, theme);
     for (const width of [390, 1280]) {
