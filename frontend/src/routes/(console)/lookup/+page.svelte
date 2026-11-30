@@ -429,7 +429,42 @@
     replaceHash: (href) => window.history.replaceState(window.history.state, '', href),
     rendered: tick,
   });
-  const evidenceLinkNavigation = (node: HTMLElement) => sectionNavigation.links(node);
+  let questionOrigin = $state.raw<Readonly<{
+    link: HTMLAnchorElement;
+    response: typeof session.observation.response;
+    task: typeof session.task;
+  }> | null>(null);
+  let questionReturnButton = $state<HTMLButtonElement>();
+  const currentQuestionOrigin = $derived(questionOrigin?.response === session.observation.response
+    && questionOrigin?.task === session.task ? questionOrigin : null);
+  $effect(() => {
+    if (questionOrigin && !currentQuestionOrigin) questionOrigin = null;
+  });
+  function rememberQuestionSource(link: HTMLAnchorElement) {
+    if (!link.hasAttribute('data-lookup-question-source')) return;
+    const origin = { link, response: session.observation.response, task: session.task };
+    questionOrigin = origin;
+    void tick().then(() => {
+      if (currentQuestionOrigin === origin && document.activeElement === link) {
+        questionReturnButton?.focus({ preventScroll: true });
+      }
+    });
+  }
+  async function returnToQuestion() {
+    const origin = currentQuestionOrigin;
+    if (!origin) return;
+    questionOrigin = null;
+    pageLifecycle.anchor?.stop();
+    window.history.replaceState(window.history.state, '', '#overview');
+    const disclosure = origin.link.closest('details');
+    if (disclosure) disclosure.open = true;
+    await tick();
+    if (origin.response !== session.observation.response || origin.task !== session.task) return;
+    const focus = origin.link.isConnected ? origin.link : document.querySelector<HTMLElement>('.open-questions > summary');
+    (focus ?? document.getElementById('overview'))?.scrollIntoView({ block: focus ? 'center' : 'start', inline: 'nearest' });
+    focus?.focus({ preventScroll: true });
+  }
+  const evidenceLinkNavigation = (node: HTMLElement) => sectionNavigation.links(node, rememberQuestionSource);
   const restoreDeferredLookupTarget = () => sectionNavigation.contentReady();
   function navigateToCurrentLookupHash() {
     if (session.observation.response) void sectionNavigation.navigate(window.location.hash);
@@ -710,7 +745,12 @@
       links={resultSectionLinks()}
       trackCurrent
       onnavigate={(href) => void sectionNavigation.navigate(href)}
+      action={currentQuestionOrigin ? questionReturn : undefined}
     />
+
+    {#snippet questionReturn()}
+      <button type="button" class="btn small question-return" bind:this={questionReturnButton} onclick={returnToQuestion}>Back to question</button>
+    {/snippet}
 
     {#snippet overviewSection()}
       <LookupEvidenceSection id="overview" title="Overview" family="overview">
@@ -1051,6 +1091,7 @@
   .result-root > :global(.local-nav-shell) {
     margin-top: 8px;
   }
+  .question-return { white-space: nowrap; min-height: 38px; }
   .detailed-assessment {
     margin-top: 12px;
     border-block: 1px solid var(--border);

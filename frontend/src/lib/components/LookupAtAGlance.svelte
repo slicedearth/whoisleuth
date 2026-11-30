@@ -199,9 +199,9 @@
             <strong>{question.question}</strong>
             {#if question.requirements.length}
               <ul>{#each question.requirements as requirement (requirement.id)}
-                <li><a href={requirement.href}>{requirement.label}</a><span> — {requirement.mode === 'local_review' ? 'local review' : 'source evidence'} · {requirement.state.replaceAll('_', ' ')}</span></li>
+                <li><a href={requirement.href} data-lookup-question-source>{requirement.label}</a><span> — {requirement.mode === 'local_review' ? 'local review' : 'source evidence'} · {requirement.state.replaceAll('_', ' ')}</span></li>
               {/each}</ul>
-            {:else}<a href={question.href}>Review the conflicting or limited sources</a>{/if}
+            {:else}<a href={question.href} data-lookup-question-source>Review the conflicting or limited sources</a>{/if}
           </li>
         {/each}
       </ul>

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, type Snippet } from 'svelte';
   import { handlesLocalLink } from '#lib/link-activation.ts';
 
   let {
@@ -7,11 +7,13 @@
     links,
     trackCurrent = false,
     onnavigate,
+    action,
   }: {
     label: string;
     links: Array<{ href: `#${string}`; label: string }>;
     trackCurrent?: boolean;
     onnavigate?: (href: `#${string}`) => void;
+    action?: Snippet | undefined;
   } = $props();
 
   let activeHref = $state('');
@@ -112,7 +114,7 @@
   });
 </script>
 
-<div class="local-nav-shell" class:track-current={trackCurrent} class:show-start-fade={showStartFade} class:show-end-fade={showEndFade}>
+<div class="local-nav-shell" class:track-current={trackCurrent} class:with-action={Boolean(action)} class:show-start-fade={showStartFade} class:show-end-fade={showEndFade && !action}>
   {#if trackCurrent}
     <label class="local-nav-select">
       <span>Jump to section</span>
@@ -132,4 +134,14 @@
       >{link.label}</a>
     {/each}
   </nav>
+  {#if action}<div class="local-nav-action">{@render action()}</div>{/if}
 </div>
+
+<style>
+  .with-action { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .local-nav-action { padding-inline: 4px 6px; }
+  @media (max-width: 600px) {
+    .with-action.track-current .local-nav-select { grid-template-columns: minmax(0, 1fr); }
+    .with-action .local-nav-select span { display: none; }
+  }
+</style>

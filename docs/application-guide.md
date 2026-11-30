@@ -406,7 +406,8 @@ says so. The CLI shows the same list under **Key facts** in terminal Lookup and
 `view` output.
 
 **Questions needing evidence** links your chosen question to incomplete sources
-and local reviews; following a link does not collect anything new.
+and local reviews; following a link does not collect anything new. Use **Back
+to question** in the section navigation to return to the link you followed.
 
 A pasted HTTP(S) URL collects its hostname only, not its port, path, query or
 fragment, and URLs containing credentials are rejected. Keeping the exact URL in

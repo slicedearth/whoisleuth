@@ -131,8 +131,22 @@ test('unanswered Lookup questions link to existing evidence without initiating c
   await expect(questions).toContainText('What was the website doing at the observed time?');
   const route = questions.getByRole('link', { name: 'Reviewed case and recipient route', exact: true });
   await expect(route).toHaveAttribute('href', '#case-response');
-  await route.click();
-  await expect(page.locator('#case-response-title')).toBeInViewport();
+  const back = page.getByRole('button', { name: 'Back to question', exact: true });
+  for (const [width, theme] of [[1280, 'light'], [320, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 760 });
+    await useTheme(page, theme);
+    await route.focus();
+    await route.press('Enter');
+    await expect(page.locator('#case-response-title')).toBeInViewport();
+    await expect(back).toBeFocused();
+    await expect(back).toBeInViewport({ ratio: 1 });
+    await expectNoHorizontalOverflow(page);
+    await back.press('Enter');
+    await expect(route).toBeFocused();
+    await expect(route).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveURL(/#overview$/u);
+    await expect(back).toHaveCount(0);
+  }
   expect(requests).toHaveLength(1);
   await expectNoHorizontalOverflow(page);
 });
