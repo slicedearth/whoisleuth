@@ -188,6 +188,48 @@ test('selected response packets require full admission and retain read-only scop
     expect((await new AxeBuilder({ page }).include('.handoff-comparison').analyze()).violations).toEqual([]);
     if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`packet-comparison-${theme}-${width}.png`) });
   }
+  const unrelated = JSON.parse(await readFile(path.join(__dirname, '../test/fixtures/case-lifecycle/case-response-packet-v13.json'), 'utf8'));
+  const packageCopies = async (packets: unknown[]) => (await buildInvestigationPackage({ workflow: 'Response packet review',
+    configurationDigestSha256: null, artifacts: packets.map(packet => ({ content: JSON.stringify(packet) })),
+  }, AFTER, '2.11.0')).bytes;
+  const plain = await packageCopies([right, left]), phrase = 'Packaged packet pair fixture';
+  const encrypted = await encryptInvestigationPackage(await packageCopies([unrelated, right]), phrase);
+  const baselinePackage = comparison.getByRole('button', { name: 'Use a package for the baseline', exact: true });
+  const comparisonPackage = comparison.getByRole('button', { name: 'Use a package for the comparison', exact: true });
+  const baselineFile = comparison.getByLabel('Baseline packet package', { exact: true });
+  const comparisonFile = comparison.getByLabel('Comparison packet package', { exact: true });
+  const entry = comparison.getByRole('combobox', { name: 'Response packet entry' });
+  await baselinePackage.press('Enter'); await expect(baselineFile).toBeVisible();
+  await comparisonPackage.press('Enter'); await expect(baselineFile).toHaveCount(0);
+  await expect(comparisonFile).toBeVisible();
+  await baselinePackage.press('Enter'); await expect(comparisonFile).toHaveCount(0);
+  await baselineFile.setInputFiles({ name: 'earlier.zip', mimeType: 'application/zip', buffer: Buffer.from(plain) });
+  await expect(entry).toBeVisible();
+  await expect(status).toContainText('Comparison unavailable');
+  await entry.selectOption('artifact-2');
+  await comparison.getByRole('button', { name: 'Use packet as baseline' }).press('Enter');
+  await expect(baselineFile).toHaveCount(0); await expect(baselinePackage).toBeFocused();
+  await expect(status).toContainText('1 only in comparison · 1 only in baseline');
+  await comparisonPackage.press('Enter');
+  await comparisonFile.setInputFiles({ name: 'later.wlep', mimeType: 'application/octet-stream', buffer: Buffer.from(encrypted) });
+  const password = comparison.getByLabel('Unlock package passphrase');
+  await password.fill(phrase); await password.press('Enter');
+  await expect(password).toHaveCount(0);
+  const usePacket = comparison.getByRole('button', { name: 'Use packet as comparison' });
+  await entry.selectOption('artifact-1'); await usePacket.press('Enter');
+  await expect(comparison.getByRole('alert')).toContainText('exact Case ID and domain');
+  await expect(status).toContainText('Comparison unavailable');
+  await expect(comparison.getByText(/Response packet schema/u)).toHaveCount(1);
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 720 }); await useTheme(page, theme);
+    await usePacket.scrollIntoViewIfNeeded(); await expectNoHorizontalOverflow(page);
+    expect((await new AxeBuilder({ page }).include('.handoff-comparison').analyze()).violations).toEqual([]);
+    if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`packaged-packet-pair-${theme}-${width}.png`) });
+  }
+  await entry.selectOption('artifact-2'); await usePacket.press('Enter');
+  await expect(comparisonFile).toHaveCount(0); await expect(comparisonPackage).toBeFocused();
+  await expect(status).toContainText('1 only in comparison · 1 only in baseline');
+  await expect(comparison.getByRole('alert')).toHaveCount(0);
   await second.setInputFiles(upload(buildCaseExport([record], AFTER)));
   await expect(comparison.getByRole('alert')).toContainText('not one of each');
   await expect(status).toContainText('Comparison unavailable');
@@ -196,7 +238,6 @@ test('selected response packets require full admission and retain read-only scop
   await second.setInputFiles(upload(invalid));
   await expect(comparison.getByRole('alert')).toContainText('reviewed-input digest');
   await expect(status).toContainText('Comparison unavailable');
-  const unrelated = JSON.parse(await readFile(path.join(__dirname, '../test/fixtures/case-lifecycle/case-response-packet-v13.json'), 'utf8'));
   await second.setInputFiles(upload(unrelated));
   await expect(comparison.getByRole('alert')).toContainText('exact Case ID and domain');
   await comparison.getByRole('button', { name: 'Clear comparison', exact: true }).click();

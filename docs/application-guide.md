@@ -841,9 +841,11 @@ back. CLI Case packs can supply Case data; verify their checksums with the CLI.
 response packets, for the same Case. It shows changed content, records found in
 only one copy, recipient routes and scope, matching records by ID. A record missing
 from an export has not necessarily been deleted from the Case. It accepts the same
-Case and packet versions as the CLI, including older files, but not CLI packs,
-encrypted containers or a mix of the two kinds. Nothing is saved, and closing the
-comparison releases the copies.
+Case and packet versions as the CLI, including older files, but not CLI packs or
+a mix of the two kinds. Use **Use a package for the baseline** or **Use a package
+for the comparison** to select a response packet entry from a ZIP or encrypted
+evidence package without extracting a file. This does not check a delivery receipt.
+Nothing is saved, and closing the comparison releases the copies.
 
 On narrow screens, **Inspect values** opens the selected before-and-after pair
 under its row. On wider screens it opens the detail panel. **Close values**
