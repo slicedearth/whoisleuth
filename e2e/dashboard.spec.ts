@@ -58,9 +58,13 @@ test('Dashboard reviews selected saved formats locally before opening their dedi
 
   await choose('backup.json', await readFile(resolve('test/fixtures/case-lifecycle/encrypted-workspace-archive-v1.json')));
   await expect(picker.getByRole('status')).toContainText('Encrypted workspace backup');
-  await expect(workspaceArchiveStatus(page)).not.toContainText('Encrypted backup selected');
+  const archive = workspaceArchiveRegion(page);
+  await expect(archive).toBeVisible();
+  await expect(archive.getByLabel('Backup passphrase', { exact: true })).toHaveCount(0);
   await picker.getByRole('button', { name: 'Open backup review' }).click();
   await expect(workspaceArchiveStatus(page)).toContainText('Encrypted backup selected');
+  await expect(archive.getByLabel('Backup passphrase', { exact: true })).toBeVisible();
+  await expect(archive.getByRole('button', { name: 'Unlock and review' })).toBeDisabled();
   await expect(workspaceArchivePreview(page)).toHaveCount(0);
   expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records).toEqual(before);
   expect(lookups).toBe(0);

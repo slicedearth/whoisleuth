@@ -81,7 +81,7 @@ test('recipient file preparation distinguishes references from verified bytes an
   await expect(review.getByRole('button', { name: 'Download private package', exact: true })).toHaveCount(0);
   await review.getByRole('button', { name: 'Check selected originals', exact: true }).click();
   await expect(review.getByRole('status', { name: 'Recipient original-file check', exact: true })).toContainText('1 reference · 1 verified · 0 missing · 0 unverified');
-  const fileRow = review.getByRole('listitem').filter({ has: first });
+  const fileRow = review.getByRole('listitem').filter({ has: page.getByRole('checkbox', { name: /^selected\.json/u }) });
   await expect(fileRow).toContainText('Sharing metadata: not checked');
   await review.getByRole('button', { name: 'Check selected JSON sharing metadata', exact: true }).click();
   await expect(fileRow).toContainText('TLP:AMBER');

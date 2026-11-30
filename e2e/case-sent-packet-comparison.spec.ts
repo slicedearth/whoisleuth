@@ -117,7 +117,7 @@ test('a sent packet is compared with the current packet only after it matches it
 
   await page.setViewportSize({ width: 390, height: 844 });
   const trigger = evidence.getByRole('button', { name: /Inspect values for Incident/u });
-  const row = evidence.getByRole('listitem').filter({ has: trigger });
+  const row = evidence.getByRole('listitem').filter({ has: page.getByRole('button', { name: /Inspect values for Incident/u }) });
   const values = evidence.getByRole('region', { name: 'Claims and evidence: selected values' });
   await trigger.press('Enter');
   await expect(values.getByRole('heading', { name: 'Incident', exact: true })).toBeFocused();
