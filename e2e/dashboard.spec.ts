@@ -12,6 +12,7 @@ import { normalizeCaseStore } from '../packages/cases/case-migration-model.mts';
 import { createCase } from '../packages/cases/case-record-operations.mts';
 import { buildCaseExport } from '../packages/cases/case-storage-model.mts';
 import { buildLookupEvidence } from '../lib/evidence-export.mts';
+import { correctionFixture } from '../test/case-delivery-correction-fixture.mts';
 import { canonicalArtifactJson, sha256ArtifactDigest } from '../frontend/src/lib/analysis/artifact-integrity';
 import { createCase as createCaseInBrowser } from './case-test-fixtures';
 import { INVESTIGATION_GUIDE_KEY } from '../frontend/src/lib/investigation-guide-storage';
@@ -32,7 +33,7 @@ test('Dashboard reviews selected saved formats locally before opening their dedi
   await openDashboardSecondaryWorkspaces(page);
   await page.getByText('Review a saved file', { exact: true }).click();
   const picker = page.locator('details.saved-file');
-  const choose = async (name: string, payload: Buffer) => picker.getByLabel('Choose saved JSON').setInputFiles({ name, mimeType: 'application/json', buffer: payload });
+  const choose = async (name: string, payload: Buffer) => picker.getByLabel('Choose saved file').setInputFiles({ name, mimeType: 'application/json', buffer: payload });
   const json = (value: unknown) => Buffer.from(JSON.stringify(value));
   const before = (await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records;
 
@@ -47,7 +48,7 @@ test('Dashboard reviews selected saved formats locally before opening their dedi
   await expectNoHorizontalOverflow(page);
   expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records).toEqual(before);
   await casePreview.getByRole('button', { name: 'Close Case preview' }).click();
-  await expect(picker.getByLabel('Choose saved JSON')).toBeFocused();
+  await expect(picker.getByLabel('Choose saved file')).toBeFocused();
 
   await choose('private.json', await readFile(resolve('test/fixtures/cli-lookup-v1.json')));
   await expect(picker.getByRole('status')).toContainText('Private CLI Lookup');
@@ -84,6 +85,61 @@ test('Dashboard reviews selected saved formats locally before opening their dedi
   await expect(picker.getByRole('status')).toContainText('Imported 1 new');
   expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 2 })).records.map(item => item.value.domain).sort())
     .toEqual([retained.domain, input.domain].sort());
+});
+
+test('Dashboard verifies a response packet before matching exact saved receipts', async ({ page }, testInfo) => {
+  const fixture = correctionFixture();
+  const { packet } = await fixture.deliver();
+  const unsent = await fixture.preparePacket(fixture.originalId, { category: 'Prepared separately' });
+  const requests: string[] = [];
+  await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [fixture.record] } }, { destination: '/dashboard' });
+  await openDashboardSecondaryWorkspaces(page);
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/')) requests.push(request.url());
+  });
+  await page.getByText('Review a saved file', { exact: true }).click();
+  const picker = page.locator('details.saved-file');
+  const input = picker.getByLabel('Choose saved file');
+  const panel = picker.getByRole('region', { name: 'Response packet verification' });
+  const match = panel.getByRole('button', { name: 'Match against saved delivery receipts' });
+  const before = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
+  async function select(value: unknown) {
+    await input.setInputFiles({ name: 'packet.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value, null, 2)) });
+    await expect(picker.getByRole('status')).toContainText('Case response packet');
+    await expect(panel).toHaveCount(0);
+    await picker.getByRole('button', { name: 'Verify response packet' }).click();
+    await expect(panel.getByRole('heading')).toBeFocused();
+  }
+
+  // Receipts use the canonical packet, not a digest of its on-disk JSON layout.
+  await select(packet.json);
+  await expect(panel).toContainText('Packet integrity verified');
+  await expect(panel.getByRole('link', { name: 'Open Case response' })).toHaveCount(0);
+  await match.focus();
+  await match.press('Enter');
+  await expect(panel).toContainText('Matches 1 saved delivery receipt');
+  await expect(panel.getByRole('link', { name: 'Open Case response' })).toHaveAttribute('href', `/cases?case=${fixture.record.id}&section=response`);
+  for (const width of [320, 390, 1280]) for (const theme of ['light', 'dark'] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await picker.screenshot({ path: testInfo.outputPath(`saved-packet-${width}-${theme}.png`) });
+  }
+
+  await select(unsent.json);
+  await expect(panel).toContainText('Packet integrity verified');
+  await match.click();
+  await expect(panel).toContainText('No matching delivery receipt');
+  await expect(panel.getByRole('link', { name: 'Open Case response' })).toHaveCount(0);
+
+  await select({ ...packet.json, generatedAt: '2026-09-30T10:00:00.000Z' });
+  await expect(panel.getByRole('alert')).toContainText('could not be verified');
+  await expect(match).toHaveCount(0);
+  await picker.getByRole('button', { name: 'Clear file review' }).click();
+  await expect(input).toBeFocused();
+  await expect(panel).toHaveCount(0);
+  expect(await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).toEqual(before);
+  expect(requests).toEqual([]);
 });
 
 async function expectSelectedOptionFits(select: import('@playwright/test').Locator) {
@@ -790,6 +846,17 @@ test('reviewed case evidence keeps the same workspace content through two CLI an
   tag: ['@analyst-journey', '@journey-workspace-portability-review'],
 }, async ({ page }) => {
   test.slow();
+  const importReviewedPack = async (name: string, payload: Record<string, unknown>) => {
+    const controls = page.getByRole('region', { name: 'Case workspace controls' });
+    await controls.getByLabel('Import Cases JSON', { exact: true }).setInputFiles({
+      name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(payload)),
+    });
+    const preview = controls.getByRole('region', { name: 'Case import preview' });
+    await expect(preview).toContainText('1 new');
+    await preview.getByRole('button', { name: 'Merge reviewed Cases' }).click();
+    await expect(page.getByRole('status', { name: 'Case workspace action status' })).toContainText('Imported 1 new');
+    await expect(page.locator('.case-head', { hasText: 'round-trip.invalid' })).toBeVisible();
+  };
   const caseExport = {
     version: CASE_SCHEMA_VERSION,
     exportedAt: NOW,
@@ -805,13 +872,7 @@ test('reviewed case evidence keeps the same workspace content through two CLI an
 
   await page.goto('/monitor?view=cases');
   await migrateLegacyBrowserData(page, {}, { clearStorage: true });
-  await page.locator('.case-toolbar input[type="file"]').setInputFiles({
-    name: 'reviewed-case-pack.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify(firstCasePack)),
-  });
-  await expect(page.getByRole('status').filter({ hasText: 'Imported 1 new' })).toBeVisible();
-  await expect(page.locator('.case-head', { hasText: 'round-trip.invalid' })).toBeVisible();
+  await importReviewedPack('reviewed-case-pack.json', firstCasePack);
 
   await page.goto('/dashboard');
   const firstWebExport = await downloadWorkspaceArchive(page);
@@ -827,13 +888,7 @@ test('reviewed case evidence keeps the same workspace content through two CLI an
 
   await migrateLegacyBrowserData(page, {}, { clearStorage: true });
   await page.goto('/monitor?view=cases');
-  await page.locator('.case-toolbar input[type="file"]').setInputFiles({
-    name: 'reviewed-case-pack-second-pass.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify(secondCasePack)),
-  });
-  await expect(page.getByRole('status').filter({ hasText: 'Imported 1 new' })).toBeVisible();
-  await expect(page.locator('.case-head', { hasText: 'round-trip.invalid' })).toBeVisible();
+  await importReviewedPack('reviewed-case-pack-second-pass.json', secondCasePack);
 
   await page.goto('/dashboard');
   const secondWebExport = await downloadWorkspaceArchive(page);

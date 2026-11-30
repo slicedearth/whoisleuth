@@ -35,6 +35,7 @@
   let supportDiagnostics = $state('');
   let supportStatus = $state('');
   let workspaceArchive = $state<WorkspaceArchive>();
+  let investigationPackage = $state<InvestigationPackage>();
   const selectedRecipe = $derived(investigationRecipes.find((recipe) => recipe.id === guideRecipeId) || investigationRecipes[0]);
   const compatibleTemplates = $derived(templates.filter((template) => template.recipeId === guideRecipeId));
 
@@ -65,6 +66,10 @@
   async function openWorkspaceReview(file: Blob) {
     if (!workspaceArchive) throw new Error('Workspace review is unavailable.');
     await workspaceArchive.reviewFile(file);
+  }
+
+  async function openPackageReview(file: Blob) {
+    return await investigationPackage?.reviewFile(file) ?? false;
   }
 
   function startGuide(event: SubmitEvent) {
@@ -108,7 +113,7 @@
   <h2 id="secondary-workspaces-title" tabindex="-1">{mode === 'all' ? 'Saved-work tools' : mode === 'guide' ? 'Start a guided investigation' : 'Import existing work'}</h2>
   <p class="workspace-message" role="status" aria-live="polite">{workspaceMessage}</p>
 
-  {#if mode !== 'guide'}<SavedFileReview onworkspace={openWorkspaceReview} />{/if}
+  {#if mode !== 'guide'}<SavedFileReview onworkspace={openWorkspaceReview} onpackage={openPackageReview} />{/if}
   {#if mode === 'all'}
     <BrowserLookupHandoff />
     <SavedWorkSearch />
@@ -148,7 +153,7 @@
 
   {#if mode === 'all'}<InvestigationTemplateManager {templates} loadState={templateLoadState} onchange={(value) => { templates = value; if (!value.some((item) => item.id === guideTemplateId)) guideTemplateId = ''; }} />{/if}
   {#if mode !== 'guide'}
-    <InvestigationPackage onworkspace={openWorkspaceReview} />
+    <InvestigationPackage bind:this={investigationPackage} onworkspace={openWorkspaceReview} />
     <WorkspaceArchive bind:this={workspaceArchive} onimport={handleArchiveImport} importOnly={mode === 'import'} />
   {/if}
   {#if mode === 'all'}

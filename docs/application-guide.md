@@ -89,9 +89,13 @@ selected Case conflicts or the change would remove stored evidence, nothing is
 changed. If a save's outcome is unclear, reload and check the saved tags before
 trying again.
 
-In **Retained change review**, choose a comparison, select the rows you want and
-use **Download selected rows** for a plain-text report of those values, their
-source states, times and limitations. Nothing is selected for you. Selected values
+In **Retained change review**, choose a comparison. Its exact-row summary
+separates changes in retained observations from changes in coverage and rows
+that could not be compared. Choose a group to go to those rows, or show all
+exact rows, including equivalent evidence. Counts cover available rows only.
+Select the rows you want and use **Download selected rows** for a plain-text
+report of those values, their source states, times and limitations. Nothing is
+selected for you. Selected values
 may still be private, so review the file before sharing. The report is for reading,
 not for importing, and it reflects the comparison on screen; reload to include
 changes made elsewhere.
@@ -149,9 +153,14 @@ saved, not when an indicator appeared or disappeared. When saved work changes,
 an open search keeps its query and shows the previous results until the index
 refreshes. Locking or switching workspaces clears that search.
 
-Open **Saved-work tools → Review a saved file** if you are not sure what a JSON
-file contains. Selecting it identifies the claimed format only. Open its replay
-or backup review separately. **Preview Case export** shows what would be added,
+Open **Saved-work tools → Review a saved file** to identify a JSON file, ZIP
+archive or encrypted evidence package. Identification is not verification.
+**Verify response packet** checks the selected file's integrity. You can then
+check for exact matches against saved delivery receipts in this workspace; a
+match does not confirm delivery. **Review evidence package** opens the selected
+ZIP or `.wlep` in the package reviewer without choosing it again. Encrypted
+contents still need their passphrase. For BagIt, use the dedicated review format
+selector. **Preview Case export** shows what would be added,
 changed or omitted in this workspace, just like **Import Cases JSON** on the
 Cases page. No Cases are written until you choose **Merge reviewed Cases**.
 If the workspace changed in the meantime, review the file again before merging.

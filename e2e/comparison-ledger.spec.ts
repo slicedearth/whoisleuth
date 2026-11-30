@@ -321,9 +321,10 @@ test('downloads only deliberately selected current comparison rows without colle
   expect(requests).toEqual([]);
 });
 
-test('reviews retained case, website and watchlist changes without turning incomplete evidence into removal', async ({ page }) => {
+test('reviews retained case, website and watchlist changes without turning incomplete evidence into removal', async ({ page }, testInfo) => {
   const requests = unexpectedApiRequests(page);
   const review = await openRetainedReview(page, retainedFixture());
+  const groups = review.getByRole('region', { name: 'Exact-row summary' });
 
   await selectRetainedComparison(review, 'case-change.reservation.invalid · adjacent case snapshots');
   for (const side of ['Earlier', 'Later']) {
@@ -366,6 +367,11 @@ test('reviews retained case, website and watchlist changes without turning incom
 
   await selectRetainedComparison(review, 'complete-profile.reservation.invalid · adjacent website profiles');
   const completeWebsiteRow = review.locator('.ledger-table tbody tr', { hasText: 'technology.cms' });
+  const observed = groups.getByRole('button', { name: '1 Observed changes' });
+  await expect(observed).toBeEnabled();
+  await observed.focus();
+  await observed.press('Enter');
+  await expect(review.getByRole('heading', { name: 'Observed changes · exact rows' })).toBeFocused();
   await expect(completeWebsiteRow.locator('.state-label')).toHaveText('Removed from later complete evidence');
   await expect(review.getByRole('link', { name: 'Open owning record' })).toHaveAttribute(
     'href',
@@ -374,8 +380,30 @@ test('reviews retained case, website and watchlist changes without turning incom
 
   await selectRetainedComparison(review, 'partial-profile.reservation.invalid · adjacent website profiles');
   const partialWebsiteRow = review.locator('.ledger-table tbody tr', { hasText: 'technology.cms' });
+  await expect(review.getByRole('heading', { name: 'Exact retained rows' })).toBeVisible();
+  await expect(groups.getByRole('button', { name: '0 Observed changes' })).toBeDisabled();
+  const coverage = groups.getByRole('button', { name: '2 Coverage changes' });
+  const incomplete = groups.getByRole('button', { name: /Couldn’t compare/u });
+  for (const width of [320, 390, 1280]) for (const theme of ['light', 'dark'] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await groups.screenshot({ path: testInfo.outputPath(`exact-row-summary-${width}-${theme}.png`) });
+  }
+  await coverage.click();
+  await expect(review.getByRole('heading', { name: 'Coverage changes · exact rows' })).toBeFocused();
+  await expect(review.locator('.ledger-table tr[data-ledger-state="collection_changed"]')).toHaveCount(2);
+  const sourceRow = review.locator('.ledger-table tbody tr', { hasText: 'source.http' });
+  await expect(sourceRow.locator('.state-label')).toHaveText('Collection changed');
+  await expect(partialWebsiteRow).toHaveCount(0);
+  await sourceRow.getByRole('checkbox').check();
+  await incomplete.click();
+  await expect(sourceRow).toHaveCount(0);
   await expect(partialWebsiteRow.locator('.state-label')).toHaveText('Incomplete comparison');
   await expect(partialWebsiteRow.getByText('Removed from later complete evidence', { exact: true })).toHaveCount(0);
+  await expect(review.getByRole('button', { name: 'Download selected rows (1)', exact: true })).toBeEnabled();
+  await review.getByRole('button', { name: 'Show all exact rows' }).click();
+  await expect(sourceRow.getByRole('checkbox')).toBeChecked();
 
   await selectRetainedComparison(review, 'Watch review · retained watchlist check');
   const watchlistRow = review.locator('.ledger-table tbody', { hasText: 'Availability' });
@@ -393,6 +421,7 @@ test('reviews retained case, website and watchlist changes without turning incom
   await expect(watchlistRow.getByText('available', { exact: true })).toBeVisible();
 
   await selectRetainedComparison(review, 'Omission only · retained watchlist check');
+  await expect(groups).toContainText('some rows were omitted');
   await expect(review.getByText('No exact row is available for the selected retained comparison.')).toBeVisible();
   await expect(review.getByText('The retained source had already omitted 7 declared change rows before this review.')).toBeVisible();
 

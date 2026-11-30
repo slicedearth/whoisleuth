@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, tick } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
   import { WORKSPACE_ARCHIVE_SCHEMA, ENCRYPTED_WORKSPACE_ARCHIVE_SCHEMA } from '../../../../packages/contracts/case-portability.mts';
   import { MAX_INVESTIGATION_MANIFEST_ARTIFACTS, MAX_INVESTIGATION_MANIFEST_ARTIFACT_BYTES, MAX_INVESTIGATION_MANIFEST_TOTAL_BYTES, investigationFileMediaType, investigationImageParentIncluded } from '../../../../packages/investigation/investigation-manifest.mts';
   import { runInvestigationPackageWorker } from '#lib/investigation-package-worker.ts';
@@ -15,6 +15,7 @@
   import DeferredSurface from './DeferredSurface.svelte';
   import { LOOKUP_EVIDENCE_SCHEMA } from '#lib/analysis/evidence-export.ts';
   import type { LookupEvidenceReplay } from '#lib/analysis/lookup-evidence-replay.ts';
+  import { captureConsoleReferenceScope, subscribeConsoleReferenceView } from '#lib/console-workflow-state.ts';
 
   let { onworkspace }: { onworkspace?: (file: Blob) => Promise<void> } = $props();
   type Selection = SelectedInvestigationFile & { name: string; key: number };
@@ -56,10 +57,11 @@
   let reviewFormat = $state<'evidence' | 'bagit'>('evidence');
   let message = $state('');
   let error = $state('');
+  let packageHeading = $state<HTMLHeadingElement>();
   let reviewHeading = $state<HTMLHeadingElement>();
   let sourceInput = $state<HTMLInputElement>();
   let packageInput = $state<HTMLInputElement>();
-  let packageSelector = $state<{ reset(): void }>();
+  let packageSelector = $state<EvidencePackageInput>();
   let folderInput = $state<HTMLInputElement>();
   let reviewKind = $state<'ZIP' | 'folder'>('ZIP');
   let selectedList = $state<HTMLUListElement>();
@@ -68,6 +70,30 @@
   const totalBytes = $derived(selected.reduce((sum, item) => sum + item.file.size, 0));
   const selectedRows = $derived(selected.slice(selectedPage * PAGE_SIZE, (selectedPage + 1) * PAGE_SIZE));
   const reviewRows = $derived(review?.entries.slice(reviewPage * PAGE_SIZE, (reviewPage + 1) * PAGE_SIZE) ?? []);
+  let reviewGeneration = 0;
+
+  function clearReview() {
+    review = null; caseReview = null; reviewPage = 0; activeArtifact = ''; error = ''; message = '';
+  }
+
+  function clearReviewScope() {
+    reviewGeneration++;
+    packageSelector?.reset();
+    if (operation) {
+      controller?.abort(); controller = null; busy = false; operation = null;
+    }
+    clearReview();
+  }
+
+  export async function reviewFile(file: Blob): Promise<boolean> {
+    if (busy) return false;
+    const generation = reviewGeneration;
+    reviewFormat = 'evidence';
+    await tick();
+    if (generation !== reviewGeneration || !packageSelector || busy) return false;
+    packageHeading?.focus();
+    return packageSelector.selectFile(file);
+  }
 
   async function cancel() {
     const cancelled = operation;
@@ -101,7 +127,7 @@
   }
   async function choosePackage(file: Blob, passphrase?: string): Promise<boolean> {
     if (busy) return false;
-    review = null; caseReview = null; reviewPage = 0; activeArtifact = ''; error = ''; message = '';
+    clearReview();
     reviewKind = 'ZIP';
     busy = true;
     operation = 'inspect';
@@ -123,7 +149,7 @@
     const input = event.currentTarget as HTMLInputElement;
     if (!input.files?.length || busy) { input.value = ''; return; }
     packageSelector?.reset();
-    review = null; caseReview = null; reviewPage = 0; activeArtifact = ''; error = ''; message = ''; reviewKind = 'folder';
+    clearReview(); reviewKind = 'folder';
     busy = true; operation = 'inspectFolder';
     const current = new AbortController(); controller = current;
     try {
@@ -165,11 +191,20 @@
     downloadLocalFile(file, `${id}.${json ? 'json' : 'bin'}`);
     message = `Prepared verified bytes for ${id} for download. Confirm that the download completed; no browser data was imported.`;
   }
-  onDestroy(() => { controller?.abort(); lookupGeneration++; });
+  onMount(() => {
+    let owner = captureConsoleReferenceScope();
+    return subscribeConsoleReferenceView(() => {
+      const next = captureConsoleReferenceScope();
+      if (owner.workspaceId !== next.workspaceId || owner.generation !== next.generation) clearReviewScope();
+      owner = next;
+    });
+  });
+  onDestroy(() => { controller?.abort(); reviewGeneration++; lookupGeneration++; });
 </script>
 
+<svelte:window onpagehide={clearReviewScope} />
 <section class="package card" aria-labelledby="investigation-package-title">
-  <header><p class="eyebrow">Portable evidence</p><h2 id="investigation-package-title">Package and review evidence files</h2>
+  <header><p class="eyebrow">Portable evidence</p><h2 id="investigation-package-title" tabindex="-1" bind:this={packageHeading}>Package and review evidence files</h2>
     <p>Keep JSON, screenshots and other selected files together with byte digests and source declarations. Processing stays in this browser; files are not uploaded.</p></header>
   <details class="create-package">
     <summary>Create a package from files</summary>
@@ -199,10 +234,10 @@
   </details>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <p class="status" role="status" aria-live="polite">{message}</p>
-  <label class="review-format">Review format<select bind:value={reviewFormat} disabled={busy} onchange={() => { review = null; caseReview = null; message = ''; error = ''; packageSelector?.reset(); }}><option value="evidence">Evidence package</option><option value="bagit">BagIt 1.0</option></select></label>
+  <label class="review-format">Review format<select bind:value={reviewFormat} disabled={busy} onchange={() => { clearReview(); packageSelector?.reset(); }}><option value="evidence">Evidence package</option><option value="bagit">BagIt 1.0</option></select></label>
   {#if reviewFormat === 'bagit'}<BagItEvidenceReview disabled={busy} onbusy={value => busy = value} />
   {:else}
-  <EvidencePackageInput bind:this={packageSelector} bind:control={packageInput} label="Review evidence package" disabled={busy} onreview={choosePackage} onselect={() => { review = null; caseReview = null; reviewPage = 0; activeArtifact = ''; error = ''; message = ''; }} />
+  <EvidencePackageInput bind:this={packageSelector} bind:control={packageInput} label="Review evidence package" disabled={busy} onreview={choosePackage} onselect={clearReview} />
   <label class="file-label review-file">Review evidence folder<input bind:this={folderInput} type="file" webkitdirectory multiple onchange={chooseFolder} disabled={busy}></label>
   {#if busy && controller}<button class="btn cancel-package" type="button" onclick={cancel}>Cancel package processing</button>{/if}
   {#if review}

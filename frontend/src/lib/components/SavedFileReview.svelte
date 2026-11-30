@@ -6,20 +6,33 @@
   import CopyableCommand from './CopyableCommand.svelte';
   import DeferredSurface from './DeferredSurface.svelte';
 
-  let { onworkspace }: { onworkspace: (file: File) => Promise<void> } = $props();
+  let { onworkspace, onpackage }: {
+    onworkspace: (file: File) => Promise<void>;
+    onpackage: (file: File) => Promise<boolean>;
+  } = $props();
   type Format = NonNullable<Awaited<ReturnType<typeof identifySavedFile>>>;
   let opened = $state(false);
   let selected = $state.raw<{ file: File | null; format: Format } | null>(null);
   let replayFile = $state.raw<File | null>(null);
   let caseFile = $state.raw<File | null>(null);
+  let packetFile = $state.raw<File | null>(null);
   let fileInput = $state<HTMLInputElement>();
   let busy = $state(false), message = $state(''), error = $state('');
   let generation = 0;
   const loadReplay = () => import('./LookupEvidenceReplayForm.svelte');
+  const loadPacketReview = () => import('./SavedResponsePacketReview.svelte');
+  const reviewLabels = {
+    replay: 'Open Lookup replay',
+    cases: 'Preview Case export',
+    response_packet: 'Verify response packet',
+    package: 'Review evidence package',
+    workspace: 'Open backup review',
+    encrypted_workspace: 'Open backup review',
+  } as const;
 
   function clear() {
     generation++;
-    selected = null; replayFile = null; caseFile = null;
+    selected = null; replayFile = null; caseFile = null; packetFile = null;
     busy = false; message = ''; error = '';
   }
   onDestroy(clear);
@@ -46,10 +59,10 @@
       if (!format) { message = 'File format not recognised by this picker. Use the original tool or the offline CLI artefact verifier.'; return; }
       // There is no reason to keep bytes for an unsupported format or a private original.
       selected = { file: format.supported && format.id !== 'private_lookup' ? file : null, format };
-      message = format.supported ? `${format.label} · format v${format.version}.`
-        : `${format.label} · unsupported or missing version. No preview was opened.`;
+      message = !format.supported ? `${format.label} · unsupported or missing version. No preview was opened.`
+        : format.version === null ? `${format.label} · contents not checked.` : `${format.label} · format v${format.version}.`;
     } catch {
-      if (turn === generation) error = 'Could not read this file as bounded UTF-8 JSON. Check the format and size; nothing was imported.';
+      if (turn === generation) error = 'Could not identify this file. Check its format and size; nothing was imported.';
     } finally { if (turn === generation) busy = false; }
   }
 
@@ -60,18 +73,23 @@
     if (format.id === 'private_lookup') return;
     if (format.id === 'replay') { replayFile = file; selected = null; return; }
     if (format.id === 'cases') { caseFile = file; selected = null; message = ''; return; }
+    if (format.id === 'response_packet') { packetFile = file; selected = null; message = ''; return; }
     const turn = generation;
     busy = true; error = '';
     try {
-      await onworkspace(file);
-      if (turn === generation) message = format.id === 'encrypted_workspace'
-        ? 'Opened the backup review. The selected file is still locked.'
-        : 'Opened the workspace backup preview. Nothing was imported.';
+      if (format.id === 'package') {
+        if (!await onpackage(file)) throw new Error('Package review did not open.');
+        if (turn === generation) message = 'Opened the evidence package review below.';
+      } else {
+        await onworkspace(file);
+        if (turn === generation) message = format.id === 'encrypted_workspace'
+          ? 'Opened the backup review. The selected file is still locked.'
+          : 'Opened the workspace backup preview. Nothing was imported.';
+      }
+      if (turn === generation) selected = null;
     } catch {
       if (turn === generation) error = 'The selected file could not be opened in its review. Nothing was imported.';
-    } finally {
-      if (turn === generation) { busy = false; selected = null; }
-    }
+    } finally { if (turn === generation) busy = false; }
   }
 
   async function closeCasePreview(restoreFocus: boolean) {
@@ -79,14 +97,20 @@
     await tick();
     if (restoreFocus && fileInput?.isConnected && document.activeElement === document.body) fileInput.focus();
   }
+
+  async function clearAndFocus() {
+    clear();
+    await tick();
+    if (fileInput?.isConnected && document.activeElement === document.body) fileInput.focus();
+  }
 </script>
 
 <svelte:window onpagehide={clear} />
 <details bind:open={opened} ontoggle={event => { if (!event.currentTarget.open) clear(); }} class="card saved-file">
   <summary>Review a saved file</summary>
   {#if opened}<div class="body">
-    <p>Identify one local JSON file before opening its review. Choosing a file does not import, unlock, upload or collect anything.</p>
-    <label>Choose saved JSON <input bind:this={fileInput} type="file" accept="application/json,.json" disabled={busy || !!caseFile} onchange={event => void select(event)} /></label>
+    <p>Identify a local JSON, ZIP or encrypted <code>.wlep</code> file. Selecting it does not import or upload anything.</p>
+    <label>Choose saved file <input bind:this={fileInput} type="file" accept="application/json,application/zip,.json,.zip,.wlep" disabled={busy || !!caseFile} onchange={event => void select(event)} /></label>
     <p role="status">{busy ? 'Reading the selected file…' : message}</p>
     {#if error}<p role="alert">{error}</p>{/if}
     {#if selected?.format.supported}
@@ -94,7 +118,7 @@
         <p>Keep the private CLI original. Create a separate, minimised replay file to open here:</p>
         <CopyableCommand command="whoisleuth export lookup.json --output evidence.json" label="create a browser replay file command" compact />
       {:else}
-        <button class="btn" type="button" disabled={busy} onclick={() => void review()}>{selected.format.id === 'replay' ? 'Open Lookup replay' : selected.format.id === 'cases' ? 'Preview Case export' : 'Open backup review'}</button>
+        <button class="btn" type="button" disabled={busy} onclick={() => void review()}>{reviewLabels[selected.format.id]}</button>
       {/if}
     {/if}
     {#if caseFile}
@@ -103,7 +127,10 @@
     {#if replayFile}
       {#key replayFile}<DeferredSurface load={loadReplay} props={{ initialFile: replayFile }} loadingLabel="Opening Lookup replay…" unavailableLabel="Lookup replay could not be opened." />{/key}
     {/if}
-    {#if !busy && !caseFile && (selected || replayFile || message || error)}<button class="btn" type="button" onclick={clear}>Clear file review</button>{/if}
+    {#if packetFile}
+      {#key packetFile}<DeferredSurface load={loadPacketReview} props={{ file: packetFile }} loadingLabel="Opening response packet verification…" unavailableLabel="Response packet verification could not be opened." />{/key}
+    {/if}
+    {#if !busy && !caseFile && (selected || replayFile || packetFile || message || error)}<button class="btn" type="button" onclick={clearAndFocus}>Clear file review</button>{/if}
   </div>{/if}
 </details>
 

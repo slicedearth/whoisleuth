@@ -12,7 +12,7 @@ import { MAX_INVESTIGATION_MANIFEST_ARTIFACT_BYTES } from '../packages/investiga
 import { captureReviewFixture } from '../test/capture-review-fixture.mts';
 import { expectedIconPixels } from '../test/favicon-image-fixtures.mts';
 import { productionChunkPath } from './production-build';
-import { decryptInvestigationPackage } from '../packages/investigation/investigation-package-crypto.mts';
+import { decryptInvestigationPackage, encryptInvestigationPackage } from '../packages/investigation/investigation-package-crypto.mts';
 import { BROWSER_WORKER_OPERATION_TIMEOUT_MS } from '../frontend/src/lib/browser-worker-operation.ts';
 import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts';
 import AxeBuilder from '@axe-core/playwright';
@@ -27,6 +27,50 @@ async function openPackages(page: import('@playwright/test').Page) {
   return page.getByRole('region', { name: 'Package and review evidence files' });
 }
 const asFile = (bytes: Uint8Array) => ({ name: 'evidence.zip', mimeType: 'application/zip', buffer: Buffer.from(bytes) });
+
+test('routes selected ZIP and encrypted evidence packages from the saved-file picker', async ({ page }, testInfo) => {
+  const panel = await openPackages(page), before = await readBrowserLocalCollection(page, 'cases');
+  const requests: string[] = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/')) requests.push(request.url());
+  });
+  await page.getByText('Review a saved file', { exact: true }).click();
+  const picker = page.locator('details.saved-file');
+  const input = picker.getByLabel('Choose saved file');
+  const review = picker.getByRole('button', { name: 'Review evidence package', exact: true });
+  const heading = panel.getByRole('heading', { name: 'Evidence package review', exact: true });
+  const built = await makePackage([{ mediaType: 'application/json', content: new TextEncoder().encode('{"selected":"retained"}') }]);
+  await panel.getByLabel('Review format').selectOption('bagit');
+  await input.setInputFiles(asFile(built.bytes));
+  await expect(picker.getByRole('status')).toContainText('ZIP archive');
+  await expect(heading).toHaveCount(0);
+  await review.click();
+  await expect(heading).toBeFocused();
+  await expect(panel).toContainText('Every file matches its manifest');
+  await panel.getByRole('button', { name: 'Close package review' }).click();
+
+  const passphrase = 'deterministic review fixture passphrase';
+  await input.setInputFiles({ name: 'private.wlep', mimeType: 'application/octet-stream', buffer: Buffer.from(await encryptInvestigationPackage(built.bytes, passphrase)) });
+  await expect(picker.getByRole('status')).toContainText('Encrypted evidence package');
+  const password = panel.getByLabel('Unlock package passphrase', { exact: true });
+  await expect(password).toHaveCount(0);
+  await review.click();
+  await expect(password).toBeFocused();
+  await expect(heading).toHaveCount(0);
+  for (const width of [320, 390, 1280]) for (const theme of ['light', 'dark'] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await panel.screenshot({ path: testInfo.outputPath(`routed-locked-package-${width}-${theme}.png`) });
+  }
+  await password.fill(passphrase);
+  await password.press('Enter');
+  await expect(heading).toBeFocused();
+  await expect(panel).toContainText('Encrypted container authenticated');
+  await expect(password).toHaveCount(0);
+  expect(await readBrowserLocalCollection(page, 'cases')).toEqual(before);
+  expect(requests).toEqual([]);
+});
 
 test('package review discloses selected parent bytes without authenticating declared image edits', async ({ page }) => {
   const panel = await openPackages(page), before = await readBrowserLocalCollection(page, 'cases');

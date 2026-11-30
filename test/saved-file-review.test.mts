@@ -6,6 +6,9 @@ import { createCase, updateCase } from '../packages/cases/case-record-operations
 import { buildCaseExport, caseStoreSavePreviewIsCurrent, prepareCaseImport } from '../packages/cases/case-storage-model.mts';
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
 import { buildLookupEvidence } from '../lib/evidence-export.mts';
+import { buildInvestigationPackage } from '../packages/investigation/investigation-package.mts';
+import { encryptInvestigationPackage } from '../packages/investigation/investigation-package-crypto.mts';
+import { ENCRYPTED_INVESTIGATION_PACKAGE_MAGIC } from '../packages/contracts/investigation-package-limits.mts';
 
 const now = '2026-11-01T00:00:00.000Z';
 const fixture = async (path: string) => new Blob([await readFile(new URL(path, import.meta.url), 'utf8')]);
@@ -18,12 +21,31 @@ test('saved-file selection recognises the published forms without returning priv
     [json(replay), 'replay'], [await fixture('./fixtures/cli-lookup-v1.json'), 'private_lookup'],
     [json(cases), 'cases'], [await fixture('./fixtures/case-lifecycle/workspace-archive-v10-empty-current.json'), 'workspace'],
     [await fixture('./fixtures/case-lifecycle/encrypted-workspace-archive-v1.json'), 'encrypted_workspace'],
+    [await fixture('./fixtures/case-lifecycle/case-response-packet-v14.json'), 'response_packet'],
   ] as const) {
     const result = await identifySavedFile(file);
     assert.equal(result?.id, type);
     assert.equal(result?.supported, true);
     assert.doesNotMatch(JSON.stringify(result), /selected\.example|private\.example|Confidential/u);
   }
+});
+
+test('recognises package containers from bounded bytes without claiming archive contents', async () => {
+  const built = await buildInvestigationPackage({
+    workflow: 'Saved evidence review', configurationDigestSha256: null,
+    artifacts: [{ mediaType: 'application/json', content: new TextEncoder().encode('{"selected":"evidence"}') }],
+  }, now, '2.11.0');
+  const zip = await identifySavedFile(new Blob([Uint8Array.from(built.bytes)]));
+  assert.equal(zip?.label, 'ZIP archive');
+  assert.equal(zip?.id, 'package');
+  assert.equal(zip?.version, null);
+  const encrypted = await encryptInvestigationPackage(built.bytes, 'fixture package passphrase');
+  const file = new Blob([Uint8Array.from(encrypted)]);
+  // Container recognition does not need the complete file or a passphrase.
+  file.arrayBuffer = async () => { throw new Error('Container recognition must only read its prefix.'); };
+  assert.equal((await identifySavedFile(file))?.supported, true);
+  encrypted[ENCRYPTED_INVESTIGATION_PACKAGE_MAGIC.length] = 255;
+  assert.equal((await identifySavedFile(new Blob([Uint8Array.from(encrypted)])))?.supported, false);
 });
 
 test('Case import reviews the actual changes against the saved Cases without changing them', async () => {
