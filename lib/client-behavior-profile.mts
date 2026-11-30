@@ -4,6 +4,7 @@
 // leave this module; script references and contents are discarded.
 
 import { createObservation } from '../packages/evidence/observation.mts';
+import { requestedActionHints } from '../packages/investigation/requested-action-hints.mts';
 import {
   CLIENT_BEHAVIOR_PROFILE_VERSION,
   MAX_CLIENT_BEHAVIOR_INDICATORS,
@@ -53,7 +54,7 @@ function patternCount(value: string, pattern: RegExp): number {
 }
 
 function analyzeClientBehavior(input: ClientBehaviorProfileInput = {}) {
-  const htmlAnalysis = input.htmlAnalysis ?? analyzeStaticHtml(input.html);
+  const htmlAnalysis = input.htmlAnalysis ?? analyzeStaticHtml(input.html, { includeVisibleText: true });
   const inlineScripts = htmlAnalysis.scripts
     .filter((script) => script.reference === null)
     .map((script) => script.inlineContent)
@@ -107,12 +108,19 @@ function analyzeClientBehavior(input: ClientBehaviorProfileInput = {}) {
     patternCount(inlineScripts, /\b(?:localStorage|sessionStorage|indexedDB)\b/gu),
     'Inline script references a browser-local storage API.',
   );
+  const clipboardReferences = patternCount(inlineScripts,
+    /\b(?:navigator\s*\.\s*clipboard\b|document\s*\.\s*execCommand\s*\(\s*(?:"copy"|'copy')\s*[),])/gu);
+  const actionHints = clipboardReferences ? requestedActionHints(htmlAnalysis.visibleText) : [];
+  const pasteIntoShell = actionHints.includes('clipboard_instruction') && actionHints.includes('shell_instruction')
+    && /\bpaste\b[^.!?]{0,48}\b(?:terminal|console|command prompt|powershell)\b/iu.test(htmlAnalysis.visibleText);
   add(
     'clipboard_access',
     'Clipboard access',
     'inline_script',
-    patternCount(inlineScripts, /\bnavigator\.clipboard\b/gu),
-    'Inline script references the browser clipboard API.',
+    clipboardReferences,
+    pasteIntoShell
+      ? 'Inline script references a clipboard API and bounded page text mentions pasting into a shell. Review together; no clipboard or shell action was observed.'
+      : 'Inline script references a clipboard API. Ordinary copy controls can produce this marker.',
   );
   add(
     'dynamic_code_evaluation',
@@ -141,7 +149,8 @@ function analyzeClientBehavior(input: ClientBehaviorProfileInput = {}) {
     || htmlAnalysis.inputLimitReached
     || htmlAnalysis.tagLimitReached
     || htmlAnalysis.scriptLimitReached
-    || htmlAnalysis.inlineLimitReached;
+    || htmlAnalysis.inlineLimitReached
+    || (clipboardReferences > 0 && htmlAnalysis.visibleTextLimitReached);
   const limitations = [
     'Indicators come only from bounded static markup and retained inline-script prefixes; referenced scripts are not fetched and no code is executed.',
     'An observed API or handler can be normal application behaviour and does not establish vulnerability, tracking, credential theft, maliciousness, reachability, or execution.',

@@ -280,14 +280,18 @@ To check a link or pasted text without signing in, use the public
 destinations locally without opening them and does not read or save a workspace.
 
 In the console, **Review a message, link or selected file** accepts pasted text,
-MIME email, calendar invitations and still PNGs. It shows each real destination
-beside the URL displayed in the message, expands redirect parameters and flags
-authorisation-request fields. Choosing a destination fills Lookup without
+MIME email, calendar invitations and still PNGs. It separates the displayed
+hostname, supplied link and any encoded destination. It does not visit them.
+Calendar attachment bodies remain uninspected. Choosing a destination fills Lookup without
 starting a request. Exact URLs stay in a private disclosure and are left out of
 the review download. Email authentication results are grouped by message part;
 **Review reported authentication sources** shows the reporting service and any
 malformed or duplicated values, and the receiver-trust checkboxes record your
 judgement of those exact headers.
+
+Deep Lookup's static behaviour review can pair a clipboard API marker with
+page wording about pasting into a shell. A copy button alone is ordinary
+behaviour; neither signal establishes that code ran or that the page is harmful.
 
 PDF and DOCX files are scanned for links and embedded QR images, with each link
 traced to its source part or page; no scripts, macros or external resources run.
