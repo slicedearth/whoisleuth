@@ -6,7 +6,7 @@ import type { CliCommandContext } from './runner-types.mts';
 
 import { safeTerminalValue } from './formatters/terminal.mts';
 import EXIT_CODES from './exit-codes.mts';
-import { MAX_DNSMASQ_PREVIEW_BYTES, reviewDnsmasqIndicatorImpact } from '../packages/interchange/defensive-indicator-export.mts';
+import { MAX_DNS_RULE_PREVIEW_BYTES, reviewDefensiveIndicatorImpact } from '../packages/interchange/defensive-indicator-export.mts';
 import { CliUsageError } from './errors.mts';
 
 export type IndicatorSetCommandDependencies = {
@@ -18,11 +18,11 @@ export async function runIndicatorSetCommand(args: Extract<CliArguments, { actio
   if (args.operation === 'impact') {
     context.setFailureLabel('DNS rule impact');
     const [rules, inventory] = await Promise.all([
-      context.readInput(args.source, MAX_DNSMASQ_PREVIEW_BYTES, 'Selected dnsmasq export'),
-      context.readInput(args.inventorySource!, MAX_DNSMASQ_PREVIEW_BYTES, 'Known-good inventory'),
+      context.readInput(args.source, MAX_DNS_RULE_PREVIEW_BYTES, 'Selected DNS rule export'),
+      context.readInput(args.inventorySource!, MAX_DNS_RULE_PREVIEW_BYTES, 'Known-good inventory'),
     ]);
-    let report: ReturnType<typeof reviewDnsmasqIndicatorImpact>;
-    try { report = reviewDnsmasqIndicatorImpact(rules, inventory); }
+    let report: ReturnType<typeof reviewDefensiveIndicatorImpact>;
+    try { report = reviewDefensiveIndicatorImpact(rules, inventory); }
     catch (cause) { throw new CliUsageError(cause instanceof Error ? cause.message : 'The selected rule or inventory could not be read.'); }
     dependencies.signal?.throwIfAborted();
     if (!args.quiet) {

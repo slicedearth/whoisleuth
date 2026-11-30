@@ -262,7 +262,7 @@ test('IDN official-domain skeleton evidence renders, filters, and contributes on
 test('the current Risk model exposes capped cross-family corroboration in Bulk triage', async ({ page }) => {
   const profile = {
     id: 'risk-profile', name: 'Example profile', officialDomains: ['official.example'], productNames: [], tlds: ['example'],
-    approvedPartnerDomains: [], allowlistedDomains: [], allowlistedRegistrars: [], dkimSelectors: [],
+    approvedPartnerDomains: ['support.candidate.example'], allowlistedDomains: [], allowlistedRegistrars: [], dkimSelectors: [],
     trademarkOwner: '', trademarkRegistration: '', officialFaviconHash: 'a'.repeat(64), officialFaviconPHash: '', pageBaseline: null,
     createdAt: '2026-07-13T00:00:00.000Z', updatedAt: '2026-07-13T00:00:00.000Z',
   };
@@ -310,6 +310,15 @@ test('the current Risk model exposes capped cross-family corroboration in Bulk t
   await row.locator('.star').click();
   await row.getByRole('button', { name: /Create case/ }).click();
   await row.locator('select.case-disp').selectOption('suspicious');
+
+  await page.getByLabel('Defensive format').selectOption('dnsmasq');
+  await expect(page.getByRole('list', { name: 'Defensive rules excluded for overlapping scope' })).toContainText('support.candidate.example');
+  await expect(page.getByRole('button', { name: 'Export 0 reviewed indicators' })).toBeDisabled();
+  await page.getByLabel('Defensive format').selectOption('rpz');
+  await expect(page.getByRole('button', { name: 'Export 1 reviewed indicator' })).toBeEnabled();
+  await page.getByLabel('Include wildcard subdomains').check();
+  await expect(page.getByRole('button', { name: 'Export 0 reviewed indicators' })).toBeDisabled();
+  await page.getByLabel('Include wildcard subdomains').uncheck();
 
   await page.getByLabel('Defensive format').selectOption('hosts');
   const hostDownloads = await captureDownloads(page, async () => {

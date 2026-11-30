@@ -1131,12 +1131,13 @@ whoisleuth indicator-set stix indicators-r1.json --output indicators-r1.stix.jso
 whoisleuth indicator-set misp indicators-r1.json --output indicators-r1.misp.json
 ```
 
-Before applying an exported dnsmasq file elsewhere, use
+Before applying an exported dnsmasq or RPZ file elsewhere, use
 `whoisleuth indicator-set impact rules.txt --inventory known-good.json`.
 Supply a JSON array of unique `{"hostname":"status.example.test","role":"Status page"}`
-rows. The offline preview reports which supplied names match the exported IPv4
-sink rules, including their subdomains. It does not emulate the deployed
-resolver, check other record types or change any configuration. Use `--json`
+rows. The offline preview reports exact and descendant matches for the exported
+IPv4 sink rules, or potential exact and wildcard overlap in the RPZ zone. It
+does not evaluate wildcard precedence, emulate a deployed resolver, check other
+record types or change any configuration. Use `--json`
 for local structured output; the matches may expose your inventory.
 
 Later plans embed the last manifest as `previous` and explicitly list `renewIds`

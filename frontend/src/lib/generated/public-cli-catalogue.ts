@@ -5429,7 +5429,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "indicator-set",
       "summary": "Manage reviewed indicator revisions offline",
-      "description": "Create or revise a file-based indicator set, inspect its identities and review windows, or export the exact revision as STIX or MISP JSON. Revise takes a plan containing basis, name, expiresAt, reviewed rows and selectedDomains; later plans embed previous and explicitly select renewIds, withdrawIds or reintroduceDomains. Use --json with revise to retain the manifest. STIX and MISP operations always output JSON. Impact checks an exported dnsmasq file against --inventory without applying it.",
+      "description": "Create or revise a file-based indicator set, inspect its identities and review windows, or export the exact revision as STIX or MISP JSON. Revise takes a plan containing basis, name, expiresAt, reviewed rows and selectedDomains; later plans embed previous and explicitly select renewIds, withdrawIds or reintroduceDomains. Use --json with revise to retain the manifest. STIX and MISP operations always output JSON. Impact checks an exported dnsmasq or RPZ file against --inventory without applying it.",
       "group": "respond",
       "common": false,
       "usage": "whoisleuth indicator-set \u003crevise|inspect|stix|misp|impact> [\u003csource>] [--inventory \u003cfile>] [--json] [--quiet] [--no-color]",
@@ -5437,7 +5437,7 @@ export const PUBLIC_CLI_CATALOGUE = {
       "boundary": "Offline files only; no submission, feed synchronisation or automatic deletion. Missing candidates are unchanged. Renewal changes the review window, not the original observation. Withdrawn identities stay withdrawn; reintroduction requires a new identity. Keep prior manifests: a digest verifies content, not authorship or the complete revision chain. MISP expiry is a review deadline, not automatic enforcement.",
       "collection": {
         "mode": "offline",
-        "scope": "Reads a selected 16 MiB revision plan or 4 MiB manifest; impact reads a selected dnsmasq export and hostname inventory (up to 1 MiB each). Makes no requests and does not alter either source file."
+        "scope": "Reads a selected 16 MiB revision plan or 4 MiB manifest; impact reads a selected dnsmasq or RPZ export and hostname inventory (up to 1 MiB each). Makes no requests and does not alter either source file."
       },
       "inputs": [
         {
@@ -5481,7 +5481,7 @@ export const PUBLIC_CLI_CATALOGUE = {
         "whoisleuth\u002emanaged-indicator-set"
       ],
       "inputLimits": [
-        "Reads a selected 16 MiB revision plan or 4 MiB manifest; impact reads a selected dnsmasq export and hostname inventory (up to 1 MiB each). Makes no requests and does not alter either source file.",
+        "Reads a selected 16 MiB revision plan or 4 MiB manifest; impact reads a selected dnsmasq or RPZ export and hostname inventory (up to 1 MiB each). Makes no requests and does not alter either source file.",
         "operation: 1-1 enum value",
         "source: 0-1 file value"
       ],
