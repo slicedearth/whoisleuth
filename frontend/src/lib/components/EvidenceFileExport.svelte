@@ -6,10 +6,10 @@
   import { downloadLocalFile } from '#lib/download-local-file.ts';
   import EvidencePackageEncryption from './EvidencePackageEncryption.svelte';
 
-  let { getFiles, workflow, disabled = false, onbusy = () => {}, onmessage, onprepared, requireEncryption = false, validateSelection, allowBagIt = false }: {
+  let { getFiles, workflow, disabled = false, onbusy = () => {}, onmessage, onprepared, requireEncryption = false, validateSelection, allowBagIt = false, deliverySizeCheck = false }: {
     getFiles: (signal: AbortSignal) => Promise<readonly SelectedInvestigationFile[]>;
     workflow: string; disabled?: boolean; onbusy?: (value: boolean) => void; onmessage?: (value: string) => void; onprepared?: () => void;
-    requireEncryption?: boolean; validateSelection?: () => Promise<void>; allowBagIt?: boolean;
+    requireEncryption?: boolean; validateSelection?: () => Promise<void>; allowBagIt?: boolean; deliverySizeCheck?: boolean;
   } = $props();
   let folderSupported = $state(false), busy = $state(false), stopping = $state(false);
   let message = $state(''), error = $state('');
@@ -20,11 +20,18 @@
   let disposed = false;
   let downloadButton = $state<HTMLButtonElement>();
   let folderButton = $state<HTMLButtonElement>();
+  let sizeButton = $state<HTMLButtonElement>();
+  let limitDraft = $state('');
+  const limit = $derived(/^[1-9]\d{0,15}$/u.test(limitDraft) && Number.isSafeInteger(Number(limitDraft)) ? Number(limitDraft) : null);
+  let measured = $state.raw<{ bytes: number; encrypted: boolean } | null>(null);
+  const bytes = (value: number) => `${value.toLocaleString('en-AU')} ${value === 1 ? 'byte' : 'bytes'}`;
   onMount(() => { folderSupported = supportsEvidenceFolderWrite(); });
   onDestroy(() => { disposed = true; controller?.abort(); controller = null; onbusy(false); });
 
-  async function exportFiles(kind: 'build' | 'folder') {
+  async function exportFiles(kind: 'build' | 'folder' | 'measure') {
     if (busy || disabled) return;
+    const sizeLimit = deliverySizeCheck && kind !== 'folder' ? limit : null;
+    if (deliverySizeCheck && kind !== 'folder' && limitDraft && sizeLimit === null) { error = 'Enter a whole number of bytes greater than zero, or clear the limit.'; return; }
     const bagit = allowBagIt && !requireEncryption && format === 'bagit';
     if (bagit && encrypted) { error = 'BagIt is unencrypted. Turn off package encryption explicitly before selecting it.'; return; }
     if (kind === 'folder' && (encrypted || requireEncryption)) { error = 'Choose a package download to keep the selected files encrypted.'; return; }
@@ -34,10 +41,11 @@
     try { submittedPassphrase = bagit ? undefined : encryptionOptions?.takePassphrase(); }
     catch (cause) { error = cause instanceof Error ? cause.message : 'Enter and confirm the package passphrase.'; return; }
     if (protect && submittedPassphrase === undefined) { error = 'The package encryption controls are unavailable.'; return; }
+    if (deliverySizeCheck && kind !== 'folder') measured = null;
     const current = new AbortController(); controller = current;
     busy = true; stopping = false; message = ''; error = ''; onbusy(true); onmessage?.('');
     const purpose = workflow;
-    const trigger = kind === 'folder' ? folderButton : downloadButton;
+    const trigger = kind === 'folder' ? folderButton : kind === 'measure' ? sizeButton : downloadButton;
     const origin = document.activeElement;
     let writtenFolder: string | null = null;
     try {
@@ -78,6 +86,14 @@
         }
         await validateSelection?.();
         current.signal.throwIfAborted();
+        if (deliverySizeCheck && (kind === 'measure' || sizeLimit !== null)) {
+          measured = { bytes: prepared.file.size, encrypted: protect };
+          if (kind === 'measure') return;
+          if (sizeLimit !== null && prepared.file.size > sizeLimit) {
+            error = `The prepared package exceeds the ${bytes(sizeLimit)} limit. Nothing was downloaded; no files were omitted.`;
+            return;
+          }
+        }
         downloadLocalFile(prepared.file, `whoisleuth-${bagit ? 'bagit' : 'evidence'}-${generatedAt.slice(0, 10)}.${protect ? 'wlep' : 'zip'}`);
         const count = prepared.manifest.artifacts.length;
         message = `Prepared ${bagit ? 'an unencrypted BagIt ZIP' : protect ? 'an encrypted package' : 'a private package'} of ${count} unchanged file${count === 1 ? '' : 's'} for download.${verifyEncrypted ? ' The encrypted container and every file passed read-back verification.' : bagit ? ' All declared checksums passed read-back verification.' : ''} Confirm that the download completed; this is not a complete workspace backup.`;
@@ -85,7 +101,7 @@
       if (!disposed && !current.signal.aborted) onprepared?.();
     } catch (cause) {
       if (writtenFolder) error = `Folder ${writtenFolder} was written, but verification did not complete. Inspect it before using or sharing it. No browser records were changed.`;
-      else if (cause instanceof DOMException && cause.name === 'AbortError') message = 'Export cancelled. No browser records were changed.';
+      else if (cause instanceof DOMException && cause.name === 'AbortError') message = kind === 'measure' ? 'Package size check cancelled.' : 'Export cancelled. No browser records were changed.';
       else error = cause instanceof Error ? cause.message : 'Evidence export failed. No browser records were changed.';
     } finally {
       submittedPassphrase = undefined;
@@ -101,6 +117,17 @@
   {#if allowBagIt && !requireEncryption}<label class="export-format">Export format<select bind:value={format} disabled={disabled || busy || encrypted} onchange={() => { message = ''; error = ''; onmessage?.(''); }}><option value="evidence">Evidence package</option><option value="bagit">BagIt 1.0</option></select></label>{/if}
   {#if format === 'evidence' || requireEncryption}<EvidencePackageEncryption bind:this={encryptionOptions} bind:encrypted disabled={disabled || busy} required={requireEncryption} />
   {:else}<p>BagIt is unencrypted. It includes unchanged files, SHA-512 manifests and the existing source-declaration manifest. Checksums establish file integrity, not authenticity.</p>{/if}
+  {#if deliverySizeCheck}
+    <details class="delivery-size">
+      <summary>Check the delivery size limit</summary>
+      <label>Maximum package size in bytes<input type="text" inputmode="numeric" maxlength="16" bind:value={limitDraft} disabled={busy || disabled} /></label>
+      <p>Enter the limit given by the recipient. The check prepares the actual package in memory without downloading it. Download prepares and checks the package again. A fit is not proof the recipient will accept it.</p>
+      <button class="btn small" type="button" bind:this={sizeButton} disabled={busy || disabled || limit === null} onclick={() => void exportFiles('measure')}>Measure selected package</button>
+      {#if measured && measured.encrypted === (encrypted || requireEncryption)}
+        <p role="status" aria-label="Prepared package size">{measured.encrypted ? 'WLEP' : 'ZIP'}: {bytes(measured.bytes)}{limit === null ? '' : ` · ${measured.bytes <= limit ? 'within' : 'over'} the ${bytes(limit)} limit`}.</p>
+      {/if}
+    </details>
+  {/if}
   <div class="export-actions">
     <button class="primary" bind:this={downloadButton} type="button" disabled={disabled || busy} onclick={() => void exportFiles('build')}>{requireEncryption ? 'Download encrypted Case handoff' : format === 'bagit' ? 'Download BagIt ZIP' : 'Download private package'}</button>
     {#if folderSupported && !requireEncryption}<button class="btn" bind:this={folderButton} type="button" disabled={disabled || busy || encrypted} onclick={() => void exportFiles('folder')}>Write new evidence folder</button>{/if}
@@ -114,4 +141,7 @@
 <style>
   .export-format{display:grid;gap:6px;max-width:28rem;font-size:var(--text-sm)}.export-format select{min-width:0;max-width:100%}
   .evidence-export{display:grid;gap:10px;min-width:0}.export-actions{display:flex;flex-wrap:wrap;gap:8px}.export-actions button{max-width:100%;white-space:normal;overflow-wrap:anywhere}p{margin:0;color:var(--muted);font:400 var(--text-xs)/1.55 var(--font-sans);overflow-wrap:anywhere}.error{color:var(--danger)}.export-status:empty{display:none}
+  .delivery-size summary{cursor:pointer;min-height:44px;align-content:center}
+  .delivery-size label{display:grid;gap:5px;max-width:18rem;font-size:var(--text-xs)}
+  .delivery-size :is(p,button){margin-top:8px}.delivery-size input{min-width:0;width:100%}
 </style>

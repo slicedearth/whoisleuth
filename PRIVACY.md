@@ -966,6 +966,9 @@ files deliberately selected and verified for that download. Originals keep their
 unredacted bytes; the full Case is not included. A recipient can read a verified
 packet in page memory without opening its URLs, importing a Case or uploading
 the packet. Preparing or downloading a package does not record or send a delivery.
+An optional size check prepares the selected ZIP or encrypted package in memory
+and compares its byte length with a limit you enter. It does not download or
+retain that preparation. Download checks the limit again without dropping files.
 Browser and CLI delivery comparison can check an explicitly selected packet entry
 from a local ZIP or encrypted package. No extracted file is written or uploaded.
 The browser clears the selection when the comparison closes, and the CLI omits
@@ -1028,7 +1031,8 @@ created and the originals are not redacted or changed.
 
 Temporary Brand review references select an existing compact page baseline and
 PNG references from explicitly associated Cases. Context labels and choices
-stay in page memory; only a deliberately previewed original is read. Panel
+stay in page memory; only an explicitly selected original or comparison pair is
+read. Panel
 closure, Brand or Case source refresh, navigation and reload discard the review.
 It is excluded from printing and exports and does not change saved evidence.
 

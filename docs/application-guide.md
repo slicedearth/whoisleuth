@@ -598,8 +598,11 @@ the original files. It does not confirm trademark rights or mailbox acceptance.
 
 **Choose Brand review references** lets you pick the saved page baseline and up
 to four PNG files from Cases associated with the Brand, and label them Desktop,
-Mobile, Regional, Campaign or Login for this review. An original is read only when
-you preview it, and the choices clear when you close the panel or leave the page.
+Mobile, Regional, Campaign or Login for this review. Preview one original or
+choose two distinct PNG references to open together and compare regions. The
+saved page baseline has no original pixels and is not selectable for image
+comparison. Only the chosen originals are read, and choices clear when you
+close the panel or leave the page.
 
 **Review domain feed candidates** matches a local list of domains against chosen
 terms or exact hostnames, then lets you pick which results to keep before handing
@@ -1115,6 +1118,11 @@ cannot be compared, and which selected files have no reference. The selection
 stays yours; the preview does not add files. The files are checked again before download.
 Originals are not redacted, and the package does not include a full Case export
 or record a submission.
+
+If the recipient specifies a byte limit, open **Check the delivery size limit**
+and measure the selected package without downloading it. The result uses the
+actual ZIP or encrypted package size, not the sum of file sizes. Download checks
+the limit again and leaves the selection intact if the package is too large.
 
 The recipient can review the saved package on the Dashboard, then open its
 response packet and choose **Read verified packet**. The action, selected

@@ -182,8 +182,23 @@ test('downloads the exact packet with only checked originals and reads it in a c
   await expect(listed).toHaveCount(1); await expect(listed).toContainText('selected.json');
   const expectedDigest = await summary.locator('code').textContent();
   expect(expectedDigest).toMatch(/^[0-9a-f]{64}$/u);
+  let observedDownloads = 0;
+  page.on('download', () => { observedDownloads++; });
+  await review.getByText('Check the delivery size limit', { exact: true }).click();
+  const maximum = review.getByLabel('Maximum package size in bytes', { exact: true });
+  const measure = review.getByRole('button', { name: 'Measure selected package', exact: true });
+  const sizeStatus = review.getByRole('status', { name: 'Prepared package size', exact: true });
+  await maximum.fill('1');
+  await measure.click(); await expect(sizeStatus).toHaveText(/^ZIP: [\d,]+ bytes · over the 1 byte limit\.$/u);
+  await download.click(); await expect(review.getByRole('alert')).toContainText('Nothing was downloaded; no files were omitted.');
+  expect(observedDownloads).toBe(0);
+  await maximum.fill('10000000');
   const passphrase = 'synthetic recipient test passphrase';
   await review.getByLabel('Encrypt package download', { exact: true }).check();
+  await review.getByLabel('Package passphrase', { exact: true }).fill(passphrase);
+  await review.getByLabel('Confirm package passphrase', { exact: true }).fill(passphrase);
+  await measure.click(); await expect(sizeStatus).toHaveText(/^WLEP: [\d,]+ bytes · within the 10,000,000 bytes limit\.$/u);
+  expect(observedDownloads).toBe(0);
   await review.getByLabel('Package passphrase', { exact: true }).fill(passphrase);
   await review.getByLabel('Confirm package passphrase', { exact: true }).fill(passphrase);
   for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
@@ -196,6 +211,7 @@ test('downloads the exact packet with only checked originals and reads it in a c
   const archive = await saved;
   expect(archive.suggestedFilename()).toMatch(/\.wlep$/u);
   const encrypted = await readFile((await archive.path())!);
+  await expect(sizeStatus).toContainText(`WLEP: ${encrypted.length.toLocaleString('en-AU')} bytes`);
   const inspected = await inspectInvestigationPackage((await decryptInvestigationPackage(encrypted, passphrase)).bytes);
   expect(inspected.identityVerified).toBe(true);
   expect(inspected.entries).toHaveLength(2);

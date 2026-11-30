@@ -218,7 +218,7 @@
         {#if !packetHandoff || packagePacket}
           {#key exportEpoch}
             <EvidenceFileExport getFiles={exportFiles} {validateSelection} workflow={packetHandoff ? 'Response packet and selected originals' : 'Selected response evidence files'}
-              disabled={busy || sharingBusy || (packetHandoff?.disabled ?? false)} onbusy={exportBusyHandler(exportEpoch)} onprepared={announceExport} />
+              deliverySizeCheck={Boolean(packetHandoff)} disabled={busy || sharingBusy || (packetHandoff?.disabled ?? false)} onbusy={exportBusyHandler(exportEpoch)} onprepared={announceExport} />
           {/key}
         {/if}
       {:else if selected.length}<p>Check the selected originals, or remove references that remain missing or unverified, before preparing a package.</p>{/if}

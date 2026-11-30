@@ -125,7 +125,7 @@ test('temporary Brand references preserve original attribution and clear across 
     ]), [ACTIVE_KEY]: 'profile-1', 'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [linked, unrelated, missing] }),
   }, { destination: `/cases?case=${encodeURIComponent(linked.id)}` });
   const retained = await openRetainedFiles(page);
-  await retained.getByLabel('Choose original files', { exact: true }).setInputFiles({ name: 'reference.png', mimeType: 'image/png', buffer: sourceImage() });
+  await retained.getByLabel('Choose original files', { exact: true }).setInputFiles(['reference.png', 'comparison.png'].map(name => ({ name, mimeType: 'image/png', buffer: sourceImage() })));
   await retained.getByLabel('Source', { exact: true }).fill('Reviewed campaign reference');
   await retained.getByRole('button', { name: 'Retain selected files', exact: true }).click();
   await expect(retained.getByRole('button', { name: 'Download original reference.png', exact: true })).toBeVisible();
@@ -163,6 +163,26 @@ test('temporary Brand references preserve original attribution and clear across 
     if (captureVisualEvidenceEnabled()) await panel.screenshot({ path: testInfo.outputPath(`brand-references-${width}-${theme}.png`) });
   }
   await panel.getByRole('button', { name: 'Close preview', exact: true }).click(); await expect(preview).toBeFocused();
+  await selectFile('comparison.png');
+  const side = panel.getByRole('combobox', { name: 'Reference PNG', exact: true });
+  const otherSide = panel.getByRole('combobox', { name: 'Comparison PNG', exact: true });
+  const referenceKey = (await side.locator('option').filter({ hasText: 'reference.png' }).getAttribute('value'))!;
+  const comparisonKey = (await otherSide.locator('option').filter({ hasText: 'comparison.png' }).getAttribute('value'))!;
+  await side.selectOption(referenceKey); await otherSide.selectOption(referenceKey);
+  const compare = panel.getByRole('button', { name: 'Compare selected Brand PNGs', exact: true });
+  await expect(compare).toBeDisabled();
+  await otherSide.selectOption(comparisonKey);
+  await compare.focus(); await compare.press('Enter');
+  const pair = panel.getByRole('region', { name: 'Selected Brand image comparison', exact: true });
+  await expect(pair.getByRole('heading', { name: 'Two verified Brand originals', exact: true })).toBeFocused();
+  await expect(pair.getByRole('img', { name: /Reference: reference\.png/u })).toBeVisible();
+  await expect(pair.getByRole('img', { name: /Comparison: comparison\.png/u })).toBeVisible();
+  await pair.getByText('Compare image regions', { exact: true }).click();
+  await pair.getByRole('button', { name: 'Calculate image changes', exact: true }).click();
+  await expect(pair.getByRole('status').filter({ hasText: /0 of .* compared pixels differ/u })).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 700 });
+  await expectNoHorizontalOverflow(page);
+  await pair.getByRole('button', { name: 'Close comparison', exact: true }).click(); await expect(compare).toBeFocused();
   await selectFile('missing.png'); await panel.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'missing.png', exact: true }) }).getByRole('button', { name: /^Preview /u }).click();
   await expect(panel.getByRole('alert')).toContainText('original could not be read and verified'); await expect(opened).toHaveCount(0);
   const release = await holdBrowserLocalTransaction(page);
