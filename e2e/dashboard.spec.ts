@@ -127,6 +127,11 @@ test('Dashboard verifies a response packet before matching exact saved receipts'
   // Receipts use the canonical packet, not a digest of its on-disk JSON layout.
   await select(packet.json);
   await expect(panel).toContainText('Packet integrity verified');
+  await panel.getByText('Read verified packet', { exact: true }).click();
+  const contents = panel.getByRole('region', { name: 'Verified packet contents', exact: true });
+  await expect(contents).toContainText(packet.json.profile.subject);
+  await expect(contents.getByRole('list', { name: 'Incident URLs' })).toContainText(packet.json.incident.abusiveUrls[0]!);
+  await expect(contents.getByRole('link')).toHaveCount(0);
   await expect(link).toHaveCount(0);
   await match.focus();
   await match.press('Enter');

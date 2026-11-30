@@ -35,6 +35,7 @@
     RESPONSE_AUTHORISATION_CONFIRMATION_IDS,
     RESPONSE_PACKET_PROFILES,
     RESPONSE_READINESS_STATES,
+    type CaseResponsePacket,
     type CaseResponsePacketInput,
     type ResponsePacketProfileId,
     type ResponseReadinessState,
@@ -122,6 +123,7 @@
     generatedAt: string;
   }>;
   let manualPreview = $state.raw<PreparedPacket | null>(null);
+  let complaintVisible = $state(false);
   let printPreview = $state.raw<PreparedPacket | null>(null);
   let printTrigger = $state<HTMLButtonElement>();
   let previewFreshnessChanged = $state(false);
@@ -134,9 +136,10 @@
       ? JSON.stringify([disclosureNotes, previewFreshnessChanged, packetHandoffSignature()]) : 'closed';
   }
   function clearDisclosures() { disclosureGeneration++; disclosurePair = null; }
-  function replaceManualPreview(prepared: PreparedPacket) {
+  function replaceManualPreview(prepared: PreparedPacket, showComplaint = true) {
     if (manualPreview !== prepared) clearDisclosures();
     manualPreview = prepared;
+    complaintVisible = showComplaint;
   }
   function sameScope(left: ConsoleReferenceScope, right: ConsoleReferenceScope) {
     return left.workspaceId !== null && left.workspaceId === right.workspaceId && left.generation === right.generation;
@@ -185,7 +188,7 @@
       const next = captureConsoleReferenceScope();
       if (!sameScope(scope, next)) {
         invalidatePacketWork();
-        manualPreview = null; lastPacketExport = null;
+        manualPreview = null; complaintVisible = false; lastPacketExport = null;
       }
       scope = next;
     });
@@ -326,7 +329,7 @@
     const generatedAt = new Date().toISOString();
     if (usePreview && manualPreview) {
       const preview = manualPreview;
-      if (previewFreshnessChanged || preview.signature !== signature) throw new Error('The manual complaint preview is out of date. Refresh it before copying or exporting.');
+      if (previewFreshnessChanged || preview.signature !== signature) throw new Error('The prepared packet preview is out of date. Refresh it before copying or exporting.');
       const digest = await buildCaseResponseReviewDigest(record, packetInput(false), generatedAt);
       if (!operationIsCurrent(operation)) return null;
       if (signature !== packetHandoffSignature()) throw new Error('The packet inputs changed while the handoff was being prepared. Nothing was downloaded or copied.');
@@ -345,14 +348,15 @@
     return { built, signature, generatedAt, ...context };
   }
 
-  async function previewManualComplaint() {
+  async function previewManualComplaint(focusComplaint = true) {
     const operation = beginPacketOperation(); if (!operation) return;
     try {
       const prepared = await prepareManualPacket(false, operation);
       if (!prepared || !operationIsCurrent(operation)) return;
-      replaceManualPreview(prepared);
+      replaceManualPreview(prepared, focusComplaint || complaintVisible);
       previewFreshnessChanged = false;
-      onmessage(`Prepared the exact ${prepared.built.json.authorisation.status} manual complaint preview. Nothing was copied, downloaded or submitted.`);
+      onmessage(`Prepared the exact ${prepared.built.json.authorisation.status} ${focusComplaint ? 'manual complaint preview' : 'response packet for packaging'}. Nothing was copied, downloaded or submitted.`);
+      if (!focusComplaint) return;
       await tick();
       if (operationIsCurrent(operation)) document.getElementById(`manual-complaint-${operation.caseId}`)?.focus({ preventScroll: true });
     } catch (cause) {
@@ -360,6 +364,17 @@
     } finally {
       finishPacketOperation(operation);
     }
+  }
+
+  async function validatePackagePacket(packet: CaseResponsePacket) {
+    const prepared = manualPreview;
+    if (prepared?.built.json !== packet) throw new Error('The packet copy changed. Prepare and review it again before packaging.');
+    const operation = beginPacketOperation();
+    if (!operation) throw new DOMException('Packet preparation cancelled.', 'AbortError');
+    try {
+      const current = await prepareManualPacket(true, operation);
+      if (current !== prepared || !operationIsCurrent(operation)) throw new DOMException('Packet preparation cancelled.', 'AbortError');
+    } finally { finishPacketOperation(operation); }
   }
 
   async function comparePreparedDisclosures() {
@@ -384,13 +399,27 @@
     } finally { finishPacketOperation(operation); }
   }
 
+  function rememberPacketExport(prepared: PreparedPacket) {
+    const { built, caseId, actionId, actionSignature, generatedAt } = prepared;
+    lastPacketExport = actionId && actionSignature ? {
+      caseId, actionId, actionSignature, responseContext: prepared.responseContext, materialSignature: prepared.signature,
+      exportedAt: generatedAt, digestSha256: built.json.integrity.digestSha256,
+      ...(built.json.authorisation.status === 'authorised' && built.json.escalationHistory.find(action => action.actionId === actionId)?.responseObjects?.length
+        ? { packetReceipt: deliveryReceiptForPacket(built.json) } : {}),
+    } : null;
+  }
+
+  function rememberPackagedPacket(packet: CaseResponsePacket) {
+    if (packetIsOpen() && packetWizardStep === 3 && previewIsCurrent && manualPreview?.built.json === packet) rememberPacketExport(manualPreview);
+  }
+
   async function downloadPacket(format: 'json' | 'md' | 'txt') {
     const operation = beginPacketOperation(); if (!operation) return;
     lastPacketExport = null;
     try {
       const prepared = await prepareManualPacket(true, operation);
       if (!prepared || !operationIsCurrent(operation)) return;
-      const { built, caseId, domain, actionId, actionSignature, generatedAt } = prepared;
+      const { built, domain, generatedAt } = prepared;
       const content = format === 'json'
         ? JSON.stringify(built.json, null, 2)
         : format === 'md'
@@ -402,17 +431,7 @@
         type: format === 'json' ? 'application/json' : format === 'md' ? 'text/markdown' : 'text/plain',
       }), caseResponsePacketFilename(domain, format, generatedAt));
       if (!operationIsCurrent(operation)) return;
-      lastPacketExport = actionId && actionSignature ? {
-        caseId,
-        actionId,
-        actionSignature,
-        responseContext: prepared.responseContext,
-        materialSignature: prepared.signature,
-        exportedAt: generatedAt,
-        digestSha256: built.json.integrity.digestSha256,
-        ...(built.json.authorisation.status === 'authorised' && built.json.escalationHistory.find(action => action.actionId === actionId)?.responseObjects?.length
-          ? { packetReceipt: deliveryReceiptForPacket(built.json) } : {}),
-      } : null;
+      rememberPacketExport(prepared);
       onmessage(`Exported a ${built.json.authorisation.status} ${format === 'txt' ? 'plain-text email draft' : format.toUpperCase()} response packet. Nothing was submitted.`);
     } catch (cause) {
       if (operationIsCurrent(operation)) onmessage(cause instanceof Error ? cause.message : 'Could not prepare the response packet.');
@@ -546,7 +565,7 @@
       </nav>
       <dl class="handoff-summary" aria-label="Current handoff summary">
         <div><dt>Packet evidence</dt><dd>{packetReview.material ? `${packetReview.material.selectedEvidence.length} selected reference${packetReview.material.selectedEvidence.length === 1 ? '' : 's'}` : 'Complete required inputs to prepare the selected copy'}</dd></div>
-        <div><dt>Supporting files</dt><dd>Not embedded. Select and check original files in Review.</dd></div>
+        <div><dt>Supporting files</dt><dd>Not embedded in the packet. Prepare them separately in Review, or package both in Local handoff.</dd></div>
         <div><dt>Prepared preview</dt><dd>{manualPreview ? previewIsCurrent ? `${manualPreview.built.json.authorisation.status} · prepared ${manualPreview.generatedAt}` : 'Earlier preview needs a refresh' : 'Not prepared in this review'}</dd></div>
         <div><dt>Recorded response</dt><dd>{selectedPacketAction ? `Selected action: ${selectedPacketAction.state.replaceAll('_', ' ')}` : 'No action selected'}. Preparing or exporting does not record delivery.</dd></div>
       </dl>
@@ -675,7 +694,7 @@
         <section id={`packet-wizard-step-${record.id}-8`} class="wizard-panel" tabindex="-1" aria-labelledby={`packet-wizard-title-${record.id}-8`}>
           <header><div><p class="eyebrow">Export and record</p><h4 id={`packet-wizard-title-${record.id}-8`}>Local handoff</h4></div><span>Phase 3</span></header>
           <p class="packet-guidance">Export a reviewed copy for manual delivery. Record submission and provider replies separately; neither proves that the reported content was removed.</p>
-          <button class="btn" type="button" onclick={() => void previewManualComplaint()} disabled={packetBusy || !packetPreflight.canExport}>{manualPreview ? 'Refresh manual complaint preview' : 'Preview manual complaint'}</button>
+          <button class="btn" type="button" onclick={() => void previewManualComplaint()} disabled={packetBusy || !packetPreflight.canExport}>{complaintVisible ? 'Refresh manual complaint preview' : 'Preview manual complaint'}</button>
           <button class="btn" type="button" bind:this={printTrigger} onclick={() => void previewPrintablePacket()} disabled={packetBusy || !packetPreflight.canExport}>Preview printable report</button>
           <details class="internal-disclosure" bind:open={disclosureOpen} ontoggle={event => { if (!event.currentTarget.open) clearDisclosures(); }}>
             <summary>Compare disclosures — analyst only</summary>
@@ -691,13 +710,18 @@
             </details>
           {/if}
           {#if manualPreview}
-            {#if previewIsCurrent}
+            {#if previewIsCurrent && complaintVisible}
               <label class="field">Exact manual complaint <small>Prepared {manualPreview.generatedAt} · {manualPreview.built.json.authorisation.status}. Copy and export use this prepared packet while its inputs and freshness remain unchanged.</small><textarea id={`manual-complaint-${record.id}`} class="manual-complaint" value={manualPreview.built.email} readonly rows="16" spellcheck="false"></textarea></label>
-            {:else}
-              <p class="history-warning">The manual complaint preview is out of date. Refresh it before copying or exporting.</p>
+            {:else if !previewIsCurrent}
+              <p class="history-warning" role="status">The prepared packet preview is out of date. Refresh it before copying or exporting.</p>
             {/if}
           {/if}
           <div class="actions"><button class="btn primary" type="button" onclick={() => void downloadPacket('json')} disabled={packetBusy || !packetPreflight.canExport}>Export JSON draft or authorised packet</button></div>
+          {#if packetOpen && packetReview.material && record.attachments?.length}
+            <CasePacketAttachmentReview {record} material={packetReview.material} identity={packetHandoffSignature()}
+              packetHandoff={{ packet: previewIsCurrent ? manualPreview?.built.json ?? null : null, disabled: packetBusy,
+                prepare: () => previewManualComplaint(false), validate: validatePackagePacket, onexported: rememberPackagedPacket }} />
+          {/if}
           <details class="other-formats">
             <summary>Other export formats</summary>
             <div class="actions">

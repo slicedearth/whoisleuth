@@ -128,6 +128,15 @@ test('reviews a packaged response packet and its supporting files without import
     await expect(rows.filter({ hasText: 'Matching original' })).toContainText('Matches SHA-256 and byte length · artifact-2');
     await expect(rows.filter({ hasText: 'Absent original' })).toContainText('No matching file in this package');
     await expect(rows.filter({ hasText: 'Unmeasured original' })).toContainText('does not declare a byte length');
+    const read = packetView.getByText('Read verified packet', { exact: true });
+    await read.focus(); await read.press('Enter');
+    const contents = packetView.getByRole('region', { name: 'Verified packet contents', exact: true });
+    await expect(contents).toContainText('Recorded as authorised');
+    await expect(contents).toContainText('Example review desk');
+    await expect(contents).toContainText('Correction observation');
+    await expect(contents).toContainText('Fixture corrected capture');
+    await expect(contents).toContainText('Only the supplied capture was reviewed.');
+    await expect(contents.getByRole('link')).toHaveCount(0);
     await packetView.getByRole('button', { name: 'Match against saved delivery receipts' }).click();
     await expect(packetView).toContainText('No matching delivery receipt in this workspace');
     await expect(rows).toHaveCount(3);
@@ -135,10 +144,13 @@ test('reviews a packaged response packet and its supporting files without import
       await useTheme(page, theme);
       await expectNoHorizontalOverflow(page);
       if (captureVisualEvidenceEnabled()) {
-        await packetView.evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' }));
-        await packetView.screenshot({ path: testInfo.outputPath(`packaged-packet-${width}-${theme}.png`) });
+        // A tall element capture can stitch a sticky console header across the
+        // report. Capture the reading disclosure in the actual viewport.
+        await read.evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' }));
+        await page.screenshot({ path: testInfo.outputPath(`packaged-packet-${width}-${theme}.png`) });
       }
     }
+    expect((await new AxeBuilder({ page }).include('.packet-contents').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     await panel.getByRole('button', { name: 'Close response packet review artifact-1', exact: true }).click();
     await expect(trigger).toBeFocused();
     await expect(packetView).toHaveCount(0);
@@ -150,6 +162,7 @@ test('reviews a packaged response packet and its supporting files without import
   await expect(panel).toContainText('Every file matches its manifest');
   await trigger.click();
   await expect(packetView.getByRole('alert')).toContainText('could not be verified');
+  await expect(packetView.getByText('Read verified packet', { exact: true })).toHaveCount(0);
   await expect(supportingFiles).toHaveCount(0);
 
   const corruptPackage = unzipSync(built.bytes);
@@ -165,6 +178,10 @@ test('reviews a packaged response packet and its supporting files without import
   await trigger.click();
   await expect(packetView).toContainText('Packet integrity verified');
   await expect(supportingFiles).toContainText('does not declare a file inventory');
+  await packetView.getByText('Read verified packet', { exact: true }).click();
+  const legacy = packetView.getByRole('region', { name: 'Verified packet contents', exact: true });
+  await expect(legacy).toContainText('Selected evidence is not recorded separately');
+  await expect(legacy).not.toContainText('No evidence was selected');
   await expect(rows).toHaveCount(0);
   expect(await readBrowserLocalCollection(page, 'cases')).toEqual(before);
   expect(requests).toEqual([]);

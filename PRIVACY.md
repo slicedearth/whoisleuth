@@ -951,6 +951,13 @@ and changes no saved records. A workspace file requires its separate import
 preview and confirmation. Checksum identity, supported format, signature trust,
 timestamp assurance and factual accuracy remain separate results. Downloaded
 packages remain until the operator deletes them.
+
+A response handoff can include the exact prepared packet and only the original
+files deliberately selected and verified for that download. Originals keep their
+unredacted bytes; the full Case is not included. A recipient can read a verified
+packet in page memory without opening its URLs, importing a Case or uploading
+the packet. Preparing or downloading a package does not record or send a delivery.
+
 BagIt exports include unchanged selected files and source declarations in an
 unencrypted ZIP or new folder. BagIt review reads only selected local files;
 fetch.txt locations are never requested. File paths and fetch locations are

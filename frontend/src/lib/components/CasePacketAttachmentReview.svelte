@@ -3,6 +3,7 @@
   import { beforeNavigate } from '$app/navigation';
   import type { CaseRecord } from '../../../../packages/cases/case-record-contracts.mts';
   import type { buildCaseResponseReviewInputs } from '../../../../packages/cases/case-response-packet.mts';
+  import type { CaseResponsePacket } from '../../../../packages/cases/case-response-packet-types.mts';
   import { canonicalArtifactJsonV2 } from '../../../../packages/evidence/artifact-integrity.mts';
   import { prepareCaseAttachmentExport, readRetainedCaseFile } from '#lib/case-attachments.ts';
   import { MAX_PACKET_SHARING_FILES, MAX_PACKET_SHARING_FILE_BYTES, readPacketFileSharingMetadata } from '../../../../packages/cases/case-packet-sharing.mts';
@@ -12,8 +13,15 @@
   import EvidenceFileExport from './EvidenceFileExport.svelte';
   import Pagination from './Pagination.svelte';
 
-  let { record, material, identity }: {
+  let { record, material, identity, packetHandoff }: {
     record: CaseRecord; material: ReturnType<typeof buildCaseResponseReviewInputs>; identity: string;
+    packetHandoff?: Readonly<{
+      packet: CaseResponsePacket | null;
+      disabled: boolean;
+      prepare: () => Promise<void>;
+      validate: (packet: CaseResponsePacket) => Promise<void>;
+      onexported: (packet: CaseResponsePacket) => void;
+    }>;
   } = $props();
   let root = $state<HTMLDetailsElement>(), expanded = $state(false), busy = $state(false), exporting = $state(false);
   let error = $state(''), selectedIds = $state<string[]>([]), page = $state(1), exportEpoch = $state(0);
@@ -25,6 +33,7 @@
   let controller: AbortController | null = null, generation = 0, disposed = false;
   const references = $derived(record.attachments ?? []);
   const selected = $derived(references.filter(item => selectedIds.includes(item.id)));
+  const packagePacket = $derived(packetHandoff?.packet ?? null);
   const verifiedSelection = $derived(selected.length > 0 && selected.every(file => caseOriginalFileState(inspection, file) === 'verified'));
   const currentPage = $derived(Math.min(page, Math.max(1, Math.ceil(references.length / 10))));
   const rows = $derived(references.slice((currentPage - 1) * 10, currentPage * 10));
@@ -106,34 +115,55 @@
       sharing = results;
     } finally { if (current(operation)) sharingBusy = false; }
   }
-  let exportOperation: { operation: Operation; expectedCase: string; caseId: string } | null = null;
+  let exportOperation: { operation: Operation; expectedCase: string; caseId: string; packet: CaseResponsePacket | null } | null = null;
   async function exportFiles(signal: AbortSignal) {
     const operation = capture(); requireCurrent(operation);
     if (!verifiedSelection) throw new Error('Check every selected reference before preparing its files.');
-    exportOperation = { operation, expectedCase: canonicalArtifactJsonV2(record), caseId: record.id };
+    const packet = packagePacket;
+    if (packetHandoff && !packet) throw new Error('Prepare and review the exact response packet before packaging.');
+    exportOperation = { operation, expectedCase: canonicalArtifactJsonV2(record), caseId: record.id, packet };
     const files = await prepareCaseAttachmentExport(selected, signal);
-    requireCurrent(operation); return files;
+    requireCurrent(operation);
+    return packet ? [{ file: new Blob([JSON.stringify(packet, null, 2)], { type: 'application/json' }), mediaType: 'application/json' as const,
+      source: { identity: 'Prepared response packet', observedAt: null } }, ...files] : files;
   }
   async function validateSelection() {
     const captured = exportOperation;
     if (!captured) throw new DOMException('File preparation cancelled.', 'AbortError');
     requireCurrent(captured.operation);
+    if (captured.packet && packetHandoff) await packetHandoff.validate(captured.packet);
+    requireCurrent(captured.operation);
     await assertCaseReviewHandoffCurrent(captured.expectedCase, captured.caseId);
     requireCurrent(captured.operation);
+    if (captured.packet !== packagePacket) throw new Error('The packet copy changed. Prepare and review it again before packaging.');
+  }
+  function announceExport() {
+    const captured = exportOperation;
+    if (captured?.packet && current(captured.operation)) packetHandoff?.onexported(captured.packet);
   }
   function exportBusyHandler(epoch: number) {
     // Capture a plain generation value: a disposed keyed block's derived value
     // must not be read by the exporter's asynchronous completion callback.
-    return (value: boolean) => { if (epoch === generation && !disposed) exporting = value; };
+    return (value: boolean) => {
+      if (epoch !== generation || disposed) return;
+      exporting = value;
+      if (!value) exportOperation = null;
+    };
   }
 </script>
 
 <svelte:window onpagehide={reset} />
 <details class="packet-files" bind:this={root} bind:open={expanded} ontoggle={() => { if (!expanded) reset(); }}>
-  <summary>Prepare original files separately · {references.length} retained references</summary>
+  <summary>{packetHandoff ? 'Package response packet with selected originals' : `Prepare original files separately · ${references.length} retained references`}</summary>
   {#if expanded}
     <div class="file-review" role="region" aria-label="Recipient file preparation">
-      <p>Select supporting files, check their bytes, then prepare a separate package. The response packet contains references, not these file contents.</p>
+      {#if packetHandoff}
+        <p>Prepare the exact packet and select the originals to share with it. Packet redactions do not change originals. No full Case export is included, and nothing is sent or recorded.</p>
+        <button class="btn" type="button" aria-disabled={packetHandoff.disabled || exporting}
+          onclick={() => { if (!packetHandoff.disabled && !exporting) void packetHandoff.prepare(); }}>{packagePacket ? 'Refresh exact packet copy' : 'Prepare exact packet copy'}</button>
+      {:else}
+        <p>Select supporting files, check their bytes, then prepare a separate package. The response packet contains references, not these file contents.</p>
+      {/if}
       <div class="check-actions">
         <button class="btn" type="button" disabled={busy || exporting || sharingBusy || !selected.length} onclick={() => void inspect()}>Check selected originals</button>
         <button class="btn" type="button" disabled={busy || exporting || sharingBusy || !references.length} onclick={() => void inspect(true)}>Check all Case originals</button>
@@ -166,11 +196,23 @@
       {#if error}<p role="alert">{error}</p>{/if}
       {#if verifiedSelection}
         <button class="btn" type="button" disabled={busy || exporting || sharingBusy || !sharingCandidates.length || sharingCandidates.length > MAX_PACKET_SHARING_FILES} onclick={() => void inspectSharing()}>Check selected JSON sharing metadata</button>
-        <p>Check up to {MAX_PACKET_SHARING_FILES} selected, verified JSON originals, each up to 1 MiB. Byte verification alone does not check sharing metadata. Review every file for this recipient; the separate file package does not redact originals or authorise delivery.</p>
+        <p>Check up to {MAX_PACKET_SHARING_FILES} selected, verified JSON originals, each up to 1 MiB. Byte verification alone does not check sharing metadata. Review every file for this recipient; packaging does not redact originals or authorise delivery.</p>
         <p role="status" aria-label="Original-file sharing metadata">{sharingBusy ? 'Checking selected JSON metadata…' : sharing.size ? `${[...sharing.values()].filter(result => result !== null).length} of ${selected.length} selected files had their structured metadata checked.` : ''}</p>
-        {#key exportEpoch}
-          <EvidenceFileExport getFiles={exportFiles} {validateSelection} workflow="Selected response evidence files" disabled={busy || sharingBusy} onbusy={exportBusyHandler(exportEpoch)} />
-        {/key}
+        {#if packagePacket}
+          <section class="package-preview" aria-label="Recipient package contents">
+            <h5>Recipient package contents</h5>
+            <p>{packagePacket.authorisation.status === 'authorised' ? 'Authorised packet' : 'Draft packet'} · {packagePacket.profile.audience} · prepared {evidenceTime(packagePacket.generatedAt)?.readable}</p>
+            {#if packagePacket.recipientRoute}<p>Selected recipient: {packagePacket.recipientRoute.contact}</p>{/if}
+            <p>Packet SHA-256: <code>{packagePacket.integrity.digestSha256}</code></p>
+            <ul aria-label="Selected original files">{#each selected as file (file.id)}<li>{file.fileName} · {file.byteLength.toLocaleString('en-AU')} bytes</li>{/each}</ul>
+          </section>
+        {/if}
+        {#if !packetHandoff || packagePacket}
+          {#key exportEpoch}
+            <EvidenceFileExport getFiles={exportFiles} {validateSelection} workflow={packetHandoff ? 'Response packet and selected originals' : 'Selected response evidence files'}
+              disabled={busy || sharingBusy || (packetHandoff?.disabled ?? false)} onbusy={exportBusyHandler(exportEpoch)} onprepared={announceExport} />
+          {/key}
+        {/if}
       {:else if selected.length}<p>Check the selected originals, or remove references that remain missing or unverified, before preparing a package.</p>{/if}
       <details><summary>How this check works</summary><p>Times show when files were checked, not when evidence was observed, and availability is not monitored. Each comparison uses the full reference, including its source and observation time. Changing the selection cancels an unfinished check; changing packet inputs or leaving this review clears it. Export checks the bytes again, and nothing here changes the files or the packet.</p></details>
     </div>
@@ -179,5 +221,8 @@
 
 <style>
   .check-actions{display:flex;flex-wrap:wrap;gap:8px}
+  .file-review > button{justify-self:start;max-width:100%;white-space:normal}
+  .package-preview{display:grid;gap:6px;min-width:0;padding:12px;border:1px solid var(--border);border-radius:var(--radius-sm);overflow-wrap:anywhere}
+  .package-preview h5,.package-preview ul{margin:0}.package-preview ul{padding-inline-start:1.4rem;font-size:var(--text-sm)}
   .packet-files{min-width:0}.file-review{display:grid;gap:12px;padding-block:12px}.file-review p,.file-review small{margin:0;color:var(--muted);font:400 var(--text-sm)/1.55 var(--font-sans);overflow-wrap:anywhere}.file-list{list-style:none;padding:0;margin:0;display:grid;gap:12px}.file-list>li{border:1px solid var(--border);border-radius:8px;padding:12px;min-width:0;display:grid;gap:8px}.file-list label{display:flex;align-items:start;gap:10px;min-width:0}.file-list label>span{min-width:0;display:grid;gap:4px;overflow-wrap:anywhere}.file-list input{flex-shrink:0;margin-top:4px}.file-list details{min-width:0}.file-list dl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:8px;margin-block:10px}.file-list dd{margin:0;overflow-wrap:anywhere}.file-list code{overflow-wrap:anywhere;white-space:normal}@media(max-width:500px){.file-list dl{grid-template-columns:minmax(0,1fr)}.file-list dt{font-weight:600}}
 </style>

@@ -15,9 +15,33 @@
     packaged?: Readonly<{ entryId: string; verifiedEntries: Parameters<typeof compareCaseDeliveryOriginals>[1] }>;
   } = $props();
   type MatchedDelivery = Readonly<{ key: string; actionId: string; eventId: string; recipient: string; occurredAt: string }>;
+  type ReadingSource = Pick<CaseResponsePacket, 'profile' | 'incident' | 'provenance'>
+    & Partial<Pick<CaseResponsePacket, 'actionBinding' | 'recipientRoute' | 'escalationHistory' | 'authorisation' | 'selectedEvidence' | 'contradictions'>>;
+  function readingContents(record: Readonly<Record<string, unknown>>) {
+    // Only called after packet admission. Older versions omit these fields;
+    // do not use the first historical action as the selected request.
+    const { profile, incident, provenance, actionBinding, recipientRoute, escalationHistory, authorisation, selectedEvidence, contradictions } = record as ReadingSource;
+    const actionId = actionBinding?.selectedActionId;
+    const action = actionId ? escalationHistory?.find(item => item.actionId === actionId) : undefined;
+    const correction = action?.correction;
+    return {
+      subject: profile.subject, audience: profile.audience, status: authorisation?.status ?? null,
+      action: action ? {
+        type: correction ? (correction.purpose === 'correction' ? 'Correction request' : 'Retraction request') : action.type.replaceAll('_', ' '),
+        recipient: recipientRoute?.contact ?? action.recipient,
+        objects: action.responseObjects ?? [], statement: correction?.correctedStatement ?? null,
+      } : null,
+      hasActionBinding: actionBinding !== undefined,
+      incident,
+      evidence: selectedEvidence ?? null,
+      contradictions: contradictions ?? null,
+      limitations: [...new Set([...provenance.limitations, ...authorisation?.limitations ?? []])],
+    };
+  }
   type Packet = Readonly<{
     caseId: string; key: string; domain: string; version: number; preparedAt: string | null;
     originals: ReturnType<typeof compareCaseDeliveryOriginals> | null;
+    contents: ReturnType<typeof readingContents>;
   }>;
   let heading = $state<HTMLHeadingElement>();
   let packet = $state.raw<Packet | null>(null);
@@ -49,6 +73,7 @@
           originals: packaged && Array.isArray(references)
             ? compareCaseDeliveryOriginals(references as CaseResponsePacket['artefactReferences'], packaged.verifiedEntries)
             : null,
+          contents: readingContents(copy.record),
         };
       }
     } catch { /* A failed semantic or integrity check admits no packet. */ }
@@ -94,9 +119,49 @@
   {#if verifying}<p role="status">Checking the selected packet…</p>
   {:else if !packet}<p role="alert">The response packet could not be verified. Its format, size or integrity check failed.</p>
   {:else}
+    {@const contents = packet.contents}
     <p role="status"><strong>Packet integrity verified.</strong> This checks the file, not delivery or its claims.</p>
+    <p>{packet.domain} · format v{packet.version} · prepared {formatEvidenceDate(packet.preparedAt)}</p>
+    <details class="packet-contents">
+      <summary>Read verified packet</summary>
+      <section aria-label="Verified packet contents">
+        <h4>{contents.subject}</h4>
+        <dl>
+          <div><dt>Audience</dt><dd>{contents.audience}</dd></div>
+          <div><dt>Authorisation in this copy</dt><dd>{contents.status === 'authorised' ? 'Recorded as authorised' : contents.status === 'draft' ? 'Draft' : 'Not recorded in this format'}</dd></div>
+          <div><dt>Requested action</dt><dd>{contents.action?.type ?? (contents.hasActionBinding ? 'No action selected' : 'Not recorded in this format')}</dd></div>
+          {#if contents.action?.recipient}<div><dt>Selected recipient</dt><dd>{contents.action.recipient}</dd></div>{/if}
+          <div><dt>Incident observed</dt><dd>{formatEvidenceDate(contents.incident.observedAt)}</dd></div>
+        </dl>
+        {#if contents.action?.statement}<p>{contents.action.statement}</p>{/if}
+        {#if contents.action?.objects.length}
+          <h5>Objects named in the request</h5>
+          <ul>{#each contents.action.objects as object}<li>{object.kind.replaceAll('_', ' ')} · <span>{object.identifier}</span></li>{/each}</ul>
+        {/if}
+        <h5>Incident described in the packet</h5>
+        <p>{contents.incident.observedHarm}</p>
+        <ul aria-label="Incident URLs">{#each contents.incident.abusiveUrls as url}<li>{url}</li>{/each}</ul>
+        <h5>Selected evidence</h5>
+        {#if contents.evidence === null}<p>Selected evidence is not recorded separately in this packet format.</p>
+        {:else if contents.evidence.length}
+          <ul class="packet-evidence">
+            {#each contents.evidence as item (item.id)}
+              <li><strong>{item.label}</strong><p>{item.source} · {item.completeness} · {formatEvidenceDate(item.observedAt)}{item.observationHostname ? ` · ${item.observationHostname}` : ''}</p>
+                {#if item.limitations.length}<ul>{#each item.limitations as limitation}<li>{limitation}</li>{/each}</ul>{/if}
+              </li>
+            {/each}
+          </ul>
+        {:else}<p>No evidence was selected for this packet.</p>{/if}
+        {#if contents.contradictions?.length}
+          <h5>Contradictions recorded in the packet</h5>
+          <ul>{#each contents.contradictions as item (item.id)}<li>{item.statement} · {item.state}{#if item.limitations.length}<ul>{#each item.limitations as limitation}<li>{limitation}</li>{/each}</ul>{/if}</li>{/each}</ul>
+        {/if}
+        {#if contents.limitations.length}
+          <h5>Packet limitations</h5><ul>{#each contents.limitations as limitation}<li>{limitation}</li>{/each}</ul>
+        {/if}
+      </section>
+    </details>
     {#if packaged}
-      <p>{packet.domain} · format v{packet.version} · prepared {formatEvidenceDate(packet.preparedAt)}</p>
       <section class="supporting-files" aria-label="Supporting files in this package">
         <h4>Supporting files in this package</h4>
         {#if packet.originals}<CasePacketOriginalMatches comparison={packet.originals} />
@@ -126,12 +191,20 @@
 
 <style>
   .packet-review { display: grid; gap: .6rem; min-width: 0; padding: var(--card-pad); }
-  h3, h4, p { margin: 0; }
+  h3, h4, h5, p { margin: 0; }
   p { font-size: var(--text-sm); }
   button, a { justify-self: start; max-width: 100%; white-space: normal; }
   a { color: var(--interface-accent); text-decoration: underline; text-underline-offset: .18em; }
   label, .supporting-files { display: grid; gap: .4rem; min-width: 0; }
   select { width: 100%; min-width: 0; }
   .supporting-files { padding-block: .6rem; border-block: 1px solid var(--border); }
+  .packet-contents { min-width: 0; overflow-wrap: anywhere; }
+  .packet-contents section { display: grid; gap: .55rem; padding-block: .6rem; min-width: 0; }
+  .packet-contents dl, .packet-contents ul { margin: 0; font-size: var(--text-sm); }
+  .packet-contents dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .55rem; }
+  .packet-contents dt { font-weight: 650; }
+  .packet-contents dd { margin: 0; }
+  .packet-contents ul { padding-inline-start: 1.4rem; }
+  .packet-evidence > li + li { margin-block-start: .45rem; }
   [role=alert] { color: var(--danger); }
 </style>

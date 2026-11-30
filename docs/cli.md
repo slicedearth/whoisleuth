@@ -900,7 +900,13 @@ export, with a separate manifest allowance. Original-file limits remain unchange
 without repairing content. Package verification also reports original-reference
 completeness for each case file; `--strict-exit` returns 4 when a referenced original is missing.
 An ordinary case JSON file alone provides structural validity, not a checksum.
-They use generated entry names, not original paths. Ordinary ZIPs and folders
+For each independently verified response packet in the package, the report also
+compares declared files with other verified entries by SHA-256 and byte length.
+JSON includes these advisory results under `package.packetFiles`, in packet
+reference order, without printing evidence labels or values. A packet format
+with no file inventory has a `null` comparison. A packet reference that does
+not match does not change the package state or `--strict-exit` behaviour.
+Packages use generated entry names, not original paths. Ordinary ZIPs and folders
 are private and unencrypted; packaging does not redact selected files. The report distinguishes
 file identity, supported source formats, opaque content, exact capsule/source
 links, declared image derivation and capture-manifest attachment matches.

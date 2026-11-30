@@ -451,10 +451,12 @@ async function verifySignedArtifact(
   });
 }
 
-async function verifyOfflineArtifactCore(
-  raw: string,
-  options: Readonly<{ passphrase?: string | null }> = {},
-): Promise<OfflineArtifactVerificationCore> {
+type VerificationInput = Readonly<{
+  passphrase?: string | null;
+  onVerifiedPacketReferences?: (references: readonly CaseResponsePacket['artefactReferences'][number][] | null) => void;
+}>;
+
+async function verifyOfflineArtifactCore(raw: string, options: VerificationInput = {}): Promise<OfflineArtifactVerificationCore> {
   const value = parseOfflineArtifactJson(raw);
   const casePortabilityVerifier = selectCasePortabilityVerifier(value);
 
@@ -555,6 +557,8 @@ async function verifyOfflineArtifactCore(
     if (!integrity || !await verifyCaseResponsePacketIntegrity(value as CaseResponsePacket)) {
       throw new TypeError('The case-response packet failed its manifest integrity check.');
     }
+    options.onVerifiedPacketReferences?.(Array.isArray(value.artefactReferences)
+      ? value.artefactReferences as CaseResponsePacket['artefactReferences'] : null);
     return Object.freeze({
       schema: OFFLINE_ARTIFACT_VERIFICATION_SCHEMA,
       version: OFFLINE_ARTIFACT_VERIFICATION_VERSION,
@@ -751,8 +755,7 @@ async function verifyManifestIdentity(
 
 export async function verifyOfflineArtifact(
   raw: string,
-  options: Readonly<{
-    passphrase?: string | null;
+  options: VerificationInput & Readonly<{
     manifest?: Readonly<{ raw: string; entryId: string }> | null;
   }> = {},
 ): Promise<JsonOfflineArtifactVerificationReport> {
@@ -865,6 +868,18 @@ export function formatOfflineArtifactVerification(
       for (const artifact of capture.artifacts) lines.push(`Capture ${artifact.capture} ${artifact.kind}: ${artifact.state}${artifact.matchingIds.length ? ` (${artifact.matchingIds.join(', ')})` : ''}`);
     }
     for (const item of report.package.caseFiles) lines.push(`Case files ${item.entryId} (${item.caseCount} Case${item.caseCount === 1 ? '' : 's'}): ${item.matched} of ${item.references} references matched; ${item.missing} missing`);
+    for (const { entryId, comparison } of report.package.packetFiles ?? []) {
+      if (!comparison) {
+        lines.push(`Response packet files ${entryId}: this packet format does not declare a file inventory`);
+        continue;
+      }
+      const matched = comparison.rows.filter(row => row.state === 'matched').length;
+      lines.push(`Response packet files ${entryId}: ${matched} of ${comparison.rows.length} references matched by SHA-256 and byte length`);
+      for (const [index, row] of comparison.rows.entries()) {
+        lines.push(`  Reference ${index + 1}: ${row.state.replaceAll('_', ' ')}${row.matchingIds.length ? ` (${row.matchingIds.join(', ')})` : ''}`);
+      }
+      if (comparison.unreferencedIds.length) lines.push(`  Files with no declared digest: ${comparison.unreferencedIds.join(', ')}`);
+    }
   }
   for (const limitation of report.limitations) lines.push(`Limitation: ${limitation}`);
   const nextSteps = offlineArtifactNextSteps(report);

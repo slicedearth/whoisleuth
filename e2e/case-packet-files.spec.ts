@@ -7,6 +7,8 @@ import { currentActionFixture, openPacketWizardStep } from './case-response-fixt
 import { openRetainedFiles, storedFiles } from './case-attachment-fixtures';
 import { expectNoHorizontalOverflow, readBrowserLocalCollection, useTheme } from './helpers';
 import { inspectInvestigationPackage } from '../packages/investigation/investigation-package.mts';
+import { decryptInvestigationPackage } from '../packages/investigation/investigation-package-crypto.mts';
+import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 
 const original = Buffer.from('{"observation":"Exact recipient fixture bytes","markings":["TLP:AMBER"],"email":"private-fixture-value"}\n');
 async function prepareReview(page: Page) {
@@ -142,6 +144,94 @@ test('recipient file preparation distinguishes references from verified bytes an
   await expect(first).toHaveAccessibleName(/Not checked/u); await expect(first).not.toBeChecked();
   await expect(review.locator('.check-context, .check-comparison')).toHaveCount(0);
   expect(await readBrowserLocalCollection(page, 'cases')).toEqual(before);
+});
+
+test('downloads the exact packet with only checked originals and reads it in a clean recipient workspace', async ({ page, browser }, testInfo) => {
+  const { packet, reference, before, selected } = await prepareReview(page);
+  await reference.getByLabel('Byte length', { exact: true }).fill(String(selected.byteLength));
+  await openPacketWizardStep(packet, 'Export and record');
+  await packet.getByText('Package response packet with selected originals', { exact: true }).click();
+  const review = packet.getByRole('region', { name: 'Recipient file preparation', exact: true });
+  const summary = review.getByRole('region', { name: 'Recipient package contents', exact: true });
+  const download = review.getByRole('button', { name: 'Download private package', exact: true });
+  const prepare = review.getByRole('button', { name: 'Prepare exact packet copy', exact: true });
+  await review.getByRole('checkbox', { name: /^selected\.json/u }).check();
+  await review.getByRole('button', { name: 'Check selected originals', exact: true }).click();
+  await expect(review.getByRole('status', { name: 'Recipient original-file check' })).toContainText('1 verified');
+  await expect(download).toHaveCount(0);
+  await prepare.focus(); await prepare.press('Enter');
+  await expect(review.getByRole('button', { name: 'Refresh exact packet copy', exact: true })).toBeFocused();
+  await expect(summary).toContainText('Draft packet');
+  await expect(summary).toContainText('Internal review desk');
+  const listed = summary.getByRole('list', { name: 'Selected original files' }).getByRole('listitem');
+  await expect(listed).toHaveCount(1); await expect(listed).toContainText('selected.json');
+  const expectedDigest = await summary.locator('code').textContent();
+  expect(expectedDigest).toMatch(/^[0-9a-f]{64}$/u);
+  const passphrase = 'synthetic recipient test passphrase';
+  await review.getByLabel('Encrypt package download', { exact: true }).check();
+  await review.getByLabel('Package passphrase', { exact: true }).fill(passphrase);
+  await review.getByLabel('Confirm package passphrase', { exact: true }).fill(passphrase);
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await useTheme(page, theme); await page.setViewportSize({ width, height: 900 });
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await summary.screenshot({ path: testInfo.outputPath(`recipient-export-${width}-${theme}.png`) });
+  }
+  const saved = page.waitForEvent('download');
+  await download.click();
+  const archive = await saved;
+  expect(archive.suggestedFilename()).toMatch(/\.wlep$/u);
+  const encrypted = await readFile((await archive.path())!);
+  const inspected = await inspectInvestigationPackage((await decryptInvestigationPackage(encrypted, passphrase)).bytes);
+  expect(inspected.identityVerified).toBe(true);
+  expect(inspected.entries).toHaveLength(2);
+  const bundledPacket = Buffer.from(inspected.contents.get('artifact-1')!);
+  expect(JSON.parse(bundledPacket.toString()).integrity.digestSha256).toEqual(expectedDigest);
+  expect(Buffer.from(inspected.contents.get('artifact-2')!)).toEqual(original);
+  await expect(packet.getByRole('button', { name: 'Continue to record delivery' })).toBeVisible();
+  const savedJson = page.waitForEvent('download');
+  await packet.getByRole('button', { name: 'Export JSON draft or authorised packet', exact: true }).click();
+  expect(await readFile((await (await savedJson).path())!)).toEqual(bundledPacket);
+  expect(await readBrowserLocalCollection(page, 'cases')).toEqual(before);
+
+  await review.getByLabel('Encrypt package download', { exact: true }).uncheck();
+  const extraDownloads: string[] = [];
+  page.on('download', item => extraDownloads.push(item.suggestedFilename()));
+  // Neither an expired preview nor a prior check of now-missing bytes permits export.
+  await page.clock.setFixedTime('2000-01-11T00:00:00.000Z');
+  await download.click();
+  await expect(packet.getByRole('status').filter({ hasText: 'preview is out of date' })).toBeVisible();
+  await expect(download).toHaveCount(0);
+  await prepare.click(); await expect(summary).toBeVisible();
+  await changeStoredFile(page, [...original], 'remove');
+  await download.click();
+  await expect(review.getByRole('alert')).toContainText('original bytes are missing');
+  expect(extraDownloads).toEqual([]);
+
+  const context = await browser.newContext({ baseURL: new URL(page.url()).origin, viewport: { width: 320, height: 900 },
+    storageState: { cookies: await page.context().cookies(), origins: [] } });
+  try {
+    const recipient = await context.newPage();
+    await recipient.goto('/dashboard');
+    await recipient.getByRole('button', { name: /^Import existing work/u }).click();
+    const packages = recipient.getByRole('region', { name: 'Package and review evidence files' });
+    const collectionRequests: string[] = [];
+    recipient.on('request', request => { if (new URL(request.url()).pathname.startsWith('/api/')) collectionRequests.push(request.url()); });
+    await packages.getByLabel('Review evidence package', { exact: true }).setInputFiles({ name: 'selected.wlep', mimeType: 'application/octet-stream', buffer: encrypted });
+    const unlock = packages.getByLabel('Unlock package passphrase', { exact: true });
+    await unlock.fill(passphrase); await unlock.press('Enter');
+    await packages.getByRole('button', { name: 'Review response packet artifact-1', exact: true }).click();
+    const verified = packages.getByRole('region', { name: 'Response packet verification', exact: true });
+    await expect(verified).toContainText('1 of 1 packet file references matched');
+    await verified.getByText('Read verified packet', { exact: true }).click();
+    const contents = verified.getByRole('region', { name: 'Verified packet contents', exact: true });
+    await expect(contents).toContainText('internal review');
+    await expect(contents).toContainText('A source-qualified observation for manual review.');
+    await expect(contents.getByRole('link')).toHaveCount(0);
+    await verified.getByRole('button', { name: 'Match against saved delivery receipts' }).click();
+    await expect(verified).toContainText('No matching delivery receipt in this workspace');
+    expect((await readBrowserLocalCollection(recipient, 'cases')).records).toHaveLength(0);
+    expect(collectionRequests).toEqual([]);
+  } finally { await context.close(); }
 });
 
 async function holdOriginalRead(page: Page) {

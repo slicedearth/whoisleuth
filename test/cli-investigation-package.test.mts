@@ -11,6 +11,8 @@ import { hasVerifiedApplicableIntegrity, hasVerifiedWholeArtifactIntegrity, isCo
 import { buildInvestigationPackage, inspectInvestigationPackage } from '../packages/investigation/investigation-package.mts';
 import { MAX_INVESTIGATION_MANIFEST_ARTIFACT_BYTES, MAX_INVESTIGATION_MANIFEST_ARTIFACTS } from '../packages/investigation/investigation-manifest.mts';
 import { decryptInvestigationPackage } from '../packages/investigation/investigation-package-crypto.mts';
+import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts';
+import { correctionFixture, CORRECTION_FIXTURE_TIME } from './case-delivery-correction-fixture.mts';
 
 const NOW = '2026-09-11T00:00:00.000Z';
 const source = JSON.stringify({ schema: 'whoisleuth.cli.lookup', version: 1, generatedAt: NOW,
@@ -84,6 +86,53 @@ test('offline package reports expose declared image edits without requiring or c
   assert.equal(await runCli(['verify-artifact', 'selected.zip', '--package', '--json', '--strict-exit'], dependencies), 0);
   assert.deepEqual(JSON.parse(output).package.entries[0].imageDerivation, imageDerivation);
   assert.equal(requests, 0);
+});
+
+test('package verification checks each verified response packet’s declared originals without changing strict exit or exposing claims', async () => {
+  const fixture = correctionFixture();
+  const encoder = new TextEncoder();
+  const present = encoder.encode('Selected original'), absent = encoder.encode('Absent original');
+  const unchecked = encoder.encode('Unmeasured original'), other = encoder.encode('Other file');
+  const reference = async (id: string, content: Uint8Array, byteLength: number | null = content.byteLength) => ({
+    id, label: `Private ${id} label`, byteLength, digestSha256: (await sha256ArtifactBytes(content)).slice(7),
+    mediaType: 'application/octet-stream', capturedAt: CORRECTION_FIXTURE_TIME, source: 'Private source identity',
+  });
+  const { json } = await fixture.preparePacket(fixture.originalId, { artefactReferences: await Promise.all([
+    reference('a-present', present), reference('b-absent', absent), reference('c-unmeasured', unchecked, null),
+    reference('d-different-size', other, other.byteLength + 1),
+  ]) });
+  const packet = JSON.stringify(json);
+  const legacy = await readFile(new URL('./fixtures/case-lifecycle/case-response-packet-v6.json', import.meta.url), 'utf8');
+  const built = await makePackage([{ content: packet }, { content: present }, { content: unchecked }, { content: other }, { content: legacy }]);
+  let stdout = '';
+  const dependencies = { readBinaryArtifactInput: () => built.bytes, stdout: { write(value: string | Uint8Array) { stdout += String(value); } },
+    stderr: { write() { assert.fail('Unexpected stderr'); } }, runUnifiedLookup: async () => assert.fail('Unexpected collection') };
+  const args = ['verify-artifact', 'selected.zip', '--package', '--strict-exit'];
+  assert.equal(await runCli([...args, '--json'], dependencies), 0);
+  const report = JSON.parse(stdout);
+  assert.equal(report.state, 'verified');
+  assert.deepEqual(report.package.packetFiles, [{ entryId: 'artifact-1', comparison: { rows: [
+    { state: 'matched', matchingIds: ['artifact-2'] }, { state: 'not_found', matchingIds: [] },
+    { state: 'length_undeclared', matchingIds: [] }, { state: 'length_mismatch', matchingIds: [] },
+  ], unreferencedIds: ['artifact-5'] } }, { entryId: 'artifact-5', comparison: null }]);
+  const privateData = /delivery\.example|Private a-present label|Private source identity|Selected original|Fixture corrected capture/u;
+  assert.doesNotMatch(stdout, privateData);
+  stdout = '';
+  assert.equal(await runCli(args, dependencies), 0);
+  assert.match(stdout, /Response packet files artifact-1: 1 of 4 references matched/);
+  assert.match(stdout, /Reference 2: not found/);
+  assert.match(stdout, /artifact-5: this packet format does not declare a file inventory/);
+  assert.doesNotMatch(stdout, privateData);
+
+  const entries = unzipSync(built.bytes);
+  entries['artifacts/artifact-2'] = new Uint8Array(present.byteLength);
+  const rejectedOriginal = await verifyOfflineInvestigationPackage(zipSync(entries));
+  assert.equal(rejectedOriginal.state, 'partial');
+  assert.equal(rejectedOriginal.package!.packetFiles![0]!.comparison!.rows[0]!.state, 'not_found');
+  const invalid = await makePackage([{ content: JSON.stringify({ ...json, generatedAt: NOW }) }, { content: present }]);
+  const rejectedPacket = await verifyOfflineInvestigationPackage(invalid.bytes);
+  assert.equal(rejectedPacket.package!.entries[0]!.state, 'rejected');
+  assert.equal(rejectedPacket.package!.packetFiles, undefined);
 });
 
 test('package verification separates checksum failure, unsupported JSON, opaque content and complete-source assurance', async () => {

@@ -156,7 +156,8 @@ refreshes. Locking or switching workspaces clears that search.
 
 Open **Saved-work tools → Review a saved file** to identify a JSON file, ZIP
 archive or encrypted evidence package. Identification is not verification.
-**Verify response packet** checks the selected file's integrity. You can then
+**Verify response packet** checks the selected file's integrity. **Read verified
+packet** shows the request, selected evidence and limitations. You can also
 check for exact matches against saved delivery receipts in this workspace; a
 match does not confirm delivery. **Open recorded delivery** goes to the exact
 event in the Case action timeline. If several match, choose one first.
@@ -167,6 +168,8 @@ response packet** validates that entry and checks its declared supporting files
 against the other verified files by digest and length. Missing files and
 references that cannot be checked are shown separately. This does not import a
 Case or require a receipt. For BagIt, use the dedicated review format selector.
+In a new workspace, open **Import existing work** to reach the same saved-file
+tools without importing a Case.
 **Preview Case export** shows what would be added,
 changed or omitted in this workspace, just like **Import Cases JSON** on the
 Cases page. No Cases are written until you choose **Merge reviewed Cases**.
@@ -1087,6 +1090,19 @@ guide** suggests starting points for analysts, domain managers and external
 reviewers. Recording a receipt is always a separate step, and a provider's
 acknowledgement or reported fix is your record of their claim, not an independent
 observation.
+
+To hand off one file, open **Package response packet with selected originals**
+in **Local handoff**. Prepare the exact packet, check the originals you intend
+to share, and review the packet digest, audience and file list before downloading
+the ZIP or encrypted package. The files are checked again before download.
+Originals are not redacted, and the package does not include a full Case export
+or record a submission.
+
+The recipient can review the saved package on the Dashboard, then open its
+response packet and choose **Read verified packet**. The action, selected
+evidence and limitations come from that file, not the recipient’s workspace.
+Supporting file matches and local receipt checks stay separate. The same
+reading view works for a standalone verified packet JSON, with no Case import.
 
 In **Requested evidence and amendments**, choose a recorded packet delivery,
 confirm its SHA-256 digest (**Copy digest** copies it in full), and record the
