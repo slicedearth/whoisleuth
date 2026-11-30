@@ -81,6 +81,19 @@ test('selected Case exports compare read-only with exact records, replacement an
   await expect(values.getByText('Not present in this selected copy.', { exact: true })).toBeVisible();
   await comparison.getByRole('button', { name: 'Next differences', exact: true }).click();
   await expect(values).toHaveCount(0);
+  const find = comparison.getByRole('searchbox', { name: 'Filter fields or record IDs in Case export comparison', exact: true });
+  await find.fill('  COMPARISON-ONLY-NOTE  ');
+  await expect(comparison.getByRole('listitem')).toHaveCount(1);
+  await expect(status).toContainText('1 of 14 rows');
+  await expect(status).toContainText('12 changed · 1 only in comparison · 1 only in baseline');
+  await expect(comparison.getByRole('navigation', { name: 'Case export comparison pages' })).toHaveCount(0);
+  await find.fill('Deliberately selected new note');
+  await expect(comparison.getByRole('listitem')).toHaveCount(0);
+  await expect(status).toContainText('0 of 14 rows');
+  await find.fill('Notes');
+  await expect(status).toContainText('14 of 14 rows');
+  await expect(comparison.getByRole('navigation', { name: 'Case export comparison pages' })).toContainText('Page 1 of 2');
+  await find.fill('comparison-only-note');
   const comparisonRow = comparison.getByRole('listitem').filter({ has: page.getByText('comparison-only-note', { exact: true }) });
   await expect(comparisonRow).toHaveCount(1);
   await comparisonRow.getByRole('button').click();
@@ -94,6 +107,7 @@ test('selected Case exports compare read-only with exact records, replacement an
   }
   await second.setInputFiles(upload(left));
   await expect(status).toContainText('0 changed · 0 only in comparison · 0 only in baseline');
+  await expect(find).toHaveCount(0);
   await expect(values).toHaveCount(0);
   await comparison.getByRole('button', { name: 'Clear comparison', exact: true }).click();
   await expect(status).toContainText('Comparison unavailable');
@@ -217,6 +231,7 @@ test('selected response packets require full admission and retain read-only scop
   await expect(password).toHaveCount(0);
   const usePacket = comparison.getByRole('button', { name: 'Use packet as comparison' });
   await entry.selectOption('artifact-1'); await usePacket.press('Enter');
+  await expect(entry).toHaveAccessibleDescription(`${Buffer.byteLength(JSON.stringify(unrelated)).toLocaleString('en-AU')} bytes`);
   await expect(comparison.getByRole('alert')).toContainText('exact Case ID and domain');
   await expect(status).toContainText('Comparison unavailable');
   await expect(comparison.getByText(/Response packet schema/u)).toHaveCount(1);

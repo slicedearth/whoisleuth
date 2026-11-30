@@ -19,7 +19,8 @@
   type Row = ReturnType<typeof compareCaseHandoffCopies>['rows'][number];
   const id = $props.id();
   const panelId = `${id}-comparison-values`;
-  let page = $state(1), showUnchanged = $state(false), selected = $state('');
+  const pageSize = 10;
+  let page = $state(1), showUnchanged = $state(false), selected = $state(''), query = $state('');
   let inlineValues = $state(false);
   let panel = $state<HTMLElement>();
   let heading = $state<HTMLHeadingElement>();
@@ -28,15 +29,19 @@
     unchanged: 'Unchanged', changed: 'Changed content',
     baseline_only: `Only in ${labels[0].toLowerCase()}`, comparison_only: `Only in ${labels[1].toLowerCase()}`,
   });
-  const rows = $derived(comparison.rows.filter(row => showUnchanged || row.state !== 'unchanged'));
-  const pages = $derived(Math.max(1, Math.ceil(rows.length / 10)));
-  const visible = $derived(rows.slice((page - 1) * 10, page * 10));
+  const fieldLabel = (field: string) => field.replace(/([a-z])([A-Z])/gu, '$1 $2').replace(/^./u, letter => letter.toUpperCase());
+  const eligible = $derived(comparison.rows.filter(row => showUnchanged || row.state !== 'unchanged'));
+  const search = $derived(query.trim().toLowerCase());
+  const rows = $derived(search ? eligible.filter(row => row.field.toLowerCase().includes(search)
+    || fieldLabel(row.field).toLowerCase().includes(search) || row.recordId?.toLowerCase().includes(search)) : eligible);
+  const pages = $derived(Math.max(1, Math.ceil(rows.length / pageSize)));
+  const visible = $derived(rows.slice((page - 1) * pageSize, page * pageSize));
   const active = $derived(visible.find(row => row.key === selected));
   const values = $derived(active ? [active.baseline, active.comparison].map(value => value === undefined
     ? null : new Blob([JSON.stringify(value)], { type: 'application/json' })) : []);
-  const fieldLabel = (field: string) => field.replace(/([a-z])([A-Z])/gu, '$1 $2').replace(/^./u, letter => letter.toUpperCase());
   function clearSelection() { selected = ''; trigger = null; }
-  $effect(() => { comparison; page = 1; clearSelection(); });
+  function resetPage() { page = 1; clearSelection(); }
+  $effect(() => { comparison; query = ''; resetPage(); });
 
   onMount(() => {
     const narrow = matchMedia('(max-width: 700px)');
@@ -89,10 +94,16 @@
 <div class="comparison-view">
   <p role="status" aria-label={`${name} status`}>{comparison.state === 'unavailable'
     ? 'Comparison unavailable — select both a baseline and a comparison export.'
-    : `${comparison.counts.changed} changed · ${comparison.counts.comparison_only} only in ${sides[1]} · ${comparison.counts.baseline_only} only in ${sides[0]} · ${comparison.counts.unchanged} unchanged`}</p>
+    : `${comparison.counts.changed} changed · ${comparison.counts.comparison_only} only in ${sides[1]} · ${comparison.counts.baseline_only} only in ${sides[0]} · ${comparison.counts.unchanged} unchanged`}
+    {#if comparison.state === 'ready' && search}<br>Filter matches {rows.length} of {eligible.length} rows.{/if}</p>
   {#if comparison.state === 'ready'}
-    <label class="filter"><input type="checkbox" bind:checked={showUnchanged} onchange={() => { page = 1; clearSelection(); }}> Show unchanged content</label>
-    {#if !rows.length}<p>{emptyMessage}</p>{/if}
+    <div class="filters">
+      <label class="filter"><input type="checkbox" bind:checked={showUnchanged} onchange={resetPage}> Show unchanged content</label>
+      {#if eligible.length > pageSize || query}<label class="find-row">Filter fields or record IDs <span class="sr-only">in {name}</span>
+        <input type="search" bind:value={query} maxlength="160" autocomplete="off" spellcheck="false" oninput={resetPage}>
+      </label>{/if}
+    </div>
+    {#if !rows.length}<p>{search ? 'No displayed fields or record IDs match this filter.' : emptyMessage}</p>{/if}
     <ul class="records">
       {#each visible as row (row.key)}<li>
         <strong>{fieldLabel(row.field)}{row.order ? ' · order of shared records' : ''}</strong>
@@ -119,8 +130,11 @@
   p { max-width: 85ch; color: var(--muted); font-size: var(--text-xs); line-height: 1.6; }
   .values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
   .values > section { min-width: 0; }
+  .filters { display: flex; align-items: end; flex-wrap: wrap; gap: .25rem 1rem; }
   .filter, nav { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
   .filter { min-height: var(--control-h); cursor: pointer; }
+  .find-row { display: grid; flex: 0 1 23rem; min-width: 0; gap: 4px; font-size: var(--text-sm); }
+  .find-row input { min-width: 0; width: 100%; }
   .records { list-style: none; padding: 0; margin: 0; }
   .records > li { display: grid; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--border); }
   code { overflow-wrap: anywhere; }

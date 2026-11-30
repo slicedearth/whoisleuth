@@ -22,6 +22,7 @@
   let inspection: AbortController | null = null;
   let generation = 0;
   const entries = $derived(selected ? verifiedResponsePacketEntries(selected) : []);
+  const entrySize = $derived(entries.find(entry => entry.id === entryId)?.byteLength);
 
   function clear() {
     generation++; inspection?.abort(); inspection = null;
@@ -83,12 +84,14 @@
   {#if selected}
     <p role="status">Package files verified. Choose the response packet to check.</p>
     <label for={id}>Response packet entry</label>
-    <select {id} bind:value={entryId} onchange={() => { error = ''; onchange(); }} disabled={disabled || busy}>
+    <select {id} bind:value={entryId} onchange={() => { error = ''; onchange(); }} disabled={disabled || busy}
+      aria-describedby={entrySize === undefined ? undefined : `${id}-size`}>
       <option value="">Choose a packet entry</option>
       {#each entries as entry (entry.id)}
-        <option value={entry.id}>{entry.id} · packet v{entry.version ?? 'unknown'} · {entry.byteLength.toLocaleString('en-AU')} bytes</option>
+        <option value={entry.id}>{entry.id} · packet v{entry.version ?? 'unknown'}</option>
       {/each}
     </select>
+    {#if entrySize !== undefined}<p id={`${id}-size`}>{entrySize.toLocaleString('en-AU')} bytes</p>{/if}
     <div class="actions"><button class="btn" type="button" disabled={disabled || busy || !entryId} onclick={() => void checkEntry()}>{confirmLabel}</button>
       <button class="btn" type="button" onclick={() => { reset(); onchange(); control?.focus(); }}>Clear selected package</button></div>
   {/if}

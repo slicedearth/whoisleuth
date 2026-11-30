@@ -850,6 +850,8 @@ Nothing is saved, and closing the comparison releases the copies.
 On narrow screens, **Inspect values** opens the selected before-and-after pair
 under its row. On wider screens it opens the detail panel. **Close values**
 returns keyboard focus to the same row without changing the filter or page.
+In longer comparisons, filter by field name or record ID. The full comparison
+counts stay visible, and evidence values are not searched.
 
 An open Case stays selected while you move between console tools, with its
 hypotheses, pins, decisions, response history and follow-up dates close at hand.
