@@ -142,7 +142,7 @@ test('web archive history is reported disabled until the operator opts in', () =
   assert.equal(on.status, 'supported');
 });
 
-test('optional scheduled monitoring is explicit, credential-gated, and Netlify-only', () => {
+test('optional scheduled monitoring is explicit and requires credentials and a supported store', () => {
   const disabled = capabilityReport('netlify', {});
   const unavailable = capabilityReport('netlify', { WHOISLEUTH_SCHEDULED_MONITORING: '1' });
   const readyEnvironment = {
@@ -152,6 +152,8 @@ test('optional scheduled monitoring is explicit, credential-gated, and Netlify-o
   };
   const supported = capabilityReport('netlify', readyEnvironment);
   const unsupportedRuntime = capabilityReport('express', readyEnvironment);
+  const portableRuntime = capabilityReport('express', readyEnvironment, undefined, { portableMonitoringStoreReady: true });
+  const disabledPortableRuntime = capabilityReport('express', {}, undefined, { portableMonitoringStoreReady: true });
   const byId = (report: CapabilityReport) => featureById(report, 'scheduled_monitoring');
   assert.equal(byId(disabled).status, 'disabled');
   assert.match(stringValue(byId(disabled).reason), /not enabled/i);
@@ -161,7 +163,8 @@ test('optional scheduled monitoring is explicit, credential-gated, and Netlify-o
     id: 'scheduled_monitoring', status: 'supported', execution: 'worker', scanModes: ['fast'],
   });
   assert.equal(byId(unsupportedRuntime).status, 'unavailable');
-  assert.match(stringValue(byId(unsupportedRuntime).reason), /Netlify worker deployment/i);
+  assert.deepEqual(byId(portableRuntime), byId(supported));
+  assert.equal(byId(disabledPortableRuntime).status, 'disabled');
   assert.equal(JSON.stringify(supported).includes(readyEnvironment.WHOISLEUTH_SCHEDULED_MONITOR_KEY), false);
 });
 

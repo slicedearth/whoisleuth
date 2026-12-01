@@ -363,6 +363,57 @@ the Blob as described above, then recreate the watchlists. Wrong keys and
 damaged encrypted state produce the same management error; waiting alone will
 not repair them, and the application never resets the stored data automatically.
 
+## Portable single-host operation
+
+The same Node build can serve the site and run the optional monitor and public
+edition jobs on one Linux host. Use a dedicated service user and a local disk;
+keep this state outside the application checkout and served files. Do not use
+a browser workspace, shared network filesystem or ephemeral container layer.
+This option does not change the
+managed deployment or install a timer.
+
+1. Build the app with `npm run build` and serve it with `node server.mts`. Use
+   the [session](#authentication-boundary) and [reverse-proxy](#reverse-proxies)
+   controls above. Leave the state directory unset for a stateless install.
+2. For durable jobs, create an existing mode-`0700` directory owned by the
+   service user. Set `WHOISLEUTH_OPERATION_STATE_DIRECTORY` to its absolute
+   path in both processes and run `node tools/portable-operations.mts init`
+   once. This exclusively creates `operation-state.sqlite3`, mode `0600`.
+3. Optional monitoring uses the same explicit `WHOISLEUTH_SCHEDULED_MONITORING`,
+   key and namespace settings as above. Signed-in users manage selected
+   watchlists through Monitor. As the same service user, schedule
+   `node tools/portable-operations.mts monitor --approve-network` every five
+   minutes. Starting the web process alone never collects on a schedule.
+4. For public data editions, set `RETAINED_SOURCE_EDITIONS=1` in both processes.
+   Use `node tools/portable-operations.mts source-control <source> <file>` to
+   load an explicitly reviewed control document. Run
+   `node tools/portable-operations.mts sources --approve-network` on the chosen
+   schedule. The accepted edition becomes available to eligible Deep Lookups
+   and the infrastructure review without rebuilding. The same fixed publishers,
+   review controls, deadlines and fallback rules apply; installed CLI cache
+   files are independent. See [source maintenance](source-maintenance.md#hosted-controls)
+   for the control format and review rules.
+
+Use `source-status <source>` to check active and previous edition digests.
+Use `source-staged <source>` to export a staged public edition for review and
+`source-candidate <source> <file>` to admit an independently reviewed file to
+the candidate slot. These commands do not collect or activate an edition.
+Use a separate reviewed control to promote, roll back, hold or return to the
+bundled data. The [optional large domain-feed index](domain-feed-service.md)
+has its own process and cache directory and can run on the same machine.
+
+Jobs execute once and report bounded JSON statuses. A rejected or interrupted
+update does not replace unrelated state; inspect the status before retrying.
+Use operating-system supervision, prevent overlapping runs where practical
+and monitor runs and disk use. The database is limited to 128 MiB, with
+additional room required for its temporary rollback journal. Before copying or
+restoring it, stop the web process and the timers. Keep backups private and test
+recovery; monitor state still requires its original encryption key and namespace.
+Storing new work under another namespace does not delete old bytes. Disable the
+timers and optional routes before physical removal of the database and its
+backups. Removing it also removes its public source controls and editions.
+Neither initialisation nor the application replaces a damaged or newer store.
+
 ## Netlify deployment
 
 ### Protected public contact route

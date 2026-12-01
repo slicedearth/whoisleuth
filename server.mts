@@ -33,6 +33,16 @@ import { normaliseResolverComparisonRequest } from './packages/evidence/resolver
 import { collectWebArchiveHistory } from './lib/web-archive-history.mts';
 import { normaliseWebArchiveRequest } from './packages/evidence/web-archive-history.mts';
 import { capabilityReport } from './lib/capabilities.mts';
+import { createRetainedLookupSourceReader } from './lib/retained-source-reader.mts';
+import { readInfrastructureEdition } from './lib/retained-infrastructure-response.mts';
+import { createPortableOperationStore, portableOperationDirectory, portableOperationStatePresent } from './lib/server/portable-operation-state.mts';
+import { scheduledMonitorRuntimeConfiguration } from './lib/scheduled-monitor-configuration.mts';
+import {
+  executeScheduledMonitorManagement, MAX_SCHEDULED_MONITOR_MANAGEMENT_BODY_BYTES,
+  monitorManagementBodyFailure, SCHEDULED_MONITOR_NO_STORE,
+} from './lib/scheduled-monitor-management-http.mts';
+import { HOSTED_INFRASTRUCTURE_EDITION_PATH } from './packages/contracts/retained-source-edition.mts';
+import type { LookupHttpDependencies } from './lib/lookup-http-operation.mts';
 import { DOMAIN_FEED_BODY_BYTES } from './lib/server/domain-feed-config.mts';
 import { parseDomainFeedOperation, executeDomainFeedOperation } from './lib/server/domain-feed-client.mts';
 import {
@@ -55,6 +65,8 @@ import {
   checkContactRouteRateLimit,
   checkLoginRateLimit,
   checkPrerenderedHtmlRateLimit,
+  checkScheduledMonitorManagementRateLimit,
+  createRateLimitChecker,
   getClientIp,
   getForwardedProtocol,
   trustsForwardedHeaders,
@@ -70,7 +82,7 @@ import {
 } from './lib/operation-budget.mts';
 import { featureDisabledError, networkFeaturePolicy } from './lib/feature-policy.mts';
 import type { NetworkFeatureId, NetworkFeaturePolicy } from './lib/feature-policy.mts';
-import { MAX_API_JSON_BODY_BYTES, apiErrorResponseFor, apiUnexpectedErrorResponse, httpResponseInterruptedError, readRequestTextCapped } from './lib/http.mts';
+import { MAX_API_JSON_BODY_BYTES, apiErrorResponseFor, apiUnexpectedErrorResponse, httpResponseInterruptedError, json, readRequestTextCapped } from './lib/http.mts';
 import { HTTP_BASELINE_CONTENT_SECURITY_POLICY } from './lib/security-headers.mts';
 import {
   MAX_CONTACT_ROUTE_BODY_BYTES,
@@ -107,9 +119,7 @@ type Next = () => void;
 type ErrorNext = (error?: unknown) => void;
 type OperationTarget = ReturnType<typeof operationBudgetTargetFor>;
 type ExpressApplication = ReturnType<typeof express>;
-type NetworkRouteServices = Readonly<{
-  runUnifiedLookup: typeof runUnifiedLookup;
-  createLookupHttpResponse: typeof createLookupHttpResponse;
+type NetworkRouteServices = LookupHttpDependencies & Readonly<{
   fetchRdapRecord: typeof fetchRdapRecord;
   searchRdapNameserver: typeof searchRdapNameserver;
   buildWhoisChain: typeof buildWhoisChain;
@@ -359,8 +369,12 @@ app.get('/api/session', (req: RequestLike, res: ResponseLike) => {
   res.json({ authenticated: isValidSessionToken(cookies[COOKIE_NAME]) });
 });
 
+const operationDirectory = portableOperationDirectory();
 app.get('/api/capabilities', requireAuth, (_req: RequestLike, res: ResponseLike) => {
-  res.json(capabilityReport('express'));
+  res.json(capabilityReport('express', process.env, defaultOperationBudget, {
+    portableMonitoringStoreReady: scheduledMonitorRuntimeConfiguration().status === 'ready'
+      && operationDirectory !== null && portableOperationStatePresent(operationDirectory),
+  }));
 });
 
 const DEFAULT_NETWORK_ROUTE_SERVICES: NetworkRouteServices = Object.freeze({
@@ -375,7 +389,76 @@ const DEFAULT_NETWORK_ROUTE_SERVICES: NetworkRouteServices = Object.freeze({
   checkDomainPosture,
   collectResolverComparison,
   collectWebArchiveHistory,
+  ...(operationDirectory !== null && process.env.RETAINED_SOURCE_EDITIONS === '1' ? {
+    readSourceEditions: createRetainedLookupSourceReader(() => createPortableOperationStore(operationDirectory, 'sources')),
+  } : {}),
 });
+
+function sendOperationResponse(res: Response, reply: ReturnType<typeof json>) {
+  if (!res.destroyed && !res.headersSent) res.set(reply.headers).status(reply.statusCode).send(reply.body);
+}
+
+/** Optional single-host routes. No files or jobs are opened at registration. */
+function registerPortableOperationRoutes(target: ExpressApplication, env: Record<string, unknown> = process.env): void {
+  const directory = portableOperationDirectory(env);
+  if (!directory) return;
+  const guards = [apiRateLimit, requireAuth, requireNetworkRequestAdmission];
+  const checkEditionLimit = createRateLimitChecker({ limit: 10, windowMs: 60_000 });
+  const management = { env, openStore: () => createPortableOperationStore(directory, 'monitor') };
+  target.all('/api/scheduled-monitor', ...guards, async (req, res) => {
+    const method = req.method;
+    res.set(SCHEDULED_MONITOR_NO_STORE);
+    if (method !== 'GET' && method !== 'POST') {
+      return sendOperationResponse(res, json(405, { error: 'Method not allowed', errorCode: 'METHOD_NOT_ALLOWED' }, { Allow: 'GET, POST' }));
+    }
+    if (method === 'POST' && !isTrustedOrigin(req.headers, requestOriginContext(req))) {
+      return sendOperationResponse(res, json(403, { error: 'Cross-site request blocked', errorCode: 'CROSS_SITE_REQUEST_BLOCKED' }));
+    }
+    const rate = checkScheduledMonitorManagementRateLimit(sessionFingerprintFromCookieHeader(req.headers.cookie) ?? 'missing-session');
+    if (!rate.allowed) return sendOperationResponse(res, json(429, {
+      error: 'Too many hosted monitoring requests. Please try again later.', errorCode: 'RATE_LIMITED',
+    }, { 'Retry-After': String(rate.retryAfterSeconds) }));
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    res.once('close', abort);
+    req.once('aborted', abort);
+    try {
+      let body = '';
+      if (method === 'POST') {
+        if ((req.headers['content-encoding'] && req.headers['content-encoding'] !== 'identity')
+          || req.headers['content-type']?.split(';')[0] !== 'application/json') {
+          return sendOperationResponse(res, json(415, { error: 'Use uncompressed JSON.' }));
+        }
+        const read = await readRequestTextCapped({ body: Readable.toWeb(req) as ReadableStream<Uint8Array>,
+          headers: new Headers(req.headers['content-length'] ? { 'content-length': req.headers['content-length'] } : {}),
+          signal: controller.signal }, MAX_SCHEDULED_MONITOR_MANAGEMENT_BODY_BYTES);
+        if (read.status !== 'ok') {
+          res.setHeader('Connection', 'close');
+          res.once('finish', () => req.destroy());
+          return sendOperationResponse(res, monitorManagementBodyFailure(read.status));
+        }
+        body = read.body;
+      }
+      return sendOperationResponse(res, await executeScheduledMonitorManagement(method, body, management, controller.signal));
+    } finally {
+      res.off('close', abort);
+      req.off('aborted', abort);
+    }
+  });
+  target.all(HOSTED_INFRASTRUCTURE_EDITION_PATH, ...guards, async (req, res) => {
+    if (req.method !== 'GET') return sendOperationResponse(res, json(405, { error: 'Method not allowed' }, { Allow: 'GET' }));
+    if (Object.keys(req.query).length) return sendOperationResponse(res, json(400, { error: 'Source edition requests accept no parameters.' }));
+    if (env.RETAINED_SOURCE_EDITIONS !== '1') return sendOperationResponse(res, json(404, { error: 'Hosted source editions are not enabled here.' }));
+    const rate = checkEditionLimit(sessionFingerprintFromCookieHeader(req.headers.cookie) ?? 'missing-session');
+    if (!rate.allowed) return sendOperationResponse(res, json(429, { error: 'Please wait before requesting another edition.' }, { 'Retry-After': String(rate.retryAfterSeconds) }));
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    res.once('close', abort);
+    try {
+      return sendOperationResponse(res, await readInfrastructureEdition(() => createPortableOperationStore(directory, 'sources'), controller.signal));
+    } finally { res.off('close', abort); }
+  });
+}
 
 function registerNetworkApiRoutes(
   target: ExpressApplication,
@@ -683,6 +766,7 @@ function registerNetworkApiRoutes(
 }
 
 registerNetworkApiRoutes(app);
+registerPortableOperationRoutes(app);
 
 // Keep API failures inside the same bounded JSON contract as ordinary route
 // responses. Body-parser errors otherwise reach Express's HTML error page and
@@ -739,5 +823,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   startServer();
 }
 
-export { app, isHttps, usesSecureCookies, requestOriginContext, requireAuth, requireNetworkRequestAdmission, rateLimit, requireFeature, apiErrorHandler, pageErrorHandler, registerNetworkApiRoutes, sendPrerenderedHtmlFile, sendUnexpectedApiError, notFoundPageHandler, startServer };
+export { app, isHttps, usesSecureCookies, requestOriginContext, requireAuth, requireNetworkRequestAdmission, rateLimit, requireFeature, apiErrorHandler, pageErrorHandler, registerNetworkApiRoutes, registerPortableOperationRoutes, sendPrerenderedHtmlFile, sendUnexpectedApiError, notFoundPageHandler, startServer };
 export type { NetworkRouteServices };

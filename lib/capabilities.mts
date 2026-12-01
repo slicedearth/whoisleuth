@@ -44,6 +44,7 @@ function capabilityReport(
   runtime: unknown = 'unknown',
   env: EnvironmentInput | null | undefined = process.env,
   operationBudget: OperationBudgetProvider = defaultOperationBudget,
+  options: Readonly<{ portableMonitoringStoreReady?: boolean }> = {},
 ) {
   const normalizedRuntime: CapabilityRuntime = runtime === 'express' || runtime === 'netlify'
     ? runtime
@@ -101,12 +102,13 @@ function capabilityReport(
       if (item.id === 'scheduled_monitoring') {
         const configuration = scheduledMonitorRuntimeConfiguration(env);
         const { reason: _reason, ...definition } = item;
-        if (configuration.status === 'ready' && normalizedRuntime !== 'netlify') {
+        if (configuration.status === 'ready' && normalizedRuntime !== 'netlify'
+          && !(normalizedRuntime === 'express' && options.portableMonitoringStoreReady)) {
           return {
             ...definition,
             status: 'unavailable',
             scanModes: [...item.scanModes],
-            reason: 'Scheduled monitoring requires the Netlify worker deployment.',
+            reason: 'Scheduled monitoring requires a configured operations store for this deployment.',
           };
         }
         return {

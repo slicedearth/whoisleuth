@@ -1,7 +1,7 @@
 import { abortable } from './abort.mts';
 import { parseEditionState } from './retained-source-channel.mts';
 import { admitRetainedSourceData, type LookupSourceEditions } from './retained-source-data.mts';
-import { InvalidVersionedTextEntry, type ConditionalVersionedTextReader } from './netlify-versioned-text-store.mts';
+import { InvalidVersionedTextEntry, type ConditionalVersionedTextReader } from './versioned-text-store.mts';
 import { LOOKUP_SOURCE_IDS, type LookupSourceId } from '../packages/contracts/retained-source-edition.mts';
 
 type ReadResult = { [Source in LookupSourceId]: { source: Source; data: NonNullable<LookupSourceEditions[Source]> } }[LookupSourceId];

@@ -2,10 +2,8 @@ import { getStore } from '@netlify/blobs';
 import { guardNetlifyNetworkRequest } from '../../lib/netlify-network-guard.mts';
 import { json, netlifyJsonToResponse, withNetlifyFetchApiErrorBoundary } from '../../lib/http.mts';
 import { createRateLimitChecker } from '../../lib/rate-limit.mts';
-import { parseEditionState } from '../../lib/retained-source-channel.mts';
-import { admitRetainedSourceData } from '../../lib/retained-source-data.mts';
+import { readInfrastructureEdition } from '../../lib/retained-infrastructure-response.mts';
 import { retainedSourcesEnabled, retainedSourceStoreFactory } from '../../lib/retained-source-netlify.mts';
-import { SOURCE_EDITION_DIGEST_HEADER } from '../../packages/contracts/retained-source-edition.mts';
 
 export const config = {
   path: '/api/infrastructure-edition',
@@ -31,18 +29,7 @@ export function createInfrastructureEditionHandler({
     if (!limit.allowed) {
       return netlifyJsonToResponse(json(429, { error: 'Please wait before requesting another edition.' }, { 'Retry-After': String(limit.retryAfterSeconds) }));
     }
-    try {
-      const signal = AbortSignal.any([request.signal, AbortSignal.timeout(1_200)]);
-      const stored = await openStore(signal).read('state/infrastructure', { signal });
-      const file = parseEditionState(stored.value).current;
-      if (!file) return netlifyJsonToResponse(json(404, { error: 'No infrastructure edition has been activated.' }));
-      const edition = await admitRetainedSourceData(file, 'infrastructure', now());
-      signal.throwIfAborted();
-      if (!edition.current) return netlifyJsonToResponse(json(409, { error: 'The hosted infrastructure edition is outside its review window.' }));
-      return new Response(file.text, { headers: json(200, null, { [SOURCE_EDITION_DIGEST_HEADER]: file.digest }).headers });
-    } catch {
-      return netlifyJsonToResponse(json(503, { error: 'The active infrastructure edition could not be verified.' }));
-    }
+    return netlifyJsonToResponse(await readInfrastructureEdition(openStore, request.signal, now));
   }, 'INFRASTRUCTURE_EDITION_FAILED');
 }
 

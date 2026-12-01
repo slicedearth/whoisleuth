@@ -10,7 +10,7 @@ import {
   parseScheduledMonitorKey,
 } from './scheduled-monitor-crypto.mts';
 import { abortable } from './abort.mts';
-import type { VersionedTextSnapshot, VersionedTextStore } from './netlify-versioned-text-store.mts';
+import type { VersionedTextSnapshot, VersionedTextStore } from './versioned-text-store.mts';
 
 type ScheduledMonitorOperationOptions = { signal?: AbortSignal };
 

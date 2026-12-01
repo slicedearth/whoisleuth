@@ -6,10 +6,12 @@ import { plannedLookupProgressSources } from './lookup-source-progress.mts';
 import { LOOKUP_PROGRESS_CONTENT_TYPE } from './lookup-progress-http.mts';
 import type { NetworkFeaturePolicy } from './feature-policy.mts';
 import type { LookupCollectionReceipt } from '../packages/evidence/lookup-collection-receipt.mts';
+import type { LookupSourceEditions } from './retained-source-data.mts';
 
 export type LookupHttpDependencies = Readonly<{
   runUnifiedLookup: typeof runUnifiedLookup;
   createLookupHttpResponse: typeof createLookupHttpResponse;
+  readSourceEditions?: ((signal?: AbortSignal) => Promise<LookupSourceEditions>) | undefined;
 }>;
 
 /** Shared request decisions; authentication, body admission and leases remain transport-owned. */
@@ -44,8 +46,14 @@ export function prepareLookupHttpOperation(request: Readonly<{
     sources: plannedLookupProgressSources(classified, options),
     async run(dependencies: LookupHttpDependencies, signal: AbortSignal, onSourceSettled?: LookupOptions['onSourceSettled']) {
       let collectionReceipt: LookupCollectionReceipt | undefined;
+      // An edition is a retained public input, never a live refresh. Fast,
+      // Compact and non-domain requests must not even open edition storage.
+      const sourceEditions = classified.type === 'domain' && !options.fast && !options.compact
+        ? await dependencies.readSourceEditions?.(signal) : undefined;
+      signal.throwIfAborted();
       const result = await dependencies.runUnifiedLookup(classified, {
         ...options, signal, waitForStartedCollectors: true,
+        ...(sourceEditions ? { sourceEditions } : {}),
         ...(!options.compact ? { onCollectionReceipt: (value: LookupCollectionReceipt) => { collectionReceipt = value; } } : {}),
         ...(onSourceSettled ? { onSourceSettled } : {}),
         ...(selection.selectedUrl ? { selectedUrl: selection.selectedUrl } : {}),

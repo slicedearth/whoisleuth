@@ -1,8 +1,8 @@
 import { getStore } from '@netlify/blobs';
-import { HOSTED_SOURCE_IDS } from '../../packages/contracts/retained-source-edition.mts';
-import { runSourceEditionCycle, type EditionCycle } from '../../lib/retained-source-channel.mts';
-import { assessAutomaticSourceEdition, readAutomaticPublisher } from '../../lib/retained-source-refresh.mts';
+import type { EditionCycle } from '../../lib/retained-source-channel.mts';
+import { readAutomaticPublisher } from '../../lib/retained-source-refresh.mts';
 import { observeReviewCandidate } from '../../lib/retained-source-candidates.mts';
+import { runRetainedSourceRefreshCycle } from '../../lib/retained-source-refresh-runtime.mts';
 import { retainedSourceStoreFactory, retainedSourcesEnabled } from '../../lib/retained-source-netlify.mts';
 
 export const config = { schedule: '17 3 * * *' };
@@ -17,23 +17,7 @@ export async function runRetainedSourceRefresh(context?: DeployContext, {
   now = new Date(),
 } = {}): Promise<EditionCycle[]> {
   if (!retainedSourcesEnabled(context, enabled)) return [];
-  // Stay inside the host's scheduled invocation budget even if storage or
-  // one publisher is unavailable. The only parallel lanes are fixed sources.
-  const signal = AbortSignal.timeout(20_000);
-  try {
-    const store = openStore(signal);
-    return await Promise.all(HOSTED_SOURCE_IDS.map(source => runSourceEditionCycle({
-      source, store, now, signal,
-      async observe(id, current) {
-        const downloadSignal = AbortSignal.any([signal, AbortSignal.timeout(8_000)]);
-        const text = await readPublisher(id, downloadSignal);
-        return assessAutomaticSourceEdition(id, text, current, now);
-      },
-      observeCandidate: (id, current, staged) => readCandidate(id, current, { now, signal, staged }),
-    })));
-  } catch {
-    return HOSTED_SOURCE_IDS.map(source => ({ source, status: 'unavailable' as const }));
-  }
+  return runRetainedSourceRefreshCycle({ openStore, readPublisher, readCandidate, now });
 }
 
 export default async function retainedSourceRefresh(_request: Request, context?: DeployContext) {

@@ -620,17 +620,18 @@ credentials. Normal Lookup does not refresh the file or install a schedule.
 
 Optional scheduled monitoring is disabled by default. When configured, the
 worker retains only the bounded application-encrypted compact watchlist
-projection and ordinary object metadata needed to operate it. The hosting
-Blob store receives ciphertext, not the browser workspace or the key embedded
-in that object. The configured worker runtime receives the encryption key
+projection and ordinary storage metadata needed to operate it. The configured
+store (the hosting platform's Blob store or a private SQLite file on a
+self-hosted Node installation) receives ciphertext, not the browser workspace
+or an embedded key. The configured worker runtime receives the encryption key
 through its deployment environment, so an operator or hosting runtime with
 environment access can decrypt the state while configured. Anyone signed in
 to the same deployment can view and manage the hosted watchlists and their
 retained evidence; ordinary browser-local watchlists remain separate. Deleting a
 scheduled watchlist rewrites the encrypted logical state; it does not delete
-the Blob object. Disabling collection also leaves the object in place. Physical
-object deletion is a separate deployment-operator action through the hosting
-platform, as documented in the operations guide.
+the persisted state file or Blob object. Disabling collection also leaves
+storage in place. Removing stored bytes and any backups is a separate
+deployment-operator action, as documented in the operations guide.
 
 Each scheduled run uses the Fast compact collection contract: registration-led
 RDAP and the bounded authoritative DNS fallback where required. It omits WHOIS,
@@ -1251,7 +1252,7 @@ same temporary controls.
 | Transient hosted results | End with the bounded operation or cache lifetime; ordinary hosting logs follow the operator's platform configuration. |
 | Session cookie | Remains until expiry, sign-out or browser removal; rotate the signing secret for global invalidation. |
 | Browser workspace | Remains until removed through the relevant control or browser site data is cleared. |
-| Optional monitoring | Deleting a scheduled watchlist rewrites the encrypted logical state. The Blob object remains until the deployment operator deletes that object through the hosting platform. |
+| Optional monitoring | Deleting a scheduled watchlist rewrites encrypted logical state. Its configured store and any backups remain until the operator removes them. |
 | Downloaded and CLI files | Remain on the operator's filesystem until the operator deletes them. |
 | Contact draft | Remains in page/email-client memory; WHOISleuth does not retain it. |
 
@@ -1279,7 +1280,7 @@ provider terms, retention and response process for their use. This notice is not
 legal advice. Requests concerning source-published registration data may need to
 be directed to the responsible registry or registrar. Browser records and local
 exports remain under the user's or operator's control; an operator who enables
-hosted monitoring must also manage its encrypted object.
+hosted monitoring must also manage its encrypted storage.
 
 The public deployment uses Netlify for hosting and functions and Cloudflare
 Turnstile for protected contact verification. Upstash is used only when the
