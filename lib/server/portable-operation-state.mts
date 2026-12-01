@@ -20,7 +20,7 @@ const MAX_DATABASE_BYTES = 128 * 1024 * 1024;
 const SQLITE_BUSY = 5;
 const SQLITE_READONLY_ROLLBACK = 776;
 const SQLITE_LOCK_WAIT_MS = 50;
-const READ_RETRY_INTERVAL_MS = 10;
+const LOCK_RETRY_INTERVAL_MS = 10;
 const MAX_MONITOR_NAMESPACES = 4;
 const VERSION = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 const SOURCE_KEYS = new Map<string, number>(HOSTED_SOURCE_IDS.flatMap(source => [
@@ -117,12 +117,13 @@ export function createPortableOperationStore(directory: string, family: Family):
   async function withDatabase<Result>(write: boolean, signal: AbortSignal | undefined, operation: (database: DatabaseSync) => Result): Promise<Result> {
     signal?.throwIfAborted();
     const { DatabaseSync } = await import('node:sqlite');
+    let writeAcquired = false;
     function access(readOnly: boolean): Result {
       signal?.throwIfAborted();
       const filename = databasePath(directory);
       checkFormat(filename);
       const database = new DatabaseSync(filename, {
-        readOnly, allowExtension: false, defensive: true, timeout: write ? SQLITE_LOCK_WAIT_MS : 0,
+        readOnly, allowExtension: false, defensive: true, timeout: 0,
       });
       try {
         database.exec('PRAGMA trusted_schema=OFF; PRAGMA cache_size=-4096;');
@@ -131,10 +132,17 @@ export function createPortableOperationStore(directory: string, family: Family):
         if (write) database.exec(`PRAGMA synchronous=FULL; PRAGMA max_page_count=${MAX_DATABASE_BYTES / PAGE_BYTES};`);
         else if (!readOnly) database.exec('PRAGMA query_only=ON;');
         signal?.throwIfAborted();
-        return operation(database);
+        if (!write) return operation(database);
+        // In rollback-journal mode even a reader can block a commit. Acquire
+        // the exclusive lock before the CAS so neither the mutation nor its
+        // commit needs to wait for a competing connection.
+        database.exec('BEGIN EXCLUSIVE');
+        writeAcquired = true;
+        const result = operation(database);
+        database.exec('COMMIT');
+        return result;
       } finally { database.close(); }
     }
-    if (write) return access(false);
 
     function accessRead(): Result {
       try { return access(true); }
@@ -145,15 +153,15 @@ export function createPortableOperationStore(directory: string, family: Family):
         return access(false);
       }
     }
-    // Don't hold the request event loop or an open SQLite handle while another
-    // process writes. Retries only repeat a read, never a mutation.
+    // Wait without holding the request event loop or a SQLite handle. Once a
+    // write transaction begins, no error can cause the mutation to be retried.
     const deadline = performance.now() + SQLITE_LOCK_WAIT_MS;
     for (;;) {
-      try { return accessRead(); }
+      try { return write ? access(false) : accessRead(); }
       catch (error) {
         const remaining = deadline - performance.now();
-        if (sqliteErrorCode(error) !== SQLITE_BUSY || remaining <= 0) throw error;
-        try { await delay(Math.min(READ_RETRY_INTERVAL_MS, remaining), undefined, { signal }); }
+        if (writeAcquired || sqliteErrorCode(error) !== SQLITE_BUSY || remaining <= 0) throw error;
+        try { await delay(Math.min(LOCK_RETRY_INTERVAL_MS, remaining), undefined, { signal }); }
         catch (aborted) { signal?.throwIfAborted(); throw aborted; }
         signal?.throwIfAborted();
         if (performance.now() >= deadline) throw error;

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { createScheduledMonitorManager } from '../lib/scheduled-monitor-management.mts';
 import { createScheduledMonitorRepository, createScheduledMonitorRuntime } from '../lib/scheduled-monitor-runtime.mts';
@@ -83,6 +84,37 @@ test('portable state keeps the committed version across competing processes and 
   await assert.rejects(second.compareAndSet('control/kev', snapshot.version, 'é'.repeat(257)));
   await assert.rejects(second.read('control/unlisted'));
   await assert.rejects(second.read('control/kev', { signal: AbortSignal.abort() }), { name: 'AbortError' });
+});
+
+test('portable writes yield while another connection owns a lock, and abort without writing', async t => {
+  const directory = await stateDirectory(t);
+  const store = createPortableOperationStore(directory, 'sources');
+  const key = 'control/kev';
+  assert.equal(await store.compareAndSet(key, null, 'original'), true);
+  const original = await store.read(key);
+  const database = new DatabaseSync(join(directory, PORTABLE_OPERATION_STATE_FILE));
+  try {
+    database.exec('BEGIN; SELECT * FROM entries;');
+    const pending = store.compareAndSet(key, original.version, 'accepted');
+    const first = await Promise.race([pending.then(() => 'write'), nextTurn('turn')]);
+    assert.equal(first, 'turn', 'The request loop must make progress while a reader prevents the write.');
+    database.exec('ROLLBACK');
+    assert.equal(await pending, true);
+    const accepted = await store.read(key);
+    assert.equal(accepted.value, 'accepted');
+    assert.notEqual(accepted.version, original.version);
+    assert.equal(await store.compareAndSet(key, original.version, 'stale'), false);
+
+    database.exec('BEGIN IMMEDIATE');
+    const controller = new AbortController();
+    const cancelled = assert.rejects(store.compareAndSet(key, accepted.version, 'cancelled', { signal: controller.signal }), { name: 'AbortError' });
+    await nextTurn();
+    controller.abort();
+    await cancelled;
+    await assert.rejects(store.compareAndSet(key, accepted.version, 'contended'), { code: 'ERR_SQLITE_ERROR', errcode: 5 });
+    database.exec('ROLLBACK');
+    assert.deepEqual(await store.read(key), accepted);
+  } finally { database.close(); }
 });
 
 test('portable store rejects symbolic links, public permissions and future formats without reinitialising', async t => {
