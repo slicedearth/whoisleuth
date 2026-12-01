@@ -118,6 +118,12 @@ boundary, preview and run the selection without `--iteration`. The runner
 builds once when needed and reports the selected checks and deferrals. Report
 local-only results as focused verification, not merge or release readiness.
 
+For repeated compiler-only checks, use `npm run typecheck -- --incremental`.
+It checks the same five projects and regenerates Svelte's types before checking.
+The first run prepares a separate disposable compiler cache for each project
+under `node_modules/.cache/whoisleuth-typecheck`. The ordinary
+`npm run typecheck` command and hosted checks do not use that cache.
+
 For a fast all-domain feedback pass, use `npm run test:unit`. Repository-wide
 integration checks use the `.integration.test.mts` suffix and run through
 `npm run test:integration`. `npm test` still discovers both; required CI runs

@@ -30,7 +30,7 @@
     "test:mutation": "node tools/critical-mutation-gate.mts",
     "test:profile": "node tools/toolchain-compatibility.mts --unit-tests --test --test-concurrency=4 --test-reporter=spec --test-reporter-destination=stderr --test-reporter=./tools/test-duration-reporter.mts --test-reporter-destination=stdout --test-reporter=./tools/ci-test-results-reporter.mts --test-reporter-destination=stdout \"test/*.test.mts\"",
     "test:duration-health": "node tools/test-duration-health.mts",
-    "typecheck": "npm run sync --workspace=frontend && tsc --noEmit -p tsconfig.json && tsc --noEmit -p frontend/analysis-tsconfig.json && tsc --noEmit -p frontend/tsconfig.json && tsc --noEmit -p e2e/tsconfig.json && tsc --noEmit -p test/tsconfig.json",
+    "typecheck": "npm run sync --workspace=frontend && node tools/typecheck.mts",
     "dev": "npm run dev --workspace=frontend",
     "format": "prettier --write",
     "build": "npm run build --workspace=frontend",
