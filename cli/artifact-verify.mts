@@ -58,7 +58,8 @@ import {
 import {
   SAVED_LOOKUP_SCHEMA,
   SUPPORTED_SAVED_LOOKUP_SCHEMA_VERSIONS,
-  parseCliLookupDocument,
+  admitParsedCliLookupDocument,
+  type CliLookupDocument,
 } from './saved-lookup.mts';
 import {
   DOMAIN_CONTROL_MANIFEST_SCHEMA,
@@ -461,6 +462,7 @@ async function verifySignedArtifact(
 type VerificationInput = Readonly<{
   passphrase?: string | null;
   onVerifiedPacketReferences?: (references: readonly CaseResponsePacket['artefactReferences'][number][] | null) => void;
+  onValidatedSavedLookup?: (lookup: CliLookupDocument) => void;
 }>;
 
 async function verifyOfflineArtifactCore(raw: string, options: VerificationInput = {}): Promise<OfflineArtifactVerificationCore> {
@@ -657,7 +659,9 @@ async function verifyOfflineArtifactCore(raw: string, options: VerificationInput
     if (!SUPPORTED_SAVED_LOOKUP_SCHEMA_VERSIONS.some((supported) => supported === version)) {
       throw new UnsupportedOfflineArtifactError('This saved Lookup document version is not supported.');
     }
-    parseCliLookupDocument(raw, { label: 'Saved Lookup artefact' });
+    const byteLength = inputBytes(raw);
+    const lookup = admitParsedCliLookupDocument(value, byteLength, 'Saved Lookup artefact');
+    options.onValidatedSavedLookup?.(lookup);
     return Object.freeze({
       schema: OFFLINE_ARTIFACT_VERIFICATION_SCHEMA,
       version: OFFLINE_ARTIFACT_VERIFICATION_VERSION,
@@ -670,7 +674,7 @@ async function verifyOfflineArtifactCore(raw: string, options: VerificationInput
         authenticatedEncryption: 'not_applicable',
       }),
       summary: Object.freeze({
-        inputBytes: inputBytes(raw),
+        inputBytes: byteLength,
         sectionCount: null,
         recordCount: null,
         ciphertextBytes: null,

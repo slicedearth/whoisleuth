@@ -36,8 +36,10 @@ import {
 } from '../lib/domain-portfolio-review.mts';
 import { parseBoundedJsonObject } from './bounded-json.mts';
 import { CliUsageError } from './errors.mts';
-import { buildCliLookupDiff, formatCliLookupDiff, type CliLookupDiffDocument } from './lookup-diff.mts';
-import { SAVED_LOOKUP_SCHEMA } from './saved-lookup.mts';
+import { compareSavedLookupDocuments, formatCliLookupDiff, type CliLookupDiffDocument } from './lookup-diff.mts';
+import { admitParsedCliLookupDocument, requireSavedDomainLookup, SAVED_LOOKUP_SCHEMA } from './saved-lookup.mts';
+import { LOOKUP_EVIDENCE_SCHEMA } from '../packages/contracts/lookup-evidence.mts';
+import { isLookupEvidenceText } from './lookup-evidence-format.mts';
 import { safeTerminalValue } from './formatters/terminal-shared.mts';
 import {
   CLI_COMPARISON_LEDGER_SCHEMA,
@@ -102,11 +104,18 @@ function digest(value: string): string {
   return `sha256:${createHash('sha256').update(value, 'utf8').digest('hex')}`;
 }
 
-function parseDocument(raw: string, label: string): UnknownRecord {
+function readDiffInput(raw: string, label: string, acceptLookupEvidence: boolean) {
   try {
-    return parseBoundedJsonObject(raw, { label, maximumBytes: MAX_RETAINED_ARTIFACT_DIFF_BYTES });
+    const value = parseBoundedJsonObject(raw, { label, maximumBytes: MAX_RETAINED_ARTIFACT_DIFF_BYTES });
+    if (acceptLookupEvidence && value.schema === LOOKUP_EVIDENCE_SCHEMA) return { kind: 'lookup_evidence' as const };
+    return { kind: 'retained' as const, value };
   } catch (error) {
-    throw new CliUsageError(error instanceof Error ? error.message : `${label} is invalid.`);
+    // The separate evidence reader admits marked files and has different
+    // aggregate JSON limits. Neither exception applies to saved Lookups.
+    if (acceptLookupEvidence && isLookupEvidenceText(raw, MAX_RETAINED_ARTIFACT_DIFF_BYTES)) {
+      return { kind: 'lookup_evidence' as const };
+    }
+    return { kind: 'invalid' as const, error: new CliUsageError(error instanceof Error ? error.message : `${label} is invalid.`) };
   }
 }
 
@@ -417,28 +426,59 @@ function buildPortfolioLedger(leftRaw: string, rightRaw: string, leftRoot: Unkno
   });
 }
 
-export function buildCliRetainedArtifactDiff(
+export function prepareCliRetainedArtifactDiff(
   leftRaw: string,
   rightRaw: string,
   options: CliRetainedArtifactDiffOptions = {},
-  generatedAt = new Date().toISOString(),
-): CliRetainedArtifactDiffDocument {
-  if (Buffer.byteLength(leftRaw, 'utf8') + Buffer.byteLength(rightRaw, 'utf8') > MAX_RETAINED_ARTIFACT_DIFF_BYTES * 2) {
+  acceptLookupEvidence = false,
+) {
+  const leftBytes = Buffer.byteLength(leftRaw, 'utf8');
+  const rightBytes = Buffer.byteLength(rightRaw, 'utf8');
+  if (leftBytes + rightBytes > MAX_RETAINED_ARTIFACT_DIFF_BYTES * 2) {
     throw new CliUsageError(`Retained diff input is limited to ${MAX_RETAINED_ARTIFACT_DIFF_BYTES * 2} bytes in total.`);
   }
-  const left = parseDocument(leftRaw, 'Left retained diff input');
-  const right = parseDocument(rightRaw, 'Right retained diff input');
+  const leftInput = readDiffInput(leftRaw, 'Left retained diff input', acceptLookupEvidence);
+  const rightInput = readDiffInput(rightRaw, 'Right retained diff input', acceptLookupEvidence);
+  if (leftInput.kind === 'lookup_evidence' || rightInput.kind === 'lookup_evidence') {
+    if (leftInput.kind !== rightInput.kind) {
+      throw new CliUsageError('diff compares two evidence exports or two saved Lookups. Run whoisleuth export on the saved Lookup first.');
+    }
+    if (options.leftSessionId || options.rightSessionId) throw new CliUsageError('Saved-session selectors apply only to Bulk session exports.');
+    return { kind: 'lookup_evidence' as const };
+  }
+  if (leftInput.kind === 'invalid') throw leftInput.error;
+  if (rightInput.kind === 'invalid') throw rightInput.error;
+  const { value: left } = leftInput;
+  const { value: right } = rightInput;
   if (left.schema !== right.schema) throw new CliUsageError('diff requires two retained documents from the same supported artefact family.');
-  if (left.schema === SAVED_LOOKUP_SCHEMA) {
-    if (options.leftSessionId || options.rightSessionId) throw new CliUsageError('Saved-session selectors apply only to Bulk session exports.');
-    return buildCliLookupDiff(leftRaw, rightRaw, generatedAt, { domainMode: 'auto' });
-  }
-  if (left.schema === BULK_SESSION_SCHEMA) return buildBulkLedger(leftRaw, rightRaw, left, right, options, generatedAt);
-  if (left.schema === DOMAIN_PORTFOLIO_REVIEW_SCHEMA) {
-    if (options.leftSessionId || options.rightSessionId) throw new CliUsageError('Saved-session selectors apply only to Bulk session exports.');
-    return buildPortfolioLedger(leftRaw, rightRaw, left, right, generatedAt);
-  }
-  throw new CliUsageError('diff supports saved Lookups, Lookup evidence exports, Bulk session exports, or retained domain portfolio reviews.');
+  return {
+    kind: 'retained' as const,
+    compare(generatedAt: string): CliRetainedArtifactDiffDocument {
+      if (left.schema === SAVED_LOOKUP_SCHEMA) {
+        if (options.leftSessionId || options.rightSessionId) throw new CliUsageError('Saved-session selectors apply only to Bulk session exports.');
+        const saved = (value: UnknownRecord, bytes: number, label: string) => (
+          requireSavedDomainLookup(admitParsedCliLookupDocument(value, bytes, label), label)
+        );
+        return compareSavedLookupDocuments(
+          saved(left, leftBytes, 'Left lookup input'), saved(right, rightBytes, 'Right lookup input'), generatedAt, { domainMode: 'auto' },
+        );
+      }
+      if (left.schema === BULK_SESSION_SCHEMA) return buildBulkLedger(leftRaw, rightRaw, left, right, options, generatedAt);
+      if (left.schema === DOMAIN_PORTFOLIO_REVIEW_SCHEMA) {
+        if (options.leftSessionId || options.rightSessionId) throw new CliUsageError('Saved-session selectors apply only to Bulk session exports.');
+        return buildPortfolioLedger(leftRaw, rightRaw, left, right, generatedAt);
+      }
+      throw new CliUsageError('diff supports saved Lookups, Lookup evidence exports, Bulk session exports, or retained domain portfolio reviews.');
+    },
+  };
+}
+
+export function buildCliRetainedArtifactDiff(
+  leftRaw: string, rightRaw: string, options: CliRetainedArtifactDiffOptions = {}, generatedAt = new Date().toISOString(),
+): CliRetainedArtifactDiffDocument {
+  const prepared = prepareCliRetainedArtifactDiff(leftRaw, rightRaw, options);
+  if (prepared.kind !== 'retained') throw new CliUsageError('Lookup evidence exports require replay comparison.');
+  return prepared.compare(generatedAt);
 }
 
 export function formatCliRetainedArtifactDiff(document: CliRetainedArtifactDiffDocument): string {

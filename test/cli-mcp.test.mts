@@ -55,7 +55,7 @@ test('real CLI stdio inspects frozen selected evidence, compares and plans witho
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse(NOW) });
   t.mock.method(net.Socket.prototype, 'connect', () => assert.fail('Offline MCP attempted a connection'));
   t.mock.method(globalThis, 'fetch', () => assert.fail('Offline MCP attempted fetch'));
-  const files = { 'left.json': observation('192.0.2.10', '2026-10-30T00:00:00.000Z'),
+  const files = { 'left.json': observation('192.0.2.10', '2026-10-30T00:00:00.000Z') + ' \n',
     'right.json': observation('192.0.2.20', '2026-10-31T00:00:00.000Z') };
   const original = files['left.json'];
   assert.match(original, /mcp-reporting-contact/u, 'the selected file retains the reporting contact');
@@ -100,6 +100,7 @@ test('real CLI stdio inspects frozen selected evidence, compares and plans witho
   const listed = JSON.parse((await server.call('list_evidence')).content[0].text);
   assert.equal(listed.evidence.length, 2);
   assert.equal(listed.evidence[0].digestSha256, createHash('sha256').update(original).digest('hex'));
+  assert.equal(listed.evidence[0].byteLength, Buffer.byteLength(original));
   files['left.json'] = 'changed after selection';
   const inspected = JSON.parse((await server.call('inspect_evidence', { id: 'evidence-1' })).content[0].text);
   assert.equal(inspected.observationHostname, 'portal.example.test');

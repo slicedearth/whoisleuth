@@ -176,11 +176,17 @@ function buildCliLookupDiff(
   generatedAt = new Date().toISOString(),
   options: LookupDiffOptions = {},
 ): CliLookupDiffDocument {
-  return compareLookupProjections(
-    projectLookupComparison(parseSavedLookupDocument(leftText, { label: 'Left lookup input' })),
-    projectLookupComparison(parseSavedLookupDocument(rightText, { label: 'Right lookup input' })),
+  return compareSavedLookupDocuments(
+    parseSavedLookupDocument(leftText, { label: 'Left lookup input' }),
+    parseSavedLookupDocument(rightText, { label: 'Right lookup input' }),
     generatedAt, options,
   );
+}
+
+export function compareSavedLookupDocuments(
+  left: SavedLookupDocument, right: SavedLookupDocument, generatedAt: string, options: LookupDiffOptions,
+): CliLookupDiffDocument {
+  return compareLookupProjections(projectLookupComparison(left), projectLookupComparison(right), generatedAt, options);
 }
 
 export function compareLookupProjections(

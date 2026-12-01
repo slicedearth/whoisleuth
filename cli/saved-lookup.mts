@@ -476,13 +476,13 @@ function normalizeCliLookupDocument(
   return Object.freeze(normalized) as CliLookupDocument;
 }
 
-function parseCliLookupDocument(
+export function parseCliLookupJson(
   text: unknown,
-  options: SavedLookupParseOptions = {},
-): CliLookupDocument {
-  const label = options.label || 'Saved lookup input';
+  label = 'Saved lookup input',
+): Readonly<{ value: unknown; byteLength: number }> {
   if (typeof text !== 'string') throw new CliUsageError(`${label} must be a JSON document.`);
-  if (Buffer.byteLength(text, 'utf8') > MAX_SAVED_LOOKUP_INPUT_BYTES) {
+  const byteLength = Buffer.byteLength(text, 'utf8');
+  if (byteLength > MAX_SAVED_LOOKUP_INPUT_BYTES) {
     throw new CliUsageError(`${label} is limited to ${MAX_SAVED_LOOKUP_INPUT_BYTES} bytes.`);
   }
   const normalized = text.replace(/^\uFEFF/u, '');
@@ -496,11 +496,22 @@ function parseCliLookupDocument(
     const boundedDetail = detail.replace(/^Artefact JSON /u, '');
     throw new CliUsageError(boundedDetail ? `${label} ${boundedDetail}` : `${label} must be valid JSON.`);
   }
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(normalized);
+    return { value: JSON.parse(normalized) as unknown, byteLength };
   } catch {
     throw new CliUsageError(`${label} must be valid JSON.`);
+  }
+}
+
+/** Use only with a bounded, duplicate-checked parse of the same selected input.
+ * The original byte count and normalised size have separate budgets. */
+export function admitParsedCliLookupDocument(
+  parsed: unknown,
+  byteLength: number,
+  label = 'Saved lookup input',
+): CliLookupDocument {
+  if (byteLength > MAX_SAVED_LOOKUP_INPUT_BYTES) {
+    throw new CliUsageError(`${label} is limited to ${MAX_SAVED_LOOKUP_INPUT_BYTES} bytes.`);
   }
   try {
     return normalizeCliLookupDocument(parsed, { label });
@@ -509,12 +520,21 @@ function parseCliLookupDocument(
   }
 }
 
+function parseCliLookupDocument(text: unknown, options: SavedLookupParseOptions = {}): CliLookupDocument {
+  const label = options.label || 'Saved lookup input';
+  const { value, byteLength } = parseCliLookupJson(text, label);
+  return admitParsedCliLookupDocument(value, byteLength, label);
+}
+
 function parseSavedLookupDocument(
   text: unknown,
   options: SavedLookupParseOptions = {},
 ): SavedLookupDocument {
   const label = options.label || 'Saved lookup input';
-  const document = parseCliLookupDocument(text, { label });
+  return requireSavedDomainLookup(parseCliLookupDocument(text, { label }), label);
+}
+
+export function requireSavedDomainLookup(document: CliLookupDocument, label: string): SavedLookupDocument {
   if (!isSavedDomainLookup(document)) throw new CliUsageError(`${label} supports domain lookup documents only.`);
   return document;
 }

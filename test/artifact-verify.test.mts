@@ -11,6 +11,7 @@ import * as artifactStructureFacade from '../cli/artifact-structure.mts';
 import * as offlineArtifactValidation from '../cli/offline-artifact-validation.mts';
 import EXIT_CODES from '../cli/exit-codes.mts';
 import { runCli } from '../cli/runner.mts';
+import { MAX_SAVED_LOOKUP_INPUT_BYTES } from '../cli/saved-lookup.mts';
 import {
   buildWorkspaceArchive,
 } from '../frontend/src/lib/analysis/workspace-archive.ts';
@@ -631,6 +632,13 @@ describe('offline artifact verifier', () => {
       verifyOfflineArtifact(JSON.stringify({ ...lookup, diagnostics: { rdap: { status: 'success' }, whois: { status: 'complete' } } })),
       /missing normalised parsed data/iu,
     );
+  });
+
+  test('saved Lookup verification retains its own byte and byte-order-mark rules', async () => {
+    const lookup = await loadCliLookupV1Fixture();
+    const oversized = lookup + ' '.repeat(MAX_SAVED_LOOKUP_INPUT_BYTES + 1 - Buffer.byteLength(lookup));
+    await assert.rejects(verifyOfflineArtifact(oversized), /Saved Lookup artefact.*limited/u);
+    await assert.rejects(verifyOfflineArtifact('\uFEFF' + lookup), /only/u);
   });
 
   test('validates a real current Lookup-evidence export without claiming content integrity', async () => {

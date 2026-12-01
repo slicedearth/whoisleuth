@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { McpServer, type CallToolResult } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { verifyOfflineArtifact } from './artifact-verify.mts';
-import { isSavedDomainLookup, parseCliLookupDocument, type CliLookupDocument } from './saved-lookup.mts';
+import { isSavedDomainLookup, type CliLookupDocument } from './saved-lookup.mts';
 import { buildCliLookupBriefFromDocument } from './lookup-brief.mts';
 import { compareLookupProjections, projectLookupComparison } from './lookup-diff.mts';
 import { buildCliLookupPlan } from './lookup-plan.mts';
@@ -71,9 +71,8 @@ export async function prepareMcpEvidence(inputs: readonly string[]): Promise<Rea
   for (const [index, raw] of inputs.entries()) {
     const byteLength = Buffer.byteLength(raw, 'utf8');
     if (byteLength > MAX_MCP_EVIDENCE_BYTES || (total += byteLength) > MAX_MCP_TOTAL_BYTES) throw new TypeError('Selected evidence exceeds the MCP input byte budget.');
-    const verification = await verifyOfflineArtifact(raw);
     let lookup: CliLookupDocument | null = null;
-    if (verification.artifact.kind === 'saved_lookup') lookup = parseCliLookupDocument(raw);
+    const verification = await verifyOfflineArtifact(raw, { onValidatedSavedLookup: document => { lookup = document; } });
     const id = `evidence-${index + 1}`;
     selected.set(id, Object.freeze({ id, byteLength, verification, lookup,
       digestSha256: createHash('sha256').update(raw).digest('hex') }));

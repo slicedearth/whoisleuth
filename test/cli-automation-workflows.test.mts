@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { link, open, rename, unlink, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Writable } from 'node:stream';
+import { Readable, Writable } from 'node:stream';
 import { describe, test } from 'node:test';
 
 import { CliUsageError, parseCliArguments } from '../cli/arguments.mts';
@@ -1029,6 +1029,45 @@ describe('direct reports and saved Lookup diff', () => {
     assert.equal(lookupCalled, false);
     assert.equal(JSON.parse(stdout.value()).schema, 'whoisleuth.cli.lookup-diff');
     assert.doesNotMatch(stdout.value(), /response|contact/iu);
+  });
+
+  test('reads historical and current saved Lookups from files and stdin without relaxing admission', async t => {
+    const directory = await mkdtemp(join(tmpdir(), 'saved-lookup-review-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const legacy = await readFile(new URL('./fixtures/cli-lookup-v1.json', import.meta.url), 'utf8');
+    const current = await readFile(new URL('./fixtures/cli-lookup-v3.json', import.meta.url), 'utf8');
+    const leftFilename = join(directory, 'earlier.json');
+    const filename = join(directory, 'current.json');
+    await writeFile(leftFilename, legacy);
+    await writeFile(filename, current);
+    const execute = async (args: string[], input = '') => {
+      const [stdout, stderr] = [capture(), capture()];
+      const code = await runCli(args, {
+        stdin: Readable.from([Buffer.from(input)]), stdout: stdout.stream, stderr: stderr.stream,
+        now: () => NOW, runUnifiedLookup: () => assert.fail('Saved Lookup review must not collect.'),
+      });
+      return { code, stdout: stdout.value(), stderr: stderr.value() };
+    };
+    const diffArgs = ['diff', leftFilename, filename, '--json'];
+    const viewArgs = ['view', '--json'];
+    const diff = await execute(diffArgs);
+    assert.equal(diff.code, EXIT_CODES.SUCCESS, diff.stderr);
+    assert.deepEqual(JSON.parse(diff.stdout), buildCliLookupDiff(legacy, current, NOW, { domainMode: 'auto' }));
+    const marked = '\uFEFF' + legacy;
+    const view = await execute(viewArgs, marked);
+    assert.equal(view.code, EXIT_CODES.SUCCESS, view.stderr);
+    assert.deepEqual(JSON.parse(view.stdout), parseSavedLookupDocument(legacy));
+    await writeFile(leftFilename, marked);
+    assert.equal((await execute(diffArgs)).code, EXIT_CODES.USAGE);
+
+    const duplicate = legacy.trimEnd().slice(0, -1) + ',"\\u0071uery":"example.test"}';
+    await writeFile(leftFilename, duplicate);
+    for (const args of [viewArgs, diffArgs]) {
+      const invalid = await execute(args, duplicate);
+      assert.equal(invalid.code, EXIT_CODES.USAGE);
+      assert.equal(invalid.stdout, '');
+      assert.match(invalid.stderr, /duplicate object key/u);
+    }
   });
 
   test('orders and compares a bounded same-domain observation history offline', async () => {
