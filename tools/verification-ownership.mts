@@ -12,6 +12,7 @@ import { isPlaywrightFunctionalSpec } from './playwright-execution-contract.mts'
 import { PRIVACY_DATA_FLOW_CATALOGUE } from './privacy-data-flow-catalogue-renderer.mts';
 import { readVerificationTestInventory, VERIFICATION_TIMING_PROFILE_PATH } from './verification-timing-profile.mts';
 import { browserRouteReferences, browserTestsForRoutes, browserWorkerReferences } from './browser-route-impact.mts';
+import { CLI_SOURCE_EXECUTABLE } from './cli-package-contract.mts';
 import type { ICruiseResult, IOptions } from 'dependency-cruiser';
 import { createVerificationRules, selectBrowserSpecs, type SpecialisedCheck, type VerificationRule } from './verification-policy.mts';
 import { indexRuntimeConsumers, describeRuntimeImportGaps, type RuntimeImportEdge } from './runtime-test-consumers.mts';
@@ -27,6 +28,7 @@ const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 const SAFE_CHANGED_PATH = /^(?:[a-zA-Z0-9._+()@\[\]-]+\/)*[a-zA-Z0-9._+()@\[\]-]+$/u;
 const BROWSER_WORKER_DIRECTORY = 'frontend/src/lib/workers';
 const MAX_BROWSER_MODULE_BYTES = 1024 * 1024;
+const CLI_SOURCE_PROCESS_TEST = 'test/cli-process.test.mts';
 
 export type VerificationOwnershipAssignment = Readonly<{
   changedPath: string;
@@ -96,7 +98,7 @@ function normaliseChangedPath(value: unknown): string {
   return normalised;
 }
 
-function existingTest(value: string): boolean {
+function existingSourceFile(value: string): boolean {
   try {
     const stat = lstatSync(path.join(REPOSITORY_ROOT, value));
     return stat.isFile() && !stat.isSymbolicLink();
@@ -118,7 +120,7 @@ export function assertDeclaredVerificationTest(
   if (typeof value !== 'string' || value.length > MAX_VERIFICATION_CHANGED_PATH_LENGTH || !pattern.test(value)) {
     throw new TypeError(`Declared ${lane} verification check has an invalid test-file identity.`);
   }
-  if (!existingTest(value)) {
+  if (!existingSourceFile(value)) {
     throw new TypeError(`Declared ${lane} verification check does not exist: ${value}.`);
   }
   return value;
@@ -142,18 +144,18 @@ function validateRules(): void {
 }
 
 function exactFocusedChecks(changedPath: string): readonly string[] {
-  if (/^test\/[^/]+\.test\.mts$/u.test(changedPath) && existingTest(changedPath)) return Object.freeze([changedPath]);
+  if (/^test\/[^/]+\.test\.mts$/u.test(changedPath) && existingSourceFile(changedPath)) return Object.freeze([changedPath]);
   if (changedPath.startsWith('e2e/') && /\.(?:spec|setup)\.ts$/u.test(changedPath)) return Object.freeze([]);
   const basename = path.posix.basename(changedPath).replace(/\.(?:mts|ts|svelte|json|md|yml|yaml)$/u, '');
   return Object.freeze([
     `test/${basename}.test.mts`,
     `test/${basename}-contract.test.mts`,
     `test/${basename}-model.test.mts`,
-  ].filter(existingTest));
+  ].filter(existingSourceFile));
 }
 
 function exactBrowserChecks(changedPath: string): readonly string[] {
-  if (changedPath.startsWith('e2e/') && changedPath.endsWith('.spec.ts') && existingTest(changedPath)) return Object.freeze([changedPath]);
+  if (changedPath.startsWith('e2e/') && changedPath.endsWith('.spec.ts') && existingSourceFile(changedPath)) return Object.freeze([changedPath]);
   return Object.freeze([]);
 }
 
@@ -235,7 +237,7 @@ export function buildVerificationOwnershipPlan(rawPaths: readonly string[], {
     // A Git-confirmed removal cannot execute a test body. Its timing and
     // journey checks still apply, and any added spec still runs normally.
     const removedSpec = removed.has(changedPath) && owner.id === 'browser-tests'
-      && isPlaywrightFunctionalSpec(changedPath) && !existingTest(changedPath);
+      && isPlaywrightFunctionalSpec(changedPath) && !existingSourceFile(changedPath);
     const browserRequired = (!removedSpec && impacts.some((rule) => rule.browserRequired))
       || (importedBrowserTests.get(changedPath)?.length ?? 0) > 0;
     if (browserRequired && focusedBrowserChecks.length === 0) {
@@ -377,6 +379,10 @@ export async function createVerificationOwnershipPlan(
     const unitEntries = importedPaths.some(file => !file.endsWith('.svelte')) ? inventory : [];
     const entries = routeEntriesOnly ? [...browserInventory] : [...unitEntries, ...browserInventory];
     if (!routeEntriesOnly && browserSourcePaths.length) entries.push('frontend/src/routes', BROWSER_WORKER_DIRECTORY);
+    // The process fixture launches the same source executable the package
+    // assembles. A spawn is not an import; add that one known entry point.
+    const hasCliProcessFixture = unitEntries.includes(CLI_SOURCE_PROCESS_TEST) && existingSourceFile(CLI_SOURCE_EXECUTABLE);
+    if (hasCliProcessFixture) entries.push(CLI_SOURCE_EXECUTABLE);
     stage = 'resolving the source import graph';
     const { output } = await cruise(entries, {
       ...config.options, baseDir: REPOSITORY_ROOT, outputType: 'json', tsPreCompilationDeps: 'specify', validate: false,
@@ -388,7 +394,12 @@ export async function createVerificationOwnershipPlan(
     stage = 'mapping source dependents';
     const graph = typeof output === 'string' ? JSON.parse(output) as ICruiseResult : output;
     const workerEdges = !routeEntriesOnly && browserSourcePaths.length ? browserWorkerEdges(graph) : [];
-    const index = indexRuntimeConsumers(graph, MAX_VERIFICATION_INVENTORY_FILES, workerEdges);
+    const cliProcessEdges: readonly RuntimeImportEdge[] = hasCliProcessFixture
+      && graph.modules.some(({ source, dependencies }) => source === CLI_SOURCE_PROCESS_TEST
+        && dependencies.some(edge => edge.resolved === 'tools/cli-package-contract.mts'
+          && !edge.couldNotResolve && !edge.typeOnly && !edge.preCompilationOnly))
+      ? [{ source: CLI_SOURCE_PROCESS_TEST, target: CLI_SOURCE_EXECUTABLE, specifier: CLI_SOURCE_EXECUTABLE }] : [];
+    const index = indexRuntimeConsumers(graph, MAX_VERIFICATION_INVENTORY_FILES, [...workerEdges, ...cliProcessEdges]);
     const units = index.select(importedPaths.filter(file => !file.endsWith('.svelte')), inventory);
     selection = new Map([
       ...units.consumers,

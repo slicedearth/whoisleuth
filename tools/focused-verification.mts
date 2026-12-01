@@ -87,8 +87,11 @@ const SPECIALISED_EXECUTION: Readonly<Record<SpecialisedCheck, SpecialisedExecut
   'staged-security': 'delivery-only',
 });
 
-function npmCommand(script: string, selectedBy: readonly string[]): FocusedCommand {
-  return Object.freeze({ id: script, selectedBy: Object.freeze([...selectedBy]), executable: npmExecutableName(), args: Object.freeze(['run', script]) });
+function npmCommand(script: string, selectedBy: readonly string[], scriptArgs: readonly string[] = []): FocusedCommand {
+  return Object.freeze({
+    id: script, selectedBy: Object.freeze([...selectedBy]), executable: npmExecutableName(),
+    args: Object.freeze(['run', script, ...(scriptArgs.length ? ['--', ...scriptArgs] : [])]),
+  });
 }
 
 export function focusedBrowserLanes(specs: readonly string[]) {
@@ -249,7 +252,7 @@ export function buildFocusedVerificationExecution(
   // typecheck the server, CLI, test and browser-test projects for a UI edit.
   if (frontendChanged) commands.push(npmCommand('check', [...frontendPaths, ...plan.conservativeFallbackPaths]));
   const compilerProjects = new Map<string, string[]>();
-  if (sharedSourceChanged) commands.push(npmCommand('typecheck', fullCompilerPaths));
+  if (sharedSourceChanged) commands.push(npmCommand('typecheck', fullCompilerPaths, options.iteration ? ['--incremental'] : []));
   for (const file of typedPaths) {
     if (sharedSourceChanged) break;
     if (file.startsWith('frontend/src/')) continue;
@@ -324,7 +327,7 @@ export function renderExecutionPlan(
       return `Selected ${isNodeIntegrationTest(check) ? 'integration' : 'unit'} test: ${check} — selected by ${selectedBy.map(assignment => assignment.changedPath).join(', ')}.`;
     }),
     ...plan.interpretation.slice(-1),
-    ...execution.commands.map((command) => `Run: ${command.id} — selected by ${command.selectedBy.join(', ')}.`),
+    ...execution.commands.map((command) => `Run: ${command.id}${command.args.includes('--incremental') ? ' (incremental)' : ''} — selected by ${command.selectedBy.join(', ')}.`),
     ...(execution.reuseBuild ? ['Frontend build: verify and reuse existing output for this local browser run.'] : []),
     `Focused browser specs: ${execution.browserSpecs.length}${execution.browserSpecs.length ? ` (${execution.browserSpecs.join(', ')})` : ''}.`,
     ...(execution.deferredSpecialisedChecks.length

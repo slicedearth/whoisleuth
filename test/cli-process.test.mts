@@ -8,10 +8,11 @@ import { spawnSync } from 'node:child_process';
 
 import { MAX_CLI_ERROR_MESSAGE_LENGTH, boundedCliErrorMessage } from '../cli/errors.mts';
 import { HELP, commandHelp } from '../cli/command-reference.mts';
+import { CLI_SOURCE_EXECUTABLE } from '../tools/cli-package-contract.mts';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
 const ROOT = join(__dirname, '..');
-const BIN = join(ROOT, 'bin', 'whoisleuth.mts');
+const BIN = join(ROOT, CLI_SOURCE_EXECUTABLE);
 
 function savedLookup() {
   return {

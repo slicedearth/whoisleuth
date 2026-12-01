@@ -113,7 +113,8 @@ npm run verification:focused -- --iteration
 ```
 
 Iteration runs selected unit/type checks and browser discovery without building
-or running browsers, package checks or native integration tests. At the batch
+or running browsers, package checks or native integration tests. If it selects
+the five-project type check, it uses the local incremental cache. At the batch
 boundary, preview and run the selection without `--iteration`. The runner
 builds once when needed and reports the selected checks and deferrals. Report
 local-only results as focused verification, not merge or release readiness.

@@ -9,6 +9,7 @@ import { environmentWithoutV8Coverage } from './helpers/subprocess-environment.m
 
 import { buildAnalystJourneyAssurance, parseAnalystJourneySource } from '../tools/analyst-journey-assurance.mts';
 import { browserWorkerReferences } from '../tools/browser-route-impact.mts';
+import { CLI_SOURCE_EXECUTABLE } from '../tools/cli-package-contract.mts';
 import { indexRuntimeConsumers } from '../tools/runtime-test-consumers.mts';
 import { browserVerificationMatrix, selectBalancedBrowserShard } from '../tools/playwright-balanced-shard.mts';
 import { reportPaths } from '../tools/playwright-shard-aggregate.mts';
@@ -61,6 +62,20 @@ function rawProfile(): Record<string, unknown> {
 const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 describe('verification architecture contracts', () => {
+  test('finds the source executable test across a process launch and keeps unknown entry points conservative', async () => {
+    const unknown = 'bin/unresolved-fixture.mts';
+    const plan = await createVerificationOwnershipPlan([CLI_SOURCE_EXECUTABLE, unknown]);
+    const known = plan.assignments.find(item => item.changedPath === CLI_SOURCE_EXECUTABLE);
+    const unresolved = plan.assignments.find(item => item.changedPath === unknown);
+    const inventory = readVerificationTestInventory().filter(file => file.startsWith('test/')).sort();
+    assert.ok(known);
+    assert.ok(known.focusedUnitChecks.includes('test/cli-process.test.mts'));
+    assert.ok(known.mandatorySpecialisedChecks.includes('cli-package'));
+    assert.ok(known.focusedUnitChecks.length < inventory.length);
+    assert.deepEqual(unresolved?.focusedUnitChecks, inventory);
+    assert.ok(plan.interpretation.some(message => message.includes(`for ${unknown}.`)));
+  });
+
   test('focuses standalone route-only checks without narrowing shared request admission', () => {
     const shared = buildVerificationOwnershipPlan(['lib/server/standalone-request-boundary.mts', 'server.mts']);
     assert.deepEqual(shared.conservativeFallbackPaths, ['lib/server/standalone-request-boundary.mts', 'server.mts']);
@@ -916,6 +931,8 @@ describe('verification architecture contracts', () => {
       integration.commands.find(command => command.id === 'focused-unit')?.args);
     assert.deepEqual(iteration.commands.find(command => command.id === 'check')?.selectedBy, [paths[1]]);
     assert.deepEqual(iteration.commands.find(command => command.id === 'typecheck')?.selectedBy, [paths[0]]);
+    assert.deepEqual(iteration.commands.find(command => command.id === 'typecheck')?.args, ['run', 'typecheck', '--', '--incremental']);
+    assert.deepEqual(integration.commands.find(command => command.id === 'typecheck')?.args, ['run', 'typecheck']);
     assert.ok(integration.commands.some(command => command.id === 'schema:inventory'));
     for (const command of integration.commands) {
       assert.ok(command.selectedBy.length, command.id);
@@ -923,6 +940,7 @@ describe('verification architecture contracts', () => {
     }
     const rendered = renderExecutionPlan(plan, iteration);
     assert.match(rendered, /Iteration is not integration acceptance/u);
+    assert.match(rendered, /Run: typecheck \(incremental\)/u);
     assert.match(rendered, /Browser execution deferred:/u);
     assert.match(rendered, /Run: check — selected by frontend\/src\/lib\/components\/LookupAtAGlance.svelte/u);
   });
