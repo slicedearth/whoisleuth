@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import AxeBuilder from '@axe-core/playwright';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
@@ -71,7 +72,7 @@ test('the Brand calendar prepares a Fast Lookup for the selected official domain
   expect(queries).toEqual([]);
 });
 
-test('the renewal ledger keeps separate source dates across selected Brand evidence files', async ({ page }) => {
+test('the renewal ledger keeps source dates and exact file identities across selected Brands', async ({ page }) => {
   await migrateLegacyBrowserData(page, { [PROFILES_KEY]: currentBrandProfileBrowserStore([
     profileFixture(), { ...profileFixture(), id: 'profile-2', name: 'Other Brand', officialDomains: ['second.example'] },
   ]), [ACTIVE_KEY]: 'profile-1' }, { destination: '/brands' });
@@ -90,12 +91,21 @@ test('the renewal ledger keeps separate source dates across selected Brand evide
   const toggle = page.getByText('Review expiry across Brands', { exact: true });
   await toggle.press('Enter');
   const ledger = page.getByRole('region', { name: 'Brand renewal evidence ledger', exact: true });
+  const plain = known('stored.example', 'first');
+  const marked = { ...plain, name: 'utf8-marker.json', buffer: Buffer.concat([Buffer.from('\uFEFF'), plain.buffer]) };
   await ledger.getByLabel('Saved Lookup evidence files', { exact: true }).setInputFiles([
-    known('stored.example', 'first'), known('stored.example', 'same-bytes'), known('second.example', 'other'), known('outside.example', 'outside'),
+    plain, { ...plain, name: 'same-bytes.json' }, marked, known('second.example', 'other'), known('outside.example', 'outside'),
   ]);
-  await expect(ledger.getByRole('status')).toContainText('2 in-scope publications · 1 outside scope · 1 identical files skipped');
+  await expect(ledger.getByRole('status')).toContainText('3 in-scope files · 1 outside scope · 1 identical files skipped');
   const rows = ledger.getByRole('listitem');
-  await expect(rows).toHaveCount(2);
+  await expect(rows).toHaveCount(3);
+  const stored = rows.filter({ has: page.getByRole('heading', { name: 'stored.example', exact: true }) });
+  await expect(stored).toHaveCount(2);
+  for (const row of await stored.all()) {
+    await row.getByText('Saved file identity', { exact: true }).press('Enter');
+    await expect(row.locator('code')).toBeVisible();
+  }
+  expect((await stored.locator('code').allTextContents()).sort()).toEqual([plain, marked].map(file => createHash('sha256').update(file.buffer).digest('hex')).sort());
   const other = rows.filter({ hasText: 'second.example' });
   await expect(other).toContainText('Other Brand'); await expect(other).toContainText('Observed');
   await expect(other.locator('dl > div').filter({ has: page.getByText('Registry expiry event', { exact: true }) }).locator('dd')).toContainText('2027-01-20');

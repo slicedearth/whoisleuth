@@ -607,8 +607,9 @@ close the panel or leave the page.
 **Review expiry across Brands** organises selected Lookup evidence files for
 domains declared official in your current profiles. The ledger keeps registry
 expiry and registrar registration-expiration events separate, with the source
-observation time distinct from the saved-file export time. It neither checks
-renewal or billing nor treats a past observation as current. Select up to 24
+observation time distinct from the saved-file export time. File identities and
+duplicates are based on the selected bytes. The ledger neither checks renewal
+or billing nor treats a past observation as current. Select up to 24
 files with 20 MiB total; nothing is imported or collected.
 
 **Review domain feed candidates** matches a local list of domains against chosen
@@ -1128,8 +1129,9 @@ or record a submission.
 
 If the recipient specifies a byte limit, open **Check the delivery size limit**
 and measure the selected package without downloading it. The result uses the
-actual ZIP or encrypted package size, not the sum of file sizes. Download checks
-the limit again and leaves the selection intact if the package is too large.
+actual ZIP or encrypted package size, not the sum of file sizes. Refreshing the
+packet clears its previous measurement. Download checks the limit again and
+leaves the selection intact if the package is too large.
 
 The recipient can review the saved package on the Dashboard, then open its
 response packet and choose **Read verified packet**. The action, selected

@@ -5,6 +5,7 @@
   import type { LookupEvidenceReplay } from '#lib/analysis/lookup-evidence-replay.ts';
   import { captureConsoleReferenceScope, subscribeConsoleReferenceView } from '#lib/console-workflow-state.ts';
   import { LOOKUP_EVIDENCE_PORTABLE_MAX_BYTES } from '../../../../packages/contracts/lookup-evidence.mts';
+  import { sha256ArtifactBytes } from '../../../../packages/evidence/artifact-integrity.mts';
   import Pagination from './Pagination.svelte';
 
   let { profiles }: { profiles: readonly BrandProfile[] } = $props();
@@ -57,16 +58,23 @@
       let outside = 0, duplicates = 0, unreadable = 0;
       for (const file of selected) {
         if (!owns()) return;
+        let bytes: Uint8Array | undefined;
         try {
-          const replay = await parseLookupEvidenceReplay(new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()), { includeRegistrationExpiry: true });
+          bytes = new Uint8Array(await file.arrayBuffer());
           if (!owns()) return;
-          if (!replay.registrationExpiry || !scope.has(replay.registrationExpiry.domain)) outside++;
-          else if (seen.has(replay.digestSha256)) duplicates++;
+          const replay = await parseLookupEvidenceReplay(new TextDecoder('utf-8', { fatal: true }).decode(bytes), { includeRegistrationExpiry: true });
+          if (!owns()) return;
+          if (!replay.registrationExpiry || !scope.has(replay.registrationExpiry.domain)) { outside++; continue; }
+          // File identity includes bytes such as a UTF-8 marker removed by decoding.
+          const digest = (await sha256ArtifactBytes(bytes)).slice('sha256:'.length);
+          if (!owns()) return;
+          if (seen.has(digest)) duplicates++;
           else {
-            seen.add(replay.digestSha256);
-            rows.push({ ...replay.registrationExpiry, digest: replay.digestSha256, exportedAt: replay.exportedAt });
+            seen.add(digest);
+            rows.push({ ...replay.registrationExpiry, digest, exportedAt: replay.exportedAt });
           }
         } catch { unreadable++; }
+        finally { bytes?.fill(0); }
       }
       if (owns()) report = { rows: rows.sort((a, b) => a.domain.localeCompare(b.domain)
         || (b.observedAt ?? '').localeCompare(a.observedAt ?? '') || a.digest.localeCompare(b.digest)), outside, duplicates, unreadable };
@@ -85,9 +93,9 @@
       {#if busy}<p role="status">Reading selected Lookup evidence…</p>{/if}
       {#if error}<p role="alert">{error}</p>{/if}
       {#if report}
-        <p role="status">{report.rows.length} in-scope {report.rows.length === 1 ? 'publication' : 'publications'} · {report.outside} outside scope · {report.duplicates} identical files skipped · {report.unreadable} unreadable or unsupported.</p>
-        <p>Observation times are when the source was read, not when you opened the files. Multiple publications stay separate; an old date is not a current deadline.</p>
-        <ol aria-label="Selected expiry publications">
+        <p role="status">{report.rows.length} in-scope {report.rows.length === 1 ? 'file' : 'files'} · {report.outside} outside scope · {report.duplicates} identical files skipped · {report.unreadable} unreadable or unsupported.</p>
+        <p>Observation times are when the source was read, not when you opened the files. Distinct files stay separate; an old date is not a current deadline.</p>
+        <ol aria-label="Selected expiry files">
           {#each report.rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE) as row (row.digest)}
             {@const names = [...(official.get(row.domain) ?? [])].sort()}
             <li>

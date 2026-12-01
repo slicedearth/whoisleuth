@@ -180,8 +180,8 @@ test('downloads the exact packet with only checked originals and reads it in a c
   await expect(summary.getByText('Selected files with no reference in the packet', { exact: true })).toHaveCount(0);
   const listed = summary.getByRole('list', { name: 'Selected original files' }).getByRole('listitem');
   await expect(listed).toHaveCount(1); await expect(listed).toContainText('selected.json');
-  const expectedDigest = await summary.locator('code').textContent();
-  expect(expectedDigest).toMatch(/^[0-9a-f]{64}$/u);
+  const firstDigest = await summary.locator('code').textContent();
+  expect(firstDigest).toMatch(/^[0-9a-f]{64}$/u);
   let observedDownloads = 0;
   page.on('download', () => { observedDownloads++; });
   await review.getByText('Check the delivery size limit', { exact: true }).click();
@@ -190,6 +190,13 @@ test('downloads the exact packet with only checked originals and reads it in a c
   const sizeStatus = review.getByRole('status', { name: 'Prepared package size', exact: true });
   await maximum.fill('1');
   await measure.click(); await expect(sizeStatus).toHaveText(/^ZIP: [\d,]+ bytes · over the 1 byte limit\.$/u);
+  await page.clock.setFixedTime('2000-01-03T00:01:00.000Z');
+  await review.getByRole('button', { name: 'Refresh exact packet copy', exact: true }).click();
+  await expect(summary.locator('code')).not.toHaveText(firstDigest!);
+  const expectedDigest = await summary.locator('code').textContent();
+  expect(expectedDigest).toMatch(/^[0-9a-f]{64}$/u);
+  await expect(sizeStatus).toHaveCount(0);
+  await expect(maximum).toHaveValue('1');
   await download.click(); await expect(review.getByRole('alert')).toContainText('Nothing was downloaded; no files were omitted.');
   expect(observedDownloads).toBe(0);
   await maximum.fill('10000000');
