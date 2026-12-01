@@ -110,6 +110,11 @@ type ReviewEvidenceArguments = {
   action: 'review-evidence';
   source: string | null;
   mmdbSource: string | null;
+  againstLookupSource: string | null;
+  anchorAt: string | null;
+  anchorSignatureSource: string | null;
+  anchorCaSource: string | null;
+  anchorCaSha256: string | null;
   assistProof?: 'ct' | 'timestamp';
   output: 'terminal' | 'json';
   strictExit: boolean;
@@ -306,6 +311,11 @@ export const REVIEW_ARGUMENT_PARSERS = Object.freeze({
     action: 'review-evidence',
     source: parsed.positionalValue('source'),
     mmdbSource: parsed.optionValue('--mmdb'),
+    againstLookupSource: parsed.optionValue('--against-lookup'),
+    anchorAt: parsed.optionValue('--anchor-at'),
+    anchorSignatureSource: parsed.optionValue('--anchor-signature'),
+    anchorCaSource: parsed.optionValue('--anchor-ca'),
+    anchorCaSha256: parsed.optionValue('--anchor-ca-sha256'),
     ...(parsed.hasOption('--assist-proof') ? { assistProof: parsed.optionValue('--assist-proof') as 'ct' | 'timestamp' } : {}),
     output: jsonOutput(parsed),
     strictExit: parsed.hasOption('--strict-exit'),

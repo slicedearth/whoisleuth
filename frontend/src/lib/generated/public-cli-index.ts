@@ -342,7 +342,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": true,
       "networkEffect": "offline",
-      "options": "--help --output --force --config --profile --palette --assist-proof --mmdb --json --strict-exit --quiet --no-color"
+      "options": "--help --output --force --config --profile --palette --assist-proof --mmdb --against-lookup --anchor-at --anchor-signature --anchor-ca --anchor-ca-sha256 --json --strict-exit --quiet --no-color"
     },
     {
       "id": "brief",

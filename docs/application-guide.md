@@ -423,6 +423,17 @@ A match is a cue for manual review, not a finding that the service is unassigned
 
 ### Reading the result
 
+In a later domain Lookup, open **Web and DNS evidence → DNS evidence → Verify a
+planned DNS change** and select the rehearsal JSON you saved from **Plan a
+domain control change**. The review compares Before, Planned and Observed for
+NS and DS. Each observation must cover the same domain and postdate the plan;
+exporting the same evidence again does not refresh it. Registry RDAP, recursive
+NS and each sampled authoritative NS answer stay separate. Direct parent
+queries and recursive DS are not collected by ordinary Lookup and stay **Not
+verified**. A match describes the selected observations, not global
+propagation or a validated DNSSEC chain. The comparison stays in this tab
+until you clear or close the review; nothing is added to the Lookup or Case.
+
 The result header shows the completed target, collection depth and observation
 time, even after you edit the form. **Open saved Case** opens the matching Case,
 and its **Return to Lookup** link brings back this result without collecting again

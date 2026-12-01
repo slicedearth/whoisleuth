@@ -797,6 +797,18 @@ timestamps, version metadata and free-form diagnostic details. Normal detailed
 diagnostics can include error messages and should be inspected before sharing.
 The summary does not enable network checks or automatically save or upload anything.
 
+DNS change verification compares a selected rehearsal with an admitted later
+Lookup locally. It shows only the domain, NS/DS values, comparison states and
+their times. The browser does not retain the plan, and CLI comparison output
+does not disclose local input paths. Neither refreshes, uploads or edits the
+selected inputs.
+
+Offline root trust-anchor review reads the selected public XML and optional
+detached signature and independently pinned CA file. The report contains
+publication values, check states and digests, not original bytes, certificates
+or local paths. It makes no network request, reads no ambient trust store and
+does not change resolver or application trust.
+
 With explicit `review-evidence --mmdb`, the CLI reads one selected local database
 of at most 512 MiB. It is not bundled, downloaded, updated or transmitted. Current
 version-2 queries retain the exact-byte SHA-256, byte length, intrinsic database

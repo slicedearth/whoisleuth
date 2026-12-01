@@ -7606,7 +7606,7 @@
       "command": "review-evidence",
       "capabilityFamilyId": "portable_evidence",
       "title": "Review supplied evidence offline",
-      "requestPurpose": "Reads one bounded versioned evidence or request-planning document and, only with --mmdb, one selected bounded local database. Performs no collection.",
+      "requestPurpose": "Reads one bounded versioned evidence or planning document. With --mmdb, reads a selected local database; with --against-lookup, compares a rehearsal with a selected later Lookup. With --anchor-at, reads selected root trust-anchor XML and optional detached signature and pinned CA material. Performs no collection.",
       "collectionMode": "offline",
       "executionPlanes": [
         "local_cli_offline"
@@ -7669,7 +7669,7 @@
       "scoringEffect": "none",
       "nonInferences": [
         "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
-        "The command reads only the supplied document and, with --mmdb, one explicitly selected local database up to 512 MiB. MMDB parsing and lookup run in one disposable worker with a ten-second processing deadline and an 8 KiB result limit. Version-2 MMDB queries require a justified age policy; unavailable or partial current reviews return 4 under --strict-exit. Historical version-1 MMDB queries preserve their output without freshness admission. Domain-history v2 accepts explicit source-linked registration boundaries; v1 retains its original semantics. Internal containment selects retained next-step assertions and supporting pins after explicit audience-disclosure review; it does not change their state or execute controls. No database is bundled, downloaded, updated or transmitted. It performs no DNS, RDAP, BGP, GeoIP-provider, TLS, HTTP, certificate-authority, or SMTP request.",
+        "Reads only explicitly supplied local inputs. DNS rehearsal verification uses separately dated source observations and does not establish global propagation. Root trust-anchor review optionally checks a detached signature against an independently pinned CA, without consulting ambient trust or checking revocation or live signing. Each root trust-anchor input is limited to 64 KiB. With --mmdb, one selected database up to 512 MiB is read in a disposable worker with a ten-second processing deadline and an 8 KiB result limit; none is bundled, downloaded or updated. Version-2 MMDB queries require a justified age policy; v1 retains its original semantics. Domain-history v2 accepts explicit source-linked registration boundaries; v1 retains its original semantics. Internal containment reviews selected next-step assertions and pins without changing state or executing controls. Incomplete verification returns 4 under --strict-exit. Nothing is sent or collected.",
         "The command reads only selected bounded local input and makes no network request.",
         "Output remains under the operator's local retention and deletion control."
       ],

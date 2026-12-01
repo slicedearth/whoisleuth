@@ -48,6 +48,7 @@ import { normalizeDomain } from '../packages/evidence/domain-name.mts';
 import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts';
 import { normalizeWebCollectionQuality, type WebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import { lookupEvidenceReplayPageFactComparable } from '../packages/evidence/evidence-eligibility.mts';
+import type { DnsChangeObservation } from '../packages/investigation/dns-change-verification.mts';
 export { LOOKUP_EVIDENCE_REPLAY_PAGE_FACT_FIELDS, lookupEvidenceReplayPageFactComparable } from '../packages/evidence/evidence-eligibility.mts';
 
 export const LOOKUP_EVIDENCE_REPLAY_MAX_BYTES = LOOKUP_EVIDENCE_PORTABLE_MAX_BYTES;
@@ -92,6 +93,8 @@ export type LookupEvidenceReplay = Readonly<{
   /** Requested only by the temporary Brand portfolio review, never an export field. */
   registrationExpiry?: Readonly<{ domain: string; observedAt: string | null; sourceState: string;
     events: ReturnType<typeof describeRegistryExpiryEvents> }>;
+  /** Requested only by offline DNS change verification, never an export field. */
+  dnsChangeObservation?: DnsChangeObservation;
   caseDomain: string | null;
   targetType: string;
   availability: string;
@@ -358,7 +361,7 @@ function validateDocumentShape(value: unknown): void {
 
 export async function parseLookupEvidenceReplay(
   input: string | Uint8Array,
-  options: Readonly<{ expectedSha256?: string; includeRegistrationExpiry?: true }> = {},
+  options: Readonly<{ expectedSha256?: string; includeRegistrationExpiry?: true; includeDnsChangeObservation?: true }> = {},
 ): Promise<LookupEvidenceReplay> {
   if (input.length > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES) throw new Error('Lookup evidence replay files are limited to 5 MB.');
   const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : input;
@@ -718,6 +721,11 @@ export async function parseLookupEvidenceReplay(
     events: describeRegistryExpiryEvents(publicationDomain === expiryDomain ? rdapParsed : null,
       rdapSourceState === 'success' && publicationDomain === expiryDomain),
   } : null;
+  const dnsChangeObservation = options.includeDnsChangeObservation && query.type === 'domain'
+    ? (await import('../packages/investigation/dns-change-verification.mts')).projectDnsChangeObservation({
+        domain: query.registrableDomain, availability, rdap: replayRdap, rdapDiagnostic: diagnostics.rdap, exportedAt,
+      })
+    : null;
 
   return {
     version: 1,
@@ -731,6 +739,7 @@ export async function parseLookupEvidenceReplay(
     ...(webCollection ? { webCollection } : {}),
     ...(registrationCreation ? { registrationCreation } : {}),
     ...(registrationExpiry ? { registrationExpiry } : {}),
+    ...(dnsChangeObservation ? { dnsChangeObservation } : {}),
     observationHostname: lookupObservationHostname({
       ...availability, domain: availability.domain ?? query.registrableDomain,
     }),

@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { canonicalArtifactJsonV2 } from '../packages/evidence/artifact-integrity.mts';
 import { ACQUISITION_MANUAL_CHECKS, type AcquisitionDecisionPacket } from '../packages/investigation/acquisition-decision-packet.mts';
 import { REGISTRY_AUTHORITY_EDITIONS } from '../packages/investigation/registry-authority-edition.mts';
+import { dnsChangePlan, dnsChangeRecheck, NEW_NS, OLD_NS } from '../test/dns-change-verification-fixture.mts';
 
 // Data-heavy Lookup evidence presentation and accessibility coverage.
 
@@ -14,6 +15,50 @@ function analystQuestion(page: import('@playwright/test').Page) {
   return page.getByRole('region', { name: 'Question and depth guidance' })
     .getByLabel('Analyst question');
 }
+
+test('verifies a selected DNS change plan against the scoped Lookup without new requests', async ({ page }) => {
+  const domain = 'cutover.example';
+  const fixture = sectionedLookupFixture(domain);
+  const later = dnsChangeRecheck(domain);
+  Object.assign(fixture.rdap.parsed, later.rdap.parsed);
+  Object.assign(fixture.diagnostics.rdap, later.diagnostics.rdap);
+  Object.assign(fixture.availability.dns, later.dns, {
+    records: { ...fixture.availability.dns.records, ...later.dns.records },
+    diagnostics: { ...fixture.availability.dns.diagnostics, ...later.dns.diagnostics },
+  });
+  let requests = 0;
+  await page.route('**/api/lookup?*', route => {
+    requests++;
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fixture) });
+  });
+  await page.goto('/lookup');
+  await page.locator('#query').fill(domain);
+  await page.getByRole('button', { name: 'Run lookup' }).click();
+  await page.getByRole('button', { name: 'Expand details: Web and DNS evidence' }).click();
+  await page.locator('details[aria-labelledby="dns-title"] > summary').click();
+  await page.getByText('Verify a planned DNS change', { exact: true }).click();
+  const review = page.getByRole('region', { name: 'DNS change verification' });
+  const plan = { name: 'plan.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(dnsChangePlan(domain))) };
+  await review.getByLabel('Choose a saved DNS change rehearsal').setInputFiles(plan);
+  const comparison = review.getByRole('list', { name: 'DNS change comparison' });
+  const registry = comparison.getByRole('listitem').filter({ hasText: 'Registry RDAP publication · NS' });
+  await expect(registry).toContainText('Matches plan');
+  await expect(registry).toContainText(NEW_NS);
+  const recursive = comparison.getByRole('listitem').filter({ hasText: 'Recursive resolver · NS' });
+  await expect(recursive).toContainText('Differs from plan');
+  await expect(recursive).toContainText(OLD_NS);
+  await expect(comparison.getByRole('listitem').filter({ hasText: 'Direct parent referral' })).toContainText('Not verified');
+  for (const [width, theme] of [[320, 'light'], [1280, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
+    await expectNoHorizontalOverflow(page);
+    expect(await review.evaluate(section => section.scrollWidth - section.clientWidth)).toBeLessThanOrEqual(0);
+  }
+  await review.getByRole('button', { name: 'Clear comparison' }).click();
+  await expect(comparison).toHaveCount(0);
+  await expect(review.getByLabel('Choose a saved DNS change rehearsal')).toBeFocused();
+  expect(requests).toBe(1);
+});
 
 test('the service review retains all admitted nameserver and mail dependencies plus the HTTP host', async ({ page }, testInfo) => {
   const fixture = sectionedLookupFixture('dependencies.example');

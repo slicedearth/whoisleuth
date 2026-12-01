@@ -307,6 +307,57 @@ async function runOfflineEvidenceReviewCommand(
   context: CliCommandContext,
 ): Promise<number> {
   context.setFailureLabel('Offline evidence review');
+  if (args.anchorAt !== null) return runRootTrustAnchorCommand(args, dependencies, context);
+  if (args.againstLookupSource) {
+    if (args.assistProof || args.mmdbSource || args.againstLookupSource === '-' || args.againstLookupSource === args.source) {
+      throw new CliUsageError('Select a separate named Lookup evidence file without assisted proof review or a database.');
+    }
+    const { readDnsChangePlan, MAX_DNS_CHANGE_PLAN_BYTES, projectDnsChangeObservation, verifyDnsChange, DNS_CHANGE_ROW_LABELS } =
+      await import('../packages/investigation/dns-change-verification.mts');
+    const { readCliLookupReviewInput } = await import('./lookup-evidence-format.mts');
+    const read = (path: string | null, maximum: number, label: string) => readReviewInput(
+      async () => dependencies.readArtifactInput ? await dependencies.readArtifactInput(path) : await context.readInput(path, maximum, label), label,
+    );
+    const raw = await read(args.source, MAX_DNS_CHANGE_PLAN_BYTES, 'DNS change rehearsal');
+    const later = await read(args.againstLookupSource, MAX_SAVED_LOOKUP_INPUT_BYTES, 'Later Lookup evidence');
+    let result: ReturnType<typeof verifyDnsChange>;
+    try {
+      const plan = readDnsChangePlan(raw);
+      const selection = readCliLookupReviewInput(later);
+      let observation;
+      if (selection.kind === 'saved_lookup') {
+        const lookup = selection.document;
+        observation = lookup.type === 'domain' ? projectDnsChangeObservation({
+          domain: lookup.registrableDomain, availability: lookup.availability, rdap: lookup.rdap,
+          rdapDiagnostic: lookup.diagnostics.rdap, exportedAt: lookup.generatedAt,
+        }) : null;
+      } else {
+        const { parseLookupEvidenceReplay } = await import('../lib/lookup-evidence-replay.mts');
+        observation = (await parseLookupEvidenceReplay(later, { includeDnsChangeObservation: true })).dnsChangeObservation;
+      }
+      if (!observation) throw new TypeError('Select evidence from a later domain Lookup.');
+      result = verifyDnsChange(plan, observation);
+    } catch (error) {
+      throw new CliUsageError(boundedCliErrorMessage(error, 'Could not compare the selected files.'));
+    }
+    dependencies.signal?.throwIfAborted();
+    writeReviewReport(context, args, {
+      schema: 'whoisleuth.cli.offline-evidence-review', version: 1, generatedAt: context.now(), kind: 'dns_change_verification', result,
+    }, ({ result: review }) => [
+      `DNS change verification · ${review.domain}`,
+      `Plan prepared: ${review.planGeneratedAt}`,
+      ...(review.baselineComplete ? [] : ['The rehearsal records an incomplete baseline.']),
+      ...review.rows.map(row => [
+        `  ${row.source} · ${row.record}: ${DNS_CHANGE_ROW_LABELS[row.state]}`,
+        `    Before: ${row.before?.join(' · ') || 'Not retained'}`,
+        `    Planned: ${row.planned ? row.planned.join(' · ') || 'No DS records intended' : 'Not specified'}`,
+        `    Observed: ${row.observed ? row.observed.join(' · ') || (row.state === 'matches' || row.state === 'differs' ? 'Published unsigned' : 'No values retained') : 'Not retained'}${row.observedAt ? ` (${row.observedAt})` : ''}`,
+        ...(row.detail ? [`    ${row.detail}`] : []),
+      ].join('\n')),
+      ...review.limitations, '',
+    ].join('\n'));
+    return args.strictExit && !result.gate.pass ? EXIT_CODES.PARTIAL_FAILURE : EXIT_CODES.SUCCESS;
+  }
   if (args.assistProof && (args.source || args.mmdbSource)) throw new CliUsageError('Assisted proof review cannot be combined with a JSON input or MMDB file.');
   const input = args.assistProof ? JSON.stringify(await readAssistedProofInput(args.assistProof, {
     output: context.stderr, ...(dependencies.signal ? { signal: dependencies.signal } : {}),
@@ -345,6 +396,64 @@ async function runOfflineEvidenceReviewCommand(
     if (gate?.pass === false || zoneMismatch || contextPartial || mmdbIncomplete || infrastructureIncomplete || cryptographicIncomplete || selectedContextIncomplete) return EXIT_CODES.PARTIAL_FAILURE;
   }
   return EXIT_CODES.SUCCESS;
+}
+
+async function runRootTrustAnchorCommand(
+  args: Extract<ReviewCommandArguments, { action: 'review-evidence' }>,
+  dependencies: ReviewCommandDependencies,
+  context: CliCommandContext,
+): Promise<number> {
+  const { anchorAt, anchorSignatureSource, anchorCaSource, anchorCaSha256, source } = args;
+  const paths = [source, anchorSignatureSource, anchorCaSource].filter((path): path is string => path !== null);
+  const signatureRequested = anchorSignatureSource !== null || anchorCaSource !== null || anchorCaSha256 !== null;
+  if (!source || !anchorAt || paths.includes('-') || new Set(paths).size !== paths.length
+    || (signatureRequested && (!anchorSignatureSource || !anchorCaSource || !anchorCaSha256))) {
+    throw new CliUsageError('Select a named XML file and, for signature review, separate signature and CA files plus an independent CA fingerprint.');
+  }
+  const { reviewRootTrustAnchors, MAX_ROOT_ANCHOR_XML_BYTES, MAX_ROOT_ANCHOR_SIGNATURE_BYTES, MAX_ROOT_ANCHOR_CA_PEM_BYTES } =
+    await import('../lib/root-trust-anchor-review.mts');
+  const signal = dependencies.signal;
+  async function read(path: string, maximumBytes: number, label: string) {
+    try {
+      const data = dependencies.readBinaryArtifactInput ? await dependencies.readBinaryArtifactInput(path)
+        : await readBoundedRegularFile(path, { maximumBytes, label, ...(signal ? { signal } : {}) });
+      if (!data.byteLength || data.byteLength > maximumBytes) throw new RangeError('Unsupported file size.');
+      return new Uint8Array(data);
+    } catch {
+      signal?.throwIfAborted();
+      throw new CliUsageError(`Could not read the selected ${label} within its file limit.`);
+    }
+  }
+  let result: Awaited<ReturnType<typeof reviewRootTrustAnchors>>;
+  const reviewedAt = context.now();
+  try {
+    const xml = await read(source, MAX_ROOT_ANCHOR_XML_BYTES, 'root trust-anchor XML');
+    const signature = anchorSignatureSource && anchorCaSource && anchorCaSha256 ? {
+      bytes: await read(anchorSignatureSource, MAX_ROOT_ANCHOR_SIGNATURE_BYTES, 'detached signature'),
+      caPem: new TextDecoder('utf-8', { fatal: true }).decode(await read(anchorCaSource, MAX_ROOT_ANCHOR_CA_PEM_BYTES, 'CA certificate PEM')),
+      expectedCaSha256: anchorCaSha256,
+    } : undefined;
+    result = await reviewRootTrustAnchors({ xml, referenceAt: anchorAt, ...(signature ? { signature } : {}) }, reviewedAt, signal);
+  } catch (error) {
+    signal?.throwIfAborted();
+    throw new CliUsageError(boundedCliErrorMessage(error, 'Could not review the selected root trust anchors.'));
+  }
+  writeReviewReport(context, args, {
+    schema: 'whoisleuth.cli.offline-evidence-review', version: 1, generatedAt: reviewedAt, kind: 'root_trust_anchors', result,
+  }, ({ result: report }) => [
+    'Root trust-anchor publication review',
+    `Selected date: ${report.referenceAt} · File ${report.xmlSha256}`,
+    `Detached signature: ${report.signature.state.replaceAll('_', ' ')}`,
+    ...(report.signature.selectedCaSha256 ? [`Selected CA: ${report.signature.selectedCaSha256}`] : []),
+    ...Object.entries(report.signature.checks).map(([name, state]) => `  ${name}: ${state.replaceAll('_', ' ')}`),
+    ...report.keys.flatMap(key => [
+      `  DS ${key.keyTag} ${key.algorithm} ${key.digestType} ${key.digest}`,
+      `    ${key.publishedWindow.replaceAll('_', ' ')} · ${key.validFrom} to ${key.validUntil ?? 'no end published'} · published DNSKEY binding ${key.keyBinding.replaceAll('_', ' ')}`,
+    ]),
+    'Observed signing: not assessed. Revocation: not checked.',
+    ...report.limitations, '',
+  ].join('\n'));
+  return args.strictExit && !result.gate.pass ? EXIT_CODES.PARTIAL_FAILURE : EXIT_CODES.SUCCESS;
 }
 
 function formatDkimVerification(report: DkimVerification): string {

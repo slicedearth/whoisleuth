@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { runCli } from '../cli/runner.mts';
+import { buildCliLookupDocument, serializeCliLookupDocument } from '../cli/saved-lookup.mts';
+import { buildLookupEvidence } from '../lib/evidence-export.mts';
+import { parseLookupEvidenceReplay } from '../lib/lookup-evidence-replay.mts';
+import { projectDnsChangeObservation, readDnsChangePlan, verifyDnsChange } from '../packages/investigation/dns-change-verification.mts';
+import { dnsChangePlan, dnsChangeRecheck, NEW_NS, OLD_NS, PLAN_AT, RECHECK_AT } from './dns-change-verification-fixture.mts';
+
+const DOMAIN = 'example.test';
+function recheck(scope = DOMAIN) {
+  const later = dnsChangeRecheck(DOMAIN);
+  return { ...later, domain: DOMAIN, rdapDiagnostic: later.diagnostics.rdap,
+    availability: { domain: DOMAIN, observationHostname: scope, dns: later.dns } };
+}
+const plan = () => readDnsChangePlan(JSON.stringify(dnsChangePlan(DOMAIN)));
+const reportFor = (later: ReturnType<typeof recheck>) => verifyDnsChange(plan(), projectDnsChangeObservation(later)!);
+
+test('keeps later registry, sampled authorities, and recursive observations distinct', () => {
+  const report = reportFor(recheck());
+  assert.equal(report.gate.pass, false);
+  assert.deepEqual(report.rows.map(row => [row.source, row.record, row.state]), [
+    ['Registry RDAP publication', 'NS', 'matches'], ['Registry RDAP publication', 'DS', 'matches'],
+    ['Recursive resolver', 'NS', 'differs'], [`Direct nameserver · ${NEW_NS}`, 'NS', 'matches'],
+    ['Direct parent referral', 'NS', 'not_verified'], ['Direct parent publication', 'DS', 'not_verified'],
+    ['Recursive resolver', 'DS', 'not_verified'],
+  ]);
+  assert.deepEqual(report.rows[2]!.before, [OLD_NS]);
+  assert.deepEqual(report.rows[2]!.planned, [NEW_NS]);
+  assert.deepEqual(report.rows[2]!.observed, [OLD_NS]);
+  assert.equal(report.rows[3]!.before, null);
+});
+
+test('withholds truncated, contradictory, wrong-scope and non-later observations', () => {
+  const later = recheck('child.example.test');
+  later.rdapDiagnostic.fetchedAt = PLAN_AT;
+  later.dns.delegation.authorities[0]!.attempts.push({ state: 'success', nameservers: [OLD_NS] });
+  const report = reportFor(later);
+  assert.equal(report.rows[0]!.state, 'not_verified');
+  assert.equal(report.rows[2]!.state, 'not_verified');
+  assert.equal(report.rows[2]!.observed, null);
+  assert.deepEqual(report.rows.slice(3, 5).map(row => row.state), ['matches', 'differs']);
+  const aged = recheck();
+  aged.dns.diagnostics.ns.truncated = true;
+  aged.dns.records.ns = [NEW_NS];
+  aged.rdap.parsed.dsDataTruncated = true;
+  assert.deepEqual(reportFor(aged).rows.slice(0, 3).map(row => row.state), ['matches', 'not_verified', 'not_verified']);
+  assert.throws(() => verifyDnsChange(plan(), { ...projectDnsChangeObservation(recheck())!, domain: 'other.test' }), /same registration domain/u);
+  const invalid = dnsChangePlan(DOMAIN, { proposedNameservers: `${NEW_NS}\nhttps://not-a-name.example` });
+  assert.throws(() => readDnsChangePlan(JSON.stringify(invalid)), /complete intended inputs/u);
+});
+
+test('only explicit unsigned registry publication can support an intended DS removal', () => {
+  const removal = readDnsChangePlan(JSON.stringify(dnsChangePlan(DOMAIN, { dnssecChange: 'disable', proposedDs: '' })));
+  const later = recheck();
+  later.dns.records.ns = [NEW_NS];
+  later.rdap.parsed.dsData = [];
+  assert.equal(verifyDnsChange(removal, projectDnsChangeObservation(later)!).rows[1]!.state, 'not_verified');
+  later.rdap.parsed.delegationSigned = false;
+  const verified = verifyDnsChange(removal, projectDnsChangeObservation(later)!);
+  assert.equal(verified.gate.pass, true);
+  assert.deepEqual(verified.rows[1]!.planned, []);
+  assert.equal(verified.rows[1]!.state, 'matches');
+  assert.equal(verified.rows.find(row => row.source === 'Direct parent publication')?.state, 'not_verified');
+});
+
+test('CLI accepts the saved Lookup and portable writers without widening portable disclosure', async () => {
+  const later = recheck();
+  const evidence = JSON.stringify(buildLookupEvidence({
+    query: DOMAIN, type: 'domain', inputHostname: DOMAIN, registrableDomain: DOMAIN, diagnostics: later.diagnostics,
+    rdap: later.rdap, availability: { ...later.availability, applicable: true, state: 'registered', confidence: 'high' },
+  }, { generatedAt: RECHECK_AT }));
+  const saved = serializeCliLookupDocument(buildCliLookupDocument(DOMAIN, {
+    type: 'domain', inputHostname: DOMAIN, registrableDomain: DOMAIN, isSubdomain: false, value: DOMAIN,
+  }, { diagnostics: later.diagnostics, rdap: later.rdap,
+    availability: { ...later.availability, applicable: true, state: 'registered', confidence: 'high' } }, RECHECK_AT, 'deep'));
+  assert.equal((await parseLookupEvidenceReplay(evidence)).dnsChangeObservation, undefined);
+  const bytes = JSON.stringify(dnsChangePlan(DOMAIN));
+  let stdout = '', requests = 0;
+  for (const [selected, authority] of [[saved, 'matches'], [evidence, 'not_verified']] as const) {
+    stdout = '';
+    const code = await runCli(['review-evidence', 'plan.json', '--against-lookup', 'later.json', '--json', '--strict-exit'], {
+      stdout: { write(chunk) { stdout += String(chunk); } }, now: () => RECHECK_AT,
+      readArtifactInput: path => path === 'plan.json' ? bytes : selected,
+      runUnifiedLookup: async () => { requests++; throw new Error('Unexpected request'); },
+    });
+    assert.equal(code, 4);
+    const result = JSON.parse(stdout).result;
+    assert.deepEqual(result.rows.slice(0, 3), reportFor(later).rows.slice(0, 3));
+    assert.equal(result.rows.find((row: { source: string }) => row.source.includes(NEW_NS))?.state, authority);
+    assert.doesNotMatch(stdout, /later\.json|plan\.json/u);
+  }
+  assert.equal(requests, 0);
+});

@@ -233,6 +233,24 @@ Exit 4 under `--strict-exit` means at least one requested check did not pass.
 The same local file review is available in Brands → Tools → Review current
 settings, without running the networked settings review.
 
+### Verify a planned DNS change
+
+```bash
+whoisleuth review-evidence rehearsal.json --against-lookup later.json --json --strict-exit
+```
+
+Select a saved DNS change rehearsal of up to 128 KiB and a later private domain
+Lookup or portable Lookup evidence file. The report compares Before, Planned
+and Observed nameservers and DS values for the same registration domain.
+Re-exporting older evidence does not refresh it. Registry RDAP, recursive NS
+and each sampled authoritative NS answer are separate. Portable evidence may
+omit direct samples; a private saved Deep Lookup can retain them. Direct
+parent queries and recursive DS are unavailable in ordinary Lookup.
+`--strict-exit` returns 4 when required NS observations or intended registry
+DS do not match or cannot be verified. It does not require sources that
+ordinary Lookup does not collect. The inputs are read locally, never
+rewritten, submitted or refreshed. Review output before sharing.
+
 ### Offline certificate-log and timestamp proofs
 
 `review-evidence proof.json --json --strict-exit` also accepts these version-1
@@ -274,6 +292,36 @@ No log, issuer, CRL, OCSP or timestamp-authority request is made, and no ambient
 trust store is consulted. A passed review means the supported checks matched
 the selected trust material, not evidence truth, current platform trust or a
 legal assurance. Incomplete or mismatching checks return 4 with `--strict-exit`.
+
+### Offline DNS root trust-anchor publication
+
+Use the published [root trust-anchor files](https://www.iana.org/dnssec/files)
+you obtained independently. The reference date must include a timezone:
+
+```bash
+whoisleuth review-evidence root-anchors.xml --anchor-at 2026-08-21T00:00:00Z --json
+```
+
+This reads the RFC 9718 XML directly. It reports the listed DS digests, each
+declared interval, and any supplied DNSKEY-to-DS binding. An interval includes
+its start but not its end. It does not identify the key actually signing or
+establish resolver trust. For exact-byte signature verification:
+
+```bash
+whoisleuth review-evidence root-anchors.xml --anchor-at 2026-08-21T00:00:00Z \
+  --anchor-signature root-anchors.p7s --anchor-ca trusted-ca.pem \
+  --anchor-ca-sha256 "$EXPECTED_CA_SHA256" --json --strict-exit
+```
+
+The fingerprint must identify one independently trusted CA certificate's DER
+bytes; do not trust the CA embedded in the signature or treat a digest copied
+from a file of unknown origin as independent trust. The signature, CA pin,
+signer purpose and certificate path at review time are separate checks.
+Only the bounded single-signer RSA/SHA-256 detached profile is supported.
+Each file is limited to 64 KiB and remains unchanged. Strict mode returns 4
+when signature checks or eligible publication checks are incomplete; it
+does not assert that revocation or live signing was checked. No files are
+downloaded, installed as trust anchors or carried into a DNS request.
 
 ### Monitoring workload and selected warning data
 

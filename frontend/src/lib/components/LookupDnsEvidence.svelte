@@ -2,6 +2,8 @@
   import DnsChangeRehearsal from '#lib/components/DnsChangeRehearsal.svelte';
   import ResolverComparison from '#lib/components/ResolverComparison.svelte';
   import { evidenceStatusTone } from '#lib/analysis/evidence-status-tone.ts';
+  import type { DnsChangeObservation } from '../../../../packages/investigation/dns-change-verification.mts';
+  import DeferredSurface from './DeferredSurface.svelte';
   let {
     status,
     complete,
@@ -72,6 +74,7 @@
     } | null;
     rehearsalEvidence?: {
       evidenceComplete?: boolean;
+      verification?: DnsChangeObservation | null;
       currentGlue?: readonly unknown[];
       currentDs?: readonly unknown[];
       currentMx?: readonly unknown[];
@@ -89,6 +92,8 @@
     summaryDetail?: string;
     note?: string;
   } = $props();
+  const loadVerification = () => import('./DnsChangeVerification.svelte');
+  let verificationOpen = $state(false);
 </script>
 
 <details class="dns-card evidence-card card" aria-labelledby={headingId} open={initiallyExpanded}>
@@ -194,6 +199,17 @@
           </details>
         {/if}
       </section>
+    {/if}
+    {#if allowRehearsal && rehearsalEvidence.verification}
+      <details class="authority-detail" bind:open={verificationOpen}>
+        <summary>Verify a planned DNS change</summary>
+        {#if verificationOpen}
+          {#key rehearsalEvidence.verification}
+            <DeferredSurface load={loadVerification} props={{ observation: rehearsalEvidence.verification }}
+              loadingLabel="Opening DNS change verification…" unavailableLabel="DNS change verification could not be opened." />
+          {/key}
+        {/if}
+      </details>
     {/if}
     <p class="card-note">{note}{truncated ? ' Some record inventories were capped.' : ''}</p>
     {#if allowRehearsal && observationHostname}<ResolverComparison hostname={observationHostname} />{/if}
