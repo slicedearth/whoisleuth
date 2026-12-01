@@ -55,7 +55,7 @@ test('a pending Case save retains a later draft in the same form', async ({ page
   await createCase(page, 'newer-draft.invalid');
   const workspace = await openCaseResponseWorkspace(page);
   const pin = workspace.locator('details', { hasText: 'Pin an observed fact' });
-  await pin.locator('summary').click();
+  await pin.locator(':scope > summary').click();
   await pin.getByLabel('Label', { exact: true }).fill('Submitted evidence');
   await pin.getByLabel('Fact', { exact: true }).fill('The submitted observation.');
   const release = await holdBrowserLocalTransaction(page);
@@ -236,7 +236,7 @@ test('observation drafts survive presentation changes and another stage save', a
   const workspace = await openCaseResponseWorkspace(page);
   const pin = workspace.locator('details', { hasText: 'Pin an observed fact' });
   const sighting = workspace.locator('details[id^="case-response-observation-sightings-"]');
-  await pin.locator('summary').click();
+  await pin.locator(':scope > summary').click();
   await sighting.locator(':scope > summary').click();
   await pin.getByLabel('Label').fill('Retained draft');
   await pin.getByLabel('Fact', { exact: true }).fill('An unfinished evidence selection.');
@@ -258,7 +258,7 @@ test('observation drafts survive presentation changes and another stage save', a
   expect(saved.records[0]!.value.actions[0]!.state).toBe('drafting');
   await workspace.getByRole('button', { name: 'Advanced', exact: true }).click();
   await openCaseSection(page, 'Evidence');
-  await pin.locator('summary').click();
+  await pin.locator(':scope > summary').click();
   await expect(sighting).toHaveAttribute('open', '');
   await expect(pin.getByLabel('Label')).toHaveValue('Retained draft');
   await expect(pin.getByLabel('Fact', { exact: true })).toHaveValue('An unfinished evidence selection.');
@@ -277,7 +277,7 @@ test('observation validation and a failed write preserve a draft for deliberate 
   const before = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
   const workspace = await openCaseResponseWorkspace(page);
   const pin = workspace.locator('details', { hasText: 'Pin an observed fact' });
-  await pin.locator('summary').click();
+  await pin.locator(':scope > summary').click();
   await pin.getByLabel('Label').fill('Retry evidence');
   const submit = pin.getByRole('button', { name: 'Pin evidence' });
   await submit.click();
@@ -348,7 +348,7 @@ test('observation writes preserve another tab edit and coordinate rapid submissi
   await createCase(page, 'observation-concurrent.invalid');
   const workspace = await openCaseResponseWorkspace(page);
   const pin = workspace.locator('details', { hasText: 'Pin an observed fact' });
-  await pin.locator('summary').click();
+  await pin.locator(':scope > summary').click();
   await pin.getByLabel('Label').fill('Concurrent evidence');
   await pin.getByLabel('Fact', { exact: true }).fill('One appended evidence pin.');
   const other = await context.newPage();
@@ -361,7 +361,7 @@ test('observation writes preserve another tab edit and coordinate rapid submissi
     await other.locator('[data-case-detail] .note-edit').evaluate((form) => (form as HTMLFormElement).requestSubmit());
     await expect(other.locator('.notes p')).toContainText(['Note from the other tab.']);
     await expect(pin.getByLabel('Label')).toHaveValue('Concurrent evidence');
-    await pin.locator('form').evaluate((form) => {
+    await pin.locator(':scope > form').evaluate((form) => {
       (form as HTMLFormElement).requestSubmit();
       (form as HTMLFormElement).requestSubmit();
     });
@@ -380,7 +380,7 @@ test('Case stage forms remain usable across supported layouts and both themes', 
   const workspace = await openCaseResponseWorkspace(page);
   const pin = workspace.locator('details', { hasText: 'Pin an observed fact' });
   const sighting = workspace.locator('details[id^="case-response-observation-sightings-"]');
-  await pin.locator('summary').click();
+  await pin.locator(':scope > summary').click();
   await sighting.locator(':scope > summary').click();
   await pin.getByLabel('Label').fill('A source-qualified observation');
   await pin.getByLabel('Fact', { exact: true }).fill('Evidence remains separately attributed and available for review.');

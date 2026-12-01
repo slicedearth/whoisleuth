@@ -281,7 +281,19 @@ test('exact-object coverage separates recipients, packet preparation and deliver
   await original.getByText('Current recipient route', { exact: true }).click();
   await original.getByText('Review and authorisation events · 2', { exact: true }).click();
   await original.getByText('Recorded deliveries · 2', { exact: true }).click();
-  for (const delivery of [first, second]) await expect(original.locator('code').filter({ hasText: delivery.receipt.packetDigestSha256 })).toBeVisible();
+  const noticeLinks = original.getByRole('link', { name: 'Review a notice for this delivery', exact: true });
+  await expect(noticeLinks).toHaveCount(2);
+  for (const delivery of [first, second]) {
+    const packetDigest = page.locator('code').filter({ hasText: delivery.receipt.packetDigestSha256 });
+    const row = original.getByRole('listitem').filter({ has: packetDigest });
+    await expect(row.locator('code')).toBeVisible();
+    const href = await row.getByRole('link', { name: 'Review a notice for this delivery', exact: true }).getAttribute('href');
+    expect(href).toBeTruthy();
+    const url = new URL(href!, page.url());
+    expect(url.pathname).toBe('/cases');
+    expect(url.searchParams.get('case')).toBe(fixture.record.id);
+    expect(url.hash.endsWith(`:${fixture.originalId}:${delivery.event.id}`)).toBe(true);
+  }
   await expect(original).toContainText('Packet prepared:');
   await expect(original).toContainText('Analyst-recorded delivery:');
   const linked = one.getByRole('listitem', { name: `Example review desk · action ${correction.id}`, exact: true });

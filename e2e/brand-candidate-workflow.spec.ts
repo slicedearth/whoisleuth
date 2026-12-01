@@ -653,5 +653,5 @@ test('the candidate inspector shows an exact earlier Case sighting without linki
   const sightings = workspace.getByRole('region', { name: 'Earlier sightings of candidate.example' });
   await expect(sightings.getByRole('link', { name: 'Earlier candidate review' })).toBeVisible();
   await expect(sightings).toContainText('Case domain');
-  await expect(sightings).toContainText('not that the Cases are related');
+  await expect(sightings).toContainText(/do not establish that the Cases are related/iu);
 });

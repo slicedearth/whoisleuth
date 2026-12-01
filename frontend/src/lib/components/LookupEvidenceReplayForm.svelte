@@ -65,6 +65,9 @@
     statusState = 'idle';
     replay = null;
     comparison = null;
+    comparisonFileName = '';
+    comparisonStatus = '';
+    comparisonState = 'idle';
     caseRecord = null;
     caseCandidates = [];
     caseStatus = '';

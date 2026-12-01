@@ -909,12 +909,17 @@ test('workspace backup shows exact Case changes and requires refresh after a pee
   const changedAt = '2026-07-15T08:00:00.000Z';
   const incoming = updateCase([local], local.id, { note: 'Note added by the backup' }, changedAt).record;
   const addedNote = incoming.notes.find(note => note.body === 'Note added by the backup')!;
-  const archive = await buildWorkspaceArchive({ cases: [incoming] }, { generatedAt: changedAt });
+  const archive = await buildWorkspaceArchive({
+    cases: [incoming],
+    brandProfiles: [profile('backup-case-profile', 'Backup Case profile')],
+    watchlists: { Weekly: watchlistEntry('backup.example') },
+  }, { generatedAt: changedAt });
   await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [local] }) }, { destination: '/dashboard' });
   const before = (await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records;
   await reviewWorkspaceBackup(page, { name: 'changed-case-backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)) });
   const preview = workspaceArchivePreview(page);
-  await preview.getByText('Review exact Case changes', { exact: true }).click();
+  const caseSummary = preview.getByText('Review exact Case changes', { exact: true });
+  await caseSummary.click();
   const changes = preview.getByRole('region', { name: 'Proposed Case changes' });
   const selector = changes.getByLabel('Existing Case to inspect');
   await selector.selectOption(local.id);
@@ -928,6 +933,10 @@ test('workspace backup shows exact Case changes and requires refresh after a pee
     await values.scrollIntoViewIfNeeded(); await expectNoHorizontalOverflow(page);
     if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`workspace-case-merge-${width}-${theme}.png`) });
   }
+  await preview.getByText('Review exact Brand Profile and Watchlist changes', { exact: true }).click();
+  const records = preview.getByRole('region', { name: 'Proposed Brand Profile and Watchlist changes' });
+  const recordRefresh = records.getByRole('button', { name: 'Refresh record change preview' });
+  await expect(records.getByLabel('Brand Profile or Watchlist to inspect')).toBeVisible();
   const peer = await page.context().newPage();
   try {
     await peer.goto('/monitor?view=cases');
@@ -938,7 +947,26 @@ test('workspace backup shows exact Case changes and requires refresh after a pee
     await expect(workspaceArchiveStatus(page)).toContainText('Saved Cases changed after this review');
     await expect(add).toBeDisabled();
     expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 2 })).records.find(item => item.value.id === local.id)).toEqual(before[0]);
+    await caseSummary.press('Enter');
+    await expect(changes).toHaveCount(0);
+    const watchlists = workspaceArchiveSections(page).getByRole('checkbox', { name: /^Watchlists/iu });
+    await expect(watchlists).toBeChecked();
+    await watchlists.uncheck();
+    await expect(preview.getByRole('status').filter({ hasText: /selection changed/iu })).toBeVisible();
+    await recordRefresh.click();
+    await expect(workspaceArchiveStatus(page)).toContainText('Record change preview refreshed');
+    await expect(add).toBeDisabled();
+    const caseBlocker = preview.getByRole('status').filter({ hasText: /Saved Cases changed/iu });
+    for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+      await page.setViewportSize({ width, height: 844 }); await useTheme(page, theme);
+      await add.scrollIntoViewIfNeeded();
+      await expect(caseBlocker).toBeInViewport();
+      await expectNoHorizontalOverflow(page);
+    }
+
+    await caseSummary.press('Enter');
     await changes.getByRole('button', { name: 'Refresh Case change preview' }).click();
+    await expect(caseBlocker).toHaveCount(0);
     await expect(add).toBeEnabled();
     await add.click();
     await expect(workspaceArchiveStatus(page)).toContainText('Added backup data');

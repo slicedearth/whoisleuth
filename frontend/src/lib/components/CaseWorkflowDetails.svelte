@@ -4,6 +4,7 @@
   import { tick } from 'svelte';
   import { reviewClock } from '#lib/review-clock.ts';
   import { createDraftRevision } from '#lib/controllers/submitted-draft.ts';
+  import { caseDeliveryNoticeHref } from '#lib/analysis/case-response-stage.ts';
   import {
     CASE_TYPES,
     MAX_CASE_INCIDENT_TARGETS,
@@ -282,7 +283,7 @@
     {/if}
   </section>
 
-  {#key record.id}<CaseIncidentCoverage {record} />{/key}
+  {#key record.id}<CaseIncidentCoverage {record} deliveryNoticeHref={caseDeliveryNoticeHref} />{/key}
 
   {#if routeGroups.length}
     <section class="reporting-routes" aria-labelledby={`reporting-routes-title-${record.id}`}>

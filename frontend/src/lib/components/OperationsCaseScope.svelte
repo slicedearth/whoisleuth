@@ -2,7 +2,7 @@
   import type { CaseRecord } from '#lib/cases.ts';
   import type { OperationsReportSourceState } from '#lib/analysis/brand-protection-operations-report.ts';
   import { buildOperationsScopeReview } from '#lib/analysis/operations-contributors.ts';
-  import { caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
+  import { caseDeliveryNoticeHref, caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import CaseIncidentCoverage from './CaseIncidentCoverage.svelte';
 
@@ -44,7 +44,7 @@
             {#if row.lifecycle.latestClosure}<small>Recorded closure: {row.lifecycle.latestClosure.reason.replaceAll('_', ' ')}</small><small>Closure ID: {row.lifecycle.latestClosure.id}</small><time datetime={row.lifecycle.latestClosure.createdAt}>Closure recorded: {formatEvidenceDate(row.lifecycle.latestClosure.createdAt)}</time>{/if}
           </td>
         </tr>
-        {#if row.coverage.length}<tr class="object-details"><td colspan="4"><CaseIncidentCoverage record={row.record} /></td></tr>{/if}
+        {#if row.coverage.length}<tr class="object-details"><td colspan="4"><CaseIncidentCoverage record={row.record} deliveryNoticeHref={caseDeliveryNoticeHref} /></td></tr>{/if}
         {/each}</tbody>
       </table></div>
       {#if pages > 1}<nav aria-label="Case outcome scope pages"><button class="btn" type="button" disabled={currentPage <= 1} onclick={() => page = currentPage - 1}>Previous Case scope</button><span>Page {currentPage} of {pages}</span><button class="btn" type="button" disabled={currentPage >= pages} onclick={() => page = currentPage + 1}>Next Case scope</button></nav>{/if}

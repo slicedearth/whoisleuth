@@ -349,7 +349,6 @@
           <summary>Review exact Case changes</summary>
           {#if caseReviewOpen}<section class="case-merge-review" aria-label="Proposed Case changes">
             <p>Compare a saved Case with the result of applying the backup's merge rules. No data or original files are written by this review.</p>
-            {#if caseReviewStale}<p role="status">Saved Cases changed. Refresh this preview before adding the selected data.</p>{/if}
             {#if caseReviewError}<p role="alert">{caseReviewError}</p>{/if}
             {#if caseReview}{#key caseReview}<WorkspaceCaseMergeReview review={caseReview} disabled={busy} />{/key}{/if}
             <button class="btn" type="button" disabled={busy} onclick={()=>void reviewCaseChanges()}>Refresh Case change preview</button>
@@ -368,6 +367,7 @@
           </section>{/if}
         </details>
       {/if}
+      {#if caseReviewStale}<p role="status">Saved Cases changed. Refresh the Case change preview before adding the selected data.</p>{/if}
       {#if recordReviewStale}<p role="status">The saved records or selection changed. Refresh the Brand Profile and Watchlist change preview before adding the selected data.</p>{/if}
       <div class="preview-actions">
         <button class="primary" type="button" onclick={apply} disabled={busy||caseReviewStale||recordReviewStale||!selectedIds.length}>Add selected data</button>

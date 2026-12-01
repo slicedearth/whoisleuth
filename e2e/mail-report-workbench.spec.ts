@@ -352,6 +352,7 @@ test('mail reports survive tool navigation and failed profile refresh without re
 test('a resent mail report is counted once and a conflicting copy is not counted', async ({ page }) => {
   const workbench = await emptyMailWorkbench(page);
   const summary = workbench.getByRole('group', { name: 'Imported mail report summary' });
+  const reports = workbench.locator('.reports > details');
   const resent = DMARC_XML.replaceAll('><', '>\n<');
   await workbench.getByLabel('Choose reports').setInputFiles([
     { name: 'original.xml', mimeType: 'application/xml', buffer: Buffer.from(DMARC_XML) },
@@ -359,7 +360,7 @@ test('a resent mail report is counted once and a conflicting copy is not counted
   ]);
   await expect(workbench.getByRole('status')).toContainText('Loaded 2 reports locally');
   await expect(summary).toContainText('15');
-  await expect(workbench.locator('details')).toHaveCount(2);
+  await expect(reports).toHaveCount(2);
   await expect(workbench.getByText(/Report copies:/u)).toBeVisible();
 
   await workbench.getByRole('button', { name: 'Clear' }).click();
@@ -367,7 +368,7 @@ test('a resent mail report is counted once and a conflicting copy is not counted
     { name: 'original.xml', mimeType: 'application/xml', buffer: Buffer.from(DMARC_XML) },
     { name: 'changed.xml', mimeType: 'application/xml', buffer: Buffer.from(DMARC_XML.replace('report-1', 'report-&#49;').replace('<count>12</count>', '<count>13</count>')) },
   ]);
-  await expect(workbench.locator('details .copy-warning')).toHaveCount(2);
+  await expect(reports.locator('.copy-warning')).toHaveCount(2);
   // Neither conflicting copy contributes messages to the totals.
   await expect(summary.locator('article').nth(1).locator('strong')).toHaveText('0');
   const download = page.waitForEvent('download');
