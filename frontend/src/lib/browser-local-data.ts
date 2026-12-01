@@ -166,11 +166,21 @@ export class BrowserLocalDataProvider {
 
   /** All requested collections are captured by one readonly transaction. */
   async readMany(definitions: readonly AnyLocalDataCollectionDefinition[]): Promise<ReadonlyMap<string, unknown>> {
+    return (await this.readManySnapshot(definitions)).documents;
+  }
+
+  /** Identify the same verified content without reserialising its decoded records. */
+  async readManySnapshot(definitions: readonly AnyLocalDataCollectionDefinition[]) {
     this.#assertDefinitionBatch(definitions);
     definitions = [...definitions];
     for (const definition of definitions) await this.#requireDefinition(definition);
     const snapshots = await this.#readSnapshots(definitions);
-    return new Map(definitions.map((definition, index) => [definition.id, snapshots[index]!.document]));
+    return {
+      documents: new Map(definitions.map((definition, index) => [definition.id, snapshots[index]!.document])),
+      identity: JSON.stringify(snapshots.map(({ manifest }) => [
+        manifest.collection, manifest.schemaVersion, manifest.codec, manifest.revision, manifest.digest,
+      ])),
+    };
   }
 
   /** Report admitted metadata only, never binary bodies or physical quota usage. */

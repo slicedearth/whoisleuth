@@ -792,6 +792,24 @@ export async function prepareWorkspaceArchive(raw: unknown, options: WorkspaceAr
     read: () => clone(archive),
     preview: (localInput: unknown, selection: Pick<WorkspaceArchiveOptions, 'selectedSectionIds'> = {}) =>
       previewVerifiedWorkspaceArchive(clone(archive), localInput, selection),
+    preparePreview(localInput: unknown) {
+      const local = normalizedInput(localInput);
+      const estimates = new Map<string, WorkspaceSectionEstimate>();
+      for (const section of archive.sections) {
+        if (section.status !== 'ready' || section.id === 'settings') continue;
+        const definition = DEFINITION_BY_ID.get(section.id);
+        if (!definition) continue;
+        const estimate = estimateWorkspaceSection(() => definition.merge?.(local, clone(section.data), archive.generatedAt)
+          ?? { added: 0, updated: 0, skipped: section.recordCount });
+        if ('result' in estimate && estimate.result.profiles) estimate.result.profiles = clone(estimate.result.profiles);
+        estimates.set(section.id, estimate);
+      }
+      // Keep only summaries and the inputs used to recompute settings. The
+      // proposed collection documents are recalculated by the write owner.
+      const settingsInput = { brandProfiles: clone(local.brandProfiles), settings: clone(local.settings) };
+      return (selection: Pick<WorkspaceArchiveOptions, 'selectedSectionIds'> = {}) =>
+        clone(previewVerifiedWorkspaceArchive(archive, settingsInput, selection, estimates));
+    },
   });
 }
 
@@ -801,10 +819,24 @@ export async function previewWorkspaceArchive(raw: unknown, localInput: unknown,
   return previewVerifiedWorkspaceArchive(await readWorkspaceArchive(raw, options), localInput, options);
 }
 
+type WorkspaceSectionEstimate = { result: WorkspaceMergeResult } | { status: 'unsupported' | 'blocked'; reason: string };
+
+function estimateWorkspaceSection(estimate: () => WorkspaceMergeResult & { document?: unknown }): WorkspaceSectionEstimate {
+  try {
+    const { document: _document, ...result } = estimate();
+    return { result };
+  } catch (cause) {
+    const reason = cause instanceof Error ? cause.message : 'This section could not be previewed.';
+    const status = /newer schema|expected .* export|not a .* export/i.test(reason) ? 'unsupported' : 'blocked';
+    return { status, reason };
+  }
+}
+
 function previewVerifiedWorkspaceArchive(
   archive: Awaited<ReturnType<typeof readWorkspaceArchive>>,
   localInput: unknown,
   options: Pick<WorkspaceArchiveOptions, 'selectedSectionIds'>,
+  estimates?: ReadonlyMap<string, WorkspaceSectionEstimate>,
 ) {
   const local = normalizedInput(localInput);
   const results: WorkspaceArchivePreviewSection[] = [];
@@ -820,42 +852,38 @@ function previewVerifiedWorkspaceArchive(
     }
     const definition = DEFINITION_BY_ID.get(section.id);
     if (!definition) continue;
-    try {
-      const result = definition.id === 'settings'
-        ? settingsPreview(section.data, local, mergedProfiles)
-        : definition.merge
-          ? definition.merge(local, section.data, archive.generatedAt)
-          : { added: 0, updated: 0, skipped: section.recordCount };
-      const selected = selectedIds ? selectedIds.has(section.id) : true;
-      if (definition.id === 'brandProfiles' && selected && result.profiles) mergedProfiles = result.profiles;
+    const estimate = estimates?.get(section.id) ?? estimateWorkspaceSection(() => definition.id === 'settings'
+      ? settingsPreview(section.data, local, mergedProfiles)
+      : definition.merge?.(local, section.data, archive.generatedAt) ?? { added: 0, updated: 0, skipped: section.recordCount });
+    if ('status' in estimate) {
       results.push({
         ...section,
-        status: 'ready',
-        reason: selected && result.reason ? result.reason : section.reason,
-        added: result.added ?? 0,
-        updated: result.updated ?? 0,
-        skipped: result.skipped ?? 0,
-        pruned: result.pruned ?? 0,
-        brandProfileReferencesOmitted: result.brandProfileReferencesOmitted ?? 0,
-        authoredHistoryOmitted: result.authoredHistoryOmitted ?? 0,
-        evidenceHistoryOmitted: result.evidenceHistoryOmitted ?? 0,
-        selected,
-        normalizedSettings: result.settings || null,
-      });
-    } catch (cause) {
-      const reason = cause instanceof Error ? cause.message : 'This section could not be previewed.';
-      const status = /newer schema|expected .* export|not a .* export/i.test(reason) ? 'unsupported' : 'blocked';
-      results.push({
-        ...section,
-        status,
-        reason,
+        ...estimate,
         added: 0,
         updated: 0,
         skipped: section.recordCount,
         pruned: 0,
         selected: false,
       });
+      continue;
     }
+    const { result } = estimate;
+    const selected = selectedIds ? selectedIds.has(section.id) : true;
+    if (definition.id === 'brandProfiles' && selected && result.profiles) mergedProfiles = result.profiles;
+    results.push({
+      ...section,
+      status: 'ready',
+      reason: selected && result.reason ? result.reason : section.reason,
+      added: result.added ?? 0,
+      updated: result.updated ?? 0,
+      skipped: result.skipped ?? 0,
+      pruned: result.pruned ?? 0,
+      brandProfileReferencesOmitted: result.brandProfileReferencesOmitted ?? 0,
+      authoredHistoryOmitted: result.authoredHistoryOmitted ?? 0,
+      evidenceHistoryOmitted: result.evidenceHistoryOmitted ?? 0,
+      selected,
+      normalizedSettings: result.settings || null,
+    });
   }
 
   const profileCollision = results.find((section) =>

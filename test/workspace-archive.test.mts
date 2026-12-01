@@ -9,6 +9,7 @@ import {
   WORKSPACE_ARCHIVE_VERSION,
   buildWorkspaceArchive,
   mergeReadyWorkspaceArchiveData,
+  prepareWorkspaceArchive,
   previewWorkspaceArchive,
   readWorkspaceArchive,
 } from '../frontend/src/lib/analysis/workspace-archive.ts';
@@ -850,6 +851,8 @@ describe('portable workspace archive', () => {
     const local = emptyInput();
     local.brandProfiles = [{ ...profile(), id: 'local-profile', name: 'Local profile' }];
     local.settings.activeProfileId = 'local-profile';
+    const prepared = await prepareWorkspaceArchive(archive);
+    const select = prepared.preparePreview(local);
 
     const withoutProfiles = await previewWorkspaceArchive(archive, local, {
       selectedSectionIds: ['settings'],
@@ -859,6 +862,7 @@ describe('portable workspace archive', () => {
     assert.equal(settingsWithoutProfiles?.skipped, 1);
     assert.equal(settingsWithoutProfiles?.normalizedSettings?.activeProfileId, 'local-profile');
     assert.match(settingsWithoutProfiles?.reason ?? '', /not available in the selected Profile data/iu);
+    assert.deepEqual(select({ selectedSectionIds: ['settings'] }), withoutProfiles);
 
     const withProfiles = await previewWorkspaceArchive(archive, local, {
       selectedSectionIds: ['brandProfiles', 'settings'],
@@ -866,6 +870,15 @@ describe('portable workspace archive', () => {
     const settingsWithProfiles = withProfiles.sections.find((section) => section.id === 'settings');
     assert.equal(settingsWithProfiles?.skipped, 0);
     assert.equal(settingsWithProfiles?.normalizedSettings?.activeProfileId, 'profile-one');
+    assert.deepEqual(select({ selectedSectionIds: ['brandProfiles', 'settings'] }), withProfiles);
+
+    const edited = select({ selectedSectionIds: ['brandProfiles', 'settings'] });
+    edited.sections.length = 0;
+    local.settings.activeProfileId = '';
+    assert.deepEqual(select({ selectedSectionIds: ['settings'] }), withoutProfiles);
+    assert.deepEqual(select({ selectedSectionIds: ['brandProfiles', 'settings'] }), withProfiles);
+    const fresh = prepared.preparePreview(local)({ selectedSectionIds: ['settings'] });
+    assert.equal(fresh.sections.find(section => section.id === 'settings')?.normalizedSettings?.activeProfileId, '');
   });
 
   test('distinguishes an intentional Settings clear from missing, non-string, and invalid active-profile values', async () => {
