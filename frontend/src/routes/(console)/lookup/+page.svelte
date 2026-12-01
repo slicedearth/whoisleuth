@@ -12,10 +12,9 @@
   import LookupResultSkeleton from '#lib/components/LookupResultSkeleton.svelte';
   import LookupAssessment from '#lib/components/LookupAssessment.svelte';
   import LookupFamilySummary from '#lib/components/LookupFamilySummary.svelte';
-  import LookupEvidenceReplay from '#lib/components/LookupEvidenceReplay.svelte';
   import type { CheckpointFact } from '#lib/analysis/case-evidence-checkpoint.ts';
   import LookupForm from '#lib/components/LookupForm.svelte';
-  import MessageIntake from '#lib/components/MessageIntake.svelte';
+  import LookupMaterialIntake from '#lib/components/LookupMaterialIntake.svelte';
   import PaymentChangeReview from '#lib/components/PaymentChangeReview.svelte';
   import LookupTaskGuidance from '#lib/components/LookupTaskGuidance.svelte';
   import LookupEvidenceSection from '#lib/components/LookupEvidenceSection.svelte';
@@ -668,8 +667,7 @@
 </LookupForm>
 
 <div id="lookup-setup-extras" data-lookup-setup hidden={lookupResultShown && !lookupSetupOpen}>
-<MessageIntake
-  headingLevel={2}
+<LookupMaterialIntake
   disabled={session.loading}
   onselect={async (target) => {
     session.request.query = target;
@@ -684,7 +682,6 @@
 
 <LookupSavedContextPreview query={session.request.query} />
 
-<LookupEvidenceReplay />
 </div>
 
 {#if profileContextLimitation}<p class="local-context-status" role="status"
@@ -889,6 +886,7 @@
         target={session.observation.target}
         resultType={session.observation.response?.type ?? ''}
         caseId={caseRecord?.id ?? ''}
+        registrarFact={keyFacts.find(fact => fact.id === 'registration.registrar')}
         {sourceCheckpoint}
       />
     {/snippet}

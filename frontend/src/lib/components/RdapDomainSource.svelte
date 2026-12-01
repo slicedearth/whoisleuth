@@ -84,13 +84,19 @@
     return Array.isArray(parsed.variants)
       ? records(parsed.variants, 20).map((group) => {
           const names = Array.isArray(group.variantNames)
-            ? records(group.variantNames, 50).map((name) => boundedTechnologyText(name.unicodeName || name.ldhName, 253)).filter(Boolean)
+            ? records(group.variantNames, 50).map((name) => {
+              const unicode = boundedTechnologyText(name.unicodeName, 253);
+              const ascii = boundedTechnologyText(name.ldhName, 253);
+              return unicode && ascii && unicode !== ascii ? `${unicode} (${ascii})` : unicode || ascii;
+            }).filter(Boolean)
             : [];
           return [[...stringList(group.relation, 20, 100),boundedTechnologyText(group.idnTable, 300)].filter(Boolean).join(', '),names.join(', ')]
             .filter(Boolean).join(': ');
         }).filter(Boolean).join(' · ')
       : '';
   }
+
+  const variants = $derived(variantText());
 
   function serverTruncationText() {
     return Array.isArray(parsed.serverTruncationReasons)
@@ -114,7 +120,10 @@
   <dt>Status</dt><dd>{show(parsed.statuses)}{parsed.statusesTruncated ? ' (capped)' : ''}</dd>
   <dt>Nameservers</dt><dd>{show(parsed.nameservers)}{parsed.nameserversTruncated ? ' (capped)' : ''}</dd>
   <dt>Glue addresses</dt><dd>{glueText() || '—'}{parsed.nameserverAddressesTruncated ? ' (capped)' : ''}</dd>
-  <dt>IDN variants</dt><dd>{variantText() || '—'}{parsed.variantsTruncated ? ' (capped)' : ''}</dd>
+  <dt>IDN variants</dt><dd>{variants || '—'}{parsed.variantsTruncated ? ' (capped)' : ''}
+    {#if variants}<p>These relationships were reported by {source}; they do not establish common control or separate registration.
+      <a href="https://www.iana.org/domains/idn-tables" target="_blank" rel="noopener noreferrer">Check published IDN rules (external)</a>.</p>{/if}
+  </dd>
   <dt>Object class</dt><dd>{show(parsed.objectClassName)}</dd>
   <dt>Language</dt><dd>{show(parsed.language)}</dd>
   <dt>Conformance</dt><dd>{show(parsed.conformance)}{parsed.conformanceTruncated ? ' (capped)' : ''}</dd>

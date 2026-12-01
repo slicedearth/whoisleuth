@@ -6,6 +6,7 @@ import { sectionedLookupFixture } from './lookup-design-fixtures';
 import { createHash } from 'node:crypto';
 import { canonicalArtifactJsonV2 } from '../packages/evidence/artifact-integrity.mts';
 import { ACQUISITION_MANUAL_CHECKS, type AcquisitionDecisionPacket } from '../packages/investigation/acquisition-decision-packet.mts';
+import { REGISTRY_AUTHORITY_EDITIONS } from '../packages/investigation/registry-authority-edition.mts';
 
 // Data-heavy Lookup evidence presentation and accessibility coverage.
 
@@ -110,6 +111,34 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
   await expect(keyFacts.locator('[data-fact-id="tls.issuer"] dd')).toContainText('Not collected');
   await expect(keyFacts.locator('[data-fact-id="http.response_status"] small')).toHaveText(/^HTTP · success · \d{2} \w+ 2026, /u);
   await expect(keyFacts.getByRole('link', { name: 'Registration sources' })).toHaveAttribute('href', '#registry');
+  const authoritySummary = page.getByText('Registration authority and observed object', { exact: true });
+  await authoritySummary.click();
+  const registryEdition = page.getByRole('region', { name: 'Review a selected registry edition' });
+  await expect(authoritySummary.locator('..')).toContainText('Fixture Registrar LLC');
+  await expect(authoritySummary.locator('..')).toContainText('Registry RDAP · success');
+  await registryEdition.getByLabel('Choose source edition').setInputFiles({
+    name: 'selected-edition.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
+      meta: { source: REGISTRY_AUTHORITY_EDITIONS.root.declaredSource, specversion: 1, generated: '2026-08-21T00:00:00Z' },
+      domains: [{ name: 'invalid', type: 'generic', manager: { organization: 'Fixture Registry', email: 'private@example.test' } }],
+    })),
+  });
+  await expect(registryEdition).toContainText('Fixture Registry');
+  await expect(registryEdition).not.toContainText('private@example.test');
+  await expect(registryEdition).toContainText('sha256:');
+  const authorityViewport = page.viewportSize();
+  const authorityTheme = await page.evaluate(() => document.documentElement.dataset.theme);
+  for (const [width, theme] of [[320, 'light'], [1280, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.evaluate(value => document.documentElement.dataset.theme = value, theme);
+    await expectNoHorizontalOverflow(page);
+    expect(await registryEdition.evaluate(section => section.scrollWidth - section.clientWidth)).toBeLessThanOrEqual(0);
+  }
+  if (authorityViewport) await page.setViewportSize(authorityViewport);
+  await page.evaluate(value => { if (value === undefined) delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = value; }, authorityTheme);
+  await authoritySummary.click();
+  await authoritySummary.click();
+  await expect(registryEdition).not.toContainText('Fixture Registry');
+  await authoritySummary.click();
   await expect(page.getByRole('heading', { name: 'Web and DNS evidence' })).toBeVisible();
   // Saved website snapshots compare against the collected evidence, so they follow it.
   expect(await page.locator('#web-evidence').evaluate((section) => {

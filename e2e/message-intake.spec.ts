@@ -8,6 +8,37 @@ import { CASE_SCHEMA_VERSION } from '../packages/cases/case-record-contracts.mts
 import AxeBuilder from '@axe-core/playwright';
 import { selectedDkimExample } from '../fixtures/dkim-verification-example.mts';
 
+test('one Lookup section opens inert SVG, message intake and replay without collecting', async ({ page }) => {
+  await page.goto('/lookup');
+  const material = page.getByRole('region', { name: 'Review supplied material', exact: true });
+  const requests: string[] = [];
+  await page.route(url => isLookupEndpointUrl(url.href) || url.hostname.endsWith('.example.test'), route => {
+    requests.push(route.request().url()); return route.abort();
+  });
+  await expect(material.getByText('Replay exported evidence', { exact: true })).toBeVisible();
+  await expect(material.getByText('Review a message, link or selected file', { exact: true })).toBeVisible();
+  const svg = material.locator('details').filter({ has: page.getByText('Review an SVG without rendering it', { exact: true }) });
+  await svg.locator('summary').press('Enter');
+  await svg.getByLabel('Select SVG', { exact: true }).setInputFiles({ name: 'fixture.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg"><image href="https://resource.example.test/pixel"/><a href="https://destination.example.test/secret?token=private"><text>displayed.example.test</text></a></svg>',
+  ) });
+  await svg.getByRole('button', { name: 'Review SVG locally', exact: true }).click();
+  await expect(svg.getByRole('status')).toContainText('1 literal HTTP(S) links admitted');
+  await expect(svg).toContainText('different hostname');
+  await expect(svg).not.toContainText('/secret');
+  await expect(svg.locator('img, object, iframe, embed')).toHaveCount(0);
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 844 }); await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+  }
+  await svg.getByRole('button', { name: 'Use destination.example.test in Lookup', exact: true }).click();
+  await expect(page.locator('#query')).toHaveValue('destination.example.test');
+  await expect(page.locator('#query')).toBeFocused();
+  await svg.getByText('Review an SVG without rendering it', { exact: true }).click();
+  await expect(svg.getByRole('status')).toHaveCount(0);
+  expect(requests).toEqual([]);
+});
+
 test('message intake checks one exact destination or selected file without collecting or changing Cases', async ({ page }, testInfo) => {
   const bytes = Buffer.from('From: sender@identity.example\r\nContent-Type: text/plain\r\n\r\nhttps://child.example.test/token https://other.example.test/');
   const digestSha256 = `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
