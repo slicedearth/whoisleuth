@@ -9,6 +9,7 @@
   import {
     MAX_INVESTIGATION_SEARCH_QUERY_LENGTH,
     MAX_INVESTIGATION_SEARCH_RESULTS,
+    investigationStoreLabels,
     type InvestigationSearchField,
     type InvestigationSearchResponse,
     type InvestigationSearchResult,
@@ -16,7 +17,7 @@
   } from '#lib/analysis/investigation-search.ts';
   import type { InvestigationSearchSession } from '#lib/investigation-search-session.ts';
 
-  let { session, loadError = '', compact = false, refreshing = false, onopen }: { session: InvestigationSearchSession | null; loadError?: string; compact?: boolean; refreshing?: boolean; onopen?: (href: string) => void | Promise<void> } = $props();
+  let { session, loadError = '', compact = false, refreshing = false, selectedFile = false, onopen }: { session: InvestigationSearchSession | null; loadError?: string; compact?: boolean; refreshing?: boolean; selectedFile?: boolean; onopen?: (href: string) => void | Promise<void> } = $props();
   let queryInput = $state<HTMLInputElement>();
   const instanceId = $props.id();
   onMount(() => { if (compact) queryInput?.focus(); });
@@ -89,13 +90,7 @@
     identifier: 'Identifier',
     value: 'Relationship value',
   };
-  const storeLabels: Record<string, string> = {
-    cases: 'Cases',
-    campaigns: 'Campaigns',
-    brandProfiles: 'Brand profiles',
-    relationshipRows: 'Scan relationship evidence',
-    relationshipObservations: 'Retained relationship observations',
-  };
+  const storeLabels: Readonly<Partial<Record<string, string>>> = investigationStoreLabels;
 
   function evidenceState(result: InvestigationSearchResult): string {
     if (result.complete === true && result.truncated !== true) return 'Complete';
@@ -139,13 +134,13 @@
         </ul>
       </details>
     {/if}
-    <a class="result-action" href={result.href} onclick={event => openResult(event, result.href)}>{result.action} <IntelligenceIcon name="arrow-right" size={16} /></a>
+    {#if !selectedFile}<a class="result-action" href={result.href} onclick={event => openResult(event, result.href)}>{result.action} <IntelligenceIcon name="arrow-right" size={16} /></a>{/if}
     <details class="history-disclosure" open={historyEntity === result.entityId} ontoggle={event => {
       if (event.currentTarget.open) historyEntity = result.entityId;
       else if (historyEntity === result.entityId) historyEntity = null;
     }}>
       <summary>Retained history</summary>
-      {#if historyEntity === result.entityId}<InvestigationHistory {session} entityId={result.entityId} onopen={openResult} />{/if}
+      {#if historyEntity === result.entityId}<InvestigationHistory {session} entityId={result.entityId} onopen={openResult} {selectedFile} />{/if}
     </details>
   </article>
 {/snippet}
@@ -154,13 +149,13 @@
   <div class="search-intro">
     <div>
       <p class="eyebrow">Find saved work</p>
-      <h2 id={`${instanceId}-title`}>Search saved work</h2>
-      <p>Find saved domains, cases, campaigns, brand profiles, and related infrastructure without starting another check.</p>
+      <h2 id={`${instanceId}-title`}>{selectedFile ? 'Selected Case export' : 'Search saved work'}</h2>
+      <p>{selectedFile ? 'Review identities and their history in this file without importing it.' : 'Find saved domains, cases, campaigns, brand profiles, and related infrastructure without starting another check.'}</p>
     </div>
     <span class="index-count">{index?.state === 'ready' ? `${index.entityCount} searchable item${index.entityCount === 1 ? '' : 's'}` : loadError || index ? 'Index unavailable' : 'Preparing index'}</span>
   </div>
 
-  <label for={`${instanceId}-query`}>Search saved work</label>
+  <label for={`${instanceId}-query`}>{selectedFile ? 'Search this Case export' : 'Search saved work'}</label>
   <input
     id={`${instanceId}-query`}
     bind:this={queryInput}
@@ -171,9 +166,9 @@
     autocomplete="off"
     autocapitalize="none"
     spellcheck="false"
-    placeholder="Domain, case, brand, or IP"
+    placeholder={selectedFile ? 'Domain, Case or IP' : 'Domain, case, brand, or IP'}
   >
-  <p class="search-note">This searches only data already retained in this workspace. It does not contact a provider or start a new check.</p>
+  <p class="search-note">{selectedFile ? 'Only this file is searched. Nothing is imported, uploaded or matched against workspace records.' : 'This searches only data already retained in this workspace. It does not contact a provider or start a new check.'}</p>
   {#if showingPreviousIndex}<p class="state-row" role="status">Updating saved work. Results shown are from the previous index.</p>{/if}
 
   <details class="search-details">
@@ -212,7 +207,7 @@
 
   {#if !query.trim()}
     <details class="recent-work">
-      <summary>Recent saved work</summary>
+      <summary>{selectedFile ? 'Recent records in this file' : 'Recent saved work'}</summary>
       {#if !index && !loadError}<p>Preparing recent saved work.</p>
       {:else if loadError || index?.state !== 'ready'}<p>Recent saved work is unavailable. Open search details for the reported limitation.</p>
       {:else if !recentResults.length}<p>No recent items are present in this search index.</p>

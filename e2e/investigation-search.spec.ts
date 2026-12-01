@@ -154,11 +154,17 @@ test('retained identity navigation restores the exact query and source view afte
   await relationships.getByRole('button', { name: `Inspect retained evidence for ${digest}`, exact: true }).first().click();
   await expect(detail.getByRole('heading', { name: `Retained evidence for ${digest}`, exact: true })).toBeFocused();
   const history = detail.getByRole('region', { name: 'Retained observation history', exact: true });
+  await history.getByText('Filter history', { exact: true }).click();
+  await history.getByLabel('Saved collection').selectOption('cases');
+  await history.getByLabel('From date (UTC)').fill('2026-07-01');
+  await history.getByRole('button', { name: 'Apply history filters' }).click();
   await history.getByRole('link', { name: 'Open source case', exact: true }).first().click();
   await expect(page).toHaveURL(/\/cases\?case=navigation-case/u);
   await page.getByRole('link', { name: 'Return to retained infrastructure', exact: true }).click();
   await expect(detail.getByRole('heading', { name: `Retained evidence for ${digest}`, exact: true })).toBeFocused();
   await expect(history.getByRole('link', { name: 'Open source case', exact: true }).first()).toBeVisible();
+  await expect(history.getByLabel('From date (UTC)')).toHaveValue('2026-07-01');
+  await expect(history.getByLabel('Saved collection')).toHaveValue('cases');
   await page.getByText('Tab references', { exact: true }).click();
   await page.getByText(/^Navigation trail ·/u).and(page.locator('summary')).click();
   const trail = page.getByRole('navigation', { name: 'Visited Console contexts', exact: true });

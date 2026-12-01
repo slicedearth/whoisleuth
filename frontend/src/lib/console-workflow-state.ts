@@ -9,6 +9,7 @@ import { currentBrowserWorkspaceId } from './browser-workspace-context.ts';
 import { CASE_WORKSPACE_SECTIONS, type CaseWorkspaceSection } from './analysis/case-response-stage.ts';
 import type { InfrastructureEntityType } from './analysis/investigation-infrastructure.ts';
 import type { InvestigationStoreName } from './analysis/investigation-projection.ts';
+import type { InvestigationHistoryFilters } from './analysis/investigation-search.ts';
 
 export type LookupMode = 'fast' | 'deep';
 
@@ -60,7 +61,7 @@ export type PinnedCaseCheckpoint = Readonly<{ caseId: string; snapshotId: string
 export type VisitedConsoleCase = Readonly<{ kind: 'case'; caseId: string; section: CaseWorkspaceSection }>;
 export type InfrastructureNavigationState = {
   query: string; type: InfrastructureEntityType | ''; store: InvestigationStoreName | ''; since: string; page: number;
-  historyPage: number; relationshipPage: number; relationshipView: 'list' | 'topology'; relationshipQuery: string;
+  historyPage: number; historyFilters: InvestigationHistoryFilters; relationshipPage: number; relationshipView: 'list' | 'topology'; relationshipQuery: string;
   focusedEntityId: string; highlightedEntityId: string;
 };
 export type VisitedConsoleInfrastructure = Readonly<{
@@ -68,7 +69,7 @@ export type VisitedConsoleInfrastructure = Readonly<{
 }>;
 export type VisitedConsoleContext = VisitedConsoleCase | VisitedConsoleInfrastructure;
 export function initialInfrastructureNavigationState(): InfrastructureNavigationState {
-  return { query: '', type: '', store: '', since: '', page: 1, historyPage: 1, relationshipPage: 1,
+  return { query: '', type: '', store: '', since: '', page: 1, historyPage: 1, historyFilters: {}, relationshipPage: 1,
     relationshipView: 'list', relationshipQuery: '', focusedEntityId: '', highlightedEntityId: '' };
 }
 export type ConsoleFavourite = Readonly<{ kind: 'case'; caseId: string; section: CaseWorkspaceSection } | { kind: 'destination'; href: string }>;
@@ -199,9 +200,13 @@ function checkedInfrastructureView(value: InfrastructureNavigationState): Readon
     return page;
   };
   if (value.relationshipView !== 'list' && value.relationshipView !== 'topology') throw new RangeError('The relationship view is invalid.');
+  const history = value.historyFilters;
+  const historyFilters = Object.freeze(history ? { since: navigationText(history.since ?? ''),
+    until: navigationText(history.until ?? ''), source: navigationText(history.source ?? ''),
+    store: history.store ?? '', kind: history.kind ?? '' } : {});
   return Object.freeze({ query: navigationText(value.query), type: navigationText(value.type) as InfrastructureNavigationState['type'],
     store: navigationText(value.store) as InfrastructureNavigationState['store'], since: navigationText(value.since),
-    page: positivePage(value.page), historyPage: positivePage(value.historyPage), relationshipPage: positivePage(value.relationshipPage),
+    page: positivePage(value.page), historyPage: positivePage(value.historyPage), historyFilters, relationshipPage: positivePage(value.relationshipPage),
     relationshipView: value.relationshipView, relationshipQuery: navigationText(value.relationshipQuery),
     focusedEntityId: navigationText(value.focusedEntityId), highlightedEntityId: navigationText(value.highlightedEntityId) });
 }

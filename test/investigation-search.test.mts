@@ -65,6 +65,25 @@ test('retained history preserves independent source records, chronology and ever
   assert.deepEqual(projection, before);
 });
 
+test('history filters the complete admitted corpus before paging, with exact source, role and UTC dates', () => {
+  const projection = indexedProjection(1);
+  const entity = projection.entities[0]!;
+  const base = { id: 'wanted', kind: 'case_external_observation' as const, store: 'cases' as const,
+    recordId: 'incident-earlier', source: 'Selected source', observedAt: '2026-07-02T00:50:00+01:00', complete: true, truncated: false, limitations: [], entityIds: [entity.id] };
+  projection.observations = [base, { ...base, id: 'distinct-case', kind: 'case_record' },
+    { ...base, id: 'distinct-source', source: 'Selected source 2' },
+    ...Array.from({ length: 55 }, (_, index) => ({ ...base, id: `later-${index}`, observedAt: '2026-07-02T00:01:00Z' }))];
+  const filters = { kind: 'case_external_observation' as const, store: 'cases' as const, source: 'Selected source', since: '2026-07-01', until: '2026-07-01' };
+  const result = investigationHistory(projection, entity.id, 2, filters);
+  assert.equal(result.availableTotal, 58);
+  assert.equal(result.total, 1);
+  assert.equal(result.page, 1);
+  assert.deepEqual(result.entries.map(entry => entry.id), ['wanted']);
+  assert.equal(result.entries[0]?.observedAt, '2026-07-01T23:50:00.000Z');
+  assert.equal(investigationHistory(projection, entity.id, 1, { ...filters, source: 'Selected' }).total, 0);
+  assert.equal(investigationHistory(projection, entity.id, 1, { ...filters, until: '2026-06-29' }).state, 'invalid_filter');
+});
+
 test('retained history refuses ambiguous identities and never exposes arbitrary source properties', () => {
   const projection = indexedProjection(1);
   const entity = projection.entities[0]!;

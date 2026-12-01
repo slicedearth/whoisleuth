@@ -2,8 +2,7 @@
   import { tick, untrack } from 'svelte';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import { INFRASTRUCTURE_ENTITY_TYPES, type InfrastructureEntityType, type InvestigationInfrastructure } from '#lib/analysis/investigation-infrastructure.ts';
-  import { MAX_INVESTIGATION_SEARCH_QUERY_LENGTH } from '#lib/analysis/investigation-search.ts';
-  import type { InvestigationStoreName } from '#lib/analysis/investigation-projection.ts';
+  import { MAX_INVESTIGATION_SEARCH_QUERY_LENGTH, investigationStoreLabels as storeLabels } from '#lib/analysis/investigation-search.ts';
   import type { InvestigationSearchSession } from '#lib/investigation-search-session.ts';
   import type { InvestigationHistory as RetainedHistory } from '#lib/analysis/investigation-search.ts';
   import { initialInfrastructureNavigationState, recordVisitedConsoleInfrastructure, updateVisitedConsoleInfrastructure,
@@ -30,7 +29,6 @@
     canonical: 'Canonical value', label: 'Label', domain: 'Domain', name: 'Name', nameserver: 'Nameserver',
     origin: 'HTTP origin', sha256: 'SHA-256', ip: 'IP address', identifier: 'Identifier', value: 'Relationship value',
   };
-  const storeLabels: Record<InvestigationStoreName, string> = { cases: 'Cases', campaigns: 'Campaigns', brandProfiles: 'Brand profiles', relationshipRows: 'Scan relationship evidence', relationshipObservations: 'Retained relationship observations' };
   $effect(() => {
     const { query, page, type, store, since } = navigation;
     const current = session, options = { query, page, ...(type ? { type } : {}), ...(store ? { store } : {}), ...(since ? { observedSince: `${since}T00:00:00.000Z` } : {}) };
@@ -63,7 +61,7 @@
     if (selected?.id !== id) {
       historySettled = false; visitId = null;
       selectionScope = captureConsoleReferenceScope();
-      navigation.historyPage = 1; navigation.relationshipPage = 1; navigation.relationshipView = 'list';
+      navigation.historyPage = 1; navigation.historyFilters = {}; navigation.relationshipPage = 1; navigation.relationshipView = 'list';
       navigation.relationshipQuery = ''; navigation.focusedEntityId = ''; navigation.highlightedEntityId = '';
     }
     selected = { id, label };
@@ -138,7 +136,7 @@
       <h3 bind:this={detailHeading} tabindex="-1">Retained evidence for {selected.label}</h3>
       <p>Inspect this identity's own retained sources. Related rows remain separately attributed.</p>
       {#key `${selected.id}:${session.summary.entityCount}`}
-        <InvestigationHistory {session} entityId={selected.id} bind:page={navigation.historyPage} onopen={openSource} onsettled={historyReady} />
+        <InvestigationHistory {session} entityId={selected.id} bind:page={navigation.historyPage} bind:filters={navigation.historyFilters} onopen={openSource} onsettled={historyReady} />
         {#if historySettled}
           <InfrastructureRelationships {session} entityId={selected.id} bind:page={navigation.relationshipPage}
             bind:view={navigation.relationshipView} bind:query={navigation.relationshipQuery}

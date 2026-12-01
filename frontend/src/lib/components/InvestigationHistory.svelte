@@ -1,33 +1,45 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
-  import type { InvestigationHistory } from '#lib/analysis/investigation-search.ts';
+  import { investigationStoreLabels, investigationObservationLabels, type InvestigationHistory, type InvestigationHistoryFilters } from '#lib/analysis/investigation-search.ts';
   import type { InvestigationSearchSession } from '#lib/investigation-search-session.ts';
   import Pagination from './Pagination.svelte';
 
-  let { session, entityId, onopen, onsettled, page = $bindable(1) }: {
+  let { session, entityId, onopen, onsettled, selectedFile = false, page = $bindable(1), filters = $bindable({}) }: {
     session: InvestigationSearchSession | null;
     entityId: string;
     onopen: (event: MouseEvent, href: string) => void;
     onsettled?: (result: InvestigationHistory | null) => void;
+    selectedFile?: boolean;
     page?: number;
+    filters?: InvestigationHistoryFilters;
   } = $props();
   let response = $state.raw<InvestigationHistory | null>(null);
   let error = $state('');
   let pending = $state(false);
   let heading = $state<HTMLHeadingElement>();
   let focusPage = false;
+  const emptyFilters = { since: '', until: '', store: '', kind: '', source: '' } as const;
+  let draft = $state<{ -readonly [K in keyof InvestigationHistoryFilters]: InvestigationHistoryFilters[K] }>(untrack(() => ({ ...emptyFilters, ...filters })));
+  let filtering = $state(untrack(() => Object.values(filters).some(Boolean)));
+
+  function applyFilters(event: SubmitEvent) {
+    event.preventDefault();
+    filters = { ...draft, source: draft.source?.trim() ?? '' };
+    page = 1;
+  }
 
   $effect(() => {
     const current = session;
     const selected = entityId;
     const requestedPage = page;
+    const scope = { ...filters };
     if (!current) return;
     let active = true;
     pending = true;
     response = null;
     error = '';
-    void current.history(selected, requestedPage).then(async value => {
+    void current.history(selected, requestedPage, scope).then(async value => {
       if (!active) return;
       response = value;
       pending = false;
@@ -48,19 +60,36 @@
 </script>
 
 <section class="saved-history" aria-label="Retained observation history" aria-busy={pending}>
+  <details bind:open={filtering}>
+    <summary>Filter history</summary>
+    <form class="history-filters" onsubmit={applyFilters}>
+      <label>From date (UTC)<input type="date" bind:value={draft.since} /></label>
+      <label>Through date (UTC)<input type="date" bind:value={draft.until} /></label>
+      {#if !selectedFile}
+        <label>Saved collection<select bind:value={draft.store}><option value="">All collections</option>{#each Object.entries(investigationStoreLabels) as [store, label]}<option value={store}>{label}</option>{/each}</select></label>
+      {/if}
+      <label>Record role<select bind:value={draft.kind}><option value="">All roles</option>{#each Object.entries(investigationObservationLabels) as [kind, label]}<option value={kind}>{label}</option>{/each}</select></label>
+      <label>Exact source label<input maxlength="40" bind:value={draft.source} autocomplete="off" /></label>
+      <div class="actions"><button type="submit" class="btn small" disabled={pending}>Apply history filters</button><button type="button" class="btn small" disabled={pending} onclick={() => { draft = { ...emptyFilters }; filters = {}; page = 1; }}>Clear filters</button></div>
+    </form>
+  </details>
   {#if error}<p role="alert">{error}</p>
   {:else if pending || !response}<p role="status">Reading saved history…</p>
+  {:else if response.state === 'invalid_filter'}<p role="alert">{response.limitations[0]}</p>
   {:else if response.state !== 'ready'}<p role="status">This item is no longer available in saved work.</p>
   {:else}
     <h4 tabindex="-1" bind:this={heading}>{response.total} retained observation{response.total === 1 ? '' : 's'}</h4>
-    <p class="interval">{formatEvidenceDate(response.firstObservedAt, 'Unknown first observation')} – {formatEvidenceDate(response.lastObservedAt, 'Unknown last observation')}</p>
+    {#if response.total !== response.availableTotal}<p>Showing {response.total} of {response.availableTotal} admitted records for this identity.</p>{/if}
+    {#if response.total}<p class="interval">{formatEvidenceDate(response.firstObservedAt, 'Unknown first observation')} – {formatEvidenceDate(response.lastObservedAt, 'Unknown last observation')}</p>
+    {:else}<p>No admitted records match this view.</p>{/if}
     {#if response.partial}<p>Some saved evidence or source coverage is incomplete.</p>{/if}
     <ol>
       {#each response.entries as entry (entry.id)}
         <li>
           <div class="entry-heading"><time datetime={entry.observedAt}>{formatEvidenceDate(entry.observedAt)}</time><span>{entry.complete === true && entry.truncated !== true ? 'Complete' : entry.complete === null && entry.truncated !== true ? 'Completeness unknown' : 'Partial'}</span></div>
-          <p>{entry.source} · {entry.recordId}</p>
-          {#if entry.href}<a href={entry.href} onclick={event => onopen(event, entry.href)}>{entry.action}</a>
+          <p>{investigationObservationLabels[entry.kind]} · {entry.source} · {entry.recordId}</p>
+          {#if selectedFile}<p>From the selected Case export. No workspace source was opened.</p>
+          {:else if entry.href}<a href={entry.href} onclick={event => onopen(event, entry.href)}>{entry.action}</a>
           {:else}<p>{entry.action}; the retained observation is shown here without starting a new check.</p>{/if}
           {#if entry.limitations.length}<details><summary>Source limitations</summary><ul>{#each entry.limitations as limitation}<li>{limitation}</li>{/each}</ul></details>{/if}
         </li>
@@ -80,4 +109,8 @@
   .entry-heading{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;color:var(--muted)}
   a{display:inline-block;padding-block:4px;color:var(--accent);overflow-wrap:anywhere}
   details{margin-top:8px}summary{cursor:pointer}ul{padding-left:20px;overflow-wrap:anywhere}
+  .history-filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-block:8px 12px; }
+  label { display:grid; gap:4px; min-width:0; } input,select{min-width:0;width:100%;max-width:100%}
+  .actions { display:flex; flex-wrap:wrap; gap:8px; grid-column:1 / -1; }
+  @media(max-width:550px){.history-filters{grid-template-columns:minmax(0,1fr)}}
 </style>

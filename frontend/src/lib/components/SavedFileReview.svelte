@@ -21,12 +21,14 @@
   let selected = $state.raw<{ file: File | null; format: Format } | null>(null);
   let replayFile = $state.raw<File | null>(null);
   let caseFile = $state.raw<File | null>(null);
+  let caseSearchFile = $state.raw<File | null>(null);
   let packetFile = $state.raw<File | null>(null);
   let fileInput = $state<HTMLInputElement>();
   let busy = $state(false), message = $state(''), error = $state('');
   let generation = 0;
   const loadReplay = () => import('./LookupEvidenceReplayForm.svelte');
   const loadPacketReview = () => import('./SavedResponsePacketReview.svelte');
+  const loadCaseSearch = () => import('./SelectedCaseFileSearch.svelte');
   const reviewLabels = {
     replay: 'Open Lookup replay',
     cases: 'Preview Case export',
@@ -53,7 +55,7 @@
 
   function clear() {
     generation++;
-    selected = null; replayFile = null; caseFile = null; packetFile = null;
+    selected = null; replayFile = null; caseFile = null; caseSearchFile = null; packetFile = null;
     busy = false; message = ''; error = '';
   }
   onDestroy(clear);
@@ -94,7 +96,7 @@
     const { file, format } = choice;
     if (format.id === 'private_lookup' || (!file && !format.openBackup)) return;
     if (file && format.id === 'replay') { replayFile = file; selected = null; return; }
-    if (file && format.id === 'cases') { caseFile = file; selected = null; message = ''; return; }
+    if (file && format.id === 'cases') { caseSearchFile = null; caseFile = file; selected = null; message = ''; return; }
     if (file && format.id === 'response_packet') { packetFile = file; selected = null; message = ''; return; }
     const turn = generation;
     busy = true; error = '';
@@ -141,10 +143,17 @@
         <CopyableCommand command="whoisleuth export lookup.json --output evidence.json" label="create a browser replay file command" compact />
       {:else}
         <button class="btn" type="button" disabled={busy} onclick={() => void review()}>{reviewLabels[selected.format.id]}</button>
+        {#if selected.format.id === 'cases' && selected.file}
+          <button class="btn" type="button" disabled={busy} aria-expanded={caseSearchFile !== null}
+            onclick={() => { caseSearchFile = caseSearchFile ? null : selected?.file ?? null; }}>{caseSearchFile ? 'Close selected Case search' : 'Search this Case export without importing'}</button>
+        {/if}
       {/if}
     {/if}
     {#if caseFile}
       <CaseImportReview file={caseFile} onclose={closeCasePreview} oncommitted={(_, status) => { message = status; }} />
+    {/if}
+    {#if caseSearchFile}
+      {#key caseSearchFile}<DeferredSurface load={loadCaseSearch} props={{ file: caseSearchFile }} loadingLabel="Opening selected Case search…" unavailableLabel="Selected Case search could not be opened." />{/key}
     {/if}
     {#if replayFile}
       {#key replayFile}<DeferredSurface load={loadReplay} props={{ initialFile: replayFile }} loadingLabel="Opening Lookup replay…" unavailableLabel="Lookup replay could not be opened." />{/key}
@@ -152,7 +161,7 @@
     {#if packetFile}
       {#key packetFile}<DeferredSurface load={loadPacketReview} props={{ file: packetFile }} loadingLabel="Opening response packet verification…" unavailableLabel="Response packet verification could not be opened." />{/key}
     {/if}
-    {#if !busy && !caseFile && (selected || replayFile || packetFile || message || error)}<button class="btn" type="button" onclick={clearAndFocus}>Clear file review</button>{/if}
+    {#if !busy && !caseFile && (selected || replayFile || packetFile || caseSearchFile || message || error)}<button class="btn" type="button" onclick={clearAndFocus}>Clear file review</button>{/if}
   </div>{/if}
 </details>
 

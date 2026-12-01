@@ -115,12 +115,13 @@ export interface InvestigationHistoryEntry {
 
 /** Disposable view over the retained projection, never a saved history store. */
 export interface InvestigationHistory {
-  state: 'ready' | 'unavailable';
+  state: 'ready' | 'unavailable' | 'invalid_filter';
   entityId: string;
   label: string;
   canonical: string;
   entries: InvestigationHistoryEntry[];
   total: number;
+  availableTotal: number;
   page: number;
   pageCount: number;
   firstObservedAt: string | null;
@@ -128,6 +129,11 @@ export interface InvestigationHistory {
   partial: boolean;
   limitations: string[];
 }
+
+/** Calendar boundaries are inclusive UTC dates. Source is the exact retained label. */
+export type InvestigationHistoryFilters = Readonly<{
+  since?: string; until?: string; store?: InvestigationStoreName | ''; kind?: InvestigationObservationKind | ''; source?: string;
+}>;
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -489,12 +495,20 @@ export function investigationHistory(
   rawProjection: unknown,
   entityId: unknown,
   requestedPage = 1,
+  filters: InvestigationHistoryFilters = {},
 ): InvestigationHistory {
   const unavailable: InvestigationHistory = {
-    state: 'unavailable', entityId: '', label: '', canonical: '', entries: [], total: 0,
+    state: 'unavailable', entityId: '', label: '', canonical: '', entries: [], total: 0, availableTotal: 0,
     page: 1, pageCount: 1, firstObservedAt: null, lastObservedAt: null, partial: true,
     limitations: ['The selected saved item is unavailable in this projection.'],
   };
+  const isoDay = (date: string) => /^\d{4}-\d{2}-\d{2}$/u.test(date) && timestamp(`${date}T00:00:00Z`) !== null;
+  if ((filters.since && !isoDay(filters.since)) || (filters.until && !isoDay(filters.until))
+    || (filters.since && filters.until && filters.since > filters.until)
+    || (filters.store && !STORES.has(filters.store)) || (filters.kind && !OBSERVATION_KINDS.has(filters.kind))
+    || (filters.source && boundedText(filters.source, 40) !== filters.source)) {
+    return { ...unavailable, state: 'invalid_filter', limitations: ['Choose supported sources and an ordered range of UTC dates.'] };
+  }
   const projection = readBoundedInvestigationProjection(rawProjection);
   const id = exactIdentity(entityId);
   if (projection.state !== 'ready' || !id) return unavailable;
@@ -517,9 +531,15 @@ export function investigationHistory(
     if (!observation || duplicates.has(observation.id)) { withheld += 1; continue; }
     observations.push(observation);
   }
-  observations.sort((left, right) => right.observedAt.localeCompare(left.observedAt)
+  const selected = observations.filter(observation => {
+    const day = observation.observedAt.slice(0, 10);
+    return (!filters.since || day >= filters.since) && (!filters.until || day <= filters.until)
+      && (!filters.store || observation.store === filters.store) && (!filters.kind || observation.kind === filters.kind)
+      && (!filters.source || observation.source === filters.source);
+  });
+  selected.sort((left, right) => right.observedAt.localeCompare(left.observedAt)
     || left.id.localeCompare(right.id));
-  const pageCount = Math.max(1, Math.ceil(observations.length / MAX_INVESTIGATION_SEARCH_RESULTS));
+  const pageCount = Math.max(1, Math.ceil(selected.length / MAX_INVESTIGATION_SEARCH_RESULTS));
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? Math.min(pageCount, requestedPage) : 1;
   const sources = normalizeSources(projection.sources);
   const partial = projection.truncated || entity.observationsTruncated || withheld > 0
@@ -527,21 +547,14 @@ export function investigationHistory(
     || observations.some(observation => observation.complete !== true || observation.truncated === true);
   return {
     state: 'ready', entityId: id, label: entity.label, canonical: entity.canonical,
-    entries: observations.slice((page - 1) * MAX_INVESTIGATION_SEARCH_RESULTS, page * MAX_INVESTIGATION_SEARCH_RESULTS)
-      .map(observation => ({
-        id: observation.id, sourceStore: observation.store, recordId: observation.recordId,
-        source: observation.source, observedAt: observation.observedAt, kind: observation.kind,
-        complete: observation.complete, truncated: observation.truncated, limitations: observation.limitations,
-        // For an indicator, every row must open its own source, not a selected
-        // representative Case or a fresh network collection.
-        ...retainedInvestigationSourcePivot(observation),
-      })),
-    total: observations.length, page, pageCount,
-    firstObservedAt: observations.at(-1)?.observedAt ?? null,
-    lastObservedAt: observations[0]?.observedAt ?? null,
+    // Each row still opens its own retained source, never a representative Case.
+    entries: selected.slice((page - 1) * MAX_INVESTIGATION_SEARCH_RESULTS, page * MAX_INVESTIGATION_SEARCH_RESULTS).map(investigationHistoryEntry),
+    total: selected.length, availableTotal: observations.length, page, pageCount,
+    firstObservedAt: selected.at(-1)?.observedAt ?? null,
+    lastObservedAt: selected[0]?.observedAt ?? null,
     partial,
     limitations: boundedStrings([
-      'This interval describes retained observations, not when an indicator was created or stopped being used.',
+      'These dates describe retained records, not when an indicator was created or stopped being used. A saved record update is not a sighting.',
       ...(withheld ? [`${withheld} malformed, undated or ambiguous source records could not be shown.`] : []),
       ...(entity.observationsTruncated ? ['The source marks its references as incomplete; all linked observations admitted by this projection remain pageable.'] : []),
       ...boundedStrings(projection.limitations, MAX_INVESTIGATION_SEARCH_LIMITATIONS),

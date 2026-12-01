@@ -57,6 +57,32 @@ test('Dashboard reviews selected saved formats locally before opening their dedi
   await casePreview.getByRole('button', { name: 'Close Case preview' }).click();
   await expect(picker.getByLabel('Choose saved file')).toBeFocused();
 
+  await choose('cases.json', json(buildCaseExport([input], NOW)));
+  await picker.getByRole('button', { name: 'Search this Case export without importing' }).press('Enter');
+  const closeSearch = picker.getByRole('button', { name: 'Close selected Case search' });
+  await expect(closeSearch).toBeFocused();
+  await expect(closeSearch).toHaveAttribute('aria-expanded', 'true');
+  const corpus = picker.getByRole('region', { name: 'Selected Case export', exact: true });
+  await corpus.getByLabel('Search this Case export').fill(input.domain);
+  const results = corpus.getByRole('list', { name: 'Local investigation search results', exact: true });
+  const selected = results.getByRole('listitem').filter({ has: page.getByRole('heading', { name: input.domain, exact: true }) }).first();
+  await selected.getByText('Retained history', { exact: true }).click();
+  const history = selected.getByRole('region', { name: 'Retained observation history', exact: true });
+  await expect(history).toContainText('Case record update (not a sighting)');
+  await expect(history.getByRole('link')).toHaveCount(0);
+  await history.getByText('Filter history', { exact: true }).click();
+  await history.getByLabel('Record role').selectOption('case_evidence');
+  await history.getByRole('button', { name: 'Apply history filters' }).click();
+  await expect(history).toContainText('No admitted records match this view');
+  await corpus.getByLabel('Search this Case export').fill(retained.domain);
+  await expect(results).toHaveCount(0);
+  await expect(corpus).toContainText('No indexed saved work matched that search');
+  expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records).toEqual(before);
+  await closeSearch.press('Enter');
+  await expect(corpus).toHaveCount(0);
+  await expect(picker.getByRole('button', { name: 'Search this Case export without importing' })).toBeFocused();
+  await picker.getByRole('button', { name: 'Clear file review' }).click();
+
   await choose('private.json', await readFile(resolve('test/fixtures/cli-lookup-v1.json')));
   await expect(picker.getByRole('status')).toContainText('Private CLI Lookup');
   await expect(picker).toContainText('whoisleuth export lookup.json --output evidence.json');
