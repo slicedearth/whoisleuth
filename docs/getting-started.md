@@ -124,8 +124,13 @@ For targeted local browser diagnosis, repeat `--browser-spec=e2e/<name>.spec.ts`
 for exact specs in the plan. The runner lists the browser specs left out and
 keeps the other selected checks. This cannot be combined with `--iteration` or
 used as evidence that the full browser selection passed.
-Documentation
-changes select offline document checks; documents included in the CLI also
+To rerun browser tests after changing only files under `e2e/`, keep a build
+from `npm run build` and pass `--reuse-build` with those paths. The runner
+verifies the build against the current checkout and rejects a missing or stale
+build. It does not rebuild automatically or skip other selected checks. This
+option is local only; omit it for application changes and batch acceptance.
+
+Documentation changes select offline document checks; documents included in the CLI also
 select package-document checks. Unit selection retains resolved runtime consumers,
 tests reachable from unresolved local imports, and missing test roots. No resolved
 consumer or an unavailable dependency graph selects the full unit inventory.

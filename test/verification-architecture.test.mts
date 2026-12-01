@@ -729,6 +729,21 @@ describe('verification architecture contracts', () => {
     assert.deepEqual(unknown.focusedBrowserChecks, missing.focusedBrowserChecks);
   });
 
+  test('keeps shared controls on their known Discover and Registry Support workflows', () => {
+    const file = 'frontend/src/lib/components/Pagination.svelte';
+    const routes = [
+      'frontend/src/routes/(console)/discover/+page.svelte',
+      'frontend/src/routes/(console)/registry-support/+page.svelte',
+    ];
+    const plan = buildVerificationOwnershipPlan([file], { routeConsumers: new Map([[file, routes]]) });
+    assert.ok(plan.focusedBrowserChecks.includes('e2e/discover.spec.ts'));
+    assert.ok(plan.focusedBrowserChecks.includes('e2e/registry-support.spec.ts'));
+    assert.ok(plan.focusedBrowserChecks.includes('e2e/accessibility.spec.ts'));
+    assert.ok(plan.focusedUnitChecks.includes('test/registry-support-view.test.mts'));
+    assert.equal(plan.focusedBrowserChecks.includes('e2e/bulk-analysis.spec.ts'), false);
+    assert.deepEqual(plan.assignments[0]!.selectionNotes, []);
+  });
+
   test('does not assign frontend workflow ownership to a similarly named CLI helper', () => {
     const assignment = buildVerificationOwnershipPlan(['cli/lookup-report.mts']).assignments[0]!;
     assert.equal(assignment.ownershipArea, 'CLI command and installed-package surface');
@@ -1149,6 +1164,25 @@ describe('verification architecture contracts', () => {
     assert.throws(() => parseFocusedVerificationOptions([`--browser-spec=${spec}`, `--browser-spec=${spec}`]), /unique/u);
     assert.throws(() => parseFocusedVerificationOptions([`--browser-spec=${spec}`, '--iteration']), /Usage/u);
     assert.throws(() => buildFocusedVerificationExecution(plan, { browserSpecs: ['e2e/workspace-recovery.spec.ts'] }), /not selected/u);
+  });
+
+  test('reuses a verified build only for local browser-test diagnosis without replacing other checks', () => {
+    const spec = 'e2e/registry-support.spec.ts';
+    const opts = parseFocusedVerificationOptions(['--reuse-build', `--browser-spec=${spec}`, spec]);
+    const plan = buildVerificationOwnershipPlan(opts.paths);
+    const normal = buildFocusedVerificationExecution(plan);
+    const reuse = buildFocusedVerificationExecution(plan, opts);
+    assert.equal(normal.reuseBuild, false);
+    assert.equal(reuse.reuseBuild, true);
+    assert.deepEqual(reuse.browserSpecs, normal.browserSpecs);
+    assert.ok(normal.commands.some(command => command.id === 'build'));
+    assert.deepEqual(reuse.commands, normal.commands.filter(command => command.id !== 'build'));
+    assert.match(renderExecutionPlan(plan, reuse), /verify and reuse existing output/u);
+    assert.throws(() => parseFocusedVerificationOptions(['--reuse-build', '--reuse-build', spec]), /Usage/u);
+    assert.throws(() => parseFocusedVerificationOptions(['--reuse-build', '--iteration', spec]), /Usage/u);
+    assert.throws(() => buildFocusedVerificationExecution(plan, { reuseBuild: true, iteration: true }), /--reuse-build/u);
+    assert.throws(() => buildFocusedVerificationExecution(buildVerificationOwnershipPlan(['frontend/src/app.css', spec]), opts), /browser-test-only/u);
+    assert.throws(() => buildFocusedVerificationExecution(buildVerificationOwnershipPlan(['test/registry-support-view.test.mts']), { reuseBuild: true }), /browser-test-only/u);
   });
 
   test('proven catalogue wording retains privacy checks without the missing-consumer fallback', async () => {

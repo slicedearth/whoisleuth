@@ -9,6 +9,7 @@ import { PLAYWRIGHT_FUNCTIONAL_PROJECT, PLAYWRIGHT_PERFORMANCE_AUTHORITY_PROJECT
   isPlaywrightFunctionalSpec, isPlaywrightPerformanceAuthoritySpec } from './playwright-execution-contract.mts';
 import { runPlaywrightProcess } from './playwright-process.mts';
 import { createHostedBrowserWorkspace, runHostedBrowserWorkspace } from './hosted-browser-workspace.mts';
+import { assertFrontendBuildIntegrity } from './frontend-build-integrity.mts';
 import { playwrightRunArtifacts } from './playwright-run-artifacts.mts';
 import {
   readPlaywrightResultData,
@@ -44,6 +45,7 @@ export type FocusedVerificationOptions = Readonly<{
   list: boolean;
   changed: boolean;
   iteration?: true;
+  reuseBuild?: true;
   paths: readonly string[];
   since?: string;
   browserSpecs?: readonly string[];
@@ -53,6 +55,7 @@ export type FocusedVerificationExecution = Readonly<{
   scope: 'iteration' | 'integration' | 'browser-subset';
   commands: readonly FocusedCommand[];
   browserSpecs: readonly string[];
+  reuseBuild: boolean;
   cleanupBrowserArtifacts: boolean;
   deferredSpecialisedChecks: readonly SpecialisedCheck[];
   deferredBrowserSpecs: readonly string[];
@@ -114,18 +117,20 @@ export function parseFocusedVerificationOptions(args: readonly string[]): Focuse
   const listCount = options.filter((value) => value === '--list').length;
   const changedCount = options.filter((value) => value === '--changed').length;
   const iterationCount = options.filter(value => value === '--iteration').length;
+  const reuseBuildCount = options.filter(value => value === '--reuse-build').length;
   const sinceOptions = options.filter(value => value.startsWith('--since='));
   const since = sinceOptions[0]?.slice('--since='.length);
   const browserPrefix = '--browser-spec=';
   const browserSpecs = options.filter(value => value.startsWith(browserPrefix)).map(value => value.slice(browserPrefix.length));
   const paths = [
-    ...options.filter((value) => value !== '--list' && value !== '--changed' && value !== '--iteration' && !value.startsWith('--since=') && !value.startsWith(browserPrefix)),
+    ...options.filter((value) => value !== '--list' && value !== '--changed' && value !== '--iteration'
+      && value !== '--reuse-build' && !value.startsWith('--since=') && !value.startsWith(browserPrefix)),
     ...explicitPaths,
   ];
-  if (listCount > 1 || changedCount > 1 || iterationCount > 1 || paths.some((value) => value.startsWith('-'))
-    || (changedCount > 0 && paths.length > 0) || sinceOptions.length > 1 || (iterationCount && browserSpecs.length)
+  if (listCount > 1 || changedCount > 1 || iterationCount > 1 || reuseBuildCount > 1 || paths.some((value) => value.startsWith('-'))
+    || (changedCount > 0 && paths.length > 0) || sinceOptions.length > 1 || (iterationCount && (browserSpecs.length || reuseBuildCount))
     || (since !== undefined && (!since || since.length > 320 || /^[\s-]|[\s\0]/u.test(since) || changedCount || paths.length))) {
-    throw new TypeError('Usage: node tools/focused-verification.mts [--list] [--iteration | --browser-spec=<selected-spec> ...] [--changed | --since=<commit> | [--] <changed-path> ...]');
+    throw new TypeError('Usage: node tools/focused-verification.mts [--list] [--iteration | [--reuse-build] [--browser-spec=<selected-spec> ...]] [--changed | --since=<commit> | [--] <changed-path> ...]');
   }
   if (browserSpecs.length) focusedBrowserLanes(browserSpecs);
   return Object.freeze({
@@ -133,6 +138,7 @@ export function parseFocusedVerificationOptions(args: readonly string[]): Focuse
     changed: changedCount === 1 || paths.length === 0,
     paths: Object.freeze(paths),
     ...(iterationCount ? { iteration: true as const } : {}),
+    ...(reuseBuildCount ? { reuseBuild: true as const } : {}),
     ...(since === undefined ? {} : { since }),
     ...(browserSpecs.length ? { browserSpecs: Object.freeze(browserSpecs) } : {}),
   });
@@ -177,7 +183,7 @@ export function discoverFocusedVerificationChanges(since = 'HEAD', repositoryRoo
 
 export function buildFocusedVerificationExecution(
   plan: VerificationOwnershipPlan,
-  options: Pick<FocusedVerificationOptions, 'iteration' | 'browserSpecs'> = {},
+  options: Pick<FocusedVerificationOptions, 'iteration' | 'browserSpecs' | 'reuseBuild'> = {},
 ): FocusedVerificationExecution {
   const requested = options.browserSpecs;
   if (requested) {
@@ -275,7 +281,12 @@ export function buildFocusedVerificationExecution(
   }
 
   const browserSpecs = Object.freeze(options.iteration ? [] : [...discoverySpecs]);
-  if (browserSpecs.length && !commands.some((command) => command.id === 'build')) {
+  const reuseBuild = options.reuseBuild === true;
+  if (reuseBuild && (!browserSpecs.length || plan.changedPaths.some(file => !file.startsWith('e2e/'))
+    || commands.some(command => command.id === 'build'))) {
+    throw new TypeError('--reuse-build requires a focused browser run for browser-test-only paths with no required build.');
+  }
+  if (!reuseBuild && browserSpecs.length && !commands.some((command) => command.id === 'build')) {
     commands.push(npmCommand('build', browserPaths));
   }
   commands.push(Object.freeze({ id: 'diff-whitespace', selectedBy: plan.changedPaths, executable: 'git', args: Object.freeze(['diff', '--check']) }));
@@ -288,6 +299,7 @@ export function buildFocusedVerificationExecution(
     scope: options.iteration ? 'iteration' : requested ? 'browser-subset' : 'integration',
     commands: Object.freeze(commands),
     browserSpecs,
+    reuseBuild,
     cleanupBrowserArtifacts: producesBrowserArtifacts,
     deferredSpecialisedChecks: Object.freeze([...deferred].sort()),
     deferredBrowserSpecs: Object.freeze(plan.focusedBrowserChecks.filter(spec => !browserSpecs.includes(spec))),
@@ -313,6 +325,7 @@ export function renderExecutionPlan(
     }),
     ...plan.interpretation.slice(-1),
     ...execution.commands.map((command) => `Run: ${command.id} — selected by ${command.selectedBy.join(', ')}.`),
+    ...(execution.reuseBuild ? ['Frontend build: verify and reuse existing output for this local browser run.'] : []),
     `Focused browser specs: ${execution.browserSpecs.length}${execution.browserSpecs.length ? ` (${execution.browserSpecs.join(', ')})` : ''}.`,
     ...(execution.deferredSpecialisedChecks.length
       ? [`Checks deferred: ${execution.deferredSpecialisedChecks.join(', ')}.`]
@@ -435,12 +448,20 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
   let failure: unknown;
   try {
     const options = parseFocusedVerificationOptions(args);
-    if (options.browserSpecs && process.env.CI) throw new Error('--browser-spec is for local diagnosis only.');
+    if ((options.browserSpecs || options.reuseBuild) && process.env.CI) {
+      throw new Error('--browser-spec and --reuse-build are for local diagnosis only.');
+    }
     const changes = options.changed ? discoverFocusedVerificationChanges(options.since) : null;
     const plan = await createVerificationOwnershipPlan(changes?.paths ?? options.paths, changes?.removedBrowserSpecs, changes ?? undefined);
     const execution = buildFocusedVerificationExecution(plan, options);
     process.stdout.write(renderExecutionPlan(plan, execution));
     if (options.list) return 0;
+    if (execution.reuseBuild) {
+      if (!existsSync(path.join(REPOSITORY_ROOT, 'frontend', 'build'))) {
+        throw new Error('No frontend build to verify. Run npm run build before using --reuse-build.');
+      }
+      assertFrontendBuildIntegrity(REPOSITORY_ROOT);
+    }
     existingArtifacts = (await inspectVerificationArtifacts('none', false)).remaining;
     for (const command of execution.commands) {
       if (execution.cleanupBrowserArtifacts
