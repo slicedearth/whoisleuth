@@ -1,6 +1,6 @@
 import { buildInvestigationProjection, type InvestigationProjection, type InvestigationProjectionInput, type InvestigationStoreName } from './analysis/investigation-projection.ts';
 import {
-  buildInvestigationSearchIndex, investigationHistory, markInvestigationSearchSourcesUnavailable, recentInvestigationResults, searchInvestigationIndex,
+  buildInvestigationSearchIndex, createInvestigationSearchQuery, investigationHistory, markInvestigationSearchSourcesUnavailable, recentInvestigationResults,
   type InvestigationHistory,
   type InvestigationSearchIndex, type InvestigationSearchResponse, type InvestigationSearchResult,
 } from './analysis/investigation-search.ts';
@@ -45,6 +45,7 @@ export function investigationSearchSummary(index: InvestigationSearchIndex): Inv
 export function createInvestigationSearchWorkerHandler(send: (response: SearchWorkerResponse) => void) {
   let index: InvestigationSearchIndex | null = null;
   let projection: InvestigationProjection | null = null;
+  let search: ReturnType<typeof createInvestigationSearchQuery> | null = null;
   return (request: SearchWorkerRequest): void => {
     if (!request || !Number.isSafeInteger(request.id) || request.id < 1) return;
     const id = request.id;
@@ -52,16 +53,18 @@ export function createInvestigationSearchWorkerHandler(send: (response: SearchWo
       if (request.kind === 'build') {
         index = null;
         projection = null;
+        search = null;
         const prepared = buildInvestigationProjection(request.collections);
         index = markInvestigationSearchSourcesUnavailable(
           buildInvestigationSearchIndex(prepared), request.unavailableStores,
         );
         projection = prepared;
+        search = createInvestigationSearchQuery(index);
         send({ id: request.id, kind: 'build', summary: investigationSearchSummary(index) });
-      } else if (!index) {
+      } else if (!index || !search) {
         send({ id: request.id, kind: 'error', detail: 'Saved-work search has not been prepared.' });
       } else if (request.kind === 'search') {
-        send({ id: request.id, kind: 'search', result: searchInvestigationIndex(index, request.query, {
+        send({ id: request.id, kind: 'search', result: search(request.query, {
           ...(request.page === undefined ? {} : { page: request.page }),
           ...(request.pageSize === undefined ? {} : { pageSize: request.pageSize }),
         }) });

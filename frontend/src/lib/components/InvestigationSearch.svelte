@@ -33,7 +33,7 @@
   let queryError = $state('');
   let historyEntity = $state<string | null>(null);
   let completed = $state.raw<{ session: InvestigationSearchSession; query: string; page: number; response: InvestigationSearchResponse } | null>(null);
-  let focusRequest: { query: string; page: number } | null = null;
+  let focusRequest: { query: string; page: number; origin: Element | null } | null = null;
   const index = $derived(session?.summary ?? null);
   // The parent remounts this view when the workspace scope changes. Only the
   // same query and page may keep their previous rows during an index swap.
@@ -62,9 +62,10 @@
       completed = { session: currentSession, query: currentQuery, page, response: result };
       pending = false;
       if (focusRequest && focusRequest.query === currentQuery && focusRequest.page === page) {
+        const { origin } = focusRequest;
         focusRequest = null;
         await tick();
-        if (!active) return;
+        if (!active || origin !== document.activeElement) return;
         resultList?.focus({ preventScroll: true });
         resultList?.scrollIntoView({ block: 'start' });
       }
@@ -107,8 +108,10 @@
   }
   function setResultPage(value: number) {
     if (pending) return;
-    resultPage = Math.min(pageCount, Math.max(1, value));
-    focusRequest = { query, page: resultPage };
+    const next = Math.min(pageCount, Math.max(1, value));
+    if (resultPage === next) return;
+    resultPage = next;
+    focusRequest = { query, page: next, origin: document.activeElement };
   }
 </script>
 
@@ -239,6 +242,7 @@
     {/if}
 
     {#if response?.state === 'results'}
+      <Pagination {currentPage} {pageCount} setPage={setResultPage} ariaLabel="Jump to saved-work results" pageInputLabel="Saved-work page number" announcePage={false} />
       <ol class="result-list independent-grid paged-results" aria-label="Local investigation search results" aria-busy={pending} tabindex="-1" bind:this={resultList}>
         {#each response.results as result (result.entityId)}
           <li>{@render resultCard(result)}</li>

@@ -5,12 +5,14 @@
     setPage,
     ariaLabel,
     pageInputLabel,
+    announcePage = true,
   }: {
     currentPage: number;
     pageCount: number;
     setPage: (page: number) => void;
     ariaLabel: string;
     pageInputLabel?: string;
+    announcePage?: boolean;
   } = $props();
   let pageInput = $state<HTMLInputElement>();
 
@@ -24,7 +26,7 @@
 {#if pageCount > 1}
   <nav class="pagination" aria-label={ariaLabel}>
     <button class="btn small" type="button" onclick={() => { if (currentPage > 1) setPage(currentPage - 1); }} aria-disabled={currentPage === 1}>Previous</button>
-    <span role="status" aria-live="polite" aria-atomic="true">Page {currentPage} of {pageCount}</span>
+    <span role={announcePage ? 'status' : undefined} aria-live={announcePage ? 'polite' : undefined} aria-atomic={announcePage || undefined}>Page {currentPage} of {pageCount}</span>
     <button class="btn small" type="button" onclick={() => { if (currentPage < pageCount) setPage(currentPage + 1); }} aria-disabled={currentPage === pageCount}>Next</button>
     {#if pageInputLabel}
       <form onsubmit={goToPage}>

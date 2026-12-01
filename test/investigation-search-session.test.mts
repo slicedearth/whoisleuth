@@ -198,9 +198,12 @@ test('worker replacement removes the previous index and has no search-before-bui
   assert.deepEqual(replies.shift(), { id: 1, kind: 'error', detail: 'Saved-work search has not been prepared.' });
   handle({ id: 2, kind: 'build', collections, unavailableStores: [] });
   replies.shift();
-  handle({ id: 3, kind: 'build', collections: {}, unavailableStores: [] });
+  handle({ id: 3, kind: 'search', query: 'target', page: 2 });
+  const earlier = replies.shift();
+  assert.ok(earlier?.kind === 'search' && earlier.result.totalMatches > 50 && earlier.result.results.length === 50);
+  handle({ id: 4, kind: 'build', collections: {}, unavailableStores: [] });
   replies.shift();
-  handle({ id: 4, kind: 'search', query: 'target' });
+  handle({ id: 5, kind: 'search', query: 'target', page: 2 });
   const result = replies.shift();
   assert.ok(result?.kind === 'search');
   assert.equal(result.result.totalMatches, 0);

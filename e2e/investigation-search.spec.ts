@@ -782,10 +782,29 @@ test('saved-work search indexes a rich admitted Case workspace off the main thre
     expect(measurements.workerReadyAt).toBeGreaterThan(measurements.postMessageReturnedAt);
     expect(measurements.postMessageReturnedAt).toBeGreaterThanOrEqual(measurements.buildPostedAt);
     expect(measurements.taskOverflow).toBe(false);
-    await page.getByRole('searchbox', { name: 'Search saved work' }).fill('ns-11.capture-3.item-499.example');
+    const search = page.getByRole('searchbox', { name: 'Search saved work' });
     const results = page.getByRole('list', { name: 'Local investigation search results' });
+    await search.fill('item-');
+    const jump = page.getByRole('navigation', { name: 'Jump to saved-work results' });
+    const jumpPage = jump.getByRole('spinbutton', { name: 'Saved-work page number' });
+    await page.setViewportSize({ width: 320, height: 844 });
+    await useTheme(page, 'dark');
+    await jump.scrollIntoViewIfNeeded();
+    await expect(jumpPage).toBeInViewport();
+    await expectNoHorizontalOverflow(page);
+    await jumpPage.fill('60');
+    await jumpPage.press('Enter');
+    await expect(page.getByRole('navigation', { name: 'Saved-work search pages' }).getByRole('status')).toHaveText('Page 60 of 60');
+    await expectFocusedResultsVisible(page, results);
+    await expect(results.locator(':scope > li')).toHaveCount(50);
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await useTheme(page, 'light');
+    await expectNoHorizontalOverflow(page);
+
+    await search.fill('ns-11.capture-3.item-499.example');
     await expect(results.locator(':scope > li')).toHaveCount(1);
     await expect(results).toContainText('ns-11.capture-3.item-499.example');
+    await expect(jump).toHaveCount(0);
     await test.info().attach('saved-search-capacity-measurement', { body: JSON.stringify({
       ...measurements, caseCount: 500, snapshotCount: 2_000, storeBytes, searchableEntities: 3_000,
       timingAcceptance: 'informational', scope: 'activation includes browser collection reads; worker interval includes transfer and worker preparation',

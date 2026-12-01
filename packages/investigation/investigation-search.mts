@@ -755,73 +755,62 @@ function matchEntry(
   return representative ? { score, term: representative } : null;
 }
 
-export function searchInvestigationIndex(
+type InvestigationSearchPageOptions = Readonly<{ page?: number; pageSize?: number }>;
+type InvestigationSearchPage = (options?: InvestigationSearchPageOptions) => InvestigationSearchResponse;
+
+function prepareInvestigationSearchPage(
   index: InvestigationSearchIndex,
   rawQuery: unknown,
-  options: Readonly<{ page?: number; pageSize?: number }> = {},
-): InvestigationSearchResponse {
+): InvestigationSearchPage {
   if (index.state !== 'ready') {
-    return {
+    return () => ({
       state: 'invalid',
       query: '',
       results: [],
       totalMatches: 0,
       truncated: false,
       detail: index.limitations[0] || 'The local investigation index is unavailable.',
-    };
+    });
   }
   if (typeof rawQuery !== 'string') {
-    return { state: 'invalid', query: '', results: [], totalMatches: 0, truncated: false, detail: 'Enter a text search query.' };
+    return () => ({ state: 'invalid', query: '', results: [], totalMatches: 0, truncated: false, detail: 'Enter a text search query.' });
   }
   if (rawQuery.length > MAX_INVESTIGATION_SEARCH_QUERY_LENGTH || CONTROL_RE.test(rawQuery)) {
-    return {
+    return () => ({
       state: 'invalid',
       query: '',
       results: [],
       totalMatches: 0,
       truncated: false,
       detail: `Search queries must be ${MAX_INVESTIGATION_SEARCH_QUERY_LENGTH} characters or fewer and contain no control characters.`,
-    };
+    });
   }
   const query = normalizeSearchText(rawQuery);
-  if (!query) return { state: 'idle', query: '', results: [], totalMatches: 0, truncated: false, detail: '' };
+  if (!query) return () => ({ state: 'idle', query: '', results: [], totalMatches: 0, truncated: false, detail: '' });
   const tokens = [...new Set(query.split(' ').filter(Boolean))];
   if (tokens.length > MAX_INVESTIGATION_SEARCH_TOKENS) {
-    return {
+    return () => ({
       state: 'invalid',
       query,
       results: [],
       totalMatches: 0,
       truncated: false,
       detail: `Use ${MAX_INVESTIGATION_SEARCH_TOKENS} search terms or fewer.`,
-    };
-  }
-
-  const matches: InvestigationSearchResult[] = [];
-  for (const entry of index.entries) {
-    const match = matchEntry(entry, query, tokens);
-    if (!match) continue;
-    const { terms: _terms, termsTruncated: _termsTruncated, ...result } = entry;
-    matches.push({
-      ...result,
-      matchedField: match.term.field,
-      matchedValue: match.term.value,
-      score: match.score,
     });
   }
+
+  const matches: { entry: InvestigationSearchEntry; term: InvestigationSearchTerm; score: number }[] = [];
+  for (const entry of index.entries) {
+    const match = matchEntry(entry, query, tokens);
+    if (match) matches.push({ entry, ...match });
+  }
   matches.sort((left, right) => left.score - right.score
-    || TYPE_PRIORITY[left.entityType] - TYPE_PRIORITY[right.entityType]
-    || left.label.localeCompare(right.label)
-    || left.canonical.localeCompare(right.canonical)
-    || left.entityId.localeCompare(right.entityId));
-  const pageSize = Number.isSafeInteger(options.pageSize) && options.pageSize! > 0
-    ? Math.min(options.pageSize!, MAX_INVESTIGATION_SEARCH_RESULTS) : MAX_INVESTIGATION_SEARCH_RESULTS;
-  const pageCount = Math.max(1, Math.ceil(matches.length / pageSize));
-  const page = Number.isSafeInteger(options.page) && options.page! > 0 ? Math.min(options.page!, pageCount) : 1;
-  const start = (page - 1) * pageSize;
-  const results = matches.slice(start, start + pageSize);
-  if (!results.length) {
-    return {
+    || TYPE_PRIORITY[left.entry.entityType] - TYPE_PRIORITY[right.entry.entityType]
+    || left.entry.label.localeCompare(right.entry.label)
+    || left.entry.canonical.localeCompare(right.entry.canonical)
+    || left.entry.entityId.localeCompare(right.entry.entityId));
+  if (!matches.length) {
+    return () => ({
       state: 'no_matches',
       query,
       results: [],
@@ -829,17 +818,40 @@ export function searchInvestigationIndex(
       truncated: index.truncated,
       detail: index.truncated ? 'No match was found in the searchable subset. Local search coverage is partial.'
         : 'No indexed saved work matched that search. This does not establish absence elsewhere.',
-    };
+    });
   }
-  return {
-    state: 'results',
-    query,
-    results,
-    totalMatches: matches.length,
-    truncated: index.truncated || matches.length > results.length,
-    detail: `${matches.length > results.length
-      ? `Showing matches ${start + 1}–${start + results.length} of ${matches.length}.`
-      : `${matches.length} local match${matches.length === 1 ? '' : 'es'}.`}${index.truncated ? ' Search coverage is partial.' : ''}`,
+  return (options = {}) => {
+    const pageSize = Number.isSafeInteger(options.pageSize) && options.pageSize! > 0
+      ? Math.min(options.pageSize!, MAX_INVESTIGATION_SEARCH_RESULTS) : MAX_INVESTIGATION_SEARCH_RESULTS;
+    const pageCount = Math.ceil(matches.length / pageSize);
+    const page = Number.isSafeInteger(options.page) && options.page! > 0 ? Math.min(options.page!, pageCount) : 1;
+    const start = (page - 1) * pageSize;
+    const results = matches.slice(start, start + pageSize).map(({ entry, term, score }) => {
+      const { terms: _terms, termsTruncated: _termsTruncated, ...result } = entry;
+      return { ...result, matchedField: term.field, matchedValue: term.value, score };
+    });
+    return {
+      state: 'results', query, results, totalMatches: matches.length,
+      truncated: index.truncated || matches.length > results.length,
+      detail: `${matches.length > results.length
+        ? `Showing matches ${start + 1}–${start + results.length} of ${matches.length}.`
+        : `${matches.length} local match${matches.length === 1 ? '' : 'es'}.`}${index.truncated ? ' Search coverage is partial.' : ''}`,
+    };
+  };
+}
+
+export function searchInvestigationIndex(index: InvestigationSearchIndex, query: unknown, options?: InvestigationSearchPageOptions) {
+  return prepareInvestigationSearchPage(index, query)(options);
+}
+
+/** A disposable worker index keeps only its most recent bounded ranking. */
+export function createInvestigationSearchQuery(index: InvestigationSearchIndex) {
+  let previous: { query: string; readPage: InvestigationSearchPage } | undefined;
+  return (query: unknown, options?: InvestigationSearchPageOptions): InvestigationSearchResponse => {
+    if (previous && previous.query === query) return previous.readPage(options);
+    const readPage = prepareInvestigationSearchPage(index, query);
+    previous = typeof query === 'string' && query.length <= MAX_INVESTIGATION_SEARCH_QUERY_LENGTH ? { query, readPage } : undefined;
+    return readPage(options);
   };
 }
 

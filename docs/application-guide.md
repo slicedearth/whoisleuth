@@ -147,7 +147,8 @@ The form stays where it is while you are typing in it. Viewing Dashboard does
 not mark anything reviewed.
 
 **Search saved work** finds Cases, Lookups and other retained records in this
-browser. Results are paged, and the coverage note lists any collection that
+browser. Use the page controls above the results to jump ahead without scrolling
+past the current page. The coverage note lists any collection that
 could not be searched. Open **Retained history** on a result to see each saved
 observation and its sources; its first and last dates describe when evidence was
 saved, not when an indicator appeared or disappeared. When saved work changes,
