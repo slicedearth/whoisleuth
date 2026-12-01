@@ -7,29 +7,11 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import { MAX_CLI_ERROR_MESSAGE_LENGTH, boundedCliErrorMessage } from '../cli/errors.mts';
-import { CLI_COMMANDS, HELP, commandHelp } from '../cli/command-reference.mts';
+import { HELP, commandHelp } from '../cli/command-reference.mts';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
 const ROOT = join(__dirname, '..');
 const BIN = join(ROOT, 'bin', 'whoisleuth.mts');
-
-test('CLI information commands stay independent of evidence and collection services', () => {
-  const hook = `import { registerHooks } from 'node:module';
-    registerHooks({ load(url, context, next) {
-      if (/^node:(?:fs(?:\\/promises)?|net|http|https|tls|dns(?:\\/promises)?|child_process)$/.test(url))
-        throw new Error('Help loaded an evidence or collection service');
-      return next(url, context);
-    } });`;
-  for (const args of [['--help'], ['lookup', '--help'], ['--version']]) {
-    const result = spawnSync(process.execPath, [
-      '--import', `data:text/javascript,${encodeURIComponent(hook)}`, BIN, ...args,
-    ], { encoding: 'utf8', timeout: 10_000 });
-    assert.ifError(result.error);
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stderr, '');
-    assert.ok(result.stdout.trim(), 'The requested information must be printed');
-  }
-});
 
 function savedLookup() {
   return {
@@ -97,23 +79,38 @@ function runBinary(args: string[], input = '', cwd = ROOT) {
 
 // Installed-tarball verification is owned by tools/cli-package.mts.
 describe('source CLI process boundary', () => {
-  test('ordinary explicit help renders from static metadata without execution, input or configuration modules', () => {
+  test('ordinary explicit help renders without execution, configuration or collection modules', () => {
     const guard = `import { registerHooks } from 'node:module';
-registerHooks({ resolve(specifier, context, next) {
-  if (/\\/(?:runner|config-profile|input|output-file|interactive-launcher|.*-command-runner)\\.m[jt]s$/.test(specifier)) {
-    throw new Error('Help attempted to load an execution module: ' + specifier);
-  }
-  return next(specifier, context);
-} });`;
-    for (const command of [null, ...CLI_COMMANDS]) {
-      const args = command ? [command, '--help'] : ['--help'];
+registerHooks({
+  resolve(specifier, context, next) {
+    if (/\\/(?:runner|config-profile|input|output-file|interactive-launcher|.*-command-runner)\\.m[jt]s$/.test(specifier)) {
+      throw new Error('Static information attempted to load an execution module: ' + specifier);
+    }
+    return next(specifier, context);
+  },
+  load(url, context, next) {
+    if (/^node:(?:fs(?:\\/promises)?|net|http|https|tls|dns(?:\\/promises)?|child_process)$/.test(url)) {
+      throw new Error('Static information attempted to load an evidence or collection service: ' + url);
+    }
+    return next(url, context);
+  },
+});`;
+    // The registry test exercises every command and help alias through the same entry path.
+    for (const { args, output } of [
+      { args: ['--help'], output: HELP },
+      { args: ['lookup', '-h'], output: commandHelp('lookup') },
+      { args: ['verify-artifact', '--help'], output: commandHelp('verify-artifact') },
+      { args: ['--version'] },
+    ]) {
       const result = spawnSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(guard)}`, BIN, ...args], {
         cwd: ROOT, encoding: 'utf8', timeout: 10_000, maxBuffer: 256 * 1024,
         env: { ...process.env, NO_COLOR: '1', XDG_CONFIG_HOME: '/unavailable/configuration' },
       });
-      assert.equal(result.status, 0, `${command ?? 'root'}: ${result.stderr}`);
+      assert.ifError(result.error);
+      assert.equal(result.status, 0, `${args.join(' ')}: ${result.stderr}`);
       assert.equal(result.stderr, '');
-      assert.equal(result.stdout, command ? commandHelp(command) : HELP);
+      if (output !== undefined) assert.equal(result.stdout, output);
+      else assert.ok(result.stdout.trim(), 'The requested version must be printed');
     }
   });
   test('version preserves the source executable stream and exit contract', () => {

@@ -27,6 +27,7 @@ import {
   commandPositionalSpecs,
   isCliCommand,
   metaActionDefinition,
+  staticCliHelp,
   type CliGrammarConstraint,
   type CliHandlerOwner,
   type CliNetworkEffect,
@@ -407,6 +408,19 @@ describe('canonical CLI command registry', () => {
       const source = readFileSync(new URL(`../${relativePath}`, import.meta.url), 'utf8');
       assert.doesNotMatch(source, /['"`]--(?:help|version)['"`]|['"`]-[hV]['"`]/u, relativePath);
     }
+  });
+
+  test('serves the registered help directly without taking over other invocations', () => {
+    for (const alias of metaActionDefinition('help').aliases) {
+      assert.equal(staticCliHelp([alias]), HELP);
+      for (const command of CLI_COMMANDS) {
+        assert.equal(staticCliHelp([command, alias]), commandHelp(command), `${command} ${alias}`);
+      }
+    }
+    assert.equal(staticCliHelp(['example.test', '--help']), null);
+    assert.equal(staticCliHelp(['lookup', '--help', '--palette', 'dark']), null);
+    assert.equal(staticCliHelp(['verify-artifact', '--', '--help']), null);
+    assert.equal(staticCliHelp(['verify-artifact', '--', '--profile']), null);
   });
 
   test('treats every argument after the option separator as a literal positional value', () => {

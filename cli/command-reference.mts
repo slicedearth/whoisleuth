@@ -366,6 +366,14 @@ function commandHelp(command: CliCommand): string {
   return `WHOISleuth ${command}\n${detail.description}\n\nExample:\n  ${detail.example}\n\nUsage:\n  ${COMMAND_USAGE[command]}\n\nOptions:\n${options}\n\nCollection:\n  ${collection.mode === 'offline' ? 'Offline' : 'Network'}: ${collection.scope}\n\nBoundary:\n  ${detail.boundary}\n${values}\nRun "whoisleuth --help" to see the grouped command list.\n`;
 }
 
+/** Resolve the exact help forms that need no configuration or command execution. */
+export function staticCliHelp(argv: readonly string[]): string | null {
+  const [commandOrHelp = '', option = ''] = argv;
+  const aliases = metaActionDefinition('help').aliases;
+  if (argv.length === 1 && aliases.includes(commandOrHelp)) return HELP;
+  return argv.length === 2 && isCliCommand(commandOrHelp) && aliases.includes(option) ? commandHelp(commandOrHelp) : null;
+}
+
 export function commandDefaultNumber(command: CliCommand, option: CliOption, deep = false): number {
   const value = commandOptionDefinition(command, option).defaultValue(command, deep);
   if (!commandOwnsOption(command, option) || typeof value !== 'number') throw new TypeError(`No numeric default for ${command} ${option}.`);
