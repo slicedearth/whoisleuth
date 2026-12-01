@@ -171,6 +171,14 @@ function normalizeDkimSelectors(rawSelectors: unknown): string[] {
     .slice(0, MAX_DKIM_SELECTORS);
 }
 
+export function normalizeDkimSelectorGroups(active: unknown, retired: unknown) {
+  const dkimSelectors = normalizeDkimSelectors(active);
+  const retiredDkimSelectors = normalizeDkimSelectors(retired)
+    .filter(selector => !dkimSelectors.includes(selector))
+    .slice(0, MAX_DKIM_SELECTORS - dkimSelectors.length);
+  return { dkimSelectors, retiredDkimSelectors };
+}
+
 function normalizeMailProtectionProfile(value: unknown): MailProtectionProfile {
   return value === 'defensive_no_mail' || value === 'parked' ? value : 'standard';
 }
@@ -878,10 +886,7 @@ async function collectDomainPosture(
   const normalizedDomain = normalizeAuditDomain(domain);
   if (!normalizedDomain) throw new Error('Invalid domain name for posture audit.');
   domain = normalizedDomain;
-  const selectors = normalizeDkimSelectors(dkimSelectors);
-  const retiredSelectors = normalizeDkimSelectors(retiredDkimSelectors)
-    .filter((selector) => !selectors.includes(selector))
-    .slice(0, Math.max(0, MAX_DKIM_SELECTORS - selectors.length));
+  const { dkimSelectors: selectors, retiredDkimSelectors: retiredSelectors } = normalizeDkimSelectorGroups(dkimSelectors, retiredDkimSelectors);
   const normalizedMailProfile = normalizeMailProtectionProfile(mailProtectionProfile);
   const [spf, dmarc, mx, nameservers, caa, mtaStsDns, tlsRpt, bimi, dkim, rdap] = await Promise.all([
     resolveDns(`TXT ${domain}`, () => dependencies.resolveTxt(domain), DNS_TIMEOUT_MS, dependencies),

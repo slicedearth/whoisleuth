@@ -14,6 +14,7 @@ import {
 } from './lib/rdap-nameserver-search.mts';
 import { buildWhoisChain, parseWhoisChain } from './lib/whois.mts';
 import { checkDomainAvailability } from './lib/availability.mts';
+import { prepareAvailabilityHttpOperation } from './lib/availability-http-operation.mts';
 import { runUnifiedLookup, LOOKUP_ERROR_CODES } from './lib/lookup.mts';
 import { createLookupHttpResponse } from './lib/lookup-response-contract.mts';
 import { MAX_LOOKUP_SELECTION_BODY_BYTES } from './lib/lookup-selected-request.mts';
@@ -26,8 +27,8 @@ import {
 } from './lib/prerendered-routes.mts';
 import { ctCollectionErrorResponse, searchCertificateTransparency } from './lib/ct-search.mts';
 import { isCtQueryError, normalizeCtQuery } from './packages/analysis/ct-query.mts';
-import { checkDomainPosture, normalizeAuditDomain, normalizeDkimSelectors, normalizeMailProtectionProfile } from './lib/domain-posture.mts';
-import { parseInheritedDnsSelection } from './lib/dns-inheritance-review.mts';
+import { checkDomainPosture } from './lib/domain-posture.mts';
+import { prepareDomainPostureHttpOperation } from './lib/domain-posture-http-operation.mts';
 import { collectResolverComparison } from './lib/resolver-comparison.mts';
 import { normaliseResolverComparisonRequest } from './packages/evidence/resolver-comparison.mts';
 import { collectWebArchiveHistory } from './lib/web-archive-history.mts';
@@ -661,41 +662,15 @@ function registerNetworkApiRoutes(
   });
 
   target.get('/api/availability', apiRateLimit, requireAuth, requireNetworkRequestAdmission, requireFeature('availability'), async (req: RequestLike, res: Response) => {
-    const q = queryText(req.query.q);
-    if (!q) return res.status(400).json({ error: 'Missing query parameter "q"' });
-
-    let classified;
-    try {
-      classified = classifyQuery(q);
-    } catch {
-      return res.status(400).json({ error: 'Invalid query' });
-    }
-    if (classified.type !== 'domain') {
-      return res.json({ applicable: false, type: classified.type });
-    }
-
-    const fast = req.query.fast === '1' || req.query.fast === 'true';
-    return withExpressOperationBudget(req, res, operationBudgetTargetFor('availability', { fast }), async (signal) => {
+    const prepared = prepareAvailabilityHttpOperation({ q: queryText(req.query.q), fast: req.query.fast });
+    if (!prepared.collect) return res.status(prepared.status).json(prepared.body);
+    return withExpressOperationBudget(req, res, operationBudgetTargetFor('availability', { fast: prepared.fast }), async (signal) => {
       try {
-        const result = await services.checkDomainAvailability(classified.value, {
-          fast,
+        const result = await prepared.run(services.checkDomainAvailability, {
           signal,
-          ...(!fast ? { observationHostname: classified.inputHostname } : {}),
           ...(req.networkFeaturePolicy ? { featurePolicy: req.networkFeaturePolicy } : {}),
         });
-        if (signal.aborted) return;
-        // domain is the registrable domain actually looked up; inputHostname
-        // preserves what the user typed so the UI can note when a subdomain query
-        // was resolved to its registrable domain (and never call the subdomain
-        // itself "available").
-        res.json({
-          applicable: true,
-          domain: classified.value,
-          inputHostname: classified.inputHostname,
-          registrableDomain: classified.registrableDomain,
-          isSubdomain: classified.isSubdomain,
-          ...result,
-        });
+        if (!signal.aborted) res.json(result);
       } catch (err) {
         sendUnexpectedApiError(res);
       }
@@ -727,36 +702,13 @@ function registerNetworkApiRoutes(
   });
 
   target.get('/api/domain-posture', apiRateLimit, requireAuth, requireNetworkRequestAdmission, requireFeature('domain_posture'), async (req: RequestLike, res: Response) => {
-    const q = queryText(req.query.q);
-    if (!q) return res.status(400).json({ error: 'Missing query parameter "q"' });
-
-    let classified: ReturnType<typeof classifyQuery>;
-    try {
-      classified = classifyQuery(q);
-    } catch {
-      return res.status(400).json({ error: 'Invalid query' });
-    }
-    if (classified.type !== 'domain') return res.status(400).json({ error: 'Domain posture audits only support domain names.' });
-    const domain = normalizeAuditDomain(classified.value);
-    if (!domain) return res.status(400).json({ error: 'Invalid domain name for posture audit.' });
-
-    const selectors = normalizeDkimSelectors(queryText(req.query.selectors).split(','));
-    const retiredSelectors = normalizeDkimSelectors(queryText(req.query.retiredSelectors).split(','))
-      .filter((selector) => !selectors.includes(selector))
-      .slice(0, Math.max(0, 10 - selectors.length));
-    const mailProtectionProfile = normalizeMailProtectionProfile(queryText(req.query.mailProfile));
-    let includeInheritedDns: true | undefined;
-    try { includeInheritedDns = parseInheritedDnsSelection(req.query.includeInheritedDns); }
-    catch { return res.status(400).json({ error: 'includeInheritedDns must be 1 when requested.' }); }
+    const prepared = prepareDomainPostureHttpOperation({
+      ...req.query, q: queryText(req.query.q), mailProfile: queryText(req.query.mailProfile),
+    });
+    if (!prepared.ok) return res.status(prepared.status).json(prepared.body);
     return withExpressOperationBudget(req, res, operationBudgetTargetFor('domain_posture'), async (signal) => {
       try {
-        const result = await services.checkDomainPosture(domain, {
-          dkimSelectors: selectors,
-          retiredDkimSelectors: retiredSelectors,
-          mailProtectionProfile,
-          ...(includeInheritedDns ? { includeInheritedDns } : {}),
-          signal,
-        });
+        const result = await prepared.run(services.checkDomainPosture, signal);
         if (!signal.aborted) res.json(result);
       } catch (err) {
         sendUnexpectedApiError(res);

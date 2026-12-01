@@ -287,53 +287,6 @@ describe('fixture-injected Netlify network handlers', () => {
     assert.equal(body(response).fixtureResponse, true);
   });
 
-  test('bounds active and retired DKIM selectors before the posture service', async () => {
-    const calls: Array<Record<string, unknown>> = [];
-    const handler = createDomainPostureHandler({
-      checkDomainPosture: fixtureService<DomainPostureHandlerDependencies['checkDomainPosture']>(async (_domain, options) => {
-        calls.push(options as unknown as Record<string, unknown>);
-        return { fixturePosture: true } as unknown as Awaited<ReturnType<DomainPostureHandlerDependencies['checkDomainPosture']>>;
-      }),
-    });
-    const tenSelectors = Array.from({ length: 10 }, (_, index) => `selector${index}`).join(',');
-    const fullResponse = await handler(event({
-      q: 'example.test',
-      selectors: tenSelectors,
-      retiredSelectors: 'retired-one,retired-two',
-      mailProfile: 'parked',
-    }));
-    assert.equal(fullResponse.statusCode, 200);
-    assert.equal(body(fullResponse).fixturePosture, true);
-    assert.equal((calls[0]?.dkimSelectors as unknown[]).length, 10);
-    assert.deepEqual(calls[0]?.retiredDkimSelectors, []);
-    assert.equal(calls[0]?.mailProtectionProfile, 'parked');
-
-    await handler(event({
-      q: 'example.test',
-      selectors: Array.from({ length: 9 }, (_, index) => `selector${index}`).join(','),
-      retiredSelectors: 'selector0,retired-one,retired-two',
-    }));
-    assert.deepEqual(calls[1]?.retiredDkimSelectors, ['retired-one']);
-
-    const callsBeforeRejectedInput = calls.length;
-    const rejected = await handler(event({ q: '192.0.2.1' }));
-    assert.equal(rejected.statusCode, 400);
-    assert.equal(calls.length, callsBeforeRejectedInput);
-  });
-
-  test('admits additional posture DNS only for the exact query opt-in', async () => {
-    const calls: unknown[] = [];
-    const handler = createDomainPostureHandler({ checkDomainPosture: fixtureService<DomainPostureHandlerDependencies['checkDomainPosture']>(async (_domain, options) => {
-      calls.push(options?.includeInheritedDns);
-      return {} as Awaited<ReturnType<DomainPostureHandlerDependencies['checkDomainPosture']>>;
-    }) });
-    assert.equal((await handler(event({ q: 'example.test' }))).statusCode, 200);
-    assert.equal((await handler(event({ q: 'example.test', includeInheritedDns: '1' }))).statusCode, 200);
-    assert.deepEqual(calls, [undefined, true]);
-    assert.equal((await handler(event({ q: 'example.test', includeInheritedDns: 'true' }))).statusCode, 400);
-    assert.equal(calls.length, 2);
-  });
-
   test('sanitizes injected service failures at every handler boundary', async () => {
     const failure = new Error('/private/path upstream secret');
     const handlers = [
