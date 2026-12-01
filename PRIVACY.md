@@ -602,6 +602,21 @@ Registrar standing is matched locally using only the numeric IANA ID already
 present in registration evidence. Lookup makes no additional IANA or ICANN
 request for it.
 
+The registration authority panel can read one explicitly selected TLD registry,
+agreement, bulk-transfer notice, aggregate TLD report or permitted zone extract
+in the browser. It shows only the selected TLD, registrar pair or exact
+delegation, along with the file digest.
+It does not request a publisher response, accept credentials, upload the file or
+save it in a Lookup or Case. Publisher links are ordinary deliberate navigation;
+the delegation link contains the TLD, not the looked-up domain.
+
+The selected SVG preview parses one local file as inert text and does not render
+the artwork, follow references or retain exact URL paths, queries or fragments.
+Its selected bytes and review are not uploaded, stored or exported. Searching a
+selected ordinary Case export prepares an isolated in-memory index. The selected
+file is not merged with the workspace, and its record IDs are not used as links
+to records in the workspace. Closing either review discards its selection.
+
 An optional hosted source-edition worker contacts fixed public certificate,
 known-exploited, registrar-standing and infrastructure publishers independently
 of lookups. Its site store contains bounded public projections, digests and
@@ -628,10 +643,10 @@ through its deployment environment, so an operator or hosting runtime with
 environment access can decrypt the state while configured. Anyone signed in
 to the same deployment can view and manage the hosted watchlists and their
 retained evidence; ordinary browser-local watchlists remain separate. Deleting a
-scheduled watchlist rewrites the encrypted logical state; it does not delete
-the persisted state file or Blob object. Disabling collection also leaves
-storage in place. Removing stored bytes and any backups is a separate
-deployment-operator action, as documented in the operations guide.
+scheduled watchlist rewrites the encrypted logical state; it does not delete the
+Blob object or SQLite file. Disabling collection also leaves storage in place.
+Physical object deletion, removal of the SQLite file and backup removal are
+separate deployment-operator actions, as documented in the operations guide.
 
 Each scheduled run uses the Fast compact collection contract: registration-led
 RDAP and the bounded authoritative DNS fallback where required. It omits WHOIS,

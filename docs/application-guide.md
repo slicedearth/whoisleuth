@@ -176,6 +176,9 @@ the workspace backup tools.
 changed or omitted in this workspace, just like **Import Cases JSON** on the
 Cases page. No Cases are written until you choose **Merge reviewed Cases**.
 If the workspace changed in the meantime, review the file again before merging.
+**Search this Case export without importing** instead searches one supported
+ordinary Case file in isolation. The selected file provides the only records;
+saved workspace Cases are not consulted or linked, even if identifiers match.
 A private CLI Lookup stays private; use the export command shown to make a browser replay.
 
 **Browse retained infrastructure** lists saved domains, hostnames, addresses,
@@ -186,6 +189,9 @@ with arrows showing direction; **List only** shows the same links without the
 diagram. Source links open the saved Case, campaign or Brand record rather than
 starting a Lookup. These views show saved evidence only; a shared address or
 certificate does not by itself show current hosting or common ownership.
+**Filter history** narrows to inclusive UTC dates, collection, record role or
+exact source label before paging. A Case update is a record date, not a sighting.
+The selected identity's filters are restored when returning from its saved source.
 
 Campaign and template editors protect your draft if another tab saves the same
 record first: the save is refused and your draft stays open so you can refresh
@@ -312,15 +318,32 @@ names. Each source keeps its own time. WHOIS referrals that were not followed ar
 shown as **Not queried**. A certificate wildcard or inherited CAA policy does not
 mean every matching host was observed.
 
+In **Registration → Registration authority and observed object**, the
+registration domain, observation hostname, final web hostname and sponsoring
+registrar are distinct. Registry-reported IDN variants show both names when
+available; they do not establish common control or separate registration.
+
+Choose one permitted copy of the IANA TLD registry JSON, ICANN gTLD agreement
+JSON, ICANN bulk-transfer page HTML or a previously obtained Domain Metrica
+single-TLD response. You can also inspect exact delegation rows in a dated,
+tab-separated TLD zone extract up to 1 MiB, not a compressed archive. A
+bulk-transfer notice matches two registrar IDs and gives the accreditation
+termination date, not this domain's transfer date. Domain Metrica counts describe
+the TLD and date, not this domain. An omitted record is not an availability result.
+The displayed digest identifies the selected bytes, not their publisher. These
+files stay in memory and never change Lookup evidence or risk.
+
 ### Fast and Deep collection
 
 To check a link or pasted text without signing in, use the public
 [Link Inspector](https://www.whoisleuth.com/link-inspector). It reviews
 destinations locally without opening them and does not read or save a workspace.
 
-In the console, **Review a message, link or selected file** accepts pasted text,
-MIME email, calendar invitations and still PNGs. It separates the displayed
-hostname, supplied link and any encoded destination. It does not visit them.
+In Lookup, **Review supplied material** brings together message and file intake,
+SVG review and Lookup replay. **Review a message, link or selected file** accepts
+pasted text, MIME email, calendar invitations, still PNGs and supported identity
+event JSON. It separates the displayed hostname, supplied link and any encoded
+destination. It does not visit them.
 Calendar attachment bodies remain uninspected. Choosing a destination fills Lookup without
 starting a request. Exact URLs stay in a private disclosure and are left out of
 the review download. **Check earlier sightings in saved Cases** compares one
@@ -330,6 +353,12 @@ Email authentication results are grouped by message part;
 **Review reported authentication sources** shows the reporting service and any
 malformed or duplicated values, and the receiver-trust checkboxes record your
 judgement of those exact headers.
+
+**Review an SVG without rendering it** accepts an uncompressed UTF-8 SVG up to
+1 MiB without a document type declaration. It reads literal HTTP(S) link
+declarations and limited text. It never renders the artwork, follows references,
+interprets active or embedded content, or retains private URL parts. Choose a
+hostname to fill Lookup without running it; the SVG review is not saved or exported.
 
 Deep Lookup's static behaviour review can pair a clipboard API marker with
 page wording about pasting into a shell. A copy button alone is ordinary
@@ -707,6 +736,9 @@ tools**.
 **Waiting on** lists open evidence requests, provider follow-ups and pending
 decisions, each with its reason and a link to the record. An item can appear here
 and in **Needs action** at the same time, and only recorded deadlines are shown.
+When the display bound is reached, actionable and changed items are selected
+before waiting items, and waiting items before already reviewed items. The cap
+does not delete review history, and displayed counts do not cover omitted items.
 
 Each view names the saved records it opens. If a collection cannot be read, its
 counts show as unavailable rather than zero; reload to try again. Use **Search**
@@ -840,10 +872,19 @@ expanded. These reports are separate from authorised response packets.
 
 Section links work with the browser's back and forward buttons. On wide screens,
 Assessment shows saved evidence beside the conclusion form, and in Advanced,
-**Compare explanations** sets two saved conclusions side by side with their
-evidence. **Consider another explanation** offers optional prompts while you write
+**Compare explanations** sets two saved assertions side by side with their
+evidence. **Next useful check** points to a missing citation, unresolved or
+opposing relationship, shared source, or remaining question without choosing a
+winner. **Consider another explanation** offers optional prompts while you write
 a conclusion. Use **Evidence considered** to include observations that weaken it,
 and explain their effect in your rationale.
+
+The Incident Lookup's **Exact-object response brief** checks whether the exact
+link is open in the linked Case. Saving an Investigation context is not the same
+as adding an incident link. In Response, **Incident hosts and possible recipients**
+separates request objects, registration, retained host-level destinations and
+possible platform routes. An earlier request does not cover a later edit to an
+incident URL. Review the recipient yourself before sharing anything.
 
 Case forms keep recovery drafts in the workspace. After reopening a Case, restore a
 draft explicitly and review it before submitting; drafts from other tabs are never
