@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as baseline from '../frontend/src/lib/analysis/page-baseline.ts';
 import * as comparison from '../frontend/src/lib/analysis/page-similarity.ts';
 import { requiredValue } from './value-assertions.mts';
+import { extractHtmlSignals } from '../lib/html-signals.mts';
 
 const ISO = '2026-07-13T04:05:06.000Z';
 const LATER = '2026-07-13T05:06:07.000Z';
@@ -45,6 +46,24 @@ function item(result: PageComparison, id: string): PageComparisonComponent {
 }
 
 describe('explainable page-baseline comparison', () => {
+  test('a shared stylesheet host does not make different observed pages a strong match', async () => {
+    const stylesheet = '<link rel="stylesheet" href="https://assets.shared.example/theme.css">';
+    const reading = stylesheet + '<article><h1>Public library opening hours</h1><p>Print collections and reading room allocations.</p><figure><figcaption>Archives and maps</figcaption></figure></article>';
+    const garden = stylesheet + '<main><nav><ul><li>Spring vegetable harvest</li><li>Water storage maintenance</li></ul></nav><aside><h2>Riverside field notes</h2><dl><dt>Seed</dt><dd>Broad beans</dd></dl></aside></main>';
+    async function observed(html: string, domain: string) {
+      const origin = `https://${domain}`;
+      const signals = await extractHtmlSignals(html, domain, { baseUrl: origin, documentOrigin: origin, observedAt: ISO, includePageIdentity: true });
+      return requiredValue(baseline.createPageBaseline(domain, { ...signals, domain }));
+    }
+    const reference = await observed(reading, 'reading-room.example');
+    const unrelated = requiredValue(comparison.comparePageBaselines(reference, await observed(garden, 'growing.example')));
+    assert.equal(item(unrelated, 'resource_hosts').status, 'same');
+    assert.equal(item(unrelated, 'visible_text').status, 'different');
+    assert.equal(comparison.hasStrongPageIdentityReviewMatch(unrelated), false);
+    const repeated = requiredValue(comparison.comparePageBaselines(reference, await observed(reading, 'reading-copy.example')));
+    assert.equal(item(repeated, 'normalized_html').status, 'same');
+    assert.equal(comparison.hasStrongPageIdentityReviewMatch(repeated), true);
+  });
   test('preserves public baselines without comparing different parser algorithms', () => {
     const old = stored({ faviconHash: SHA_D });
     const current = stored({

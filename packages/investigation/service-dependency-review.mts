@@ -301,7 +301,10 @@ function dependency(
           ? 'candidate'
           : 'unresolved';
   const matchesDeprovisionTitle = Boolean(
-    signature?.deprovisionPageTitles?.some((title) => title === pageTitle),
+    // An in-place page can inform its own DNS alias review. After navigation
+    // to another hostname, only that exact final target owns the title.
+    (activeTargets.has(domain) || activeTargets.has(target))
+      && signature?.deprovisionPageTitles?.some((title) => title === pageTitle),
   );
   const qualification: ServiceDependencyQualification = state === 'false_positive'
     || targetRelation === 'in_domain'
@@ -512,7 +515,7 @@ export function buildServiceDependencyReview(input: Readonly<{
   );
   const stale = Number.isFinite(observedAt) && Math.max(0, now - observedAt) > STALE_OBSERVATION_MS;
   const activeTargets = new Set<string>();
-  const finalHttpTarget = urlHostname(httpEvidence.finalUrl);
+  const finalHttpTarget = httpEvidence.source === 'http' ? urlHostname(httpEvidence.finalUrl) : '';
   if (finalHttpTarget) activeTargets.add(finalHttpTarget);
   const unreviewedCount = (value: unknown) => Array.isArray(value) ? Math.max(0, value.length - MAX_LOOKUP_DNS_RECORDS_PER_TYPE) : 0;
   const unreviewedRecords = {

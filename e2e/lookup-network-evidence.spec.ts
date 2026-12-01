@@ -595,6 +595,10 @@ test('HTTP scope separates failed requests from retained final destinations', as
       diagnostics: { rdap: { status: 'success' }, whois: { status: 'skipped' } },
       availability: {
         state: 'registered', domain: 'example.test', observationHostname: 'scope.example.test',
+        dns: { source: 'dns', status: 'success', scanMode: 'deep', complete: true, observedAt,
+          records: { a: ['192.0.2.10'], cname: [], https: [], ns: [], mx: [] },
+          diagnostics: { a: { status: 'success' }, cname: { status: 'not_found' }, https: { status: 'not_found' },
+            ns: { status: 'not_found' }, mx: { status: 'not_found' } } },
         http: failed
           ? failedHttpObservation([{ url: requested, error: 'Fixture timeout' }], { observedAt })
           : buildHttpObservation({ requestedUrl: requested, finalUrl: final, response: new Response('', { status: 200 }) }, { observedAt }),
@@ -623,6 +627,12 @@ test('HTTP scope separates failed requests from retained final destinations', as
     await expect(card).not.toContainText('private-input');
     await expect(card).not.toContainText('input-sentinel');
     if (shouldFail) await expect(card).not.toContainText(final);
+    const dependency = page.locator('details.dependency-review');
+    const dependencySummary = dependency.locator(':scope > summary');
+    await expect(dependencySummary).toContainText('Service dependency review');
+    if (await dependency.getAttribute('open') === null) await dependencySummary.press('Enter');
+    const targets = dependency.locator('.dependency-grid article code');
+    await expect(targets).toHaveText(shouldFail ? [] : ['destination.example.test']);
     for (const width of [320, 1280]) for (const theme of ['light', 'dark'] as const) {
       await page.setViewportSize({ width, height: 800 });
       await useTheme(page, theme);

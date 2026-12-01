@@ -388,6 +388,10 @@ says so and sends nothing. Hostnames answered through a CNAME chain stay
 comparable, with each resolver's alias path shown. Failed or unfollowed answers
 are marked incomplete rather than counted as agreement.
 
+In **Service dependency review**, a page-title match after a redirect applies
+only to the final hostname, not to a different DNS alias at the same provider.
+A match is a cue for manual review, not a finding that the service is unassigned.
+
 ### Reading the result
 
 The result header shows the completed target, collection depth and observation
