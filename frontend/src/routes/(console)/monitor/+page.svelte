@@ -394,7 +394,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
 {#if localContextStatus}<p class="local-context-status" role="status">{localContextStatus}</p>{/if}
 
 {#if view==='inbox'}
-<div id="monitor-view-panel" role="tabpanel" aria-labelledby="tab-inbox">
+<div id="monitor-view-panel" class="review-inbox-panel" role="tabpanel" aria-labelledby="tab-inbox" aria-busy={reviewInboxSourceState==='loading'}>
   {#if reviewInboxSourceState==='ready'}
     <UnifiedAnalystReviewInbox {cases} {watchlists} {bulkSessions} profiles={brandProfiles} {detectionRules} {websiteSnapshots} reviewState={analystReviewState} selectedSubjectKey={page.url.searchParams.get('review')??''} ondismiss={dismissEvidenceGap} onreview={recordAnalystReviewDecision} oncount={(count:number)=>reviewInboxCount=count} />
     {#if caseMessage}<p class="case-message" role="status" aria-live="polite">{caseMessage}</p>{/if}
@@ -524,6 +524,8 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
 {/if}
 
 <style>
+  /* Keep the footer beyond the changing queue while saved work is admitted. */
+  @media screen{.review-inbox-panel{min-block-size:max(12rem,calc(100svh - 16rem))}}
   .review-controls{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin:12px 0}
   .review-controls p{flex:1 1 220px;min-width:0;margin:0;color:var(--muted);font-size:var(--text-xs);overflow-wrap:anywhere}
   .review-controls .btn{max-width:100%}
