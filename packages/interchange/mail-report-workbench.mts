@@ -706,6 +706,78 @@ function overlappingReportPairs(reports: readonly ParsedMailReport[]): number {
   return pairs;
 }
 
+const SMTP_TLS_POLICY_TYPES = new Set(['sts', 'tlsa', 'no-policy-found']);
+
+function policiesByScope(report: TlsAggregateReport) {
+  // An opaque report-wide scope cannot disambiguate individual shortened policy labels.
+  if (report.comparisonKeys?.scope) return null;
+  const policies = new Map<string, TlsAggregatePolicy>();
+  for (const policy of report.policies) {
+    if (!policy.policyDomain || !policy.policyType || !SMTP_TLS_POLICY_TYPES.has(policy.policyType)) return null;
+    const key = JSON.stringify([policy.policyDomain, policy.policyType]);
+    // Multiple configurations for one domain and type are not one denominator.
+    if (policies.has(key)) return null;
+    policies.set(key, policy);
+  }
+  return policies;
+}
+
+function dmarcOutcomeCounts(report: DmarcAggregateReport) {
+  let dkimPass = 0, spfPass = 0, bothFailed = 0;
+  for (const row of report.records) {
+    if (row.dkim === 'pass') dkimPass += row.count;
+    if (row.spf === 'pass') spfPass += row.count;
+    if (row.dkim === 'fail' && row.spf === 'fail') bothFailed += row.count;
+  }
+  return { dkimPass, spfPass, bothFailed };
+}
+
+type MailPeriodOutcome = Readonly<{ count: number; total: number }>;
+type MailPeriodRow = Readonly<{
+  id: string;
+  label: string;
+  earlier: MailPeriodOutcome;
+  later: MailPeriodOutcome;
+}>;
+
+/** Compare two deliberately selected files. Do not combine other reporters or write a review artefact. */
+export function compareMailReportPeriods(reports: readonly ParsedMailReport[], earlierDigest: string, laterDigest: string) {
+  assertMailReviewCapacity(reports);
+  const unavailable = (reason: 'selection' | 'scope' | 'period' | 'overlap' | 'order' | 'incomplete' | 'copies' | 'policies') => ({ state: 'incomparable' as const, reason });
+  const earlier = reports.find(report => report.source.digestSha256 === earlierDigest);
+  const later = reports.find(report => report.source.digestSha256 === laterDigest);
+  if (!earlier || !later || earlierDigest === laterDigest) return unavailable('selection');
+  const scope = reportingScopeKey(earlier);
+  if (!scope || earlier.kind !== later.kind || scope !== reportingScopeKey(later)) return unavailable('scope');
+  if (!reportPeriod(earlier) || !reportPeriod(later)) return unavailable('period');
+  const left = { start: earlier.periodStart!, end: earlier.periodEnd! };
+  const right = { start: later.periodStart!, end: later.periodEnd! };
+  if (Date.parse(left.start) < Date.parse(right.end) && Date.parse(right.start) < Date.parse(left.end)) return unavailable('overlap');
+  if (Date.parse(left.start) >= Date.parse(right.start)) return unavailable('order');
+  if ([earlier, later].some(report => !reportIdentity(report) || incompleteCopy(report) || !report.source.contentDigestSha256)) return unavailable('incomplete');
+  const { groups } = classifyRetransmissions(reports);
+  if (groups.some(group => group.state !== 'equivalent' && group.sourceDigests.some(digest => digest === earlierDigest || digest === laterDigest))) {
+    return unavailable('copies');
+  }
+
+  const rows: MailPeriodRow[] = [];
+  if (earlier.kind === 'dmarc' && later.kind === 'dmarc') {
+    const before = dmarcOutcomeCounts(earlier), after = dmarcOutcomeCounts(later);
+    for (const [id, label] of [['dkimPass', 'DKIM passed'], ['spfPass', 'SPF passed'], ['bothFailed', 'Both checks failed']] as const) {
+      rows.push({ id, label, earlier: { count: before[id], total: earlier.totalMessages }, later: { count: after[id], total: later.totalMessages } });
+    }
+  } else if (earlier.kind === 'tls-rpt' && later.kind === 'tls-rpt') {
+    const before = policiesByScope(earlier), after = policiesByScope(later);
+    if (!before || !after || before.size !== after.size || [...before.keys()].some(key => !after.has(key))) return unavailable('policies');
+    for (const [id, policy] of before) {
+      const next = after.get(id)!;
+      const sessions = (entry: TlsAggregatePolicy) => ({ count: entry.failedSessions, total: entry.successfulSessions + entry.failedSessions });
+      rows.push({ id, label: `${policy.policyDomain} · ${policy.policyType} failed sessions`, earlier: sessions(policy), later: sessions(next) });
+    }
+  }
+  return { state: 'compared' as const, organization: earlier.organization!, scope: reportScope(earlier), earlier: left, later: right, rows };
+}
+
 export async function buildMailReportReview(
   reports: readonly ParsedMailReport[],
   officialDomains: readonly string[] = [],
@@ -720,6 +792,10 @@ export async function buildMailReportReview(
   // Totals cover counted reports only; every retained report stays listed.
   const dmarc = copies.counted.filter((report): report is DmarcAggregateReport => report.kind === 'dmarc');
   const tls = copies.counted.filter((report): report is TlsAggregateReport => report.kind === 'tls-rpt');
+  const dmarcTotals = dmarc.reduce((totals, report) => {
+    const { dkimPass, spfPass, bothFailed } = dmarcOutcomeCounts(report);
+    return { dkimPass: totals.dkimPass + dkimPass, spfPass: totals.spfPass + spfPass, bothFailed: totals.bothFailed + bothFailed };
+  }, { dkimPass: 0, spfPass: 0, bothFailed: 0 });
   const scope = strings(officialDomains, MAX_PROFILE_VALUES, MAX_PROFILE_VALUE_INPUTS);
   const official = scope.values.sort();
   const scopeState = scope.coverage.supplied > scope.coverage.inspected || scope.coverage.rejected > 0 ? 'partial' : official.length ? 'complete' : 'unscoped';
@@ -740,9 +816,9 @@ export async function buildMailReportReview(
       dmarcReports: dmarc.length,
       tlsReports: tls.length,
       dmarcMessages: dmarc.reduce((total, report) => total + report.totalMessages, 0),
-      dmarcDkimPass: dmarc.reduce((total, report) => report.records.reduce((sum, record) => sum + (record.dkim === 'pass' ? record.count : 0), total), 0),
-      dmarcSpfPass: dmarc.reduce((total, report) => report.records.reduce((sum, record) => sum + (record.spf === 'pass' ? record.count : 0), total), 0),
-      dmarcBothFailed: dmarc.reduce((total, report) => report.records.reduce((sum, record) => sum + (record.dkim === 'fail' && record.spf === 'fail' ? record.count : 0), total), 0),
+      dmarcDkimPass: dmarcTotals.dkimPass,
+      dmarcSpfPass: dmarcTotals.spfPass,
+      dmarcBothFailed: dmarcTotals.bothFailed,
       tlsSuccessfulSessions: tls.reduce((total, report) => total + report.successfulSessions, 0),
       tlsFailedSessions: tls.reduce((total, report) => total + report.failedSessions, 0),
       truncatedReports: bounded.filter((report) => report.truncated).length,

@@ -84,9 +84,27 @@ test('reviews aggregate mail reports locally, exports them deliberately, and cle
   const artifact = await download;
   expect(artifact.suggestedFilename()).toBe('example-brand-mail-report-review.json');
 
-  await page.setViewportSize({ width: 390, height: 844 });
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
+  const later = DMARC_XML.replace('report-1', 'report-2').replace('1785888000', '1785974400').replace('1785801600', '1785888000').replace('<count>3</count>', '<count>1</count>');
+  await workbench.getByLabel('Choose reports').setInputFiles([
+    { name: 'later.xml', mimeType: 'application/xml', buffer: Buffer.from(later) },
+    { name: 'overlap.xml', mimeType: 'application/xml', buffer: Buffer.from(later.replace('report-2', 'report-3').replace('1785888000', '1785887999')) },
+  ]);
+  await expect(workbench.getByRole('status').filter({ hasText: '4 distinct files' })).toBeVisible();
+  await workbench.getByText('Compare two reporting periods', { exact: true }).press('Enter');
+  const comparison = workbench.getByRole('region', { name: 'Mail reporting periods' });
+  await comparison.getByLabel('Earlier report').selectOption({ index: 1 });
+  await comparison.getByLabel('Later report').selectOption({ index: 3 });
+  await expect(comparison.getByRole('status')).toContainText('Two non-overlapping periods');
+  const failed = comparison.getByRole('listitem').filter({ hasText: 'Both checks failed' });
+  await expect(failed).toContainText('3 of 15 · 20%');
+  await expect(failed).toContainText('1 of 13 · 7.7%');
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 844 }); await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+  }
+  await comparison.getByLabel('Later report').selectOption({ index: 4 });
+  await expect(comparison.getByRole('status')).toContainText('These periods overlap');
+  await expect(comparison.getByRole('listitem')).toHaveCount(0);
 
   await page.reload();
   await openBrandWorkbench(page, 'mail');

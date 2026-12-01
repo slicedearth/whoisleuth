@@ -684,6 +684,13 @@ periods from one reporter are flagged without adjusting the totals. Saved page b
 fingerprint method until you refresh them. See the
 [storage compatibility reference](browser-local-data.md) for supported formats.
 
+Open **Compare two reporting periods** to read two explicitly selected DMARC
+or TLS-RPT reports side by side. The files must have the same reporting
+organisation and policy scope, with complete, non-overlapping periods. The
+view shows counts and rates on each report's own totals; TLS policies are not
+pooled. Conflicting copies and ambiguous policies remain incomparable. The
+comparison stays in the tab and does not change the report export.
+
 ## Review inbox and monitoring
 
 **Review inbox** brings together changes, evidence gaps and due follow-ups, with
