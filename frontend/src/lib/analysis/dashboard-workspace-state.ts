@@ -1,7 +1,7 @@
 import type { CaseRecord } from './case-model.ts';
 import { caseStatusIsClosed } from './case-record-decisions.ts';
 import { analystReviewAttentionHref, analystReviewNeedsAttention } from './analyst-review-attention.ts';
-import type { AnalystReviewInboxItem } from './analyst-review-inbox.ts';
+import type { AnalystReviewInbox } from './analyst-review-inbox.ts';
 import type {
   AnalystReviewLifecycle,
 } from './analyst-review-state.ts';
@@ -48,6 +48,7 @@ export type DashboardAttentionSummary = Readonly<{
   openCases: number;
   watchlists: number;
   truncated: boolean;
+  limitedReview: boolean;
 }>;
 
 function arrayLength(value: unknown): number {
@@ -84,7 +85,7 @@ function safeTime(value: string | null): number {
 }
 
 export function buildDashboardAttentionSummary(input: Readonly<{
-  reviewItems: readonly AnalystReviewInboxItem[];
+  inbox: Pick<AnalystReviewInbox, 'items' | 'truncated'>;
   cases: readonly CaseRecord[];
   watchlistCount: number;
   now?: string;
@@ -93,7 +94,7 @@ export function buildDashboardAttentionSummary(input: Readonly<{
     ? new Date(input.now).toISOString()
     : new Date(0).toISOString();
   const bySubject = new Map<string, DashboardAttentionItem>();
-  for (const item of input.reviewItems) {
+  for (const item of input.inbox.items) {
     if (!analystReviewNeedsAttention(item.lifecycle)) continue;
     bySubject.set(item.subjectKey, {
       subjectKey: item.subjectKey,
@@ -121,5 +122,6 @@ export function buildDashboardAttentionSummary(input: Readonly<{
     openCases: input.cases.filter((record) => !caseStatusIsClosed(record.status)).length,
     watchlists: Math.max(0, Math.trunc(input.watchlistCount)),
     truncated: all.length > 20,
+    limitedReview: input.inbox.truncated,
   };
 }

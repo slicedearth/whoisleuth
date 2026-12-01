@@ -522,6 +522,36 @@ for (const unavailableSource of ['detection_rules', 'website_snapshots'] as cons
   });
 }
 
+test('the Dashboard opens a retained Brand candidate in the same Review Inbox', async ({ page }) => {
+  const { selection } = JSON.parse(await readFile(resolve('test/fixtures/brand-candidate-workflow/candidate-watch-input-v1.json'), 'utf8'));
+  const candidate = selection.candidates[0].domain;
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore([{
+      id: selection.brandProfileId, name: 'Example Brand', officialDomains: ['brand.example'],
+      createdAt: NOW, updatedAt: NOW, candidateObservations: selection.candidates,
+    }]),
+  }, { destination: '/dashboard' });
+  const attention = page.getByRole('region', { name: 'Attention needed', exact: true });
+  const subject = `Review candidate ${candidate}`;
+  const link = attention.getByRole('link', { name: subject, exact: true });
+  await expect(link).toBeVisible();
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+  }
+  await link.focus();
+  await link.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Review inbox', exact: true })).toBeVisible();
+  const detail = page.getByRole('region', { name: 'Review inbox', exact: true }).getByRole('heading', { name: subject, exact: true });
+  for (const [width, theme] of [[1280, 'light'], [320, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await expect(detail).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+  }
+});
+
 test('the Console navigation exposes semantic groups without changing link order or mobile keyboard access', {
   tag: [
     '@analyst-journey',

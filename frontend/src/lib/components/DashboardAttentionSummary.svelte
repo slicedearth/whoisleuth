@@ -22,7 +22,7 @@
     <div>
       <p class="eyebrow">Review queue</p>
       <h2 id="dashboard-attention-title">Attention needed</h2>
-      {#if summary.attentionNeeded > 0}<p>{summary.attentionNeeded} retained review {summary.attentionNeeded === 1 ? 'item' : 'items'} awaiting attention.</p>{/if}
+      {#if summary.attentionNeeded > 0}<p>{summary.attentionNeeded} {summary.limitedReview ? 'displayed' : 'retained'} review {summary.attentionNeeded === 1 ? 'item' : 'items'} awaiting attention.</p>{/if}
     </div>
     <a class="btn" href={analystReviewAttentionHref()}>Open review inbox</a>
   </header>
@@ -38,10 +38,13 @@
           </li>
         {/each}
       </ol>
-      {#if summary.truncated}<p>Showing the first 20 items. Open the review inbox for the remaining review items.</p>{/if}
+      {#if summary.truncated}<p>Showing the first 20 items. Open the review inbox for more.</p>{/if}
+    {:else if summary.limitedReview}
+      <p>No displayed Review Item requires attention.</p>
     {:else}
       <p>No current Review Item requires attention{hasCounts ? '' : ', and there are no open Cases or watchlists'}.</p>
     {/if}
+    {#if summary.limitedReview}<p>The review inbox reached a display or source limit. Review counts do not cover omitted items.</p>{/if}
   </div>
   {#if hasCounts}<div class="attention-grid" role="group" aria-label="Review counts">
     {#each metrics as metric}

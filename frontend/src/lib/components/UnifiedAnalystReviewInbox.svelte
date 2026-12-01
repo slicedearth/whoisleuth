@@ -1,12 +1,9 @@
 <script lang="ts">
   import AnalystReviewInbox from './AnalystReviewInbox.svelte';
-  import { buildAnalystReviewInbox, type AnalystReviewDismissalReason, type AnalystReviewItem } from '#lib/analysis/analyst-review-inbox.ts';
-  import { buildLocalAnalystReviewProjection } from '#lib/analysis/analyst-review-local-projections.ts';
-  import { buildCertificateReviewInbox } from '#lib/analysis/certificate-review-inbox.ts';
+  import type { AnalystReviewDismissalReason, AnalystReviewItem } from '#lib/analysis/analyst-review-inbox.ts';
+  import { buildWorkspaceReviewInbox } from '#lib/analysis/workspace-review-inbox.ts';
   import type { AnalystReviewDisposition, AnalystReviewStateStore } from '#lib/analysis/analyst-review-state.ts';
   import type { BrandProfile } from '#lib/brand-profiles.ts';
-  import { projectBrandCandidateReview } from '../../../../packages/monitoring/brand-candidate-review.mts';
-  import { projectWatchlistContextReviews } from '../../../../packages/monitoring/watchlist-context-review.mts';
   import type { BulkSession } from '#lib/bulk-sessions.ts';
   import type { CaseRecord } from '#lib/cases.ts';
   import type { DetectionRule } from '#lib/detection-rules.ts';
@@ -41,17 +38,7 @@
 
   const review = $derived.by(() => {
     const now = new Date().toISOString();
-    const localProjection = buildLocalAnalystReviewProjection({ cases, profiles, detectionRules, websiteSnapshots, watchlists, bulkSessions, reviewState }, now);
-    const certificateProjection = buildCertificateReviewInbox(profiles, cases, { now, reviewState });
-    const contextProjection = projectWatchlistContextReviews(watchlists, now);
-    return { now, inbox: buildAnalystReviewInbox({
-      cases,
-      watchlists,
-      bulkSessions,
-      reviewState,
-      projectedItems: [...localProjection.items, ...certificateProjection.reviewItems, ...contextProjection.items, ...profiles.slice(0,100).flatMap(profile => projectBrandCandidateReview(profile, watchlists, reviewState, now).filter(row => !row.excluded && !row.trackedIn.length).map(row => row.item))],
-      projectedAdmissions: [localProjection.admission, certificateProjection.reviewAdmission, ...(contextProjection.truncated ? [{ omittedAtLeast: { comparison: 1 }, lowerBoundFamilies: ['comparison'] as const }] : [])],
-    }, now) };
+    return { now, inbox: buildWorkspaceReviewInbox({ cases, profiles, detectionRules, websiteSnapshots, watchlists, bulkSessions, reviewState }, now) };
   });
   const inbox = $derived(review.inbox);
 

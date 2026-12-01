@@ -113,16 +113,13 @@
         nextAttentionUnavailable = true;
       } else {
         try {
-          const modules = await loadDeferredModule(() => Promise.all([
-            import('#lib/analysis/analyst-review-inbox.ts'),
-            import('#lib/analysis/certificate-review-inbox.ts'),
-            import('#lib/analysis/analyst-review-local-projections.ts'),
-          ]), { signal: moduleController.signal });
+          const { buildWorkspaceReviewInbox } = await loadDeferredModule(
+            () => import('#lib/analysis/workspace-review-inbox.ts'), { signal: moduleController.signal },
+          );
           if (!current()) return;
-          const [{ buildAnalystReviewInbox }, { buildCertificateReviewInbox }, { buildLocalAnalystReviewProjection }] = modules;
           const reviewState = documents.get('analyst_review_state') as BrowserLocalCollectionDocumentMap['analyst_review_state'];
           const reviewNow = new Date().toISOString();
-          const localProjection = buildLocalAnalystReviewProjection({
+          const inbox = buildWorkspaceReviewInbox({
             cases: caseRecords,
             profiles,
             detectionRules: documents.get('detection_rules') as BrowserLocalCollectionDocumentMap['detection_rules'],
@@ -131,17 +128,8 @@
             bulkSessions: documents.get('bulk_sessions') as BrowserLocalCollectionDocumentMap['bulk_sessions'],
             reviewState,
           }, reviewNow);
-          const certificateInbox = buildCertificateReviewInbox(profiles, caseRecords, { now: reviewNow, reviewState });
-          const inbox = buildAnalystReviewInbox({
-            cases: caseRecords,
-            watchlists,
-            bulkSessions: documents.get('bulk_sessions') as BrowserLocalCollectionDocumentMap['bulk_sessions'],
-            reviewState,
-            projectedItems: [...localProjection.items, ...certificateInbox.reviewItems],
-            projectedAdmissions: [localProjection.admission, certificateInbox.reviewAdmission],
-          }, reviewNow);
           nextAttention = buildDashboardAttentionSummary({
-            reviewItems: inbox.items,
+            inbox,
             cases: caseRecords,
             watchlistCount: Object.keys(watchlists).length,
             now: reviewNow,
