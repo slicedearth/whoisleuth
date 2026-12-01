@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { unitTestExecutablePath } from '../../tools/toolchain-compatibility.mts';
+import { CLI_SOURCE_EXECUTABLE } from '../../tools/cli-source-executable.mts';
 
 type CompletionResult = Readonly<{
   key: string;
@@ -102,7 +103,7 @@ printf '${START_MARKER}${index}__\\n'
 printf '%s\\n' "\${COMPREPLY[@]}"
 printf '${END_MARKER}${index}__\\n'
 `).join('\n');
-  const harness = `whoisleuth() { "$WHOISLEUTH_TEST_NODE" bin/whoisleuth.mts "$@"; }
+  const harness = `whoisleuth() { "$WHOISLEUTH_TEST_NODE" ${CLI_SOURCE_EXECUTABLE} "$@"; }
 ${script}
 completion_registration=$(complete -p whoisleuth)
 completion_function="\${completion_registration#* -F }"
@@ -132,7 +133,7 @@ printf '${START_MARKER}${index}__\\n'
 printf '${END_MARKER}${index}__\\n'
 `).join('\n');
   const harness = `
-whoisleuth() { "$WHOISLEUTH_TEST_NODE" bin/whoisleuth.mts "$@"; }
+whoisleuth() { "$WHOISLEUTH_TEST_NODE" ${CLI_SOURCE_EXECUTABLE} "$@"; }
 compdef() { completion_function="$1"; }
 _describe() { :; }
 _files() { print -r -- __FILES__; }
@@ -170,7 +171,7 @@ printf '${END_MARKER}${index}__\\n'
 `).join('\n');
   const harness = `
 function whoisleuth
-    command "$WHOISLEUTH_TEST_NODE" bin/whoisleuth.mts $argv
+    command "$WHOISLEUTH_TEST_NODE" ${CLI_SOURCE_EXECUTABLE} $argv
 end
 ${script}
 ${invocations}`;
@@ -217,7 +218,7 @@ export function preparePowerShellCompletionBatch(
   repositoryRoot: string,
 ): (line: string) => readonly string[] {
   const invocation = `${script}
-function global:whoisleuth { & $env:WHOISLEUTH_TEST_NODE bin/whoisleuth.mts @args }
+function global:whoisleuth { & $env:WHOISLEUTH_TEST_NODE ${CLI_SOURCE_EXECUTABLE} @args }
 $lines = [Console]::In.ReadToEnd() | ConvertFrom-Json
 $results = foreach ($lineValue in $lines) {
   $line = [string]$lineValue

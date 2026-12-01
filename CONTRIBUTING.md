@@ -176,9 +176,11 @@ The first `--` passes arguments through npm. An optional second `--` separates
 verification options from paths. `--list` previews without executing checks;
 remove `--iteration` for integration acceptance. Read the plan: runtime imports,
 literal module-relative worker URLs and routes referenced by browser tests find
-consumers, while domain rules preserve workflow checks. Ordinary frontend
-components and models inherit the checks of their consuming routes; known families
-retain their workflow suites. Shared-code edits keep all compiler projects checked,
+consumers, while domain rules preserve workflow checks. Tests and their helpers
+that launch the source CLI import the shared executable path so the planner can
+follow those subprocesses as well. Ordinary frontend components and models inherit
+the checks of their consuming routes; known families retain their workflow suites.
+Shared-code edits keep all compiler projects checked,
 so erased type imports need not select unrelated runtime tests.
 The changed-path plan reports removed browser specs explicitly. The old file
 cannot run, but timing and journey checks remain selected.

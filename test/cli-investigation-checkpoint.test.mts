@@ -10,6 +10,7 @@ import { prepareInvestigationCheckpoint } from '../cli/investigation-checkpoint.
 import { runCli } from '../cli/runner.mts';
 import EXIT_CODES from '../cli/exit-codes.mts';
 import { MAX_INVESTIGATION_RUN_BYTES } from '../packages/contracts/investigation-run.mts';
+import { CLI_SOURCE_EXECUTABLE } from '../tools/cli-source-executable.mts';
 
 async function directory(context: TestContext): Promise<string> {
   const path = await mkdtemp(join(tmpdir(), 'whoisleuth-workflow-files-'));
@@ -43,7 +44,7 @@ test('a distinct CLI process cannot acquire an active workflow output, including
   try {
     for (const target of [destination, join(alias, 'state.json')]) {
       const child = spawnSync(process.execPath, [
-        fileURLToPath(new URL('../bin/whoisleuth.mts', import.meta.url)),
+        fileURLToPath(new URL(`../${CLI_SOURCE_EXECUTABLE}`, import.meta.url)),
         'workflow-run', 'domain-triage', 'example.test', '--json', '--output', target,
       ], { encoding: 'utf8', timeout: 30_000, maxBuffer: 256 * 1024 });
       assert.equal(child.error, undefined);

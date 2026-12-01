@@ -76,7 +76,7 @@ export const CRITICAL_MUTATION_MANIFEST: readonly CriticalMutant[] = Object.free
   Object.freeze({
     id: 'timing-profile-rejects-unknown-tests', area: 'verification_inventory_identity',
     search: 'if (missing.length || unknown.length)', replacement: 'if (missing.length)',
-    focusedTests: Object.freeze(['test/verification-architecture.test.mts']), timeoutMs: 20_000,
+    focusedTests: Object.freeze(['test/verification-timing-profile.test.mts']), timeoutMs: 20_000,
   }),
   Object.freeze({
     id: 'authority-dns-delegation-required',

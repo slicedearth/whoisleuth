@@ -39,7 +39,7 @@ describe('repository integration closure', () => {
       'package.json', 'test/support/current-case.mts', 'frontend/src/lib/components/CopyButton.svelte',
       'frontend/src/routes/(public)/demo/+page.svelte', '.prettierrc.json',
       'lib/lookup-progress.mts', 'packages/evidence/decision-fact.mts', 'cli/command-definition.mts',
-      'frontend/src/lib/components/EvidencePackageInput.svelte'];
+      'frontend/src/lib/components/EvidencePackageInput.svelte', 'bin/whoisleuth.mts'];
     const plan = await createVerificationOwnershipPlan(paths);
     assert.equal(plan.interpretation.some(note => note.startsWith('Dependency analysis failed')), false);
     const assignments = new Map(plan.assignments.map(assignment => [assignment.changedPath, assignment]));
@@ -50,6 +50,7 @@ describe('repository integration closure', () => {
     const unitCount = readVerificationTestInventory().filter(file => file.startsWith('test/')).length;
     const fixture = assignments.get(paths[3]!)!;
     const evidenceInput = assignments.get(paths[10]!)!;
+    const executable = assignments.get(paths[11]!)!;
     // Report all selection mismatches together. An early incidental assertion
     // must not hide later under-selection or unnecessary whole-suite fallbacks.
     assert.deepEqual({
@@ -65,7 +66,8 @@ describe('repository integration closure', () => {
       metadata: {
         catalogue: metadata.focusedUnitChecks.includes('test/public-product-catalogue.test.mts'),
         dashboard: metadata.focusedBrowserChecks.includes('e2e/dashboard.spec.ts'),
-        bulk: metadata.focusedBrowserChecks.includes('e2e/bulk-analysis.spec.ts'),
+        // The Bulk export test verifies its download with a subprocess that reads package metadata at startup.
+        bulkCliHandoff: metadata.focusedBrowserChecks.includes('e2e/bulk-analysis.spec.ts'),
         bounded: metadata.focusedUnitChecks.length < unitCount,
       },
       fixture: {
@@ -92,15 +94,22 @@ describe('repository integration closure', () => {
         packages: evidenceInput.focusedBrowserChecks.includes('e2e/investigation-package.spec.ts'),
         bounded: evidenceInput.focusedBrowserChecks.length < readVerificationTestInventory().filter(isPlaywrightFunctionalSpec).length,
       },
+      executable: {
+        process: executable.focusedUnitChecks.includes('test/cli-process.test.mts'),
+        shell: executable.focusedUnitChecks.includes('test/cli-shell-completion.integration.test.mts'),
+        browser: ['e2e/bulk-analysis.spec.ts', 'e2e/dashboard.spec.ts'].every(file => executable.focusedBrowserChecks.includes(file)),
+        bounded: executable.focusedUnitChecks.length < unitCount,
+      },
     }, {
       component: { guide: true, accessibility: true, bulk: false, caseImport: false, guideUnit: true, cliUnit: false },
       helper: { consumer: true, bounded: true },
-      metadata: { catalogue: true, dashboard: true, bulk: false, bounded: true },
+      metadata: { catalogue: true, dashboard: true, bulkCliHandoff: true, bounded: true },
       fixture: { unit: true, review: true, bulk: false, browser: true },
       compile: true, first: 'browser-discovery', leaf: ['e2e/copy-button.component.spec.ts'], demo: true,
       editor: { unit: [], browser: [] },
       shared: [{ lookup: true, browser: true }, { lookup: true, browser: true }], cliLookup: false,
       evidenceInput: { cases: true, packages: true, bounded: true },
+      executable: { process: true, shell: true, browser: true, bounded: true },
     });
   });
 

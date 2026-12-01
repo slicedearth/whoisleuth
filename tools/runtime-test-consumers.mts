@@ -1,4 +1,5 @@
 import type { ICruiseResult } from 'dependency-cruiser';
+import { CLI_SOURCE_EXECUTABLE } from './cli-source-executable.mts';
 
 type RuntimeImportGap = Readonly<{ source: string; specifier: string }>;
 export type RuntimeImportEdge = RuntimeImportGap & Readonly<{ target: string | null }>;
@@ -7,6 +8,16 @@ type ConsumerSelection = Readonly<{
   fallbackPaths: readonly string[];
   uncertainConsumers: readonly string[];
 }>;
+
+/** A subprocess launch does not import the executable into the test process. */
+export function cliSourceExecutableEdges(graph: Pick<ICruiseResult, 'modules'>): readonly RuntimeImportEdge[] {
+  return graph.modules.flatMap(({ source, dependencies }) => {
+    if (!(source.startsWith('test/') || source.startsWith('e2e/'))
+      || !dependencies.some(edge => edge.resolved === 'tools/cli-source-executable.mts'
+        && !edge.couldNotResolve && !edge.typeOnly && !edge.preCompilationOnly)) return [];
+    return [{ source, specifier: CLI_SOURCE_EXECUTABLE, target: CLI_SOURCE_EXECUTABLE }];
+  });
+}
 
 /** One resolved reverse graph per plan. An unresolved local edge can conceal
  * any changed dependency, but only consumers of its importer are uncertain.

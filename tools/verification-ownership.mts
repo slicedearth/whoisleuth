@@ -12,10 +12,10 @@ import { isPlaywrightFunctionalSpec } from './playwright-execution-contract.mts'
 import { PRIVACY_DATA_FLOW_CATALOGUE } from './privacy-data-flow-catalogue-renderer.mts';
 import { readVerificationTestInventory, VERIFICATION_TIMING_PROFILE_PATH } from './verification-timing-profile.mts';
 import { browserRouteReferences, browserTestsForRoutes, browserWorkerReferences } from './browser-route-impact.mts';
-import { CLI_SOURCE_EXECUTABLE } from './cli-package-contract.mts';
+import { CLI_SOURCE_EXECUTABLE } from './cli-source-executable.mts';
 import type { ICruiseResult, IOptions } from 'dependency-cruiser';
 import { createVerificationRules, selectBrowserSpecs, type SpecialisedCheck, type VerificationRule } from './verification-policy.mts';
-import { indexRuntimeConsumers, describeRuntimeImportGaps, type RuntimeImportEdge } from './runtime-test-consumers.mts';
+import { cliSourceExecutableEdges, indexRuntimeConsumers, describeRuntimeImportGaps, type RuntimeImportEdge } from './runtime-test-consumers.mts';
 import { privacyCatalogueWordingPaths } from './verification-catalogue-impact.mts';
 export type { SpecialisedCheck } from './verification-policy.mts';
 
@@ -28,7 +28,6 @@ const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 const SAFE_CHANGED_PATH = /^(?:[a-zA-Z0-9._+()@\[\]-]+\/)*[a-zA-Z0-9._+()@\[\]-]+$/u;
 const BROWSER_WORKER_DIRECTORY = 'frontend/src/lib/workers';
 const MAX_BROWSER_MODULE_BYTES = 1024 * 1024;
-const CLI_SOURCE_PROCESS_TEST = 'test/cli-process.test.mts';
 
 export type VerificationOwnershipAssignment = Readonly<{
   changedPath: string;
@@ -324,7 +323,6 @@ export function dependencyAnalysisFailure(stage: string, error: unknown): string
 }
 
 function browserWorkerEdges(graph: Pick<ICruiseResult, 'modules'>): readonly RuntimeImportEdge[] {
-  if (graph.modules.length > MAX_VERIFICATION_INVENTORY_FILES) throw new TypeError('Dependency graph exceeds the inventory bound.');
   return graph.modules.flatMap(({ source }) => {
     if (!source.startsWith('frontend/src/') || !source.endsWith('.ts')) return [];
     const filename = path.join(REPOSITORY_ROOT, normaliseChangedPath(source));
@@ -379,10 +377,7 @@ export async function createVerificationOwnershipPlan(
     const unitEntries = importedPaths.some(file => !file.endsWith('.svelte')) ? inventory : [];
     const entries = routeEntriesOnly ? [...browserInventory] : [...unitEntries, ...browserInventory];
     if (!routeEntriesOnly && browserSourcePaths.length) entries.push('frontend/src/routes', BROWSER_WORKER_DIRECTORY);
-    // The process fixture launches the same source executable the package
-    // assembles. A spawn is not an import; add that one known entry point.
-    const hasCliProcessFixture = unitEntries.includes(CLI_SOURCE_PROCESS_TEST) && existingSourceFile(CLI_SOURCE_EXECUTABLE);
-    if (hasCliProcessFixture) entries.push(CLI_SOURCE_EXECUTABLE);
+    if (unitEntries.length && existingSourceFile(CLI_SOURCE_EXECUTABLE)) entries.push(CLI_SOURCE_EXECUTABLE);
     stage = 'resolving the source import graph';
     const { output } = await cruise(entries, {
       ...config.options, baseDir: REPOSITORY_ROOT, outputType: 'json', tsPreCompilationDeps: 'specify', validate: false,
@@ -393,12 +388,9 @@ export async function createVerificationOwnershipPlan(
     });
     stage = 'mapping source dependents';
     const graph = typeof output === 'string' ? JSON.parse(output) as ICruiseResult : output;
+    if (graph.modules.length > MAX_VERIFICATION_INVENTORY_FILES) throw new TypeError('Dependency graph exceeds the inventory bound.');
     const workerEdges = !routeEntriesOnly && browserSourcePaths.length ? browserWorkerEdges(graph) : [];
-    const cliProcessEdges: readonly RuntimeImportEdge[] = hasCliProcessFixture
-      && graph.modules.some(({ source, dependencies }) => source === CLI_SOURCE_PROCESS_TEST
-        && dependencies.some(edge => edge.resolved === 'tools/cli-package-contract.mts'
-          && !edge.couldNotResolve && !edge.typeOnly && !edge.preCompilationOnly))
-      ? [{ source: CLI_SOURCE_PROCESS_TEST, target: CLI_SOURCE_EXECUTABLE, specifier: CLI_SOURCE_EXECUTABLE }] : [];
+    const cliProcessEdges = unitEntries.length ? cliSourceExecutableEdges(graph) : [];
     const index = indexRuntimeConsumers(graph, MAX_VERIFICATION_INVENTORY_FILES, [...workerEdges, ...cliProcessEdges]);
     const units = index.select(importedPaths.filter(file => !file.endsWith('.svelte')), inventory);
     selection = new Map([

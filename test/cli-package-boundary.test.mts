@@ -12,6 +12,7 @@ import {
   WHOISLEUTH_SOURCE_REPOSITORY_GIT_URL,
 } from '../lib/project-metadata.mts';
 import { CLI_PACKAGE_SUPPORT_FILES } from '../tools/cli-package.mts';
+import { CLI_SOURCE_EXECUTABLE } from '../tools/cli-source-executable.mts';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
 
@@ -56,7 +57,7 @@ describe('CLI package boundary', () => {
   });
 
   test('keeps the source CLI entry point executable for repository use', () => {
-    const mode = statSync(join(__dirname, '..', 'bin/whoisleuth.mts')).mode;
+    const mode = statSync(join(__dirname, '..', CLI_SOURCE_EXECUTABLE)).mode;
     assert.notEqual(mode & 0o111, 0);
   });
 

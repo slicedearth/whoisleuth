@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { promisify } from 'node:util';
 
 import { readCliHeaderInput, readCliTextInput } from '../cli/input.mts';
+import { CLI_SOURCE_EXECUTABLE } from '../tools/cli-source-executable.mts';
 import { environmentWithoutV8Coverage } from './helpers/subprocess-environment.mts';
 
 const execFileAsync = promisify(execFile);
@@ -101,7 +102,7 @@ test('the repository CLI rejects a named-pipe operand without blocking', {
   try {
     const fifo = path.join(directory, 'input.pipe');
     await execFileAsync('mkfifo', [fifo]);
-    const entryPoint = path.join(import.meta.dirname, '..', 'bin/whoisleuth.mts');
+    const entryPoint = path.join(import.meta.dirname, '..', CLI_SOURCE_EXECUTABLE);
     await assert.rejects(
       execFileAsync(process.execPath, [entryPoint, 'export', fifo], { timeout: 10_000 }),
       (cause: unknown) => {
@@ -115,7 +116,7 @@ test('the repository CLI rejects a named-pipe operand without blocking', {
 });
 
 test('the repository CLI honours one interrupt while standard input remains open', async () => {
-  const entryPoint = path.join(import.meta.dirname, '..', 'bin/whoisleuth.mts');
+  const entryPoint = path.join(import.meta.dirname, '..', CLI_SOURCE_EXECUTABLE);
   const readinessModule = `data:text/javascript,${encodeURIComponent(`
     process.on('newListener', (event) => {
       if (event === 'SIGINT') queueMicrotask(() => process.send?.({ type: 'ready' }));

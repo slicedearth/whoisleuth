@@ -1,4 +1,5 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
+import { CLI_SOURCE_EXECUTABLE } from '../tools/cli-source-executable.mts';
 import { readFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
@@ -809,7 +810,7 @@ test('filters, groups, and selected-only actions use compact observed evidence',
   });
   expect(manifestContent.integrity.digestSha256).toMatch(/^sha256:[a-f0-9]{64}$/u);
   const { FORCE_COLOR: _forceColor, NO_COLOR: _noColor, ...environment } = process.env;
-  const verification = spawnSync(process.execPath, [resolve(process.cwd(), 'bin/whoisleuth.mts'), 'verify-artifact', manifestPath, '--json', '--strict-exit'], {
+  const verification = spawnSync(process.execPath, [resolve(process.cwd(), CLI_SOURCE_EXECUTABLE), 'verify-artifact', manifestPath, '--json', '--strict-exit'], {
     encoding: 'utf8', timeout: 30_000, maxBuffer: 2 * 1024 * 1024, env: environment,
   });
   expect(verification.status, verification.stderr).toBe(0);

@@ -1,4 +1,5 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
+import { CLI_SOURCE_EXECUTABLE } from '../tools/cli-source-executable.mts';
 import { expect, isLookupEndpointUrl, test } from './fixtures';
 import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalCollectionReads, failBrowserLocalManifestWrites, migrateLegacyBrowserData, openBulkFilters, openBulkWorkspaceTools, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, requiredValue, selectBulkResultView, useTheme } from './helpers';
 import { spawnSync } from 'node:child_process';
@@ -220,7 +221,7 @@ async function expectSelectedOptionFits(select: import('@playwright/test').Locat
 async function runOfflineCliJson<T>(argv: string[], input: unknown): Promise<T> {
   const { FORCE_COLOR: _forceColor, NO_COLOR: _noColor, ...environment } = process.env;
   const execution = spawnSync(process.execPath, [
-    resolve(process.cwd(), 'bin/whoisleuth.mts'),
+    resolve(process.cwd(), CLI_SOURCE_EXECUTABLE),
     ...argv,
   ], {
     input: JSON.stringify(input),

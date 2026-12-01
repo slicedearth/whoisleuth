@@ -25,6 +25,7 @@ import { environmentWithoutV8Coverage } from './helpers/subprocess-environment.m
 import { LOOKUP_EVIDENCE_SCHEMA_VERSION, SUPPORTED_LOOKUP_EVIDENCE_SCHEMA_VERSIONS, V1_PUBLIC_LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../packages/contracts/lookup-evidence.mts';
 import { createLookupCollectionReceiptTracker } from '../lib/lookup-collection-receipt.mts';
 import { parseCliLookupDocument } from '../cli/saved-lookup.mts';
+import { CLI_SOURCE_EXECUTABLE } from '../tools/cli-source-executable.mts';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
 
@@ -1682,7 +1683,7 @@ test('terminal values strip controls and stay bounded', () => {
 
 test('repository source exposes an executable local CLI entry point', () => {
   const root = path.join(__dirname, '..');
-  const entryPoint = path.join(root, 'bin/whoisleuth.mts');
+  const entryPoint = path.join(root, CLI_SOURCE_EXECUTABLE);
   const mode = fs.statSync(entryPoint).mode;
   assert.notEqual(mode & 0o111, 0);
 
@@ -1758,7 +1759,7 @@ test('repository source exposes an executable local CLI entry point', () => {
 });
 
 test('repository CLI handles service termination while waiting for standard input', async () => {
-  const entryPoint = path.join(__dirname, '..', 'bin/whoisleuth.mts');
+  const entryPoint = path.join(__dirname, '..', CLI_SOURCE_EXECUTABLE);
   const readinessModule = `data:text/javascript,${encodeURIComponent(`
     process.on('newListener', (event) => {
       if (event === 'SIGTERM') queueMicrotask(() => process.send?.({ type: 'ready' }));

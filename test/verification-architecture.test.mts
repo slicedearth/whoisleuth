@@ -9,8 +9,7 @@ import { environmentWithoutV8Coverage } from './helpers/subprocess-environment.m
 
 import { buildAnalystJourneyAssurance, parseAnalystJourneySource } from '../tools/analyst-journey-assurance.mts';
 import { browserWorkerReferences } from '../tools/browser-route-impact.mts';
-import { CLI_SOURCE_EXECUTABLE } from '../tools/cli-package-contract.mts';
-import { indexRuntimeConsumers } from '../tools/runtime-test-consumers.mts';
+import { cliSourceExecutableEdges, indexRuntimeConsumers } from '../tools/runtime-test-consumers.mts';
 import { browserVerificationMatrix, selectBalancedBrowserShard } from '../tools/playwright-balanced-shard.mts';
 import { reportPaths } from '../tools/playwright-shard-aggregate.mts';
 import {
@@ -55,25 +54,41 @@ import { PRIVACY_CATALOGUE_FIXTURE_FILE, PRIVACY_CATALOGUE_JSON_FILE, renderPriv
 import { renderPrivacyDataFlowCatalogueJson } from '../tools/privacy-data-flow-catalogue-renderer.mts';
 import { serialisePrivacyDataFlowCatalogue } from '../packages/contracts/privacy-data-flow-catalogue.mts';
 
-function rawProfile(): Record<string, unknown> {
-  return JSON.parse(readFileSync(new URL(`../${VERIFICATION_TIMING_PROFILE_PATH}`, import.meta.url), 'utf8')) as Record<string, unknown>;
-}
-
 const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 describe('verification architecture contracts', () => {
-  test('finds the source executable test across a process launch and keeps unknown entry points conservative', async () => {
+  test('finds runtime launchers across unit, shell and browser tests and keeps unknown entry points conservative', () => {
+    const executable = 'bin/whoisleuth.mts';
     const unknown = 'bin/unresolved-fixture.mts';
-    const plan = await createVerificationOwnershipPlan([CLI_SOURCE_EXECUTABLE, unknown]);
-    const known = plan.assignments.find(item => item.changedPath === CLI_SOURCE_EXECUTABLE);
-    const unresolved = plan.assignments.find(item => item.changedPath === unknown);
-    const inventory = readVerificationTestInventory().filter(file => file.startsWith('test/')).sort();
-    assert.ok(known);
-    assert.ok(known.focusedUnitChecks.includes('test/cli-process.test.mts'));
-    assert.ok(known.mandatorySpecialisedChecks.includes('cli-package'));
-    assert.ok(known.focusedUnitChecks.length < inventory.length);
-    assert.deepEqual(unresolved?.focusedUnitChecks, inventory);
-    assert.ok(plan.interpretation.some(message => message.includes(`for ${unknown}.`)));
+    const reference = { module: '../tools/cli-source-executable.mts', resolved: 'tools/cli-source-executable.mts' };
+    const unit = 'test/cli-process.test.mts';
+    const harness = 'test/support/shell-completion-harness.mts';
+    const shell = 'test/cli-shell-completion.integration.test.mts';
+    const browser = 'e2e/artifact-review.spec.ts';
+    const unrelated = 'test/unrelated.test.mts';
+    const tooling = 'tools/assembly.mts';
+    const inventory = [unit, shell, browser, unrelated];
+    const graph = { modules: [
+      { source: executable, dependencies: [] },
+      { source: reference.resolved, dependencies: [] },
+      { source: unit, dependencies: [reference] },
+      { source: harness, dependencies: [reference] },
+      { source: shell, dependencies: [{ module: './support/shell-completion-harness.mts', resolved: harness }] },
+      { source: browser, dependencies: [reference] },
+      { source: unrelated, dependencies: [{ ...reference, typeOnly: true }, { module: '../tools/assembly.mts', resolved: tooling }] },
+      { source: tooling, dependencies: [reference] },
+    ] } as Parameters<typeof indexRuntimeConsumers>[0];
+    const index = indexRuntimeConsumers(graph, 8, cliSourceExecutableEdges(graph));
+    const selected = index.select([executable, unknown], inventory);
+    assert.deepEqual(selected.consumers.get(executable), [unit, shell, browser]);
+    assert.deepEqual(selected.consumers.get(unknown), inventory);
+    assert.deepEqual(selected.fallbackPaths, [unknown]);
+    assert.ok(buildVerificationOwnershipPlan([executable]).mandatorySpecialisedChecks.includes('cli-package'));
+
+    const missing = { modules: graph.modules.filter(module => module.source !== executable) };
+    const incomplete = indexRuntimeConsumers(missing, 8, cliSourceExecutableEdges(missing));
+    assert.deepEqual(incomplete.select([executable], inventory).consumers.get(executable), inventory);
+    assert.deepEqual(incomplete.select([executable], inventory, false).uncertainConsumers, [unit, shell, browser]);
   });
 
   test('focuses standalone route-only checks without narrowing shared request admission', () => {
@@ -149,41 +164,6 @@ describe('verification architecture contracts', () => {
     const matrix = browserVerificationMatrix(first);
     assert.deepEqual(matrix.include.filter(row => row.kind === 'functional').map(row => row.shard), first.shards.map(shard => `${shard.shard}/${first.shardCount}`));
     assert.deepEqual(matrix.include.filter(row => row.kind === 'performance'), [{ kind: 'performance', label: 'performance' }]);
-  });
-
-  test('rejects missing, duplicate, unknown, malformed, and unmeasured timing identities', () => {
-    const retained = rawProfile();
-    const inventory = (retained.files as Array<{ file: string }>).map((item) => item.file);
-    assert.doesNotThrow(() => parseVerificationTimingProfile(JSON.stringify(retained), inventory));
-    const variants: Array<readonly [string, RegExp, (value: Record<string, unknown>) => void]> = [
-      ['missing', /inventory mismatch: 1 missing and 0 unknown/u, (value) => { (value.files as unknown[]).pop(); }],
-      ['duplicate', /test identities must not repeat/u, (value) => { (value.files as unknown[]).push(structuredClone((value.files as unknown[])[0])); }],
-      ['unknown', /inventory mismatch: 0 missing and 1 unknown/u, (value) => {
-        const files = value.files as Array<Record<string, unknown>>;
-        const unit = files.find((item) => item.lane === 'unit');
-        assert.ok(unit);
-        files.push({ ...unit, file: 'test/unknown.test.mts' });
-      }],
-      ['malformed', /repository-relative maintained test identity/u, (value) => { ((value.files as Array<Record<string, unknown>>)[0]!).file = '../outside.test.mts'; }],
-      ['unmeasured', /Timing weight .* must be an integer between 1 and/u, (value) => { ((value.files as Array<Record<string, unknown>>)[0]!).weightMs = 0; }],
-      ['excess provenance', /must retain 1 to \d+ provenance records/u, (value) => {
-        const provenance = value.provenance as Array<Record<string, unknown>>;
-        while (provenance.length <= MAX_TIMING_PROVENANCE) {
-          provenance.push({
-            id: `unit-excess-${provenance.length}`,
-            lane: 'unit',
-            environmentClass: 'fixture',
-            sampleBasis: 'fixture',
-            sampleCount: 1,
-          });
-        }
-      }],
-    ];
-    for (const [label, expected, mutate] of variants) {
-      const value = rawProfile();
-      mutate(value);
-      assert.throws(() => parseVerificationTimingProfile(JSON.stringify(value), inventory), expected, label);
-    }
   });
 
   test('discovers new and removed tests without rewriting historical timings or pretending estimates were measured', () => {
@@ -1030,7 +1010,7 @@ describe('verification architecture contracts', () => {
   test('a timing-data refresh checks scheduling and journey coverage without running browsers', async () => {
     const plan = await createVerificationOwnershipPlan([VERIFICATION_TIMING_PROFILE_PATH]);
     assert.deepEqual(plan.conservativeFallbackPaths, []);
-    assert.deepEqual(plan.focusedUnitChecks, ['test/verification-architecture.test.mts']);
+    assert.deepEqual(plan.focusedUnitChecks, ['test/verification-architecture.test.mts', 'test/verification-timing-profile.test.mts']);
     const execution = buildFocusedVerificationExecution(plan);
     assert.deepEqual(execution.browserSpecs, []);
     assert.ok(execution.commands.some(command => command.id === 'verification:timing:check'));

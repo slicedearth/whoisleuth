@@ -50,6 +50,7 @@ import { SUPPORT_COMMAND_HANDLERS } from '../cli/support-command-runner.mts';
 import { WORKFLOW_COMMAND_HANDLERS } from '../cli/workflow-command-runner.mts';
 import EXIT_CODES from '../cli/exit-codes.mts';
 import { CLI_PUBLIC_GUIDANCE } from '../packages/contracts/public-product.mts';
+import { CLI_SOURCE_EXECUTABLE } from '../tools/cli-source-executable.mts';
 import {
   CLI_COMMAND_SEMANTICS,
   CLI_HELP_GROUP_ORDER,
@@ -404,7 +405,7 @@ describe('canonical CLI command registry', () => {
       );
     }
 
-    for (const relativePath of ['bin/whoisleuth.mts', 'cli/completion.mts']) {
+    for (const relativePath of [CLI_SOURCE_EXECUTABLE, 'cli/completion.mts']) {
       const source = readFileSync(new URL(`../${relativePath}`, import.meta.url), 'utf8');
       assert.doesNotMatch(source, /['"`]--(?:help|version)['"`]|['"`]-[hV]['"`]/u, relativePath);
     }

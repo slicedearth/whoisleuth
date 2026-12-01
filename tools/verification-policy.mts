@@ -602,7 +602,7 @@ export function createVerificationRules(
       area: 'browser scheduling measurements',
       priority: 40,
       matches: (value: string) => value === VERIFICATION_TIMING_PROFILE_PATH,
-      focusedUnit: unit('test/verification-architecture.test.mts'),
+      focusedUnit: unit('test/verification-architecture.test.mts', 'test/verification-timing-profile.test.mts'),
       focusedBrowser: browser(),
       specialised: specialised('browser-timing-plan', 'analyst-journey-assurance'),
       browserRequired: false,
