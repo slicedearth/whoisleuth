@@ -15,11 +15,10 @@ import {
   ANALYST_REVIEW_EVIDENCE_FAMILIES,
   ANALYST_REVIEW_KINDS,
   MAX_ANALYST_REVIEW_ITEMS,
-  analystReviewLifecycle,
+  prepareAnalystReviewLifecycle,
   analystReviewAgeAt as ageAt,
   analystReviewMaterialFingerprint,
   analystReviewSubjectKey,
-  emptyAnalystReviewStateStore,
 } from './analyst-review-state.ts';
 import type {
   AnalystReviewAge,
@@ -281,11 +280,12 @@ export function retainTopAnalystReviewItems<T extends AnalystReviewItem>(
   const nowMs = Date.parse(nowIso);
   const limit = Math.max(0, Math.min(MAX_ANALYST_REVIEW_ITEMS, Math.trunc(options.limit ?? MAX_ANALYST_REVIEW_ITEMS)));
   const candidateCounts = emptyFamilyCounts();
+  const lifecycle = options.reviewState ? prepareAnalystReviewLifecycle(options.reviewState, nowIso) : null;
   const heap: Array<Readonly<{ item: T; comparable: AdmissionComparableItem }>> = [];
   for (const item of candidates) {
     candidateCounts[item.evidenceFamily] += 1;
-    const comparable: AdmissionComparableItem = options.reviewState
-      ? { ...item, lifecycle: analystReviewLifecycle(item, options.reviewState, nowIso) }
+    const comparable: AdmissionComparableItem = lifecycle
+      ? { ...item, lifecycle: lifecycle.evaluate(item) }
       : item;
     const entry = { item, comparable };
     if (heap.length < limit) {
@@ -819,16 +819,16 @@ export function buildAnalystReviewInbox(
     ...bulkItems(Array.isArray(input.bulkSessions) ? input.bulkSessions : [], nowIso),
     ...(Array.isArray(input.projectedItems) ? input.projectedItems : []),
   ];
-  const reviewState = input.reviewState ?? emptyAnalystReviewStateStore();
+  const review = prepareAnalystReviewLifecycle(input.reviewState, nowIso);
   const currentItems = all.map((item) => ({
     ...item,
-    lifecycle: analystReviewLifecycle(item, reviewState, nowIso),
+    lifecycle: review.evaluate(item),
   }));
   const currentSubjects = new Set([
     ...currentItems.map((item) => item.subjectKey),
     ...projected.currentSubjectKeys,
   ]);
-  const orphanedItems = reviewState.records
+  const orphanedItems = review.records
     .filter((decision) => !currentSubjects.has(decision.subjectKey))
     .map((decision) => orphanedReviewItem(decision, nowIso));
   const combinedItems = [...currentItems, ...orphanedItems];

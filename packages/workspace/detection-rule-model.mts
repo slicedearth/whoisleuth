@@ -299,9 +299,10 @@ function comparableValue(caseRecord: unknown, snapshot: unknown, field: string):
 
 export function conditionMatchesCase(conditionRaw: unknown, caseRecord: CaseRecordInput): boolean {
   const condition = normalizeRuleCondition(conditionRaw);
-  if (!condition) return false;
-  const snapshot = latestCaseEvidence(caseRecord);
-  const actual = comparableValue(caseRecord, snapshot, condition.field);
+  return condition !== null && conditionMatchesValue(condition, comparableValue(caseRecord, latestCaseEvidence(caseRecord), condition.field));
+}
+
+function conditionMatchesValue(condition: RuleCondition, actual: unknown): boolean {
   if (condition.operator === 'present') {
     return Array.isArray(actual) ? actual.length > 0 : actual !== null && actual !== undefined && actual !== '';
   }
@@ -321,21 +322,29 @@ export function conditionMatchesCase(conditionRaw: unknown, caseRecord: CaseReco
 }
 
 export function evaluateDetectionRules(caseRecord: CaseRecordInput, rawRules: unknown): DetectionRuleEvaluation {
-  const rules = normalizeDetectionRuleStore(rawRules).rules;
+  return prepareDetectionRuleEvaluator(rawRules)(caseRecord);
+}
+
+/** Admit the rule set once without making the results depend on later input edits. */
+export function prepareDetectionRuleEvaluator(rawRules: unknown) {
+  const rules = normalizeDetectionRuleStore(rawRules).rules.filter(rule => rule.enabled);
+  return (caseRecord: CaseRecordInput) => evaluatePreparedRules(caseRecord, rules);
+}
+
+function evaluatePreparedRules(caseRecord: CaseRecordInput, rules: readonly DetectionRule[]): DetectionRuleEvaluation {
   const matchedRules: DetectionRuleMatch[] = [];
   let customRiskDelta = 0;
   const suggestedTags = new Set<string>();
+  const snapshot = latestCaseEvidence(caseRecord);
+  const matches = (condition: RuleCondition) => conditionMatchesValue(condition, comparableValue(caseRecord, snapshot, condition.field));
   for (const rule of rules) {
-    if (!rule.enabled) continue;
-    const results = rule.conditions.map((condition) => conditionMatchesCase(condition, caseRecord));
-    const matched = rule.match === 'any' ? results.some(Boolean) : results.every(Boolean);
+    const matched = rule.match === 'any' ? rule.conditions.some(matches) : rule.conditions.every(matches);
     if (!matched) continue;
     const appliedDelta = Math.min(rule.riskDelta, Math.max(0, MAX_CUSTOM_RISK_TOTAL - customRiskDelta));
     customRiskDelta += appliedDelta;
     if (rule.tag) suggestedTags.add(rule.tag);
     matchedRules.push({ id: rule.id, name: rule.name, riskDelta: rule.riskDelta, appliedDelta, tag: rule.tag });
   }
-  const snapshot = latestCaseEvidence(caseRecord);
   const builtInRiskScore = typeof snapshot?.riskScore === 'number' ? snapshot.riskScore : null;
   const item = record(caseRecord);
   return {
@@ -350,8 +359,8 @@ export function evaluateDetectionRules(caseRecord: CaseRecordInput, rawRules: un
 }
 
 export function evaluateRuleSet(records: unknown, rawRules: unknown): DetectionRuleEvaluation[] {
-  if (!Array.isArray(records)) return [];
-  return records.slice(0, 500).map((record) => evaluateDetectionRules(record, rawRules));
+  if (!Array.isArray(records) || !records.length) return [];
+  return records.slice(0, 500).map(prepareDetectionRuleEvaluator(rawRules));
 }
 
 function ruleSignature(rule: Pick<DetectionRule, 'match' | 'conditions'>): string {

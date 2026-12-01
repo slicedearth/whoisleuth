@@ -468,11 +468,40 @@ export function analystReviewLifecycle(
 ): AnalystReviewLifecycle {
   const store = normalizeAnalystReviewStateStore(raw);
   const decision = store.records.find((record) => record.subjectKey === item.subjectKey) ?? null;
+  return evaluateAnalystReviewLifecycle(item, decision, reviewClock(nowRaw));
+}
+
+/** Validate a retained decision snapshot once for a bounded projection. */
+export function prepareAnalystReviewLifecycle(raw: unknown, nowRaw: unknown) {
+  const { records } = normalizeAnalystReviewStateStore(raw);
+  for (const record of records) {
+    Object.freeze(record.caseIds);
+    Object.freeze(record.campaignIds);
+    for (const entry of record.history) Object.freeze(entry);
+    Object.freeze(record.history);
+    Object.freeze(record);
+  }
+  const bySubject = new Map(records.map(record => [record.subjectKey, record] as const));
+  const now = reviewClock(nowRaw);
+  return Object.freeze({
+    records: Object.freeze(records),
+    evaluate: (item: AnalystReviewItem) => evaluateAnalystReviewLifecycle(item, bySubject.get(item.subjectKey) ?? null, now),
+  });
+}
+
+function reviewClock(raw: unknown): number {
+  return Date.parse(normalizeExplicitIsoTimestamp(raw) ?? '');
+}
+
+function evaluateAnalystReviewLifecycle(
+  item: AnalystReviewItem,
+  decision: AnalystReviewStateRecord | null,
+  now: number,
+): AnalystReviewLifecycle {
   if (!decision) {
     return { state: 'open', effectiveDisposition: 'open', decision: null, reason: 'No analyst lifecycle decision is retained.', expired: false, invalidated: false, recurred: false, reviewDue: false };
   }
-  const now = normalizeExplicitIsoTimestamp(nowRaw);
-  if (!now || Date.parse(now) < Date.parse(decision.reviewedAt)) {
+  if (!Number.isFinite(now) || now < Date.parse(decision.reviewedAt)) {
     return {
       state: 'invalidated', effectiveDisposition: 'open', decision,
       reason: 'The review clock is unavailable or earlier than the retained decision. Its disposition cannot hide current work.',
@@ -480,8 +509,8 @@ export function analystReviewLifecycle(
     };
   }
   const invalidated = decision.reviewedFingerprint !== item.materialFingerprint;
-  const expired = decision.expiresAt !== null && Date.parse(decision.expiresAt) <= Date.parse(now);
-  const reviewDue = decision.reviewDueAt !== null && Date.parse(decision.reviewDueAt) <= Date.parse(now);
+  const expired = decision.expiresAt !== null && Date.parse(decision.expiresAt) <= now;
+  const reviewDue = decision.reviewDueAt !== null && Date.parse(decision.reviewDueAt) <= now;
   const priorClosed = decision.disposition !== 'open' || decision.history.some((entry) => entry.disposition !== 'open');
   if (invalidated) {
     return {

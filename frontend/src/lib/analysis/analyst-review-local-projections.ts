@@ -7,7 +7,7 @@ import { readInfrastructureObservation, compareInfrastructureObservations, type 
 import type { BulkSession } from './bulk-session-model.ts';
 import type { CaseRecord } from './case-model.ts';
 import type { DetectionRule } from './detection-rule-model.ts';
-import { evaluateDetectionRules } from './detection-rule-model.ts';
+import { prepareDetectionRuleEvaluator } from './detection-rule-model.ts';
 import type { WebsiteProfileSnapshot } from './website-snapshot-model.ts';
 import type { WatchlistCollection } from './watchlist-store.ts';
 import { buildComparisonLedgerIndex } from './comparison-ledger.ts';
@@ -250,9 +250,11 @@ function packetItems(cases: readonly CaseRecord[], now: string): AnalystReviewIt
 }
 
 function ruleItems(cases: readonly CaseRecord[], rules: readonly DetectionRule[], now: string): AnalystReviewItem[] {
+  if (!cases.length || !rules.length) return [];
   const output: AnalystReviewItem[] = [];
+  const evaluate = prepareDetectionRuleEvaluator(rules);
   for (const record of cases.slice(0, MAX_CASES)) {
-    const evaluation = evaluateDetectionRules(record, rules);
+    const evaluation = evaluate(record);
     for (const match of evaluation.matchedRules) {
       output.push(item({
         stable: [match.id, record.id],

@@ -4,7 +4,7 @@
   import Pagination from './Pagination.svelte';
   import ReviewLifecycleControls from './ReviewLifecycleControls.svelte';
   import { buildCertificateReviewInbox, type CertificateEvidenceClass, type CertificateReviewFindingState } from '../analysis/certificate-review-inbox.ts';
-  import { analystReviewLifecycle, type AnalystReviewDisposition, type AnalystReviewItem, type AnalystReviewStateStore } from '../analysis/analyst-review-state.ts';
+  import { prepareAnalystReviewLifecycle, type AnalystReviewDisposition, type AnalystReviewItem, type AnalystReviewStateStore } from '../analysis/analyst-review-state.ts';
   import type { BrandProfile } from '../analysis/brand-profile-model.ts';
   import type { CaseRecord } from '../analysis/case-model.ts';
 
@@ -34,7 +34,7 @@
   const review = $derived.by(() => {
     const at = now ?? new Date().toISOString();
     return {
-      at,
+      lifecycle: prepareAnalystReviewLifecycle(reviewState, at),
       inbox: buildCertificateReviewInbox(profiles, cases, { now: at, reviewState, ...(selectedProfile ? { profileId: selectedProfile } : {}) }),
     };
   });
@@ -121,7 +121,7 @@
             <div><dt>SPKI SHA-256</dt><dd>{finding.spkiSha256 ?? 'Unavailable'}</dd></div>
             <div><dt>Sources</dt><dd>{finding.sources.join(', ') || 'Unavailable'}</dd></div>
           </dl>
-          <ReviewLifecycleControls item={finding.item} lifecycle={analystReviewLifecycle(finding.item, reviewState, review.at)} {onreview} />
+          <ReviewLifecycleControls item={finding.item} lifecycle={review.lifecycle.evaluate(finding.item)} {onreview} />
           <details class="limitations"><summary>Evidence limits</summary><ul>{#each finding.limitations as limitation}<li>{limitation}</li>{/each}</ul></details>
         </li>
       {/each}
