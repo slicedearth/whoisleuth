@@ -171,7 +171,7 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
   await expect(registryEdition).not.toContainText('private@example.test');
   await expect(registryEdition).toContainText('sha256:');
   await registryEdition.getByText('Compare a second edition', { exact: true }).click();
-  const worker = page.waitForEvent('worker', candidate => candidate.url().includes('registry-authority-edition.worker'));
+  const worker = page.waitForEvent('worker', candidate => candidate.url().includes('registry-authority-edition'));
   const nextEdition = Buffer.from(JSON.stringify({
     meta: { source: REGISTRY_AUTHORITY_EDITIONS.root.declaredSource, specversion: 1, generated: '2026-08-22T00:00:00Z' },
     domains: [{ name: 'invalid', type: 'generic', manager: { organization: 'Other Fixture Registry' } },
