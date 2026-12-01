@@ -2,9 +2,9 @@
 // United States Government work; do not edit by hand.
 
 const CISA_KEV_CATALOG = Object.freeze({
-  catalogVersion: "2026.11.27",
-  releasedAt: "2026-11-27T18:03:12.5733Z",
-  sourceSha256: "05be4bfcfd70004c57756f02231e308e4273cd0c0ae513695c91bf45de483b3d",
+  catalogVersion: "2026.11.30",
+  releasedAt: "2026-11-30T19:44:39.2733Z",
+  sourceSha256: "c376a07bbfb5b1b9e59210b4836b47fa7bd3008671f74b925a62e5821538f69f",
   sourceUrl: "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
   identifiers: Object.freeze([
   "CVE-2002-0367",
@@ -1621,6 +1621,7 @@ const CISA_KEV_CATALOG = Object.freeze({
   "CVE-2026-123218",
   "CVE-2026-123890",
   "CVE-2026-124194",
+  "CVE-2026-125160",
   "CVE-2026-125350",
   "CVE-2026-12569",
   "CVE-2026-1281",
@@ -1754,6 +1755,7 @@ const CISA_KEV_CATALOG = Object.freeze({
   "CVE-2026-59822",
   "CVE-2026-60004",
   "CVE-2026-60137",
+  "CVE-2026-61500",
   "CVE-2026-63030",
   "CVE-2026-63077",
   "CVE-2026-64849",
