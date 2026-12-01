@@ -7,7 +7,6 @@ import { normaliseResolverComparisonRequest } from '../../packages/evidence/reso
 import { normaliseWebArchiveRequest } from '../../packages/evidence/web-archive-history.mts';
 import { checkDomainAvailability } from '../availability.mts';
 import { prepareAvailabilityHttpOperation } from '../availability-http-operation.mts';
-import { classifyQuery } from '../classify.mts';
 import { ctCollectionErrorResponse, searchCertificateTransparency } from '../ct-search.mts';
 import { checkDomainPosture } from '../domain-posture.mts';
 import { prepareDomainPostureHttpOperation } from '../domain-posture-http-operation.mts';
@@ -19,12 +18,14 @@ import { createLookupProgressBody, LOOKUP_PROGRESS_CONTENT_TYPE } from '../looku
 import { createLookupHttpResponse } from '../lookup-response-contract.mts';
 import { MAX_LOOKUP_SELECTION_BODY_BYTES } from '../lookup-selected-request.mts';
 import { operationBudgetTargetFor } from '../operation-budget.mts';
-import { fetchRdapRecord, rdapUnavailableResponse } from '../rdap.mts';
+import { fetchRdapRecord } from '../rdap.mts';
+import { prepareRdapHttpOperation } from '../rdap-http-operation.mts';
 import { RdapNameserverSearchInputError, searchRdapNameserver } from '../rdap-nameserver-search.mts';
 import { collectResolverComparison } from '../resolver-comparison.mts';
 import { createRetainedLookupSourceReader } from '../retained-source-reader.mts';
 import { collectWebArchiveHistory } from '../web-archive-history.mts';
 import { buildWhoisChain, parseWhoisChain } from '../whois.mts';
+import { prepareWhoisHttpOperation } from '../whois-http-operation.mts';
 import { parseDomainFeedOperation, executeDomainFeedOperation } from './domain-feed-client.mts';
 import { DOMAIN_FEED_BODY_BYTES } from './domain-feed-config.mts';
 import { createPortableOperationStore, portableOperationDirectory } from './portable-operation-state.mts';
@@ -188,31 +189,14 @@ export function registerNetworkApiRoutes(
   }, handleLookup);
 
   target.get('/api/rdap', apiRateLimit, requireAuth, requireNetworkRequestAdmission, requireFeature('rdap'), async (req: RequestLike, res: Response) => {
-    const q = queryText(req.query.q);
-    if (!q) return res.status(400).json({ error: 'Missing query parameter "q"' });
-
-    let classified;
-    try {
-      classified = classifyQuery(q);
-    } catch {
-      return res.status(400).json({ error: 'Invalid query' });
-    }
-
+    const prepared = prepareRdapHttpOperation(queryText(req.query.q));
+    if (!prepared.ok) return res.status(prepared.status).json(prepared.body);
     return withExpressOperationBudget(req, res, operationBudgetTargetFor('rdap'), async (signal) => {
       try {
-        const record = await services.fetchRdapRecord(classified.type, classified.value, { signal });
+        const record = await prepared.collect(services.fetchRdapRecord, signal);
         if (signal.aborted) return;
-        if (!record) {
-          return res.status(404).json(rdapUnavailableResponse(classified.type, classified.value));
-        }
-
-        res.status(200).json({
-          query: q,
-          type: classified.type,
-          inputHostname: classified.inputHostname,
-          registrableDomain: classified.registrableDomain,
-          ...record,
-        });
+        const reply = prepared.response(record);
+        res.status(reply.status).json(reply.body);
       } catch (err) {
         sendUnexpectedApiError(res);
       }
@@ -240,28 +224,13 @@ export function registerNetworkApiRoutes(
   });
 
   target.get('/api/whois', apiRateLimit, requireAuth, requireNetworkRequestAdmission, requireFeature('whois'), async (req: RequestLike, res: Response) => {
-    const q = queryText(req.query.q);
-    if (!q) return res.status(400).json({ error: 'Missing query parameter "q"' });
-
-    let classified;
-    try {
-      classified = classifyQuery(q);
-    } catch {
-      return res.status(400).json({ error: 'Invalid query' });
-    }
-
+    const prepared = prepareWhoisHttpOperation(queryText(req.query.q));
+    if (!prepared.ok) return res.status(prepared.status).json(prepared.body);
     return withExpressOperationBudget(req, res, operationBudgetTargetFor('whois'), async (signal) => {
       try {
-        const chain = await services.buildWhoisChain(classified.value, { signal });
+        const chain = await prepared.collect(services.buildWhoisChain, signal);
         if (signal.aborted) return;
-        res.json({
-          query: q,
-          type: classified.type,
-          inputHostname: classified.inputHostname,
-          registrableDomain: classified.registrableDomain,
-          chain,
-          parsed: services.parseWhoisChain(chain, classified.type === 'domain' ? classified.registrableDomain ?? classified.value : undefined),
-        });
+        res.json(prepared.response(chain, services.parseWhoisChain));
       } catch (err) {
         sendUnexpectedApiError(res);
       }

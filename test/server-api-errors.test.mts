@@ -22,6 +22,8 @@ const { buildSessionCookie, createSessionToken } = await import('../lib/auth.mts
 const { defaultOperationBudget, operationClassFor } = await import('../lib/operation-budget.mts');
 const { createAvailabilityHandler } = await import('../netlify/functions/availability.mts');
 const { createDomainPostureHandler } = await import('../netlify/functions/domain-posture.mts');
+const { createRdapHandler } = await import('../netlify/functions/rdap.mts');
+const { createWhoisHandler } = await import('../netlify/functions/whois.mts');
 
 let server: Server | null = null;
 let origin = '';
@@ -57,7 +59,7 @@ const fixtureServices = {
     serviceCalls.push(['whois', query]);
     return [];
   },
-  parseWhoisChain: () => ({ fixtureParsed: true }),
+  parseWhoisChain: (_chain: unknown, domain?: string) => ({ fixtureParsed: true, domain }),
   checkDomainAvailability: async (domain: string, options: unknown) => {
     serviceFailure(domain);
     serviceCalls.push(['availability', domain, options]);
@@ -412,6 +414,8 @@ describe('fixture-injected Express network routes', () => {
   const hostedHandlers = {
     availability: createAvailabilityHandler({ checkDomainAvailability: fixtureServices.checkDomainAvailability }),
     'domain-posture': createDomainPostureHandler({ checkDomainPosture: fixtureServices.checkDomainPosture }),
+    rdap: createRdapHandler({ fetchRdapRecord: fixtureServices.fetchRdapRecord }),
+    whois: createWhoisHandler({ buildWhoisChain: fixtureServices.buildWhoisChain, parseWhoisChain: fixtureServices.parseWhoisChain }),
   };
 
   async function compareHosts(route: keyof typeof hostedHandlers, params: Record<string, string>) {
@@ -488,15 +492,20 @@ describe('fixture-injected Express network routes', () => {
     ];
     for (const { route, feature, service, optionsIndex } of routes) {
       const started = deferred<AbortSignal>(), cancelled = deferred<void>();
-      const complete = deferred<never>();
+      const complete = deferred<unknown>();
       const fixture = express();
       let lateWrites = 0;
+      let parsedChains = 0;
       fixture.use((_request, response, next) => {
         const json = response.json.bind(response);
         response.json = body => { if (response.destroyed) lateWrites += 1; return json(body); };
         next();
       });
       registerNetworkApiRoutes(fixture, { ...fixtureServices,
+        parseWhoisChain(...args) {
+          parsedChains += 1;
+          return fixtureServices.parseWhoisChain(...args);
+        },
         [service]: async (...args: unknown[]) => {
           const signal = (args[optionsIndex] as { signal: AbortSignal }).signal;
           assert.ok(signal instanceof AbortSignal, service);
@@ -524,11 +533,13 @@ describe('fixture-injected Express network routes', () => {
         await cancelled.promise;
         assert.equal(signal.aborted, true);
         assert.equal(await active(), before! + 1, `${service} must retain its capacity while its collector drains`);
-        complete.reject(new Error('fixture collector drained'));
+        if (service === 'buildWhoisChain') complete.resolve([]);
+        else complete.reject(new Error('fixture collector drained'));
         // Yield to the completed promise chain, not an elapsed-time guess.
         await new Promise<void>(resolve => setImmediate(resolve));
         assert.equal(await active(), before, service);
         assert.equal(lateWrites, 0, service);
+        assert.equal(parsedChains, 0, service);
       } finally {
         request.destroy(); complete.reject(new Error('fixture cleanup'));
         await new Promise<void>((resolve, reject) => listener.close(error => error ? reject(error) : resolve()));
@@ -624,6 +635,37 @@ describe('fixture-injected Express network routes', () => {
       assert.equal(result.status, 400);
       assert.equal(result.calls.length, 0);
     }
+  });
+
+  test('both registration transports preserve submitted and collected identities without mixing RDAP and WHOIS', async () => {
+    const cases = [
+      {
+        q: '  Portal.Example.TEST  ', collected: 'example.test',
+        identity: { query: 'Portal.Example.TEST', type: 'domain', inputHostname: 'portal.example.test', registrableDomain: 'example.test' },
+      },
+      { q: '192.0.2.1', collected: '192.0.2.1', identity: { query: '192.0.2.1', type: 'ipv4' } },
+      { q: 'AS64496', collected: 'AS64496', identity: { query: 'AS64496', type: 'asn' } },
+    ];
+    for (const route of ['rdap', 'whois'] as const) {
+      for (const { q, collected, identity } of cases) {
+        const result = await compareHosts(route, { q });
+        const domain = identity.registrableDomain;
+        assert.equal(result.status, 200);
+        assert.deepEqual(result.calls, [[route, collected], [route, collected]]);
+        assert.deepEqual(result.body, route === 'rdap' ? { ...identity, fixtureRdap: true } : {
+          ...identity, chain: [], parsed: { fixtureParsed: true, ...(domain ? { domain } : {}) },
+        });
+      }
+      const rejected: Record<string, string>[] = [{}, { q: 'not a domain' }];
+      for (const params of rejected) {
+        const result = await compareHosts(route, params);
+        assert.equal(result.status, 400);
+        assert.deepEqual(result.calls, []);
+      }
+    }
+    const missing = await compareHosts('rdap', { q: 'missing.test' });
+    assert.equal(missing.status, 404);
+    assert.deepEqual(missing.calls, [['rdap', 'missing.test'], ['rdap', 'missing.test']]);
   });
 
   test('POST Lookup admits selected URLs through the same authenticated network guards', async () => {
