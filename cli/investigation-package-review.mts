@@ -59,7 +59,7 @@ export async function verifyOfflineInvestigationPackage(input: Uint8Array, passp
     if (typeof passphrase !== 'string') throw new TypeError('Encrypted evidence packages require --passphrase-file. No content was decrypted.');
     const decrypted = await decryptInvestigationPackage(input, passphrase);
     try {
-      const report = await verifyOfflineInvestigationPackage(decrypted.bytes);
+      const report = await reportInspectedInvestigationPackage(decrypted.bytes, decrypted.review);
       return Object.freeze({ ...report,
         checks: Object.freeze({ ...report.checks, authenticatedEncryption: 'verified' }),
         summary: Object.freeze({ ...report.summary, inputBytes: input.byteLength, ciphertextBytes: decrypted.ciphertextBytes }),
@@ -70,7 +70,13 @@ export async function verifyOfflineInvestigationPackage(input: Uint8Array, passp
   if (passphrase !== undefined) throw new TypeError('A passphrase was supplied for an unencrypted evidence package. No encrypted-container assurance can be given.');
   if (!(input instanceof Uint8Array) || input.byteLength > MAX_INVESTIGATION_PACKAGE_BYTES) throw new TypeError('Investigation package exceeds its input limit.');
   const bytes = new Uint8Array(input);
-  const inspected = await inspectInvestigationPackage(bytes);
+  return reportInspectedInvestigationPackage(bytes, await inspectInvestigationPackage(bytes));
+}
+
+async function reportInspectedInvestigationPackage(
+  bytes: Uint8Array,
+  inspected: Awaited<ReturnType<typeof inspectInvestigationPackage>>,
+): Promise<OfflineArtifactVerificationReport> {
   const entries: Array<OfflineInvestigationPackageDetails['entries'][number]> = [];
   const caseFiles: Array<OfflineInvestigationPackageDetails['caseFiles'][number]> = [];
   const packetFiles: PacketFileReview[] = [];

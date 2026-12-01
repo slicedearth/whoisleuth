@@ -10,7 +10,7 @@ import { verifyOfflineInvestigationPackage } from '../cli/investigation-package-
 import { hasVerifiedApplicableIntegrity, hasVerifiedWholeArtifactIntegrity, isCompleteOfflineArtifactVerification } from '../cli/artifact-verify.mts';
 import { buildInvestigationPackage, inspectInvestigationPackage } from '../packages/investigation/investigation-package.mts';
 import { MAX_INVESTIGATION_MANIFEST_ARTIFACT_BYTES, MAX_INVESTIGATION_MANIFEST_ARTIFACTS } from '../packages/investigation/investigation-manifest.mts';
-import { decryptInvestigationPackage } from '../packages/investigation/investigation-package-crypto.mts';
+import { decryptInvestigationPackage, encryptInvestigationPackage } from '../packages/investigation/investigation-package-crypto.mts';
 import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts';
 import { correctionFixture, CORRECTION_FIXTURE_TIME } from './case-delivery-correction-fixture.mts';
 
@@ -214,6 +214,33 @@ test('binary input failures remain usage errors and never fall back to stdin or 
   assert.equal(await runCli(['verify-artifact', '--package', '--', '-'], dependencies), 2);
   assert.match(stderr, /stdin|selected ZIP/u);
   assert.equal(reads, 1);
+});
+
+test('authenticates the package without hashing an already verified attachment again', async (t) => {
+  const attachment = new Uint8Array(16_381).fill(41);
+  const { bytes } = await makePackage([
+    { content: source },
+    { content: attachment, mediaType: 'application/octet-stream' },
+  ]);
+  const passphrase = 'inspection fixture passphrase';
+  const encrypted = await encryptInvestigationPackage(bytes, passphrase);
+  const plain = await verifyOfflineInvestigationPackage(bytes);
+
+  const subtle = globalThis.crypto.subtle;
+  const digest = subtle.digest.bind(subtle);
+  let attachmentDigests = 0;
+  t.mock.method(subtle, 'digest', (...args: Parameters<typeof digest>) => {
+    if (args[1].byteLength === attachment.byteLength) attachmentDigests += 1;
+    return digest(...args);
+  });
+
+  const report = await verifyOfflineInvestigationPackage(encrypted, passphrase);
+  assert.equal(report.state, 'verified');
+  assert.deepEqual(report.checks, { ...plain.checks, authenticatedEncryption: 'verified' });
+  assert.deepEqual(report.package, plain.package);
+  assert.equal(report.summary.inputBytes, encrypted.byteLength);
+  assert.doesNotMatch(JSON.stringify(report), /retained\.example|fixture passphrase/u);
+  assert.equal(attachmentDigests, 1);
 });
 
 test('the installed-style encrypted file path admits one full payload plus wrapper overhead without clipping bytes', async () => {
