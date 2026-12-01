@@ -10,6 +10,7 @@ import {
   buildAnalystReviewInbox,
   filterAnalystReviewItems,
   MAX_ANALYST_REVIEW_ITEMS,
+  retainTopAnalystReviewItems,
 } from '../frontend/src/lib/analysis/analyst-review-inbox.ts';
 import {
   analystReviewMaterialFingerprint,
@@ -579,6 +580,22 @@ describe('analyst review inbox', () => {
     assert.equal(inbox.admission.omittedAtLeast, 18);
     assert.equal(inbox.admission.totalIsExact, false);
     assert.equal(inbox.truncated, true);
+  });
+
+  test('global and per-producer caps retain actionable work before deferred and reviewed candidates', () => {
+    const base = buildAnalystReviewInbox({ cases: [caseRecord()] }, NOW).items[0]!;
+    function item(id: string, priority: AnalystReviewItem['priority'], dueAt: string | null): AnalystReviewItem {
+      const { lifecycle: _lifecycle, ...input } = base;
+      return { ...input, id, priority, dueAt, completeness: 'complete', age: 'current',
+        subjectKey: analystReviewSubjectKey('case', [id]), materialFingerprint: analystReviewMaterialFingerprint([id]) };
+    }
+    const open = item('ordinary-open', 'normal', null), upcoming = item('urgent-upcoming', 'urgent', '2026-07-29T00:00:00Z');
+    const resolved = item('urgent-resolved', 'urgent', '2026-07-27T00:00:00Z');
+    const reviewState = setAnalystReviewDecision(emptyAnalystReviewStateStore(), resolved, { disposition: 'resolved', rationale: 'Reviewed retained evidence.', reviewedAt: NOW });
+    const projectedItems = [resolved, upcoming, open];
+    assert.deepEqual(retainTopAnalystReviewItems(projectedItems, { now: NOW, limit: 2, reviewState }).items.map(row => row.id), [open.id, upcoming.id]);
+    const inbox = buildAnalystReviewInbox({ projectedItems, reviewState }, NOW);
+    assert.deepEqual(inbox.items.map(row => [row.id, analystReviewQueue(row, NOW)]), [[open.id, 'needs_action'], [upcoming.id, 'waiting'], [resolved.id, 'reviewed']]);
   });
 
   test('does not reuse a dismissal across adversarially colliding legacy gap identifiers', () => {

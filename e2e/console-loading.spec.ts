@@ -292,7 +292,8 @@ async function measureConsoleRoute(
     if (route.workload) {
       const inbox = page.getByRole('region', { name: 'Review inbox', exact: true });
       await expect(inbox.getByText(/Showing 500 of 640 review items/u)).toBeVisible();
-      await expect(inbox.getByRole('button', { name: 'Reviewed 250', exact: true })).toBeVisible();
+      await expect(inbox.getByRole('button', { name: 'Needs action 390', exact: true })).toBeVisible();
+      await expect(inbox.getByRole('button', { name: 'Reviewed 110', exact: true })).toBeVisible();
       await expectNoHorizontalOverflow(page);
     }
     const hostReadyMs = Math.round((hostPerformance.now() - hostStartedAt) * 100) / 100;
