@@ -6,7 +6,7 @@ import {
   type UnknownRecord,
 } from '../saved-lookup.mts';
 import { CLI_LOOKUP_SCHEMA } from '../../packages/contracts/cli-lookup.mts';
-import { terminalSafeJson } from '../../packages/interchange/json-output.mts';
+import { formatJsonDocument, terminalSafeJson } from '../../packages/interchange/json-output.mts';
 
 const CLI_BULK_SCHEMA = 'whoisleuth.cli.bulk';
 const CLI_BULK_ITEM_SCHEMA = 'whoisleuth.cli.bulk.item';
@@ -51,10 +51,6 @@ type BulkMetadata = {
   collectedTotal?: number;
   filter?: 'all' | 'errors' | 'inconclusive' | 'registered';
 };
-
-function formatJsonDocument(document: unknown): string {
-  return `${terminalSafeJson(document, 2)}\n`;
-}
 
 function buildCliCtSearchDocument(
   keyword: string,

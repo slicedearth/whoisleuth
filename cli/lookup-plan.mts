@@ -1,5 +1,5 @@
 import type { ClassifiedQuery } from '../lib/classify.mts';
-import { plannedLookupSources } from '../lib/lookup-progress.mts';
+import { plannedLookupSources } from '../packages/evidence/lookup-collection-receipt.mts';
 
 export const CLI_LOOKUP_PLAN_SCHEMA = 'whoisleuth.cli.lookup-plan';
 export const CLI_LOOKUP_PLAN_VERSION = 1;

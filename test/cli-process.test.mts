@@ -152,6 +152,39 @@ registerHooks({
     assert.equal(document.planning.networkRequestsMade, false);
   });
 
+  test('planning, command discovery and completion do not load collection or unrelated analysis', () => {
+    const guard = `import { registerHooks } from 'node:module';
+registerHooks({ load(url, context, next) {
+  if (/\\/lib\\/(?:lookup|rdap|whois|whois-transport|safe-fetch)\\.m[jt]s$/.test(url)
+    || /\\/cli\\/(?:lookup-collection-runner|lookup-browser|registry-cohort|risk-calibration|lookalike-calibration)\\.m[jt]s$/.test(url)) {
+    throw new Error('Offline startup loaded unrelated code: ' + url);
+  }
+  return next(url, context);
+} });`;
+    for (const [args, verify] of [
+      [['lookup', 'example.test', '--plan', '--json'], (output: string) => {
+        const plan = JSON.parse(output);
+        assert.equal(plan.target.normalized, 'example.test');
+        assert.equal(plan.planning.networkRequestsMade, false);
+      }],
+      [['commands', '--json'], (output: string) => {
+        assert.equal(JSON.parse(output).schema, 'whoisleuth.cli.command-catalogue');
+      }],
+      [['completion', 'bash'], (output: string) => {
+        assert.ok(output.includes('-F _whoisleuth_completion whoisleuth'), 'The script must register the completion function.');
+      }],
+    ] as const) {
+      const result = spawnSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(guard)}`, BIN, ...args], {
+        cwd: ROOT, encoding: 'utf8', timeout: 10_000, maxBuffer: 256 * 1024,
+        env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' },
+      });
+      assert.ifError(result.error);
+      assert.equal(result.status, 0, `${args.join(' ')}: ${result.stderr}`);
+      assert.equal(result.stderr, '');
+      verify(result.stdout);
+    }
+  });
+
   test('saved lookup comparison is a real-process offline transformation', () => {
     const result = runBinary(['compare', '--json'], JSON.stringify(savedLookup()));
     assert.equal(result.status, 0);

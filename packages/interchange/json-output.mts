@@ -13,3 +13,7 @@ function jsonUnicodeEscape(value: string): string {
 export function terminalSafeJson(value: unknown, space?: number): string {
   return JSON.stringify(value, null, space).replace(TERMINAL_UNSAFE_JSON_RE, jsonUnicodeEscape);
 }
+
+export function formatJsonDocument(document: unknown): string {
+  return `${terminalSafeJson(document, 2)}\n`;
+}

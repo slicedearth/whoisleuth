@@ -1,5 +1,5 @@
 import type { CliCommand } from './arguments.mts';
-import { terminalSafeJson } from './formatters/json.mts';
+import { terminalSafeJson } from '../packages/interchange/json-output.mts';
 import type { WritableTerminal } from './terminal-presentation.mts';
 
 export const CLI_PROGRESS_EVENT_SCHEMA = 'whoisleuth.cli.progress';
