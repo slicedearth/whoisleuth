@@ -5,7 +5,6 @@
   import type { LookupEvidenceReplay } from '#lib/analysis/lookup-evidence-replay.ts';
   import { captureConsoleReferenceScope, subscribeConsoleReferenceView } from '#lib/console-workflow-state.ts';
   import { LOOKUP_EVIDENCE_PORTABLE_MAX_BYTES } from '../../../../packages/contracts/lookup-evidence.mts';
-  import { sha256ArtifactBytes } from '../../../../packages/evidence/artifact-integrity.mts';
   import Pagination from './Pagination.svelte';
 
   let { profiles }: { profiles: readonly BrandProfile[] } = $props();
@@ -62,12 +61,10 @@
         try {
           bytes = new Uint8Array(await file.arrayBuffer());
           if (!owns()) return;
-          const replay = await parseLookupEvidenceReplay(new TextDecoder('utf-8', { fatal: true }).decode(bytes), { includeRegistrationExpiry: true });
+          const replay = await parseLookupEvidenceReplay(bytes, { includeRegistrationExpiry: true });
           if (!owns()) return;
           if (!replay.registrationExpiry || !scope.has(replay.registrationExpiry.domain)) { outside++; continue; }
-          // File identity includes bytes such as a UTF-8 marker removed by decoding.
-          const digest = (await sha256ArtifactBytes(bytes)).slice('sha256:'.length);
-          if (!owns()) return;
+          const digest = replay.digestSha256;
           if (seen.has(digest)) duplicates++;
           else {
             seen.add(digest);

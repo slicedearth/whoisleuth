@@ -486,6 +486,10 @@ change. Replayed registry nameservers stay with the registrable domain, separate
 from exact-host DNS; an unscoped nameserver summary remains visible in replay
 without becoming a checkpoint.
 
+When opening or comparing saved Lookup evidence, SHA-256 identifies the exact
+file bytes, even when two files decode to the same JSON. An optional trusted
+checksum checks that identity, not the evidence's authorship or accuracy.
+
 In **Source quality**, open the source-record review to refresh a source and
 compare it with the original Lookup or its previous refresh. **Original and
 refreshed observations** shows the original fact times beside the latest refresh

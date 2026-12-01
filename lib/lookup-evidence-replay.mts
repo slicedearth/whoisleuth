@@ -44,6 +44,7 @@ import { CLI_LOOKUP_SCHEMA } from '../packages/contracts/cli-lookup.mts';
 import { selectRegistrationCreation } from '../packages/evidence/prior-registration.mts';
 import { describeRegistryExpiryEvents } from '../packages/evidence/registry-expiry-events.mts';
 import { normalizeDomain } from '../packages/evidence/domain-name.mts';
+import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts';
 import { normalizeWebCollectionQuality, type WebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import { lookupEvidenceReplayPageFactComparable } from '../packages/evidence/evidence-eligibility.mts';
 export { LOOKUP_EVIDENCE_REPLAY_PAGE_FACT_FIELDS, lookupEvidenceReplayPageFactComparable } from '../packages/evidence/evidence-eligibility.mts';
@@ -345,12 +346,6 @@ function comparisonContradictions(value: unknown, label: string): string[] {
   });
 }
 
-async function sha256(value: string): Promise<string> {
-  const bytes = new TextEncoder().encode(value);
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  return [...new Uint8Array(digest)].map((item) => item.toString(16).padStart(2, '0')).join('');
-}
-
 function validateDocumentShape(value: unknown): void {
   try {
     assertLookupEvidencePortableTree(value);
@@ -361,23 +356,30 @@ function validateDocumentShape(value: unknown): void {
 }
 
 export async function parseLookupEvidenceReplay(
-  input: string,
+  input: string | Uint8Array,
   options: Readonly<{ expectedSha256?: string; includeRegistrationExpiry?: true }> = {},
 ): Promise<LookupEvidenceReplay> {
-  const bytes = new TextEncoder().encode(input).byteLength;
-  if (!bytes) throw new Error('The evidence file is empty.');
-  if (bytes > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES) {
+  if (input.length > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES) throw new Error('Lookup evidence replay files are limited to 5 MB.');
+  const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : input;
+  if (!bytes.byteLength) throw new Error('The evidence file is empty.');
+  if (bytes.byteLength > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES) {
     throw new Error('Lookup evidence replay files are limited to 5 MB.');
+  }
+  let serialized: string;
+  try {
+    serialized = typeof input === 'string' ? input : new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error('The evidence file is not valid UTF-8.');
   }
   let parsed: unknown;
   try {
-    scanBoundedJson(input, {
+    scanBoundedJson(serialized, {
       maximumDepth: LOOKUP_EVIDENCE_PORTABLE_MAX_DEPTH,
       maximumKeys: LOOKUP_EVIDENCE_PORTABLE_MAX_ENTRIES,
       maximumValues: LOOKUP_EVIDENCE_PORTABLE_MAX_ENTRIES,
       maximumContainerItems: LOOKUP_EVIDENCE_PORTABLE_MAX_ARRAY_ITEMS,
     });
-    parsed = JSON.parse(input);
+    parsed = JSON.parse(serialized);
   } catch (cause) {
     const detail = cause instanceof Error ? cause.message : '';
     if (detail.startsWith('Artefact JSON ')) {
@@ -386,11 +388,12 @@ export async function parseLookupEvidenceReplay(
     throw new Error('The selected file is not valid JSON.');
   }
   validateDocumentShape(parsed);
-  const expectedSha256 = text(options.expectedSha256, 64).toLowerCase();
+  const expectedSha256 = options.expectedSha256?.trim().toLowerCase() ?? '';
   if (expectedSha256 && !SHA256_RE.test(expectedSha256)) {
     throw new Error('The expected SHA-256 checksum must contain exactly 64 hexadecimal characters.');
   }
-  const digestSha256 = await sha256(input);
+  // Text decoding may remove a leading UTF-8 marker; it is still part of the file identity.
+  const digestSha256 = (await sha256ArtifactBytes(bytes)).slice('sha256:'.length);
   if (expectedSha256 && expectedSha256 !== digestSha256) {
     throw new Error('The evidence file does not match the expected SHA-256 checksum.');
   }

@@ -45,6 +45,13 @@
   let replayGeneration = 0;
   let comparisonGeneration = 0;
 
+  async function parseFile(file: File, expectedSha256?: string) {
+    if (file.size > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES) throw new Error('Lookup evidence replay files are limited to 5 MB.');
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    try { return await parseLookupEvidenceReplay(bytes, expectedSha256 ? { expectedSha256 } : {}); }
+    finally { bytes.fill(0); }
+  }
+
   function load(event: Event) {
     const control = event.currentTarget as HTMLInputElement;
     const file = control.files?.[0];
@@ -66,14 +73,7 @@
     caseStatus = '';
     caseBusy = false;
     try {
-      if (file.size > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES) {
-        throw new Error('Lookup evidence replay files are limited to 5 MB.');
-      }
-      const checksum = expectedSha256.trim();
-      const next = await parseLookupEvidenceReplay(
-        await file.text(),
-        checksum ? { expectedSha256: checksum } : {},
-      );
+      const next = await parseFile(file, expectedSha256.trim());
       if (generation !== replayGeneration) return;
       replay = next;
       replayFileName = file.name;
@@ -153,8 +153,7 @@
     comparisonStatus = '';
     comparisonState = 'idle';
     try {
-      if (file.size > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES) throw new Error('Lookup evidence replay files are limited to 5 MB.');
-      const second = await parseLookupEvidenceReplay(await file.text());
+      const second = await parseFile(file);
       if (generation !== comparisonGeneration || primaryGeneration !== replayGeneration || replay !== primary) return;
       comparison = buildLookupEvidenceReplayDiff(primary, second);
       comparisonFileName = file.name;

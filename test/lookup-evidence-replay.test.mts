@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { verifyOfflineArtifact } from '../cli/artifact-verify.mts';
 import { buildLookupReplayCheckpointFacts } from '../frontend/src/lib/analysis/case-evidence-checkpoint.ts';
@@ -600,6 +601,24 @@ test('replay verifies an explicitly supplied checksum and rejects a mismatch', a
     () => parseLookupEvidenceReplay(input, { expectedSha256: 'invalid' }),
     /64 hexadecimal/u,
   );
+  await assert.rejects(
+    () => parseLookupEvidenceReplay(input, { expectedSha256: `${calculated.digestSha256}0` }),
+    /64 hexadecimal/u,
+  );
+});
+
+test('byte replay keeps the selected file checksum separate from UTF-8 decoding', async () => {
+  const text = JSON.stringify(evidence());
+  const marked = Buffer.from(`\uFEFF${text}`);
+  const expectedSha256 = createHash('sha256').update(marked).digest('hex');
+  const original = await parseLookupEvidenceReplay(text);
+  const replay = await parseLookupEvidenceReplay(marked, { expectedSha256 });
+  assert.equal(replay.digestVerified, true);
+  assert.equal(replay.digestSha256, expectedSha256);
+  assert.notEqual(replay.digestSha256, original.digestSha256);
+  assert.deepEqual(replay.facts, original.facts);
+  await assert.rejects(parseLookupEvidenceReplay(marked, { expectedSha256: original.digestSha256 }), /does not match/u);
+  await assert.rejects(parseLookupEvidenceReplay(Uint8Array.of(0xff)), /valid UTF-8/u);
 });
 
 test('replay preserves unavailable registry states and rejects diagnostic contradictions', async () => {

@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
@@ -217,6 +218,30 @@ test('offline replay uses isolated graph identifiers and has no live evidence li
   await expect(replay.locator('.comparison-status.status-success')).toHaveAttribute('role', 'status');
   expect(lookupRequests).toBe(requestBaseline);
   await expect(page).toHaveURL(/\/lookup$/u);
+});
+
+test('offline replay checks selected bytes and labels both copies independently', async ({ page }) => {
+  let requests = 0;
+  await page.route('**/api/lookup**', route => { requests++; return route.abort(); });
+  await page.goto('/lookup');
+  const replay = page.locator('details.replay');
+  await replay.locator(':scope > summary').press('Enter');
+  const text = JSON.stringify(replayEvidence('example.test'));
+  const marked = Buffer.from(`\uFEFF${text}`), plain = Buffer.from(text);
+  const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+  await replay.getByLabel(/^Expected SHA-256/u).fill(digest(marked));
+  await replay.getByLabel('Choose evidence JSON', { exact: true }).setInputFiles({
+    name: 'marked.json', mimeType: 'application/json', buffer: marked,
+  });
+  await expect(replay.getByRole('status').filter({ hasText: 'verified its checksum' })).toBeVisible();
+  await replay.getByLabel('Choose second evidence JSON', { exact: true }).setInputFiles({
+    name: 'plain.json', mimeType: 'application/json', buffer: plain,
+  });
+  const sides = replay.getByRole('definition').filter({ hasText: 'sha256:' });
+  await expect(sides).toHaveCount(2);
+  await expect(sides.filter({ hasText: 'marked.json' })).toContainText(`sha256:${digest(marked).slice(0, 12)}`);
+  await expect(sides.filter({ hasText: 'plain.json' })).toContainText(`sha256:${digest(plain).slice(0, 12)}`);
+  expect(requests).toBe(0);
 });
 
 test('an arriving Lookup does not take focus out of an open offline replay', async ({ page }) => {
