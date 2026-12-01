@@ -227,7 +227,7 @@ test('offline replay checks selected bytes and labels both copies independently'
   const replay = page.locator('details.replay');
   await replay.locator(':scope > summary').press('Enter');
   const text = JSON.stringify(replayEvidence('example.test'));
-  const marked = Buffer.from(`\uFEFF${text}`), plain = Buffer.from(text);
+  const marked = Buffer.concat([Buffer.from(`\uFEFF${text}`), Buffer.alloc(4 * 1024 * 1024, 0x20)]), plain = Buffer.from(text);
   const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
   await replay.getByLabel(/^Expected SHA-256/u).fill(digest(marked));
   await replay.getByLabel('Choose evidence JSON', { exact: true }).setInputFiles({
@@ -241,6 +241,31 @@ test('offline replay checks selected bytes and labels both copies independently'
   await expect(sides).toHaveCount(2);
   await expect(sides.filter({ hasText: 'marked.json' })).toContainText(`sha256:${digest(marked).slice(0, 12)}`);
   await expect(sides.filter({ hasText: 'plain.json' })).toContainText(`sha256:${digest(plain).slice(0, 12)}`);
+  expect(requests).toBe(0);
+});
+
+test('offline replay reports when local file processing cannot start', async ({ page }) => {
+  await page.addInitScript(() => {
+    const NativeWorker = window.Worker;
+    window.Worker = class extends NativeWorker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        if (options?.name === 'lookup-evidence-replay') throw new DOMException('Worker blocked in this test.');
+        super(url, options);
+      }
+    };
+  });
+  let requests = 0;
+  await page.route('**/api/lookup**', route => { requests++; return route.abort(); });
+  await page.goto('/lookup');
+  const replay = page.locator('details.replay');
+  await replay.locator(':scope > summary').press('Enter');
+  const input = replay.getByLabel('Choose evidence JSON', { exact: true });
+  await input.setInputFiles({
+    name: 'evidence.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(replayEvidence())),
+  });
+  await expect(replay.getByRole('alert')).toContainText(/local evidence replay worker is unavailable/iu);
+  await expect(input).toBeEnabled();
+  await expect(replay.locator('.lookup-evidence-reading')).toHaveCount(0);
   expect(requests).toBe(0);
 });
 

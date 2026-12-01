@@ -402,6 +402,13 @@ cancellation; the shared interchange module owns input bounds and coverage.
 Parsed reports remain transient, with paginated browser rendering and explicit
 local export. The worker has no storage or network operations.
 
+Lookup evidence replay reads and hashes selected file bytes, validates the
+export and compares two observations in a one-shot same-origin worker. It
+uses the same readers and comparison rules as the CLI. Only bounded review
+results return to the page; replacing a selection or leaving the surface
+terminates outstanding work. Replay does not read or write a workspace until
+the page performs a separate Case operation.
+
 Monitor prepares evidence gaps and timelines in one-shot same-origin workers
 using the existing source-review models. Immutable collection snapshots are
 replaced by their storage owners, not deeply reactive form state, and shared

@@ -2,10 +2,9 @@
   import { onDestroy, onMount } from 'svelte';
   import {
     buildLookupReplayCaseEvidence,
-    LOOKUP_EVIDENCE_REPLAY_MAX_BYTES,
-    parseLookupEvidenceReplay,
     type LookupEvidenceReplay,
   } from '#lib/analysis/lookup-evidence-replay.ts';
+  import { runLookupEvidenceReplayWorker, type LookupEvidenceReplayComparison } from '#lib/lookup-evidence-replay-worker.ts';
   import { buildLookupReplayCheckpointFacts } from '#lib/analysis/case-evidence-checkpoint.ts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import { LookupCaseController } from '#lib/controllers/lookup-case-controller.ts';
@@ -17,19 +16,18 @@
   import CopyableCommand from './CopyableCommand.svelte';
   import SelectedProofReview from './SelectedProofReview.svelte';
   import {
-    buildLookupEvidenceReplayDiff,
     LOOKUP_EVIDENCE_REPLAY_DIFF_KIND_LABELS,
     LOOKUP_EVIDENCE_REPLAY_DIFF_NO_CHANGES,
   } from '#lib/analysis/lookup-evidence-replay-diff.ts';
 
   let { initialFile }: { initialFile?: File } = $props();
 
-  let replay = $state<LookupEvidenceReplay | null>(null);
+  let replay = $state.raw<LookupEvidenceReplay | null>(null);
   let status = $state('');
   let loading = $state(false);
   let statusState = $state<'idle' | 'success' | 'error'>('idle');
   let expectedSha256 = $state('');
-  let comparison = $state<ReturnType<typeof buildLookupEvidenceReplayDiff> | null>(null);
+  let comparison = $state.raw<LookupEvidenceReplayComparison | null>(null);
   // File names stay in page memory to label each side, as CLI diff labels its inputs.
   let replayFileName = $state('');
   let comparisonFileName = $state('');
@@ -44,13 +42,8 @@
   const caseController = new LookupCaseController();
   let replayGeneration = 0;
   let comparisonGeneration = 0;
-
-  async function parseFile(file: File, expectedSha256?: string) {
-    if (file.size > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES) throw new Error('Lookup evidence replay files are limited to 5 MB.');
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    try { return await parseLookupEvidenceReplay(bytes, expectedSha256 ? { expectedSha256 } : {}); }
-    finally { bytes.fill(0); }
-  }
+  let replayAbort: AbortController | null = null;
+  let comparisonAbort: AbortController | null = null;
 
   function load(event: Event) {
     const control = event.currentTarget as HTMLInputElement;
@@ -61,7 +54,11 @@
 
   async function reviewFile(file: File) {
     const generation = ++replayGeneration;
+    replayAbort?.abort();
+    const controller = replayAbort = new AbortController();
     comparisonGeneration += 1;
+    comparisonAbort?.abort();
+    comparisonAbort = null;
     comparisonLoading = false;
     loading = true;
     status = '';
@@ -73,7 +70,7 @@
     caseStatus = '';
     caseBusy = false;
     try {
-      const next = await parseFile(file, expectedSha256.trim());
+      const next = await runLookupEvidenceReplayWorker({ kind: 'read', file: file.slice(), expectedSha256 }, controller.signal);
       if (generation !== replayGeneration) return;
       replay = next;
       replayFileName = file.name;
@@ -91,12 +88,20 @@
       status = cause instanceof Error ? cause.message : 'The evidence file could not be replayed.';
       statusState = 'error';
     } finally {
-      if (generation === replayGeneration) loading = false;
+      if (generation === replayGeneration) {
+        replayAbort = null;
+        loading = false;
+      }
     }
   }
 
   onMount(() => { if (initialFile) void reviewFile(initialFile); });
-  onDestroy(() => { replayGeneration++; comparisonGeneration++; });
+  onDestroy(() => {
+    replayGeneration++;
+    comparisonGeneration++;
+    replayAbort?.abort();
+    comparisonAbort?.abort();
+  });
 
   async function saveReplayToCase() {
     const caseDomain = replay?.caseDomain;
@@ -145,17 +150,19 @@
   async function loadComparison(event: Event) {
     const control = event.currentTarget as HTMLInputElement;
     const file = control.files?.[0];
+    control.value = '';
     if (!file || !replay || loading || comparisonLoading) return;
     const primary = replay;
     const primaryGeneration = replayGeneration;
     const generation = ++comparisonGeneration;
+    const controller = comparisonAbort = new AbortController();
     comparisonLoading = true;
     comparisonStatus = '';
     comparisonState = 'idle';
     try {
-      const second = await parseFile(file);
+      const next = await runLookupEvidenceReplayWorker({ kind: 'compare', file: file.slice(), left: primary }, controller.signal);
       if (generation !== comparisonGeneration || primaryGeneration !== replayGeneration || replay !== primary) return;
-      comparison = buildLookupEvidenceReplayDiff(primary, second);
+      comparison = next;
       comparisonFileName = file.name;
       comparisonState = 'success';
       comparisonStatus = `Compared ${file.name} locally. No source was contacted.`;
@@ -165,8 +172,10 @@
       comparisonStatus = cause instanceof Error ? cause.message : 'The second evidence file could not be compared.';
       comparisonState = 'error';
     } finally {
-      if (generation === comparisonGeneration) comparisonLoading = false;
-      control.value = '';
+      if (generation === comparisonGeneration) {
+        comparisonAbort = null;
+        comparisonLoading = false;
+      }
     }
   }
 </script>
