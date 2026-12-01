@@ -406,8 +406,11 @@ Jobs execute once and report bounded JSON statuses. A rejected or interrupted
 update does not replace unrelated state; inspect the status before retrying.
 Use operating-system supervision, prevent overlapping runs where practical
 and monitor runs and disk use. The database is limited to 128 MiB, with
-additional room required for its temporary rollback journal. Before copying or
-restoring it, stop the web process and the timers. Keep backups private and test
+additional room required for its temporary rollback journal. Keep the journal
+beside the database after an interruption: SQLite uses it to recover the last
+committed state on the next access. Do not delete it to clear an error. A busy
+read may report temporary unavailability; it does not imply missing state.
+Before copying or restoring it, stop the web process and the timers. Keep backups private and test
 recovery; monitor state still requires its original encryption key and namespace.
 Storing new work under another namespace does not delete old bytes. Disable the
 timers and optional routes before physical removal of the database and its

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { closeSync, constants, lstatSync, openSync, readSync, realpathSync, type Stats } from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { HOSTED_SOURCE_IDS, MAX_RETAINED_SOURCE_EDITION_BYTES, REVIEW_SOURCE_IDS } from '../../packages/contracts/retained-source-edition.mts';
 import { decodeBoundedUtf8 } from '../bounded-file.mts';
@@ -16,6 +17,10 @@ const APPLICATION_ID = 0x574f5053; // WOPS
 const FORMAT_VERSION = 1;
 const PAGE_BYTES = 4096;
 const MAX_DATABASE_BYTES = 128 * 1024 * 1024;
+const SQLITE_BUSY = 5;
+const SQLITE_READONLY_ROLLBACK = 776;
+const SQLITE_LOCK_WAIT_MS = 50;
+const READ_RETRY_INTERVAL_MS = 10;
 const MAX_MONITOR_NAMESPACES = 4;
 const VERSION = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 const SOURCE_KEYS = new Map<string, number>(HOSTED_SOURCE_IDS.flatMap(source => [
@@ -103,22 +108,57 @@ function entryLimit(family: Family, key: string) {
   return maximum;
 }
 
+function sqliteErrorCode(error: unknown): number | undefined {
+  return error instanceof Error && 'code' in error && error.code === 'ERR_SQLITE_ERROR'
+    && 'errcode' in error && typeof error.errcode === 'number' ? error.errcode : undefined;
+}
+
 export function createPortableOperationStore(directory: string, family: Family): VersionedTextStore & ConditionalVersionedTextReader {
   async function withDatabase<Result>(write: boolean, signal: AbortSignal | undefined, operation: (database: DatabaseSync) => Result): Promise<Result> {
     signal?.throwIfAborted();
     const { DatabaseSync } = await import('node:sqlite');
-    signal?.throwIfAborted();
-    const filename = databasePath(directory);
-    checkFormat(filename);
-    const database = new DatabaseSync(filename, { readOnly: !write, allowExtension: false, defensive: true, timeout: 50 });
-    try {
-      database.exec('PRAGMA trusted_schema=OFF; PRAGMA cache_size=-4096;');
-      const schema = database.prepare('SELECT sql FROM sqlite_schema LIMIT 2').all();
-      if (schema.length !== 1 || schema[0]?.sql !== TABLE) throw new InvalidVersionedTextEntry();
-      if (write) database.exec(`PRAGMA synchronous=FULL; PRAGMA max_page_count=${MAX_DATABASE_BYTES / PAGE_BYTES};`);
+    function access(readOnly: boolean): Result {
       signal?.throwIfAborted();
-      return operation(database);
-    } finally { database.close(); }
+      const filename = databasePath(directory);
+      checkFormat(filename);
+      const database = new DatabaseSync(filename, {
+        readOnly, allowExtension: false, defensive: true, timeout: write ? SQLITE_LOCK_WAIT_MS : 0,
+      });
+      try {
+        database.exec('PRAGMA trusted_schema=OFF; PRAGMA cache_size=-4096;');
+        const schema = database.prepare('SELECT sql FROM sqlite_schema LIMIT 2').all();
+        if (schema.length !== 1 || schema[0]?.sql !== TABLE) throw new InvalidVersionedTextEntry();
+        if (write) database.exec(`PRAGMA synchronous=FULL; PRAGMA max_page_count=${MAX_DATABASE_BYTES / PAGE_BYTES};`);
+        else if (!readOnly) database.exec('PRAGMA query_only=ON;');
+        signal?.throwIfAborted();
+        return operation(database);
+      } finally { database.close(); }
+    }
+    if (write) return access(false);
+
+    function accessRead(): Result {
+      try { return access(true); }
+      catch (error) {
+        if (sqliteErrorCode(error) !== SQLITE_READONLY_ROLLBACK) throw error;
+        // Recheck admission and allow only SQLite's recovery. The fallback
+        // connection is query-only before it is used to read an entry.
+        return access(false);
+      }
+    }
+    // Don't hold the request event loop or an open SQLite handle while another
+    // process writes. Retries only repeat a read, never a mutation.
+    const deadline = performance.now() + SQLITE_LOCK_WAIT_MS;
+    for (;;) {
+      try { return accessRead(); }
+      catch (error) {
+        const remaining = deadline - performance.now();
+        if (sqliteErrorCode(error) !== SQLITE_BUSY || remaining <= 0) throw error;
+        try { await delay(Math.min(READ_RETRY_INTERVAL_MS, remaining), undefined, { signal }); }
+        catch (aborted) { signal?.throwIfAborted(); throw aborted; }
+        signal?.throwIfAborted();
+        if (performance.now() >= deadline) throw error;
+      }
+    }
   }
 
   async function read(key: string, signal?: AbortSignal, unchangedVersion: string | null = null) {

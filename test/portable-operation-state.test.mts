@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { chmod, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -13,6 +13,7 @@ import { prepareRetainedSourceData } from '../lib/retained-source-data.mts';
 import { createRetainedLookupSourceReader } from '../lib/retained-source-reader.mts';
 import { buildSslblSnapshotData, parseSslblCertificateCsv } from '../lib/sslbl-source.mts';
 import { runPortableOperations } from '../tools/portable-operations.mts';
+import { startPortableOperationProcess } from './helpers/portable-operation-process.mts';
 import {
   createPortableOperationStore, initialisePortableOperationState, PORTABLE_OPERATION_STATE_FILE, portableOperationStatePresent,
 } from '../lib/server/portable-operation-state.mts';
@@ -24,24 +25,61 @@ async function stateDirectory(t: TestContext) {
   return dir;
 }
 
-test('portable store persists conditional reads and compare-and-set across independent connections', async t => {
+test('portable state keeps the committed version across competing processes and an interrupted write', { timeout: 15_000 }, async t => {
+  const started: ReturnType<typeof startPortableOperationProcess>[] = [];
+  const stopChildren = () => {
+    for (const { child } of started) if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+  };
+  t.signal.addEventListener('abort', stopChildren, { once: true });
+  t.after(async () => { stopChildren(); await Promise.all(started.map(process => process.exit)); });
+  const start = (directory: string, ...args: string[]) => {
+    const process = startPortableOperationProcess(directory, ...args);
+    started.push(process);
+    return process;
+  };
   const directory = await stateDirectory(t);
   const first = createPortableOperationStore(directory, 'sources');
   const second = createPortableOperationStore(directory, 'sources');
+  const key = 'state/kev';
   assert.equal(portableOperationStatePresent(directory), true);
-  assert.deepEqual(await first.read('control/kev'), { value: null, version: null });
-  assert.equal(await first.compareAndSet('control/kev', null, '{"version":1,"action":"hold"}'), true);
-  const snapshot = await second.read('control/kev');
+  assert.deepEqual(await first.read(key), { value: null, version: null });
+  assert.equal(await first.compareAndSet(key, null, 'initial'), true);
+  const snapshot = await second.read(key);
   assert.ok(snapshot.version);
-  assert.equal(await first.readIfChanged('control/kev', snapshot.version), 'unchanged');
-  assert.deepEqual(await Promise.all([
-    first.compareAndSet('control/kev', snapshot.version, 'first'),
-    second.compareAndSet('control/kev', snapshot.version, 'second'),
-  ]).then(values => values.sort()), [false, true]);
-  const latest = await createPortableOperationStore(directory, 'sources').readIfChanged('control/kev', snapshot.version);
+  assert.equal(await first.readIfChanged(key, snapshot.version), 'unchanged');
+  const writer = start(directory, 'update', 'first');
+  const contender = start(directory, 'update', 'second');
+  assert.deepEqual(await Promise.all([writer.receive(), contender.receive()]), [{ version: snapshot.version }, { version: snapshot.version }]);
+  // Both processes saw the same version. Let the first finish before releasing
+  // the stale contender so this assertion is independent of busy-lock timing.
+  const accepted = writer.receive(); writer.child.send('commit');
+  assert.deepEqual(await accepted, { changed: true });
+  const declined = contender.receive(); contender.child.send('commit');
+  assert.deepEqual(await declined, { changed: false });
+  assert.deepEqual(await Promise.all([writer.exit, contender.exit]), [[0, null], [0, null]]);
+  const latest = await second.readIfChanged(key, snapshot.version);
   assert.notEqual(latest, 'unchanged');
-  assert.ok(latest !== 'unchanged' && ['first', 'second'].includes(latest.value!));
-  assert.equal(await second.compareAndSet('control/kev', null, 'replacement'), false);
+  assert.ok(latest !== 'unchanged' && latest.version);
+  assert.equal(latest.value, 'first');
+
+  const filename = join(directory, PORTABLE_OPERATION_STATE_FILE);
+  const committedBytes = (await stat(filename)).size;
+  const interrupted = start(directory, 'interrupt');
+  assert.deepEqual(await interrupted.receive(), { awaitingCommit: true });
+  assert.ok((await stat(filename)).size > committedBytes, 'the pending update must spill to disk');
+  await assert.rejects(first.read(key), 'an active writer must not look like an empty store');
+  const controller = new AbortController();
+  const cancelled = assert.rejects(first.read(key, { signal: controller.signal }), { name: 'AbortError' });
+  setImmediate(() => controller.abort());
+  await cancelled;
+  interrupted.child.kill('SIGKILL');
+  assert.deepEqual(await interrupted.exit, [null, 'SIGKILL']);
+  const restarted = createPortableOperationStore(directory, 'sources');
+  assert.deepEqual(await restarted.read(key), latest);
+  assert.equal(await restarted.readIfChanged(key, latest.version), 'unchanged');
+  assert.equal(await restarted.compareAndSet(key, latest.version, 'after-restart'), true);
+  assert.equal((await restarted.read(key)).value, 'after-restart');
+  assert.equal(await second.compareAndSet(key, null, 'replacement'), false);
   await assert.rejects(second.compareAndSet('control/kev', snapshot.version, 'é'.repeat(257)));
   await assert.rejects(second.read('control/unlisted'));
   await assert.rejects(second.read('control/kev', { signal: AbortSignal.abort() }), { name: 'AbortError' });
