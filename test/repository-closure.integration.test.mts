@@ -67,7 +67,7 @@ describe('repository integration closure', () => {
         catalogue: metadata.focusedUnitChecks.includes('test/public-product-catalogue.test.mts'),
         dashboard: metadata.focusedBrowserChecks.includes('e2e/dashboard.spec.ts'),
         // The Bulk export test verifies its download with a subprocess that reads package metadata at startup.
-        bulkCliHandoff: metadata.focusedBrowserChecks.includes('e2e/bulk-analysis.spec.ts'),
+        bulkCliHandoff: metadata.focusedBrowserChecks.includes('e2e/bulk-cli-handoff.spec.ts'),
         bounded: metadata.focusedUnitChecks.length < unitCount,
       },
       fixture: {
@@ -97,7 +97,8 @@ describe('repository integration closure', () => {
       executable: {
         process: executable.focusedUnitChecks.includes('test/cli-process.test.mts'),
         shell: executable.focusedUnitChecks.includes('test/cli-shell-completion.integration.test.mts'),
-        browser: ['e2e/bulk-analysis.spec.ts', 'e2e/dashboard.spec.ts'].every(file => executable.focusedBrowserChecks.includes(file)),
+        browser: ['e2e/bulk-cli-handoff.spec.ts', 'e2e/dashboard-cli-handoff.spec.ts'].every(file => executable.focusedBrowserChecks.includes(file)),
+        unrelatedBrowser: ['e2e/bulk-analysis.spec.ts', 'e2e/dashboard.spec.ts'].some(file => executable.focusedBrowserChecks.includes(file)),
         bounded: executable.focusedUnitChecks.length < unitCount,
       },
     }, {
@@ -109,7 +110,7 @@ describe('repository integration closure', () => {
       editor: { unit: [], browser: [] },
       shared: [{ lookup: true, browser: true }, { lookup: true, browser: true }], cliLookup: false,
       evidenceInput: { cases: true, packages: true, bounded: true },
-      executable: { process: true, shell: true, browser: true, bounded: true },
+      executable: { process: true, shell: true, browser: true, unrelatedBrowser: false, bounded: true },
     });
   });
 

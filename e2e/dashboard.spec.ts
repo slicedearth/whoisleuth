@@ -1,15 +1,11 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
-import { CLI_SOURCE_EXECUTABLE } from '../tools/cli-source-executable.mts';
 import { expect, isLookupEndpointUrl, test } from './fixtures';
 import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalCollectionReads, failBrowserLocalManifestWrites, migrateLegacyBrowserData, openBulkFilters, openBulkWorkspaceTools, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, requiredValue, selectBulkResultView, useTheme } from './helpers';
-import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { WHOISLEUTH_APPLICATION_VERSION } from '../lib/application-version.mts';
-import type { ArchiveInspectionReport } from '../cli/archive-inspect.mts';
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
 import { formattedCaseNumber } from '../packages/cases/case-workflow-metadata.mts';
-import { normalizeCaseStore } from '../packages/cases/case-migration-model.mts';
 import { createCase, updateCase } from '../packages/cases/case-record-operations.mts';
 import { buildCaseExport } from '../packages/cases/case-storage-model.mts';
 import { buildLookupEvidence } from '../lib/evidence-export.mts';
@@ -17,14 +13,11 @@ import { correctionFixture } from '../test/case-delivery-correction-fixture.mts'
 import { caseDeliveryKey } from '../packages/cases/case-delivery-comparison.mts';
 import { canonicalArtifactJson, sha256ArtifactDigest } from '../frontend/src/lib/analysis/artifact-integrity';
 import { createCase as createCaseInBrowser } from './case-test-fixtures';
-import { INVESTIGATION_GUIDE_KEY } from '../frontend/src/lib/investigation-guide-storage';
 import { buildWorkspaceArchive, WORKSPACE_ARCHIVE_VERSION, type WorkspaceArchiveDocument } from '../frontend/src/lib/analysis/workspace-archive';
-import type { EncryptedWorkspaceArchiveEnvelope } from '../frontend/src/lib/analysis/workspace-archive-crypto';
 import { richSourceQualifiedBulkSessionStore } from '../test/bulk-session-fixture.mts';
 import { BULK_SESSIONS_COLLECTION } from '../frontend/src/lib/browser-local-data-definitions';
 import { downloadWorkspaceArchive, downloadEncryptedWorkspaceArchive, reviewWorkspaceBackup, workspaceArchivePreview, workspaceArchiveRegion, workspaceArchiveSections, workspaceArchiveStatus } from './workspace-backup';
-
-const NOW = '2026-07-14T08:00:00.000Z';
+import { caseRecord, DASHBOARD_FIXTURE_TIME as NOW, seedArchiveWorkspace, UNRELATED_STORAGE_FIXTURE } from './dashboard-fixtures';
 
 test('Dashboard reviews selected saved formats locally before opening their dedicated previews', async ({ page }, testInfo) => {
   const retained = createCase({ domain: 'already-saved.example' }, NOW);
@@ -218,54 +211,6 @@ async function expectSelectedOptionFits(select: import('@playwright/test').Locat
   expect(fit.availableWidth).toBeGreaterThanOrEqual(fit.textWidth);
 }
 
-async function runOfflineCliJson<T>(argv: string[], input: unknown): Promise<T> {
-  const { FORCE_COLOR: _forceColor, NO_COLOR: _noColor, ...environment } = process.env;
-  const execution = spawnSync(process.execPath, [
-    resolve(process.cwd(), CLI_SOURCE_EXECUTABLE),
-    ...argv,
-  ], {
-    input: JSON.stringify(input),
-    encoding: 'utf8',
-    maxBuffer: 32 * 1024 * 1024,
-    env: environment,
-  });
-  expect(execution.status, execution.stderr).toBe(0);
-  expect(execution.stderr).toBe('');
-  return JSON.parse(execution.stdout) as T;
-}
-
-function caseRecord(id: string, domain: string, status: string) {
-  return {
-    id,
-    domain,
-    status,
-    disposition: 'unreviewed',
-    brandProfileIds: [],
-    tags: [],
-    notes: [],
-    source: 'lookup',
-    evidenceHistory: [],
-    ...(status === 'resolved' ? {
-      closures: {
-        records: [{
-          id: `${id}-closure`,
-          reason: 'risk_accepted',
-          summary: 'The reserved fixture was deliberately closed after bounded review.',
-          observedEffectReviewId: null,
-          actionId: null,
-          limitations: [],
-          createdAt: NOW,
-        }],
-        omitted: 0,
-        preV13HistoryUnavailable: false,
-        limitations: [],
-      },
-    } : {}),
-    createdAt: NOW,
-    updatedAt: NOW,
-  };
-}
-
 function watchlistEntry(domain: string) {
   return {
     updatedAt: NOW,
@@ -345,134 +290,6 @@ async function seedDashboardAttentionSources(page: import('@playwright/test').Pa
     readBrowserLocalCollection(page, 'detection_rules', { minimumRecords: 1 }),
     readBrowserLocalCollection(page, 'website_snapshots', { minimumRecords: 2 }),
   ]);
-}
-
-async function seedArchiveWorkspace(page: import('@playwright/test').Page) {
-  const archiveCase = {
-      id: 'archive-case', domain: 'archive-case.invalid', status: 'new', disposition: 'unreviewed',
-      tags: ['archive'], notes: [{ id: 'archive-note', body: 'Analyst archive note', createdAt: NOW }],
-      source: 'lookup', evidenceHistory: [], createdAt: NOW, updatedAt: NOW,
-    };
-  const archiveProfile = {
-      id: 'archive-profile', name: 'Archive profile', officialDomains: ['official.invalid'], productNames: [], tlds: [],
-      approvedPartnerDomains: [], allowlistedDomains: [], allowlistedRegistrars: [], dkimSelectors: [],
-      trademarkOwner: '', trademarkRegistration: '', officialFaviconHash: '', officialFaviconPHash: '', pageBaseline: null,
-      createdAt: NOW, updatedAt: NOW,
-    };
-  await page.evaluate((key) => sessionStorage.setItem(key, JSON.stringify({ domain: 'private.invalid' })), INVESTIGATION_GUIDE_KEY);
-  await migrateLegacyBrowserData(page, {
-    'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [archiveCase] },
-    'whoisleuth-campaigns-v1': currentBrowserLocalDocument('campaigns', { campaigns: [{
-      id: 'archive-campaign', name: 'Archive campaign', description: 'Portable workspace fixture',
-      domains: ['archive-case.invalid'], createdAt: NOW, updatedAt: NOW,
-    }] }),
-    'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore([archiveProfile]),
-    'whois-rdap-active-brand-profile-v1': 'archive-profile',
-    'whois-rdap-watchlist-v1': currentBrowserLocalDocument('watchlists', {
-      watchlists: { 'Archive watchlist': { updatedAt: NOW, results: [], baseline: [], history: [] } },
-    }),
-    'whois-rdap-shortlist-v1': currentBrowserLocalDocument('shortlist', {
-      entries: [{ domain: 'archive-case.invalid', availability: 'unknown', mutationTypes: [], savedAt: NOW }],
-    }),
-    'whoisleuth-detection-rules-v1': currentBrowserLocalDocument('detection_rules', {
-      rules: [{ id: 'archive-rule', name: 'Archive rule', enabled: true, match: 'all',
-        conditions: [{ field: 'status', operator: 'equals', value: 'new' }], riskDelta: 0, tag: 'archive' }],
-    }),
-    'whoisleuth-relationship-observations-v1': currentBrowserLocalDocument('relationship_observations', {
-      observations: [{
-        id: 'relationship-fixture-alias',
-        type: 'ip_address',
-        label: 'Shared IP address',
-        method: 'Exact normalized address',
-        normalizedValue: '192.0.2.20',
-        displayValue: '192.0.2.20',
-        domains: ['archive-case.invalid', 'archive-related.invalid'],
-        description: 'Bounded relationship fixture.',
-        classification: 'derived',
-        source: 'bulk_relationship_analysis',
-        sourceVersion: 2,
-        observedAt: NOW,
-        retainedAt: NOW,
-        complete: true,
-        truncated: false,
-        limitations: ['Shared infrastructure is not proof of common control.'],
-      }],
-    }),
-    'whoisleuth-website-snapshots-v1': currentBrowserLocalDocument('website_snapshots', {
-      snapshots: [{
-        id: 'archive-website-snapshot',
-        domain: 'archive-case.invalid',
-        observedAt: NOW,
-        savedAt: NOW,
-        complete: true,
-        truncated: false,
-        technologies: [{ id: 'cms-one', name: 'CMS One', category: 'cms', confidence: 'high' }],
-        posture: [{ id: 'https', state: 'observed' }],
-        identity: {
-          normalizedHtml: 'a'.repeat(64),
-          visibleText: null,
-          domStructure: null,
-          formStructure: null,
-          resourceHosts: null,
-          trackingIdentifiers: null,
-          faviconHash: null,
-        },
-        sources: [{ source: 'page', state: 'success' }],
-      }],
-    }),
-    'whoisleuth-investigation-templates-v1': currentBrowserLocalDocument('investigation_templates', {
-      templates: [{
-        id: 'archive-investigation-template',
-        label: 'Archive review template',
-        summary: 'A portable bounded guide template.',
-        recipeId: 'new_domain_triage',
-        stages: [{
-          id: 'lookup',
-          label: 'Collect evidence',
-          detail: 'Review one bounded target.',
-          expectedEvidence: 'Separately attributed evidence.',
-          completionCriteria: 'Source states were reviewed.',
-          instructions: ['Run a Deep lookup.'],
-          requiresApproval: true,
-        }],
-        createdAt: NOW,
-        updatedAt: NOW,
-      }],
-    }),
-    'whoisleuth-bulk-review-v1': currentBrowserLocalDocument('bulk_review', {
-      presets: [{
-        kind: 'preset',
-        id: 'archive-review-view',
-        name: 'Archive priority review',
-        view: {
-          primaryFilter: 'high_risk',
-          mutationFilter: '',
-          signalFilters: [],
-          sourceFilter: '',
-          lifecycleFilter: '',
-          ageFilter: '',
-          mailFilter: '',
-          registrarFilter: '',
-          caseDispositionFilter: '',
-          reviewStateFilter: 'reviewing',
-          groupBy: '',
-          sortKey: 'risk',
-          sortDirection: -1,
-        },
-        createdAt: NOW,
-        updatedAt: NOW,
-      }],
-      rows: [{
-        kind: 'row',
-        domain: 'archive-case.invalid',
-        state: 'reviewing',
-        updatedAt: NOW,
-      }],
-    }),
-    'whoisleuth:theme:v1': 'light',
-    'unrelated-private-key': 'must-not-export',
-  }, { clearStorage: true });
-  await openDashboardSecondaryWorkspaces(page);
 }
 
 test('Dashboard opens the named saved Bulk session at its results without collecting', async ({ page }) => {
@@ -878,6 +695,7 @@ test('the dashboard exports one checksummed workspace archive without unrelated 
 }, async ({ page }) => {
   await page.goto('/dashboard');
   await seedArchiveWorkspace(page);
+  expect(await page.evaluate(key => localStorage.getItem(key), UNRELATED_STORAGE_FIXTURE.key)).toBe(UNRELATED_STORAGE_FIXTURE.value);
 
   const { download, content } = await downloadWorkspaceArchive(page);
   expect(download.suggestedFilename()).toMatch(/^whoisleuth-workspace-\d{4}-\d{2}-\d{2}\.json$/);
@@ -902,145 +720,10 @@ test('the dashboard exports one checksummed workspace archive without unrelated 
   expect(archive.sections.bulkReview.presets[0]?.name).toBe('Archive priority review');
   expect(archive.sections.bulkReview.rows[0]?.state).toBe('reviewing');
   expect(archive.sections.settings).toMatchObject({ activeProfileId: 'archive-profile', theme: 'light' });
-  expect(content).not.toContain('must-not-export');
+  expect(content).not.toContain(UNRELATED_STORAGE_FIXTURE.value);
   expect(content).not.toContain('private.invalid');
   expect(content).not.toContain('wrt_session');
   await expect(workspaceArchiveStatus(page)).toContainText(`Prepared an unencrypted workspace backup with ${archive.manifest.sectionCount} verified data sections`);
-});
-
-test('reviewed case evidence keeps the same workspace content through two CLI and browser hand-offs', {
-  tag: ['@analyst-journey', '@journey-workspace-portability-review'],
-}, async ({ page }) => {
-  test.slow();
-  const importReviewedPack = async (name: string, payload: Record<string, unknown>) => {
-    const controls = page.getByRole('region', { name: 'Case workspace controls' });
-    await controls.getByLabel('Import Cases JSON', { exact: true }).setInputFiles({
-      name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(payload)),
-    });
-    const preview = controls.getByRole('region', { name: 'Case import preview' });
-    await expect(preview).toContainText('1 new');
-    await preview.getByRole('button', { name: 'Merge reviewed Cases' }).click();
-    await expect(page.getByRole('status', { name: 'Case workspace action status' })).toContainText('Imported 1 new');
-    await expect(page.locator('.case-head', { hasText: 'round-trip.invalid' })).toBeVisible();
-  };
-  const caseExport = {
-    version: CASE_SCHEMA_VERSION,
-    exportedAt: NOW,
-    cases: normalizeCaseStore({
-      version: CASE_SCHEMA_VERSION,
-      cases: [caseRecord('round-trip-case', 'round-trip.invalid', 'reviewing')],
-    }).cases,
-  };
-
-  const firstCasePack = await runOfflineCliJson<Record<string, unknown>>([
-    'case-pack', '--audience', 'trusted', '--reviewed', '--json',
-  ], caseExport);
-
-  await page.goto('/monitor?view=cases');
-  await migrateLegacyBrowserData(page, {}, { clearStorage: true });
-  await importReviewedPack('reviewed-case-pack.json', firstCasePack);
-
-  await page.goto('/dashboard');
-  const firstWebExport = await downloadWorkspaceArchive(page);
-  const firstArchive = JSON.parse(firstWebExport.content) as WorkspaceArchiveDocument;
-  const firstInspection = await runOfflineCliJson<ArchiveInspectionReport>([
-    'inspect-archive', '--json',
-  ], firstArchive);
-  expect(firstInspection.summary.recordCount).toBeGreaterThanOrEqual(1);
-
-  const secondCasePack = await runOfflineCliJson<Record<string, unknown>>([
-    'case-pack', '--audience', 'trusted', '--reviewed', '--json',
-  ], firstArchive.sections.cases);
-
-  await migrateLegacyBrowserData(page, {}, { clearStorage: true });
-  await page.goto('/monitor?view=cases');
-  await importReviewedPack('reviewed-case-pack-second-pass.json', secondCasePack);
-
-  await page.goto('/dashboard');
-  const secondWebExport = await downloadWorkspaceArchive(page);
-  const secondArchive = JSON.parse(secondWebExport.content) as WorkspaceArchiveDocument;
-  const secondInspection = await runOfflineCliJson<ArchiveInspectionReport>([
-    'inspect-archive',
-    '--expect-content-digest',
-    firstInspection.summary.contentDigestSha256,
-    '--json',
-  ], secondArchive);
-  expect(secondInspection.summary.contentDigestSha256).toBe(firstInspection.summary.contentDigestSha256);
-  expect(secondArchive.sections.cases.cases).toEqual(firstArchive.sections.cases.cases);
-});
-
-test('the dashboard encrypts and locally unlocks a portable workspace backup', async ({ page }) => {
-  // Three 600,000-iteration key derivations and two complete CLI archive
-  // inspections can exceed the default timeout while CI shards share a host.
-  test.slow();
-  const passphrase = 'portable archive fixture passphrase';
-  await page.goto('/dashboard');
-  await seedArchiveWorkspace(page);
-
-  const originalWorkspace = JSON.parse(
-    (await downloadWorkspaceArchive(page)).content,
-  ) as WorkspaceArchiveDocument;
-  const originalInspection = await runOfflineCliJson<ArchiveInspectionReport>([
-    'inspect-archive', '--json',
-  ], originalWorkspace);
-
-  const backup = workspaceArchiveRegion(page);
-  const toggleEncryption = backup.getByRole('button', { name: 'Download encrypted backup' });
-  await toggleEncryption.click();
-  for (const close of [backup.getByRole('button', { name: 'Cancel', exact: true }), toggleEncryption]) {
-    await backup.getByLabel(/^Passphrase/).fill(passphrase);
-    await backup.getByLabel('Confirm passphrase').fill(passphrase);
-    await close.click();
-    await toggleEncryption.click();
-    await expect(backup.getByLabel(/^Passphrase/)).toBeEmpty();
-    await expect(backup.getByLabel('Confirm passphrase')).toBeEmpty();
-  }
-  await toggleEncryption.click();
-  const { download, content } = await downloadEncryptedWorkspaceArchive(page, passphrase);
-  expect(download.suggestedFilename()).toMatch(/^whoisleuth-workspace-encrypted-\d{4}-\d{2}-\d{2}\.json$/);
-  const envelope = JSON.parse(content) as EncryptedWorkspaceArchiveEnvelope;
-  expect(envelope.schema).toBe('whoisleuth.encrypted-workspace-archive');
-  expect(envelope.version).toBe(1);
-  expect(envelope.kdf).toMatchObject({ name: 'PBKDF2', hash: 'SHA-256', iterations: 600_000 });
-  expect(envelope.cipher).toMatchObject({ name: 'AES-GCM', keyBits: 256, tagBits: 128 });
-  expect(content).not.toContain('archive-case.invalid');
-  expect(content).not.toContain('Analyst archive note');
-  expect(content).not.toContain(passphrase);
-  await expect(workspaceArchiveStatus(page)).toContainText('keep its passphrase separately');
-
-  await migrateLegacyBrowserData(page, {}, { clearStorage: true });
-  await reviewWorkspaceBackup(page, {
-    name: 'workspace-encrypted.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(content),
-  });
-  await expect(workspaceArchiveStatus(page)).toContainText('Encrypted backup selected');
-  await page.getByLabel('Backup passphrase').fill('incorrect archive passphrase');
-  await page.getByRole('button', { name: 'Unlock and review' }).click();
-  await expect(workspaceArchiveStatus(page)).toContainText('passphrase is incorrect or the encrypted file is corrupted');
-  await expect(page.getByLabel('Backup passphrase')).toHaveValue('');
-
-  await page.getByLabel('Backup passphrase').fill(passphrase);
-  await page.getByRole('button', { name: 'Unlock and review' }).click();
-  const preview = workspaceArchivePreview(page);
-  await expect(preview.getByRole('heading', { name: 'Choose saved data to add' })).toBeVisible();
-  await expect(workspaceArchiveSections(page)).toHaveCount(originalWorkspace.manifest.sectionCount);
-  await page.setViewportSize({ width: 320, height: 700 });
-  await expectNoHorizontalOverflow(page);
-  await preview.getByRole('button', { name: 'Add selected data' }).click();
-  const cases = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1, minimumRevision: 2 });
-  expect(cases.records.map((record) => record.value.domain)).toContain('archive-case.invalid');
-
-  const restoredWorkspace = JSON.parse(
-    (await downloadWorkspaceArchive(page)).content,
-  ) as WorkspaceArchiveDocument;
-  const restoredInspection = await runOfflineCliJson<ArchiveInspectionReport>([
-    'inspect-archive',
-    '--expect-content-digest',
-    originalInspection.summary.contentDigestSha256,
-    '--json',
-  ], restoredWorkspace);
-  expect(restoredInspection.summary.contentDigestSha256).toBe(originalInspection.summary.contentDigestSha256);
 });
 
 test('workspace archive import previews conflicts before a non-destructive mobile-safe merge', {

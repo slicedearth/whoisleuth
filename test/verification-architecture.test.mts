@@ -408,6 +408,8 @@ describe('verification architecture contracts', () => {
     assert.match(explanation, /production dependency audit.*docs\/releasing\.md/u);
     assert.ok(plan.focusedUnitChecks.length > 0);
     assert.ok(plan.focusedBrowserChecks.includes('e2e/dashboard.spec.ts'));
+    const workspace = plan.assignments.find(assignment => assignment.changedPath === 'packages/workspace/workspace-archive.mts');
+    assert.ok(workspace?.focusedBrowserChecks.includes('e2e/dashboard-cli-handoff.spec.ts'));
     assert.equal(plan.userFacingBrowserRequired, true);
     assert.match(plan.interpretation[0]!, /selected local scope.*do not establish merge or release readiness/u);
     assert.ok(plan.focusedUnitChecks.every((file) => /^test\/[^/]+\.test\.mts$/u.test(file)));

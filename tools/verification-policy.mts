@@ -164,7 +164,7 @@ export function createVerificationRules(
         'test/workspace-rollback.test.mts',
         'test/model-contract-properties.test.mts',
       ),
-      focusedBrowser: browser('e2e/dashboard.spec.ts', 'e2e/local-data-platform.spec.ts'),
+      focusedBrowser: browser(...browserSpecsForPrefixes(['dashboard']), 'e2e/local-data-platform.spec.ts'),
       specialised: specialised(
         'architecture',
         'schema-inventory',
