@@ -64,6 +64,25 @@ test('only explicit unsigned registry publication can support an intended DS rem
   assert.equal(verified.rows.find(row => row.source === 'Direct parent publication')?.state, 'not_verified');
 });
 
+test('explains the Deep Lookup sample limit and incomplete address coverage without passing either', () => {
+  for (const [planned, sampled, unreachable] of [[4, 4, false], [5, 4, false], [8, 4, false], [2, 2, true]] as const) {
+    const names = Array.from({ length: planned }, (_, index) => `ns${index + 1}.example.test`);
+    const later = recheck();
+    later.rdap.parsed.nameservers = names;
+    later.dns.records.ns = names;
+    later.dns.delegation.authorities = names.slice(0, sampled).map((nameserver, index) => ({
+      nameserver, state: 'success', nameservers: names, attempts: [{ state: 'success', nameservers: names },
+        ...(unreachable && index === 0 ? [{ state: 'unreachable', nameservers: [] }] : [])],
+    }));
+    const rehearsal = readDnsChangePlan(JSON.stringify(dnsChangePlan(DOMAIN, { proposedNameservers: names.join('\n') })));
+    const verified = verifyDnsChange(rehearsal, projectDnsChangeObservation(later)!);
+    assert.equal(verified.gate.pass, planned === sampled && !unreachable);
+    const gaps = verified.rows.filter(row => row.required && row.state === 'not_verified');
+    assert.equal(gaps.length, planned - sampled + Number(unreachable));
+    for (const gap of gaps) assert.match(gap.detail, unreachable ? /unreachable address/u : /at most 4 nameservers/u);
+  }
+});
+
 test('CLI accepts the saved Lookup and portable writers without widening portable disclosure', async () => {
   const later = recheck();
   const evidence = JSON.stringify(buildLookupEvidence({

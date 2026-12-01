@@ -9,6 +9,7 @@ import * as net from 'node:net';
 import { createObservation } from '../packages/evidence/observation.mts';
 import { normalizeResolverMxRecord } from '../packages/evidence/domain-control-runtime.mts';
 import { isValidAsciiHostname } from '../packages/contracts/domain-name.mts';
+import { DNS_DELEGATION_SAMPLE_LIMITS } from '../packages/contracts/lookup-evidence.mts';
 import { isPrivateAddress } from './safe-fetch.mts';
 
 type UnknownRecord = Record<string, unknown>;
@@ -63,8 +64,7 @@ type DnsDelegationHealthOptions = {
 };
 
 const DNS_DELEGATION_HEALTH_VERSION = 1;
-const MAX_AUTHORITIES = 4;
-const MAX_AUTHORITY_ADDRESSES = 2;
+const { nameservers: MAX_AUTHORITIES, addressesPerNameserver: MAX_AUTHORITY_ADDRESSES } = DNS_DELEGATION_SAMPLE_LIMITS;
 const MAX_NAMESERVERS = 16;
 const MAX_ERROR_LENGTH = 180;
 const MAX_AUTHORITY_RECORD_VALUES = 16;

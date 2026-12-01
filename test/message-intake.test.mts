@@ -115,8 +115,11 @@ test('notice comparison distinguishes receipt-backed resends from other submitte
   assert.notEqual(second.event.reference, first.event.reference);
   assert.equal(compare(first.event.reference!), 'match');
   assert.equal(compare(second.event.reference!), 'match');
-  assert.equal(compare('CHECK-ONLY'), 'mismatch');
-  assert.equal(compare('ACKNOWLEDGEMENT'), 'mismatch');
+  assert.equal(compare('CHECK-ONLY'), 'unknown');
+  assert.equal(compare('ACKNOWLEDGEMENT'), 'unknown');
+  assert.equal(compare('ACKNOWLEDGEMENT', second.event.id), 'unknown');
+  const selected = compareCaseIncomingNotice(action, report, { reference: 'ACKNOWLEDGEMENT', deliveryEventId: second.event.id, now: fixture.time() });
+  assert.equal(selected.comparisons.find(row => row.label === 'Latest action reference')?.state, 'match');
   assert.equal(compare(first.event.reference!, second.event.id), 'mismatch');
   assert.equal(compare(second.event.reference!, second.event.id), 'match');
   assert.equal(compare(second.event.reference!, 'missing-event'), 'unknown');

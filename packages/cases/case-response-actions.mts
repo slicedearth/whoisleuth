@@ -1,6 +1,6 @@
 // Append-only response actions: transitions, reconciliation and bounded history.
 import { readCaseRouteGuidance } from './case-route-guidance.mts';
-import { readCaseEvidenceRequest, readCasePacketAmendment, assertEvidenceRequestEvent, assertEvidenceRequestHistory, assertEvidenceRequestTransition, assertPacketAmendment } from './case-requested-evidence.mts';
+import { readCaseEvidenceRequest, readCasePacketAmendment, assertEvidenceRequestEvent, assertEvidenceRequestHistory, assertEvidenceRequestTransition, assertPacketAmendment, responsePacketReferenceDigest } from './case-requested-evidence.mts';
 import { readCaseDeliveryPacketReceipt, readCasePacketCorrection, assertDeliveryPacketReceipt, correctionDelivery, isCaseDeliveryEvent } from './case-packet-correction.mts';
 import { MAX_INTAKE_LINKS, MAX_MESSAGE_PARTS, type MessageIntakeReport } from '../contracts/message-intake.mts';
 import { emailRecipient } from '../evidence/email-recipient.mts';
@@ -77,6 +77,11 @@ export function compareCaseIncomingNotice(action: CaseActionRecord | null, repor
     return value.trim();
   };
   const reference = bounded(input.reference, MAX_RESPONSE_REFERENCE_LENGTH);
+  const packetReference = responsePacketReferenceDigest(reference) !== null;
+  const compareReference = (retained: string | null | undefined): CaseNoticeComparison['state'] => {
+    if (!reference || !retained || packetReference !== (responsePacketReferenceDigest(retained) !== null)) return 'unknown';
+    return reference === retained ? 'match' : 'mismatch';
+  };
   const organisation = bounded(input.claimedOrganisation, MAX_RESPONSE_LABEL_LENGTH);
   const selectedDelivery = input.deliveryEventId !== undefined;
   const deliveries = action?.history.filter(event => event.applied && isCaseDeliveryEvent(event)
@@ -111,13 +116,13 @@ export function compareCaseIncomingNotice(action: CaseActionRecord | null, repor
     state: recipientHostname ? link.hostname.toLowerCase() === recipientHostname ? 'match' : 'mismatch' : 'unknown',
     explanation: 'Hostname context only, not an exact route match or authority check. Supplied destinations have not been opened.',
   });
-  comparisons.push({ label: 'Delivery reference', state: !reference || !deliveries.length ? 'unknown'
-    : deliveries.some(event => event.reference === reference) ? 'match'
-      : deliveries.some(event => !event.reference) || (!selectedDelivery && action!.historyOmitted > 0) ? 'unknown' : 'mismatch',
+  const deliveryReferences = deliveries.map(event => compareReference(event.reference));
+  comparisons.push({ label: 'Delivery reference', state: deliveryReferences.includes('match') ? 'match'
+    : !deliveryReferences.length || deliveryReferences.includes('unknown') || (!selectedDelivery && action!.historyOmitted > 0) ? 'unknown' : 'mismatch',
   explanation: selectedDelivery
-    ? 'Compared only with the selected recorded delivery. Matching text does not authenticate a notice.'
-    : 'Compared with retained deliveries, including receipt-backed resubmissions. Acknowledgements and other updates have separate references; missing submission history remains unknown. Matching text does not authenticate a notice.' });
-  comparisons.push({ label: 'Latest action reference', state: reference && action?.reference ? reference === action.reference ? 'match' : 'mismatch' : 'unknown',
+    ? 'Compared only with the selected delivery. A packet digest cannot confirm or rule out a provider ticket. Matching text does not authenticate a notice.'
+    : 'Compared with retained deliveries. Packet digests and provider references are not interchangeable; missing or incomparable delivery references remain unknown. Matching text does not authenticate a notice.' });
+  comparisons.push({ label: 'Latest action reference', state: compareReference(action?.reference),
     explanation: 'Compared with the latest retained reference from any applied action event. This may be an acknowledgement or later update, not the delivery reference.' });
   comparisons.push({ label: 'Claimed organisation', state: 'unknown', explanation: organisation ? 'The entered organisation is an analyst-supplied claim. Retained contact-source text is not a structured authenticated organisation identity.' : 'No organisation claim was supplied; no authenticated organisation identity is inferred.' });
   return {

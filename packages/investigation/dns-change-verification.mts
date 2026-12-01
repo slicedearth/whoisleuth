@@ -1,6 +1,7 @@
 import { parseBoundedJsonObject } from '../analysis/bounded-json.mts';
 import { DNS_CHANGE_REHEARSAL_EXPORT_SCHEMA, DNS_CHANGE_REHEARSAL_VERSION } from '../contracts/analyst-interchange.mts';
 import { isValidAsciiHostname } from '../contracts/domain-name.mts';
+import { DNS_DELEGATION_SAMPLE_LIMITS } from '../contracts/lookup-evidence.mts';
 import { canonicalDsRecord } from '../evidence/domain-control-runtime.mts';
 import { lookupObservationHostname } from '../evidence/lookup-target.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
@@ -9,7 +10,7 @@ import { MAX_REHEARSAL_NAMESERVERS, MAX_REHEARSAL_RECORDS } from '../interchange
 export const MAX_DNS_CHANGE_PLAN_BYTES = 128 * 1024;
 type Fields = Record<string, unknown>;
 type RecordType = 'NS' | 'DS';
-type Observation = Readonly<{ values: readonly string[] | null; observedAt: string | null; complete: boolean }>;
+type Observation = Readonly<{ values: readonly string[] | null; observedAt: string | null; complete: boolean; unreachable?: true }>;
 const record = (value: unknown): Fields => value && typeof value === 'object' && !Array.isArray(value) ? value as Fields : {};
 const unobserved: Observation = Object.freeze({ values: null, observedAt: null, complete: false });
 
@@ -79,19 +80,22 @@ export function projectDnsChangeObservation(input: Readonly<{
   const nsQuery = record(record(dns.diagnostics).ns);
   const recursiveNs = recursiveInScope && dns.source === 'dns' ? records(record(dns.records).ns, hostname, 32) : null;
   const authorityRows = delegation.delegationHealthVersion === 1 && delegation.domain === domain && delegation.source === 'dns_delegation'
-    && Array.isArray(delegation.authorities) && delegation.authorities.length <= 4 ? delegation.authorities : [];
+    && Array.isArray(delegation.authorities) && delegation.authorities.length <= DNS_DELEGATION_SAMPLE_LIMITS.nameservers ? delegation.authorities : [];
   const sampled = new Map<string, readonly Observation[]>();
   for (const value of authorityRows) {
     const source = record(value);
     const server = hostname(source.nameserver);
     if (!server) continue;
     if (sampled.has(server)) { sampled.set(server, []); continue; }
-    const attempts = Array.isArray(source.attempts) && source.attempts.length <= 2 ? source.attempts : [];
+    const attempts = Array.isArray(source.attempts) && source.attempts.length <= DNS_DELEGATION_SAMPLE_LIMITS.addressesPerNameserver ? source.attempts : [];
     sampled.set(server, attempts.map(value => {
       const attempt = record(value);
       const values = records(attempt.nameservers, hostname, 16);
       // The collector caps this set without a per-attempt truncation marker.
-      return observation(values, delegation.observedAt, attempt.state === 'success' && Boolean(values?.length && values.length < 16));
+      return {
+        ...observation(values, delegation.observedAt, attempt.state === 'success' && Boolean(values?.length && values.length < 16)),
+        ...(attempt.state === 'unreachable' ? { unreachable: true as const } : {}),
+      };
     }));
   }
   return {
@@ -121,7 +125,9 @@ export function verifyDnsChange(plan: ReturnType<typeof readDnsChangePlan>, late
     let detail = note;
     if (!planned && !required && !note) state = 'not_planned';
     else if (!detail && !planned) detail = 'The rehearsal does not specify an intended DS set.';
-    else if (!detail && !observed.complete) detail = 'Complete comparable records were not retained.';
+    else if (!detail && !observed.complete) detail = observed.unreachable
+      ? 'An unreachable address left this sample unverified even if another address matched.'
+      : 'Complete comparable records were not retained.';
     else if (!detail && (time === null || time <= planTime || (exportedAt !== null && time > exportedAt))) {
       detail = 'A source observation after the rehearsal was not established.';
     } else if (!detail && planned && observed.values) {
@@ -137,11 +143,15 @@ export function verifyDnsChange(plan: ReturnType<typeof readDnsChangePlan>, late
     row('Recursive resolver', 'NS', baseline(plan.recursiveNs), plan.plannedNs, later.recursiveNs),
   ];
   const authorities = new Map(later.authorities);
+  const { nameservers: authorityLimit, addressesPerNameserver: addressLimit } = DNS_DELEGATION_SAMPLE_LIMITS;
   for (const server of new Set([...plan.plannedNs, ...authorities.keys()])) {
     const attempts = authorities.get(server) ?? [];
     const required = plan.plannedNs.includes(server);
+    const missingSample = attempts.length ? '' : required && plan.plannedNs.length > authorityLimit
+      ? `No direct sample was retained. One Deep Lookup can sample at most ${authorityLimit} nameservers.`
+      : 'No direct nameserver sample was retained.';
     for (const [index, attempt] of (attempts.length ? attempts : [unobserved]).entries()) {
-      rows.push(row(`Direct nameserver · ${server}${attempts.length > 1 ? ` · sample ${index + 1}` : ''}`, 'NS', null, plan.plannedNs, attempt, required));
+      rows.push(row(`Direct nameserver · ${server}${attempts.length > 1 ? ` · sample ${index + 1}` : ''}`, 'NS', null, plan.plannedNs, attempt, required, missingSample));
     }
   }
   rows.push(row('Direct parent referral', 'NS', null, plan.plannedNs, unobserved, false, 'Ordinary Lookup does not query parent servers directly.'));
@@ -154,7 +164,8 @@ export function verifyDnsChange(plan: ReturnType<typeof readDnsChangePlan>, late
     domain: plan.domain, planGeneratedAt: plan.generatedAt, baselineComplete: plan.baselineComplete, rows, gate,
     limitations: [
       'A match concerns these supplied observations only. It does not establish global propagation or validate a DNSSEC chain.',
-      'Strict review requires the registry and recursive NS observations and every intended nameserver sample to match, plus registry DS if planned. Direct parent evidence and recursive DS are reported separately and are not required by this comparison.',
+      'Strict review requires the registry and recursive NS observations, at least one direct sample for each intended nameserver and every retained sample for them to match, plus registry DS if planned. Direct parent evidence and recursive DS are not required.',
+      `A Deep Lookup samples at most ${authorityLimit} nameservers and ${addressLimit} addresses per server. A plan with more nameservers cannot pass with one Lookup. Another matching answer does not verify an unsampled nameserver or an unreachable sampled address.`,
       'A difference can reflect timing, cache state or collection scope. Missing evidence is not an empty DNS answer.',
       'Before values describe only what was retained in the rehearsal; their original source coverage is not rechecked.',
     ],

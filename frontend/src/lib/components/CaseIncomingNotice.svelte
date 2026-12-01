@@ -34,7 +34,8 @@
   <summary>Compare an unexpected response notice locally</summary>
   <p>This comparison stays in page memory and is not included when saving the intake review. It does not authenticate a sender, confirm a provider outcome, close this case or authorise disclosure.</p>
   {#if delivery}
-    <p><strong>Selected recorded delivery:</strong> <time datetime={delivery.occurredAt}>{formatEvidenceDate(delivery.occurredAt)}</time>. Enter the reference from the notice to compare it with this delivery.</p>
+    <p><strong>Selected recorded delivery:</strong> <time datetime={delivery.occurredAt}>{formatEvidenceDate(delivery.occurredAt)}</time>.
+      {#if delivery.packetReceipt}The receipt holds a packet digest. A provider ticket may be recorded on a later acknowledgement or update.{:else}Enter the reference from the notice to compare it with this delivery.{/if}</p>
   {:else}
     <label>Recorded action<select bind:value={actionId} onchange={clearFields}><option value="">Choose an action</option>{#each record.actions as item (item.id)}<option value={item.id}>{item.type.replaceAll('_', ' ')} · {item.recipient} · {item.id}</option>{/each}</select></label>
   {/if}

@@ -15,6 +15,7 @@ test('review a notice with the selected resend rather than another delivery on t
   const fixture = correctionFixture();
   const first = await fixture.deliver();
   const second = await fixture.deliver(fixture.originalId, { category: 'A separately prepared follow-up' });
+  fixture.transition(fixture.originalId, 'acknowledged', { sourceClass: 'provider', reference: 'PROVIDER-TICKET' });
   let lookups = 0;
   await page.route(url => isLookupEndpointUrl(url.href), route => { lookups++; return route.abort(); });
   await openSeededTimelineCase(page, fixture.record.domain, [fixture.record], CASE_SCHEMA_VERSION);
@@ -38,6 +39,9 @@ test('review a notice with the selected resend rather than another delivery on t
   await expect(notice.getByText('Delivery reference · mismatch', { exact: true })).toBeVisible();
   await reference.fill(second.event.reference!);
   await expect(notice.getByText('Delivery reference · match', { exact: true })).toBeVisible();
+  await reference.fill('PROVIDER-TICKET');
+  await expect(notice.getByText('Delivery reference · unknown', { exact: true })).toBeVisible();
+  await expect(notice.getByText('Latest action reference · match', { exact: true })).toBeVisible();
   for (const [width, theme] of [[390, 'dark'], [1280, 'light']] as const) {
     await page.setViewportSize({ width, height: 900 }); await useTheme(page, theme);
     await expectNoHorizontalOverflow(page);

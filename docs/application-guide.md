@@ -435,9 +435,13 @@ NS and DS. Each observation must cover the same domain and postdate the plan;
 exporting the same evidence again does not refresh it. Registry RDAP, recursive
 NS and each sampled authoritative NS answer stay separate. Direct parent
 queries and recursive DS are not collected by ordinary Lookup and stay **Not
-verified**. A match describes the selected observations, not global
-propagation or a validated DNSSEC chain. The comparison stays in this tab
-until you clear or close the review; nothing is added to the Lookup or Case.
+verified**. A Deep Lookup samples at most four nameservers and two addresses
+per server. To pass, every intended nameserver needs a sample and every
+retained sample for those servers must match. A larger plan cannot pass with
+one Lookup; an unreachable sampled address stays unverified even if another
+matches. A match describes the selected observations, not global propagation
+or a validated DNSSEC chain. The comparison stays in this tab until you clear
+or close the review; nothing is added to the Lookup or Case.
 
 The result header shows the completed target, collection depth and observation
 time, even after you edit the form. **Open saved Case** opens the matching Case,
@@ -1045,10 +1049,12 @@ sharing metadata, and a metadata check does not clear a file for sharing.
 
 Receipts record an event time, reference, optional evidence pin and limitations.
 Select **Review a notice for this delivery** from a recorded delivery to open
-local intake with that event selected. Compare the supplied notice reference
-with that delivery, not another send or a later acknowledgement. A repeat
-submission needs its own packet receipt to count as a resend. Matching a reference
-or sender domain does not authenticate the notice or change the Case.
+local intake with that event selected. A packet digest identifies the packet,
+not a provider ticket. If the delivery holds only a digest, a ticket comparison
+is **Unknown** for that delivery even if the ticket matches the separate latest
+action reference. A repeat submission needs its own packet receipt to count as
+a resend. Matching a reference or sender domain does not authenticate the
+notice or change the Case.
 **Prepare a recheck** opens Lookup without collecting anything. In **Record a
 recheck**, select a saved pin to use its source, observation time and
 completeness, or clear **Use selected source details** and choose **Enter a manual

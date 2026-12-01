@@ -247,9 +247,13 @@ and each sampled authoritative NS answer are separate. Portable evidence may
 omit direct samples; a private saved Deep Lookup can retain them. Direct
 parent queries and recursive DS are unavailable in ordinary Lookup.
 `--strict-exit` returns 4 when required NS observations or intended registry
-DS do not match or cannot be verified. It does not require sources that
-ordinary Lookup does not collect. The inputs are read locally, never
-rewritten, submitted or refreshed. Review output before sharing.
+DS do not match or cannot be verified. It requires at least one direct sample
+per intended nameserver and all retained samples for those servers to match.
+A Deep Lookup samples at most four nameservers and two addresses per server.
+A larger nameserver plan cannot pass with one Lookup, and an unreachable
+sample remains unverified even if another address matches. Direct parent
+evidence and recursive DS are not required. The inputs are read locally,
+never rewritten, submitted or refreshed. Review output before sharing.
 
 ### Offline certificate-log and timestamp proofs
 
