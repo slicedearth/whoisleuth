@@ -10,6 +10,7 @@ import {
 import * as artifactStructureFacade from '../cli/artifact-structure.mts';
 import * as offlineArtifactValidation from '../cli/offline-artifact-validation.mts';
 import EXIT_CODES from '../cli/exit-codes.mts';
+import { buildInvestigationManifest } from '../cli/investigation-manifest.mts';
 import { runCli } from '../cli/runner.mts';
 import { MAX_SAVED_LOOKUP_INPUT_BYTES } from '../cli/saved-lookup.mts';
 import {
@@ -1290,10 +1291,28 @@ describe('offline artifact verifier', () => {
       abusiveUrls: ['https://review-binding.example/review'],
       observedHarm: 'A reserved synthetic observation.',
       observedAt: '2026-07-15T00:00:00.000Z',
+      artefactReferences: [{
+        id: 'capture-one', label: 'Capture metadata', mediaType: 'image/png',
+        capturedAt: '2026-07-15T00:00:00.000Z', source: 'analyst capture',
+        digestSha256: 'a'.repeat(64), byteLength: 1024,
+      }],
     }, '2026-07-15T01:00:00.000Z')).json;
-    const verified = await verifyOfflineArtifact(JSON.stringify(packet));
+    const raw = JSON.stringify(packet);
+    const manifest = await buildInvestigationManifest({
+      workflow: 'response packet review', configurationDigestSha256: null, artifacts: [{ content: raw }],
+    }, '2026-07-15T02:00:00.000Z', WHOISLEUTH_APPLICATION_VERSION);
+    const verified = await verifyOfflineArtifact(raw, {
+      manifest: { raw: JSON.stringify(manifest), entryId: 'artifact-1' },
+      onVerifiedPacketReferences(references) {
+        const reference = references?.[0];
+        assert.ok(reference);
+        assert.equal(reference.label, 'Capture metadata');
+        reference.label = 'Local review label';
+      },
+    });
     assert.equal(verified.state, 'verified');
     assert.equal(verified.artifact.version, CASE_RESPONSE_PACKET_VERSION);
+    assert.equal(verified.manifestIdentity?.state, 'identity_verified');
 
     const rebound = await rebindCaseResponseReview(structuredClone(packet) as unknown as Record<string, unknown>);
     assert.equal((await verifyOfflineArtifact(JSON.stringify(await resignCaseResponsePacket(rebound)))).state, 'verified');

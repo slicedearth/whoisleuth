@@ -465,8 +465,16 @@ type VerificationInput = Readonly<{
   onValidatedSavedLookup?: (lookup: CliLookupDocument) => void;
 }>;
 
-async function verifyOfflineArtifactCore(raw: string, options: VerificationInput = {}): Promise<OfflineArtifactVerificationCore> {
-  const value = parseOfflineArtifactJson(raw);
+type ParsedOfflineArtifact = Readonly<{ raw: string; value: UnknownRecord }>;
+
+function parseOfflineArtifact(raw: string): ParsedOfflineArtifact {
+  return { raw, value: parseOfflineArtifactJson(raw) };
+}
+
+async function verifyOfflineArtifactCore(
+  { raw, value }: ParsedOfflineArtifact,
+  options: VerificationInput = {},
+): Promise<OfflineArtifactVerificationCore> {
   const casePortabilityVerifier = selectCasePortabilityVerifier(value);
 
   if (casePortabilityVerifier?.id === 'cli-case-pack') {
@@ -566,8 +574,9 @@ async function verifyOfflineArtifactCore(raw: string, options: VerificationInput
     if (!integrity || !await verifyCaseResponsePacketIntegrity(value as CaseResponsePacket)) {
       throw new TypeError('The case-response packet failed its manifest integrity check.');
     }
+    // Keep the parsed file private for any subsequent manifest comparison.
     options.onVerifiedPacketReferences?.(Array.isArray(value.artefactReferences)
-      ? value.artefactReferences as CaseResponsePacket['artefactReferences'] : null);
+      ? structuredClone(value.artefactReferences as CaseResponsePacket['artefactReferences']) : null);
     return Object.freeze({
       schema: OFFLINE_ARTIFACT_VERIFICATION_SCHEMA,
       version: OFFLINE_ARTIFACT_VERIFICATION_VERSION,
@@ -703,11 +712,12 @@ function artifactMetadata(value: UnknownRecord): Readonly<{ schema: string | nul
 }
 
 async function verifyManifestIdentity(
-  artifactRaw: string,
+  { raw: artifactRaw, value: artifactValue }: ParsedOfflineArtifact,
   manifestRaw: string,
   entryId: string,
 ): Promise<NonNullable<OfflineArtifactVerificationReport['manifestIdentity']>> {
-  const manifestReport = await verifyOfflineArtifactCore(manifestRaw);
+  const manifest = parseOfflineArtifact(manifestRaw);
+  const manifestReport = await verifyOfflineArtifactCore(manifest);
   if (manifestReport.artifact.schema !== INVESTIGATION_MANIFEST_SCHEMA
     || manifestReport.artifact.kind !== 'signed_review_artifact'
     || manifestReport.state !== 'verified'
@@ -715,13 +725,11 @@ async function verifyManifestIdentity(
     || manifestReport.checks.contentIntegrityScope !== 'whole_artifact') {
     throw new TypeError('The selected manifest is not a fully integrity-verified investigation manifest.');
   }
-  const manifest = parseOfflineArtifactJson(manifestRaw);
-  const entries = Array.isArray(manifest.artifacts) ? manifest.artifacts : [];
+  const entries = Array.isArray(manifest.value.artifacts) ? manifest.value.artifacts : [];
   const entry = entries.find((candidate) => record(candidate)?.id === entryId);
   const item = record(entry);
   if (!item) throw new TypeError('The requested investigation manifest entry was not found.');
 
-  const artifactValue = parseOfflineArtifactJson(artifactRaw);
   const metadata = artifactMetadata(artifactValue);
   const actualByteLength = inputBytes(artifactRaw);
   const expectedByteLength = Number(item.byteLength);
@@ -770,9 +778,10 @@ export async function verifyOfflineArtifact(
     manifest?: Readonly<{ raw: string; entryId: string }> | null;
   }> = {},
 ): Promise<JsonOfflineArtifactVerificationReport> {
-  const report = await verifyOfflineArtifactCore(raw, options);
+  const artifact = parseOfflineArtifact(raw);
+  const report = await verifyOfflineArtifactCore(artifact, options);
   const manifestIdentity = options.manifest
-    ? await verifyManifestIdentity(raw, options.manifest.raw, options.manifest.entryId)
+    ? await verifyManifestIdentity(artifact, options.manifest.raw, options.manifest.entryId)
     : null;
   return Object.freeze({ ...report, manifestIdentity });
 }
