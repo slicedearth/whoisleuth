@@ -14,11 +14,44 @@
   <section class="response-scope" aria-label="What this request covers">
     <h5>What this request covers</h5>
     {#if review.objects.length}
-      <ul>{#each review.objects as object (`${object.kind}|${object.identifier}`)}<li><strong>{kind(object.kind)}</strong> <span>{object.identifier}</span></li>{/each}</ul>
+      <ul>{#each review.objects as object (JSON.stringify(object))}<li><strong>{kind(object.kind)}</strong> <span>{object.identifier}</span></li>{/each}</ul>
     {:else}
       <p class="attention">This action has no explicit object scope. Record its objects in the Response stage before preparing a request.</p>
     {/if}
     {#if review.broaderThanEvidence}<p class="attention">The request covers a whole domain or hostname, while the evidence identifies specific pages. Consider whether a narrower request is enough.</p>{/if}
+    {#if review.targetContext.length}
+      <details>
+        <summary>Incident hosts and possible recipients</summary>
+        <ul>{#each review.targetContext as target (target.id)}
+          <li>
+            <strong>{target.hostname} · {target.covered ? 'addressed by this request' : 'not addressed'}</strong>
+            <small>Host from the retained incident link, not a collection result.</small>
+            {#if target.scope?.relation === 'child'}
+              <small>The registrable parent is {target.scope.registrableDomain}. The hostname or exact object may need a narrower request than the parent registration.</small>
+            {:else if target.scope?.relation === 'apex'}
+              <small>The incident hostname is the registrable domain. A request concerning only one page can still be narrower.</small>
+            {:else}
+              <small>Outside this Case's registration scope. Do not use this Case's registrar for this host.</small>
+            {/if}
+            {#if target.destination}
+              <small>Latest retained host check ended at {target.destination.hostname} ({formatEvidenceDate(target.destination.observedAt)} · {target.destination.source}). This does not verify the exact incident link or its current destination.</small>
+            {/if}
+            {#if target.registrar}
+              <small>Registrar reported for the registration: {target.registrar.name} ({formatEvidenceDate(target.registrar.observedAt)} · {target.registrar.source}). This is not the content operator.</small>
+            {/if}
+            {#if target.route.platform}
+              <small>Possible content recipient: {target.route.platform.label} · matched by hostname against the reviewed routing catalogue.</small>
+              {#each target.route.routes as route (route.id)}
+                <a href={route.guidanceUrl} target="_blank" rel="noopener noreferrer">{route.label} (external)</a>
+              {/each}
+              {#if !target.route.routes.length}<small>{target.route.limitation}</small>{/if}
+            {:else}
+              <small>No reviewed platform match for this hostname. Identify the content operator separately before sharing evidence.</small>
+            {/if}
+          </li>
+        {/each}</ul>
+      </details>
+    {/if}
     {#if review.unaddressed.length}
       <h6>Not addressed by this request</h6>
       <ul>{#each review.unaddressed as item (item.incidentTargetId)}<li><span>{item.url}</span><small>{item.otherActionIds.length ? `Covered by: ${item.otherActionIds.map(recipient).join(', ')}` : 'No action covers it yet'}</small></li>{/each}</ul>
@@ -44,4 +77,7 @@
   li small, p { color: var(--muted); font-size: var(--text-xs); line-height: 1.5; }
   p { margin: 0; }
   p.attention { color: var(--text); border-left: 2px solid var(--amber); padding-left: 8px; }
+  details { min-width: 0; font-size: var(--text-xs); }
+  summary { cursor: pointer; }
+  details li { padding-block: 8px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 </style>

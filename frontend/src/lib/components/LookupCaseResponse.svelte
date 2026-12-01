@@ -12,6 +12,7 @@
     caseInvestigationContext,
     parseIncidentUrlContext,
   } from '../../../../packages/cases/case-incident-context.mts';
+  import { caseExactResponseHandoff } from '../../../../packages/cases/case-response-scope.mts';
   import type {
     AbuseRecipientResolution,
     ResolvedAbuseRecipient,
@@ -145,6 +146,8 @@
   const retainedContext = $derived(caseInvestigationContext(record));
   const currentIncidentUrl = $derived(incidentUrl || retainedContext?.incidentUrl || '');
   const incidentUrlDetails = $derived(parseIncidentUrlContext(currentIncidentUrl));
+  const responseHandoff = $derived(task === 'incident' && record && incidentUrlDetails
+    ? caseExactResponseHandoff(record, incidentUrlDetails.exactUrl) : null);
   const selectableConclusionFacts = $derived(
     checkpointFacts.filter((fact) => fact.value !== null && fact.observedAt !== null),
   );
@@ -611,6 +614,21 @@
   </section>
 {/if}
 
+{#if record && responseHandoff}
+  <section class="response evidence-card card" aria-label="Exact-object response brief">
+    <h4>Exact-object response brief</h4>
+    <p class="card-note">Incident host: <strong>{responseHandoff.host}</strong> · Case registration: <strong>{record.domain}</strong>.</p>
+    {#if responseHandoff.retained}
+      <p class="card-note">The exact link is retained in this Case. {responseHandoff.exactActions} recorded actions name this object; {responseHandoff.broaderActions} other actions name its hostname or domain. These records do not establish delivery or removal.</p>
+    {:else}
+      <p class="card-note">This exact link is not an open object in the Case. An exact URL in Investigation context does not add it to the response scope.</p>
+      <p class="route-packet"><a href={caseWorkspaceHref(record.id)} onclick={(event) => { if (handlesLocalLink(event)) oncaseopen(); }}>Review Classification and incident links in Cases</a></p>
+    {/if}
+    <p class="route-packet"><a href={`${caseWorkspaceHref(record.id, 'response')}#case-response-${encodeURIComponent(record.id)}`}
+      onclick={(event) => { if (handlesLocalLink(event)) oncaseopen(); }}>Review objects and recipient in Cases</a></p>
+  </section>
+{/if}
+
 {#if outreach || recipientResolution.recipients.length}
   <section class="response evidence-card card">
     <div class="section-head"
@@ -620,7 +638,7 @@
       >Nothing is sent automatically. Verify the recipient, evidence and message before recording a
       route in the case.</p
     >
-    {#if record}
+    {#if record && !responseHandoff}
       <p class="route-packet"
         ><a
           href={`${caseWorkspaceHref(record.id, 'response')}#case-response-${encodeURIComponent(record.id)}`}
@@ -629,7 +647,7 @@
           }}>Review response packet</a
         ></p
       >
-    {:else if recipientResolution.recipients.length}
+    {:else if !record && recipientResolution.recipients.length}
       <p class="card-note">Create a Case above to record a route.</p>
     {/if}
     {#each resellers as reseller (reseller.name)}
