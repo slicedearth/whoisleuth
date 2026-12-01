@@ -12,7 +12,7 @@ import {
   encryptWorkspaceArchive,
 } from './analysis/workspace-archive-crypto.ts';
 import { ACTIVE_PROFILE_KEY, activeProfileId, loadProfiles, setActiveProfile } from './brand-profiles';
-import { workspacePreferenceStorage } from './browser-workspace-context.ts';
+import { currentBrowserWorkspaceId, workspacePreferenceStorage } from './browser-workspace-context.ts';
 import { THEME_CHANGE_EVENT, THEME_STORAGE_KEY, applyThemePreference, normalizeThemePreference, readThemePreference, setThemePreference } from './theme';
 import {
   browserLocalDataCollection,
@@ -22,6 +22,7 @@ import {
 import type { AnyLocalDataCollectionDefinition } from './browser-local-data-content.ts';
 import { guardedWorkspaceRollback, guardedWorkspaceSettingsRollback } from './analysis/workspace-rollback.ts';
 import { rethrowUnknownWorkspaceCommit } from './analysis/workspace-import-outcome.ts';
+import { isWorkspaceRecordReviewSection, prepareWorkspaceRecordMergeReview, type WorkspaceRecordMergeReview } from './analysis/workspace-record-merge-review.ts';
 import { WORKSPACE_ARCHIVE_COLLECTIONS as SECTION_COLLECTIONS } from '../../../packages/contracts/browser-local-collection-manifest.mts';
 import { caseStoreSavePreviewIsCurrent, prepareCaseImport, type CaseImportPreview } from '../../../packages/cases/case-storage-model.mts';
 import type { CaseRecord } from '../../../packages/cases/case-record-contracts.mts';
@@ -52,6 +53,10 @@ export class WorkspaceCaseReviewChangedError extends Error {
   constructor() { super('Saved Cases changed after this review. Refresh the Case change preview before adding the selected data.'); }
 }
 
+export class WorkspaceRecordReviewChangedError extends Error {
+  constructor() { super('Saved Brand Profiles or Watchlists changed after this review. Refresh the record change preview before adding the selected data.'); }
+}
+
 function importSummary(
   id: string,
   result: Pick<WorkspaceImportSummary, 'added' | 'updated' | 'skipped'> & Partial<Omit<WorkspaceImportSummary, 'id'>>,
@@ -74,6 +79,8 @@ async function localInput() {
   return {
     ...Object.fromEntries(SECTION_COLLECTIONS.map(([section, collection]) => [section, documents[collection]])),
     cases: documents.cases,
+    brandProfiles: documents.brand_profiles,
+    watchlists: documents.watchlists,
     settings: {
       activeProfileId: activeProfileId(),
       theme: readThemePreference(),
@@ -142,8 +149,14 @@ export async function prepareLocalWorkspaceArchive(raw: unknown) {
       if (!section) throw new Error('The Cases section is not ready for this selection. Review the backup sections before adding data.');
       return { preview: checked, cases: prepareCaseImport(input.cases, section.data) };
     },
-    merge: async (selectedIds: string[], reviewedCases: CaseImportPreview | null = null) =>
-      mergeWorkspacePreview(await preview(selectedIds), selectedIds, reviewedCases),
+    reviewRecords: async (selectedIds: readonly string[]) => {
+      const workspace = currentBrowserWorkspaceId();
+      const input = await localInput();
+      const checked = archive.preview(input, { selectedSectionIds: selectedIds });
+      return { preview: checked, records: prepareWorkspaceRecordMergeReview(workspace, input, checked.sections, checked.generatedAt) };
+    },
+    merge: async (selectedIds: string[], reviewedCases: CaseImportPreview | null = null, reviewedRecords: WorkspaceRecordMergeReview | null = null) =>
+      mergeWorkspacePreview(await preview(selectedIds), selectedIds, reviewedCases, reviewedRecords),
   });
 }
 
@@ -201,6 +214,7 @@ async function mergeWorkspacePreview(
   preview: WorkspacePreview,
   selectedIds: string[],
   reviewedCases: CaseImportPreview | null,
+  reviewedRecords: WorkspaceRecordMergeReview | null,
 ) {
   const selected = new Set(selectedIds);
   const sections = preview.sections.filter((section) => section.status === 'ready' && selected.has(section.id));
@@ -208,6 +222,9 @@ async function mergeWorkspacePreview(
   const settingsSnapshot = snapshotSettings();
   const dataSections = sections.filter((section) => section.id !== 'settings');
   if (reviewedCases && !dataSections.some(section => section.id === 'cases')) throw new WorkspaceCaseReviewChangedError();
+  if (reviewedRecords && dataSections.filter(section => isWorkspaceRecordReviewSection(section.id)).length !== reviewedRecords.groups.length) {
+    throw new WorkspaceRecordReviewChangedError();
+  }
   const definitionEntries = await Promise.all(SECTION_COLLECTIONS.map(async ([section, collection]) => [
     section,
     await browserLocalDataCollection(collection),
@@ -232,6 +249,9 @@ async function mergeWorkspacePreview(
         if (reviewedCases && !caseStoreSavePreviewIsCurrent(input.cases as CaseRecord[], reviewedCases)) {
           throw new WorkspaceCaseReviewChangedError();
         }
+        if (reviewedRecords && !reviewedRecords.isCurrent(currentBrowserWorkspaceId(), input, dataSections)) {
+          throw new WorkspaceRecordReviewChangedError();
+        }
         for (const result of mergeReadyWorkspaceArchiveData(input, dataSections, preview.generatedAt)) {
           const definition = definitionBySection.get(result.id);
           if (!definition) throw new Error('The selected workspace section has no storage owner.');
@@ -249,7 +269,7 @@ async function mergeWorkspacePreview(
       results.push(importSummary(settingsSection.id, result));
     }
   } catch (cause) {
-    if (!dataApplied && cause instanceof WorkspaceCaseReviewChangedError) throw cause;
+    if (!dataApplied && (cause instanceof WorkspaceCaseReviewChangedError || cause instanceof WorkspaceRecordReviewChangedError)) throw cause;
     rethrowUnknownWorkspaceCommit(cause);
     let fullyRestored = true;
     try {

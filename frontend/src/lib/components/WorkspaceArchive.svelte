@@ -8,6 +8,8 @@
   import WorkspaceRecovery from './WorkspaceRecovery.svelte';
   import WorkspaceBackupFileCheck from './WorkspaceBackupFileCheck.svelte';
   import WorkspaceCaseMergeReview from './WorkspaceCaseMergeReview.svelte';
+  import WorkspaceRecordMergeReview from './WorkspaceRecordMergeReview.svelte';
+  import { isWorkspaceRecordReviewSection } from '#lib/analysis/workspace-record-merge-review.ts';
   import WorkspaceStorageFootprint from './WorkspaceStorageFootprint.svelte';
   import WorkspaceFileBackup from './WorkspaceFileBackup.svelte';
   import { hasUnlockedBrowserWorkspace } from '#lib/browser-workspace-unlock.ts';
@@ -26,6 +28,7 @@
     isEncryptedWorkspaceArchive,
     prepareLocalWorkspaceArchive,
     WorkspaceCaseReviewChangedError,
+    WorkspaceRecordReviewChangedError,
   } from '#lib/workspace-archive.ts';
   import type { WorkspaceImportSummary } from '#lib/workspace-archive.ts';
   import { restoreLegacyBrowserData } from '#lib/browser-local-data-service.ts';
@@ -35,6 +38,7 @@
   type ArchiveReview = Awaited<ReturnType<typeof prepareLocalWorkspaceArchive>>;
   type WorkspacePreview = Awaited<ReturnType<ArchiveReview['preview']>>;
   type ReviewedCases = Awaited<ReturnType<ArchiveReview['reviewCases']>>['cases'];
+  type ReviewedRecords = Awaited<ReturnType<ArchiveReview['reviewRecords']>>['records'];
 
   let { onimport, importOnly = false }:{onimport?:(message:string)=>void|Promise<void>;importOnly?:boolean}=$props();
   let archiveReview=$state.raw<ArchiveReview|null>(null);
@@ -57,11 +61,17 @@
   let preparedAt=$state<string|null>(null);
   let caseReview=$state.raw<ReviewedCases|null>(null);
   let caseReviewOpen=$state(false), caseReviewStale=$state(false), caseReviewError=$state('');
+  let recordReview=$state.raw<ReviewedRecords|null>(null);
+  let recordReviewOpen=$state(false), recordReviewStale=$state(false), recordReviewError=$state('');
+  const recordSectionsSelected=$derived(selectedIds.some(isWorkspaceRecordReviewSection));
   onMount(() => { localApplication=isLocalApplication(); defaultWorkspace=!localApplication && currentBrowserWorkspaceId()===DEFAULT_BROWSER_WORKSPACE; });
 
   function selected(id:string){return selectedIds.includes(id);}
   function clearCaseReview(){
     caseReview=null;caseReviewOpen=false;caseReviewStale=false;caseReviewError='';
+  }
+  function clearRecordReview(){
+    recordReview=null;recordReviewOpen=false;recordReviewStale=false;recordReviewError='';
   }
   async function toggle(id:string,checked:boolean){
     const nextIds=checked?[...new Set([...selectedIds,id])]:selectedIds.filter((item)=>item!==id);
@@ -73,6 +83,10 @@
       preview=await archiveReview.preview(nextIds);
       selectedIds=preview.sections.filter((section)=>section.status==='ready'&&section.selected).map((section)=>section.id);
       if(!selectedIds.includes('cases'))clearCaseReview();
+      if(!recordSectionsSelected)clearRecordReview();
+      else if(isWorkspaceRecordReviewSection(id)&&(recordReview||recordReviewStale)){
+        recordReview=null;recordReviewStale=true;
+      }
     }catch(cause){message=cause instanceof Error?cause.message:'Could not update the workspace selection preview.';}
     finally{busy=false;}
   }
@@ -89,6 +103,23 @@
     }catch(cause){
       if(caseReview){caseReview=null;caseReviewStale=true;}
       caseReviewError=cause instanceof Error?cause.message:'Could not check the proposed Case changes.';
+    }
+    finally{busy=false;}
+  }
+
+  async function reviewRecordChanges(){
+    if(!archiveReview||busy||!recordSectionsSelected)return;
+    busy=true;recordReviewError='';
+    try{
+      const checked=await archiveReview.reviewRecords(selectedIds);
+      preview=checked.preview;
+      selectedIds=preview.sections.filter(section=>section.status==='ready'&&section.selected).map(section=>section.id);
+      if(!selectedIds.includes('cases'))clearCaseReview();
+      if(recordReviewStale)message='Record change preview refreshed. Review the current differences before adding data.';
+      recordReview=checked.records;recordReviewStale=false;
+    }catch(cause){
+      if(recordReview){recordReview=null;recordReviewStale=true;}
+      recordReviewError=cause instanceof Error?cause.message:'Could not check the proposed record changes.';
     }
     finally{busy=false;}
   }
@@ -143,6 +174,7 @@
   export async function reviewFile(file:Blob):Promise<void>{
     if(busy)throw new Error('Finish the current workspace operation before opening another file.');
     clearCaseReview();
+    clearRecordReview();
     archiveReview=null;preview=null;selectedIds=[];encryptedImportValue=null;importPassphrase='';message='';encryptedSource=false;archiveFile=null;
     busy=true;
     try{
@@ -184,10 +216,10 @@
   }
 
   async function apply(){
-    if(!archiveReview||busy||caseReviewStale)return;
+    if(!archiveReview||busy||caseReviewStale||recordReviewStale)return;
     busy=true;message='';
     try{
-      const result=await archiveReview.merge(selectedIds,caseReview);
+      const result=await archiveReview.merge(selectedIds,caseReview,recordReview);
       const totals=result.results.reduce(
         (sum:Omit<WorkspaceImportSummary,'id'>,item)=>({
           added:sum.added+item.added,
@@ -204,6 +236,7 @@
       const resultMessage=`Added backup data from ${result.results.length} sections: ${totals.added} new, ${totals.updated} existing matches, ${totals.skipped} skipped${totals.brandProfileReferencesOmitted?`, ${totals.brandProfileReferencesOmitted} Brand Profile reference${totals.brandProfileReferencesOmitted===1?'':'s'} omitted beyond the retained bounds`:''}${totals.authoredHistoryOmitted?`, ${totals.authoredHistoryOmitted} malformed, duplicate or over-limit authored-history record${totals.authoredHistoryOmitted===1?'':'s'} omitted`:''}${totals.evidenceHistoryOmitted?`, ${totals.evidenceHistoryOmitted} imported evidence snapshot${totals.evidenceHistoryOmitted===1?'':'s'} omitted to preserve local history`:''}${pruning?`, ${pruning}`:''}.`;
       archiveReview=null;preview=null;selectedIds=[];archiveFile=null;
       clearCaseReview();
+      clearRecordReview();
       message=resultMessage;
       try {
         await onimport?.(resultMessage);
@@ -212,6 +245,7 @@
       }
     }catch(cause){
       if(cause instanceof WorkspaceCaseReviewChangedError){caseReview=null;caseReviewStale=true;caseReviewOpen=true;}
+      if(cause instanceof WorkspaceRecordReviewChangedError){recordReview=null;recordReviewStale=true;recordReviewOpen=true;}
       message=cause instanceof Error?cause.message:'Workspace archive import failed.';
     }
     finally{busy=false;await tick();importStatus?.focus();}
@@ -329,9 +363,22 @@
           </section>{/if}
         </details>
       {/if}
+      {#if recordSectionsSelected}
+        <details class="archive-details" bind:open={recordReviewOpen}
+          ontoggle={event=>{if(event.currentTarget.open&&!recordReview&&!recordReviewStale&&!recordReviewError)void reviewRecordChanges();}}>
+          <summary>Review exact Brand Profile and Watchlist changes</summary>
+          {#if recordReviewOpen}<section class="case-merge-review" aria-label="Proposed Brand Profile and Watchlist changes">
+            <p>See what the selected sections would save. Active Watchlist membership is separate from retained observations. No records are written by this review.</p>
+            {#if recordReviewStale}<p role="status">The saved records or selection changed. Refresh this preview before adding the selected data.</p>{/if}
+            {#if recordReviewError}<p role="alert">{recordReviewError}</p>{/if}
+            {#if recordReview}{#key recordReview}<WorkspaceRecordMergeReview review={recordReview} disabled={busy} />{/key}{/if}
+            <button class="btn" type="button" disabled={busy} onclick={()=>void reviewRecordChanges()}>Refresh record change preview</button>
+          </section>{/if}
+        </details>
+      {/if}
       <div class="preview-actions">
-        <button class="primary" type="button" onclick={apply} disabled={busy||caseReviewStale||!selectedIds.length}>Add selected data</button>
-        <button class="btn" type="button" onclick={()=>{archiveReview=null;preview=null;selectedIds=[];archiveFile=null;clearCaseReview();message='Preview cancelled.';}} disabled={busy}>Cancel</button>
+        <button class="primary" type="button" onclick={apply} disabled={busy||caseReviewStale||recordReviewStale||!selectedIds.length}>Add selected data</button>
+        <button class="btn" type="button" onclick={()=>{archiveReview=null;preview=null;selectedIds=[];archiveFile=null;clearCaseReview();clearRecordReview();message='Preview cancelled.';}} disabled={busy}>Cancel</button>
       </div>
       {#if archiveReview}{#key archiveReview}<WorkspaceBackupFileCheck readArchive={archiveReview.read} disabled={busy} />{/key}{/if}
       {#if localApplication}

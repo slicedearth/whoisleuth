@@ -1,13 +1,13 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import type { compareCaseHandoffCopies, CaseHandoffChange } from '../../../../packages/cases/case-handoff-comparison.mts';
+  import type { compareRetainedRecordFields, RetainedRecordChange, RetainedRecordChangeRow } from '../../../../packages/evidence/retained-record-comparison.mts';
   import ArtifactPreview from './ArtifactPreview.svelte';
 
   let {
     comparison, labels = ['Baseline export', 'Comparison export'], sides = ['baseline', 'comparison'],
     name = 'Case export comparison', valuesName = 'Selected comparison values', emptyMessage = 'No differences in compared Case content.',
   }: {
-    comparison: ReturnType<typeof compareCaseHandoffCopies>;
+    comparison: ReturnType<typeof compareRetainedRecordFields>;
     labels?: readonly [string, string];
     /** Short names for each side in the status line. */
     sides?: readonly [string, string];
@@ -16,7 +16,6 @@
     valuesName?: string;
     emptyMessage?: string;
   } = $props();
-  type Row = ReturnType<typeof compareCaseHandoffCopies>['rows'][number];
   const id = $props.id();
   const panelId = `${id}-comparison-values`;
   const pageSize = 10;
@@ -25,7 +24,7 @@
   let panel = $state<HTMLElement>();
   let heading = $state<HTMLHeadingElement>();
   let trigger: HTMLButtonElement | null = null;
-  const states = $derived<Record<CaseHandoffChange, string>>({
+  const states = $derived<Record<RetainedRecordChange, string>>({
     unchanged: 'Unchanged', changed: 'Changed content',
     baseline_only: `Only in ${labels[0].toLowerCase()}`, comparison_only: `Only in ${labels[1].toLowerCase()}`,
   });
@@ -77,7 +76,7 @@
   }
 </script>
 
-{#snippet detail(row: Row)}
+{#snippet detail(row: RetainedRecordChangeRow)}
   <section class="selected-values" id={panelId} bind:this={panel} aria-label={valuesName}>
     <div class="values-heading">
       <h4 bind:this={heading} tabindex="-1">{fieldLabel(row.field)}{row.order ? ' · order of shared records' : ''}{row.recordId ? ` · ${row.recordId}` : ''}</h4>

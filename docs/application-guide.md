@@ -1422,6 +1422,10 @@ archive never deletes local data. **Review exact Case changes** compares one sav
 Case with the proposed result of the existing merge rules. Inspect what would be
 added or changed, or show the unchanged values. If saved
 Cases change after this review, refresh the comparison before adding data.
+**Review exact Brand Profile and Watchlist changes** shows which selected records
+would be added, changed or kept, with saved and proposed field values. Inspect
+active Watchlist membership separately from retained observations, and refresh
+the preview if the selection or saved records change before applying it.
 **Space used by this workspace** shows recorded collection sizes, local limits and
 the distinct original-file bytes referenced per collection. It does not read or
 verify original bytes, measure physical disk use or predict free browser quota.

@@ -1199,6 +1199,68 @@ test('workspace backup shows exact Case changes and requires refresh after a pee
   } finally { await peer.close(); }
 });
 
+test('workspace backup shows Brand and Watchlist changes and preserves a same-clock peer edit', async ({ page }) => {
+  const name = 'Backup profile', updatedAt = '2026-07-15T08:00:00.000Z';
+  const local = { ...profile('backup-profile', name), officialDomains: ['saved.example'] };
+  const archive = await buildWorkspaceArchive({
+    brandProfiles: [{ ...local, officialDomains: ['older-copy.example'] }],
+    watchlists: { Weekly: { ...watchlistEntry('added.example'), updatedAt } },
+  }, { generatedAt: updatedAt });
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore([local]),
+    'whois-rdap-active-brand-profile-v1': local.id,
+    'whois-rdap-watchlist-v1': currentBrowserLocalDocument('watchlists', { Weekly: watchlistEntry('original.example') }),
+  }, { destination: '/dashboard' });
+  const watchlistsBefore = await readBrowserLocalCollection(page, 'watchlists', { minimumRecords: 1 });
+  await reviewWorkspaceBackup(page, { name: 'selected-records.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)) });
+  const preview = workspaceArchivePreview(page);
+  const sections = workspaceArchiveSections(page);
+  await expect(sections.getByRole('checkbox', { name: /^Brand profiles/iu })).toBeChecked();
+  for (const checkbox of await sections.getByRole('checkbox').all()) {
+    const label = await checkbox.evaluate(element => element.closest('label')?.querySelector('strong')?.textContent?.toLowerCase());
+    if (label !== 'brand profiles' && label !== 'watchlists' && await checkbox.isChecked()) await checkbox.uncheck();
+  }
+  await expect(sections.getByRole('checkbox', { checked: true })).toHaveCount(2);
+  await preview.getByText('Review exact Brand Profile and Watchlist changes', { exact: true }).press('Enter');
+  const records = preview.getByRole('region', { name: 'Proposed Brand Profile and Watchlist changes' });
+  const picker = records.getByLabel('Brand Profile or Watchlist to inspect');
+  await picker.selectOption({ label: 'Backup profile · Saved values kept' });
+  await expect(records.getByText('No fields in this record would change.')).toBeVisible();
+  await picker.selectOption({ label: 'Weekly · Would change' });
+  await records.getByRole('button', { name: /^Inspect values for Active domains added\.example$/iu }).press('Enter');
+  const values = records.getByRole('region', { name: 'Selected backup record values' });
+  await expect(values.getByRole('region', { name: 'Proposed record text', exact: true })).toContainText('added.example');
+  await expect(values.getByRole('region', { name: 'Saved record value', exact: true })).toContainText('Not present');
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 844 }); await useTheme(page, theme);
+    await values.scrollIntoViewIfNeeded(); await expectNoHorizontalOverflow(page);
+  }
+  expect((await readBrowserLocalCollection(page, 'watchlists', { minimumRecords: 1 })).records).toEqual(watchlistsBefore.records);
+
+  const peer = await page.context().newPage();
+  try {
+    await peer.clock.setFixedTime(NOW);
+    await peer.goto('/brands');
+    await peer.getByRole('button', { name: `Edit ${name}`, exact: true }).click();
+    await peer.getByLabel('Official domains', { exact: true }).fill('peer.example');
+    await peer.getByRole('button', { name: 'Save profile', exact: true }).click();
+    await expect(peer.getByRole('status', { name: 'Brand Profile action status' })).toContainText(`Saved "${name}"`);
+    const add = preview.getByRole('button', { name: 'Add selected data' });
+    await add.click();
+    await expect(workspaceArchiveStatus(page)).toContainText('changed after this review');
+    await expect(add).toBeDisabled();
+    expect((await readBrowserLocalCollection(page, 'watchlists')).records).toEqual(watchlistsBefore.records);
+    await records.getByRole('button', { name: 'Refresh record change preview' }).click();
+    await expect(add).toBeEnabled();
+    await add.click();
+    await expect(workspaceArchiveStatus(page)).toContainText('Added backup data from 2 sections');
+    const saved = await readBrowserLocalCollection(page, 'brand_profiles', { minimumRecords: 1 });
+    expect(saved.records[0]?.value.officialDomains).toEqual(['peer.example']);
+    const watchlists = await readBrowserLocalCollection(page, 'watchlists', { minimumRevision: watchlistsBefore.manifest.revision + 1 });
+    expect(JSON.stringify(watchlists.records)).toContain('added.example');
+  } finally { await peer.close(); }
+});
+
 test('workspace application skips the same malformed Brand Profile identifiers as preview', async ({ page }) => {
   await page.goto('/dashboard');
   await seedArchiveWorkspace(page);
