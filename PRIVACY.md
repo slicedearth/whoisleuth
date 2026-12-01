@@ -602,10 +602,12 @@ Registrar standing is matched locally using only the numeric IANA ID already
 present in registration evidence. Lookup makes no additional IANA or ICANN
 request for it.
 
-The registration authority panel can read one explicitly selected TLD registry,
-agreement, bulk-transfer notice, aggregate TLD report or permitted zone extract
-in the browser. It shows only the selected TLD, registrar pair or exact
-delegation, along with the file digest.
+The registration authority panel can read up to two explicitly selected
+editions of a TLD registry, agreement, bulk-transfer notice, aggregate TLD report
+or permitted zone extract
+in local browser workers. It shows only the selected TLD, registrar pair or exact
+delegation, along with each file digest and date if known. The original bytes
+are not returned to the page.
 It does not request a publisher response, accept credentials, upload the file or
 save it in a Lookup or Case. Publisher links are ordinary deliberate navigation;
 the delegation link contains the TLD, not the looked-up domain.

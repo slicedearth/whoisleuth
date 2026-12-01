@@ -1,60 +1,84 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { inspectRegistryAuthorityEdition, REGISTRY_AUTHORITY_EDITIONS, registryAuthorityRegistrarId, type RegistryAuthorityEdition, type RegistryAuthorityEditionKind } from '../../../../packages/investigation/registry-authority-edition.mts';
+  import { compareSelectedRegistryEditions, REGISTRY_AUTHORITY_EDITIONS, registryAuthorityRegistrarId,
+    type RegistryAuthorityEditionKind, type SelectedRegistryEdition } from '../../../../packages/investigation/registry-authority-edition.mts';
+  import { inspectRegistryEditionOffThread } from '#lib/registry-authority-edition-worker.ts';
 
   let { tld, domain, registrarId }: { tld: string; domain: string; registrarId: string } = $props();
   const kinds = Object.keys(REGISTRY_AUTHORITY_EDITIONS) as RegistryAuthorityEditionKind[];
   let kind = $state<RegistryAuthorityEditionKind>('root');
   let previousId = $state('');
   let declaredDate = $state('');
+  let comparisonDate = $state('');
+  let comparisonOpen = $state(false);
   const previousRegistrarId = $derived(registryAuthorityRegistrarId(previousId.trim()));
-  let result = $state.raw<RegistryAuthorityEdition | null>(null);
+  let first = $state.raw<SelectedRegistryEdition | null>(null);
+  let second = $state.raw<SelectedRegistryEdition | null>(null);
+  const result = $derived(first?.edition);
+  const comparison = $derived(first && second ? compareSelectedRegistryEditions(first, second) : null);
+  const pageSize = 14;
+  let page = $state(0);
   let status = $state('');
-  let busy = $state(false);
-  let generation = 0;
+  let pending = $state<'first' | 'second' | null>(null);
+  let job: AbortController | null = null;
+  let firstInput: HTMLInputElement;
 
-  function clear() {
-    generation++;
-    result = null;
-    status = '';
-    busy = false;
+  function cancel() {
+    const active = job;
+    job = null;
+    active?.abort();
+    pending = null;
   }
-  onDestroy(clear);
 
-  async function read(event: Event) {
+  function clear(side?: 'first' | 'second') {
+    if (!side || pending === side) cancel();
+    if (side !== 'second') first = null;
+    if (side !== 'first') second = null;
+    if (!pending) status = '';
+    page = 0;
+    if (!side) comparisonOpen = false;
+  }
+  onDestroy(cancel);
+
+  async function read(event: Event, side: 'first' | 'second') {
     const input = event.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
     input.value = '';
     if (!file) return;
-    clear();
-    const request = generation;
-    const selection = { kind, tld, domain, declaredDate, previousRegistrarId: previousId.trim(), currentRegistrarId: registrarId };
+    cancel();
+    clear(side);
+    const selection = { kind, tld, domain, declaredDate: side === 'first' ? declaredDate : comparisonDate,
+      previousRegistrarId: previousId.trim(), currentRegistrarId: registrarId };
     const limit = REGISTRY_AUTHORITY_EDITIONS[kind].maxBytes;
     if (!file.size || file.size > limit) {
       status = `Select a non-empty file no larger than ${limit / 1024} KiB.`;
       return;
     }
-    busy = true;
-    status = 'Reading the selected file locally…';
+    const controller = new AbortController();
+    job = controller;
+    pending = side;
+    status = 'Reading the selected edition in the background…';
     try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      if (request !== generation) return;
-      const next = await inspectRegistryAuthorityEdition({ ...selection, bytes });
-      if (request !== generation) return;
-      result = next;
-      status = 'Selected edition reviewed.';
-    } catch {
-      if (request === generation) status = 'Could not read this source edition. Check the selected format, scope and file limits.';
+      const next = await inspectRegistryEditionOffThread({ selection, file }, controller.signal);
+      if (job !== controller) return;
+      if (side === 'first') first = next;
+      else second = next;
+      status = first && second ? 'Edition comparison ready.' : 'Selected edition reviewed.';
+    } catch (error) {
+      if (job === controller) status = error instanceof Error ? error.message : 'Could not read this source edition.';
     } finally {
-      if (request === generation) busy = false;
+      if (job === controller) { pending = null; job = null; }
     }
   }
+  const accept = $derived(kind === 'transfers' ? '.html,.htm,text/html' : kind === 'zone' ? '.zone,.txt,text/plain' : '.json,application/json');
+  const scopeUnavailable = $derived((kind === 'zone' && domain.split('.').length !== 2)
+    || (kind === 'transfers' && (!registrarId || !previousRegistrarId || previousRegistrarId === registrarId)));
 </script>
 
-<section aria-label="Review a selected registry edition" aria-busy={busy}>
-  <p>Compare one .{tld} source file. Nothing is uploaded, fetched or added to this Lookup. Only select a copy you are permitted to use.</p>
+<section aria-label="Review a selected registry edition">
+  <p>Review one .{tld} source file or compare two of the same format. Nothing is uploaded, fetched or added to this Lookup. Only select copies you are permitted to use.</p>
   <label>Edition format
-    <select bind:value={kind} onchange={clear}>
+    <select bind:value={kind} onchange={() => { declaredDate = ''; comparisonDate = ''; clear(); }}>
       {#each kinds as option (option)}<option value={option}>{REGISTRY_AUTHORITY_EDITIONS[option].label}</option>{/each}
     </select>
   </label>
@@ -62,17 +86,19 @@
   {#if kind === 'transfers'}
     <p>Current registrar ID from this Lookup: {registrarId || 'not published'}. A notice names an accreditation termination, not the date this domain transferred.</p>
     <label>Earlier observed registrar ID
-      <input type="text" inputmode="numeric" maxlength="8" bind:value={previousId} oninput={clear} />
+      <input type="text" inputmode="numeric" maxlength="8" bind:value={previousId} oninput={() => clear()} />
     </label>
   {:else if kind === 'metrica'}
     <p>Select a previously obtained TLD response, not credentials. Counts refer to reported abuse and observed delegations on each date, not to this domain.</p>
   {:else if kind === 'zone'}
     <p>Choose a permitted extract from one dated edition, not a full compressed archive. Only exact delegation rows for {domain} are shown.</p>
-    <label>Edition date from your source (UTC) <input type="date" bind:value={declaredDate} oninput={clear} /></label>
+    <label>Edition date from your source (UTC) <input type="date" bind:value={declaredDate} oninput={() => clear('first')} /></label>
+  {/if}
+  {#if kind !== 'root' && kind !== 'zone'}
+    <label>Edition date from your source (UTC, optional) <input type="date" bind:value={declaredDate} oninput={() => clear('first')} /></label>
   {/if}
   <label>Choose source edition
-    <input type="file" accept={kind === 'transfers' ? '.html,.htm,text/html' : kind === 'zone' ? '.zone,.txt,text/plain' : '.json,application/json'} onchange={read}
-      disabled={(kind === 'zone' && (!declaredDate || domain.split('.').length !== 2)) || (kind === 'transfers' && (!registrarId || !previousRegistrarId || previousRegistrarId === registrarId))} />
+    <input bind:this={firstInput} type="file" {accept} onchange={event => void read(event, 'first')} disabled={scopeUnavailable || kind === 'zone' && !declaredDate} />
   </label>
   <p role="status">{status}</p>
   {#if result}
@@ -123,7 +149,54 @@
       <p>A TLD record is not evidence that an individual domain exists, was removed or is controlled by the listed organisation.</p>
     {/if}
     <p>SHA-256 of the selected bytes (identifies this copy; does not verify the publisher): <code>{result.digestSha256}</code></p>
-    <button class="btn" type="button" onclick={clear}>Clear selected edition</button>
+  {/if}
+  {#if first || comparisonOpen}
+    <details class="disclosure" bind:open={comparisonOpen} ontoggle={event => {
+      if (!event.currentTarget.open && (second || pending === 'second')) clear('second');
+    }}>
+      <summary>Compare a second edition</summary>
+      {#if comparisonOpen}
+        {#if kind !== 'root'}
+          <label>Comparison edition date (UTC{kind === 'zone' ? '' : ', optional'})
+            <input type="date" bind:value={comparisonDate} oninput={() => clear('second')} />
+          </label>
+        {/if}
+        <label>Choose comparison edition
+          <input type="file" {accept} onchange={event => void read(event, 'second')}
+            disabled={!first || scopeUnavailable || kind === 'zone' && !comparisonDate} />
+        </label>
+        {#if first && second && comparison}
+          <section aria-label="Registry edition comparison">
+            <p>Exact scope: {comparison.scope}. Values concern these copies only. Missing or incomplete rows are not removals.</p>
+            <dl class="edition-dates">
+              <dt>Edition A</dt><dd>{first.date ?? 'Date not supplied'}{first.date ? (first.dateBasis === 'file' ? ' · file timestamp' : ' · analyst-declared') : ''} · <code>{first.edition.digestSha256}</code></dd>
+              <dt>Edition B</dt><dd>{second.date ?? 'Date not supplied'}{second.date ? (second.dateBasis === 'file' ? ' · file timestamp' : ' · analyst-declared') : ''} · <code>{second.edition.digestSha256}</code></dd>
+            </dl>
+            {#if comparison.sameBytes}<p>Both selections have identical bytes.</p>{/if}
+            {#if comparison.rows.length}
+              <ul class="comparison-rows">
+                {#each comparison.rows.slice(page * pageSize, (page + 1) * pageSize) as row (row.label)}
+                  <li>
+                    <p><strong>{row.label}</strong> · {row.state === 'same' ? 'Same retained values' : row.state === 'different' ? 'Retained values differ' : 'Not comparable'}</p>
+                    <dl><dt>Edition A</dt><dd>{row.left ?? 'Not reported'}</dd><dt>Edition B</dt><dd>{row.right ?? 'Not reported'}</dd></dl>
+                  </li>
+                {/each}
+              </ul>
+              {#if comparison.rows.length > pageSize}
+                <div class="pagination">
+                  <button class="btn" type="button" disabled={page === 0} onclick={() => page--}>Previous rows</button>
+                  <span>Rows {page * pageSize + 1}–{Math.min((page + 1) * pageSize, comparison.rows.length)} of {comparison.rows.length}</span>
+                  <button class="btn" type="button" disabled={(page + 1) * pageSize >= comparison.rows.length} onclick={() => page++}>Next rows</button>
+                </div>
+              {/if}
+            {:else}<p>No comparable rows were reported in the selected editions.</p>{/if}
+          </section>
+        {/if}
+      {/if}
+    </details>
+  {/if}
+  {#if pending || first || second}
+    <button class="btn" type="button" onclick={() => { clear(); firstInput?.focus(); }}>{pending ? 'Cancel edition review' : 'Clear selected edition review'}</button>
   {/if}
 </section>
 
@@ -136,4 +209,10 @@
   dt { color: var(--muted); }
   dd { margin: 0; }
   button { justify-self: start; }
+  details > label { margin-block: 8px; }
+  .edition-dates { grid-template-columns: auto minmax(0,1fr); }
+  .comparison-rows { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+  .comparison-rows > li { padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+  .comparison-rows dl { grid-template-columns: auto minmax(0,1fr); margin-top: 4px; }
+  .pagination { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 </style>

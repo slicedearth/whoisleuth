@@ -170,6 +170,24 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
   await expect(registryEdition).toContainText('Fixture Registry');
   await expect(registryEdition).not.toContainText('private@example.test');
   await expect(registryEdition).toContainText('sha256:');
+  await registryEdition.getByText('Compare a second edition', { exact: true }).click();
+  const worker = page.waitForEvent('worker', candidate => candidate.url().includes('registry-authority-edition.worker'));
+  const nextEdition = Buffer.from(JSON.stringify({
+    meta: { source: REGISTRY_AUTHORITY_EDITIONS.root.declaredSource, specversion: 1, generated: '2026-08-22T00:00:00Z' },
+    domains: [{ name: 'invalid', type: 'generic', manager: { organization: 'Other Fixture Registry' } },
+      ...Array.from({ length: 1_600 }, (_, index) => ({ name: `fixture${index}`, extra: 'x'.repeat(2_000) }))],
+  }));
+  expect(nextEdition.byteLength).toBeGreaterThan(3_000_000);
+  await registryEdition.getByLabel('Choose comparison edition').setInputFiles({
+    name: 'second-edition.json', mimeType: 'application/json', buffer: nextEdition,
+  });
+  await worker;
+  const comparedEditions = registryEdition.getByRole('region', { name: 'Registry edition comparison' });
+  await expect(comparedEditions.getByRole('listitem').filter({ hasText: 'Delegation manager' })).toContainText('Retained values differ');
+  await expect(comparedEditions).toContainText('2026-08-21T00:00:00.000Z');
+  await expect(comparedEditions).toContainText('2026-08-22T00:00:00.000Z');
+  await expect(comparedEditions.getByText(/sha256:/u)).toHaveCount(2);
+  await expect(comparedEditions).toContainText('Other Fixture Registry');
   const authorityViewport = page.viewportSize();
   const authorityTheme = await page.evaluate(() => document.documentElement.dataset.theme);
   for (const [width, theme] of [[320, 'light'], [1280, 'dark']] as const) {
@@ -183,6 +201,7 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
   await authoritySummary.click();
   await authoritySummary.click();
   await expect(registryEdition).not.toContainText('Fixture Registry');
+  await expect(comparedEditions).toHaveCount(0);
   await authoritySummary.click();
   await expect(page.getByRole('heading', { name: 'Web and DNS evidence' })).toBeVisible();
   // Saved website snapshots compare against the collected evidence, so they follow it.

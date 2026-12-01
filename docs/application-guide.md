@@ -323,15 +323,20 @@ registration domain, observation hostname, final web hostname and sponsoring
 registrar are distinct. Registry-reported IDN variants show both names when
 available; they do not establish common control or separate registration.
 
-Choose one permitted copy of the IANA TLD registry JSON, ICANN gTLD agreement
+Choose a permitted copy of the IANA TLD registry JSON, ICANN gTLD agreement
 JSON, ICANN bulk-transfer page HTML or a previously obtained Domain Metrica
-single-TLD response. You can also inspect exact delegation rows in a dated,
-tab-separated TLD zone extract up to 1 MiB, not a compressed archive. A
+single-TLD response. **Compare a second edition** reads another copy of the
+same format and scope off the page thread. The two dates and digests stay
+separate; files without edition dates can be labelled with your source date.
+Missing, ambiguous or incomplete rows are not comparable. Aggregate rows are
+paired by report date, never across different periods. You can also inspect
+exact delegation rows in a dated, tab-separated TLD zone extract up to 1 MiB,
+not a compressed archive. A
 bulk-transfer notice matches two registrar IDs and gives the accreditation
 termination date, not this domain's transfer date. Domain Metrica counts describe
 the TLD and date, not this domain. An omitted record is not an availability result.
 The displayed digest identifies the selected bytes, not their publisher. These
-files stay in memory and never change Lookup evidence or risk.
+files are not retained and never change Lookup evidence or risk.
 
 ### Fast and Deep collection
 

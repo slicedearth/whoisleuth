@@ -186,3 +186,65 @@ export async function inspectRegistryAuthorityEdition(input: Readonly<{
 }
 
 export type RegistryAuthorityEdition = Awaited<ReturnType<typeof inspectRegistryAuthorityEdition>>;
+export type RegistryAuthoritySelection = Omit<Parameters<typeof inspectRegistryAuthorityEdition>[0], 'bytes'>;
+
+export async function reviewSelectedRegistryEdition(selection: RegistryAuthoritySelection, bytes: Uint8Array) {
+  const edition = await inspectRegistryAuthorityEdition({ ...selection, bytes });
+  const scope = edition.kind === 'zone' ? selection.domain!
+    : edition.kind === 'transfers' ? `${selection.previousRegistrarId} → ${selection.currentRegistrarId}`
+      : `.${selection.tld}`;
+  return { edition, scope, tld: selection.tld, date: edition.kind === 'root' ? edition.generatedAt
+    : edition.kind === 'zone' ? edition.declaredDate : isoDay(selection.declaredDate),
+  dateBasis: edition.kind === 'root' ? 'file' as const : 'analyst' as const };
+}
+
+export type SelectedRegistryEdition = Awaited<ReturnType<typeof reviewSelectedRegistryEdition>>;
+
+/** Compare the admitted values, not the publisher, coverage or date of an unobserved event. */
+export function compareSelectedRegistryEditions(first: SelectedRegistryEdition, second: SelectedRegistryEdition) {
+  const a = first.edition, b = second.edition;
+  if (a.kind !== b.kind || first.scope !== second.scope || first.tld !== second.tld) {
+    throw new TypeError('Select the same format and exact comparison scope.');
+  }
+  const row = (label: string, left: string | null, right: string | null, complete = true) => ({
+    label, left, right, state: !complete || left === null || right === null ? 'not_comparable' as const
+      : left === right ? 'same' as const : 'different' as const,
+  });
+  const list = (values: readonly string[]) => values.length ? [...new Set(values)].sort().join(' · ') : null;
+  const yesNo = (value: boolean | null) => value === null ? null : value ? 'Yes' : 'No';
+  function reportDay(day?: MetricaDay) {
+    return day ? `${day.reportedPhishing} reported for phishing · ${day.reportedAbuse} reported for covered abuse · ${day.delegations} recorded delegations` : null;
+  }
+  let rows: ReturnType<typeof row>[];
+  if (a.kind === 'root' && b.kind === 'root') {
+    const comparable = a.state === 'reported' && b.state === 'reported';
+    rows = [
+      row('Delegation manager', a.manager, b.manager, comparable),
+      row('Root record type', a.tldType, b.tldType, comparable),
+      row('Root record status', a.tldStatus, b.tldStatus, comparable),
+      row('Published delegation date', a.delegationOn, b.delegationOn, comparable),
+      row('Published removal date', a.removedOn, b.removedOn, comparable),
+    ];
+  } else if (a.kind === 'agreements' && b.kind === 'agreements') {
+    const comparable = a.state === 'reported' && b.state === 'reported';
+    rows = [
+      row('Agreement operator', a.operator, b.operator, comparable),
+      row('Agreement signed', a.agreementOn, b.agreementOn, comparable),
+      row('Agreement marked terminated', yesNo(a.terminated), yesNo(b.terminated), comparable),
+      row('Published delegation date', a.delegationOn, b.delegationOn, comparable),
+      row('Published removal date', a.removedOn, b.removedOn, comparable),
+    ];
+  } else if (a.kind === 'zone' && b.kind === 'zone') {
+    rows = [row('Exact delegation NS rows', list(a.nameservers), list(b.nameservers),
+      !a.capped && !b.capped && !a.unsupported && !b.unsupported)];
+  } else if (a.kind === 'transfers' && b.kind === 'transfers') {
+    rows = [row('Matched notices · accreditation termination dates', list(a.matches.map(item => item.terminatedOn)),
+      list(b.matches.map(item => item.terminatedOn)), !a.unreviewed && !b.unreviewed)];
+  } else if (a.kind === 'metrica' && b.kind === 'metrica') {
+    const left = new Map(a.days.map(item => [item.day, item])), right = new Map(b.days.map(item => [item.day, item]));
+    rows = [...new Set([...left.keys(), ...right.keys()])].sort().reverse().map(day => row(day, reportDay(left.get(day)), reportDay(right.get(day))));
+  } else {
+    rows = [];
+  }
+  return { scope: first.scope, sameBytes: a.digestSha256 === b.digestSha256, rows };
+}

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { inspectRegistryAuthorityEdition, REGISTRY_AUTHORITY_EDITIONS, registryAuthorityRegistrarId } from '../packages/investigation/registry-authority-edition.mts';
+import { compareSelectedRegistryEditions, inspectRegistryAuthorityEdition, REGISTRY_AUTHORITY_EDITIONS, registryAuthorityRegistrarId,
+  reviewSelectedRegistryEdition } from '../packages/investigation/registry-authority-edition.mts';
+import { inspectSelectedRegistryFile } from '../frontend/src/lib/registry-authority-edition-worker-model.ts';
 import { observedDestinationHostname, registrationObjectScope } from '../packages/evidence/registration-object-scope.mts';
 
 const encode = (value: string) => new TextEncoder().encode(value);
@@ -100,4 +102,60 @@ test('a selected zone extract only admits the exact domain delegation under its 
   assert.deepEqual(missing.nameservers, []);
   await assert.rejects(inspectRegistryAuthorityEdition({ ...input, declaredDate: '2026-13-10' }));
   await assert.rejects(inspectRegistryAuthorityEdition({ ...input, domain: 'example.other.test' }));
+});
+
+test('edition comparison qualifies missing and ambiguous rows instead of calling them removals', async () => {
+  const meta = { specversion: 1, source: REGISTRY_AUTHORITY_EDITIONS.root.declaredSource, generated: '2026-10-04T11:00:00Z' };
+  const selected = (domains: unknown[], tld = 'test') => reviewSelectedRegistryEdition({ kind: 'root', tld }, json({ meta, domains }));
+  const manager = (organization: string) => ({ name: 'test', status: 'delegated', manager: { organization } });
+  const first = await selected([manager('First registry')]);
+  const second = await selected([manager('Second registry')]);
+  const compared = compareSelectedRegistryEditions(first, second);
+  assert.equal(first.date, '2026-10-04T11:00:00.000Z');
+  assert.equal(compared.sameBytes, false);
+  assert.deepEqual(compared.rows[0], { label: 'Delegation manager', left: 'First registry', right: 'Second registry', state: 'different' });
+  assert.equal(compared.rows[2]!.state, 'same');
+  for (const missing of [await selected([{ name: 'example' }]), await selected([manager('A'), manager('B')])])
+    assert.equal(compareSelectedRegistryEditions(first, missing).rows[0]!.state, 'not_comparable');
+  assert.throws(() => compareSelectedRegistryEditions(first, { ...second, scope: '.other' }), /exact comparison scope/u);
+  assert.equal(compareSelectedRegistryEditions(first, first).sameBytes, true);
+});
+
+test('exact zone comparison keeps incomplete and unrelated rows out of the delta', async () => {
+  const row = (owner: string, target: string) => `${owner}.\t900\tin\tns\t${target}.\n`;
+  const selected = (date: string, ...rows: string[]) => reviewSelectedRegistryEdition({
+    kind: 'zone', tld: 'test', domain: 'example.test', declaredDate: date,
+  }, encode(rows.join('')));
+  const first = await selected('2026-10-04', row('example.test', 'ns1.example'));
+  const different = await selected('2026-10-05', row('example.test', 'ns2.example'));
+  const missing = await selected('2026-10-06', row('child.example.test', 'ns3.example'));
+  const partial = await selected('2026-10-07', row('example.test', 'ns1.example'), 'example.test.\t900\tin\tns\tinvalid?\n');
+  assert.equal(first.date, '2026-10-04');
+  assert.equal(compareSelectedRegistryEditions(first, different).rows[0]!.state, 'different');
+  assert.equal(compareSelectedRegistryEditions(first, missing).rows[0]!.state, 'not_comparable');
+  assert.equal(compareSelectedRegistryEditions(first, partial).rows[0]!.state, 'not_comparable');
+});
+
+test('aggregate editions line up on the same day without interpreting unmatched dates as zero', async () => {
+  const selected = (values: Array<[string, number]>) => reviewSelectedRegistryEdition({ kind: 'metrica', tld: 'test' },
+    json({ test: values.map(([date, phishing]) => ({ date, phishing, zone_size: 50, reported_abuse_total: 10 })) }));
+  const rows = compareSelectedRegistryEditions(await selected([['2026-11-01', 3], ['2026-11-02', 0]]),
+    await selected([['2026-11-02', 1], ['2026-11-03', 2]])).rows;
+  assert.deepEqual(rows.map(row => [row.label, row.state]), [
+    ['2026-11-03', 'not_comparable'], ['2026-11-02', 'different'], ['2026-11-01', 'not_comparable'],
+  ]);
+  assert.match(rows[1]!.left!, /^0 reported/u);
+});
+
+test('worker reads one bounded file without returning its bytes and rejects oversize before reading it', async () => {
+  const file = new Blob([JSON.stringify({ gTLDs: [{ gTLD: 'test', registryOperator: 'Test operator', contact: 'private@example.test' }] })]);
+  const result = await inspectSelectedRegistryFile({ file, selection: { kind: 'agreements', tld: 'test' } });
+  assert.equal(result.ok, true);
+  assert.match(JSON.stringify(result), /Test operator/u);
+  assert.doesNotMatch(JSON.stringify(result), /private@example/u);
+  const oversized = new Blob([new Uint8Array(REGISTRY_AUTHORITY_EDITIONS.agreements.maxBytes + 1)]);
+  let reads = 0;
+  oversized.arrayBuffer = async () => { reads++; throw new Error('Must not read'); };
+  assert.deepEqual(await inspectSelectedRegistryFile({ file: oversized, selection: { kind: 'agreements', tld: 'test' } }), { ok: false });
+  assert.equal(reads, 0);
 });
