@@ -1,59 +1,28 @@
 import express from 'express';
-import { STATUS_CODES, type IncomingHttpHeaders } from 'node:http';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
+import { STATUS_CODES } from 'node:http';
 import type { Request, Response } from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { classifyQuery } from './lib/classify.mts';
-import { fetchRdapRecord, rdapUnavailableResponse } from './lib/rdap.mts';
-import {
-  RdapNameserverSearchInputError,
-  searchRdapNameserver,
-} from './lib/rdap-nameserver-search.mts';
-import { buildWhoisChain, parseWhoisChain } from './lib/whois.mts';
-import { checkDomainAvailability } from './lib/availability.mts';
-import { prepareAvailabilityHttpOperation } from './lib/availability-http-operation.mts';
-import { runUnifiedLookup, LOOKUP_ERROR_CODES } from './lib/lookup.mts';
-import { createLookupHttpResponse } from './lib/lookup-response-contract.mts';
-import { MAX_LOOKUP_SELECTION_BODY_BYTES } from './lib/lookup-selected-request.mts';
-import { prepareLookupHttpOperation } from './lib/lookup-http-operation.mts';
-import { createLookupProgressBody, LOOKUP_PROGRESS_CONTENT_TYPE } from './lib/lookup-progress-http.mts';
 import {
   CANONICAL_TRAILING_SLASH_REDIRECTS,
   PERMANENT_ROUTE_REDIRECTS,
   PRERENDERED_HTML_FILE_OVERRIDES,
 } from './lib/prerendered-routes.mts';
-import { ctCollectionErrorResponse, searchCertificateTransparency } from './lib/ct-search.mts';
-import { isCtQueryError, normalizeCtQuery } from './packages/analysis/ct-query.mts';
-import { checkDomainPosture } from './lib/domain-posture.mts';
-import { prepareDomainPostureHttpOperation } from './lib/domain-posture-http-operation.mts';
-import { collectResolverComparison } from './lib/resolver-comparison.mts';
-import { normaliseResolverComparisonRequest } from './packages/evidence/resolver-comparison.mts';
-import { collectWebArchiveHistory } from './lib/web-archive-history.mts';
-import { normaliseWebArchiveRequest } from './packages/evidence/web-archive-history.mts';
 import { capabilityReport } from './lib/capabilities.mts';
-import { createRetainedLookupSourceReader } from './lib/retained-source-reader.mts';
-import { readInfrastructureEdition } from './lib/retained-infrastructure-response.mts';
-import { createPortableOperationStore, portableOperationDirectory, portableOperationStatePresent } from './lib/server/portable-operation-state.mts';
+import { portableOperationDirectory, portableOperationStatePresent } from './lib/server/portable-operation-state.mts';
+import { registerNetworkApiRoutes, type NetworkRouteServices } from './lib/server/standalone-network-routes.mts';
+import { registerPortableOperationRoutes } from './lib/server/standalone-portable-routes.mts';
+import {
+  isHttps, rateLimit, requestOriginContext, requireAuth, requireFeature, requireNetworkRequestAdmission,
+  sendUnexpectedApiError, usesSecureCookies, type Next, type RequestLike, type ResponseLike,
+} from './lib/server/standalone-request-boundary.mts';
 import { scheduledMonitorRuntimeConfiguration } from './lib/scheduled-monitor-configuration.mts';
 import {
-  executeScheduledMonitorManagement, MAX_SCHEDULED_MONITOR_MANAGEMENT_BODY_BYTES,
-  monitorManagementBodyFailure, SCHEDULED_MONITOR_NO_STORE,
-} from './lib/scheduled-monitor-management-http.mts';
-import { HOSTED_INFRASTRUCTURE_EDITION_PATH } from './packages/contracts/retained-source-edition.mts';
-import type { LookupHttpDependencies } from './lib/lookup-http-operation.mts';
-import { DOMAIN_FEED_BODY_BYTES } from './lib/server/domain-feed-config.mts';
-import { parseDomainFeedOperation, executeDomainFeedOperation } from './lib/server/domain-feed-client.mts';
-import {
   COOKIE_NAME,
-  type RequestOriginContext,
   checkPassword,
   createSessionToken,
-  isPermittedAuthenticatedNetworkRequest,
   isValidSessionToken,
-  sessionFingerprintFromCookieHeader,
   isTrustedOrigin,
   parseCookies,
   buildSessionCookie,
@@ -61,29 +30,9 @@ import {
   isTrustedLoginOrigin,
   reportSessionSecretConfigurationWarning,
 } from './lib/auth.mts';
-import {
-  checkApiRateLimit,
-  checkContactRouteRateLimit,
-  checkLoginRateLimit,
-  checkPrerenderedHtmlRateLimit,
-  checkScheduledMonitorManagementRateLimit,
-  createRateLimitChecker,
-  getClientIp,
-  getForwardedProtocol,
-  trustsForwardedHeaders,
-} from './lib/rate-limit.mts';
-import type { RateLimitChecker } from './lib/rate-limit.mts';
-import { strictHeader } from './lib/request-header-facts.mts';
-import {
-  defaultOperationBudget,
-  operationBudgetError,
-  operationBudgetHttpStatus,
-  runWithOperationBudget,
-  operationBudgetTargetFor,
-} from './lib/operation-budget.mts';
-import { featureDisabledError, networkFeaturePolicy } from './lib/feature-policy.mts';
-import type { NetworkFeatureId, NetworkFeaturePolicy } from './lib/feature-policy.mts';
-import { MAX_API_JSON_BODY_BYTES, apiErrorResponseFor, apiUnexpectedErrorResponse, httpResponseInterruptedError, json, readRequestTextCapped } from './lib/http.mts';
+import { checkContactRouteRateLimit, checkLoginRateLimit, checkPrerenderedHtmlRateLimit } from './lib/rate-limit.mts';
+import { defaultOperationBudget } from './lib/operation-budget.mts';
+import { MAX_API_JSON_BODY_BYTES, apiErrorResponseFor, httpResponseInterruptedError } from './lib/http.mts';
 import { HTTP_BASELINE_CONTENT_SECURITY_POLICY } from './lib/security-headers.mts';
 import {
   MAX_CONTACT_ROUTE_BODY_BYTES,
@@ -92,46 +41,11 @@ import {
   verifyContactRoute,
 } from './lib/contact-route.mts';
 
-type RequestLike = {
-  method?: string;
-  protocol: string;
-  headers: IncomingHttpHeaders;
-  socket?: { remoteAddress?: string | null | undefined } | undefined;
-  body?: unknown;
-  query: Record<string, unknown>;
-  path: string;
-  networkFeaturePolicy?: NetworkFeaturePolicy | undefined;
-};
-
-type ResponseLike = {
-  headersSent?: boolean;
-  destroyed?: boolean;
-  setHeader: (name: string, value: string) => unknown;
-  status: (statusCode: number) => ResponseLike;
-  json: (body: unknown) => unknown;
-  redirect: (statusCode: number, path: string) => unknown;
-};
-
 type StaticResponseLike = ResponseLike & {
   sendFile: (path: string, callback: (error?: unknown) => void) => unknown;
 };
 
-type Next = () => void;
 type ErrorNext = (error?: unknown) => void;
-type OperationTarget = ReturnType<typeof operationBudgetTargetFor>;
-type ExpressApplication = ReturnType<typeof express>;
-type NetworkRouteServices = LookupHttpDependencies & Readonly<{
-  fetchRdapRecord: typeof fetchRdapRecord;
-  searchRdapNameserver: typeof searchRdapNameserver;
-  buildWhoisChain: typeof buildWhoisChain;
-  parseWhoisChain: typeof parseWhoisChain;
-  checkDomainAvailability: typeof checkDomainAvailability;
-  searchCertificateTransparency: typeof searchCertificateTransparency;
-  checkDomainPosture: typeof checkDomainPosture;
-  collectResolverComparison?: typeof collectResolverComparison;
-  collectWebArchiveHistory?: typeof collectWebArchiveHistory;
-  executeDomainFeedOperation?: typeof executeDomainFeedOperation;
-}>;
 
 function sendPrerenderedHtmlFile(
   filename: string,
@@ -146,23 +60,6 @@ function sendPrerenderedHtmlFile(
 function recordValue(value: unknown, key: string): unknown {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
   return (value as Record<string, unknown>)[key];
-}
-
-function queryText(value: unknown): string {
-  return value ? String(value).trim() : '';
-}
-
-function errorMessage(value: unknown): unknown {
-  return recordValue(value, 'message');
-}
-
-function sendUnexpectedApiError(
-  res: ResponseLike,
-  errorCode: unknown = 'INTERNAL_ERROR',
-) {
-  if (res.destroyed || res.headersSent) return;
-  const response = apiUnexpectedErrorResponse(errorCode);
-  return res.status(response.statusCode).json(response.body);
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -224,100 +121,10 @@ for (const [routePath, htmlFile] of PRERENDERED_HTML_FILE_OVERRIDES) {
 }
 app.use(express.static(svelteBuildDir, { extensions: ['html'] }));
 
-// True when the request actually arrived over HTTPS - directly, or via a
-// reverse proxy that sets the standard forwarded-proto header - so the
-// session cookie only gets the Secure attribute when it'll actually work.
-// A plain `npm start` on localhost is http, so this must stay conditional
-// rather than always true.
-function isHttps(req: RequestLike): boolean {
-  return req.protocol === 'https' || getForwardedProtocol(req.headers) === 'https';
-}
-
-// Preserve secure-cookie detection for existing reverse-proxy deployments
-// that have not opted into trusting forwarded client identity. A forged
-// value can only add Secure (fail closed); it cannot remove the attribute.
-function usesSecureCookies(req: RequestLike): boolean {
-  const forwarded = strictHeader(req.headers, 'x-forwarded-proto');
-  return isHttps(req) || (forwarded.state === 'valid' && forwarded.value?.toLowerCase() === 'https');
-}
-
-function requestOriginContext(req: RequestLike): RequestOriginContext {
-  return trustsForwardedHeaders()
-    ? { protocol: req.protocol, trustForwardedProtocol: true }
-    : { protocol: req.protocol };
-}
-
-function requireAuth(req: RequestLike, res: ResponseLike, next: Next) {
-  const cookies = parseCookies(req.headers.cookie);
-  if (!isValidSessionToken(cookies[COOKIE_NAME])) {
-    return res.status(401).json({ error: 'Authentication required', errorCode: LOOKUP_ERROR_CODES.AUTH_REQUIRED });
-  }
-  next();
-}
-
-function requireNetworkRequestAdmission(req: RequestLike, res: ResponseLike, next: Next) {
-  if (!isPermittedAuthenticatedNetworkRequest(req.headers, requestOriginContext(req))) {
-    return res.status(403).json({ error: 'Cross-site network request blocked', errorCode: 'CROSS_SITE_REQUEST_BLOCKED' });
-  }
-  next();
-}
-
-function rateLimit(check: RateLimitChecker) {
-  return (req: RequestLike, res: ResponseLike, next: Next) => {
-    const identity = getClientIp(req.headers, req.socket && req.socket.remoteAddress);
-    const { allowed, retryAfterSeconds } = check(identity);
-    if (!allowed) {
-      res.setHeader('Retry-After', String(retryAfterSeconds));
-      return res.status(429).json({ error: 'Too many requests. Please try again later.', errorCode: LOOKUP_ERROR_CODES.RATE_LIMITED });
-    }
-    next();
-  };
-}
-
 const loginRateLimit = rateLimit(checkLoginRateLimit);
-const apiRateLimit = rateLimit(checkApiRateLimit);
 const contactRouteRateLimit = rateLimit(checkContactRouteRateLimit);
 const parseApiJson = express.json({ limit: MAX_API_JSON_BODY_BYTES });
 const parseContactRouteJson = express.json({ limit: MAX_CONTACT_ROUTE_BODY_BYTES });
-
-function requireFeature(feature: NetworkFeatureId) {
-  return (req: RequestLike, res: ResponseLike, next: Next) => {
-    const policy = networkFeaturePolicy();
-    const disabled = featureDisabledError(feature, policy);
-    if (disabled) return res.status(503).json(disabled);
-    req.networkFeaturePolicy = policy;
-    next();
-  };
-}
-
-async function withExpressOperationBudget<T>(
-  req: RequestLike,
-  res: Response,
-  operationTarget: OperationTarget,
-  callback: (signal: AbortSignal) => Promise<T>,
-) {
-  if (res.destroyed) return;
-  const sessionKey = sessionFingerprintFromCookieHeader(req.headers.cookie);
-  if (!sessionKey) {
-    return res.status(401).json({ error: 'Authentication required', errorCode: LOOKUP_ERROR_CODES.AUTH_REQUIRED });
-  }
-  const controller = new AbortController();
-  const closed = () => controller.abort();
-  res.once('close', closed);
-  if (res.destroyed) closed();
-  try {
-    const outcome = await runWithOperationBudget(defaultOperationBudget, operationTarget, sessionKey, () =>
-      controller.signal.aborted ? undefined : callback(controller.signal));
-    if (res.destroyed) return;
-    if (!outcome.allowed) {
-      res.setHeader('Retry-After', String(outcome.denial.retryAfterSeconds));
-      return res.status(operationBudgetHttpStatus(outcome.denial)).json(operationBudgetError(outcome.denial));
-    }
-    return outcome.value;
-  } finally {
-    res.off('close', closed);
-  }
-}
 
 app.post('/api/login', (req: RequestLike, res: ResponseLike, next: Next) => {
   if (!isTrustedLoginOrigin(req.headers, requestOriginContext(req))) return res.status(403).json({ error: 'Cross-site request blocked' });
@@ -377,345 +184,6 @@ app.get('/api/capabilities', requireAuth, (_req: RequestLike, res: ResponseLike)
       && operationDirectory !== null && portableOperationStatePresent(operationDirectory),
   }));
 });
-
-const DEFAULT_NETWORK_ROUTE_SERVICES: NetworkRouteServices = Object.freeze({
-  runUnifiedLookup,
-  createLookupHttpResponse,
-  fetchRdapRecord,
-  searchRdapNameserver,
-  buildWhoisChain,
-  parseWhoisChain,
-  checkDomainAvailability,
-  searchCertificateTransparency,
-  checkDomainPosture,
-  collectResolverComparison,
-  collectWebArchiveHistory,
-  ...(operationDirectory !== null && process.env.RETAINED_SOURCE_EDITIONS === '1' ? {
-    readSourceEditions: createRetainedLookupSourceReader(() => createPortableOperationStore(operationDirectory, 'sources')),
-  } : {}),
-});
-
-function sendOperationResponse(res: Response, reply: ReturnType<typeof json>) {
-  if (!res.destroyed && !res.headersSent) res.set(reply.headers).status(reply.statusCode).send(reply.body);
-}
-
-/** Optional single-host routes. No files or jobs are opened at registration. */
-function registerPortableOperationRoutes(target: ExpressApplication, env: Record<string, unknown> = process.env): void {
-  const directory = portableOperationDirectory(env);
-  if (!directory) return;
-  const guards = [apiRateLimit, requireAuth, requireNetworkRequestAdmission];
-  const checkEditionLimit = createRateLimitChecker({ limit: 10, windowMs: 60_000 });
-  const management = { env, openStore: () => createPortableOperationStore(directory, 'monitor') };
-  target.all('/api/scheduled-monitor', ...guards, async (req, res) => {
-    const method = req.method;
-    res.set(SCHEDULED_MONITOR_NO_STORE);
-    if (method !== 'GET' && method !== 'POST') {
-      return sendOperationResponse(res, json(405, { error: 'Method not allowed', errorCode: 'METHOD_NOT_ALLOWED' }, { Allow: 'GET, POST' }));
-    }
-    if (method === 'POST' && !isTrustedOrigin(req.headers, requestOriginContext(req))) {
-      return sendOperationResponse(res, json(403, { error: 'Cross-site request blocked', errorCode: 'CROSS_SITE_REQUEST_BLOCKED' }));
-    }
-    const rate = checkScheduledMonitorManagementRateLimit(sessionFingerprintFromCookieHeader(req.headers.cookie) ?? 'missing-session');
-    if (!rate.allowed) return sendOperationResponse(res, json(429, {
-      error: 'Too many hosted monitoring requests. Please try again later.', errorCode: 'RATE_LIMITED',
-    }, { 'Retry-After': String(rate.retryAfterSeconds) }));
-    const controller = new AbortController();
-    const abort = () => controller.abort();
-    res.once('close', abort);
-    req.once('aborted', abort);
-    try {
-      let body = '';
-      if (method === 'POST') {
-        if ((req.headers['content-encoding'] && req.headers['content-encoding'] !== 'identity')
-          || req.headers['content-type']?.split(';')[0] !== 'application/json') {
-          return sendOperationResponse(res, json(415, { error: 'Use uncompressed JSON.' }));
-        }
-        const read = await readRequestTextCapped({ body: Readable.toWeb(req) as ReadableStream<Uint8Array>,
-          headers: new Headers(req.headers['content-length'] ? { 'content-length': req.headers['content-length'] } : {}),
-          signal: controller.signal }, MAX_SCHEDULED_MONITOR_MANAGEMENT_BODY_BYTES);
-        if (read.status !== 'ok') {
-          res.setHeader('Connection', 'close');
-          res.once('finish', () => req.destroy());
-          return sendOperationResponse(res, monitorManagementBodyFailure(read.status));
-        }
-        body = read.body;
-      }
-      return sendOperationResponse(res, await executeScheduledMonitorManagement(method, body, management, controller.signal));
-    } finally {
-      res.off('close', abort);
-      req.off('aborted', abort);
-    }
-  });
-  target.all(HOSTED_INFRASTRUCTURE_EDITION_PATH, ...guards, async (req, res) => {
-    if (req.method !== 'GET') return sendOperationResponse(res, json(405, { error: 'Method not allowed' }, { Allow: 'GET' }));
-    if (Object.keys(req.query).length) return sendOperationResponse(res, json(400, { error: 'Source edition requests accept no parameters.' }));
-    if (env.RETAINED_SOURCE_EDITIONS !== '1') return sendOperationResponse(res, json(404, { error: 'Hosted source editions are not enabled here.' }));
-    const rate = checkEditionLimit(sessionFingerprintFromCookieHeader(req.headers.cookie) ?? 'missing-session');
-    if (!rate.allowed) return sendOperationResponse(res, json(429, { error: 'Please wait before requesting another edition.' }, { 'Retry-After': String(rate.retryAfterSeconds) }));
-    const controller = new AbortController();
-    const abort = () => controller.abort();
-    res.once('close', abort);
-    try {
-      return sendOperationResponse(res, await readInfrastructureEdition(() => createPortableOperationStore(directory, 'sources'), controller.signal));
-    } finally { res.off('close', abort); }
-  });
-}
-
-function registerNetworkApiRoutes(
-  target: ExpressApplication,
-  services: NetworkRouteServices = DEFAULT_NETWORK_ROUTE_SERVICES,
-): void {
-  target.get('/api/resolver-compare', apiRateLimit, requireAuth, requireNetworkRequestAdmission, requireFeature('resolver_comparison'), async (req: RequestLike, res: Response) => {
-    let request;
-    try { request = normaliseResolverComparisonRequest(req.query.q, req.query.resolvers); }
-    catch { return res.status(400).json({ error: 'Select one hostname and two supported resolvers.' }); }
-    return withExpressOperationBudget(req, res, operationBudgetTargetFor('resolver_comparison'), async signal => {
-      try {
-        const report = await (services.collectResolverComparison ?? collectResolverComparison)(request.hostname, request.resolvers, { signal });
-        if (!signal.aborted) res.json(report);
-      } catch { if (!signal.aborted) sendUnexpectedApiError(res); }
-    });
-  });
-  target.get('/api/web-archive-history', apiRateLimit, requireAuth, requireNetworkRequestAdmission, requireFeature('web_archive_history'), async (req: RequestLike, res: Response) => {
-    let request;
-    try { request = normaliseWebArchiveRequest(req.query.q); }
-    catch { return res.status(400).json({ error: 'Select one domain name.' }); }
-    return withExpressOperationBudget(req, res, operationBudgetTargetFor('web_archive_history'), async signal => {
-      try {
-        const report = await (services.collectWebArchiveHistory ?? collectWebArchiveHistory)(request.domain, { signal });
-        if (!signal.aborted) res.json(report);
-      } catch { if (!signal.aborted) sendUnexpectedApiError(res); }
-    });
-  });
-  target.post('/api/domain-feed', apiRateLimit, requireAuth, requireNetworkRequestAdmission,
-    (req, res, next) => {
-      if ((req.headers['content-encoding'] && req.headers['content-encoding'] !== 'identity')
-        || req.headers['content-type']?.split(';')[0] !== 'application/json') { res.status(415).json({ error: 'Use uncompressed JSON.' }); return; }
-      next();
-    },
-    async (req, res, next) => {
-      const controller = new AbortController();
-      const aborted = () => controller.abort();
-      req.once('aborted', aborted);
-      res.once('close', aborted);
-      try {
-        const read = await readRequestTextCapped({ body: Readable.toWeb(req) as ReadableStream<Uint8Array>,
-          headers: new Headers(req.headers['content-length'] ? { 'content-length': req.headers['content-length'] } : {}),
-          signal: controller.signal }, DOMAIN_FEED_BODY_BYTES, 5000);
-        if (read.status !== 'ok') {
-          if (res.destroyed) return;
-          res.setHeader('Connection', 'close');
-          res.once('finish', () => req.destroy());
-          res.status(read.status === 'too_large' ? 413 : read.status === 'invalid_encoding' ? 400 : 408).json({ error: 'Feed request body could not be read.' });
-          return;
-        }
-        try { req.body = JSON.parse(read.body); }
-        catch { res.status(400).json({ error: 'Invalid domain feed request.' }); return; }
-        next();
-      } finally { req.off('aborted', aborted); res.off('close', aborted); }
-    }, async (req, res) => {
-      let operation;
-      try { operation = parseDomainFeedOperation(req.body); }
-      catch { return res.status(400).json({ error: 'Invalid domain feed request.' }); }
-      return withExpressOperationBudget(req, res, operationBudgetTargetFor('domain_feed_search'), async signal => {
-        const reply = await (services.executeDomainFeedOperation ?? executeDomainFeedOperation)(operation, { signal });
-        if (!signal.aborted) res.status(reply.status).json(reply.body);
-      });
-    });
-  target.all('/api/domain-feed', apiRateLimit, requireAuth, requireNetworkRequestAdmission, (_req, res) => {
-    res.setHeader('Allow', 'POST');
-    res.status(405).json({ error: 'Method not allowed.' });
-  });
-  const handleLookup = async (req: Request & { networkFeaturePolicy?: NetworkFeaturePolicy }, res: Response) => {
-    const operation = prepareLookupHttpOperation({ params: req.query, method: req.method,
-      contentType: req.headers['content-type'], accept: req.headers.accept, body: req.body,
-      featurePolicy: req.networkFeaturePolicy ?? networkFeaturePolicy() });
-    if (!operation.ok) return res.status(operation.status).json(operation.body);
-    return withExpressOperationBudget(req, res, operationBudgetTargetFor('lookup', operation.options), async (signal) => {
-      try {
-        if (operation.streaming) {
-          const controller = new AbortController();
-          const stream = createLookupProgressBody({ sources: operation.sources, signal: AbortSignal.any([signal, controller.signal]),
-            run: (settled, signal) => operation.run(services, signal, settled) });
-          res.setHeader('Content-Type', `${LOOKUP_PROGRESS_CONTENT_TYPE}; charset=utf-8`);
-          res.setHeader('Cache-Control', 'no-store');
-          res.flushHeaders();
-          try { await pipeline(Readable.fromWeb(stream.body as import('node:stream/web').ReadableStream<Uint8Array>), res); }
-          finally { controller.abort(); await stream.completion; }
-        } else {
-          const result = await operation.run(services, signal);
-          if (!signal.aborted) res.json(result);
-        }
-      } catch {
-        if (!res.headersSent && !res.destroyed) sendUnexpectedApiError(res, LOOKUP_ERROR_CODES.LOOKUP_FAILED);
-      }
-    });
-  };
-  const lookupGuards = [apiRateLimit, requireAuth, requireNetworkRequestAdmission, requireFeature('lookup')];
-  target.get('/api/lookup', ...lookupGuards, handleLookup);
-  target.post('/api/lookup', ...lookupGuards, async (req, res, next) => {
-    if (req.headers['content-encoding'] && req.headers['content-encoding'] !== 'identity') {
-      res.status(415).json({ error: 'Selected URL requests must use uncompressed JSON.' }); return;
-    }
-    const controller = new AbortController();
-    const aborted = () => controller.abort();
-    req.once('aborted', aborted);
-    try {
-      const body = await readRequestTextCapped({
-        body: Readable.toWeb(req) as ReadableStream<Uint8Array>,
-        headers: new Headers(req.headers['content-length'] ? { 'content-length': req.headers['content-length'] } : {}),
-        signal: controller.signal,
-      }, MAX_LOOKUP_SELECTION_BODY_BYTES);
-      if (body.status !== 'ok') {
-        if (res.destroyed) return;
-        res.setHeader('Connection', 'close');
-        res.once('finish', () => req.destroy());
-        res.status(body.status === 'too_large' ? 413 : body.status === 'invalid_encoding' ? 400 : 408)
-          .json({ error: body.status === 'too_large' ? 'Selected URL request is too large.' : body.status === 'invalid_encoding' ? 'Invalid request encoding.' : 'Request body read timed out.' });
-        return;
-      }
-      req.body = body.body;
-      next();
-    } catch (error) { next(error); }
-    finally { req.off('aborted', aborted); }
-  }, handleLookup);
-
-  target.get('/api/rdap', apiRateLimit, requireAuth, requireNetworkRequestAdmission, requireFeature('rdap'), async (req: RequestLike, res: Response) => {
-    const q = queryText(req.query.q);
-    if (!q) return res.status(400).json({ error: 'Missing query parameter "q"' });
-
-    let classified;
-    try {
-      classified = classifyQuery(q);
-    } catch {
-      return res.status(400).json({ error: 'Invalid query' });
-    }
-
-    return withExpressOperationBudget(req, res, operationBudgetTargetFor('rdap'), async (signal) => {
-      try {
-        const record = await services.fetchRdapRecord(classified.type, classified.value, { signal });
-        if (signal.aborted) return;
-        if (!record) {
-          return res.status(404).json(rdapUnavailableResponse(classified.type, classified.value));
-        }
-
-        res.status(200).json({
-          query: q,
-          type: classified.type,
-          inputHostname: classified.inputHostname,
-          registrableDomain: classified.registrableDomain,
-          ...record,
-        });
-      } catch (err) {
-        sendUnexpectedApiError(res);
-      }
-    });
-  });
-
-  target.get('/api/rdap-nameserver-search', apiRateLimit, requireAuth, requireNetworkRequestAdmission, requireFeature('rdap_nameserver_search'), async (req: RequestLike, res: Response) => {
-    return withExpressOperationBudget(req, res, operationBudgetTargetFor('rdap_nameserver_search'), async (signal) => {
-      try {
-        const result = await services.searchRdapNameserver(
-          queryText(req.query.nameserver),
-          queryText(req.query.scope),
-          { signal },
-        );
-        if (signal.aborted) return;
-        return res.status(200).json(result);
-      } catch (error) {
-        if (signal.aborted) return;
-        if (error instanceof RdapNameserverSearchInputError) {
-          return res.status(400).json({ error: error.message, errorCode: error.code });
-        }
-        return sendUnexpectedApiError(res);
-      }
-    });
-  });
-
-  target.get('/api/whois', apiRateLimit, requireAuth, requireNetworkRequestAdmission, requireFeature('whois'), async (req: RequestLike, res: Response) => {
-    const q = queryText(req.query.q);
-    if (!q) return res.status(400).json({ error: 'Missing query parameter "q"' });
-
-    let classified;
-    try {
-      classified = classifyQuery(q);
-    } catch {
-      return res.status(400).json({ error: 'Invalid query' });
-    }
-
-    return withExpressOperationBudget(req, res, operationBudgetTargetFor('whois'), async (signal) => {
-      try {
-        const chain = await services.buildWhoisChain(classified.value, { signal });
-        if (signal.aborted) return;
-        res.json({
-          query: q,
-          type: classified.type,
-          inputHostname: classified.inputHostname,
-          registrableDomain: classified.registrableDomain,
-          chain,
-          parsed: services.parseWhoisChain(chain, classified.type === 'domain' ? classified.registrableDomain ?? classified.value : undefined),
-        });
-      } catch (err) {
-        sendUnexpectedApiError(res);
-      }
-    });
-  });
-
-  target.get('/api/availability', apiRateLimit, requireAuth, requireNetworkRequestAdmission, requireFeature('availability'), async (req: RequestLike, res: Response) => {
-    const prepared = prepareAvailabilityHttpOperation({ q: queryText(req.query.q), fast: req.query.fast });
-    if (!prepared.collect) return res.status(prepared.status).json(prepared.body);
-    return withExpressOperationBudget(req, res, operationBudgetTargetFor('availability', { fast: prepared.fast }), async (signal) => {
-      try {
-        const result = await prepared.run(services.checkDomainAvailability, {
-          signal,
-          ...(req.networkFeaturePolicy ? { featurePolicy: req.networkFeaturePolicy } : {}),
-        });
-        if (!signal.aborted) res.json(result);
-      } catch (err) {
-        sendUnexpectedApiError(res);
-      }
-    });
-  });
-
-  target.get('/api/ct-search', apiRateLimit, requireAuth, requireNetworkRequestAdmission, requireFeature('certificate_transparency'), async (req: RequestLike, res: Response) => {
-    let q: string;
-    try {
-      q = normalizeCtQuery(req.query.q);
-    } catch (error) {
-      if (isCtQueryError(error)) return res.status(400).json({ error: error.message, errorCode: error.code });
-      throw error;
-    }
-    if (!q) return res.status(400).json({ error: 'Missing query parameter "q"', errorCode: 'MISSING_QUERY' });
-
-    return withExpressOperationBudget(req, res, operationBudgetTargetFor('certificate_transparency'), async (signal) => {
-      try {
-        const result = await services.searchCertificateTransparency(q, { signal });
-        if (signal.aborted) return;
-        res.json({ keyword: q, ...result });
-      } catch (err) {
-        if (signal.aborted) return;
-        const expected = ctCollectionErrorResponse(err);
-        if (expected) return res.status(expected.statusCode).json(expected.body);
-        sendUnexpectedApiError(res);
-      }
-    });
-  });
-
-  target.get('/api/domain-posture', apiRateLimit, requireAuth, requireNetworkRequestAdmission, requireFeature('domain_posture'), async (req: RequestLike, res: Response) => {
-    const prepared = prepareDomainPostureHttpOperation({
-      ...req.query, q: queryText(req.query.q), mailProfile: queryText(req.query.mailProfile),
-    });
-    if (!prepared.ok) return res.status(prepared.status).json(prepared.body);
-    return withExpressOperationBudget(req, res, operationBudgetTargetFor('domain_posture'), async (signal) => {
-      try {
-        const result = await prepared.run(services.checkDomainPosture, signal);
-        if (!signal.aborted) res.json(result);
-      } catch (err) {
-        sendUnexpectedApiError(res);
-      }
-    });
-  });
-}
 
 registerNetworkApiRoutes(app);
 registerPortableOperationRoutes(app);

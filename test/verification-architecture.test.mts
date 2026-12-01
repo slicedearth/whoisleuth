@@ -61,6 +61,21 @@ function rawProfile(): Record<string, unknown> {
 const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 describe('verification architecture contracts', () => {
+  test('focuses standalone route-only checks without narrowing shared request admission', () => {
+    const shared = buildVerificationOwnershipPlan(['lib/server/standalone-request-boundary.mts', 'server.mts']);
+    assert.deepEqual(shared.conservativeFallbackPaths, ['lib/server/standalone-request-boundary.mts', 'server.mts']);
+    assert.ok(shared.focusedBrowserChecks.includes('e2e/auth.spec.ts'));
+
+    for (const routes of ['standalone-network-routes.mts', 'standalone-portable-routes.mts']) {
+      const plan = buildVerificationOwnershipPlan([`lib/server/${routes}`]);
+      assert.deepEqual(plan.conservativeFallbackPaths, []);
+      assert.ok(plan.focusedUnitChecks.includes('test/lookup-http-endpoints.test.mts'));
+      assert.ok(plan.focusedUnitChecks.includes('test/server-typescript-boundary.test.mts'));
+      assert.ok(plan.mandatorySpecialisedChecks.includes('local-package'));
+      assert.ok(plan.focusedUnitChecks.length < shared.focusedUnitChecks.length);
+    }
+  });
+
   test('focused cleanup preserves pre-existing artefacts while explicit cleanup still removes its selected group', async () => {
     const repositoryRoot = mkdtempSync(path.join(tmpdir(), 'verification-cleanup-'));
     const options = { repositoryRoot };

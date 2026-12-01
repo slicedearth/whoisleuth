@@ -248,10 +248,28 @@ export function createVerificationRules(
       browserRequired: true,
     }),
     Object.freeze({
+      id: 'standalone-api-routes',
+      area: 'standalone API route registration',
+      priority: 35,
+      matches: (value: string) => value === 'lib/server/standalone-network-routes.mts'
+        || value === 'lib/server/standalone-portable-routes.mts',
+      focusedUnit: unit(
+        'test/domain-feed-api.test.mts',
+        'test/lookup-http-endpoints.test.mts',
+        'test/server-api-errors.test.mts',
+        'test/server-routing.test.mts',
+        'test/server-typescript-boundary.test.mts',
+      ),
+      focusedBrowser: browser(),
+      specialised: specialised('architecture', 'local-package', 'privacy-catalogue', 'staged-security'),
+      browserRequired: false,
+    }),
+    Object.freeze({
       id: 'shared-runtime',
       area: 'shared runtime and evidence orchestration',
       priority: 30,
-      matches: (value: string) => value.startsWith('lib/'),
+      // Like the server entry point, shared request admission keeps the conservative plan.
+      matches: (value: string) => value.startsWith('lib/') && value !== 'lib/server/standalone-request-boundary.mts',
       focusedUnit: unit(
         'test/model-contract-properties.test.mts',
         'test/evidence-quality-properties.test.mts',
