@@ -1,6 +1,7 @@
 import type { ICruiseResult } from 'dependency-cruiser';
 
 type RuntimeImportGap = Readonly<{ source: string; specifier: string }>;
+export type RuntimeImportEdge = RuntimeImportGap & Readonly<{ target: string | null }>;
 type ConsumerSelection = Readonly<{
   consumers: ReadonlyMap<string, readonly string[]>;
   fallbackPaths: readonly string[];
@@ -13,12 +14,18 @@ type ConsumerSelection = Readonly<{
 export function indexRuntimeConsumers(
   graph: Pick<ICruiseResult, 'modules'>,
   maximumModules: number,
+  additionalEdges: readonly RuntimeImportEdge[] = [],
 ) {
   if (graph.modules.length > maximumModules)
     throw new TypeError('Dependency graph exceeds the inventory bound.');
   const sources = new Set(graph.modules.map((module) => module.source));
   const dependents = new Map<string, Set<string>>();
   const unresolved: RuntimeImportGap[] = [];
+  function addEdge(source: string, target: string) {
+    const incoming = dependents.get(target) ?? new Set<string>();
+    incoming.add(source);
+    dependents.set(target, incoming);
+  }
   for (const module of graph.modules) {
     for (const dependency of module.dependencies) {
       if (dependency.typeOnly === true || dependency.preCompilationOnly === true) continue;
@@ -27,10 +34,12 @@ export function indexRuntimeConsumers(
           unresolved.push({ source: module.source, specifier: dependency.module });
         continue;
       }
-      const incoming = dependents.get(dependency.resolved) ?? new Set<string>();
-      incoming.add(module.source);
-      dependents.set(dependency.resolved, incoming);
+      addEdge(module.source, dependency.resolved);
     }
+  }
+  for (const { source, specifier, target } of additionalEdges) {
+    if (target !== null && sources.has(target)) addEdge(source, target);
+    else unresolved.push({ source, specifier });
   }
   function closure(roots: Iterable<string>): ReadonlySet<string> {
     const visited = new Set(roots);

@@ -11,10 +11,10 @@ import { SCHEMA_LIFECYCLE_REGISTRY } from '../packages/contracts/schema-lifecycl
 import { isPlaywrightFunctionalSpec } from './playwright-execution-contract.mts';
 import { PRIVACY_DATA_FLOW_CATALOGUE } from './privacy-data-flow-catalogue-renderer.mts';
 import { readVerificationTestInventory, VERIFICATION_TIMING_PROFILE_PATH } from './verification-timing-profile.mts';
-import { browserRouteReferences, browserTestsForRoutes } from './browser-route-impact.mts';
+import { browserRouteReferences, browserTestsForRoutes, browserWorkerReferences } from './browser-route-impact.mts';
 import type { ICruiseResult, IOptions } from 'dependency-cruiser';
 import { createVerificationRules, selectBrowserSpecs, type SpecialisedCheck, type VerificationRule } from './verification-policy.mts';
-import { indexRuntimeConsumers, describeRuntimeImportGaps } from './runtime-test-consumers.mts';
+import { indexRuntimeConsumers, describeRuntimeImportGaps, type RuntimeImportEdge } from './runtime-test-consumers.mts';
 import { privacyCatalogueWordingPaths } from './verification-catalogue-impact.mts';
 export type { SpecialisedCheck } from './verification-policy.mts';
 
@@ -25,6 +25,8 @@ export const MAX_VERIFICATION_CHANGED_PATHS = MAX_VERIFICATION_INVENTORY_FILES;
 
 const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SAFE_CHANGED_PATH = /^(?:[a-zA-Z0-9._+()@\[\]-]+\/)*[a-zA-Z0-9._+()@\[\]-]+$/u;
+const BROWSER_WORKER_DIRECTORY = 'frontend/src/lib/workers';
+const MAX_BROWSER_MODULE_BYTES = 1024 * 1024;
 
 export type VerificationOwnershipAssignment = Readonly<{
   changedPath: string;
@@ -319,6 +321,23 @@ export function dependencyAnalysisFailure(stage: string, error: unknown): string
   return `Dependency analysis failed while ${stage} (${category}): the focused plan falls back to the complete unit and functional browser inventories.`;
 }
 
+function browserWorkerEdges(graph: Pick<ICruiseResult, 'modules'>): readonly RuntimeImportEdge[] {
+  if (graph.modules.length > MAX_VERIFICATION_INVENTORY_FILES) throw new TypeError('Dependency graph exceeds the inventory bound.');
+  return graph.modules.flatMap(({ source }) => {
+    if (!source.startsWith('frontend/src/') || !source.endsWith('.ts')) return [];
+    const filename = path.join(REPOSITORY_ROOT, normaliseChangedPath(source));
+    const stat = lstatSync(filename);
+    if (!stat.isFile() || stat.size > MAX_BROWSER_MODULE_BYTES) throw new TypeError('Unexpected browser module identity or size.');
+    return browserWorkerReferences(readFileSync(filename, 'utf8')).map(specifier => {
+      const target = specifier === null ? null : path.posix.join(path.posix.dirname(source), specifier);
+      return {
+        source, specifier: specifier ?? 'unresolved worker URL',
+        target: target?.startsWith(`${BROWSER_WORKER_DIRECTORY}/`) ? target : null,
+      };
+    });
+  });
+}
+
 export async function createVerificationOwnershipPlan(
   rawPaths: readonly string[], removedBrowserSpecs: readonly string[] = [],
   baseline?: Readonly<{ base: string; repositoryRoot?: string }>,
@@ -356,8 +375,8 @@ export async function createVerificationOwnershipPlan(
     // source-contract checks remain selected by owner/name; do not load every
     // server and CLI test merely to resolve a presentation component's routes.
     const unitEntries = importedPaths.some(file => !file.endsWith('.svelte')) ? inventory : [];
-    const entries = routeEntriesOnly ? [...browserInventory]
-      : [...unitEntries, ...browserInventory, ...(browserSourcePaths.length ? ['frontend/src/routes'] : [])];
+    const entries = routeEntriesOnly ? [...browserInventory] : [...unitEntries, ...browserInventory];
+    if (!routeEntriesOnly && browserSourcePaths.length) entries.push('frontend/src/routes', BROWSER_WORKER_DIRECTORY);
     stage = 'resolving the source import graph';
     const { output } = await cruise(entries, {
       ...config.options, baseDir: REPOSITORY_ROOT, outputType: 'json', tsPreCompilationDeps: 'specify', validate: false,
@@ -368,7 +387,8 @@ export async function createVerificationOwnershipPlan(
     });
     stage = 'mapping source dependents';
     const graph = typeof output === 'string' ? JSON.parse(output) as ICruiseResult : output;
-    const index = indexRuntimeConsumers(graph, MAX_VERIFICATION_INVENTORY_FILES);
+    const workerEdges = !routeEntriesOnly && browserSourcePaths.length ? browserWorkerEdges(graph) : [];
+    const index = indexRuntimeConsumers(graph, MAX_VERIFICATION_INVENTORY_FILES, workerEdges);
     const units = index.select(importedPaths.filter(file => !file.endsWith('.svelte')), inventory);
     selection = new Map([
       ...units.consumers,

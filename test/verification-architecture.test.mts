@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { environmentWithoutV8Coverage } from './helpers/subprocess-environment.mts';
 
 import { buildAnalystJourneyAssurance, parseAnalystJourneySource } from '../tools/analyst-journey-assurance.mts';
+import { browserWorkerReferences } from '../tools/browser-route-impact.mts';
+import { indexRuntimeConsumers } from '../tools/runtime-test-consumers.mts';
 import { browserVerificationMatrix, selectBalancedBrowserShard } from '../tools/playwright-balanced-shard.mts';
 import { reportPaths } from '../tools/playwright-shard-aggregate.mts';
 import {
@@ -661,6 +663,31 @@ describe('verification architecture contracts', () => {
     graph.modules[0]!.dependencies[0]!.couldNotResolve = true;
     assert.deepEqual(importedTestConsumers(['packages/example/helper.mts'], graph, inventory).get('packages/example/helper.mts'), inventory);
     assert.equal(buildVerificationOwnershipPlan(['test/helpers/subprocess-environment.mts']).focusedUnitChecks.includes('test/helpers/subprocess-environment.mts'), false);
+  });
+
+  test('browser worker edges only resolve literal bundled entries and missing targets keep conservative consumers', () => {
+    const client = 'frontend/src/lib/example-worker.ts';
+    const worker = 'frontend/src/lib/workers/example.worker.ts';
+    const specifier = './workers/example.worker.ts';
+    const [consumer, unrelated] = ['test/consumer.test.mts', 'test/unrelated.test.mts'];
+    assert.deepEqual(browserWorkerReferences(`
+      const copy = "new Worker(new URL('./workers/quoted.worker.ts', import.meta.url))";
+      const client = new Worker(new URL('${specifier}', import.meta.url), { type: 'module' });
+    `), [specifier]);
+    assert.deepEqual(browserWorkerReferences(`
+      new Worker(input);
+      new Worker(new URL('${specifier}', location.href));
+    `), [null]);
+    const graph = { modules: [
+      { source: consumer, dependencies: [{ module: '../frontend/src/lib/example-worker.ts', resolved: client }] },
+      { source: unrelated, dependencies: [] },
+      { source: client, dependencies: [] }, { source: worker, dependencies: [] },
+    ] } as Parameters<typeof indexRuntimeConsumers>[0];
+    const resolved = indexRuntimeConsumers(graph, 4, [{ source: client, specifier, target: worker }]);
+    assert.deepEqual(resolved.select([worker], [consumer, unrelated]).consumers.get(worker), [consumer]);
+    const missing = indexRuntimeConsumers(graph, 4, [{ source: client, specifier, target: worker.replace('example', 'missing') }]);
+    assert.deepEqual(missing.select([worker], [consumer, unrelated]).consumers.get(worker), [consumer, unrelated]);
+    assert.deepEqual(missing.select([worker], [consumer, unrelated], false).consumers.get(worker), [consumer]);
   });
 
   test('keeps erased type dependencies in compiler checks without treating them as runtime consumers', () => {

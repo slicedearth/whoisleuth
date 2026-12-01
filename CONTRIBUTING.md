@@ -167,17 +167,18 @@ npm run verification:focused -- --iteration 'frontend/src/lib/components/CopyBut
 
 The first `--` passes arguments through npm. An optional second `--` separates
 verification options from paths. `--list` previews without executing checks;
-remove `--iteration` for integration acceptance. Read the plan: runtime imports
-and routes referenced by browser tests find consumers, while domain rules
-preserve workflow checks. Ordinary frontend
+remove `--iteration` for integration acceptance. Read the plan: runtime imports,
+literal module-relative worker URLs and routes referenced by browser tests find
+consumers, while domain rules preserve workflow checks. Ordinary frontend
 components and models inherit the checks of their consuming routes; known families
 retain their workflow suites. Shared-code edits keep all compiler projects checked,
 so erased type imports need not select unrelated runtime tests.
 The changed-path plan reports removed browser specs explicitly. The old file
 cannot run, but timing and journey checks remain selected.
 If the graph finds no unit consumer for a runtime module, the planner can fall
-back to the full unit inventory. An unresolved local import keeps its reachable
-test consumers selected for every source change and is named in the plan;
+back to the full unit inventory. An unresolved local import or worker URL keeps
+its reachable test consumers selected for every source change and is named in
+the plan;
 missing graph roots remain conservative. Unexplained interface
 changes select all functional browser tests. A full run remains available for infrastructure
 changes and reproducing CI; see [verification](docs/getting-started.md#verification).

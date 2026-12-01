@@ -1,18 +1,11 @@
 import type { LookupEvidenceReplay } from './analysis/lookup-evidence-replay.ts';
-import type { buildLookupEvidenceReplayDiff } from './analysis/lookup-evidence-replay-diff.ts';
 import { runBrowserWorkerOperation } from './browser-worker-operation.ts';
+import type { LookupEvidenceReplayComparison, LookupEvidenceReplayRequest, LookupEvidenceReplayResponse } from './lookup-evidence-replay-worker-model.ts';
 
-export type LookupEvidenceReplayComparison = ReturnType<typeof buildLookupEvidenceReplayDiff>;
-type ReadRequest = Readonly<{ kind: 'read'; file: Blob; expectedSha256: string }>;
-type CompareRequest = Readonly<{ kind: 'compare'; file: Blob; left: LookupEvidenceReplay }>;
-export type LookupEvidenceReplayRequest = ReadRequest | CompareRequest;
-export type LookupEvidenceReplayResponse =
-  | { kind: 'read'; result: LookupEvidenceReplay }
-  | { kind: 'compare'; result: LookupEvidenceReplayComparison }
-  | { kind: 'error'; detail: string };
+export type { LookupEvidenceReplayComparison } from './lookup-evidence-replay-worker-model.ts';
 
-export function runLookupEvidenceReplayWorker(request: ReadRequest, signal: AbortSignal): Promise<LookupEvidenceReplay>;
-export function runLookupEvidenceReplayWorker(request: CompareRequest, signal: AbortSignal): Promise<LookupEvidenceReplayComparison>;
+export function runLookupEvidenceReplayWorker(request: Extract<LookupEvidenceReplayRequest, { kind: 'read' }>, signal: AbortSignal): Promise<LookupEvidenceReplay>;
+export function runLookupEvidenceReplayWorker(request: Extract<LookupEvidenceReplayRequest, { kind: 'compare' }>, signal: AbortSignal): Promise<LookupEvidenceReplayComparison>;
 export function runLookupEvidenceReplayWorker(request: LookupEvidenceReplayRequest, signal: AbortSignal) {
   return runBrowserWorkerOperation(request, {
     signal,

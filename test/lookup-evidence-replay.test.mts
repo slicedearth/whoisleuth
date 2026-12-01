@@ -3,6 +3,11 @@ import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { verifyOfflineArtifact } from '../cli/artifact-verify.mts';
 import { buildLookupReplayCheckpointFacts } from '../frontend/src/lib/analysis/case-evidence-checkpoint.ts';
+import { runLookupEvidenceReplayWorker } from '../frontend/src/lib/lookup-evidence-replay-worker.ts';
+import {
+  runLookupEvidenceReplayOperation,
+  type LookupEvidenceReplayRequest, type LookupEvidenceReplayResponse,
+} from '../frontend/src/lib/lookup-evidence-replay-worker-model.ts';
 import {
   buildLookupReplayCaseEvidence,
   LOOKUP_EVIDENCE_REPLAY_MAX_BYTES,
@@ -108,6 +113,73 @@ function evidence(overrides: Record<string, unknown> = {}): Record<string, unkno
     ...overrides,
   };
 }
+
+test('the replay worker verifies the original bytes, compares a second file and rejects oversize files before reading', async (t) => {
+  const original = `\uFEFF${JSON.stringify(evidence())}`;
+  const request = {
+    kind: 'read', file: new Blob([original]), expectedSha256: createHash('sha256').update(original).digest('hex'),
+  } as const;
+  const read = await runLookupEvidenceReplayOperation(request);
+  assert.equal(read.kind, 'read');
+  assert.equal(read.result.target, 'example.test');
+  assert.equal(read.result.digestVerified, true);
+  assert.equal((await runLookupEvidenceReplayOperation({ ...request, file: new Blob([original.slice(1)]) })).kind, 'error');
+
+  const compared = await runLookupEvidenceReplayOperation({ kind: 'compare', file: request.file, left: read.result });
+  assert.equal(compared.kind, 'compare');
+  assert.equal(compared.result.counts.observedChanges, 0);
+  assert.ok(compared.result.counts.unchanged > 0);
+
+  const oversized = new Blob([' '.repeat(LOOKUP_EVIDENCE_REPLAY_MAX_BYTES + 1)]);
+  const readOversized = t.mock.method(oversized, 'arrayBuffer');
+  assert.equal((await runLookupEvidenceReplayOperation({ ...request, file: oversized })).kind, 'error');
+  assert.equal(readOversized.mock.callCount(), 0);
+});
+
+test('the replay client and worker settle one request and discard a cancelled reply', async t => {
+  type Listener = (event: MessageEvent<LookupEvidenceReplayRequest>) => Promise<void>;
+  const replies: LookupEvidenceReplayResponse[] = [];
+  const scope = { onmessage: null as Listener | null, postMessage: (reply: LookupEvidenceReplayResponse) => replies.push(reply) };
+  const received: LookupEvidenceReplayRequest[] = [];
+  const workers: ControlledWorker[] = [];
+  class ControlledWorker {
+    onmessage: ((event: MessageEvent<LookupEvidenceReplayResponse>) => void) | null = null;
+    terminated = false;
+    constructor() { workers.push(this); }
+    postMessage(request: LookupEvidenceReplayRequest) { received.push(request); }
+    terminate() { this.terminated = true; }
+  }
+  for (const [name, value] of [['self', scope], ['Worker', ControlledWorker]] as const) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, value });
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, name, previous);
+      else Reflect.deleteProperty(globalThis, name);
+    });
+  }
+  await import('../frontend/src/lib/workers/lookup-evidence-replay.worker.ts');
+  const request = { kind: 'read', file: new Blob([JSON.stringify(evidence())]), expectedSha256: '' } as const;
+  const reply = runLookupEvidenceReplayWorker(request, new AbortController().signal);
+  const handle = scope.onmessage;
+  const selected = received[0];
+  assert.ok(handle);
+  assert.ok(selected);
+  await handle(new MessageEvent('message', { data: selected }));
+  assert.equal(scope.onmessage, null);
+  assert.equal(replies.length, 1);
+  const response = replies[0];
+  assert.ok(response);
+  workers[0]!.onmessage?.(new MessageEvent('message', { data: response }));
+  assert.equal((await reply).target, 'example.test');
+  assert.equal(workers[0]!.terminated, true);
+
+  const controller = new AbortController();
+  const cancelled = runLookupEvidenceReplayWorker(request, controller.signal);
+  controller.abort();
+  await assert.rejects(cancelled, { name: 'AbortError' });
+  assert.equal(workers[1]!.onmessage, null);
+  assert.equal(workers[1]!.terminated, true);
+});
 
 test('Case pins retain registry nameservers at the apex and omit an unscoped fallback', async () => {
   const at = '2026-07-31T00:00:00.000Z';
