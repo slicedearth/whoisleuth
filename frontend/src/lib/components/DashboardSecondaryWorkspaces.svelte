@@ -64,7 +64,7 @@
     workspaceMessage = workspaceMessage ? `${resultMessage} ${workspaceMessage}` : resultMessage;
   }
 
-  async function openWorkspaceReview(file: Blob) {
+  async function openWorkspaceReview(file: Parameters<WorkspaceArchive['reviewFile']>[0]) {
     if (!workspaceArchive) throw new Error('Workspace review is unavailable.');
     await workspaceArchive.reviewFile(file);
   }

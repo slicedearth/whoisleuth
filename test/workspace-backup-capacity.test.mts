@@ -35,6 +35,10 @@ test('full Case, Bulk and Profile stores survive combined plain and encrypted ba
   const prepared = await prepareWorkspaceArchive(archive);
   const preview = prepared.preview({});
   assert.ok(preview.sections.every((section) => section.status === 'ready'));
+  const summary = prepared.preparePreview({}).summary();
+  assert.deepEqual(summary.sections.map(({ id, added, selected }) => ({ id, added, selected })),
+    preview.sections.map(({ id, added, selected }) => ({ id, added, selected })));
+  assert.ok(Buffer.byteLength(JSON.stringify(summary)) < 16 * 1024, 'Selection sends only bounded section summaries to rendering.');
   const cases = preview.sections.find((section) => section.id === 'cases')!;
   const profiles = preview.sections.find((section) => section.id === 'brandProfiles')!;
   const bulk = preview.sections.find((section) => section.id === 'bulkSessions')!;

@@ -3,6 +3,7 @@ import {
   buildWorkspaceArchive,
   mergeReadyWorkspaceArchiveData,
   prepareWorkspaceArchive,
+  summarizeWorkspaceArchivePreview,
   WORKSPACE_ARCHIVE_SECTION_IDS,
 } from './analysis/workspace-archive.ts';
 import type { WorkspaceArchivePreviewSection } from './analysis/workspace-archive.ts';
@@ -18,6 +19,7 @@ import {
   browserLocalDataCollection,
   browserLocalDataProvider,
   readBrowserLocalDataSnapshot,
+  readBrowserLocalDataSnapshotIdentity,
 } from './browser-local-data-service.ts';
 import type { AnyLocalDataCollectionDefinition } from './browser-local-data-content.ts';
 import { guardedWorkspaceRollback, guardedWorkspaceSettingsRollback } from './analysis/workspace-rollback.ts';
@@ -75,11 +77,15 @@ function importSummary(
 
 const SETTINGS_KEYS = [ACTIVE_PROFILE_KEY, THEME_STORAGE_KEY];
 const ARCHIVE_COLLECTIONS = SECTION_COLLECTIONS.map(([, collection]) => collection);
+const reviewSettings = () => ({ activeProfileId: activeProfileId(), theme: readThemePreference() });
+const reviewIdentity = (workspace: string, identity: string, settings: ReturnType<typeof reviewSettings>) =>
+  JSON.stringify([workspace, identity, settings]);
+
 async function localInput() {
   const workspace = currentBrowserWorkspaceId();
   const { documents, identity } = await readBrowserLocalDataSnapshot(ARCHIVE_COLLECTIONS);
   if (workspace !== currentBrowserWorkspaceId()) throw new Error('The active workspace changed. Retry from the intended workspace.');
-  const settings = { activeProfileId: activeProfileId(), theme: readThemePreference() };
+  const settings = reviewSettings();
   const input = {
     ...Object.fromEntries(SECTION_COLLECTIONS.map(([section, collection]) => [section, documents[collection]])),
     cases: documents.cases,
@@ -87,7 +93,7 @@ async function localInput() {
     watchlists: documents.watchlists,
     settings,
   };
-  return { input, workspace, identity: JSON.stringify([workspace, identity, settings]) };
+  return { input, workspace, identity: reviewIdentity(workspace, identity, settings) };
 }
 
 export async function createWorkspaceArchive(generatedAt = new Date().toISOString()) {
@@ -132,38 +138,48 @@ export async function decryptLocalWorkspaceArchive(raw: unknown, passphrase: str
   return decryptWorkspaceArchive(raw, passphrase);
 }
 
-export async function previewLocalWorkspaceArchive(raw: unknown, selectedSectionIds?: readonly string[]): Promise<WorkspacePreview> {
-  return (await prepareLocalWorkspaceArchive(raw)).preview(selectedSectionIds);
-}
-
-/** A page-scoped archive and estimates for its latest verified local snapshot. */
+/** Reuse verified estimates on selection while the local collection revisions match. */
 export async function prepareLocalWorkspaceArchive(raw: unknown) {
+  const workspace = currentBrowserWorkspaceId();
   const archive = await prepareWorkspaceArchive(raw);
   let estimates: { identity: string; select: ReturnType<typeof archive.preparePreview> } | undefined;
-  function project({ identity, input }: Awaited<ReturnType<typeof localInput>>, selectedSectionIds?: readonly string[]) {
-    if (estimates?.identity !== identity) estimates = { identity, select: archive.preparePreview(input) };
-    return estimates.select(selectedSectionIds ? { selectedSectionIds } : {});
+  function requireWorkspace() {
+    if (workspace !== currentBrowserWorkspaceId()) throw new Error('The active workspace changed. Retry from the intended workspace.');
   }
-  async function preview(selectedSectionIds?: readonly string[]) {
-    return project(await localInput(), selectedSectionIds);
+  async function refresh() {
+    requireWorkspace();
+    const snapshot = await localInput();
+    requireWorkspace();
+    if (estimates?.identity !== snapshot.identity) estimates = { identity: snapshot.identity, select: archive.preparePreview(snapshot.input) };
+    return { ...snapshot, select: estimates.select };
   }
   return Object.freeze({
     read: archive.read,
-    preview,
+    async preview(selectedSectionIds?: readonly string[]) {
+      requireWorkspace();
+      let select: NonNullable<typeof estimates>['select'] | undefined;
+      if (estimates) {
+        const identity = await readBrowserLocalDataSnapshotIdentity(ARCHIVE_COLLECTIONS);
+        requireWorkspace();
+        if (identity !== null && estimates.identity === reviewIdentity(workspace, identity, reviewSettings())) select = estimates.select;
+      }
+      select ??= (await refresh()).select;
+      return select.summary(selectedSectionIds ? { selectedSectionIds } : {});
+    },
     reviewCases: async (selectedIds: readonly string[]) => {
-      const snapshot = await localInput();
-      const checked = project(snapshot, selectedIds);
+      const snapshot = await refresh();
+      const checked = snapshot.select.full({ selectedSectionIds: selectedIds });
       const section = checked.sections.find(item => item.id === 'cases' && item.status === 'ready' && item.selected);
       if (!section) throw new Error('The Cases section is not ready for this selection. Review the backup sections before adding data.');
-      return { preview: checked, cases: prepareCaseImport(snapshot.input.cases, section.data) };
+      return { preview: summarizeWorkspaceArchivePreview(checked), cases: prepareCaseImport(snapshot.input.cases, section.data) };
     },
     reviewRecords: async (selectedIds: readonly string[]) => {
-      const snapshot = await localInput();
-      const checked = project(snapshot, selectedIds);
-      return { preview: checked, records: prepareWorkspaceRecordMergeReview(snapshot.workspace, snapshot.input, checked.sections, checked.generatedAt) };
+      const snapshot = await refresh();
+      const checked = snapshot.select.full({ selectedSectionIds: selectedIds });
+      return { preview: summarizeWorkspaceArchivePreview(checked), records: prepareWorkspaceRecordMergeReview(snapshot.workspace, snapshot.input, checked.sections, checked.generatedAt) };
     },
     merge: async (selectedIds: string[], reviewedCases: CaseImportPreview | null = null, reviewedRecords: WorkspaceRecordMergeReview | null = null) =>
-      mergeWorkspacePreview(await preview(selectedIds), selectedIds, reviewedCases, reviewedRecords),
+      mergeWorkspacePreview((await refresh()).select.full({ selectedSectionIds: selectedIds }), selectedIds, reviewedCases, reviewedRecords),
   });
 }
 

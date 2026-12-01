@@ -5,13 +5,14 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
   import { identifySavedFile } from '#lib/analysis/saved-file-review.ts';
+  import type { WorkspaceBackupFile } from '#lib/analysis/saved-file-review.ts';
   import { captureConsoleReferenceScope, subscribeConsoleReferenceView } from '#lib/console-workflow-state.ts';
   import CaseImportReview from './CaseImportReview.svelte';
   import CopyableCommand from './CopyableCommand.svelte';
   import DeferredSurface from './DeferredSurface.svelte';
 
   let { onworkspace, onpackage, openRequest }: {
-    onworkspace: (file: File) => Promise<void>;
+    onworkspace: (file: WorkspaceBackupFile) => Promise<void>;
     onpackage: (file: File) => Promise<boolean>;
     openRequest?: SavedFileOpenRequest | undefined;
   } = $props();
@@ -77,8 +78,9 @@
       const format = await identifySavedFile(file);
       if (turn !== generation) return;
       if (!format) { message = 'File format not recognised by this picker. Use the original tool or the offline CLI artefact verifier.'; return; }
-      // There is no reason to keep bytes for an unsupported format or a private original.
-      selected = { file: format.supported && format.id !== 'private_lookup' ? file : null, format };
+      // A backup handoff owns its decoded document; other supported reviewers
+      // still receive the selected File. Neither is kept for a private original.
+      selected = { file: format.supported && format.id !== 'private_lookup' && !format.openBackup ? file : null, format };
       message = !format.supported ? `${format.label} · unsupported or missing version. No preview was opened.`
         : format.version === null ? `${format.label} · contents not checked.` : `${format.label} · format v${format.version}.`;
     } catch {
@@ -88,23 +90,23 @@
 
   async function review() {
     const choice = selected;
-    if (busy || !choice?.file || !choice.format.supported) return;
+    if (busy || !choice?.format.supported) return;
     const { file, format } = choice;
-    if (format.id === 'private_lookup') return;
-    if (format.id === 'replay') { replayFile = file; selected = null; return; }
-    if (format.id === 'cases') { caseFile = file; selected = null; message = ''; return; }
-    if (format.id === 'response_packet') { packetFile = file; selected = null; message = ''; return; }
+    if (format.id === 'private_lookup' || (!file && !format.openBackup)) return;
+    if (file && format.id === 'replay') { replayFile = file; selected = null; return; }
+    if (file && format.id === 'cases') { caseFile = file; selected = null; message = ''; return; }
+    if (file && format.id === 'response_packet') { packetFile = file; selected = null; message = ''; return; }
     const turn = generation;
     busy = true; error = '';
     try {
-      if (format.id === 'package') {
-        if (!await onpackage(file)) throw new Error('Package review did not open.');
-        if (turn === generation) message = 'Opened the evidence package review below.';
-      } else {
-        await onworkspace(file);
+      if (format.openBackup) {
+        await onworkspace(format.openBackup());
         if (turn === generation) message = format.id === 'encrypted_workspace'
           ? 'Opened the backup review. The selected file is still locked.'
           : 'Opened the workspace backup preview. Nothing was imported.';
+      } else {
+        if (!file || format.id !== 'package' || !await onpackage(file)) throw new Error('Package review did not open.');
+        if (turn === generation) message = 'Opened the evidence package review below.';
       }
       if (turn === generation) selected = null;
     } catch {

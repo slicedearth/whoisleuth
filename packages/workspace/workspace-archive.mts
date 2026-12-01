@@ -807,10 +807,19 @@ export async function prepareWorkspaceArchive(raw: unknown, options: WorkspaceAr
       // Keep only summaries and the inputs used to recompute settings. The
       // proposed collection documents are recalculated by the write owner.
       const settingsInput = { brandProfiles: clone(local.brandProfiles), settings: clone(local.settings) };
-      return (selection: Pick<WorkspaceArchiveOptions, 'selectedSectionIds'> = {}) =>
-        clone(previewVerifiedWorkspaceArchive(archive, settingsInput, selection, estimates));
+      const project = (selection: Pick<WorkspaceArchiveOptions, 'selectedSectionIds'> = {}) =>
+        previewVerifiedWorkspaceArchive(archive, settingsInput, selection, estimates);
+      return Object.freeze({
+        full: (selection?: Pick<WorkspaceArchiveOptions, 'selectedSectionIds'>) => clone(project(selection)),
+        summary: (selection?: Pick<WorkspaceArchiveOptions, 'selectedSectionIds'>) => summarizeWorkspaceArchivePreview(project(selection)),
+      });
     },
   });
+}
+
+/** Copy the display fields without copying any archived collection bodies. */
+export function summarizeWorkspaceArchivePreview({ sections, ...metadata }: ReturnType<typeof previewVerifiedWorkspaceArchive>) {
+  return clone({ ...metadata, sections: sections.map(({ data: _data, ...section }) => section) });
 }
 
 /** Preview section-specific non-destructive merge outcomes without writing. */

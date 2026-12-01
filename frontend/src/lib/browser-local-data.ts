@@ -60,6 +60,13 @@ export type WorkspaceCollectionFootprint = Readonly<{
   referencedOriginals?: Readonly<{ count: number; bytes: number }> | null;
 }>;
 
+function snapshotIdentity(manifests: readonly BrowserLocalCollectionManifest[]): string {
+  return JSON.stringify(manifests.map(manifest => [
+    manifest.collection, manifest.schemaVersion, manifest.codec, manifest.revision, manifest.digest,
+    manifest.recordCount, manifest.serializedBytes,
+  ]));
+}
+
 export class BrowserLocalDataProvider {
   readonly databaseName: string;
   readonly codec: BrowserLocalDataCodec;
@@ -177,10 +184,18 @@ export class BrowserLocalDataProvider {
     const snapshots = await this.#readSnapshots(definitions);
     return {
       documents: new Map(definitions.map((definition, index) => [definition.id, snapshots[index]!.document])),
-      identity: JSON.stringify(snapshots.map(({ manifest }) => [
-        manifest.collection, manifest.schemaVersion, manifest.codec, manifest.revision, manifest.digest,
-      ])),
+      identity: snapshotIdentity(snapshots.map(({ manifest }) => manifest)),
     };
+  }
+
+  /** Compare display-cache revisions only; this does not verify any record bodies. */
+  async readManySnapshotIdentity(definitions: readonly AnyLocalDataCollectionDefinition[]): Promise<string | null> {
+    this.#assertDefinitionBatch(definitions);
+    definitions = [...definitions];
+    for (const definition of definitions) await this.#requireDefinition(definition);
+    const state = await this.#readManifestState(definitions);
+    const manifests = definitions.map(definition => state.get(definition.id));
+    return manifests.every(manifest => manifest !== undefined) ? snapshotIdentity(manifests) : null;
   }
 
   /** Report admitted metadata only, never binary bodies or physical quota usage. */

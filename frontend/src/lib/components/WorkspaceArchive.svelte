@@ -15,9 +15,8 @@
   import { hasUnlockedBrowserWorkspace } from '#lib/browser-workspace-unlock.ts';
   import { currentBrowserWorkspaceId, DEFAULT_BROWSER_WORKSPACE } from '#lib/browser-workspace-context.ts';
   import { isLocalApplication } from '#lib/local-application-context.ts';
-  import { boundedJsonLimitsForBytes, parseBoundedJson } from '#lib/bounded-json.ts';
+  import { readWorkspaceBackupFile, type WorkspaceBackupFile } from '#lib/analysis/saved-file-review.ts';
   import {
-    MAX_ENCRYPTED_WORKSPACE_ARCHIVE_BYTES,
     MAX_WORKSPACE_ARCHIVE_BYTES,
     MAX_WORKSPACE_ARCHIVE_PASSPHRASE_BYTES,
     MIN_WORKSPACE_ARCHIVE_PASSPHRASE_CHARACTERS,
@@ -32,7 +31,6 @@
   } from '#lib/workspace-archive.ts';
   import type { WorkspaceImportSummary } from '#lib/workspace-archive.ts';
   import { restoreLegacyBrowserData } from '#lib/browser-local-data-service.ts';
-  import { sha256ArtifactBytes } from '../../../../packages/evidence/artifact-integrity.mts';
   import type { RetainedFileReference } from '../../../../packages/evidence/retained-file.mts';
 
   type ArchiveReview = Awaited<ReturnType<typeof prepareLocalWorkspaceArchive>>;
@@ -45,7 +43,7 @@
   let encryptedSource=$state(false);
   let archiveFile=$state.raw<RetainedFileReference|null>(null);
   let preparedBackup=$state.raw<Awaited<ReturnType<typeof createWorkspaceArchiveDownload>>['archive'] | null>(null);
-  let preview=$state<WorkspacePreview|null>(null);
+  let preview=$state.raw<WorkspacePreview|null>(null);
   let selectedIds=$state<string[]>([]);
   let message=$state('');
   let busy=$state(false);
@@ -171,27 +169,22 @@
     message=`Reviewed ${result.sections.length} backup sections. Check existing matches and skipped records before merging.`;
   }
 
-  export async function reviewFile(file:Blob):Promise<void>{
+  export async function reviewFile(file:Blob|WorkspaceBackupFile):Promise<void>{
     if(busy)throw new Error('Finish the current workspace operation before opening another file.');
     clearCaseReview();
     clearRecordReview();
     archiveReview=null;preview=null;selectedIds=[];encryptedImportValue=null;importPassphrase='';message='';encryptedSource=false;archiveFile=null;
     busy=true;
     try{
-      if(file.size>MAX_ENCRYPTED_WORKSPACE_ARCHIVE_BYTES)throw new Error(`Encrypted workspace archive imports are limited to ${MAX_ENCRYPTED_WORKSPACE_ARCHIVE_BYTES} bytes.`);
-      const bytes=new Uint8Array(await file.arrayBuffer());
-      let value:unknown;
-      try {
-        value=parseBoundedJson(new TextDecoder().decode(bytes),{label:'Workspace archive',maximumBytes:MAX_ENCRYPTED_WORKSPACE_ARCHIVE_BYTES,limits:boundedJsonLimitsForBytes(MAX_ENCRYPTED_WORKSPACE_ARCHIVE_BYTES)});
-        archiveFile=Object.freeze({digestSha256:await sha256ArtifactBytes(bytes),byteLength:bytes.byteLength});
-      } finally { bytes.fill(0); }
+      const { value, reference } = file instanceof Blob ? await readWorkspaceBackupFile(file) : file;
+      archiveFile=reference;
       if(isEncryptedWorkspaceArchive(value)){
         encryptedSource=true;
         const inspected=inspectEncryptedWorkspaceArchive(value);
         encryptedImportValue=value;
         message=`Encrypted backup selected (${inspected.ciphertextBytes.toLocaleString()} encrypted bytes). Enter its passphrase to review the contents locally.`;
       }else{
-        if(file.size>MAX_WORKSPACE_ARCHIVE_BYTES)throw new Error(`Unencrypted workspace archive imports are limited to ${MAX_WORKSPACE_ARCHIVE_BYTES / 1024 / 1024} MiB.`);
+        if(reference.byteLength>MAX_WORKSPACE_ARCHIVE_BYTES)throw new Error(`Unencrypted workspace archive imports are limited to ${MAX_WORKSPACE_ARCHIVE_BYTES / 1024 / 1024} MiB.`);
         await previewArchive(value);
       }
       await tick();importHeading?.focus();

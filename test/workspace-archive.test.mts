@@ -852,7 +852,7 @@ describe('portable workspace archive', () => {
     local.brandProfiles = [{ ...profile(), id: 'local-profile', name: 'Local profile' }];
     local.settings.activeProfileId = 'local-profile';
     const prepared = await prepareWorkspaceArchive(archive);
-    const select = prepared.preparePreview(local);
+    const { full: select, summary } = prepared.preparePreview(local);
 
     const withoutProfiles = await previewWorkspaceArchive(archive, local, {
       selectedSectionIds: ['settings'],
@@ -863,6 +863,10 @@ describe('portable workspace archive', () => {
     assert.equal(settingsWithoutProfiles?.normalizedSettings?.activeProfileId, 'local-profile');
     assert.match(settingsWithoutProfiles?.reason ?? '', /not available in the selected Profile data/iu);
     assert.deepEqual(select({ selectedSectionIds: ['settings'] }), withoutProfiles);
+    const summaryWithoutProfiles = summary({ selectedSectionIds: ['settings'] });
+    assert.deepEqual(summaryWithoutProfiles.sections.find(section => section.id === 'settings')?.normalizedSettings,
+      settingsWithoutProfiles?.normalizedSettings);
+    assert.ok(summaryWithoutProfiles.sections.every(section => !Object.hasOwn(section, 'data')));
 
     const withProfiles = await previewWorkspaceArchive(archive, local, {
       selectedSectionIds: ['brandProfiles', 'settings'],
@@ -877,7 +881,7 @@ describe('portable workspace archive', () => {
     local.settings.activeProfileId = '';
     assert.deepEqual(select({ selectedSectionIds: ['settings'] }), withoutProfiles);
     assert.deepEqual(select({ selectedSectionIds: ['brandProfiles', 'settings'] }), withProfiles);
-    const fresh = prepared.preparePreview(local)({ selectedSectionIds: ['settings'] });
+    const fresh = prepared.preparePreview(local).full({ selectedSectionIds: ['settings'] });
     assert.equal(fresh.sections.find(section => section.id === 'settings')?.normalizedSettings?.activeProfileId, '');
   });
 

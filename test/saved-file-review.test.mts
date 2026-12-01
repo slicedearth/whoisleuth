@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { identifySavedFile, readCaseImportFile } from '../frontend/src/lib/analysis/saved-file-review.ts';
+import { identifySavedFile, readCaseImportFile, readWorkspaceBackupFile } from '../frontend/src/lib/analysis/saved-file-review.ts';
 import { createCase, updateCase } from '../packages/cases/case-record-operations.mts';
 import { buildCaseExport, caseStoreSavePreviewIsCurrent, prepareCaseImport } from '../packages/cases/case-storage-model.mts';
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
@@ -9,6 +9,7 @@ import { buildLookupEvidence } from '../lib/evidence-export.mts';
 import { buildInvestigationPackage } from '../packages/investigation/investigation-package.mts';
 import { encryptInvestigationPackage } from '../packages/investigation/investigation-package-crypto.mts';
 import { ENCRYPTED_INVESTIGATION_PACKAGE_MAGIC } from '../packages/contracts/investigation-package-limits.mts';
+import { prepareWorkspaceArchive } from '../packages/workspace/workspace-archive.mts';
 
 const now = '2026-11-01T00:00:00.000Z';
 const fixture = async (path: string) => new Blob([await readFile(new URL(path, import.meta.url), 'utf8')]);
@@ -28,6 +29,25 @@ test('saved-file selection recognises the published forms without returning priv
     assert.equal(result?.supported, true);
     assert.doesNotMatch(JSON.stringify(result), /selected\.example|private\.example|Confidential/u);
   }
+});
+
+test('backup selection hands the exact file to its verifier without reading it again', async (t) => {
+  const file = await fixture('./fixtures/case-lifecycle/workspace-archive-v10-empty-current.json');
+  const read = t.mock.method(file, 'arrayBuffer');
+  const format = await identifySavedFile(file);
+  const handoff = format?.openBackup?.();
+  assert.ok(handoff);
+  const prepared = await prepareWorkspaceArchive(handoff.value);
+  assert.equal(prepared.read().sourceVersion, format?.version);
+  assert.equal(read.mock.callCount(), 1);
+  assert.deepEqual(handoff.reference, (await readWorkspaceBackupFile(file)).reference);
+
+  const raw = structuredClone(handoff.value);
+  const manifest = raw.manifest as { sections: { checksum: string }[] };
+  manifest.sections[0]!.checksum = `sha256:${'0'.repeat(64)}`;
+  const damaged = await identifySavedFile(json(raw));
+  assert.ok(damaged?.openBackup, 'Identification does not claim that checksums were verified.');
+  await assert.rejects(prepareWorkspaceArchive(damaged.openBackup().value), /checksum/u);
 });
 
 test('recognises package containers from bounded bytes without claiming archive contents', async () => {

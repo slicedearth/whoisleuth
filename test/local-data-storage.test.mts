@@ -104,6 +104,27 @@ test('opening saved collections uses one verified snapshot without rewriting or 
   assert.deepEqual([...await reopened.readMany([DEFINITION, SECOND])], [['fixture', ['first']], ['second', ['later']]]);
 });
 
+test('display revisions avoid reading records and never stand in for a verified snapshot', async () => {
+  const store = memoryStorage(), provider = new BrowserLocalDataProvider({ storageAdapter: store.adapter });
+  await provider.initialize([DEFINITION, SECOND]);
+  const definitions = [DEFINITION, SECOND];
+  const initial = await provider.readManySnapshot(definitions);
+  store.captures.length = 0;
+  assert.equal(await provider.readManySnapshotIdentity(definitions), initial.identity);
+  assert.deepEqual(store.captures, []);
+  await provider.update(SECOND, () => ({ document: ['saved elsewhere'], result: null }));
+  const latest = await provider.readManySnapshotIdentity(definitions);
+  assert.notEqual(latest, initial.identity);
+  assert.equal((await provider.readManySnapshot(definitions)).identity, latest);
+  const collection = store.collections.get(SECOND.id)!;
+  store.collections.set(SECOND.id, { ...collection, records: [] });
+  assert.equal(await provider.readManySnapshotIdentity(definitions), latest);
+  await assert.rejects(provider.readManySnapshot(definitions), { code: 'LOCAL_DATA_INTEGRITY' });
+  store.collections.delete(SECOND.id);
+  assert.equal(await provider.readManySnapshotIdentity(definitions), null);
+  await provider.close();
+});
+
 test('creating a missing collection captures existing revisions together and preserves their records', async () => {
   const store = memoryStorage(), first = new BrowserLocalDataProvider({ storageAdapter: store.adapter });
   await first.initialize([DEFINITION, SECOND]);

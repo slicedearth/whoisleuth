@@ -27,6 +27,7 @@ function readyProvider(overrides: Partial<BrowserLocalDataProviderBoundary> = {}
     read: async <Document,>() => [] as Document,
     readMany: async (definitions) => new Map(definitions.map((definition) => [definition.id, []])),
     readManySnapshot: async (definitions) => ({ documents: new Map(definitions.map(definition => [definition.id, []])), identity: 'test snapshot' }),
+    readManySnapshotIdentity: async () => 'test snapshot',
     update: async <Document, Result>(
       _definition: unknown,
       updater: BrowserLocalDataUpdater<Document, Result>,
