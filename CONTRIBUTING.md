@@ -108,8 +108,7 @@ equivalent wording.
 Start with focused verification for behavioural changes. While editing:
 
 ```bash
-npm run verification:focused -- --iteration --list
-npm run verification:focused -- --iteration
+npm run verification:focused -- --iteration --review
 ```
 
 Iteration runs selected unit/type checks and browser discovery without building
@@ -157,15 +156,16 @@ readiness, layout stability, module isolation and request boundaries remain
 blocking. Review measurements for material regressions rather than updating
 a size baseline whenever an implementation changes.
 
-Use `npm run verification:focused -- --list` followed by
-`npm run verification:focused` for the working diff. For a batch spanning local
-commits, add `--since=<base-commit>` to include committed, staged, unstaged and
-new files. When a generated privacy catalogue change is proven to affect only
-CLI wording, its privacy, schema and browser checks still run, but the
-catalogue and its matching fixture metadata do not trigger the full unit
-fallback. The inputs that generated them keep their own checks. Structural
-changes, missing baselines and unverified generation keep the conservative
-plan. To select explicit paths during editing:
+Use `npm run verification:focused -- --review` to inspect and run the same plan
+in a local interactive terminal. Source or dependency inventory changes before
+confirmation require a fresh plan. Use `--list` for a preview without execution.
+For a batch spanning local commits, add `--since=<base-commit>` to include
+committed, staged, unstaged and new files. When a generated privacy catalogue
+change is proven to affect only CLI wording, its privacy, schema and browser
+checks still run, but the catalogue and its matching fixture metadata do not
+trigger the full unit fallback. The inputs that generated them keep their own
+checks. Structural changes, missing baselines and unverified generation keep
+the conservative plan. To select explicit paths during editing:
 
 ```bash
 npm run verification:focused -- --iteration --list cli/doctor.mts

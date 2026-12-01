@@ -113,11 +113,12 @@ review, not a full local test run. During editing use
 preview and run the affected checks:
 
 ```bash
-npm run verification:focused -- --list
-npm run verification:focused
+npm run verification:focused -- --review
 ```
 
-The plan explains selected owners and import dependents. Pass explicit
+In a local terminal, `--review` lets you accept or decline the displayed plan
+without analysing the inputs twice. If the checkout changes before confirmation,
+run it again. Use `--list` when you only want the plan. Pass explicit
 repository-relative paths after `--` to narrow the declared scope, or
 `--since=<base-commit>` to include a batch's local commits and working changes.
 For targeted local browser diagnosis, repeat `--browser-spec=e2e/<name>.spec.ts`

@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, lstatSync } from 'node:fs';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 import { PLAYWRIGHT_FUNCTIONAL_PROJECT, PLAYWRIGHT_PERFORMANCE_AUTHORITY_PROJECT,
@@ -23,6 +25,7 @@ import { localPortIsFree, npmExecutableName } from './maintainer-tool-helpers.mt
 import { isNodeIntegrationTest } from './toolchain-compatibility.mts';
 import {
   createVerificationOwnershipPlan,
+  readVerificationSourceInventory,
   type SpecialisedCheck,
   type VerificationOwnershipPlan,
 } from './verification-ownership.mts';
@@ -43,6 +46,7 @@ type FocusedCommand = Readonly<{
 
 export type FocusedVerificationOptions = Readonly<{
   list: boolean;
+  review?: true;
   changed: boolean;
   iteration?: true;
   reuseBuild?: true;
@@ -118,6 +122,7 @@ export function parseFocusedVerificationOptions(args: readonly string[]): Focuse
   const options = separator < 0 ? args : args.slice(0, separator);
   const explicitPaths = separator < 0 ? [] : args.slice(separator + 1);
   const listCount = options.filter((value) => value === '--list').length;
+  const reviewCount = options.filter(value => value === '--review').length;
   const changedCount = options.filter((value) => value === '--changed').length;
   const iterationCount = options.filter(value => value === '--iteration').length;
   const reuseBuildCount = options.filter(value => value === '--reuse-build').length;
@@ -126,18 +131,20 @@ export function parseFocusedVerificationOptions(args: readonly string[]): Focuse
   const browserPrefix = '--browser-spec=';
   const browserSpecs = options.filter(value => value.startsWith(browserPrefix)).map(value => value.slice(browserPrefix.length));
   const paths = [
-    ...options.filter((value) => value !== '--list' && value !== '--changed' && value !== '--iteration'
+    ...options.filter((value) => value !== '--list' && value !== '--review' && value !== '--changed' && value !== '--iteration'
       && value !== '--reuse-build' && !value.startsWith('--since=') && !value.startsWith(browserPrefix)),
     ...explicitPaths,
   ];
-  if (listCount > 1 || changedCount > 1 || iterationCount > 1 || reuseBuildCount > 1 || paths.some((value) => value.startsWith('-'))
+  if (listCount > 1 || reviewCount > 1 || (listCount && reviewCount) || changedCount > 1
+    || iterationCount > 1 || reuseBuildCount > 1 || paths.some((value) => value.startsWith('-'))
     || (changedCount > 0 && paths.length > 0) || sinceOptions.length > 1 || (iterationCount && (browserSpecs.length || reuseBuildCount))
     || (since !== undefined && (!since || since.length > 320 || /^[\s-]|[\s\0]/u.test(since) || changedCount || paths.length))) {
-    throw new TypeError('Usage: node tools/focused-verification.mts [--list] [--iteration | [--reuse-build] [--browser-spec=<selected-spec> ...]] [--changed | --since=<commit> | [--] <changed-path> ...]');
+    throw new TypeError('Usage: node tools/focused-verification.mts [--list | --review] [--iteration | [--reuse-build] [--browser-spec=<selected-spec> ...]] [--changed | --since=<commit> | [--] <changed-path> ...]');
   }
   if (browserSpecs.length) focusedBrowserLanes(browserSpecs);
   return Object.freeze({
     list: listCount === 1,
+    ...(reviewCount ? { review: true as const } : {}),
     changed: changedCount === 1 || paths.length === 0,
     paths: Object.freeze(paths),
     ...(iterationCount ? { iteration: true as const } : {}),
@@ -182,6 +189,35 @@ export function discoverFocusedVerificationChanges(since = 'HEAD', repositoryRoo
   const paths = [...new Set([...tracked, ...untracked])].sort();
   if (!paths.length) throw new Error('Focused verification found no changed paths.');
   return Object.freeze({ base, paths: Object.freeze(paths), removedBrowserSpecs: Object.freeze(removedBrowserSpecs.sort()) });
+}
+
+/** Guard an interactive handoff using local file identities, not cached test results. */
+export function focusedReviewFingerprint(since = 'HEAD', repositoryRoot = REPOSITORY_ROOT): string {
+  const hash = createHash('sha256');
+  const commit = (ref: string) => gitOutput(['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`], repositoryRoot).trim();
+  hash.update(JSON.stringify([commit('HEAD'), commit(since)]) + '\n');
+  const files = readVerificationSourceInventory(repositoryRoot);
+  // Also track the independent installed dependency inventory, if npm created
+  // one. The application lockfile and dependency configuration are tracked.
+  for (const file of new Set([...files, 'node_modules/.package-lock.json'])) {
+    const stat = lstatSync(path.join(repositoryRoot, file), { bigint: true, throwIfNoEntry: false });
+    if (stat && !stat.isFile()) throw new Error('Cannot review a focused plan with a non-regular source entry. Run without --review.');
+    hash.update(JSON.stringify([file, stat ? [
+      stat.dev, stat.ino, stat.mode, stat.size, stat.mtimeNs, stat.ctimeNs,
+    ].map(value => value.toString()) : null]) + '\n');
+  }
+  return hash.digest('hex');
+}
+
+function confirmFocusedReview(): Promise<boolean> {
+  const prompt = createInterface({ input: process.stdin, output: process.stdout });
+  return new Promise(resolve => {
+    prompt.once('close', () => resolve(false));
+    prompt.question('Run this verification plan? [y/N] ', answer => {
+      resolve(/^(?:y|yes)$/iu.test(answer.trim()));
+      prompt.close();
+    });
+  });
 }
 
 export function buildFocusedVerificationExecution(
@@ -451,14 +487,27 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
   let failure: unknown;
   try {
     const options = parseFocusedVerificationOptions(args);
+    if (options.review && (process.env.CI || !process.stdin.isTTY || !process.stdout.isTTY)) {
+      throw new Error('--review requires a local interactive terminal. Use --list to print without running.');
+    }
     if ((options.browserSpecs || options.reuseBuild) && process.env.CI) {
       throw new Error('--browser-spec and --reuse-build are for local diagnosis only.');
     }
+    const reviewFingerprint = options.review ? focusedReviewFingerprint(options.since) : null;
     const changes = options.changed ? discoverFocusedVerificationChanges(options.since) : null;
     const plan = await createVerificationOwnershipPlan(changes?.paths ?? options.paths, changes?.removedBrowserSpecs, changes ?? undefined);
     const execution = buildFocusedVerificationExecution(plan, options);
     process.stdout.write(renderExecutionPlan(plan, execution));
     if (options.list) return 0;
+    if (reviewFingerprint !== null) {
+      if (!await confirmFocusedReview()) {
+        process.stdout.write('Plan declined; no verification checks ran.\n');
+        return 0;
+      }
+      if (reviewFingerprint !== focusedReviewFingerprint(options.since)) {
+        throw new Error('Source or dependency inputs changed during review. Run focused verification again to review a fresh plan.');
+      }
+    }
     if (execution.reuseBuild) {
       if (!existsSync(path.join(REPOSITORY_ROOT, 'frontend', 'build'))) {
         throw new Error('No frontend build to verify. Run npm run build before using --reuse-build.');

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
@@ -24,6 +24,7 @@ import {
   assertFocusedBrowserCoverage,
   focusedBrowserLanes,
   discoverFocusedVerificationChanges,
+  focusedReviewFingerprint,
   parseFocusedVerificationOptions,
   renderExecutionPlan,
 } from '../tools/focused-verification.mts';
@@ -1143,6 +1144,9 @@ describe('verification architecture contracts', () => {
   test('accepts automatic or explicit focused paths and rejects ambiguous options', () => {
     assert.deepEqual(parseFocusedVerificationOptions([]), { list: false, changed: true, paths: [] });
     assert.deepEqual(parseFocusedVerificationOptions(['--changed', '--list']), { list: true, changed: true, paths: [] });
+    assert.deepEqual(parseFocusedVerificationOptions(['--iteration', '--review']), { list: false, review: true, iteration: true, changed: true, paths: [] });
+    assert.throws(() => parseFocusedVerificationOptions(['--review', '--list']), /Usage/u);
+    assert.throws(() => parseFocusedVerificationOptions(['--review', '--review']), /Usage/u);
     assert.deepEqual(parseFocusedVerificationOptions(['frontend/src/app.css']), {
       list: false,
       changed: false,
@@ -1163,6 +1167,17 @@ describe('verification architecture contracts', () => {
     for (const args of [['--since='], ['--since=HEAD', '--changed'], ['--since=HEAD', 'README.md'], ['--since=HEAD', '--since=HEAD~1'], ['--since=--help']]) {
       assert.throws(() => parseFocusedVerificationOptions(args), /Usage/u);
     }
+  });
+
+  test('focused review refuses noninteractive input before analysing or executing a plan', () => {
+    const result = spawnSync(process.execPath, ['tools/focused-verification.mts', '--review', 'cli/doctor.mts'], {
+      cwd: REPOSITORY_ROOT, encoding: 'utf8', input: 'yes\n', timeout: 10_000, maxBuffer: 64 * 1024,
+      env: environmentWithoutV8Coverage(),
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 2);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /requires a local interactive terminal/u);
   });
 
   test('accepts an optional path separator without interpreting following paths as options', () => {
@@ -1309,6 +1324,16 @@ describe('verification architecture contracts', () => {
       for (const file of ['committed.ts', 'staged.ts', 'working.ts', 'deleted.ts']) writeFileSync(path.join(directory, file), 'export const value = 1;\n');
       git('add', '.'); git('-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'Initial fixture');
       const base = git('rev-parse', 'HEAD');
+      const initialFingerprint = focusedReviewFingerprint(base, directory);
+      assert.equal(focusedReviewFingerprint(base, directory), initialFingerprint);
+      const sameSize = path.join(directory, 'working.ts');
+      const original = statSync(sameSize);
+      writeFileSync(sameSize, 'export const value = 2;\n');
+      utimesSync(sameSize, original.atime, original.mtime);
+      const changedFingerprint = focusedReviewFingerprint(base, directory);
+      assert.notEqual(changedFingerprint, initialFingerprint);
+      writeFileSync(path.join(directory, 'new.ts'), 'export {};\n');
+      assert.notEqual(focusedReviewFingerprint(base, directory), changedFingerprint);
       writeFileSync(path.join(directory, 'committed.ts'), 'export const value = 2;\n');
       git('add', 'committed.ts'); git('-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'Change fixture');
       writeFileSync(path.join(directory, 'staged.ts'), 'export const value = 2;\n'); git('add', 'staged.ts');
