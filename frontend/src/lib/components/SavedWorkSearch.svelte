@@ -21,6 +21,7 @@
   let controller: AbortController | undefined;
   let active = false;
   let queued = false;
+  let pageSuspended = false;
   const collections = ['cases', 'campaigns', 'brand_profiles', 'relationship_observations'] as const;
 
   function replaceSession(next: InvestigationSearchSession | null) {
@@ -90,20 +91,30 @@
     scopeKey++;
   }
 
+  function suspend() { pageSuspended = true; clear(); }
+
   onMount(() => {
     let scope = captureConsoleReferenceScope();
-    active = scope.workspaceId !== null;
+    const workspaceId = scope.workspaceId;
+    active = workspaceId !== null;
     queueRefresh();
     const stopReferences = subscribeConsoleReferenceView(() => {
       const next = captureConsoleReferenceScope();
-      if (next.workspaceId !== scope.workspaceId || next.generation !== scope.generation) clear();
+      if (next.workspaceId !== scope.workspaceId || next.generation !== scope.generation) {
+        scope = next;
+        clear();
+        // Clearing tab references is not a workspace change. Restart only this document's index.
+        active = !pageSuspended && workspaceId !== null && next.workspaceId === workspaceId;
+        queueRefresh();
+      }
       references = readConsoleReferenceView();
     });
     const subscriptions = collections.map(collection => subscribeBrowserLocalData(collection, queueRefresh));
     const resume = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
       const next = captureConsoleReferenceScope();
-      active = next.workspaceId !== null && next.workspaceId === scope.workspaceId;
+      pageSuspended = false;
+      active = workspaceId !== null && next.workspaceId === workspaceId;
       scope = next;
       queueRefresh();
     };
@@ -115,7 +126,7 @@
   });
 </script>
 
-<svelte:window onpagehide={clear} />
+<svelte:window onpagehide={suspend} />
 {#key scopeKey}
   <InvestigationSearch {session} {loadError} {compact} {refreshing} {...(onopen ? {onopen} : {})} />
 {/key}

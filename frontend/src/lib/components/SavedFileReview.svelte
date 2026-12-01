@@ -25,6 +25,7 @@
   let packetFile = $state.raw<File | null>(null);
   let fileInput = $state<HTMLInputElement>();
   let busy = $state(false), message = $state(''), error = $state('');
+  let caseMergePending = $state(false);
   let generation = 0;
   const loadReplay = () => import('./LookupEvidenceReplayForm.svelte');
   const loadPacketReview = () => import('./SavedResponsePacketReview.svelte');
@@ -56,7 +57,7 @@
   function clear() {
     generation++;
     selected = null; replayFile = null; caseFile = null; caseSearchFile = null; packetFile = null;
-    busy = false; message = ''; error = '';
+    busy = false; caseMergePending = false; message = ''; error = '';
   }
   onDestroy(clear);
   onMount(() => {
@@ -118,6 +119,7 @@
 
   async function closeCasePreview(restoreFocus: boolean) {
     caseFile = null;
+    caseMergePending = false;
     await tick();
     if (restoreFocus && fileInput?.isConnected && document.activeElement === document.body) fileInput.focus();
   }
@@ -131,7 +133,7 @@
 
 <svelte:window onpagehide={clear} />
 <details bind:open={opened} ontoggle={event => { if (!event.currentTarget.open) clear(); }} class="card saved-file">
-  <summary>Saved file review</summary>
+  <summary aria-disabled={caseMergePending || undefined} onclick={event => { if (caseMergePending) event.preventDefault(); }}>Saved file review</summary>
   {#if opened}<div class="body">
     <p>Identify a local JSON, ZIP or encrypted <code>.wlep</code> file. Selecting it does not import or upload anything.</p>
     <label>Choose saved file <input bind:this={fileInput} type="file" accept="application/json,application/zip,.json,.zip,.wlep" disabled={busy || !!caseFile} onchange={event => void select(event)} /></label>
@@ -150,7 +152,8 @@
       {/if}
     {/if}
     {#if caseFile}
-      <CaseImportReview file={caseFile} onclose={closeCasePreview} oncommitted={(_, status) => { message = status; }} />
+      <CaseImportReview file={caseFile} onclose={closeCasePreview} oncommitted={(_, status) => { message = status; }}
+        onmerging={(file, pending) => { if (file === caseFile) caseMergePending = pending; }} />
     {/if}
     {#if caseSearchFile}
       {#key caseSearchFile}<DeferredSurface load={loadCaseSearch} props={{ file: caseSearchFile }} loadingLabel="Opening selected Case search…" unavailableLabel="Selected Case search could not be opened." />{/key}
@@ -168,6 +171,7 @@
 <style>
   .saved-file { margin-block: 1rem; min-width: 0; padding: var(--card-pad); overflow-wrap: anywhere; }
   summary { cursor: pointer; font-weight: 700; }
+  summary[aria-disabled='true'] { cursor: default; }
   .body { min-width: 0; display: grid; gap: .65rem; margin-top: .75rem; }
   label { display: grid; gap: .25rem; min-width: 0; }
   input { max-width: 100%; min-width: 0; }

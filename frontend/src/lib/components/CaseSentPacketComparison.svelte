@@ -57,10 +57,12 @@
   }
   onDestroy(reset);
   onMount(() => {
-    const owner = captureConsoleReferenceScope();
+    let owner = captureConsoleReferenceScope();
     return subscribeConsoleReferenceView(() => {
       const next = captureConsoleReferenceScope();
-      if (next.workspaceId !== owner.workspaceId || next.generation !== owner.generation) reset();
+      if (next.workspaceId === owner.workspaceId && next.generation === owner.generation) return;
+      owner = next;
+      reset();
     });
   });
 

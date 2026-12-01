@@ -18,10 +18,12 @@
   let generation = 0;
   onDestroy(() => { generation++; });
   onMount(() => {
-    const scope = captureConsoleReferenceScope();
+    let scope = captureConsoleReferenceScope();
     return subscribeConsoleReferenceView(() => {
       const current = captureConsoleReferenceScope();
-      if (scope.workspaceId !== current.workspaceId || scope.generation !== current.generation) clear();
+      if (scope.workspaceId === current.workspaceId && scope.generation === current.generation) return;
+      scope = current;
+      clear();
     });
   });
 

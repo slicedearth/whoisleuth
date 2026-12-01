@@ -1,4 +1,5 @@
 import { expect, test, isLookupEndpointUrl } from './fixtures';
+import type { Page } from '@playwright/test';
 import { openSeededTimelineCase, openCaseResponseWorkspace } from './case-test-fixtures';
 import { openPacketWizardStep } from './case-response-fixtures';
 import { openCasePacket } from './console-navigation';
@@ -10,6 +11,22 @@ import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts
 import { encodeInvestigationPackageEntries, investigationPackageEntryPath, prepareInvestigationPackageEntries } from '../packages/investigation/investigation-package.mts';
 import { encryptInvestigationPackage } from '../packages/investigation/investigation-package-crypto.mts';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
+
+async function clearTabReferences(page: Page) {
+  const tray = page.getByText('Tab references', { exact: true });
+  if (await tray.locator('..').getAttribute('open') === null) await tray.click();
+  await page.locator('summary').filter({ hasText: /^Navigation trail ·/u }).click();
+  await page.getByRole('button', { name: 'Clear all tab references, visits and favourites', exact: true }).click();
+}
+
+async function addLookupFavourite(page: Page) {
+  const summary = page.locator('#console-navigation').getByText('Favourites in this tab', { exact: true });
+  if (await summary.locator('..').getAttribute('open') === null) await summary.click();
+  const favourites = page.getByRole('region', { name: 'Favourites in this tab', exact: true });
+  await favourites.getByRole('combobox', { name: 'Tool, view or reference', exact: true }).selectOption('/lookup');
+  await favourites.getByRole('button', { name: 'Add destination favourite', exact: true }).click();
+  await expect(favourites.getByRole('navigation', { name: 'Favourite destinations' }).locator('a[href="/lookup"]')).toBeVisible();
+}
 
 test('review a notice with the selected resend rather than another delivery on the same action', async ({ page }) => {
   const fixture = correctionFixture();
@@ -91,7 +108,15 @@ test('a recorded delivery checks supporting files only after both the packet and
   await selected.setInputFiles(json(withoutReferences.packet.json));
   await expect(region.getByRole('alert')).toContainText('Nothing was compared');
   await expect(disclosure).toHaveCount(0);
+  const match = region.getByRole('status').filter({ hasText: 'Matches the packet recorded for this delivery.' });
   await selected.setInputFiles(json(sent.packet.json));
+  await expect(match).toBeVisible();
+  await clearTabReferences(page);
+  await expect(match).toHaveCount(0);
+  await selected.setInputFiles(json(sent.packet.json));
+  await expect(match).toBeVisible();
+  await addLookupFavourite(page);
+  await expect(match).toBeVisible();
   await disclosure.click();
   const files = region.getByRole('region', { name: 'Supporting files for the recorded delivery' });
   const input = files.getByLabel('Choose a supporting evidence package');
@@ -152,6 +177,12 @@ test('an analyst can trace uncited pins to verified packet copies without treati
   await expect(panel.getByRole('status')).toContainText('0 verified');
   await expect(row).toContainText('Unknown');
   await input.setInputFiles(file(sent.packet.json));
+  await expect(row).toContainText('Included in this verified copy');
+  await clearTabReferences(page);
+  await expect(row).toContainText('Unknown');
+  await input.setInputFiles(file(sent.packet.json));
+  await expect(row).toContainText('Included in this verified copy');
+  await addLookupFavourite(page);
   await expect(row).toContainText('Included in this verified copy');
   await pin.selectOption(omitted.id);
   await expect(row).toContainText('Not included in this verified copy');

@@ -196,6 +196,10 @@ test('retained identity navigation restores the exact query and source view afte
   await page.getByRole('button', { name: 'Clear all tab references, visits and favourites', exact: true }).click();
   await expect(page.getByText('This tab navigation reference is no longer available. Clear the return link to browse current saved work.', { exact: true })).toBeVisible();
   await expect(detail).toHaveCount(0);
+  const savedSearch = page.getByRole('region', { name: 'Search saved work', exact: true });
+  await savedSearch.getByRole('searchbox', { name: 'Search saved work' }).fill('a0.example.test');
+  await expect(savedSearch.getByRole('list', { name: 'Local investigation search results' })
+    .getByRole('link', { name: 'Open case', exact: true })).toHaveAttribute('href', '/monitor?case=navigation-padding-0');
   expect(requests).toEqual([]);
 });
 

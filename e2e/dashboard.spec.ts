@@ -1,6 +1,6 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, isLookupEndpointUrl, test } from './fixtures';
-import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalCollectionReads, failBrowserLocalManifestWrites, migrateLegacyBrowserData, openBulkFilters, openBulkWorkspaceTools, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, requiredValue, selectBulkResultView, useTheme } from './helpers';
+import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalCollectionReads, failBrowserLocalManifestWrites, holdNextBrowserLocalCommitAcknowledgement, migrateLegacyBrowserData, openBulkFilters, openBulkWorkspaceTools, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, requiredValue, selectBulkResultView, useTheme } from './helpers';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { WHOISLEUTH_APPLICATION_VERSION } from '../lib/application-version.mts';
@@ -114,10 +114,19 @@ test('Dashboard reviews selected saved formats locally before opening their dedi
   }
   await choose('cases.json', json(buildCaseExport([input], NOW)));
   await picker.getByRole('button', { name: 'Preview Case export' }).click();
-  await casePreview.getByRole('button', { name: 'Merge reviewed Cases' }).click();
+  const acknowledgement = await holdNextBrowserLocalCommitAcknowledgement(page, 'cases');
+  const summary = picker.getByText('Saved file review', { exact: true });
+  try {
+    await casePreview.getByRole('button', { name: 'Merge reviewed Cases' }).click();
+    await acknowledgement.wait();
+    // The records are already durable, but the preview has not received the result.
+    expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 2 })).records.map(item => item.value.domain).sort())
+      .toEqual([retained.domain, input.domain].sort());
+    await summary.press('Enter');
+  } finally { await acknowledgement.release(); }
   await expect(picker.getByRole('status')).toContainText('Imported 1 new');
-  expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 2 })).records.map(item => item.value.domain).sort())
-    .toEqual([retained.domain, input.domain].sort());
+  await summary.press('Enter');
+  await expect(fileInput).toHaveCount(0);
 });
 
 test('Dashboard verifies a response packet before matching exact saved receipts', async ({ page }, testInfo) => {
@@ -961,7 +970,8 @@ test('workspace backup shows Brand and Watchlist changes and preserves a same-cl
     if (label !== 'brand profiles' && label !== 'watchlists' && await checkbox.isChecked()) await checkbox.uncheck();
   }
   await expect(sections.getByRole('checkbox', { checked: true })).toHaveCount(2);
-  await preview.getByText('Review exact Brand Profile and Watchlist changes', { exact: true }).press('Enter');
+  const recordSummary = preview.getByText('Review exact Brand Profile and Watchlist changes', { exact: true });
+  await recordSummary.press('Enter');
   const records = preview.getByRole('region', { name: 'Proposed Brand Profile and Watchlist changes' });
   const picker = records.getByLabel('Brand Profile or Watchlist to inspect');
   await picker.selectOption({ label: 'Backup profile · Saved values kept' });
@@ -977,6 +987,18 @@ test('workspace backup shows Brand and Watchlist changes and preserves a same-cl
   }
   expect((await readBrowserLocalCollection(page, 'watchlists', { minimumRecords: 1 })).records).toEqual(watchlistsBefore.records);
 
+  const add = preview.getByRole('button', { name: 'Add selected data' });
+  const watchlistsSelection = sections.getByRole('checkbox', { name: /^Watchlists/iu });
+  await recordSummary.press('Enter');
+  await expect(records).toHaveCount(0);
+  await watchlistsSelection.uncheck();
+  await expect(add).toBeDisabled();
+  await expect(preview.getByRole('status').filter({ hasText: /selection changed/iu })).toBeVisible();
+  await watchlistsSelection.check();
+  await recordSummary.press('Enter');
+  await records.getByRole('button', { name: 'Refresh record change preview' }).click();
+  await expect(add).toBeEnabled();
+
   const peer = await page.context().newPage();
   try {
     await peer.clock.setFixedTime(NOW);
@@ -985,7 +1007,6 @@ test('workspace backup shows Brand and Watchlist changes and preserves a same-cl
     await peer.getByLabel('Official domains', { exact: true }).fill('peer.example');
     await peer.getByRole('button', { name: 'Save profile', exact: true }).click();
     await expect(peer.getByRole('status', { name: 'Brand Profile action status' })).toContainText(`Saved "${name}"`);
-    const add = preview.getByRole('button', { name: 'Add selected data' });
     await add.click();
     await expect(workspaceArchiveStatus(page)).toContainText('changed after this review');
     await expect(add).toBeDisabled();

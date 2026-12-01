@@ -362,13 +362,13 @@
           <summary>Review exact Brand Profile and Watchlist changes</summary>
           {#if recordReviewOpen}<section class="case-merge-review" aria-label="Proposed Brand Profile and Watchlist changes">
             <p>See what the selected sections would save. Active Watchlist membership is separate from retained observations. No records are written by this review.</p>
-            {#if recordReviewStale}<p role="status">The saved records or selection changed. Refresh this preview before adding the selected data.</p>{/if}
             {#if recordReviewError}<p role="alert">{recordReviewError}</p>{/if}
             {#if recordReview}{#key recordReview}<WorkspaceRecordMergeReview review={recordReview} disabled={busy} />{/key}{/if}
             <button class="btn" type="button" disabled={busy} onclick={()=>void reviewRecordChanges()}>Refresh record change preview</button>
           </section>{/if}
         </details>
       {/if}
+      {#if recordReviewStale}<p role="status">The saved records or selection changed. Refresh the Brand Profile and Watchlist change preview before adding the selected data.</p>{/if}
       <div class="preview-actions">
         <button class="primary" type="button" onclick={apply} disabled={busy||caseReviewStale||recordReviewStale||!selectedIds.length}>Add selected data</button>
         <button class="btn" type="button" onclick={()=>{archiveReview=null;preview=null;selectedIds=[];archiveFile=null;clearCaseReview();clearRecordReview();message='Preview cancelled.';}} disabled={busy}>Cancel</button>

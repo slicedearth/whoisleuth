@@ -209,10 +209,14 @@ verified JSON originals of up to 1 MiB each and displays recognised markings
 and counts of potentially sensitive field names, not those fields' values.
 The check stays in page memory and does not save, upload, redact or clear
 anything for sharing.
-Dashboard saved-file review reads only the selected, bounded JSON file in the
-tab and shows its declared format or a read-only Case count. Selection does not
-import, unlock, save, upload or start collection. Opening a supported backup or
-replay hands the selected file to its existing local review.
+Dashboard saved-file review reads a selected, bounded JSON, ZIP or encrypted
+package in the tab. Selection identifies its format without unlocking,
+importing, uploading or starting collection. Opening it hands the file to the
+appropriate local review. A Case export can be searched without importing it,
+or previewed and merged into the current workspace only after confirmation.
+A response packet can be checked against saved delivery receipts locally;
+matching a receipt is not proof of delivery. Backups and encrypted packages
+open in their own reviews. Unlocking a protected copy does not import it.
 Pinned checkpoint references and the bounded Console navigation trail
 remain in tab memory. They contain exact Case/checkpoint or retained-infrastructure
 identifiers, display labels, section choices, search/filter text and view positions,

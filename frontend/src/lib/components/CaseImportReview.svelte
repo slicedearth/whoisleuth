@@ -6,10 +6,11 @@
   import { captureConsoleReferenceScope, subscribeConsoleReferenceView } from '#lib/console-workflow-state.ts';
   import type { CaseImportPreview } from '../../../../packages/cases/case-storage-model.mts';
 
-  let { file, onclose, oncommitted }: {
+  let { file, onclose, oncommitted, onmerging }: {
     file: File;
     onclose: (restoreFocus: boolean) => void;
     oncommitted: (result: Awaited<ReturnType<typeof confirmCaseImport>>, message: string) => void;
+    onmerging?: (file: File, pending: boolean) => void;
   } = $props();
   let heading = $state<HTMLHeadingElement>();
   let panel = $state<HTMLElement>();
@@ -44,6 +45,7 @@
     const request = new AbortController();
     controller = request;
     busy = 'saving'; error = '';
+    onmerging?.(file, true);
     let committed: Awaited<ReturnType<typeof confirmCaseImport>>;
     try {
       committed = await confirmCaseImport(reviewed, request.signal);
@@ -54,8 +56,10 @@
         preview = null;
         stale = cause instanceof CaseImportPreviewChangedError;
       }
-      busy = null;
       return;
+    } finally {
+      onmerging?.(file, false);
+      if (!request.signal.aborted) busy = null;
     }
     if (request.signal.aborted) return;
     close();
