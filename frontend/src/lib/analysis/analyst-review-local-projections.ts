@@ -2,6 +2,8 @@ import { brandPostureObservationContext, currentDesiredPostureObservation, desir
 import { caseWorkspaceHref } from './case-response-stage.ts';
 import { buildDesiredPostureComparisonsFromObservation } from './owned-domain-posture-review.ts';
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
+import { latestObservationCohort } from '../../../../packages/evidence/latest-observations.mts';
+import { sha256IdentityHex } from '../../../../packages/evidence/record-identity.mts';
 import { MAX_CASES, MAX_CASE_EVIDENCE_PINS } from '../../../../packages/contracts/case-portability.mts';
 import { readInfrastructureObservation, compareInfrastructureObservations, type InfrastructureObservation } from '../../../../packages/investigation/infrastructure-observation.mts';
 import type { BulkSession } from './bulk-session-model.ts';
@@ -61,21 +63,40 @@ function timestamp(value: unknown, fallback: string): string {
 /** At most one bounded latest-pair review per Case; retained snapshots are never replaced. */
 function infrastructureItems(cases: readonly CaseRecord[], now: string): AnalystReviewItem[] {
   const output: AnalystReviewItem[] = [];
+  type Snapshot = { pinId: string; observation: InfrastructureObservation };
+  const observedAt = (row: Snapshot) => row.observation.observedAt;
   for (const record of cases.slice(0, MAX_CASES)) {
-    const snapshots: { pinId: string; observation: InfrastructureObservation }[] = [];
+    const snapshots: Snapshot[] = [];
     for (const pin of record.evidencePins.slice(0, MAX_CASE_EVIDENCE_PINS)) {
       const raw = pin.infrastructureObservation;
       if (!raw) continue;
       try { snapshots.push({ pinId: pin.id, observation: readInfrastructureObservation(raw) }); } catch { /* Future/malformed evidence remains unavailable. */ }
     }
-    snapshots.sort((a, b) => a.observation.observedAt.localeCompare(b.observation.observedAt) || a.pinId.localeCompare(b.pinId));
-    const after = snapshots.at(-1);
-    if (!after || snapshots.filter(row => row.observation.observedAt === after.observation.observedAt).length !== 1) continue;
+    if (snapshots.length < 2) continue;
+    const latest = latestObservationCohort(snapshots, observedAt);
+    const after = latest.latest.length === 1 ? latest.latest[0] : undefined;
     // Prefer a stronger retained baseline. Failed/incomplete later observations
     // stay independently retained, and never become the next complete baseline.
-    const prior = snapshots.slice(0, -1);
-    const before = [...prior].reverse().find(row => row.observation.coverage.state === 'complete') ?? prior.at(-1);
-    if (!before) continue;
+    const prior = after ? snapshots.filter(row => row !== after) : [];
+    const complete = prior.filter(row => row.observation.coverage.state === 'complete');
+    const baseline = latestObservationCohort(complete.length ? complete : prior, observedAt);
+    const before = baseline.latest.length === 1 ? baseline.latest[0] : undefined;
+    if (!after || !before) {
+      const position = after ? 'baseline' : 'latest';
+      const candidates = after ? [...baseline.latest, after] : latest.latest;
+      const encoder = new TextEncoder();
+      output.push(item({
+        stable: ['infrastructure-order', record.id, position],
+        // Keep the material bounded and insensitive to array order or pin IDs.
+        material: candidates.map(row => sha256IdentityHex(encoder.encode(JSON.stringify(row.observation)))).sort(),
+        kind: 'comparison', family: 'comparison', title: 'Inconclusive infrastructure comparison',
+        detail: `More than one ${position} snapshot has the same observation time. No unique pair was selected and no change was inferred.`,
+        source: 'Retained infrastructure snapshots', sourceIds: ['infrastructure_snapshot'],
+        observedAt: latest.observedAt ?? '', completeness: 'inconclusive', nextAction: 'review',
+        href: caseWorkspaceHref(record.id, 'evidence'), caseId: record.id, caseDomain: record.domain,
+      }, now));
+      continue;
+    }
     const comparison = compareInfrastructureObservations(before.observation, after.observation);
     const changed = comparison.rows.filter(row => ['changed', 'newly_observed', 'not_returned'].includes(row.state)).length;
     const unknown = comparison.rows.filter(row => ['unknown', 'incomparable'].includes(row.state)).length;
