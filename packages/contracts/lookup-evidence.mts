@@ -32,6 +32,11 @@ export const LOOKUP_EVIDENCE_PORTABLE_MAX_ARRAY_ITEMS = 10_000;
 export const LOOKUP_EVIDENCE_PORTABLE_MAX_KEY_LENGTH = 256;
 export const LOOKUP_EVIDENCE_PORTABLE_MAX_STRING_LENGTH = 1024 * 1024;
 
+/** A leading UTF-8 marker is framing, not JSON. Preserve it when measuring or hashing the selected file. */
+export function lookupEvidenceJsonText(raw: string): string {
+  return raw.startsWith('\uFEFF') ? raw.slice(1) : raw;
+}
+
 export const LOOKUP_EVIDENCE_COMPATIBILITY = defineSchemaCompatibility({
   id: 'export.lookup-evidence',
   kind: 'export',

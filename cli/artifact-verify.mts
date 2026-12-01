@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import type { OfflineInvestigationPackageDetails } from './investigation-package-review.mts';
 import type { BagItReview } from '../packages/interchange/bagit.mts';
 import { readEditableCaseExport } from '../packages/cases/case-export-input.mts';
+import { lookupEvidenceJsonText } from '../packages/contracts/lookup-evidence.mts';
 
 import { boundedJsonLimitsForBytes, parseBoundedJsonObject } from './bounded-json.mts';
 import {
@@ -263,10 +264,16 @@ function rejectUnsupportedCasePortabilityVersion(
 }
 
 export function parseOfflineArtifactJson(raw: string): UnknownRecord {
-  const value = parseBoundedJsonObject(raw, {
-    maximumBytes: MAX_OFFLINE_ARTIFACT_BYTES,
-    limits: boundedJsonLimitsForBytes(MAX_OFFLINE_ARTIFACT_BYTES),
+  const json = lookupEvidenceJsonText(raw);
+  const marked = json !== raw;
+  const maximumBytes = marked ? LOOKUP_EVIDENCE_PORTABLE_MAX_BYTES - 3 : MAX_OFFLINE_ARTIFACT_BYTES;
+  const value = parseBoundedJsonObject(json, {
+    maximumBytes,
+    limits: boundedJsonLimitsForBytes(maximumBytes),
   });
+  if (marked && value.schema !== LOOKUP_EVIDENCE_SCHEMA) {
+    throw new TypeError('A leading UTF-8 byte order mark is supported for Lookup evidence exports only.');
+  }
   if (value.schema !== WORKSPACE_ARCHIVE_SCHEMA && !isEncryptedWorkspaceArchive(value)
     && Buffer.byteLength(raw, 'utf8') > MAX_DOMAIN_CONTROL_MANIFEST_BYTES) {
     throw new TypeError(`Non-workspace artefacts are limited to ${MAX_DOMAIN_CONTROL_MANIFEST_BYTES} bytes.`);

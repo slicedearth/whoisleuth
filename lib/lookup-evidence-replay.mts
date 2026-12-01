@@ -41,6 +41,7 @@ import {
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
 import { dnsAddressFamilyEvidence } from '../packages/evidence/dns-query-outcome.mts';
 import { CLI_LOOKUP_SCHEMA } from '../packages/contracts/cli-lookup.mts';
+import { lookupEvidenceJsonText } from '../packages/contracts/lookup-evidence.mts';
 import { selectRegistrationCreation } from '../packages/evidence/prior-registration.mts';
 import { describeRegistryExpiryEvents } from '../packages/evidence/registry-expiry-events.mts';
 import { normalizeDomain } from '../packages/evidence/domain-name.mts';
@@ -367,7 +368,8 @@ export async function parseLookupEvidenceReplay(
   }
   let serialized: string;
   try {
-    serialized = typeof input === 'string' ? input : new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    serialized = lookupEvidenceJsonText(typeof input === 'string' ? input
+      : new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));
   } catch {
     throw new Error('The evidence file is not valid UTF-8.');
   }
@@ -392,7 +394,7 @@ export async function parseLookupEvidenceReplay(
   if (expectedSha256 && !SHA256_RE.test(expectedSha256)) {
     throw new Error('The expected SHA-256 checksum must contain exactly 64 hexadecimal characters.');
   }
-  // Text decoding may remove a leading UTF-8 marker; it is still part of the file identity.
+  // The leading UTF-8 marker is still part of the file identity.
   const digestSha256 = (await sha256ArtifactBytes(bytes)).slice('sha256:'.length);
   if (expectedSha256 && expectedSha256 !== digestSha256) {
     throw new Error('The evidence file does not match the expected SHA-256 checksum.');
