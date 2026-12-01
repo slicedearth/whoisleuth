@@ -749,6 +749,14 @@ Certificates and Custom rules. When Cases exist, Case reporting, decision
 summaries and the follow-up calendar sit under **Case reports and follow-up
 tools**.
 
+In **Campaigns → Brand campaign cohorts**, select an exact Case-linked Brand
+Profile and open **Check a reported domain**. Choose one retained Case to see
+direct shared values with other scoped Cases. The check does not use connected
+favicon clusters or registrar timing groups as direct links. **Set aside
+common infrastructure** lists Cases supported only by values marked common in
+the retained evidence. Incomplete views remain incomplete; nothing is added to
+the campaign or a response packet, and a lead is not proof of common control.
+
 **Waiting on** lists open evidence requests, provider follow-ups and pending
 decisions, each with its reason and a link to the record. An item can appear here
 and in **Needs action** at the same time, and only recorded deadlines are shown.

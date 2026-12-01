@@ -4,6 +4,7 @@ import { describe, test } from 'node:test';
 import type { BrandProfile } from '../frontend/src/lib/analysis/brand-profile-model.ts';
 import {
   buildCampaignCohortReview,
+  reviewReportedDomain,
   CAMPAIGN_REGISTRATION_WINDOW_DAYS,
   MAX_CAMPAIGN_COHORT_MEMBERS,
 } from '../frontend/src/lib/analysis/campaign-cohort-review.ts';
@@ -123,6 +124,24 @@ function fixture() {
 }
 
 describe('campaign cohort review', () => {
+  test('reported-domain review does not follow cohort edges and identifies common-only direct leads', () => {
+    const source = fixture();
+    const review = buildCampaignCohortReview({
+      domains: Object.keys(source.records), cases: source.cases, profiles: [profile(), profile(OTHER_PROFILE_ID, 'Other scope')],
+      relationshipSummary: source.relationships, selectedBrandProfileId: PROFILE_ID,
+    });
+    const alpha = reviewReportedDomain(review, source.records['alpha.invalid']!.id)!;
+    assert.deepEqual(alpha.candidates.map(candidate => [candidate.member.domain, candidate.onlyCommonInfrastructure]), [
+      ['beta.invalid', false], ['gamma.invalid', true],
+    ]);
+    assert.deepEqual(alpha.candidates[0]!.evidence.map(item => item.kind), ['exact_link']);
+    const beta = reviewReportedDomain(review, source.records['beta.invalid']!.id)!;
+    assert.deepEqual(beta.candidates.map(candidate => candidate.member.domain), ['alpha.invalid']);
+    assert.equal(reviewReportedDomain(review, source.records['outside.invalid']!.id), null);
+    const partial = reviewReportedDomain({ ...review, state: 'partial' }, alpha.anchor.caseId);
+    assert.equal(partial?.incomplete, true);
+  });
+
   test('same-domain incidents cannot manufacture a registration co-occurrence', () => {
     const original = fixture().records['alpha.invalid']!;
     const peer = { ...structuredClone(original), id: 'separate-incident', title: 'Independent review' };

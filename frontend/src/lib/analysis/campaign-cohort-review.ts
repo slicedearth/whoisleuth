@@ -84,6 +84,7 @@ export type CampaignCohortReview = Readonly<{
   memberCount: number;
   linkedCaseCount: number;
   scopedCaseCount: number;
+  scopedMembers: readonly CampaignCohortMember[];
   cohorts: readonly CampaignCohort[];
   ungroupedMembers: readonly CampaignCohortMember[];
   assertions: readonly CampaignCohortAssertionContext[];
@@ -479,6 +480,8 @@ export function buildCampaignCohortReview(input: CampaignCohortReviewInput): Cam
     memberCount: domains.length,
     linkedCaseCount: linked.length,
     scopedCaseCount: scopedRecords.length,
+    scopedMembers: Object.freeze([...allowed.values()].sort((left, right) =>
+      left.domain.localeCompare(right.domain) || left.caseId.localeCompare(right.caseId))),
     cohorts: Object.freeze(cohorts),
     ungroupedMembers: Object.freeze(ungroupedMembers),
     assertions: Object.freeze(assertions),
@@ -497,4 +500,30 @@ export function buildCampaignCohortReview(input: CampaignCohortReviewInput): Cam
       ...(sources.profiles === 'unavailable' ? ['Brand Profile details could not be read; exact Case-held identifiers remain selectable without implying that a profile was deleted.'] : []),
     ]),
   });
+}
+
+/** Reuse admitted exact-value groups, never the transitive edges of a cohort. */
+export function reviewReportedDomain(review: CampaignCohortReview, anchorId: string) {
+  const anchor = review.scopedMembers.find(item => item.caseId === anchorId);
+  if (!anchor || !review.selectedScope || review.state === 'loading' || review.state === 'unavailable') return null;
+  const byCase = new Map<string, { member: CampaignCohortMember; evidence: CampaignCohortRationale[] }>();
+  for (const cohort of review.cohorts) {
+    for (const rationale of cohort.rationales) {
+      // Favicon groups may be transitive; so may temporal co-occurrence.
+      // An exact-value group has direct shared material between its members.
+      if ((rationale.kind !== 'exact_link' && rationale.kind !== 'common_infrastructure')
+        || !rationale.members.some(item => item.caseId === anchor.caseId)) continue;
+      for (const member of rationale.members) {
+        if (member.domain === anchor.domain) continue;
+        const candidate = byCase.get(member.caseId) ?? { member, evidence: [] };
+        if (!candidate.evidence.some(item => item.id === rationale.id)) candidate.evidence.push(rationale);
+        byCase.set(member.caseId, candidate);
+      }
+    }
+  }
+  const candidates = review.scopedMembers.flatMap(member => {
+    const item = byCase.get(member.caseId);
+    return item ? [{ ...item, onlyCommonInfrastructure: item.evidence.every(reason => reason.kind === 'common_infrastructure') }] : [];
+  });
+  return { anchor, candidates, incomplete: review.state !== 'ready' };
 }

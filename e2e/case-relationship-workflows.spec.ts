@@ -332,6 +332,24 @@ test.describe('browser-local campaigns', () => {
     await expect(region.locator('.legend')).toContainText('Temporal co-occurrence');
     await expect(region.locator('.legend')).toContainText('Common infrastructure');
 
+    const checkSummary = region.getByText('Check a reported domain', { exact: true });
+    await checkSummary.press('Enter');
+    const direct = region.getByRole('region', { name: 'Reported domain check' });
+    const anchor = direct.getByLabel('Reported domain Case');
+    await anchor.selectOption('cohort-beta');
+    const leads = direct.getByRole('list', { name: 'Direct retained leads' });
+    await expect(leads.getByRole('listitem').filter({ hasText: 'cohort-alpha.invalid' })).toBeVisible();
+    await expect(leads).not.toContainText('cohort-gamma.invalid');
+    await anchor.selectOption('cohort-alpha');
+    await expect(leads).toContainText('cohort-gamma.invalid');
+    await expect(leads).not.toContainText('cohort-outside.invalid');
+    await direct.getByLabel('Set aside common infrastructure').check();
+    await expect(leads).not.toContainText('cohort-gamma.invalid');
+    await direct.getByText('Cases set aside (1)', { exact: true }).click();
+    await expect(direct.locator('details[open]')).toContainText('cohort-gamma.invalid');
+    await expectNoHorizontalOverflow(page);
+    await checkSummary.press('Enter');
+
     const cohort = region.locator('details.cohort').first();
     await cohort.locator('summary').click();
     await expect(cohort).toContainText('cohort-alpha.invalid');
