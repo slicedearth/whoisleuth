@@ -562,7 +562,7 @@ async function verifyInstalledCli(tarball: string, input: CliInstalledInput) {
     } else if (installedManifest.private !== true || Object.hasOwn(installedManifest, 'publishConfig')) {
       throw new TypeError('Installed package check does not retain its private publication boundary.');
     }
-    const installed = createInstalledCliRunner(executable, commonEnvironment);
+    const installed = createInstalledCliRunner(executable, temporaryRoot, commonEnvironment);
     await checkInstalledCliDiscovery(temporaryRoot, packageVersion, installed.run);
     await checkInstalledCliEvidence(repositoryRoot, temporaryRoot, installed.run);
     await checkInstalledReadOnlyMcp(executable, path.join(temporaryRoot, 'package-source.json'), commonEnvironment);

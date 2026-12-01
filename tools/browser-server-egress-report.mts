@@ -17,7 +17,7 @@ function diagnostic(message: string): void {
 export function recordUnexpectedBrowserServerEgress(operation: string): never {
   // Record only the transport operation, never its target, URL or arguments.
   const report = reportPath(process.cwd());
-  diagnostic(`Unexpected collector request in the fixture browser server: ${operation}.\n`);
+  diagnostic(`Unexpected collector request in a fixture process: ${operation}.\n`);
   try {
     mkdirSync(path.dirname(report), { recursive: true, mode: 0o700 });
     // One violation is sufficient to reject the run. Replacing the marker
@@ -40,5 +40,5 @@ export default async function assertNoBrowserServerEgress(configuration: { confi
   const operations = await readBoundedRegularTextFile(report, {
     maximumBytes: 4 * 1024, minimumBytes: 1, label: 'browser server egress violations',
   });
-  throw new Error(`Unexpected collector request in the fixture browser server: ${operations.trim()}`);
+  throw new Error(`Unexpected collector request in a fixture process: ${operations.trim()}`);
 }

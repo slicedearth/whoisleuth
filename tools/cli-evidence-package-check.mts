@@ -3,18 +3,16 @@ import { isDeepStrictEqual } from 'node:util';
 import { rm, writeFile } from 'node:fs/promises';
 import { readBoundedRegularFileWithin } from '../lib/bounded-file.mts';
 import { requireJsonRecord as record } from './maintainer-tool-helpers.mts';
-import type { RunInstalledCli } from './installed-cli-check.mts';
+import { CLI_PACKAGE_INSTALLED_CHECK_TIMEOUT_MS, offlineInstalledCliProcess, type RunInstalledCli } from './installed-cli-check.mts';
 import { writeSourceCache } from '../cli/source-cache.mts';
 import { buildInvestigationPackage } from '../packages/investigation/investigation-package.mts';
 import { spawn } from 'node:child_process';
-import { CLI_PACKAGE_INSTALLED_CHECK_TIMEOUT_MS } from './installed-cli-check.mts';
 
 /** Exercise the installed protocol and lazy SDK, not just static command help. */
 export async function checkInstalledReadOnlyMcp(executable: string, source: string, environment: NodeJS.ProcessEnv): Promise<void> {
-  const env: NodeJS.ProcessEnv = { ...environment, NO_COLOR: '1' };
-  delete env.NODE_OPTIONS; delete env.NODE_PATH;
+  const invocation = offlineInstalledCliProcess(executable, path.dirname(source), environment);
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(process.execPath, [executable, 'mcp', '--stdio', '--allow-model-disclosure', source], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, invocation.args(['mcp', '--stdio', '--allow-model-disclosure', source]), { ...invocation.options, stdio: ['pipe', 'pipe', 'pipe'] });
     let pending = '', diagnostics = '', received = 0, verified = false, settled = false;
     const fail = (error: Error) => {
       if (settled) return;
@@ -60,6 +58,7 @@ export async function checkInstalledReadOnlyMcp(executable: string, source: stri
       protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'offline-package-check', version: '1' },
     } });
   });
+  await invocation.verifyEgress();
 }
 
 /** Exact-byte package, folder and encrypted-container round trips. */

@@ -21,7 +21,7 @@ test('installed check evidence records actual completed invocations, not declare
   try {
     const executable = join(directory, 'fixture.mjs');
     await writeFile(executable, "process.stdout.write(process.argv[2]); process.stderr.write(process.argv[3]); process.exitCode = Number(process.argv[4]);");
-    const runner = createInstalledCliRunner(executable);
+    const runner = createInstalledCliRunner(executable, directory);
     assert.deepEqual(runner.completed(), []);
     assert.equal(await runner.run(['value', '', '0'], 'ordinary output'), 'value');
     const snapshot = runner.completed();
@@ -33,6 +33,24 @@ test('installed check evidence records actual completed invocations, not declare
     assert.deepEqual(runner.completed(), ['ordinary output', 'deliberate refusal']);
     assert.deepEqual(snapshot, ['ordinary output']);
     assert.ok(Object.isFrozen(snapshot));
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test('offline installed checks fail if an otherwise successful command attempted egress in a worker', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'installed-check-offline-'));
+  try {
+    const executable = join(directory, 'fixture.mjs');
+    await writeFile(join(directory, 'worker.mjs'), 'void fetch("not-a-url").catch(() => {});');
+    await writeFile(executable, `
+      import { once } from 'node:events';
+      import { Worker } from 'node:worker_threads';
+      const worker = new Worker(new URL('./worker.mjs', import.meta.url));
+      await once(worker, 'exit');
+      process.stdout.write('Otherwise successful.');
+    `);
+    const runner = createInstalledCliRunner(executable, directory);
+    await assert.rejects(runner.run([], 'offline command'), /Unexpected collector request.*fetch/u);
+    assert.deepEqual(runner.completed(), []);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 

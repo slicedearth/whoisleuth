@@ -1,5 +1,5 @@
-// Preloaded only by the browser-test server. This denies the maintained Node
-// transports independently of browser routing and production request safety.
+// Preloaded by fixture processes to deny the maintained Node transports
+// independently of browser routing and production request safety.
 // It is test isolation, not an operating-system sandbox for hostile code.
 import dns from 'node:dns';
 import dnsPromises from 'node:dns/promises';
@@ -22,7 +22,7 @@ function deny(owner: object, name: string, label: string, numericLookup = false)
       }
       return recordUnexpectedBrowserServerEgress(label);
     })) {
-    throw new Error(`Browser server egress guard could not protect ${label}.`);
+    throw new Error(`Fixture egress guard could not protect ${label}.`);
   }
 }
 

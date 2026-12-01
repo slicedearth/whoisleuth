@@ -87,6 +87,10 @@ entry points, runtime dependencies, allowed support files and installed checks.
 CLI installation checks are grouped by discovery, evidence containers, workflow
 resumption, Case exports and signing. Their shared process runner records completed
 invocations directly; package assembly does not maintain a second check inventory.
+Installed offline command and stdio checks deny the maintained Node network
+transports in their disposable fixture processes. Package assembly still uses
+its separate pinned dependency installation path; the deny guard is not a
+system-level sandbox.
 The optional packages do not load the CLI builder to compile shared code.
 
 The capture adapter obtains minimised page observations through native accessors
