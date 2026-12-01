@@ -708,7 +708,7 @@ function overlappingReportPairs(reports: readonly ParsedMailReport[]): number {
 
 const SMTP_TLS_POLICY_TYPES = new Set(['sts', 'tlsa', 'no-policy-found']);
 
-function policiesByScope(report: TlsAggregateReport) {
+function policiesByScope(report: Extract<ParsedMailReport, { kind: 'tls-rpt' }>) {
   // An opaque report-wide scope cannot disambiguate individual shortened policy labels.
   if (report.comparisonKeys?.scope) return null;
   const policies = new Map<string, TlsAggregatePolicy>();
