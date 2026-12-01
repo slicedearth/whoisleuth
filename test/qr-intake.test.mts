@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { Encoder, Byte } from '@nuintun/qrcode';
 import { encode } from 'fast-png';
 import { zlibSync } from 'fflate';
@@ -7,6 +8,7 @@ import { reviewQrInput } from '../packages/investigation/qr-intake.mts';
 import { decodeEvidencePng } from '../packages/evidence/png-pixels.mts';
 import { updateCrc32 } from '../packages/interchange/crc32.mts';
 import { createDocumentIntake } from '../packages/investigation/document-intake.mts';
+import { selectedQrFixture } from '../fixtures/selected-input-examples.mts';
 
 function image(value: string, inverted = false) {
   const qr = new Encoder().encode(new Byte(value)), width = (qr.size + 8) * 4, data = new Uint8Array(width * width * 4);
@@ -55,6 +57,28 @@ test('PNG QR analysis decodes normal and inverted selected images without retain
     assert.equal(JSON.stringify(result.report).includes('secret'), false);
     assert.match(result.targets[0]!.exactUrl, /token=secret/u);
   }
+});
+
+test('the selected-file worker path reviews a PNG without loading email parsers', () => {
+  const dispatcher = new URL('../packages/investigation/selected-input-review.mts', import.meta.url);
+  const entry = `
+    import { readFileSync } from 'node:fs';
+    import { registerHooks } from 'node:module';
+    registerHooks({ resolve(specifier, context, next) {
+      if (specifier === 'postal-mime' || specifier === 'parse5') throw new Error('An email parser was loaded for QR review.');
+      return next(specifier, context);
+    }});
+    const { reviewSelectedInput } = await import(${JSON.stringify(dispatcher.href)});
+    const { report } = await reviewSelectedInput(readFileSync(0), 'qr', ${JSON.stringify(now)});
+    process.stdout.write(JSON.stringify(report));
+  `;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', entry], {
+    input: selectedQrFixture(), encoding: 'utf8', timeout: 10_000, maxBuffer: 64 * 1024,
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).links.map((link: { origin: string }) => link.origin), ['https://document-qr.example']);
+  assert.doesNotMatch(result.stdout, /private-value/u);
 });
 
 test('a decoded non-URL QR is not executed or reported as a collected target', async () => {

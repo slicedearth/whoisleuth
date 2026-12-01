@@ -1,5 +1,5 @@
-import PostalMime, { type Email } from 'postal-mime';
-import { parse, defaultTreeAdapter, type DefaultTreeAdapterTypes } from 'parse5';
+import type { Email } from 'postal-mime';
+import type { DefaultTreeAdapterTypes } from 'parse5';
 import { sha256ArtifactBytes } from '../evidence/artifact-integrity.mts';
 import { createLinkIntake } from './link-intake.mts';
 import { createIndicatorIntake, MAX_INTAKE_INDICATOR_TEXT } from './intake-indicators.mts';
@@ -58,7 +58,8 @@ export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeK
     links.addText(value, source, kind === 'email' ? { partId, page: null } : undefined);
     if (includeIndicators) indicators.addText(value, source, { partId, page: null });
   };
-  function html(value: string, partId: string, observer?: SelectedEmailObserver) {
+  async function html(value: string, partId: string, observer?: SelectedEmailObserver) {
+    const { parse, defaultTreeAdapter } = await import('parse5');
     // parse5 never renders, loads resources, or runs supplied script.
     let allocated = 0;
     const htmlBound = new Error('HTML work bound');
@@ -174,6 +175,7 @@ export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeK
     if (depth > MAX_MESSAGE_DEPTH || reviewedParts >= MAX_MESSAGE_PARTS) { bounds.add('Message nesting or parts'); unreviewedAttachments++; return; }
     decodedBytes += input.byteLength;
     if (decodedBytes > MAX_MESSAGE_INTAKE_BYTES * 2) { bounds.add('Decoded message bytes'); unreviewedAttachments++; return; }
+    const { default: PostalMime } = await import('postal-mime');
     let mail: Email;
     try { mail = await PostalMime.parse(input, { maxNestingDepth: MAX_MESSAGE_DEPTH, maxHeadersSize: 256 * 1024, rfc822Attachments: true, forceRfc822Attachments: true, attachmentEncoding: 'arraybuffer' }); }
     catch { throw new TypeError('The message could not be decoded within the MIME nesting and header limits. No input was retained.'); }
@@ -193,7 +195,7 @@ export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeK
         observer.incomplete();
         return;
       }
-      if (outerType === 'text/html' && mail.html) html(mail.html, 'message-1', observer);
+      if (outerType === 'text/html' && mail.html) await html(mail.html, 'message-1', observer);
       else if (outerType === 'text/plain' && mail.text) observer.text(mail.text, 'plain');
       else observer.incomplete();
       return;
@@ -201,7 +203,7 @@ export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeK
     if (mail.text) {
       text(mail.text, 'text', `message-${part}`);
     }
-    if (mail.html) html(mail.html, `message-${part}`);
+    if (mail.html) await html(mail.html, `message-${part}`);
     for (const attachment of mail.attachments) {
       if (reviewedParts >= MAX_MESSAGE_PARTS) { bounds.add('Message parts'); unreviewedAttachments++; continue; }
       const body = typeof attachment.content === 'string' ? new TextEncoder().encode(attachment.content) : new Uint8Array(attachment.content);

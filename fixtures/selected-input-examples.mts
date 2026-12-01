@@ -18,6 +18,8 @@ function qr() {
   return { width, height: width, data, channels: 3 as const };
 }
 
+export function selectedQrFixture(): Uint8Array { return encode(qr()); }
+
 /** A small genuine PDF with text, a URI annotation and an embedded QR image. */
 export function selectedPdfFixture(encrypted = false, lines = ['https://pdf-text.example/private?token=private-value']): Uint8Array {
   const image = qr(), pixels = zlibSync(image.data);

@@ -2,7 +2,7 @@ import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-cont
 import { test, expect, isLookupEndpointUrl } from './fixtures';
 import type { Locator, Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { selectedPdfFixture, selectedDocxFixture, selectedHarFixture } from '../fixtures/selected-input-examples.mts';
+import { selectedPdfFixture, selectedDocxFixture, selectedHarFixture, selectedQrFixture } from '../fixtures/selected-input-examples.mts';
 import { expectNoHorizontalOverflow, useTheme } from './helpers';
 
 function harWithMeasuredDuration() {
@@ -15,6 +15,7 @@ function harWithMeasuredDuration() {
 }
 
 const selectedDocuments = [
+  { kind: 'qr', bytes: selectedQrFixture, hostname: 'document-qr.example' },
   { kind: 'pdf', bytes: () => selectedPdfFixture(), hostname: 'document-qr.example' },
   { kind: 'docx', bytes: () => selectedDocxFixture(), hostname: 'docx-link.example' },
   { kind: 'har', bytes: harWithMeasuredDuration, hostname: 'request.example' },
@@ -62,7 +63,7 @@ async function openOfflineIntake(page: Page) {
 async function reviewDocument(intake: Locator, document: typeof selectedDocuments[number]) {
   await intake.getByLabel('Input type').selectOption(document.kind);
   await intake.getByLabel('Select a file', { exact: true }).setInputFiles({
-    name: `selected.${document.kind}`,
+    name: `selected.${document.kind === 'qr' ? 'png' : document.kind}`,
     mimeType: 'application/octet-stream',
     buffer: Buffer.from(document.bytes()),
   });
@@ -105,7 +106,7 @@ test('document and HTTP-archive intake share offline navigation, provenance and 
         hash: location.hash, local: Object.fromEntries(Object.entries(localStorage)), session: Object.fromEntries(Object.entries(sessionStorage)),
       }))).toEqual(beforeOrder);
       expect(collectionCount()).toBe(0);
-    } else {
+    } else if (kind !== 'qr') {
       await expect(intake.getByRole('region', { name: 'Document extraction coverage' })).toContainText('partial');
       if (kind === 'pdf') await expect(intake).toContainText('page 1');
     }
