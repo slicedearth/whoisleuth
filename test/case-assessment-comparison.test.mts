@@ -17,7 +17,9 @@ const assertion: CaseAssertionRecord = {
 
 test('comparison keeps opposing analyst relationships without deciding between explanations', () => {
   const result = compareCaseAssertions([pin], assertion, { ...assertion, id: 'assertion-two', evidenceRelations: [{ evidencePinId: pin.id, stance: 'contradicts' }] });
-  assert.deepEqual(result, { rows: [{ id: pin.id, pin, left: 'supports', right: 'contradicts' }], sharedContext: [] });
+  assert.deepEqual(result.rows, [{ id: pin.id, pin, left: 'supports', right: 'contradicts' }]);
+  assert.deepEqual(result.sharedContext, []);
+  assert.deepEqual(result.nextCheck, { kind: 'check_scope', pinId: pin.id });
   assert.equal(result.rows[0]?.pin?.observedAt, null);
   assert.equal(result.rows[0]?.pin?.completeness, 'partial');
 });
@@ -30,12 +32,14 @@ test('missing evidence, unlinked evidence and an unspecified relationship remain
     { id: pin.id, pin, left: 'not_linked', right: 'unspecified' },
     { id: 'missing', pin: null, left: 'unspecified', right: 'not_linked' },
   ]);
+  assert.deepEqual(result.nextCheck, { kind: 'recover', pinId: 'missing' });
 });
 
 test('explicit unresolved relations are retained even when an older id list is incomplete', () => {
   const result = compareCaseAssertions([pin], { ...assertion, evidencePinIds: [], evidenceRelations: [{ evidencePinId: pin.id, stance: 'unresolved' }] }, { ...assertion, evidencePinIds: [], evidenceRelations: [] });
   assert.equal(result.rows[0]?.left, 'unresolved');
   assert.equal(result.rows[0]?.right, 'not_linked');
+  assert.deepEqual(result.nextCheck, { kind: 'classify', pinId: pin.id });
 });
 
 test('shared checkpoint, imported content and source labels remain separate provenance cues', () => {
@@ -51,9 +55,10 @@ test('shared checkpoint, imported content and source labels remain separate prov
   assert.equal(result.rows.length, 2);
   assert.equal(result.rows[0]?.right, 'not_linked');
   assert.equal(result.rows[1]?.left, 'not_linked');
+  assert.deepEqual(result.nextCheck, { kind: 'separate_sources', pinId: null });
 });
 
 test('no relationships produces an empty comparison without inventing evidence', () => {
   const empty = { ...assertion, evidencePinIds: [], evidenceRelations: [] };
-  assert.deepEqual(compareCaseAssertions([pin], empty, { ...empty, id: 'other' }), { rows: [], sharedContext: [] });
+  assert.deepEqual(compareCaseAssertions([pin], empty, { ...empty, id: 'other' }), { rows: [], sharedContext: [], nextCheck: { kind: 'add_evidence', pinId: null } });
 });

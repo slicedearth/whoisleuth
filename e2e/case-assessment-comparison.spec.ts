@@ -38,6 +38,8 @@ test('retained explanations compare opposite relationships and shared sources wi
   await expect(rows.nth(0)).toContainText('Contradicts');
   await expect(rows.nth(1)).toContainText('Not linked');
   await expect(rows.nth(1)).toContainText('Unresolved');
+  const nextCheck = details.getByRole('paragraph').filter({ hasText: 'Next useful check' });
+  await expect(nextCheck).toContainText('Observation 1');
   await details.getByText('Shared source context', { exact: true }).click();
   await expect(details).toContainText('Same collection checkpoint — observations 1, 2');
   await expect(details).toContainText('Same declared source: Fixture DNS — observations 1, 2');
@@ -47,6 +49,7 @@ test('retained explanations compare opposite relationships and shared sources wi
   await expect(second).toBeFocused();
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('Not linked');
+  await expect(nextCheck).toContainText('what would distinguish');
   await second.selectOption('second-explanation');
   for (const theme of ['light', 'dark'] as const) {
     await useTheme(page, theme);

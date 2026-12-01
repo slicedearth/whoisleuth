@@ -13,6 +13,14 @@
     supports: 'Supports', contradicts: 'Contradicts', unresolved: 'Unresolved',
     not_linked: 'Not linked', unspecified: 'Linked; relationship not recorded',
   };
+  const nextCheckLabels = {
+    recover: 'Recover the exact cited observation or record that it is unavailable.',
+    check_scope: 'Review the cited observation’s subject, time and collection scope. Explain why it supports one account and contradicts the other.',
+    classify: 'Check whether the cited observation actually supports, contradicts or leaves the explanation unresolved.',
+    separate_sources: 'Check whether the explanations rely on the same underlying observation. Look for retained evidence that would distinguish them.',
+    add_evidence: 'Link one retained observation that could support or contradict either explanation.',
+    distinguish: 'State what would distinguish the explanations. Check whether a retained observation answers that question before seeking more evidence.',
+  };
   function select(side: 'left' | 'right', id: string) {
     selection = { caseId: record.id, left: left?.id ?? '', right: right?.id ?? '', [side]: id };
   }
@@ -40,6 +48,8 @@
       {/each}
     </div>
     {#if comparison}
+      {@const checkIndex = comparison.rows.findIndex(row => row.id === comparison.nextCheck.pinId)}
+      <p class="next-check"><strong>Next useful check</strong>{checkIndex >= 0 ? ` · Observation ${checkIndex + 1}` : ''}: {nextCheckLabels[comparison.nextCheck.kind]}</p>
       {#if comparison.rows.length}
         <p class="notice">Relationships are recorded by the analyst. Unlinked evidence is not a contradiction, and multiple pins do not establish independent sources.</p>
         <ol class="compared-evidence" aria-label="Evidence across explanations">
@@ -66,6 +76,7 @@
 
 <style>
   .assessment-comparison { min-width: 0; }
+  .next-check { padding: 10px 12px; border-inline-start: 2px solid var(--border-strong); background: var(--panel); }
   .explanations { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; padding-block: 16px; align-items: start; }
   section, .field, select { min-width: 0; max-width: 100%; }
   h3 { font-family: var(--font-sans); font-size: var(--text-md); text-transform: none; letter-spacing: normal; overflow-wrap: anywhere; margin: 12px 0 6px; }
