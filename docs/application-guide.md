@@ -439,7 +439,9 @@ verified**. The rehearsal shows the limit before you collect again: one Deep
 Lookup samples at most four nameservers and two addresses per server. A larger
 plan cannot pass with one Lookup. Verification distinguishes a missing direct
 sample, an unreachable sampled address and a complete answer that differs from
-the plan. To pass, every intended nameserver needs a sample and every retained
+the plan. **What still needs checking** lists the required gaps and mismatches
+before the full comparison. It does not run another query. To pass, every
+intended nameserver needs a sample and every retained
 sample for those servers must match. A match describes the selected
 observations, not global propagation or a validated DNSSEC chain. The
 comparison stays in this tab until you clear

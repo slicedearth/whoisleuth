@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { canonicalArtifactJsonV2 } from '../packages/evidence/artifact-integrity.mts';
 import { ACQUISITION_MANUAL_CHECKS, type AcquisitionDecisionPacket } from '../packages/investigation/acquisition-decision-packet.mts';
 import { REGISTRY_AUTHORITY_EDITIONS } from '../packages/investigation/registry-authority-edition.mts';
-import { dnsChangePlan, dnsChangeRecheck, NEW_NS, OLD_NS } from '../test/dns-change-verification-fixture.mts';
+import { dnsChangeGaps, NEW_NS, OLD_NS } from '../test/dns-change-verification-fixture.mts';
 
 // Data-heavy Lookup evidence presentation and accessibility coverage.
 
@@ -19,7 +19,7 @@ function analystQuestion(page: import('@playwright/test').Page) {
 test('verifies a selected DNS change plan against the scoped Lookup without new requests', async ({ page }) => {
   const domain = 'cutover.example';
   const fixture = sectionedLookupFixture(domain);
-  const later = dnsChangeRecheck(domain);
+  const { later, plan: rehearsal, unsampled, unreachableAddress } = dnsChangeGaps(domain);
   Object.assign(fixture.rdap.parsed, later.rdap.parsed);
   Object.assign(fixture.diagnostics.rdap, later.diagnostics.rdap);
   Object.assign(fixture.availability.dns, later.dns, {
@@ -38,8 +38,15 @@ test('verifies a selected DNS change plan against the scoped Lookup without new 
   await page.locator('details[aria-labelledby="dns-title"] > summary').click();
   await page.getByText('Verify a planned DNS change', { exact: true }).click();
   const review = page.getByRole('region', { name: 'DNS change verification' });
-  const plan = { name: 'plan.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(dnsChangePlan(domain))) };
+  const plan = { name: 'plan.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(rehearsal)) };
   await review.getByLabel('Choose a saved DNS change rehearsal').setInputFiles(plan);
+  const rechecks = review.getByRole('region', { name: 'What still needs checking' });
+  const items = rechecks.getByRole('listitem');
+  await expect(items).toHaveCount(3);
+  await expect(items.filter({ hasText: unsampled })).toContainText('No direct sample retained');
+  await expect(items.filter({ hasText: unreachableAddress })).toContainText('Sampled address unreachable');
+  await expect(items.filter({ hasText: OLD_NS })).toContainText('Observed answer differs from the plan');
+  await expect(rechecks.getByText('Direct parent referral')).toHaveCount(0);
   const comparison = review.getByRole('list', { name: 'DNS change comparison' });
   const registry = comparison.getByRole('listitem').filter({ hasText: 'Registry RDAP publication · NS' });
   await expect(registry).toContainText('Matches plan');
@@ -55,6 +62,7 @@ test('verifies a selected DNS change plan against the scoped Lookup without new 
     expect(await review.evaluate(section => section.scrollWidth - section.clientWidth)).toBeLessThanOrEqual(0);
   }
   await review.getByRole('button', { name: 'Clear comparison' }).click();
+  await expect(rechecks).toHaveCount(0);
   await expect(comparison).toHaveCount(0);
   await expect(review.getByLabel('Choose a saved DNS change rehearsal')).toBeFocused();
   expect(requests).toBe(1);

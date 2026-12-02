@@ -4,8 +4,8 @@ import { runCli } from '../cli/runner.mts';
 import { buildCliLookupDocument, serializeCliLookupDocument } from '../cli/saved-lookup.mts';
 import { buildLookupEvidence } from '../lib/evidence-export.mts';
 import { parseLookupEvidenceReplay } from '../lib/lookup-evidence-replay.mts';
-import { projectDnsChangeObservation, readDnsChangePlan, verifyDnsChange } from '../packages/investigation/dns-change-verification.mts';
-import { dnsChangePlan, dnsChangeRecheck, NEW_NS, OLD_NS, PLAN_AT, RECHECK_AT } from './dns-change-verification-fixture.mts';
+import { projectDnsChangeObservation, readDnsChangePlan, reviewDnsChange, verifyDnsChange } from '../packages/investigation/dns-change-verification.mts';
+import { dnsChangeGaps, dnsChangePlan, dnsChangeRecheck, NEW_NS, OLD_NS, PLAN_AT, RECHECK_AT } from './dns-change-verification-fixture.mts';
 
 const DOMAIN = 'example.test';
 function recheck(scope = DOMAIN) {
@@ -62,6 +62,25 @@ test('only explicit unsigned registry publication can support an intended DS rem
   assert.deepEqual(verified.rows[1]!.planned, []);
   assert.equal(verified.rows[1]!.state, 'matches');
   assert.equal(verified.rows.find(row => row.source === 'Direct parent publication')?.state, 'not_verified');
+});
+
+test('recheck list names required gaps without treating optional or missing evidence as a mismatch', () => {
+  const scenario = dnsChangeGaps(DOMAIN);
+  const { later } = scenario;
+  const plan = readDnsChangePlan(JSON.stringify(scenario.plan));
+  const project = () => projectDnsChangeObservation({ domain: DOMAIN, availability: { domain: DOMAIN, dns: later.dns },
+    rdap: later.rdap, rdapDiagnostic: later.diagnostics.rdap })!;
+  const result = reviewDnsChange(plan, project());
+  assert.equal(result.verification.gate.pass, false);
+  assert.deepEqual(result.rechecks.map(row => [row.source, row.reason, row.address, row.observed]), [
+    ['Recursive resolver', 'differs', null, [OLD_NS]],
+    [`Direct nameserver · ${NEW_NS} · sample 2`, 'unreachable', scenario.unreachableAddress, null],
+    [`Direct nameserver · ${scenario.unsampled}`, 'no_sample', null, null],
+  ]);
+  assert.deepEqual(verifyDnsChange(plan, project()), result.verification);
+  assert.ok(!Object.hasOwn(result.verification, 'rechecks'));
+  later.dns.delegation.authorities[0]!.attempts[1]!.address = 'not an IP address';
+  assert.equal(reviewDnsChange(plan, project()).rechecks[1]!.address, null);
 });
 
 test('explains the Deep Lookup sample limit and incomplete address coverage without passing either', () => {

@@ -32,3 +32,18 @@ export function dnsChangeRecheck(domain: string) {
     },
   };
 }
+
+export function dnsChangeGaps(domain: string) {
+  const unsampled = 'ns-unsampled.example', unreachableAddress = '2001:db8::8';
+  const planned = [NEW_NS, unsampled];
+  const base = dnsChangeRecheck(domain);
+  const later = { ...base, rdap: { parsed: { ...base.rdap.parsed, nameservers: planned } },
+    dns: { ...base.dns, delegation: { ...base.dns.delegation,
+      authorities: [{ nameserver: NEW_NS, state: 'partial', nameservers: planned, attempts: [
+        { address: '192.0.2.8', state: 'success', nameservers: planned },
+        { address: unreachableAddress, state: 'unreachable', nameservers: [] },
+      ] }],
+    } },
+  };
+  return { later, plan: dnsChangePlan(domain, { proposedNameservers: planned.join('\n') }), unsampled, unreachableAddress };
+}

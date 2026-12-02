@@ -1,6 +1,7 @@
 import { parseBoundedJsonObject } from '../analysis/bounded-json.mts';
 import { DNS_CHANGE_REHEARSAL_EXPORT_SCHEMA, DNS_CHANGE_REHEARSAL_VERSION } from '../contracts/analyst-interchange.mts';
 import { isValidAsciiHostname } from '../contracts/domain-name.mts';
+import { canonicalIpAddress } from '../contracts/ip-address.mts';
 import { DNS_DELEGATION_SAMPLE_LIMITS } from '../contracts/lookup-evidence.mts';
 import { canonicalDsRecord } from '../evidence/domain-control-runtime.mts';
 import { lookupObservationHostname } from '../evidence/lookup-target.mts';
@@ -11,6 +12,7 @@ export const MAX_DNS_CHANGE_PLAN_BYTES = 128 * 1024;
 type Fields = Record<string, unknown>;
 type RecordType = 'NS' | 'DS';
 type Observation = Readonly<{ values: readonly string[] | null; observedAt: string | null; complete: boolean; unreachable?: true }>;
+type AuthorityObservation = Observation & Readonly<{ address: string | null }>;
 const record = (value: unknown): Fields => value && typeof value === 'object' && !Array.isArray(value) ? value as Fields : {};
 const unobserved: Observation = Object.freeze({ values: null, observedAt: null, complete: false });
 
@@ -81,7 +83,7 @@ export function projectDnsChangeObservation(input: Readonly<{
   const recursiveNs = recursiveInScope && dns.source === 'dns' ? records(record(dns.records).ns, hostname, 32) : null;
   const authorityRows = delegation.delegationHealthVersion === 1 && delegation.domain === domain && delegation.source === 'dns_delegation'
     && Array.isArray(delegation.authorities) && delegation.authorities.length <= DNS_DELEGATION_SAMPLE_LIMITS.nameservers ? delegation.authorities : [];
-  const sampled = new Map<string, readonly Observation[]>();
+  const sampled = new Map<string, readonly AuthorityObservation[]>();
   for (const value of authorityRows) {
     const source = record(value);
     const server = hostname(source.nameserver);
@@ -94,6 +96,7 @@ export function projectDnsChangeObservation(input: Readonly<{
       // The collector caps this set without a per-attempt truncation marker.
       return {
         ...observation(values, delegation.observedAt, attempt.state === 'success' && Boolean(values?.length && values.length < 16)),
+        address: canonicalIpAddress(attempt.address),
         ...(attempt.state === 'unreachable' ? { unreachable: true as const } : {}),
       };
     }));
@@ -115,11 +118,20 @@ export const DNS_CHANGE_ROW_LABELS: Readonly<Record<DnsChangeRowState, string>> 
   matches: 'Matches plan', differs: 'Differs from plan', not_verified: 'Not verified', not_planned: 'Not planned',
 });
 
-export function verifyDnsChange(plan: ReturnType<typeof readDnsChangePlan>, later: DnsChangeObservation) {
+type DnsChangeRecheck = Readonly<{
+  source: string; record: RecordType; address: string | null;
+  reason: 'no_sample' | 'unreachable' | 'differs' | 'not_verified';
+  observed: readonly string[] | null; detail: string;
+}>;
+
+/** Describe the blockers from the same rows that decide the strict result. */
+export function reviewDnsChange(plan: ReturnType<typeof readDnsChangePlan>, later: DnsChangeObservation) {
   if (plan.domain !== later.domain) throw new TypeError('The rehearsal and later Lookup must cover the same registration domain.');
   const planTime = Date.parse(plan.generatedAt), exportedAt = later.exportedAt ? Date.parse(later.exportedAt) : null;
+  const rechecks: DnsChangeRecheck[] = [];
   function row(source: string, record: RecordType, before: readonly string[] | null,
-    planned: readonly string[] | null, observed: Observation, required = true, note = '') {
+    planned: readonly string[] | null, observed: Observation, required = true, note = '',
+    authority?: Readonly<{ address: string | null; hasSample: boolean }>) {
     const time = observed.observedAt ? Date.parse(observed.observedAt) : null;
     let state: DnsChangeRowState = 'not_verified';
     let detail = note;
@@ -134,6 +146,11 @@ export function verifyDnsChange(plan: ReturnType<typeof readDnsChangePlan>, late
       state = planned.length === observed.values.length && planned.every((value, index) => value === observed.values?.[index])
         ? 'matches' : 'differs';
     }
+    if (required && state !== 'matches') rechecks.push({
+      source, record, address: authority?.address ?? null,
+      reason: state === 'differs' ? 'differs' : authority && !authority.hasSample ? 'no_sample' : observed.unreachable ? 'unreachable' : 'not_verified',
+      observed: state === 'differs' ? observed.values : null, detail,
+    });
     return { source, record, before, planned, observed: observed.values, observedAt: observed.observedAt, state, required, detail };
   }
   const baseline = (values: readonly string[]) => values.length ? values : null;
@@ -151,7 +168,8 @@ export function verifyDnsChange(plan: ReturnType<typeof readDnsChangePlan>, late
       ? `No direct sample was retained for this nameserver. One Deep Lookup can sample at most ${authorityLimit} nameservers.`
       : 'No direct sample was retained for this nameserver.';
     for (const [index, attempt] of (attempts.length ? attempts : [unobserved]).entries()) {
-      rows.push(row(`Direct nameserver · ${server}${attempts.length > 1 ? ` · sample ${index + 1}` : ''}`, 'NS', null, plan.plannedNs, attempt, required, missingSample));
+      rows.push(row(`Direct nameserver · ${server}${attempts.length > 1 ? ` · sample ${index + 1}` : ''}`, 'NS', null, plan.plannedNs, attempt, required, missingSample,
+        { address: attempts[index]?.address ?? null, hasSample: attempts.length > 0 }));
     }
   }
   rows.push(row('Direct parent referral', 'NS', null, plan.plannedNs, unobserved, false, 'Ordinary Lookup does not query parent servers directly.'));
@@ -160,7 +178,7 @@ export function verifyDnsChange(plan: ReturnType<typeof readDnsChangePlan>, late
     row('Recursive resolver', 'DS', null, plan.plannedDs, unobserved, false, 'Ordinary Lookup does not retain a recursive DS answer.'),
   );
   const gate = { pass: rows.filter(item => item.required).every(item => item.state === 'matches') };
-  return {
+  const verification = {
     domain: plan.domain, planGeneratedAt: plan.generatedAt, baselineComplete: plan.baselineComplete, rows, gate,
     limitations: [
       'A match concerns these supplied observations only. It does not establish global propagation or validate a DNSSEC chain.',
@@ -170,6 +188,12 @@ export function verifyDnsChange(plan: ReturnType<typeof readDnsChangePlan>, late
       'Before values describe only what was retained in the rehearsal; their original source coverage is not rechecked.',
     ],
   };
+  return { verification, rechecks };
+}
+
+/** Preserve the command's versioned report; rechecks are a local presentation. */
+export function verifyDnsChange(plan: ReturnType<typeof readDnsChangePlan>, later: DnsChangeObservation) {
+  return reviewDnsChange(plan, later).verification;
 }
 
 export type DnsChangeVerification = ReturnType<typeof verifyDnsChange>;
