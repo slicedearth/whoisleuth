@@ -1,5 +1,6 @@
 import type { ICruiseResult } from 'dependency-cruiser';
 import { CLI_SOURCE_EXECUTABLE } from './cli-source-executable.mts';
+import { LOCAL_APPLICATION_SOURCE_EXECUTABLE, LOCAL_APPLICATION_PACKAGE_SMOKE } from './local-application-process.mts';
 
 type RuntimeImportGap = Readonly<{ source: string; specifier: string }>;
 export type RuntimeImportEdge = RuntimeImportGap & Readonly<{ target: string | null }>;
@@ -16,6 +17,18 @@ export function cliSourceExecutableEdges(graph: Pick<ICruiseResult, 'modules'>):
       || !dependencies.some(edge => edge.resolved === 'tools/cli-source-executable.mts'
         && !edge.couldNotResolve && !edge.typeOnly && !edge.preCompilationOnly)) return [];
     return [{ source, specifier: CLI_SOURCE_EXECUTABLE, target: CLI_SOURCE_EXECUTABLE }];
+  });
+}
+
+/** Trace the native entry and the packaged smoke subprocess to their existing owners. */
+export function localApplicationExecutableEdges(graph: Pick<ICruiseResult, 'modules'>): readonly RuntimeImportEdge[] {
+  return graph.modules.flatMap(({ source, dependencies }) => {
+    if (!dependencies.some(edge => edge.resolved === 'tools/local-application-process.mts'
+      && !edge.couldNotResolve && !edge.typeOnly && !edge.preCompilationOnly)) return [];
+    const targets = source === 'tools/local-application-package.mts'
+      ? [LOCAL_APPLICATION_SOURCE_EXECUTABLE, LOCAL_APPLICATION_PACKAGE_SMOKE]
+      : source.startsWith('test/') || source.startsWith('e2e/') ? [LOCAL_APPLICATION_SOURCE_EXECUTABLE] : [];
+    return targets.map(target => ({ source, specifier: target, target }));
   });
 }
 

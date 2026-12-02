@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 
+export const LOCAL_APPLICATION_SOURCE_EXECUTABLE = 'packages/local-application/bin/whoisleuth-local.mts';
+export const LOCAL_APPLICATION_INSTALLED_EXECUTABLE = `runtime/${LOCAL_APPLICATION_SOURCE_EXECUTABLE.replace(/\.mts$/u, '.mjs')}`;
+export const LOCAL_APPLICATION_PACKAGE_SMOKE = 'tools/local-application-package-smoke.mts';
+export const LOCAL_APPLICATION_RECOVERY_TAG = '@installed-workspace-recovery';
+export const LOCAL_APPLICATION_RECOVERY_ENTRY_ENV = 'WHOISLEUTH_E2E_LOCAL_APPLICATION_ENTRY';
+
 /** Test lifecycle for the real native entry, with denied product egress. */
 export async function startVerifiedLocalProcess(options: Readonly<{
   entry: string; guard: string; workspace: string; cwd: string; create: boolean; port?: number;

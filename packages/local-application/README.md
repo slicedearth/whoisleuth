@@ -145,6 +145,12 @@ npm run local:app -- --workspace ../investigation --init --offline
 npm run local:package:check -- --candidate /tmp/local-application-candidate
 ```
 
+With the project's Chromium test browser already installed, run
+`npm run local:package:check -- --browser-recovery` to also rehearse recovery
+against the installed archive. The fixture uses disposable offline workspaces:
+it checks an encrypted backup, rejects a non-matching original, and verifies
+the recovered file after restart. The default package check does not require a browser.
+
 Package verification uses the existing source-closure compiler and verified
 production-build identity. Assembly downloads lockfile-pinned dependencies into
 a fresh isolated cache; it does not select updates. The archive then bundles

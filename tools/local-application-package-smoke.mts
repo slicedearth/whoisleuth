@@ -9,13 +9,13 @@ import { pathToFileURL } from 'node:url';
 import { createCase } from '../packages/cases/case-record-operations.mts';
 import { serializeCaseStore } from '../packages/cases/case-storage-model.mts';
 import { BROWSER_LOCAL_COLLECTION_MANIFEST_BY_ID } from '../packages/contracts/browser-local-collection-manifest.mts';
-import { startVerifiedLocalProcess } from './local-application-process.mts';
+import { LOCAL_APPLICATION_INSTALLED_EXECUTABLE, startVerifiedLocalProcess } from './local-application-process.mts';
 
 const [packageDirectory, guard] = process.argv.slice(2);
 if (!packageDirectory || !guard) throw new Error('An installed local package and its fixture network guard are required.');
 const root = path.resolve(packageDirectory, 'runtime');
 const protocol: typeof import('../packages/workspace/local-application-protocol.mts') = await import(pathToFileURL(path.join(root, 'packages/workspace/local-application-protocol.mjs')).href);
-const executable = path.join(root, 'packages/local-application/bin/whoisleuth-local.mjs');
+const executable = path.join(packageDirectory, LOCAL_APPLICATION_INSTALLED_EXECUTABLE);
 const temporary = await mkdtemp(path.join(tmpdir(), 'whoisleuth-installed-local-')), workspace = path.join(temporary, 'workspace');
 const checks: string[] = [];
 

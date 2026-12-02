@@ -5,13 +5,13 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import { parseLocalApplicationArguments } from '../packages/local-application/arguments.mts';
+import { LOCAL_APPLICATION_SOURCE_EXECUTABLE as entry } from '../tools/local-application-process.mts';
 import { localApplicationPackageInputs, localApplicationPackageManifest } from '../tools/local-application-package.mts';
 import { optionalPackageLock, assertInstalledPackageDependencies, captureOptionalPackageFiles, assertInstalledOptionalPackage, validateOptionalPackageFiles, bundledPackageDependencyNames } from '../tools/optional-package.mts';
 import { CI_CLI_RUNTIME_SCRIPTS } from '../tools/ci-verification.mts';
 import { buildVerificationOwnershipPlan } from '../tools/verification-ownership.mts';
 import { buildFocusedVerificationExecution } from '../tools/focused-verification.mts';
 
-const entry = 'packages/local-application/bin/whoisleuth-local.mts';
 const worker = 'lib/local-application-worker.mts';
 const manifest = { name: '@slicedearth/whoisleuth-local', private: true, version: '1.0.0', license: 'AGPL-3.0-only', description: 'Local application.' };
 const graph = (sources: string[]) => ({ modules: sources.map(source => ({ source, dependencies: [] })) });

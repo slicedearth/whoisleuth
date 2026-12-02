@@ -13,9 +13,10 @@ import { PRIVACY_DATA_FLOW_CATALOGUE } from './privacy-data-flow-catalogue-rende
 import { readVerificationTestInventory, VERIFICATION_TIMING_PROFILE_PATH } from './verification-timing-profile.mts';
 import { browserRouteReferences, browserTestsForRoutes, browserWorkerReferences } from './browser-route-impact.mts';
 import { CLI_SOURCE_EXECUTABLE } from './cli-source-executable.mts';
+import { LOCAL_APPLICATION_SOURCE_EXECUTABLE, LOCAL_APPLICATION_PACKAGE_SMOKE } from './local-application-process.mts';
 import type { ICruiseResult, IOptions } from 'dependency-cruiser';
 import { createVerificationRules, selectBrowserSpecs, type SpecialisedCheck, type VerificationRule } from './verification-policy.mts';
-import { cliSourceExecutableEdges, indexRuntimeConsumers, describeRuntimeImportGaps, type RuntimeImportEdge } from './runtime-test-consumers.mts';
+import { cliSourceExecutableEdges, localApplicationExecutableEdges, indexRuntimeConsumers, describeRuntimeImportGaps, type RuntimeImportEdge } from './runtime-test-consumers.mts';
 import { privacyCatalogueWordingPaths } from './verification-catalogue-impact.mts';
 export type { SpecialisedCheck } from './verification-policy.mts';
 
@@ -398,7 +399,7 @@ export async function createVerificationOwnershipPlan(
     const unitEntries = importedPaths.some(file => !file.endsWith('.svelte')) ? inventory : [];
     const entries = routeEntriesOnly ? [...browserInventory] : [...unitEntries, ...browserInventory];
     if (!routeEntriesOnly && browserSourcePaths.length) entries.push('frontend/src/routes', BROWSER_WORKER_DIRECTORY);
-    if (unitEntries.length && existingSourceFile(CLI_SOURCE_EXECUTABLE)) entries.push(CLI_SOURCE_EXECUTABLE);
+    if (unitEntries.length) entries.push(...[CLI_SOURCE_EXECUTABLE, LOCAL_APPLICATION_SOURCE_EXECUTABLE, LOCAL_APPLICATION_PACKAGE_SMOKE].filter(existingSourceFile));
     stage = 'resolving the source import graph';
     const { output } = await cruise(entries, {
       ...config.options, baseDir: REPOSITORY_ROOT, outputType: 'json', tsPreCompilationDeps: 'specify', validate: false,
@@ -411,8 +412,8 @@ export async function createVerificationOwnershipPlan(
     const graph = typeof output === 'string' ? JSON.parse(output) as ICruiseResult : output;
     if (graph.modules.length > MAX_VERIFICATION_INVENTORY_FILES) throw new TypeError('Dependency graph exceeds the inventory bound.');
     const workerEdges = !routeEntriesOnly && browserSourcePaths.length ? browserWorkerEdges(graph) : [];
-    const cliProcessEdges = unitEntries.length ? cliSourceExecutableEdges(graph) : [];
-    const index = indexRuntimeConsumers(graph, MAX_VERIFICATION_INVENTORY_FILES, [...workerEdges, ...cliProcessEdges]);
+    const processEdges = unitEntries.length ? [...cliSourceExecutableEdges(graph), ...localApplicationExecutableEdges(graph)] : [];
+    const index = indexRuntimeConsumers(graph, MAX_VERIFICATION_INVENTORY_FILES, [...workerEdges, ...processEdges]);
     const units = index.select(importedPaths.filter(file => !file.endsWith('.svelte')), inventory);
     selection = new Map([
       ...units.consumers,

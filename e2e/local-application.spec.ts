@@ -14,6 +14,7 @@ import { serializeCaseStore } from '../packages/cases/case-storage-model.mts';
 import { normalizeCaseStore } from '../packages/cases/case-migration-model.mts';
 import { MAX_CASE_STORE_BYTES } from '../packages/contracts/case-portability.mts';
 import { MAX_SELECTED_FILE_TOTAL_BYTES } from '../packages/contracts/selected-file-limits.mts';
+import { LOCAL_APPLICATION_RECOVERY_TAG } from '../tools/local-application-process.mts';
 
 async function pinForm(page: import('@playwright/test').Page) {
   const workspace = await openCaseResponseWorkspace(page);
@@ -153,10 +154,25 @@ test('filesystem records, original files and recovery drafts survive restart and
   expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
 });
 
-test('encrypted portable backups restore into a fresh filesystem workspace without browser recovery controls', async ({ page, localApplication }) => {
+test('filesystem recovery restores encrypted backup metadata and verifies separate originals after restart', {
+  tag: LOCAL_APPLICATION_RECOVERY_TAG,
+}, async ({ page, context, localApplication }) => {
   test.slow();
   await openLocalApplication(page, localApplication);
   await openCasesView(page); await createCase(page, 'restored-filesystem.example');
+  const sourceCase = page.url();
+  async function downloadOriginal() {
+    const files = await openRetainedFiles(page);
+    const pending = page.waitForEvent('download');
+    await files.getByRole('button', { name: `Download original ${FILE_NAME}`, exact: true }).click();
+    return Buffer.concat(await (await (await pending).createReadStream()).toArray());
+  }
+  let files = await selectOriginal(page);
+  await files.getByRole('button', { name: 'Retain selected files', exact: true }).click();
+  await expect(files.getByRole('heading', { name: FILE_NAME, exact: true })).toBeVisible();
+  const original = await downloadOriginal();
+  const digest = `sha256:${createHash('sha256').update(original).digest('hex')}`;
+  expect(original).toEqual(FILE_BYTES);
   await page.goto('/dashboard');
   const password = '<synthetic filesystem backup passphrase>';
   const backup = await downloadEncryptedWorkspaceArchive(page, password);
@@ -171,10 +187,37 @@ test('encrypted portable backups restore into a fresh filesystem workspace witho
   await archive.getByRole('button', { name: 'Unlock and review', exact: true }).click();
   await expect(archive.getByText('Rehearse filesystem recovery', { exact: true })).toBeVisible();
   await expect(archive.getByRole('button', { name: 'Create rehearsal and restore', exact: true })).toHaveCount(0);
+  await archive.getByText('Check backup files without restoring', { exact: true }).click();
+  const check = archive.getByRole('region', { name: 'Backup file check', exact: true });
+  const wrong = Buffer.from(original);
+  wrong[0] = wrong[0]! ^ 1;
+  await check.getByLabel('Choose originals to check').setInputFiles({ name: FILE_NAME, mimeType: 'application/json', buffer: wrong });
+  await expect(check.getByRole('status')).toContainText('0 of 1 required originals matched · 1 not matched');
+  await expect(check.getByRole('status')).toContainText('1 unrelated file');
+  await check.getByLabel('Choose originals to check').setInputFiles({ name: FILE_NAME, mimeType: 'application/json', buffer: original });
+  await expect(check.getByRole('status')).toContainText('1 of 1 required originals matched · 0 not matched');
   await archive.getByRole('button', { name: 'Add selected data', exact: true }).click();
   await expect(archive.locator(':scope > [role=status]')).toContainText('1 new, 0 existing matches, 0 skipped');
-  await openCasesView(page);
-  await expect(page.getByText('restored-filesystem.example', { exact: true }).first()).toBeVisible();
+  await page.goto(sourceCase);
+  files = await openRetainedFiles(page);
+  await expect(files).toContainText(digest);
+  await files.getByRole('button', { name: `Download original ${FILE_NAME}`, exact: true }).click();
+  await expect(files.getByRole('alert')).toContainText('original bytes are missing');
+
+  // Filesystem workspaces can deliberately retain the matching file in its
+  // Case. The saved reference from the backup must now resolve to those bytes.
+  const recoveredName = 'separate-recovery-original.json';
+  files = await selectOriginal(page, recoveredName, original);
+  await files.getByRole('button', { name: 'Retain selected files', exact: true }).click();
+  await expect(files.getByRole('heading', { name: recoveredName, exact: true })).toBeVisible();
+  await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+  await context.clearCookies();
+  await localApplication.restart();
+  await openLocalApplication(page, localApplication);
+  await page.goto(sourceCase);
+  const restored = await downloadOriginal();
+  expect(restored).toEqual(original);
+  expect(`sha256:${createHash('sha256').update(restored).digest('hex')}`).toBe(digest);
   expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
 });
 
