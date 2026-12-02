@@ -3,7 +3,6 @@ import { expect, test } from './fixtures';
 import { boundingBox, expandLookupFamilies, expectNoHorizontalOverflow, holdBrowserLocalReads, lookupDomainIdentity, openLookupOverviewReviews, openLookupOptionalSources, readBrowserLocalCollection, useTheme } from './helpers';
 import { TEST_SITE_PASSWORD } from './constants.ts';
 import { readFile } from 'node:fs/promises';
-import { buildLookupEvidence } from '../frontend/src/lib/analysis/evidence-export';
 import { holdFixtureResponse } from './held-response';
 
 const ACTIVE_PROFILE_KEY = 'whois-rdap-active-brand-profile-v1';
@@ -15,24 +14,6 @@ const ACTIVE_PROFILE_KEY = 'whois-rdap-active-brand-profile-v1';
 test.beforeEach(async ({ page }) => {
   await page.goto('/lookup');
 });
-
-function replayEvidence(target: string, registrar: string) {
-  return JSON.stringify(buildLookupEvidence({
-    query: target,
-    registrableDomain: target,
-    type: 'domain',
-    availability: { state: 'registered', confidence: 'high', domain: target },
-    rdap: { parsed: { domain: target, registrar: { name: registrar } } },
-    diagnostics: {
-      rdap: { status: 'success', fetchedAt: '2026-08-10T00:00:00.000Z' },
-      whois: { status: 'skipped' },
-      availability: { status: 'complete' },
-    },
-  }, {
-    generatedAt: '2026-08-10T00:00:00.000Z',
-    applicationVersion: '1.47.4',
-  }));
-}
 
 test('a single domain can be entered normally', async ({ page }) => {
   const query = page.locator('#query');
@@ -722,94 +703,6 @@ test('a completed Case action cannot publish beneath a replacement Lookup', asyn
   await expect(page.locator('.case-card')).toContainText('No case for case-action-b.test yet.');
   await expect(page.locator('.case-card')).not.toContainText('case-action-a.test');
   await expect(page.getByRole('button', { name: 'Create case' })).toBeEnabled();
-});
-
-test('replacing a replay capture clears the completed comparison', async ({ page }) => {
-  const replay = page.locator('details.replay');
-  await replay.locator(':scope > summary').press('Enter');
-  const primary = replay.getByLabel('Choose evidence JSON', { exact: true });
-  await primary.setInputFiles({
-    name: 'primary.json', mimeType: 'application/json', buffer: Buffer.from(replayEvidence('primary.example.test', 'Registrar A')),
-  });
-  const comparison = replay.getByRole('region', { name: 'Compare another capture', exact: true });
-  await comparison.getByLabel('Choose second evidence JSON', { exact: true }).setInputFiles({
-    name: 'comparison.json', mimeType: 'application/json', buffer: Buffer.from(replayEvidence('primary.example.test', 'Registrar B')),
-  });
-  await expect(comparison.getByRole('status')).toContainText('comparison.json');
-  await expect(comparison.getByRole('definition').filter({ hasText: 'comparison.json' })).toBeVisible();
-
-  await primary.setInputFiles({
-    name: 'replacement.json', mimeType: 'application/json', buffer: Buffer.from(replayEvidence('replacement.example.test', 'Registrar C')),
-  });
-  await expect(replay.getByRole('heading', { name: 'replacement.example.test' })).toBeVisible();
-  await expect(comparison.getByRole('status')).toBeEmpty();
-  await expect(comparison.getByRole('definition')).toHaveCount(0);
-});
-
-test('a delayed replay comparison cannot rebind to a replacement primary capture', async ({ page }, testInfo) => {
-  const replay = page.locator('details.replay');
-  await replay.locator(':scope > summary').focus();
-  await replay.locator(':scope > summary').press('Enter');
-  if (captureVisualEvidenceEnabled()) {
-    for (const theme of ['dark', 'light'] as const) {
-      await useTheme(page, theme);
-      for (const width of [320, 1280]) {
-        await page.setViewportSize({ width, height: 900 });
-        await expectNoHorizontalOverflow(page);
-        await replay.screenshot({ path: testInfo.outputPath(`replay-${theme}-${width}.png`) });
-      }
-    }
-  }
-  const primaryInput = replay.getByLabel('Choose evidence JSON', { exact: true });
-  await primaryInput.setInputFiles({
-    name: 'primary-a.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(replayEvidence('primary-a.example.test', 'Registrar A')),
-  });
-  await expect(replay.getByRole('heading', { name: 'primary-a.example.test' })).toBeVisible();
-
-  await page.evaluate(() => {
-    const NativeWorker = window.Worker;
-    window.Worker = class extends NativeWorker {
-      constructor(url: string | URL, options?: WorkerOptions) {
-        super(url, options);
-        if (options?.name !== 'lookup-evidence-replay') return;
-        this.addEventListener('message', (event) => {
-          if (event.data?.kind !== 'compare') return;
-          event.stopImmediatePropagation();
-          window.Worker = NativeWorker;
-          Reflect.set(window, '__deliverReplayComparison', () => {
-            if (!this.onmessage) throw new Error('The replay worker has no reply handler.');
-            this.onmessage(event);
-          });
-        }, { once: true });
-      }
-    };
-  });
-  const comparison = replay.getByRole('region', { name: 'Compare another capture', exact: true });
-  const comparisonInput = comparison.getByLabel('Choose second evidence JSON', { exact: true });
-  await comparisonInput.setInputFiles({
-    name: 'comparison-b.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(replayEvidence('primary-a.example.test', 'Registrar B')),
-  });
-  await expect(replay.getByText('Reading second evidence…', { exact: true })).toBeVisible();
-  await expect(comparison.locator('input[type="file"]')).toHaveValue('');
-  await expect.poll(() => page.evaluate(() => typeof Reflect.get(window, '__deliverReplayComparison'))).toBe('function');
-  await primaryInput.evaluate((control: HTMLInputElement, contents) => {
-    const deliver = Reflect.get(window, '__deliverReplayComparison');
-    if (typeof deliver !== 'function') throw new Error('No comparison reply was held.');
-    const replacement = new DataTransfer();
-    replacement.items.add(new File([contents], 'primary-c.json', { type: 'application/json' }));
-    // Resolve the real worker reply, then select the new file in the same task.
-    // Cancellation alone cannot stop a continuation already queued to run.
-    deliver();
-    control.files = replacement.files;
-    control.dispatchEvent(new Event('change', { bubbles: true }));
-  }, replayEvidence('primary-c.example.test', 'Registrar C'));
-  await expect(replay.getByRole('heading', { name: 'primary-c.example.test' })).toBeVisible();
-  await expect(comparison.getByRole('status')).toBeEmpty();
-  await expect(comparison.getByRole('definition')).toHaveCount(0);
 });
 
 test.describe('lookup timeout presentation', () => {

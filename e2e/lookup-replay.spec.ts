@@ -60,7 +60,7 @@ test('selected proof files are reviewed locally with separate cryptographic resu
   expect(requests).toBe(0);
 });
 
-function replayEvidence(target = 'legacy.example.test'): Record<string, unknown> {
+function replayEvidence(target = 'legacy.example.test', registrar = 'Example Registrar'): Record<string, unknown> {
   return buildLookupEvidence({
     query: target,
     registrableDomain: target,
@@ -73,7 +73,7 @@ function replayEvidence(target = 'legacy.example.test'): Record<string, unknown>
     rdap: {
       parsed: {
         domain: target,
-        registrar: { name: 'Example Registrar' },
+        registrar: { name: registrar },
         nameservers: [`ns1.${target}`],
       },
     },
@@ -242,6 +242,96 @@ test('offline replay checks selected bytes and labels both copies independently'
   await expect(sides.filter({ hasText: 'marked.json' })).toContainText(`sha256:${digest(marked).slice(0, 12)}`);
   await expect(sides.filter({ hasText: 'plain.json' })).toContainText(`sha256:${digest(plain).slice(0, 12)}`);
   expect(requests).toBe(0);
+});
+
+test('replacing a replay capture clears the completed comparison', async ({ page }) => {
+  await page.goto('/lookup');
+  const replay = page.locator('details.replay');
+  await replay.locator(':scope > summary').press('Enter');
+  const primary = replay.getByLabel('Choose evidence JSON', { exact: true });
+  await primary.setInputFiles({
+    name: 'primary.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(replayEvidence('primary.example.test', 'Registrar A'))),
+  });
+  const comparison = replay.getByRole('region', { name: 'Compare another capture', exact: true });
+  await comparison.getByLabel('Choose second evidence JSON', { exact: true }).setInputFiles({
+    name: 'comparison.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(replayEvidence('primary.example.test', 'Registrar B'))),
+  });
+  await expect(comparison.getByRole('status')).toContainText('comparison.json');
+  await expect(comparison.getByRole('definition').filter({ hasText: 'comparison.json' })).toBeVisible();
+
+  await primary.setInputFiles({
+    name: 'replacement.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(replayEvidence('replacement.example.test', 'Registrar C'))),
+  });
+  await expect(replay.getByRole('heading', { name: 'replacement.example.test' })).toBeVisible();
+  await expect(comparison.getByRole('status')).toBeEmpty();
+  await expect(comparison.getByRole('definition')).toHaveCount(0);
+});
+
+test('a delayed replay comparison cannot rebind to a replacement primary capture', async ({ page }, testInfo) => {
+  await page.goto('/lookup');
+  const replay = page.locator('details.replay');
+  await replay.locator(':scope > summary').focus();
+  await replay.locator(':scope > summary').press('Enter');
+  if (captureVisualEvidenceEnabled()) {
+    for (const theme of ['dark', 'light'] as const) {
+      await useTheme(page, theme);
+      for (const width of [320, 1280]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expectNoHorizontalOverflow(page);
+        await replay.screenshot({ path: testInfo.outputPath(`replay-${theme}-${width}.png`) });
+      }
+    }
+  }
+  const primaryInput = replay.getByLabel('Choose evidence JSON', { exact: true });
+  await primaryInput.setInputFiles({
+    name: 'primary-a.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(replayEvidence('primary-a.example.test', 'Registrar A'))),
+  });
+  await expect(replay.getByRole('heading', { name: 'primary-a.example.test' })).toBeVisible();
+
+  await page.evaluate(() => {
+    const NativeWorker = window.Worker;
+    window.Worker = class extends NativeWorker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        if (options?.name !== 'lookup-evidence-replay') return;
+        this.addEventListener('message', (event) => {
+          if (event.data?.kind !== 'compare') return;
+          event.stopImmediatePropagation();
+          window.Worker = NativeWorker;
+          Reflect.set(window, '__deliverReplayComparison', () => {
+            if (!this.onmessage) throw new Error('The replay worker has no reply handler.');
+            this.onmessage(event);
+          });
+        }, { once: true });
+      }
+    };
+  });
+  const comparison = replay.getByRole('region', { name: 'Compare another capture', exact: true });
+  const comparisonInput = comparison.getByLabel('Choose second evidence JSON', { exact: true });
+  await comparisonInput.setInputFiles({
+    name: 'comparison-b.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(replayEvidence('primary-a.example.test', 'Registrar B'))),
+  });
+  await expect(replay.getByText('Reading second evidence…', { exact: true })).toBeVisible();
+  await expect(comparison.locator('input[type="file"]')).toHaveValue('');
+  await expect.poll(() => page.evaluate(() => typeof Reflect.get(window, '__deliverReplayComparison'))).toBe('function');
+  await primaryInput.evaluate((control: HTMLInputElement, contents) => {
+    const deliver = Reflect.get(window, '__deliverReplayComparison');
+    if (typeof deliver !== 'function') throw new Error('No comparison reply was held.');
+    const replacement = new DataTransfer();
+    replacement.items.add(new File([contents], 'primary-c.json', { type: 'application/json' }));
+    // Resolve the real worker reply, then select the new file in the same task.
+    // Cancellation alone cannot stop a continuation already queued to run.
+    deliver();
+    control.files = replacement.files;
+    control.dispatchEvent(new Event('change', { bubbles: true }));
+  }, JSON.stringify(replayEvidence('primary-c.example.test', 'Registrar C')));
+  await expect(replay.getByRole('heading', { name: 'primary-c.example.test' })).toBeVisible();
+  await expect(comparison.getByRole('status')).toBeEmpty();
+  await expect(comparison.getByRole('definition')).toHaveCount(0);
 });
 
 test('offline replay reports when local file processing cannot start', async ({ page }) => {
