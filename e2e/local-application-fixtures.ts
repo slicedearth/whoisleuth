@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test as base, expect } from './fixtures';
-import { LOCAL_APPLICATION_INSTALLED_EXECUTABLE, LOCAL_APPLICATION_RECOVERY_ENTRY_ENV, LOCAL_APPLICATION_SOURCE_EXECUTABLE,
+import { installedLocalRecoveryEntry, LOCAL_APPLICATION_SOURCE_EXECUTABLE,
   startVerifiedLocalProcess } from '../tools/local-application-process.mts';
 import { consoleWorkspaceIdentity } from './console-navigation';
 
@@ -14,11 +14,7 @@ type LocalFixture = {
 
 export const test = base.extend<{ localApplication: LocalFixture }>({
   localApplication: async ({}, use) => {
-    const installedEntry = process.env[LOCAL_APPLICATION_RECOVERY_ENTRY_ENV];
-    if (installedEntry !== undefined && (!path.isAbsolute(installedEntry)
-      || !installedEntry.endsWith(path.sep + path.normalize(LOCAL_APPLICATION_INSTALLED_EXECUTABLE)))) {
-      throw new TypeError('Installed recovery requires the compiled package entry. Source fallback is disabled.');
-    }
+    const installedEntry = installedLocalRecoveryEntry();
     const temporary = await mkdtemp(path.join(tmpdir(), 'whoisleuth-browser-local-'));
     let workspace = path.join(temporary, 'selected workspace with a deliberately descriptive folder name');
     const launch = (create: boolean, port?: number) => startVerifiedLocalProcess({ workspace, create, ...(port ? { port } : {}), cwd: temporary,

@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import { parseLocalApplicationArguments } from '../packages/local-application/arguments.mts';
-import { LOCAL_APPLICATION_SOURCE_EXECUTABLE as entry } from '../tools/local-application-process.mts';
+import { installedLocalRecoveryEntry, LOCAL_APPLICATION_INSTALLED_EXECUTABLE, LOCAL_APPLICATION_RECOVERY_ENTRY_ENV,
+  LOCAL_APPLICATION_SOURCE_EXECUTABLE as entry } from '../tools/local-application-process.mts';
 import { localApplicationPackageInputs, localApplicationPackageManifest } from '../tools/local-application-package.mts';
 import { optionalPackageLock, assertInstalledPackageDependencies, captureOptionalPackageFiles, assertInstalledOptionalPackage, validateOptionalPackageFiles, bundledPackageDependencyNames } from '../tools/optional-package.mts';
 import { CI_CLI_RUNTIME_SCRIPTS } from '../tools/ci-verification.mts';
@@ -18,6 +19,14 @@ const graph = (sources: string[]) => ({ modules: sources.map(source => ({ source
 const dependency = (version: string, dependencies = {}) => ({ version, dependencies, resolved: 'https://registry.npmjs.org/example/-/example-1.0.0.tgz', integrity: 'sha512-Zml4dHVyZQ==' });
 
 describe('local application package', () => {
+  test('installed recovery only accepts an explicitly selected compiled entry', () => {
+    const installed = path.resolve('installed', LOCAL_APPLICATION_INSTALLED_EXECUTABLE);
+    assert.equal(installedLocalRecoveryEntry({}), undefined);
+    assert.equal(installedLocalRecoveryEntry({ [LOCAL_APPLICATION_RECOVERY_ENTRY_ENV]: installed }), installed);
+    for (const invalid of ['', path.resolve(entry), LOCAL_APPLICATION_INSTALLED_EXECUTABLE]) {
+      assert.throws(() => installedLocalRecoveryEntry({ [LOCAL_APPLICATION_RECOVERY_ENTRY_ENV]: invalid }), /source fallback is disabled/iu);
+    }
+  });
   test('native help and argument failures need neither a workspace nor a server', () => {
     for (const args of [[], ['--help'], ['-h'], ['--version'], ['--offline'], ['--host', '0.0.0.0']]) {
       const result = spawnSync(process.execPath, ['--import', path.resolve('tools/browser-server-egress-guard.mts'), path.resolve(entry), ...args], {

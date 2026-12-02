@@ -163,6 +163,7 @@ test('missing and damaged file bodies remain explicit without rewriting Case evi
     }, mode);
     await files.getByRole('button', { name: `Preview ${FILE_NAME}`, exact: true }).click();
     await expect(files.getByRole('alert')).toContainText(mode === 'missing' ? 'original bytes are missing' : 'could not be verified');
+    if (mode === 'corrupt') await expect(files.getByLabel(`Restore matching original for ${FILE_NAME}`, { exact: true })).toHaveCount(0);
     await expect(files.locator('pre')).toHaveCount(0);
     await expect(files.getByRole('status').filter({ hasText: 'Size and SHA-256 verified for this preview' })).toHaveCount(0);
     expect(await readBrowserLocalCollection(page, 'cases')).toEqual(before);
@@ -178,16 +179,28 @@ test('missing and damaged file bodies remain explicit without rewriting Case evi
     files = await openRetainedFiles(page);
     expect(await readBrowserLocalCollection(page, 'cases')).toEqual(before);
   }
-  files = await selectOriginal(page, 'restored-original.json');
-  await files.getByRole('button', { name: 'Retain selected files', exact: true }).click();
-  await expect(files.getByRole('button', { name: 'Preview restored-original.json', exact: true })).toBeVisible();
-  await files.getByRole('button', { name: `Preview ${FILE_NAME}`, exact: true }).click();
+  const preview = files.getByRole('button', { name: `Preview ${FILE_NAME}`, exact: true });
+  await preview.click();
+  const restore = files.getByLabel(`Restore matching original for ${FILE_NAME}`, { exact: true });
+  await expect(restore).toBeAttached();
+  for (const [theme, width] of [['dark', 320], ['light', 1280]] as const) {
+    await useTheme(page, theme);
+    await page.setViewportSize({ width, height: 800 });
+    await expect(files.getByText('Restore matching original', { exact: true })).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+  }
+  await restore.focus();
+  await restore.setInputFiles({ name: 'restored-original.json', mimeType: 'application/json', buffer: FILE_BYTES });
+  await expect(caseWorkspaceActionStatus(page)).toContainText('Restored the verified bytes');
+  await expect(restore).toHaveCount(0);
+  await expect(preview).toBeFocused();
+  await preview.click();
   await expect(files.locator('pre')).toContainText('A deliberately retained original');
   await expect(files.getByRole('status').filter({ hasText: 'Size and SHA-256 verified for this preview' })).toBeVisible();
   expect(await storedFiles(page)).toHaveLength(1);
   const restored = await readBrowserLocalCollection(page, 'cases');
   expect(restored.manifest.revision).toBe(before.manifest.revision + 1);
-  expect(restored.records[0]!.value.attachments).toHaveLength(2);
+  expect(restored.records).toEqual(before.records);
 });
 
 test('a late original-file check cannot cross Case selection or close a Case', async ({ page }) => {

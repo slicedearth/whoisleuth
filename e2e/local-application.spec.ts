@@ -1,6 +1,7 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import AxeBuilder from '@axe-core/playwright';
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { test, expect, openLocalApplication } from './local-application-fixtures';
@@ -15,6 +16,8 @@ import { normalizeCaseStore } from '../packages/cases/case-migration-model.mts';
 import { MAX_CASE_STORE_BYTES } from '../packages/contracts/case-portability.mts';
 import { MAX_SELECTED_FILE_TOTAL_BYTES } from '../packages/contracts/selected-file-limits.mts';
 import { LOCAL_APPLICATION_RECOVERY_TAG } from '../tools/local-application-process.mts';
+import type { CaseRecord } from '../packages/cases/case-model.mts';
+import { caseWorkspaceActionStatus } from './case-response-fixtures';
 
 async function pinForm(page: import('@playwright/test').Page) {
   const workspace = await openCaseResponseWorkspace(page);
@@ -168,8 +171,12 @@ test('filesystem recovery restores encrypted backup metadata and verifies separa
     return Buffer.concat(await (await (await pending).createReadStream()).toArray());
   }
   let files = await selectOriginal(page);
+  await files.getByLabel('Source', { exact: true }).fill('Separately retained fixture');
+  await files.getByLabel('Observed at (UTC)', { exact: true }).fill('2026-08-01T12:30');
   await files.getByRole('button', { name: 'Retain selected files', exact: true }).click();
   await expect(files.getByRole('heading', { name: FILE_NAME, exact: true })).toBeVisible();
+  const retainedMetadata = await files.locator('.retained-files > li > p').allTextContents();
+  expect(retainedMetadata).toHaveLength(3);
   const original = await downloadOriginal();
   const digest = `sha256:${createHash('sha256').update(original).digest('hex')}`;
   expect(original).toEqual(FILE_BYTES);
@@ -204,12 +211,13 @@ test('filesystem recovery restores encrypted backup metadata and verifies separa
   await files.getByRole('button', { name: `Download original ${FILE_NAME}`, exact: true }).click();
   await expect(files.getByRole('alert')).toContainText('original bytes are missing');
 
-  // Filesystem workspaces can deliberately retain the matching file in its
-  // Case. The saved reference from the backup must now resolve to those bytes.
-  const recoveredName = 'separate-recovery-original.json';
-  files = await selectOriginal(page, recoveredName, original);
-  await files.getByRole('button', { name: 'Retain selected files', exact: true }).click();
-  await expect(files.getByRole('heading', { name: recoveredName, exact: true })).toBeVisible();
+  const restore = files.getByLabel(`Restore matching original for ${FILE_NAME}`, { exact: true });
+  await restore.setInputFiles({ name: FILE_NAME, mimeType: 'application/json', buffer: wrong });
+  await expect(caseWorkspaceActionStatus(page)).toContainText('does not match the recorded size and SHA-256');
+  // The original name is irrelevant to byte identity; it is not replaced.
+  await restore.setInputFiles({ name: 'separate-recovery-original.json', mimeType: 'application/json', buffer: original });
+  await expect(caseWorkspaceActionStatus(page)).toContainText('Restored the verified bytes');
+  await expect(files.locator('.retained-files > li')).toHaveCount(1);
   await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
   await context.clearCookies();
   await localApplication.restart();
@@ -218,6 +226,39 @@ test('filesystem recovery restores encrypted backup metadata and verifies separa
   const restored = await downloadOriginal();
   expect(restored).toEqual(original);
   expect(`sha256:${createHash('sha256').update(restored).digest('hex')}`).toBe(digest);
+  await expect(files.locator('.retained-files > li')).toHaveCount(1);
+  expect(await files.locator('.retained-files > li > p').allTextContents()).toEqual(retainedMetadata);
+  expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
+});
+
+test('a historical Case retains its identity and qualified response history after a filesystem restart', {
+  tag: LOCAL_APPLICATION_RECOVERY_TAG,
+}, async ({ page, context, localApplication }) => {
+  test.slow();
+  const original = await readFile(path.resolve(__dirname, '../test/fixtures/case-lifecycle/case-export-v20.json'));
+  const source = JSON.parse(original.toString()) as { version: number; cases: CaseRecord[] };
+  const [legacy] = source.cases;
+  const action = legacy!.actions[0]!;
+  await openLocalApplication(page, localApplication);
+  await openCasesView(page);
+  const controls = page.getByRole('region', { name: 'Case workspace controls' });
+  await controls.getByLabel('Import Cases JSON').setInputFiles({ name: 'historical-case.json', mimeType: 'application/json', buffer: original });
+  const preview = page.getByRole('region', { name: 'Case import preview', exact: true });
+  await expect(preview).toContainText('1 new · 0 existing Cases changed · 0 skipped');
+  await preview.getByRole('button', { name: 'Merge reviewed Cases' }).click();
+  await expect(caseWorkspaceActionStatus(page)).toContainText('Imported 1 new and 0 merged cases.');
+  await context.clearCookies();
+  await localApplication.restart();
+  await openLocalApplication(page, localApplication);
+  await openCasesView(page);
+  const pending = page.waitForEvent('download');
+  await controls.getByRole('button', { name: 'Export Cases JSON' }).click();
+  const exported = JSON.parse(Buffer.concat(await (await (await pending).createReadStream()).toArray()).toString()) as typeof source;
+  expect(exported.version).toBeGreaterThan(source.version);
+  expect(exported.cases).toHaveLength(1);
+  expect(exported.cases[0]).toMatchObject({ id: legacy!.id, domain: legacy!.domain, createdAt: legacy!.createdAt, updatedAt: legacy!.updatedAt,
+    actions: [{ id: action.id, reference: action.reference, state: 'acknowledged', routeObservedAt: null, providerOutcome: null,
+      history: [{ id: action.history[0]!.id, occurredAt: action.history[0]!.occurredAt, sourceClass: 'migration', providerOutcome: null }] }] });
   expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
 });
 

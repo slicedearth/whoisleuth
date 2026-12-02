@@ -37,6 +37,7 @@ type PlaywrightTestResult = Readonly<{
   extraAttempts: number;
   attachments: readonly string[];
   line: number | null;
+  failureLine: number | null;
   project: string;
   reason: string | null;
 }>;
@@ -149,6 +150,9 @@ function testResult(
     break;
   }
   const error = failedAttempt?.error ?? (Array.isArray(failedAttempt?.errors) ? failedAttempt.errors[0] : undefined);
+  const failureLocation = record(failedAttempt?.errorLocation);
+  const failureFile = relativeFile(failureLocation?.file);
+  const failureLine = failureLocation?.line;
   return Object.freeze({
     title: boundedText(title) || '(unnamed test)',
     file: relativeFile(file),
@@ -158,6 +162,8 @@ function testResult(
     extraAttempts,
     attachments,
     line: Number.isSafeInteger(line) && Number(line) > 0 ? Number(line) : null,
+    failureLine: (failureFile === file || failureFile === `e2e/${file}`)
+      && Number.isSafeInteger(failureLine) && Number(failureLine) > 0 ? Number(failureLine) : null,
     project: boundedText(test.projectName),
     reason: status === 'failed' || status === 'flaky' ? failureReason(error, failedAttempt?.status) : null,
   });

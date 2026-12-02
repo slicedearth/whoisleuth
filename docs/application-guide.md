@@ -866,7 +866,10 @@ unresolved assessment links and outstanding follow-ups, such as undelivered
 requests and undated observations; it advises but does not close the Case.
 **Check referenced files** reads the Case's original and derived files to confirm
 they are present and unchanged. Ordinary JSON backups contain file references, not
-the files themselves.
+the files themselves. If preview or download reports a missing file, use **Restore
+matching original** (or **Restore matching derivative**) in **Retained files**.
+Select the separately kept copy. Its size and SHA-256 must match; the saved name,
+source and dates stay unchanged. An unreadable stored copy is not replaced.
 
 **Evidence relationships and shared sources** records that one saved pin derives
 from another or shares its source, with your reason. A relationship can be

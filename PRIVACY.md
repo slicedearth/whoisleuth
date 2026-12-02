@@ -158,7 +158,9 @@ times, byte counts and digests; filesystem paths are not stored. Originals can
 contain sensitive content that ordinary Case metadata excludes. Public and
 trusted CLI Case packs exclude these references. JSON backups contain references
 only, not original bytes. Removing a reference deletes its bytes only when no
-other Case in the workspace references them. No file is uploaded automatically.
+other Case in the workspace references them. An explicit restore checks a selected
+copy's size and SHA-256 and saves matching bytes only where they are missing. It
+adds no reference or new provenance. No file is uploaded automatically.
 
 Saved-work infrastructure inventory and source-linked history are disposable
 views of the current workspace's bounded retained records. Filters, selections
