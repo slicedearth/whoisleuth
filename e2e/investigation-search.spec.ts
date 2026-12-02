@@ -161,9 +161,10 @@ test('retained identity navigation restores the exact query and source view afte
   await history.getByLabel('Saved collection').selectOption('cases');
   await history.getByLabel('From date (UTC)').fill('2026-07-01');
   await history.getByRole('button', { name: 'Apply history filters' }).click();
-  const selectedSource = history.locator(':scope > ol > li').filter({ hasText: 'Second review source' });
-  const openPin = selectedSource.getByRole('button', { name: 'Open source pin', exact: true });
-  await expect(history.getByRole('button', { name: 'Open source pin', exact: true })).toHaveCount(2);
+  const openPin = history.getByRole('button', { name: /^Open source pin.*Second review source/u });
+  await expect(history.getByRole('button', { name: /^Open source pin/u })).toHaveCount(2);
+  await expect(history.getByRole('button', { name: /^Open source pin.*Supplied certificate/u })).toHaveCount(1);
+  await expect(openPin).toHaveAccessibleName(/Second review source.*2026/u);
   await page.setViewportSize({ width: 390, height: 844 });
   await useTheme(page, 'dark');
   await openPin.press('Enter');

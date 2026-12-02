@@ -19,6 +19,7 @@
     page?: number;
     filters?: InvestigationHistoryFilters;
   } = $props();
+  const historyId = $props.id();
   let response = $state.raw<SavedInvestigationHistory | null>(null);
   let responseScope: ConsoleReferenceScope | null = null;
   let error = $state('');
@@ -107,12 +108,16 @@
     {#if response.partial}<p>Some saved evidence or source coverage is incomplete.</p>{/if}
     {#if sourceError}<p role="alert">{sourceError}</p>{/if}
     <ol>
-      {#each response.entries as entry (entry.id)}
+      {#each response.entries as entry, index (entry.id)}
+        {@const row = `${historyId}-observation-${index}`}
         <li>
-          <div class="entry-heading"><time datetime={entry.observedAt}>{formatEvidenceDate(entry.observedAt)}</time><span>{entry.complete === true && entry.truncated !== true ? 'Complete' : entry.complete === null && entry.truncated !== true ? 'Completeness unknown' : 'Partial'}</span></div>
-          <p>{investigationObservationLabels[entry.kind]} · {entry.source} · {entry.recordId}</p>
+          <div class="entry-heading"><time id={`${row}-time`} datetime={entry.observedAt}>{formatEvidenceDate(entry.observedAt)}</time><span>{entry.complete === true && entry.truncated !== true ? 'Complete' : entry.complete === null && entry.truncated !== true ? 'Completeness unknown' : 'Partial'}</span></div>
+          <p>{investigationObservationLabels[entry.kind]} · <span id={`${row}-source`}>{entry.source}</span> · {entry.recordId}</p>
           {#if selectedFile}<p>From the selected Case export. No workspace source was opened.</p>
-          {:else if entry.sourcePin}<button type="button" class="btn small" onclick={event => { if (entry.sourcePin) openSourcePin(event, entry.sourcePin); }}>Open source pin</button>
+          {:else if entry.sourcePin}
+            <button type="button" class="btn small" id={`${row}-open`} aria-labelledby={`${row}-open ${row}-source ${row}-time ${row}-position`}
+              onclick={event => { if (entry.sourcePin) openSourcePin(event, entry.sourcePin); }}>Open source pin</button>
+            <span id={`${row}-position`} hidden>Row {index + 1}</span>
           {:else if entry.href}<a href={entry.href} onclick={event => onopen(event, entry.href)}>{entry.action}</a>
           {:else}<p>{entry.action}; the retained observation is shown here without starting a new check.</p>{/if}
           {#if entry.limitations.length}<details><summary>Source limitations</summary><ul>{#each entry.limitations as limitation}<li>{limitation}</li>{/each}</ul></details>{/if}
