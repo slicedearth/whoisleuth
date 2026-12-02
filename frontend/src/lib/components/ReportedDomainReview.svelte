@@ -64,6 +64,11 @@
                     <dt>{evidence.label}{evidence.kind === 'common_infrastructure' ? ' · common infrastructure' : ''}</dt>
                     <dd>{evidence.value}</dd>
                     <dd>{evidence.sources.join(' · ') || 'Source detail not retained'} · {evidence.completeness}</dd>
+                    {#if evidence.limitations.length}
+                      <dd><ul class="qualifications" aria-label="Retained qualifications">
+                        {#each evidence.limitations as limitation}<li>{limitation}</li>{/each}
+                      </ul></dd>
+                    {/if}
                   </div>
                 {/each}
               </dl>
@@ -90,4 +95,5 @@
   .candidates{list-style:none;margin:0;padding:0}.candidates>li{border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px;min-width:0}
   .candidate-title,.paging{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap}
   dl{display:grid;gap:8px;margin:0 0 8px 12px}dd{margin:0;color:var(--muted)}
+  .qualifications{margin:4px 0 0;padding-inline-start:18px;line-height:1.45}
 </style>

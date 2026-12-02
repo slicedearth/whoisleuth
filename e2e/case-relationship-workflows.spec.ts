@@ -19,6 +19,8 @@ const COHORT_PROFILE_ID = 'cohort_profile_exact';
 const COHORT_OTHER_PROFILE_ID = 'cohort_profile_other';
 const COHORT_NOW = '2026-08-09T00:00:00.000Z';
 const ACTIVE_PROFILE_KEY = 'whois-rdap-active-brand-profile-v1';
+const COHORT_CERTIFICATE_QUALIFICATION = 'Only the leaf certificate fingerprint was compared.';
+const COHORT_ADDRESS_QUALIFICATION = 'One retained resolver view observed this address.';
 
 function fixtureRangeEdition() {
   const sources = [
@@ -76,7 +78,7 @@ function retainedRelationship(type: 'certificate' | 'favicon' | 'ip_address', va
     retainedAt: COHORT_NOW,
     complete: true,
     truncated: false,
-    limitations: [type === 'favicon' ? 'L'.repeat(240) : 'Retained relationship evidence is a review pivot, not an attribution conclusion.'],
+    limitations: [type === 'favicon' ? 'L'.repeat(240) : type === 'certificate' ? COHORT_CERTIFICATE_QUALIFICATION : COHORT_ADDRESS_QUALIFICATION],
   };
 }
 
@@ -265,6 +267,7 @@ test.describe('browser-local campaigns', () => {
     await migrateLegacyBrowserData(page, cohortStorage(), {
       destination: '/monitor?view=campaigns&campaign=cohort-campaign',
     });
+    await useTheme(page, 'system');
     const region = page.getByRole('region', { name: 'Brand campaign cohorts' });
     await expect(region).toBeVisible();
     await expect(region.locator('.metrics')).toHaveCount(0);
@@ -343,10 +346,31 @@ test.describe('browser-local campaigns', () => {
     await anchor.selectOption('cohort-alpha');
     await expect(leads).toContainText('cohort-gamma.invalid');
     await expect(leads).not.toContainText('cohort-outside.invalid');
+    const certificateLead = leads.locator(':scope > li').filter({ hasText: 'cohort-beta.invalid' });
+    const addressLead = leads.locator(':scope > li').filter({ hasText: 'cohort-gamma.invalid' });
+    await certificateLead.locator(':scope > details > summary').press('Enter');
+    await addressLead.locator(':scope > details > summary').press('Enter');
+    const certificateLimits = certificateLead.getByRole('list', { name: 'Retained qualifications', exact: true });
+    const addressLimits = addressLead.getByRole('list', { name: 'Retained qualifications', exact: true });
+    await expect(certificateLimits).toContainText(COHORT_CERTIFICATE_QUALIFICATION);
+    await expect(certificateLimits).not.toContainText(COHORT_ADDRESS_QUALIFICATION);
+    await expect(addressLimits).toContainText(COHORT_ADDRESS_QUALIFICATION);
+    await expect(addressLead).toContainText(cohortAddress());
+    await expect(addressLimits).toContainText('Exact catalogue qualification:');
+    for (const theme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      for (const width of [320, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        await expect(addressLimits.getByText(COHORT_ADDRESS_QUALIFICATION, { exact: true })).toBeVisible();
+        await expectNoHorizontalOverflow(page);
+      }
+    }
     await direct.getByLabel('Set aside common infrastructure').check();
     await expect(leads).not.toContainText('cohort-gamma.invalid');
-    await direct.getByText('Cases set aside (1)', { exact: true }).click();
-    await expect(direct.locator('details[open]')).toContainText('cohort-gamma.invalid');
+    const setAside = direct.getByText('Cases set aside (1)', { exact: true });
+    await setAside.click();
+    await expect(setAside.locator('..').getByText('cohort-gamma.invalid', { exact: true })).toBeVisible();
     await expectNoHorizontalOverflow(page);
     await checkSummary.press('Enter');
 
