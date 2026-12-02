@@ -2,18 +2,22 @@
   import { onDestroy, onMount, untrack } from 'svelte';
   import type { BrandProfile } from '#lib/brand-profiles.ts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
-  import type { LookupEvidenceReplay } from '#lib/analysis/lookup-evidence-replay.ts';
   import { captureConsoleReferenceScope, subscribeConsoleReferenceView } from '#lib/console-workflow-state.ts';
   import { LOOKUP_EVIDENCE_PORTABLE_MAX_BYTES } from '../../../../packages/contracts/lookup-evidence.mts';
+  import {
+    LOOKUP_EVIDENCE_RENEWAL_MAX_BYTES, LOOKUP_EVIDENCE_RENEWAL_MAX_FILES, lookupEvidenceRenewalSelectionFits,
+  } from '#lib/lookup-evidence-renewal-selection.ts';
+  import { runLookupEvidenceReplayWorker, type LookupEvidenceRenewalRow } from '#lib/lookup-evidence-replay-worker.ts';
   import Pagination from './Pagination.svelte';
 
   let { profiles }: { profiles: readonly BrandProfile[] } = $props();
-  type Row = NonNullable<LookupEvidenceReplay['registrationExpiry']> & { digest: string; exportedAt: string };
-  type Report = { rows: readonly Row[]; outside: number; duplicates: number; unreadable: number };
-  const MAX_FILES = 24, TOTAL_BYTES = 20 * 1024 * 1024, PAGE_SIZE = 10;
+  type Report = { rows: readonly LookupEvidenceRenewalRow[]; outside: number; duplicates: number; unreadable: number };
+  const PAGE_SIZE = 10;
+  const selectionLimit = `Select up to ${LOOKUP_EVIDENCE_RENEWAL_MAX_FILES} non-empty Lookup evidence files, at most ${LOOKUP_EVIDENCE_PORTABLE_MAX_BYTES / 1024 ** 2} MiB each and ${LOOKUP_EVIDENCE_RENEWAL_MAX_BYTES / 1024 ** 2} MiB combined.`;
   const stateLabels = { reported: 'Reported', not_reported: 'Not reported', incomplete: 'Incomplete or unavailable', conflicting: 'Conflicting dates' } as const;
   let open = $state(false), busy = $state(false), error = $state(''), page = $state(1), generation = 0;
   let report = $state.raw<Report | null>(null), input = $state<HTMLInputElement>();
+  let reviewAbort: AbortController | null = null;
   const official = $derived.by(() => {
     const domains = new Map<string, Set<string>>();
     for (const profile of profiles) for (const domain of profile.officialDomains) {
@@ -24,6 +28,7 @@
   });
   function reset() {
     generation++; busy = false; error = ''; report = null; page = 1;
+    reviewAbort?.abort(); reviewAbort = null;
     if (input) input.value = '';
   }
   $effect(() => { profiles; untrack(reset); });
@@ -39,49 +44,37 @@
 
   async function review(files: FileList | null) {
     // Copy only an admitted selection before clearing the browser control.
-    const selected = files && files.length <= MAX_FILES ? Array.from(files) : null;
+    const selected = files && files.length <= LOOKUP_EVIDENCE_RENEWAL_MAX_FILES ? Array.from(files) : null;
     reset();
     if (!open) return;
-    if (!selected || selected.some(file => !file.size || file.size > LOOKUP_EVIDENCE_PORTABLE_MAX_BYTES)
-      || selected.reduce((sum, file) => sum + file.size, 0) > TOTAL_BYTES) {
-      error = 'Select up to 24 non-empty Lookup evidence files, at most 5 MiB each and 20 MiB combined.';
+    if (!selected || !lookupEvidenceRenewalSelectionFits(selected)) {
+      error = selectionLimit;
       return;
     }
     if (!selected.length) return;
     const current = generation, scope = official;
     const owns = () => current === generation && open && scope === official;
+    const controller = reviewAbort = new AbortController();
     busy = true;
     try {
-      const { parseLookupEvidenceReplay } = await import('#lib/analysis/lookup-evidence-replay.ts');
-      const rows: Row[] = [], seen = new Set<string>();
-      let outside = 0, duplicates = 0, unreadable = 0;
-      for (const file of selected) {
-        if (!owns()) return;
-        let bytes: Uint8Array | undefined;
-        try {
-          bytes = new Uint8Array(await file.arrayBuffer());
-          if (!owns()) return;
-          const replay = await parseLookupEvidenceReplay(bytes, { includeRegistrationExpiry: true });
-          if (!owns()) return;
-          if (!replay.registrationExpiry || !scope.has(replay.registrationExpiry.domain)) { outside++; continue; }
-          const digest = replay.digestSha256;
-          if (seen.has(digest)) duplicates++;
-          else {
-            seen.add(digest);
-            rows.push({ ...replay.registrationExpiry, digest, exportedAt: replay.exportedAt });
-          }
-        } catch { unreadable++; }
-        finally { bytes?.fill(0); }
+      const batch = await runLookupEvidenceReplayWorker({ kind: 'renewal', files: selected.map(file => file.slice()) }, controller.signal);
+      if (!owns()) return;
+      const rows: LookupEvidenceRenewalRow[] = [], seen = new Set<string>();
+      let outside = batch.withoutExpiry, duplicates = 0;
+      for (const row of batch.rows) {
+        if (!scope.has(row.domain)) { outside++; continue; }
+        if (seen.has(row.digest)) duplicates++;
+        else { seen.add(row.digest); rows.push(row); }
       }
-      if (owns()) report = { rows: rows.sort((a, b) => a.domain.localeCompare(b.domain)
-        || (b.observedAt ?? '').localeCompare(a.observedAt ?? '') || a.digest.localeCompare(b.digest)), outside, duplicates, unreadable };
+      report = { rows: rows.sort((a, b) => a.domain.localeCompare(b.domain)
+        || (b.observedAt ?? '').localeCompare(a.observedAt ?? '') || a.digest.localeCompare(b.digest)), outside, duplicates, unreadable: batch.unreadable };
     } catch { if (owns()) error = 'Lookup file review could not be opened.'; }
-    finally { if (owns()) busy = false; }
+    finally { if (owns()) { busy = false; reviewAbort = null; } }
   }
 </script>
 
 <svelte:window onpagehide={reset} />
-<details class="card renewal-ledger" bind:open ontoggle={() => { if (!open) reset(); }}>
+<details class="card renewal-ledger" bind:open ontoggle={event => { if (!event.currentTarget.open) reset(); }}>
   <summary>Review expiry across Brands</summary>
   {#if open}
     <section aria-label="Brand renewal evidence ledger" aria-busy={busy}>

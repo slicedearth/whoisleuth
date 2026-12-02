@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { verifyOfflineArtifact } from '../cli/artifact-verify.mts';
 import { buildLookupReplayCheckpointFacts } from '../frontend/src/lib/analysis/case-evidence-checkpoint.ts';
+import { LOOKUP_EVIDENCE_RENEWAL_MAX_BYTES, LOOKUP_EVIDENCE_RENEWAL_MAX_FILES } from '../frontend/src/lib/lookup-evidence-renewal-selection.ts';
 import { runLookupEvidenceReplayWorker } from '../frontend/src/lib/lookup-evidence-replay-worker.ts';
 import {
   runLookupEvidenceReplayOperation,
@@ -134,6 +135,51 @@ test('the replay worker verifies the original bytes, compares a second file and 
   const readOversized = t.mock.method(oversized, 'arrayBuffer');
   assert.equal((await runLookupEvidenceReplayOperation({ ...request, file: oversized })).kind, 'error');
   assert.equal(readOversized.mock.callCount(), 0);
+});
+
+test('renewal batches keep only expiry events and file identity and count other inputs separately', async () => {
+  const observedAt = '2026-07-31T00:00:00.000Z', expiry = '2027-01-20T00:00:00.000Z';
+  const document = buildLookupEvidence({
+    query: 'expiry.example', registrableDomain: 'expiry.example', type: 'domain',
+    availability: { state: 'registered', confidence: 'high', domain: 'expiry.example' },
+    rdap: { fetchedAt: observedAt, parsed: { domain: 'expiry.example', events: [{ action: 'expiration', date: expiry }] } },
+    diagnostics: { rdap: { status: 'success', fetchedAt: observedAt }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
+  }, { generatedAt: observedAt });
+  const original = `\uFEFF${JSON.stringify(document)}`;
+  const response = await runLookupEvidenceReplayOperation({ kind: 'renewal', files: [
+    new Blob([original]),
+    new Blob([JSON.stringify(buildLookupEvidence({ query: 'AS64496', type: 'asn' }, { generatedAt: observedAt }))]),
+    new Blob(['not JSON']),
+  ] });
+  assert.equal(response.kind, 'renewal');
+  assert.deepEqual(response.result, {
+    rows: [{
+      domain: 'expiry.example', exportedAt: observedAt, observedAt, sourceState: 'success',
+      digest: createHash('sha256').update(original).digest('hex'),
+      events: [
+        { action: 'expiration', label: 'Registry expiry event', state: 'reported', dates: [expiry] },
+        { action: 'registrar expiration', label: 'Registrar registration expiration event', state: 'not_reported', dates: [] },
+      ],
+    }],
+    withoutExpiry: 1, unreadable: 1,
+  });
+});
+
+test('renewal batches reject over-count and over-budget selections before reading any file', async t => {
+  const small = new Blob(['{}']);
+  const maximum = new Blob([new Uint8Array(LOOKUP_EVIDENCE_REPLAY_MAX_BYTES)]);
+  const readSmall = t.mock.method(small, 'arrayBuffer');
+  const readMaximum = t.mock.method(maximum, 'arrayBuffer');
+  const excess = 1 + Math.floor(LOOKUP_EVIDENCE_RENEWAL_MAX_BYTES / LOOKUP_EVIDENCE_REPLAY_MAX_BYTES);
+  for (const files of [
+    Array(LOOKUP_EVIDENCE_RENEWAL_MAX_FILES + 1).fill(small),
+    Array(excess).fill(maximum),
+    [small, new Blob()],
+  ]) {
+    assert.equal((await runLookupEvidenceReplayOperation({ kind: 'renewal', files })).kind, 'error');
+  }
+  assert.equal(readSmall.mock.callCount(), 0);
+  assert.equal(readMaximum.mock.callCount(), 0);
 });
 
 test('the replay client and worker settle one request and discard a cancelled reply', async t => {

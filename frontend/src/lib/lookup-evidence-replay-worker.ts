@@ -1,11 +1,14 @@
 import type { LookupEvidenceReplay } from './analysis/lookup-evidence-replay.ts';
 import { runBrowserWorkerOperation } from './browser-worker-operation.ts';
-import type { LookupEvidenceReplayComparison, LookupEvidenceReplayRequest, LookupEvidenceReplayResponse } from './lookup-evidence-replay-worker-model.ts';
+import type {
+  LookupEvidenceRenewalBatch, LookupEvidenceReplayComparison, LookupEvidenceReplayRequest, LookupEvidenceReplayResponse,
+} from './lookup-evidence-replay-worker-model.ts';
 
-export type { LookupEvidenceReplayComparison } from './lookup-evidence-replay-worker-model.ts';
+export type { LookupEvidenceRenewalRow, LookupEvidenceReplayComparison } from './lookup-evidence-replay-worker-model.ts';
 
 export function runLookupEvidenceReplayWorker(request: Extract<LookupEvidenceReplayRequest, { kind: 'read' }>, signal: AbortSignal): Promise<LookupEvidenceReplay>;
 export function runLookupEvidenceReplayWorker(request: Extract<LookupEvidenceReplayRequest, { kind: 'compare' }>, signal: AbortSignal): Promise<LookupEvidenceReplayComparison>;
+export function runLookupEvidenceReplayWorker(request: Extract<LookupEvidenceReplayRequest, { kind: 'renewal' }>, signal: AbortSignal): Promise<LookupEvidenceRenewalBatch>;
 export function runLookupEvidenceReplayWorker(request: LookupEvidenceReplayRequest, signal: AbortSignal) {
   return runBrowserWorkerOperation(request, {
     signal,
