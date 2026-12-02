@@ -90,9 +90,13 @@ test('a verified indicator revision compares exact query names in just one local
   await list.getByText('2 matching DNS rows · 1 retained identity', { exact: true }).click();
   await expect(list.getByRole('list', { name: 'DNS observation rows' })).toContainText('Selected DNS fixture');
   await expect(list.getByRole('list', { name: 'DNS observation rows' })).not.toContainText('198.51.100.1');
-  await page.setViewportSize({ width: 320, height: 700 }); await useTheme(page, 'dark');
-  await expectNoHorizontalOverflow(page);
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 700 }); await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+  }
   await toggle.press('Enter'); await expect(review).toHaveCount(0);
+  await expect(toggle).toBeFocused();
+  await expect(review.getByRole('list', { name: 'Exact queried-name matches', exact: true })).toHaveCount(0);
   await toggle.press('Enter'); await expect(review.getByRole('status')).toHaveCount(0);
   expect(collection.filter(url => /\/api\/(?:lookup|bulk|discover|ct-search)/u.test(url))).toEqual([]);
 });

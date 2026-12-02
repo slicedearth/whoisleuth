@@ -160,7 +160,7 @@
 </script>
 
 <svelte:window onpagehide={reset} />
-<details class="packet-files" bind:this={root} bind:open={expanded} ontoggle={() => { if (!expanded) reset(); }}>
+<details class="packet-files" bind:this={root} bind:open={expanded} ontoggle={event => { if (!event.currentTarget.open) reset(); }}>
   <summary>{packetHandoff ? 'Package response packet with selected originals' : `Prepare original files separately · ${references.length} retained references`}</summary>
   {#if expanded}
     <div class="file-review" role="region" aria-label="Recipient file preparation">

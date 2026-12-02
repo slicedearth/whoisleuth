@@ -45,7 +45,7 @@
 </script>
 
 <svelte:window onpagehide={clear} />
-<details bind:open ontoggle={() => { if (!open) clear(); }}>
+<details bind:open ontoggle={event => { if (!event.currentTarget.open) clear(); }}>
   <summary>Compare with a saved DNS snapshot</summary>
   {#if open}
     <section aria-label="Exact DNS name comparison" aria-busy={busy}>

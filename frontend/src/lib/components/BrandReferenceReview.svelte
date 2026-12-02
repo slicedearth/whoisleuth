@@ -46,7 +46,6 @@
       scope = next;
     });
   });
-  function toggle() { if (!open) { clear(); message = ''; } }
   async function setPage(next: number) { page = Math.max(1, Math.min(pageCount, next)); chosenKey = ''; await tick(); picker?.focus(); }
   function add() {
     if (count >= MAX_BRAND_REVIEW_REFERENCES || selected.some(item => item.key === chosenKey) || !visible.some(file => file.key === chosenKey)) return;
@@ -91,7 +90,7 @@
     loadingLabel="Preparing selected PNG…" unavailableLabel="The local PNG viewer could not be loaded." />
 {/snippet}
 
-<details class="brand-reference-review card" bind:open ontoggle={toggle}>
+<details class="brand-reference-review card" bind:open ontoggle={event => { if (!event.currentTarget.open) { clear(); message = ''; } }}>
   <summary>Choose Brand review references</summary>
   {#if open}
     <p>Compare the context of references you have reviewed for {profile.name}. Choose up to {MAX_BRAND_REVIEW_REFERENCES} for this visit.</p>

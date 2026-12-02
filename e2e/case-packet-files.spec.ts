@@ -314,6 +314,38 @@ async function holdOriginalRead(page: Page) {
   }, [...original]);
 }
 
+test('closing original-file preparation aborts a held byte check before reopening', { tag: '@timing-sensitive' }, async ({ page }) => {
+  const { packet, review, before } = await prepareReview(page);
+  const gate = await holdOriginalRead(page);
+  try {
+    const check = review.getByRole('button', { name: 'Check all Case originals', exact: true });
+    await expect(check).toBeEnabled();
+    // Observe the native signal created by this single action without changing its behaviour.
+    const signal = await check.evaluateHandle((button: HTMLButtonElement) => {
+      const Native = window.AbortController;
+      const signals: AbortSignal[] = [];
+      window.AbortController = class extends Native {
+        constructor() { super(); signals.push(this.signal); }
+      };
+      try { button.click(); } finally { window.AbortController = Native; }
+      if (signals.length !== 1) throw new Error('Expected a signal for the original-file check.');
+      return signals[0]!;
+    });
+    try {
+      await gate.evaluate(control => control.wait());
+      expect(await signal.evaluate(value => value.aborted)).toBe(false);
+      const toggle = packet.getByText('Prepare original files separately · 2 retained references', { exact: true });
+      await toggle.press('Enter');
+      await expect(review).toHaveCount(0);
+      expect(await signal.evaluate(value => value.aborted)).toBe(true);
+      await gate.evaluate(control => control.release());
+      await toggle.press('Enter');
+      await expect(review.getByRole('status', { name: 'Recipient original-file check', exact: true })).toContainText('has not been checked');
+      expect(await readBrowserLocalCollection(page, 'cases')).toEqual(before);
+    } finally { await signal.dispose(); }
+  } finally { await gate.evaluate(control => control.release()); await gate.dispose(); }
+});
+
 test('closing recipient preparation discards a late real byte check and cannot restore selections', { tag: '@timing-sensitive' }, async ({ page }) => {
   const { packet, review, before } = await prepareReview(page);
   const gate = await holdOriginalRead(page);

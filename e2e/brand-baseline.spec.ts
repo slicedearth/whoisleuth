@@ -26,7 +26,6 @@ test('temporary Brand references preserve original attribution and clear across 
     ...unrelated.attachments[0], id: 'missing', fileName: 'missing.png', digestSha256: `sha256:${'f'.repeat(64)}`,
   })] };
   const baseline = createPageBaseline('example.com', availabilityFixture()); expect(baseline).not.toBeNull();
-  await page.goto('/brands');
   await migrateLegacyBrowserData(page, {
     [PROFILES_KEY]: currentBrandProfileBrowserStore([
       { ...profileFixture(), officialDomains: ['example.com'], pageBaseline: baseline },
@@ -96,8 +95,11 @@ test('temporary Brand references preserve original attribution and clear across 
   await expect(panel.getByRole('alert')).toContainText('original could not be read and verified'); await expect(opened).toHaveCount(0);
   const release = await holdBrowserLocalTransaction(page);
   try {
-    await preview.click(); await expect(panel.getByRole('button', { name: 'Cancel preview', exact: true })).toBeVisible();
-    await summary.click(); await expect(panel).not.toHaveAttribute('open');
+    const cancel = panel.getByRole('button', { name: 'Cancel preview', exact: true });
+    await preview.click(); await expect(cancel).toBeVisible();
+    await summary.press('Enter'); await expect(panel).not.toHaveAttribute('open');
+    await expect(cancel).toHaveCount(0); await expect(opened).toHaveCount(0);
+    await expect(summary).toBeFocused();
   } finally { await release(); }
   await summary.click(); await expect(panel.getByRole('list', { name: 'Selected Brand references', exact: true }).getByRole('listitem')).toHaveCount(0);
   await expect(opened).toHaveCount(0); await expect(panel.getByRole('checkbox')).not.toBeChecked();
