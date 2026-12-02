@@ -1,7 +1,7 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { beforeNavigate, goto } from '$app/navigation';
-  import { tick } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import PageHeading from '#lib/components/PageHeading.svelte';
   import EvidenceTimestamp from '#lib/components/EvidenceTimestamp.svelte';
   import CaseRelationships from '#lib/components/CaseRelationships.svelte';
@@ -11,12 +11,13 @@
   import CaseBrandAssociations from '#lib/components/CaseBrandAssociations.svelte';
   import CaseAnalystContext from '#lib/components/CaseAnalystContext.svelte';
   import TemporaryCaseboard from '#lib/components/TemporaryCaseboard.svelte';
-  import { readCaseNavigationContext, pinConsoleCaseCheckpoint } from '#lib/console-workflow-state.ts';
+  import { readCaseNavigationContext, pinConsoleCaseCheckpoint, readConsoleCaseSourcePin, subscribeConsoleReferenceView } from '#lib/console-workflow-state.ts';
   import { loadReviewSession } from '#lib/review-session.ts';
   import { handlesLocalLink } from '#lib/link-activation.ts';
   import { keepFocusBelow } from '#lib/visible-focus.ts';
   import { restoreSubmittedFocus } from '#lib/controllers/submitted-draft.ts';
-  import { CASE_WORKSPACE_SECTIONS, caseNoticeIntakeRequest, caseRecordedDeliveryAnchor, caseRecordedDeliveryPrefix, caseWorkspaceHref, caseWorkspaceSection, type CaseWorkspaceSection } from '#lib/analysis/case-response-stage.ts';
+  import { CASE_WORKSPACE_SECTIONS, caseNoticeIntakeRequest, caseRecordedDeliveryAnchor, caseRecordedDeliveryPrefix,
+    caseSourcePinAnchor, caseSourcePinNavigationId, caseWorkspaceHref, caseWorkspaceSection, retainedCaseSourcePinId, type CaseWorkspaceSection } from '#lib/analysis/case-response-stage.ts';
   import { caseRecordedDeliveries } from '../../../../packages/cases/case-delivery-comparison.mts';
   import type { BrandProfile } from '#lib/brand-profiles.ts';
   import {
@@ -69,6 +70,15 @@
       : 'The current workspace is unavailable. No reference was pinned.');
   }
   const returnContext = $derived(readCaseNavigationContext(record.id));
+  let referenceRevision = $state(0);
+  onMount(() => subscribeConsoleReferenceView(() => { referenceRevision++; }));
+  const sourceNavigationId = $derived(activeSection === 'evidence' ? caseSourcePinNavigationId(page.url.hash) : null);
+  const sourcePinId = $derived.by(() => {
+    referenceRevision;
+    return sourceNavigationId === null ? null : retainedCaseSourcePinId(record, readConsoleCaseSourcePin(record.id, sourceNavigationId));
+  });
+  const sourceAnchor = $derived(sourceNavigationId === null ? null : caseSourcePinAnchor(sourceNavigationId));
+  const sourcePinTarget = $derived(sourceAnchor && sourcePinId ? { anchorId: sourceAnchor, pinId: sourcePinId } : null);
   let hasSavedReviewReturn = $state(false);
   $effect(() => {
     const id = record.id;
@@ -90,7 +100,8 @@
     const active = document.activeElement;
     deepLinkNavigation = destination?.pathname === '/cases'
       && destination.searchParams.get('case') === record.id
-      && (destination.searchParams.get('response') === '1' || destination.hash.startsWith('#case-response-'))
+      && (destination.searchParams.get('response') === '1' || destination.hash.startsWith('#case-response-')
+        || caseSourcePinNavigationId(destination.hash) !== null)
       ? {
         href: destination.href,
         caseId: record.id,
@@ -158,7 +169,7 @@
     } };
   }
   $effect(() => {
-    const targetId = deepLinkTargetId;
+    const targetId = sourceAnchor ?? deepLinkTargetId;
     const navigation = deepLinkNavigation;
     const origin = navigation?.href === page.url.href && navigation.caseId === record.id ? navigation.origin : null;
     let current = true;
@@ -210,8 +221,9 @@
     {/each}
   </nav>
   {#if deliveryUnavailable}<p role="status">That recorded delivery is no longer available in this Case. No other delivery was selected.</p>{/if}
+  {#if sourceAnchor && !sourcePinTarget}<p id={sourceAnchor} role="status" tabindex="-1">That source pin is no longer available in this tab or Case. No other pin was selected.</p>{/if}
   <CaseResponseWorkspace {record} onsaved={refreshCases} oncommitted={installCommittedCaseSnapshot} onmessage={setMessage}
-    {activeSection} {selectSection} advancedInitially={page.url.searchParams.get('response') === '1' || page.url.hash.startsWith('#case-response-')}>
+    {activeSection} {selectSection} {sourcePinTarget} advancedInitially={page.url.searchParams.get('response') === '1' || page.url.hash.startsWith('#case-response-')}>
     {#snippet summary()}
       <details class="metadata-editor">
       <summary>Edit status, tags and Brand associations</summary>

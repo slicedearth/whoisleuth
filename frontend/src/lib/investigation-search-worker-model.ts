@@ -1,4 +1,4 @@
-import { buildInvestigationProjection, type InvestigationProjection, type InvestigationProjectionInput, type InvestigationStoreName } from './analysis/investigation-projection.ts';
+import { buildInvestigationProjection, type InfrastructureSourcePin, type InvestigationProjection, type InvestigationProjectionInput, type InvestigationStoreName } from './analysis/investigation-projection.ts';
 import {
   buildInvestigationSearchIndex, createInvestigationSearchQuery, investigationHistory, markInvestigationSearchSourcesUnavailable, recentInvestigationResults,
   type InvestigationHistory, type InvestigationHistoryFilters,
@@ -15,6 +15,9 @@ export type InvestigationSearchSummary = Pick<InvestigationSearchIndex,
   'state' | 'sources' | 'entityCount' | 'termCount' | 'truncated' | 'limitations'> & {
     recentResults: InvestigationSearchResult[];
   };
+export type SavedInvestigationHistory = Omit<InvestigationHistory, 'entries'> & {
+  entries: (InvestigationHistory['entries'][number] & { sourcePin?: InfrastructureSourcePin })[];
+};
 export type SearchWorkerOperation =
   | { kind: 'build'; collections: InvestigationProjectionInput; unavailableStores: readonly InvestigationStoreName[] }
   | { kind: 'build_selected_cases'; file: Blob }
@@ -29,7 +32,7 @@ export type SearchWorkerResponse = { id: number } & (
   | { kind: 'build' | 'build_selected_cases'; summary: InvestigationSearchSummary }
   | { kind: 'search'; result: InvestigationSearchResponse }
   | { kind: 'preview'; result: InvestigationContextPreview }
-  | { kind: 'history'; result: InvestigationHistory }
+  | { kind: 'history'; result: SavedInvestigationHistory }
   | { kind: 'infrastructure'; result: InvestigationInfrastructure }
   | { kind: 'infrastructure_snapshots'; result: RetainedInfrastructureSnapshotReview }
   | { kind: 'infrastructure_relationships'; result: InvestigationInfrastructureRelationships }
@@ -50,13 +53,17 @@ export function createInvestigationSearchWorkerHandler(send: (response: SearchWo
   let search: ReturnType<typeof createInvestigationSearchQuery> | null = null;
   let generation = 0;
   let selectedCaseFile = false;
+  const sourcePins = new Map<string, InfrastructureSourcePin>();
   function reset() {
     generation++;
     selectedCaseFile = false;
+    sourcePins.clear();
     index = null; projection = null; search = null;
   }
   function build(collections: InvestigationProjectionInput, unavailableStores: readonly InvestigationStoreName[], fileOnly = false) {
-    const prepared = buildInvestigationProjection(collections);
+    const prepared = buildInvestigationProjection(collections, fileOnly ? {} : {
+      onSourcePin(id, source) { if (source) sourcePins.set(id, source); else sourcePins.delete(id); },
+    });
     const next = markInvestigationSearchSourcesUnavailable(buildInvestigationSearchIndex(prepared), unavailableStores);
     if (fileOnly) for (const entry of next.entries) { entry.href = ''; entry.action = 'Retained in the selected Case file'; }
     const query = createInvestigationSearchQuery(next);
@@ -104,9 +111,13 @@ export function createInvestigationSearchWorkerHandler(send: (response: SearchWo
         send({ id: request.id, kind: 'preview', result: projectInvestigationContextPreview(index, request.query, request.page) });
       } else if (request.kind === 'history') {
         const result = investigationHistory(projection, request.entityId, request.page, request.filters);
-        if (selectedCaseFile) for (const entry of result.entries) { entry.href = ''; entry.action = 'Retained in the selected Case file'; }
+        const entries = result.entries.map(entry => {
+          if (selectedCaseFile) return { ...entry, href: '', action: 'Retained in the selected Case file' };
+          const sourcePin = sourcePins.get(entry.id);
+          return sourcePin?.caseId === entry.recordId ? { ...entry, sourcePin } : entry;
+        });
         // Storage-read failures belong to the same session as search results.
-        send({ id, kind: 'history', result: { ...result, partial: result.partial || index.truncated,
+        send({ id, kind: 'history', result: { ...result, entries, partial: result.partial || index.truncated,
           limitations: [...new Set([...result.limitations, ...index.limitations])] } });
       } else if (request.kind === 'infrastructure') {
         send({ id, kind: 'infrastructure', result: investigationInfrastructure(projection, index, request.options) });

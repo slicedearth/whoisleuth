@@ -22,11 +22,12 @@
   import { selectedCaseResponseObject } from '../../../../packages/cases/case-response-object.mts';
   import { CASE_SIGHTING_CHANNELS, CASE_SIGHTING_DEVICES } from '../../../../packages/cases/case-sighting-context.mts';
 
-  let { record, mode, mutationBusy, persist }: {
+  let { record, mode, mutationBusy, persist, sourcePinTarget = null }: {
     record: CaseRecord;
     mode: CaseResponsePresentation;
     mutationBusy: boolean;
     persist: PersistCaseResponse;
+    sourcePinTarget?: Readonly<{ anchorId: string; pinId: string }> | null;
   } = $props();
 
   let expanded = $state(false);
@@ -161,7 +162,8 @@
     {#if record.evidencePins.length}
       <ol class="records">
         {#each [...record.evidencePins].reverse() as pin}
-          <li>
+          {@const anchorId = sourcePinTarget?.pinId === pin.id ? sourcePinTarget.anchorId : undefined}
+          <li id={anchorId} tabindex="-1">
             <CaseEvidenceFact {pin} copyable />
           </li>
         {/each}

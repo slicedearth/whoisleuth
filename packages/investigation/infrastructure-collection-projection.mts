@@ -10,16 +10,17 @@ export function projectInfrastructureObservation(context: InvestigationCollectio
   try { snapshot = readInfrastructureObservation(raw); }
   catch { context.projectionLimitations.push('A malformed or unsupported infrastructure snapshot was withheld without inferring hosts or relationships.'); context.markTruncated(); return true; }
   const { addEntity, addObservation, addRelationship, linkObservationEntity, stableId } = context;
+  const sourcePin = Object.freeze({ caseId: record.id, pinId: pin.id, snapshotId: snapshot.id });
   const sources = new Map(snapshot.sources.map(source => [source.id, source]));
   const makeObservation = (sourceId: string, observedAt: string, suffix: string, complete: boolean, truncated = false) => {
     const source = sources.get(sourceId)!;
     return addObservation({ id: stableId('observation', JSON.stringify(['infrastructure', record.id, pin.id, snapshot.id, sourceId, suffix, observedAt])), kind: 'case_external_observation', entityIds: [caseEntity.id], store: 'cases', recordId: record.id,
       source: `${source.evidenceClass === 'provider_report' ? 'Provider-reported' : 'Supplied local observation'} · ${source.name}`, observedAt, scanDepth: null, status: complete && !truncated ? 'success' : 'partial', complete, truncated,
-      schemaVersions: { case: context.cases.version, externalObservation: snapshot.version }, limitations: [`Snapshot ${snapshot.id}; target ${snapshot.target}; mode ${snapshot.mode}; scope ${snapshot.scope.selection}.`, 'Source descriptions are supplied, not authenticated by this importing session.', ...snapshot.limitations] });
+      schemaVersions: { case: context.cases.version, externalObservation: snapshot.version }, limitations: [`Snapshot ${snapshot.id}; target ${snapshot.target}; mode ${snapshot.mode}; scope ${snapshot.scope.selection}.`, 'Source descriptions are supplied, not authenticated by this importing session.', ...snapshot.limitations] }, sourcePin);
   };
   // A summary observation preserves the exact snapshot for disposable local
   // comparison, while every DNS/certificate/provider edge gets its own source.
-  const summary = addObservation({ id: stableId('observation', JSON.stringify(['infrastructure-snapshot', record.id, pin.id, snapshot.id])), kind: 'case_external_observation', entityIds: [caseEntity.id], store: 'cases', recordId: record.id, source: `Retained snapshot ${snapshot.id}`, observedAt: snapshot.observedAt, scanDepth: null, status: snapshot.coverage.state === 'complete' ? 'success' : 'partial', complete: snapshot.coverage.state === 'complete', truncated: snapshot.coverage.truncated, schemaVersions: { case: context.cases.version, externalObservation: snapshot.version }, limitations: [snapshot.coverage.detail, ...snapshot.limitations] });
+  const summary = addObservation({ id: stableId('observation', JSON.stringify(['infrastructure-snapshot', record.id, pin.id, snapshot.id])), kind: 'case_external_observation', entityIds: [caseEntity.id], store: 'cases', recordId: record.id, source: `Retained snapshot ${snapshot.id}`, observedAt: snapshot.observedAt, scanDepth: null, status: snapshot.coverage.state === 'complete' ? 'success' : 'partial', complete: snapshot.coverage.state === 'complete', truncated: snapshot.coverage.truncated, schemaVersions: { case: context.cases.version, externalObservation: snapshot.version }, limitations: [snapshot.coverage.detail, ...snapshot.limitations] }, sourcePin);
   if (summary) summary.infrastructureObservation = snapshot;
   const host = (value: string) => addEntity('domain', value, value, { domain: value });
   for (const value of snapshot.scope.hostnames) { const entity = host(value); if (entity) linkObservationEntity(summary, entity); }

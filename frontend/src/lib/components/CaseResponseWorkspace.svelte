@@ -48,6 +48,7 @@
     advancedInitially = false,
     activeSection,
     selectSection,
+    sourcePinTarget = null,
     summary,
     evidence,
     history,
@@ -61,6 +62,7 @@
     advancedInitially?: boolean;
     activeSection: CaseWorkspaceSection;
     selectSection: (section: CaseWorkspaceSection) => void | Promise<void>;
+    sourcePinTarget?: Readonly<{ anchorId: string; pinId: string }> | null;
     summary: Snippet;
     evidence: Snippet;
     history: Snippet;
@@ -317,7 +319,7 @@
     {#key record.id}
       <div class="case-section" role="group" hidden={activeSection !== 'evidence'} aria-label="Case evidence">
       {@render evidence()}
-      <CaseObservationStage {record} {mutationBusy} {persist} mode={presentationMode} />
+      <CaseObservationStage {record} {mutationBusy} {persist} {sourcePinTarget} mode={presentationMode} />
       <CaseAttachments {record} {mutationBusy} {persistOperation} {onmessage} />
       <CaseMessageIntake {record} {mutationBusy} {persistOperation} />
       <CaseContextReviewEntry {record} {mutationBusy} {persistOperation} />

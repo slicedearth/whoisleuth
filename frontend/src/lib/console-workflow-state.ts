@@ -8,7 +8,7 @@ import { consoleNavigation, monitorNavigation, monitorViewNavigation, referenceN
 import { currentBrowserWorkspaceId } from './browser-workspace-context.ts';
 import { CASE_WORKSPACE_SECTIONS, type CaseWorkspaceSection } from './analysis/case-response-stage.ts';
 import type { InfrastructureEntityType } from './analysis/investigation-infrastructure.ts';
-import type { InvestigationStoreName } from './analysis/investigation-projection.ts';
+import type { InfrastructureSourcePin, InvestigationStoreName } from './analysis/investigation-projection.ts';
 import type { InvestigationHistoryFilters } from './analysis/investigation-search.ts';
 
 export type LookupMode = 'fast' | 'deep';
@@ -55,6 +55,7 @@ type CaseNavigationContext = Readonly<{
   message: string;
 }>;
 let caseNavigationContext: CaseNavigationContext | null = null;
+let caseSourcePin: Readonly<{ navigationId: string; source: InfrastructureSourcePin }> | null = null;
 const caseSelectionListeners = new Set<(id: string | null) => void>();
 
 export type PinnedCaseCheckpoint = Readonly<{ caseId: string; snapshotId: string }>;
@@ -102,6 +103,7 @@ function publishReferenceView(checkpoints = referenceView.checkpoints, visits = 
 }
 export function clearConsoleReferenceView(): void {
   referenceGeneration++;
+  caseSourcePin = null;
   if (referenceView.workspaceId !== null || referenceView.checkpoints.length || referenceView.visits.length || referenceView.favourites.length)
     publishReferenceView(Object.freeze([]), Object.freeze([]), null, Object.freeze([]));
 }
@@ -283,12 +285,31 @@ export function readCaseNavigationContext(caseId: string | null): CaseNavigation
   return inBrowser() && caseNavigationContext?.caseId === caseId ? caseNavigationContext : null;
 }
 
+/** One tab-only destination. Do not reuse a sequence that resets on reload or in other tabs. */
+export function rememberConsoleCaseSourcePin(source: InfrastructureSourcePin, scope: ConsoleReferenceScope): string | null {
+  if (!referenceWorkspace() || scope.workspaceId !== referenceView.workspaceId || scope.generation !== referenceGeneration
+    || normalizeOpaqueReferenceId(source.caseId) !== source.caseId
+    || normalizeOpaqueReferenceId(source.pinId) !== source.pinId
+    || normalizeOpaqueReferenceId(source.snapshotId) !== source.snapshotId) return null;
+  const navigationId = globalThis.crypto?.randomUUID?.();
+  if (!navigationId) return null;
+  caseSourcePin = Object.freeze({ navigationId, source: Object.freeze({ caseId: source.caseId, pinId: source.pinId, snapshotId: source.snapshotId }) });
+  publishReferenceView();
+  return navigationId;
+}
+
+export function readConsoleCaseSourcePin(caseId: string, navigationId: string): InfrastructureSourcePin | null {
+  return referenceWorkspace() && caseSourcePin?.navigationId === navigationId && caseSourcePin.source.caseId === caseId
+    ? caseSourcePin.source : null;
+}
+
 export function selectConsoleCase(id: string | null): void {
   if (!inBrowser()) return;
   if (id !== null && normalizeOpaqueReferenceId(id) !== id) {
     throw new RangeError('The selected Case identifier is invalid.');
   }
   if (caseNavigationContext?.caseId !== id) caseNavigationContext = null;
+  if (caseSourcePin?.source.caseId !== id) caseSourcePin = null;
   if (selectedCaseId === id) return;
   selectedCaseId = id;
   for (const listener of [...caseSelectionListeners]) {

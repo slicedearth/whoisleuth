@@ -120,12 +120,15 @@ test('retained identity navigation restores the exact query and source view afte
   page.on('request', request => { const path = new URL(request.url()).pathname; if (path.startsWith('/api/') && !['/api/session', '/api/capabilities'].includes(path)) requests.push(path); });
   const snapshot = parseInfrastructureObservation(await readFile('test/fixtures/infrastructure-observations/infrastructure-observation-v1.json', 'utf8'));
   const imported = convertInfrastructureObservation(snapshot);
-  const pin = { ...externalFindingCaseProjection(imported.findings[0]!, imported.source).evidencePin, id: 'navigation-snapshot' };
-  await page.goto('/dashboard');
+  const pin = { ...externalFindingCaseProjection(imported.findings[0]!, imported.source).evidencePin, id: 'navigation-snapshot', label: 'First retained pin' };
+  const otherSnapshot = convertInfrastructureObservation({ ...snapshot, id: 'second-navigation-snapshot',
+    sources: snapshot.sources.map(source => ({ ...source, name: 'Second review source' })) });
+  const otherPin = { ...externalFindingCaseProjection(otherSnapshot.findings[0]!, otherSnapshot.source).evidencePin,
+    id: 'other-navigation-pin', label: 'Second retained pin' };
   await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [
-    { ...caseRecord('navigation-case', 'example.test'), evidencePins: [pin] },
+    { ...caseRecord('navigation-case', 'example.test'), evidencePins: [pin, otherPin] },
     ...Array.from({ length: MAX_INVESTIGATION_SEARCH_RESULTS }, (_, index) => caseRecord(`navigation-padding-${index}`, `a${index}.example.test`)),
-  ] } });
+  ] } }, { destination: '/dashboard' });
   const before = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 51 });
   const navigationStorage = () => page.evaluate(() => ({
     local: Object.fromEntries(Object.entries(localStorage).filter(([key]) => key !== 'whoisleuth:theme:v1')),
@@ -158,11 +161,26 @@ test('retained identity navigation restores the exact query and source view afte
   await history.getByLabel('Saved collection').selectOption('cases');
   await history.getByLabel('From date (UTC)').fill('2026-07-01');
   await history.getByRole('button', { name: 'Apply history filters' }).click();
-  await history.getByRole('link', { name: 'Open source case', exact: true }).first().click();
-  await expect(page).toHaveURL(/\/cases\?case=navigation-case/u);
+  const selectedSource = history.locator(':scope > ol > li').filter({ hasText: 'Second review source' });
+  const openPin = selectedSource.getByRole('button', { name: 'Open source pin', exact: true });
+  await expect(history.getByRole('button', { name: 'Open source pin', exact: true })).toHaveCount(2);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await useTheme(page, 'dark');
+  await openPin.press('Enter');
+  await expect(page).toHaveURL(/\/cases\?case=navigation-case&section=evidence#case-source-pin-[0-9a-f-]{36}$/u);
+  const pinLink = page.url(), pinRow = page.locator(new URL(pinLink).hash);
+  await expect(pinRow).toContainText('Second retained pin');
+  await expect(pinRow).not.toContainText('First retained pin');
+  await expect(pinRow).toBeFocused();
+  await expect(pinRow).toBeInViewport();
+  await expectNoHorizontalOverflow(page);
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await useTheme(page, 'light');
+  await expect(pinRow).toBeVisible();
+  await expectNoHorizontalOverflow(page);
   await page.getByRole('link', { name: 'Return to retained infrastructure', exact: true }).click();
   await expect(detail.getByRole('heading', { name: `Retained evidence for ${digest}`, exact: true })).toBeFocused();
-  await expect(history.getByRole('link', { name: 'Open source case', exact: true }).first()).toBeVisible();
+  await expect(openPin).toBeVisible();
   await expect(history.getByLabel('From date (UTC)')).toHaveValue('2026-07-01');
   await expect(history.getByLabel('Saved collection')).toHaveValue('cases');
   await page.getByText('Tab references', { exact: true }).click();
@@ -200,6 +218,8 @@ test('retained identity navigation restores the exact query and source view afte
   await savedSearch.getByRole('searchbox', { name: 'Search saved work' }).fill('a0.example.test');
   await expect(savedSearch.getByRole('list', { name: 'Local investigation search results' })
     .getByRole('link', { name: 'Open case', exact: true })).toHaveAttribute('href', '/monitor?case=navigation-padding-0');
+  await page.goto(pinLink);
+  await expect(page.getByText('That source pin is no longer available in this tab or Case. No other pin was selected.', { exact: true })).toBeVisible();
   expect(requests).toEqual([]);
 });
 

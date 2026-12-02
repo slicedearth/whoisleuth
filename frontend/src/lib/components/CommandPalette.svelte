@@ -6,6 +6,7 @@
   import DeferredSurface from './DeferredSurface.svelte';
   import { isNavigationItemActive, type NavigationItem } from '#lib/workspaces.ts';
   import { loadDeferredModule, reloadDeferredModulePage } from '#lib/deferred-module.ts';
+  import { caseSourcePinNavigationId } from '#lib/analysis/case-response-stage.ts';
 
   type ConsoleCommand = NavigationItem & {
     group: string;
@@ -38,7 +39,7 @@
     await onclose(false);
     await goto(`${target.pathname}${target.search}${target.hash}`);
     await tick();
-    document.getElementById('main-content')?.focus({ preventScroll: true });
+    if (caseSourcePinNavigationId(target.hash) === null) document.getElementById('main-content')?.focus({ preventScroll: true });
   }
   let selectedIndex = $state(0);
   let searchInput = $state<HTMLInputElement>();

@@ -1,6 +1,7 @@
 import type { CaseRecord } from './case-model.ts';
 import type { CaseResponseMutation } from '../../../../packages/cases/case-record-contracts.mts';
 import type { CaseDraftReceipt } from '../../../../packages/contracts/case-drafts.mts';
+import type { InfrastructureSourcePin } from '../../../../packages/investigation/investigation-projection.mts';
 
 export const CASE_RESPONSE_STAGE_DEFINITIONS = Object.freeze({
   observation: Object.freeze({ number: 1, label: 'Observation' }),
@@ -52,6 +53,24 @@ export function caseWorkspaceHref(id: string, section: CaseWorkspaceSection = 's
   const params = new URLSearchParams({ case: id });
   if (section !== 'summary') params.set('section', section);
   return `/cases?${params}`;
+}
+
+const CASE_SOURCE_PIN_PREFIX = 'case-source-pin-';
+
+export function caseSourcePinAnchor(navigationId: string): string {
+  return `${CASE_SOURCE_PIN_PREFIX}${navigationId}`;
+}
+
+export function caseSourcePinNavigationId(hash: string): string | null {
+  if (!hash.startsWith(`#${CASE_SOURCE_PIN_PREFIX}`)) return null;
+  const id = hash.slice(CASE_SOURCE_PIN_PREFIX.length + 1);
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(id) ? id : null;
+}
+
+export function retainedCaseSourcePinId(record: Pick<CaseRecord, 'id' | 'evidencePins'>, source: InfrastructureSourcePin | null): string | null {
+  if (!source || source.caseId !== record.id) return null;
+  const pins = record.evidencePins.filter(pin => pin.id === source.pinId);
+  return pins.length === 1 && pins[0]?.infrastructureObservation?.id === source.snapshotId ? source.pinId : null;
 }
 
 export function caseNoticeIntakeId(caseId: string): string {

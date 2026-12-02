@@ -12,7 +12,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   import { preloadBestEffort } from '#lib/idle-preload.ts';
   import { readCaseNavigationContext, selectConsoleCase, recordVisitedConsoleCase } from '#lib/console-workflow-state.ts';
   import { monitorRouteKey, monitorRouteTarget } from '#lib/controllers/monitor-route-controller.ts';
-  import { caseWorkspaceHref, caseWorkspaceSection } from '#lib/analysis/case-response-stage.ts';
+  import { caseSourcePinNavigationId, caseWorkspaceHref, caseWorkspaceSection } from '#lib/analysis/case-response-stage.ts';
   import { casesForDomain } from '../../../../packages/cases/case-selection.mts';
   import type { CaseIncidentInput } from '../analysis/case-model.ts';
   import { filterCaseList } from '../../../../packages/cases/case-list-view.mts';
@@ -169,7 +169,8 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   }
   async function focusCase(record: CaseRecord) {
     await tick();
-    if (!mounted || expandedId !== record.id || page.url.hash.startsWith('#case-response-') || page.url.searchParams.get('response') === '1') return;
+    if (!mounted || expandedId !== record.id || page.url.hash.startsWith('#case-response-')
+      || page.url.searchParams.get('response') === '1' || caseSourcePinNavigationId(page.url.hash) !== null) return;
     const target = document.getElementById(`case-head-${record.id}`);
     if (restoreSubmittedFocus(null, target, target?.closest('[data-case-workspace]'))) {
       target?.scrollIntoView({ block: 'center' });

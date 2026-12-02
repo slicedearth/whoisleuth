@@ -1,8 +1,13 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
+  import { goto } from '$app/navigation';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import { investigationStoreLabels, investigationObservationLabels, type InvestigationHistory, type InvestigationHistoryFilters } from '#lib/analysis/investigation-search.ts';
   import type { InvestigationSearchSession } from '#lib/investigation-search-session.ts';
+  import type { SavedInvestigationHistory } from '#lib/investigation-search-worker-model.ts';
+  import { captureConsoleReferenceScope, rememberConsoleCaseSourcePin, type ConsoleReferenceScope } from '#lib/console-workflow-state.ts';
+  import { caseSourcePinAnchor, caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
+  import type { InfrastructureSourcePin } from '#lib/analysis/investigation-projection.ts';
   import Pagination from './Pagination.svelte';
 
   let { session, entityId, onopen, onsettled, selectedFile = false, page = $bindable(1), filters = $bindable({}) }: {
@@ -14,8 +19,10 @@
     page?: number;
     filters?: InvestigationHistoryFilters;
   } = $props();
-  let response = $state.raw<InvestigationHistory | null>(null);
+  let response = $state.raw<SavedInvestigationHistory | null>(null);
+  let responseScope: ConsoleReferenceScope | null = null;
   let error = $state('');
+  let sourceError = $state('');
   let pending = $state(false);
   let heading = $state<HTMLHeadingElement>();
   let focusPage = false;
@@ -29,6 +36,18 @@
     page = 1;
   }
 
+  function openSourcePin(event: MouseEvent, source: InfrastructureSourcePin) {
+    const navigationId = responseScope && rememberConsoleCaseSourcePin(source, responseScope);
+    if (navigationId === null) {
+      sourceError = 'This source reference is no longer available in the current tab. Reopen saved history to review the current evidence.';
+      return;
+    }
+    sourceError = '';
+    const href = `${caseWorkspaceHref(source.caseId, 'evidence')}#${caseSourcePinAnchor(navigationId)}`;
+    onopen(event, href);
+    if (!event.defaultPrevented) void goto(href).catch(() => { sourceError = 'The source Case could not be opened. Saved evidence is unchanged.'; });
+  }
+
   $effect(() => {
     const current = session;
     const selected = entityId;
@@ -36,12 +55,15 @@
     const scope = { ...filters };
     if (!current) return;
     let active = true;
+    const workspaceScope = selectedFile ? null : untrack(captureConsoleReferenceScope);
     pending = true;
     response = null;
-    error = '';
+    responseScope = null;
+    error = ''; sourceError = '';
     void current.history(selected, requestedPage, scope).then(async value => {
       if (!active) return;
       response = value;
+      responseScope = workspaceScope;
       pending = false;
       onsettled?.(value);
       if (focusPage) {
@@ -83,12 +105,14 @@
     {#if response.total}<p class="interval">{formatEvidenceDate(response.firstObservedAt, 'Unknown first observation')} – {formatEvidenceDate(response.lastObservedAt, 'Unknown last observation')}</p>
     {:else}<p>No admitted records match this view.</p>{/if}
     {#if response.partial}<p>Some saved evidence or source coverage is incomplete.</p>{/if}
+    {#if sourceError}<p role="alert">{sourceError}</p>{/if}
     <ol>
       {#each response.entries as entry (entry.id)}
         <li>
           <div class="entry-heading"><time datetime={entry.observedAt}>{formatEvidenceDate(entry.observedAt)}</time><span>{entry.complete === true && entry.truncated !== true ? 'Complete' : entry.complete === null && entry.truncated !== true ? 'Completeness unknown' : 'Partial'}</span></div>
           <p>{investigationObservationLabels[entry.kind]} · {entry.source} · {entry.recordId}</p>
           {#if selectedFile}<p>From the selected Case export. No workspace source was opened.</p>
+          {:else if entry.sourcePin}<button type="button" class="btn small" onclick={event => { if (entry.sourcePin) openSourcePin(event, entry.sourcePin); }}>Open source pin</button>
           {:else if entry.href}<a href={entry.href} onclick={event => onopen(event, entry.href)}>{entry.action}</a>
           {:else}<p>{entry.action}; the retained observation is shown here without starting a new check.</p>{/if}
           {#if entry.limitations.length}<details><summary>Source limitations</summary><ul>{#each entry.limitations as limitation}<li>{limitation}</li>{/each}</ul></details>{/if}

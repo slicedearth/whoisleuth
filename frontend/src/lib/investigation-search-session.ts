@@ -1,16 +1,16 @@
 import type { InvestigationProjectionInput, InvestigationStoreName } from './analysis/investigation-projection.ts';
-import type { InvestigationHistory, InvestigationHistoryFilters, InvestigationSearchResponse } from './analysis/investigation-search.ts';
+import type { InvestigationHistoryFilters, InvestigationSearchResponse } from './analysis/investigation-search.ts';
 import type { InvestigationContextPreview } from './analysis/investigation-context-preview.ts';
 import type { RetainedInfrastructureSnapshotReview } from '../../../packages/investigation/retained-infrastructure-snapshots.mts';
 import type { InvestigationInfrastructure, InvestigationInfrastructureOptions,
   InvestigationInfrastructureRelationships } from './analysis/investigation-infrastructure.ts';
-import type { InvestigationSearchSummary, SearchWorkerOperation, SearchWorkerRequest, SearchWorkerResponse } from './investigation-search-worker-model.ts';
+import type { SavedInvestigationHistory, InvestigationSearchSummary, SearchWorkerOperation, SearchWorkerRequest, SearchWorkerResponse } from './investigation-search-worker-model.ts';
 
 export type InvestigationSearchSession = Readonly<{
   summary: InvestigationSearchSummary;
   search: (query: string, options?: Readonly<{ page?: number; pageSize?: number }>) => Promise<InvestigationSearchResponse>;
   preview: (query: string, page?: number) => Promise<InvestigationContextPreview>;
-  history: (entityId: string, page?: number, filters?: InvestigationHistoryFilters) => Promise<InvestigationHistory>;
+  history: (entityId: string, page?: number, filters?: InvestigationHistoryFilters) => Promise<SavedInvestigationHistory>;
   infrastructure: (options?: InvestigationInfrastructureOptions) => Promise<InvestigationInfrastructure>;
   infrastructureSnapshots: (selectedIds?: readonly string[], page?: number) => Promise<RetainedInfrastructureSnapshotReview>;
   infrastructureRelationships: (entityId: string, page?: number, topologyQuery?: string) => Promise<InvestigationInfrastructureRelationships>;

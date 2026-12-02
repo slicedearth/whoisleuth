@@ -220,8 +220,9 @@ open in their own reviews. Unlocking a protected copy does not import it.
 Pinned checkpoint references and the bounded Console navigation trail
 remain in tab memory. They contain exact Case/checkpoint or retained-infrastructure
 identifiers, display labels, section choices, search/filter text and view positions,
-not duplicate evidence. Return links contain a tab reference number, not the
-saved query. They clear on lock, sign-out, workspace
+not duplicate evidence. Opening an infrastructure source pin keeps only its
+exact reference in tab memory. These navigation links use a tab reference
+number, not a pin identifier or saved query. They clear on lock, sign-out, workspace
 replacement or leaving the Console and are not included in backups or exports.
 
 Unfinished Case response forms are saved automatically as bounded recovery
