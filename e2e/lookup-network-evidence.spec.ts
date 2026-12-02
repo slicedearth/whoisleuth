@@ -498,7 +498,13 @@ test('deep DNS evidence distinguishes observed records from partial resolver fai
   await expect(card.getByText('record query timed out', { exact: true })).toBeVisible();
   await expect(card.getByText(/does not decide registration availability/i)).toBeVisible();
   await card.getByText('Plan a domain control change', { exact: true }).click();
+  await card.getByLabel('Intended nameservers').fill(Array.from({ length: 5 }, (_, index) => `ns${index + 1}.example.net`).join('\n'));
+  const verificationLimit = card.getByText(/cannot pass strict verification with one Deep Lookup/u);
+  await expect(verificationLimit).toHaveCount(1);
+  await expect(verificationLimit).toBeVisible();
+  await expect(card.getByText('Plan has unresolved gates', { exact: true })).toHaveCount(0);
   await card.getByLabel('Intended nameservers').fill('ns3.example.net\nns4.example.net');
+  await expect(verificationLimit).toHaveCount(0);
   await card.getByLabel(/Relevant TTL preparation/).check();
   await card.getByLabel(/Proposed authorities already serve/).check();
   await card.getByRole('button', { name: 'Evaluate rehearsal' }).click();

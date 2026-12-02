@@ -7,6 +7,7 @@
     type RegistrarLockChange,
     type CertificateKeyChange,
   } from '#lib/analysis/dns-change-rehearsal.ts';
+  import { DNS_DELEGATION_SAMPLE_LIMITS } from '../../../../packages/contracts/lookup-evidence.mts';
 
   let {
     domain,
@@ -76,6 +77,7 @@
   }));
   // Announce only the outcome; the result stays readable without re-reading every finding on each edit.
   const outcome = $derived(evaluated ? `Rehearsal evaluated: ${result.ready ? 'plan is ready for procedural review' : 'plan has unresolved gates'}.` : '');
+  const { nameservers: nameserverLimit, addressesPerNameserver: addressLimit } = DNS_DELEGATION_SAMPLE_LIMITS;
 
   function downloadReview() {
     const payload = buildDnsChangeRehearsalExport(result, { domain });
@@ -92,6 +94,10 @@
         Intended nameservers
         <textarea bind:value={proposedNameservers} rows="3" placeholder="ns1.example.net&#10;ns2.example.net"></textarea>
         <small>Enter the complete intended set, one per line or separated by spaces.</small>
+        <small>For later verification, one Deep Lookup samples up to {nameserverLimit} nameservers and {addressLimit} addresses per server.</small>
+        {#if result.proposed.nameservers.length > nameserverLimit}
+          <small><strong>This {result.proposed.nameservers.length}-nameserver plan cannot pass strict verification with one Deep Lookup.</strong></small>
+        {/if}
       </label>
       <label class="field">
         Proposed in-bailiwick glue

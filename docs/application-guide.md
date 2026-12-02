@@ -435,12 +435,14 @@ NS and DS. Each observation must cover the same domain and postdate the plan;
 exporting the same evidence again does not refresh it. Registry RDAP, recursive
 NS and each sampled authoritative NS answer stay separate. Direct parent
 queries and recursive DS are not collected by ordinary Lookup and stay **Not
-verified**. A Deep Lookup samples at most four nameservers and two addresses
-per server. To pass, every intended nameserver needs a sample and every
-retained sample for those servers must match. A larger plan cannot pass with
-one Lookup; an unreachable sampled address stays unverified even if another
-matches. A match describes the selected observations, not global propagation
-or a validated DNSSEC chain. The comparison stays in this tab until you clear
+verified**. The rehearsal shows the limit before you collect again: one Deep
+Lookup samples at most four nameservers and two addresses per server. A larger
+plan cannot pass with one Lookup. Verification distinguishes a missing direct
+sample, an unreachable sampled address and a complete answer that differs from
+the plan. To pass, every intended nameserver needs a sample and every retained
+sample for those servers must match. A match describes the selected
+observations, not global propagation or a validated DNSSEC chain. The
+comparison stays in this tab until you clear
 or close the review; nothing is added to the Lookup or Case.
 
 The result header shows the completed target, collection depth and observation

@@ -250,9 +250,11 @@ parent queries and recursive DS are unavailable in ordinary Lookup.
 DS do not match or cannot be verified. It requires at least one direct sample
 per intended nameserver and all retained samples for those servers to match.
 A Deep Lookup samples at most four nameservers and two addresses per server.
-A larger nameserver plan cannot pass with one Lookup, and an unreachable
-sample remains unverified even if another address matches. Direct parent
-evidence and recursive DS are not required. The inputs are read locally,
+A larger nameserver plan cannot pass with one Lookup. The report distinguishes
+no retained direct sample and an unreachable address from a complete answer
+that differs from the plan. An unreachable address remains unverified even
+if another address matches. Direct parent evidence and recursive DS are not
+required. The inputs are read locally,
 never rewritten, submitted or refreshed. Review output before sharing.
 
 ### Offline certificate-log and timestamp proofs

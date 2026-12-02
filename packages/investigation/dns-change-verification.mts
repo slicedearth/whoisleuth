@@ -126,7 +126,7 @@ export function verifyDnsChange(plan: ReturnType<typeof readDnsChangePlan>, late
     if (!planned && !required && !note) state = 'not_planned';
     else if (!detail && !planned) detail = 'The rehearsal does not specify an intended DS set.';
     else if (!detail && !observed.complete) detail = observed.unreachable
-      ? 'An unreachable address left this sample unverified even if another address matched.'
+      ? 'The sampled address was unreachable. No comparable answer was obtained, even if another address matched.'
       : 'Complete comparable records were not retained.';
     else if (!detail && (time === null || time <= planTime || (exportedAt !== null && time > exportedAt))) {
       detail = 'A source observation after the rehearsal was not established.';
@@ -148,8 +148,8 @@ export function verifyDnsChange(plan: ReturnType<typeof readDnsChangePlan>, late
     const attempts = authorities.get(server) ?? [];
     const required = plan.plannedNs.includes(server);
     const missingSample = attempts.length ? '' : required && plan.plannedNs.length > authorityLimit
-      ? `No direct sample was retained. One Deep Lookup can sample at most ${authorityLimit} nameservers.`
-      : 'No direct nameserver sample was retained.';
+      ? `No direct sample was retained for this nameserver. One Deep Lookup can sample at most ${authorityLimit} nameservers.`
+      : 'No direct sample was retained for this nameserver.';
     for (const [index, attempt] of (attempts.length ? attempts : [unobserved]).entries()) {
       rows.push(row(`Direct nameserver · ${server}${attempts.length > 1 ? ` · sample ${index + 1}` : ''}`, 'NS', null, plan.plannedNs, attempt, required, missingSample));
     }

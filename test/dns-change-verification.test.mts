@@ -79,7 +79,10 @@ test('explains the Deep Lookup sample limit and incomplete address coverage with
     assert.equal(verified.gate.pass, planned === sampled && !unreachable);
     const gaps = verified.rows.filter(row => row.required && row.state === 'not_verified');
     assert.equal(gaps.length, planned - sampled + Number(unreachable));
-    for (const gap of gaps) assert.match(gap.detail, unreachable ? /unreachable address/u : /at most 4 nameservers/u);
+    for (const gap of gaps) {
+      assert.equal(gap.observedAt, unreachable ? RECHECK_AT : null);
+      assert.match(gap.detail, unreachable ? /address was unreachable/u : /No direct sample was retained/u);
+    }
   }
 });
 
