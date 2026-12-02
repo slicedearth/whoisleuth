@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { chmod, lstat, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { unzipSync, zipSync } from 'fflate';
-import { LocalApplicationStore, LocalWorkspaceError, LOCAL_WORKSPACE_FILE } from '../lib/local-application-store.mts';
+import { checkLocalApplicationWorkspace, LocalApplicationStore, LocalWorkspaceError, LOCAL_WORKSPACE_FILE } from '../lib/local-application-store.mts';
 import { BrowserLocalDataError, BrowserLocalDataProvider } from '../frontend/src/lib/browser-local-data.ts';
 import { FILESYSTEM_COLLECTIONS, CASES_COLLECTION, CASE_DRAFTS_COLLECTION } from '../frontend/src/lib/browser-local-data-definitions.ts';
 import { encodeLocalApplicationCommit, decodeLocalApplicationCommit, LOCAL_APPLICATION_MAX_TRANSFER_BYTES } from '../packages/workspace/local-application-protocol.mts';
@@ -95,10 +95,26 @@ test('filesystem workspace initialisation, complete collection capture and resta
 
 test('a missing workspace is not silently created and initialisation never replaces an existing file', async () => withWorkspace(async directory => {
   await assert.rejects(LocalApplicationStore.open(directory), { code: 'ENOENT' });
+  await assert.rejects(checkLocalApplicationWorkspace(directory), { code: 'LOCAL_DATA_NOT_FOUND' });
+  assert.deepEqual(await readdir(directory), []);
   const store = await LocalApplicationStore.open(directory, { create: true }); store.close();
   const before = await readFile(path.join(directory, LOCAL_WORKSPACE_FILE));
   await assert.rejects(LocalApplicationStore.open(directory, { create: true }), { code: 'EEXIST' });
   assert.deepEqual(await readFile(path.join(directory, LOCAL_WORKSPACE_FILE)), before);
+}));
+
+test('preflight leaves a supported database and any transaction journal unchanged', async () => withWorkspace(async directory => {
+  const store = await LocalApplicationStore.open(directory, { create: true }); store.close();
+  const file = path.join(directory, LOCAL_WORKSPACE_FILE);
+  const journal = file + '-journal', pending = Buffer.from('pending transaction fixture');
+  const before = await readFile(file), mode = (await lstat(file)).mode;
+  await checkLocalApplicationWorkspace(directory);
+  assert.deepEqual(await readdir(directory), [LOCAL_WORKSPACE_FILE]);
+  await writeFile(journal, pending, { mode: 0o600 });
+  await assert.rejects(checkLocalApplicationWorkspace(directory), { code: 'LOCAL_DATA_BUSY' });
+  assert.deepEqual(await readFile(file), before);
+  assert.deepEqual(await readFile(journal), pending);
+  assert.equal((await lstat(file)).mode, mode);
 }));
 
 test('workspace identity cannot hide trailing bytes behind a NUL', async () => withWorkspace(async directory => {
@@ -118,9 +134,11 @@ test('the database and parent folder reject symbolic links and broad filesystem 
   const file = path.join(directory, LOCAL_WORKSPACE_FILE);
   await chmod(file, 0o644);
   await assert.rejects(LocalApplicationStore.open(directory), { code: 'LOCAL_DATA_PERMISSIONS' });
+  await assert.rejects(checkLocalApplicationWorkspace(directory), { code: 'LOCAL_DATA_PERMISSIONS' });
   await chmod(file, 0o600);
   await symlink(file, `${file}-journal`);
   await assert.rejects(LocalApplicationStore.open(directory), { code: 'LOCAL_DATA_INTEGRITY' });
+  await assert.rejects(checkLocalApplicationWorkspace(directory), { code: 'LOCAL_DATA_INTEGRITY' });
 }));
 
 test('future workspace versions are rejected before write access and preserve every byte', async () => withWorkspace(async directory => {
@@ -128,6 +146,7 @@ test('future workspace versions are rejected before write access and preserve ev
   const file = path.join(directory, LOCAL_WORKSPACE_FILE), db = new DatabaseSync(file);
   db.exec('PRAGMA user_version=99'); db.close();
   const before = await readFile(file);
+  await assert.rejects(checkLocalApplicationWorkspace(directory), { code: 'LOCAL_DATA_FUTURE_SCHEMA' });
   await assert.rejects(LocalApplicationStore.open(directory), { code: 'LOCAL_DATA_FUTURE_SCHEMA' });
   assert.deepEqual(await readFile(file), before);
 }));

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { constants as fsConstants, type Stats } from 'node:fs';
-import { lstat, mkdir, open, realpath } from 'node:fs/promises';
+import { access, lstat, mkdir, open, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { constants as sqlConstants, DatabaseSync } from 'node:sqlite';
 import { MAX_SELECTED_FILES, MAX_SELECTED_FILE_BYTES, MAX_SELECTED_FILE_TOTAL_BYTES } from '../packages/contracts/selected-file-limits.mts';
@@ -70,25 +70,64 @@ async function inspectWorkspaceFiles(directory: string, expected?: Readonly<{ di
   if (expected && (folder.dev !== expected.directory.dev || folder.ino !== expected.directory.ino || file.dev !== expected.file.dev || file.ino !== expected.file.ino)) {
     throw new LocalWorkspaceError('LOCAL_DATA_COMMIT_UNKNOWN', 'The workspace file or directory was replaced while open. Stop this instance and inspect the selected folder before continuing.');
   }
+  let hasJournal = false;
   for (const suffix of ['-journal', '-wal', '-shm']) {
     try {
       const stat = await lstat(path.join(directory, `${LOCAL_WORKSPACE_FILE}${suffix}`));
       requirePrivateFile(stat, false);
       if (suffix !== '-journal') throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'Unexpected workspace journal mode. Use the application version that created this workspace.');
+      hasJournal = true;
     } catch (cause) { if (!(cause instanceof Error && 'code' in cause && cause.code === 'ENOENT')) throw cause; }
   }
-  return { directory: { dev: folder.dev, ino: folder.ino }, file: { dev: file.dev, ino: file.ino } };
+  return { directory: { dev: folder.dev, ino: folder.ino }, file: { dev: file.dev, ino: file.ino }, hasJournal };
 }
 
-async function inspectFormatBeforeWrite(file: string): Promise<void> {
+async function inspectWorkspaceHeader(file: string, expected?: FileIdentity): Promise<void> {
   const handle = await open(file, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK);
   try {
+    const stat = await handle.stat();
+    requirePrivateFile(stat, false);
+    if (expected && (stat.dev !== expected.dev || stat.ino !== expected.ino)) {
+      throw new LocalWorkspaceError('LOCAL_DATA_COMMIT_UNKNOWN', 'The workspace changed during inspection. Recheck the selected folder before continuing.');
+    }
     const header = Buffer.alloc(100);
     const { bytesRead } = await handle.read(header, 0, header.length, 0);
     if (bytesRead !== 100 || header.subarray(0, 16).toString('binary') !== 'SQLite format 3\0'
       || header.readUInt32BE(68) !== APPLICATION_ID) throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'The selected file is not a local application workspace.');
     if (header.readUInt32BE(60) !== LOCAL_WORKSPACE_FORMAT_VERSION) throw new LocalWorkspaceError('LOCAL_DATA_FUTURE_SCHEMA', 'Unsupported workspace file version. Open it with a compatible application; the file was not changed.');
+    // SQLite header read/write format 1 denotes rollback-journal mode.
+    if (header[18] !== 1 || header[19] !== 1) throw new LocalWorkspaceError('LOCAL_DATA_FUTURE_SCHEMA', 'Unsupported workspace journal mode. Use the application version that created this workspace.');
   } finally { await handle.close(); }
+}
+
+async function resolveWorkspaceDirectory(selected: string): Promise<string> {
+  if (typeof selected !== 'string' || !selected.trim() || selected.length > LOCAL_WORKSPACE_MAX_DIRECTORY_CHARACTERS || /[\u0000-\u001f\u007f]/u.test(selected)) throw new LocalWorkspaceError('INVALID_LOCAL_DATA_PATH', 'Choose a valid workspace directory explicitly.');
+  const requested = path.resolve(selected);
+  const parent = await realpath(path.dirname(requested));
+  return path.join(parent, path.basename(requested));
+}
+
+/** Filesystem preflight only: do not open SQLite, which could recover a journal. */
+export async function checkLocalApplicationWorkspace(selected: string): Promise<void> {
+  try {
+    const directory = await resolveWorkspaceDirectory(selected);
+    const filename = path.join(directory, LOCAL_WORKSPACE_FILE);
+    const files = await inspectWorkspaceFiles(directory);
+    if (!files.hasJournal) {
+      await inspectWorkspaceHeader(filename, files.file);
+      await access(directory, fsConstants.R_OK | fsConstants.W_OK | fsConstants.X_OK);
+      await access(filename, fsConstants.R_OK | fsConstants.W_OK);
+      if (!(await inspectWorkspaceFiles(directory, files)).hasJournal) return;
+    }
+    throw new LocalWorkspaceError('LOCAL_DATA_BUSY',
+      'A workspace journal is present. Stop all instances using the workspace. If the journal remains, review recovery before opening it; nothing was changed.');
+  } catch (cause) {
+    if (cause instanceof LocalWorkspaceError) throw cause;
+    if (cause instanceof Error && 'code' in cause && cause.code === 'ENOENT') {
+      throw new LocalWorkspaceError('LOCAL_DATA_NOT_FOUND', 'No workspace database was found in the selected folder. Nothing was created.');
+    }
+    throw new LocalWorkspaceError('LOCAL_DATA_CHECK_FAILED', 'The workspace could not be checked. Verify the selected folder and filesystem access.');
+  }
 }
 
 /** One explicit folder; database paths and SQL never come from HTTP input. */
@@ -104,9 +143,7 @@ export class LocalApplicationStore {
   }
 
   static async open(selected: string, options: Readonly<{ create?: boolean }> = {}): Promise<LocalApplicationStore> {
-    if (typeof selected !== 'string' || !selected.trim() || selected.length > LOCAL_WORKSPACE_MAX_DIRECTORY_CHARACTERS || /[\u0000-\u001f\u007f]/u.test(selected)) throw new LocalWorkspaceError('INVALID_LOCAL_DATA_PATH', 'Choose a valid workspace directory explicitly.');
-    const requested = path.resolve(selected);
-    const parent = await realpath(path.dirname(requested)), directory = path.join(parent, path.basename(requested));
+    const directory = await resolveWorkspaceDirectory(selected);
     if (options.create) {
       try { await mkdir(directory, { mode: 0o700 }); }
       catch (cause) { if (!(cause instanceof Error && 'code' in cause && cause.code === 'EEXIST')) throw cause; }
@@ -118,7 +155,7 @@ export class LocalApplicationStore {
       // newer, damaged or empty file left for explicit recovery.
       const handle = await open(filename, fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_RDWR | fsConstants.O_NOFOLLOW, 0o600);
       await handle.close();
-    } else await inspectFormatBeforeWrite(filename);
+    } else await inspectWorkspaceHeader(filename);
     const identity = await inspectWorkspaceFiles(directory);
     const database = new DatabaseSync(filename, { allowExtension: false, defensive: true, timeout: 0 });
     try {

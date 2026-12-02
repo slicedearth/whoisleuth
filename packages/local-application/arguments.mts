@@ -7,11 +7,18 @@ export function parseLocalApplicationArguments(args: readonly string[]) {
   if (args.length === 1 && args[0] === '--version') return { operation: 'version' as const };
   const parsed = parseArgs({ args: [...args], strict: true, allowPositionals: false, tokens: true, options: {
     workspace: { type: 'string' }, port: { type: 'string' }, init: { type: 'boolean' }, offline: { type: 'boolean' },
+    'check-workspace': { type: 'boolean' },
   } });
   const names = parsed.tokens.filter(token => token.kind === 'option').map(token => token.name);
   if (new Set(names).size !== names.length) throw new TypeError('Specify each local application option once.');
   const workspace = parsed.values.workspace;
   if (!workspace?.trim()) throw new TypeError('Choose --workspace <directory> explicitly. Add --init only to create a new workspace.');
+  if (parsed.values['check-workspace']) {
+    if (parsed.values.init || parsed.values.offline || parsed.values.port !== undefined) {
+      throw new TypeError('Use --check-workspace only with --workspace; it does not create or start a workspace.');
+    }
+    return { operation: 'check' as const, workspace };
+  }
   const rawPort = parsed.values.port ?? '0';
   if (!/^(?:0|[1-9][0-9]{0,4})$/u.test(rawPort) || Number(rawPort) > 65_535) throw new TypeError('The local port must be between 0 and 65535.');
   return { operation: 'start' as const, workspace, port: Number(rawPort), create: parsed.values.init ?? false, offline: parsed.values.offline ?? false };

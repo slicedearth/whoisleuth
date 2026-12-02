@@ -44,6 +44,11 @@ describe('local application package', () => {
     assert.deepEqual(parseLocalApplicationArguments(['--workspace', './review folder', '--init', '--offline', '--port', '65535']),
       { operation: 'start', workspace: './review folder', create: true, offline: true, port: 65535 });
     assert.equal(parseLocalApplicationArguments(['--workspace', './existing']).port, 0);
+    assert.deepEqual(parseLocalApplicationArguments(['--workspace', './existing', '--check-workspace']), { operation: 'check', workspace: './existing' });
+    assert.throws(() => parseLocalApplicationArguments(['--check-workspace']));
+    for (const flags of [['--init'], ['--offline'], ['--port=0']]) {
+      assert.throws(() => parseLocalApplicationArguments(['--workspace', './existing', '--check-workspace', ...flags]));
+    }
     for (const args of [['--offline'], ['--workspace', ''], ['--workspace', './one', '--workspace', './two'], ['--workspace', './one', '--port', '065'],
       ['--workspace', './one', '--port', '65536'], ['--host', '0.0.0.0'], ['--workspace', 'a\nb'], ['--workspace', 'a'.repeat(4097)], ['--help', '--init']]) {
       assert.throws(() => parseLocalApplicationArguments(args));

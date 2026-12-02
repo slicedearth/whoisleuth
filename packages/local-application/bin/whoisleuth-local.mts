@@ -9,6 +9,7 @@ const HELP = `WHOISleuth local application
 Usage:
   whoisleuth-local --workspace <directory> [--port <0-65535>] [--offline]
   whoisleuth-local --workspace <new-directory> --init [--port <0-65535>] [--offline]
+  whoisleuth-local --workspace <directory> --check-workspace
   whoisleuth-local --version
 
 Use Node.js 24.19 or newer. The application listens only on 127.0.0.1.
@@ -18,6 +19,7 @@ Saved records, drafts and retained files live in the selected folder, not Indexe
 The workspace is not encrypted; protect the folder and use encrypted portable backups.
 --init creates a new workspace and never overwrites an existing file.
 --offline disables product collection. Without it, existing explicit network actions use this machine.
+--check-workspace checks an existing, stopped workspace's header, access and journal without starting the app or reading saved records.
 Stop with Ctrl+C before moving, deleting or copying the workspace folder.
 Exit 0 means normal completion; exit 2 means invalid input or an operation failure.
 `;
@@ -29,18 +31,25 @@ try {
   else {
     const [major = 0, minor = 0] = process.versions.node.split('.').map(Number);
     if (major < 24 || major === 24 && minor < 19) throw new Error('The local application requires Node.js 24.19 or newer.');
-    const [{ app }, { startLocalApplication }] = await Promise.all([import('../../../server.mts'), import('../../../lib/local-application-host.mts')]);
-    const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-    const instance = await startLocalApplication({ ...options, application: app, buildDirectory: path.join(root, 'frontend/build') });
-    let closing = false;
-    const stop = () => {
-      if (closing) return;
-      closing = true;
-      void instance.close().then(() => { process.off('SIGINT', stop); process.off('SIGTERM', stop); })
-        .catch(() => { process.stderr.write('The local application could not confirm a clean shutdown. Inspect the workspace before restarting.\n'); process.exitCode = 2; });
-    };
-    process.on('SIGINT', stop); process.on('SIGTERM', stop);
-    process.stdout.write(`Filesystem workspace: ${instance.directory}\n${options.offline ? 'Offline collection mode.' : 'Network collection remains explicit.'}\nOpen this private launch link:\n${instance.launchUrl}\nStop with Ctrl+C before moving the workspace.\n`);
+    if (options.operation === 'check') {
+      const { checkLocalApplicationWorkspace } = await import('../../../lib/local-application-store.mts');
+      await checkLocalApplicationWorkspace(options.workspace);
+      process.stdout.write('Workspace header and filesystem access checks passed. No transaction journal was seen. Database contents were not checked.\n');
+    } else {
+      const [{ app }, { startLocalApplication }] = await Promise.all([import('../../../server.mts'), import('../../../lib/local-application-host.mts')]);
+      const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+      const instance = await startLocalApplication({ ...options, application: app, buildDirectory: path.join(root, 'frontend/build') });
+      let closing = false;
+      const stop = () => {
+        if (closing) return;
+        closing = true;
+        void instance.close().then(() => { process.off('SIGINT', stop); process.off('SIGTERM', stop); })
+          .catch(() => { process.stderr.write('The local application could not confirm a clean shutdown. Inspect the workspace before restarting.\n'); process.exitCode = 2; });
+      };
+      process.on('SIGINT', stop);
+      process.on('SIGTERM', stop);
+      process.stdout.write(`Filesystem workspace: ${instance.directory}\n${options.offline ? 'Offline collection mode.' : 'Network collection remains explicit.'}\nOpen this private launch link:\n${instance.launchUrl}\nStop with Ctrl+C before moving the workspace.\n`);
+    }
   }
 } catch (cause) {
   // Native paths and stacks are not exposed. Argument errors contain only the

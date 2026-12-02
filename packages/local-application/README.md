@@ -57,6 +57,14 @@ appearance preferences and temporary page state.
 
 ## Storage and recovery
 
+With all instances stopped, run
+`npx --no-install whoisleuth-local --workspace ./investigation --check-workspace`
+before reopening a copied or existing workspace. It checks the database header,
+filesystem access and supported journal mode without starting the Console,
+opening SQLite or printing saved records or paths. A transaction journal blocks
+the check; stop every instance and review recovery if it remains. A passing
+check does not verify database contents or replace a backup rehearsal.
+
 The selected folder contains `workspace.sqlite` and may briefly contain its
 transaction journal. Saved collections and evidence files share atomic writes;
 concurrent tabs use revision checks. A lost acknowledgement is checked against

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -69,5 +70,16 @@ try {
   const file = await readFile(path.join(workspace, 'workspace.sqlite')); assert.equal(file.subarray(0, 16).toString('binary'), 'SQLite format 3\0');
   checks.push('process restart preserves Case identity and content', 'clean termination leaves a readable workspace');
   await instance.close(); instance = undefined;
+  const entries = (await readdir(workspace)).sort();
+  const probe = spawnSync(process.execPath, ['--import', guard, executable, '--workspace', workspace, '--check-workspace'],
+    { cwd: temporary, encoding: 'utf8', timeout: 10_000, maxBuffer: 16_384 });
+  assert.equal(probe.error, undefined);
+  assert.equal(probe.status, 0);
+  assert.equal(probe.stderr, '');
+  assert.match(probe.stdout, /filesystem access checks passed/u);
+  assert.ok(!probe.stdout.includes(workspace) && !probe.stdout.includes(record.id));
+  assert.deepEqual((await readdir(workspace)).sort(), entries);
+  assert.deepEqual(await readFile(path.join(workspace, 'workspace.sqlite')), file);
+  checks.push('workspace preflight exits without a server, private output or workspace changes');
   process.stdout.write(JSON.stringify(checks) + '\n');
 } finally { await instance?.close(); await rm(temporary, { recursive: true, force: true }); }

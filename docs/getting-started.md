@@ -92,7 +92,10 @@ then run `npm run local:app -- --workspace ../review-workspace --init --offline`
 Choose a folder outside the checkout for real work. This mode uses a private
 launch link rather than the hosting password and does not use IndexedDB for
 saved collections. `npm run local:package:check` verifies an installed package
-against the current production build.
+against the current production build. For an existing workspace, run
+`npm run local:app -- --workspace ../review-workspace --check-workspace` with
+all instances stopped to check its header, access and journal state without
+starting the app.
 
 ## Frontend development
 
