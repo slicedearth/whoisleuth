@@ -27,6 +27,7 @@ import {
   createVerificationOwnershipPlan,
   readVerificationSourceInventory,
   type SpecialisedCheck,
+  type VerificationBrowserReason,
   type VerificationOwnershipPlan,
 } from './verification-ownership.mts';
 
@@ -346,6 +347,34 @@ export function buildFocusedVerificationExecution(
   });
 }
 
+// Order from a specific recorded link to broader precautionary coverage.
+const BROWSER_REASON_LABELS = {
+  'edited-spec': 'Edited specifications',
+  'component-contract': 'Named component contracts',
+  'resolved-test-import': 'Resolved test imports',
+  'route-reference': 'Detected route references',
+  'route-or-owner': 'Route family or owner coverage',
+  'conservative-fallback': 'Conservative fallback',
+} satisfies Record<VerificationBrowserReason, string>;
+
+function renderBrowserReasons(plan: VerificationOwnershipPlan, specs: readonly string[]): readonly string[] {
+  if (!specs.length) return [];
+  const remaining = new Set(specs);
+  const evidence = new Map<VerificationBrowserReason, Set<string>>();
+  for (const assignment of plan.assignments) for (const group of assignment.browserEvidence) {
+    const matches = evidence.get(group.reason) ?? new Set<string>();
+    for (const spec of group.specs) if (remaining.has(spec)) matches.add(spec);
+    evidence.set(group.reason, matches);
+  }
+  const lines = ['Browser selection reasons (strongest recorded link per spec; a route reference does not prove component coverage):'];
+  for (const reason of Object.keys(BROWSER_REASON_LABELS) as VerificationBrowserReason[]) {
+    const matches = specs.filter(spec => evidence.get(reason)?.has(spec) && remaining.delete(spec));
+    if (matches.length) lines.push(`  ${BROWSER_REASON_LABELS[reason]} (${matches.length}): ${matches.join(', ')}.`);
+  }
+  if (remaining.size) lines.push(`  No recorded reason (${remaining.size}): ${[...remaining].join(', ')}.`);
+  return lines;
+}
+
 export function renderExecutionPlan(
   plan: VerificationOwnershipPlan,
   execution: FocusedVerificationExecution,
@@ -365,11 +394,13 @@ export function renderExecutionPlan(
     ...plan.interpretation.slice(-1),
     ...execution.commands.map((command) => `Run: ${command.id}${command.args.includes('--incremental') ? ' (incremental)' : ''} — selected by ${command.selectedBy.join(', ')}.`),
     ...(execution.reuseBuild ? ['Frontend build: verify and reuse existing output for this local browser run.'] : []),
-    `Focused browser specs: ${execution.browserSpecs.length}${execution.browserSpecs.length ? ` (${execution.browserSpecs.join(', ')})` : ''}.`,
+    `Focused browser specs: ${execution.browserSpecs.length}.`,
     ...(execution.deferredSpecialisedChecks.length
       ? [`Checks deferred: ${execution.deferredSpecialisedChecks.join(', ')}.`]
       : []),
-    ...(execution.deferredBrowserSpecs.length ? [`Browser execution deferred: ${execution.deferredBrowserSpecs.join(', ')}.`] : []),
+    ...(execution.deferredBrowserSpecs.length ? [`Browser execution deferred: ${execution.scope === 'iteration'
+      ? `${execution.deferredBrowserSpecs.length} planned specs (reasons below)` : execution.deferredBrowserSpecs.join(', ')}.`] : []),
+    ...renderBrowserReasons(plan, execution.scope === 'iteration' ? execution.deferredBrowserSpecs : execution.browserSpecs),
     ...(execution.deferredIntegrationChecks.length ? [`Integration execution deferred: ${execution.deferredIntegrationChecks.join(', ')}.`] : []),
     ...(execution.scope === 'iteration'
       ? ['Iteration is not integration acceptance. Run the same selection without --iteration before completing the batch.'] : []),

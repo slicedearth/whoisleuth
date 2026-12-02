@@ -159,6 +159,10 @@ a size baseline whenever an implementation changes.
 Use `npm run verification:focused -- --review` to inspect and run the same plan
 in a local interactive terminal. Source or dependency inventory changes before
 confirmation require a fresh plan. Use `--list` for a preview without execution.
+Browser reasons distinguish edited specs and named component contracts from
+resolved test imports, route references, broader route or owner coverage and
+conservative fallbacks. Each spec is listed under its strongest recorded link;
+visiting a route is not proof that a test exercises a particular component.
 For a batch spanning local commits, add `--since=<base-commit>` to include
 committed, staged, unstaged and new files. When a generated privacy catalogue
 change is proven to affect only CLI wording, its privacy, schema and browser

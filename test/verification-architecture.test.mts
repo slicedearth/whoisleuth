@@ -626,6 +626,7 @@ describe('verification architecture contracts', () => {
     assert.deepEqual(contracts.get(file), [spec]);
     const plan = buildVerificationOwnershipPlan([file], { componentContracts: contracts });
     assert.deepEqual(plan.focusedBrowserChecks, [spec]);
+    assert.deepEqual(plan.assignments[0]!.browserEvidence, [{ reason: 'component-contract', specs: [spec] }]);
     assert.equal(plan.fullVerificationScript, 'verification:ci');
     assert.equal(leafComponentContracts([file], graph, []).size, 0);
     graph.modules[0]!.dependencies[0]!.couldNotResolve = true;
@@ -743,6 +744,29 @@ describe('verification architecture contracts', () => {
       routeConsumers: new Map([[stage, ['frontend/src/routes/(console)/cases/+page.svelte']]]),
     });
     assert.deepEqual(known.focusedBrowserChecks, buildVerificationOwnershipPlan([stage]).focusedBrowserChecks);
+  });
+
+  test('explains the strongest recorded browser link and retains unknown coverage in the plan', () => {
+    const component = 'frontend/src/lib/components/IndicatorDnsReview.svelte';
+    const edited = 'e2e/bulk-managed-indicators.spec.ts', imported = 'e2e/bulk-analysis.spec.ts';
+    const referenced = 'e2e/bulk-session-workflows.spec.ts', precaution = 'e2e/brand-renewal.spec.ts';
+    const plan = buildVerificationOwnershipPlan([component, edited], {
+      routeConsumers: new Map([[component, ['frontend/src/routes/(console)/bulk/+page.svelte']]]),
+      importedBrowserTests: new Map([[component, [edited, imported]]]),
+      routeBrowserTests: new Map([[component, [edited, imported, referenced]]]),
+      fallbackBrowserTests: new Map([[component, [imported, precaution]]]),
+    });
+    const full = buildFocusedVerificationExecution(plan);
+    const preview = renderExecutionPlan(plan, full);
+    assert.match(preview, /Edited specifications \(1\): e2e\/bulk-managed-indicators\.spec\.ts\./u);
+    assert.match(preview, /Resolved test imports \(1\): e2e\/bulk-analysis\.spec\.ts\./u);
+    assert.match(preview, /Detected route references \(1\): e2e\/bulk-session-workflows\.spec\.ts\./u);
+    assert.match(preview, /Route family or owner coverage \(\d+\): .*e2e\/bulk-presentation\.spec\.ts/u);
+    assert.match(preview, /Conservative fallback \(1\): e2e\/brand-renewal\.spec\.ts\./u);
+    assert.ok(full.browserSpecs.includes(precaution));
+    const iteration = buildFocusedVerificationExecution(plan, { iteration: true });
+    assert.deepEqual(iteration.deferredBrowserSpecs, full.browserSpecs);
+    assert.match(renderExecutionPlan(plan, iteration), /Browser execution deferred: \d+ planned specs/u);
   });
 
   test('discovers frontend controller coverage through consumers rather than unrelated default workflows', () => {

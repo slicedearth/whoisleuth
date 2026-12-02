@@ -29,6 +29,10 @@ const SAFE_CHANGED_PATH = /^(?:[a-zA-Z0-9._+()@\[\]-]+\/)*[a-zA-Z0-9._+()@\[\]-]
 const BROWSER_WORKER_DIRECTORY = 'frontend/src/lib/workers';
 const MAX_BROWSER_MODULE_BYTES = 1024 * 1024;
 
+export type VerificationBrowserReason = 'edited-spec' | 'component-contract' | 'resolved-test-import'
+  | 'route-reference' | 'route-or-owner' | 'conservative-fallback';
+type VerificationBrowserEvidence = Readonly<{ reason: VerificationBrowserReason; specs: readonly string[] }>;
+
 export type VerificationOwnershipAssignment = Readonly<{
   changedPath: string;
   ownershipArea: string;
@@ -36,6 +40,7 @@ export type VerificationOwnershipAssignment = Readonly<{
   selectionNotes: readonly string[];
   focusedUnitChecks: readonly string[];
   focusedBrowserChecks: readonly string[];
+  browserEvidence: readonly VerificationBrowserEvidence[];
   mandatorySpecialisedChecks: readonly SpecialisedCheck[];
   userFacingBrowserRequired: boolean;
 }>;
@@ -182,6 +187,8 @@ function uniqueSorted<T extends string>(values: readonly T[]): readonly T[] {
 type VerificationImpact = Readonly<{
   importedTests?: ReadonlyMap<string, readonly string[]>;
   importedBrowserTests?: ReadonlyMap<string, readonly string[]>;
+  routeBrowserTests?: ReadonlyMap<string, readonly string[]>;
+  fallbackBrowserTests?: ReadonlyMap<string, readonly string[]>;
   routeConsumers?: ReadonlyMap<string, readonly string[]>;
   componentContracts?: ReadonlyMap<string, readonly string[]>;
   removedBrowserSpecs?: readonly string[];
@@ -189,7 +196,8 @@ type VerificationImpact = Readonly<{
 }>;
 
 export function buildVerificationOwnershipPlan(rawPaths: readonly string[], {
-  importedTests = new Map(), importedBrowserTests = new Map(), routeConsumers = new Map(),
+  importedTests = new Map(), importedBrowserTests = new Map(), routeBrowserTests = new Map(),
+  fallbackBrowserTests = new Map(), routeConsumers = new Map(),
   componentContracts = new Map(), removedBrowserSpecs = [], catalogueWordingPaths = [],
 }: VerificationImpact = {}): VerificationOwnershipPlan {
   validateRules();
@@ -223,22 +231,32 @@ export function buildVerificationOwnershipPlan(rawPaths: readonly string[], {
     const unclassifiedRoutes = routes.filter(route => matchingRules(route).length === 1);
     const unexplainedInterface = discoverRouteCoverage
       && (!routes.length || unclassifiedRoutes.length > 0);
-    const focusedBrowserChecks = uniqueSorted([
-      ...(componentChecks.length ? componentChecks : impacts.flatMap((rule) => rule.focusedBrowser)),
-      ...[changedPath, ...routes].flatMap(file => {
-        const route = /^frontend\/src\/routes\/\([^/]+\)\/([^/]+)\/\+page\.(?:svelte|ts)$/u.exec(file)?.[1];
-        return route ? browserSpecsForPrefixes([route]) : [];
-      }),
-      ...exactBrowserChecks(changedPath),
-      ...(importedBrowserTests.get(changedPath) ?? []),
-      ...(unexplainedInterface ? FUNCTIONAL_BROWSER_INVENTORY : []),
-    ]);
+    const ruleChecks = componentChecks.length ? [] : impacts.flatMap(rule => rule.focusedBrowser);
+    const routeFamilyChecks = [changedPath, ...routes].flatMap(file => {
+      const route = /^frontend\/src\/routes\/\([^/]+\)\/([^/]+)\/\+page\.(?:svelte|ts)$/u.exec(file)?.[1];
+      return route ? browserSpecsForPrefixes([route]) : [];
+    });
+    const importChecks = importedBrowserTests.get(changedPath) ?? [];
+    const routeReferenceChecks = routeBrowserTests.get(changedPath) ?? [];
+    const analysisFallback = fallbackBrowserTests.get(changedPath) ?? [];
+    const browserEvidence = Object.freeze(([
+      { reason: 'edited-spec', specs: exactBrowserChecks(changedPath) },
+      { reason: 'component-contract', specs: componentChecks },
+      { reason: 'resolved-test-import', specs: importChecks },
+      { reason: 'route-reference', specs: routeReferenceChecks },
+      { reason: 'route-or-owner', specs: [...routeFamilyChecks, ...(owner === CONSERVATIVE_FALLBACK ? [] : ruleChecks)] },
+      { reason: 'conservative-fallback', specs: [...analysisFallback,
+        ...(owner === CONSERVATIVE_FALLBACK ? ruleChecks : []),
+        ...(unexplainedInterface ? FUNCTIONAL_BROWSER_INVENTORY : [])] },
+    ] satisfies VerificationBrowserEvidence[]).filter(group => group.specs.length)
+      .map(group => Object.freeze({ reason: group.reason, specs: uniqueSorted(group.specs) })));
+    const focusedBrowserChecks = uniqueSorted(browserEvidence.flatMap(group => group.specs));
     // A Git-confirmed removal cannot execute a test body. Its timing and
     // journey checks still apply, and any added spec still runs normally.
     const removedSpec = removed.has(changedPath) && owner.id === 'browser-tests'
       && isPlaywrightFunctionalSpec(changedPath) && !existingSourceFile(changedPath);
     const browserRequired = (!removedSpec && impacts.some((rule) => rule.browserRequired))
-      || (importedBrowserTests.get(changedPath)?.length ?? 0) > 0;
+      || [importChecks, routeReferenceChecks, analysisFallback].some(checks => checks.length > 0);
     if (browserRequired && focusedBrowserChecks.length === 0) {
       throw new TypeError(`User-facing ownership for ${changedPath} has no focused browser check.`);
     }
@@ -258,6 +276,7 @@ export function buildVerificationOwnershipPlan(rawPaths: readonly string[], {
           : []),
       focusedUnitChecks,
       focusedBrowserChecks,
+      browserEvidence,
       mandatorySpecialisedChecks: /^test\/[^/]+\.test\.mts$/u.test(changedPath) ? specialised()
         : componentChecks.length ? specialised('architecture') : uniqueSorted(impacts.flatMap((rule) => rule.specialised)),
       userFacingBrowserRequired: browserRequired,
@@ -358,6 +377,8 @@ export async function createVerificationOwnershipPlan(
   const browserInventory = functionalBrowserInventory();
   let selection: ReadonlyMap<string, readonly string[]>;
   let browserSelection: ReadonlyMap<string, readonly string[]>;
+  const routeBrowserTests = new Map<string, readonly string[]>();
+  const fallbackBrowserTests = new Map<string, readonly string[]>();
   let routeConsumers: ReadonlyMap<string, readonly string[]> = new Map();
   let componentContracts: ReadonlyMap<string, readonly string[]> = new Map();
   let explanation: string;
@@ -405,7 +426,15 @@ export async function createVerificationOwnershipPlan(
     // evidence additionally follows shared support into its browser consumers;
     // a complete graph with no browser consumer does not turn CLI-only helpers
     // into application changes. Unknown edges retain all reachable consumers.
-    browserSelection = index.select(importedPaths, browserInventory, false).consumers;
+    const browserImports = index.select(importedPaths, browserInventory, false);
+    const uncertain = new Set(browserImports.uncertainConsumers);
+    // Selection includes unresolved consumers, but their inclusion is not
+    // evidence that they import the particular changed source.
+    browserSelection = uncertain.size ? new Map([...browserImports.consumers].map(([file, specs]) =>
+      [file, specs.filter(spec => !uncertain.has(spec))])) : browserImports.consumers;
+    if (uncertain.size) {
+      for (const file of importedPaths) fallbackBrowserTests.set(file, browserImports.uncertainConsumers);
+    }
     if (browserSourcePaths.length) {
       stage = 'reading browser route references';
       // A browser journey can visit a page without importing it or sharing its
@@ -421,14 +450,11 @@ export async function createVerificationOwnershipPlan(
           references.set(consumer, uniqueSorted([...(references.get(consumer) ?? []), ...destinations]));
         }
       }
-      browserSelection = new Map(importedPaths.map(file => {
+      for (const file of importedPaths) {
         const routeTests = componentContracts.has(file) ? [] : browserTestsForRoutes([file, ...(routeConsumers.get(file) ?? [])], references);
-        return [file, uniqueSorted([
-          ...(browserSelection.get(file) ?? []),
-          ...routeTests,
-          ...(routeEntriesOnly && !routeTests.length ? browserInventory : []),
-        ])];
-      }));
+        if (routeTests.length) routeBrowserTests.set(file, routeTests);
+        else if (routeEntriesOnly) fallbackBrowserTests.set(file, browserInventory);
+      }
     }
     explanation = [
       units.fallbackPaths.length
@@ -438,11 +464,14 @@ export async function createVerificationOwnershipPlan(
     ].filter(Boolean).join(' ');
   } catch (error) {
     selection = new Map(importedPaths.map((file) => [file, inventory]));
-    browserSelection = new Map(importedPaths.map((file) => [file, browserInventory]));
+    browserSelection = new Map();
+    routeBrowserTests.clear();
+    for (const file of importedPaths) fallbackBrowserTests.set(file, browserInventory);
     explanation = dependencyAnalysisFailure(stage, error);
   }
   const plan = buildVerificationOwnershipPlan(rawPaths, {
-    importedTests: selection, importedBrowserTests: browserSelection, routeConsumers, componentContracts, removedBrowserSpecs, catalogueWordingPaths,
+    importedTests: selection, importedBrowserTests: browserSelection, routeBrowserTests, fallbackBrowserTests,
+    routeConsumers, componentContracts, removedBrowserSpecs, catalogueWordingPaths,
   });
   return Object.freeze({ ...plan, interpretation: Object.freeze([...plan.interpretation, explanation]) });
 }
