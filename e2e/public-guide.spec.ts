@@ -271,7 +271,7 @@ test('homepage presents plain-language goals, restrained branding, and synthetic
   await page.getByRole('button', { name: /^examplesh0p\.example\b/u }).click();
   await expect(page.getByRole('button', { name: /^examplesh0p\.example\b/u })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.lookup-panel > header small')).toHaveText('examplesh0p.example');
-  await expect(topology).toContainText('unavailable');
+  await expect(topology).toContainText('Unavailable');
   await expect(topology).toContainText('Repeat certificate');
   await expect(page.locator('.monitor-panel')).toContainText('Repeat certificate collection');
   await previewTabs.getByRole('tab', { name: 'At a glance' }).click();
@@ -279,7 +279,7 @@ test('homepage presents plain-language goals, restrained branding, and synthetic
   await expect(previewOverview.getByText('2/4 sources complete', { exact: true })).toBeVisible();
   const riskTriage = previewOverview.getByText('Risk triage 34/100', { exact: true });
   await expect(riskTriage).toBeVisible();
-  await expect(previewOverview.getByText('Character edit', { exact: true })).toBeVisible();
+  await expect(previewOverview.getByText('Character edit', { exact: true }).locator('..')).toContainText('Context');
   await expect(previewOverview.getByText('Parked page pattern', { exact: true })).toBeVisible();
   await expect(topology).toHaveCount(0);
   const overviewTab = previewTabs.getByRole('tab', { name: 'At a glance' });
@@ -298,6 +298,7 @@ test('homepage presents plain-language goals, restrained branding, and synthetic
   await expect(topology).toBeVisible();
   await expect(page.locator('.hero-preview .preview-note')).toBeVisible();
   await expect(page.locator('.hero-actions').getByRole('link', { name: 'Open console' })).toHaveAttribute('href', '/dashboard');
+  await expect(page.locator('.hero').getByRole('link', { name: 'Inspect a link without opening it' })).toHaveAttribute('href', '/link-inspector');
   await expect(page.getByRole('link', { name: 'Sign in to investigate' })).toHaveCount(0);
   await expect(page.locator('.learn article')).toHaveCount(4);
   await expect(page.getByRole('link', { name: 'Browse the topic library' })).toHaveAttribute('href', '/resources');
@@ -307,11 +308,14 @@ test('homepage presents plain-language goals, restrained branding, and synthetic
   await expect(mobileDomainPicker).toBeVisible();
   await mobileDomainPicker.selectOption('alternate-tld');
   await expect(page.locator('.lookup-panel > header small')).toHaveText('exampleshop.invalid');
+  await previewTabs.getByRole('tab', { name: 'At a glance' }).click();
+  await expect(previewOverview.getByText('Official label on alternate TLD', { exact: true }).locator('..')).toContainText('Context');
   await previewTabs.getByRole('tab', { name: 'Evidence' }).click();
   const sourceSummary = page.locator('.mobile-source-summary');
   await expect(sourceSummary).toBeVisible();
   await expect(sourceSummary.locator('.state-inconclusive', { hasText: 'Registry' })).toBeVisible();
   await expect(sourceSummary.locator('.state-unavailable')).toHaveCount(2);
+  await expect(sourceSummary.locator('.state-partial', { hasText: 'Website' })).toContainText('Limited');
   const sourceStateColors = await sourceSummary.evaluate((summary) => {
     const warning = summary.querySelector('.state-warning strong');
     const success = summary.querySelector('.state-success strong');
@@ -371,7 +375,7 @@ test('homepage preview follows its column width and preserves the chosen evidenc
           ? lookupBox.y + lookupBox.height <= candidatesBox.y + 1
           : candidatesBox.x + candidatesBox.width <= lookupBox.x + 1;
       }).toBe(true);
-      await expect(preview.getByText('Observed', { exact: true })).toHaveClass(/\bfactual\b/u);
+      await expect(preview.getByText('Context', { exact: true })).toBeVisible();
       await expect(preview.getByText('Review', { exact: true })).toHaveClass(/\bwarn\b/u);
       await expectNoHorizontalOverflow(page);
       if (captureVisualEvidenceEnabled() && width !== 960) {

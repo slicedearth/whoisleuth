@@ -189,7 +189,15 @@ test('missing and damaged file bodies remain explicit without rewriting Case evi
     await expect(files.getByText('Restore matching original', { exact: true })).toBeVisible();
     await expectNoHorizontalOverflow(page);
   }
+  await page.setViewportSize({ width: 320, height: 800 });
   await restore.focus();
+  const wrong = Buffer.from(FILE_BYTES);
+  wrong[0] = wrong[0]! ^ 1;
+  await restore.setInputFiles({ name: 'unmatched-original.json', mimeType: 'application/json', buffer: wrong });
+  await expect(files.getByRole('alert')).toContainText('does not match the recorded size and SHA-256');
+  await expect(caseWorkspaceActionStatus(page)).not.toContainText('does not match');
+  await expect(restore).toBeFocused();
+  expect(await storedFiles(page)).toEqual([]);
   await restore.setInputFiles({ name: 'restored-original.json', mimeType: 'application/json', buffer: FILE_BYTES });
   await expect(caseWorkspaceActionStatus(page)).toContainText('Restored the verified bytes');
   await expect(restore).toHaveCount(0);

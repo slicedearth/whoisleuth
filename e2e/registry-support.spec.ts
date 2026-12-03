@@ -229,6 +229,10 @@ test('profile details preserve provenance and safe external-link behavior', asyn
   await expect(row).toContainText('fixture coverage does not prove current reachability');
   const links = row.locator('a[target="_blank"]');
   await expect(links).toHaveCount(4);
+  await expect(page.getByRole('note', { name: 'Current task' })).toContainText('Registry support');
+  await expect(row.getByRole('link', { name: /WHOIS Basic Instructions/u })).toBeVisible();
+  await expect(row.getByRole('link', { name: /WHOIS Detailed Instructions/u })).toBeVisible();
+  expect(new Set(await links.allTextContents()).size).toBe(4);
   for (const link of await links.all()) {
     await expect(link).toHaveAttribute('rel', /\bnoopener\b/);
     await expect(link).toHaveAttribute('rel', /\bnoreferrer\b/);

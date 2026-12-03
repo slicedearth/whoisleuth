@@ -1186,8 +1186,10 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
   }
 
   const downloadPromise = page.waitForEvent('download');
-  await page.locator('.export-menu > summary').click();
-  await page.getByRole('button', { name: 'Export evidence JSON' }).click();
+  const exportSummary = page.locator('.export-menu > summary');
+  await exportSummary.press('Enter');
+  await page.getByRole('button', { name: 'Export evidence JSON' }).press('Enter');
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toMatch(/^whoisleuth-evidence-sectioned-result\.invalid-.+\.json$/);
+  await expect(exportSummary).toBeFocused();
 });

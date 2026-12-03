@@ -33,6 +33,7 @@
   let preview = $state.raw<{ attachment: CaseAttachment; file: Blob } | null>(null);
   let removing = $state<CaseAttachment | null>(null);
   let missing = $state.raw<{ attachment: CaseAttachment; trigger: HTMLButtonElement } | null>(null);
+  let restoreError = $state('');
   let error = $state('');
   let imageReview = $state<CaseImageReview>();
   let imageBusy = $state(false);
@@ -92,7 +93,7 @@
     if (!download && imageReview && !imageReview.confirmDiscard()) return;
     const current = ++generation;
     if (!download) { preview = null; previewTrigger = trigger; }
-    loading = attachment.id; error = ''; missing = null;
+    loading = attachment.id; error = ''; missing = null; restoreError = '';
     try {
       const file = await readRetainedCaseFile(attachment);
       if (current !== generation || !record.attachments?.some(item => item.id === attachment.id)) return;
@@ -114,12 +115,15 @@
     const controller = restoration = new AbortController();
     const caseId = record.id;
     error = '';
+    restoreError = '';
     try {
       await persistOperation(async () => {
         const saved = await restoreRetainedCaseFile(caseId, unavailable.attachment, file, controller.signal);
         if (missing === unavailable) missing = null;
         return saved;
-      }, 'Restored the verified bytes to the existing file reference.', () => input.isConnected ? input : unavailable.trigger);
+      }, 'Restored the verified bytes to the existing file reference.', () => input.isConnected ? input : unavailable.trigger, {
+        onFailure: message => { if (missing === unavailable && !controller.signal.aborted) restoreError = message; },
+      });
     } finally { restoration = undefined; }
   }
 
@@ -201,6 +205,7 @@
               <label class="file-select btn">{label}<input type="file" aria-label={`${label} for ${attachment.fileName}`} disabled={mutationBusy || Boolean(loading) || preparing || imageBusy} onchange={restore}></label>
             {/if}
           </div>
+          {#if missing?.attachment.id === attachment.id && restoreError}<p class="file-error" role="alert">{restoreError}</p>{/if}
           {#if loading === attachment.id}<p role="status">Verifying retained bytes…</p>{/if}
           {#if removing?.id === attachment.id}<div class="remove-file"><p>Remove this reference and its original bytes if no other Case references them?</p>{#if record.attachments.some(item => item.derivation?.sourceAttachmentId === attachment.id)}<p>Retained derivatives will keep their source fingerprint, but will no longer retain this source file.</p>{/if}<button class="btn" type="button" disabled={mutationBusy || imageBusy} onclick={() => void remove()}>Confirm removal</button><button class="btn" type="button" disabled={mutationBusy} onclick={() => removing = null}>Keep file</button></div>{/if}
         </li>

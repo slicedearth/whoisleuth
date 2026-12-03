@@ -213,7 +213,7 @@ test('filesystem recovery restores encrypted backup metadata and verifies separa
 
   const restore = files.getByLabel(`Restore matching original for ${FILE_NAME}`, { exact: true });
   await restore.setInputFiles({ name: FILE_NAME, mimeType: 'application/json', buffer: wrong });
-  await expect(caseWorkspaceActionStatus(page)).toContainText('does not match the recorded size and SHA-256');
+  await expect(files.getByRole('alert')).toContainText('does not match the recorded size and SHA-256');
   // The original name is irrelevant to byte identity; it is not replaced.
   await restore.setInputFiles({ name: 'separate-recovery-original.json', mimeType: 'application/json', buffer: original });
   await expect(caseWorkspaceActionStatus(page)).toContainText('Restored the verified bytes');

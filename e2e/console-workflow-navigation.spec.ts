@@ -464,6 +464,24 @@ test('Console presentation preserves drafts, selected checkpoints and timeline e
   await expect(presentation).toHaveValue('desk');
 });
 
+test('Escape closes the inner Appearance panel before the mobile navigation', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/dashboard');
+  const toggle = page.locator('.navigation-toggle');
+  await toggle.press('Enter');
+  const appearance = page.locator('#console-navigation .theme-trigger');
+  await appearance.press('ArrowDown');
+  await expect(page.getByRole('dialog', { name: 'Appearance', exact: true })).toBeVisible();
+  await expect(page.getByRole('option', { name: 'Dark theme', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Appearance', exact: true })).toHaveCount(0);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(appearance).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(toggle).toBeFocused();
+});
+
 test('tab favourites resolve exact retained Cases and canonical destinations without storing another entity', async ({ page }, testInfo) => {
   const requests: string[] = [];
   await page.route(/\/api\/(lookup|dns|tls|certificates?|certificate-transparency)(\/|\?|$)/u, async route => { requests.push(route.request().url()); await route.abort(); });

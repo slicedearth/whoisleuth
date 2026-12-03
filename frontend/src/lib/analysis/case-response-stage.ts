@@ -117,4 +117,5 @@ export type PersistCaseOperation = (
   operation: () => Promise<{ record: CaseRecord; cases: CaseRecord[]; pruned: number }>,
   success: string,
   focusFallback: (() => HTMLElement | null) | null,
+  options?: { onFailure?: (message: string) => void },
 ) => Promise<boolean>;

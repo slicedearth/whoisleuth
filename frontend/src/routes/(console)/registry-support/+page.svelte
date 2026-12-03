@@ -9,6 +9,7 @@
     inspectRegistrySupport,
     registryAccessLabel,
     registryCoverageLabel,
+    registryDocumentationLinks,
     registryServiceCoverage,
     registryServiceCoverageLabel,
     registrySupportCatalogue,
@@ -330,6 +331,7 @@
         <tbody>
           {#each visibleRows as row}
             {@const officialLookupUrl = safeOfficialRegistryLookupUrl(row.officialLookupUrl)}
+            {@const documentationLinks = registryDocumentationLinks(row.documentationUrls)}
             <tr>
               <td data-label="Suffix"><code>.{row.suffixes[0]}</code><small>{registrySupportLabel(row.registryClass)}</small></td>
               <td data-label="Coverage"><span class:documented={row.coverageState === 'access_documented'} class="coverage-badge">{registryCoverageLabel(row.coverageState)}</span></td>
@@ -346,7 +348,7 @@
                       <div><dt>Test scenarios</dt><dd>{row.fixtureScenarios.length ? row.fixtureScenarios.map(registrySupportLabel).join(', ') : 'None documented'}</dd></div>
                     </dl>
                     {#if officialLookupUrl}<div><h3>Manual lookup</h3><a href={officialLookupUrl} target="_blank" rel="noopener noreferrer">Open the official registry lookup<span class="sr-only"> (opens in a new tab)</span></a></div>{/if}
-                    {#if row.documentationUrls.length}<div><h3>Documentation</h3><ul>{#each row.documentationUrls as url}<li><a href={url} target="_blank" rel="noopener noreferrer">{new URL(url).hostname}<span class="sr-only"> (opens in a new tab)</span></a></li>{/each}</ul></div>{/if}
+                    {#if documentationLinks.length}<div><h3>Documentation</h3><ul>{#each documentationLinks as link (link.href)}<li><a href={link.href} target="_blank" rel="noopener noreferrer">{link.label}<span class="sr-only"> (opens in a new tab)</span></a></li>{/each}</ul></div>{/if}
                     <p class="limitation"><strong>Limitation:</strong> {row.limitation}</p>
                     {#if row.verificationFiles.length}
                       <details class="verification-files">

@@ -73,7 +73,8 @@
     } else if (event.key === 'ArrowUp' || event.key === 'End') {
       event.preventDefault();
       void openAndFocus(options.length - 1);
-    } else if (event.key === 'Escape') {
+    } else if (event.key === 'Escape' && open) {
+      event.preventDefault();
       open = false;
     }
   }

@@ -80,6 +80,25 @@ export function officialRegistryLookupFor(value: unknown): string | null {
   return safeOfficialRegistryLookupUrl(registryCapabilityFor(value)?.officialLookupUrl);
 }
 
+/** Use the maintained link location, not an assumed publisher page title. */
+export function registryDocumentationLinks(values: readonly string[]) {
+  const links = [...new Set(values.map(safeOfficialRegistryLookupUrl))].flatMap(href => {
+    if (!href) return [];
+    const { hostname, pathname } = new URL(href);
+    const leaf = pathname.split('/').filter(Boolean).at(-1)?.replace(/\.(?:html?|pdf)$/iu, '');
+    const purpose = hostname === 'www.iana.org' && pathname.startsWith('/domains/root/db/') && leaf
+      ? `IANA delegation record for .${leaf}`
+      : leaf && /^[a-z0-9_-]{2,80}$/iu.test(leaf) ? registrySupportLabel(leaf) : 'Registry documentation';
+    return [{ href, label: `${purpose} · ${hostname}` }];
+  });
+  const seen = new Map<string, number>();
+  return links.map(link => {
+    const duplicate = (seen.get(link.label) ?? 0) + 1;
+    seen.set(link.label, duplicate);
+    return duplicate === 1 ? link : { ...link, label: `${link.label} (${duplicate})` };
+  });
+}
+
 export function registryCoverageLabel(value: unknown): string {
   return typeof value === 'string' && Object.hasOwn(COVERAGE_LABELS, value)
     ? COVERAGE_LABELS[value] ?? 'Unknown'

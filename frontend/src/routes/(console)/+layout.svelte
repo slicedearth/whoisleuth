@@ -64,7 +64,8 @@
     && !(page.url.pathname === '/monitor' && (page.url.searchParams.get('view') === 'cases' || page.url.searchParams.has('case'))));
   const wideWorkspace = $derived(['/lookup', '/bulk', '/cases', '/monitor', '/brands'].includes(page.url.pathname));
   const currentTask = $derived(consoleNavigationGroups.flatMap(group => group.items)
-    .find(item => isNavigationItemActive(item, page.url))?.label ?? 'Console');
+    .find(item => isNavigationItemActive(item, page.url))?.label
+    ?? referenceNavigation.find(item => item.href === page.url.pathname)?.label ?? 'Console');
   setContext(CAPABILITY_CONTEXT, () => capabilities);
   beforeNavigate(({ to, willUnload, cancel }) => {
     // Leaving an unlocked console replaces the document, including cached
@@ -241,6 +242,7 @@
   }
 
   function handleKeydown(event:KeyboardEvent){
+    if(event.defaultPrevented)return;
     if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='k'){
       event.preventDefault();
       if(event.repeat)return;

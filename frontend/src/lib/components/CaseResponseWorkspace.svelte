@@ -132,7 +132,7 @@
     focusFallback: (() => HTMLElement | null) | null = null,
     draft?: CaseDraftReceipt,
   ): Promise<boolean> {
-    return persistOperation(() => editCase(record.id, patch, draft), success, focusFallback, Boolean(draft));
+    return persistOperation(() => editCase(record.id, patch, draft), success, focusFallback, { recoveryOwnsFailure: Boolean(draft) });
   }
 
   async function persistReviewReturn(preview: ReviewReturn, keys: readonly string[], focus: () => HTMLElement | null): Promise<boolean> {
@@ -143,7 +143,7 @@
     operation: () => ReturnType<typeof editCase>,
     success: string,
     focusFallback: (() => HTMLElement | null) | null,
-    recoveryOwnsFailure = false,
+    { recoveryOwnsFailure = false, onFailure = onmessage }: { recoveryOwnsFailure?: boolean; onFailure?: (message: string) => void } = {},
   ): Promise<boolean> {
     if (mutationBusy) return false;
     const focusTarget = document.activeElement instanceof HTMLElement
@@ -155,7 +155,7 @@
       try {
         committed = await operation();
       } catch (cause) {
-        onmessage(cause instanceof Error ? cause.message : 'Could not update the case response record.');
+        onFailure(cause instanceof Error ? cause.message : 'Could not update the case response record.');
         if (recoveryOwnsFailure && failedLocalMutationOutcome(cause) === 'unknown') throw cause;
         return false;
       }
