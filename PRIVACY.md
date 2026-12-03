@@ -132,6 +132,19 @@ These sensitive fields are included in deliberate Brand, Watchlist and workspace
 exports. Hosted monitoring requests omit candidate/context metadata and local
 password-form attribution. Restoring a hosted list preserves local contexts.
 
+Lookalike calibration in Discover keeps the selected candidates and labels in
+page memory. A deliberate dataset download contains only file-local sample
+IDs, mutation families and chosen dispositions. Domains, Brand and Case
+identifiers, notes and unlabelled candidates are not included. Neither
+previewing nor downloading runs a Lookup or saves a decision.
+
+A selected Zeek DNS excerpt is read in the browser's local replay worker, for
+the observed hostname in an explicitly opened Lookup replay. Only matching
+timestamps, query types, response codes, answer counts and truncation flags
+reach the preview. Raw answer values, client and resolver addresses, connection
+identifiers and other log fields are not shown or retained. There is no export,
+Case import, upload or source request for this preview.
+
 Domain-feed file import processes a selected plain-domain file locally, without
 uploading it or querying its domains. Only deliberately retained candidates,
 match reasons, source labels and file digests enter the existing Brand or

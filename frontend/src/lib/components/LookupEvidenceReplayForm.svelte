@@ -15,6 +15,7 @@
   import IntelligenceIcon from './IntelligenceIcon.svelte';
   import CopyableCommand from './CopyableCommand.svelte';
   import SelectedProofReview from './SelectedProofReview.svelte';
+  import ZeekDnsReplayPreview from './ZeekDnsReplayPreview.svelte';
   import {
     LOOKUP_EVIDENCE_REPLAY_DIFF_KIND_LABELS,
     LOOKUP_EVIDENCE_REPLAY_DIFF_NO_CHANGES,
@@ -202,6 +203,10 @@
     {#if replay}
       <section class="replay-result" aria-labelledby="replay-title">
         <LookupEvidenceReading {replay} />
+
+        {#if replay.observationHostname}
+          {#key replay}<ZeekDnsReplayPreview {replay} hostname={replay.observationHostname} />{/key}
+        {/if}
 
         {#if replay.caseDomain}
           <section class="case-handoff" aria-labelledby="replay-case-title">

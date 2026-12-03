@@ -412,6 +412,15 @@ reported actions such as entering a password, granting consent or running a
 command. Selected suggestions become open follow-ups that you complete and record
 yourself.
 
+After opening a saved Lookup replay, **Compare a Zeek DNS excerpt** shows
+supplied sensor rows for the same observed hostname. Choose an uncompressed
+UTF-8 DNS JSON Lines excerpt (up to 384 KiB and 500 rows), optionally with
+inclusive ISO timestamps. The preview shows the first 40 matching rows in file
+order, keeping reported response codes, empty answer lists and unrecorded
+fields distinct. Answer values, endpoints and identifiers are omitted. The
+saved Lookup and sensor clocks remain separate; the preview is not an import
+or a current DNS or availability verdict.
+
 - **Fast** is registration-led triage: RDAP, with authoritative DNS where
   needed. It skips WHOIS, website and TLS collection.
 - **Deep, compact** is used for selected Bulk work. It adds the registration,

@@ -122,6 +122,51 @@ function replayEvidence(target = 'legacy.example.test', registrar = 'Example Reg
   });
 }
 
+test('previews only the supplied Zeek rows for the exact saved Lookup host and selected time', async ({ page }) => {
+  let requests = 0;
+  await page.route('**/api/lookup**', route => { requests++; return route.abort(); });
+  await page.goto('/lookup');
+  const replay = page.locator('details.replay');
+  await replay.locator(':scope > summary').click();
+  const host = 'observed.example.test';
+  const chooseReplay = replay.getByLabel('Choose evidence JSON');
+  await chooseReplay.setInputFiles({ name: 'lookup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(replayEvidence(host))) });
+  const zeek = replay.locator('details.zeek-preview');
+  await zeek.locator(':scope > summary').press('Enter');
+  await zeek.getByText('Limit sensor event times (optional)', { exact: true }).click();
+  await zeek.getByLabel('From (ISO time with offset)').fill('2026-01-01T00:00:00Z');
+  await zeek.getByLabel('Through (ISO time with offset)').fill('2026-01-02T00:00:00Z');
+  const row = { query: host, ts: Date.parse('2026-01-01T12:00:00Z') / 1000, qtype: 1 };
+  const bytes = Buffer.from([
+    { ...row, rcode: 3, uid: 'hidden-uid', 'id.orig_h': '192.0.2.31' },
+    { ...row, rcode: 0, answers: [] },
+    { ...row },
+    { ...row, query: 'sibling.example.test', rcode: 0, answers: ['hidden-answer.example.test'] },
+    { ...row, ts: row.ts - 86400, rcode: 0 },
+  ].map(value => JSON.stringify(value)).join('\n'));
+  await zeek.getByLabel('Zeek DNS JSONL excerpt').setInputFiles({ name: 'dns.log', mimeType: 'text/plain', buffer: bytes });
+  await zeek.getByRole('button', { name: 'Preview sensor rows' }).click();
+  await expect(zeek.getByRole('status')).toContainText('3 displayed · 5 file rows · 2 outside scope');
+  const sensor = zeek.getByRole('region', { name: 'Supplied Zeek sensor rows' });
+  await expect(zeek.getByRole('region', { name: 'Saved Lookup DNS' })).toBeVisible();
+  await expect(sensor.getByRole('listitem')).toHaveCount(3);
+  await expect(sensor).toContainText('NXDOMAIN');
+  await expect(sensor).toContainText('Empty recorded answer list');
+  await expect(sensor).toContainText('Response code not recorded');
+  await expect(zeek).not.toContainText(/hidden-|192\.0\.2\.31|sibling\.example/u);
+  for (const [theme, width] of [['dark', 320], ['light', 1280]] as const) {
+    await useTheme(page, theme);
+    await page.setViewportSize({ width, height: 900 });
+    await expectNoHorizontalOverflow(page);
+  }
+  await chooseReplay.setInputFiles({ name: 'other.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(replayEvidence('different.example.test'))) });
+  await zeek.locator(':scope > summary').click();
+  await expect(zeek).toContainText('different.example.test');
+  await expect(zeek.getByRole('button', { name: 'Preview sensor rows' })).toBeDisabled();
+  await expect(sensor).toHaveCount(0);
+  expect(requests).toBe(0);
+});
+
 test('offline replay uses isolated graph identifiers and has no live evidence links', async ({ page }) => {
   let lookupRequests = 0;
   page.on('request', (request) => {

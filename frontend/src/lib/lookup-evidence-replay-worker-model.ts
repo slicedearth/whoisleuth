@@ -1,6 +1,7 @@
 import { LOOKUP_EVIDENCE_REPLAY_MAX_BYTES, parseLookupEvidenceReplay, type LookupEvidenceReplay } from './analysis/lookup-evidence-replay.ts';
 import { buildLookupEvidenceReplayDiff } from './analysis/lookup-evidence-replay-diff.ts';
 import { lookupEvidenceRenewalSelectionFits } from './lookup-evidence-renewal-selection.ts';
+import { MAX_ZEEK_DNS_BYTES, previewZeekDns, type ZeekDnsPreview, type ZeekDnsSelection } from '../../../packages/interchange/zeek-dns-preview.mts';
 
 export type LookupEvidenceReplayComparison = ReturnType<typeof buildLookupEvidenceReplayDiff>;
 export type LookupEvidenceRenewalRow = NonNullable<LookupEvidenceReplay['registrationExpiry']> & Readonly<{ digest: string; exportedAt: string }>;
@@ -8,10 +9,12 @@ export type LookupEvidenceRenewalBatch = Readonly<{ rows: readonly LookupEvidenc
 export type LookupEvidenceReplayRequest =
   | Readonly<{ kind: 'read'; file: Blob; expectedSha256: string }>
   | Readonly<{ kind: 'compare'; file: Blob; left: LookupEvidenceReplay }>
+  | Readonly<{ kind: 'zeek'; file: Blob; selection: ZeekDnsSelection }>
   | Readonly<{ kind: 'renewal'; files: readonly Blob[] }>;
 export type LookupEvidenceReplayResponse =
   | { kind: 'read'; result: LookupEvidenceReplay }
   | { kind: 'compare'; result: LookupEvidenceReplayComparison }
+  | { kind: 'zeek'; result: ZeekDnsPreview }
   | { kind: 'renewal'; result: LookupEvidenceRenewalBatch }
   | { kind: 'error'; detail: string };
 
@@ -44,6 +47,12 @@ async function reviewRenewalBatch(files: readonly Blob[]): Promise<LookupEvidenc
 export async function runLookupEvidenceReplayOperation(request: LookupEvidenceReplayRequest): Promise<LookupEvidenceReplayResponse> {
   try {
     if (request.kind === 'renewal') return { kind: 'renewal', result: await reviewRenewalBatch(request.files) };
+    if (request.kind === 'zeek') {
+      if (request.file.size === 0 || request.file.size > MAX_ZEEK_DNS_BYTES) throw new TypeError('Choose a non-empty Zeek DNS JSONL excerpt of at most 384 KiB.');
+      const bytes = new Uint8Array(await request.file.arrayBuffer());
+      try { return { kind: 'zeek', result: previewZeekDns(bytes, request.selection) }; }
+      finally { bytes.fill(0); }
+    }
     if (request.kind !== 'read' && request.kind !== 'compare') throw new TypeError('The evidence replay operation is unsupported.');
     const replay = await readEvidenceFile(request.file, request.kind === 'read' ? { expectedSha256: request.expectedSha256 } : undefined);
     return request.kind === 'read' ? { kind: 'read', result: replay }
