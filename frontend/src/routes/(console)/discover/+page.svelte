@@ -4,6 +4,7 @@
   import { goto } from '$app/navigation';
   import { getContext, onMount, tick } from 'svelte';
   import DiscoverCandidateResults from '#lib/components/DiscoverCandidateResults.svelte';
+  import DiscoverCalibration from '#lib/components/DiscoverCalibration.svelte';
   import DiscoverCtHistory from '#lib/components/DiscoverCtHistory.svelte';
   import DiscoverCertificateGroups from '#lib/components/DiscoverCertificateGroups.svelte';
   import DiscoverIdnPolicyReview from '#lib/components/DiscoverIdnPolicyReview.svelte';
@@ -921,7 +922,13 @@
     pageSize={DISCOVER_PAGE_SIZE}
     {setPage}
     toggleCandidate={toggle}
-  />
+  >
+    {#snippet calibration()}
+      {#if mode === 'typosquat'}
+        {#key candidates}<DiscoverCalibration selection={selectedCandidates} />{/key}
+      {/if}
+    {/snippet}
+  </DiscoverCandidateResults>
 {/if}
 
 <style>

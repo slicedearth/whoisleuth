@@ -276,7 +276,7 @@ async function runLookalikeCalibrationCommand(
   context: CliCommandContext,
 ): Promise<number> {
   context.setFailureLabel('Lookalike review-yield calibration');
-  const { MAX_LOOKALIKE_CALIBRATION_BYTES, buildLookalikeCalibration, formatLookalikeCalibration } = await import('./lookalike-calibration.mts');
+  const { MAX_LOOKALIKE_CALIBRATION_BYTES, buildLookalikeCalibration, formatLookalikeCalibration } = await import('../packages/investigation/lookalike-calibration.mts');
   let input: string;
   try {
     input = dependencies.readRiskCalibrationInput

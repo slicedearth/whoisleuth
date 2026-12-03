@@ -586,6 +586,14 @@ suffixes such as `co.uk`; it does not quietly shorten a subdomain or URL to a
 different seed. Each candidate records how it was generated. A custom dictionary
 stays in the current tab, and only the candidates you select continue to Bulk.
 
+To measure review yield, select generated lookalikes and open **Calibrate
+lookalike review yield**. Start a sample, label only candidates you have reviewed
+and download the dataset if you want to run `whoisleuth lookalike-calibrate`.
+It contains sample IDs, dispositions and mutation families, not domains or
+notes. One candidate can count in multiple families. The counts describe the
+chosen sample, not detection accuracy across unreviewed domains, and do not
+change generation or ranking. A new generation starts a fresh sample.
+
 **Popularity list** marks candidates that appear in a ranked domain list you have
 downloaded, such as a Tranco CSV, with the rank the list gives them. The list
 stays in the tab and is never uploaded. Candidates that continue to Bulk carry

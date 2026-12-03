@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { expect, test } from './fixtures';
 import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalManifestWrites, holdBrowserLocalReads, holdBrowserLocalTransaction, holdNextBrowserLocalCommitAcknowledgement, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
 import { BASE_URL } from './constants.ts';
 import type { Page } from '@playwright/test';
+import { buildLookalikeCalibration } from '../packages/investigation/lookalike-calibration.mts';
 
 // Every CT search below is fulfilled locally with fixture JSON, so no test
 // contacts crt.sh, WHOIS, RDAP, DNS, or any external service. Canonical
@@ -112,6 +114,43 @@ async function mockRdapNameserverSearch(page: Page) {
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/discover');
+});
+
+test('downloads only explicitly labelled lookalikes for offline yield calibration', async ({ page }) => {
+  await page.getByLabel('Brand or domain').fill('example');
+  await page.getByRole('textbox', { name: 'TLDs' }).fill('example');
+  await page.getByRole('button', { name: 'Generate candidates' }).click();
+  const checkboxes = page.locator('.candidate input[type="checkbox"]');
+  await checkboxes.nth(0).check();
+  await checkboxes.nth(1).check();
+  const review = page.locator('details.calibration');
+  await review.locator(':scope > summary').press('Enter');
+  await review.getByRole('button', { name: /Start sample from selection/u }).click();
+  const labels = review.getByRole('combobox', { name: /Calibration disposition for/u });
+  await expect(labels).toHaveCount(2);
+  await expect(labels.first()).toHaveValue('');
+  await labels.first().selectOption('false_positive');
+  await checkboxes.nth(2).check();
+  await expect(labels).toHaveCount(2);
+  await expect(review.getByRole('status')).toContainText('1 labelled of 2 eligible');
+  await expect(review.getByText(/Small sample/u).first()).toBeVisible();
+  for (const [theme, width] of [['dark', 320], ['light', 1280]] as const) {
+    await useTheme(page, theme);
+    await page.setViewportSize({ width, height: 900 });
+    await expectNoHorizontalOverflow(page);
+  }
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    review.getByRole('button', { name: 'Download calibration dataset' }).click(),
+  ]);
+  const raw = await readFile((await download.path())!, 'utf8');
+  expect(raw).not.toContain('.example');
+  expect(JSON.parse(raw).records).toEqual([
+    { id: 'sample-1', disposition: 'false_positive', mutationFamilies: expect.arrayContaining([expect.any(String)]) },
+  ]);
+  expect(buildLookalikeCalibration(raw).summary).toMatchObject({ reviewedCandidates: 1, falsePositiveRate: 1 });
+  await page.getByRole('button', { name: 'Generate candidates' }).click();
+  await expect(review.getByRole('button', { name: 'Download calibration dataset' })).toHaveCount(0);
 });
 
 for (const contextChange of ['none', 'leave', 'selection', 'mode'] as const) {

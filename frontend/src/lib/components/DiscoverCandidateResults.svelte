@@ -2,7 +2,7 @@
   import Pagination from '#lib/components/Pagination.svelte';
   import { CT_DATE_LABELS } from '#lib/analysis/ct-results.ts';
   import type { CtHistoryObservationState } from '#lib/analysis/ct-history.ts';
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy, untrack, type Snippet } from 'svelte';
   import { MAX_POPULARITY_LIST_BYTES, POPULARITY_LIMITATION } from '../../../../packages/analysis/popularity-list.mts';
   import { runPopularityListWorker } from '#lib/popularity-list-worker.ts';
 
@@ -58,6 +58,7 @@
     pageSize,
     setPage,
     toggleCandidate,
+    calibration,
   }: {
     selectedCount: number;
     candidateCount: number;
@@ -92,6 +93,7 @@
     pageSize: number;
     setPage: (page: number) => void;
     toggleCandidate: (domain: string) => void;
+    calibration?: Snippet;
   } = $props();
 
   function candidateSortGuidance(sort: string, isStructured: boolean): string {
@@ -243,6 +245,7 @@
     <p class="candidate-note" role="status">{popularityStatus}</p>
     {#if popularity}<p class="candidate-note">{POPULARITY_LIMITATION}</p>{/if}
   </details>
+  {@render calibration?.()}
   <p class="candidate-note sort-guidance" role="status" aria-live="polite" aria-atomic="true">
     {candidateSortGuidance(candidateSort, structured)}
   </p>
