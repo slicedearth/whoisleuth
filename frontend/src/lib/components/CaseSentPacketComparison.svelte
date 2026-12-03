@@ -9,10 +9,12 @@
     type CaseSentPacketVerification,
   } from '../../../../packages/cases/case-delivery-comparison.mts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
+  import { hasEscalationRoute } from '#lib/analysis/case-escalation-review.ts';
   import { caseDeliveryNoticeHref } from '#lib/analysis/case-response-stage.ts';
   import { captureConsoleReferenceScope, subscribeConsoleReferenceView } from '#lib/console-workflow-state.ts';
   import { restoreSubmittedFocus } from '#lib/controllers/submitted-draft.ts';
   import CaseDeliveryOriginals from './CaseDeliveryOriginals.svelte';
+  import CaseEscalationReview from './CaseEscalationReview.svelte';
   import CasePacketOriginalMatches from './CasePacketOriginalMatches.svelte';
   import CaseHandoffComparisonView from './CaseHandoffComparisonView.svelte';
   import CasePacketPackagePicker, { type PackageSupportingFiles } from './CasePacketPackagePicker.svelte';
@@ -128,6 +130,12 @@
     {#if busy}<p role="status">Checking the selected file…</p>{/if}
     {#if error}<p role="alert">{error}</p>{/if}
     {#if activeVerification?.state === 'mismatched'}<p role="alert">{activeVerification.reason} Nothing was compared.</p>{/if}
+    {#if hasEscalationRoute(delivery)}
+      {@const matched = activeVerification?.state === 'matched' ? sent : null}
+      {#key delivery.action}{#key matched}
+        <CaseEscalationReview domain={record.domain} {delivery} sent={matched} />
+      {/key}{/key}
+    {/if}
     {#if activeVerification?.state === 'matched'}
       <p role="status">Matches the packet recorded for this delivery.</p>
       {#if packageFiles}

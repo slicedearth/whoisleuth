@@ -11,6 +11,7 @@ import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts
 import { encodeInvestigationPackageEntries, investigationPackageEntryPath, prepareInvestigationPackageEntries } from '../packages/investigation/investigation-package.mts';
 import { encryptInvestigationPackage } from '../packages/investigation/investigation-package-crypto.mts';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
+import { REGISTRY_AUTHORITY_EDITIONS } from '../packages/investigation/registry-authority-edition.mts';
 
 async function clearTabReferences(page: Page) {
   const tray = page.getByText('Tab references', { exact: true });
@@ -27,6 +28,83 @@ async function addLookupFavourite(page: Page) {
   await favourites.getByRole('button', { name: 'Add destination favourite', exact: true }).click();
   await expect(favourites.getByRole('navigation', { name: 'Favourite destinations' }).locator('a[href="/lookup"]')).toBeVisible();
 }
+
+test('escalation review needs the exact sent packet and a selected generic scope before manual checks', async ({ page }) => {
+  await page.clock.setFixedTime('2026-10-06T10:10:00.000Z');
+  const fixture = correctionFixture({ domain: 'example.com', audience: 'registrar' });
+  const first = await fixture.deliver(fixture.originalId, { category: 'Phishing' });
+  const second = await fixture.deliver(fixture.originalId, { category: 'A separate follow-up review' });
+  fixture.transition(fixture.originalId, 'acknowledged', { sourceClass: 'provider', providerOutcome: 'accepted_for_review' });
+  const requests: string[] = [];
+  await page.route(url => isLookupEndpointUrl(url.href), route => { requests.push(route.request().url()); return route.abort(); });
+  await openSeededTimelineCase(page, fixture.record.domain, [fixture.record], CASE_SCHEMA_VERSION);
+  const before = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
+  await page.setViewportSize({ width: 320, height: 844 });
+  await useTheme(page, 'dark');
+  const packet = await openCasePacket(page);
+  await openPacketWizardStep(packet, 'Export and record');
+  await packet.getByText('Compare with a sent packet', { exact: true }).click();
+  const panel = packet.getByRole('region', { name: 'Changes since a recorded delivery', exact: true });
+  const deliveries = panel.getByRole('combobox', { name: 'Recorded delivery', exact: true });
+  await deliveries.selectOption(caseDeliveryKey(fixture.originalId, first.event.id));
+  const worksheet = panel.getByRole('region', { name: 'DNS-abuse escalation worksheet' });
+  const openReview = () => panel.getByText('Review DNS-abuse escalation', { exact: true }).press('Enter');
+  const selectPacket = (copy: unknown) => panel.getByLabel('Packet file that was sent (JSON)').setInputFiles({
+    name: 'selected-packet.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(copy)),
+  });
+  await openReview();
+  await expect(worksheet).toContainText('contents cannot be reviewed');
+  await expect(worksheet.getByLabel('Select a root edition')).toHaveCount(0);
+  await selectPacket(second.packet.json);
+  await expect(panel.getByRole('alert')).toContainText('canonical digest differs');
+  await expect(panel.getByLabel('Select a root edition')).toHaveCount(0);
+  await selectPacket(first.packet.json);
+  await expect(panel.getByText('Matches the packet recorded for this delivery.', { exact: true })).toBeVisible();
+  await openReview();
+  await expect(worksheet).toContainText('example.com');
+  await expect(worksheet).toContainText('Prior registrar recipient');
+  await expect(worksheet).toContainText('Example review desk');
+  await expect(worksheet).toContainText('Phishing');
+  await worksheet.getByText('Complete dated pins at this scope (1)').click();
+  await expect(worksheet.getByText('Correction observation', { exact: false })).toBeVisible();
+  await worksheet.getByText('Later provider entries on this action (1)').click();
+  await expect(worksheet).toContainText('accepted for review');
+  await expect(worksheet).toContainText('not confirmed responses to this packet');
+  const chooseEdition = (names: string[]) => worksheet.getByLabel('Select a root edition').setInputFiles({
+    name: 'root-edition.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
+      meta: { specversion: 1, source: REGISTRY_AUTHORITY_EDITIONS.root.declaredSource, generated: '2026-10-05T10:00:00Z' },
+      domains: names.map(name => ({ name, status: 'active', type: 'generic' })),
+    })),
+  });
+  await chooseEdition(['net']);
+  await expect(worksheet.getByRole('status')).toContainText('does not establish an active generic .com record');
+  await expect(worksheet.getByLabel('Basis for review')).toHaveCount(0);
+  await chooseEdition(['com']);
+  await expect(worksheet.getByRole('status')).toContainText('reports an active generic .com record');
+  await worksheet.getByLabel('Basis for review').selectOption('Phishing');
+  const checks = worksheet.getByRole('checkbox');
+  await expect(checks).toHaveCount(3);
+  await checks.nth(0).check();
+  await checks.nth(1).check();
+  await expect(worksheet.getByText(/Checks marked for manual review/u)).toHaveCount(0);
+  await checks.nth(2).check();
+  await expect(worksheet.getByText(/Checks marked for manual review/u)).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  expect(await worksheet.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await useTheme(page, 'light');
+  await expectNoHorizontalOverflow(page);
+
+  await deliveries.selectOption(caseDeliveryKey(fixture.originalId, second.event.id));
+  await expect(panel.getByText(/Checks marked for manual review/u)).toHaveCount(0);
+  await selectPacket(second.packet.json);
+  await expect(panel.getByText('Matches the packet recorded for this delivery.', { exact: true })).toBeVisible();
+  await openReview();
+  await expect(worksheet).toContainText('A separate follow-up review');
+  await expect(worksheet.getByLabel('Select a root edition')).toHaveValue('');
+  expect(await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).toEqual(before);
+  expect(requests).toEqual([]);
+});
 
 test('review a notice with the selected resend rather than another delivery on the same action', async ({ page }) => {
   const fixture = correctionFixture();

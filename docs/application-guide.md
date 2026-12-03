@@ -1256,6 +1256,15 @@ The evidence-pin and reported-withdrawal reviews can also add an explicitly
 selected packet from an evidence package to their local receipt checks. Up to
 eight verified copies can contribute; an unchecked delivery remains unknown.
 
+For a registrar or registry delivery, **Review DNS-abuse escalation** can
+organise a manual follow-up. It requires a matching authorised packet naming
+one registration domain and complete dated evidence at that scope. Select an
+IANA root edition to check the exact suffix. The edition describes its own date,
+not current contractual coverage. Review the original issue, recipient, evidence,
+later correspondence and time allowed before deciding whether to escalate.
+Country-code or unconfirmed scope cannot complete this worksheet. The checks
+stay in the open review and do not change the Case or prepare a submission.
+
 In **Requested evidence and amendments**, choose a recorded packet delivery,
 confirm its SHA-256 digest (**Copy digest** copies it in full), and record the
 provider's request and any UTC deadline. Answer it from saved pins or record why the

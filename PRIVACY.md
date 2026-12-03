@@ -458,6 +458,10 @@ clearing or closing the comparison, or leaving the Case releases those temporary
 references. Saved work is not used as an implicit comparison baseline.
 Optional delivery comparison checks both selected packets against their local
 receipts in memory; it does not notify recipients or verify external delivery.
+The DNS-abuse escalation worksheet uses a matching receipt, selected packet and
+selected root registry edition in page memory. The edition and the manual checks
+are not saved, uploaded or exported. It neither changes the Case nor sends a
+report; opening a publisher or guidance link is separate external navigation.
 
 Brand Profiles can retain official-channel URLs and handles, rights owners,
 registration identifiers, jurisdictions, source URLs and review notes. These
