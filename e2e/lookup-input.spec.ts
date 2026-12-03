@@ -95,7 +95,7 @@ test('unanswered Lookup questions link to existing evidence without initiating c
   await page.route('**/api/lookup?*', async route => {
     requests.push(route.request().url());
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
-      query: 'questions.invalid', type: 'domain', registrableDomain: 'questions.invalid',
+      query: 'questions.invalid', type: 'domain', registrableDomain: 'questions.invalid', observedAt: '2026-10-03T10:00:00.000Z',
       availability: { applicable: true, state: 'registered', confidence: 'high', domain: 'questions.invalid' },
       rdap: { parsed: { domain: 'questions.invalid', registrar: { name: 'Fixture registrar' } } },
       whois: { parsed: {}, chain: [] },
@@ -121,6 +121,7 @@ test('unanswered Lookup questions link to existing evidence without initiating c
     await expect(page.locator('#case-response-title')).toBeInViewport();
     await expect(back).toBeFocused();
     await expect(back).toBeInViewport({ ratio: 1 });
+    await expect(back).toHaveAccessibleDescription(/Registration: questions\.invalid · Result time: 03 Oct 2026/u);
     await expectNoHorizontalOverflow(page);
     await back.press('Enter');
     await expect(route).toBeFocused();

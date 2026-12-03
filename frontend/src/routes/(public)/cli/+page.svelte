@@ -135,6 +135,7 @@
           </div>
         {/if}
         <CopyableCommand command={task.command} compact showCopy={false} />
+        {#if task.id === 'plan'}<a href="/examples#example-lookup-preflight">Read a fictional lookup plan</a>{/if}
       </li>
     {/each}
   </ul>

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { getContext, onDestroy, tick, type Snippet } from 'svelte';
   import { restoreSubmittedFocus } from '../controllers/submitted-draft.ts';
+  import { activateRetainedControl } from '../controllers/retained-peek-key.ts';
   import { CONSOLE_PRESENTATION_CONTEXT, type ConsolePresentationContext } from '../appearance.ts';
 
   let {
@@ -32,8 +33,9 @@
     previous = current;
     const focused = document.activeElement;
     if (current === null) {
+      const destination = origin;
+      origin = null;
       if (wasSelected && focused instanceof HTMLElement && readingPane?.contains(focused)) {
-        const destination = origin;
         void tick().then(() => {
           if (!disposed && selected === null) restoreSubmittedFocus(focused, destination?.isConnected ? destination : queuePane, root);
         });
@@ -65,7 +67,7 @@
     <div class="workbench-reading" class:empty={selected === null} data-presentation={presentation?.current ?? 'desk'} bind:this={readingPane}>
       {#if selected !== null}
         <header>
-          <button class="btn" type="button" onclick={onclose} aria-keyshortcuts="Escape">Back to queue</button>
+          <button class="btn" type="button" onclick={event => activateRetainedControl(event.currentTarget, onclose)} aria-keyshortcuts="Escape">Back to queue</button>
           <h3 bind:this={heading} tabindex="-1">{detailTitle}</h3>
         </header>
       {:else}

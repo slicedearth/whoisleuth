@@ -16,7 +16,6 @@ test('escalation material is bound to the matching authorised packet, domain, re
   const copy = await readCaseHandoffCopy(json(packet.json));
   assert.equal((await verifyCaseSentPacket(copy, selected.receipt)).state, 'matched');
   const review = caseEscalationMaterial(fixture.record.domain, selected, copy);
-  assert.equal(review.state, 'review');
   if (review.state !== 'review') assert.fail(review.reason);
   assert.equal(review.target, 'example.com');
   assert.equal(review.route, 'registrar');
@@ -45,7 +44,7 @@ test('country-code delivery and insufficient pin evidence do not complete the wo
   const { packet } = await incomplete.deliver(incomplete.originalId, { selectedEvidencePinIds: [partial.id] });
   const review = caseEscalationMaterial(incomplete.record.domain, caseRecordedDeliveries(incomplete.record)[0]!, await readCaseHandoffCopy(json(packet.json)));
   assert.equal(review.state, 'blocked');
-  if (review.state !== 'review') assert.match(review.reason, /no complete, dated evidence pin/u);
+  assert.match(review.reason, /no complete, dated evidence pin/u);
 });
 
 test('only an exact active generic record in the selected edition supports the scope check', async () => {

@@ -26,6 +26,7 @@
   import { lookupSectionSurfaces } from '#lib/components/lookup-section-surfaces.ts';
   import LookupSavedContextPreview from '#lib/components/LookupSavedContextPreview.svelte';
   import LookupResultHeader from '#lib/components/LookupResultHeader.svelte';
+  import EvidenceTimestamp from '#lib/components/EvidenceTimestamp.svelte';
   import { hasLookupUrlScheme, lookupObservationHostname } from '../../../../../packages/evidence/lookup-target.mts';
   import LookupPresentationControls from '#lib/components/LookupPresentationControls.svelte';
   import DeferredSurface from '#lib/components/DeferredSurface.svelte';
@@ -746,7 +747,16 @@
     />
 
     {#snippet questionReturn()}
-      <button type="button" class="btn small question-return" bind:this={questionReturnButton} onclick={returnToQuestion}>Back to question</button>
+      <button type="button" class="btn small question-return" aria-label="Back to question"
+        aria-describedby="lookup-question-return-context" bind:this={questionReturnButton} onclick={returnToQuestion}>
+        Back to question
+        <small id="lookup-question-return-context">
+          {#if observationHostname}Service: {observationHostname}
+          {:else if session.observation.response?.registrableDomain}Registration: {session.observation.response.registrableDomain}
+          {:else}Scope not recorded{/if}
+          · Result time: <EvidenceTimestamp value={lookupObservedAt} copyable={false} unavailable="Not recorded" />
+        </small>
+      </button>
     {/snippet}
 
     {#snippet overviewSection()}
@@ -1089,7 +1099,8 @@
   .result-root > :global(.local-nav-shell) {
     margin-top: 8px;
   }
-  .question-return { white-space: nowrap; min-height: 38px; }
+  .question-return { display: grid; gap: 2px; max-inline-size: min(43vw, 17rem); min-height: 38px; text-align: start; white-space: normal; }
+  .question-return small { color: var(--muted); font: 500 var(--text-2xs)/1.35 var(--font-sans); overflow-wrap: anywhere; }
   .detailed-assessment {
     margin-top: 12px;
     border-block: 1px solid var(--border);

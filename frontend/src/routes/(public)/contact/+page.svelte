@@ -221,11 +221,17 @@
   }
 
   onMount(() => {
-    const resize = new ResizeObserver(fitChallenge);
+    let fitFrame = 0;
+    const resize = new ResizeObserver(() => {
+      if (fitFrame) return;
+      // Replacing the widget changes its height. Do that outside observer delivery.
+      fitFrame = requestAnimationFrame(() => { fitFrame = 0; fitChallenge(); });
+    });
     resize.observe(widgetElement);
     void initialize();
     return () => {
       resize.disconnect();
+      if (fitFrame) cancelAnimationFrame(fitFrame);
       widgetGeneration++;
       const api = turnstileApi();
       if (api && widgetId) api.remove(widgetId);

@@ -18,9 +18,9 @@
     <a href="#privacy-introduction">Introduction</a>
     <a href="#privacy-information">Information processed</a>
     <a href="#privacy-local-application">Local application</a>
-    <a href="#privacy-browser">Browser-local data</a>
-    <a href="#privacy-network">Network processing</a>
-    <a href="#privacy-files">Files and exports</a>
+    <a href="#privacy-browser">What stays in the browser?</a>
+    <a href="#privacy-network">What leaves my device?</a>
+    <a href="#privacy-files">What can exports contain?</a>
     <a href="#privacy-retention">Retention</a>
     <a href="#privacy-security">Security</a>
     <a href="#privacy-contact">Contact</a>

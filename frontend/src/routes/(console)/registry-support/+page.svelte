@@ -110,6 +110,12 @@
   <span class="version">Catalogue v{catalogue.version}</span>
 </PageHeading>
 
+<nav class="registry-tasks" aria-label="Registry support tasks">
+  <a href="#support-inspection">Check a domain or suffix</a>
+  <a href="#registry-filter">Search registry profiles</a>
+  <a href="#capability-title">Compare collection modes</a>
+</nav>
+
 <section class="summary-grid" aria-label="Registry capability summary">
   <article class="card"><span>Explicit suffixes</span><strong>{catalogue.summary.profiles}</strong><p>Versioned profiles in this catalogue</p></article>
   <article class="card"><span>Fixture verified</span><strong>{catalogue.summary.fixtureVerified}</strong><p>Profiles exercised by bounded local fixtures</p></article>
@@ -377,6 +383,9 @@
 </aside>
 
 <style>
+  .registry-tasks{display:flex;flex-wrap:wrap;gap:0 20px;margin-block:0 14px}
+  .registry-tasks a{min-height:36px;align-content:center;text-underline-offset:3px}
+  #support-inspection,#registry-filter,#capability-title{scroll-margin-top:calc(var(--local-nav-anchor-offset, 72px) + 12px)}
   .version{align-self:center;border:1px solid var(--border);border-radius:999px;padding:7px 10px;color:var(--accent2);font:700 var(--text-2xs) var(--mono);white-space:nowrap}
   .summary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
   .summary-grid article{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;padding:16px}

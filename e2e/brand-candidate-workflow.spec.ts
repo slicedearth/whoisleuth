@@ -61,7 +61,6 @@ const profile = normalizeBrandProfile(
 )!;
 
 async function seed(page: import('@playwright/test').Page, extra: Record<string, unknown> = {}) {
-  await page.goto('/brands');
   await migrateLegacyBrowserData(
     page,
     {
@@ -142,8 +141,7 @@ test('candidate inspection preserves queue state and keeps inspected and submitt
   await expect(contributors.getByRole('button', { name: /^Inspect grouped / })).toHaveCount(4);
   await expect(contributors.locator('li').filter({ hasText: 'sample-28.example' })).toContainText('Exact official-domain declaration; not a safety verdict.');
   const groupedInspect = contributors.getByRole('button', { name: 'Inspect grouped sample-28.example', exact: true });
-  await groupedInspect.focus();
-  await groupedInspect.press('Enter');
+  await groupedInspect.click();
   await expect(workspace.getByRole('heading', { name: 'sample-28.example', exact: true })).toBeFocused();
   await expect(evidence).toContainText('login.sample-28.example');
   await expect(preview).toContainText(candidate.domain);

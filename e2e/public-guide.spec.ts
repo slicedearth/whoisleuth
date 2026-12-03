@@ -13,6 +13,7 @@ test('CLI guide previews actual terminal panels and generated command output wit
     if (pathname.startsWith('/api/') && !['/api/session', '/api/capabilities'].includes(pathname)) collectionRequests.push(pathname);
   });
   await page.goto('/cli#terminal');
+  await expect(page.getByRole('link', { name: 'Read a fictional lookup plan' })).toHaveAttribute('href', '/examples#example-lookup-preflight');
   const demo = page.getByLabel('Offline terminal preview', { exact: true });
   await demo.getByRole('button', { name: 'DNS', exact: true }).click();
   const frame = demo.locator('textarea:visible');
@@ -552,6 +553,8 @@ test('privacy policy offers concise section navigation at desktop and mobile wid
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto('/privacy');
   await expect(sectionNavigation).toBeVisible();
+  await sectionNavigation.getByRole('link', { name: 'What leaves my device?' }).click();
+  await expect(page.getByRole('heading', { name: /hosted and third-party processing/iu })).toBeInViewport();
   expect(await sectionNavigation.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
   await expectNoHorizontalOverflow(page);
 });
@@ -642,11 +645,11 @@ test('public starting points keep guide and fictional practice navigation separa
   await expect(page.locator('#tool-lookup')).toHaveAttribute('open', '');
   await expect(page.locator('#tool-lookup-input')).toBeInViewport();
   await page.goBack();
-  await messageGuide.getByRole('link', { name: 'Fictional case practice', exact: true }).click();
-  await expect(page).toHaveURL(/\/demo#case-practice$/u);
+  await messageGuide.getByRole('link', { name: 'Fictional message review', exact: true }).click();
+  await expect(page).toHaveURL(/\/demo\?practice=email-only#case-practice$/u);
   const practiceScenario = page.getByRole('combobox', { name: 'Practice scenario', exact: true });
   await expect(practiceScenario).toBeVisible();
-  await expect(practiceScenario.locator('option[value="email-only"]')).toHaveCount(1);
+  await expect(practiceScenario).toHaveValue('email-only');
   expect(await page.evaluate(() => (window as unknown as { guideStorageAttempts: number }).guideStorageAttempts)).toBe(0);
   expect(collectionRequests).toEqual([]);
 });
