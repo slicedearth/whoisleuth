@@ -15,15 +15,18 @@
   import AuthorisationLinkFacts from './AuthorisationLinkFacts.svelte';
   import SelectedInputEvidence from './SelectedInputEvidence.svelte';
   import IdentityEventEvidence from './IdentityEventEvidence.svelte';
+  import LinkIdentityComparison from './LinkIdentityComparison.svelte';
   import IntakeContextEvidence from './IntakeContextEvidence.svelte';
   import BrandCustomerActionReview from './BrandCustomerActionReview.svelte';
   import MessageCaseSightings from './MessageCaseSightings.svelte';
   import { locateIntakePhoneOccurrences, withIntakeDistributionContext } from '../../../../packages/investigation/intake-context.mts';
+  import { normalizeIdentityApplicationId } from '../../../../packages/investigation/identity-event-intake.mts';
 
-  let { onselect, onsave, reviewContent, disabled = false, headingLevel = 3 }: {
+  let { onselect, onsave, reviewContent, intakeOpen, disabled = false, headingLevel = 3 }: {
     onselect: (target: string) => void | Promise<void>;
     onsave?: (result: MessageIntakeResult, original: File, retainOriginal: boolean) => Promise<boolean>;
     reviewContent?: Snippet<[MessageIntakeResult]>;
+    intakeOpen: boolean;
     disabled?: boolean;
     headingLevel?: 2 | 3;
   } = $props();
@@ -34,6 +37,9 @@
   let heading = $state<HTMLElement>();
   let contextPending = $state(false);
   let forwardedOpen = $state(false);
+  const identityReviewGroup = $props.id();
+  let identityLink = $state<string | null>(null);
+  $effect(() => { if (!intakeOpen) identityLink = null; });
   let excerpts = $state.raw<Awaited<ReturnType<typeof locateIntakePhoneOccurrences>> | null>(null);
   let locating = $state(false), excerptError = $state('');
   let excerptRevision = 0;
@@ -43,7 +49,11 @@
   const links = $derived(result?.report.links.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE) ?? []);
   const linksById = $derived(new Map(result?.report.links.map(link => [link.id, link])));
   function clearExcerpts() { excerptRevision++; excerpts = null; locating = false; excerptError = ''; }
-  function clearReview() { controller?.abort(); controller = null; busy = false; result = null; reviewedFile = null; error = ''; message = ''; retainOriginal = false; page = 1; contextPending = false; clearExcerpts(); }
+  function clearReview() { controller?.abort(); controller = null; busy = false; result = null; reviewedFile = null; error = ''; message = ''; retainOriginal = false; page = 1; contextPending = false; identityLink = null; clearExcerpts(); }
+  function closeIdentityReview(linkId: string) {
+    identityLink = null;
+    document.getElementById(`${identityReviewGroup}-${linkId}`)?.focus();
+  }
   function changeKind() { clearReview(); file = null; forwardedOpen = false; }
   onDestroy(() => { controller?.abort(); excerptRevision++; });
   async function locate() {
@@ -126,6 +136,8 @@
       <ol class="links" start={(page - 1) * PAGE_SIZE + 1}>
         {#each links as link (link.id)}
           {@const parent = link.parentId ? linksById.get(link.parentId) : undefined}
+          {@const linkClientId = link.authorisation?.kind === 'authorisation_parameters'
+            ? normalizeIdentityApplicationId(link.authorisation.clientId, 'entra') : null}
           <li>
             {#if parent}
               <dl class="link-path" aria-label="Supplied link and encoded destination">
@@ -141,6 +153,19 @@
             {#if link.authorisation}
               <div class="auth"><svelte:element this={subheadingTag} class="subheading">{link.authorisation.kind === 'device_code_reference' ? 'Device-code page reference' : 'Authorisation request parameters'}</svelte:element>
                 <AuthorisationLinkFacts review={link.authorisation} />
+                {#if linkClientId}
+                  <details name={identityReviewGroup} open={identityLink === link.id} ontoggle={event => {
+                    if (!intakeOpen || !event.currentTarget.isConnected) return;
+                    if (event.currentTarget.open) identityLink = link.id;
+                    else if (identityLink === link.id) identityLink = null;
+                  }}>
+                    <summary id={`${identityReviewGroup}-${link.id}`}>Compare with Entra sign-in events</summary>
+                    {#if intakeOpen && identityLink === link.id}
+                      <LinkIdentityComparison clientId={linkClientId} origin={link.origin} headingTag={subheadingTag}
+                        disabled={disabled || saving} onclose={() => closeIdentityReview(link.id)} />
+                    {/if}
+                  </details>
+                {/if}
               </div>
             {/if}
             <button class="btn small" type="button" disabled={disabled || saving} onclick={() => void onselect(link.hostname)}>Use {link.hostname} in Lookup</button>
@@ -149,7 +174,7 @@
           </li>
         {/each}
       </ol>
-      {#if report.links.length > PAGE_SIZE}<Pagination currentPage={page} pageCount={Math.ceil(report.links.length / PAGE_SIZE)} setPage={next => page = next} ariaLabel="Extracted destination pages" />{/if}
+      {#if report.links.length > PAGE_SIZE}<Pagination currentPage={page} pageCount={Math.ceil(report.links.length / PAGE_SIZE)} setPage={next => { identityLink = null; page = next; }} ariaLabel="Extracted destination pages" />{/if}
       {#if report.links.length || (file && file === reviewedFile)}{#key report.source.digestSha256}
         <MessageCaseSightings hostnames={[...new Set(report.links.map(link => link.hostname))]} originalDigest={file && file === reviewedFile ? report.source.digestSha256 : null} />
       {/key}{/if}

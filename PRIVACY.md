@@ -876,6 +876,12 @@ IP addresses, tokens, session identifiers and provider error text are excluded.
 Optional comparisons retain the analyst-selected field and time scope; matching
 does not establish account compromise. No provider API is contacted.
 
+When comparing a selected authorisation link with an Entra sign-in file, only
+the supplied application ID and the analyst's resource-tenant and time scope
+are compared. No actors are matched across inputs. The second file and the
+comparison are used in page memory, not uploaded, downloaded or saved to a Case.
+Closing the comparison or replacing the reviewed input discards them.
+
 A popularity list selected in Discover, or passed to `discover --popularity-list`,
 is read locally to mark ranked candidates. The browser keeps it in page memory
 only; neither surface uploads, saves or copies the list. When ranked candidates

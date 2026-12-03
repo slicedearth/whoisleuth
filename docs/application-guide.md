@@ -397,6 +397,14 @@ System Log array and replaces actor identifiers with labels local to that file.
 **Compare an application and time window** lists exact matches, differing fields
 and missing context. A reported result is not a compromise verdict on its own.
 
+From a reviewed authorisation link with one supported client ID, open
+**Compare with Entra sign-in events** and choose a sign-in export. The link
+supplies the application ID; enter the intended resource tenant ID and
+the time window independently. Matches, records outside that scope and
+incomplete records stay separate. Other pages are not requested. Close the
+panel to discard the comparison and return to the link. Neither the second
+file nor the comparison becomes part of a download or saved Case.
+
 The same review is available in a Case's **Evidence** section, where you can save
 the minimised report and source hash and, separately, the private original. In
 **Response**, **Account and device recovery** suggests follow-ups based on
