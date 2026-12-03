@@ -22,7 +22,7 @@ function unsigned64(value: unknown, label: string): bigint {
   return result;
 }
 
-function leafDetails(raw: Uint8Array<ArrayBuffer>) {
+function leafFrame(raw: Uint8Array<ArrayBuffer>) {
   if (raw.length < 17 || raw[0] !== 0 || raw[1] !== 0) throw new TypeError('Only RFC 6962 version-1 timestamped leaves are supported.');
   const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
   const timestamp = view.getBigUint64(2), type = view.getUint16(10);
@@ -34,14 +34,27 @@ function leafDetails(raw: Uint8Array<ArrayBuffer>) {
   offset += 3;
   if (!length || offset + length + 2 > raw.length) throw new TypeError('The certificate-log entry is truncated.');
   const entry = raw.slice(offset, offset + length);
+  offset += length;
+  if (offset + 2 + view.getUint16(offset) !== raw.length) throw new TypeError('Certificate-log leaf extensions have an invalid length.');
+  return { entry, timestamp, type, extensions: raw.subarray(offset + 2) };
+}
+
+export function ctV1LeafExtensions(raw: Uint8Array<ArrayBuffer>) {
+  return leafFrame(raw).extensions;
+}
+
+export function ctMerkleParent(left: Uint8Array, right: Uint8Array) {
+  return hash(combine(Uint8Array.of(1), left, right));
+}
+
+function leafDetails(raw: Uint8Array<ArrayBuffer>) {
+  const { entry, timestamp, type } = leafFrame(raw);
   const der = parseCryptoDer(entry, MAX_CT_LEAF_BYTES, 'Certificate-log entry DER');
   if (!(der instanceof Sequence)) throw new TypeError('The certificate-log entry must be a DER sequence.');
   if (type === 0) {
     try { new Certificate({ schema: der }); }
     catch { throw new TypeError('The logged X.509 entry is malformed.'); }
   }
-  offset += length;
-  if (offset + 2 + view.getUint16(offset) !== raw.length) throw new TypeError('Certificate-log leaf extensions have an invalid length.');
   return { kind: type === 0 ? 'x509' as const : 'precertificate' as const, timestamp, entry };
 }
 
@@ -51,9 +64,9 @@ async function inclusionRoot(leafHash: Uint8Array<ArrayBuffer>, index: bigint, s
     signal?.throwIfAborted();
     if (remaining === 0n) return null;
     if ((position & 1n) === 1n || position === remaining) {
-      node = await hash(combine(Uint8Array.of(1), sibling, node));
+      node = await ctMerkleParent(sibling, node);
       while (position !== 0n && (position & 1n) === 0n) { position >>= 1n; remaining >>= 1n; }
-    } else node = await hash(combine(Uint8Array.of(1), node, sibling));
+    } else node = await ctMerkleParent(node, sibling);
     position >>= 1n; remaining >>= 1n;
   }
   return remaining === 0n ? node : null;
