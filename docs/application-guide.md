@@ -1181,6 +1181,14 @@ advert, choose its platform yourself for this visit. Always confirm the current
 route before opening it; WHOISleuth only drafts the action and never submits a
 complaint.
 
+For the marketplace pilot, use an exact eBay item URL on the US or Australian
+site. A storefront, search page or short link does not identify a listing.
+Each recognised listing has its own checklist rather than a prefilled action.
+General policy reporting and
+the rights-owner route are separate; the latter is for the rights owner or an
+authorised representative. Matching an item number does not establish a policy
+breach, legal standing or shared ownership with other listings.
+
 When a Lookup resolves one registrar IANA ID that is in the reviewed registrar
 catalogue, **Case and response** also offers that registrar's own reporting route
 next to the contacts the registration sources published. It shows what the

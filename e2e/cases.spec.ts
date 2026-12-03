@@ -9,6 +9,7 @@ import { DETECTION_RULE_SCHEMA_VERSION } from '../packages/contracts/workspace-p
 import { RISK_CALIBRATION_DATASET_VERSION } from '../packages/contracts/risk-calibration.mts';
 import { caseWorkspaceActionStatus, currentActionFixture, openPacketWizardStep, operationsReportActionStatus, reviewInboxActionStatus } from './case-response-fixtures';
 import { caseNumber, formattedCaseNumber } from '../packages/cases/case-workflow-metadata.mts';
+import { INCIDENT_PLATFORMS } from '../packages/cases/platform-reporting-routes.mts';
 import type { WebsiteProfileSnapshot } from '../packages/workspace/website-snapshot-model.mts';
 
 // Monitor workflows, retained evidence and local control coverage.
@@ -385,10 +386,41 @@ test('a custom storefront needs an ephemeral explicit platform choice before pre
   await openCaseResponseWorkspace(page);
   await openCaseClassification(page);
   await expect(platform).toHaveValue('');
-  await expect(groups.filter({ hasText: incident })).toContainText('No reviewed platform route matches this exact hostname');
+  await expect(groups.filter({ hasText: incident })).toContainText('No reviewed platform route matches this exact incident URL');
   await expect(groups.filter({ hasText: matchedIncident })).toContainText('matched the exact incident hostname');
   expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records[0]!.value.actions).toEqual(saved.actions);
   expect(requests).toEqual([]);
+});
+
+test('a marketplace checklist is specific to one listing and does not create an action', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-06T00:00:00Z'));
+  await openCasesView(page);
+  await createCase(page, 'marketplace-intake.example');
+  const workspace = await openCaseResponseWorkspace(page);
+  await openCaseClassification(page);
+  const host = INCIDENT_PLATFORMS.find(platform => platform.exactListing)!.hosts.at(-1);
+  const items = ['000000000001', '000000000002'] as const;
+  for (const path of [...items.map(id => `itm/${id}`), 'str/example-store']) {
+    await workspace.getByLabel('Exact HTTP(S) URL').fill(`https://${host}/${path}`);
+    await workspace.getByRole('button', { name: 'Add incident link', exact: true }).click();
+    await expect(workspace.getByLabel('Exact HTTP(S) URL')).toHaveValue('');
+  }
+  const routes = workspace.getByRole('region', { name: 'Official platform routes' });
+  const listings = routes.locator('.route-groups > article').filter({ hasText: 'Review general listing policy reporting' });
+  await expect(listings).toHaveCount(2);
+  const first = listings.filter({ hasText: items[0] });
+  const second = listings.filter({ hasText: items[1] });
+  await first.getByRole('checkbox').first().check();
+  await expect(second.getByRole('checkbox').first()).not.toBeChecked();
+  await expect(routes.locator('.route-groups > article').filter({ hasText: 'str/example-store' })).not.toContainText('Preparation checklist');
+  await expect(routes.getByRole('link', { name: /Read official reporting guidance/u })).toHaveCount(2);
+  await expect(routes.getByRole('button', { name: 'Create drafting action' })).toHaveCount(0);
+  expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records[0]!.value.actions).toEqual([]);
+  for (const [theme, width] of [['dark', 320], ['light', 1280]] as const) {
+    await useTheme(page, theme);
+    await page.setViewportSize({ width, height: 900 });
+    await expectNoHorizontalOverflow(page);
+  }
 });
 
 test('a Case keeps its stable reference, controlled types, exact incident links and reporting route together', async ({ page }, testInfo) => {

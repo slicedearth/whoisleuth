@@ -4,7 +4,7 @@
 
 import type { CaseTypeId } from './case-workflow-metadata.mts';
 
-export type IncidentPlatformId = 'facebook' | 'instagram' | 'linkedin' | 'telegram' | 'tiktok' | 'x' | 'youtube' | 'shopify' | 'google_play' | 'google_drive' | 'google_ads';
+export type IncidentPlatformId = 'facebook' | 'instagram' | 'linkedin' | 'telegram' | 'tiktok' | 'x' | 'youtube' | 'shopify' | 'google_play' | 'google_drive' | 'google_ads' | 'ebay';
 export type PlatformReportingChannel = 'email' | 'url';
 
 export type PlatformReportingRoute = Readonly<{
@@ -26,6 +26,7 @@ export type IncidentPlatform = Readonly<{
   id: IncidentPlatformId;
   label: string;
   hosts: readonly string[];
+  exactListing?: true;
 }>;
 
 export type PlatformReportingResolution = Readonly<{
@@ -54,6 +55,7 @@ export const INCIDENT_PLATFORMS: readonly IncidentPlatform[] = Object.freeze([
   Object.freeze({ id: 'google_play', label: 'Google Play listing', hosts: Object.freeze(['play.google.com']) }),
   Object.freeze({ id: 'google_drive', label: 'Google hosted file or form', hosts: Object.freeze(['docs.google.com', 'drive.google.com', 'forms.gle']) }),
   Object.freeze({ id: 'google_ads', label: 'Google advertisement', hosts: Object.freeze([]) }),
+  Object.freeze({ id: 'ebay', label: 'eBay listing', hosts: Object.freeze(['ebay.com', 'www.ebay.com', 'ebay.com.au', 'www.ebay.com.au']), exactListing: true }),
 ]);
 
 function route(input: Omit<PlatformReportingRoute, 'reviewedAt' | 'reviewAfter'> & Partial<Pick<PlatformReportingRoute, 'reviewedAt' | 'reviewAfter'>>): PlatformReportingRoute {
@@ -61,6 +63,9 @@ function route(input: Omit<PlatformReportingRoute, 'reviewedAt' | 'reviewAfter'>
 }
 
 const ADDITIONAL_REVIEW = Object.freeze({ reviewedAt: '2026-10-03', reviewAfter: '2027-04-03' });
+const LISTING_REVIEW = Object.freeze({ reviewedAt: '2026-12-03', reviewAfter: '2027-06-03' });
+const LISTING_POLICY = 'https://www.ebay.com.au/help/prohibited-restricted-items/policies/counterfeit-item-policy?id=4276';
+const LISTING_RIGHTS_GUIDANCE = 'https://www.ebay.com.au/sellercentre/selling-policies/intellectual-property';
 
 export const PLATFORM_REPORTING_ROUTES: readonly PlatformReportingRoute[] = Object.freeze([
   route({
@@ -171,6 +176,18 @@ export const PLATFORM_REPORTING_ROUTES: readonly PlatformReportingRoute[] = Obje
     preparation: ['Identify the particular ad from its supplied More/Info or AdChoices context', 'Dated creative, displayed advertiser and observed redirect/landing evidence; retain unknown hops as unknown', 'Choose the exact ad in the official process; a changed landing page does not close the distribution object'],
     privacyNote: 'Google says signed-out reporters need an email address. Reporting an ad does not block it. Review the form before sharing details; search visibility and source hosting are separate scopes.',
   }),
+  route({ ...LISTING_REVIEW,
+    id: 'ebay-listing-policy', platformId: 'ebay', platformLabel: 'eBay listing', label: 'Review general listing policy reporting', channel: 'url',
+    contact: LISTING_POLICY, guidanceUrl: LISTING_POLICY, caseTypes: GENERAL_TYPES,
+    preparation: ['Confirm the exact item number and listing URL, not a seller profile or search page', 'Select the applicable policy concern and note when it was observed', 'Use the listing’s official report control; include only relevant evidence you already hold'],
+    privacyNote: 'Open the guidance yourself and review any contact details the provider asks for. Do not buy the item to reproduce the issue. No report is sent here.',
+  }),
+  route({ ...LISTING_REVIEW,
+    id: 'ebay-listing-rights', platformId: 'ebay', platformLabel: 'eBay listing', label: 'Review the Verified Rights Owner route', channel: 'url',
+    contact: LISTING_RIGHTS_GUIDANCE, guidanceUrl: LISTING_RIGHTS_GUIDANCE, caseTypes: IP_TYPES,
+    preparation: ['Confirm the exact item number and listing URL', 'Use the rights route only as the rights owner or authorised representative', 'Review the current form and retain only the supporting evidence appropriate to the specific claim'],
+    privacyNote: 'The provider may share rights-owner information with the seller. Review its terms before sharing claimant details or rights documents; the checklist does not collect those documents.',
+  }),
 ]);
 
 export const PLATFORM_REPORTING_RESOURCE_REFERENCES = Object.freeze([
@@ -222,16 +239,35 @@ function matchesHost(hostname: string, roots: readonly string[]): boolean {
   return roots.some((root) => hostname === root || hostname.endsWith(`.${root}`));
 }
 
-export function incidentPlatformForUrl(value: unknown): IncidentPlatform | null {
+function listingId(target: URL, platform: IncidentPlatform): string | null {
+  const hostname = target.hostname.toLowerCase().replace(/\.$/u, '');
+  // Admit only canonical HTTPS item URLs on reviewed consumer hosts. A
+  // short link, store, search result or seller page is not the item itself.
+  if (target.protocol !== 'https:' || target.port || !platform.hosts.includes(hostname)) return null;
+  return /^\/itm\/(?:[a-z0-9][a-z0-9_-]{0,255}\/)?([0-9]{12})\/?$/iu.exec(target.pathname)?.[1] ?? null;
+}
+
+function reportingTarget(value: unknown): URL | null {
   if (typeof value !== 'string') return null;
   try {
     const parsed = new URL(value);
     if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return null;
-    const hostname = parsed.hostname.toLowerCase().replace(/\.$/u, '');
-    return INCIDENT_PLATFORMS.find((platform) => matchesHost(hostname, platform.hosts)) ?? null;
+    return parsed;
   } catch {
     return null;
   }
+}
+
+function platformForTarget(target: URL): IncidentPlatform | null {
+  const hostname = target.hostname.toLowerCase().replace(/\.$/u, '');
+  return INCIDENT_PLATFORMS.find(platform => platform.exactListing
+    ? listingId(target, platform) !== null
+    : matchesHost(hostname, platform.hosts)) ?? null;
+}
+
+export function incidentPlatformForUrl(value: unknown): IncidentPlatform | null {
+  const target = reportingTarget(value);
+  return target ? platformForTarget(target) : null;
 }
 
 export function resolvePlatformReportingRoutes(
@@ -240,16 +276,16 @@ export function resolvePlatformReportingRoutes(
   now: Date = new Date(),
   explicitPlatformId?: IncidentPlatformId,
 ): PlatformReportingResolution {
-  let validUrl = false;
-  try { const parsed = new URL(typeof value === 'string' ? value : ''); validUrl = ['http:', 'https:'].includes(parsed.protocol) && !parsed.username && !parsed.password; } catch { /* no route for invalid incident material */ }
-  const platform = validUrl && explicitPlatformId
+  const target = reportingTarget(value);
+  const platform = target && explicitPlatformId
     ? INCIDENT_PLATFORMS.find(item => item.id === explicitPlatformId) ?? null
-    : incidentPlatformForUrl(value);
-  if (!platform) return {
+    : target ? platformForTarget(target) : null;
+  const item = target && platform?.exactListing ? listingId(target, platform) : null;
+  if (!platform || platform.exactListing && item === null) return {
     platform: null,
     state: 'unsupported',
     routes: [],
-    limitation: 'No reviewed platform route matches this exact hostname. Use the provider’s current official help centre and verify the route before acting.',
+    limitation: 'No reviewed platform route matches this exact incident URL. Use the provider’s current official help centre and verify the route before acting.',
   };
   if (!(now instanceof Date) || !Number.isFinite(now.getTime())) return {
     platform,
@@ -279,6 +315,6 @@ export function resolvePlatformReportingRoutes(
     platform,
     state: 'found',
     routes: fresh,
-    limitation: `${platform.label} ${explicitPlatformId ? 'was selected by the analyst for this incident; provider involvement must be evidenced' : 'matched the exact incident hostname'}. This identifies a possible platform reporting route, not policy breach, account ownership, legal standing or likely removal.`,
+    limitation: `${item ? `${platform.label} item ${item} was identified from the exact URL` : `${platform.label} ${explicitPlatformId ? 'was selected by the analyst for this incident; provider involvement must be evidenced' : 'matched the exact incident hostname'}`}. This identifies a possible platform reporting route, not policy breach, account ownership, legal standing or likely removal.`,
   };
 }
