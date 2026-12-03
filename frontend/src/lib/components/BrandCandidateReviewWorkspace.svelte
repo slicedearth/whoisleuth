@@ -406,7 +406,11 @@
         <p>{chosen.length} selected. The action form applies to that exact selection, not whichever item is open.</p>
       {/if}
     {/snippet}
-    {#snippet inspector()}{#if inspectedRow}<BrandCandidateEvidence row={inspectedRow} />{/if}{/snippet}
+    {#snippet inspector()}
+      {#if inspectedRow}
+        {#key inspectedRow.candidate.domain}<BrandCandidateEvidence row={inspectedRow} {cases} />{/key}
+      {/if}
+    {/snippet}
   </AnalystWorkbench>
   <fieldset disabled={busy || disabled || !ready}>
     <legend>Explicit selected-domain review</legend>

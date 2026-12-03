@@ -27,6 +27,11 @@ keyboard; the shortcut is not active while editing a field. On narrow screens,
 the inspector replaces the queue until you return.
 The inspector also lists any saved Case that already retains this exact
 domain, with where it was retained and when; it does not link the Cases.
+On a source row, open **Review retained sightings** to check its full observed
+hostname instead. A sibling hostname or the candidate's parent domain does not
+match. A name retained only as Lookup input has no observation time. Open a
+matching Case if useful, or close the review to continue on the same candidate.
+This makes no requests and leaves the candidate and Cases unchanged.
 
 Select individual candidates to shortlist, dismiss with a reason and expiry,
 defer until review, or preview an exact Watchlist destination. Selections across
