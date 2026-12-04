@@ -9,7 +9,7 @@
 
   let { file, onclose, oncommitted, onmerging }: {
     file: File;
-    onclose: (restoreFocus: boolean) => void;
+    onclose: (restoreFocus: boolean, message: string) => void;
     oncommitted: (result: Awaited<ReturnType<typeof confirmCaseImport>>, message: string) => void;
     onmerging?: (file: File, pending: boolean) => void;
   } = $props();
@@ -19,12 +19,15 @@
   let busy = $state<'reading' | 'saving' | null>('reading');
   let error = $state(''), stale = $state(false);
   let controller: AbortController | null = null;
+  let mergeAttempted = false;
   const fileName = $derived(boundedTechnologyText(file.name, 180));
+  const visibleChanges = $derived(preview?.changes.slice(0, 3) ?? []);
 
-  function close() {
+  function close(previewOnly: boolean) {
     controller?.abort();
     preview = null;
-    onclose(panel?.contains(document.activeElement) === true || document.activeElement === document.body);
+    onclose(panel?.contains(document.activeElement) === true || document.activeElement === document.body,
+      previewOnly ? 'Preview closed. No Cases were changed by this preview.' : '');
   }
 
   async function review() {
@@ -46,6 +49,7 @@
     const reviewed = preview;
     const request = new AbortController();
     controller = request;
+    mergeAttempted = true;
     busy = 'saving'; error = '';
     onmerging?.(file, true);
     let committed: Awaited<ReturnType<typeof confirmCaseImport>>;
@@ -64,14 +68,14 @@
       if (!request.signal.aborted) busy = null;
     }
     if (request.signal.aborted) return;
-    close();
+    close(false);
     oncommitted(committed, `Imported ${reviewed.added} new and ${reviewed.updated} merged cases.`);
   }
 
   function clearScope() {
     controller?.abort();
     preview = null;
-    onclose(false);
+    onclose(false, '');
   }
 
   onMount(() => {
@@ -100,6 +104,14 @@
     <div class="preview-summary">
       {#if busy !== 'saving'}<p>Preview only — no changes made</p>{/if}
       <p><strong><span>{preview.added} new</span> <span>· {preview.updated} existing Cases changed</span> <span>· {preview.skipped} skipped</span></strong></p>
+      {#if visibleChanges.length}
+        <ul aria-label="Cases in this preview">
+          {#each visibleChanges as item (item.id)}
+            <li>{item.kind === 'add' ? 'New' : 'Changed'} · <bdi>{item.domain}</bdi></li>
+          {/each}
+          {#if preview.changes.length > visibleChanges.length}<li>And {preview.changes.length - visibleChanges.length} more. Open the full list below.</li>{/if}
+        </ul>
+      {/if}
     </div>
     {#if preview.skipped}<p>Skipped records were invalid or beyond the Case limit.</p>{/if}
     {#if preview.brandProfileReferencesOmitted || preview.authoredHistoryOmitted || preview.evidenceHistoryOmitted}
@@ -122,7 +134,7 @@
     {/if}
   {/if}
   <div class="toolbar preview-actions">
-    <button type="button" class="btn" disabled={busy === 'saving'} onclick={close}>Close Case preview</button>
+    <button type="button" class="btn" disabled={busy === 'saving'} onclick={() => close(!mergeAttempted)}>Close Case preview</button>
     {#if preview?.changes.length}
       <div class="merge-action">
         <p>Merging writes to this workspace. Newer local values take precedence for matching Cases.</p>

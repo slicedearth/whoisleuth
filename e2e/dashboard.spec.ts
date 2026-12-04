@@ -53,9 +53,10 @@ test('Dashboard reviews selected saved formats locally before opening their dedi
   await expect(casePreview).toContainText('Preview only — no changes made');
   await expect(casePreview).toContainText('Case export (JSON)');
   await expect(casePreview.getByText('cases.json', { exact: true })).toBeVisible();
+  await expect(casePreview.getByRole('list', { name: 'Cases in this preview' })).toContainText(input.domain);
   await expect(fileInput).toHaveCount(0);
   await casePreview.getByText('See new and changed Cases', { exact: true }).click();
-  await expect(casePreview.getByText(input.domain, { exact: false })).toBeVisible();
+  await expect(casePreview.getByText(`New · ${input.domain} · ${input.id}`, { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 320, height: 900 });
   await useTheme(page, 'dark');
   await expect(casePreview.getByText('cases.json', { exact: true })).toBeVisible();
@@ -63,6 +64,7 @@ test('Dashboard reviews selected saved formats locally before opening their dedi
   expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records).toEqual(before);
   await casePreview.getByRole('button', { name: 'Close Case preview' }).click();
   await expect(picker.getByLabel('Choose saved file')).toBeFocused();
+  await expect(picker.getByRole('status')).toHaveText('Preview closed. No Cases were changed by this preview.');
   await page.setViewportSize({ width: 1280, height: 900 });
   await useTheme(page, 'light');
 

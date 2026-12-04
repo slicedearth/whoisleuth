@@ -27,16 +27,18 @@
 
   let selected = $state.raw<File | null>(null);
   let importInput = $state<HTMLInputElement>();
+  let previewStatus = $state('');
 
   function selectFile(event: Event) {
     const input = event.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
     input.value = '';
-    if (file) selected = file;
+    if (file) { selected = file; previewStatus = ''; }
   }
 
-  async function closePreview(restoreFocus: boolean) {
+  async function closePreview(restoreFocus: boolean, status: string) {
     selected = null;
+    previewStatus = status;
     await tick();
     if (restoreFocus && importInput?.isConnected && document.activeElement === document.body) importInput.focus();
   }
@@ -56,6 +58,7 @@
 </div>
 {#if calibrationSelectedCount}<p class="calibration-note">Calibration export includes only explicitly selected reviewed cases and a bounded subset of their latest normalised evidence. It excludes notes and does not change Risk.</p>{/if}
 {#if selected}<CaseImportReview file={selected} onclose={closePreview} oncommitted={onCasesImported} />{/if}
+{#if previewStatus}<p role="status">{previewStatus}</p>{/if}
 </section>
 
 <style>

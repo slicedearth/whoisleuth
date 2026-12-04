@@ -21,6 +21,7 @@
   } from '#lib/analysis/demo-model-core.ts';
 
   const demoScope = 'Inspect a suspicious domain, review a brand lookalike, or compare a reported change using fixed fictional evidence. No sign-in, live collection or saved console access. Progress lasts for this tab.';
+  let tabStorageAvailable = $state(true);
   type View='dashboard'|'brands'|'discover'|'bulk'|'lookup'|'monitor';
   type CandidateFilter='all'|'high'|'related';
   type DemoVisualView='evidence'|'relationships'|'timeline';
@@ -217,7 +218,7 @@
 
   onMount(()=>{
     let stored:string|null;
-    try{stored=sessionStorage.getItem(SYNTHETIC_DEMO_STORAGE_KEY);}catch{demoState=createSyntheticDemoState();message='Tab storage is unavailable. Demo progress will last only until this page closes.';return;}
+    try{stored=sessionStorage.getItem(SYNTHETIC_DEMO_STORAGE_KEY);}catch{tabStorageAvailable=false;demoState=createSyntheticDemoState();message='Tab storage is unavailable. Demo progress will last only until this page closes.';return;}
     if(!stored)return;
     const parsed=parseSyntheticDemoState(stored);
     if(parsed){
@@ -245,7 +246,17 @@
     return 'Upcoming';
   }
   function stageName(label:string){return label.replace(/^\d+\.\s*/u,'');}
-  function save(patch:Record<string,unknown>,successMessage?:string){demoState=normalizeSyntheticDemoState({...demoState,...patch});try{sessionStorage.setItem(SYNTHETIC_DEMO_STORAGE_KEY,JSON.stringify(demoState));if(successMessage!==undefined)message=successMessage;}catch{message='Progress updated in memory, but tab storage is unavailable. Reloading will reset the demo.';}}
+  function save(patch:Record<string,unknown>,successMessage?:string){
+    demoState=normalizeSyntheticDemoState({...demoState,...patch});
+    try{
+      sessionStorage.setItem(SYNTHETIC_DEMO_STORAGE_KEY,JSON.stringify(demoState));
+      if(successMessage!==undefined || !tabStorageAvailable)message=successMessage??'';
+      tabStorageAvailable=true;
+    }catch{
+      tabStorageAvailable=false;
+      message='Progress updated in memory, but tab storage is unavailable. Recent changes may be lost on reload.';
+    }
+  }
   function clearWorkspaceRelease(){
     if(releaseWorkspaceHeightTimer!==null){clearTimeout(releaseWorkspaceHeightTimer);releaseWorkspaceHeightTimer=null;}
     if(releaseWorkspaceHeightListener!==null){window.removeEventListener('scrollend',releaseWorkspaceHeightListener);releaseWorkspaceHeightListener=null;}
@@ -394,7 +405,7 @@
 {/if}
 <div class="demo-actions" class:idle={!demoState.started&&!message}>
   {#if demoState.started}<button type="button" onclick={reset}>Reset demo</button>{/if}
-  <span role="status" aria-live="polite">{message}</span>
+  <span role="status" aria-label="Demo updates" aria-live="polite">{message}</span>
 </div>
 
 <section
@@ -467,7 +478,10 @@
       <header><div><p class="eyebrow">Decision brief</p><h3 id="demo-decision-title">What needs analyst attention?</h3></div><span class="priority-cue">{selectedRiskBand}</span></header>
       <div class="lookup-handoff"><div><p class="eyebrow">Case decision</p><strong>Retain the finding only when it warrants follow-up</strong><span>Compare fictional observations without writing to your console workspace.</span></div><button class="primary" type="button" disabled={stageTransitioning} onpointerenter={()=>void ensureStage('monitor')} onfocus={()=>void ensureStage('monitor')} onclick={openCase}>Open tab-only practice case</button></div>
       <div class="decision-layout">
-        <dl><div><dt>Registration</dt><dd>{selected.availability}</dd></div><div><dt>Candidate origin</dt><dd>{selected.mutation}</dd></div><div><dt>Evidence complete</dt><dd>{lookupCompleteEvidenceCount}</dd></div><div><dt>Evidence limited</dt><dd>{lookupLimitedEvidenceCount}</dd></div></dl>
+        <div>
+          <dl aria-describedby="demo-check-count-scope"><div><dt>Registration</dt><dd>{selected.availability}</dd></div><div><dt>Candidate origin</dt><dd>{selected.mutation}</dd></div><div><dt>Checks complete</dt><dd>{lookupCompleteEvidenceCount}</dd></div><div><dt>Checks limited</dt><dd>{lookupLimitedEvidenceCount}</dd></div></dl>
+          <p id="demo-check-count-scope" class="demo-context">Counts cover the {lookupEvidenceCheckNodes.length} checks in this overview. Other sources in the registration trace, such as registrar RDAP, are not counted here.</p>
+        </div>
         <div class="key-observations">
           <h4>Three review cues</h4>
           <ol>
@@ -619,7 +633,14 @@
   <section class="demo-panel card" aria-labelledby="monitor-heading">
     <p class="eyebrow">Case review</p><h2 id="monitor-heading" data-stage-heading tabindex="-1">Document and revisit {selected.domain}</h2>
     <p>This tab-scoped case retains the selected fixture and a later observation.</p>
-    <div class="case-grid"><label>Status<select value={demoState.caseStatus} onchange={(event)=>updateCase({caseStatus:(event.currentTarget as HTMLSelectElement).value})}><option value="new">New</option><option value="reviewing">Reviewing</option><option value="monitoring">Monitoring</option></select></label><label>Analyst note<textarea maxlength={MAX_SYNTHETIC_DEMO_NOTE_LENGTH} value={demoState.note} oninput={(event)=>updateCase({note:(event.currentTarget as HTMLTextAreaElement).value},false)} placeholder="Optional synthetic note"></textarea></label></div>
+    <div class="case-grid">
+      <label>Status<select value={demoState.caseStatus} onchange={(event)=>updateCase({caseStatus:event.currentTarget.value})}><option value="new">New</option><option value="reviewing">Reviewing</option><option value="monitoring">Monitoring</option></select></label>
+      <div>
+        <label>Analyst note<textarea aria-describedby="demo-note-status" maxlength={MAX_SYNTHETIC_DEMO_NOTE_LENGTH} value={demoState.note} oninput={(event)=>updateCase({note:event.currentTarget.value},false)} placeholder="Optional fictional note"></textarea></label>
+        <p id="demo-note-status" class="demo-context" role="status">{tabStorageAvailable ? (demoState.note ? 'Saved in this tab only.' : 'Notes save in this tab as you type.') : 'Latest changes are in memory only. Reloading may lose them.'}</p>
+      </div>
+    </div>
+    <p>To keep a note for your own domain, <a href="/cases#new-case">open Cases in the console</a> (sign-in required) and add it under <strong>History</strong>. No demo evidence is transferred.</p>
     <section class="retained-case card" aria-labelledby="retained-case-title"><div><p class="eyebrow">Retained baseline</p><h3 id="retained-case-title">Case evidence baseline</h3><p>The baseline preserves the separately attributed Lookup snapshot and analyst context.</p></div><dl><div><dt>Captured</dt><dd>2026-06-26</dd></div><div><dt>Source</dt><dd>Deep Lookup fixture</dd></div><div><dt>Priority</dt><dd>{selected.risk}/100</dd></div><div><dt>History entries</dt><dd>{caseRecord.evidenceHistory.length}</dd></div></dl></section>
     {#if !demoState.followUpReady}<div class="follow-up"><p>Load one repeated observation and one later material change to see how the case history separates unchanged evidence from an actual difference.</p><button class="primary" type="button" onclick={loadFollowUp}>Load later observation</button></div>{/if}
     <h3 class="sr-only">Synthetic case evidence</h3>
@@ -644,6 +665,7 @@
 <section class="demo-footer"><div><p>Ready for live investigation?</p><PublicConsoleCta /></div><p><a href="/">Return to the public overview</a></p></section>
 
 <style>
+  .demo-context { margin: 6px 0 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.5; }
   .source-cover-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 12px; }
   .source-cover { border: 1px solid var(--border); border-radius: 12px; background: var(--panel-raised); padding: 16px; }
   .source-cover p { color: var(--muted); font-size: var(--text-xs); }

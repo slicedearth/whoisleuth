@@ -1020,7 +1020,7 @@ test('completes the guided synthetic workflow without investigation requests or 
   await expect(page.getByRole('heading', { name: 'Watchlist activity' })).toHaveCount(0);
 
   await page.getByRole('combobox', { name: /^Status/u }).selectOption('reviewing');
-  await expect(page.getByRole('status')).toHaveText('Case updated.');
+  await expect(page.getByRole('status', { name: 'Demo updates' })).toHaveText('Case updated.');
   await page.getByLabel('Analyst note').fill('Fixture reviewed for demonstration.');
   await page.getByRole('button', { name: 'Load later observation' }).click();
   const changeReview = page.locator('.change-review');
@@ -1101,6 +1101,8 @@ test('settles long-to-short stage transitions at one stable workspace anchor', a
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/demo');
   await progressToLookup(page);
+  await expect(page.locator('#demo-check-count-scope')).toBeVisible();
+  await expect(page.locator('#demo-check-count-scope')).toContainText('registrar RDAP');
   await page.getByRole('button', { name: 'Open tab-only practice case' }).click();
   await expect(page.getByRole('heading', { name: 'Document and revisit exampleshop-login.example' })).toBeFocused();
   await expect(page.locator('#demo-workspace')).toHaveAttribute('aria-busy', 'false');
@@ -1109,6 +1111,10 @@ test('settles long-to-short stage transitions at one stable workspace anchor', a
   const settledTop = await workspaceTop(page);
   expect(await workspaceTop(page)).toBe(settledTop);
 
+  const note = page.getByLabel('Analyst note', { exact: true });
+  await note.fill('Fictional observation only.');
+  await expect(note).toHaveAccessibleDescription('Saved in this tab only.');
+  await expect(page.getByRole('link', { name: 'open Cases in the console', exact: true })).toHaveAttribute('href', '/cases#new-case');
   await page.getByRole('button', { name: 'Load later observation' }).click();
   await page.getByRole('button', { name: 'Review Lookup evidence' }).click();
   await expect(page.getByRole('heading', { name: 'exampleshop-login.example' })).toBeFocused();

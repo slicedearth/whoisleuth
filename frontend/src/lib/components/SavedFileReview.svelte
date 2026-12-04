@@ -117,9 +117,10 @@
     } finally { if (turn === generation) busy = false; }
   }
 
-  async function closeCasePreview(restoreFocus: boolean) {
+  async function closeCasePreview(restoreFocus: boolean, status: string) {
     caseFile = null;
     caseMergePending = false;
+    if (status) message = status;
     await tick();
     if (restoreFocus && fileInput?.isConnected && document.activeElement === document.body) fileInput.focus();
   }
