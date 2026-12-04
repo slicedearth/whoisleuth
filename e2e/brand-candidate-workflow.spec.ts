@@ -345,14 +345,14 @@ test('switching Brand replaces an initial context read and ignores its late fail
     await destination.fill('Second Brand review');
     await workspace.getByRole('button', { name: 'Shortlist selected', exact: true }).click();
     const status = workspace.getByRole('status', { name: 'Candidate review action status' });
-    await expect(status).toContainText('1 domains added to Shortlist');
+    await expect(status).toContainText('1 added to Shortlist');
     await release();
     await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     await expect(selected).toBeEnabled();
     await expect(selected).toBeChecked();
     await expect(reason).toHaveValue('Keep this new Brand draft after the old read finishes.');
     await expect(destination).toHaveValue('Second Brand review');
-    await expect(status).toContainText('1 domains added to Shortlist');
+    await expect(status).toContainText('1 added to Shortlist');
     await expect(workspace.getByText('Saved watch and review context is unavailable or loading.', { exact: false })).toHaveCount(0);
   } finally { if (!page.isClosed()) await release(); }
 });
@@ -373,7 +373,7 @@ test('candidate nomination preserves full Shortlist evidence and a concurrent ob
   const nominate = workspace.getByRole('button', { name: 'Shortlist selected', exact: true });
   const before = (await readBrowserLocalCollection(page, 'shortlist', { minimumRecords: 1 })).records[0]!.value;
   await nominate.click();
-  await expect(workspace.getByRole('status')).toContainText('0 domains added to Shortlist; 1 already present and unchanged; 0 skipped');
+  await expect(workspace.getByRole('status')).toContainText('0 added to Shortlist · 1 already saved and unchanged · 0 skipped');
   expect((await readBrowserLocalCollection(page, 'shortlist')).records[0]!.value).toEqual(before);
   const peer = await context.newPage();
   try {

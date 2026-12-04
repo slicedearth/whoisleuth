@@ -116,6 +116,72 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/discover');
 });
 
+test('mobile candidate selection shortlists names without a profile and keeps Undo clear of shortlist actions', async ({ page }) => {
+  const observed = 'exampleshop-login.example';
+  const unobserved = 'examplesh0p.example';
+  const requests: string[] = [];
+  await page.setViewportSize({ width: 390, height: 844 });
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-shortlist-v1': currentBrowserLocalDocument('shortlist', {
+      entries: [{ domain: observed, availability: 'registered', riskScore: 72, savedAt: '2026-06-26T11:15:00.000Z' }],
+    }),
+  }, { destination: '/discover' });
+  await useTheme(page, 'dark');
+  await page.route('**/api/lookup?*', route => {
+    const domain = new URL(route.request().url()).searchParams.get('q') ?? '';
+    requests.push(domain);
+    return route.fulfill({ json: {
+      availability: { applicable: true, domain, state: 'registered', confidence: 'high' },
+      diagnostics: { version: 7, rdap: { status: 'complete' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
+    } });
+  });
+  await page.getByRole('textbox', { name: 'Brand or domain' }).fill('exampleshop.example');
+  await page.getByRole('textbox', { name: 'TLDs', exact: true }).fill('example');
+  await page.getByRole('button', { name: /^Impersonation/ }).click();
+  await page.getByRole('button', { name: 'Generate candidates' }).press('Enter');
+  await expect(page.getByRole('heading', { name: /^0 selected of/ })).toBeFocused();
+  const filter = page.getByRole('textbox', { name: 'Filter candidates' });
+  for (const domain of [observed, unobserved]) {
+    await filter.fill(domain);
+    await page.getByRole('button', { name: 'Select filtered (1)' }).click();
+  }
+  const handoff = page.getByRole('button', { name: 'Continue to Bulk with 2' });
+  const save = page.getByRole('button', { name: 'Save to shortlist' });
+  await page.locator('.candidate').first().scrollIntoViewIfNeeded();
+  await expect(handoff).toBeInViewport({ ratio: 1 });
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await save.click();
+  await expect(page.getByText('1 added to Shortlist · 1 already saved and unchanged · 0 skipped', { exact: false })).toBeVisible();
+  const { records } = await readBrowserLocalCollection(page, 'shortlist', { minimumRecords: 2 });
+  expect(records.map(record => record.value)).toEqual(expect.arrayContaining([
+    expect.objectContaining({ domain: observed, availability: 'registered', riskScore: 72, savedAt: '2026-06-26T11:15:00.000Z' }),
+    expect.objectContaining({ domain: unobserved, availability: 'unknown', riskScore: null }),
+  ]));
+  expect(requests).toEqual([]);
+  await expectNoHorizontalOverflow(page);
+
+  await page.getByRole('link', { name: 'Open shortlist in Bulk' }).click();
+  const open = page.getByRole('button', { name: 'Load for scan' });
+  await expect(open).toBeVisible();
+  await open.click();
+  expect(requests).toEqual([]);
+  await page.getByRole('button', { name: 'Scan 2 domains', exact: true }).click();
+  const remove = page.getByRole('button', { name: `Remove ${unobserved} from shortlist`, exact: true });
+  await remove.click();
+  const undo = page.getByRole('region', { name: 'Undo analyst change' });
+  await expect(undo).toBeVisible();
+  await open.evaluate(button => button.scrollIntoView({ block: 'center' }));
+  await expect(undo).toBeInViewport({ ratio: 1 });
+  await expect(open).toBeInViewport({ ratio: 1 });
+  const noticeBox = await undo.boundingBox();
+  const actionBox = await open.boundingBox();
+  expect(noticeBox).not.toBeNull();
+  expect(actionBox).not.toBeNull();
+  expect(noticeBox!.y + noticeBox!.height).toBeLessThan(actionBox!.y);
+  await open.click();
+  expect(requests.slice().sort()).toEqual([observed, unobserved].sort());
+});
+
 test('downloads only explicitly labelled lookalikes for offline yield calibration', async ({ page }) => {
   await page.getByLabel('Brand or domain').fill('example');
   await page.getByRole('textbox', { name: 'TLDs' }).fill('example');
@@ -427,7 +493,7 @@ test.describe('popularity rank in Bulk', () => {
     await expect(page).toHaveURL(/\/bulk/);
     expect(JSON.stringify(await page.evaluate(() => ({ ...sessionStorage })))).not.toContain('unrelated.example');
     await page.getByRole('button', { name: /^Scan 1 domain$/ }).click();
-    await expect(page.locator('.status')).toHaveText('Completed 1 of 1 lookups.', { timeout: 20_000 });
+    await expect(page.locator('.status')).toHaveText('Attempted 1 of 1 lookups · 0 returned results · 1 failed.', { timeout: 20_000 });
     const digest = createHash('sha256').update(list).digest('hex').slice(0, 12);
     await expect(page.locator('.results-table tbody tr', { hasText: domain }).first().locator('.popularity-label'))
       .toHaveText(`Ranked #42 in selected list · sha256:${digest}`);
@@ -1056,7 +1122,7 @@ test.describe('CT provenance badge in Bulk results', () => {
     await expect(page).toHaveURL(/\/bulk/);
 
     await page.getByRole('button', { name: /^Scan 2 domains$/ }).click();
-    await expect(page.locator('.status')).toHaveText('Completed 2 of 2 lookups.', { timeout: 20_000 });
+    await expect(page.locator('.status')).toHaveText('Attempted 2 of 2 lookups · 0 returned results · 2 failed.', { timeout: 20_000 });
 
     const exampleRow = page.locator('.results-table tbody tr', { hasText: 'example.invalid' }).first();
     const ctDetails = exampleRow.locator('details.ct-source');
@@ -1071,8 +1137,10 @@ test.describe('CT provenance badge in Bulk results', () => {
 test('Bulk marks a CT candidate whose earliest certificate predates its current registration', async ({ page }) => {
   // example.invalid was first logged on 1 January 2026; other.invalid on 1 February 2026.
   const created: Record<string, string> = { 'example.invalid': '2026-05-01T00:00:00.000Z', 'other.invalid': '2025-01-01T00:00:00.000Z' };
+  const requests: string[] = [];
   await page.route('**/api/lookup?*', (route) => {
     const domain = new URL(route.request().url()).searchParams.get('q') ?? '';
+    requests.push(domain);
     return route.fulfill({ json: {
       availability: { applicable: true, domain, observedAt: '2026-07-20T00:05:00.000Z', state: 'registered', confidence: 'high',
         registrar: { name: 'Example Registrar' }, createdDate: created[domain], source: 'rdap', nameservers: ['ns1.shared.example'] },
@@ -1095,6 +1163,22 @@ test('Bulk marks a CT candidate whose earliest certificate predates its current 
   await expect(later.getByText('Certificate logged before current registration', { exact: true })).toHaveCount(0);
   await later.locator('details.ct-source summary').click();
   await expect(later.locator('details.ct-source')).toContainText('does not show that the current registration is the first');
+
+  // The original Discover URL still names a consumed handoff. Returning must
+  // reopen its collected rows, not an empty queue or a different session.
+  await earlier.getByRole('button', { name: 'Inspect example.invalid', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Lookup', exact: true })).toBeVisible();
+  const returnLink = page.getByRole('link', { name: 'Back to Bulk results' });
+  await expect(returnLink).toBeVisible();
+  await page.goBack();
+  await expect(page.locator('.results-table tbody tr')).toHaveCount(2);
+  await expect(earlier.getByText('Certificate logged before current registration', { exact: true })).toBeVisible();
+
+  await earlier.getByRole('button', { name: 'Inspect example.invalid', exact: true }).click();
+  await returnLink.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Results', exact: true })).toBeFocused();
+  await expect(page.locator('.results-table tbody tr')).toHaveCount(2);
+  expect(requests.slice().sort()).toEqual(['example.invalid', 'other.invalid']);
 });
 
 test('a complete CT baseline persists across reload and labels newly observed domains', async ({ page }) => {

@@ -20,7 +20,7 @@
     saveBrandCandidateException,
     type BrandProfile,
   } from '#lib/brand-profiles.ts';
-  import { setShortlistSelection } from '#lib/shortlist.ts';
+  import { candidateShortlistSummary, shortlistCandidateDomains } from '#lib/shortlist.ts';
   import {
     emptyAnalystReviewStateStore,
     type AnalystReviewStateStore,
@@ -273,13 +273,9 @@
     busy = true;
     const current = ownsCompletion();
     try {
-      const result = await setShortlistSelection(
-        chosen.map((row) => ({ domain: row.candidate.domain })),
-        true,
-        'retain',
-      );
+      const result = await shortlistCandidateDomains(chosen.map((row) => row.candidate.domain));
       if (!current()) return;
-      message = `${result.added} domains added to Shortlist; ${result.retained} already present and unchanged; ${result.skipped} skipped. New candidates have unknown availability and no score.`;
+      message = candidateShortlistSummary(result);
     } catch (cause) {
       if (!current()) return;
       message = cause instanceof Error ? cause.message : 'Could not shortlist the selection.';

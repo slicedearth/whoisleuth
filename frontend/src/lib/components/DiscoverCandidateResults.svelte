@@ -5,6 +5,7 @@
   import { onDestroy, untrack, type Snippet } from 'svelte';
   import { MAX_POPULARITY_LIST_BYTES, POPULARITY_LIMITATION } from '../../../../packages/analysis/popularity-list.mts';
   import { runPopularityListWorker } from '#lib/popularity-list-worker.ts';
+  import { keepFocusBelow } from '#lib/visible-focus.ts';
 
   type CertificateEvidence = {
     certificateCount: number;
@@ -30,6 +31,11 @@
     selectedCount,
     candidateCount,
     continueToBulk,
+    shortlistSelected,
+    shortlisting,
+    shortlistLimit,
+    shortlistStatus,
+    shortlistSaved,
     filter,
     setFilter,
     candidateScope,
@@ -63,6 +69,11 @@
     selectedCount: number;
     candidateCount: number;
     continueToBulk: () => void | Promise<void>;
+    shortlistSelected: () => void | Promise<void>;
+    shortlisting: boolean;
+    shortlistLimit: number;
+    shortlistStatus: string;
+    shortlistSaved: boolean;
     filter: string;
     setFilter: (value: string) => void;
     candidateScope: string;
@@ -95,6 +106,7 @@
     toggleCandidate: (domain: string) => void;
     calibration?: Snippet;
   } = $props();
+  let selectionHeader: HTMLElement;
 
   function candidateSortGuidance(sort: string, isStructured: boolean): string {
     if (sort === 'review-signals') {
@@ -199,8 +211,19 @@
   }
 </script>
 
-<section class="results card">
-  <header class="section-head"><div><p class="eyebrow">Candidates</p><h2>{selectedCount} selected of {candidateCount}</h2></div><button class="primary" onclick={continueToBulk} disabled={!selectedCount}>Continue to Bulk with {selectedCount}</button></header>
+<section class="results card" aria-labelledby="discover-candidates-title"
+  use:keepFocusBelow={() => selectionHeader && getComputedStyle(selectionHeader).position === 'sticky' ? selectionHeader : null}>
+  <header class="section-head" class:has-selection={selectedCount > 0} bind:this={selectionHeader}>
+    <div><p class="eyebrow">Candidates</p><h2 id="discover-candidates-title" tabindex="-1">{selectedCount} selected of {candidateCount}</h2></div>
+    <div class="selection-actions">
+      <button class="primary" onclick={continueToBulk} disabled={!selectedCount}>Continue to Bulk with {selectedCount}</button>
+      <button class="btn" onclick={shortlistSelected} disabled={!selectedCount || selectedCount > shortlistLimit || shortlisting}
+        aria-describedby={selectedCount > shortlistLimit ? 'discover-shortlist-limit' : undefined}>{shortlisting ? 'Saving shortlist…' : 'Save to shortlist'}</button>
+    </div>
+  </header>
+  {#if selectedCount > shortlistLimit}<p class="candidate-note" id="discover-shortlist-limit">Select at most {shortlistLimit} candidates to save to Shortlist.</p>{/if}
+  {#if shortlistStatus}<p class="candidate-note" role="status">{shortlistStatus}</p>{/if}
+  {#if shortlistSaved}<a class="shortlist-link" href="/bulk#bulk-shortlist">Open shortlist in Bulk</a>{/if}
   <div class="toolbar results-toolbar">
     <input value={filter} oninput={(event) => setFilter(event.currentTarget.value)} aria-label="Filter candidates" placeholder={structured ? 'Filter by domain or observed hostname' : 'Filter candidates'}>
     <label>Show
@@ -312,6 +335,9 @@
 <style>
   .results{margin-top:16px;padding:var(--card-pad)}
   .results h2{margin:0}
+  #discover-candidates-title{scroll-margin-block-start:calc(var(--console-toolbar-height,64px) + var(--triage-notice-height,0px) + 12px)}
+  .selection-actions{display:flex;flex-wrap:wrap;gap:8px}
+  .shortlist-link{display:inline-flex;min-height:44px;align-items:center;font-size:var(--text-sm)}
   .results-toolbar{display:grid;grid-template-columns:minmax(220px,1fr) repeat(3,minmax(140px,auto));margin:16px 0 12px}
   .results-toolbar label{display:grid;gap:4px;color:var(--muted);font:600 var(--text-2xs) var(--mono)}
   .results-toolbar select{min-width:0}
@@ -351,7 +377,13 @@
   @media(max-width:700px){
     .results-toolbar,.candidate-list{grid-template-columns:1fr}
     .results-toolbar label,.results-toolbar select,.results-toolbar button{width:100%}
-    .results .section-head{display:block}
-    .results .section-head button{width:100%;margin-top:14px}
+    .results .section-head{display:grid;gap:7px}
+    .results .section-head.has-selection{
+      position:sticky;top:calc(var(--console-toolbar-height,64px) + var(--triage-notice-height,0px));
+      z-index:6;padding-block:8px;background:var(--panel);border-block-end:1px solid var(--border)
+    }
+    .selection-actions{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:6px}
+    .selection-actions button{min-width:0;min-height:44px;padding-inline:6px;white-space:normal}
+    .has-selection .eyebrow{display:none}
   }
 </style>

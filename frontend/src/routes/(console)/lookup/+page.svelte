@@ -80,6 +80,7 @@
     type CapabilityGetter,
   } from '#lib/capabilities.ts';
   import {
+    readBulkWorkflowState,
     readLookupWorkflowState,
     writeLookupWorkflowState,
     selectConsoleCase,
@@ -617,6 +618,9 @@
   title="Lookup"
   description="Collect evidence for a domain, IP address or ASN."
 />
+{#if page.state.returnToBulkResults && readBulkWorkflowState()?.results.length}
+  <p class="bulk-return"><a href="/bulk#bulk-results-title">Back to Bulk results</a></p>
+{/if}
 {#if invalidCaseReference}<p class="local-context-status" role="status"
     >The Case reference is invalid. No Case was selected.</p
   >{/if}
@@ -1087,6 +1091,8 @@
 {/if}
 
 <style>
+  .bulk-return { margin: 0 0 .75rem; font-size: var(--text-sm); }
+  .bulk-return a { display: inline-flex; align-items: center; min-height: 44px; }
   .result-root {
     min-width: 0;
     overflow-x: clip;

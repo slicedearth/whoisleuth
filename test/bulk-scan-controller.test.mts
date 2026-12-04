@@ -86,6 +86,7 @@ describe('Bulk scan controller', () => {
     assert.deepEqual(result, {
       preservedReasons: [],
       completed: 3,
+      failed: 0,
       owned: true,
       aborted: false,
     });

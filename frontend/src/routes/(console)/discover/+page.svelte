@@ -67,6 +67,8 @@
     updateInvestigationGuideOutcome,
   } from '#lib/investigation-guide.ts';
   import { unavailableLocalContextLabels } from '#lib/local-context-load.ts';
+  import { MAX_SHORTLIST_ENTRIES } from '#lib/analysis/shortlist-model.ts';
+  import { captureConsoleReferenceScope } from '#lib/console-workflow-state.ts';
 
   type Mode = 'typosquat' | 'keyword' | 'certificate-transparency' | 'nameserver';
   type GenerationPresetId = 'common' | 'impersonation' | 'all' | 'custom';
@@ -208,7 +210,35 @@
   })));
   const selectedCandidates = $derived(candidates.filter((c) => selected.has(c.domain)));
   let retainingCandidates = $state(false);
+  let shortlisting = $state(false);
+  let shortlistStatus = $state('');
+  let shortlistSaved = $state(false);
   let mounted = false;
+  async function shortlistSelected() {
+    if (shortlisting || !selectedCandidates.length || selectedCandidates.length > MAX_SHORTLIST_ENTRIES) return;
+    const domains = selectedCandidates.map(candidate => candidate.domain);
+    const batch = candidates;
+    const owner = captureConsoleReferenceScope();
+    const current = () => {
+      const scope = captureConsoleReferenceScope();
+      return mounted && batch === candidates && owner.workspaceId === scope.workspaceId && owner.generation === scope.generation;
+    };
+    shortlisting = true;
+    shortlistStatus = '';
+    shortlistSaved = false;
+    try {
+      const { shortlistCandidateDomains, candidateShortlistSummary } = await import('#lib/shortlist.ts');
+      if (!current()) return;
+      const result = await shortlistCandidateDomains(domains);
+      if (!current()) return;
+      shortlistStatus = candidateShortlistSummary(result);
+      shortlistSaved = result.added + result.retained > 0;
+    } catch (cause) {
+      if (current()) shortlistStatus = cause instanceof Error ? cause.message : 'Could not save the selection to Shortlist.';
+    } finally {
+      shortlisting = false;
+    }
+  }
   async function retainSelectedCandidates() {
     if (!profile || profileSourceState !== 'ready' || retainingCandidates) return;
     const selectedProfile = profile;
@@ -420,6 +450,8 @@
     context: Candidate[] = next,
     sort: CandidateSort = 'review-signals',
   ) {
+    shortlistStatus = '';
+    shortlistSaved = false;
     candidates = next;
     generatedContext = context;
     excludedPage = 1;
@@ -478,6 +510,7 @@
       const { filtered, excluded, limitation } = withoutAllowlisted(generated);
       const capNote = selection.truncated ? ' Generation limits were reached; narrow the TLD list for complete coverage.' : '';
       setResults(filtered, `Generated ${filtered.length} naming candidates${excluded ? `; excluded ${excluded} exact profile match${excluded===1?'':'es'}` : ''}.${limitation}${capNote}`, generated);
+      void focusGeneratedCandidates();
       return;
     }
     if (generationPreset === 'custom' && customMutationFamilies.length === 0) {
@@ -506,6 +539,17 @@
       ? ` Advanced two-character confusables generated ${result.advancedConfusable.generated} label variant${result.advancedConfusable.generated===1?'':'s'}; excluded ${result.advancedConfusable.omittedByPolicy} cross-script or invalid combination${result.advancedConfusable.omittedByPolicy===1?'':'s'} by policy${result.advancedConfusable.omittedByBudget ? ` and omitted ${result.advancedConfusable.omittedByBudget} lower-ranked label variant${result.advancedConfusable.omittedByBudget===1?'':'s'} at the active budgets` : ''}.`
       : '';
     setResults(filtered, `Generated ${filtered.length} explainable lookalike variants${excluded ? `; excluded ${excluded} exact profile match${excluded===1?'':'es'}` : ''}.${limitation}${dictionaryNote}${advancedNote}${capNote}`, generated);
+    void focusGeneratedCandidates();
+  }
+
+  async function focusGeneratedCandidates() {
+    if (!candidates.length || !window.matchMedia('(max-width: 700px)').matches) return;
+    const origin = document.activeElement;
+    await tick();
+    if (!mounted || document.activeElement !== origin) return;
+    const heading = document.getElementById('discover-candidates-title');
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ block: 'start' });
   }
 
   async function searchCt() {
@@ -846,6 +890,7 @@
   {#if mode==='keyword'}<p class="generation-limits" id="generation-limits">Generation is bounded to {MAX_GENERATION_TLDS} TLDs, {MAX_NAME_VARIANTS.toLocaleString()} label variants, and {MAX_GENERATED_CANDIDATES.toLocaleString()} candidates per run.</p>{/if}
   {#if localContextStatus}<p class="local-context-status" role="status">{localContextStatus}</p>{/if}
   {#if error}<p class="error" role="alert">{error}</p>{:else if status}<p class="status" role="status" aria-live="polite">{status}</p>{/if}
+  {#if candidates.length}<a class="candidate-jump" href="#discover-candidates-title">Review candidates</a>{/if}
   {#if ctHistoryNotice}<p class="ct-history-notice" role="status">{ctHistoryNotice}</p>{/if}
   {#if mode==='certificate-transparency' && ctHistory.entries.length}
     <DiscoverCtHistory entries={historyDisplayEntries()} useEntry={useHistoryQuery} deleteEntry={deleteHistoryQuery} clearHistory={deleteAllHistory} />
@@ -894,6 +939,11 @@
     selectedCount={selected.size}
     candidateCount={candidates.length}
     continueToBulk={sendToBulk}
+    {shortlistSelected}
+    {shortlisting}
+    {shortlistStatus}
+    {shortlistSaved}
+    shortlistLimit={MAX_SHORTLIST_ENTRIES}
     {filter}
     {setFilter}
     {candidateScope}
@@ -944,6 +994,7 @@
   .generation-limits{margin:10px 0 0;color:var(--muted);font-size:var(--text-xs)}
   .ct-history-notice{color:var(--amber);font-size:var(--text-xs)}
   .local-context-status{color:var(--amber);font-size:var(--text-sm)}
+  .candidate-jump{display:inline-flex;min-height:44px;align-items:center;font-size:var(--text-sm)}
   .rdap-search-summary{display:grid;gap:4px;margin-top:14px;padding:12px;border:1px solid rgb(var(--accent2-rgb) / .28);border-radius:var(--radius-md);background:rgb(var(--accent2-rgb) / .04);font-size:var(--text-xs)}
   .rdap-search-summary strong{color:var(--text)}
   .rdap-search-summary span,.rdap-search-summary p{color:var(--muted)}

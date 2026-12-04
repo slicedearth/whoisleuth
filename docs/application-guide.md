@@ -595,6 +595,11 @@ suffixes such as `co.uk`; it does not quietly shorten a subdomain or URL to a
 different seed. Each candidate records how it was generated. A custom dictionary
 stays in the current tab, and only the candidates you select continue to Bulk.
 
+Use **Save to shortlist** to keep selected names without collecting a Lookup
+or creating a Brand Profile. Existing shortlist evidence stays unchanged; new
+entries have unknown availability and no score. Open the shortlist in Bulk
+and choose **Load for scan** to review the queue before starting collection.
+
 To measure review yield, select generated lookalikes and open **Calibrate
 lookalike review yield**. Start a sample, label only candidates you have reviewed
 and download the dataset if you want to run `whoisleuth lookalike-calibrate`.
@@ -635,6 +640,11 @@ When a scan finishes, its inputs shrink to a short summary with the outcome
 counts so the results come first. **Edit inputs** reopens the domain list, and
 the scan button runs the same list again. Loading domains from a group, file or
 saved session reopens the list automatically.
+
+**Inspect** opens a separate Lookup form for a result. Use **Back to Bulk
+results** to return to the in-memory batch without repeating collection. A
+reload discards this temporary return context; use a saved session to keep
+results for later.
 
 Filters separate registered, unregistered, inconclusive, failed and
 source-limited results. Candidates from a Certificate Transparency search show

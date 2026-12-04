@@ -3,6 +3,7 @@ import type { BulkReviewPresetView } from '../../../packages/workspace/bulk-revi
 import type { LookupHttpResponse } from './analysis/lookup-response.ts';
 import type { LookupRequestDraft } from './analysis/lookup-presentation.ts';
 import type { BulkProfileContextProvenance } from './analysis/bulk-session-model.ts';
+import type { CandidateHandoff } from './candidate-handoff-core.ts';
 import { normalizeOpaqueReferenceId } from '../../../packages/cases/opaque-reference-id.mts';
 import { consoleNavigation, monitorNavigation, monitorViewNavigation, referenceNavigation, publicReferenceSectionNavigation, protectedReturnTarget, type NavigationItem } from './workspaces.ts';
 import { currentBrowserWorkspaceId } from './browser-workspace-context.ts';
@@ -25,6 +26,8 @@ export type LookupWorkflowState = LookupRequestDraft & {
 
 export type BulkWorkflowState<Result> = {
   guideContext: string;
+  /** The admitted one-use handoff for this in-memory tab view, not a stored session. */
+  handoff?: CandidateHandoff | null;
   input: string;
   mode: LookupMode;
   /** Exact admitted result input; absent historical transient state is not inferred from the editable queue. */
@@ -36,6 +39,7 @@ export type BulkWorkflowState<Result> = {
   /** Missing only for transient workflow state created before Bulk session schema v4. */
   profileContext?: BulkProfileContextProvenance;
   view: BulkReviewPresetView;
+  resultView?: 'review' | 'list' | 'analysis';
   page: number;
   status: string;
   /** Transient scan state is independent of its display wording. */

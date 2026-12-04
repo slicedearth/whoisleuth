@@ -121,8 +121,11 @@ export class BulkCollectionWorkflow {
         this.effects.status(`Cancelled after ${completed} of ${total} lookups in this attempt. ${this.scan.results.length} retained result${this.scan.results.length === 1 ? ' remains' : 's remain'} available${preservePrior ? ', including earlier evidence' : ''}. Saving records result coverage, not a completed refresh.`);
         return null;
       }
+      const outcome = execution.failed
+        ? `Attempted ${completed} of ${total} lookups · ${completed - execution.failed} returned results · ${execution.failed} failed.`
+        : `Completed ${completed} of ${total} lookups.`;
       this.effects.status(
-        `Completed ${completed} of ${total} lookups.${sourceState === 'unavailable' ? ' Brand Profile context was unavailable; profile-derived fields are retained as inconclusive and every row records that limitation.' : ''}${execution.preservedReasons.length ? ` Retained ${execution.preservedReasons.length} stronger prior result${execution.preservedReasons.length === 1 ? '' : 's'}.` : ''}`,
+        `${outcome}${sourceState === 'unavailable' ? ' Brand Profile context was unavailable; profile-derived fields are retained as inconclusive and every row records that limitation.' : ''}${execution.preservedReasons.length ? ` Retained ${execution.preservedReasons.length} stronger prior result${execution.preservedReasons.length === 1 ? '' : 's'}.` : ''}`,
       );
       return [...execution.preservedReasons];
     } catch {

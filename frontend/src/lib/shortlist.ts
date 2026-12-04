@@ -51,6 +51,15 @@ export async function setShortlistSelection(raw: unknown[], selected: boolean, e
   });
 }
 
+/** A candidate is a selected name, not a collected result or a new score. */
+export function shortlistCandidateDomains(domains: readonly string[]) {
+  if (domains.length > MAX_SHORTLIST_ENTRIES) throw new RangeError(`Select at most ${MAX_SHORTLIST_ENTRIES} candidates to shortlist.`);
+  return setShortlistSelection(domains.map(domain => ({ domain })), true, 'retain');
+}
+
+export function candidateShortlistSummary(result: Awaited<ReturnType<typeof shortlistCandidateDomains>>): string {
+  return `${result.added} added to Shortlist · ${result.retained} already saved and unchanged · ${result.skipped} skipped. New rows have unknown availability and no score.`;
+}
 export async function restoreShortlistSelection(undo: Awaited<ReturnType<typeof setShortlistSelection>>['undo']): Promise<ShortlistRecord[]> {
   return updateBrowserLocalData('shortlist', (current) => {
     const records = new Map(current.map((record) => [record.domain, record]));

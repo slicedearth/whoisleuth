@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { HANDOFF_SOURCE_LABELS } from '#lib/candidate-handoff-core.ts';
+  import { HANDOFF_SOURCE_LABELS, handoffMatchesNavigationSource } from '#lib/candidate-handoff-core.ts';
   import DisclosureToggleIcon from '#lib/components/DisclosureToggleIcon.svelte';
   import { downloadLocalFile } from '#lib/download-local-file.ts';
   import { goto } from '$app/navigation';
@@ -124,7 +124,7 @@
     disabledCapability,
     type CapabilityGetter,
   } from '#lib/capabilities.ts';
-  import { readBulkWorkflowState, writeBulkWorkflowState } from '#lib/console-workflow-state.ts';
+  import { captureConsoleReferenceScope, readBulkWorkflowState, writeBulkWorkflowState } from '#lib/console-workflow-state.ts';
   import {
     loadInvestigationGuide,
     selectInvestigationGuideFocusDomain,
@@ -188,7 +188,8 @@
   type WorkspaceTool = 'sessions' | 'review' | 'indicators';
   type BulkReviewApi = typeof import('#lib/bulk-review.ts');
   type RelationshipApi = typeof import('#lib/relationship-observations.ts');
-  let handoff = $state<CandidateHandoff | null>(null);
+  let handoff = $state.raw<CandidateHandoff | null>(null);
+  let retainTabResults: (wasRunning?: boolean) => void = () => {};
   let input = $state('');
   let mode = $state<ScanMode>('fast');
   let pacing = $state<BulkPacing>('standard');
@@ -754,17 +755,11 @@
   });
 
   async function initializeLocalContext(
-    handoffNavigation: boolean,
+    incomingHandoff: CandidateHandoff | null,
     investigationTarget: string,
     restored: ReturnType<typeof readBulkWorkflowState<ScanResult>>,
   ) {
-    const handoffToken = routePage.url.searchParams.get('handoff') || '';
-    const handoffSource = routePage.url.searchParams.get('source') || '';
-    handoff =
-      handoffNavigation && handoffToken
-        ? consumeCandidateHandoff(handoffToken, handoffSource)
-        : null;
-    if (handoffNavigation && handoff) setDomainInput(handoff.candidates.map((c) => c.domain).join('\n'));
+    if (incomingHandoff) setDomainInput(incomingHandoff.candidates.map((c) => c.domain).join('\n'));
     else if (investigationTarget && !restored) {
       setDomainInput(investigationTarget);
       scanController.restore([], 0);
@@ -847,8 +842,11 @@
 
   onMount(() => {
     const requestedUrl = routePage.url.href;
+    const owner = captureConsoleReferenceScope();
     const handoffNavigation =
       routePage.url.searchParams.has('source') && routePage.url.searchParams.has('handoff');
+    const handoffToken = routePage.url.searchParams.get('handoff') || '';
+    const handoffSource = routePage.url.searchParams.get('source') || '';
     const investigationTarget =
       parseDomainInput(routePage.url.searchParams.get('investigation') || '').entries[0] || '';
     const activeGuide = investigationTarget ? loadInvestigationGuide() : null;
@@ -858,11 +856,20 @@
         : investigationTarget
           ? `target\u0000${investigationTarget}`
           : '';
-    const candidateState = handoffNavigation ? null : readBulkWorkflowState<ScanResult>();
+    const candidateState = readBulkWorkflowState<ScanResult>();
+    const priorHandoff = candidateState?.handoff;
+    // A browser history return can name a handoff whose one-time storage
+    // record has already been consumed. Restore only that same admitted batch.
+    const returningHandoff = handoffNavigation && priorHandoff && priorHandoff.token === handoffToken
+      && handoffMatchesNavigationSource(priorHandoff.source, handoffSource);
+    const incomingHandoff = handoffNavigation && handoffToken && !returningHandoff
+      ? consumeCandidateHandoff(handoffToken, handoffSource) : null;
     const restored =
-      candidateState && (!investigationTarget || candidateState.guideContext === guideContext)
+      candidateState && (!handoffNavigation || returningHandoff)
+        && (!investigationTarget || candidateState.guideContext === guideContext)
         ? candidateState
         : null;
+    handoff = incomingHandoff ?? restored?.handoff ?? null;
     // Keep the previous snapshot authoritative until profile reconciliation
     // has admitted its rows. An empty controller is only a loading placeholder.
     let restorationPending = restored !== null;
@@ -873,15 +880,33 @@
       pacing = normalizeBulkPacing(restored.pacing);
       scanController.restore([], restored.total);
       view = restoreBulkView(restored.view, restored.page);
+      mobileResultView = restored.resultView ?? 'list';
       status = restored.status;
       indicatorFormat = restored.indicatorFormat;
       indicatorWildcards = restored.indicatorWildcards === true;
       watchlistName = restored.watchlistName;
     }
-    void initializeLocalContext(handoffNavigation, investigationTarget, restored).finally(
+    void initializeLocalContext(incomingHandoff, investigationTarget, restored).finally(
       async () => {
         if (moduleController.signal.aborted) return;
         restorationPending = false;
+        if (routePage.url.hash === '#bulk-shortlist') {
+          void ensurePrimaryResultContext();
+          await tick();
+          if (moduleController.signal.aborted) return;
+          const toggle = document.getElementById('bulk-shortlist-toggle');
+          toggle?.scrollIntoView({ block: 'center' });
+          toggle?.focus({ preventScroll: true });
+          return;
+        }
+        if (routePage.url.hash === '#bulk-results-title' && results.length) {
+          await tick();
+          if (moduleController.signal.aborted) return;
+          const heading = document.getElementById('bulk-results-title');
+          heading?.scrollIntoView({ block: 'start' });
+          heading?.focus({ preventScroll: true });
+          return;
+        }
         if (routePage.url.hash !== '#bulk-sessions-title') {
           if (!handoffNavigation && !investigationTarget && routePage.url.href === requestedUrl) await openLinkedSession(requestedUrl);
           return;
@@ -893,14 +918,9 @@
         restoreBulkSessionsTarget();
       },
     );
-    return () => {
-      domainImport.dispose();
-      monitorActions.dispose();
-      moduleController.abort();
-      sessionWorkspace.dispose();
-      shortlistWorkspace.dispose();
-      const wasRunning = scan.running;
-      scanController.dispose();
+    retainTabResults = (wasRunning = false) => {
+      const scope = captureConsoleReferenceScope();
+      if (scope.workspaceId !== owner.workspaceId || scope.generation !== owner.generation) return;
       if (restorationPending && restored) {
         // Queue edits are next-run intent, not evidence. Preserve the opaque
         // snapshot until Profile reconciliation while keeping those edits.
@@ -915,6 +935,7 @@
         : currentProfileContext();
       writeBulkWorkflowState({
         guideContext,
+        handoff,
         input,
         mode,
         resultInput: sessionWorkspace.state.input,
@@ -924,6 +945,7 @@
         results: retainedResults,
         profileContext: retainedProfileContext,
         view: bulkNavigationView(view),
+        resultView: mobileResultView,
         page: view.page,
         status: wasRunning
           ? `Stopped after ${scan.completed} of ${scan.total} lookups when you left Bulk. Completed results were retained.`
@@ -933,6 +955,16 @@
         indicatorWildcards,
         watchlistName,
       });
+    };
+    return () => {
+      domainImport.dispose();
+      monitorActions.dispose();
+      moduleController.abort();
+      sessionWorkspace.dispose();
+      shortlistWorkspace.dispose();
+      const wasRunning = scan.running;
+      scanController.dispose();
+      retainTabResults(wasRunning);
     };
   });
   const caseActions = new BulkCaseActions({
@@ -1295,7 +1327,11 @@
           : 'Could not retain the selected guide target. Try again when tab storage is available.';
       return;
     }
-    await goto(`/lookup?q=${encodeURIComponent(row.domain)}&depth=deep#query`);
+    // Make the snapshot available before Lookup renders its return affordance.
+    retainTabResults();
+    await goto(`/lookup?q=${encodeURIComponent(row.domain)}&depth=deep#query`, {
+      state: { returnToBulkResults: true },
+    });
   }
   const collection = new BulkCollectionWorkflow(scanController, sessionWorkspace, {
     context: () => ({ mode, pacing, profile, profileSourceState }),
@@ -1726,14 +1762,14 @@
   </div>
 {/if}
 
-<BulkMobileDisclosure title="Shortlist" description="Review and manage the saved shortlist." onpreload={()=>preloadModule(()=>import('#lib/components/BulkShortlist.svelte'))} onopen={ensurePrimaryResultContext}>
+<BulkMobileDisclosure id="bulk-shortlist" initiallyExpanded={routePage.url.hash === '#bulk-shortlist'} title="Shortlist" description="Review and manage the saved shortlist." onpreload={()=>preloadModule(()=>import('#lib/components/BulkShortlist.svelte'))} onopen={ensurePrimaryResultContext}>
   <DeferredSurface load={()=>import('#lib/components/BulkShortlist.svelte')} props={{domains:shortlist.map((item)=>item.domain),status:shortlistStatus,sourceState:shortlistSourceState,loadShortlisted,downloadShortlist,importShortlistFile,removeAllShortlisted}} loadingLabel="Loading the saved shortlist." unavailableLabel="The shortlist workspace could not be loaded." />
 </BulkMobileDisclosure>
 
 <style>
   .linked-session { padding: var(--card-pad); margin-block: 12px; overflow-wrap: anywhere; }
   .linked-session button { margin-inline-end: 6px; }
-  #bulk-results-title { scroll-margin-block-start: 80px; }
+  #bulk-results-title { scroll-margin-block-start: calc(var(--console-toolbar-height,64px) + var(--triage-notice-height,0px) + 16px); }
   :is(.local-context-status, .linked-session-status) {
     margin: 12px 0 0;
     color: var(--amber);
@@ -1833,7 +1869,7 @@
   .mobile-result-switcher {
     position: sticky;
     z-index: 6;
-    top: calc(var(--console-toolbar-height, 0px) + 8px);
+    top: calc(var(--console-toolbar-height, 0px) + var(--triage-notice-height,0px) + 8px);
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     margin: 12px 0;

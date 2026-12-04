@@ -52,6 +52,7 @@ type BulkScanExecutionOptions = {
 type BulkScanExecutionResult = Readonly<{
   preservedReasons: readonly string[];
   completed: number;
+  failed: number;
   owned: boolean;
   aborted: boolean;
 }>;
@@ -100,6 +101,7 @@ async function executeBulkScan(
   const preservedReasons: string[] = [];
   let cursor = 0;
   let completed = 0;
+  let failed = 0;
   let publishTimer: ReturnType<typeof setTimeout> | null = null;
   const snapshot = () => [
     ...baseResults,
@@ -145,6 +147,7 @@ async function executeBulkScan(
         );
       }
       if (controller.signal.aborted || !ownsScan()) break;
+      if (next.status === 'error') failed += 1;
       const prior = priorByDomain.get(domain);
       if (preservePrior && prior) {
         const decision = chooseResult(prior, next);
@@ -177,6 +180,7 @@ async function executeBulkScan(
     return Object.freeze({
       preservedReasons: Object.freeze([...preservedReasons]),
       completed,
+      failed,
       owned: ownsScan(),
       aborted: controller.signal.aborted,
     });
@@ -303,7 +307,7 @@ class BulkScanController {
   }
 
   async run(options: BulkScanRunOptions): Promise<BulkScanExecutionResult> {
-    if (this.#disposed) return { preservedReasons: [], completed: 0, owned: false, aborted: true };
+    if (this.#disposed) return { preservedReasons: [], completed: 0, failed: 0, owned: false, aborted: true };
     const currentResults = this.results;
     this.#invalidate();
     const controller = new AbortController();

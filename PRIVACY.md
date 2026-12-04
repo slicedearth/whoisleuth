@@ -279,7 +279,11 @@ clearing or departure discards it. It is excluded from printing and all exports.
 
 Tab-scoped dictionaries, candidate handoffs, guided-investigation progress and
 similar transient state use bounded memory or `sessionStorage`. The one-use
-candidate handoff uses a random token and is removed when accepted. Appearance
+candidate handoff uses a random token and is removed when accepted. Bulk keeps
+the admitted handoff and its results in tab memory when returning from Lookup.
+Returning does not collect again or save a session. **Save to shortlist** in
+Discover writes only the explicitly selected domain names as unscanned entries,
+without replacing existing evidence. Appearance
 preferences (colour, reading density, decorative effects and terminal-style headers) can use `localStorage`. These records are not uploaded merely because
 they exist.
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import DisclosureToggleIcon from './DisclosureToggleIcon.svelte';
 
   let {
@@ -8,26 +8,31 @@
     children,
     onopen,
     onpreload,
+    id,
+    initiallyExpanded = false,
   }: {
     title: string;
     description: string;
     children: Snippet;
     onopen?: () => void | Promise<void>;
     onpreload?: () => void;
+    id?: string;
+    initiallyExpanded?: boolean;
   } = $props();
 
-  let expanded = $state(false);
+  let expanded = $state(untrack(() => initiallyExpanded));
   function toggle(){
     expanded=!expanded;
     if(expanded)void onopen?.();
   }
 </script>
 
-<section class="mobile-disclosure">
+<section class="mobile-disclosure" {id}>
   <button
     class="mobile-disclosure-toggle"
     type="button"
     aria-expanded={expanded}
+    id={id ? `${id}-toggle` : undefined}
     onpointerenter={onpreload}
     onfocus={onpreload}
     onclick={toggle}

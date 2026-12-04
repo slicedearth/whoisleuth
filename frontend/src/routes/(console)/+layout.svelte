@@ -47,6 +47,8 @@
   let localData = $state<BrowserLocalDataServiceState>({ state: 'idle' });
   let storageErrorHeading = $state<HTMLHeadingElement>();
   let consoleHeader = $state<HTMLElement>();
+  let noticeDock = $state<HTMLDivElement>();
+  let noticeDockHeight = $state(0);
   let navigationPanel = $state<HTMLElement>();
   let navigationToggle = $state<HTMLButtonElement>();
   let commandTrigger = $state<HTMLButtonElement>();
@@ -63,6 +65,7 @@
     && page.url.pathname !== '/cases'
     && !(page.url.pathname === '/monitor' && (page.url.searchParams.get('view') === 'cases' || page.url.searchParams.has('case'))));
   const wideWorkspace = $derived(['/lookup', '/bulk', '/cases', '/monitor', '/brands'].includes(page.url.pathname));
+  const triageUndo = $derived(page.url.pathname === '/bulk' || page.url.pathname === '/discover');
   const currentTask = $derived(consoleNavigationGroups.flatMap(group => group.items)
     .find(item => isNavigationItemActive(item, page.url))?.label
     ?? referenceNavigation.find(item => item.href === page.url.pathname)?.label ?? 'Console');
@@ -322,7 +325,7 @@
   <section class="workspace-recovery card"><DeferredSurface load={() => import('#lib/components/BrowserWorkspaceManager.svelte')} props={{}} loadingLabel="Reading workspace recovery options." unavailableLabel="Workspace recovery could not be loaded. Reload the page to retry." /></section>
 {:else}
   <!-- Preload on deliberate navigation, not when resizing or passing over console links. -->
-  <div class="shell" class:open={navOpen} data-sveltekit-preload-data="tap">
+  <div class="shell" class:open={navOpen} data-sveltekit-preload-data="tap" style:--triage-notice-height={triageUndo ? `${noticeDockHeight}px` : '0px'}>
     <a class="skip-link" href="#main-content">Skip to main content</a>
     <header class="site-header" bind:this={consoleHeader} inert={commandOpen} aria-hidden={commandOpen?'true':undefined}>
       <a href="/dashboard"><span class="console-brand-copy"><strong><BrandWordmark /><span class="sr-only"> Dashboard</span></strong><small>Domain intelligence console</small></span></a>
@@ -357,7 +360,8 @@
       <div class="session"><ThemeSelector /></div>
     </aside>
     {#if navOpen}<button class="scrim" tabindex="-1" aria-hidden="true" onclick={()=>void closeNavigation()}></button>{/if}
-    <main id="main-content" data-presentation={presentation} use:keepFocusBelow={() => consoleHeader} class:wide-workspace={wideWorkspace} tabindex="-1" inert={navOpen||commandOpen} aria-hidden={navOpen||commandOpen?'true':undefined}>
+    <div class:triage-notice={triageUndo} bind:this={noticeDock} bind:clientHeight={noticeDockHeight} inert={navOpen||commandOpen}><AnalystUndo inlineMobile={triageUndo} /></div>
+    <main id="main-content" data-presentation={presentation} use:keepFocusBelow={() => triageUndo && noticeDockHeight ? noticeDock : consoleHeader} class:wide-workspace={wideWorkspace} tabindex="-1" inert={navOpen||commandOpen} aria-hidden={navOpen||commandOpen?'true':undefined}>
       <!-- One mount point for Tab references keeps its selections across presentation changes; CSS places it in the context row. -->
       <div class="console-top">
       <section class="console-context" aria-label="Current investigation context">
@@ -413,7 +417,6 @@
       </div>
       <SiteFooter console />
     </main>
-    <div inert={navOpen||commandOpen}><AnalystUndo /></div>
     {#if commandOpen}
       <CommandPalette onclose={closeCommandPalette} bind:keyboardHints={commandKeyboardHints} />
     {/if}
@@ -421,6 +424,10 @@
 {/if}
 
 <style>
+  @media(max-width:700px){
+    .triage-notice{position:sticky;top:var(--console-toolbar-height);z-index:17;margin-inline:12px}
+    .triage-notice[inert]{visibility:hidden}
+  }
   .presentation-choice{display:grid;gap:4px;width:min(100%,24rem);margin-block:4px 12px;font-size:var(--text-xs);color:var(--muted)}
   .presentation-choice select{min-height:44px;width:100%;min-width:0}
   .presentation-workspace{display:grid;gap:16px;min-width:0}
