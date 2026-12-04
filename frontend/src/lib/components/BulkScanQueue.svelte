@@ -8,6 +8,7 @@
     BulkProgressOutcomes,
   } from '#lib/analysis/bulk-pacing.ts';
   import { MAX_DOMAIN_INPUT_CHARACTERS } from '#lib/analysis/utils.ts';
+  import type { BulkQueueSummary } from '#lib/controllers/bulk-view-state.ts';
   import { tick } from 'svelte';
 
   type ScanMode = 'fast' | 'deep';
@@ -48,6 +49,8 @@
     hasResults = false,
     openRequest = 0,
     restoreRequest = 0,
+    restoreSummary = 'saved',
+    onsummarychanged,
   }: {
     lookupDisabledReason: string;
     scanLimitations: string[];
@@ -86,6 +89,8 @@
     /** Incremented by the page whenever the draft is changed explicitly. */
     openRequest?: number;
     restoreRequest?: number;
+    restoreSummary?: BulkQueueSummary;
+    onsummarychanged: (summary: BulkQueueSummary | null) => void;
   } = $props();
   // Once a run completes, the inputs shrink to an editable summary so the results
   // lead. It only happens at completion and while the draft still matches what was
@@ -95,12 +100,14 @@
   let wasRunning = false;
   let handledOpenRequest = 0;
   let handledRestoreRequest = 0;
-  let restored = $state(false);
+  let restored = $state<BulkQueueSummary | null>(null);
   let queue = $state<HTMLElement>(), domains = $state<HTMLTextAreaElement>();
   const finished = $derived(!running && hasResults && total > 0 && completed === total);
-  const collapsed = $derived(!running && hasResults && (finished || restored) && !editing && scannedInput === input);
+  const summaryKind = $derived(!running && hasResults && (finished || restored) && !editing && scannedInput === input
+    ? restored ?? 'completed' : null);
+  const collapsed = $derived(summaryKind !== null);
   $effect(() => {
-    if (running && !wasRunning) { scannedInput = input; editing = false; restored = false; }
+    if (running && !wasRunning) { scannedInput = input; editing = false; restored = null; }
     if (!running && wasRunning) void settleFocus();
     wasRunning = running;
   });
@@ -111,10 +118,11 @@
     if (restoreRequest !== handledRestoreRequest) {
       handledRestoreRequest = restoreRequest;
       scannedInput = input;
-      restored = true;
+      restored = restoreSummary;
       editing = false;
     }
   });
+  $effect(() => onsummarychanged(summaryKind));
   async function settleFocus() {
     const lost = !document.activeElement || document.activeElement === document.body || Boolean(queue?.contains(document.activeElement));
     await tick();
@@ -138,7 +146,7 @@
   }));
 </script>
 
-<section class="queue card" class:collapsed bind:this={queue} tabindex="-1" aria-label={collapsed ? `${restored ? 'Saved session' : 'Completed scan'}: ${summary}` : undefined}>
+<section class="queue card" class:collapsed bind:this={queue} tabindex="-1" aria-label={collapsed ? `${summaryKind === 'saved' ? 'Saved session' : 'Completed scan'}: ${summary}` : undefined}>
   {#if lookupDisabledReason}<p class="feature-disabled" role="note">{lookupDisabledReason}</p>{/if}
   {#if !lookupDisabledReason && scanLimitations.length}<p class="feature-disabled" role="note">Some {mode} scan sources are disabled by deployment policy: {scanLimitations.join(', ')}. {mode === 'deep' ? 'Saved evidence will not claim a complete deep scan.' : 'Results will identify unevaluated evidence.'}</p>{/if}
   {#if profileContextState === 'loading'}<p class="profile-context" role="status" aria-live="polite">Loading saved Brand Profile context. Scanning and retries remain unavailable until this read settles.</p>
@@ -147,10 +155,10 @@
   {:else}<p class="profile-context">No active Brand Profile.</p>{/if}
   {#if collapsed}
     <div class="run-summary">
-      <p>{#if restored}<strong>Saved session</strong> · {completed} of {total} recorded · {mode === 'deep' ? 'Deep' : 'Fast'}{:else}<strong>Scan complete</strong> · {summary}{/if}</p>
+      <p>{#if summaryKind === 'saved'}<strong>Saved session</strong> · {completed} of {total} recorded · {mode === 'deep' ? 'Deep' : 'Fast'}{:else}<strong>Scan complete</strong> · {summary}{/if}</p>
       <div class="summary-actions">
         <button class="btn" type="button" onclick={editInputs}>Edit inputs</button>
-        {#if !restored}<button class="primary" type="button" onclick={start} disabled={!canStart}>{scanLabel}</button>{/if}
+        {#if summaryKind === 'completed'}<button class="primary" type="button" onclick={start} disabled={!canStart}>{scanLabel}</button>{/if}
       </div>
     </div>
   {:else}

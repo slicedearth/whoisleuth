@@ -824,13 +824,16 @@ export async function pseudoContent(locator: Locator, pseudo: '::before' | '::af
 
 // Fills Bulk's domain queue and runs it to completion. Shared by every Bulk
 // spec that needs a finished scan rather than just the empty queue state.
-export async function runBulkScan(page: Page, domains: string[]) {
+export async function runBulkScan(page: Page, domains: string[], { failed = 0 }: { failed?: number } = {}) {
   // A completed run shrinks the inputs to an editable summary.
   const edit = page.getByRole('button', { name: 'Edit inputs', exact: true });
   if (await edit.isVisible()) await edit.click();
   await page.locator('#domains').fill(domains.join('\n'));
   await page.getByRole('button', { name: `Scan ${domains.length} domain${domains.length === 1 ? '' : 's'}` }).click();
-  await expect(page.locator('.status')).toHaveText(`Completed ${domains.length} of ${domains.length} lookups.`, {
+  const expected = failed
+    ? `Attempted ${domains.length} of ${domains.length} lookups · ${domains.length - failed} returned results · ${failed} failed.`
+    : `Completed ${domains.length} of ${domains.length} lookups.`;
+  await expect(page.locator('.status')).toHaveText(expected, {
     timeout: 20_000,
   });
 }

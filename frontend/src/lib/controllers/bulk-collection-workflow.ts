@@ -22,7 +22,7 @@ type BulkCollectionContext = Readonly<{
 type BulkCollectionEffects = Readonly<{
   context(): BulkCollectionContext;
   active(): boolean;
-  prepareView(): void;
+  prepareView(replace: boolean): void;
   status(message: string): void;
   provenance(domain: string): Candidate | undefined;
   fetchLookup?: typeof fetchCompactBulkLookup;
@@ -82,7 +82,7 @@ export class BulkCollectionWorkflow {
       provenance: bulkProfileContextProvenance(sourceState, profile),
     });
     if (!this.workspace.beginScan(replace, { mode: snapshot.mode, domains })) return null;
-    this.effects.prepareView();
+    this.effects.prepareView(replace);
     this.effects.status(
       `Scanning ${domains.length} domain${domains.length === 1 ? '' : 's'}…${sourceState === 'unavailable' ? ' Brand Profile-derived trust, allowlist, match, and contextual Risk evidence will remain inconclusive.' : ''}`,
     );

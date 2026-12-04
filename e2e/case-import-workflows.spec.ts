@@ -960,7 +960,7 @@ test.describe('cases from Bulk', () => {
     );
 
     await page.goto('/bulk');
-    await runBulkScan(page, bulkDomains);
+    await runBulkScan(page, bulkDomains, { failed: bulkDomains.length });
 
     const caseCell = page.locator('td[data-label="Case"]').first();
     const create = caseCell.getByRole('button', { name: /Create case/ });

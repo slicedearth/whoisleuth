@@ -1166,7 +1166,7 @@ test('Bulk marks a CT candidate whose earliest certificate predates its current 
 
   // The original Discover URL still names a consumed handoff. Returning must
   // reopen its collected rows, not an empty queue or a different session.
-  await earlier.getByRole('button', { name: 'Inspect example.invalid', exact: true }).click();
+  await earlier.getByRole('button', { name: 'Open Lookup for example.invalid', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Lookup', exact: true })).toBeVisible();
   const returnLink = page.getByRole('link', { name: 'Back to Bulk results' });
   await expect(returnLink).toBeVisible();
@@ -1174,10 +1174,30 @@ test('Bulk marks a CT candidate whose earliest certificate predates its current 
   await expect(page.locator('.results-table tbody tr')).toHaveCount(2);
   await expect(earlier.getByText('Certificate logged before current registration', { exact: true })).toBeVisible();
 
-  await earlier.getByRole('button', { name: 'Inspect example.invalid', exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const openLookup = earlier.getByRole('button', { name: 'Open Lookup for example.invalid', exact: true });
+  const more = earlier.getByRole('button', { name: /details for example\.invalid/u });
+  const risk = earlier.getByLabel('Risk factors for example.invalid', { exact: true });
+  await expect(openLookup).toBeVisible();
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  await more.click();
+  await risk.click();
+  const save = earlier.getByRole('button', { name: 'Add example.invalid to shortlist', exact: true });
+  await save.click();
+  const shortlist = page.getByRole('region', { name: 'Results', exact: true }).getByRole('button', { name: /^Shortlist \(1\)/u });
+  await expect(shortlist).toBeVisible();
+  await openLookup.press('Enter');
   await returnLink.press('Enter');
-  await expect(page.getByRole('heading', { name: 'Results', exact: true })).toBeFocused();
   await expect(page.locator('.results-table tbody tr')).toHaveCount(2);
+  await expect(openLookup).toBeFocused();
+  await expect(openLookup).toBeInViewport();
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+  await expect(earlier.locator('details.risk-detail')).toHaveAttribute('open', '');
+  await expect(page.locator('#domains')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Edit inputs', exact: true })).toBeVisible();
+  await shortlist.click();
+  await expect(page.getByRole('heading', { name: 'Shortlist · 1', exact: true })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
   expect(requests.slice().sort()).toEqual(['example.invalid', 'other.invalid']);
 });
 

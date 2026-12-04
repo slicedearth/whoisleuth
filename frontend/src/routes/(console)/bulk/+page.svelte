@@ -72,6 +72,8 @@
     clearBulkViewFilters,
     createBulkViewState,
     restoreBulkView,
+    type BulkListDisclosures,
+    type BulkQueueSummary,
   } from '#lib/controllers/bulk-view-state.ts';
   import {
     bulkProfileContextsMatch,
@@ -204,6 +206,19 @@
   // Any explicit change to the draft reopens a collapsed scan summary.
   let queueOpenRequest = $state(0);
   let queueRestoreRequest = $state(0);
+  let queueRestoreSummary = $state<BulkQueueSummary>('saved');
+  let queueSummary: BulkQueueSummary | null = null;
+  const closedDisclosures: BulkListDisclosures = { row: new Set(), risk: new Set() };
+  let listDisclosures = $state.raw<BulkListDisclosures>(closedDisclosures);
+  let lookupOrigin: string | null = null;
+  let pendingListFocus: string | null = null;
+  function changeListDisclosure(kind: keyof BulkListDisclosures, domain: string, open: boolean) {
+    if (listDisclosures[kind].has(domain) === open) return;
+    const next = new Set(listDisclosures[kind]);
+    if (open) next.add(domain);
+    else next.delete(domain);
+    listDisclosures = { ...listDisclosures, [kind]: next };
+  }
   const domainImport = new BulkDomainImport(value => {
     if (value.input !== undefined) { input = value.input; queueOpenRequest++; }
     status = value.status;
@@ -481,6 +496,20 @@
       riskComparison,
     }),
   );
+  function focusReturningListRow() {
+    if (!pendingListFocus) return;
+    const row = resultRows.find(row => row.domain === pendingListFocus);
+    pendingListFocus = null;
+    const heading = document.getElementById('bulk-results-title');
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== document.documentElement && active !== heading && active !== document.getElementById('results')) return;
+    const source = row ? document.getElementById(`bulk-result-${row.resultIndex}`) : null;
+    const action = [...(source?.querySelectorAll<HTMLButtonElement>('button[data-open-lookup]') ?? [])]
+      .find(button => button.getClientRects().length > 0);
+    const target = action ?? heading;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: action ? 'center' : 'start' });
+  }
   // Provenance remains exact-host only. A subdomain candidate may collapse to
   // its registrable collection target, but its CT or mutation context must not
   // be misattributed to that broader domain.
@@ -869,18 +898,27 @@
         && (!investigationTarget || candidateState.guideContext === guideContext)
         ? candidateState
         : null;
+    const returnOrigin = routePage.url.hash === '#bulk-results-title'
+      || (!routePage.url.hash && (returningHandoff || !routePage.url.search))
+      ? restored?.lookupOrigin ?? null : null;
     handoff = incomingHandoff ?? restored?.handoff ?? null;
     // Keep the previous snapshot authoritative until profile reconciliation
     // has admitted its rows. An empty controller is only a loading placeholder.
     let restorationPending = restored !== null;
     if (restored) {
-      setDomainInput(restored.input);
+      setDomainInput(restored.input, false);
+      if (returnOrigin && restored.queueSummary) {
+        queueRestoreSummary = restored.queueSummary;
+        queueRestoreRequest++;
+      } else queueOpenRequest++;
       sessionWorkspace.restoreInput(restored.resultInput ?? null);
       mode = restored.mode;
       pacing = normalizeBulkPacing(restored.pacing);
       scanController.restore([], restored.total);
       view = restoreBulkView(restored.view, restored.page);
       mobileResultView = restored.resultView ?? 'list';
+      listDisclosures = restored.listDisclosures ?? closedDisclosures;
+      if (mobileResultView === 'list') pendingListFocus = returnOrigin;
       status = restored.status;
       indicatorFormat = restored.indicatorFormat;
       indicatorWildcards = restored.indicatorWildcards === true;
@@ -899,7 +937,10 @@
           toggle?.focus({ preventScroll: true });
           return;
         }
-        if (routePage.url.hash === '#bulk-results-title' && results.length) {
+        if ((routePage.url.hash === '#bulk-results-title' || returnOrigin) && results.length) {
+          // The lazy list restores the originating control after it has rendered.
+          // Non-list or no-longer-visible origins fall back to the results heading.
+          if (mobileResultView === 'list' && returnOrigin && resultRows.some(row => row.domain === returnOrigin)) return;
           await tick();
           if (moduleController.signal.aborted) return;
           const heading = document.getElementById('bulk-results-title');
@@ -924,7 +965,7 @@
       if (restorationPending && restored) {
         // Queue edits are next-run intent, not evidence. Preserve the opaque
         // snapshot until Profile reconciliation while keeping those edits.
-        writeBulkWorkflowState({ ...restored, input, mode, pacing });
+        writeBulkWorkflowState({ ...restored, input, mode, pacing, queueSummary: queueOpenRequest ? null : restored.queueSummary ?? null, lookupOrigin: null });
         return;
       }
       const retainedResults = scanController.results;
@@ -946,6 +987,9 @@
         profileContext: retainedProfileContext,
         view: bulkNavigationView(view),
         resultView: mobileResultView,
+        listDisclosures,
+        queueSummary,
+        lookupOrigin,
         page: view.page,
         status: wasRunning
           ? `Stopped after ${scan.completed} of ${scan.total} lookups when you left Bulk. Completed results were retained.`
@@ -1233,7 +1277,9 @@
     const origin = document.activeElement;
     mode = session.mode;
     setDomainInput(session.domains.join('\n'), false);
+    queueRestoreSummary = 'saved';
     queueRestoreRequest++;
+    listDisclosures = closedDisclosures;
     const restoreRequest = queueRestoreRequest;
     const current = currentProfileContext();
     let quarantined = 0;
@@ -1328,6 +1374,7 @@
       return;
     }
     // Make the snapshot available before Lookup renders its return affordance.
+    lookupOrigin = row.domain;
     retainTabResults();
     await goto(`/lookup?q=${encodeURIComponent(row.domain)}&depth=deep#query`, {
       state: { returnToBulkResults: true },
@@ -1336,7 +1383,10 @@
   const collection = new BulkCollectionWorkflow(scanController, sessionWorkspace, {
     context: () => ({ mode, pacing, profile, profileSourceState }),
     active: () => !moduleController.signal.aborted,
-    prepareView: () => { domainImport.changed(); monitorActions.cancel(); void ensurePrimaryResultContext(); view.page = 1; },
+    prepareView: (replace) => {
+      domainImport.changed(); monitorActions.cancel(); void ensurePrimaryResultContext(); view.page = 1;
+      if (replace) listDisclosures = closedDisclosures;
+    },
     status: message => { status = message; },
     provenance,
   });
@@ -1601,6 +1651,8 @@
   hasResults={results.length > 0}
   openRequest={queueOpenRequest}
   restoreRequest={queueRestoreRequest}
+  restoreSummary={queueRestoreSummary}
+  onsummarychanged={summary => { queueSummary = summary; }}
 />
 
 <p class="local-context-status" role="status">{localContextStatus}</p>
@@ -1665,14 +1717,21 @@
 
 <p class="review-status" role="status" aria-label="Bulk review action status" aria-atomic="true">{bulkReviewStatus}</p>
 
+{#snippet shortlistPanel()}
+  <BulkMobileDisclosure id="bulk-shortlist" initiallyExpanded={routePage.url.hash === '#bulk-shortlist'} title={shortlistSourceState === 'ready' ? `Shortlist (${shortlist.length})` : 'Shortlist'} description="Review and manage the saved shortlist." onpreload={()=>preloadModule(()=>import('#lib/components/BulkShortlist.svelte'))} onopen={ensurePrimaryResultContext}>
+    <DeferredSurface load={()=>import('#lib/components/BulkShortlist.svelte')} props={{domains:shortlist.map((item)=>item.domain),status:shortlistStatus,sourceState:shortlistSourceState,loadShortlisted,downloadShortlist,importShortlistFile,removeAllShortlisted}} loadingLabel="Loading the saved shortlist." unavailableLabel="The shortlist workspace could not be loaded." />
+  </BulkMobileDisclosure>
+{/snippet}
+
 {#if results.length}
   <section id="results" class="triage card" tabindex="-1" aria-labelledby="bulk-results-title">
-    <div class="results-heading"><h2 id="bulk-results-title" tabindex="-1">Results</h2><p>{filtered.length} of {results.length} rows · {selectedRows.length} selected</p></div>
+    <div class="results-heading"><h2 id="bulk-results-title" tabindex="-1">Results</h2><p>{filtered.length} of {results.length} rows · {shortlistSourceState === 'ready' ? `${selectedRows.length} selected` : shortlistSourceState === 'unavailable' ? 'Selection unavailable' : 'Loading selection…'}</p></div>
     <div class="mobile-result-switcher workspace-view-nav" role="group" aria-label="Bulk result view">
       <button type="button" aria-controls="bulk-review-panel" aria-pressed={mobileResultView==='review'} onpointerenter={()=>preloadResultView('review')} onfocus={()=>preloadResultView('review')} onclick={()=>selectResultView('review')}>Review</button>
       <button type="button" aria-controls="bulk-list-panel" aria-pressed={mobileResultView==='list'} onpointerenter={()=>preloadResultView('list')} onfocus={()=>preloadResultView('list')} onclick={()=>selectResultView('list')}>List</button>
       <button type="button" aria-controls="bulk-analysis-panel" aria-pressed={mobileResultView==='analysis'} onpointerenter={()=>preloadResultView('analysis')} onfocus={()=>preloadResultView('analysis')} onclick={()=>selectResultView('analysis')}>Analysis</button>
     </div>
+    {@render shortlistPanel()}
     <BulkMobileDisclosure title="Filters and result actions" description="Filter, sort, export, retain, or rescan the current result set." onpreload={()=>preloadModule(()=>import('#lib/components/BulkTriageControls.svelte'))}>
       <DeferredSurface
         load={()=>import('#lib/components/BulkTriageControls.svelte')}
@@ -1697,7 +1756,8 @@
       {#if mobileResultView==='list'}
       <DeferredSurface
         load={()=>import('#lib/components/BulkResultsTable.svelte')}
-        props={{rows:resultRows,columns:view.resultColumns,setColumns:(value:BulkResultColumn[])=>view.resultColumns=value,caseRecords:cases,selectIncident:selectIncidentCase,sortKey: view.sortKey,sortDirection: view.sortDirection,setSort,toggleSaved:toggleSavedAt,caseOptions,setDisposition:setDispositionAt,trackCase:trackCaseAt,inspectDomain:inspectAt,copyDraft,currentPage,pageCount,setPage:(value:number)=>view.page=value,draftStatus,caseStatus,setReviewState:setReviewStateAt,shortlistSourceState,caseSourceState:casesSourceState,reviewSourceState:bulkReviewSourceState}}
+        props={{rows:resultRows,columns:view.resultColumns,setColumns:(value:BulkResultColumn[])=>view.resultColumns=value,caseRecords:cases,selectIncident:selectIncidentCase,sortKey: view.sortKey,sortDirection: view.sortDirection,setSort,toggleSaved:toggleSavedAt,caseOptions,setDisposition:setDispositionAt,trackCase:trackCaseAt,inspectDomain:inspectAt,disclosures:listDisclosures,changeDisclosure:changeListDisclosure,copyDraft,currentPage,pageCount,setPage:(value:number)=>view.page=value,draftStatus,caseStatus,setReviewState:setReviewStateAt,shortlistSourceState,caseSourceState:casesSourceState,reviewSourceState:bulkReviewSourceState}}
+        onready={focusReturningListRow}
         loadingLabel="Loading the primary Bulk result list."
         unavailableLabel="The primary Bulk result list could not be loaded. Collected results remain in this tab."
       />
@@ -1760,11 +1820,9 @@
     {/if}
     {/if}
   </div>
+{:else}
+  {@render shortlistPanel()}
 {/if}
-
-<BulkMobileDisclosure id="bulk-shortlist" initiallyExpanded={routePage.url.hash === '#bulk-shortlist'} title="Shortlist" description="Review and manage the saved shortlist." onpreload={()=>preloadModule(()=>import('#lib/components/BulkShortlist.svelte'))} onopen={ensurePrimaryResultContext}>
-  <DeferredSurface load={()=>import('#lib/components/BulkShortlist.svelte')} props={{domains:shortlist.map((item)=>item.domain),status:shortlistStatus,sourceState:shortlistSourceState,loadShortlisted,downloadShortlist,importShortlistFile,removeAllShortlisted}} loadingLabel="Loading the saved shortlist." unavailableLabel="The shortlist workspace could not be loaded." />
-</BulkMobileDisclosure>
 
 <style>
   .linked-session { padding: var(--card-pad); margin-block: 12px; overflow-wrap: anywhere; }

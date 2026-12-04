@@ -638,13 +638,16 @@ visible.
 
 When a scan finishes, its inputs shrink to a short summary with the outcome
 counts so the results come first. **Edit inputs** reopens the domain list, and
-the scan button runs the same list again. Loading domains from a group, file or
-saved session reopens the list automatically.
+the scan button runs the same list again. Loading a new list from a group or
+file opens the inputs. Opening a saved session shows its retained results
+without collecting again.
 
-**Inspect** opens a separate Lookup form for a result. Use **Back to Bulk
-results** to return to the in-memory batch without repeating collection. A
-reload discards this temporary return context; use a saved session to keep
-results for later.
+In **List**, **Open Lookup** fills a separate Lookup form without collecting.
+**Risk factors** explains the retained assessment, and **Show details** reveals
+secondary fields on a phone. **Back to Bulk results** restores the in-memory
+batch, the originating List row and its open details without rescanning.
+Reopen **Shortlist** near the result controls. A reload discards this temporary
+return context; use a saved session to keep results for later.
 
 Filters separate registered, unregistered, inconclusive, failed and
 source-limited results. Candidates from a Certificate Transparency search show

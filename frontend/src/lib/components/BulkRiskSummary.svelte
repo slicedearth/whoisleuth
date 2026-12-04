@@ -6,9 +6,13 @@
   let {
     risk,
     domain,
+    open = false,
+    onopenchange,
   }: {
     risk: BulkRiskPresentation;
     domain: string;
+    open?: boolean;
+    onopenchange?: (open: boolean) => void;
   } = $props();
 </script>
 
@@ -19,8 +23,8 @@
     <span class="sr-only">Risk triage. {risk.summary}</span>
   </span>
   <small>{risk.state === 'comparable' ? `${risk.modelLabel} · comparable cohort` : 'Excluded from Risk comparison'}</small>
-  <details class="risk-detail">
-    <summary aria-label={`Inspect Risk model and factors for ${domain}`}>Inspect</summary>
+  <details class="risk-detail" {open} ontoggle={event => onopenchange?.(event.currentTarget.open)}>
+    <summary aria-label={`Risk factors for ${domain}`}>Risk factors</summary>
     <div class="risk-detail-body">
       <p>{risk.summary}</p>
       <dl>

@@ -446,7 +446,7 @@ test('keeps case-derived indicator eligibility unavailable when Cases cannot be 
 
 test('a small scan completes and reports the correct error count', async ({ page }) => {
   const domains = invalidDomains(3);
-  await runBulkScan(page, domains);
+  await runBulkScan(page, domains, { failed: domains.length });
   await openBulkFilters(page);
 
   await expect(page.locator('.filters button', { hasText: 'all' }).locator('span')).toHaveText(String(domains.length));
@@ -499,7 +499,7 @@ test('a valid target the local hint cannot recognise keeps Case creation when it
   await page.locator('#domains').fill('064496');
   await expect(page.locator('.input-help')).toContainText('1 entry may not be a domain, IP address or ASN; the server checks every entry.');
   await expect(page.locator('.input-help')).not.toContainText('reported as invalid');
-  await runBulkScan(page, ['064496']);
+  await runBulkScan(page, ['064496'], { failed: 1 });
   const caseCell = page.locator('td[data-label="Case"]').first();
   await expect(caseCell.getByRole('button', { name: 'Create case for 064496', exact: true })).toBeVisible();
   await expect(caseCell.getByText('Rejected as not a lookup target')).toHaveCount(0);
@@ -1025,7 +1025,7 @@ test('a malformed successful response remains an explicit failure in exports and
     body: JSON.stringify({ availability: 'registered', diagnostics: {} }),
   }));
 
-  await runBulkScan(page, ['malformed-response.example']);
+  await runBulkScan(page, ['malformed-response.example'], { failed: 1 });
   await openBulkFilters(page);
   const row = page.locator('.results-table tbody tr');
   await expect(page.locator('.filters button', { hasText: 'errors' }).locator('span')).toHaveText('1');
@@ -1067,7 +1067,7 @@ test('a malformed successful response remains an explicit failure in exports and
 
 test('results stay a sortable table at desktop width', async ({ page }) => {
   const domains = invalidDomains(5);
-  await runBulkScan(page, domains);
+  await runBulkScan(page, domains, { failed: domains.length });
   await openBulkFilters(page);
 
   const thead = page.locator('.results-table thead');
@@ -1174,9 +1174,9 @@ test('keeps partial Bulk Risk evidence inconclusive and outside the comparable s
     'partial-risk.example',
     'partial-web.example',
   ]);
-  await partial.locator('td[data-label="Risk"] summary[aria-label*="Inspect Risk model and factors"]').click();
+  await partial.locator('td[data-label="Risk"] summary[aria-label*="Risk factors"]').click();
   await expect(partial.locator('td[data-label="Risk"]')).toContainText(/source evidence is partial or unavailable/u);
-  await web.locator('td[data-label="Risk"] summary[aria-label*="Inspect Risk model and factors"]').click();
+  await web.locator('td[data-label="Risk"] summary[aria-label*="Risk factors"]').click();
   await expect(web.locator('td[data-label="Risk"]')).toContainText('Incomplete or unknown web collection; score is not comparable.');
 });
 
@@ -1185,9 +1185,9 @@ test('keeps the current queue, results, filters, sort, and page during console n
   // Load the deferred controls against one result before the intentionally
   // large result DOM is present so snapshot collection cannot consume the
   // product deadline.
-  await runBulkScan(page, [domains[0]!]);
+  await runBulkScan(page, [domains[0]!], { failed: 1 });
   await openBulkFilters(page);
-  await runBulkScan(page, domains);
+  await runBulkScan(page, domains, { failed: domains.length });
   await openBulkFilters(page);
   await page.locator('.filters').getByRole('button', { name: /^errors / }).click();
   await page.getByLabel('Desktop result sort').selectOption('domain');

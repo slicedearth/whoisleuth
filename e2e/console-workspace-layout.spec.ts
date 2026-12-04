@@ -307,7 +307,7 @@ test('Bulk keeps collection and result controls readable with a header-aware vie
           expect(rect.left).toBeGreaterThanOrEqual(geometry.left - 1);
           expect(rect.right).toBeLessThanOrEqual(Math.min(geometry.right, viewport.width) + 1);
         }
-        await expect(risk.getByLabel(`Inspect Risk model and factors for ${targets[0]}`, { exact: true })).toBeVisible();
+        await expect(risk.getByLabel(`Risk factors for ${targets[0]}`, { exact: true })).toBeVisible();
       }
       for (const field of [page.locator('#domains'), page.getByLabel('Scan mode'), page.getByLabel('Request pacing')]) {
         const box = await field.boundingBox();

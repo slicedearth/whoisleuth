@@ -11,6 +11,7 @@ import { CASE_WORKSPACE_SECTIONS, type CaseWorkspaceSection } from './analysis/c
 import type { InfrastructureEntityType } from './analysis/investigation-infrastructure.ts';
 import type { InfrastructureSourcePin, InvestigationStoreName } from './analysis/investigation-projection.ts';
 import type { InvestigationHistoryFilters } from './analysis/investigation-search.ts';
+import type { BulkListDisclosures, BulkQueueSummary } from './controllers/bulk-view-state.ts';
 
 export type LookupMode = 'fast' | 'deep';
 
@@ -40,6 +41,10 @@ export type BulkWorkflowState<Result> = {
   profileContext?: BulkProfileContextProvenance;
   view: BulkReviewPresetView;
   resultView?: 'review' | 'list' | 'analysis';
+  /** Presentation only; these never form part of an exported or saved scan. */
+  listDisclosures?: BulkListDisclosures;
+  queueSummary?: BulkQueueSummary | null;
+  lookupOrigin?: string | null;
   page: number;
   status: string;
   /** Transient scan state is independent of its display wording. */
