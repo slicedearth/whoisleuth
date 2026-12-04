@@ -50,12 +50,21 @@ test('Dashboard reviews selected saved formats locally before opening their dedi
   await expect(casePreview).toHaveCount(0);
   await picker.getByRole('button', { name: 'Preview Case export' }).click();
   await expect(casePreview).toContainText('1 new · 0 existing Cases changed · 0 skipped');
+  await expect(casePreview).toContainText('Preview only — no changes made');
+  await expect(casePreview).toContainText('Case export (JSON)');
+  await expect(casePreview.getByText('cases.json', { exact: true })).toBeVisible();
+  await expect(fileInput).toHaveCount(0);
   await casePreview.getByText('See new and changed Cases', { exact: true }).click();
   await expect(casePreview.getByText(input.domain, { exact: false })).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 900 });
+  await useTheme(page, 'dark');
+  await expect(casePreview.getByText('cases.json', { exact: true })).toBeVisible();
   await expectNoHorizontalOverflow(page);
   expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records).toEqual(before);
   await casePreview.getByRole('button', { name: 'Close Case preview' }).click();
   await expect(picker.getByLabel('Choose saved file')).toBeFocused();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await useTheme(page, 'light');
 
   await choose('cases.json', json(buildCaseExport([input], NOW)));
   await picker.getByRole('button', { name: 'Search this Case export without importing' }).press('Enter');

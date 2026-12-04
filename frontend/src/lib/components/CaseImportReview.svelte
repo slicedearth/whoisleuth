@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { readCaseImportFile } from '#lib/analysis/saved-file-review.ts';
+  import { boundedTechnologyText } from '#lib/analysis/lookup-display-shared.ts';
   import { CaseImportPreviewChangedError, confirmCaseImport, previewCaseImport } from '#lib/cases.ts';
   import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   import { captureConsoleReferenceScope, subscribeConsoleReferenceView } from '#lib/console-workflow-state.ts';
@@ -18,6 +19,7 @@
   let busy = $state<'reading' | 'saving' | null>('reading');
   let error = $state(''), stale = $state(false);
   let controller: AbortController | null = null;
+  const fileName = $derived(boundedTechnologyText(file.name, 180));
 
   function close() {
     controller?.abort();
@@ -87,12 +89,18 @@
 <svelte:window onpagehide={clearScope} />
 <section class="card case-import-review" aria-label="Case import preview" aria-busy={busy !== null} bind:this={panel}>
   <h3 tabindex="-1" bind:this={heading}>Review Cases before merging</h3>
-  <p>Newer local values take precedence for matching Cases. Nothing is written to this workspace until you confirm.</p>
+  <dl class="preview-file">
+    <div><dt>Selected file</dt><dd><bdi>{fileName || 'Unnamed file'}</bdi></dd></div>
+    {#if preview}<div><dt>Format</dt><dd>Case export (JSON)</dd></div>{/if}
+  </dl>
   {#if busy === 'reading'}<p role="status">Reading the selected Case file…</p>{/if}
   {#if busy === 'saving'}<p role="status">Merging the reviewed Cases…</p>{/if}
   {#if error}<p role="alert">{error}</p>{/if}
   {#if preview}
-    <p><strong>{preview.added} new · {preview.updated} existing Cases changed · {preview.skipped} skipped</strong></p>
+    <div class="preview-summary">
+      {#if busy !== 'saving'}<p>Preview only — no changes made</p>{/if}
+      <p><strong>{preview.added} new · {preview.updated} existing Cases changed · {preview.skipped} skipped</strong></p>
+    </div>
     {#if preview.skipped}<p>Skipped records were invalid or beyond the Case limit.</p>{/if}
     {#if preview.brandProfileReferencesOmitted || preview.authoredHistoryOmitted || preview.evidenceHistoryOmitted}
       <p>Not included in the merge: {preview.brandProfileReferencesOmitted} Brand references, {preview.authoredHistoryOmitted} authored-history records and {preview.evidenceHistoryOmitted} imported evidence snapshots.</p>
@@ -113,20 +121,30 @@
       <p>No changes to merge.</p>
     {/if}
   {/if}
-  <div class="toolbar">
+  <div class="toolbar preview-actions">
+    <button type="button" class="btn" disabled={busy === 'saving'} onclick={close}>Close Case preview</button>
     {#if preview?.changes.length}
-      <button type="button" class="primary" disabled={busy !== null} onclick={() => void commit()}>Merge reviewed Cases</button>
+      <div class="merge-action">
+        <p>Merging writes to this workspace. Newer local values take precedence for matching Cases.</p>
+        <button type="button" class="btn" disabled={busy !== null} onclick={() => void commit()}>Merge reviewed Cases</button>
+      </div>
     {:else if stale}
       <button type="button" class="primary" disabled={busy !== null} onclick={() => { heading?.focus(); void review(); }}>Review again</button>
     {/if}
-    <button type="button" class="btn" disabled={busy === 'saving'} onclick={close}>Close Case preview</button>
   </div>
 </section>
 
 <style>
   .case-import-review { display: grid; gap: 10px; margin-block: 12px; padding: var(--card-pad); min-width: 0; overflow-wrap: anywhere; }
-  h3, p, ul { margin: 0; }
+  h3, p, ul, dl, dd { margin: 0; }
   p, li { font-size: var(--text-sm); }
+  .preview-file { display: flex; flex-wrap: wrap; gap: .45rem 1.25rem; font-size: var(--text-sm); }
+  .preview-file div { min-width: 0; }
+  dt, .merge-action p { color: var(--muted); font-size: var(--text-xs); }
+  dd { font-weight: 650; }
+  .preview-summary { display: grid; gap: .25rem; padding: .65rem .8rem; background: var(--panel-raised); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+  .preview-actions { margin-block-start: .25rem; align-items: end; justify-content: space-between; }
+  .merge-action { display: grid; gap: .4rem; justify-items: start; }
   summary { cursor: pointer; }
   ul { padding-inline-start: 1.5rem; }
 </style>

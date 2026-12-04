@@ -135,23 +135,24 @@
 <details bind:open={opened} ontoggle={event => { if (!event.currentTarget.open) clear(); }} class="card saved-file">
   <summary aria-disabled={caseMergePending || undefined} onclick={event => { if (caseMergePending) event.preventDefault(); }}>Saved file review</summary>
   {#if opened}<div class="body">
-    <p>Identify a local JSON, ZIP or encrypted <code>.wlep</code> file. Selecting it does not import or upload anything.</p>
-    <label>Choose saved file <input bind:this={fileInput} type="file" accept="application/json,application/zip,.json,.zip,.wlep" disabled={busy || !!caseFile} onchange={event => void select(event)} /></label>
-    <p role="status">{busy ? 'Reading the selected file…' : message}</p>
-    {#if error}<p role="alert">{error}</p>{/if}
-    {#if selected?.format.supported}
-      {#if selected.format.id === 'private_lookup'}
-        <p>Keep the private CLI original. Create a separate, minimised replay file to open here:</p>
-        <CopyableCommand command="whoisleuth export lookup.json --output evidence.json" label="create a browser replay file command" compact />
-      {:else}
-        <button class="btn" type="button" disabled={busy} onclick={() => void review()}>{reviewLabels[selected.format.id]}</button>
-        {#if selected.format.id === 'cases' && selected.file}
-          <button class="btn" type="button" disabled={busy} aria-expanded={caseSearchFile !== null}
-            onclick={() => { caseSearchFile = caseSearchFile ? null : selected?.file ?? null; }}>{caseSearchFile ? 'Close selected Case search' : 'Search this Case export without importing'}</button>
+    {#if !caseFile}
+      <p>Identify a local JSON, ZIP or encrypted <code>.wlep</code> file. Selecting it does not import or upload anything.</p>
+      <label>Choose saved file <input bind:this={fileInput} type="file" accept="application/json,application/zip,.json,.zip,.wlep" disabled={busy} onchange={event => void select(event)} /></label>
+      <p role="status">{busy ? 'Reading the selected file…' : message}</p>
+      {#if error}<p role="alert">{error}</p>{/if}
+      {#if selected?.format.supported}
+        {#if selected.format.id === 'private_lookup'}
+          <p>Keep the private CLI original. Create a separate, minimised replay file to open here:</p>
+          <CopyableCommand command="whoisleuth export lookup.json --output evidence.json" label="create a browser replay file command" compact />
+        {:else}
+          <button class="btn" type="button" disabled={busy} onclick={() => void review()}>{reviewLabels[selected.format.id]}</button>
+          {#if selected.format.id === 'cases' && selected.file}
+            <button class="btn" type="button" disabled={busy} aria-expanded={caseSearchFile !== null}
+              onclick={() => { caseSearchFile = caseSearchFile ? null : selected?.file ?? null; }}>{caseSearchFile ? 'Close selected Case search' : 'Search this Case export without importing'}</button>
+          {/if}
         {/if}
       {/if}
-    {/if}
-    {#if caseFile}
+    {:else}
       <CaseImportReview file={caseFile} onclose={closeCasePreview} oncommitted={(_, status) => { message = status; }}
         onmerging={(file, pending) => { if (file === caseFile) caseMergePending = pending; }} />
     {/if}
