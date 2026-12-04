@@ -171,6 +171,66 @@ test('the CI test summary shows a suite setup failure once without listing cance
   assert.doesNotMatch(rendered, /dependent case|private diagnostic detail/u);
 });
 
+test('the CI summary can replay a shrunk property failure without publishing its values', (context) => {
+  const { root, environment } = executionFixture(context);
+  const summary = path.join(root, 'ci-summary.md');
+  const trials = path.join(root, 'property-trials');
+  const file = 'test/probe.test.mts';
+  delete environment.WHOISLEUTH_FAST_CHECK_SEED;
+  delete environment.WHOISLEUTH_FAST_CHECK_PATH;
+  delete environment.WHOISLEUTH_FAST_CHECK_RUN_MULTIPLIER;
+  writeFileSync(path.join(root, file), [
+    "import assert from 'node:assert/strict';",
+    "import { appendFileSync } from 'node:fs';",
+    "import { describe, test } from 'node:test';",
+    `import fc from ${JSON.stringify(import.meta.resolve('fast-check'))};`,
+    `import { fastCheckParameters } from ${JSON.stringify(new URL('./helpers/fast-check-config.mts', import.meta.url).href)};`,
+    "describe('generated fixture', () => {",
+    `  test("fixture's property (bounded)", async () => {`,
+    '    await fc.assert(fc.asyncProperty(fc.integer({ min: 0, max: 100_000 }), async (value) => {',
+    "      appendFileSync('property-trials', `${value}\\n`);",
+    "      assert.ok(value < 64, 'private fixture diagnostic');",
+    '    }), fastCheckParameters(20, -101));',
+    '  });',
+    "  test('nearby property', () => fc.assert(fc.property(fc.constant(null), () => fc.pre(false)),",
+    '    { ...fastCheckParameters(2), maxSkipsPerRun: 0 }));',
+    '});',
+    "test('unrelated failure', () => {",
+    '  throw Object.assign(new Error(\'private text { seed: 7, path: "1:0" }\'), { propertyReplay: { seed: 7, path: "1:unsafe" } });',
+    '});',
+  ].join('\n'));
+  const reporter = new URL('../tools/ci-test-results-reporter.mts', import.meta.url).href;
+  const run = (args: string[], env: NodeJS.ProcessEnv) => spawnSync(process.execPath, args, {
+    cwd: root, env, encoding: 'utf8', timeout: 10_000, maxBuffer: 128 * 1024,
+  });
+  const failed = run(['--test', '--test-reporter=spec', '--test-reporter-destination=stdout',
+    `--test-reporter=${reporter}`, '--test-reporter-destination=stdout', file], {
+    ...environment, GITHUB_STEP_SUMMARY: summary,
+  });
+  assert.equal(failed.status, 1, failed.stderr);
+  assert.match(failed.stdout, /private fixture diagnostic/u);
+  const rendered = readFileSync(summary, 'utf8');
+  assert.match(rendered, /3 failed/u);
+  assert.doesNotMatch(rendered, /private fixture diagnostic|private text|Counterexample:|unsafe/u);
+  const commands = [...rendered.matchAll(/^  WHOISLEUTH_FAST_CHECK_SEED=(-?\d+) WHOISLEUTH_FAST_CHECK_PATH=([\d:]+) node --test --test-name-pattern='(.+)' (test\/probe\.test\.mts)$/gmu)];
+  assert.equal(commands.length, 1, rendered);
+  const [, seed, replayPath, quotedName, target] = commands[0]!;
+  assert.ok(seed && replayPath && quotedName && target);
+  assert.equal(seed, '-101');
+  assert.ok(readFileSync(trials, 'utf8').trim().split('\n').length > 1, 'The counterexample must shrink.');
+
+  writeFileSync(trials, '');
+  const unquotedName = quotedName.replaceAll("'\\''", "'");
+  assert.notEqual(unquotedName, quotedName, 'The name contains an apostrophe that must be shell-escaped.');
+  const replayed = run(['--test', '--test-reporter=spec', `--test-name-pattern=${unquotedName}`, target], {
+    ...environment, WHOISLEUTH_FAST_CHECK_SEED: seed, WHOISLEUTH_FAST_CHECK_PATH: replayPath,
+  });
+  assert.equal(replayed.status, 1, replayed.stderr);
+  assert.match(replayed.stdout, /private fixture diagnostic/u);
+  assert.doesNotMatch(replayed.stdout, /nearby property|unrelated failure/u);
+  assert.equal(readFileSync(trials, 'utf8'), '64\n');
+});
+
 test('path reuse never probes again and never substitutes a broken explicit override', (context) => {
   const fixture = executionFixture(context);
   const resolved = resolveUnitTestExecutables(undefined, { cwd: fixture.root, environment: fixture.environment });

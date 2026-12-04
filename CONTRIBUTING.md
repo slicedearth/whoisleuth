@@ -138,6 +138,17 @@ it checks a reachable local Docker socket or the exact binaries in
 `WHOISLEUTH_VERIFICATION_REDIS_BIN_DIR` without starting a server or pulling an
 image. The Redis suite still starts and cleans up its own private fixture.
 
+Run `npm run test:properties` for bounded generated protocol, saved-data and
+workspace tests. Use `npm run test:properties:stress` for the expanded sample;
+the hosted test-health run uses its run number as the seed. For a failed
+property, copy the replay command from the job summary into a POSIX shell at
+the same checkout revision. It targets one test and starts at the shrunk
+counterexample without reshrinking it. If no replay command is available,
+inspect the ordinary test output for details. Use unique property
+test names within each test file so replay selects only the intended test.
+The curated `npm run test:mutation` gate checks that critical assertions fail
+when tested against specific incorrect behaviours.
+
 Small leaf components can have a `<kebab-name>.component.spec.ts` browser
 contract exercised through a real page. Focused selection uses it only when the
 component imports no local modules and has no cross-cutting owner. Shared state,

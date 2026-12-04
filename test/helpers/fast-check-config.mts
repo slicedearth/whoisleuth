@@ -1,7 +1,8 @@
+import { defaultReportMessage, type Plugin } from 'fast-check';
+import { isFastCheckPath, MAX_FAST_CHECK_SEED, MIN_FAST_CHECK_SEED } from '../../tools/property-test-replay.mts';
+
 const MAX_RUN_MULTIPLIER = 20;
 const MAX_PROPERTY_RUNS = 20_000;
-const MIN_FAST_CHECK_SEED = -0x8000_0000;
-const MAX_FAST_CHECK_SEED = 0x7fff_ffff;
 
 type FastCheckEnvironment = Readonly<{
   WHOISLEUTH_FAST_CHECK_RUN_MULTIPLIER?: string;
@@ -13,9 +14,22 @@ export type FastCheckParameters = Readonly<{
   numRuns: number;
   seed?: number;
   path?: string;
+  endOnFailure?: true;
+  plugins: Plugin<unknown>[];
 }>;
 
-const FAST_CHECK_PATH_RE = /^\d+(?::\d+){0,63}$/u;
+const reportCounterexample: Plugin<unknown> = () => ({
+  onAllRunsComplete(details) {
+    if (details.counterexamplePath === null) return;
+    const error = new Error(defaultReportMessage(details), { cause: details.errorInstance });
+    // Node's test reporter can read the structured replay data without parsing
+    // arbitrary error text or copying the generated values into a job summary.
+    Object.defineProperty(error, 'propertyReplay', {
+      value: { seed: details.seed, path: details.counterexamplePath },
+    });
+    throw error;
+  },
+});
 
 function optionalInteger(
   value: string | undefined,
@@ -58,19 +72,16 @@ export function fastCheckParameters(
     MAX_FAST_CHECK_SEED,
   );
   const seed = requestedSeed ?? regressionSeed;
-  const rawPath = environment.WHOISLEUTH_FAST_CHECK_PATH;
-  const path = rawPath === undefined || rawPath === ''
-    ? undefined
-    : FAST_CHECK_PATH_RE.test(rawPath) && rawPath.length <= 200 ? rawPath : null;
-  if (path === null) throw new Error('WHOISLEUTH_FAST_CHECK_PATH must be a bounded colon-separated replay path.');
+  const path = environment.WHOISLEUTH_FAST_CHECK_PATH || undefined;
+  if (path !== undefined) {
+    if (!isFastCheckPath(path)) throw new Error('WHOISLEUTH_FAST_CHECK_PATH must be a bounded colon-separated replay path.');
+    if (seed === undefined) throw new Error('WHOISLEUTH_FAST_CHECK_PATH requires a known property seed.');
+  }
   const numRuns = Math.min(defaultRuns * multiplier, MAX_PROPERTY_RUNS);
   return {
     numRuns,
     ...(seed === undefined ? {} : { seed }),
-    ...(path === undefined ? {} : { path }),
+    ...(path === undefined ? {} : { path, endOnFailure: true }),
+    plugins: [reportCounterexample],
   };
-}
-
-export function fastCheckReplayDetails(parameters: FastCheckParameters): string {
-  return `Property replay: seed=${parameters.seed ?? 'generated'}, path=${parameters.path ?? 'root'}, runs=${parameters.numRuns}.`;
 }
