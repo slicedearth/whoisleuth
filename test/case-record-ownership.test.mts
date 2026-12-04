@@ -23,6 +23,8 @@ import {
 import { RULE_FIELD_DEFINITIONS } from '../packages/workspace/detection-rule-model.mts';
 import { addCaseAttachments } from '../packages/cases/case-attachment-model.mts';
 import { normalizeCaseEvidencePins } from '../packages/cases/case-response-model.mts';
+import { normalizeEvidenceHistory } from '../packages/cases/case-evidence-model.mts';
+import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
 
 const NOW = '2026-08-22T00:00:00.000Z';
 const PUBLISHED_CASE_FIXTURE = new URL('./fixtures/case-lifecycle/case-export-v15.json', import.meta.url);
@@ -76,6 +78,11 @@ describe('Case decision and projection ownership', () => {
 
   test('classifies every current Case field before durable or audience projection', async () => {
     const record = await currentCase();
+    record.evidenceHistory = normalizeEvidenceHistory([{
+      capturedAt: NOW, source: 'lookup', availability: 'registered',
+      inputHostname: record.domain, nameservers: ['ns1.retained.example'],
+    }], { caseDomain: record.domain });
+    assert.equal(record.evidenceHistory.length, 1);
     const fields = Object.keys(record).sort();
     assert.deepEqual([...CASE_RECORD_FIELD_NAMES].sort(), fields);
     assert.equal(new Set(CASE_RECORD_FIELD_NAMES).size, fields.length);
@@ -101,7 +108,8 @@ describe('Case decision and projection ownership', () => {
     const durable = projectCaseForDurableWrite(record);
     assert.notEqual(durable, record);
     assert.deepEqual(durable, record);
-    assert.deepEqual(JSON.parse(serializeCaseStore([record])).cases[0], durable);
+    assert.notEqual(durable.evidenceHistory[0]!.nameservers, record.evidenceHistory[0]!.nameservers);
+    assert.equal(serializeCaseStore([record]), JSON.stringify({ version: CASE_SCHEMA_VERSION, cases: [durable] }));
     assert.deepEqual(buildCaseExport([record], NOW).cases[0], durable);
     for (const audience of ['internal', 'trusted', 'public'] as const) {
       const projected = projectCaseForAudience(record, audience);

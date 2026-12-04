@@ -24,12 +24,13 @@ export function keepFocusBelow(container: HTMLElement, boundary: () => HTMLEleme
   window.addEventListener('pointerup', endPointer, true);
   window.addEventListener('pointercancel', endPointer, true);
   window.addEventListener('blur', endPointer);
-  container.addEventListener('focusin', reveal);
+  // Clear enclosing chrome before any sticky controls inside the focused view.
+  container.addEventListener('focusin', reveal, { capture: true });
   return { reveal, destroy() {
     container.removeEventListener('pointerdown', startPointer, true);
     window.removeEventListener('pointerup', endPointer, true);
     window.removeEventListener('pointercancel', endPointer, true);
     window.removeEventListener('blur', endPointer);
-    container.removeEventListener('focusin', reveal);
+    container.removeEventListener('focusin', reveal, { capture: true });
   } };
 }

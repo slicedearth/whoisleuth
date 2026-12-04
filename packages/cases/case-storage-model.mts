@@ -1,14 +1,11 @@
 import { CASE_SCHEMA_VERSION, MAX_CASE_STORE_BYTES } from '../contracts/case-portability.mts';
 import type { CaseEvidenceSnapshot, CaseRecord } from './case-record-model.mts';
 import { mergeCases, normalizeCaseStore } from './case-migration-model.mts';
-import { projectCaseForDurableWrite } from './case-record-projection.mts';
+import { projectCaseForDurableWrite, serializeDurableCaseStore } from './case-record-projection.mts';
 
 /** The exact versioned string persisted by the browser storage adapter. */
 export function serializeCaseStore(cases: CaseRecord[]): string {
-  return JSON.stringify({
-    version: CASE_SCHEMA_VERSION,
-    cases: cases.map(projectCaseForDurableWrite),
-  });
+  return serializeDurableCaseStore(cases);
 }
 
 function byteLength(text: string): number {

@@ -9,6 +9,7 @@
   import BulkMobileDisclosure from '#lib/components/BulkMobileDisclosure.svelte';
   import DeferredSurface from '#lib/components/DeferredSurface.svelte';
   import PageHeading from '#lib/components/PageHeading.svelte';
+  import { keepFocusBelow } from '#lib/visible-focus.ts';
   import {
     activeProfile,
     isDomainAllowlisted,
@@ -288,6 +289,7 @@
   let sessionToOpen = $state.raw<BulkSession | null>(null);
   let sessionLinkStatus = $state('');
   let mobileResultView = $state<MobileResultView>('list');
+  let mobileResultNavigation = $state<HTMLDivElement>();
   let bulkReviewApi: BulkReviewApi | null = null;
   let relationshipApi: RelationshipApi | null = null;
   let bulkReviewLoad: Promise<void> | null = null;
@@ -1724,9 +1726,10 @@
 {/snippet}
 
 {#if results.length}
-  <section id="results" class="triage card" tabindex="-1" aria-labelledby="bulk-results-title">
+  <section id="results" class="triage card" tabindex="-1" aria-labelledby="bulk-results-title"
+    use:keepFocusBelow={() => mobileResultNavigation && getComputedStyle(mobileResultNavigation).position === 'sticky' ? mobileResultNavigation : null}>
     <div class="results-heading"><h2 id="bulk-results-title" tabindex="-1">Results</h2><p>{filtered.length} of {results.length} rows · {shortlistSourceState === 'ready' ? `${selectedRows.length} selected` : shortlistSourceState === 'unavailable' ? 'Selection unavailable' : 'Loading selection…'}</p></div>
-    <div class="mobile-result-switcher workspace-view-nav" role="group" aria-label="Bulk result view">
+    <div class="mobile-result-switcher workspace-view-nav" role="group" aria-label="Bulk result view" bind:this={mobileResultNavigation}>
       <button type="button" aria-controls="bulk-review-panel" aria-pressed={mobileResultView==='review'} onpointerenter={()=>preloadResultView('review')} onfocus={()=>preloadResultView('review')} onclick={()=>selectResultView('review')}>Review</button>
       <button type="button" aria-controls="bulk-list-panel" aria-pressed={mobileResultView==='list'} onpointerenter={()=>preloadResultView('list')} onfocus={()=>preloadResultView('list')} onclick={()=>selectResultView('list')}>List</button>
       <button type="button" aria-controls="bulk-analysis-panel" aria-pressed={mobileResultView==='analysis'} onpointerenter={()=>preloadResultView('analysis')} onfocus={()=>preloadResultView('analysis')} onclick={()=>selectResultView('analysis')}>Analysis</button>

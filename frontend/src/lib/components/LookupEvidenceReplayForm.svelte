@@ -258,9 +258,10 @@
 <style>
   .note{color:var(--muted);font-size:var(--text-xs);line-height:1.45}
   .body{padding:0 var(--card-pad) var(--card-pad);border-top:1px solid var(--border)}
-  .picker{display:inline-flex;align-items:center;margin-top:12px;padding:8px 11px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);font:680 var(--text-xs) var(--mono);cursor:pointer}
+  .picker{position:relative;display:inline-flex;align-items:center;margin-top:12px;padding:8px 11px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);font:680 var(--text-xs) var(--mono);cursor:pointer}
   .picker:focus-within{outline:2px solid var(--focus);outline-offset:3px}
-  .picker input{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  /* Give the concealed input the picker's vertical bounds for focus scrolling. */
+  .picker input{position:absolute;inset-block-start:0;inset-inline-start:0;width:1px;height:100%;overflow:hidden;clip:rect(0 0 0 0)}
   .checksum{display:grid;gap:5px;max-width:760px;margin-top:10px}.checksum span{color:var(--muted);font:650 var(--text-2xs) var(--mono)}.checksum small{font-weight:500}.checksum input{width:100%;font-family:var(--mono)}
   .note{max-width:760px;margin:9px 0}
   .status-success{color:var(--success)}

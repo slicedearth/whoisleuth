@@ -289,6 +289,31 @@ test('offline replay checks selected bytes and labels both copies independently'
   expect(requests).toBe(0);
 });
 
+test('backwards keyboard focus keeps the replay picker below the fixed header', async ({ page, browserName }) => {
+  await page.setViewportSize({ width: 320, height: 480 });
+  await page.goto('/lookup');
+  const replay = page.locator('details.replay');
+  await replay.locator(':scope > summary').press('Enter');
+  const input = replay.getByLabel('Choose evidence JSON', { exact: true });
+  const picker = input.locator('..');
+  const checksum = replay.getByRole('textbox', { name: /^Expected SHA-256/u });
+  const header = page.getByRole('banner');
+  const tabModifier = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+' : '';
+
+  for (const scale of [100, 200]) {
+    await page.evaluate(percent => { document.documentElement.style.fontSize = `${percent}%`; }, scale);
+    await checksum.focus();
+    await picker.evaluate(element => { window.scrollBy(0, element.getBoundingClientRect().top - 8); });
+    await page.keyboard.press(`${tabModifier}Shift+Tab`);
+    await expect(input).toBeFocused();
+    await expect.poll(async () => {
+      const [control, banner] = await Promise.all([boundingBox(picker), boundingBox(header)]);
+      return control.y - (banner.y + banner.height);
+    }).toBeGreaterThanOrEqual(0);
+    await expect(picker).toBeInViewport({ ratio: 1 });
+  }
+});
+
 test('a replay comparison fits its disclosure at 320px with enlarged text', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 320, height: 844 });
   await page.goto('/lookup');
