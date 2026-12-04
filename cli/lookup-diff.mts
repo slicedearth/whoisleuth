@@ -232,6 +232,9 @@ export function compareLookupProjections(
         ? 'This comparison uses bounded observations already present in two saved Lookup documents for the same domain and makes no network request.'
         : 'This command compares bounded observations already present in two saved Lookup documents and makes no network request.',
       'A missing value remains distinct from unavailable collection and from an observed difference.',
+      ...(domainMode === 'same' ? [
+        `Comparison freshness is relative to the right-hand saved Lookup (${right.generatedAt}), not the time this command ran.`,
+      ] : []),
       domainMode === 'same'
         ? 'An observed difference can reflect a domain change or changed collection conditions and does not by itself establish current state, intent, safety, or maliciousness.'
         : 'Shared infrastructure or matching values do not establish common ownership, control, intent, safety, or maliciousness.',
@@ -240,21 +243,26 @@ export function compareLookupProjections(
 }
 
 function formatCliLookupDiff(document: CliLookupDiffDocument): string {
-  const rows = document.comparison.rows.filter((row) => row.state !== 'equal');
+  const { rows, counts } = document.comparison;
+  const unchanged = rows.filter(row => row.state === 'equal');
+  const unavailable = rows.filter(row => row.state === 'unavailable' || row.state === 'not_recorded');
+  const observed = rows.filter(row => row.state === 'different' || row.state === 'conflicting' || row.state === 'missing');
   const output = [
     'Domain evidence diff',
     `Left             ${safeTerminalValue(document.left.domain)}`,
     `Left observed    ${safeTerminalValue(document.left.generatedAt)}`,
     `Right            ${safeTerminalValue(document.right.domain)}`,
     `Right observed   ${safeTerminalValue(document.right.generatedAt)}`,
-    `Changed          ${document.comparison.counts.different}`,
-    `Conflicting      ${document.comparison.counts.conflicting}`,
-    `One-sided        ${document.comparison.counts.missing}`,
-    `Unavailable      ${document.comparison.counts.unavailable + document.comparison.counts.not_recorded}`,
+    `Changed          ${counts.different}`,
+    `Conflicting      ${counts.conflicting}`,
+    `One-sided        ${counts.missing}`,
+    `Unchanged        ${counts.equal}`,
+    `Unavailable      ${unavailable.length}`,
     '',
   ];
-  if (!rows.length) output.push('No bounded differences were observed in the comparable fields.');
-  for (const row of rows) {
+  if (!observed.length) output.push('No bounded differences were observed in the comparable fields.');
+  if (unchanged.length) output.push(`Unchanged fields: ${unchanged.map(row => safeTerminalValue(row.label)).join(', ')}`, '');
+  for (const row of [...observed, ...unavailable]) {
     output.push(`${safeTerminalValue(row.label)} [${safeTerminalValue(row.state).replaceAll('_', ' ')}]`);
     output.push(`  Left:  ${safeTerminalValue(row.left)}`);
     output.push(`  Right: ${safeTerminalValue(row.right)}`);

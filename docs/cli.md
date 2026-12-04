@@ -85,6 +85,10 @@ The launcher offers both offline actions. In the terminal browser, use the arrow
 keys to change panels, `/` to search, `?` for help and `q` to close. Omit
 `--browse` for ordinary output or add `--json` for scripts. Comparison panels
 retain source uncertainty; an unavailable value is not an observed absence.
+For two saved Lookups of the same domain, comparison freshness is relative to
+the right-hand observation, not today's network state. Text output lists
+unchanged field names separately from differences and unavailable evidence;
+JSON also contains the retained values for the unchanged fields.
 The [CLI quick tasks](https://www.whoisleuth.com/cli) offer a matching pair of
 fictional saved Lookups to try both commands without collecting a domain.
 

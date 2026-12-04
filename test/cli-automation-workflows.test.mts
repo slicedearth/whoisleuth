@@ -1031,6 +1031,34 @@ describe('direct reports and saved Lookup diff', () => {
     assert.doesNotMatch(stdout.value(), /response|contact/iu);
   });
 
+  test('labels the saved freshness clock and distinguishes unchanged DNS from unavailable evidence', async () => {
+    const captured = '2026-02-02T00:00:00.000Z';
+    const left = scopedLookup('example.test', '2026-02-01T00:00:00.000Z', '192.0.2.1', {
+      dns: { status: 'success', records: { a: ['192.0.2.1'], aaaa: ['2001:db8::1'] } },
+    });
+    const right = scopedLookup('example.test', captured, '192.0.2.2', {
+      dns: { status: 'success', records: { a: ['192.0.2.2'], aaaa: ['2001:db8::1'] } },
+    });
+    async function diff(args: string[]) {
+      const stdout = capture();
+      assert.equal(await runCli(['diff', 'left.json', 'right.json', ...args], {
+        stdout: stdout.stream, stderr: capture().stream, now: () => NOW,
+        readDiffInput: async source => source === 'left.json' ? left : right,
+        runUnifiedLookup: () => assert.fail('An offline diff must not collect.'),
+      }), EXIT_CODES.SUCCESS);
+      return stdout.value();
+    }
+    const terminal = await diff([]);
+    assert.match(terminal, /^Unchanged fields: .*AAAA records/mu);
+    assert.match(terminal, /A records \[different\][\s\S]+\[unavailable\]/u);
+    assert.match(terminal, /freshness is relative to the right-hand saved Lookup \(2026-02-02T00:00:00\.000Z\), not the time/u);
+    const output = JSON.parse(await diff(['--json']));
+    assert.equal(output.generatedAt, NOW);
+    assert.equal(output.comparison.observedAt, captured);
+    assert.equal(output.comparison.freshness.ageDays, 0);
+    assert.ok(output.limitations.some((text: string) => text.includes(captured) && text.includes('freshness')));
+  });
+
   test('reads historical and current saved Lookups from files and stdin without relaxing admission', async t => {
     const directory = await mkdtemp(join(tmpdir(), 'saved-lookup-review-'));
     t.after(() => rm(directory, { recursive: true, force: true }));
