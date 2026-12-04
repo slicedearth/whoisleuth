@@ -782,7 +782,7 @@ test('the suspicious-domain and change-review scenarios can start directly', asy
   await expect(page.getByRole('heading', { name: 'exampleshop-login.example', exact: true })).toBeVisible();
   await expect(tools.getByRole('button', { name: 'Brands Available', exact: true })).toBeEnabled();
   await expect(tools).not.toContainText('Completed');
-  await expect(page.getByRole('button', { name: 'Open case' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open tab-only practice case' })).toBeVisible();
   await page.getByRole('button', { name: 'Expand details: Relationships and history evidence' }).click();
   const evidence = page.getByRole('region', { name: 'Where this result came from', exact: true });
   await expect(evidence).toBeVisible();
@@ -909,19 +909,23 @@ test('completes the guided synthetic workflow without investigation requests or 
   const familyControls = page.locator('.lookup-family button[aria-expanded]');
   await expect(familyControls).toHaveCount(5);
   expect(await familyControls.evaluateAll((buttons) => buttons.every((button) => button.getAttribute('aria-expanded') === 'false'))).toBe(true);
-  const monitorHandoff = page.getByRole('button', { name: 'Open case' });
+  const monitorHandoff = page.getByRole('button', { name: 'Open tab-only practice case' });
   await expect(monitorHandoff).toBeVisible();
   await expect(monitorHandoff).toBeInViewport();
   await expect(page.locator('#demo-evidence-registry')).toHaveCount(0);
   await expect(page.locator('.dns-card')).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Expand details: Registration evidence' }).click();
+  await page.getByRole('link', { name: 'Registry reports the name as registered' }).press('Enter');
   await expect(page.locator('#demo-evidence-registry')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Registration source', exact: true })).toBeFocused();
   const authorityTrace = page.getByRole('region', { name: 'Registration authority trace' });
+  await expect(authorityTrace.getByRole('article').filter({ hasText: 'Registry RDAP' })).toHaveAttribute('data-state', 'complete');
   await expect(authorityTrace).toContainText('primary publication for domain existence');
   await expect(authorityTrace).toContainText('cannot decide domain existence');
 
-  await page.getByRole('button', { name: 'Expand details: Web, DNS, and TLS evidence' }).click();
+  await page.getByRole('link', { name: 'Password form present', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Page observation' })).toBeFocused();
+  await expect(page.getByRole('region', { name: 'Page observation' })).toContainText('This does not establish abuse');
   await expect(page.locator('#demo-evidence-registry')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'DNS evidence' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'HTTP evidence' })).toBeVisible();
@@ -965,7 +969,7 @@ test('completes the guided synthetic workflow without investigation requests or 
   await page.getByRole('button', { name: 'Expand details: Relationships and history evidence' }).click();
   await expect(page.locator('.dns-card')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Where this result came from' })).toBeVisible();
-  await page.getByRole('link', { name: /^Registry/ }).click();
+  await page.getByRole('tabpanel').getByRole('link', { name: /^Registry/ }).click();
   await expect(page.locator('#demo-evidence-registry')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Collapse details: Registration evidence' })).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('#demo-family-web .family-details')).toHaveCount(0);
@@ -1097,7 +1101,7 @@ test('settles long-to-short stage transitions at one stable workspace anchor', a
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/demo');
   await progressToLookup(page);
-  await page.getByRole('button', { name: 'Open case' }).click();
+  await page.getByRole('button', { name: 'Open tab-only practice case' }).click();
   await expect(page.getByRole('heading', { name: 'Document and revisit exampleshop-login.example' })).toBeFocused();
   await expect(page.locator('#demo-workspace')).toHaveAttribute('aria-busy', 'false');
   await expect(page.getByRole('heading', { name: 'Document and revisit exampleshop-login.example' })).toBeInViewport({ ratio: 1 });
@@ -1194,7 +1198,7 @@ test('keeps the guided workflow usable at narrow mobile widths', async ({ page }
   });
   await expect.poll(activeStageCenterOffset).toBeLessThanOrEqual(3);
   await expect(page.locator('.lookup-family button[aria-expanded="true"]')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Open case' })).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Open tab-only practice case' })).toBeInViewport();
   await expectNoHorizontalOverflow(page);
 
   await rail.evaluate((element) => element.scrollTo({ left: 0, behavior: 'auto' }));
@@ -1228,7 +1232,7 @@ test('keeps the guided workflow usable at narrow mobile widths', async ({ page }
   await page.setViewportSize({ width: 393, height: 852 });
   await expectNoHorizontalOverflow(page);
 
-  await page.getByRole('button', { name: 'Open case' }).click();
+  await page.getByRole('button', { name: 'Open tab-only practice case' }).click();
   await page.getByRole('button', { name: 'Load later observation' }).click();
   await expect(page.getByRole('heading', { name: 'Repeated evidence and material changes stay distinct' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Watchlist activity' })).toHaveCount(0);

@@ -3,6 +3,7 @@
   import { onDestroy, onMount, tick } from 'svelte';
   import { page } from '$app/state';
   import type { CasePracticeScenario } from '#lib/analysis/case-practice.ts';
+  import { evidenceTime } from '#lib/analysis/evidence-time.ts';
   import PublicConsoleCta from '#lib/components/PublicConsoleCta.svelte';
   import PublicSeo from '#lib/components/PublicSeo.svelte';
   import DeferredSurface from '#lib/components/DeferredSurface.svelte';
@@ -92,6 +93,8 @@
       ?SYNTHETIC_DEMO_CANDIDATES.filter((candidate)=>relatedDomains.includes(candidate.domain))
       :SYNTHETIC_DEMO_CANDIDATES);
   const lookupView=$derived(selected?syntheticDemoLookupView(selected.id):null);
+  const lookupObservationTime=$derived(evidenceTime(selected?.observations[0]?.capturedAt));
+  const registryObservationTime=$derived(evidenceTime(lookupView?.registry.insights.publications.find(source=>source.source==='registry_rdap')?.observedAt));
   const lookupScope=$derived(selected&&syntheticScope?syntheticScope(selected.id):null);
 
   function demoVisualTabKeydown(event:KeyboardEvent){
@@ -116,7 +119,7 @@
   const caseRecord=$derived(syntheticDemoCaseRecordView?.(demoState)??null);
   const retainedTimeline=$derived(caseRecord&&buildRetainedTimeline?buildRetainedTimeline({cases:[caseRecord],now:caseRecord.updatedAt}):null);
   const lookupTopologyNodes=$derived(selected&&lookupView?[
-    {id:'registry',label:'Registry',detail:selected.evidence.registry.status,status:lookupView.registry.rdapError?'partial':'success',href:'#demo-family-registration',side:'left' as const,glyph:'R',family:'registry' as const},
+    {id:'registry',label:'Registry',detail:selected.evidence.registry.status,status:lookupView.registry.registrationTrace.registry==='complete'?'success':'unavailable',href:'#demo-family-registration',side:'left' as const,glyph:'R',family:'registry' as const},
     {id:'dns',label:'DNS',detail:lookupView.dns.status,status:lookupView.dns.status,href:'#demo-family-web',side:'left' as const,glyph:'D',family:'network' as const},
     {id:'network',label:'Network',detail:lookupView.network.status,status:lookupView.network.status,href:'#demo-family-web',side:'left' as const,glyph:'N',family:'network' as const},
     {id:'http',label:'HTTP',detail:lookupView.http.status,status:lookupView.http.status,href:'#demo-family-web',side:'right' as const,glyph:'H',family:'web' as const},
@@ -321,13 +324,23 @@
       '#demo-assessment':null,
       '#demo-family-registration':'registration',
       '#demo-family-web':'web',
+      '#demo-evidence-registry':'registration',
+      '#demo-evidence-page':'web',
       '#demo-source-quality':'quality',
     };
     const family=families[href];
     if(family===undefined)return;
     lookupFamily=family;
     await tick();
-    document.querySelector<HTMLElement>(href)?.scrollIntoView({block:'start',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+    const target=document.querySelector<HTMLElement>(href);
+    target?.querySelector<HTMLElement>('[data-evidence-focus]')?.focus({preventScroll:true});
+    target?.scrollIntoView({block:'start',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+  }
+  function followLookupEvidence(event:MouseEvent){
+    if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+    const anchor=event.currentTarget as HTMLAnchorElement;
+    event.preventDefault();
+    void navigateLookupEvidence(anchor.hash);
   }
   function exportCase(){
     if(!buildSyntheticDemoExportView){message='The synthetic export workspace is unavailable.';return;}
@@ -452,10 +465,19 @@
 
     <section class="demo-decision-brief card" aria-labelledby="demo-decision-title">
       <header><div><p class="eyebrow">Decision brief</p><h3 id="demo-decision-title">What needs analyst attention?</h3></div><span class="priority-cue">{selectedRiskBand}</span></header>
-      <div class="lookup-handoff"><div><p class="eyebrow">Case decision</p><strong>Retain the finding only when it warrants follow-up</strong><span>Create a tab-scoped synthetic case for comparison.</span></div><button class="primary" type="button" disabled={stageTransitioning} onpointerenter={()=>void ensureStage('monitor')} onfocus={()=>void ensureStage('monitor')} onclick={openCase}>Open case</button></div>
+      <div class="lookup-handoff"><div><p class="eyebrow">Case decision</p><strong>Retain the finding only when it warrants follow-up</strong><span>Compare fictional observations without writing to your console workspace.</span></div><button class="primary" type="button" disabled={stageTransitioning} onpointerenter={()=>void ensureStage('monitor')} onfocus={()=>void ensureStage('monitor')} onclick={openCase}>Open tab-only practice case</button></div>
       <div class="decision-layout">
         <dl><div><dt>Registration</dt><dd>{selected.availability}</dd></div><div><dt>Candidate origin</dt><dd>{selected.mutation}</dd></div><div><dt>Evidence complete</dt><dd>{lookupCompleteEvidenceCount}</dd></div><div><dt>Evidence limited</dt><dd>{lookupLimitedEvidenceCount}</dd></div></dl>
-        <div class="key-observations"><h4>Three review cues</h4><ol><li>Registry evidence reports the name as {selected.availability.toLowerCase()}.</li><li>The candidate was retained from {selected.provenance.source.toLowerCase()} evidence.</li><li>{#if selected.relationship}{selected.relationship.label} appears across {selected.relationship.relatedCandidates} candidates.{:else}No exact relationship lead appears in this fixture.{/if}</li></ol></div>
+        <div class="key-observations">
+          <h4>Three review cues</h4>
+          <ol>
+            <li><a href="#demo-evidence-registry" onclick={followLookupEvidence}>{lookupView.registry.registrationTrace.registry==='complete'?'Registry reports the name as registered':'Registry evidence is inconclusive'}</a></li>
+            <li>The candidate was retained from {selected.provenance.source.toLowerCase()} evidence.</li>
+            <li>{#if selected.observations[0]?.hasPasswordField===true}<a href="#demo-evidence-page" onclick={followLookupEvidence}>Password form present</a>
+              {:else if selected.relationship}{selected.relationship.label} appears across {selected.relationship.relatedCandidates} candidates.
+              {:else}No exact relationship lead appears in this fixture.{/if}</li>
+          </ol>
+        </div>
       </div>
     </section>
 
@@ -471,14 +493,15 @@
       {#if LookupFamilySummaryView}<LookupFamilySummaryView
         label="Registration"
         description="Compare authoritative registry evidence with separately attributed registrar RDAP and WHOIS publications."
-        metrics={['Registry authority retained','3 source comparisons','Redaction remains explicit']}
+        metrics={lookupView.registry.registrationTrace.registry==='complete' ? ['Registry authority retained','3 comparable fields','Redaction remains explicit'] : ['Registry evidence unavailable','No comparable fields']}
         expanded={lookupFamily==='registration'}
         onshow={()=>showLookupFamily('registration')}
         onhide={()=>hideLookupFamily('registration')}
       />{/if}
       {#if lookupFamily==='registration'}
         <div class="family-details card" id="demo-evidence-registry">
-          <p class="family-intro">Registration state is authority-aware. Registrar or page evidence can add context, but cannot decide whether the domain exists.</p>
+          <h4 class="fixture-source-title" tabindex="-1" data-evidence-focus>Registration source</h4>
+          <p class="family-intro">{selected.evidence.registry.source}{#if registryObservationTime} · <time datetime={registryObservationTime.datetime}>{registryObservationTime.readable}</time>{/if}. Registrar or page evidence can add context, but cannot decide whether the domain exists.</p>
           {#if LookupRegistrySourcesView}<div class="shared-evidence"><LookupRegistrySourcesView {...lookupView.registry} /></div>{/if}
         </div>
       {/if}
@@ -500,6 +523,13 @@
           {#if LookupNetworkContextView}<div class="shared-evidence" id="demo-evidence-network"><LookupNetworkContextView {...lookupView.network} /></div>{/if}
           {#if LookupDnsEvidenceView}<div class="shared-evidence" id="demo-evidence-dns"><LookupDnsEvidenceView {...lookupView.dns} /></div>{/if}
           {#if LookupHttpEvidenceView}<div class="shared-evidence" id="demo-evidence-http"><LookupHttpEvidenceView {...lookupView.http} /></div>{/if}
+          {#if selected.observations[0]?.hasPasswordField===true}
+            <section class="shared-evidence card page-fixture" id="demo-evidence-page" aria-labelledby="demo-page-fixture-title">
+              <h4 class="fixture-source-title" id="demo-page-fixture-title" tabindex="-1" data-evidence-focus>Page observation</h4>
+              <p class="family-intro">Fixed page fixture{#if lookupObservationTime} · Lookup captured <time datetime={lookupObservationTime.datetime}>{lookupObservationTime.readable}</time>{/if}.</p>
+              <p>A password field appears in the retained page fixture for <code>{selected.domain}</code>. No field values or full form destinations are retained. This does not establish abuse.</p>
+            </section>
+          {/if}
           {#if LookupTlsEvidenceView}<div class="shared-evidence" id="demo-evidence-tls"><LookupTlsEvidenceView {...lookupView.tls} /></div>{/if}
           <div class="coverage-note"><strong>Also separated in the signed-in console</strong><span>security.txt · structured identity · credential surface · passive posture · technology · certificate warning data</span></div>
         </div>
@@ -649,6 +679,9 @@
   .discover-review{margin-top:24px}.review-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}.review-heading h3{margin:2px 0 0;font:700 var(--text-lg) var(--mono)}.review-heading>span{padding:6px 9px;border:1px solid var(--border);border-radius:999px;color:var(--muted);font:700 var(--text-2xs) var(--mono)}.discover-candidates{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:13px}.discover-candidates article{min-width:0;padding:14px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}.discover-candidates code,.discover-candidates strong{display:block;overflow-wrap:anywhere}.discover-candidates strong{margin-top:7px;font-size:var(--text-xs)}.discover-candidates p{margin:7px 0 0;color:var(--muted);font-size:var(--text-2xs);line-height:1.45}.handoff-row{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-top:13px;padding:13px 14px;border-left:2px solid var(--accent);background:rgb(var(--accent-rgb) / .04)}.handoff-row p{max-width:68ch;margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}.handoff-row button{flex:0 0 auto}
   .shared-profile,.shared-evidence,.shared-timeline{margin-top:18px}.shared-profile{margin-bottom:18px}.shared-evidence+.shared-evidence{margin-top:12px}.visual-summary{scroll-margin-top:92px}
   :global(.shared-evidence[id]){scroll-margin-top:92px}
+  #demo-evidence-registry{scroll-margin-top:92px}
+  .fixture-source-title{margin:0 0 6px;font:700 var(--text-sm) var(--mono)}
+  .page-fixture{padding:var(--card-pad);overflow-wrap:anywhere}
   .demo-decision-brief{margin-top:22px;padding:var(--card-pad)}.demo-decision-brief header{display:flex;align-items:flex-start;justify-content:space-between;gap:18px}.demo-decision-brief h3{margin:2px 0 0;font:700 var(--text-lg) var(--mono)}.priority-cue{flex:0 0 auto;padding:7px 10px;border:1px solid var(--amber);border-radius:999px;color:var(--amber);font:750 var(--text-2xs) var(--mono)}.decision-layout{display:grid;grid-template-columns:minmax(360px,.8fr) minmax(0,1fr);gap:18px;margin-top:16px}.demo-decision-brief dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;margin:0;padding:1px;background:var(--border)}.demo-decision-brief dl div{min-width:0;padding:11px;border:0;background:var(--panel-raised)}.demo-decision-brief dd{color:var(--text);font:700 var(--text-sm) var(--mono)}.key-observations{padding:13px 15px;border-left:2px solid var(--accent);background:rgb(var(--accent-rgb) / .04)}.key-observations h4{margin:0;font:700 var(--text-sm) var(--mono)}.key-observations ol{margin:9px 0 0;padding-left:20px;color:var(--muted);font-size:var(--text-xs);line-height:1.55}.key-observations li+li{margin-top:5px}.lookup-handoff{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-top:16px;padding-top:14px;border-top:1px solid var(--border)}.lookup-handoff>div{min-width:0}.lookup-handoff .eyebrow{margin:0}.lookup-handoff strong,.lookup-handoff span{display:block}.lookup-handoff>div>strong{margin-top:4px;font:700 var(--text-sm) var(--mono)}.lookup-handoff>div>span{margin-top:4px;color:var(--muted);font-size:var(--text-xs);line-height:1.45}.lookup-handoff button,.profile-handoff button{flex:0 0 auto;color:var(--primary-text);background:linear-gradient(135deg,var(--primary-start),var(--primary-end))}
   .demo-result-section{margin-top:30px;scroll-margin-top:92px}.demo-result-section>h3{display:flex;gap:8px;align-items:center;margin:0;padding-bottom:9px;border-bottom:1px solid var(--border);font:700 var(--text-lg) var(--mono)}.demo-result-section>h3::before{content:'//';color:var(--muted)}.section-copy{max-width:76ch;margin:8px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.55}
   .lookup-family-stack{display:grid;gap:12px;margin-top:30px}.lookup-family{min-width:0;scroll-margin-top:24px}.lookup-family>h3{margin:0 0 7px;font:700 var(--text-sm) var(--mono)}.family-details{padding:clamp(14px,2.5vw,22px);border-top:0;border-top-left-radius:0;border-top-right-radius:0}.family-intro{max-width:78ch;margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.55}.coverage-note{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-top:14px;padding:12px 13px;border:1px dashed var(--border);color:var(--muted);font-size:var(--text-xs);line-height:1.5}.coverage-note strong{color:var(--text);font-family:var(--mono)}.coverage-note span{text-align:right}
