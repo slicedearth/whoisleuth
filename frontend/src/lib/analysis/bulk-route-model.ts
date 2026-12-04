@@ -233,9 +233,10 @@ export function buildBulkRiskPresentation(
       if (!Number.isFinite(points)) return [];
       return [Object.freeze({ label: String(factor.label).slice(0, 500), points })];
     }));
-  const provenanceLabel = row.saved.profileContext.sourceState === 'ready'
-    ? 'Ready Brand Profile provenance'
-    : 'Brand Profile provenance unavailable';
+  const profile = row.saved.profileContext;
+  const provenanceLabel = profile.sourceState === 'ready'
+    ? (profile.activeProfileId ? 'Profile applied to this scan' : 'No profile applied to this scan')
+    : profile.sourceState === 'mixed' ? 'Mixed profile context' : 'Profile context unavailable';
   const modelLabel = modelVersion === null ? 'Risk model unavailable' : `Risk model v${modelVersion}`;
   if (!comparable || score === null) {
     const reason = eligibility.reason || 'This row uses different Brand Profile provenance, scan depth, or source states from the current comparable cohort.';

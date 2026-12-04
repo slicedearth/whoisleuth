@@ -127,6 +127,23 @@ test('distinguishes profile-unevaluated rows from false trust and high Risk', ()
   }), true);
 });
 
+test('identifies which Brand Profile context was retained with a Risk result', () => {
+  const knownNoProfile = result();
+  const context = knownNoProfile.saved.profileContext;
+  const withContext = (profileContext: typeof context) => result({
+    saved: { ...knownNoProfile.saved, profileContext },
+  });
+  const contexts = [
+    [knownNoProfile, 'No profile applied'],
+    [withContext({ ...context, activeProfileId: 'profile-1', profileUpdatedAt: '2026-07-20T00:00:00Z' }), 'Profile applied'],
+    [withContext({ ...context, sourceState: 'mixed' }), 'Mixed profile context'],
+    [withContext({ ...context, sourceState: 'unavailable' }), 'Profile context unavailable'],
+  ] as const;
+  for (const [row, label] of contexts) {
+    assert.ok(buildBulkRiskPresentation(row, buildBulkRiskComparison([row])).provenanceLabel.startsWith(label));
+  }
+});
+
 test('derives one transient comparable cohort and keeps incompatible Risk evidence inconclusive', () => {
   const comparable = result({ domain: 'comparable.example', risk: 12 });
   const peer = result({ domain: 'peer.example', risk: 84 });

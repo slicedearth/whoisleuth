@@ -1178,10 +1178,15 @@ test('Bulk marks a CT candidate whose earliest certificate predates its current 
   const openLookup = earlier.getByRole('button', { name: 'Open Lookup for example.invalid', exact: true });
   const more = earlier.getByRole('button', { name: /details for example\.invalid/u });
   const risk = earlier.getByLabel('Risk factors for example.invalid', { exact: true });
+  const riskDetails = earlier.locator('details.risk-detail');
+  const riskWidthRatio = () => riskDetails.evaluate(detail => detail.getBoundingClientRect().width / detail.closest('tr')!.getBoundingClientRect().width);
   await expect(openLookup).toBeVisible();
   await expect(more).toHaveAttribute('aria-expanded', 'false');
+  await expect.poll(riskWidthRatio).toBeLessThan(0.6);
   await more.click();
   await risk.click();
+  await expect(riskDetails).toContainText('No profile applied to this scan');
+  await expect.poll(riskWidthRatio).toBeGreaterThan(0.8);
   const save = earlier.getByRole('button', { name: 'Add example.invalid to shortlist', exact: true });
   await save.click();
   const shortlist = page.getByRole('region', { name: 'Results', exact: true }).getByRole('button', { name: /^Shortlist \(1\)/u });
@@ -1192,7 +1197,8 @@ test('Bulk marks a CT candidate whose earliest certificate predates its current 
   await expect(openLookup).toBeFocused();
   await expect(openLookup).toBeInViewport();
   await expect(more).toHaveAttribute('aria-expanded', 'true');
-  await expect(earlier.locator('details.risk-detail')).toHaveAttribute('open', '');
+  await expect(riskDetails).toHaveAttribute('open', '');
+  await expect.poll(riskWidthRatio).toBeGreaterThan(0.8);
   await expect(page.locator('#domains')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Edit inputs', exact: true })).toBeVisible();
   await shortlist.click();

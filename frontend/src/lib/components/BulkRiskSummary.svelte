@@ -31,7 +31,7 @@
         <div><dt>Exact retained result</dt><dd>{risk.exactScore === null ? 'Unavailable' : `${risk.exactScore}/100`}</dd></div>
         <div><dt>Model</dt><dd>{risk.modelLabel}</dd></div>
         <div><dt>Scan depth</dt><dd>{tokenLabel(risk.scanDepth)}</dd></div>
-        <div><dt>Provenance</dt><dd>{risk.provenanceLabel}</dd></div>
+        <div><dt>Brand Profile</dt><dd>{risk.provenanceLabel}</dd></div>
         <div class="source-states"><dt>Source states</dt><dd>{risk.coverageLabel}</dd></div>
       </dl>
       {#if risk.factors.length}

@@ -48,6 +48,7 @@
     advancedInitially = false,
     activeSection,
     selectSection,
+    onopennote,
     sourcePinTarget = null,
     summary,
     evidence,
@@ -62,6 +63,7 @@
     advancedInitially?: boolean;
     activeSection: CaseWorkspaceSection;
     selectSection: (section: CaseWorkspaceSection) => void | Promise<void>;
+    onopennote: (origin: HTMLElement) => void | Promise<void>;
     sourcePinTarget?: Readonly<{ anchorId: string; pinId: string }> | null;
     summary: Snippet;
     evidence: Snippet;
@@ -258,7 +260,10 @@
     <section class="next-action-summary" aria-label="First evidence">
       <h3>Add the first piece of evidence</h3>
       <p>Review a saved observation or attach selected material before recording a conclusion.</p>
-      <button class="btn" type="button" onclick={() => void openStage('observation')}>Open observation</button>
+      <div class="first-evidence-actions">
+        <button class="btn" type="button" onclick={() => void openStage('observation')}>Open observation</button>
+        <button class="btn" type="button" onclick={(event) => void onopennote(event.currentTarget)}>Record a note without collecting</button>
+      </div>
     </section>
   {/if}
   {#if investigationContext}
@@ -392,6 +397,7 @@
   .next-action-summary span { color: var(--muted); font-size: var(--text-xs); }
   .next-action-summary p { grid-column: 1/-1; margin: 2px 0 0; color: var(--muted); font-size: var(--text-sm); line-height: 1.5; }
   .next-action-summary .btn { justify-self: start; }
+  .first-evidence-actions { grid-column: 1/-1; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
   @media (max-width: 480px) {
     .case-context { grid-template-columns: minmax(0,1fr); }
     .summary-links { grid-template-columns: minmax(0,1fr); }

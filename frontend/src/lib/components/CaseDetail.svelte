@@ -114,6 +114,7 @@
 
   // Reading positions are transient and belong only to this mounted Case.
   const readingPositions = new Map<CaseWorkspaceSection, number>();
+  let noteField = $state<HTMLTextAreaElement>();
   let navigationGeneration = 0;
   const caseIdentity = $derived(record.id);
   $effect(() => {
@@ -138,6 +139,17 @@
       window.scrollTo({ top: readingPositions.get(section) ?? Math.max(0, start), behavior: 'instant' });
     } catch {
       setMessage('The case section could not be opened. Your drafts are unchanged.');
+    }
+  }
+
+  async function openNote(origin: HTMLElement) {
+    const detail = origin.closest('[data-case-detail]');
+    const navigation = selectSection('history');
+    const generation = navigationGeneration;
+    await navigation;
+    if (generation !== navigationGeneration || activeSection !== 'history' || !detail?.contains(noteField ?? null)) return;
+    if (noteField && restoreSubmittedFocus(origin, noteField, detail)) {
+      noteField.scrollIntoView({ block: 'center', behavior: 'instant' });
     }
   }
 
@@ -223,7 +235,7 @@
   {#if deliveryUnavailable}<p role="status">That recorded delivery is no longer available in this Case. No other delivery was selected.</p>{/if}
   {#if sourceAnchor && !sourcePinTarget}<p id={sourceAnchor} role="status" tabindex="-1">That source pin is no longer available in this tab or Case. No other pin was selected.</p>{/if}
   <CaseResponseWorkspace {record} onsaved={refreshCases} oncommitted={installCommittedCaseSnapshot} onmessage={setMessage}
-    {activeSection} {selectSection} {sourcePinTarget} advancedInitially={page.url.searchParams.get('response') === '1' || page.url.hash.startsWith('#case-response-')}>
+    {activeSection} {selectSection} onopennote={openNote} {sourcePinTarget} advancedInitially={page.url.searchParams.get('response') === '1' || page.url.hash.startsWith('#case-response-')}>
     {#snippet summary()}
       <details class="metadata-editor">
       <summary>Edit status, tags and Brand associations</summary>
@@ -250,7 +262,7 @@
     {#snippet history()}
       <form class="note-edit" onsubmit={(event) => { event.preventDefault(); addNote(record); }}>
         <label class="field" for={`note-${record.id}`}>Add note</label>
-        <textarea id={`note-${record.id}`} value={noteDraft} oninput={(event) => setNoteDraft(event.currentTarget.value)} rows="3" placeholder="Observations, evidence or decisions"></textarea>
+        <textarea bind:this={noteField} id={`note-${record.id}`} value={noteDraft} oninput={(event) => setNoteDraft(event.currentTarget.value)} rows="3" placeholder="Observations, evidence or decisions"></textarea>
         <button class="btn" type="submit" disabled={!noteDraft.trim() || pendingNoteCaseIds.includes(record.id)}>{pendingNoteCaseIds.includes(record.id) ? 'Adding…' : 'Add note'}</button>
       </form>
       {#if record.notes.length}<ol class="notes">{#each [...record.notes].reverse() as note}<li><div class="note-time"><EvidenceTimestamp value={note.createdAt} label="note time" /></div><p>{note.body}</p></li>{/each}</ol>{/if}

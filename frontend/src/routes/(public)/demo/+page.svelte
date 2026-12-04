@@ -633,6 +633,7 @@
   <section class="demo-panel card" aria-labelledby="monitor-heading">
     <p class="eyebrow">Case review</p><h2 id="monitor-heading" data-stage-heading tabindex="-1">Document and revisit {selected.domain}</h2>
     <p>This tab-scoped case retains the selected fixture and a later observation.</p>
+    <div class="case-actions"><button type="button" disabled={stageTransitioning} onpointerenter={()=>void ensureStage('lookup')} onfocus={()=>void ensureStage('lookup')} onclick={()=>void goToStage('lookup')}>Back to Lookup</button></div>
     <div class="case-grid">
       <label>Status<select value={demoState.caseStatus} onchange={(event)=>updateCase({caseStatus:event.currentTarget.value})}><option value="new">New</option><option value="reviewing">Reviewing</option><option value="monitoring">Monitoring</option></select></label>
       <div>
@@ -640,7 +641,7 @@
         <p id="demo-note-status" class="demo-context" role="status">{tabStorageAvailable ? (demoState.note ? 'Saved in this tab only.' : 'Notes save in this tab as you type.') : 'Latest changes are in memory only. Reloading may lose them.'}</p>
       </div>
     </div>
-    <p>To keep a note for your own domain, <a href="/cases#new-case">open Cases in the console</a> (sign-in required) and add it under <strong>History</strong>. No demo evidence is transferred.</p>
+    <p>To keep a note for your own domain, <a href="/cases#new-case">open Cases in the console</a> (sign-in required) and choose <strong>Record a note without collecting</strong> in the new Case. No demo evidence is transferred.</p>
     <section class="retained-case card" aria-labelledby="retained-case-title"><div><p class="eyebrow">Retained baseline</p><h3 id="retained-case-title">Case evidence baseline</h3><p>The baseline preserves the separately attributed Lookup snapshot and analyst context.</p></div><dl><div><dt>Captured</dt><dd>2026-06-26</dd></div><div><dt>Source</dt><dd>Deep Lookup fixture</dd></div><div><dt>Priority</dt><dd>{selected.risk}/100</dd></div><div><dt>History entries</dt><dd>{caseRecord.evidenceHistory.length}</dd></div></dl></section>
     {#if !demoState.followUpReady}<div class="follow-up"><p>Load one repeated observation and one later material change to see how the case history separates unchanged evidence from an actual difference.</p><button class="primary" type="button" onclick={loadFollowUp}>Load later observation</button></div>{/if}
     <h3 class="sr-only">Synthetic case evidence</h3>
@@ -652,7 +653,7 @@
     {#if demoState.followUpReady}
       <section class="change-review card" aria-labelledby="change-review-title"><header><div><p class="eyebrow">Comparison result</p><h3 id="change-review-title">Repeated evidence and material changes stay distinct</h3></div><span>{caseRecord.evidenceHistory.length} retained observations</span></header><div class="change-list">{#each monitorTimeline as entry}<article><div><strong>{entry.label}</strong><time datetime={entry.capturedAt}>{formatDate(entry.capturedAt)}</time></div>{#if entry.repeated}<p>A repeated observation matched this retained state and is counted without inventing a change.</p>{/if}{#if entry.changes.length}<dl>{#each entry.changes as change}<div><dt>{change.field}</dt><dd><span>{displayChangeValue(change.before)}</span><b aria-hidden="true">→</b><span>{displayChangeValue(change.after)}</span></dd></div>{/each}</dl>{:else if !entry.repeated}<p>No material field change in this retained observation.</p>{/if}</article>{/each}</div></section>
     {/if}
-    {#if demoState.followUpReady}<div class="case-actions"><button class="primary" type="button" onclick={exportCase}>Export demo case report</button><button type="button" disabled={stageTransitioning} onpointerenter={()=>void ensureStage('lookup')} onfocus={()=>void ensureStage('lookup')} onclick={()=>void goToStage('lookup')}>Review Lookup evidence</button></div><p class="export-warning">Exports use a distinct schema, include <code>synthetic: true</code>, and must not be used as evidence or an abuse report.</p>{/if}
+    {#if demoState.followUpReady}<div class="case-actions"><button class="primary" type="button" onclick={exportCase}>Export demo case report</button></div><p class="export-warning">Exports use a distinct schema, include <code>synthetic: true</code>, and must not be used as evidence or an abuse report.</p>{/if}
   </section>
 {/if}
 </section>

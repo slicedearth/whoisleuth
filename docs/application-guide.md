@@ -242,8 +242,9 @@ and keeps progress in the current tab only; **About this demo** explains this
 again at any time. Start with a suspicious-domain, brand-lookalike or
 reported-change task, after which the tool navigation appears. **Reset demo**
 returns to the task choices. Demo HTTP examples keep only the origin, so their
-URL rows read **Not retained**. In the Case step, **Explore the retained
-investigation timeline** groups the fictional observations by evidence family.
+URL rows read **Not retained**. In the Case step, **Back to Lookup** revisits
+the current evidence without resetting the Case, and **Explore the retained
+investigation timeline** groups observations by evidence family.
 
 **Practise with real case forms**, below the demo workspace or from the Resources
 practice link, offers incident, conflicting-source and provider-response
@@ -643,8 +644,9 @@ file opens the inputs. Opening a saved session shows its retained results
 without collecting again.
 
 In **List**, **Open Lookup** fills a separate Lookup form without collecting.
-**Risk factors** explains the retained assessment, and **Show details** reveals
-secondary fields on a phone. **Back to Bulk results** restores the in-memory
+**Risk factors** explains the retained assessment and whether a Brand Profile
+was used. **Show details** reveals secondary fields on a phone.
+**Back to Bulk results** restores the in-memory
 batch, the originating List row and its open details without rescanning.
 Reopen **Shortlist** near the result controls. A reload discards this temporary
 return context; use a saved session to keep results for later.
@@ -866,9 +868,10 @@ the page says so and suggests reloading rather than showing an empty list.
 The Case header shows its title, status and disposition with the main actions;
 the Case number, record time and source are in **Case details and options**.
 Times there and in **History** are shown in UTC, and their **Copy** controls keep
-the exact stored value. A new Case with no evidence starts with its first step;
-the checks before pausing or closing appear once it has evidence, conclusions or
-actions, or its status changes.
+the exact stored value. In a new Case, **Record a note without collecting**
+opens the note field in **History** without fetching or attaching evidence.
+The checks before pausing or closing appear once the Case has evidence,
+conclusions or actions, or its status changes.
 
 **Saved Case views** keep a status, disposition, search and sort combination.
 Name a view and choose **Save as new view**; **Apply view** filters the current

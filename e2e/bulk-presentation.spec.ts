@@ -306,6 +306,7 @@ test('the current Risk model exposes capped cross-family corroboration in Bulk t
   await expect(riskCell).toContainText(`Risk model v${RISK_MODEL_VERSION}`);
   await riskCell.locator('summary[aria-label*="Risk factors"]').click();
   await expect(riskCell).toContainText('79/100');
+  await expect(riskCell).toContainText('Profile applied to this scan');
   await expect(riskCell).toContainText(/Corroborating context across 3 independent evidence families/u);
 
   await openBulkFilters(page);

@@ -1272,6 +1272,21 @@ test('a new Case starts with its first step and shows closure checks once it has
   await expect(page.getByRole('heading', { name: 'Decision overview', exact: true })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Next reviews before pausing or closing this Case' })).toHaveCount(0);
   await expect(page.locator('.case-heading')).not.toContainText('Case record updated');
+  const lookupRequests: string[] = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/lookup') lookupRequests.push(request.url());
+  });
+  const noteShortcut = page.getByRole('button', { name: 'Record a note without collecting' });
+  await noteShortcut.press('Enter');
+  const note = page.getByRole('textbox', { name: 'Add note', exact: true });
+  await expect(note).toBeFocused();
+  await expect(note).toBeInViewport();
+  await note.fill('Follow-up from a retained conversation.');
+  await page.getByRole('button', { name: 'Add note', exact: true }).click();
+  await expect(page.getByText('Follow-up from a retained conversation.', { exact: true })).toBeVisible();
+  expect(lookupRequests).toEqual([]);
+  await openCaseSection(page, 'Summary');
+  await expect(page.getByRole('heading', { name: 'Decision overview', exact: true })).toHaveCount(0);
   const metadata = await openCaseMetadata(page);
   await metadata.getByRole('combobox', { name: /^Status/u }).selectOption('reviewing');
   await expect(page.getByRole('region', { name: 'Next reviews before pausing or closing this Case' })).toBeVisible();

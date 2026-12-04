@@ -1115,8 +1115,8 @@ test('settles long-to-short stage transitions at one stable workspace anchor', a
   await note.fill('Fictional observation only.');
   await expect(note).toHaveAccessibleDescription('Saved in this tab only.');
   await expect(page.getByRole('link', { name: 'open Cases in the console', exact: true })).toHaveAttribute('href', '/cases#new-case');
-  await page.getByRole('button', { name: 'Load later observation' }).click();
-  await page.getByRole('button', { name: 'Review Lookup evidence' }).click();
+  await expect(page.getByRole('button', { name: 'Load later observation' })).toBeVisible();
+  await page.getByRole('button', { name: 'Back to Lookup', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'exampleshop-login.example' })).toBeFocused();
   await expect(page.locator('#demo-workspace')).toHaveAttribute('aria-busy', 'false');
   await expect(page.getByRole('heading', { name: 'exampleshop-login.example', exact: true })).toBeInViewport({ ratio: 1 });
