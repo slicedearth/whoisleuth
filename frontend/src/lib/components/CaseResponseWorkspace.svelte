@@ -259,17 +259,17 @@
     <section class="next-action-summary" aria-label="Saved local notes">
       <h3>{countLabel(record.notes.length, 'local note')} saved</h3>
       <p>No Lookup snapshot attached to this Case.</p>
-      <div class="first-evidence-actions">
+      <div class="case-summary-actions">
         <button class="btn" type="button" onclick={(event) => void onopennote(event.currentTarget, 'saved')}>Review saved notes</button>
       </div>
     </section>
   {:else if !caseHasWork}
-    <section class="next-action-summary" aria-label="First evidence">
-      <h3>Add the first piece of evidence</h3>
-      <p>Review a saved observation or attach selected material before recording a conclusion.</p>
-      <div class="first-evidence-actions">
-        <button class="btn" type="button" onclick={() => void openStage('observation')}>Open observation</button>
+    <section class="next-action-summary" aria-label="Start this Case">
+      <h3>Start with a note or evidence</h3>
+      <p>Save what you know without running a Lookup, or open the observation view to review or attach evidence.</p>
+      <div class="case-summary-actions">
         <button class="btn" type="button" onclick={(event) => void onopennote(event.currentTarget, 'editor')}>Record a note without collecting</button>
+        <button class="btn" type="button" onclick={() => void openStage('observation')}>Open observation</button>
       </div>
     </section>
   {/if}
@@ -404,7 +404,7 @@
   .next-action-summary span { color: var(--muted); font-size: var(--text-xs); }
   .next-action-summary p { grid-column: 1/-1; margin: 2px 0 0; color: var(--muted); font-size: var(--text-sm); line-height: 1.5; }
   .next-action-summary .btn { justify-self: start; }
-  .first-evidence-actions { grid-column: 1/-1; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+  .case-summary-actions { grid-column: 1/-1; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
   @media (max-width: 480px) {
     .case-context { grid-template-columns: minmax(0,1fr); }
     .summary-links { grid-template-columns: minmax(0,1fr); }

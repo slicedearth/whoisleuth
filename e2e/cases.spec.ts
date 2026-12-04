@@ -1267,8 +1267,8 @@ test('a new Case starts with its first step and shows closure checks once it has
   await openCasesView(page);
   await createCase(page, 'first-step.example');
   await openCaseSection(page, 'Summary');
-  await expect(page.getByRole('button', { name: 'Open observation', exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Add the first piece of evidence', exact: true })).toBeVisible();
+  const start = page.getByRole('region', { name: 'Start this Case', exact: true });
+  await expect(start.getByRole('button', { name: 'Open observation', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Decision overview', exact: true })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Next reviews before pausing or closing this Case' })).toHaveCount(0);
   await expect(page.locator('.case-heading')).not.toContainText('Case record updated');
@@ -1276,7 +1276,8 @@ test('a new Case starts with its first step and shows closure checks once it has
   page.on('request', request => {
     if (new URL(request.url()).pathname === '/api/lookup') lookupRequests.push(request.url());
   });
-  const noteShortcut = page.getByRole('button', { name: 'Record a note without collecting' });
+  const noteShortcut = start.getByRole('button', { name: 'Record a note without collecting' });
+  await expect(noteShortcut).toBeVisible();
   await noteShortcut.press('Enter');
   const note = page.getByRole('textbox', { name: 'Add note', exact: true });
   await expect(note).toBeFocused();
@@ -1289,7 +1290,7 @@ test('a new Case starts with its first step and shows closure checks once it has
   const notesSummary = page.getByRole('region', { name: 'Saved local notes' });
   await expect(notesSummary.getByRole('heading')).toHaveText('1 local note saved');
   await expect(notesSummary).toContainText('No Lookup snapshot attached');
-  await expect(page.getByRole('region', { name: 'First evidence', exact: true })).toHaveCount(0);
+  await expect(start).toHaveCount(0);
   await page.setViewportSize({ width: 320, height: 700 });
   await useTheme(page, 'dark');
   await notesSummary.getByRole('button', { name: 'Review saved notes' }).press('Enter');

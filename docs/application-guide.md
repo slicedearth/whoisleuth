@@ -476,10 +476,12 @@ observations, open questions and suggested checks.
 
 **Key facts** shows the registrar, registration dates, statuses
 and nameservers, then the IP addresses, final website origin, HTTP status and TLS
-certificate. Each value names its source and state; registration values come from
-registry RDAP before WHOIS, and a value that was not collected or not reported
-says so. The CLI shows the same list under **Key facts** in terminal Lookup and
-`view` output.
+certificate. Each value names its source and state. The registry runs the
+domain ending, and the registrar handles individual registrations. Registry
+RDAP is the registry's registration-data service; registrar RDAP is a separate
+publication if the registrar provides one. Key facts uses registry RDAP before
+WHOIS and labels values that were not collected or not reported. The CLI shows
+the same list under **Key facts** in terminal Lookup and `view` output.
 
 **Questions needing evidence** links your chosen question to incomplete sources
 and local reviews; following a link does not collect anything new. Use **Back
@@ -591,8 +593,11 @@ Discover offers three ways to find candidates:
 - search Certificate Transparency logs and compare the returned names; and
 - search one registry's RDAP service by nameserver.
 
-Generation accepts a brand label or registrable domain, including multi-part
-suffixes such as `co.uk`; it does not quietly shorten a subdomain or URL to a
+No Brand Profile is needed to generate names from a brand label or registrable
+domain (the part you register, such as `example.test` rather than
+`shop.example.test`). Generation supports multi-part suffixes such as `co.uk`.
+Use the domain ending in the **TLDs** field, such as `example` in the fictional
+exercises. Generation does not quietly shorten a subdomain or URL to a
 different seed. Each candidate records how it was generated. A custom dictionary
 stays in the current tab, and only the candidates you select continue to Bulk.
 Without a Brand Profile, **Visual match to seed** names the input a candidate
@@ -873,8 +878,9 @@ the page says so and suggests reloading rather than showing an empty list.
 The Case header shows its title, status and disposition with the main actions;
 the Case number, record time and source are in **Case details and options**.
 Times there and in **History** are shown in UTC, and their **Copy** controls keep
-the exact stored value. In a new Case, **Record a note without collecting**
-opens the note field in **History** without fetching or attaching evidence.
+the exact stored value. Start an empty Case with a note or evidence.
+**Record a note without collecting** opens the note field in **History** without
+fetching or attaching evidence. **Open observation** opens the evidence view.
 A note-only Case shows the note count on **Summary**. **Review saved notes**
 opens those notes in History from either Summary or the Case list.
 The checks before pausing or closing appear once the Case has evidence,

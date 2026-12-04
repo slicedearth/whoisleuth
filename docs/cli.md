@@ -20,6 +20,21 @@ application and capture archives are separate from the public CLI package.
 The generated [privacy and data-flow catalogue](https://github.com/slicedearth/whoisleuth/blob/main/docs/privacy-data-flow-catalogue.md)
 lists the network, recipient, retention and export boundary for every command.
 
+## Before your first command
+
+Open a terminal and enter one command at a time. Run `whoisleuth --version` to
+check whether the CLI is installed. If it isn't, check `node --version` and
+`npm --version`, then follow [installation](#installation). Installation from
+npm downloads the package; it is separate from an offline evidence exercise.
+
+For a saved-file exercise, put the downloads together without changing their
+names. In macOS or Linux, run `cd "$HOME/Downloads"` if they are in your usual
+Downloads folder. In Windows PowerShell, use `cd "$HOME\Downloads"` for the
+same default folder. If you saved them elsewhere, put that folder's path in
+quotes after `cd` instead. Use `pwd` (macOS or Linux) or `Get-Location`
+(PowerShell) to check where the terminal is looking. Put file paths with spaces
+in quotes, too.
+
 ## Installation
 
 Public releases require Node.js 24 or later. Release verification uses the
@@ -89,7 +104,8 @@ For two saved Lookups of the same domain, comparison freshness is relative to
 the right-hand observation, not today's network state. Text and browser output
 show the state and age as of that capture beside the observation dates. JSON includes
 `freshnessReference` with `basis: "right_saved_lookup"` and the reference time
-in `at`; the report's `generatedAt` is when the comparison ran. The reference
+in `at`; the top-level `generatedAt` is when the comparison ran. The nested
+`left.generatedAt` and `right.generatedAt` are the saved capture times. The reference
 is absent for different domains and in older saved diff reports. Text lists
 unchanged field names separately from differences and unavailable evidence;
 JSON also contains the retained values for the unchanged fields.
@@ -439,9 +455,12 @@ This is an offline literal match, not a feed download or target Lookup. The
 [candidate-review guide](https://github.com/slicedearth/whoisleuth/blob/main/docs/brand-candidate-review.md#review-a-domain-feed) covers
 source attribution and the separate Watchlist handoff.
 
-`discover` accepts a brand label or registrable domain and supports multi-part
-public suffixes in `--tlds` (for example, `co.uk,com.au`). It preserves the full
-suffix and does not collect candidate evidence; use `discover-scan` only after
+`discover` accepts a brand label or registrable domain (the part you register,
+not a child name such as `shop.example.test`). The `--tlds` option sets the
+domain endings, including multi-part suffixes (for example, `co.uk,com.au`).
+To print just names with lookalike letters and digits such as `o` and `0`, try
+`whoisleuth discover exampleshop.example --families ascii_homoglyph --tlds example --domains`.
+Generation does not collect candidate evidence; use `discover-scan` only after
 reviewing its separate network plan. Subdomains and URLs are not generation seeds.
 
 ## Command groups
@@ -483,7 +502,9 @@ the website's transient structured policy scope is not included in that export.
 Networked commands run from the local machine and contact the sources named in
 their focused help. They do not use the hosted login or hosted usage controls.
 `lookup --plan` lists planned source families and disclosure targets before
-collection. `doctor` is offline unless `--network` is selected.
+collection. An example target such as `example.test` is reserved for practice;
+the plan describes requests without sending them or saying they would succeed.
+`doctor` is offline unless `--network` is selected.
 
 For troubleshooting that you intend to share, use
 `whoisleuth doctor --summary-json > diagnostics.json`. This summary keeps numeric
@@ -1412,6 +1433,9 @@ review and monitor checkpoints retain their original versioned interpretation.
 ## Exit codes
 
 See the [exit-code reference](cli-reference.md#files-output-and-automation).
+An exit code is the number a command gives your terminal when it finishes. On
+the very next line, use `echo $?` on macOS or Linux, or `$LASTEXITCODE` in
+PowerShell, to see the previous command's number.
 A completed command can still contain partial sources; use the selected
 command's strict-exit policy when automation requires complete evidence.
 
