@@ -5,6 +5,7 @@ import type { TerminalEnvironment, WritableTerminal } from './terminal-presentat
 export type TerminalInput = {
   isTTY?: boolean;
   isRaw?: boolean;
+  readonly readableFlowing?: boolean | null;
   setRawMode?(enabled: boolean): unknown;
   resume?(): unknown;
   pause?(): unknown;
@@ -14,6 +15,13 @@ export type TerminalInput = {
 };
 
 type TerminalQuestionOptions = Readonly<{ input: TerminalInput; output: WritableTerminal; signal?: AbortSignal }>;
+
+export function terminalInputWasIdle(input: TerminalInput): boolean {
+  // A new Node TTY has readableFlowing === null and isPaused() === false.
+  // Once resumed, it keeps the process alive until the reader pauses it again.
+  const flowing = input.readableFlowing;
+  return flowing === undefined ? input.isPaused?.() === true : flowing !== true;
+}
 
 export function canReadInteractiveLine(input: TerminalInput | null | undefined, output: WritableTerminal | null | undefined, environment: TerminalEnvironment = process.env): boolean {
   return input?.isTTY === true && output?.isTTY === true
@@ -47,7 +55,7 @@ function readBoundedInteractiveLine(
   const { input, output, signal } = options;
   if (signal?.aborted) return Promise.reject(signal.reason || abortError());
   const previousRaw = input.isRaw === true;
-  const wasPaused = input.isPaused?.() === true;
+  const wasIdle = terminalInputWasIdle(input);
   let receivedBytes = 0;
   let receivedScalars = 0;
   let settled = false;
@@ -66,7 +74,7 @@ function readBoundedInteractiveLine(
       attempt(() => input.off?.('end', onEnd));
       attempt(() => signal?.removeEventListener('abort', onAbort));
       attempt(() => input.setRawMode?.(previousRaw));
-      if (wasPaused) attempt(() => input.pause?.());
+      if (wasIdle) attempt(() => input.pause?.());
       return failure;
     };
     const finish = (value?: string, error?: Error) => {

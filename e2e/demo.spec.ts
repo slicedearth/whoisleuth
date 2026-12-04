@@ -915,17 +915,24 @@ test('completes the guided synthetic workflow without investigation requests or 
   await expect(page.locator('#demo-evidence-registry')).toHaveCount(0);
   await expect(page.locator('.dns-card')).toHaveCount(0);
 
-  await page.getByRole('link', { name: 'Registry reports the name as registered' }).press('Enter');
+  const registrationCue = page.getByRole('link', { name: 'Registry reports the name as registered' });
+  await registrationCue.press('Enter');
   await expect(page.locator('#demo-evidence-registry')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Registration source', exact: true })).toBeFocused();
   const authorityTrace = page.getByRole('region', { name: 'Registration authority trace' });
   await expect(authorityTrace.getByRole('article').filter({ hasText: 'Registry RDAP' })).toHaveAttribute('data-state', 'complete');
   await expect(authorityTrace).toContainText('primary publication for domain existence');
   await expect(authorityTrace).toContainText('cannot decide domain existence');
+  await page.getByRole('button', { name: 'Back to decision brief' }).press('Enter');
+  await expect(registrationCue).toBeFocused();
+  await expect(registrationCue).toBeInViewport();
 
-  await page.getByRole('link', { name: 'Password form present', exact: true }).click();
+  const passwordCue = page.getByRole('link', { name: 'Password form present', exact: true });
+  await passwordCue.click();
   await expect(page.getByRole('heading', { name: 'Page observation' })).toBeFocused();
   await expect(page.getByRole('region', { name: 'Page observation' })).toContainText('This does not establish abuse');
+  await page.getByRole('button', { name: 'Back to decision brief' }).click();
+  await expect(passwordCue).toBeFocused();
   await expect(page.locator('#demo-evidence-registry')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'DNS evidence' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'HTTP evidence' })).toBeVisible();

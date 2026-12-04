@@ -155,6 +155,30 @@ test('a returning Dashboard with work due leads with that work, and investigatio
   await expect(target).toHaveValue('new-target.example');
 });
 
+test('busy Dashboards give direct access to file review and saved-work search', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: Array.from({ length: 6 }, (_, index) => caseRecord({
+      id: `saved-case-${index}`, domain: `saved-${index}.example`, notes: [{ createdAt: '2026-06-01T00:00:00.000Z', body: 'Saved review note.' }],
+    })) },
+  }, { clearStorage: true, destination: '/dashboard' });
+  const attention = page.getByRole('region', { name: 'Attention needed', exact: true }).first();
+  await expect(attention.getByRole('list', { name: 'Items needing attention' }).getByRole('listitem')).toHaveCount(3);
+  await expect(attention).toContainText('6 retained review items');
+  const search = page.getByRole('button', { name: 'Search saved work', exact: true });
+  await expect(search).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('button', { name: 'Review a saved file', exact: true })).toBeInViewport({ ratio: 1 });
+  await search.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Go to' });
+  const query = dialog.getByRole('searchbox', { name: 'Search saved work' });
+  await expect(query).toBeFocused();
+  await query.fill('saved-5.example');
+  const result = dialog.getByRole('article').filter({ has: page.getByRole('heading', { name: 'saved-5.example', exact: true }) });
+  await expect(result.getByRole('link', { name: 'Open case', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(search).toBeFocused();
+});
+
 test('a draft typed before a failed Dashboard refresh keeps one usable, focused form', async ({ page }) => {
   await seedWork(page);
   await expect(page.getByRole('list', { name: 'Items needing attention' }).getByRole('link').first()).toBeVisible();

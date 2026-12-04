@@ -341,4 +341,17 @@ test('watchlist history focuses one domain without implying complete coverage', 
   await page.getByRole('button', { name: 'Close navigation', exact: true }).click();
   await expect(page.locator('article.case-detail')).toContainText('priority.invalid');
   await expect(page.getByRole('status', { name: 'Case workspace action status' })).toContainText('Watchlist history remains separately attributed');
+  const returnLink = page.getByRole('link', { name: 'Return to Watchlist history' });
+  const returnHref = await returnLink.getAttribute('href');
+  expect(returnHref).toMatch(/^\/monitor\?view=watchlists&watchlist-return=[a-f0-9-]+$/u);
+  await page.goBack();
+  const selectedHeading = domainHistory.getByRole('heading', { name: 'priority.invalid' });
+  await expect(selectedHeading).toBeFocused();
+  await expect(history.getByLabel('History focus')).toHaveValue('priority.invalid');
+  await domainHistory.getByRole('button', { name: 'Open case' }).click();
+  await returnLink.click();
+  await expect(selectedHeading).toBeFocused();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'History', exact: true }).first()).toBeVisible();
+  await expect(domainHistory).toHaveCount(0);
 });

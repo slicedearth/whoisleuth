@@ -109,6 +109,9 @@ in `at`; the top-level `generatedAt` is when the comparison ran. The nested
 is absent for different domains and in older saved diff reports. Text lists
 unchanged field names separately from differences and unavailable evidence;
 JSON also contains the retained values for the unchanged fields.
+A and AAAA comparisons require a recorded outcome for each family. Historical
+Lookups with only an overall DNS status retain their addresses, but cannot
+establish that an address set changed or stayed the same.
 The [CLI quick tasks](https://www.whoisleuth.com/cli) offer a matching pair of
 fictional saved Lookups to try both commands without collecting a domain.
 For that pair, JSON reports `state: "current"` and `ageDays: 0` as of the

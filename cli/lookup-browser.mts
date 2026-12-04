@@ -1,5 +1,5 @@
 import { StringDecoder } from 'node:string_decoder';
-import { canReadInteractiveLine, type TerminalInput as LookupBrowserInput } from './terminal-input.mts';
+import { canReadInteractiveLine, terminalInputWasIdle, type TerminalInput as LookupBrowserInput } from './terminal-input.mts';
 
 import type { LookupSourceSettlement } from '../lib/lookup.mts';
 import type { UnknownRecord } from './saved-lookup.mts';
@@ -124,7 +124,7 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
   const input = options.input;
   const output = options.output;
   const previousRaw = input.isRaw === true;
-  const wasPaused = input.isPaused?.() === true;
+  const wasIdle = terminalInputWasIdle(input);
   const collectionController = new AbortController();
   const collectionSignal = options.signal
     ? AbortSignal.any([options.signal, collectionController.signal])
@@ -238,7 +238,7 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
       attempt(() => output.off?.('resize', onResize));
       attempt(() => options.signal?.removeEventListener('abort', onAbort));
       attempt(() => input.setRawMode?.(previousRaw));
-      if (wasPaused) attempt(() => input.pause?.());
+      if (wasIdle) attempt(() => input.pause?.());
       attempt(() => output.write(LEAVE_ALTERNATE_SCREEN));
       return failure;
     };

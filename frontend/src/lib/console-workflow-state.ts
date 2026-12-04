@@ -14,6 +14,7 @@ import type { InvestigationHistoryFilters } from './analysis/investigation-searc
 import type { BulkListDisclosures, BulkQueueSummary } from './controllers/bulk-view-state.ts';
 
 export type LookupMode = 'fast' | 'deep';
+export const CONSOLE_SAVED_WORK_SEARCH = Symbol('console-saved-work-search');
 
 export type LookupWorkflowState = LookupRequestDraft & {
   completedTarget: string;
@@ -65,6 +66,7 @@ type CaseNavigationContext = Readonly<{
 }>;
 let caseNavigationContext: CaseNavigationContext | null = null;
 let caseSourcePin: Readonly<{ navigationId: string; source: InfrastructureSourcePin }> | null = null;
+let watchlistHistoryReturn: Readonly<{ navigationId: string; name: string; domain: string }> | null = null;
 const caseSelectionListeners = new Set<(id: string | null) => void>();
 
 export type PinnedCaseCheckpoint = Readonly<{ caseId: string; snapshotId: string }>;
@@ -113,6 +115,7 @@ function publishReferenceView(checkpoints = referenceView.checkpoints, visits = 
 export function clearConsoleReferenceView(): void {
   referenceGeneration++;
   caseSourcePin = null;
+  watchlistHistoryReturn = null;
   if (referenceView.workspaceId !== null || referenceView.checkpoints.length || referenceView.visits.length || referenceView.favourites.length)
     publishReferenceView(Object.freeze([]), Object.freeze([]), null, Object.freeze([]));
 }
@@ -310,6 +313,19 @@ export function rememberConsoleCaseSourcePin(source: InfrastructureSourcePin, sc
 export function readConsoleCaseSourcePin(caseId: string, navigationId: string): InfrastructureSourcePin | null {
   return referenceWorkspace() && caseSourcePin?.navigationId === navigationId && caseSourcePin.source.caseId === caseId
     ? caseSourcePin.source : null;
+}
+
+/** Only the latest destination is held, in memory; the URL carries no saved list or domain name. */
+export function rememberWatchlistHistoryReturn(name: string, domain: string, scope: ConsoleReferenceScope): string | null {
+  if (!referenceWorkspace() || scope.workspaceId !== referenceView.workspaceId || scope.generation !== referenceGeneration) return null;
+  const navigationId = globalThis.crypto?.randomUUID?.();
+  if (!navigationId) return null;
+  watchlistHistoryReturn = Object.freeze({ navigationId, name: navigationText(name), domain: navigationText(domain) });
+  return navigationId;
+}
+
+export function readWatchlistHistoryReturn(navigationId: string): typeof watchlistHistoryReturn {
+  return referenceWorkspace() && watchlistHistoryReturn?.navigationId === navigationId ? watchlistHistoryReturn : null;
 }
 
 export function selectConsoleCase(id: string | null): void {

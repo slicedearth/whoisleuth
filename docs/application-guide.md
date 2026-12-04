@@ -141,8 +141,9 @@ Dashboard is the authenticated starting point. A new workspace offers a few
 first actions: explore the demo, investigate a target, start a guide or import an
 existing workspace. Once you have saved work, it shows what needs attention,
 what is overdue or changed since review, and your Case and watchlist counts, each
-linking to the matching review. When items need attention, they come first,
+linking to the matching review. When items need attention, the first few appear
 above **Investigate a target**, with compact review counts below the items.
+**Open review inbox** shows the rest. Search and file review stay at the top.
 The form stays where it is while you are typing in it. Viewing Dashboard does
 not mark anything reviewed.
 
@@ -567,6 +568,10 @@ without becoming a checkpoint.
 When opening or comparing saved Lookup evidence, SHA-256 identifies the exact
 file bytes, even when two files decode to the same JSON. An optional trusted
 checksum checks that identity, not the evidence's authorship or accuracy.
+After opening the first file, **Compare another capture** appears before its
+full details. Identical retained values are not necessarily comparable: for
+example, two A or AAAA sets with unknown collection outcomes cannot show that
+the address set stayed the same.
 
 In **Source quality**, open the source-record review to refresh a source and
 compare it with the original Lookup or its previous refresh. **Original and
@@ -806,6 +811,10 @@ Campaigns and Relationships alongside. **Monitoring** holds Watchlists, Timeline
 Certificates and Custom rules. When Cases exist, Case reporting, decision
 summaries and the follow-up calendar sit under **Case reports and follow-up
 tools**.
+
+After opening a Case from a focused Watchlist history, choose **Return to
+Watchlist history** or use browser Back to recover the same list and domain.
+This return only works in the same tab while the view is still available.
 
 In **Campaigns → Brand campaign cohorts**, select an exact Case-linked Brand
 Profile and open **Check a reported domain**. Choose one retained Case to see

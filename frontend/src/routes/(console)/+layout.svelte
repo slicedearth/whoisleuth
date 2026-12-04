@@ -25,7 +25,7 @@
   import DeferredSurface from '#lib/components/DeferredSurface.svelte';
   import { reloadDeferredModulePage } from '#lib/deferred-module.ts';
   import { initializeBrowserLocalData, type BrowserLocalDataServiceState } from '#lib/browser-local-data-service.ts';
-  import { clearConsoleWorkflowState, subscribeSelectedConsoleCase, clearConsoleReferenceView, readConsoleReferenceView, subscribeConsoleReferenceView } from '#lib/console-workflow-state.ts';
+  import { clearConsoleWorkflowState, subscribeSelectedConsoleCase, clearConsoleReferenceView, readConsoleReferenceView, subscribeConsoleReferenceView, CONSOLE_SAVED_WORK_SEARCH } from '#lib/console-workflow-state.ts';
   import { hasUnlockedBrowserWorkspace, lockBrowserWorkspace } from '#lib/browser-workspace-unlock.ts';
   import { isLocalApplication } from '#lib/local-application-context.ts';
   import { hasUnprotectedCaseDrafts } from '#lib/controllers/case-draft-state.ts';
@@ -39,6 +39,7 @@
   let session = $state<'checking'|'authenticated'|'unavailable'|'ended'>('checking');
   let navOpen = $state(false);
   let commandOpen = $state(false);
+  let startInSavedWork = $state(false);
   let commandKeyboardHints = $state(false);
   let signingOut = $state(false);
   let logoutError = $state('');
@@ -217,15 +218,17 @@
     if(returnFocus)navigationToggle?.focus();
   }
 
-  async function openCommandPalette(){
+  async function openCommandPalette(savedWork = false, origin?: HTMLElement){
     if(commandOpen)return;
     const focusedElement=document.activeElement instanceof HTMLElement&&document.activeElement!==document.body
       ?document.activeElement
       :undefined;
-    commandReturnFocus=navOpen?commandTrigger:(focusedElement??commandTrigger);
+    commandReturnFocus=navOpen?commandTrigger:(origin??focusedElement??commandTrigger);
+    startInSavedWork=savedWork;
     if(navOpen)await closeNavigation(false);
     commandOpen=true;
   }
+  setContext(CONSOLE_SAVED_WORK_SEARCH, (origin: HTMLElement) => openCommandPalette(true, origin));
 
   async function closeCommandPalette(restoreFocus=true){
     const focusTarget=commandReturnFocus;
@@ -418,7 +421,7 @@
       <SiteFooter console />
     </main>
     {#if commandOpen}
-      <CommandPalette onclose={closeCommandPalette} bind:keyboardHints={commandKeyboardHints} />
+      <CommandPalette {startInSavedWork} onclose={closeCommandPalette} bind:keyboardHints={commandKeyboardHints} />
     {/if}
   </div>
 {/if}

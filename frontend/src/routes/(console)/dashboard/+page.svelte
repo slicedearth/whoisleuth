@@ -1,6 +1,6 @@
 <script lang="ts">
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
-  import { onMount, tick } from 'svelte';
+  import { getContext, onMount, tick } from 'svelte';
   import { isLocalApplication } from '#lib/local-application-context.ts';
   let localApplication = $state(false);
   onMount(() => { localApplication = isLocalApplication(); });
@@ -26,6 +26,8 @@
   import { statusLabel } from '#lib/analysis/case-record-decisions.ts';
   import { ANALYST_REVIEW_REQUIRED_COLLECTION_IDS } from '#lib/analysis/analyst-review-source-state.ts';
   import { restoreSubmittedFocus } from '#lib/controllers/submitted-draft.ts';
+  import { CONSOLE_SAVED_WORK_SEARCH } from '#lib/console-workflow-state.ts';
+  const openSavedWorkSearch = getContext<(origin: HTMLElement) => Promise<void>>(CONSOLE_SAVED_WORK_SEARCH);
   let workspaceManagerRequested = $state(false);
   let lookupTarget = $state('');
   let recentCases = $state<BrowserLocalCollectionDocumentMap['cases']>([]);
@@ -244,15 +246,18 @@
 </svelte:head>
 
 <PageHeading eyebrow="Console" title="Dashboard" description="Continue your work or investigate a new target." />
+<div class="saved-actions" role="group" aria-label="Continue saved work">
+  {#if openSavedWorkSearch}<button type="button" class="link-action" aria-haspopup="dialog" onclick={event => void openSavedWorkSearch(event.currentTarget)}>Search saved work</button>{/if}
+  <button type="button" class="link-action" aria-controls={secondaryOpen && !firstUseTool ? 'dashboard-secondary-workspaces' : undefined}
+    onpointerenter={preloadSecondaryWorkspaces} onfocus={preloadSecondaryWorkspaces}
+    onclick={event => openSavedWorkTools({ focusOwner: event.currentTarget })}>Review a saved file</button>
+</div>
 {#if workAhead && attentionSummary}<DashboardAttentionSummary summary={attentionSummary} />{/if}
 <form class="dashboard-lookup" bind:this={investigateForm} onsubmit={openLookup}>
   <label for="dashboard-target">Investigate a target</label>
   <div class="dashboard-target"><input id="dashboard-target" bind:value={lookupTarget} maxlength="253" placeholder="Domain, IP address or ASN" autocomplete="off" autocapitalize="none" spellcheck="false"><button class="primary" type="submit" disabled={!lookupTarget.trim()}>Open Lookup</button></div>
   <div class="dashboard-actions">
     <nav aria-label="New investigation"><a class="text-link" href="/discover">Discover candidates</a><a class="text-link" href="/bulk">Triage a list</a>{#if workspaceState === 'returning'}<button type="button" class="link-action" onclick={() => openFirstUseTool('guide')}>Start a guided investigation</button>{/if}</nav>
-    <button type="button" class="link-action" aria-controls={secondaryOpen && !firstUseTool ? 'dashboard-secondary-workspaces' : undefined}
-      onpointerenter={preloadSecondaryWorkspaces} onfocus={preloadSecondaryWorkspaces}
-      onclick={() => openSavedWorkTools({ focusOwner: document.activeElement })}>Review a saved file</button>
   </div>
 </form>
 {#if workspaceMutationStatus}<p class="workspace-mutation-status" role="status" aria-live="polite" aria-atomic="true">{workspaceMutationStatus}</p>{/if}
@@ -335,8 +340,8 @@
 
 <style>
   .dashboard-lookup{padding:16px 0 22px;border-bottom:1px solid var(--border)}.dashboard-lookup>label{display:block;margin-bottom:8px;font-weight:650}.dashboard-target{display:flex;gap:8px}.dashboard-target input{min-width:0;flex:1}
-  .dashboard-actions,.dashboard-actions nav{display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px}.dashboard-actions{margin-top:12px;font-size:var(--text-sm)}
-  .dashboard-actions :is(a,button){display:inline-flex;align-items:center;min-height:24px}.link-action{padding:0;border:0;background:none;color:var(--interface-accent);font:inherit;text-decoration:underline;text-underline-offset:.18em}
+  .saved-actions,.dashboard-actions nav{display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px}.saved-actions,.dashboard-actions{margin-top:12px;font-size:var(--text-sm)}
+  .saved-actions button,.dashboard-actions :is(a,button){display:inline-flex;align-items:center;min-height:24px}.link-action{padding:0;border:0;background:none;color:var(--interface-accent);font:inherit;text-decoration:underline;text-underline-offset:.18em}
   .dashboard-work-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,.48fr);gap:24px;align-items:start}.dashboard-work-grid>div{min-width:0}.dashboard-work-grid.single{grid-template-columns:minmax(0,1fr)}.recent-cases{min-width:0;margin-top:28px}.recent-cases header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.recent-cases h2{margin:0;font-size:var(--text-lg)}.recent-cases a{font-size:var(--text-sm)}.recent-cases ol{padding:0;list-style:none}.recent-cases li{border-bottom:1px solid var(--border)}.recent-cases li a{display:grid;gap:5px;padding:14px 0;overflow-wrap:anywhere}.recent-cases li span,.recent-cases>p{color:var(--muted);font-size:var(--text-xs);line-height:1.5}.recent-cases nav{display:grid;gap:8px;margin-top:22px}.recent-bulk{margin-top:22px}.recent-bulk header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.recent-bulk h3{margin:0;font-size:var(--text-md)}.recent-cases nav a{display:flex;justify-content:space-between;gap:10px}
   @media(max-width:1150px){.dashboard-work-grid{grid-template-columns:1fr}.recent-cases{margin-top:0}}
   @media(max-width:460px){.dashboard-target{flex-direction:column}}

@@ -111,7 +111,7 @@ function lookupResult(domain: string, status = 'success', address?: string) {
       domain,
       state: 'registered',
       confidence: 'high',
-      dns: { status: 'success', records: {
+      dns: { status: 'success', diagnostics: { a: { status: 'success', detail: 'records' }, aaaa: { status: 'not_found', detail: 'no_data' } }, records: {
         a: [address ?? (domain.startsWith('left') ? '192.0.2.10' : '192.0.2.20')], aaaa: [], cname: [], caa: [],
       } },
     },
@@ -157,7 +157,8 @@ function scopedLookup(
     availability: {
       ...source.availability, observationHostname: hostname,
       state: options.registration ?? 'registered',
-      dns: options.dns ?? { status: 'success', records: { a: [address], ns: ['resolver.example'] } },
+      dns: options.dns ?? { status: 'success', records: { a: [address], ns: ['resolver.example'] },
+        diagnostics: { a: { status: 'success', detail: 'records' } } },
       webCollectionQuality: capturedWebCollectionQuality('complete', 'complete'),
       ...(options.technology ? { technologyProfile: {
         status: options.technology.status, findings: options.technology.ids.map(id => ({ id })),
@@ -274,6 +275,18 @@ test('saved Lookup comparison does not mistake omitted or capped answers for a c
   const cappedRight = make(next, { a: [...retained.slice(0, -1), '192.0.2.200'], aaaa: ['2001:db8::1'] });
   const capped = compare(cappedLeft, cappedRight).find(row => row.id === 'dns-a');
   assert.deepEqual([capped?.state, capped?.leftSourceState, capped?.rightSourceState], ['unavailable', 'partial', 'partial']);
+});
+
+test('saved Lookup comparison keeps historical address values without inferring a family outcome', () => {
+  const next = '2026-08-02T00:00:00.000Z';
+  const historical = scopedLookup('example.test', NOW, '192.0.2.1', {
+    dns: { status: 'success', records: { a: ['192.0.2.1'], aaaa: [] } },
+  });
+  const current = scopedLookup('example.test', next, '192.0.2.2');
+  const rows = buildCliLookupDiff(historical, current, next, { domainMode: 'same' }).comparison.rows;
+  const address = rows.find(row => row.id === 'dns-a');
+  assert.deepEqual([address?.state, address?.left, address?.right], ['unavailable', '192.0.2.1', '192.0.2.2']);
+  assert.equal(rows.find(row => row.id === 'dns-aaaa')?.state, 'unavailable');
 });
 
 test('registration publication changes and partial nameserver sets do not establish same-source drift', () => {
@@ -1036,11 +1049,12 @@ describe('direct reports and saved Lookup diff', () => {
 
   test('labels the saved freshness clock and distinguishes unchanged DNS from unavailable evidence', async () => {
     const captured = '2026-02-02T00:00:00.000Z';
+    const addressOutcomes = { a: { status: 'success', detail: 'records' }, aaaa: { status: 'success', detail: 'records' } };
     const left = scopedLookup('example.test', '2026-02-01T00:00:00.000Z', '192.0.2.1', {
-      dns: { status: 'success', records: { a: ['192.0.2.1'], aaaa: ['2001:db8::1'] } },
+      dns: { status: 'success', diagnostics: addressOutcomes, records: { a: ['192.0.2.1'], aaaa: ['2001:db8::1'] } },
     });
     const right = scopedLookup('example.test', captured, '192.0.2.2', {
-      dns: { status: 'success', records: { a: ['192.0.2.2'], aaaa: ['2001:db8::1'] } },
+      dns: { status: 'success', diagnostics: addressOutcomes, records: { a: ['192.0.2.2'], aaaa: ['2001:db8::1'] } },
     });
     async function diff(args: string[]) {
       const stdout = capture();

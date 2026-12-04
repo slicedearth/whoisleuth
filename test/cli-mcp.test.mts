@@ -16,7 +16,8 @@ function observation(address: string, at: string) {
       entitiesByRole: { registrant: [{ email: 'private-contact@example.test' }] } } },
     whois: { chain: [{ response: 'private-whois-publication' }] },
     availability: { domain: 'example.test', observationHostname: 'portal.example.test', state: 'registered',
-      pageTitle: 'private-page-text', dns: { status: 'success', observedAt: 'private-source-time', records: {
+      pageTitle: 'private-page-text', dns: { status: 'success', observedAt: 'private-source-time',
+        diagnostics: { a: { status: 'success', detail: 'records' } }, records: {
         a: [address], caa: [{ critical: 0, tag: 'iodef', value: 'mailto:mcp-reporting-contact@example.test' }],
       } } },
     diagnostics: { rdap: { status: 'success' }, whois: { status: 'success' } },

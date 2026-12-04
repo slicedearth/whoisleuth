@@ -8,7 +8,7 @@ import {
 } from '../workspace/bulk-session-model.mts';
 import { SORTED_JSON_V2, sha256ArtifactDigestV2 } from '../evidence/artifact-integrity.mts';
 import { bulkTechnologyAllowsComparison, webCollectionAllowsComparison } from '../evidence/collection-quality.mts';
-import { readDnsQueryOutcome } from '../evidence/dns-query-outcome.mts';
+import { dnsAddressFamilyEvidence, readDnsQueryOutcome } from '../evidence/dns-query-outcome.mts';
 import { BULK_REVIEW_STALE_AFTER_DAYS } from './bulk-review-policy.mts';
 import {
   BULK_DOMAIN_COMPARISON_EXPORT_VERSION,
@@ -80,7 +80,7 @@ type ComparisonOptions = Readonly<{
 type ProjectionDetails = Readonly<{
   registrySource?: 'rdap' | 'whois';
   nameserversTruncated?: boolean;
-  dnsDiagnostics?: Readonly<Record<string, unknown>>;
+  savedLookupDns?: Readonly<Record<string, unknown>>;
 }>;
 
 type EvidenceScope = 'registration' | 'hostname' | 'page' | 'coverage';
@@ -279,13 +279,16 @@ export function projectBulkDomainComparison(raw: unknown, details: ProjectionDet
     incompleteDnsRecords = retention.incompleteRecords;
   });
   if (!result) return null;
-  const { registrySource, nameserversTruncated, dnsDiagnostics } = details;
+  const { registrySource, nameserversTruncated, savedLookupDns } = details;
+  const diagnostics = savedLookupDns?.diagnostics;
+  const dnsDiagnostics = diagnostics && typeof diagnostics === 'object' && !Array.isArray(diagnostics)
+    ? diagnostics as Readonly<Record<string, unknown>> : undefined;
   const registry = registrySource === 'rdap' ? 'Registry RDAP publication'
     : registrySource === 'whois' ? 'WHOIS publication' : 'Registry and registrar evidence';
   const registryState = sourceState(result, registrySource ? [registrySource] : ['rdap', 'whois', 'availability']);
   const dns = retainedBulkDnsSourceState(result);
   // A saved Lookup can qualify independently retained families before compaction.
-  const preciseDns = dnsDiagnostics && result.dns
+  const preciseDns = savedLookupDns && result.dns
     ? retainedBulkDnsSourceState({ ...result, dns: { ...result.dns, status: sourceDnsStatus } }) : dns;
   const http = sourceState(result, ['http']);
   const tls = sourceState(result, ['tls']);
@@ -308,11 +311,17 @@ export function projectBulkDomainComparison(raw: unknown, details: ProjectionDet
   const incompleteDns = 'Incomplete or unknown DNS collection; retained values cannot establish a complete set or an absence.';
   const dnsSetField = (family: keyof BulkSessionDnsEvidence['records'], label: string) => {
     const values = dnsValues(result, family);
-    const reported = familyState(family);
+    // A full saved Lookup has the same address-family evidence as a browser
+    // replay. Aggregate DNS success alone cannot qualify a retained A or AAAA set.
+    const answer = savedLookupDns && (family === 'a' || family === 'aaaa')
+      ? dnsAddressFamilyEvidence(savedLookupDns, family) : null;
+    const reported = !answer ? familyState(family)
+      : answer.state === 'success' ? 'complete' : answer.state === 'unknown' ? 'unavailable' : answer.state;
     const incomplete = incompleteDnsRecords.has(family)
       || readDnsQueryOutcome(dnsDiagnostics?.[family]) === 'records' && !values.length;
     const coverage = incomplete && completeDnsFamily(reported) ? 'partial' : reported;
-    const complete = result.dns !== null && completeDnsFamily(coverage) && (coverage !== 'not_found' || !values.length);
+    const complete = result.dns !== null && completeDnsFamily(coverage) && (answer?.complete ?? true)
+      && (coverage !== 'not_found' || !values.length);
     const projected = field(`dns-${family}`, 'dns', 'hostname', label, values, 'Normalised exact retained DNS answer set',
       'DNS evidence', coverage, [], complete ? undefined : incompleteDns);
     // The bounded display may clip an opaque CAA value, but equality uses its whole retained text.

@@ -210,7 +210,9 @@ function syntheticSavedLookup(address: string, observedAt: string) {
   return buildCliLookupDocument(target, classifyQuery(target), {
     rdap: { parsed: { domain: target, registrar: { name: 'Example Registrar' }, nameservers: ['ns1.example.test'], statuses: ['active'] } },
     availability: { domain: target, observationHostname: target, state: 'registered', confidence: 'high',
-      dns: { status: 'success', complete: true, observedAt, records: { a: [address], aaaa: ['2001:db8::10'], mx: [{ priority: 10, exchange: 'mail.example.test' }] } } },
+      dns: { status: 'success', complete: true, observedAt,
+        diagnostics: { a: { status: 'success', detail: 'records' }, aaaa: { status: 'success', detail: 'records' } },
+        records: { a: [address], aaaa: ['2001:db8::10'], mx: [{ priority: 10, exchange: 'mail.example.test' }] } } },
     diagnostics: { rdap: { status: 'success', complete: true }, whois: { status: 'skipped' } },
   }, observedAt, 'deep');
 }

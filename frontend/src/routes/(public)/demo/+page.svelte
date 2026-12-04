@@ -49,6 +49,7 @@
   let relatedDomains=$state<string[]>([]);
   let demoVisualView=$state<DemoVisualView>('evidence');
   let lookupFamily=$state<LookupFamily>(null);
+  let lookupCueOrigin=$state<HTMLAnchorElement|null>(null);
   let demoWorkspace=$state<HTMLElement|null>(null);
   let demoSteps=$state<HTMLElement|null>(null);
   let heldWorkspaceHeight=$state(0);
@@ -267,6 +268,7 @@
     if(activeStage&&demoSteps)demoSteps.scrollTo({left:activeStage.offsetLeft-(demoSteps.clientWidth-activeStage.offsetWidth)/2,behavior});
   }
   async function goToStage(target:View){
+    if(target!=='lookup')lookupCueOrigin=null;
     if(!available(target)||stageTransitioning)return;
     if(target!==view)coverGeometry=null;
     clearWorkspaceRelease();
@@ -305,7 +307,7 @@
   function loadProfile(){save({profileReady:true},'Profile loaded.');void goToStage('discover');}
   function generate(){discoverPreviewReady=true;message='Three candidates loaded.';}
   function handoffCandidates(){save({candidatesReady:true},'Three reviewed candidates opened in Bulk.');void goToStage('bulk');}
-  function inspect(id:string){coverGeometry=null;save({selectedCandidateId:id,caseReady:false,caseStatus:'new',note:'',followUpReady:false},'Evidence opened.');demoVisualView='evidence';lookupFamily=null;void goToStage('lookup');}
+  function inspect(id:string){coverGeometry=null;save({selectedCandidateId:id,caseReady:false,caseStatus:'new',note:'',followUpReady:false},'Evidence opened.');demoVisualView='evidence';lookupFamily=null;lookupCueOrigin=null;void goToStage('lookup');}
   function openCase(){save({caseReady:true},'Case opened for this tab.');void goToStage('monitor');}
   function loadFollowUp(){save({followUpReady:true,caseStatus:'monitoring'},'Later observation loaded.');}
   function loadRelated(domains:string[]){relatedDomains=[...domains];candidateFilter='related';message=`Focused ${domains.length} related domains.`;}
@@ -328,9 +330,9 @@
     return String(value).replaceAll('_',' ').slice(0,300);
   }
   function reset(){coverGeometry=null;clearWorkspaceRelease();stageTransitioning=false;demoState=createSyntheticDemoState();discoverPreviewReady=false;candidateFilter='all';relatedDomains=[];demoVisualView='evidence';lookupFamily=null;try{sessionStorage.removeItem(SYNTHETIC_DEMO_STORAGE_KEY);message='Synthetic demo reset.';}catch{message='Demo reset in memory, but tab storage could not be cleared. Closing this tab will remove its demo state.';}void goToStage('dashboard');}
-  function showLookupFamily(family:Exclude<LookupFamily,null>){lookupFamily=family;}
-  function hideLookupFamily(family:Exclude<LookupFamily,null>){if(lookupFamily===family)lookupFamily=null;}
-  async function navigateLookupEvidence(href:string){
+  function showLookupFamily(family:Exclude<LookupFamily,null>){lookupCueOrigin=null;lookupFamily=family;}
+  function hideLookupFamily(family:Exclude<LookupFamily,null>){if(lookupFamily===family){lookupCueOrigin=null;lookupFamily=null;}}
+  async function navigateLookupEvidence(href:string,origin:HTMLAnchorElement|null=null){
     const families:Readonly<Record<string,LookupFamily>>={
       '#demo-assessment':null,
       '#demo-family-registration':'registration',
@@ -341,8 +343,10 @@
     };
     const family=families[href];
     if(family===undefined)return;
+    lookupCueOrigin=origin;
     lookupFamily=family;
     await tick();
+    if(view!=='lookup'||lookupFamily!==family||lookupCueOrigin!==origin)return;
     const target=document.querySelector<HTMLElement>(href);
     target?.querySelector<HTMLElement>('[data-evidence-focus]')?.focus({preventScroll:true});
     target?.scrollIntoView({block:'start',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
@@ -351,7 +355,14 @@
     if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
     const anchor=event.currentTarget as HTMLAnchorElement;
     event.preventDefault();
-    void navigateLookupEvidence(anchor.hash);
+    void navigateLookupEvidence(anchor.hash,anchor);
+  }
+  function returnToDecisionBrief(){
+    const origin=lookupCueOrigin;
+    if(!origin?.isConnected)return;
+    origin.focus({preventScroll:true});
+    origin.scrollIntoView({block:'center'});
+    lookupCueOrigin=null;
   }
   function exportCase(){
     if(!buildSyntheticDemoExportView){message='The synthetic export workspace is unavailable.';return;}
@@ -501,6 +512,9 @@
       {#if LookupAssessmentView}<div class="shared-evidence" id="demo-assessment"><LookupAssessmentView {...lookupView.assessment} /></div>{/if}
     </section>
 
+    {#snippet returnToBrief()}
+      {#if lookupCueOrigin}<button type="button" class="btn small return-to-brief" onclick={returnToDecisionBrief}>Back to decision brief</button>{/if}
+    {/snippet}
     <div class="lookup-family-stack" role="group" aria-label="Synthetic evidence families">
     <section class="lookup-family" id="demo-family-registration" aria-labelledby="demo-registration-title">
       <h3 id="demo-registration-title">Registration</h3>
@@ -515,6 +529,7 @@
       {#if lookupFamily==='registration'}
         <div class="family-details card" id="demo-evidence-registry">
           <h4 class="fixture-source-title" tabindex="-1" data-evidence-focus>Registration source</h4>
+          {@render returnToBrief()}
           <p class="family-intro">{selected.evidence.registry.source}{#if registryObservationTime} · <time datetime={registryObservationTime.datetime}>{registryObservationTime.readable}</time>{/if}. Registrar or page evidence can add context, but cannot decide whether the domain exists.</p>
           {#if LookupRegistrySourcesView}<div class="shared-evidence"><LookupRegistrySourcesView {...lookupView.registry} /></div>{/if}
         </div>
@@ -540,6 +555,7 @@
           {#if selected.observations[0]?.hasPasswordField===true}
             <section class="shared-evidence card page-fixture" id="demo-evidence-page" aria-labelledby="demo-page-fixture-title">
               <h4 class="fixture-source-title" id="demo-page-fixture-title" tabindex="-1" data-evidence-focus>Page observation</h4>
+              {@render returnToBrief()}
               <p class="family-intro">Fixed page fixture{#if lookupObservationTime} · Lookup captured <time datetime={lookupObservationTime.datetime}>{lookupObservationTime.readable}</time>{/if}.</p>
               <p>A password field appears in the retained page fixture for <code>{selected.domain}</code>. No field values or full form destinations are retained. This does not establish abuse.</p>
             </section>
@@ -704,6 +720,7 @@
   :global(.shared-evidence[id]){scroll-margin-top:92px}
   #demo-evidence-registry{scroll-margin-top:92px}
   .fixture-source-title{margin:0 0 6px;font:700 var(--text-sm) var(--mono)}
+  .return-to-brief{margin:4px 0 10px}
   .page-fixture{padding:var(--card-pad);overflow-wrap:anywhere}
   .demo-decision-brief{margin-top:22px;padding:var(--card-pad)}.demo-decision-brief header{display:flex;align-items:flex-start;justify-content:space-between;gap:18px}.demo-decision-brief h3{margin:2px 0 0;font:700 var(--text-lg) var(--mono)}.priority-cue{flex:0 0 auto;padding:7px 10px;border:1px solid var(--amber);border-radius:999px;color:var(--amber);font:750 var(--text-2xs) var(--mono)}.decision-layout{display:grid;grid-template-columns:minmax(360px,.8fr) minmax(0,1fr);gap:18px;margin-top:16px}.demo-decision-brief dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;margin:0;padding:1px;background:var(--border)}.demo-decision-brief dl div{min-width:0;padding:11px;border:0;background:var(--panel-raised)}.demo-decision-brief dd{color:var(--text);font:700 var(--text-sm) var(--mono)}.key-observations{padding:13px 15px;border-left:2px solid var(--accent);background:rgb(var(--accent-rgb) / .04)}.key-observations h4{margin:0;font:700 var(--text-sm) var(--mono)}.key-observations ol{margin:9px 0 0;padding-left:20px;color:var(--muted);font-size:var(--text-xs);line-height:1.55}.key-observations li+li{margin-top:5px}.lookup-handoff{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-top:16px;padding-top:14px;border-top:1px solid var(--border)}.lookup-handoff>div{min-width:0}.lookup-handoff .eyebrow{margin:0}.lookup-handoff strong,.lookup-handoff span{display:block}.lookup-handoff>div>strong{margin-top:4px;font:700 var(--text-sm) var(--mono)}.lookup-handoff>div>span{margin-top:4px;color:var(--muted);font-size:var(--text-xs);line-height:1.45}.lookup-handoff button,.profile-handoff button{flex:0 0 auto;color:var(--primary-text);background:linear-gradient(135deg,var(--primary-start),var(--primary-end))}
   .demo-result-section{margin-top:30px;scroll-margin-top:92px}.demo-result-section>h3{display:flex;gap:8px;align-items:center;margin:0;padding-bottom:9px;border-bottom:1px solid var(--border);font:700 var(--text-lg) var(--mono)}.demo-result-section>h3::before{content:'//';color:var(--muted)}.section-copy{max-width:76ch;margin:8px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.55}

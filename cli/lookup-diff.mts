@@ -149,7 +149,7 @@ export function projectLookupComparison(document: SavedLookupDocument) {
     nameserversTruncated: preferredRegistry.nameserversTruncated === true
       || registrySource === 'whois' && preferredRegistry.fieldsTruncated === true
       || Array.isArray(publishedNameservers) && publishedNameservers.length > MAX_COMPARISON_NAMESERVERS,
-    dnsDiagnostics: recordOrEmpty(dns.diagnostics),
+    savedLookupDns: dns,
   });
   if (!comparison) throw new CliUsageError('Lookup documents could not be compared.');
   return {
