@@ -352,6 +352,19 @@ export function toBulkRouteTriageRow(
   };
 }
 
+function websiteDisplayLabel(row: ScanResult): string {
+  const activity = row.activity || '—';
+  if (activity !== '—' && !activity.startsWith('— · ')) return activity;
+  const page = row.saved.webCollectionQuality?.page;
+  const label = row.status === 'error' ? 'No website result retained'
+    : row.saved.scanDepth === 'fast' || page === 'not_collected' ? 'Website not collected'
+    : page === 'partial' ? 'Website evidence incomplete'
+    : page === 'unavailable' ? 'Website evidence unavailable'
+    : 'Website status unknown';
+  // Keep observed mail flags alongside a separately qualified website result.
+  return label + activity.slice(1);
+}
+
 export function buildBulkResultDisplayRows(input: {
   visibleResults: readonly ScanResult[];
   allResults: readonly ScanResult[];
@@ -403,7 +416,7 @@ export function buildBulkResultDisplayRows(input: {
       risk: buildBulkRiskPresentation(row, riskComparison),
       highRisk: (comparableBulkRiskScore(row, riskComparison) ?? -1) >= 70 && !row.trusted,
       opportunity: row.opportunity,
-      activity: row.activity,
+      activity: websiteDisplayLabel(row),
       registrar: row.registrar,
       mutationLabel: row.mutationTypes
         .map((value) => input.mutationLabels[value] || value.replaceAll('_', ' '))

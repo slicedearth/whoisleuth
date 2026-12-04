@@ -16,7 +16,7 @@
   import { handlesLocalLink } from '#lib/link-activation.ts';
   import { keepFocusBelow } from '#lib/visible-focus.ts';
   import { restoreSubmittedFocus } from '#lib/controllers/submitted-draft.ts';
-  import { CASE_WORKSPACE_SECTIONS, caseNoticeIntakeRequest, caseRecordedDeliveryAnchor, caseRecordedDeliveryPrefix,
+  import { CASE_WORKSPACE_SECTIONS, caseNoticeIntakeRequest, caseRecordedDeliveryAnchor, caseRecordedDeliveryPrefix, caseSavedNotesAnchor,
     caseSourcePinAnchor, caseSourcePinNavigationId, caseWorkspaceHref, caseWorkspaceSection, retainedCaseSourcePinId, type CaseWorkspaceSection } from '#lib/analysis/case-response-stage.ts';
   import { caseRecordedDeliveries } from '../../../../packages/cases/case-delivery-comparison.mts';
   import type { BrandProfile } from '#lib/brand-profiles.ts';
@@ -87,9 +87,11 @@
     void loadReviewSession().then(saved => { if (current) hasSavedReviewReturn = saved?.selected?.caseId === id; }).catch(() => {});
     return () => { current = false; };
   });
-  const deepLinkTargetId = $derived(page.url.searchParams.get('response') === '1'
+  const notesAnchor = $derived(caseSavedNotesAnchor(record.id));
+  const savedNotesTarget = $derived(activeSection === 'history' && record.notes.length && page.url.hash === `#${notesAnchor}` ? notesAnchor : null);
+  const deepLinkTargetId = $derived(savedNotesTarget ?? (page.url.searchParams.get('response') === '1'
     ? `case-response-preflight-${record.id}`
-    : caseNoticeIntakeRequest(page.url.hash, record.id)?.anchorId ?? (page.url.hash.startsWith('#case-response-') ? page.url.hash.slice(1) : null));
+    : caseNoticeIntakeRequest(page.url.hash, record.id)?.anchorId ?? (page.url.hash.startsWith('#case-response-') ? page.url.hash.slice(1) : null)));
   const deliveryUnavailable = $derived(activeSection === 'response'
     && deepLinkTargetId?.startsWith(caseRecordedDeliveryPrefix(record.id))
     && !caseRecordedDeliveries(record).some(({ action, event }) =>
@@ -268,7 +270,7 @@
         <button class="btn" type="submit" disabled={!noteDraft.trim() || pendingNoteCaseIds.includes(record.id)}>{pendingNoteCaseIds.includes(record.id) ? 'Adding…' : 'Add note'}</button>
       </form>
       {#if record.notes.length}
-        <h3 bind:this={savedNotesHeading} tabindex="-1">Saved notes</h3>
+        <h3 id={notesAnchor} bind:this={savedNotesHeading} tabindex="-1">Saved notes</h3>
         <ol class="notes">{#each [...record.notes].reverse() as note}<li><div class="note-time"><EvidenceTimestamp value={note.createdAt} label="note time" /></div><p>{note.body}</p></li>{/each}</ol>
       {/if}
     {/snippet}

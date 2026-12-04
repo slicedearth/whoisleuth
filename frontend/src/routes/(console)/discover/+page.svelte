@@ -936,7 +936,6 @@
 {/if}
 
 {#if candidates.length}
-  <section class="card candidate-retention"><h2>Review before monitoring</h2><p>Keep the selected domains for the active Brand. No Lookup or scan runs. {selectedCandidates.length} selected across filters; review at most 200 at a time.</p><button class="btn" disabled={!profile || profileSourceState !== 'ready' || !selectedCandidates.length || selectedCandidates.length > 200 || retainingCandidates} onclick={() => void retainSelectedCandidates()}>Retain selected for Brand review</button>{#if profile}<p>Selected Brand: {profile.name}.</p>{:else}<p>Select a Brand Profile before retaining candidate review context.</p>{/if}</section>
   {#if mode === 'typosquat' || mode === 'keyword'}
     <DiscoverIdnPolicyReview candidates={idnPolicyCandidates} />
   {/if}
@@ -978,6 +977,18 @@
     {setPage}
     toggleCandidate={toggle}
   >
+    {#snippet brandRetention()}
+      <section class="candidate-retention" aria-labelledby="discover-brand-retention">
+        <h3 id="discover-brand-retention">Review before monitoring</h3>
+        {#if profile}
+          <p>Keep up to 200 selected domains for Brand review in {profile.name}. No Lookup or scan runs.</p>
+        {:else}
+          <p>Choose a Brand Profile before retaining candidates for Brand review.</p>
+        {/if}
+        <button class="btn" disabled={!profile || profileSourceState !== 'ready' || !selectedCandidates.length || selectedCandidates.length > 200 || retainingCandidates}
+          onclick={() => void retainSelectedCandidates()}>Retain selected for Brand review</button>
+      </section>
+    {/snippet}
     {#snippet calibration()}
       {#if mode === 'typosquat'}
         {#key candidates}<DiscoverCalibration selection={selectedCandidates} />{/key}
@@ -987,6 +998,9 @@
 {/if}
 
 <style>
+  .candidate-retention{min-width:0;margin-top:12px;padding:10px 0 0;border-block-start:1px solid var(--border);overflow-wrap:anywhere}
+  .candidate-retention h3{margin:0;font-size:var(--text-sm)}
+  .candidate-retention p{margin:6px 0;color:var(--muted);font-size:var(--text-xs)}
   .excluded-candidates{min-width:0;margin-top:16px;padding:var(--card-pad);font-size:var(--text-xs);line-height:1.55}.excluded-candidates summary{cursor:pointer;overflow-wrap:anywhere}.excluded-candidates p{color:var(--muted);overflow-wrap:anywhere}.excluded-candidates ol{list-style:none;margin:12px 0;padding:0;display:grid;gap:10px}.excluded-candidates li{min-width:0;display:grid;gap:4px;border-top:1px solid var(--border);padding-top:10px;overflow-wrap:anywhere}.excluded-candidates span{color:var(--muted)}
   .controls{padding:var(--card-pad)}
   .profile-context{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 16px;padding:9px 9px 9px 12px;border:1px solid rgb(var(--accent2-rgb) / .3);border-radius:var(--radius-md);background:rgb(var(--accent2-rgb) / .04);color:var(--muted);font-size:var(--text-xs)}

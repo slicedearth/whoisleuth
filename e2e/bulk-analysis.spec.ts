@@ -682,6 +682,7 @@ test('keeps mobile Bulk review focused while making secondary tools discoverable
   await expect(websiteCell).toBeHidden();
   await firstRow.getByRole('button', { name: `Show details for ${domains[0]}` }).click();
   await expect(websiteCell).toBeVisible();
+  await expect(websiteCell).toHaveText('Website not collected · MX+SPF');
 
   await selectBulkResultView(page, 'Review');
   await expect(page.getByRole('region', { name: 'Review one result' })).toBeVisible();

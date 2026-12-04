@@ -65,6 +65,7 @@
     pageSize,
     setPage,
     toggleCandidate,
+    brandRetention,
     calibration,
   }: {
     selectedCount: number;
@@ -105,6 +106,7 @@
     pageSize: number;
     setPage: (page: number) => void;
     toggleCandidate: (domain: string) => void;
+    brandRetention?: Snippet;
     calibration?: Snippet;
   } = $props();
   let selectionHeader: HTMLElement;
@@ -219,12 +221,14 @@
     <div class="selection-actions">
       <button class="primary" aria-label={`Continue to Bulk with ${selectedCount}`} onclick={continueToBulk} disabled={!selectedCount}>Continue to Bulk</button>
       <button class="btn" onclick={shortlistSelected} disabled={!selectedCount || selectedCount > shortlistLimit || shortlisting}
-        aria-describedby={selectedCount > shortlistLimit ? 'discover-shortlist-limit' : undefined}>{shortlisting ? 'Saving shortlist…' : 'Save to shortlist'}</button>
+        aria-describedby={selectedCount > shortlistLimit ? 'discover-shortlist-help discover-shortlist-limit' : 'discover-shortlist-help'}>{shortlisting ? 'Saving shortlist…' : 'Save to shortlist'}</button>
     </div>
   </header>
+  <p class="candidate-note" id="discover-shortlist-help">Shortlist saves names locally. No Brand Profile or Lookup needed.</p>
   {#if selectedCount > shortlistLimit}<p class="candidate-note" id="discover-shortlist-limit">Select at most {shortlistLimit} candidates to save to Shortlist.</p>{/if}
   {#if shortlistStatus}<p class="candidate-note" role="status">{shortlistStatus}</p>{/if}
   {#if shortlistSaved}<a class="shortlist-link" href="/bulk#bulk-shortlist">Open shortlist in Bulk</a>{/if}
+  {@render brandRetention?.()}
   <div class="toolbar results-toolbar">
     <input value={filter} oninput={(event) => setFilter(event.currentTarget.value)} aria-label="Filter candidates" placeholder={structured ? 'Filter by domain or observed hostname' : 'Filter candidates'}>
     <label>Show

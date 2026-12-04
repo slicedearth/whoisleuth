@@ -152,6 +152,12 @@ test('mobile candidate selection shortlists names without a profile and keeps Un
   await expect(seedMatch).toBeVisible();
   const handoff = page.getByRole('button', { name: 'Continue to Bulk with 2' });
   const save = page.getByRole('button', { name: 'Save to shortlist' });
+  await expect(save).toHaveAccessibleDescription(/No Brand Profile or Lookup needed/u);
+  const brandReview = page.getByRole('region', { name: 'Review before monitoring', exact: true });
+  await expect(brandReview.getByRole('button', { name: 'Retain selected for Brand review' })).toBeDisabled();
+  expect(await save.evaluate(button => Boolean(button.compareDocumentPosition(
+    document.getElementById('discover-brand-retention')!,
+  ) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
   await page.locator('.candidate').first().scrollIntoViewIfNeeded();
   await expect(handoff).toBeInViewport({ ratio: 1 });
   await expect(save).toBeInViewport({ ratio: 1 });

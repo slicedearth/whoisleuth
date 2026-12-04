@@ -55,6 +55,20 @@ export function caseWorkspaceHref(id: string, section: CaseWorkspaceSection = 's
   return `/cases?${params}`;
 }
 
+export function caseHasResponseWork(record: CaseRecord): boolean {
+  return record.evidencePins.length > 0 || record.evidenceHistory.length > 0 || record.sightings.length > 0
+    || record.decisions.length > 0 || record.assertions.length > 0 || record.actions.length > 0
+    || (record.attachments?.length ?? 0) > 0;
+}
+
+export function caseSavedNotesAnchor(caseId: string): string {
+  return `case-saved-notes-${caseId}`;
+}
+
+export function caseSavedNotesHref(caseId: string): string {
+  return `${caseWorkspaceHref(caseId, 'history')}#${caseSavedNotesAnchor(caseId)}`;
+}
+
 const CASE_SOURCE_PIN_PREFIX = 'case-source-pin-';
 
 export function caseSourcePinAnchor(navigationId: string): string {

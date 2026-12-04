@@ -30,6 +30,7 @@
   import {
     CASE_RESPONSE_STAGE_DEFINITIONS,
     CASE_STAGE_SECTION,
+    caseHasResponseWork,
     caseWorkspaceHref,
     type CaseWorkspaceSection,
     type CaseResponsePresentation,
@@ -71,9 +72,7 @@
     exports: Snippet;
   } = $props();
   // Closure checks wait until the Case has work or leaves New, so a new Case starts with its first step.
-  const caseHasWork = $derived(record.evidencePins.length > 0 || record.evidenceHistory.length > 0
-    || record.sightings.length > 0 || record.decisions.length > 0 || record.assertions.length > 0 || record.actions.length > 0
-    || (record.attachments?.length ?? 0) > 0);
+  const caseHasWork = $derived(caseHasResponseWork(record));
   const caseHasStarted = $derived(record.status !== 'new' || caseHasWork);
 
   let presentationMode = $state<CaseResponsePresentation>('quick');

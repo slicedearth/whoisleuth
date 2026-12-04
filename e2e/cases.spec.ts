@@ -1297,6 +1297,16 @@ test('a new Case starts with its first step and shows closure checks once it has
   await expect(savedNotes).toBeFocused();
   await expect(savedNotes).toBeInViewport();
   await expect(page.getByText('Follow-up from a retained conversation.', { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'All Cases', exact: true }).click();
+  const caseRow = page.getByRole('article').filter({ has: page.locator('.case-head', { hasText: 'first-step.example' }) });
+  const notesLink = caseRow.getByRole('link', { name: /^Review saved notes for Case/u });
+  await expect(notesLink).toBeVisible();
+  await expect(caseRow.getByRole('button', { name: /^Inspect retained evidence/u })).toHaveCount(0);
+  await notesLink.press('Enter');
+  await expect(page).toHaveURL(/section=history#case-saved-notes-/u);
+  await expect(savedNotes).toBeFocused();
+  await expect(savedNotes).toBeInViewport();
+  await expect(page.getByText('Follow-up from a retained conversation.', { exact: true })).toBeVisible();
   await expectNoHorizontalOverflow(page);
   expect(lookupRequests).toEqual([]);
   await openCaseSection(page, 'Summary');

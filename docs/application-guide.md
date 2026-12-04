@@ -599,7 +599,8 @@ Without a Brand Profile, **Visual match to seed** names the input a candidate
 resembles. It is a generation cue, not evidence of a connection between sites.
 
 Use **Save to shortlist** to keep selected names without collecting a Lookup
-or creating a Brand Profile. Existing shortlist evidence stays unchanged; new
+or creating a Brand Profile. It appears above the separate Brand review action.
+Existing shortlist evidence stays unchanged; new
 entries have unknown availability and no score. Open the shortlist in Bulk
 and choose **Load for scan** to review the queue before starting collection.
 
@@ -648,6 +649,8 @@ without collecting again.
 In **List**, **Open Lookup** fills a separate Lookup form without collecting.
 **Risk factors** explains the retained assessment and whether a Brand Profile
 was used. **Show details** reveals secondary fields on a phone.
+The **Website** field distinguishes not collected, incomplete, unavailable and
+unknown evidence; it does not infer that a site is absent.
 **Back to Bulk results** restores the in-memory
 batch, the originating List row and its open details without rescanning.
 Reopen **Shortlist** near the result controls. A reload discards this temporary
@@ -873,7 +876,7 @@ Times there and in **History** are shown in UTC, and their **Copy** controls kee
 the exact stored value. In a new Case, **Record a note without collecting**
 opens the note field in **History** without fetching or attaching evidence.
 A note-only Case shows the note count on **Summary**. **Review saved notes**
-opens those notes in History.
+opens those notes in History from either Summary or the Case list.
 The checks before pausing or closing appear once the Case has evidence,
 conclusions or actions, or its status changes.
 
