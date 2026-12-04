@@ -595,6 +595,8 @@ Generation accepts a brand label or registrable domain, including multi-part
 suffixes such as `co.uk`; it does not quietly shorten a subdomain or URL to a
 different seed. Each candidate records how it was generated. A custom dictionary
 stays in the current tab, and only the candidates you select continue to Bulk.
+Without a Brand Profile, **Visual match to seed** names the input a candidate
+resembles. It is a generation cue, not evidence of a connection between sites.
 
 Use **Save to shortlist** to keep selected names without collecting a Lookup
 or creating a Brand Profile. Existing shortlist evidence stays unchanged; new
@@ -870,6 +872,8 @@ the Case number, record time and source are in **Case details and options**.
 Times there and in **History** are shown in UTC, and their **Copy** controls keep
 the exact stored value. In a new Case, **Record a note without collecting**
 opens the note field in **History** without fetching or attaching evidence.
+A note-only Case shows the note count on **Summary**. **Review saved notes**
+opens those notes in History.
 The checks before pausing or closing appear once the Case has evidence,
 conclusions or actions, or its status changes.
 

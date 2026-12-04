@@ -145,6 +145,11 @@ test('mobile candidate selection shortlists names without a profile and keeps Un
     await filter.fill(domain);
     await page.getByRole('button', { name: 'Select filtered (1)' }).click();
   }
+  const seedMatch = page.locator('.candidate').getByText('Visual match to seed: exampleshop.example', { exact: true });
+  await expect(seedMatch).toBeVisible();
+  await expect(page.locator('.candidate .reference-matches')).toHaveCount(0);
+  await page.getByRole('textbox', { name: 'Brand or domain' }).fill('different.example');
+  await expect(seedMatch).toBeVisible();
   const handoff = page.getByRole('button', { name: 'Continue to Bulk with 2' });
   const save = page.getByRole('button', { name: 'Save to shortlist' });
   await page.locator('.candidate').first().scrollIntoViewIfNeeded();
@@ -868,7 +873,7 @@ test('advanced two-character Unicode generation is explicit, bounded, and review
     .toHaveText(`Advanced two-character Unicode confusable (${count})`);
   await expect(page.locator('.candidate').first()).toContainText('Unicode:');
   await expect(page.locator('.candidate').first()).toContainText('Advanced two-character Unicode confusable');
-  await expect(page.locator('.candidate').first()).toContainText('Source or profile visual match');
+  await expect(page.locator('.candidate').first()).toContainText('Visual match to seed: scope.invalid');
   await expectNoHorizontalOverflow(page);
 });
 

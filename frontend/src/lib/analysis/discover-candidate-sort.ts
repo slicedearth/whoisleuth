@@ -16,6 +16,7 @@ export type CandidateMetadata = Readonly<{
   scripts: string[];
   mixedScript: boolean;
   referenceDomains: string[];
+  seedMatch: string | null;
 }>;
 
 export function candidateReviewCues(
@@ -23,7 +24,7 @@ export function candidateReviewCues(
   metadata: CandidateMetadata | undefined,
 ): string[] {
   return discoverReviewCues({
-    referenceMatch: Boolean(metadata?.referenceDomains.length),
+    referenceMatch: metadata?.seedMatch ? 'seed' : metadata?.referenceDomains.length ? 'reference' : null,
     mixedScript: Boolean(metadata?.mixedScript),
     internationalized: Boolean(metadata?.hasIdn),
     generationPathCount: candidate.mutationTypes.length,

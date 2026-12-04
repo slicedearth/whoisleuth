@@ -115,6 +115,7 @@
   // Reading positions are transient and belong only to this mounted Case.
   const readingPositions = new Map<CaseWorkspaceSection, number>();
   let noteField = $state<HTMLTextAreaElement>();
+  let savedNotesHeading = $state<HTMLHeadingElement>();
   let navigationGeneration = 0;
   const caseIdentity = $derived(record.id);
   $effect(() => {
@@ -142,14 +143,15 @@
     }
   }
 
-  async function openNote(origin: HTMLElement) {
+  async function openNote(origin: HTMLElement, view: 'editor' | 'saved') {
     const detail = origin.closest('[data-case-detail]');
     const navigation = selectSection('history');
     const generation = navigationGeneration;
     await navigation;
-    if (generation !== navigationGeneration || activeSection !== 'history' || !detail?.contains(noteField ?? null)) return;
-    if (noteField && restoreSubmittedFocus(origin, noteField, detail)) {
-      noteField.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const target = view === 'saved' ? savedNotesHeading : noteField;
+    if (generation !== navigationGeneration || activeSection !== 'history' || !target || !detail?.contains(target)) return;
+    if (restoreSubmittedFocus(origin, target, detail)) {
+      target.scrollIntoView({ block: 'center', behavior: 'instant' });
     }
   }
 
@@ -265,7 +267,10 @@
         <textarea bind:this={noteField} id={`note-${record.id}`} value={noteDraft} oninput={(event) => setNoteDraft(event.currentTarget.value)} rows="3" placeholder="Observations, evidence or decisions"></textarea>
         <button class="btn" type="submit" disabled={!noteDraft.trim() || pendingNoteCaseIds.includes(record.id)}>{pendingNoteCaseIds.includes(record.id) ? 'Adding…' : 'Add note'}</button>
       </form>
-      {#if record.notes.length}<ol class="notes">{#each [...record.notes].reverse() as note}<li><div class="note-time"><EvidenceTimestamp value={note.createdAt} label="note time" /></div><p>{note.body}</p></li>{/each}</ol>{/if}
+      {#if record.notes.length}
+        <h3 bind:this={savedNotesHeading} tabindex="-1">Saved notes</h3>
+        <ol class="notes">{#each [...record.notes].reverse() as note}<li><div class="note-time"><EvidenceTimestamp value={note.createdAt} label="note time" /></div><p>{note.body}</p></li>{/each}</ol>
+      {/if}
     {/snippet}
     {#snippet exports()}<CaseReportExport {record} onmessage={setMessage} />{/snippet}
   </CaseResponseWorkspace>

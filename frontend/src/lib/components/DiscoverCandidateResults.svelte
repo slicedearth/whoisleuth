@@ -24,6 +24,7 @@
     scripts: string[];
     mixedScript: boolean;
     referenceDomains: string[];
+    seedMatch: string | null;
     certificateEvidence: CertificateEvidence | null;
   };
 
@@ -285,7 +286,8 @@
             <span class="candidate-badges">
               {#if candidate.unicodeDomain}<span class="candidate-badge">Internationalised</span>{/if}
               {#if candidate.mixedScript}<span class="candidate-badge warning">Mixed writing scripts</span>{/if}
-              {#if candidate.referenceDomains.length}<span class="candidate-badge warning">Source or profile visual match</span>{/if}
+              {#if candidate.seedMatch}<span class="candidate-badge warning">Visual match to seed: {candidate.seedMatch}</span>
+              {:else if candidate.referenceDomains.length}<span class="candidate-badge warning">Source or profile visual match</span>{/if}
               {#if candidate.ctObservationState}<span class={`ct-history-state ${candidate.ctObservationState}`}>{ctObservationLabel(candidate.ctObservationState)}</span>{/if}
               {#if popularity?.ranks.get(candidate.domain)}<span class="candidate-badge popularity">Ranked #{popularity.ranks.get(candidate.domain)?.toLocaleString()} in selected list</span>{/if}
             </span>
@@ -296,7 +298,7 @@
               <ul>{#each candidate.reviewCues as cue}<li>{cue}</li>{/each}</ul>
             </details>
           {/if}
-          {#if candidate.referenceDomains.length}
+          {#if candidate.referenceDomains.length && !candidate.seedMatch}
             <details class="candidate-context reference-matches">
               <summary>{candidate.referenceDomains.length} visual match{candidate.referenceDomains.length === 1 ? '' : 'es'}<span class="sr-only"> for {candidate.domain}</span></summary>
               <ul>{#each candidate.referenceDomains as domain}<li>{domain}</li>{/each}</ul>
@@ -353,7 +355,7 @@
   .candidate small{display:block;margin-top:4px;color:var(--muted);font-size:var(--text-2xs);text-transform:capitalize}
   .script-summary{display:block;margin-top:4px;color:var(--muted);font-size:var(--text-2xs)}
   .candidate-badges{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
-  .candidate-badge{display:inline-block;padding:3px 8px;border:1px solid rgb(var(--accent-rgb) / .35);border-radius:99px;color:var(--accent);font:600 var(--text-2xs) var(--mono)}
+  .candidate-badge{display:inline-block;max-width:100%;overflow-wrap:anywhere;padding:3px 8px;border:1px solid rgb(var(--accent-rgb) / .35);border-radius:99px;color:var(--accent);font:600 var(--text-2xs) var(--mono)}
   .candidate-badge.warning{border-color:rgb(var(--amber-rgb) / .45);color:var(--amber)}
   .candidate-badge.popularity{border-color:var(--border-strong);color:var(--muted)}
   .popularity-list{margin:10px 0 0;font-size:var(--text-xs)}.popularity-list>summary{min-height:36px;padding-block:6px;cursor:pointer;font-weight:600}

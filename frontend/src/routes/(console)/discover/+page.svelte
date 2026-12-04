@@ -285,31 +285,35 @@
     return () => { mounted = false; cancelHostedSearch(); };
   });
 
-  function referenceDomainsForCandidate(candidate: Candidate): string[] {
-    const references: string[] = [];
+  function candidateSourceReference(candidate: Candidate): string | null {
     const source = candidate.source.trim().toLowerCase().replace(/\.+$/, '');
     if (/^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/i.test(source) && source.includes('.')) {
-      references.push(source);
+      return source;
     } else if (/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(source)) {
       const tld = publicSuffixForAsciiHostname(candidate.domain);
-      if (tld) references.push(`${source}.${tld}`);
+      if (tld) return `${source}.${tld}`;
     }
-    if (profile) references.push(...profile.officialDomains);
-    return [...new Set(references)].slice(0, 50);
+    return null;
   }
 
   function buildCandidateMetadata(next: Candidate[]): Map<string, CandidateMetadata> {
     const metadata = new Map<string, CandidateMetadata>();
     for (const candidate of next.slice(0, MAX_GENERATED_CANDIDATES)) {
-      const analysis = analyzeDomainIdn(candidate.domain, referenceDomainsForCandidate(candidate));
+      const source = candidateSourceReference(candidate);
+      const references = [...new Set([...(source ? [source] : []), ...(profile?.officialDomains ?? [])])].slice(0, 50);
+      const analysis = analyzeDomainIdn(candidate.domain, references);
+      const referenceDomains = Array.isArray(analysis?.referenceMatches)
+        ? analysis.referenceMatches.map((match: { asciiDomain?: unknown }) => String(match.asciiDomain || '')).filter(Boolean).slice(0, 20)
+        : [];
       metadata.set(candidate.domain, {
         hasIdn: Boolean(analysis?.hasIdn),
         unicodeDomain: analysis?.hasIdn ? String(analysis.unicodeDomain || '') : '',
         scripts: Array.isArray(analysis?.scripts) ? analysis.scripts.map(String).slice(0, 12) : [],
         mixedScript: Boolean(analysis?.mixedScript),
-        referenceDomains: Array.isArray(analysis?.referenceMatches)
-          ? analysis.referenceMatches.map((match: { asciiDomain?: unknown }) => String(match.asciiDomain || '')).filter(Boolean).slice(0, 20)
-          : [],
+        referenceDomains,
+        // Only attribute the match to the seed when the comparison used no
+        // Brand Profile. The candidate source survives edits to the input.
+        seedMatch: mode === 'typosquat' && !profile && source && referenceDomains.includes(source) ? source : null,
       });
     }
     return metadata;
@@ -793,6 +797,7 @@
         scripts: metadata?.scripts || [],
         mixedScript: Boolean(metadata?.mixedScript),
         referenceDomains: metadata?.referenceDomains || [],
+        seedMatch: metadata?.seedMatch ?? null,
         certificateEvidence: candidate.certificateTransparency ? {
           certificateCount: candidate.certificateTransparency.certificateCount,
           firstObservedAt: candidate.certificateTransparency.firstObservedAt,

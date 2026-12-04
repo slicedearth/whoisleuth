@@ -95,6 +95,8 @@ unchanged field names separately from differences and unavailable evidence;
 JSON also contains the retained values for the unchanged fields.
 The [CLI quick tasks](https://www.whoisleuth.com/cli) offer a matching pair of
 fictional saved Lookups to try both commands without collecting a domain.
+For that pair, JSON reports `state: "current"` and `ageDays: 0` as of the
+later capture on 23 August 2026 UTC, regardless of when you run the comparison.
 
 Pasted URLs normally select only their hostname. To collect one particular
 page, use `whoisleuth lookup 'https://portal.example.test/review' --deep --exact-url`.

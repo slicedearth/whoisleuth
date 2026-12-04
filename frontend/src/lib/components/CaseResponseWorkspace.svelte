@@ -63,7 +63,7 @@
     advancedInitially?: boolean;
     activeSection: CaseWorkspaceSection;
     selectSection: (section: CaseWorkspaceSection) => void | Promise<void>;
-    onopennote: (origin: HTMLElement) => void | Promise<void>;
+    onopennote: (origin: HTMLElement, view: 'editor' | 'saved') => void | Promise<void>;
     sourcePinTarget?: Readonly<{ anchorId: string; pinId: string }> | null;
     summary: Snippet;
     evidence: Snippet;
@@ -256,13 +256,21 @@
     <button type="button" aria-pressed={presentationMode === 'advanced'} onclick={() => presentationMode = 'advanced'}>Advanced</button>
   </div>
   <div class="case-section" role="group" hidden={activeSection !== 'summary'} aria-label="Case summary">
-  {#if !caseHasWork}
+  {#if !caseHasWork && record.notes.length}
+    <section class="next-action-summary" aria-label="Saved local notes">
+      <h3>{countLabel(record.notes.length, 'local note')} saved</h3>
+      <p>No Lookup snapshot attached to this Case.</p>
+      <div class="first-evidence-actions">
+        <button class="btn" type="button" onclick={(event) => void onopennote(event.currentTarget, 'saved')}>Review saved notes</button>
+      </div>
+    </section>
+  {:else if !caseHasWork}
     <section class="next-action-summary" aria-label="First evidence">
       <h3>Add the first piece of evidence</h3>
       <p>Review a saved observation or attach selected material before recording a conclusion.</p>
       <div class="first-evidence-actions">
         <button class="btn" type="button" onclick={() => void openStage('observation')}>Open observation</button>
-        <button class="btn" type="button" onclick={(event) => void onopennote(event.currentTarget)}>Record a note without collecting</button>
+        <button class="btn" type="button" onclick={(event) => void onopennote(event.currentTarget, 'editor')}>Record a note without collecting</button>
       </div>
     </section>
   {/if}
