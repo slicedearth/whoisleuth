@@ -99,7 +99,7 @@
   {#if preview}
     <div class="preview-summary">
       {#if busy !== 'saving'}<p>Preview only — no changes made</p>{/if}
-      <p><strong>{preview.added} new · {preview.updated} existing Cases changed · {preview.skipped} skipped</strong></p>
+      <p><strong><span>{preview.added} new</span> <span>· {preview.updated} existing Cases changed</span> <span>· {preview.skipped} skipped</span></strong></p>
     </div>
     {#if preview.skipped}<p>Skipped records were invalid or beyond the Case limit.</p>{/if}
     {#if preview.brandProfileReferencesOmitted || preview.authoredHistoryOmitted || preview.evidenceHistoryOmitted}
@@ -143,6 +143,7 @@
   dt, .merge-action p { color: var(--muted); font-size: var(--text-xs); }
   dd { font-weight: 650; }
   .preview-summary { display: grid; gap: .25rem; padding: .65rem .8rem; background: var(--panel-raised); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+  .preview-summary strong span { white-space: nowrap; }
   .preview-actions { margin-block-start: .25rem; align-items: end; justify-content: space-between; }
   .merge-action { display: grid; gap: .4rem; justify-items: start; }
   summary { cursor: pointer; }

@@ -216,7 +216,7 @@
   <header class="section-head" class:has-selection={selectedCount > 0} bind:this={selectionHeader}>
     <div><p class="eyebrow">Candidates</p><h2 id="discover-candidates-title" tabindex="-1">{selectedCount} selected of {candidateCount}</h2></div>
     <div class="selection-actions">
-      <button class="primary" onclick={continueToBulk} disabled={!selectedCount}>Continue to Bulk with {selectedCount}</button>
+      <button class="primary" aria-label={`Continue to Bulk with ${selectedCount}`} onclick={continueToBulk} disabled={!selectedCount}>Continue to Bulk</button>
       <button class="btn" onclick={shortlistSelected} disabled={!selectedCount || selectedCount > shortlistLimit || shortlisting}
         aria-describedby={selectedCount > shortlistLimit ? 'discover-shortlist-limit' : undefined}>{shortlisting ? 'Saving shortlist…' : 'Save to shortlist'}</button>
     </div>
