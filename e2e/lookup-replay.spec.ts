@@ -6,7 +6,7 @@ import {
   buildLookupEvidence,
 } from '../frontend/src/lib/analysis/evidence-export';
 import { ctInclusionFixture, timestampTokenFixture } from '../fixtures/cryptographic-proofs.mts';
-import { expectNoHorizontalOverflow, useTheme } from './helpers';
+import { boundingBox, expectNoHorizontalOverflow, useTheme } from './helpers';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { sectionedLookupFixture } from './lookup-design-fixtures';
 import { deferred } from '../test/deferred.mts';
@@ -287,6 +287,47 @@ test('offline replay checks selected bytes and labels both copies independently'
   await expect(sides.filter({ hasText: 'marked.json' })).toContainText(`sha256:${digest(marked).slice(0, 12)}`);
   await expect(sides.filter({ hasText: 'plain.json' })).toContainText(`sha256:${digest(plain).slice(0, 12)}`);
   expect(requests).toBe(0);
+});
+
+test('a replay comparison fits its disclosure at 320px with enlarged text', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto('/lookup');
+  await page.evaluate(() => { document.documentElement.style.fontSize = '150%'; });
+  const replay = page.locator('details.replay');
+  await replay.locator(':scope > summary').press('Enter');
+  await replay.getByLabel('Choose evidence JSON', { exact: true }).setInputFiles({
+    name: 'first.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(replayEvidence('example.test', 'Registrar A'))),
+  });
+  const comparison = replay.getByRole('region', { name: 'Compare another capture', exact: true });
+  const second = comparison.getByLabel('Choose second evidence JSON', { exact: true });
+  const name = 'secondcapturewithalongretainedfilename.json';
+  await second.setInputFiles({
+    name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(replayEvidence('example.test', 'Registrar B'))),
+  });
+  await expect(comparison.getByRole('definition').filter({ hasText: name })).toBeVisible();
+  const picker = second.locator('..');
+
+  for (const theme of ['light', 'dark'] as const) {
+    await useTheme(page, theme);
+    await page.evaluate(() => document.fonts.ready);
+    await second.focus();
+    await expect(second).toBeFocused();
+    const [outer, card, control] = await Promise.all([boundingBox(replay), boundingBox(comparison), boundingBox(picker)]);
+    expect(outer.x + outer.width).toBeLessThanOrEqual(320);
+    expect(card.x + card.width).toBeLessThanOrEqual(outer.x + outer.width);
+    expect(control.x + control.width).toBeLessThanOrEqual(card.x + card.width);
+    const labelRight = await picker.getByText('Choose second evidence JSON', { exact: true }).evaluate(label => {
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      return range.getBoundingClientRect().right;
+    });
+    expect(labelRight).toBeLessThan(control.x + control.width);
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) {
+      await comparison.evaluate(element => { window.scrollBy(0, element.getBoundingClientRect().top - 80); });
+      await page.screenshot({ path: testInfo.outputPath(`replay-comparison-${theme}-320-text-150.png`) });
+    }
+  }
 });
 
 test('replacing a replay capture clears the completed comparison', async ({ page }) => {

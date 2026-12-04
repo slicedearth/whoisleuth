@@ -904,11 +904,11 @@ main { grid-area: main; width: min(1280px,100%); margin: auto; padding: 30px cla
 
 @media (max-width: 900px) {
   .shell { --console-toolbar-height: 64px; display: block; padding-top: var(--console-toolbar-height); }
-  .shell > header { position: fixed; inset: 0 0 auto; z-index: 30; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; border-bottom: 1px solid var(--border); background: var(--panel); }
+  .shell > header { position: fixed; inset: 0 0 auto; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 12px; border-bottom: 1px solid var(--border); background: var(--panel); }
   .shell > header > a { display: flex; min-width: 0; min-height: 44px; gap: 10px; align-items: center; font-family: var(--mono); }
   :root[data-theme='light'] .shell { --console-toolbar-height: 64px; }
   :root[data-theme='light'] .shell > header { padding-inline: 12px; }
-  .console-header-actions { --console-control-height: 44px; --console-icon-control-width: 44px; gap: 6px; }
+  .console-header-actions { --console-control-height: 44px; --console-icon-control-width: 44px; flex-shrink: 0; gap: 6px; }
   .console-sign-out { padding-inline: 10px; }
   .shell > header > a strong { min-width: 0; overflow-x: clip; white-space: nowrap; }
   .navigation-toggle { display: grid; place-items: center; width: var(--console-icon-control-width); height: var(--console-control-height); padding: 0; border: 1px solid var(--quiet-control-border); border-radius: var(--radius-sm); background: var(--panel); }
@@ -937,7 +937,7 @@ main { grid-area: main; width: min(1280px,100%); margin: auto; padding: 30px cla
 @media (max-width: 330px) {
   .shell > header, :root[data-theme='light'] .shell > header { padding-inline: 8px; }
   .console-header-actions { gap: 4px; }
-  .console-sign-out { padding-inline: 4px; }
+  .console-sign-out { padding-inline: 4px; font-size: var(--text-2xs); }
 }
 
 @media (max-width: 600px) {
