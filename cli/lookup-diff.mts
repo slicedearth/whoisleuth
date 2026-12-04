@@ -20,6 +20,7 @@ type CliLookupDiffDocument = Readonly<{
   generatedAt: string;
   left: Readonly<{ domain: string; generatedAt: string; mode: 'deep' | 'fast' }>;
   right: Readonly<{ domain: string; generatedAt: string; mode: 'deep' | 'fast' }>;
+  freshnessReference?: Readonly<{ basis: 'right_saved_lookup'; at: string }>;
   comparison: BulkDomainComparison;
   limitations: readonly string[];
 }>;
@@ -226,6 +227,9 @@ export function compareLookupProjections(
     generatedAt,
     left: { domain: left.domain, generatedAt: left.generatedAt, mode: left.mode },
     right: { domain: right.domain, generatedAt: right.generatedAt, mode: right.mode },
+    ...(comparison.observedAt ? {
+      freshnessReference: { basis: 'right_saved_lookup' as const, at: comparison.observedAt },
+    } : {}),
     comparison,
     limitations: [
       domainMode === 'same'
@@ -253,6 +257,7 @@ function formatCliLookupDiff(document: CliLookupDiffDocument): string {
     `Left observed    ${safeTerminalValue(document.left.generatedAt)}`,
     `Right            ${safeTerminalValue(document.right.domain)}`,
     `Right observed   ${safeTerminalValue(document.right.generatedAt)}`,
+    ...(document.freshnessReference ? ['Freshness clock  Right-hand saved observation (offline)'] : []),
     `Changed          ${counts.different}`,
     `Conflicting      ${counts.conflicting}`,
     `One-sided        ${counts.missing}`,

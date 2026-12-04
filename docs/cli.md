@@ -86,7 +86,11 @@ keys to change panels, `/` to search, `?` for help and `q` to close. Omit
 `--browse` for ordinary output or add `--json` for scripts. Comparison panels
 retain source uncertainty; an unavailable value is not an observed absence.
 For two saved Lookups of the same domain, comparison freshness is relative to
-the right-hand observation, not today's network state. Text output lists
+the right-hand observation, not today's network state. Text and browser output
+identify that clock beside the observation dates. JSON includes
+`freshnessReference` with `basis: "right_saved_lookup"` and the reference time
+in `at`; the report's `generatedAt` is when the comparison ran. The reference
+is absent for different domains and in older saved diff reports. Text lists
 unchanged field names separately from differences and unavailable evidence;
 JSON also contains the retained values for the unchanged fields.
 The [CLI quick tasks](https://www.whoisleuth.com/cli) offer a matching pair of

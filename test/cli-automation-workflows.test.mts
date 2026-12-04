@@ -1010,6 +1010,8 @@ describe('direct reports and saved Lookup diff', () => {
     const right = savedLookup('right.example');
     const direct = buildCliLookupDiff(left, right, NOW);
     assert.equal(direct.schema, 'whoisleuth.cli.lookup-diff');
+    assert.equal(direct.freshnessReference, undefined);
+    assert.equal(direct.comparison.freshness.state, 'unknown');
     assert.ok(direct.comparison.counts.different + direct.comparison.counts.conflicting > 0);
     assert.equal(direct.comparison.rows.find((row) => row.id === 'official-assets')?.state, 'unavailable');
     assert.equal(direct.comparison.rows.find((row) => row.id === 'official-assets')?.left, 'Not observed');
@@ -1049,13 +1051,16 @@ describe('direct reports and saved Lookup diff', () => {
       return stdout.value();
     }
     const terminal = await diff([]);
+    assert.match(terminal, /^Right observed\s+2026-02-02T00:00:00\.000Z\nFreshness clock\s+Right-hand saved observation \(offline\)\nChanged/mu);
     assert.match(terminal, /^Unchanged fields: .*AAAA records/mu);
     assert.match(terminal, /A records \[different\][\s\S]+\[unavailable\]/u);
     assert.match(terminal, /freshness is relative to the right-hand saved Lookup \(2026-02-02T00:00:00\.000Z\), not the time/u);
     const output = JSON.parse(await diff(['--json']));
     assert.equal(output.generatedAt, NOW);
+    assert.deepEqual(output.freshnessReference, { basis: 'right_saved_lookup', at: captured });
     assert.equal(output.comparison.observedAt, captured);
     assert.equal(output.comparison.freshness.ageDays, 0);
+    assert.equal(output.comparison.freshness.state, 'current');
     assert.ok(output.limitations.some((text: string) => text.includes(captured) && text.includes('freshness')));
   });
 

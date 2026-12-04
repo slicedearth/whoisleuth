@@ -141,6 +141,7 @@ function buildLookupDiffBrowserPanels(document: CliLookupDiffDocument): LookupBr
     id: 'overview', label: 'Overview', lines: [
       `Left: ${safeTerminalValue(document.left.domain)} · ${safeTerminalValue(document.left.generatedAt)}`,
       `Right: ${safeTerminalValue(document.right.domain)} · ${safeTerminalValue(document.right.generatedAt)}`,
+      ...(document.freshnessReference ? ['Freshness clock: Right-hand saved observation (offline)'] : []),
       ...Object.entries(document.comparison.counts).map(([state, count]) => `${state.replaceAll('_', ' ')}: ${count}`),
       '', ...document.limitations.map((value) => safeTerminalValue(value)),
     ],
