@@ -87,7 +87,7 @@ keys to change panels, `/` to search, `?` for help and `q` to close. Omit
 retain source uncertainty; an unavailable value is not an observed absence.
 For two saved Lookups of the same domain, comparison freshness is relative to
 the right-hand observation, not today's network state. Text and browser output
-identify that clock beside the observation dates. JSON includes
+show the state and age as of that capture beside the observation dates. JSON includes
 `freshnessReference` with `basis: "right_saved_lookup"` and the reference time
 in `at`; the report's `generatedAt` is when the comparison ran. The reference
 is absent for different domains and in older saved diff reports. Text lists

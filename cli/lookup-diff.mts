@@ -9,7 +9,7 @@ import { relationshipObservation } from '../packages/comparison/relationship-evi
 import { CliUsageError } from './errors.mts';
 import { parseSavedLookupDocument, type SavedLookupDocument, type UnknownRecord } from './saved-lookup.mts';
 import { lookupObservationHostname } from '../packages/evidence/lookup-target.mts';
-import { safeTerminalValue } from './formatters/terminal-shared.mts';
+import { formatSavedLookupFreshness, safeTerminalValue } from './formatters/terminal-shared.mts';
 
 export const CLI_LOOKUP_DIFF_SCHEMA = 'whoisleuth.cli.lookup-diff';
 export const CLI_LOOKUP_DIFF_VERSION = 1;
@@ -257,7 +257,7 @@ function formatCliLookupDiff(document: CliLookupDiffDocument): string {
     `Left observed    ${safeTerminalValue(document.left.generatedAt)}`,
     `Right            ${safeTerminalValue(document.right.domain)}`,
     `Right observed   ${safeTerminalValue(document.right.generatedAt)}`,
-    ...(document.freshnessReference ? ['Freshness clock  Right-hand saved observation (offline)'] : []),
+    ...(document.freshnessReference ? [`Freshness clock  ${formatSavedLookupFreshness(document.comparison.freshness)}`] : []),
     `Changed          ${counts.different}`,
     `Conflicting      ${counts.conflicting}`,
     `One-sided        ${counts.missing}`,

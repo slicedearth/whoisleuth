@@ -11,6 +11,7 @@ import { createBulkCheckpointWriter, parseBulkCheckpoint } from '../cli/bulk-che
 import EXIT_CODES from '../cli/exit-codes.mts';
 import { buildCliLookupDocument } from '../cli/formatters/json.mts';
 import { buildCliLookupDiff, formatCliLookupDiff } from '../cli/lookup-diff.mts';
+import { buildLookupDiffBrowserPanels } from '../cli/lookup-browser-view.mts';
 import { buildCliLookupReconciliation, formatCliLookupReconciliation } from '../cli/lookup-reconcile.mts';
 import { buildCliLookupTimeline, formatCliLookupTimeline } from '../cli/lookup-timeline.mts';
 import { parseSavedLookupDocument } from '../cli/saved-lookup.mts';
@@ -1051,7 +1052,9 @@ describe('direct reports and saved Lookup diff', () => {
       return stdout.value();
     }
     const terminal = await diff([]);
-    assert.match(terminal, /^Right observed\s+2026-02-02T00:00:00\.000Z\nFreshness clock\s+Right-hand saved observation \(offline\)\nChanged/mu);
+    assert.match(terminal, /^Right observed\s+2026-02-02T00:00:00\.000Z\nFreshness clock\s+current · 0 days as of right-hand capture \(offline\)\nChanged/mu);
+    const browse = buildLookupDiffBrowserPanels(buildCliLookupDiff(left, right, NOW, { domainMode: 'same' }));
+    assert.ok(browse[0]?.lines.includes('Freshness clock: current · 0 days as of right-hand capture (offline)'));
     assert.match(terminal, /^Unchanged fields: .*AAAA records/mu);
     assert.match(terminal, /A records \[different\][\s\S]+\[unavailable\]/u);
     assert.match(terminal, /freshness is relative to the right-hand saved Lookup \(2026-02-02T00:00:00\.000Z\), not the time/u);

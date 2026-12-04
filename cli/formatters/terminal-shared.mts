@@ -39,6 +39,11 @@ function safeTerminalValue(value: unknown, fallback = '—', maximum = MAX_TERMI
     : normalized;
 }
 
+export function formatSavedLookupFreshness({ state, ageDays }: Readonly<{ state: string; ageDays: number | null }>): string {
+  const age = ageDays === null ? 'age unknown' : `${ageDays} day${ageDays === 1 ? '' : 's'}`;
+  return `${safeTerminalValue(state, 'unknown')} · ${age} as of right-hand capture (offline)`;
+}
+
 function boundedTerminalList(values: readonly string[], omitted: number): string {
   const suffix = omitted > 0 ? ` · +${omitted} more` : '';
   const maximumBodyLength = Math.max(1, MAX_TERMINAL_VALUE_LENGTH - suffix.length);
