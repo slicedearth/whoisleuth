@@ -2,7 +2,8 @@
   import { tick, untrack } from 'svelte';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import { INFRASTRUCTURE_ENTITY_TYPES, type InfrastructureEntityType, type InvestigationInfrastructure } from '#lib/analysis/investigation-infrastructure.ts';
-  import { MAX_INVESTIGATION_SEARCH_QUERY_LENGTH, investigationStoreLabels as storeLabels } from '#lib/analysis/investigation-search.ts';
+  import { MAX_INVESTIGATION_SEARCH_QUERY_LENGTH } from '#lib/analysis/investigation-search.ts';
+  import { investigationStoreLabels as storeLabels } from '#lib/analysis/investigation-search-labels.ts';
   import type { InvestigationSearchSession } from '#lib/investigation-search-session.ts';
   import type { InvestigationHistory as RetainedHistory } from '#lib/analysis/investigation-search.ts';
   import { initialInfrastructureNavigationState, recordVisitedConsoleInfrastructure, updateVisitedConsoleInfrastructure,

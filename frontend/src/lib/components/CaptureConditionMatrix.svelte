@@ -62,6 +62,16 @@
     }
     else if (!selection.includes(key) && selection.length < MAX_CAPTURE_COMPARISON_CONTEXTS) selection = [...selection, key];
   }
+
+  function scrollConditions(event: KeyboardEvent & { currentTarget: HTMLDivElement }) {
+    if (event.defaultPrevented || event.target !== event.currentTarget || event.isComposing
+      || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const direction = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+    const region = event.currentTarget;
+    if (!direction || region.scrollWidth <= region.clientWidth) return;
+    event.preventDefault();
+    region.scrollBy({ left: direction * Math.ceil(region.clientWidth / 4), behavior: 'instant' });
+  }
 </script>
 
 <details class="capture-condition-matrix" bind:open>
@@ -115,8 +125,8 @@
     {/if}
     {#if comparison}
       <p>Observation times: {comparison.time.state === 'unknown' ? 'not fully retained' : comparison.time.state === 'same_instant' ? 'the same instant' : 'different instants'}.</p>
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex -- the named overflow region provides native keyboard access to every selected observation -->
-      <div class="matrix-scroll" role="region" aria-label="Selected capture condition comparison" tabindex="0">
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -- keyboard scroll on the focused overflow region, not table activation -->
+      <div class="matrix-scroll" role="region" aria-label="Selected capture condition comparison" tabindex="0" onkeydown={scrollConditions}>
         <table>
           <caption>Declared conditions for {selected.length} selected observations</caption>
           <thead><tr><th scope="col">Condition</th>{#each selected as item (item.key)}<th scope="col">{item.label}<span>{item.context.domain}</span><span>{item.context.observedAt ?? 'Observation time not retained'}</span></th>{/each}</tr></thead>

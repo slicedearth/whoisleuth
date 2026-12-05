@@ -2,7 +2,8 @@
   import { tick, untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
-  import { investigationStoreLabels, investigationObservationLabels, type InvestigationHistory, type InvestigationHistoryFilters } from '#lib/analysis/investigation-search.ts';
+  import type { InvestigationHistory, InvestigationHistoryFilters } from '#lib/analysis/investigation-search.ts';
+  import { investigationStoreLabels, investigationObservationLabels } from '#lib/analysis/investigation-search-labels.ts';
   import type { InvestigationSearchSession } from '#lib/investigation-search-session.ts';
   import type { SavedInvestigationHistory } from '#lib/investigation-search-worker-model.ts';
   import { captureConsoleReferenceScope, rememberConsoleCaseSourcePin, type ConsoleReferenceScope } from '#lib/console-workflow-state.ts';

@@ -610,6 +610,16 @@ describe('verification architecture contracts', () => {
     }
   });
 
+  test('selects export parity when a compatibility facade or its owner changes', () => {
+    const facade = 'frontend/src/lib/analysis/investigation-search.ts';
+    const owner = 'packages/investigation/investigation-search.mts';
+    const unrelated = 'frontend/src/lib/analysis/evidence-time.ts';
+    const testFile = 'test/shared-domain-facades.test.mts';
+    const plan = buildVerificationOwnershipPlan([facade, owner, unrelated]);
+    const covered = plan.assignments.filter(assignment => assignment.focusedUnitChecks.includes(testFile));
+    assert.deepEqual(covered.map(assignment => assignment.changedPath), [facade, owner]);
+  });
+
   test('public routes include their own discovered behaviour specifications', () => {
     const demo = buildVerificationOwnershipPlan(['frontend/src/routes/(public)/demo/+page.svelte']);
     assert.ok(demo.focusedBrowserChecks.includes('e2e/demo.spec.ts'));

@@ -9,12 +9,12 @@
   import {
     MAX_INVESTIGATION_SEARCH_QUERY_LENGTH,
     MAX_INVESTIGATION_SEARCH_RESULTS,
-    investigationStoreLabels,
     type InvestigationSearchField,
     type InvestigationSearchResponse,
     type InvestigationSearchResult,
     type InvestigationSearchSourceSummary,
   } from '#lib/analysis/investigation-search.ts';
+  import { investigationStoreLabels } from '#lib/analysis/investigation-search-labels.ts';
   import type { InvestigationSearchSession } from '#lib/investigation-search-session.ts';
 
   let { session, loadError = '', compact = false, refreshing = false, selectedFile = false, onopen }: { session: InvestigationSearchSession | null; loadError?: string; compact?: boolean; refreshing?: boolean; selectedFile?: boolean; onopen?: (href: string) => void | Promise<void> } = $props();

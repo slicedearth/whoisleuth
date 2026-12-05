@@ -18,6 +18,7 @@ import type { ICruiseResult, IOptions } from 'dependency-cruiser';
 import { createVerificationRules, selectBrowserSpecs, type SpecialisedCheck, type VerificationRule } from './verification-policy.mts';
 import { cliSourceExecutableEdges, localApplicationExecutableEdges, indexRuntimeConsumers, describeRuntimeImportGaps, type RuntimeImportEdge } from './runtime-test-consumers.mts';
 import { privacyCatalogueWordingPaths } from './verification-catalogue-impact.mts';
+import { SHARED_DOMAIN_FACADES } from './verification-facade-contracts.mts';
 export type { SpecialisedCheck } from './verification-policy.mts';
 
 export const VERIFICATION_OWNERSHIP_MAP_VERSION = 3;
@@ -29,6 +30,7 @@ const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 const SAFE_CHANGED_PATH = /^(?:[a-zA-Z0-9._+()@\[\]-]+\/)*[a-zA-Z0-9._+()@\[\]-]+$/u;
 const BROWSER_WORKER_DIRECTORY = 'frontend/src/lib/workers';
 const MAX_BROWSER_MODULE_BYTES = 1024 * 1024;
+const FACADE_CONTRACT_SOURCES = new Set([...SHARED_DOMAIN_FACADES.keys(), ...SHARED_DOMAIN_FACADES.values()]);
 
 export type VerificationBrowserReason = 'edited-spec' | 'component-contract' | 'resolved-test-import'
   | 'route-reference' | 'route-or-owner' | 'conservative-fallback';
@@ -156,6 +158,7 @@ function exactFocusedChecks(changedPath: string): readonly string[] {
     `test/${basename}.test.mts`,
     `test/${basename}-contract.test.mts`,
     `test/${basename}-model.test.mts`,
+    ...(FACADE_CONTRACT_SOURCES.has(changedPath) ? ['test/shared-domain-facades.test.mts'] : []),
   ].filter(existingSourceFile));
 }
 
