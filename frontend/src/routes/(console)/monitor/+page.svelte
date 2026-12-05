@@ -434,15 +434,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
       loadingTitle="Opening review inbox" loadingDetail="Reading saved evidence and review decisions for this inbox."
       title="Review inbox evidence unavailable" detail="Some required saved collections could not be read. Open available work in its own view, or reload to retry." />
   {/if}
-  {#if cases.length || bulkSessions.length || casesSourceState==='unavailable' || bulkSessionsSourceState==='unavailable'}
-    <div class="retained-preparation" aria-busy={debtPreparation?.state==='loading'}>
-      <div class="review-controls">
-        <p role="status">{#if debtPreparation?.state==='unavailable'}{debtPreparation.error}{#if evidenceDebtReview?.evaluatedAt} Showing the review from {date(evidenceDebtReview.evaluatedAt)}.{/if}{:else if debtPreparation?.state!=='ready'}Preparing evidence gaps locally…{#if evidenceDebtReview} The previous review remains visible.{/if}{:else if evidenceDebtReview?.evaluatedAt}Reviewed {date(evidenceDebtReview.evaluatedAt)}{/if}</p>
-        <button type="button" class="btn" aria-disabled={debtRefreshDisabled} onclick={()=>{if(!debtRefreshDisabled)debtController.prepare(debtInput,true);}}>{debtPreparation?.state==='unavailable'?'Retry evidence gaps':'Refresh evidence gaps'}</button>
-      </div>
-      {#if evidenceDebtReview}<EvidenceDebtMatrix review={evidenceDebtReview} oncase={openEvidenceDebtCase} />{/if}
-    </div>
-  {/if}
+  <!-- Keep the report control above the evidence gaps that expand asynchronously. -->
   {#if casesSourceState==='ready' && cases.length}
     <details class="monitor-reports" ontoggle={(event)=>{if(event.currentTarget.open)caseReportsOpened=true;}}>
       <summary>Case reports and follow-up tools</summary>
@@ -452,6 +444,15 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
         <DeferredSurface load={()=>import('#lib/components/CaseLifecycleReview.svelte')} loadingLabel="Loading Case follow-up…" unavailableLabel="Case follow-up could not be loaded." props={{records:cases}} />
       {/if}
     </details>
+  {/if}
+  {#if cases.length || bulkSessions.length || casesSourceState==='unavailable' || bulkSessionsSourceState==='unavailable'}
+    <div class="retained-preparation" aria-busy={debtPreparation?.state==='loading'}>
+      <div class="review-controls">
+        <p role="status">{#if debtPreparation?.state==='unavailable'}{debtPreparation.error}{#if evidenceDebtReview?.evaluatedAt} Showing the review from {date(evidenceDebtReview.evaluatedAt)}.{/if}{:else if debtPreparation?.state!=='ready'}Preparing evidence gaps locally…{#if evidenceDebtReview} The previous review remains visible.{/if}{:else if evidenceDebtReview?.evaluatedAt}Reviewed {date(evidenceDebtReview.evaluatedAt)}{/if}</p>
+        <button type="button" class="btn" aria-disabled={debtRefreshDisabled} onclick={()=>{if(!debtRefreshDisabled)debtController.prepare(debtInput,true);}}>{debtPreparation?.state==='unavailable'?'Retry evidence gaps':'Refresh evidence gaps'}</button>
+      </div>
+      {#if evidenceDebtReview}<EvidenceDebtMatrix review={evidenceDebtReview} oncase={openEvidenceDebtCase} />{/if}
+    </div>
   {/if}
 </div>
 {/if}
