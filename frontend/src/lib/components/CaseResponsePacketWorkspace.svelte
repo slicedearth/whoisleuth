@@ -1,6 +1,7 @@
 <script lang="ts">
   import CaseRouteGuidance from './CaseRouteGuidance.svelte';
   import { downloadLocalFile } from '#lib/download-local-file.ts';
+  import { horizontalKeyboardScroll } from '#lib/horizontal-keyboard-scroll.ts';
   import { onDestroy, onMount, tick } from 'svelte';
   import { beforeNavigate } from '$app/navigation';
   import { captureConsoleReferenceScope, subscribeConsoleReferenceView, type ConsoleReferenceScope } from '#lib/console-workflow-state.ts';
@@ -675,8 +676,8 @@
           </fieldset>
           <section id={`packet-readiness-matrix-${record.id}`} class="readiness-matrix" tabindex="-1" aria-labelledby={`readiness-title-${record.id}`}>
             <div><strong id={`readiness-title-${record.id}`}>Profile-specific readiness matrix</strong><span>{packetReadiness.counts.complete} complete · {packetReadiness.counts.partial} partial · {packetReadiness.counts.stale} stale · {packetReadiness.counts.unavailable} unavailable · {packetReadiness.counts.not_provided} not provided</span></div>
-            <!-- svelte-ignore a11y_no_noninteractive_tabindex -- the named overflow region provides native keyboard access to every column -->
-            <div class="table-wrap" role="region" aria-label="Response-packet readiness table" tabindex="0">
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex -- the named overflow region provides keyboard access to every column -->
+            <div class="table-wrap" role="region" aria-label="Response-packet readiness table" tabindex="0" use:horizontalKeyboardScroll>
               <table>
                 <thead><tr><th scope="col">Review input</th><th scope="col">State</th><th scope="col">Detail and limitations</th></tr></thead>
                 <tbody>{#each packetReadiness.rows as row}

@@ -4,6 +4,7 @@
   import { buildOperationsScopeReview } from '#lib/analysis/operations-contributors.ts';
   import { caseDeliveryNoticeHref, caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
+  import { horizontalKeyboardScroll } from '#lib/horizontal-keyboard-scroll.ts';
   import CaseIncidentCoverage from './CaseIncidentCoverage.svelte';
 
   let { records, sourceState, campaignDomains }: {
@@ -28,8 +29,8 @@
     {#if review.casesOmitted}<p>{review.casesOmitted} Cases outside the inspection cap. Counts and missing-member coverage are incomplete.</p>{/if}
     {#if review.missingDomains?.length}<details><summary>{review.missingDomains.length} campaign domain{review.missingDomains.length === 1 ? '' : 's'} without an inspected Case</summary><ul>{#each review.missingDomains as domain}<li><code>{domain}</code> · object coverage unavailable</li>{/each}</ul></details>{/if}
     {#if visible.length}
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex -- the named overflow region provides native keyboard access to all columns -->
-      <div class="table-wrap" role="region" aria-label="Remaining Case object and outcome scope" tabindex="0"><table>
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -- the named overflow region provides keyboard access to all columns -->
+      <div class="table-wrap" role="region" aria-label="Remaining Case object and outcome scope" tabindex="0" use:horizontalKeyboardScroll><table>
         <caption>Separate Case scope; no campaign elimination or response causation inferred</caption>
         <thead><tr><th scope="col">Case</th><th scope="col">Retained objects</th><th scope="col">Recorded provider outcome</th><th scope="col">Independent review and closure</th></tr></thead>
         <tbody>{#each visible as row (row.record.id)}<tr>

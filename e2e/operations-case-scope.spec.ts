@@ -55,8 +55,24 @@ test('campaign domain scope keeps incident IDs and unresolved objects separate w
   }
   const region = scope.getByRole('region', { name: 'Remaining Case object and outcome scope', exact: true });
   await page.setViewportSize({ width: 320, height: 844 });
-  await region.focus(); await region.press('ArrowRight');
-  await expect.poll(() => region.evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
+  expect(await region.evaluate(element => element.scrollWidth - element.clientWidth)).toBeGreaterThan(0);
+  await region.focus();
+  await expect(region).toBeFocused();
+  await region.evaluate(element => { element.scrollLeft = 0; });
+  const horizontalPosition = () => region.evaluate(element => element.scrollLeft);
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(horizontalPosition).toBeGreaterThan(0);
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(horizontalPosition).toBe(0);
+  await expect(region).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(region).not.toBeFocused();
+  const caseLink = region.getByRole('link', { name: 'First separate incident · Case scope-first', exact: true });
+  await caseLink.focus();
+  await expect(caseLink).toBeFocused();
+  expect(await caseLink.evaluate(element => element.dispatchEvent(new KeyboardEvent('keydown', {
+    key: 'ArrowRight', bubbles: true, cancelable: true,
+  })))).toBe(true);
   expect(await readBrowserLocalCollection(page, 'cases', { minimumRecords: 3 })).toEqual(before);
   expect(requests).toBe(0);
 });

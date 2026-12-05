@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import { horizontalKeyboardScroll } from '#lib/horizontal-keyboard-scroll.ts';
   import Pagination from '#lib/components/Pagination.svelte';
   import EvidenceTimestamp from '#lib/components/EvidenceTimestamp.svelte';
   import IntelligenceIcon from './IntelligenceIcon.svelte';
@@ -112,8 +113,8 @@
 {#if names.length}
   <section class="watchlists card">
     <p class="scroll-hint">Scroll across for all watchlist columns and actions.</p>
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex (The overflow region must support native keyboard scrolling.) -->
-    <div class="table-wrap" role="region" aria-label="Saved watchlists" tabindex="0">
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -- the named overflow region provides keyboard access to every watchlist column -->
+    <div class="table-wrap" role="region" aria-label="Saved watchlists" tabindex="0" use:horizontalKeyboardScroll>
       <table>
         <thead><tr><th scope="col">Name</th><th scope="col">Domains</th><th scope="col">Checks</th><th scope="col">Latest changes</th><th scope="col">Updated</th><th scope="col">Actions</th></tr></thead>
         <tbody>{#each pagedNames as name}{@const item=watchlists[name]}{#if item}{@const latest=item.history.at(-1)}

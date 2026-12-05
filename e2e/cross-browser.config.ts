@@ -23,6 +23,7 @@ const specifications = [
   'investigation-package.spec.ts',
   'lookup-replay.spec.ts',
   'lookup-source-progress.spec.ts',
+  'operations-case-scope.spec.ts',
   'public-product-batch3.spec.ts',
   'first-use-workflow.spec.ts',
 ];
