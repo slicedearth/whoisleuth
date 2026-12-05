@@ -58,3 +58,15 @@ test('CLI exposes a minimised offline result and the strict exit works without a
     assert.doesNotMatch(stdout, /confidential|private-key|supplied.*bytes|message\.eml|key\.json/u);
   }
 });
+
+test('terminal DKIM review distinguishes a supplied-key match from publication or authorisation', async () => {
+  let stdout = '';
+  const code = await runCli(['verify-dkim', 'message.eml', 'key.json', '--strict-exit'], {
+    stdout: { write: value => { stdout += value; } },
+    readBinaryArtifactInput: path => path === 'message.eml' ? relaxed.message : Buffer.from(relaxed.key),
+  });
+  assert.equal(code, 0);
+  assert.match(stdout, /Covered original fields:.*subject/u);
+  assert.match(stdout, /does not verify key publication, expiry, sender identity or authorisation/u);
+  assert.doesNotMatch(stdout, /confidential|message\.eml|key\.json/u);
+});

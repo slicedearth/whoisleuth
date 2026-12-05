@@ -11,7 +11,7 @@ function propertyReplayCommand(relative: string, name: string, replay: { seed?: 
   // Only source labels with a literal, bounded name may become a shell argument.
   if (!replay || !isFastCheckSeed(replay.seed) || !isFastCheckPath(replay.path)
     || !TEST_FILE.test(relative) || !/^[\w .,'()-]{1,160}$/u.test(name)) return null;
-  const pattern = name.replace(/[.()]/gu, '\\$&').replaceAll("'", "'\\''");
+  const pattern = name.replace(/[\\^$.*+?()[\]{}|]/gu, '\\$&').replaceAll("'", "'\\''");
   return `WHOISLEUTH_FAST_CHECK_SEED=${replay.seed} WHOISLEUTH_FAST_CHECK_PATH=${replay.path} node --test --test-name-pattern='^${pattern}$' ${relative}`;
 }
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { runCli } from '../cli/runner.mts';
+import { runCli, type CliDependencies } from '../cli/runner.mts';
 import { buildCliLookupDocument, serializeCliLookupDocument } from '../cli/saved-lookup.mts';
 import { buildLookupEvidence } from '../lib/evidence-export.mts';
 import { parseLookupEvidenceReplay } from '../lib/lookup-evidence-replay.mts';
@@ -118,18 +118,26 @@ test('CLI accepts the saved Lookup and portable writers without widening portabl
   assert.equal((await parseLookupEvidenceReplay(evidence)).dnsChangeObservation, undefined);
   const bytes = JSON.stringify(dnsChangePlan(DOMAIN));
   let stdout = '', requests = 0;
+  const args = ['review-evidence', 'plan.json', '--against-lookup', 'later.json', '--strict-exit'];
+  const dependencies = (selected: string): CliDependencies => ({
+    stdout: { write(chunk: string) { stdout += chunk; } }, now: () => RECHECK_AT,
+    readArtifactInput: path => path === 'plan.json' ? bytes : selected,
+    runUnifiedLookup: async () => { requests++; throw new Error('Unexpected request'); },
+  });
   for (const [selected, authority] of [[saved, 'matches'], [evidence, 'not_verified']] as const) {
     stdout = '';
-    const code = await runCli(['review-evidence', 'plan.json', '--against-lookup', 'later.json', '--json', '--strict-exit'], {
-      stdout: { write(chunk) { stdout += String(chunk); } }, now: () => RECHECK_AT,
-      readArtifactInput: path => path === 'plan.json' ? bytes : selected,
-      runUnifiedLookup: async () => { requests++; throw new Error('Unexpected request'); },
-    });
+    const code = await runCli([...args, '--json'], dependencies(selected));
     assert.equal(code, 4);
     const result = JSON.parse(stdout).result;
     assert.deepEqual(result.rows.slice(0, 3), reportFor(later).rows.slice(0, 3));
     assert.equal(result.rows.find((row: { source: string }) => row.source.includes(NEW_NS))?.state, authority);
     assert.doesNotMatch(stdout, /later\.json|plan\.json/u);
   }
+  stdout = '';
+  assert.equal(await runCli(args, dependencies(saved)), 4);
+  assert.match(stdout, /Direct parent publication · DS:.*\n.*\n.*\n *Observed: Not retained/u);
+  assert.ok(stdout.includes('Before: ' + OLD_NS));
+  assert.ok(stdout.includes('Planned: ' + NEW_NS));
+  assert.doesNotMatch(stdout, /later\.json|plan\.json/u);
   assert.equal(requests, 0);
 });

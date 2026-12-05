@@ -38,7 +38,7 @@ export const PUBLIC_COVERAGE_SUMMARY = {
     "registrySnapshot": {
       "schema": "whoisleuth\u002eregistry-standards-coverage",
       "version": 1,
-      "verifiedAt": "2026-11-24",
+      "verifiedAt": "2026-12-05",
       "counts": {
         "activeTlds": 1435,
         "countryCode": 309,
@@ -47,7 +47,7 @@ export const PUBLIC_COVERAGE_SUMMARY = {
         "genericRestricted": 3,
         "sponsored": 14,
         "infrastructure": 1,
-        "rdapBootstrapServiceGroups": 592,
+        "rdapBootstrapServiceGroups": 594,
         "genericAndRestrictedRdapCovered": 1111,
         "sponsoredRdapCovered": 12,
         "infrastructureRdapCovered": 0

@@ -80,18 +80,18 @@ type RegistryCapabilitySeed = Pick<
   'id' | 'suffixes' | 'registryClass' | 'whoisParserProfile' | 'fixtureScenarios'
 >>;
 
-const REGISTRY_CAPABILITIES_VERSION = 33;
+const REGISTRY_CAPABILITIES_VERSION = 34;
 const MAX_CAPABILITY_INPUT_LENGTH = 253;
 
 const REGISTRY_STANDARDS_COVERAGE_SNAPSHOT = Object.freeze({
   schema: REGISTRY_STANDARDS_COVERAGE_SCHEMA,
   version: 1,
-  verifiedAt: '2026-11-24',
+  verifiedAt: '2026-12-05',
   sources: Object.freeze({
-    rootZoneVersion: '2026112302',
-    rootZoneLastUpdatedAt: '2026-11-24T07:07:02.000Z',
+    rootZoneVersion: '2026120500',
+    rootZoneLastUpdatedAt: '2026-12-05T07:07:01.000Z',
     rootZoneTldSetSha256: '6d44b0469ca01c6b5037a5f1597289cc2f7a20519bec4302e5136d31e14ce572',
-    rdapBootstrapPublication: '2026-11-20T23:00:03.000Z',
+    rdapBootstrapPublication: '2026-12-02T20:00:03.000Z',
     rdapBootstrapVersion: '1.0',
     urls: Object.freeze([
       'https://data.iana.org/TLD/tlds-alpha-by-domain.txt',
@@ -107,7 +107,7 @@ const REGISTRY_STANDARDS_COVERAGE_SNAPSHOT = Object.freeze({
     genericRestricted: 3,
     sponsored: 14,
     infrastructure: 1,
-    rdapBootstrapServiceGroups: 592,
+    rdapBootstrapServiceGroups: 594,
     genericAndRestrictedRdapCovered: 1111,
     sponsoredRdapCovered: 12,
     infrastructureRdapCovered: 0,
@@ -203,9 +203,9 @@ const CURRENT_UNVERIFIED_REFERRAL_SUFFIXES = Object.freeze(
 );
 const REVIEWED_NO_RDAP_SUFFIXES = Object.freeze([
   'ac', 'ae', 'af', 'am', 'at', 'be', 'bg', 'by', 'cl', 'cn',
-  'co', 'de', 'dk', 'ee', 'eu', 'gf', 'gi', 'gt', 'hk', 'hr',
+  'co', 'de', 'dk', 'ee', 'eu', 'gi', 'gt', 'hk', 'hr',
   'hu', 'ie', 'il', 'io', 'ir', 'it', 'jp', 'kz', 'la',
-  'lt', 'lu', 'lv', 'md', 'me', 'mk', 'mo', 'mq', 'mx', 'my',
+  'lt', 'lu', 'lv', 'md', 'me', 'mk', 'mo', 'mx', 'my',
   'nz', 'pk', 'pt', 'ro', 'rs', 'ru', 'sa', 'se', 'sk', 'su',
   'tn', 'tr', 'us', 'vc', 'xn--2scrj9c',
   'xn--3hcrj9c', 'xn--45br5cyl', 'xn--45brj9c', 'xn--80ao21a',

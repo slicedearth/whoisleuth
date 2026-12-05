@@ -89,7 +89,12 @@ test('CLI reads named XML and binary proof files locally with independent trust 
   const files = new Map([['selected.xml', xml], ['selected.p7s', signature.bytes], ['private-ca-path.pem', encode(signature.caPem)]]);
   const args = ['review-evidence', 'selected.xml', '--anchor-at', at, '--json', '--strict-exit'];
   const dependencies = {
-    readBinaryArtifactInput: (path: string) => { reads.push(path); return files.get(path)!; },
+    readBinaryArtifactInput: (path: string) => {
+      reads.push(path);
+      const bytes = files.get(path);
+      if (!bytes) throw new Error('Selected file unavailable.');
+      return bytes;
+    },
     now: () => at, stdout: { write(chunk: string) { stdout += chunk; } }, stderr: { write(chunk: string) { stderr += chunk; } },
     runUnifiedLookup: () => assert.fail('No live collection for selected files'),
   };
@@ -101,5 +106,19 @@ test('CLI reads named XML and binary proof files locally with independent trust 
   assert.equal(await runCli(signed, dependencies), 0, stderr);
   assert.equal(JSON.parse(stdout).result.gate.pass, true);
   assert.doesNotMatch(stdout, /private-ca-path|selected\.xml|BEGIN CERTIFICATE|Example Publication Signer/u);
+
+  stdout = '';
+  assert.equal(await runCli(signed.filter(arg => arg !== '--json'), dependencies), 0, stderr);
+  assert.match(stdout, /Detached signature: verified to selected ca/u);
+  assert.match(stdout, /Observed signing: not assessed\. Revocation: not checked\./u);
+  assert.doesNotMatch(stdout, /private-ca-path|selected\.xml|BEGIN CERTIFICATE|Example Publication Signer/u);
+
+  files.delete('private-ca-path.pem');
+  stdout = '';
+  stderr = '';
+  assert.equal(await runCli(signed, dependencies), 2);
+  assert.equal(stdout, '');
+  assert.match(stderr, /Could not read the selected CA certificate PEM/u);
+  assert.doesNotMatch(stderr, /private-ca-path/u);
   assert.equal(await runCli([...args, '--anchor-signature', 'selected.p7s'], dependencies), 2);
 });

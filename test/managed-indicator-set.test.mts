@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { buildManagedIndicatorRevision, compareManagedIndicatorRevisions, managedIndicatorState, parseManagedIndicatorJson, readManagedIndicatorSet, reviewManagedIndicatorDeadlines, validateManagedIndicatorSet, MAX_MANAGED_INDICATORS, type ManagedIndicatorSet } from '../packages/interchange/managed-indicator-set.mts';
 import { exportManagedIndicators } from '../packages/interchange/managed-indicator-export.mts';
+import { reviewIndicatorDnsNames } from '../packages/investigation/indicator-dns-review.mts';
+import { parseInfrastructureObservation, readInfrastructureObservation } from '../packages/investigation/infrastructure-observation.mts';
 import { sha256ArtifactDigestV2 } from '../packages/evidence/artifact-integrity.mts';
 import { MAX_MANAGED_INDICATOR_SET_BYTES } from '../packages/contracts/analyst-interchange.mts';
 import { validateStixBundle } from '../tools/stix-schema-conformance.mts';
@@ -33,6 +35,36 @@ test('managed revisions retain source observations and require explicit current 
   assert.equal(result.changes[0]!.kind, 'added');
   assert.deepEqual(await readManagedIndicatorSet(result.manifest), result.manifest);
   await assert.rejects(buildManagedIndicatorRevision({ name: 'No selection', basis: 'Review', expiresAt: EXPIRY, rows: [row()] }, NOW), /No eligible/);
+});
+
+test('DNS indicator review joins the queried name without attributing alias answers or losing withdrawal and coverage', async () => {
+  const previous = await initial([row('www.example.test'), row('edge.example.test')]);
+  const entry = previous.entries.find(item => item.domain === 'www.example.test')!;
+  const { manifest } = await buildManagedIndicatorRevision({
+    previous, basis: 'Withdraw a reviewed indicator.', withdrawIds: [entry.id],
+  }, NEXT);
+  const selected = parseInfrastructureObservation(await readFile(new URL(
+    './fixtures/infrastructure-observations/infrastructure-observation-v1.json', import.meta.url,
+  ), 'utf8'));
+  selected.coverage = { state: 'partial', truncated: true, detail: 'The supplied fixture is incomplete.' };
+  const [alias, address] = selected.dns;
+  assert.equal(alias?.queriedName, entry.domain);
+  assert.equal(address?.ownerName, 'edge.example.test');
+  selected.dns[1] = { ...address!, outcome: 'failed', values: [], complete: false };
+  selected.roles = [];
+  const result = reviewIndicatorDnsNames(manifest, readInfrastructureObservation(selected));
+  assert.equal(result.totalRows, selected.dns.length);
+  assert.equal(result.snapshot.state, 'partial');
+  assert.equal(result.snapshot.truncated, true);
+  assert.equal(result.revision.digest, manifest.integrity.digestSha256);
+  assert.deepEqual(result.matches.map(match => match.domain), [entry.domain]);
+  assert.deepEqual(result.matches[0]!.indicators, [{
+    id: entry.id, createdAt: entry.createdAt, expiresAt: entry.expiresAt, withdrawnAt: NEXT,
+  }]);
+  assert.deepEqual(result.matches[0]!.rows.map(row => [row.source.id, row.outcome, row.complete]), [
+    [alias!.sourceId, 'answered', true], [address!.sourceId, 'failed', false],
+  ]);
+  assert.ok(result.matches[0]!.rows.every(row => !('values' in row) && !('ownerName' in row)));
 });
 
 test('renewal is deliberate and cannot rewrite observations; omission and expiry do not revoke', async () => {
