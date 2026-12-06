@@ -140,7 +140,9 @@ export function lookupMxObservation(availabilityValue: unknown, domain: string) 
   const conflicting = Boolean(real && (
     Array.isArray(dns.mxHosts) && (!derivedHosts || [...new Set(derivedHosts)].sort().join(' ') !== [...new Set(real)].sort().join(' '))
     || dns.hasMx === false && real.length > 0 || dns.hasMx === true && real.length === 0
-    || dns.hasNullMx === true && !(values?.length === 1 && values[0] === '0 .')));
+    // An absent derived flag is not false: portable files may omit it and stay comparable on the answer they retain.
+    || dns.hasNullMx === true && !(values?.length === 1 && values[0] === '0 .')
+    || dns.hasNullMx === false && values?.length === 1 && values[0] === '0 .'));
   return {
     hostname, source: evidence ? 'dns' as const : null, observedAt: normalizeExplicitIsoTimestamp(dns.observedAt),
     outcome: evidence?.outcome ?? null, state: evidence?.state ?? 'unknown',

@@ -182,6 +182,16 @@ test('MX matches only a complete later answer and compares priority only where i
   assert.equal(hostsOnly.pairs[0]!.intendedPriorityUnspecified, true);
   const nullMx = projectDnsChangeObservation(mxLater(DOMAIN, [{ priority: 0, exchange: '' }]))!;
   assert.equal(reviewDnsChangeMx(mxPlan('0 .'), nullMx).state, 'matches');
+  // An explicit derived flag must agree with a null MX answer; an omitted flag leaves the retained answer comparable.
+  const declaredNull = mxLater(DOMAIN, [{ priority: 0, exchange: '' }]);
+  assert.equal(Object.hasOwn(declaredNull.availability.dns, 'hasNullMx'), false);
+  for (const [hasNullMx, expected] of [[true, 'matches'], [false, 'not_verified']] as const) {
+    const later = mxLater(DOMAIN, [{ priority: 0, exchange: '' }]);
+    Object.assign(later.availability.dns, { hasNullMx });
+    const review = reviewDnsChangeMx(mxPlan('0 .'), projectDnsChangeObservation(later)!);
+    assert.equal(review.state, expected, `hasNullMx: ${hasNullMx}`);
+    if (expected === 'not_verified') assert.match(review.detail, /derived mail fields disagree/u);
+  }
   const removed = reviewDnsChangeMx(mxPlan(), projectDnsChangeObservation(mxLater(DOMAIN, []))!);
   assert.equal(removed.state, 'differs');
   assert.deepEqual(removed.observed, []);

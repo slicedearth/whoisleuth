@@ -298,7 +298,10 @@ observation time, and reports matches, differs or not verified. Priorities are
 compared where the rehearsal specifies them. Only a complete, explicit
 negative resolver outcome is shown as no MX records; a missing, partial,
 stale, conflicting or other-hostname answer stays not verified and is not an
-observed absence. A matching MX set does not prove that mail is delivered.
+observed absence. An answer conflicts when retained derived mail fields
+disagree with it, such as a `0 .` answer with `hasNullMx: false`; a file that
+omits those derived fields is compared on the answer it retains. A matching MX
+set does not prove that mail is delivered.
 JSON adds a separate top-level `intendedChecks` array; `result` and the
 `--strict-exit` NS and DS outcome are unchanged, and the array is absent when
 the option is not used. The browser Lookup offers the same comparison under
