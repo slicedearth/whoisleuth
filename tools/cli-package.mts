@@ -34,6 +34,7 @@ import { inspectReleaseVersionIdentity, normalizeSemanticVersion } from './relea
 import { buildThirdPartyNotices } from './third-party-notices.mts';
 import { checkInstalledSigningTrust } from './cli-signing-package-check.mts';
 import { checkInstalledCaseFiles } from './cli-case-package-check.mts';
+import { checkInstalledDecisionChecks } from './cli-decision-check-package-check.mts';
 import { createInstalledCliRunner } from './installed-cli-check.mts';
 import { verifyPackageRuntimes, readPackageRuntimeRequest, withPackageInstallation } from './package-runtime-check.mts';
 import { checkInstalledCliDiscovery } from './cli-discovery-package-check.mts';
@@ -569,6 +570,7 @@ async function verifyInstalledCli(tarball: string, input: CliInstalledInput) {
     await checkInstalledSigningTrust(repositoryRoot, temporaryRoot, installed.run);
     await checkInstalledCliWorkflows(repositoryRoot, temporaryRoot, installed.run);
     await checkInstalledCaseFiles(temporaryRoot, installed.run);
+    await checkInstalledDecisionChecks(temporaryRoot, installed.run);
     await checkInstalledCliIncidents(repositoryRoot, temporaryRoot, packageVersion, installed.run);
 
     const installedChecks = Object.freeze([
