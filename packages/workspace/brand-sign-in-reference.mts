@@ -1,6 +1,7 @@
 import { normalizeDomain } from '../evidence/domain-name.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { marketCode } from './brand-customer-actions.mts';
+import { MAX_INTAKE_URL_LENGTH } from '../contracts/message-intake.mts';
 
 /**
  * Compare one reported sign-in request with one independently reviewed reference for the Sign in action in one market.
@@ -16,10 +17,12 @@ export type SignInReference = Readonly<{
 }>;
 export type ReportedSignIn = Readonly<{ origin: string | null; tenantId: string | null; applicationId: string | null; tenantPlaceholder: boolean }>;
 export type SignInFieldState = 'matched' | 'different' | 'not_reported' | 'not_in_reference' | 'not_compared';
-export type SignInComparisonState = 'matches' | 'different_application' | 'different_origin' | 'not_established';
+export type SignInComparisonState = 'matches' | 'different_application' | 'different_tenant' | 'application_not_established' | 'different_origin' | 'not_established';
 export const SIGN_IN_COMPARISON_LABELS: Readonly<Record<SignInComparisonState, string>> = Object.freeze({
   matches: 'Matches the reviewed reference',
-  different_application: 'Same provider, different application',
+  different_application: 'Same sign-in origin, different application',
+  different_tenant: 'Same sign-in origin, different tenant',
+  application_not_established: 'Same sign-in origin; application not established',
   different_origin: 'Different sign-in origin',
   not_established: 'Not established',
 });
@@ -33,8 +36,10 @@ const IDENTIFIER = /^[A-Za-z0-9._~:-]{1,160}$/u;
 /** Provider routing names that select a class of accounts rather than one tenant. */
 const TENANT_PLACEHOLDERS = new Set(['common', 'organizations', 'consumers']);
 
-function httpsOrigin(value: unknown): string | null {
-  if (typeof value !== 'string' || value.length > 2048) return null;
+/** The analyst types the reference origin; the reported side keeps the link length the intake already admitted. */
+const MAX_REFERENCE_ORIGIN_LENGTH = 2048;
+function httpsOrigin(value: unknown, maximumLength: number): string | null {
+  if (typeof value !== 'string' || value.length > maximumLength) return null;
   let url: URL;
   try { url = new URL(value.trim()); } catch { return null; }
   if (url.protocol !== 'https:' || url.username || url.password || url.port || !normalizeDomain(url.hostname)) return null;
@@ -59,7 +64,7 @@ function optional<T>(value: unknown, read: (input: unknown) => T | null, message
 }
 
 export function readSignInReference(raw: Readonly<Record<string, unknown>>, now: string): SignInReference {
-  const origin = httpsOrigin(raw.origin);
+  const origin = httpsOrigin(raw.origin, MAX_REFERENCE_ORIGIN_LENGTH);
   if (!origin) throw new TypeError('Enter the expected sign-in origin as an HTTPS address on a public domain, without a port or credentials.');
   const reviewedAt = normalizeExplicitIsoTimestamp(raw.reviewedAt);
   const clock = normalizeExplicitIsoTimestamp(now);
@@ -80,7 +85,7 @@ export function readSignInReference(raw: Readonly<Record<string, unknown>>, now:
  * a multi-tenant routing name is kept as a placeholder, never as a tenant.
  */
 export function readReportedSignIn(exactUrl: string, clientId: string | null): ReportedSignIn {
-  const origin = httpsOrigin(exactUrl);
+  const origin = httpsOrigin(exactUrl, MAX_INTAKE_URL_LENGTH);
   let segment: string | null = null;
   if (origin) {
     const path = new URL(exactUrl).pathname;
@@ -104,14 +109,14 @@ export function compareSignInReference(reference: SignInReference, reported: Rep
   const origin = field(reference.origin, reported.origin);
   const tenantState = field(reference.tenantId, reported.tenantId);
   const applicationState = field(reference.applicationId, reported.applicationId);
-  const identity = [tenantState, applicationState];
   let state: SignInComparisonState;
   if (origin === 'different') state = 'different_origin';
   else if (origin !== 'matched') state = 'not_established';
-  else if (identity.includes('different')) state = 'different_application';
-  // A reported identifier the reference cannot check, or an expected one the request omits, stays unknown.
-  else if (identity.some(value => value === 'not_reported' || value === 'not_in_reference')) state = 'not_established';
-  else state = 'matches';
+  else if (applicationState === 'different') state = 'different_application';
+  else if (tenantState === 'different') state = 'different_tenant';
+  // A match needs an application ID that both sides state; a tenant either agrees or is absent from both.
+  else if (applicationState === 'matched') state = tenantState === 'matched' || tenantState === 'not_compared' ? 'matches' : 'not_established';
+  else state = 'application_not_established';
   return Object.freeze({
     state, reference, reported,
     fields: Object.freeze({ origin, tenant: tenantState, application: applicationState }),

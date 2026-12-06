@@ -414,10 +414,21 @@ tenant and application ID if that source states them, and the date you reviewed
 it. Nothing is filled in from the link. The exact origin is compared, and tenant
 and application are compared where both sides state them. A tenant is read from
 the link only when its path names one; routing names such as `common` do not
-count. The result is **Matches the reviewed reference**, **Same provider,
-different application** (same origin, different tenant or application),
-**Different sign-in origin** or **Not established** when either side leaves a
-value out. Reference and reported values are shown side by side. The comparison
+count. Any link the review admitted, up to 8,192 characters, keeps its origin and
+tenant for this comparison. The result is:
+
+- **Matches the reviewed reference** only when both sides state the same
+  application ID, with the same tenant or no tenant on either side.
+- **Same sign-in origin, different application** when the application IDs
+  differ.
+- **Same sign-in origin, different tenant** when only the tenant differs.
+- **Same sign-in origin; application not established** when the origin matches
+  but either side leaves the application ID out.
+- **Different sign-in origin**, or **Not established** when the link states no
+  usable HTTPS origin or the application matches but only one side states a
+  tenant.
+
+Reference and reported values are shown side by side. The comparison
 does not start a sign-in or contact a provider, and it is not an authentication
 or safety verdict. Neither side is saved or downloaded.
 

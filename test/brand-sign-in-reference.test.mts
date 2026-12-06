@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { compareSignInReference, readReportedSignIn, readSignInReference } from '../packages/workspace/brand-sign-in-reference.mts';
+import { compareSignInReference, readReportedSignIn, readSignInReference, SIGN_IN_COMPARISON_LABELS } from '../packages/workspace/brand-sign-in-reference.mts';
+import { MAX_INTAKE_URL_LENGTH } from '../packages/contracts/message-intake.mts';
 
 const NOW = '2026-09-01T00:00:00.000Z';
 const TENANT = '00000000-0000-4000-8000-000000000001';
@@ -21,11 +22,14 @@ test('an exact origin, tenant and application match is reported only when every 
   assert.match(result.limitations.join(' '), /not an authentication, consent or safety verdict/u);
 });
 
-test('the same provider origin with another application or tenant is distinguishable from a match', () => {
+test('the same origin with another application, or only another tenant, is distinguishable from a match and from each other', () => {
   const differentApplication = compareSignInReference(reference(), readReportedSignIn(request(TENANT), OTHER_APPLICATION));
   assert.deepEqual([differentApplication.state, differentApplication.fields.application], ['different_application', 'different']);
   const differentTenant = compareSignInReference(reference(), readReportedSignIn(request(OTHER_TENANT), APPLICATION));
-  assert.deepEqual([differentTenant.state, differentTenant.fields.tenant], ['different_application', 'different']);
+  assert.deepEqual([differentTenant.state, differentTenant.fields.tenant, differentTenant.fields.application], ['different_tenant', 'different', 'matched']);
+  assert.match(SIGN_IN_COMPARISON_LABELS[differentTenant.state], /different tenant/u);
+  const both = compareSignInReference(reference(), readReportedSignIn(request(OTHER_TENANT), OTHER_APPLICATION));
+  assert.equal(both.state, 'different_application', 'a different application is the stronger headline');
   const otherOrigin = compareSignInReference(reference(), readReportedSignIn(`https://login.example.net/${TENANT}/oauth2/authorize`, APPLICATION));
   assert.equal(otherOrigin.state, 'different_origin');
 });
@@ -35,13 +39,25 @@ test('missing, placeholder or unchecked identifiers stay unknown rather than mat
   assert.deepEqual([placeholder.state, placeholder.fields.tenant, placeholder.reported.tenantPlaceholder], ['not_established', 'not_reported', true]);
   assert.match(placeholder.limitations.join(' '), /multi-tenant routing name/u);
   const noClient = compareSignInReference(reference(), readReportedSignIn(request(TENANT), null));
-  assert.deepEqual([noClient.state, noClient.fields.application], ['not_established', 'not_reported']);
+  assert.deepEqual([noClient.state, noClient.fields.application], ['application_not_established', 'not_reported']);
   const unchecked = compareSignInReference(reference({ applicationId: '' }), readReportedSignIn(request(TENANT), APPLICATION));
-  assert.deepEqual([unchecked.state, unchecked.fields.application], ['not_established', 'not_in_reference']);
+  assert.deepEqual([unchecked.state, unchecked.fields.application], ['application_not_established', 'not_in_reference']);
   const insecure = compareSignInReference(reference(), readReportedSignIn(`http://login.example/${TENANT}/oauth2/authorize`, APPLICATION));
   assert.deepEqual([insecure.state, insecure.fields.origin], ['not_established', 'not_reported']);
   const originOnly = compareSignInReference(reference({ tenantId: null, applicationId: null }), readReportedSignIn('https://login.example/authorize', null));
-  assert.deepEqual([originOnly.state, originOnly.fields.tenant, originOnly.fields.application], ['matches', 'not_compared', 'not_compared']);
+  assert.deepEqual([originOnly.state, originOnly.fields.tenant, originOnly.fields.application], ['application_not_established', 'not_compared', 'not_compared']);
+  assert.match(SIGN_IN_COMPARISON_LABELS[originOnly.state], /application not established/u);
+});
+
+test('a long link the intake admitted keeps its reported origin and tenant', () => {
+  const padding = 'x'.repeat(4096);
+  const long = request(TENANT, `client_id=${APPLICATION}&response_type=code&state=${padding}`);
+  assert.ok(long.length > 2048 && long.length <= MAX_INTAKE_URL_LENGTH);
+  const reported = readReportedSignIn(long, APPLICATION);
+  assert.deepEqual([reported.origin, reported.tenantId], ['https://login.example', TENANT]);
+  assert.equal(compareSignInReference(reference(), reported).state, 'matches');
+  const overLimit = request(TENANT, `client_id=${APPLICATION}&state=${'x'.repeat(MAX_INTAKE_URL_LENGTH)}`);
+  assert.deepEqual([readReportedSignIn(overLimit, APPLICATION).origin, readReportedSignIn(overLimit, APPLICATION).tenantId], [null, null]);
 });
 
 test('the reference is validated on its own and never learns values from the reported request', () => {
@@ -56,6 +72,6 @@ test('the reference is validated on its own and never learns values from the rep
   assert.equal(JSON.stringify(result.reference), before);
   assert.equal(result.reference.tenantId, null);
   assert.equal(result.reference.applicationId, null);
-  assert.equal(result.state, 'not_established');
+  assert.equal(result.state, 'application_not_established');
   assert.ok(Object.isFrozen(expected));
 });
