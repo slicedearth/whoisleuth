@@ -11,11 +11,12 @@ import { LOOKUP_EVIDENCE_REPLAY_MAX_BYTES, parseLookupEvidenceReplay } from './l
  */
 export async function readCaseClaimEvidence(bytes: Uint8Array | null, reference: RetainedFileReference): Promise<CaseClaimEvidence> {
   if (!bytes) return Object.freeze({ state: 'omitted' });
+  if (reference.byteLength > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES) return Object.freeze({ state: 'oversize' });
   if (bytes.byteLength !== reference.byteLength || await sha256ArtifactBytes(bytes) !== reference.digestSha256) {
     return Object.freeze({ state: 'unverified' });
   }
   const digest = /^sha256:([a-f0-9]{64})$/u.exec(reference.digestSha256)?.[1];
-  if (!digest || bytes.byteLength > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES) return Object.freeze({ state: 'unrelated' });
+  if (!digest) return Object.freeze({ state: 'unrelated' });
   try {
     const replay = await parseLookupEvidenceReplay(bytes, { expectedSha256: digest, includeMxObservation: true });
     return Object.freeze({ state: 'lookup_evidence', mx: replay.mxObservation ?? null });
@@ -44,5 +45,7 @@ export async function reproduceSelectedCaseClaim(
   if (!holder) return reproduceCaseClaim(null, Object.freeze({ state: 'not_referenced' }));
   const attachment = readCaseAttachments(holder.record.attachments)?.find(item => item.id === selection.attachmentId);
   if (!attachment) return reproduceCaseClaim(holder.pin, Object.freeze({ state: 'not_referenced' }));
+  // A recorded size above the reader limit is known before any claim-specific read or hash.
+  if (attachment.byteLength > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES) return reproduceCaseClaim(holder.pin, Object.freeze({ state: 'oversize' }));
   return reproduceCaseClaim(holder.pin, await readCaseClaimEvidence(await readOriginal(attachment), attachment));
 }

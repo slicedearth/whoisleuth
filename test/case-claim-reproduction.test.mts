@@ -7,7 +7,14 @@ import { runInvestigationPackageOperation } from '../frontend/src/lib/investigat
 import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts';
 import { reproduceCaseClaim } from '../packages/cases/case-claim-reproduction.mts';
 import { dnsChangeMxRecheck, RECHECK_AT } from './dns-change-verification-fixture.mts';
-import { CLAIM_DOMAIN, claimCaseFixture, claimLookupEvidence, claimPin } from './case-claim-reproduction-fixture.mts';
+import { CLAIM_CASE_AT, CLAIM_DOMAIN, claimCaseFixture, claimLookupEvidence, claimLookupResponse, claimPin } from './case-claim-reproduction-fixture.mts';
+import { buildLookupCheckpointFacts, checkpointPinInputs } from '../frontend/src/lib/analysis/case-evidence-checkpoint.ts';
+import { appendCaseEvidencePins } from '../packages/cases/case-response-model.mts';
+import { createCase } from '../packages/cases/case-record-operations.mts';
+import { addCaseAttachments, readCaseAttachment } from '../packages/cases/case-attachment-model.mts';
+import { MAX_RESPONSE_VALUE_LENGTH } from '../packages/contracts/case-portability.mts';
+import { LOOKUP_EVIDENCE_REPLAY_MAX_BYTES } from '../lib/lookup-evidence-replay.mts';
+import { isValidAsciiHostname } from '../packages/contracts/domain-name.mts';
 
 const DOMAIN = CLAIM_DOMAIN;
 const encoder = new TextEncoder();
@@ -131,4 +138,72 @@ test('claim selection requires both identifiers, an ordinary package and one una
   const ambiguous = await reproduceSelectedCaseClaim([fixture.record, { ...fixture.record }], { pinId: fixture.pin.id, attachmentId: fixture.attachment.id },
     async () => fixture.original);
   assert.deepEqual([ambiguous.state, ambiguous.reason], ['cannot_reproduce', 'claim_ambiguous']);
+});
+
+/** Ten distinct MX hosts whose joined fact is longer than the 1,000-character stored pin value. */
+const LONG_MX = Array.from({ length: 10 }, (_, index) => ({
+  priority: 10 + index, exchange: `mx-${String(index).padStart(2, '0')}.${'a'.repeat(50)}.${'b'.repeat(40)}.example`,
+}));
+
+/** Save the MX fact through the Lookup checkpoint producer, then pair it with one original in an ordinary Case. */
+async function checkpointClaimCase(pinned: ReturnType<typeof dnsChangeMxRecheck>, original: Uint8Array | null) {
+  const facts = buildLookupCheckpointFacts(claimLookupResponse(pinned) as unknown as Parameters<typeof buildLookupCheckpointFacts>[0], { collectionDepth: 'fast' });
+  const base = createCase({ domain: DOMAIN, title: 'Mail cutover review' }, CLAIM_CASE_AT);
+  const withPin = { ...base, evidencePins: appendCaseEvidencePins(base.evidencePins, checkpointPinInputs(facts, ['dns.mx'], { checkpointId: 'mx-checkpoint' }), CLAIM_CASE_AT) };
+  const bytes = original ?? claimLookupEvidence(pinned);
+  const attachment = readCaseAttachment({ id: 'original-lookup', fileName: 'lookup-evidence.json', mediaType: 'application/json', source: 'Saved Lookup evidence',
+    observedAt: RECHECK_AT, retainedAt: CLAIM_CASE_AT, byteLength: bytes.byteLength, digestSha256: await sha256ArtifactBytes(bytes) })!;
+  const record = addCaseAttachments(withPin, [attachment], CLAIM_CASE_AT);
+  return { record, pin: record.evidencePins.at(-1)!, attachment, original: bytes, read: async () => [{ attachment, file: new Blob([new Uint8Array(bytes)]) }] };
+}
+
+async function claimReport(fixture: Awaited<ReturnType<typeof checkpointClaimCase>>, includeOriginal = true) {
+  const bytes = await claimPackage(fixture as unknown as Awaited<ReturnType<typeof claimCaseFixture>>, includeOriginal);
+  const claim = ['--claim-pin', fixture.pin.id, '--claim-file', fixture.attachment.id];
+  const baseline = await verifyCommand(bytes, ['--json', '--strict-exit']);
+  const checked = await verifyCommand(bytes, [...claim, '--json', '--strict-exit']);
+  assert.equal(checked.code, baseline.code, 'the claim never changes the strict exit status');
+  const { state, reason } = JSON.parse(checked.stdout).claimReproduction as { state: string; reason: string };
+  return [state, reason];
+}
+
+test('a checkpoint MX pin shortened to the stored value limit cannot contradict its own complete original', async () => {
+  const long = dnsChangeMxRecheck(DOMAIN, LONG_MX);
+  const fact = buildLookupCheckpointFacts(claimLookupResponse(long) as unknown as Parameters<typeof buildLookupCheckpointFacts>[0]).find(item => item.field === 'dns.mx')!;
+  assert.ok(fact.value!.length > MAX_RESPONSE_VALUE_LENGTH && fact.completeness === 'complete', 'the producer emits a complete fact longer than the stored limit');
+  const shortened = await checkpointClaimCase(long, null);
+  assert.equal(shortened.pin.value.length, MAX_RESPONSE_VALUE_LENGTH);
+  // The cut leaves a well-formed but shortened final hostname, so only the clipping record prevents a false contradiction.
+  assert.ok(isValidAsciiHostname(shortened.pin.value.split(' · ').at(-1)!) && !LONG_MX.some(item => item.exchange === shortened.pin.value.split(' · ').at(-1)));
+  assert.equal(shortened.pin.truncated, true, 'a newly clipped pin records that it was shortened');
+  assert.deepEqual(await claimReport(shortened), ['cannot_reproduce', 'incomplete_claim']);
+
+  // A pin retained before clipping was recorded keeps its declared complete status, so its length alone is conservative.
+  const older = await claimCaseFixture({ value: shortened.pin.value, original: shortened.original });
+  assert.equal(older.pin.truncated, false);
+  assert.deepEqual([reproduceCaseClaim(older.pin, await evidence(older.original)).reason], ['incomplete_claim']);
+  assert.deepEqual([reproduceCaseClaim({ ...older.pin, value: shortened.pin.value.slice(0, MAX_RESPONSE_VALUE_LENGTH - 2) }, await evidence(older.original)).reason], ['incomplete_claim']);
+
+  // The same producer path still reproduces a short pin, reports a genuine contradiction and treats omission separately.
+  const short = dnsChangeMxRecheck(DOMAIN);
+  const matching = await checkpointClaimCase(short, null);
+  assert.equal(matching.pin.truncated, null);
+  assert.deepEqual(await claimReport(matching), ['reproduced', 'values_match']);
+  const contradicted = await checkpointClaimCase(short, claimLookupEvidence(dnsChangeMxRecheck(DOMAIN, [{ priority: 10, exchange: 'mx-other.example' }])));
+  assert.deepEqual(await claimReport(contradicted), ['inconsistent', 'values_differ']);
+  assert.deepEqual(await claimReport(matching, false), ['cannot_reproduce', 'evidence_omitted']);
+});
+
+test('an original recorded above the Lookup evidence limit is refused before it is read or hashed', async () => {
+  const fixture = await claimCaseFixture();
+  const oversized = { ...fixture.attachment, byteLength: LOOKUP_EVIDENCE_REPLAY_MAX_BYTES + 1 };
+  const record = { ...fixture.record, attachments: [oversized] };
+  let reads = 0;
+  const result = await reproduceSelectedCaseClaim([record], { pinId: fixture.pin.id, attachmentId: oversized.id }, async () => { reads++; return fixture.original; });
+  assert.deepEqual([result.state, result.reason, reads], ['cannot_reproduce', 'evidence_too_large', 0]);
+  assert.match(result.detail, /5 MiB/u);
+  // The reader also refuses a known-oversize reference before comparing or hashing the supplied bytes.
+  assert.deepEqual(await readCaseClaimEvidence(fixture.original, { digestSha256: fixture.attachment.digestSha256, byteLength: oversized.byteLength }), { state: 'oversize' });
+  const atLimit = await readCaseClaimEvidence(fixture.original, { digestSha256: fixture.attachment.digestSha256, byteLength: LOOKUP_EVIDENCE_REPLAY_MAX_BYTES });
+  assert.equal(atLimit.state, 'unverified', 'a reference at the limit is still read and checked');
 });

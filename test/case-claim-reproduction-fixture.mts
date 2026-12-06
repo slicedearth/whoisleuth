@@ -10,11 +10,16 @@ export const CLAIM_CASE_AT = '2026-08-22T00:00:00.000Z';
 export const CLAIM_MX_VALUE = 'mx-backup.example · mx-intended.example';
 const encoder = new TextEncoder();
 
+/** The Lookup response a checkpoint and its evidence export are both produced from. */
+export function claimLookupResponse(mx = dnsChangeMxRecheck(CLAIM_DOMAIN), observationHostname = CLAIM_DOMAIN) {
+  return {
+    query: CLAIM_DOMAIN, type: 'domain' as const, inputHostname: observationHostname, registrableDomain: CLAIM_DOMAIN, diagnostics: mx.diagnostics, rdap: mx.rdap,
+    availability: { domain: CLAIM_DOMAIN, observationHostname, dns: mx.dns, mxHosts: mx.dns.mxHosts, applicable: true, state: 'registered', confidence: 'high' },
+  };
+}
+
 export function claimLookupEvidence(mx = dnsChangeMxRecheck(CLAIM_DOMAIN), observationHostname = CLAIM_DOMAIN) {
-  return encoder.encode(JSON.stringify(buildLookupEvidence({
-    query: CLAIM_DOMAIN, type: 'domain', inputHostname: observationHostname, registrableDomain: CLAIM_DOMAIN, diagnostics: mx.diagnostics, rdap: mx.rdap,
-    availability: { domain: CLAIM_DOMAIN, observationHostname, dns: mx.dns, applicable: true, state: 'registered', confidence: 'high' },
-  }, { generatedAt: RECHECK_AT })));
+  return encoder.encode(JSON.stringify(buildLookupEvidence(claimLookupResponse(mx, observationHostname), { generatedAt: RECHECK_AT })));
 }
 
 export function claimPin(overrides: Record<string, unknown> = {}) {

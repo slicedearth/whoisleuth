@@ -1030,7 +1030,9 @@ sender's checked handoff and the temporary review offer **Check one claim agains
 this copy**: choose one retained MX observation and the original you expect to
 support it. The result is **Reproduced from this copy**, **Inconsistent** (the
 original lists different MX hosts for the same hostname and time) or **Cannot
-reproduce from this copy**, with both values shown together. The Case does not
+reproduce from this copy**, with both values shown together. An observation
+shortened to the 1,000-character saved value limit, or an original larger than
+5 MiB, cannot be reproduced rather than counting as different. The Case does not
 record which file a pin came from, so only your selection links them. A file left
 out of the handoff is not a contradiction, and a reproduced value does not
 establish accuracy, currentness or delivery. Nothing is saved. To make

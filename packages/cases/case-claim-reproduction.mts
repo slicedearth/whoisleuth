@@ -2,6 +2,7 @@ import type { CaseEvidencePin } from './case-response-records.mts';
 import type { LookupMxObservation } from '../evidence/dns-query-outcome.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { isValidAsciiHostname } from '../contracts/domain-name.mts';
+import { MAX_RESPONSE_VALUE_LENGTH } from '../contracts/case-portability.mts';
 
 /** Typed claims whose retained form can be checked against one supplied evidence file. */
 export const CASE_CLAIM_REPRODUCTION_FIELDS = Object.freeze(['dns.mx'] as const);
@@ -14,7 +15,7 @@ export const CASE_CLAIM_REPRODUCTION_LABELS: Readonly<Record<CaseClaimReproducti
 });
 export type CaseClaimReproductionReason =
   | 'unsupported_claim' | 'incomplete_claim' | 'claim_not_in_copy' | 'claim_ambiguous' | 'evidence_not_referenced' | 'evidence_omitted' | 'evidence_unverified'
-  | 'evidence_unrelated' | 'different_host' | 'different_time' | 'incomplete_evidence' | 'values_match' | 'values_differ';
+  | 'evidence_too_large' | 'evidence_unrelated' | 'different_host' | 'different_time' | 'incomplete_evidence' | 'values_match' | 'values_differ';
 
 /**
  * Evidence for one explicitly selected file. `omitted` means this copy does not carry the selected bytes;
@@ -24,6 +25,7 @@ export type CaseClaimEvidence =
   | Readonly<{ state: 'not_referenced' }>
   | Readonly<{ state: 'omitted' }>
   | Readonly<{ state: 'unverified' }>
+  | Readonly<{ state: 'oversize' }>
   | Readonly<{ state: 'unrelated' }>
   | Readonly<{ state: 'lookup_evidence'; mx: LookupMxObservation | null }>;
 
@@ -31,6 +33,12 @@ type ClaimPin = Pick<CaseEvidencePin, 'id' | 'field' | 'label' | 'value' | 'obse
   | 'completeness' | 'truncated'>;
 
 const MAX_CLAIM_HOSTS = 32;
+/**
+ * Pins saved before clipping was recorded can hold a value cut at the stored limit, possibly mid-hostname, while still
+ * declaring a complete answer. A cut that ended on the separator loses its trailing space on the next read, so any value
+ * within one separator of the limit is treated as possibly shortened rather than compared.
+ */
+const POSSIBLY_CLIPPED_LENGTH = MAX_RESPONSE_VALUE_LENGTH - ' · '.length;
 
 function hostSet(value: string): string[] | null {
   const parts = value.split(' · ');
@@ -55,9 +63,11 @@ export function reproduceCaseClaim(selected: ClaimPin | null | 'ambiguous', evid
   if (selected === 'ambiguous') reason = 'claim_ambiguous';
   else if (!pin || !claim) reason = 'claim_not_in_copy';
   else if (!(CASE_CLAIM_REPRODUCTION_FIELDS as readonly (string | null)[]).includes(pin.field)) reason = 'unsupported_claim';
-  else if (pin.completeness !== 'complete' || pin.truncated === true || !claim.values || !claim.hostname || !claim.observedAt) reason = 'incomplete_claim';
+  else if (pin.completeness !== 'complete' || pin.truncated === true || pin.value.length >= POSSIBLY_CLIPPED_LENGTH
+    || !claim.values || !claim.hostname || !claim.observedAt) reason = 'incomplete_claim';
   else if (evidence.state === 'not_referenced') reason = 'evidence_not_referenced';
   else if (evidence.state === 'omitted') reason = 'evidence_omitted';
+  else if (evidence.state === 'oversize') reason = 'evidence_too_large';
   else if (evidence.state === 'unverified') reason = 'evidence_unverified';
   else if (evidence.state === 'unrelated' || !evidence.mx) reason = 'evidence_unrelated';
   else {
@@ -83,12 +93,13 @@ export function reproduceCaseClaim(selected: ClaimPin | null | 'ambiguous', evid
 
 const CLAIM_REASON_DETAIL: Readonly<Record<CaseClaimReproductionReason, string>> = Object.freeze({
   unsupported_claim: 'This kind of retained observation has no supported reproduction check.',
-  incomplete_claim: 'The retained observation is partial, truncated or lacks its exact hostname or time, so it cannot be reproduced.',
+  incomplete_claim: 'The retained observation is partial, truncated, possibly shortened to the stored value limit, or lacks its exact hostname or time, so it cannot be reproduced.',
   claim_not_in_copy: 'The selected observation is not in this copy.',
   claim_ambiguous: 'More than one Case in this copy has this observation identifier, so none was chosen.',
   evidence_not_referenced: 'The selected file is not an original referenced by the Case that holds this observation.',
   evidence_omitted: 'The selected file is not in this copy. Omission or redaction is not a contradiction.',
   evidence_unverified: 'The selected file did not pass its identity check, so its contents were not used.',
+  evidence_too_large: 'The selected file’s recorded size exceeds the 5 MiB Lookup evidence limit, so it was not read or hashed.',
   evidence_unrelated: 'The selected file is not a supported Lookup evidence export with a resolver MX observation.',
   different_host: 'The selected file observed a different hostname.',
   different_time: 'The selected file records a different source observation time.',

@@ -1069,13 +1069,24 @@ To check whether one retained claim can be reproduced from the copy you received
 select one Case evidence pin and the Case original you expect to support it:
 
 ```sh
-whoisleuth verify-artifact review.zip --package --claim-pin <pin-id> \
-  --claim-file <original-id> --json
+PIN_ID='replace-with-pin-id'
+ORIGINAL_ID='replace-with-original-id'
+whoisleuth verify-artifact review.zip --package \
+  --claim-pin "$PIN_ID" --claim-file "$ORIGINAL_ID" --json
 ```
+
+Both identifiers are in the Case review file carried by the package or folder,
+which is an ordinary Case export: the pin is `cases[0].evidencePins[].id` for the
+MX observation, and the original is `cases[0].attachments[].id` for the saved
+Lookup evidence export. Neither is a filename, and the report does not print them
+back from the evidence.
 
 Only MX observations (`dns.mx`) are supported. The original must match its Case
 reference by SHA-256 and byte length and must be a supported Lookup evidence
-export. The check compares only the exact observed hostname and source observation
+export. An original whose recorded size exceeds the 5 MiB Lookup evidence limit
+is reported as too large before it is read or hashed. A retained value shortened
+to the 1,000-character stored limit is incomplete rather than compared, including
+an older value at that limit that did not record the shortening. The check compares only the exact observed hostname and source observation
 time. The result, under `claimReproduction`, is `reproduced`, `inconsistent` (a
 complete answer for the same hostname and time lists different MX hosts) or
 `cannot_reproduce`, with a reason. A Case does not record which file a pin came
