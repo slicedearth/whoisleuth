@@ -173,7 +173,9 @@ test('a same-platform reference separates template values from those only the of
   await review.getByRole('checkbox', { name: /I own or am authorised/u }).check();
   await review.getByRole('button', { name: 'Compare storefront evidence' }).click();
   const comparison = review.getByRole('table', { name: 'Official, candidate and same-platform reference storefront evidence' });
-  await expect(comparison).toContainText('Also on the reference');
+  // Values the reference also shows are split out and classified, not merely listed.
+  await expect(comparison.locator('.reference-split').first()).toBeVisible();
+  await expect(comparison.locator('.category-outcome[data-outcome="shared_template"]').first()).toHaveText(STOREFRONT_CATEGORY_OUTCOMES.shared_template);
   await expect(comparison).toContainText('Reference not inspected for this category');
   for (const theme of ['light', 'dark'] as const) {
     await useTheme(page, theme);
