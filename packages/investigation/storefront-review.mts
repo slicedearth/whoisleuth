@@ -64,16 +64,19 @@ export function storefrontReferenceSplit(official: readonly string[] | null, can
 export const STOREFRONT_CATEGORY_OUTCOMES = Object.freeze({
   could_not_compare: 'Could not compare',
   meaningful_difference: 'Meaningful observed difference',
-  distinctive_overlap: 'Shared beyond the template',
-  shared_template: 'Shared template',
-  template_not_checked: 'Template not checked',
+  distinctive_overlap: 'Shared, not on the selected example',
+  shared_template: 'Shared, also on the selected example',
+  differences_on_example: 'Different, both on the selected example',
+  template_not_checked: 'Not checked against an example',
 } as const);
 export type StorefrontCategoryOutcome = keyof typeof STOREFRONT_CATEGORY_OUTCOMES;
 
 /**
  * Classifies one category for display without changing the retained report. `reference` is undefined when no
- * same-platform store was supplied and null when it was not inspected for this category. A value the reference also
- * shows is treated as a possible template value, whether shared or different. Missing observations never classify.
+ * same-platform store was supplied and null when it was not inspected for this category. The outcome describes what
+ * the one selected example shows, not the whole platform. Overlap the example also shows stays separate from values
+ * that merely differ and both appear on the example; with nothing shared, the latter is never called shared.
+ * Missing observations never classify.
  */
 export function classifyStorefrontCategory(official: readonly string[] | null, candidate: readonly string[] | null, reference?: readonly string[] | null) {
   const none = { shared: [] as string[], differing: [] as string[], templateShared: null, distinctiveShared: null, explainedDifferences: null, unexplainedDifferences: null };
@@ -89,7 +92,8 @@ export function classifyStorefrontCategory(official: readonly string[] | null, c
   }
   const templateShared = shared.filter(value => reference.includes(value)), distinctiveShared = shared.filter(value => !reference.includes(value));
   const explainedDifferences = differing.filter(value => reference.includes(value)), unexplainedDifferences = differing.filter(value => !reference.includes(value));
-  const outcome: StorefrontCategoryOutcome = unexplainedDifferences.length ? 'meaningful_difference' : distinctiveShared.length ? 'distinctive_overlap' : 'shared_template';
+  const outcome: StorefrontCategoryOutcome = unexplainedDifferences.length ? 'meaningful_difference' : distinctiveShared.length ? 'distinctive_overlap'
+    : templateShared.length ? 'shared_template' : 'differences_on_example';
   return { outcome, reason: 'classified' as const, shared, differing, templateShared, distinctiveShared, explainedDifferences, unexplainedDifferences };
 }
 export type StorefrontCategoryClassification = ReturnType<typeof classifyStorefrontCategory>;

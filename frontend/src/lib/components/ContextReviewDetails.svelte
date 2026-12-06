@@ -30,9 +30,9 @@
           <p>{left !== null && right !== null ? `Exact shared values: ${category.shared.length} · different values: ${category.differing.length}` : 'Comparison unavailable'}</p>
           {#if category.reason === 'reference_not_inspected'}<p class="reference-split">Reference not inspected for this category</p>
           {:else if category.reason === 'classified'}
-            <p class="reference-split">Also on the reference: {category.templateShared!.length} · only official and candidate: {category.distinctiveShared!.length}</p>
+            <p class="reference-split">Shared and on the selected example: {category.templateShared!.length} · shared, not on it: {category.distinctiveShared!.length}</p>
             <details class="classification"><summary>Values behind this result</summary><dl>
-              {#each [{ label: 'Shared beyond the template', values: category.distinctiveShared }, { label: 'Shared template', values: category.templateShared }, { label: 'Different, not on the reference', values: category.unexplainedDifferences }, { label: 'Different, also on the reference', values: category.explainedDifferences }] as bucket}
+              {#each [{ label: 'Shared, not on the selected example', values: category.distinctiveShared }, { label: 'Shared, also on the selected example', values: category.templateShared }, { label: 'Different, not on the selected example', values: category.unexplainedDifferences }, { label: 'Different, also on the selected example', values: category.explainedDifferences }] as bucket}
                 <div><dt>{bucket.label}</dt><dd>{bucket.values?.length ? bucket.values.join(', ') : 'None'}</dd></div>
               {/each}
             </dl></details>

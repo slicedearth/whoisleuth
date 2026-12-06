@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { classifyStorefrontCategory, reviewStorefront, STOREFRONT_FIELDS } from '../packages/investigation/storefront-review.mts';
+import { classifyStorefrontCategory, reviewStorefront, STOREFRONT_CATEGORY_OUTCOMES, STOREFRONT_FIELDS } from '../packages/investigation/storefront-review.mts';
 
 // Each pair differs in one observation, so a classifier that ignores that observation fails one side.
 const ASSET = 'a'.repeat(64), TEMPLATE_ASSET = 'b'.repeat(64);
@@ -13,6 +13,8 @@ const pairs = [
     left: [['Example Store'], ['Example Store'], ['Example Store']], right: [['Example Store'], null, ['Example Store']], outcomes: ['shared_template', 'could_not_compare'] },
   { name: 'a reference that inspected the category versus one that did not',
     left: [[ASSET], [ASSET], []], right: [[ASSET], [ASSET], null], outcomes: ['distinctive_overlap', 'template_not_checked'] },
+  { name: 'differing values both on the selected example versus actual overlap also on it',
+    left: [['card'], ['wallet'], ['card', 'wallet']], right: [['card'], ['card', 'wallet'], ['card', 'wallet']], outcomes: ['differences_on_example', 'shared_template'] },
   { name: 'values recorded on both sides versus none recorded on either side',
     left: [['card'], ['card'], ['card']], right: [[], [], ['card']], outcomes: ['shared_template', 'could_not_compare'] },
 ] as const;
@@ -37,6 +39,10 @@ test('classification keeps every underlying value and never treats missing evide
     assert.equal(unknown.outcome, 'could_not_compare');
     assert.deepEqual([unknown.shared, unknown.differing, unknown.templateShared], [[], [], null]);
   }
+  // Nothing shared is never labelled shared, even when the example shows every differing value.
+  const disjoint = classifyStorefrontCategory(['card'], ['wallet'], ['card', 'wallet']);
+  assert.deepEqual([disjoint.outcome, disjoint.shared, disjoint.templateShared, disjoint.explainedDifferences], ['differences_on_example', [], [], ['wallet', 'card']]);
+  assert.match(STOREFRONT_CATEGORY_OUTCOMES[disjoint.outcome], /selected example/u);
   const unchecked = classifyStorefrontCategory([ASSET], [ASSET]);
   assert.deepEqual([unchecked.outcome, unchecked.reason, unchecked.shared], ['template_not_checked', 'no_reference', [ASSET]]);
 });

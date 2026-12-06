@@ -9,7 +9,7 @@ import { openCaseSection } from './console-navigation';
 import { expectNoHorizontalOverflow, readBrowserLocalCollection, useTheme } from './helpers';
 import { failNextFileWrite } from './case-attachment-fixtures';
 import { contextInputs, platformObject, incidentStage, historyCase, storefrontObservation } from '../test/context-review-fixtures.mts';
-import { STOREFRONT_INPUT_SCHEMA } from '../packages/investigation/storefront-review.mts';
+import { STOREFRONT_CATEGORY_OUTCOMES, STOREFRONT_INPUT_SCHEMA } from '../packages/investigation/storefront-review.mts';
 import { MAX_CONTEXT_RECORDS } from '../packages/contracts/context-review.mts';
 
 async function openReview(page: Page, name: string) {
@@ -184,14 +184,15 @@ test('a same-platform reference separates template values from those only the of
   }
 });
 
-test('challenge pairs separate a shared template, a meaningful difference and categories that could not be compared', async ({ page }, testInfo) => {
+test('challenge pairs separate overlap on the selected example, a meaningful difference and categories that could not be compared', async ({ page }, testInfo) => {
   const review = await openReview(page, 'Storefront and official-site comparison');
   const asset = 'b'.repeat(64);
   const official = { ...storefrontObservation(), policyHashes: [], brandNames: ['Example shop'], paymentMethods: ['card'], assetHashes: [asset] };
   const candidate = { ...storefrontObservation('candidate.example.test'), policyHashes: [], checkoutOrigins: null, paymentMethods: ['card', 'wallet'], assetHashes: [asset] };
-  const reference = (assetHashes: string[]) => ({ ...storefrontObservation('reference.example.test'), contactDomains: null, policyHashes: [], paymentMethods: ['card'], assetHashes });
-  const load = (assetHashes: string[]) => review.getByLabel('Load an earlier storefront review input').setInputFiles({ name: 'storefront-pair.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
-    schema: STOREFRONT_INPUT_SCHEMA, version: 2, evidence: { official, candidate, authorisedComparator: true, resellerStatus: 'unknown', resellerSource: null, reference: reference(assetHashes) } })) });
+  const reference = (assetHashes: string[], paymentMethods = ['card']) => ({ ...storefrontObservation('reference.example.test'), contactDomains: null, policyHashes: [], paymentMethods, assetHashes });
+  const load = (assetHashes: string[], payments?: Readonly<{ candidate: string[]; reference: string[] }>) => review.getByLabel('Load an earlier storefront review input').setInputFiles({ name: 'storefront-pair.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
+    schema: STOREFRONT_INPUT_SCHEMA, version: 2, evidence: { official, candidate: payments ? { ...candidate, paymentMethods: payments.candidate } : candidate, authorisedComparator: true,
+      resellerStatus: 'unknown', resellerSource: null, reference: reference(assetHashes, payments?.reference) } })) });
   const compare = async () => {
     await review.getByRole('checkbox', { name: /I own or am authorised/u }).check();
     await review.getByRole('button', { name: 'Compare storefront evidence' }).click();
@@ -199,9 +200,9 @@ test('challenge pairs separate a shared template, a meaningful difference and ca
   await load([]); await compare();
   const table = review.getByRole('table', { name: 'Official, candidate and same-platform reference storefront evidence' });
   const row = (label: string) => table.getByRole('rowheader').filter({ hasText: label });
-  const expected = { 'Displayed brand names': 'Shared template', 'Distinctive asset SHA-256 digests': 'Shared beyond the template', 'Advertised payment methods': 'Meaningful observed difference',
-    'Checkout destinations': 'Could not compare', 'Policy text SHA-256 digests': 'Could not compare', 'Published contact domains': 'Template not checked' };
-  for (const [label, outcome] of Object.entries(expected)) await expect(row(label).locator('.category-outcome')).toHaveText(outcome);
+  const expected = { 'Displayed brand names': 'shared_template', 'Distinctive asset SHA-256 digests': 'distinctive_overlap', 'Advertised payment methods': 'meaningful_difference',
+    'Checkout destinations': 'could_not_compare', 'Policy text SHA-256 digests': 'could_not_compare', 'Published contact domains': 'template_not_checked' };
+  for (const [label, outcome] of Object.entries(expected)) await expect(row(label).locator('.category-outcome')).toHaveText(STOREFRONT_CATEGORY_OUTCOMES[outcome as keyof typeof STOREFRONT_CATEGORY_OUTCOMES]);
   // The values behind each classification stay available beside the result.
   const payment = row('Advertised payment methods');
   await payment.getByText('Values behind this result', { exact: true }).focus(); await page.keyboard.press('Enter');
@@ -217,7 +218,12 @@ test('challenge pairs separate a shared template, a meaningful difference and ca
   }
   // The paired input differs only in whether the reference shows the shared asset.
   await load([asset]); await compare();
-  await expect(row('Distinctive asset SHA-256 digests').locator('.category-outcome')).toHaveText('Shared template');
+  await expect(row('Distinctive asset SHA-256 digests').locator('.category-outcome')).toHaveText(STOREFRONT_CATEGORY_OUTCOMES.shared_template);
+  // With no shared value, payment methods that differ and both appear on the selected example are not called shared.
+  await load([asset], { candidate: ['wallet'], reference: ['card', 'wallet'] }); await compare();
+  await expect(row('Advertised payment methods').locator('.category-outcome')).toHaveText(STOREFRONT_CATEGORY_OUTCOMES.differences_on_example);
+  await expect(row('Advertised payment methods')).toContainText('Exact shared values: 0');
+  await payment.scrollIntoViewIfNeeded(); await expectNoHorizontalOverflow(page);
 });
 
 test('domain-history scopes survive report download, print, retention and related-target navigation', async ({ page }, testInfo) => {

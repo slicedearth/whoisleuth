@@ -170,22 +170,25 @@ reseller, affiliate and regional-store authority before preparing a complaint.
 `reference` is `null` or a third observation in the same shape: a known store on
 the same platform or template, chosen by the analyst. For each category, values
 the official and candidate share are split into those the reference also shows,
-which are likely platform or template features, and those only the official and
+which may be template features of that example, and those only the official and
 candidate share among the inspected examples. A category the reference did not
 review stays unknown. One reference gives context, not proof of fraud or
 authorisation.
 
-The comparison labels each category:
+The comparison labels each category by what the selected example shows. It does
+not describe the whole platform:
 
-- **Shared template**: every shared or differing value also appears on the
-  reference.
-- **Shared beyond the template**: the official and candidate share values the
-  reference does not show.
+- **Shared, also on the selected example**: every value the official and
+  candidate share also appears on the reference, and any differing values do too.
+- **Shared, not on the selected example**: the official and candidate share
+  values the reference does not show.
+- **Different, both on the selected example**: the official and candidate share
+  no value, and every value that differs appears on the reference.
 - **Meaningful observed difference**: the official and candidate differ in values
   the reference does not show.
 - **Could not compare**: a side was not reviewed, or neither recorded any values.
-- **Template not checked**: no reference was supplied, or it did not review that
-  category.
+- **Not checked against an example**: no reference was supplied, or it did not
+  review that category.
 
 When a category has both a difference and distinctive shared values, the label
 shows the difference. **Values behind this result** lists both. The labels are
