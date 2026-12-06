@@ -1024,8 +1024,10 @@ identities, source times and local packaging events can be included. Unknown
 source times remain unknown. Package review uploads nothing, executes no file
 and changes no saved records. A workspace file requires its separate import
 preview and confirmation. Checksum identity, supported format, signature trust,
-timestamp assurance and factual accuracy remain separate results. Downloaded
-packages remain until the operator deletes them.
+timestamp assurance and factual accuracy remain separate results. A claim check
+reads one selected original from the handoff or package in page memory and
+compares it with one selected Case pin; nothing is saved, sent or collected.
+Downloaded packages remain until the operator deletes them.
 
 A response handoff can include the exact prepared packet and only the original
 files deliberately selected and verified for that download. Originals keep their

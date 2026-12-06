@@ -5,7 +5,6 @@ import {
   LOOKUP_EVIDENCE_PORTABLE_MAX_DEPTH,
   LOOKUP_EVIDENCE_PORTABLE_MAX_ENTRIES,
   LOOKUP_EVIDENCE_SCHEMA,
-  LOOKUP_EVIDENCE_SCHEMA_VERSION,
   lookupEvidenceRegistryInsightsVersion,
   HOSTNAME_SCOPED_LOOKUP_EVIDENCE_SCHEMA_VERSION,
   PRIVACY_MINIMIZED_LOOKUP_EVIDENCE_SCHEMA_VERSION,
@@ -39,7 +38,7 @@ import {
   validPagePublicationMetadata,
 } from './homepage-metadata-contract.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
-import { dnsAddressFamilyEvidence } from '../packages/evidence/dns-query-outcome.mts';
+import { dnsAddressFamilyEvidence, lookupMxObservation, type LookupMxObservation } from '../packages/evidence/dns-query-outcome.mts';
 import { CLI_LOOKUP_SCHEMA } from '../packages/contracts/cli-lookup.mts';
 import { lookupEvidenceJsonText } from '../packages/contracts/lookup-evidence.mts';
 import { selectRegistrationCreation } from '../packages/evidence/prior-registration.mts';
@@ -95,6 +94,8 @@ export type LookupEvidenceReplay = Readonly<{
     events: ReturnType<typeof describeRegistryExpiryEvents> }>;
   /** Requested only by offline DNS change verification, never an export field. */
   dnsChangeObservation?: DnsChangeObservation;
+  /** Requested explicitly for a selected claim check; the resolver MX answer for the observed hostname. */
+  mxObservation?: LookupMxObservation;
   caseDomain: string | null;
   targetType: string;
   availability: string;
@@ -361,7 +362,7 @@ function validateDocumentShape(value: unknown): void {
 
 export async function parseLookupEvidenceReplay(
   input: string | Uint8Array,
-  options: Readonly<{ expectedSha256?: string; includeRegistrationExpiry?: true; includeDnsChangeObservation?: true }> = {},
+  options: Readonly<{ expectedSha256?: string; includeRegistrationExpiry?: true; includeDnsChangeObservation?: true; includeMxObservation?: true }> = {},
 ): Promise<LookupEvidenceReplay> {
   if (input.length > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES) throw new Error('Lookup evidence replay files are limited to 5 MB.');
   const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : input;
@@ -727,6 +728,9 @@ export async function parseLookupEvidenceReplay(
       })
     : null;
 
+  const mxObservation = options.includeMxObservation && query.type === 'domain' && typeof query.registrableDomain === 'string'
+    ? lookupMxObservation(availability, query.registrableDomain) : null;
+
   return {
     version: 1,
     schemaVersion,
@@ -740,6 +744,7 @@ export async function parseLookupEvidenceReplay(
     ...(registrationCreation ? { registrationCreation } : {}),
     ...(registrationExpiry ? { registrationExpiry } : {}),
     ...(dnsChangeObservation ? { dnsChangeObservation } : {}),
+    ...(mxObservation ? { mxObservation } : {}),
     observationHostname: lookupObservationHostname({
       ...availability, domain: availability.domain ?? query.registrableDomain,
     }),

@@ -7,12 +7,20 @@
   import CaseReportReading from './CaseReportReading.svelte';
   import CaseAssessmentComparison from './CaseAssessmentComparison.svelte';
   import ArtifactPreview from './ArtifactPreview.svelte';
+  import CaseClaimReproduction from './CaseClaimReproduction.svelte';
+  import type { CaseAttachment } from '../../../../packages/cases/case-attachment-model.mts';
   let { review, onclose }: { review: Awaited<ReturnType<typeof readPackagedCaseReview>>; onclose: () => void } = $props();
   const id = $props.id();
   let dialog: HTMLDialogElement;
   let heading: HTMLHeadingElement;
   let activeFile = $state('');
   const report = $derived(buildCaseReport(review.record, { includeNotes: true, applicationVersion: __WHOISLEUTH_VERSION__, generatedAt: review.record.updatedAt }).json);
+  const packaged = (attachment: CaseAttachment) => review.attachments.find(item => item.attachment.id === attachment.id)?.entries
+    .map(entryId => review.files.get(entryId)).find(file => file !== undefined) ?? null;
+  async function readOriginal(attachment: CaseAttachment) {
+    const file = packaged(attachment);
+    return file ? new Uint8Array(await file.arrayBuffer()) : null;
+  }
   onMount(() => { dialog.showModal(); heading.focus({ preventScroll: true }); return () => dialog.close(); });
 </script>
 
@@ -34,6 +42,7 @@
       {/each}
     </li>{/each}</ul>
   </section>
+  <CaseClaimReproduction record={review.record} {readOriginal} absentLabel={attachment => packaged(attachment) ? null : 'not in this package'} />
   <details><summary>Exact Case document</summary><pre>{review.document}</pre></details>
 </dialog>
 

@@ -18,6 +18,7 @@ type VerifyArtifactArguments = {
   package?: true;
   bagit?: true;
   folder?: string;
+  claim?: Readonly<{ pinId: string; attachmentId: string }>;
   output: 'terminal' | 'json';
   strictExit: boolean;
 } & TerminalOptions;
@@ -156,6 +157,7 @@ function parseVerifyArtifactArguments(parsed: ParsedCommandArguments<VerifyArtif
     ...(parsed.hasOption('--package') ? { package: true as const } : {}),
     ...(parsed.hasOption('--bagit') ? { bagit: true as const } : {}),
     ...(parsed.optionValue('--folder') ? { folder: parsed.optionValue('--folder')! } : {}),
+    ...(parsed.hasOption('--claim-pin') ? { claim: { pinId: parsed.optionValue('--claim-pin')!, attachmentId: parsed.optionValue('--claim-file')! } } : {}),
     output: jsonOutput(parsed),
     strictExit: parsed.hasOption('--strict-exit'),
     ...terminalOptions(parsed),

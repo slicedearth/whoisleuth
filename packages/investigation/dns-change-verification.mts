@@ -4,7 +4,7 @@ import { isValidAsciiHostname } from '../contracts/domain-name.mts';
 import { canonicalIpAddress } from '../contracts/ip-address.mts';
 import { DNS_DELEGATION_SAMPLE_LIMITS } from '../contracts/lookup-evidence.mts';
 import { canonicalDsRecord, canonicalMxRecord } from '../evidence/domain-control-runtime.mts';
-import { compareMxValues, DNS_QUERY_OUTCOMES, dnsMxEvidence } from '../evidence/dns-query-outcome.mts';
+import { compareMxValues, DNS_QUERY_OUTCOMES, lookupMxObservation } from '../evidence/dns-query-outcome.mts';
 import { lookupObservationHostname } from '../evidence/lookup-target.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { MAX_REHEARSAL_NAMESERVERS, MAX_REHEARSAL_RECORDS } from '../interchange/dns-change-rehearsal.mts';
@@ -76,30 +76,6 @@ function observation(values: string[] | null, time: unknown, complete: boolean):
   return { values, observedAt: normalizeExplicitIsoTimestamp(time), complete: values !== null && complete };
 }
 
-const MAX_MX_HOSTS = 32;
-
-/** The exact observed hostname's resolver MX answer, with its derived mail fields cross-checked. */
-function projectMxObservation(availability: Fields, domain: string) {
-  const dns = record(availability.dns);
-  const hostname = (availability.domain === undefined || availability.domain === domain)
-    ? lookupObservationHostname({ domain: availability.domain ?? domain, observationHostname: availability.observationHostname }) : null;
-  const evidence = dns.source === 'dns' ? dnsMxEvidence(dns) : null;
-  const values = evidence?.records ?? null;
-  const exchanges = values ? values.map(value => value.slice(value.indexOf(' ') + 1)) : null;
-  const real = exchanges?.filter(value => value !== '.') ?? null;
-  const derivedHosts = Array.isArray(dns.mxHosts) && dns.mxHosts.length <= MAX_MX_HOSTS
-    ? dns.mxHosts.map(value => typeof value === 'string' ? value.toLowerCase().replace(/\.$/u, '') : '') : null;
-  const conflicting = Boolean(real && (
-    Array.isArray(dns.mxHosts) && (!derivedHosts || [...new Set(derivedHosts)].sort().join(' ') !== [...new Set(real)].sort().join(' '))
-    || dns.hasMx === false && real.length > 0 || dns.hasMx === true && real.length === 0
-    || dns.hasNullMx === true && !(values?.length === 1 && values[0] === '0 .')));
-  return {
-    hostname, source: evidence ? 'dns' as const : null, observedAt: normalizeExplicitIsoTimestamp(dns.observedAt),
-    outcome: evidence?.outcome ?? null, state: evidence?.state ?? 'unknown',
-    complete: Boolean(evidence?.complete) && !conflicting, conflicting, values,
-  };
-}
-
 /** Project only the source-scoped records retained by an already validated Lookup. */
 export function projectDnsChangeObservation(input: Readonly<{
   domain: unknown; availability: unknown; rdap: unknown; rdapDiagnostic: unknown; exportedAt?: string;
@@ -140,7 +116,7 @@ export function projectDnsChangeObservation(input: Readonly<{
   }
   return {
     domain, exportedAt: input.exportedAt ?? null,
-    mx: projectMxObservation(availability, domain),
+    mx: lookupMxObservation(availability, domain),
     registryNs: observation(registryNs, registryAt, registry.nameserversTruncated === false && Boolean(registryNs?.length)),
     registryDs: observation(registryDs, registryAt, registry.dsDataTruncated === false && registryDs !== null
       && (registryDs.length > 0 ? registry.delegationSigned !== false : registry.delegationSigned === false)),

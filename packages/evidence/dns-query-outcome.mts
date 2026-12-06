@@ -1,6 +1,8 @@
 import { MAX_LOOKUP_DNS_RECORDS_PER_TYPE } from '../analysis/lookup-network-evidence-bounds.mts';
 import { addressValue, canonicalIpAddress } from '../contracts/ip-address.mts';
 import { normalizeResolverMxRecord } from './domain-control-runtime.mts';
+import { lookupObservationHostname } from './lookup-target.mts';
+import { normalizeExplicitIsoTimestamp } from './observation.mts';
 
 /** Fixed values retained in Observation v1's existing diagnostic detail slot. */
 export const DNS_QUERY_OUTCOMES = Object.freeze({
@@ -117,3 +119,33 @@ export function compareMxValues(left: string, right: string): number {
   if (a.priority !== b.priority) return a.priority < b.priority ? -1 : 1;
   return a.exchange < b.exchange ? -1 : a.exchange > b.exchange ? 1 : 0;
 }
+
+const MAX_MX_HOSTS = 32;
+
+/**
+ * The exact observed hostname's resolver MX answer, with its derived mail fields cross-checked. The hostname is
+ * withheld when the availability scope names a different registration domain.
+ */
+export function lookupMxObservation(availabilityValue: unknown, domain: string) {
+  const availability = record(availabilityValue);
+  const dns = record(availability.dns);
+  const hostname = (availability.domain === undefined || availability.domain === domain)
+    ? lookupObservationHostname({ domain: availability.domain ?? domain, observationHostname: availability.observationHostname }) : null;
+  const evidence = dns.source === 'dns' ? dnsMxEvidence(dns) : null;
+  const values = evidence?.records ?? null;
+  const exchanges = values ? values.map(value => value.slice(value.indexOf(' ') + 1)) : null;
+  const real = exchanges?.filter(value => value !== '.') ?? null;
+  const derivedHosts = Array.isArray(dns.mxHosts) && dns.mxHosts.length <= MAX_MX_HOSTS
+    ? dns.mxHosts.map(value => typeof value === 'string' ? value.toLowerCase().replace(/\.$/u, '') : '') : null;
+  const conflicting = Boolean(real && (
+    Array.isArray(dns.mxHosts) && (!derivedHosts || [...new Set(derivedHosts)].sort().join(' ') !== [...new Set(real)].sort().join(' '))
+    || dns.hasMx === false && real.length > 0 || dns.hasMx === true && real.length === 0
+    || dns.hasNullMx === true && !(values?.length === 1 && values[0] === '0 .')));
+  return {
+    hostname, source: evidence ? 'dns' as const : null, observedAt: normalizeExplicitIsoTimestamp(dns.observedAt),
+    outcome: evidence?.outcome ?? null, state: evidence?.state ?? 'unknown',
+    complete: Boolean(evidence?.complete) && !conflicting, conflicting, values,
+  };
+}
+
+export type LookupMxObservation = ReturnType<typeof lookupMxObservation>;

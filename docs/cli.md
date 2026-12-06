@@ -1065,6 +1065,27 @@ trusted timestamp. Unsupported or rejected entries produce a partial report;
 `--strict-exit` returns 4. Without `--package` or `--folder`, `manifest` produces a
 standalone JSON manifest; exact version-2 and version-3 manifests remain readable.
 
+To check whether one retained claim can be reproduced from the copy you received,
+select one Case evidence pin and the Case original you expect to support it:
+
+```sh
+whoisleuth verify-artifact review.zip --package --claim-pin <pin-id> \
+  --claim-file <original-id> --json
+```
+
+Only MX observations (`dns.mx`) are supported. The original must match its Case
+reference by SHA-256 and byte length and must be a supported Lookup evidence
+export. The check compares only the exact observed hostname and source observation
+time. The result, under `claimReproduction`, is `reproduced`, `inconsistent` (a
+complete answer for the same hostname and time lists different MX hosts) or
+`cannot_reproduce`, with a reason. A Case does not record which file a pin came
+from, so your selection is the only association. No file is chosen by name or
+order, and a pin identifier held by more than one Case in the copy is reported as
+ambiguous. An original omitted or redacted from the copy is not a contradiction.
+The redacted report omits hostnames, times and values. The result does not change
+the package state or `--strict-exit`, and a reproduced value does not establish
+accuracy, currentness, delivery or safe sharing.
+
 For [BagIt 1.0](https://www.rfc-editor.org/rfc/rfc8493.html) interchange, use
 `--bagit` with `--package` or `--folder` on both commands:
 

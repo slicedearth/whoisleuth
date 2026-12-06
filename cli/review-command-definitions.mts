@@ -16,13 +16,13 @@ import { CLI_CASE_OPERATIONS, CLI_INDICATOR_OPERATIONS, positional, OPTIONAL_FIL
 export const REVIEW_COMMAND_DEFINITIONS = Object.freeze({
   "verify-artifact": commandSeed({
     reference: {
-      description: 'Validate a supported archive, ordinary case export, claim passport, packet, manifest, saved Lookup or Lookup-evidence export without printing evidence contents. Use --package for an evidence ZIP or encrypted package, with --passphrase-file to unlock it; use --folder ./evidence for an unencrypted evidence folder. Add --bagit with --package or --folder to verify BagIt 1.0.',
+      description: 'Validate a supported archive, ordinary case export, claim passport, packet, manifest, saved Lookup or Lookup-evidence export without printing evidence contents. Use --package for an evidence ZIP or encrypted package, with --passphrase-file to unlock it; use --folder ./evidence for an unencrypted evidence folder. Add --bagit with --package or --folder to verify BagIt 1.0. Add --claim-pin and --claim-file to check whether one retained MX observation in a packaged Case can be reproduced from one selected original in this copy.',
       example: 'whoisleuth verify-artifact report.json --manifest manifest.json --manifest-entry artifact-2 --json --strict-exit',
-      boundary: 'Verification is offline and redacted. ZIP and folder entries are reported separately without importing them. Case exports are checked without repairing content. Ordinary package review checks Case original references and reports response packet file matches separately, without changing exit status for missing packet files. Ordinary folders allow only the declared layout; BagIt allows bounded nested payloads and checks SHA-256/SHA-512 manifests without interpreting payloads. Symbolic links are refused. BagIt fetch.txt is never fetched; missing files, mismatches and unsupported algorithms remain explicit. Package digests describe bytes, not filesystem metadata or authenticity. In scripts, use --strict-exit: incomplete verification returns 4. Unencrypted workspace archives always return 4 under --strict-exit because section digests do not cover mutable root metadata; structure-only formats can pass their narrower contract. Default exit 0 means the report was produced, not that its checks passed.',
+      boundary: 'Verification is offline and redacted. ZIP and folder entries are reported separately without importing them. Case exports are checked without repairing content. Ordinary package review checks Case original references and reports response packet file matches separately, without changing exit status for missing packet files. Ordinary folders allow only the declared layout; BagIt allows bounded nested payloads and checks SHA-256/SHA-512 manifests without interpreting payloads. A claim check uses only the selected pin and the selected original, verified by digest and length, and reports reproduced, inconsistent or cannot reproduce from this copy without printing values; an omitted original is not a contradiction, and the result does not change the package state or exit status. Symbolic links are refused. BagIt fetch.txt is never fetched; missing files, mismatches and unsupported algorithms remain explicit. Package digests describe bytes, not filesystem metadata or authenticity. In scripts, use --strict-exit: incomplete verification returns 4. Unencrypted workspace archives always return 4 under --strict-exit because section digests do not cover mutable root metadata; structure-only formats can pass their narrower contract. Default exit 0 means the report was produced, not that its checks passed.',
     },
     collection: { scope: 'Reads one selected bounded artefact, ZIP or explicit evidence folder and, when explicitly supplied, one manifest whose selected entry is compared by exact bytes and canonical identity.' },
     summary: 'Validate saved evidence offline',
-    options: ['--passphrase-file', '--manifest', '--manifest-entry', '--package', '--bagit', '--folder', '--json', '--strict-exit', '--quiet', '--no-color'],
+    options: ['--passphrase-file', '--manifest', '--manifest-entry', '--package', '--bagit', '--folder', '--claim-pin', '--claim-file', '--json', '--strict-exit', '--quiet', '--no-color'],
     positionals: Object.freeze([positional('source', 'file', 0, 1, [], 'argv_or_stdin', ['--package'])]),
     constraints: Object.freeze([
     constraint({ kind: 'requires_any', option: '--bagit', requiredOptions: ['--package', '--folder'] }),
@@ -31,6 +31,10 @@ export const REVIEW_COMMAND_DEFINITIONS = Object.freeze({
     constraint({ kind: 'requires_all', option: '--manifest-entry', requiredOptions: ['--manifest'] }),
     constraint({ kind: 'excludes_all', option: '--package', excludedOptions: ['--manifest', '--manifest-entry'] }),
     constraint({ kind: 'excludes_all', option: '--folder', excludedOptions: ['--package', '--manifest', '--manifest-entry', '--passphrase-file'] }),
+    constraint({ kind: 'requires_all', option: '--claim-pin', requiredOptions: ['--claim-file'] }),
+    constraint({ kind: 'requires_all', option: '--claim-file', requiredOptions: ['--claim-pin'] }),
+    constraint({ kind: 'requires_any', option: '--claim-pin', requiredOptions: ['--package', '--folder'] }),
+    constraint({ kind: 'excludes_all', option: '--claim-pin', excludedOptions: ['--bagit'] }),
   ]),
     handlerOwner: 'review',
     networkEffect: 'offline',

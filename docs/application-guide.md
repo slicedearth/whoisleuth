@@ -1011,7 +1011,15 @@ should check. Send the passphrase separately.
 
 The reviewer unlocks the package in Dashboard's saved-work tools.
 **Open temporary Case review** shows the Case and its originals without touching
-their saved work, and closing the package clears it from the page. To make
+their saved work, and closing the package clears it from the page. Both the
+sender's checked handoff and the temporary review offer **Check one claim against
+this copy**: choose one retained MX observation and the original you expect to
+support it. The result is **Reproduced from this copy**, **Inconsistent** (the
+original lists different MX hosts for the same hostname and time) or **Cannot
+reproduce from this copy**, with both values shown together. The Case does not
+record which file a pin came from, so only your selection links them. A file left
+out of the handoff is not a contradiction, and a reproduced value does not
+establish accuracy, currentness or delivery. Nothing is saved. To make
 changes, the reviewer imports the Case JSON into a separate workspace, then returns
 a Case export or encrypted package. Back in the original Case, select the return
 and review each addition before saving. New pins must be selected together with
