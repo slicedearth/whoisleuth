@@ -4,7 +4,8 @@
   import { reviewCaseImageDerivation, type CaseAttachment } from '../../../../packages/cases/case-attachment-model.mts';
   import type { PersistCaseOperation } from '#lib/analysis/case-response-stage.ts';
   import { isoFromUtcInput, utcDateTimeInputAttributes } from '#lib/analysis/case-response-form-values.ts';
-  import { MissingCaseFileError, prepareCaseAttachmentFiles, prepareCaseAttachmentExport, readRetainedCaseFile, removeRetainedCaseAttachment, restoreRetainedCaseFile, retainCaseAttachments, type SelectedCaseAttachment } from '#lib/case-attachments.ts';
+  import { MissingCaseFileError, prepareCaseAttachmentFiles, prepareCaseAttachmentExport, readRetainedCaseFile, removeRetainedCaseAttachment, retainCaseAttachments, type SelectedCaseAttachment } from '#lib/case-attachments.ts';
+  import { restoreRetainedCaseFile } from '#lib/case-attachment-recovery.ts';
   import { downloadLocalFile } from '#lib/download-local-file.ts';
   import { supportsArtifactPreview } from '#lib/artifact-preview.ts';
   import { trackTransientCaseDraft } from '#lib/controllers/case-draft.svelte.ts';
