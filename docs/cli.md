@@ -286,6 +286,24 @@ if another address matches. Direct parent evidence and recursive DS are not
 required. The inputs are read locally,
 never rewritten, submitted or refreshed. Review output before sharing.
 
+To also compare the rehearsal's intended MX set, add `--check-intended mx`:
+
+```bash
+whoisleuth review-evidence rehearsal.json --against-lookup later.json --check-intended mx
+```
+
+The MX check uses only the later Lookup's resolver MX answer for the exact
+rehearsal hostname. It shows the intended and observed records, source and
+observation time, and reports matches, differs or not verified. Priorities are
+compared where the rehearsal specifies them. Only a complete, explicit
+negative resolver outcome is shown as no MX records; a missing, partial,
+stale, conflicting or other-hostname answer stays not verified and is not an
+observed absence. A matching MX set does not prove that mail is delivered.
+JSON adds a separate top-level `intendedChecks` array; `result` and the
+`--strict-exit` NS and DS outcome are unchanged, and the array is absent when
+the option is not used. The browser Lookup offers the same comparison under
+Web and DNS evidence → Verify a planned DNS change.
+
 ### Offline certificate-log and timestamp proofs
 
 `review-evidence proof.json --json --strict-exit` also accepts these version-1

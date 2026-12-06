@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dnsAddressFamilyEvidence, dnsQueryFailureOutcome, readDnsQueryOutcome } from '../packages/evidence/dns-query-outcome.mts';
+import { compareMxValues, dnsAddressFamilyEvidence, dnsMxEvidence, dnsQueryFailureOutcome, readDnsQueryOutcome } from '../packages/evidence/dns-query-outcome.mts';
 import { createObservation, readObservationEnvelope } from '../packages/evidence/observation.mts';
 
 test('DNS outcome identity survives the existing bounded observation envelope', () => {
@@ -58,4 +58,22 @@ test('DNS family projections reject contradictory, malformed and incomplete obse
   }
   assert.equal(dnsAddressFamilyEvidence({}, 'a').value, null);
   assert.equal(dnsAddressFamilyEvidence({ status: 'skipped' }, 'a').value, 'Not queried');
+});
+
+test('MX evidence keeps preferences, the root target and explicit negative outcomes', () => {
+  const records = { mx: [{ priority: 20, exchange: 'b.example' }, { priority: 10, exchange: 'A.example.' }] };
+  assert.deepEqual(dnsMxEvidence({ records, diagnostics: { mx: { status: 'success', detail: 'records' } } }).records,
+    ['10 a.example', '20 b.example']);
+  assert.deepEqual(dnsMxEvidence({ records: { mx: [{ priority: 0, exchange: '' }] }, diagnostics: { mx: { status: 'success', detail: 'records' } } }).records, ['0 .']);
+  const empty = dnsMxEvidence({ records: { mx: [] }, diagnostics: { mx: { status: 'not_found', detail: 'no_data' } } });
+  assert.deepEqual([empty.complete, empty.records], [true, []]);
+  assert.equal(dnsMxEvidence({ records: { mx: [] }, diagnostics: { mx: { status: 'not_found' } } }).complete, false);
+  const malformed = dnsMxEvidence({ records: { mx: [{ priority: 10, exchange: 'a.example' }, { exchange: 'no-priority.example' }] },
+    diagnostics: { mx: { status: 'success', detail: 'records' } } });
+  assert.deepEqual([malformed.state, malformed.complete, malformed.records], ['error', false, null]);
+  const over = dnsMxEvidence({ records: { mx: Array.from({ length: 17 }, (_, index) => ({ priority: index, exchange: `m${index}.example` })) },
+    diagnostics: { mx: { status: 'success', detail: 'records' } } });
+  assert.deepEqual([over.state, over.complete], ['partial', false]);
+  assert.deepEqual(['20 b.example', 'c.example', '10 z.example', '10 a.example'].sort(compareMxValues),
+    ['10 a.example', '10 z.example', '20 b.example', 'c.example']);
 });

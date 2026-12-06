@@ -829,7 +829,9 @@ The summary does not enable network checks or automatically save or upload anyth
 
 DNS change verification compares a selected rehearsal with an admitted later
 Lookup locally. It shows only the domain, NS/DS values, comparison states and
-their times. The browser does not retain the plan, and CLI comparison output
+their times. When the intended MX check is selected, it also shows the
+intended and observed MX values for the exact rehearsal hostname. The browser
+does not retain the plan or the selection, and CLI comparison output
 does not disclose local input paths. Neither refreshes, uploads or edits the
 selected inputs.
 

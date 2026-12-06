@@ -459,7 +459,16 @@ Lookup samples at most four nameservers and two addresses per server. A larger
 plan cannot pass with one Lookup. Verification distinguishes a missing direct
 sample, an unreachable sampled address and a complete answer that differs from
 the plan. **What still needs checking** lists the required gaps and mismatches
-before the full comparison. It does not run another query. To pass, every
+before the full comparison, after a summary of the subject, plan time and each
+source's observation time. **Show row** selects and focuses the matching row;
+its **Supporting evidence** disclosure shows the source, time and detail, and
+**Back to what still needs checking** returns focus to the list. Select **Also
+compare the intended MX set** to compare the rehearsal's intended MX records
+with the later resolver answer for the exact rehearsal hostname. Intended and
+observed records stay side by side with their priorities; a missing, partial,
+stale, conflicting or other-hostname answer stays **Not verified**. The MX
+result is separate from the NS and DS result, and a matching MX set does not
+prove mail delivery. It does not run another query. To pass, every
 intended nameserver needs a sample and every retained
 sample for those servers must match. A match describes the selected
 observations, not global propagation or a validated DNSSEC chain. The

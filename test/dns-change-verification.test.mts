@@ -4,8 +4,8 @@ import { runCli, type CliDependencies } from '../cli/runner.mts';
 import { buildCliLookupDocument, serializeCliLookupDocument } from '../cli/saved-lookup.mts';
 import { buildLookupEvidence } from '../lib/evidence-export.mts';
 import { parseLookupEvidenceReplay } from '../lib/lookup-evidence-replay.mts';
-import { projectDnsChangeObservation, readDnsChangePlan, reviewDnsChange, verifyDnsChange } from '../packages/investigation/dns-change-verification.mts';
-import { dnsChangeGaps, dnsChangePlan, dnsChangeRecheck, NEW_NS, OLD_NS, PLAN_AT, RECHECK_AT } from './dns-change-verification-fixture.mts';
+import { projectDnsChangeObservation, readDnsChangePlan, reviewDnsChange, reviewDnsChangeMx, verifyDnsChange } from '../packages/investigation/dns-change-verification.mts';
+import { dnsChangeGaps, dnsChangeMxRecheck, dnsChangePlan, dnsChangeRecheck, INTENDED_MX, NEW_NS, OLD_NS, PLAN_AT, RECHECK_AT } from './dns-change-verification-fixture.mts';
 
 const DOMAIN = 'example.test';
 function recheck(scope = DOMAIN) {
@@ -139,5 +139,132 @@ test('CLI accepts the saved Lookup and portable writers without widening portabl
   assert.ok(stdout.includes('Before: ' + OLD_NS));
   assert.ok(stdout.includes('Planned: ' + NEW_NS));
   assert.doesNotMatch(stdout, /later\.json|plan\.json/u);
+  assert.equal(requests, 0);
+});
+
+function mxLater(...args: Parameters<typeof dnsChangeMxRecheck>) {
+  const later = dnsChangeMxRecheck(...args);
+  later.dns.records.ns = [NEW_NS];
+  return { ...later, domain: DOMAIN, rdapDiagnostic: later.diagnostics.rdap,
+    availability: { domain: DOMAIN, observationHostname: DOMAIN as string, dns: later.dns } };
+}
+const mxPlan = (proposedMx = INTENDED_MX) => readDnsChangePlan(JSON.stringify(dnsChangePlan(DOMAIN, { proposedMx })));
+
+test('a cutover can pass delegation while the separately selected MX set differs', () => {
+  const later = mxLater(DOMAIN, [{ priority: 10, exchange: 'mx-intended.example' }, { priority: 30, exchange: 'mx-before.example' }]);
+  const plan = mxPlan();
+  const observation = projectDnsChangeObservation(later)!;
+  const verification = verifyDnsChange(plan, observation);
+  assert.equal(verification.gate.pass, true);
+  assert.ok(!Object.hasOwn(verification, 'mx'));
+  const mx = reviewDnsChangeMx(plan, observation);
+  assert.equal(mx.state, 'differs');
+  assert.equal(mx.observedAt, RECHECK_AT);
+  assert.deepEqual(mx.intended, ['10 mx-intended.example', '20 mx-backup.example']);
+  assert.deepEqual(mx.observed, ['10 mx-intended.example', '30 mx-before.example']);
+  assert.deepEqual(mx.pairs.map(pair => [pair.exchange, pair.state]), [
+    ['mx-intended.example', 'matches'], ['mx-backup.example', 'missing'], ['mx-before.example', 'unexpected'],
+  ]);
+  assert.match(mx.limitations.join(' '), /does not prove that mail is delivered/u);
+});
+
+test('MX matches only a complete later answer and compares priority only where intended', () => {
+  const observation = projectDnsChangeObservation(mxLater(DOMAIN))!;
+  const exact = reviewDnsChangeMx(mxPlan(), observation);
+  assert.equal(exact.state, 'matches');
+  assert.equal(exact.observedOutcome, 'Records returned');
+  assert.deepEqual(exact.pairs.map(pair => [pair.intendedPriorities, pair.observedPriorities]), [[[10], [10]], [[20], [20]]]);
+  const reordered = reviewDnsChangeMx(mxPlan('20 mx-intended.example\n10 mx-backup.example'), observation);
+  assert.equal(reordered.state, 'differs');
+  assert.deepEqual(reordered.pairs.map(pair => pair.state), ['priority_differs', 'priority_differs']);
+  const hostsOnly = reviewDnsChangeMx(mxPlan('mx-intended.example\nmx-backup.example'), observation);
+  assert.equal(hostsOnly.state, 'matches');
+  assert.equal(hostsOnly.pairs[0]!.intendedPriorityUnspecified, true);
+  const nullMx = projectDnsChangeObservation(mxLater(DOMAIN, [{ priority: 0, exchange: '' }]))!;
+  assert.equal(reviewDnsChangeMx(mxPlan('0 .'), nullMx).state, 'matches');
+  const removed = reviewDnsChangeMx(mxPlan(), projectDnsChangeObservation(mxLater(DOMAIN, []))!);
+  assert.equal(removed.state, 'differs');
+  assert.deepEqual(removed.observed, []);
+  assert.equal(removed.observedOutcome, 'No data for this record type (NODATA)');
+});
+
+test('missing, partial, stale, conflicting and wrong-host MX evidence is never a match or an absence', () => {
+  const cases: Array<[string, ReturnType<typeof mxLater>, RegExp]> = [];
+  const wrongHost = mxLater(DOMAIN); wrongHost.availability.observationHostname = 'mail.example.test';
+  cases.push(['wrong host', wrongHost, /observed mail\.example\.test, not example\.test/u]);
+  const partial = mxLater(DOMAIN); partial.dns.diagnostics.mx = { status: 'success', detail: 'records', truncated: true, discarded: 0 };
+  cases.push(['partial', partial, /truncated or partly discarded/u]);
+  const legacy = mxLater(DOMAIN, [], { status: 'not_found', truncated: false, discarded: 0 });
+  cases.push(['legacy negative', legacy, /not recorded completely/u]);
+  const failed = mxLater(DOMAIN, [], { status: 'error', detail: 'timeout', truncated: false, discarded: 0 });
+  cases.push(['failed', failed, /failed or its answer/u]);
+  const stale = mxLater(DOMAIN); stale.dns.observedAt = PLAN_AT;
+  cases.push(['stale', stale, /after the rehearsal was not established/u]);
+  const conflicting = mxLater(DOMAIN); conflicting.dns.mxHosts = ['mx-other.example'];
+  cases.push(['conflicting', conflicting, /derived mail fields disagree/u]);
+  const absent = mxLater(DOMAIN); delete (absent.dns.records as { mx?: unknown }).mx;
+  cases.push(['missing', absent, /not recorded completely|could not be read/u]);
+  for (const [label, later, detail] of cases) {
+    const result = reviewDnsChangeMx(mxPlan(), projectDnsChangeObservation(later)!);
+    assert.equal(result.state, 'not_verified', label);
+    assert.equal(result.observed, null, label);
+    assert.deepEqual(result.pairs, [], label);
+    assert.match(result.detail, detail, label);
+  }
+  assert.match(reviewDnsChangeMx(mxPlan(''), projectDnsChangeObservation(mxLater(DOMAIN))!).detail, /does not specify an intended MX set/u);
+  const unreadable = dnsChangePlan(DOMAIN, { proposedMx: INTENDED_MX });
+  (unreadable.analystProposed as { mx: unknown }).mx = ['10 mx-intended.example', 42];
+  const plan = readDnsChangePlan(JSON.stringify(unreadable));
+  assert.equal(plan.intendedMx, null);
+  assert.equal(verifyDnsChange(plan, projectDnsChangeObservation(mxLater(DOMAIN))!).gate.pass, true);
+  assert.match(reviewDnsChangeMx(plan, projectDnsChangeObservation(mxLater(DOMAIN))!).detail, /could not be read/u);
+});
+
+test('CLI reports a selected MX check separately without changing default output or strict exit', async () => {
+  const later = mxLater(DOMAIN, [{ priority: 10, exchange: 'mx-intended.example' }, { priority: 30, exchange: 'mx-before.example' }]);
+  const availability = { ...later.availability, applicable: true, state: 'registered', confidence: 'high' };
+  const saved = serializeCliLookupDocument(buildCliLookupDocument(DOMAIN, {
+    type: 'domain', inputHostname: DOMAIN, registrableDomain: DOMAIN, isSubdomain: false, value: DOMAIN,
+  }, { diagnostics: later.diagnostics, rdap: later.rdap, availability }, RECHECK_AT, 'deep'));
+  const evidence = JSON.stringify(buildLookupEvidence({
+    query: DOMAIN, type: 'domain', inputHostname: DOMAIN, registrableDomain: DOMAIN, diagnostics: later.diagnostics,
+    rdap: later.rdap, availability,
+  }, { generatedAt: RECHECK_AT }));
+  const bytes = JSON.stringify(dnsChangePlan(DOMAIN, { proposedMx: INTENDED_MX }));
+  let stdout = '', stderr = '', requests = 0;
+  const run = (args: string[], selected = saved) => {
+    stdout = ''; stderr = '';
+    return runCli(['review-evidence', 'plan.json', '--against-lookup', 'later.json', ...args], {
+      stdout: { write(chunk: string) { stdout += chunk; } }, stderr: { write(chunk: string) { stderr += chunk; } },
+      now: () => RECHECK_AT, readArtifactInput: path => path === 'plan.json' ? bytes : selected,
+      runUnifiedLookup: async () => { requests++; throw new Error('Unexpected request'); },
+    } as CliDependencies);
+  };
+  assert.equal(await run(['--json', '--strict-exit']), 0);
+  const plain = JSON.parse(stdout);
+  assert.equal(plain.result.gate.pass, true);
+  assert.ok(!Object.hasOwn(plain, 'intendedChecks'));
+  assert.equal(await run(['--strict-exit']), 0);
+  assert.doesNotMatch(stdout, /Intended MX/u);
+  const defaultText = stdout;
+
+  assert.equal(await run(['--check-intended', 'mx', '--json', '--strict-exit']), 0);
+  const selected = JSON.parse(stdout);
+  assert.deepEqual(selected.result, plain.result);
+  assert.equal(selected.intendedChecks.length, 1);
+  assert.equal(selected.intendedChecks[0].state, 'differs');
+  assert.deepEqual(selected.intendedChecks[0].observed, ['10 mx-intended.example', '30 mx-before.example']);
+  assert.equal(await run(['--check-intended', 'mx']), 0);
+  assert.match(stdout, /Intended MX · example\.test: Differs from intended MX\n {4}Intended: 10 mx-intended\.example · 20 mx-backup\.example\n {4}Observed: 10 mx-intended\.example · 30 mx-before\.example \(Recursive resolver, /u);
+  assert.match(stdout, /mx-backup\.example: Not observed · intended 20 · observed none/u);
+  assert.equal(stdout.replace(/ {2}Intended MX[\s\S]*?does not change the strict NS and DS result\.\n/u, ''), defaultText);
+
+  assert.equal(await run(['--check-intended', 'mx', '--json'], evidence), 0);
+  const portable = JSON.parse(stdout).intendedChecks[0];
+  assert.deepEqual(portable, selected.intendedChecks[0]);
+  assert.doesNotMatch(stdout, /later\.json|plan\.json/u);
+  assert.notEqual(await runCli(['review-evidence', 'plan.json', '--check-intended', 'mx'], {
+    stdout: { write() {} }, stderr: { write(chunk: string) { stderr += chunk; } }, readArtifactInput: () => bytes,
+  } as CliDependencies), 0);
   assert.equal(requests, 0);
 });

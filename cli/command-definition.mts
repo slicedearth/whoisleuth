@@ -352,6 +352,7 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--trust-store-file': file('Read the analyst-selected signer trust store.'),
   '--mmdb': file('Read one selected local MMDB (up to 512 MiB); version-2 queries require a justified freshness policy.'),
   '--against-lookup': file('Compare a saved DNS change rehearsal with one later saved domain Lookup or evidence export.'),
+  '--check-intended': enumeration('Also compare one intended rehearsal record set with the later Lookup; reported separately from the strict NS/DS result.', ['mx']),
   '--anchor-at': text('Review a selected root trust-anchor XML at this explicit date and time, including timezone.'),
   '--anchor-signature': file('Verify a selected detached CMS signature over the unchanged root trust-anchor XML.'),
   '--anchor-ca': file('Read the certificate-only PEM containing the deliberately selected signing CA.'),

@@ -1,5 +1,6 @@
 import { MAX_LOOKUP_DNS_RECORDS_PER_TYPE } from '../analysis/lookup-network-evidence-bounds.mts';
 import { addressValue, canonicalIpAddress } from '../contracts/ip-address.mts';
+import { normalizeResolverMxRecord } from './domain-control-runtime.mts';
 
 /** Fixed values retained in Observation v1's existing diagnostic detail slot. */
 export const DNS_QUERY_OUTCOMES = Object.freeze({
@@ -75,4 +76,44 @@ export function dnsAddressFamilyEvidence(dnsValue: unknown, family: 'a' | 'aaaa'
             : state === 'skipped' ? DNS_QUERY_OUTCOMES.skipped.label
               : diagnostic.status === 'not_found' ? 'Negative DNS outcome not recorded' : null;
   return { outcome, value, state, complete, truncated } as const;
+}
+
+/**
+ * One MX query, one source state. Values keep the resolver preference and use
+ * '.' for the RFC 7505 root target; the negative outcome must be explicit.
+ */
+export function dnsMxEvidence(dnsValue: unknown) {
+  const dns = record(dnsValue);
+  const diagnostic = record(record(dns.diagnostics).mx);
+  const raw = record(dns.records).mx;
+  const candidates = Array.isArray(raw) ? raw.slice(0, MAX_LOOKUP_DNS_RECORDS_PER_TYPE) : [];
+  const parsed = candidates.map(value => normalizeResolverMxRecord(value));
+  const records = parsed.flatMap(value => value ? [`${value.priority} ${value.exchange}`] : []);
+  const malformed = raw !== undefined && !Array.isArray(raw) || parsed.some(value => value === null);
+  const truncated = diagnostic.truncated === true
+    || typeof diagnostic.discarded === 'number' && diagnostic.discarded > 0
+    || Array.isArray(raw) && raw.length > candidates.length;
+  const outcome = readDnsQueryOutcome(diagnostic);
+  const inconsistent = outcome === 'records' && !records.length
+    || outcome !== null && outcome !== 'records' && records.length > 0;
+  const complete = !malformed && !truncated && !inconsistent && Array.isArray(raw)
+    && outcome !== null && DNS_QUERY_OUTCOMES[outcome].status !== 'error' && outcome !== 'skipped';
+  const state = malformed || inconsistent ? 'error'
+    : truncated ? 'partial'
+      : outcome ? DNS_QUERY_OUTCOMES[outcome].status
+        : diagnostic.status === 'error' ? 'error'
+          : diagnostic.status === 'skipped' || dns.status === 'skipped' ? 'skipped' : 'unknown';
+  const values = [...new Set(records)].sort(compareMxValues);
+  return { outcome, state, complete, truncated, records: malformed || inconsistent ? null : values } as const;
+}
+
+/** Order canonical MX values by preference, then exchange; unspecified preferences sort last. */
+export function compareMxValues(left: string, right: string): number {
+  const parts = (value: string) => {
+    const match = /^(\d{1,5}) (.+)$/u.exec(value);
+    return match ? { priority: Number(match[1]), exchange: match[2]! } : { priority: Number.POSITIVE_INFINITY, exchange: value };
+  };
+  const a = parts(left), b = parts(right);
+  if (a.priority !== b.priority) return a.priority < b.priority ? -1 : 1;
+  return a.exchange < b.exchange ? -1 : a.exchange > b.exchange ? 1 : 0;
 }

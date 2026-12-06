@@ -312,8 +312,8 @@ async function runOfflineEvidenceReviewCommand(
     if (args.assistProof || args.mmdbSource || args.againstLookupSource === '-' || args.againstLookupSource === args.source) {
       throw new CliUsageError('Select a separate named Lookup evidence file without assisted proof review or a database.');
     }
-    const { readDnsChangePlan, MAX_DNS_CHANGE_PLAN_BYTES, projectDnsChangeObservation, verifyDnsChange, DNS_CHANGE_ROW_LABELS } =
-      await import('../packages/investigation/dns-change-verification.mts');
+    const { readDnsChangePlan, MAX_DNS_CHANGE_PLAN_BYTES, projectDnsChangeObservation, verifyDnsChange, DNS_CHANGE_ROW_LABELS,
+      reviewDnsChangeMx, formatDnsChangeMxLines } = await import('../packages/investigation/dns-change-verification.mts');
     const { readCliLookupReviewInput } = await import('./lookup-evidence-format.mts');
     const read = (path: string | null, maximum: number, label: string) => readReviewInput(
       async () => dependencies.readArtifactInput ? await dependencies.readArtifactInput(path) : await context.readInput(path, maximum, label), label,
@@ -321,6 +321,7 @@ async function runOfflineEvidenceReviewCommand(
     const raw = await read(args.source, MAX_DNS_CHANGE_PLAN_BYTES, 'DNS change rehearsal');
     const later = await read(args.againstLookupSource, MAX_SAVED_LOOKUP_INPUT_BYTES, 'Later Lookup evidence');
     let result: ReturnType<typeof verifyDnsChange>;
+    let intendedChecks: ReturnType<typeof reviewDnsChangeMx>[] = [];
     try {
       const plan = readDnsChangePlan(raw);
       const selection = readCliLookupReviewInput(later);
@@ -337,16 +338,19 @@ async function runOfflineEvidenceReviewCommand(
       }
       if (!observation) throw new TypeError('Select evidence from a later domain Lookup.');
       result = verifyDnsChange(plan, observation);
+      intendedChecks = args.intendedChecks?.includes('mx') ? [reviewDnsChangeMx(plan, observation)] : [];
     } catch (error) {
       throw new CliUsageError(boundedCliErrorMessage(error, 'Could not compare the selected files.'));
     }
     dependencies.signal?.throwIfAborted();
     writeReviewReport(context, args, {
       schema: 'whoisleuth.cli.offline-evidence-review', version: 1, generatedAt: context.now(), kind: 'dns_change_verification', result,
+      ...(intendedChecks.length ? { intendedChecks } : {}),
     }, ({ result: review }) => [
       `DNS change verification · ${review.domain}`,
       `Plan prepared: ${review.planGeneratedAt}`,
       ...(review.baselineComplete ? [] : ['The rehearsal records an incomplete baseline.']),
+      ...intendedChecks.flatMap(check => formatDnsChangeMxLines(check)),
       ...review.rows.map(row => [
         `  ${row.source} · ${row.record}: ${DNS_CHANGE_ROW_LABELS[row.state]}`,
         `    Before: ${row.before?.join(' · ') || 'Not retained'}`,
