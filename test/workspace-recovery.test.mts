@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { buildWorkspaceArchive, mergeReadyWorkspaceArchiveData, prepareWorkspaceArchive, readWorkspaceArchive } from '../packages/workspace/workspace-archive.mts';
-import { compareRecoveredWorkspace, formatRecoverySetInventory, identifySelectedRecoveryFiles, inspectCaseOriginalFiles, inspectRecoveryFiles, matchesRecoveryOriginal, matchRecoveryFiles, recoverySourceIndex, workspaceAttachmentGroups, workspaceBackupCoverage, workspaceOriginalRequirements, type RecoveryPackageIdentity } from '../packages/workspace/workspace-recovery.mts';
+import { compareRecoveredWorkspace, formatRecoverySetInventory, identifySelectedRecoveryFiles, inspectCaseOriginalFiles, inspectRecoveryFiles, matchesRecoveryOriginal, matchRecoveryFiles, recoverySelectionLimitIssue, recoverySourceIndex, workspaceAttachmentGroups, workspaceBackupCoverage, workspaceOriginalRequirements, type RecoveryPackageIdentity } from '../packages/workspace/workspace-recovery.mts';
 import { MAX_CASES } from '../packages/contracts/case-portability.mts';
 import { plaintextLocalBinaryCodec } from '../frontend/src/lib/browser-local-binaries.ts';
 import type { CaseAttachment } from '../packages/cases/case-attachment-model.mts';
@@ -366,6 +366,14 @@ test('complete original bytes match the downloaded backup regardless of filename
   ] as const) {
     await assert.rejects(matchRecoveryFiles(groups, files), expected);
   }
+});
+
+test('verified package entries must fit the recovery count and byte budgets', () => {
+  const sizes = Array.from({ length: MAX_SELECTED_FILES }, () => 1);
+  sizes[0] = MAX_SELECTED_FILE_TOTAL_BYTES - sizes.length + 1;
+  assert.equal(recoverySelectionLimitIssue(sizes, size => size), null);
+  assert.ok(recoverySelectionLimitIssue([...sizes, 1], size => size));
+  assert.ok(recoverySelectionLimitIssue([MAX_SELECTED_FILE_TOTAL_BYTES, 1], size => size));
 });
 
 test('selected immutable bodies and declarations cannot be replaced across asynchronous hashing', async () => {

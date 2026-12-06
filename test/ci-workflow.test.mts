@@ -165,7 +165,7 @@ function scheduledWorkflow(source: string, cron: string): WorkflowFixture {
     let timeouts = [timeout];
     if (timeout === '${{ matrix.timeout_minutes }}') {
       const matrix = requiredValue(job.strategy?.matrix);
-      assert.deepEqual(Object.keys(matrix), ['include']);
+      assert.deepEqual(Object.keys(matrix), ['include'], `${jobId} must declare every timed matrix row explicitly`);
       timeouts = requiredValue(matrix.include).map(lane => lane.timeout_minutes);
     }
     assert.ok(
@@ -1010,7 +1010,7 @@ describe('continuous integration workflow', () => {
     assert.equal(browserJob.env?.WHOISLEUTH_E2E_USE_BUILD, '1');
     assert.equal(browserJob.strategy?.['fail-fast'], false);
     assert.equal(browserJob.env?.WHOISLEUTH_CROSS_BROWSER_PROJECT, '${{ matrix.browser }}');
-    const engines = requiredValue(browserJob.strategy?.matrix?.include).map(lane => lane.browser);
+    const engines = requiredValue(browserJob.strategy?.matrix?.include).map(lane => lane.browser).sort();
     assert.deepEqual(engines, ['firefox', 'webkit']);
     const label = requiredValue(browserJob.env?.WHOISLEUTH_PLAYWRIGHT_RUN_LABEL);
     const upload = requiredValue(browserJob.steps.find(step => step.uses?.startsWith('actions/upload-artifact@')));

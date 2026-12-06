@@ -178,15 +178,23 @@ function archiveCaseRecords(archive: ReviewedWorkspaceArchive): Pick<CaseRecord,
   return rows;
 }
 
+/** Apply the same recovery budget to selected bodies and verified package entries. */
+export function recoverySelectionLimitIssue<T>(input: readonly T[], sizeOf: (item: T) => number): string | null {
+  if (!Array.isArray(input) || !input.length || input.length > MAX_SELECTED_FILES) return `Select 1–${MAX_SELECTED_FILES} files per operation.`;
+  let bytes = 0;
+  for (const item of input) {
+    const size = sizeOf(item);
+    if (!Number.isSafeInteger(size) || size < 1 || size > MAX_SELECTED_FILE_TOTAL_BYTES - bytes) return `Selected recovery files are empty or exceed ${MAX_SELECTED_FILE_TOTAL_BYTES / 1024 / 1024} MiB in this operation.`;
+    bytes += size;
+  }
+  return null;
+}
+
 /** Admit the complete selection before reading, then check one body at a time. */
 export async function* identifySelectedRecoveryFiles(input: readonly Blob[], signal?: AbortSignal): AsyncGenerator<RetainedFileInput> {
-  if (!Array.isArray(input) || !input.length || input.length > MAX_SELECTED_FILES) throw new Error(`Select 1–${MAX_SELECTED_FILES} files per operation.`);
-  let bytes = 0;
-  const files = input.map(file => {
-    if (!(file instanceof Blob) || !file.size || file.size > MAX_SELECTED_FILE_TOTAL_BYTES - bytes) throw new Error(`Selected recovery files are empty or exceed ${MAX_SELECTED_FILE_TOTAL_BYTES / 1024 / 1024} MiB in this operation.`);
-    bytes += file.size;
-    return file.slice();
-  });
+  const issue = recoverySelectionLimitIssue(input, file => file instanceof Blob ? file.size : 0);
+  if (issue) throw new Error(issue);
+  const files = input.map(file => file.slice());
   for (const file of files) {
     signal?.throwIfAborted();
     const body = new Uint8Array(await file.arrayBuffer());

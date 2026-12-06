@@ -98,21 +98,31 @@ test('downloaded backup and file packages rehearse independently without switchi
   await check.getByLabel('Choose originals to check').setInputFiles({ name: 'same-name.png', mimeType: 'image/png', buffer: Buffer.alloc(bytes.length, 1) });
   await expect(check.getByRole('status')).toContainText('0 of 1 required originals matched · 1 not matched');
   await expect(check.getByRole('status')).toContainText('1 unrelated file');
+  const mixed = await buildInvestigationPackage({ workflow: 'Recovery fixture', configurationDigestSha256: null,
+    artifacts: [{ content: bytes, mediaType: 'image/png' }, { content: '{"note":"Supplemental report"}' }] }, NOW, '2.6.0');
+  const mixedFile = { name: 'mixed.zip', mimeType: 'application/zip', buffer: Buffer.from(mixed.bytes) };
+  await check.getByLabel('Choose a backup evidence package').setInputFiles(mixedFile);
+  await expect(check.getByRole('status')).toContainText('1 of 1 required originals matched · 0 not matched');
+  await expect(check.getByRole('status')).toContainText('1 unrelated file');
+  await expect(check.getByRole('status')).toContainText('cannot be used for recovery as selected');
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 844 }); await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    await expect(check.getByText(/cannot be used for recovery as selected/u)).toBeVisible();
+    if (captureVisualEvidenceEnabled()) await check.screenshot({ path: testInfo.outputPath(`backup-preflight-${width}-${theme}.png`) });
+  }
   await check.getByLabel('Choose a backup evidence package').setInputFiles({ name: 'files.wlep', mimeType: 'application/octet-stream', buffer: filePackage });
   const checkPassphrase = check.getByLabel('Unlock package passphrase');
   await expect(checkPassphrase).toBeVisible();
-  await expect(check.getByRole('status')).toContainText('0 of 1 required originals matched');
+  await expect(check.getByRole('status')).toContainText('1 of 1 required originals matched');
+  await expect(check.getByRole('status')).not.toContainText('cannot be used for recovery as selected');
+  await expect(check.getByRole('status')).not.toContainText('meets the recovery file requirements');
   await checkPassphrase.fill(packagePassphrase); await checkPassphrase.press('Enter');
-  await expect(check.getByRole('status')).toContainText('1 of 1 required originals matched · 0 not matched');
+  await expect(check.getByRole('status')).toContainText('meets the recovery file requirements');
   await expect(check.getByText('See which originals still need a match', { exact: true })).toHaveCount(0);
   expect(await databases()).toEqual(observedDatabases);
   expect((await readBrowserLocalCollection(page, 'cases')).records).toEqual(before.records);
   expect(await page.evaluate(key => sessionStorage.getItem(key), SELECTION)).toBe(originalSelection);
-  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
-    await page.setViewportSize({ width, height: 844 }); await useTheme(page, theme);
-    await expectNoHorizontalOverflow(page);
-    if (captureVisualEvidenceEnabled()) await check.screenshot({ path: testInfo.outputPath(`backup-preflight-${width}-${theme}.png`) });
-  }
   await checkSummary.click(); await expect(check).toHaveCount(0); await checkSummary.click();
   await expect(check.getByRole('status')).toContainText('0 of 1 required originals matched');
   await checkSummary.click();
@@ -130,6 +140,10 @@ test('downloaded backup and file packages rehearse independently without switchi
   const destination = namedDatabase(row!.id);
   expect((await readBrowserLocalCollection(page, 'cases', { databaseName: destination })).records.map(item => item.value)).toEqual(before.records.map(item => item.value));
   expect(await page.evaluate(id => navigator.locks.request(`whoisleuth-workspace:whoisleuth-workspace-${id}-v1`, { mode: 'shared', ifAvailable: true }, lock => Boolean(lock)), row!.id)).toBe(false);
+  await recovery.getByLabel('Restore evidence package', { exact: true }).setInputFiles(mixedFile);
+  await expect(recovery.getByRole('alert')).toContainText('No files from this operation were added');
+  await expect(sourceIndex.locator('ol > li')).toHaveCount(0);
+  expect(await storedFiles(page, destination)).toHaveLength(0);
   await recovery.getByLabel('Restore evidence package', { exact: true }).setInputFiles({ name: 'files.wlep', mimeType: 'application/octet-stream', buffer: filePackage });
   const packagePassword = recovery.getByLabel('Unlock package passphrase', { exact: true });
   await expect(packagePassword).toBeFocused();

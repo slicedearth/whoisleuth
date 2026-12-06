@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { identifySelectedRecoveryFiles, matchesRecoveryOriginal, workspaceOriginalRequirements,
+  import { identifySelectedRecoveryFiles, matchesRecoveryOriginal, recoverySelectionLimitIssue, workspaceOriginalRequirements,
     type RecoveryFile, type ReviewedWorkspaceArchive } from '../../../../packages/workspace/workspace-recovery.mts';
   import type { RetainedFileReference } from '../../../../packages/evidence/retained-file.mts';
   import { MAX_SELECTED_FILES } from '../../../../packages/contracts/selected-file-limits.mts';
@@ -11,7 +11,7 @@
   let { readArchive, disabled }: { readArchive: () => ReviewedWorkspaceArchive; disabled: boolean } = $props();
   let open = $state(false), busy = $state(false), error = $state('');
   let matched = $state.raw<ReadonlySet<string>>(new Set());
-  let unrelated = $state<number | null>(null);
+  let latest = $state<{ unrelated: number; package?: { limitIssue: string | null } } | null>(null);
   let request: AbortController | null = null;
   const expected = $derived.by(() => {
     if (!open) return null;
@@ -22,15 +22,15 @@
     .filter(item => !matched.has(item.digestSha256)).map(item => ({ ...item, state: 'missing' })));
 
   function clear() {
-    request?.abort(); request = null; matched = new Set(); unrelated = null; error = ''; busy = false;
+    request?.abort(); request = null; matched = new Set(); latest = null; error = ''; busy = false;
   }
   onDestroy(clear);
 
-  async function check(read: (signal: AbortSignal) => Promise<readonly RetainedFileReference[]>): Promise<boolean> {
+  async function check(kind: 'originals' | 'package', read: (signal: AbortSignal) => Promise<readonly RetainedFileReference[]>): Promise<boolean> {
     const required = expected;
     if (!required?.size || disabled || busy || !open) return false;
     const current = new AbortController();
-    request = current; busy = true; error = ''; unrelated = null;
+    request = current; busy = true; error = ''; latest = null;
     try {
       const selected = await read(current.signal);
       if (current.signal.aborted || !open || expected !== required) return false;
@@ -40,7 +40,9 @@
         if (matchesRecoveryOriginal(required, ref)) next.add(ref.digestSha256);
         else extras++;
       }
-      matched = next; unrelated = extras;
+      matched = next;
+      latest = { unrelated: extras,
+        ...(kind === 'package' ? { package: { limitIssue: recoverySelectionLimitIssue(selected, item => item.byteLength) } } : {}) };
       return true;
     } catch {
       if (!current.signal.aborted) error = 'The selected files could not be checked. Previous matches are unchanged.';
@@ -55,11 +57,11 @@
     const selection = input.files;
     if (!selection?.length) return;
     if (selection.length > MAX_SELECTED_FILES) {
-      input.value = ''; unrelated = null; error = `Choose at most ${MAX_SELECTED_FILES} originals per check.`; return;
+      input.value = ''; latest = null; error = `Choose at most ${MAX_SELECTED_FILES} originals per check.`; return;
     }
     const files = [...selection];
     input.value = '';
-    void check(async signal => {
+    void check('originals', async signal => {
       const hashes: RetainedFileReference[] = [];
       for await (const { reference } of identifySelectedRecoveryFiles(files, signal)) hashes.push(reference);
       return hashes;
@@ -67,7 +69,7 @@
   }
 
   function choosePackage(file: Blob, passphrase?: string) {
-    return check(async signal => {
+    return check('package', async signal => {
       const report = await runInvestigationPackageWorker('inspect', { file, ...(passphrase === undefined ? {} : { passphrase }) }, { signal });
       if (!report.identityVerified) throw new TypeError('Package identity verification failed.');
       return report.entries.map(({ entry }) => ({ digestSha256: entry.contentDigestSha256, byteLength: entry.byteLength }));
@@ -84,12 +86,20 @@
     {:else}
       <p>Check selected originals or evidence packages against this backup. Nothing is restored or saved.</p>
       <label>Choose originals to check <input type="file" multiple disabled={busy || disabled} onchange={chooseOriginals}></label>
-      <EvidencePackageInput label="Choose a backup evidence package" disabled={busy || disabled} onreview={choosePackage} onselect={() => { error = ''; unrelated = null; }} />
+      <EvidencePackageInput label="Choose a backup evidence package" disabled={busy || disabled} onreview={choosePackage} onselect={() => { error = ''; latest = null; }} />
       {#if error}<p role="alert">{error}</p>{/if}
-      <p role="status">{#if busy}Checking selected bytes…{:else}
-        {matched.size} of {expected.size} required originals matched · {remaining.length} not matched.
-        {#if unrelated} Latest selection also contained {unrelated} unrelated {unrelated === 1 ? 'file' : 'files'}.{/if}
-      {/if}</p>
+      <div role="status">
+        {#if busy}<p>Checking selected bytes…</p>{:else}
+          <p>{matched.size} of {expected.size} required originals matched · {remaining.length} not matched.
+            {#if latest?.unrelated} Latest selection also contained {latest.unrelated} unrelated {latest.unrelated === 1 ? 'file' : 'files'}.{/if}</p>
+          {#if latest?.package}<p>
+            {#if latest.unrelated}This package cannot be used for recovery as selected. Choose only files referenced by this backup.
+            {:else if latest.package.limitIssue}This package cannot be used for recovery as selected. {latest.package.limitIssue} Select smaller groups of originals.
+            {:else}This package meets the recovery file requirements for the originals it contains.
+            {/if}
+          </p>{/if}
+        {/if}
+      </div>
       {#if remaining.length}<details><summary>See which originals still need a match</summary><RecoveryFileChecklist files={remaining} selectionOnly /></details>{/if}
       {#if matched.size}<p>These matches cover the selected files only. Rehearse recovery to verify a restored workspace.</p>{/if}
     {/if}
@@ -102,6 +112,7 @@
   section, label { display: grid; gap: .55rem; min-width: 0; font-size: var(--text-sm); }
   section { margin-block-start: .55rem; overflow-wrap: anywhere; }
   p { margin: 0; }
+  [role='status'] p + p { margin-block-start: .3rem; }
   input { min-width: 0; max-width: 100%; }
   [role='alert'] { color: var(--danger); }
 </style>

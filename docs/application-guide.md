@@ -1390,8 +1390,12 @@ verify those in recovery.
 
 After reviewing a downloaded backup, **Check backup files without restoring**
 can match selected originals and verified evidence packages against all the
-reviewed backup's references. The check keeps only matches in the open preview.
-It does not create a workspace or verify a restore.
+reviewed backup's references. The preview keeps cumulative matches and shows
+whether the latest package meets the file requirements for recovery. A package
+can supply some of the originals, but recovery rejects it if it contains
+unrelated files or exceeds the per-operation file limits. Select the matching
+originals separately if needed. The check does not create a workspace or
+verify a restore.
 
 To test recovery, review the downloaded backup and open **Rehearse recovery in a
 separate workspace**. Create a destination and restore the backup's evidence
