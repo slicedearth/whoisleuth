@@ -8,7 +8,8 @@ import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts'
 import { openCaseSection } from './console-navigation';
 import { expectNoHorizontalOverflow, readBrowserLocalCollection, useTheme } from './helpers';
 import { failNextFileWrite } from './case-attachment-fixtures';
-import { contextInputs, platformObject, incidentStage, historyCase } from '../test/context-review-fixtures.mts';
+import { contextInputs, platformObject, incidentStage, historyCase, storefrontObservation } from '../test/context-review-fixtures.mts';
+import { STOREFRONT_INPUT_SCHEMA } from '../packages/investigation/storefront-review.mts';
 import { MAX_CONTEXT_RECORDS } from '../packages/contracts/context-review.mts';
 
 async function openReview(page: Page, name: string) {
@@ -181,6 +182,42 @@ test('a same-platform reference separates template values from those only the of
       await expectNoHorizontalOverflow(page);
     }
   }
+});
+
+test('challenge pairs separate a shared template, a meaningful difference and categories that could not be compared', async ({ page }, testInfo) => {
+  const review = await openReview(page, 'Storefront and official-site comparison');
+  const asset = 'b'.repeat(64);
+  const official = { ...storefrontObservation(), policyHashes: [], brandNames: ['Example shop'], paymentMethods: ['card'], assetHashes: [asset] };
+  const candidate = { ...storefrontObservation('candidate.example.test'), policyHashes: [], checkoutOrigins: null, paymentMethods: ['card', 'wallet'], assetHashes: [asset] };
+  const reference = (assetHashes: string[]) => ({ ...storefrontObservation('reference.example.test'), contactDomains: null, policyHashes: [], paymentMethods: ['card'], assetHashes });
+  const load = (assetHashes: string[]) => review.getByLabel('Load an earlier storefront review input').setInputFiles({ name: 'storefront-pair.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
+    schema: STOREFRONT_INPUT_SCHEMA, version: 2, evidence: { official, candidate, authorisedComparator: true, resellerStatus: 'unknown', resellerSource: null, reference: reference(assetHashes) } })) });
+  const compare = async () => {
+    await review.getByRole('checkbox', { name: /I own or am authorised/u }).check();
+    await review.getByRole('button', { name: 'Compare storefront evidence' }).click();
+  };
+  await load([]); await compare();
+  const table = review.getByRole('table', { name: 'Official, candidate and same-platform reference storefront evidence' });
+  const row = (label: string) => table.getByRole('rowheader').filter({ hasText: label });
+  const expected = { 'Displayed brand names': 'Shared template', 'Distinctive asset SHA-256 digests': 'Shared beyond the template', 'Advertised payment methods': 'Meaningful observed difference',
+    'Checkout destinations': 'Could not compare', 'Policy text SHA-256 digests': 'Could not compare', 'Published contact domains': 'Template not checked' };
+  for (const [label, outcome] of Object.entries(expected)) await expect(row(label).locator('.category-outcome')).toHaveText(outcome);
+  // The values behind each classification stay available beside the result.
+  const payment = row('Advertised payment methods');
+  await payment.getByText('Values behind this result', { exact: true }).focus(); await page.keyboard.press('Enter');
+  await expect(payment.getByRole('definition').nth(2)).toHaveText('wallet');
+  for (const theme of ['light', 'dark'] as const) {
+    await useTheme(page, theme);
+    for (const width of [320, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await payment.scrollIntoViewIfNeeded(); await expectNoHorizontalOverflow(page);
+      if (captureVisualEvidenceEnabled()) await table.screenshot({ path: testInfo.outputPath(`storefront-pairs-${theme}-${width}.png`) });
+    }
+    expect((await new AxeBuilder({ page }).include('.context-entry').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+  }
+  // The paired input differs only in whether the reference shows the shared asset.
+  await load([asset]); await compare();
+  await expect(row('Distinctive asset SHA-256 digests').locator('.category-outcome')).toHaveText('Shared template');
 });
 
 test('domain-history scopes survive report download, print, retention and related-target navigation', async ({ page }, testInfo) => {

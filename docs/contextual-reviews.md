@@ -175,6 +175,23 @@ candidate share among the inspected examples. A category the reference did not
 review stays unknown. One reference gives context, not proof of fraud or
 authorisation.
 
+The comparison labels each category:
+
+- **Shared template**: every shared or differing value also appears on the
+  reference.
+- **Shared beyond the template**: the official and candidate share values the
+  reference does not show.
+- **Meaningful observed difference**: the official and candidate differ in values
+  the reference does not show.
+- **Could not compare**: a side was not reviewed, or neither recorded any values.
+- **Template not checked**: no reference was supplied, or it did not review that
+  category.
+
+When a category has both a difference and distinctive shared values, the label
+shows the difference. **Values behind this result** lists both. The labels are
+display-only: the saved report, its schema and any scores are unchanged. They are
+not calibrated against real storefronts and are not an accuracy measure.
+
 ## Connectors
 
 Schema: `whoisleuth.connector-review.input`. `evidence` contains `current` and

@@ -3,7 +3,7 @@
   import type { ContextReviewPresentation } from '#lib/analysis/context-review-presentation.ts';
   import EvidenceTimestamp from './EvidenceTimestamp.svelte';
   import Pagination from './Pagination.svelte';
-  import { storefrontReferenceSplit } from '../../../../packages/investigation/storefront-review.mts';
+  import { classifyStorefrontCategory, STOREFRONT_CATEGORY_OUTCOMES } from '../../../../packages/investigation/storefront-review.mts';
   let { presentation, report }: { presentation: ContextReviewPresentation; report: ContextReview } = $props();
   let page = $state(1);
   const pageSize = 12;
@@ -23,10 +23,20 @@
     {#each presentation.fields as field}
       {@const left = presentation.official[field.id]}
       {@const right = presentation.candidate[field.id]}
-      {@const split = presentation.reference ? storefrontReferenceSplit(left, right, presentation.reference[field.id]) : null}
+      {@const category = classifyStorefrontCategory(left, right, presentation.reference ? presentation.reference[field.id] : undefined)}
       <div class="comparison-row" role="row">
-        <div role="rowheader"><strong>{field.label}</strong><p>{left !== null && right !== null ? `Exact shared values: ${right.filter(value => left.includes(value)).length}` : 'Comparison unavailable'}</p>
-          {#if presentation.reference && left !== null && right !== null && right.some(value => left.includes(value))}<p class="reference-split">{split ? `Also on the reference: ${split.sharedWithReference.length} · only official and candidate: ${split.officialAndCandidateOnly.length}` : 'Reference not inspected for this category'}</p>{/if}</div>
+        <div role="rowheader"><strong>{field.label}</strong>
+          <p class="category-outcome" data-outcome={category.outcome}>{STOREFRONT_CATEGORY_OUTCOMES[category.outcome]}</p>
+          <p>{left !== null && right !== null ? `Exact shared values: ${category.shared.length} · different values: ${category.differing.length}` : 'Comparison unavailable'}</p>
+          {#if category.reason === 'reference_not_inspected'}<p class="reference-split">Reference not inspected for this category</p>
+          {:else if category.reason === 'classified'}
+            <p class="reference-split">Also on the reference: {category.templateShared!.length} · only official and candidate: {category.distinctiveShared!.length}</p>
+            <details class="classification"><summary>Values behind this result</summary><dl>
+              {#each [{ label: 'Shared beyond the template', values: category.distinctiveShared }, { label: 'Shared template', values: category.templateShared }, { label: 'Different, not on the reference', values: category.unexplainedDifferences }, { label: 'Different, also on the reference', values: category.explainedDifferences }] as bucket}
+                <div><dt>{bucket.label}</dt><dd>{bucket.values?.length ? bucket.values.join(', ') : 'None'}</dd></div>
+              {/each}
+            </dl></details>
+          {/if}</div>
         {#each [{ label: 'Official reference', values: left }, { label: 'Candidate', values: right }, ...(presentation.reference ? [{ label: 'Same-platform reference', values: presentation.reference[field.id] }] : [])] as side}
           <div role="cell"><span class="mobile-label">{side.label}</span>{#if side.values === null}<strong>Not reviewed</strong>{:else if !side.values.length}<span>No values recorded</span>{:else}<ul>{#each side.values as value}<li>{value}</li>{/each}</ul>{/if}</div>
         {/each}
@@ -73,7 +83,7 @@
 <style>
   h5{margin:0;font-size:var(--text-sm);overflow-wrap:anywhere}p{margin:0;overflow-wrap:anywhere}.meta{color:var(--muted)}
   .comparison-sources{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:18px}.comparison-sources section{display:grid;gap:5px;min-width:0}
-  .comparison{min-width:0}.comparison-row{display:grid;grid-template-columns:minmax(130px,.7fr) repeat(2,minmax(0,1fr));border-top:1px solid var(--border)}.three-way .comparison-row{grid-template-columns:minmax(130px,.7fr) repeat(3,minmax(0,1fr))}.comparison-row p.reference-split{color:var(--text)}
+  .comparison{min-width:0}.comparison-row{display:grid;grid-template-columns:minmax(130px,.7fr) repeat(2,minmax(0,1fr));border-top:1px solid var(--border)}.three-way .comparison-row{grid-template-columns:minmax(130px,.7fr) repeat(3,minmax(0,1fr))}.comparison-row p.reference-split,.comparison-row p.category-outcome{color:var(--text)}.comparison-row p.category-outcome{font-weight:650}.classification summary{min-height:44px;align-content:center;cursor:pointer;font-size:var(--text-xs)}.classification dl{display:grid;gap:6px;margin:4px 0 0}
   .comparison-row>div,.comparison-row>span{min-width:0;padding:14px 10px;overflow-wrap:anywhere}.comparison-row ul{margin:0;padding-left:18px}.comparison-row p{font-size:var(--text-xs);color:var(--muted)}.comparison-header{font-weight:650;background:var(--panel)}.mobile-label{display:none}
   .object-history,.connector-record{min-width:0;padding-block:14px;border-top:1px solid var(--border)}
   .record-sequence{padding-left:22px;display:grid;gap:18px}.record-sequence>li{min-width:0;padding:12px 0 12px 12px;border-left:2px solid var(--border)}
