@@ -12,10 +12,9 @@ export async function readPackagedLookupReview(review: BrowserInvestigationPacka
   if (!file || file.size !== selected.entry.byteLength || file.size > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES) {
     throw new Error('The selected Lookup file is absent or exceeds its replay limit.');
   }
-  // Fatal decoding preserves the byte-to-digest relationship. The normal replay
-  // reader validates the supported version, source states and publication shape.
-  const document = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
   const digest = /^sha256:([a-f0-9]{64})$/u.exec(selected.entry.contentDigestSha256)?.[1];
   if (!digest) throw new Error('The package Lookup checksum is invalid.');
-  return parseLookupEvidenceReplay(document, { expectedSha256: digest });
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  try { return await parseLookupEvidenceReplay(bytes, { expectedSha256: digest }); }
+  finally { bytes.fill(0); }
 }

@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { tick } from 'svelte';
+  import type { confirmCaseImport } from '#lib/cases.ts';
+  import CaseImportReview from './CaseImportReview.svelte';
+
   let {
     domain,
     setDomain,
@@ -8,8 +12,7 @@
     calibrationSelectedCount,
     downloadCases,
     reviewCalibrationDataset,
-    importCaseFile,
-    message,
+    onCasesImported,
   }: {
     domain: string;
     setDomain: (value: string) => void;
@@ -19,9 +22,26 @@
     calibrationSelectedCount: number;
     downloadCases: () => void;
     reviewCalibrationDataset: () => void | Promise<void>;
-    importCaseFile: (event: Event) => void | Promise<void>;
-    message: string;
+    onCasesImported: (result: Awaited<ReturnType<typeof confirmCaseImport>>, message: string) => void;
   } = $props();
+
+  let selected = $state.raw<File | null>(null);
+  let importInput = $state<HTMLInputElement>();
+  let previewStatus = $state('');
+
+  function selectFile(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (file) { selected = file; previewStatus = ''; }
+  }
+
+  async function closePreview(restoreFocus: boolean, status: string) {
+    selected = null;
+    previewStatus = status;
+    await tick();
+    if (restoreFocus && importInput?.isConnected && document.activeElement === document.body) importInput.focus();
+  }
 </script>
 
 <section class="case-workspace-controls" aria-label="Case workspace controls">
@@ -33,11 +53,12 @@
   <div class="top-actions toolbar">
     <button class="btn" onclick={downloadCases} disabled={!caseCount}>Export Cases JSON</button>
     {#if calibrationSelectedCount}<button class="btn" onclick={() => void reviewCalibrationDataset()}>Review calibration export ({calibrationSelectedCount})</button>{/if}
-    <label class="btn file-btn">Import Cases JSON<input type="file" accept="application/json,.json" onchange={importCaseFile}></label>
+    <label class="btn file-btn">Import Cases JSON<input bind:this={importInput} type="file" accept="application/json,.json" onchange={selectFile} disabled={selected !== null}></label>
   </div>
 </div>
 {#if calibrationSelectedCount}<p class="calibration-note">Calibration export includes only explicitly selected reviewed cases and a bounded subset of their latest normalised evidence. It excludes notes and does not change Risk.</p>{/if}
-{#if message}<p class="message" role="status" aria-label="Case workspace action status" aria-live="polite" aria-atomic="true">{message}</p>{/if}
+{#if selected}<CaseImportReview file={selected} onclose={closePreview} oncommitted={onCasesImported} />{/if}
+{#if previewStatus}<p role="status">{previewStatus}</p>{/if}
 </section>
 
 <style>
@@ -48,7 +69,6 @@
   .track>div{display:flex;gap:8px}
   .track input{flex:1;min-width:0;min-height:var(--control-h)}
   .track .primary{flex:none;min-height:var(--control-h);white-space:nowrap}
-  .message{color:var(--accent);font-size:var(--text-sm)}
   .calibration-note{margin:8px 2px 0;color:var(--muted);font-size:var(--text-2xs);line-height:1.5}
   @media(max-width:800px){
     .case-toolbar{flex-direction:column;align-items:stretch}

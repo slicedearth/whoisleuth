@@ -12,6 +12,7 @@
   import type { CommonInfrastructureSnapshot } from '#lib/analysis/common-infrastructure.ts';
   import InfrastructureEditionPicker from './InfrastructureEditionPicker.svelte';
   import SelectedServiceContext from './SelectedServiceContext.svelte';
+  import ReportedDomainReview from './ReportedDomainReview.svelte';
 
   let {
     campaign,
@@ -154,6 +155,12 @@
       <article role="listitem"><strong>{cohortCountsComplete ? review.ungroupedMembers.length : '—'}</strong><span>{cohortCountsComplete ? 'without visible retained cohort rationale' : 'ungrouped count incomplete'}</span></article>
       <article role="listitem"><strong>{review.omissions.assertions ? `≥ ${review.assertions.length}` : review.assertions.length}</strong><span>separate analyst assertions</span></article>
     </div>
+    {#key `${campaign.id}:${review.selectedScope.id}`}
+      <details class="context-panel">
+        <summary>Check a reported domain</summary>
+        <ReportedDomainReview {review} records={recordsById} onselect={openCase} />
+      </details>
+    {/key}
 
     <div class="legend" role="list" aria-label="Cohort rationale legend">
       {#each kinds as kind}

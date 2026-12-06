@@ -115,6 +115,28 @@ export function managedIndicatorState(entry: ManagedIndicator, at: string): 'act
   return entry.withdrawal ? 'withdrawn' : Date.parse(entry.expiresAt) <= Date.parse(at) ? 'expired' : 'active';
 }
 
+export const INDICATOR_DEADLINE_WINDOWS = [7, 30, 90] as const;
+export type IndicatorDeadlineWindow = typeof INDICATOR_DEADLINE_WINDOWS[number];
+
+/** Projects deadlines from one already verified revision, not its history. */
+export function reviewManagedIndicatorDeadlines(manifest: ManagedIndicatorSet, at: string, days: IndicatorDeadlineWindow) {
+  iso(at, 'Review time');
+  if (!INDICATOR_DEADLINE_WINDOWS.includes(days)) throw new TypeError('Choose a supported deadline window.');
+  const start = Date.parse(at);
+  if (start < Date.parse(manifest.modifiedAt)) return null;
+  const end = start + days * 86_400_000;
+  const upcoming: ManagedIndicator[] = [];
+  let expired = 0, withdrawn = 0;
+  for (const entry of manifest.entries) {
+    const state = managedIndicatorState(entry, at);
+    if (state === 'withdrawn') withdrawn++;
+    else if (state === 'expired') expired++;
+    else if (Date.parse(entry.expiresAt) <= end) upcoming.push(entry);
+  }
+  upcoming.sort((a, b) => Date.parse(a.expiresAt) - Date.parse(b.expiresAt) || a.id.localeCompare(b.id));
+  return { upcoming, expired, withdrawn, through: new Date(end).toISOString() };
+}
+
 /** A known predecessor detects removal, rollback and edits to original observations. */
 export function compareManagedIndicatorRevisions(previous: ManagedIndicatorSet, next: ManagedIndicatorSet): ManagedIndicatorChange[] {
   validateManagedIndicatorSet(previous); validateManagedIndicatorSet(next);

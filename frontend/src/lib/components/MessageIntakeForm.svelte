@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ForwardedMessageReview from './ForwardedMessageReview.svelte';
   import { onDestroy, tick } from 'svelte';
   import type { Snippet } from 'svelte';
   import { MAX_MESSAGE_INTAKE_BYTES, MESSAGE_INTAKE_KINDS, MESSAGE_INTAKE_INPUTS, type MessageIntakeKind, type MessageIntakeResult } from '../../../../packages/contracts/message-intake.mts';
@@ -14,14 +15,18 @@
   import AuthorisationLinkFacts from './AuthorisationLinkFacts.svelte';
   import SelectedInputEvidence from './SelectedInputEvidence.svelte';
   import IdentityEventEvidence from './IdentityEventEvidence.svelte';
+  import LinkIdentityComparison from './LinkIdentityComparison.svelte';
   import IntakeContextEvidence from './IntakeContextEvidence.svelte';
   import BrandCustomerActionReview from './BrandCustomerActionReview.svelte';
+  import MessageCaseSightings from './MessageCaseSightings.svelte';
   import { locateIntakePhoneOccurrences, withIntakeDistributionContext } from '../../../../packages/investigation/intake-context.mts';
+  import { normalizeIdentityApplicationId } from '../../../../packages/investigation/identity-event-intake.mts';
 
-  let { onselect, onsave, reviewContent, disabled = false, headingLevel = 3 }: {
+  let { onselect, onsave, reviewContent, intakeOpen, disabled = false, headingLevel = 3 }: {
     onselect: (target: string) => void | Promise<void>;
     onsave?: (result: MessageIntakeResult, original: File, retainOriginal: boolean) => Promise<boolean>;
     reviewContent?: Snippet<[MessageIntakeResult]>;
+    intakeOpen: boolean;
     disabled?: boolean;
     headingLevel?: 2 | 3;
   } = $props();
@@ -31,6 +36,10 @@
   let busy = $state(false), saving = $state(false), error = $state(''), message = $state(''), retainOriginal = $state(false), page = $state(1);
   let heading = $state<HTMLElement>();
   let contextPending = $state(false);
+  let forwardedOpen = $state(false);
+  const identityReviewGroup = $props.id();
+  let identityLink = $state<string | null>(null);
+  $effect(() => { if (!intakeOpen) identityLink = null; });
   let excerpts = $state.raw<Awaited<ReturnType<typeof locateIntakePhoneOccurrences>> | null>(null);
   let locating = $state(false), excerptError = $state('');
   let excerptRevision = 0;
@@ -38,9 +47,14 @@
   let controller: AbortController | null = null;
   const PAGE_SIZE = 10;
   const links = $derived(result?.report.links.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE) ?? []);
+  const linksById = $derived(new Map(result?.report.links.map(link => [link.id, link])));
   function clearExcerpts() { excerptRevision++; excerpts = null; locating = false; excerptError = ''; }
-  function clearReview() { controller?.abort(); controller = null; busy = false; result = null; reviewedFile = null; error = ''; message = ''; retainOriginal = false; page = 1; contextPending = false; clearExcerpts(); }
-  function changeKind() { clearReview(); file = null; }
+  function clearReview() { controller?.abort(); controller = null; busy = false; result = null; reviewedFile = null; error = ''; message = ''; retainOriginal = false; page = 1; contextPending = false; identityLink = null; clearExcerpts(); }
+  function closeIdentityReview(linkId: string) {
+    identityLink = null;
+    document.getElementById(`${identityReviewGroup}-${linkId}`)?.focus();
+  }
+  function changeKind() { clearReview(); file = null; forwardedOpen = false; }
   onDestroy(() => { controller?.abort(); excerptRevision++; });
   async function locate() {
     if (!result || !reviewedFile || locating || contextPending) return;
@@ -93,6 +107,12 @@
         accept={MESSAGE_INTAKE_INPUTS[kind].accept} onselect={clearReview} />
       <button type="button" class="btn" onclick={() => void review()}>Review locally</button>
     </fieldset>
+    {#if kind === 'email'}
+      <details bind:open={forwardedOpen}>
+        <summary>Compare forwarded email files</summary>
+        {#if forwardedOpen}<ForwardedMessageReview disabled={disabled || busy || saving} onreview={(selected) => { file = selected; void review(); }} />{/if}
+      </details>
+    {/if}
     {#if busy}<div class="actions"><span role="status">Reviewing selected input…</span><button type="button" class="btn" onclick={() => { clearReview(); message = 'Review cancelled. Nothing was saved.'; }}>Cancel review</button></div>{/if}
     {#if error}<p role="alert">{error}</p>{/if}
     {#if result}
@@ -115,13 +135,37 @@
       {/if}
       <ol class="links" start={(page - 1) * PAGE_SIZE + 1}>
         {#each links as link (link.id)}
+          {@const parent = link.parentId ? linksById.get(link.parentId) : undefined}
+          {@const linkClientId = link.authorisation?.kind === 'authorisation_parameters'
+            ? normalizeIdentityApplicationId(link.authorisation.clientId, 'entra') : null}
           <li>
-            <strong>{link.origin}</strong>
-            <p class="meta">{link.source.replaceAll('_', ' ')}{link.parentId ? ` · supplied inside ${link.parentId}` : ''}{link.location ? ` · ${link.location.partId}${link.location.page ? ` · page ${link.location.page}` : ''}` : ''}</p>
-            {#if link.displayedHostname}<p>Displayed: <code>{link.displayedHostname}</code>{link.displayedDestination === 'different_host' ? ' — different from the link destination' : ''}</p>{/if}
+            {#if parent}
+              <dl class="link-path" aria-label="Supplied link and encoded destination">
+                {#if parent.displayedHostname}<div><dt>Displayed hostname</dt><dd><code>{parent.displayedHostname}</code></dd></div>{/if}
+                <div><dt>Supplied link origin</dt><dd><code>{parent.origin}</code></dd></div>
+                <div><dt>Encoded destination · not visited</dt><dd><strong>{link.origin}</strong></dd></div>
+              </dl>
+            {:else}
+              <strong>{link.origin}</strong>
+              {#if link.displayedHostname}<p>Displayed: <code>{link.displayedHostname}</code>{link.displayedDestination === 'different_host' ? ' — different from the link destination' : ''}</p>{/if}
+            {/if}
+            <p class="meta">{parent ? 'URL value supplied inside a link' : link.source.replaceAll('_', ' ')}{link.location ? ` · ${link.location.partId}${link.location.page ? ` · page ${link.location.page}` : ''}` : ''}</p>
             {#if link.authorisation}
               <div class="auth"><svelte:element this={subheadingTag} class="subheading">{link.authorisation.kind === 'device_code_reference' ? 'Device-code page reference' : 'Authorisation request parameters'}</svelte:element>
                 <AuthorisationLinkFacts review={link.authorisation} />
+                {#if linkClientId}
+                  <details name={identityReviewGroup} open={identityLink === link.id} ontoggle={event => {
+                    if (!intakeOpen || !event.currentTarget.isConnected) return;
+                    if (event.currentTarget.open) identityLink = link.id;
+                    else if (identityLink === link.id) identityLink = null;
+                  }}>
+                    <summary id={`${identityReviewGroup}-${link.id}`}>Compare with Entra sign-in events</summary>
+                    {#if intakeOpen && identityLink === link.id}
+                      <LinkIdentityComparison clientId={linkClientId} origin={link.origin} headingTag={subheadingTag}
+                        disabled={disabled || saving} onclose={() => closeIdentityReview(link.id)} />
+                    {/if}
+                  </details>
+                {/if}
               </div>
             {/if}
             <button class="btn small" type="button" disabled={disabled || saving} onclick={() => void onselect(link.hostname)}>Use {link.hostname} in Lookup</button>
@@ -130,7 +174,10 @@
           </li>
         {/each}
       </ol>
-      {#if report.links.length > PAGE_SIZE}<Pagination currentPage={page} pageCount={Math.ceil(report.links.length / PAGE_SIZE)} setPage={next => page = next} ariaLabel="Extracted destination pages" />{/if}
+      {#if report.links.length > PAGE_SIZE}<Pagination currentPage={page} pageCount={Math.ceil(report.links.length / PAGE_SIZE)} setPage={next => { identityLink = null; page = next; }} ariaLabel="Extracted destination pages" />{/if}
+      {#if report.links.length || (file && file === reviewedFile)}{#key report.source.digestSha256}
+        <MessageCaseSightings hostnames={[...new Set(report.links.map(link => link.hostname))]} originalDigest={file && file === reviewedFile ? report.source.digestSha256 : null} />
+      {/key}{/if}
       {#key report.source.digestSha256}<IntakeContextEvidence {report} headingTag={subheadingTag} phoneReview={result.phoneReview} disabled={disabled || saving} onpending={pending => { contextPending = pending; if (pending) clearExcerpts(); }} onchange={context => { if (result && !saving && !disabled) result = { ...result, report: withIntakeDistributionContext(result.report, context) }; }} onreviewchange={updated => { if (result && !saving && !disabled) { clearExcerpts(); result = { ...result, report: updated }; } }} />{/key}
       {#if selectedCount}
         <div class="private-excerpts">
@@ -174,6 +221,11 @@
 <style>
   .body,fieldset,.links>li,.auth{display:grid;gap:12px;min-width:0}.body{padding-block:14px}fieldset{border:0;padding:0;margin:0}label{display:grid;gap:6px;min-width:0;font-size:var(--text-sm)}input,select,textarea{min-width:0;max-width:100%}textarea{width:100%;resize:vertical}summary{cursor:pointer;min-height:32px;padding-block:4px;line-height:1.5}summary:focus-visible,button:focus-visible{outline:2px solid var(--focus);outline-offset:3px}p,.heading,.subheading{margin:0;overflow-wrap:anywhere}p,li{font-size:var(--text-xs);line-height:1.6}.heading{font-size:var(--text-md)}.subheading{font-size:var(--text-sm)}p{max-width:85ch}code,strong{overflow-wrap:anywhere}.meta{color:var(--muted)}.links{display:grid;gap:20px;margin:0;padding-left:24px}.links>li{display:list-item;border-top:1px solid var(--border);padding-top:12px}.links>li>*+*{margin-top:8px}.actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}button{justify-self:start;max-width:100%;white-space:normal;text-align:center}.auth{padding:12px;background:var(--panel);border-radius:var(--radius-sm)}.exact{display:block;white-space:pre-wrap;font-size:var(--text-xs);padding-block:8px}.notice,[role=alert]{color:var(--amber)}.retain{display:flex;align-items:start;gap:8px;font-size:var(--text-xs)}.retain input{flex:none;margin-top:4px}.status:empty{display:none}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}@media(max-width:480px){.actions>*{flex:1 1 160px}}
   .private-excerpts{display:grid;gap:8px;min-width:0}
+  .link-path{margin:0;display:grid;gap:.3rem;min-width:0}
+  .link-path div{display:grid;grid-template-columns:minmax(0,13rem) minmax(0,1fr);gap:.25rem .75rem}
+  .link-path dt{color:var(--muted)}
+  .link-path dd{margin:0;min-width:0;overflow-wrap:anywhere}
+  @media(max-width:480px){.link-path div{grid-template-columns:minmax(0,1fr)}}
   .private-excerpts code{white-space:pre-wrap}
   @media print{.private-excerpts{display:none}}
 </style>

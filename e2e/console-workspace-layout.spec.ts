@@ -131,33 +131,30 @@ test('optional Case covers and workspace markers stay temporary and retain exact
   await expect(archive.locator('.workspace-scope').getByRole('combobox')).toHaveCount(0);
 });
 
-test('overflowing review tabs expose scroll controls without changing the selected view', async ({ page }) => {
+test('Monitor tabs keep names and counts together as they wrap without changing the selected view', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });
   for (const direction of ['ltr', 'rtl']) {
     await page.goto('/monitor?view=timeline');
     const tabs = page.getByRole('tablist', { name: 'Monitor views', exact: true });
     await expect(tabs.getByRole('tab').first()).toHaveAttribute('aria-selected', 'true');
-    await page.locator('.horizontal-navigation').evaluate((element, dir) => { element.setAttribute('dir', dir); }, direction);
-    // A translated label can resize the content after mount; the observer must
-    // update its controls without a page resize or a different selection.
-    await tabs.getByRole('tab').last().evaluate(element => { element.prepend('Long translated navigation label '); });
-    const controls = page.getByRole('group', { name: 'Scroll Monitor views', exact: true });
-    await expect(controls).toBeVisible();
-    const towardsEnd = controls.getByRole('button', { name: `Scroll Monitor views ${direction === 'ltr' ? 'right' : 'left'}`, exact: true });
-    await expect(towardsEnd).toBeEnabled();
+    await expect(tabs.getByRole('tab')).toHaveCount(4);
+    await tabs.evaluate((element, dir) => { element.setAttribute('dir', dir); }, direction);
     const before = page.url();
-    await towardsEnd.click();
+    await tabs.getByRole('tab').last().locator('.tab-label').evaluate(element => { element.textContent = 'A substantially longer translated navigation label'; });
+    await expect.poll(() => tabs.evaluate(list => {
+      const bounds = list.getBoundingClientRect();
+      const buttons = [...list.querySelectorAll('[role="tab"]')];
+      return buttons.length === 4 && new Set(buttons.map(element => element.getBoundingClientRect().top)).size > 1
+        && buttons.every(button => {
+          const box = button.getBoundingClientRect();
+          const parts = [...button.querySelectorAll('.tab-label, .tab-count')];
+          return box.left >= bounds.left - 1 && box.right <= bounds.right + 1 && parts.length === 2
+            && parts.every(part => part.getBoundingClientRect().left >= box.left && part.getBoundingClientRect().right <= box.right
+              && part.scrollWidth <= part.clientWidth + 1);
+        });
+    })).toBe(true);
     expect(page.url()).toBe(before);
     await expect(tabs.getByRole('tab').first()).toHaveAttribute('aria-selected', 'true');
-    const towardsStart = controls.getByRole('button', { name: `Scroll Monitor views ${direction === 'ltr' ? 'left' : 'right'}`, exact: true });
-    await expect(towardsStart).toBeEnabled();
-    // A later content resize, such as a font or label change, keeps the
-    // analyst's manual scroll position instead of snapping back to the selection.
-    const scrolled = await page.locator('.horizontal-navigation .viewport').evaluate(element => element.scrollLeft);
-    await tabs.getByRole('tab').nth(1).evaluate(element => { element.append(' (updated)'); });
-    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    await expect(towardsStart).toBeEnabled();
-    expect(await page.locator('.horizontal-navigation .viewport').evaluate(element => element.scrollLeft)).toBe(scrolled);
     await tabs.getByRole('tab').first().focus();
     await page.keyboard.press('End');
     const last = tabs.getByRole('tab').last();
@@ -165,14 +162,12 @@ test('overflowing review tabs expose scroll controls without changing the select
     await expect(last).toHaveAttribute('aria-selected', 'true');
     // Selection updates optimistically; reload only after navigation commits.
     await expect(page).toHaveURL(url => url.pathname === '/monitor' && url.searchParams.get('view') === 'rules');
-    // The ordinary label is restored by navigation; assert its real control,
-    // rather than asking an artificially wider-than-viewport label to fit.
     await page.reload();
     await expect(last).toHaveAttribute('aria-selected', 'true');
-    await expect(tabs.getByRole('tab').last()).toBeInViewport({ ratio: 1 });
+    await expect(last).toBeInViewport({ ratio: 1 });
     await expectNoHorizontalOverflow(page);
     await page.setViewportSize({ width: 1280, height: 720 });
-    await expect(controls).toHaveCount(0);
+    expect(await tabs.getByRole('tab').evaluateAll(buttons => new Set(buttons.map(button => button.getBoundingClientRect().top)).size)).toBe(1);
     await page.setViewportSize({ width: 320, height: 700 });
   }
 });
@@ -312,7 +307,7 @@ test('Bulk keeps collection and result controls readable with a header-aware vie
           expect(rect.left).toBeGreaterThanOrEqual(geometry.left - 1);
           expect(rect.right).toBeLessThanOrEqual(Math.min(geometry.right, viewport.width) + 1);
         }
-        await expect(risk.getByLabel(`Inspect Risk model and factors for ${targets[0]}`, { exact: true })).toBeVisible();
+        await expect(risk.getByLabel(`Risk factors for ${targets[0]}`, { exact: true })).toBeVisible();
       }
       for (const field of [page.locator('#domains'), page.getByLabel('Scan mode'), page.getByLabel('Request pacing')]) {
         const box = await field.boundingBox();

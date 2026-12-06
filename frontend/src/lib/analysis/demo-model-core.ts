@@ -475,6 +475,7 @@ export function syntheticDemoLookupView(id: string) {
   const website = candidate.evidence.website;
   const certificate = candidate.evidence.certificate;
   const conclusive = candidate.availability !== 'Unknown';
+  const registrationState = conclusive ? 'complete' as const : 'unavailable' as const;
   const whoisParsed = { domainName: conclusive ? candidate.domain : null };
   const observedAt = candidate.provenance.lastObservedAt || '2026-06-26T11:15:00.000Z';
   const active = candidate.facts.activityStatus === 'active';
@@ -566,6 +567,7 @@ export function syntheticDemoLookupView(id: string) {
       ] : [],
       whoisContactRoles: [],
       whoisTruncatedFields: [],
+      registrationTrace: { registry: registrationState, whois: registrationState },
       insights: {
         version: 1,
         contactDisclosure: {
@@ -616,8 +618,8 @@ export function syntheticDemoLookupView(id: string) {
             : 'The synthetic comparison is partial because its registry sources are inconclusive.',
         },
         publications: [
-          { source: 'registry_rdap', state: conclusive ? 'complete' : 'unavailable', observedAt, conformance: ['rdap_level_0'], redactionCount: conclusive ? 1 : 0, issueCount: conclusive ? 0 : 1, issues: conclusive ? [] : ['No usable synthetic publication was available.'] },
-          { source: 'whois', state: conclusive ? 'complete' : 'unavailable', observedAt, conformance: [], redactionCount: 0, issueCount: conclusive ? 0 : 1, issues: conclusive ? [] : ['No usable synthetic publication was available.'] },
+          { source: 'registry_rdap', state: registrationState, observedAt: conclusive ? observedAt : null, conformance: conclusive ? ['rdap_level_0'] : [], redactionCount: conclusive ? 1 : 0, issueCount: conclusive ? 0 : 1, issues: conclusive ? [] : ['No usable synthetic publication was available.'] },
+          { source: 'whois', state: registrationState, observedAt: null, conformance: [], redactionCount: 0, issueCount: conclusive ? 0 : 1, issues: conclusive ? [] : ['No usable synthetic publication was available.'] },
           { source: 'registrar_rdap', state: 'unavailable', observedAt: null, conformance: [], redactionCount: 0, issueCount: 1, issues: ['No registrar publication is included in this fixture.'] },
         ],
         rdapCapabilities: {

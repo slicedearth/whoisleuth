@@ -128,7 +128,7 @@ test('disabled and unavailable runtimes perform no Blob or lookup work', async (
   let lookups = 0;
   const disabled = createScheduledMonitorRuntime({
     env: {},
-    blobStore: blobs,
+    openStore: () => createNetlifyBlobVersionedTextStore(blobs),
     lookup: async () => { lookups += 1; return {}; },
   });
   assert.deepEqual(await disabled.run(), {
@@ -141,7 +141,7 @@ test('disabled and unavailable runtimes perform no Blob or lookup work', async (
 
   const unavailable = createScheduledMonitorRuntime({
     env: { [ENABLE_ENV]: '1' },
-    blobStore: blobs,
+    openStore: () => createNetlifyBlobVersionedTextStore(blobs),
     lookup: async () => { lookups += 1; return {}; },
   });
   await assert.rejects(unavailable.run(), (error: unknown) => {
@@ -162,7 +162,7 @@ test('an enabled runtime requires a Blob store before reading or looking up', as
   });
   assert.equal(runtime.status, 'unavailable');
   assert.ok(runtime.reason);
-  assert.match(runtime.reason, /Blob storage is unavailable/i);
+  assert.match(runtime.reason, /storage is unavailable/i);
   await assert.rejects(runtime.run(), (error: unknown) => (
     error instanceof Error
     && 'code' in error
@@ -200,7 +200,7 @@ test('a ready runtime composes encrypted storage and the fast compact cycle with
   let id = 0;
   const runtime = createScheduledMonitorRuntime({
     env: readyEnv(),
-    blobStore: blobs,
+    openStore: () => createNetlifyBlobVersionedTextStore(blobs),
     lookup: async (domain, options) => {
       assert.ok(options.signal instanceof AbortSignal);
       calls.push({ domain, options: { fast: options.fast, compact: options.compact } });
@@ -302,7 +302,7 @@ test('the default lookup path honors the hosted lookup emergency switch without 
   let id = 0;
   const runtime = createScheduledMonitorRuntime({
     env: readyEnv({ WHOISLEUTH_DISABLE_LOOKUP: '1' }),
-    blobStore: blobs,
+    openStore: () => createNetlifyBlobVersionedTextStore(blobs),
     now: () => START,
     randomUUID: () => `generated-${String(++id).padStart(8, '0')}`,
   });

@@ -121,7 +121,9 @@ test('long registration comparisons retain complete source values and a usable r
 test('lifecycle explanations preserve supplied values and missing provenance across lookup replacement', async ({ page }, testInfo) => {
   const requests: string[] = [];
   const parsed = parseRdap('domain', { objectClassName: 'domain', ldhName: 'example.test',
-    events: [{ eventAction: 'registration', eventDate: '2024-03-14T01:00:00+10:00' }] });
+    events: [{ eventAction: 'registration', eventDate: '2024-03-14T01:00:00+10:00' },
+      { eventAction: 'expiration', eventDate: '2027-03-14T01:00:00+10:00' },
+      { eventAction: 'registrar expiration', eventDate: '2026-03-14T01:00:00+10:00' }] });
   await page.route('**/api/lookup?*', async route => {
     const domain = new URL(route.request().url()).searchParams.get('q')!;
     requests.push(domain);
@@ -173,6 +175,11 @@ test('lifecycle explanations preserve supplied values and missing provenance acr
     expect((await new AxeBuilder({ page }).include('.date-explanation').withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze()).violations).toEqual([]);
     if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`registry-date-${width}-${theme}.png`) });
   }
+  await explanation.getByLabel('Lifecycle date').selectOption('expiryDate');
+  await expect(registry.locator('dt', { hasText: 'Registry expiry event' }).locator('+ dd')).toContainText('2027-03-14T01:00:00+10:00');
+  await expect(registry.locator('dt', { hasText: 'Registrar registration expiration event' }).locator('+ dd')).toContainText('2026-03-14T01:00:00+10:00');
+  await expect(whois).not.toContainText('Registrar registration expiration event');
+  await explanation.getByLabel('Lifecycle date').selectOption('createdDate');
   expect(requests).toEqual(['example.test']);
   await page.locator('#query').fill('replacement.test'); await page.getByRole('button', { name: 'Run lookup' }).click();
   await expandLookupFamilies(page);

@@ -46,6 +46,7 @@ import {
   CLI_PACKAGE_REPORT_SCHEMA,
   CLI_PACKAGE_REPORT_VERSION,
   CLI_PACKAGE_SUPPORT_FILES,
+  CLI_SOURCE_EXECUTABLE,
   MAX_CLI_PACKAGE_PROCESSING_ITEMS,
   MAX_CLI_PACKAGE_PACKED_BYTES,
   MAX_CLI_PACKAGE_UNPACKED_BYTES,
@@ -115,7 +116,7 @@ const execFile = promisify(execFileCallback);
 export { CLI_PACKAGE_INSTALLED_CHECK_TIMEOUT_MS } from './installed-cli-check.mts';
 
 const LOCAL_SOURCE_PATTERN = /^(?:bin|cli|lib|frontend\/src\/lib|packages\/(?!(?:web-capture|local-application)\/)[A-Za-z0-9._-]+)\/[A-Za-z0-9._/-]+\.(?:mts|ts|json)$/u;
-const CLI_RUNTIME_ENTRY_MODULES = Object.freeze(['bin/whoisleuth.mts', 'cli/runner.mts']);
+const CLI_RUNTIME_ENTRY_MODULES = Object.freeze([CLI_SOURCE_EXECUTABLE, 'cli/runner.mts']);
 // Released deep imports remain entry points independently of current consumers.
 const CLI_COMPATIBILITY_ENTRY_MODULES = Object.freeze([
   'frontend/src/lib/analysis/domain-control-manifest-core.ts',
@@ -561,7 +562,7 @@ async function verifyInstalledCli(tarball: string, input: CliInstalledInput) {
     } else if (installedManifest.private !== true || Object.hasOwn(installedManifest, 'publishConfig')) {
       throw new TypeError('Installed package check does not retain its private publication boundary.');
     }
-    const installed = createInstalledCliRunner(executable, commonEnvironment);
+    const installed = createInstalledCliRunner(executable, temporaryRoot, commonEnvironment);
     await checkInstalledCliDiscovery(temporaryRoot, packageVersion, installed.run);
     await checkInstalledCliEvidence(repositoryRoot, temporaryRoot, installed.run);
     await checkInstalledReadOnlyMcp(executable, path.join(temporaryRoot, 'package-source.json'), commonEnvironment);

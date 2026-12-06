@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { createHash } from 'node:crypto';
-import { BrowserLocalDataProvider, type BrowserLocalDataUpdater, type BrowserLocalDataUpdateOptions, type LocalDataCollectionDefinition } from '../frontend/src/lib/browser-local-data.ts';
-import { prepareCaseAttachmentFiles, readRetainedCaseFile, readRetainedCaseFiles, removeRetainedCaseAttachment, retainCaseAttachments } from '../frontend/src/lib/case-attachments.ts';
+import { BrowserLocalDataError, BrowserLocalDataProvider, type BrowserLocalDataUpdater, type BrowserLocalDataUpdateOptions, type LocalDataCollectionDefinition } from '../frontend/src/lib/browser-local-data.ts';
+import { prepareCaseAttachmentFiles, readRetainedCaseFile, readRetainedCaseFiles, removeRetainedCaseAttachment, restoreRetainedCaseFile, retainCaseAttachments } from '../frontend/src/lib/case-attachments.ts';
 import { deleteCaseView, loadCaseViews, saveCaseView } from '../frontend/src/lib/case-views.ts';
 import { createCase, type CaseRecord } from '../packages/cases/case-model.mts';
 import { emptyCaseViewsStore } from '../packages/workspace/case-views.mts';
@@ -204,6 +204,39 @@ test('missing originals, changed references and failed persistence stay explicit
   assert.deepEqual(state.documents.get('cases'), before); assert.equal(state.writes, 1);
   const large = { ...selected.attachment, byteLength: MAX_SELECTED_FILE_TOTAL_BYTES };
   await assert.rejects(readRetainedCaseFiles([large, { ...large, id: 'second-large' }]), /combined 64-MiB/u);
+});
+
+test('restoring an original requires a missing body and the same reference in the selected Case', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(NOW) });
+  const record = createCase({ domain: 'files.example' }, NOW);
+  const state = localStore(t, [['cases', [record]]]);
+  const selected = await prepareCaseAttachmentFiles([new File(['known'], 'original.txt')], 'Selected observation', NOW);
+  const saved = (await retainCaseAttachments(record.id, selected)).record;
+  const reference = saved.attachments![0]!, signal = new AbortController().signal;
+  const sameBytes = new File(['known'], 'a-separate-copy.txt');
+  for (const input of [new Blob(['shorter or longer']), new Blob(['wrong'])]) {
+    await assert.rejects(restoreRetainedCaseFile(record.id, reference, input, signal), /does not match/u);
+  }
+  for (const recordInStorage of [record, { ...saved, attachments: [{ ...reference, source: 'Changed source' }] }]) {
+    state.documents.set('cases', [recordInStorage]);
+    await assert.rejects(restoreRetainedCaseFile(record.id, reference, sameBytes, signal), /changed or was removed/u);
+  }
+  state.documents.set('cases', [saved]);
+  const corrupt = t.mock.method(BrowserLocalDataProvider.prototype, 'readFiles', async () => {
+    throw new BrowserLocalDataError('LOCAL_DATA_BINARY_INTEGRITY', 'Stored bytes cannot be verified.');
+  });
+  await assert.rejects(restoreRetainedCaseFile(record.id, reference, sameBytes, signal), { code: 'LOCAL_DATA_BINARY_INTEGRITY' });
+  corrupt.mock.restore();
+  state.files.set(reference.digestSha256, sameBytes);
+  await assert.rejects(restoreRetainedCaseFile(record.id, reference, sameBytes, signal), /already available/u);
+  assert.equal(state.writes, 1);
+  state.files.clear();
+  const restored = await restoreRetainedCaseFile(record.id, reference, sameBytes, signal);
+  assert.deepEqual(restored.record, saved);
+  assert.deepEqual(state.documents.get('cases'), [saved]);
+  assert.equal(state.writes, 2);
+  assert.equal(state.options.files?.length, 1);
+  assert.equal(await state.options.files![0]!.file.text(), 'known');
 });
 
 test('saved Case views detach submitted filters and retain identity through deliberate edits', async t => {

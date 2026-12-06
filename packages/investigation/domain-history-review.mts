@@ -1,9 +1,11 @@
 import type { CaseRecord } from '../cases/case-record-contracts.mts';
+import { MAX_BOUNDED_JSON_CONTAINER_ITEMS, parseBoundedJson } from '../analysis/bounded-json.mts';
+import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { caseEvidenceFieldScope, caseEvidenceIncomparableReasons, compareCaseEvidence } from '../cases/case-evidence-model.mts';
 import { domainTransitionReview } from './domain-transition-review.mts';
 import { MAX_CASE_EVIDENCE_PINS, MAX_EVIDENCE_SNAPSHOTS_PER_CASE } from '../contracts/case-portability.mts';
 import { array, domain, enumeration, exact, iso, text } from '../evidence/artifact-structure.mts';
-import { CONTEXT_REVIEW_SCHEMA, CONTEXT_REVIEW_VERSION, MAX_CONTEXT_RECORDS, type ContextObservation, type ContextReview } from '../contracts/context-review.mts';
+import { CONTEXT_REVIEW_SCHEMA, CONTEXT_REVIEW_VERSION, DOMAIN_HISTORY_REVIEW_TITLE, MAX_CONTEXT_INPUT_BYTES, MAX_CONTEXT_RECORDS, type ContextObservation, type ContextReview } from '../contracts/context-review.mts';
 
 export { DOMAIN_HISTORY_INPUT_SCHEMA, DOMAIN_HISTORY_INPUT_VERSION } from '../contracts/context-review.mts';
 export const DOMAIN_CHANGE_FAMILIES = ['registration', 'dns', 'mail', 'certificate', 'web'] as const;
@@ -18,6 +20,37 @@ export const RETIRED_DEPENDENCY_REVIEW_STEPS: readonly string[] = Object.freeze(
 export const REGISTRATION_BOUNDARY_KINDS = ['registration_reported', 'deletion_reported', 'reregistration_reported', 'transfer_reported', 'review_boundary'] as const;
 export const MAX_REGISTRATION_BOUNDARIES = 40;
 export type RegistrationBoundary = Readonly<{ kind: typeof REGISTRATION_BOUNDARY_KINDS[number]; occurredAt: string; source: string; rationale: string; snapshotIds: readonly string[]; evidencePinIds: readonly string[] }>;
+const boundaryLabel = (kind: RegistrationBoundary['kind']) => `Declared registration boundary · ${kind.replaceAll('_', ' ')}`;
+
+/** Project only the declared dates in a selected saved report, not their asserted history or ownership. */
+export function compareSavedRegistrationBoundaries(input: string, caseDomain: string, observedAt: string | null) {
+  const report = exact(parseBoundedJson(input, { label: 'Saved domain history review', maximumBytes: MAX_CONTEXT_INPUT_BYTES }),
+    ['schema', 'version', 'kind', 'reviewedAt', 'title', 'state', 'summary', 'observations', 'nextSteps', 'limitations'], 'Saved domain history review');
+  if (report.schema !== CONTEXT_REVIEW_SCHEMA || report.version !== CONTEXT_REVIEW_VERSION || report.kind !== 'domain_history'
+    || report.title !== DOMAIN_HISTORY_REVIEW_TITLE) throw new TypeError('Select a supported saved domain history review.');
+  iso(report.reviewedAt, 'Saved review time');
+  domain(caseDomain, 'Case domain');
+  const date = observedAt === null ? null : normalizeExplicitIsoTimestamp(observedAt);
+  const declared: Array<Readonly<{ kind: RegistrationBoundary['kind']; occurredAt: string }>> = [];
+  for (const value of array(report.observations, 'Saved review observations', MAX_BOUNDED_JSON_CONTAINER_ITEMS)) {
+    const row = exact(value, ['label', 'state', 'detail', 'source', 'observedAt', 'hostname'], 'Saved review observation');
+    const kind = REGISTRATION_BOUNDARY_KINDS.find(candidate => boundaryLabel(candidate) === row.label);
+    if (!kind) continue;
+    if (declared.length >= MAX_REGISTRATION_BOUNDARIES || row.hostname !== caseDomain || row.state !== 'reported') {
+      throw new TypeError('The saved registration declarations do not match this Case domain and report limits.');
+    }
+    iso(row.observedAt, 'Declared registration boundary');
+    const occurredAt = row.observedAt as string;
+    declared.push({ kind, occurredAt });
+  }
+  return {
+    reviewedAt: report.reviewedAt as string,
+    boundaryCount: declared.length,
+    dateKnown: date !== null,
+    laterBoundaries: date ? declared.filter(row => Date.parse(row.occurredAt) > Date.parse(date))
+      .sort((left, right) => Date.parse(left.occurredAt) - Date.parse(right.occurredAt) || left.kind.localeCompare(right.kind)) : [],
+  };
+}
 
 export function readDomainHistoryDeclarations(raw: unknown, version = 1) {
   if (version !== 1 && version !== 2) throw new TypeError('Unsupported domain-history declaration version.');
@@ -113,13 +146,13 @@ export function reviewDomainHistory(record: CaseRecord, declarations: unknown, r
   for (const row of declared.registrationBoundaries) {
     const earlier = snapshots.filter(snapshot => Date.parse(snapshot.capturedAt) < Date.parse(row.occurredAt)).length;
     const later = snapshots.filter(snapshot => Date.parse(snapshot.capturedAt) >= Date.parse(row.occurredAt)).length;
-    observations.push({ label: `Declared registration boundary · ${row.kind.replaceAll('_', ' ')}`, state: 'reported',
+    observations.push({ label: boundaryLabel(row.kind), state: 'reported',
       detail: `${row.rationale} Retained snapshots before this declared boundary: ${earlier}; at or after: ${later}. This partitions observation times for review, not verified ownership or registration epochs.`,
       source: `${row.source} · snapshots: ${row.snapshotIds.join(', ') || 'none'} · evidence pins: ${row.evidencePinIds.join(', ') || 'none'}`, observedAt: row.occurredAt, hostname: record.domain });
   }
   if (declared.registrationBoundaries.length) prompts.add('Review earlier assertions, exceptions and response baselines against each declared registration boundary. Earlier evidence and open follow-ups remain unchanged; only a deliberate analyst update can revise a decision.');
   const certificateCount = observations.filter(row => row.label.startsWith('Retained certificate')).length;
-  return { schema: CONTEXT_REVIEW_SCHEMA, version: CONTEXT_REVIEW_VERSION, kind: 'domain_history', reviewedAt, title: 'Domain history and retired dependencies', state: orderedPairs < 1 || limitedPairs > 0 ? 'partial' : 'reviewed',
+  return { schema: CONTEXT_REVIEW_SCHEMA, version: CONTEXT_REVIEW_VERSION, kind: 'domain_history', reviewedAt, title: DOMAIN_HISTORY_REVIEW_TITLE, state: orderedPairs < 1 || limitedPairs > 0 ? 'partial' : 'reviewed',
     summary: `Retained snapshots: ${snapshots.length}; time-ordered pairs: ${orderedPairs}; limited pairs: ${limitedPairs}; certificate pins: ${certificateCount}; declared retired dependencies: ${declared.retiredDependencies.length}.${declarationVersion === 2 ? ` Analyst-declared registration boundaries: ${declared.registrationBoundaries.length}.` : ''}`, observations,
     nextSteps: [...prompts, 'Review changed registration, DNS, mail and web evidence against declared maintenance windows.', 'Recheck owned references to retired dependencies before changing configuration; preserve evidence of legitimate transfers or rebrands.',
       ...(declared.retiredDependencies.length ? RETIRED_DEPENDENCY_REVIEW_STEPS : [])],

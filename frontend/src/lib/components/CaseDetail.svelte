@@ -1,7 +1,7 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { beforeNavigate, goto } from '$app/navigation';
-  import { tick } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import PageHeading from '#lib/components/PageHeading.svelte';
   import EvidenceTimestamp from '#lib/components/EvidenceTimestamp.svelte';
   import CaseRelationships from '#lib/components/CaseRelationships.svelte';
@@ -11,12 +11,14 @@
   import CaseBrandAssociations from '#lib/components/CaseBrandAssociations.svelte';
   import CaseAnalystContext from '#lib/components/CaseAnalystContext.svelte';
   import TemporaryCaseboard from '#lib/components/TemporaryCaseboard.svelte';
-  import { readCaseNavigationContext, pinConsoleCaseCheckpoint } from '#lib/console-workflow-state.ts';
+  import { readCaseNavigationContext, pinConsoleCaseCheckpoint, readConsoleCaseSourcePin, subscribeConsoleReferenceView } from '#lib/console-workflow-state.ts';
   import { loadReviewSession } from '#lib/review-session.ts';
   import { handlesLocalLink } from '#lib/link-activation.ts';
   import { keepFocusBelow } from '#lib/visible-focus.ts';
   import { restoreSubmittedFocus } from '#lib/controllers/submitted-draft.ts';
-  import { CASE_WORKSPACE_SECTIONS, caseWorkspaceHref, caseWorkspaceSection, type CaseWorkspaceSection } from '#lib/analysis/case-response-stage.ts';
+  import { CASE_WORKSPACE_SECTIONS, caseNoticeIntakeRequest, caseRecordedDeliveryAnchor, caseRecordedDeliveryPrefix, caseSavedNotesAnchor,
+    caseSourcePinAnchor, caseSourcePinNavigationId, caseWorkspaceHref, caseWorkspaceSection, retainedCaseSourcePinId, type CaseWorkspaceSection } from '#lib/analysis/case-response-stage.ts';
+  import { caseRecordedDeliveries } from '../../../../packages/cases/case-delivery-comparison.mts';
   import type { BrandProfile } from '#lib/brand-profiles.ts';
   import {
     CASE_DISPOSITIONS,
@@ -68,6 +70,15 @@
       : 'The current workspace is unavailable. No reference was pinned.');
   }
   const returnContext = $derived(readCaseNavigationContext(record.id));
+  let referenceRevision = $state(0);
+  onMount(() => subscribeConsoleReferenceView(() => { referenceRevision++; }));
+  const sourceNavigationId = $derived(activeSection === 'evidence' ? caseSourcePinNavigationId(page.url.hash) : null);
+  const sourcePinId = $derived.by(() => {
+    referenceRevision;
+    return sourceNavigationId === null ? null : retainedCaseSourcePinId(record, readConsoleCaseSourcePin(record.id, sourceNavigationId));
+  });
+  const sourceAnchor = $derived(sourceNavigationId === null ? null : caseSourcePinAnchor(sourceNavigationId));
+  const sourcePinTarget = $derived(sourceAnchor && sourcePinId ? { anchorId: sourceAnchor, pinId: sourcePinId } : null);
   let hasSavedReviewReturn = $state(false);
   $effect(() => {
     const id = record.id;
@@ -76,16 +87,23 @@
     void loadReviewSession().then(saved => { if (current) hasSavedReviewReturn = saved?.selected?.caseId === id; }).catch(() => {});
     return () => { current = false; };
   });
-  const deepLinkTargetId = $derived(page.url.searchParams.get('response') === '1'
+  const notesAnchor = $derived(caseSavedNotesAnchor(record.id));
+  const savedNotesTarget = $derived(activeSection === 'history' && record.notes.length && page.url.hash === `#${notesAnchor}` ? notesAnchor : null);
+  const deepLinkTargetId = $derived(savedNotesTarget ?? (page.url.searchParams.get('response') === '1'
     ? `case-response-preflight-${record.id}`
-    : page.url.hash.startsWith('#case-response-') ? page.url.hash.slice(1) : null);
+    : caseNoticeIntakeRequest(page.url.hash, record.id)?.anchorId ?? (page.url.hash.startsWith('#case-response-') ? page.url.hash.slice(1) : null)));
+  const deliveryUnavailable = $derived(activeSection === 'response'
+    && deepLinkTargetId?.startsWith(caseRecordedDeliveryPrefix(record.id))
+    && !caseRecordedDeliveries(record).some(({ action, event }) =>
+      caseRecordedDeliveryAnchor(record.id, action.id, event.id) === deepLinkTargetId));
   let deepLinkNavigation: { href: string; caseId: string; origin: Element | null } | null = null;
   beforeNavigate(({ to }) => {
     const destination = to?.url;
     const active = document.activeElement;
     deepLinkNavigation = destination?.pathname === '/cases'
       && destination.searchParams.get('case') === record.id
-      && (destination.searchParams.get('response') === '1' || destination.hash.startsWith('#case-response-'))
+      && (destination.searchParams.get('response') === '1' || destination.hash.startsWith('#case-response-')
+        || caseSourcePinNavigationId(destination.hash) !== null)
       ? {
         href: destination.href,
         caseId: record.id,
@@ -98,6 +116,8 @@
 
   // Reading positions are transient and belong only to this mounted Case.
   const readingPositions = new Map<CaseWorkspaceSection, number>();
+  let noteField = $state<HTMLTextAreaElement>();
+  let savedNotesHeading = $state<HTMLHeadingElement>();
   let navigationGeneration = 0;
   const caseIdentity = $derived(record.id);
   $effect(() => {
@@ -122,6 +142,18 @@
       window.scrollTo({ top: readingPositions.get(section) ?? Math.max(0, start), behavior: 'instant' });
     } catch {
       setMessage('The case section could not be opened. Your drafts are unchanged.');
+    }
+  }
+
+  async function openNote(origin: HTMLElement, view: 'editor' | 'saved') {
+    const detail = origin.closest('[data-case-detail]');
+    const navigation = selectSection('history');
+    const generation = navigationGeneration;
+    await navigation;
+    const target = view === 'saved' ? savedNotesHeading : noteField;
+    if (generation !== navigationGeneration || activeSection !== 'history' || !target || !detail?.contains(target)) return;
+    if (restoreSubmittedFocus(origin, target, detail)) {
+      target.scrollIntoView({ block: 'center', behavior: 'instant' });
     }
   }
 
@@ -153,15 +185,18 @@
     } };
   }
   $effect(() => {
-    const targetId = deepLinkTargetId;
+    const targetId = sourceAnchor ?? deepLinkTargetId;
     const navigation = deepLinkNavigation;
     const origin = navigation?.href === page.url.href && navigation.caseId === record.id ? navigation.origin : null;
     let current = true;
     void tick().then(() => {
       if (!current || !targetId) return;
       const target = document.getElementById(targetId);
-      if (!target?.closest(`[data-case-detail]`)) return;
-      if (target instanceof HTMLDetailsElement) target.open = true;
+      const detail = target?.closest('[data-case-detail]');
+      if (!target || detail?.getAttribute('data-case-detail') !== record.id || target.closest('[hidden]')) return;
+      for (let element: HTMLElement | null = target; element && element !== detail; element = element.parentElement) {
+        if (element instanceof HTMLDetailsElement) element.open = true;
+      }
       const heading = target.querySelector<HTMLElement>(':scope > summary') ?? target;
       if (restoreSubmittedFocus(origin, heading, target)) {
         heading.scrollIntoView({ block: 'center', behavior: 'instant' });
@@ -201,8 +236,10 @@
         onclick={(event) => { if (handlesLocalLink(event)) { event.preventDefault(); void selectSection(section.id); } }}>{section.label}</a>
     {/each}
   </nav>
+  {#if deliveryUnavailable}<p role="status">That recorded delivery is no longer available in this Case. No other delivery was selected.</p>{/if}
+  {#if sourceAnchor && !sourcePinTarget}<p id={sourceAnchor} role="status" tabindex="-1">That source pin is no longer available in this tab or Case. No other pin was selected.</p>{/if}
   <CaseResponseWorkspace {record} onsaved={refreshCases} oncommitted={installCommittedCaseSnapshot} onmessage={setMessage}
-    {activeSection} {selectSection} advancedInitially={page.url.searchParams.get('response') === '1' || page.url.hash.startsWith('#case-response-')}>
+    {activeSection} {selectSection} onopennote={openNote} {sourcePinTarget} advancedInitially={page.url.searchParams.get('response') === '1' || page.url.hash.startsWith('#case-response-')}>
     {#snippet summary()}
       <details class="metadata-editor">
       <summary>Edit status, tags and Brand associations</summary>
@@ -229,10 +266,13 @@
     {#snippet history()}
       <form class="note-edit" onsubmit={(event) => { event.preventDefault(); addNote(record); }}>
         <label class="field" for={`note-${record.id}`}>Add note</label>
-        <textarea id={`note-${record.id}`} value={noteDraft} oninput={(event) => setNoteDraft(event.currentTarget.value)} rows="3" placeholder="Observations, evidence or decisions"></textarea>
+        <textarea bind:this={noteField} id={`note-${record.id}`} value={noteDraft} oninput={(event) => setNoteDraft(event.currentTarget.value)} rows="3" placeholder="Observations, evidence or decisions"></textarea>
         <button class="btn" type="submit" disabled={!noteDraft.trim() || pendingNoteCaseIds.includes(record.id)}>{pendingNoteCaseIds.includes(record.id) ? 'Adding…' : 'Add note'}</button>
       </form>
-      {#if record.notes.length}<ol class="notes">{#each [...record.notes].reverse() as note}<li><div class="note-time"><EvidenceTimestamp value={note.createdAt} label="note time" /></div><p>{note.body}</p></li>{/each}</ol>{/if}
+      {#if record.notes.length}
+        <h3 id={notesAnchor} bind:this={savedNotesHeading} tabindex="-1">Saved notes</h3>
+        <ol class="notes">{#each [...record.notes].reverse() as note}<li><div class="note-time"><EvidenceTimestamp value={note.createdAt} label="note time" /></div><p>{note.body}</p></li>{/each}</ol>
+      {/if}
     {/snippet}
     {#snippet exports()}<CaseReportExport {record} onmessage={setMessage} />{/snippet}
   </CaseResponseWorkspace>

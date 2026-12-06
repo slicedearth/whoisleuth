@@ -99,6 +99,14 @@ describe('investigation manifest artifact identity', () => {
     assert.equal(canonicalOnly.manifestIdentity?.checks.canonicalDigest, 'verified');
     assert.equal(isCompleteOfflineArtifactVerification(canonicalOnly), false);
 
+    const { version, ...remaining } = savedLookup();
+    const reordered = await verifyOfflineArtifact(JSON.stringify({ version, ...remaining }), {
+      manifest: { raw: JSON.stringify(manifest), entryId: 'artifact-1' },
+    });
+    assert.equal(reordered.manifestIdentity?.state, 'canonical_match_only');
+    assert.equal(reordered.manifestIdentity?.checks.byteLength, 'verified');
+    assert.equal(reordered.manifestIdentity?.checks.rawContentDigest, 'mismatch');
+
     const changed = JSON.stringify({ ...savedLookup(), generatedAt: '2026-08-09T03:00:00.000Z' });
     const mismatch = await verifyOfflineArtifact(changed, {
       manifest: { raw: JSON.stringify(manifest), entryId: 'artifact-1' },

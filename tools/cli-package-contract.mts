@@ -3,6 +3,7 @@
 import { MAX_PACKAGE_SOURCE_BYTES } from './package-resource-bounds.mts';
 export const CLI_PACKAGE_REPORT_SCHEMA = 'whoisleuth.cli-package-check';
 export const CLI_PACKAGE_REPORT_VERSION = 3;
+export { CLI_SOURCE_EXECUTABLE } from './cli-source-executable.mts';
 
 export const CLI_PACKAGE_SUPPORT_FILES = Object.freeze([
   ['packages/cli/README.md', 'README.md'],

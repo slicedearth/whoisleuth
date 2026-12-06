@@ -2,6 +2,7 @@ import type { CaseAssertionRecord, CaseEvidencePin, CaseEvidenceRelationStance }
 import { caseEvidenceSharedContext } from './case-evidence-links.mts';
 
 export type ComparedEvidenceRelationship = CaseEvidenceRelationStance | 'not_linked' | 'unspecified';
+type ComparisonCheck = Readonly<{ kind: 'recover' | 'check_scope' | 'classify' | 'separate_sources' | 'add_evidence' | 'distinguish'; pinId: string | null }>;
 
 /** A view of retained analyst relationships, not another assessment or vote. */
 export function compareCaseAssertions(
@@ -28,8 +29,23 @@ export function compareCaseAssertions(
     left: relationship(left, leftIds, id),
     right: relationship(right, rightIds, id),
   }));
+  const sharedContext = caseEvidenceSharedContext(rows.flatMap(row => row.pin ? [row.pin] : []));
+  const missing = rows.find(row => !row.pin);
+  const opposing = rows.find(row => row.left === 'supports' && row.right === 'contradicts' || row.right === 'supports' && row.left === 'contradicts');
+  const unresolved = rows.find(row => [row.left, row.right].some(stance => stance === 'unresolved' || stance === 'unspecified'));
+  const samePin = rows.find(row => row.left === 'supports' && row.right === 'supports');
+  const sharedSupport = sharedContext.some(group => rows.some(row => row.left === 'supports' && group.pinIds.includes(row.id))
+    && rows.some(row => row.right === 'supports' && group.pinIds.includes(row.id)));
+  // One small review prompt, not an evidence score or an instruction to collect.
+  const nextCheck: ComparisonCheck = missing ? { kind: 'recover', pinId: missing.id }
+    : opposing ? { kind: 'check_scope', pinId: opposing.id }
+    : unresolved ? { kind: 'classify', pinId: unresolved.id }
+    : samePin || sharedSupport ? { kind: 'separate_sources', pinId: samePin?.id ?? null }
+    : !rows.length ? { kind: 'add_evidence', pinId: null }
+    : { kind: 'distinguish', pinId: null };
   return {
     rows,
-    sharedContext: caseEvidenceSharedContext(rows.flatMap(row => row.pin ? [row.pin] : [])),
+    sharedContext,
+    nextCheck,
   };
 }

@@ -1,4 +1,4 @@
-import { caseWorkspaceHref } from './case-response-stage.ts';
+import { caseObjectReturnAnchor, caseWorkspaceHref } from './case-response-stage.ts';
 import { caseLookupTarget } from '../../../../packages/cases/case-evidence-model.mts';
 import type { CaseRecord } from './case-model.ts';
 import { caseStatusIsClosed, isReviewedCaseDisposition } from './case-record-decisions.ts';
@@ -9,15 +9,16 @@ export { ANALYST_REVIEW_QUEUE_OPTIONS, type AnalystReviewQueue } from '../../../
 import { normalizeExplicitIsoTimestamp as timestamp } from '../../../../packages/evidence/observation.mts';
 import { latestObservationCohort } from '../../../../packages/evidence/latest-observations.mts';
 import { caseActionSchedule, caseRequestedEvidenceQueue } from '../../../../packages/cases/case-response-queue.mts';
+import { caseObjectReturnReview, caseRecheckEvidenceWindow } from '../../../../packages/cases/case-response-outcomes.mts';
+import { formatEvidenceDate } from './evidence-time.ts';
 import {
   ANALYST_REVIEW_EVIDENCE_FAMILIES,
   ANALYST_REVIEW_KINDS,
   MAX_ANALYST_REVIEW_ITEMS,
-  analystReviewLifecycle,
+  prepareAnalystReviewLifecycle,
   analystReviewAgeAt as ageAt,
   analystReviewMaterialFingerprint,
   analystReviewSubjectKey,
-  emptyAnalystReviewStateStore,
 } from './analyst-review-state.ts';
 import type {
   AnalystReviewAge,
@@ -170,18 +171,24 @@ export function analystReviewQueueMembership(
   item: AnalystReviewInboxItem,
   now: unknown,
 ): Readonly<{ queue: Exclude<AnalystReviewQueue, 'all'>; reason: string }> {
-  const nowIso = timestamp(now) ?? '';
-  if (item.lifecycle.invalidated || item.lifecycle.recurred) return { queue: 'changed', reason: item.lifecycle.reason };
-  if (item.lifecycle.state === 'resolved') return { queue: 'reviewed', reason: 'The retained resolved decision still applies. This item is outside the action queues.' };
-  const dueAt = item.dueAt ? Date.parse(item.dueAt) : Number.NaN;
-  const futureFollowUp = Number.isFinite(dueAt) && dueAt > Date.parse(nowIso);
-  if (item.lifecycle.state === 'expected' || item.lifecycle.state === 'suppressed') return { queue: 'waiting', reason: item.lifecycle.reason };
-  if (futureFollowUp) return { queue: 'waiting', reason: 'The retained follow-up time has not arrived.' };
-  if (CHANGED_REVIEW_KINDS.has(item.kind)) return { queue: 'changed', reason: 'This retained change or comparison is awaiting review.' };
-  return { queue: 'needs_action', reason: item.lifecycle.reason };
+  const future = Date.parse(timestamp(item.dueAt) ?? '') > Date.parse(timestamp(now) ?? '');
+  const queue = primaryReviewQueue(item, future);
+  if (queue === 'reviewed') return { queue, reason: 'The retained resolved decision still applies. This item is outside the action queues.' };
+  if (queue === 'waiting' && !deferredLifecycle(item)) return { queue, reason: 'The retained follow-up time has not arrived.' };
+  if (queue === 'changed' && !changedLifecycle(item)) return { queue, reason: 'This retained change or comparison is awaiting review.' };
+  return { queue, reason: item.lifecycle.reason };
 }
 
 type AdmissionComparableItem = AnalystReviewItem & Readonly<{ lifecycle?: AnalystReviewLifecycle }>;
+const changedLifecycle = (item: AdmissionComparableItem) => item.lifecycle?.invalidated || item.lifecycle?.recurred;
+const deferredLifecycle = (item: AdmissionComparableItem) => item.lifecycle?.state === 'expected' || item.lifecycle?.state === 'suppressed';
+
+function primaryReviewQueue(item: AdmissionComparableItem, future: boolean): Exclude<AnalystReviewQueue, 'all'> {
+  if (changedLifecycle(item)) return 'changed';
+  if (item.lifecycle?.state === 'resolved') return 'reviewed';
+  if (deferredLifecycle(item) || future) return 'waiting';
+  return CHANGED_REVIEW_KINDS.has(item.kind) ? 'changed' : 'needs_action';
+}
 
 function lifecycleAdmissionRank(item: AdmissionComparableItem): number {
   if (item.lifecycle?.invalidated || item.lifecycle?.recurred) return 0;
@@ -195,32 +202,30 @@ export function compareAnalystReviewAdmission(
   right: AdmissionComparableItem,
   now: unknown,
 ): number {
-  const nowIso = timestamp(now) ?? '';
-  return compareAnalystReviewAdmissionAt(left, right, Date.parse(nowIso));
+  const nowMs = Date.parse(timestamp(now) ?? '');
+  return compareAdmissionKeys(admissionKey(left, nowMs), admissionKey(right, nowMs));
 }
 
-function compareAnalystReviewAdmissionAt(
-  left: AdmissionComparableItem,
-  right: AdmissionComparableItem,
-  nowMs: number,
-): number {
-  const leftDue = timestamp(left.dueAt) ? Date.parse(left.dueAt!) : Number.POSITIVE_INFINITY;
-  const rightDue = timestamp(right.dueAt) ? Date.parse(right.dueAt!) : Number.POSITIVE_INFINITY;
-  const leftOverdue = leftDue <= nowMs;
-  const rightOverdue = rightDue <= nowMs;
-  const priority = PRIORITY_RANK[left.priority] - PRIORITY_RANK[right.priority];
-  if (priority) return priority;
-  if (leftOverdue !== rightOverdue) return leftOverdue ? -1 : 1;
-  const lifecycle = lifecycleAdmissionRank(left) - lifecycleAdmissionRank(right);
-  if (lifecycle) return lifecycle;
-  if (leftDue !== rightDue) return leftDue - rightDue;
-  const completeness = COMPLETENESS_RANK[left.completeness] - COMPLETENESS_RANK[right.completeness];
-  if (completeness) return completeness;
-  const leftObserved = timestamp(left.observedAt);
-  const rightObserved = timestamp(right.observedAt);
-  if (Boolean(leftObserved) !== Boolean(rightObserved)) return leftObserved ? 1 : -1;
-  const observed = leftObserved && rightObserved ? Date.parse(rightObserved) - Date.parse(leftObserved) : 0;
-  if (observed) return observed;
+function admissionKey(item: AdmissionComparableItem, nowMs: number) {
+  const due = Date.parse(timestamp(item.dueAt) ?? '');
+  const queue = primaryReviewQueue(item, due > nowMs);
+  return {
+    work: queue === 'reviewed' ? 2 : queue === 'waiting' ? 1 : 0,
+    priority: PRIORITY_RANK[item.priority], overdue: due <= nowMs ? 0 : 1,
+    lifecycle: lifecycleAdmissionRank(item), due: Number.isFinite(due) ? due : Number.POSITIVE_INFINITY,
+    completeness: COMPLETENESS_RANK[item.completeness], observed: Date.parse(timestamp(item.observedAt) ?? ''),
+    subjectKey: item.subjectKey, id: item.id,
+  };
+}
+
+type AdmissionKey = ReturnType<typeof admissionKey>;
+function compareAdmissionKeys(left: AdmissionKey, right: AdmissionKey): number {
+  const order = left.work - right.work || left.priority - right.priority || left.overdue - right.overdue
+    || left.lifecycle - right.lifecycle || (left.due === right.due ? 0 : left.due - right.due)
+    || left.completeness - right.completeness;
+  if (order) return order;
+  if (Number.isNaN(left.observed) !== Number.isNaN(right.observed)) return Number.isNaN(left.observed) ? -1 : 1;
+  if (Number.isFinite(left.observed) && Number.isFinite(right.observed) && left.observed !== right.observed) return right.observed - left.observed;
   return compareCodeUnits(left.subjectKey, right.subjectKey) || compareCodeUnits(left.id, right.id);
 }
 
@@ -235,22 +240,20 @@ function emptyFamilyCounts(): Record<AnalystReviewEvidenceFamily, number> {
 }
 
 function heapSiftUp<T extends AnalystReviewItem>(
-  heap: Array<Readonly<{ item: T; comparable: AdmissionComparableItem }>>,
+  heap: Array<Readonly<{ item: T; key: AdmissionKey }>>,
   start: number,
-  nowMs: number,
 ): void {
   let index = start;
   while (index > 0) {
     const parent = Math.floor((index - 1) / 2);
-    if (compareAnalystReviewAdmissionAt(heap[parent]!.comparable, heap[index]!.comparable, nowMs) >= 0) break;
+    if (compareAdmissionKeys(heap[parent]!.key, heap[index]!.key) >= 0) break;
     [heap[parent], heap[index]] = [heap[index]!, heap[parent]!];
     index = parent;
   }
 }
 
 function heapSiftDown<T extends AnalystReviewItem>(
-  heap: Array<Readonly<{ item: T; comparable: AdmissionComparableItem }>>,
-  nowMs: number,
+  heap: Array<Readonly<{ item: T; key: AdmissionKey }>>,
 ): void {
   let index = 0;
   while (true) {
@@ -258,10 +261,10 @@ function heapSiftDown<T extends AnalystReviewItem>(
     if (left >= heap.length) return;
     const right = left + 1;
     const worse = right < heap.length
-      && compareAnalystReviewAdmissionAt(heap[right]!.comparable, heap[left]!.comparable, nowMs) > 0
+      && compareAdmissionKeys(heap[right]!.key, heap[left]!.key) > 0
       ? right
       : left;
-    if (compareAnalystReviewAdmissionAt(heap[index]!.comparable, heap[worse]!.comparable, nowMs) >= 0) return;
+    if (compareAdmissionKeys(heap[index]!.key, heap[worse]!.key) >= 0) return;
     [heap[index], heap[worse]] = [heap[worse]!, heap[index]!];
     index = worse;
   }
@@ -279,23 +282,25 @@ export function retainTopAnalystReviewItems<T extends AnalystReviewItem>(
   const nowMs = Date.parse(nowIso);
   const limit = Math.max(0, Math.min(MAX_ANALYST_REVIEW_ITEMS, Math.trunc(options.limit ?? MAX_ANALYST_REVIEW_ITEMS)));
   const candidateCounts = emptyFamilyCounts();
-  const heap: Array<Readonly<{ item: T; comparable: AdmissionComparableItem }>> = [];
+  const lifecycle = options.reviewState ? prepareAnalystReviewLifecycle(options.reviewState, nowIso) : null;
+  const heap: Array<Readonly<{ item: T; key: AdmissionKey }>> = [];
   for (const item of candidates) {
     candidateCounts[item.evidenceFamily] += 1;
-    const comparable: AdmissionComparableItem = options.reviewState
-      ? { ...item, lifecycle: analystReviewLifecycle(item, options.reviewState, nowIso) }
+    const comparable: AdmissionComparableItem = lifecycle
+      ? { ...item, lifecycle: lifecycle.evaluate(item) }
       : item;
-    const entry = { item, comparable };
+    if (limit === 0) continue;
+    const entry = { item, key: admissionKey(comparable, nowMs) };
     if (heap.length < limit) {
       heap.push(entry);
-      heapSiftUp(heap, heap.length - 1, nowMs);
-    } else if (limit > 0 && compareAnalystReviewAdmissionAt(comparable, heap[0]!.comparable, nowMs) < 0) {
+      heapSiftUp(heap, heap.length - 1);
+    } else if (compareAdmissionKeys(entry.key, heap[0]!.key) < 0) {
       heap[0] = entry;
-      heapSiftDown(heap, nowMs);
+      heapSiftDown(heap);
     }
   }
   const items = heap
-    .sort((left, right) => compareAnalystReviewAdmissionAt(left.comparable, right.comparable, nowMs))
+    .sort((left, right) => compareAdmissionKeys(left.key, right.key))
     .map((entry) => entry.item);
   const retainedCounts = emptyFamilyCounts();
   for (const item of items) retainedCounts[item.evidenceFamily] += 1;
@@ -537,28 +542,37 @@ function caseItems(records: readonly CaseRecord[], nowIso: string): AnalystRevie
         waitingOn,
       }, nowIso, [action.providerOutcome, requests.map(request => [request.eventId, request.request, request.concurrent])]));
     }
+    const returnReviews = new Map((record.closures?.records.length ? caseObjectReturnReview(record) : [])
+      .flatMap(entry => entry.returned && Date.parse(entry.returned.createdAt) <= Date.parse(nowIso)
+        ? [[entry.returned.id, entry] as const] : []));
     for (const review of (record.observedEffects?.reviews ?? []).slice(-40)) {
       const dueAt = timestamp(review.followUpAt);
-      if (!dueAt) continue;
-      const overdue = Date.parse(dueAt) <= Date.parse(nowIso);
-      items.push(withReviewMetadata({
+      const returnReview = returnReviews.get(review.id);
+      if (!dueAt && !returnReview) continue;
+      const overdue = dueAt !== null && Date.parse(dueAt) <= Date.parse(nowIso);
+      const window = returnReview?.window ?? (Date.parse(review.createdAt) <= Date.parse(nowIso) ? caseRecheckEvidenceWindow(record, review) : null);
+      const comparison = window ? ` Evidence window: ${formatEvidenceDate(window.start)} to ${formatEvidenceDate(window.end)}${window.between.length ? ` · ${window.between.length} intervening ${window.between.length === 1 ? 'check' : 'checks'}` : ''}.` : '';
+      const item = withReviewMetadata({
         id: `observed-effect:${record.id}:${review.id}`,
         kind: 'observed_effect_review',
         priority: overdue ? 'urgent' : review.state === 'still_observed' || review.state === 'unavailable' ? 'high' : 'normal',
-        title: `Independent effect follow-up for ${record.domain}`,
-        detail: `${review.state.replaceAll('_', ' ')} · ${review.source} · ${review.completeness}`,
-        source: 'Independent saved observed-effect review',
+        title: returnReview ? `Possible return for ${record.domain}` : `Independent effect follow-up for ${record.domain}`,
+        detail: returnReview ? `Later comparable observation for the same ${returnReview.object.kind.replaceAll('_', ' ')}. Review it alongside the observation used for closure.`
+          : `${review.state.replaceAll('_', ' ')} · ${review.source} · ${review.completeness}`,
+        source: returnReview ? 'Saved exact-object recheck' : 'Independent saved observed-effect review',
         sourceIds: ['observed_effect_review'],
         caseDomain: record.domain,
         observedAt: timestamp(review.observedAt) ?? '',
         dueAt,
         completeness: review.completeness === 'complete' ? 'complete' : review.completeness === 'partial' ? 'partial' : 'inconclusive',
-        nextAction: 'follow_up',
-        href: caseWorkspaceHref(record.id, 'response'),
+        nextAction: returnReview ? 'review' : 'follow_up',
+        href: `${caseWorkspaceHref(record.id, 'response')}${returnReview ? `#${caseObjectReturnAnchor(record.id, returnReview.closure.id)}` : ''}`,
         retryHref: null,
         caseId: record.id,
         dismissalTarget: null,
-      }, nowIso));
+      }, nowIso, returnReview ? [returnReview.closure.id, returnReview.baseline.id, review.evidencePinId] : undefined);
+      // Presentation of existing evidence is not a new review decision or a new item identity.
+      items.push({ ...item, detail: item.detail + comparison });
     }
   }
   return items;
@@ -808,16 +822,16 @@ export function buildAnalystReviewInbox(
     ...bulkItems(Array.isArray(input.bulkSessions) ? input.bulkSessions : [], nowIso),
     ...(Array.isArray(input.projectedItems) ? input.projectedItems : []),
   ];
-  const reviewState = input.reviewState ?? emptyAnalystReviewStateStore();
+  const review = prepareAnalystReviewLifecycle(input.reviewState, nowIso);
   const currentItems = all.map((item) => ({
     ...item,
-    lifecycle: analystReviewLifecycle(item, reviewState, nowIso),
+    lifecycle: review.evaluate(item),
   }));
   const currentSubjects = new Set([
     ...currentItems.map((item) => item.subjectKey),
     ...projected.currentSubjectKeys,
   ]);
-  const orphanedItems = reviewState.records
+  const orphanedItems = review.records
     .filter((decision) => !currentSubjects.has(decision.subjectKey))
     .map((decision) => orphanedReviewItem(decision, nowIso));
   const combinedItems = [...currentItems, ...orphanedItems];

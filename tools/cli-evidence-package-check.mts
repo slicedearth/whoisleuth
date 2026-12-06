@@ -3,18 +3,17 @@ import { isDeepStrictEqual } from 'node:util';
 import { rm, writeFile } from 'node:fs/promises';
 import { readBoundedRegularFileWithin } from '../lib/bounded-file.mts';
 import { requireJsonRecord as record } from './maintainer-tool-helpers.mts';
-import type { RunInstalledCli } from './installed-cli-check.mts';
+import { CLI_PACKAGE_INSTALLED_CHECK_TIMEOUT_MS, offlineInstalledCliProcess, type RunInstalledCli } from './installed-cli-check.mts';
 import { writeSourceCache } from '../cli/source-cache.mts';
 import { buildInvestigationPackage } from '../packages/investigation/investigation-package.mts';
+import { buildDnsChangeRehearsal, buildDnsChangeRehearsalExport } from '../packages/interchange/dns-change-rehearsal.mts';
 import { spawn } from 'node:child_process';
-import { CLI_PACKAGE_INSTALLED_CHECK_TIMEOUT_MS } from './installed-cli-check.mts';
 
 /** Exercise the installed protocol and lazy SDK, not just static command help. */
 export async function checkInstalledReadOnlyMcp(executable: string, source: string, environment: NodeJS.ProcessEnv): Promise<void> {
-  const env: NodeJS.ProcessEnv = { ...environment, NO_COLOR: '1' };
-  delete env.NODE_OPTIONS; delete env.NODE_PATH;
+  const invocation = offlineInstalledCliProcess(executable, path.dirname(source), environment);
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(process.execPath, [executable, 'mcp', '--stdio', '--allow-model-disclosure', source], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, invocation.args(['mcp', '--stdio', '--allow-model-disclosure', source]), { ...invocation.options, stdio: ['pipe', 'pipe', 'pipe'] });
     let pending = '', diagnostics = '', received = 0, verified = false, settled = false;
     const fail = (error: Error) => {
       if (settled) return;
@@ -60,6 +59,7 @@ export async function checkInstalledReadOnlyMcp(executable: string, source: stri
       protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'offline-package-check', version: '1' },
     } });
   });
+  await invocation.verifyEgress();
 }
 
 /** Exact-byte package, folder and encrypted-container round trips. */
@@ -71,6 +71,31 @@ export async function checkInstalledCliEvidence(repositoryRoot: string, temporar
     maximumBytes: 1024 * 1024, minimumBytes: 1, label: 'Public saved Lookup fixture',
   }), { flag: 'wx', mode: 0o600 });
   await writeFile(packageOpaque, new Uint8Array([0, 255, 128, 1]), { flag: 'wx', mode: 0o600 });
+  const planPath = path.join(temporaryRoot, 'dns-rehearsal.json');
+  const domain = 'example.test';
+  const plan = buildDnsChangeRehearsalExport(buildDnsChangeRehearsal({
+    domain, currentNameservers: [], registryNameservers: [], proposedNameservers: 'new-ns.example',
+    proposedGlue: '', dnssecChange: 'unchanged', registrarLockChange: 'unchanged', certificateKeyChange: 'unchanged',
+    certificateReplacementReady: false, ttlLowered: true, zonePrepublished: true, currentEvidenceComplete: false,
+  }), { domain, generatedAt: '2026-07-31T00:00:00Z' });
+  await writeFile(planPath, JSON.stringify(plan), { flag: 'wx', mode: 0o600 });
+  const cutover = record(JSON.parse(await run(['review-evidence', planPath, '--against-lookup', packageSource,
+    '--json', '--strict-exit'], 'DNS change verification with incomplete retained evidence', 4)), 'Installed DNS change review');
+  if (cutover.kind !== 'dns_change_verification'
+    || record(record(cutover.result, 'DNS change result').gate, 'DNS change gate').pass !== false) {
+    throw new TypeError('Installed DNS change review must not promote incomplete evidence.');
+  }
+  const anchorPath = path.join(temporaryRoot, 'root-anchors.xml');
+  await writeFile(anchorPath, '<TrustAnchor id="fixture" source="https://publisher.example/root.xml"><Zone>.</Zone>'
+    + '<KeyDigest id="fixture-key" validFrom="2026-01-01T00:00:00Z"><KeyTag>1</KeyTag><Algorithm>8</Algorithm>'
+    + `<DigestType>2</DigestType><Digest>${'a'.repeat(64)}</Digest></KeyDigest></TrustAnchor>`, { flag: 'wx', mode: 0o600 });
+  const rootAnchors = record(JSON.parse(await run(['review-evidence', anchorPath, '--anchor-at', '2026-08-21T00:00:00Z',
+    '--json', '--strict-exit'], 'unsigned root anchor publication review', 4)), 'Installed root anchor review');
+  const publication = record(rootAnchors.result, 'Root anchor publication');
+  if (rootAnchors.kind !== 'root_trust_anchors' || publication.observedSigning !== 'not_assessed'
+    || record(publication.signature, 'Detached signature checks').state !== 'not_requested') {
+    throw new TypeError('Installed root publication review must not confuse listed keys with signed evidence.');
+  }
   const preview = (await run(['mcp', '--preview', packageSource], 'offline disclosure preview')).trim().split('\n').map(line => JSON.parse(line));
   if (!preview.some(row => row.tool === 'verify_evidence' && row.result?.state === 'structure_valid')
     || preview.some(row => JSON.stringify(row).includes(packageSource))) throw new TypeError('Installed disclosure preview did not verify the file privately.');
@@ -201,4 +226,16 @@ export async function checkInstalledCliEvidence(repositoryRoot: string, temporar
   const createdIndicators = record(JSON.parse(await run(['indicator-set', 'revise', indicatorPlan, '--json'], 'managed indicator creation')), 'Created indicator manifest');
   if (createdIndicators.revision !== 1 || !Array.isArray(createdIndicators.entries) || createdIndicators.entries.length !== 1
     || record(createdIndicators.entries[0], 'Created indicator').domain !== 'selected.example.test') throw new TypeError('Installed indicator revision did not use the selected eligible input.');
+
+  const earlierRules = path.join(temporaryRoot, 'earlier-rules.txt');
+  const proposedRules = path.join(temporaryRoot, 'proposed-rules.txt');
+  const inventory = path.join(temporaryRoot, 'dns-rule-inventory.json');
+  await writeFile(earlierRules, 'address=/old.example.test/0.0.0.0\n', { flag: 'wx', mode: 0o600 });
+  await writeFile(proposedRules, 'address=/new.example.test/0.0.0.0\n', { flag: 'wx', mode: 0o600 });
+  await writeFile(inventory, JSON.stringify(['status.old.example.test', 'new.example.test'].map(hostname => ({ hostname, role: 'Synthetic service' }))), { flag: 'wx', mode: 0o600 });
+  const impact = record(JSON.parse(await run(['indicator-set', 'impact', proposedRules, '--previous', earlierRules, '--inventory', inventory, '--json'], 'offline DNS rule coverage change')), 'Rule impact delta');
+  if (!Array.isArray(impact.newlyCovered) || impact.newlyCovered.length !== 1 || record(impact.newlyCovered[0], 'Added coverage').hostname !== 'new.example.test'
+    || !Array.isArray(impact.noLongerCovered) || impact.noLongerCovered.length !== 1 || record(impact.noLongerCovered[0], 'Removed coverage').hostname !== 'status.old.example.test') {
+    throw new TypeError('Installed rule impact comparison did not preserve the direction and scope of both changes.');
+  }
 }

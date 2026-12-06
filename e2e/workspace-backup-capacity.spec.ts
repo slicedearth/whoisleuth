@@ -121,7 +121,16 @@ test('combined full-capacity stores export and restore through native backup fil
     await reviewWorkspaceBackup(page, sourcePath);
     const preview = page.locator('.workspace-archive .preview');
     await expect(preview.getByRole('heading', { name: 'Choose saved data to add' })).toBeVisible();
-    await expect(preview.locator('li').filter({ hasText: '500 in archive' })).toHaveCount(1);
+    const caseSection = preview.locator('li').filter({ hasText: '500 in archive' });
+    await expect(caseSection).toHaveCount(1);
+    const includeCases = caseSection.getByRole('checkbox');
+    await includeCases.uncheck();
+    await expect(includeCases).toBeEnabled();
+    await expect(includeCases).not.toBeChecked();
+    await expect(caseSection).toContainText('500 new');
+    await includeCases.check();
+    await expect(includeCases).toBeEnabled();
+    await expect(includeCases).toBeChecked();
     for (const viewport of [{ width: 1280, height: 720 }, { width: 1024, height: 768 }, { width: 390, height: 844 }, { width: 320, height: 700 }]) {
       await page.setViewportSize(viewport);
       for (const theme of ['light', 'dark'] as const) {

@@ -87,6 +87,10 @@ entry points, runtime dependencies, allowed support files and installed checks.
 CLI installation checks are grouped by discovery, evidence containers, workflow
 resumption, Case exports and signing. Their shared process runner records completed
 invocations directly; package assembly does not maintain a second check inventory.
+Installed offline command and stdio checks deny the maintained Node network
+transports in their disposable fixture processes. Package assembly still uses
+its separate pinned dependency installation path; the deny guard is not a
+system-level sandbox.
 The optional packages do not load the CLI builder to compile shared code.
 
 The capture adapter obtains minimised page observations through native accessors
@@ -401,6 +405,13 @@ same-origin worker. The component owns file selection, profile identity and
 cancellation; the shared interchange module owns input bounds and coverage.
 Parsed reports remain transient, with paginated browser rendering and explicit
 local export. The worker has no storage or network operations.
+
+Lookup evidence replay reads and hashes selected file bytes, validates the
+export and compares two observations in a one-shot same-origin worker. It
+uses the same readers and comparison rules as the CLI. Only bounded review
+results return to the page; replacing a selection or leaving the surface
+terminates outstanding work. Replay does not read or write a workspace until
+the page performs a separate Case operation.
 
 Monitor prepares evidence gaps and timelines in one-shot same-origin workers
 using the existing source-review models. Immutable collection snapshots are

@@ -148,7 +148,7 @@ const VERSION_24_PROMOTED_SUFFIXES = new Set(['xn--90ae', 'xn--l1acc', 'xn--wgbl
 
 describe('registry capability metadata', () => {
   test('has a versioned, deterministic compatibility matrix', () => {
-    assert.equal(REGISTRY_CAPABILITIES_VERSION, 33);
+    assert.equal(REGISTRY_CAPABILITIES_VERSION, 34);
     const first = registryCompatibilityMatrix();
     const second = registryCompatibilityMatrix();
     assert.deepEqual(first, second);
@@ -652,12 +652,12 @@ describe('registry capability metadata', () => {
     }
   });
 
-  test('records reviewed RDAP exclusions and newly bootstrapped Korean suffixes', () => {
+  test('records reviewed RDAP exclusions and newly bootstrapped suffixes without losing WHOIS profiles', () => {
     const expectedNoRdapSuffixes = [
       'ac', 'ae', 'af', 'am', 'at', 'be', 'bg', 'by', 'cl', 'cn',
-      'co', 'de', 'dk', 'ee', 'eu', 'gf', 'gi', 'gt', 'hk', 'hr',
+      'co', 'de', 'dk', 'ee', 'eu', 'gi', 'gt', 'hk', 'hr',
       'hu', 'ie', 'il', 'io', 'ir', 'it', 'jp', 'kz', 'la',
-      'lt', 'lu', 'lv', 'md', 'me', 'mk', 'mo', 'mq', 'mx', 'my',
+      'lt', 'lu', 'lv', 'md', 'me', 'mk', 'mo', 'mx', 'my',
       'nz', 'pk', 'pt', 'ro', 'rs', 'ru', 'sa', 'se', 'sk', 'su',
       'tn', 'tr', 'us', 'vc', 'xn--2scrj9c',
       'xn--3hcrj9c', 'xn--45br5cyl', 'xn--45brj9c', 'xn--80ao21a',
@@ -675,6 +675,12 @@ describe('registry capability metadata', () => {
       const capability = required(registryCapabilityFor(`example.${suffix}`));
       assert.equal(capability.rdapAccessProfile, 'iana-bootstrap');
       assert.equal(capability.whoisParserProfile, 'dot-leader');
+    }
+    for (const suffix of ['gf', 'mq']) {
+      const capability = required(registryCapabilityFor(`example.${suffix}`));
+      assert.equal(capability.rdapAccessProfile, 'iana-bootstrap');
+      assert.equal(capability.whoisAccessProfile, 'iana-referral');
+      assert.equal(capability.whoisParserProfile, 'mediaserv-object-colon');
     }
     for (const suffix of expectedNoRdapSuffixes) {
       const capability = required(registryCapabilityFor(`example.${suffix}`));

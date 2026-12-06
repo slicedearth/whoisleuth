@@ -11,7 +11,7 @@ import {
 import {
   SCHEDULED_MONITOR_STORE_NAME,
 } from '../../lib/scheduled-monitor-configuration.mts';
-import type { NetlifyBlobStore } from '../../lib/scheduled-monitor-netlify-store.mts';
+import { createNetlifyBlobVersionedTextStore, type NetlifyBlobStore } from '../../lib/scheduled-monitor-netlify-store.mts';
 import type { MonitorWebhookCycleSummary } from '../../lib/monitor-webhook.mts';
 import { boundedNetlifyBlobFetch } from '../../lib/netlify-versioned-text-store.mts';
 import type { RuntimeOptions } from '../../lib/scheduled-monitor-runtime.mts';
@@ -50,7 +50,7 @@ type ScheduledMonitorLogRecord = {
   published: boolean | null;
   alertWebhook?: MonitorWebhookCycleSummary;
 };
-type ScheduledFunctionOptions = Omit<RuntimeOptions, 'blobStore'> & {
+type ScheduledFunctionOptions = Omit<RuntimeOptions, 'openStore'> & {
   blobStoreFactory?: BlobStoreFactory;
 };
 
@@ -119,9 +119,9 @@ async function runScheduledMonitorFunction(
   };
   if (configuration.status === 'ready') {
     const blobStoreFactory = options.blobStoreFactory || ((name, storeOptions) => getStore(name, storeOptions));
-    runtimeOptions.blobStore = (signal) => blobStoreFactory(SCHEDULED_MONITOR_STORE_NAME, {
+    runtimeOptions.openStore = (signal) => createNetlifyBlobVersionedTextStore(blobStoreFactory(SCHEDULED_MONITOR_STORE_NAME, {
       fetch: boundedNetlifyBlobFetch(signal),
-    });
+    }));
   }
   return createScheduledMonitorRuntime(runtimeOptions).run();
 }

@@ -9,6 +9,7 @@
     type AnalystUndoAction,
   } from '#lib/analyst-undo.ts';
 
+  let { inlineMobile = false }: { inlineMobile?: boolean } = $props();
   let action = $state<AnalystUndoAction | null>(null);
   let outcome = $state('');
   let busy = $state(false);
@@ -62,7 +63,7 @@
 </script>
 
 {#if action}
-  <section class="undo-toast" aria-live="polite" aria-label="Undo analyst change">
+  <section class="undo-toast" class:inline-mobile={inlineMobile} aria-live="polite" aria-label="Undo analyst change">
     <div>
       <strong>{action.action}</strong>
       <span>{action.affectedRecord}</span>
@@ -72,7 +73,7 @@
     <button type="button" class="dismiss" aria-label="Dismiss undo" onclick={dismiss}><IntelligenceIcon name="close" size={18} /></button>
   </section>
 {:else if outcome}
-  <p class="undo-outcome" role="status">{outcome}</p>
+  <p class="undo-outcome" class:inline-mobile={inlineMobile} role="status">{outcome}</p>
 {/if}
 
 <style>
@@ -82,5 +83,12 @@
   button{min-height:34px}.undo{padding:0 11px;border:1px solid var(--accent);border-radius:var(--radius-sm);background:rgb(var(--accent-rgb) / .1);color:var(--accent);font:700 var(--text-xs) var(--mono);cursor:pointer}.dismiss{display:grid;place-items:center;width:34px;padding:0;border:0;background:none;color:var(--muted);cursor:pointer}
   .undo-outcome{margin:0;padding:11px 14px;color:var(--text);font-size:var(--text-xs)}
   @media(max-width:600px){.undo-toast,.undo-outcome{right:12px;bottom:12px;max-width:calc(100vw - 24px)}.undo-toast{grid-template-columns:minmax(0,1fr) auto;padding:11px}.dismiss{position:absolute;right:4px;top:3px;width:28px;min-height:28px}.undo-toast div{padding-right:18px}}
+  @media(max-width:700px){
+    .undo-toast.inline-mobile,.undo-outcome.inline-mobile{position:relative;inset:auto;max-width:none;margin:0;background:var(--panel);box-shadow:none;backdrop-filter:none}
+    .undo-toast.inline-mobile{grid-template-columns:minmax(0,1fr) auto auto;gap:6px;padding:6px 8px}
+    .undo-toast.inline-mobile div{padding:0}
+    .undo-toast.inline-mobile button{min-height:44px}
+    .undo-toast.inline-mobile .dismiss{position:static;width:44px}
+  }
   @media(prefers-reduced-motion:reduce){.undo-toast,.undo-outcome{backdrop-filter:none}}
 </style>

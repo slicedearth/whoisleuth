@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { horizontalKeyboardScroll } from '#lib/horizontal-keyboard-scroll.ts';
   import {
     projectProfileListingBars,
     type ProfileListingBarInput,
@@ -93,7 +94,7 @@
   {@const chart = profileListingChart(groups)}
   {#if chart.groups.length}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -- scrollable chart must be keyboard reachable -->
-    <div class="coverage-chart" role="img" tabindex="0" aria-label={`${label}. Registration outcomes form each stacked bar; the overlapping profile-listed count is shown separately. Exact counts are in the following table.`}>
+    <div class="coverage-chart" role="img" tabindex="0" aria-label={`${label}. Registration outcomes form each stacked bar; the overlapping profile-listed count is shown separately. Exact counts are in the following table.`} use:horizontalKeyboardScroll>
       <svg class="data-chart" width={chart.width} height={chart.height} viewBox={`0 0 ${chart.width} ${chart.height}`} aria-hidden="true">
         {#each chart.groups as group}
           <text x="8" y={group.y + 13}>{group.label}</text>

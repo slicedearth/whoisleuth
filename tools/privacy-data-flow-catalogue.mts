@@ -20,9 +20,10 @@ import {
 import { PRIVACY_DATA_FLOW_CATALOGUE_LIFECYCLE_FAMILY } from '../packages/contracts/privacy-data-flow-catalogue.mts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-export const PRIVACY_CATALOGUE_JSON_PATH = resolve(ROOT, 'docs', 'privacy-data-flow-catalogue.json');
+export const PRIVACY_CATALOGUE_JSON_FILE = 'docs/privacy-data-flow-catalogue.json';
+export const PRIVACY_CATALOGUE_FIXTURE_FILE = 'packages/contracts/generated/privacy-catalogue-fixture.mts';
+export const PRIVACY_CATALOGUE_JSON_PATH = resolve(ROOT, PRIVACY_CATALOGUE_JSON_FILE);
 export const PRIVACY_CATALOGUE_MARKDOWN_PATH = resolve(ROOT, 'docs', 'privacy-data-flow-catalogue.md');
-const FIXTURE_METADATA_PATH = 'packages/contracts/generated/privacy-catalogue-fixture.mts';
 export const MAX_PRIVACY_CATALOGUE_RETAINED_ARTIFACT_BYTES = 2 * 1024 * 1024;
 
 type RetainedArtifact = Readonly<{
@@ -73,7 +74,7 @@ function expectedArtifacts(): readonly RetainedArtifact[] {
   return Object.freeze([
     Object.freeze({
       path: PRIVACY_CATALOGUE_JSON_PATH,
-      displayPath: 'docs/privacy-data-flow-catalogue.json',
+      displayPath: PRIVACY_CATALOGUE_JSON_FILE,
       content: json,
     }),
     Object.freeze({
@@ -82,8 +83,8 @@ function expectedArtifacts(): readonly RetainedArtifact[] {
       content: renderPrivacyDataFlowCatalogueMarkdown(),
     }),
     Object.freeze({
-      path: resolve(ROOT, FIXTURE_METADATA_PATH),
-      displayPath: FIXTURE_METADATA_PATH,
+      path: resolve(ROOT, PRIVACY_CATALOGUE_FIXTURE_FILE),
+      displayPath: PRIVACY_CATALOGUE_FIXTURE_FILE,
       content: renderPrivacyCatalogueFixtureMetadata(json),
     }),
   ]);

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import { horizontalKeyboardScroll } from '#lib/horizontal-keyboard-scroll.ts';
   import Pagination from '#lib/components/Pagination.svelte';
   import EvidenceTimestamp from '#lib/components/EvidenceTimestamp.svelte';
   import IntelligenceIcon from './IntelligenceIcon.svelte';
@@ -24,6 +25,8 @@
     entry,
     selected,
     setSelected,
+    focusedDomain,
+    setFocusedDomain,
     history,
     changedOnly,
     setChangedOnly,
@@ -43,6 +46,8 @@
     entry: WatchlistEntry | null;
     selected: string;
     setSelected: (value: string) => void;
+    focusedDomain: string;
+    setFocusedDomain: (value: string) => void;
     history: WatchlistEvent[];
     changedOnly: boolean;
     setChangedOnly: (value: boolean) => void;
@@ -64,7 +69,6 @@
   const pageCount=$derived(Math.max(1,Math.ceil(names.length/PAGE_SIZE)));
   const currentPage=$derived(Math.min(page,pageCount));
   const pagedNames=$derived(names.slice((currentPage-1)*PAGE_SIZE,currentPage*PAGE_SIZE));
-  let focusedDomain=$state('');
   const domainOptions=$derived(watchlistHistoryDomains(entry));
   const domainHistory=$derived(focusedDomain?projectWatchlistDomainHistory(entry,focusedDomain):null);
   const currentDomainEvidence=$derived(entry?.results.find(record=>record.domain===focusedDomain));
@@ -109,8 +113,8 @@
 {#if names.length}
   <section class="watchlists card">
     <p class="scroll-hint">Scroll across for all watchlist columns and actions.</p>
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex (The overflow region must support native keyboard scrolling.) -->
-    <div class="table-wrap" role="region" aria-label="Saved watchlists" tabindex="0">
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -- the named overflow region provides keyboard access to every watchlist column -->
+    <div class="table-wrap" role="region" aria-label="Saved watchlists" tabindex="0" use:horizontalKeyboardScroll>
       <table>
         <thead><tr><th scope="col">Name</th><th scope="col">Domains</th><th scope="col">Checks</th><th scope="col">Latest changes</th><th scope="col">Updated</th><th scope="col">Actions</th></tr></thead>
         <tbody>{#each pagedNames as name}{@const item=watchlists[name]}{#if item}{@const latest=item.history.at(-1)}
@@ -120,7 +124,7 @@
             <td>{formatDate(item.updatedAt)}</td>
             <td><div class="actions toolbar">
               <button class="btn small" onclick={() => rescan(name)} disabled={Boolean(item.membershipRecovery)}>Rescan in Bulk</button>
-              <button class="btn small" onclick={() => { focusedDomain=''; setSelected(name); setChangedOnly(false); }}>History</button>
+              <button class="btn small" onclick={() => { setSelected(name); setChangedOnly(false); }}>History</button>
               <button id={`watchlist-delete-${name}`} class="btn small danger" onclick={() => void removeAndFocus(name)}>Delete</button>
             </div></td>
           </tr>
@@ -154,13 +158,13 @@
       </div>
       <div class="toolbar">
         {#if !focusedDomain}<button class="btn" class:active={changedOnly} aria-pressed={changedOnly} onclick={() => setChangedOnly(!changedOnly)}>Material changes only</button>{/if}
-        <button class="btn" onclick={() => { focusedDomain=''; setSelected(''); }}>Close</button>
+        <button class="btn" onclick={() => setSelected('')}>Close</button>
       </div>
     </header>
 
     <div class="history-focus">
       <label for="watchlist-history-domain">History focus</label>
-      <select id="watchlist-history-domain" bind:value={focusedDomain}>
+      <select id="watchlist-history-domain" bind:value={() => focusedDomain, setFocusedDomain}>
         <option value="">All domains</option>
         {#each domainOptions.domains as domain}<option value={domain}>{domain}</option>{/each}
       </select>
@@ -173,7 +177,7 @@
         <header class="domain-head">
           <div>
             <p class="eyebrow">Domain evidence history</p>
-            <h3 id="domain-history-heading">{domainHistory.domain}</h3>
+            <h3 id="domain-history-heading" tabindex="-1">{domainHistory.domain}</h3>
           </div>
           <button class="btn small" onclick={() => openCase(domainHistory.domain)}>Open case</button>
         </header>
@@ -224,6 +228,7 @@
   .scroll-hint{display:none;color:var(--muted);font-size:var(--text-xs);margin:0 0 10px}
   .changed{color:var(--danger);font-weight:700}
   .history{margin-top:16px;scroll-margin-top:76px}
+  #domain-history-heading{scroll-margin-top:76px}
   .history h2{margin:0}
   .history h3,.history h4{margin:0}
   .history .section-head p:not(.eyebrow){margin:5px 0 0;color:var(--muted);font-size:var(--text-xs)}

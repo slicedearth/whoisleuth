@@ -10,7 +10,7 @@
   import type { CaseRecord, CaseActionRecord, CaseActionState } from '../cases.ts';
   import { isLegalCaseActionTransition, providerOutcomeRequiresObjectScope, type CaseActionEventSourceClass } from '#lib/analysis/case-response-model.ts';
   import { isoFromUtcInput, utcInputFromIso, utcDateTimeInputAttributes, list } from '#lib/analysis/case-response-form-values.ts';
-  import type { CaseResponsePresentation, PersistCaseResponse } from '#lib/analysis/case-response-stage.ts';
+  import { caseRecordedDeliveryAnchor, type CaseResponsePresentation, type PersistCaseResponse } from '#lib/analysis/case-response-stage.ts';
   import { createCaseDraft } from '#lib/controllers/case-draft.svelte.ts';
   import CaseDraftRecovery from './CaseDraftRecovery.svelte';
   import CaseEvidencePinSelect from './CaseEvidencePinSelect.svelte';
@@ -18,16 +18,18 @@
   import CaseActionReceipt from './CaseActionReceipt.svelte';
   import CasePacketCorrection from './CasePacketCorrection.svelte';
   import type { CaseDeliveryPacketReceipt } from '../../../../packages/cases/case-packet-correction.mts';
+  import { caseDeliveryKey } from '../../../../packages/cases/case-delivery-comparison.mts';
   import CaseRequestedEvidence from './CaseRequestedEvidence.svelte';
   import CaseResponseObjectSelect from './CaseResponseObjectSelect.svelte';
   import { selectedCaseResponseObject, CASE_RESPONSE_OBJECT_OUTCOMES, type CaseResponseObjectOutcome } from '../../../../packages/cases/case-response-object.mts';
 
-  let { record, mode, mutationBusy, persist, onadvanced }: {
+  let { record, mode, mutationBusy, persist, onadvanced, oncomparedelivery }: {
     record: CaseRecord;
     mode: CaseResponsePresentation;
     mutationBusy: boolean;
     persist: PersistCaseResponse;
     onadvanced: () => void;
+    oncomparedelivery: (key: string, origin: Element | null) => void;
   } = $props();
 
   let expanded = $state(false);
@@ -311,13 +313,17 @@
           {#if action.providerOutcome}<p>Latest typed provider outcome: {action.providerOutcome.replaceAll('_', ' ')}{action.outcome ? ` · ${action.outcome}` : ''}</p>{:else if action.outcome}<p>Recorded legacy outcome detail: {action.outcome}</p>{/if}
           <ol class="transition-timeline" aria-label={`Transitions for ${action.recipient}`}>
             {#each action.history as event}
-              <li data-applied={event.applied}>
+              {@const delivery = event.applied && event.packetReceipt?.caseId === record.id}
+              <li data-applied={event.applied}
+                id={delivery ? caseRecordedDeliveryAnchor(record.id, action.id, event.id) : undefined}
+                tabindex="-1">
                 <strong>{event.previousState ?? 'none'} → {event.nextState.replaceAll('_', ' ')}</strong>
                 <span>{event.occurredAt} · {event.sourceClass.replaceAll('_', ' ')} · {event.provenance}</span>
                 <small>Event ID {event.id} · {event.applied ? 'applied to projection' : 'retained concurrent conflict'}</small>
                 {#if event.providerOutcome}<p>Provider outcome: {event.providerOutcome.replaceAll('_', ' ')}{event.outcomeDetail ? ` · ${event.outcomeDetail}` : ''}</p>{:else if event.outcomeDetail}<p>Recorded outcome detail: {event.outcomeDetail}</p>{/if}
                 {#if event.reference}<p>Reference: {event.reference}</p>{/if}
                 {#if event.packetReceipt}<small>Retained packet v{event.packetReceipt.packetVersion} · generated {event.packetReceipt.packetGeneratedAt} · recipient {event.packetReceipt.recipient} · audience {event.packetReceipt.profile}. Local recorded receipt, not external acceptance or authenticated authorship.</small>{/if}
+                {#if delivery}<button class="btn small" type="button" onclick={() => oncomparedelivery(caseDeliveryKey(action.id, event.id), document.activeElement)}>Compare this delivery</button>{/if}
                 {#if event.responseObjects?.length}<small>Event scope: {event.responseObjects.map(object => `${object.kind.replaceAll('_', ' ')}: ${object.identifier}`).join('; ')}</small>{/if}
                 {#if event.objectOutcome}<p>Reported object outcome: {event.objectOutcome.replaceAll('_', ' ')} · {event.sourceClass}. Not independently verified by this event.</p>{/if}
                 {#if event.evidencePinId}<CaseLinkedEvidence pins={record.evidencePins} ids={[event.evidencePinId]} />{/if}

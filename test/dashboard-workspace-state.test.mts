@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
+import candidateWatchInput from './fixtures/brand-candidate-workflow/candidate-watch-input-v1.json' with { type: 'json' };
+import { normalizeBrandProfile } from '../packages/workspace/brand-profile-model.mts';
+import { buildWorkspaceReviewInbox } from '../frontend/src/lib/analysis/workspace-review-inbox.ts';
+import { requiredValue } from './value-assertions.mts';
 
 import {
   DASHBOARD_REQUIRED_COLLECTION_IDS,
@@ -66,6 +70,31 @@ describe('Dashboard workspace and attention states', () => {
     assert.equal(dashboardWorkspaceState(empty.map((entry, index) => index === 0 ? { status: 'ready' as const, count: 1 } : entry)), 'returning');
   });
 
+  test('uses retained Brand candidate decisions in both the Inbox and Dashboard attention', () => {
+    const { selection } = candidateWatchInput;
+    const profile = requiredValue(normalizeBrandProfile({
+      id: selection.brandProfileId, name: 'Example Brand', officialDomains: ['brand.example'],
+      createdAt: NOW, updatedAt: NOW, candidateObservations: selection.candidates,
+    }));
+    const input = {
+      profiles: [profile], cases: [], bulkSessions: [], watchlists: {}, websiteSnapshots: [],
+      detectionRules: [], reviewState: emptyAnalystReviewStateStore(),
+    };
+    const summarize = (inbox: ReturnType<typeof buildWorkspaceReviewInbox>) => buildDashboardAttentionSummary({
+      inbox, cases: [], watchlistCount: 0, now: NOW,
+    });
+    const open = buildWorkspaceReviewInbox(input, NOW);
+    assert.equal(open.items.length, 1);
+    assert.equal(summarize(open).items[0]?.subjectKey, open.items[0]?.subjectKey);
+    const reviewState = setAnalystReviewDecision(input.reviewState, requiredValue(open.items[0]), {
+      disposition: 'expected', rationale: 'Reviewed this exact nomination.', reviewedAt: NOW,
+      expiresAt: '2026-08-24T04:00:00.000Z',
+    });
+    const reviewed = buildWorkspaceReviewInbox({ ...input, reviewState }, NOW);
+    assert.equal(reviewed.items[0]?.lifecycle.state, 'expected');
+    assert.equal(summarize(reviewed).attentionNeeded, 0);
+  });
+
   test('counts changed-since-review only from explicit fingerprint-bound lifecycle state', () => {
     const reviewed = setAnalystReviewDecision(emptyAnalystReviewStateStore(), item(), {
       disposition: 'resolved',
@@ -75,7 +104,7 @@ describe('Dashboard workspace and attention states', () => {
     const changed = item(analystReviewMaterialFingerprint(['second']));
     const lifecycle = analystReviewLifecycle(changed, reviewed, NOW);
     const summary = buildDashboardAttentionSummary({
-      reviewItems: [{ ...changed, lifecycle }],
+      inbox: { items: [{ ...changed, lifecycle }], truncated: true },
       cases: [],
       watchlistCount: 0,
       now: NOW,
@@ -85,6 +114,8 @@ describe('Dashboard workspace and attention states', () => {
     assert.equal(summary.changedSinceReview, 1);
     assert.equal(summary.overdue, 1);
     assert.equal(summary.attentionNeeded, 1);
+    assert.equal(summary.limitedReview, true);
+    assert.equal(summary.truncated, false);
     const destination = new URL(summary.items[0]!.href, 'https://example.test');
     assert.equal(destination.pathname, '/monitor');
     assert.equal(destination.searchParams.get('attention'), '1');
@@ -92,11 +123,12 @@ describe('Dashboard workspace and attention states', () => {
 
     const neverReviewed = item(analystReviewMaterialFingerprint(['unreviewed']));
     const unreviewedSummary = buildDashboardAttentionSummary({
-      reviewItems: [{ ...neverReviewed, lifecycle: analystReviewLifecycle(neverReviewed, emptyAnalystReviewStateStore(), NOW) }],
+      inbox: { items: [{ ...neverReviewed, lifecycle: analystReviewLifecycle(neverReviewed, emptyAnalystReviewStateStore(), NOW) }], truncated: false },
       cases: [],
       watchlistCount: 0,
       now: NOW,
     });
     assert.equal(unreviewedSummary.changedSinceReview, 0);
+    assert.equal(unreviewedSummary.limitedReview, false);
   });
 });

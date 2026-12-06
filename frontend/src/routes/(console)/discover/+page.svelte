@@ -4,6 +4,7 @@
   import { goto } from '$app/navigation';
   import { getContext, onMount, tick } from 'svelte';
   import DiscoverCandidateResults from '#lib/components/DiscoverCandidateResults.svelte';
+  import DiscoverCalibration from '#lib/components/DiscoverCalibration.svelte';
   import DiscoverCtHistory from '#lib/components/DiscoverCtHistory.svelte';
   import DiscoverCertificateGroups from '#lib/components/DiscoverCertificateGroups.svelte';
   import DiscoverIdnPolicyReview from '#lib/components/DiscoverIdnPolicyReview.svelte';
@@ -66,6 +67,8 @@
     updateInvestigationGuideOutcome,
   } from '#lib/investigation-guide.ts';
   import { unavailableLocalContextLabels } from '#lib/local-context-load.ts';
+  import { MAX_SHORTLIST_ENTRIES } from '#lib/analysis/shortlist-model.ts';
+  import { captureConsoleReferenceScope } from '#lib/console-workflow-state.ts';
 
   type Mode = 'typosquat' | 'keyword' | 'certificate-transparency' | 'nameserver';
   type GenerationPresetId = 'common' | 'impersonation' | 'all' | 'custom';
@@ -207,7 +210,35 @@
   })));
   const selectedCandidates = $derived(candidates.filter((c) => selected.has(c.domain)));
   let retainingCandidates = $state(false);
+  let shortlisting = $state(false);
+  let shortlistStatus = $state('');
+  let shortlistSaved = $state(false);
   let mounted = false;
+  async function shortlistSelected() {
+    if (shortlisting || !selectedCandidates.length || selectedCandidates.length > MAX_SHORTLIST_ENTRIES) return;
+    const domains = selectedCandidates.map(candidate => candidate.domain);
+    const batch = candidates;
+    const owner = captureConsoleReferenceScope();
+    const current = () => {
+      const scope = captureConsoleReferenceScope();
+      return mounted && batch === candidates && owner.workspaceId === scope.workspaceId && owner.generation === scope.generation;
+    };
+    shortlisting = true;
+    shortlistStatus = '';
+    shortlistSaved = false;
+    try {
+      const { shortlistCandidateDomains, candidateShortlistSummary } = await import('#lib/shortlist.ts');
+      if (!current()) return;
+      const result = await shortlistCandidateDomains(domains);
+      if (!current()) return;
+      shortlistStatus = candidateShortlistSummary(result);
+      shortlistSaved = result.added + result.retained > 0;
+    } catch (cause) {
+      if (current()) shortlistStatus = cause instanceof Error ? cause.message : 'Could not save the selection to Shortlist.';
+    } finally {
+      shortlisting = false;
+    }
+  }
   async function retainSelectedCandidates() {
     if (!profile || profileSourceState !== 'ready' || retainingCandidates) return;
     const selectedProfile = profile;
@@ -254,31 +285,35 @@
     return () => { mounted = false; cancelHostedSearch(); };
   });
 
-  function referenceDomainsForCandidate(candidate: Candidate): string[] {
-    const references: string[] = [];
+  function candidateSourceReference(candidate: Candidate): string | null {
     const source = candidate.source.trim().toLowerCase().replace(/\.+$/, '');
     if (/^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/i.test(source) && source.includes('.')) {
-      references.push(source);
+      return source;
     } else if (/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(source)) {
       const tld = publicSuffixForAsciiHostname(candidate.domain);
-      if (tld) references.push(`${source}.${tld}`);
+      if (tld) return `${source}.${tld}`;
     }
-    if (profile) references.push(...profile.officialDomains);
-    return [...new Set(references)].slice(0, 50);
+    return null;
   }
 
   function buildCandidateMetadata(next: Candidate[]): Map<string, CandidateMetadata> {
     const metadata = new Map<string, CandidateMetadata>();
     for (const candidate of next.slice(0, MAX_GENERATED_CANDIDATES)) {
-      const analysis = analyzeDomainIdn(candidate.domain, referenceDomainsForCandidate(candidate));
+      const source = candidateSourceReference(candidate);
+      const references = [...new Set([...(source ? [source] : []), ...(profile?.officialDomains ?? [])])].slice(0, 50);
+      const analysis = analyzeDomainIdn(candidate.domain, references);
+      const referenceDomains = Array.isArray(analysis?.referenceMatches)
+        ? analysis.referenceMatches.map((match: { asciiDomain?: unknown }) => String(match.asciiDomain || '')).filter(Boolean).slice(0, 20)
+        : [];
       metadata.set(candidate.domain, {
         hasIdn: Boolean(analysis?.hasIdn),
         unicodeDomain: analysis?.hasIdn ? String(analysis.unicodeDomain || '') : '',
         scripts: Array.isArray(analysis?.scripts) ? analysis.scripts.map(String).slice(0, 12) : [],
         mixedScript: Boolean(analysis?.mixedScript),
-        referenceDomains: Array.isArray(analysis?.referenceMatches)
-          ? analysis.referenceMatches.map((match: { asciiDomain?: unknown }) => String(match.asciiDomain || '')).filter(Boolean).slice(0, 20)
-          : [],
+        referenceDomains,
+        // Only attribute the match to the seed when the comparison used no
+        // Brand Profile. The candidate source survives edits to the input.
+        seedMatch: mode === 'typosquat' && !profile && source && referenceDomains.includes(source) ? source : null,
       });
     }
     return metadata;
@@ -419,6 +454,8 @@
     context: Candidate[] = next,
     sort: CandidateSort = 'review-signals',
   ) {
+    shortlistStatus = '';
+    shortlistSaved = false;
     candidates = next;
     generatedContext = context;
     excludedPage = 1;
@@ -477,6 +514,7 @@
       const { filtered, excluded, limitation } = withoutAllowlisted(generated);
       const capNote = selection.truncated ? ' Generation limits were reached; narrow the TLD list for complete coverage.' : '';
       setResults(filtered, `Generated ${filtered.length} naming candidates${excluded ? `; excluded ${excluded} exact profile match${excluded===1?'':'es'}` : ''}.${limitation}${capNote}`, generated);
+      void focusGeneratedCandidates();
       return;
     }
     if (generationPreset === 'custom' && customMutationFamilies.length === 0) {
@@ -505,6 +543,17 @@
       ? ` Advanced two-character confusables generated ${result.advancedConfusable.generated} label variant${result.advancedConfusable.generated===1?'':'s'}; excluded ${result.advancedConfusable.omittedByPolicy} cross-script or invalid combination${result.advancedConfusable.omittedByPolicy===1?'':'s'} by policy${result.advancedConfusable.omittedByBudget ? ` and omitted ${result.advancedConfusable.omittedByBudget} lower-ranked label variant${result.advancedConfusable.omittedByBudget===1?'':'s'} at the active budgets` : ''}.`
       : '';
     setResults(filtered, `Generated ${filtered.length} explainable lookalike variants${excluded ? `; excluded ${excluded} exact profile match${excluded===1?'':'es'}` : ''}.${limitation}${dictionaryNote}${advancedNote}${capNote}`, generated);
+    void focusGeneratedCandidates();
+  }
+
+  async function focusGeneratedCandidates() {
+    if (!candidates.length || !window.matchMedia('(max-width: 700px)').matches) return;
+    const origin = document.activeElement;
+    await tick();
+    if (!mounted || document.activeElement !== origin) return;
+    const heading = document.getElementById('discover-candidates-title');
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ block: 'start' });
   }
 
   async function searchCt() {
@@ -748,6 +797,7 @@
         scripts: metadata?.scripts || [],
         mixedScript: Boolean(metadata?.mixedScript),
         referenceDomains: metadata?.referenceDomains || [],
+        seedMatch: metadata?.seedMatch ?? null,
         certificateEvidence: candidate.certificateTransparency ? {
           certificateCount: candidate.certificateTransparency.certificateCount,
           firstObservedAt: candidate.certificateTransparency.firstObservedAt,
@@ -845,6 +895,7 @@
   {#if mode==='keyword'}<p class="generation-limits" id="generation-limits">Generation is bounded to {MAX_GENERATION_TLDS} TLDs, {MAX_NAME_VARIANTS.toLocaleString()} label variants, and {MAX_GENERATED_CANDIDATES.toLocaleString()} candidates per run.</p>{/if}
   {#if localContextStatus}<p class="local-context-status" role="status">{localContextStatus}</p>{/if}
   {#if error}<p class="error" role="alert">{error}</p>{:else if status}<p class="status" role="status" aria-live="polite">{status}</p>{/if}
+  {#if candidates.length}<a class="candidate-jump" href="#discover-candidates-title">Review candidates</a>{/if}
   {#if ctHistoryNotice}<p class="ct-history-notice" role="status">{ctHistoryNotice}</p>{/if}
   {#if mode==='certificate-transparency' && ctHistory.entries.length}
     <DiscoverCtHistory entries={historyDisplayEntries()} useEntry={useHistoryQuery} deleteEntry={deleteHistoryQuery} clearHistory={deleteAllHistory} />
@@ -885,7 +936,6 @@
 {/if}
 
 {#if candidates.length}
-  <section class="card candidate-retention"><h2>Review before monitoring</h2><p>Keep the selected domains for the active Brand. No Lookup or scan runs. {selectedCandidates.length} selected across filters; review at most 200 at a time.</p><button class="btn" disabled={!profile || profileSourceState !== 'ready' || !selectedCandidates.length || selectedCandidates.length > 200 || retainingCandidates} onclick={() => void retainSelectedCandidates()}>Retain selected for Brand review</button>{#if profile}<p>Selected Brand: {profile.name}.</p>{:else}<p>Select a Brand Profile before retaining candidate review context.</p>{/if}</section>
   {#if mode === 'typosquat' || mode === 'keyword'}
     <DiscoverIdnPolicyReview candidates={idnPolicyCandidates} />
   {/if}
@@ -893,6 +943,11 @@
     selectedCount={selected.size}
     candidateCount={candidates.length}
     continueToBulk={sendToBulk}
+    {shortlistSelected}
+    {shortlisting}
+    {shortlistStatus}
+    {shortlistSaved}
+    shortlistLimit={MAX_SHORTLIST_ENTRIES}
     {filter}
     {setFilter}
     {candidateScope}
@@ -921,10 +976,31 @@
     pageSize={DISCOVER_PAGE_SIZE}
     {setPage}
     toggleCandidate={toggle}
-  />
+  >
+    {#snippet brandRetention()}
+      <section class="candidate-retention" aria-labelledby="discover-brand-retention">
+        <h3 id="discover-brand-retention">Review before monitoring</h3>
+        {#if profile}
+          <p>Keep up to 200 selected domains for Brand review in {profile.name}. No Lookup or scan runs.</p>
+        {:else}
+          <p>Choose a Brand Profile before retaining candidates for Brand review.</p>
+        {/if}
+        <button class="btn" disabled={!profile || profileSourceState !== 'ready' || !selectedCandidates.length || selectedCandidates.length > 200 || retainingCandidates}
+          onclick={() => void retainSelectedCandidates()}>Retain selected for Brand review</button>
+      </section>
+    {/snippet}
+    {#snippet calibration()}
+      {#if mode === 'typosquat'}
+        {#key candidates}<DiscoverCalibration selection={selectedCandidates} />{/key}
+      {/if}
+    {/snippet}
+  </DiscoverCandidateResults>
 {/if}
 
 <style>
+  .candidate-retention{min-width:0;margin-top:12px;padding:10px 0 0;border-block-start:1px solid var(--border);overflow-wrap:anywhere}
+  .candidate-retention h3{margin:0;font-size:var(--text-sm)}
+  .candidate-retention p{margin:6px 0;color:var(--muted);font-size:var(--text-xs)}
   .excluded-candidates{min-width:0;margin-top:16px;padding:var(--card-pad);font-size:var(--text-xs);line-height:1.55}.excluded-candidates summary{cursor:pointer;overflow-wrap:anywhere}.excluded-candidates p{color:var(--muted);overflow-wrap:anywhere}.excluded-candidates ol{list-style:none;margin:12px 0;padding:0;display:grid;gap:10px}.excluded-candidates li{min-width:0;display:grid;gap:4px;border-top:1px solid var(--border);padding-top:10px;overflow-wrap:anywhere}.excluded-candidates span{color:var(--muted)}
   .controls{padding:var(--card-pad)}
   .profile-context{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 16px;padding:9px 9px 9px 12px;border:1px solid rgb(var(--accent2-rgb) / .3);border-radius:var(--radius-md);background:rgb(var(--accent2-rgb) / .04);color:var(--muted);font-size:var(--text-xs)}
@@ -937,6 +1013,7 @@
   .generation-limits{margin:10px 0 0;color:var(--muted);font-size:var(--text-xs)}
   .ct-history-notice{color:var(--amber);font-size:var(--text-xs)}
   .local-context-status{color:var(--amber);font-size:var(--text-sm)}
+  .candidate-jump{display:inline-flex;min-height:44px;align-items:center;font-size:var(--text-sm)}
   .rdap-search-summary{display:grid;gap:4px;margin-top:14px;padding:12px;border:1px solid rgb(var(--accent2-rgb) / .28);border-radius:var(--radius-md);background:rgb(var(--accent2-rgb) / .04);font-size:var(--text-xs)}
   .rdap-search-summary strong{color:var(--text)}
   .rdap-search-summary span,.rdap-search-summary p{color:var(--muted)}

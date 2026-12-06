@@ -1,11 +1,121 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
+import { createHash } from 'node:crypto';
 import { test, expect, isLookupEndpointUrl } from './fixtures';
 import { openSeededTimelineCase, caseRecord } from './case-test-fixtures';
 import { openCaseSection } from './console-navigation';
-import { expectNoHorizontalOverflow, readBrowserLocalCollection, useTheme } from './helpers';
+import { currentBrowserLocalDocument, expectNoHorizontalOverflow, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
 import { CASE_SCHEMA_VERSION } from '../packages/cases/case-record-contracts.mts';
 import AxeBuilder from '@axe-core/playwright';
 import { selectedDkimExample } from '../fixtures/dkim-verification-example.mts';
+
+test('one Lookup section opens inert SVG, message intake and replay without collecting', async ({ page }) => {
+  await page.goto('/lookup');
+  const material = page.getByRole('region', { name: 'Review supplied material', exact: true });
+  const requests: string[] = [];
+  await page.route(url => isLookupEndpointUrl(url.href) || url.hostname.endsWith('.example.test'), route => {
+    requests.push(route.request().url()); return route.abort();
+  });
+  await expect(material.getByText('Replay exported evidence', { exact: true })).toBeVisible();
+  await expect(material.getByText('Review a message, link or selected file', { exact: true })).toBeVisible();
+  const svg = material.locator('details').filter({ has: page.getByText('Review an SVG without rendering it', { exact: true }) });
+  await svg.locator('summary').press('Enter');
+  await svg.getByLabel('Select SVG', { exact: true }).setInputFiles({ name: 'fixture.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg"><image href="https://resource.example.test/pixel"/><a href="https://destination.example.test/secret?token=private"><text>displayed.example.test</text></a></svg>',
+  ) });
+  await svg.getByRole('button', { name: 'Review SVG locally', exact: true }).click();
+  await expect(svg.getByRole('status')).toContainText('1 literal HTTP(S) links admitted');
+  await expect(svg).toContainText('different hostname');
+  await expect(svg).not.toContainText('/secret');
+  await expect(svg.locator('img, object, iframe, embed')).toHaveCount(0);
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 844 }); await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+  }
+  await svg.getByRole('button', { name: 'Use destination.example.test in Lookup', exact: true }).click();
+  await expect(page.locator('#query')).toHaveValue('destination.example.test');
+  await expect(page.locator('#query')).toBeFocused();
+  await svg.getByText('Review an SVG without rendering it', { exact: true }).click();
+  await expect(svg.getByRole('status')).toHaveCount(0);
+  expect(requests).toEqual([]);
+});
+
+test('message intake checks one exact destination or selected file without collecting or changing Cases', async ({ page }, testInfo) => {
+  const bytes = Buffer.from('From: sender@identity.example\r\nContent-Type: text/plain\r\n\r\nhttps://child.example.test/token https://other.example.test/');
+  const digestSha256 = `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
+  const records = [caseRecord({ id: 'exact-destination-case', domain: 'child.example.test' }), caseRecord({ id: 'parent-case', domain: 'example.test' }),
+    { ...caseRecord({ id: 'saved-file-case', domain: 'file-review.example.test' }), attachments: [{ id: 'earlier-message', fileName: 'last-review.eml',
+      mediaType: 'application/octet-stream', byteLength: bytes.length, digestSha256, source: 'Selected fixture', observedAt: null, retainedAt: '2026-06-01T00:00:00.000Z' }] }];
+  await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: records }) }, { clearStorage: true, destination: '/lookup' });
+  const before = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 3 });
+  let collections = 0;
+  await page.route(url => isLookupEndpointUrl(url.href), route => { collections++; return route.abort(); });
+  await page.getByText('Review a message, link or selected file', { exact: true }).click();
+  const intake = page.locator('details.intake');
+  await intake.getByLabel('Input type').selectOption('email');
+  await intake.getByLabel('Select a file', { exact: true }).setInputFiles({ name: 'message.eml', mimeType: 'message/rfc822', buffer: bytes });
+  await intake.getByRole('button', { name: 'Review locally', exact: true }).click();
+  const summary = intake.getByText('Check earlier sightings in saved Cases', { exact: true });
+  await summary.press('Enter');
+  const panel = intake.getByRole('region', { name: 'Local sightings check', exact: true });
+  const value = panel.getByLabel('Value to check');
+  await expect(value.locator('option')).toHaveCount(4);
+  const check = panel.getByRole('button', { name: 'Check saved Cases' });
+  await expect(check).toBeDisabled();
+  await value.selectOption({ label: 'Destination · child.example.test' });
+  await check.press('Enter');
+  const hostMatches = panel.getByRole('region', { name: 'Earlier sightings of child.example.test', exact: true });
+  await expect(hostMatches.getByRole('link')).toHaveCount(1);
+  await expect(hostMatches.getByRole('link')).toHaveAttribute('href', /case=exact-destination-case/u);
+  await expect(hostMatches).toContainText('observation time not recorded');
+  await value.selectOption({ label: 'Destination · other.example.test' });
+  await expect(hostMatches).toHaveCount(0);
+  await check.click();
+  await expect(panel.getByRole('status')).toContainText('No exact match');
+  await value.selectOption({ label: 'Identical selected file' });
+  await check.click();
+  const fileMatches = panel.getByRole('region', { name: 'Matching file references in saved Cases' });
+  await expect(fileMatches.getByRole('link')).toHaveAttribute('href', /case=saved-file-case/u);
+  await expect(fileMatches).toContainText('retained file');
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 844 }); await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) { await panel.scrollIntoViewIfNeeded(); await page.screenshot({ path: testInfo.outputPath(`local-sightings-${width}-${theme}.png`) }); }
+  }
+  await summary.press('Enter'); await expect(panel).toHaveCount(0);
+  expect(await readBrowserLocalCollection(page, 'cases')).toEqual(before);
+  expect(collections).toBe(0);
+});
+
+test('compare forwarded email files and review a representative without any lookup', async ({ page }) => {
+  let requests = 0;
+  await page.route(url => isLookupEndpointUrl(url.href), route => { requests++; return route.abort(); });
+  await page.goto('/lookup');
+  await page.getByText('Review a message, link or selected file', { exact: true }).click();
+  const intake = page.locator('details.intake');
+  await intake.getByLabel('Input type').selectOption('email');
+  await intake.getByText('Compare forwarded email files', { exact: true }).click();
+  const batch = intake.getByRole('region', { name: 'Forwarded email comparison' });
+  const original = 'From: sender@message.example\r\nContent-Type: text/plain\r\n\r\nhttps://supplied.example/private';
+  await batch.getByLabel('Select EML files').setInputFiles(['first', 'second'].map(name => ({
+    name: `${name}.eml`, mimeType: 'message/rfc822',
+    buffer: Buffer.from(`Subject: ${name}\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=report\r\n\r\n--report\r\nContent-Type: message/rfc822\r\n\r\n${original}\r\n--report--\r\n`),
+  })));
+  await batch.getByRole('button', { name: 'Compare selected emails' }).click();
+  await batch.getByText('Same message bytes in 2 selected files').click();
+  await expect(batch.getByText('second.eml · attached email, part 2')).toBeVisible();
+  await batch.getByRole('button', { name: 'Review first.eml' }).click();
+  await expect(intake.getByRole('button', { name: 'Use supplied.example in Lookup', exact: true })).toBeVisible();
+  expect(requests).toBe(0);
+  for (const theme of ['dark', 'light'] as const) {
+    await useTheme(page, theme);
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expectNoHorizontalOverflow(page);
+    }
+  }
+  await batch.getByRole('button', { name: 'Clear selected emails' }).click();
+  await expect(batch.getByText('Same message bytes in 2 selected files')).toHaveCount(0);
+});
 
 test('DKIM verification is separate from reported authentication and the intake download', async ({ page }) => {
   let lookups = 0;
@@ -106,11 +216,13 @@ test('local message review exposes destination mismatch and fills Lookup without
   await page.getByText('Review a message, link or selected file', { exact: true }).click();
   const intake = page.locator('details.intake');
   await intake.getByLabel('Input type').selectOption('email');
-  await intake.getByLabel('Select a file').setInputFiles({ name: 'selected.eml', mimeType: 'message/rfc822', buffer: Buffer.from('From: private@brand.example\r\nContent-Type: text/html\r\n\r\n<a href="https://destination.test/private?token=private-value">https://brand.example</a><a href="https://user:secret@excluded.example/">Excluded credentialed link</a>') });
+  await intake.getByLabel('Select a file').setInputFiles({ name: 'selected.eml', mimeType: 'message/rfc822', buffer: Buffer.from('From: private@brand.example\r\nContent-Type: text/html\r\n\r\n<a href="https://destination.test/private?token=private-value">https://brand.example</a><a href="https://wrapper.example/?next=https%3A%2F%2Fembedded.example%2Fprivate">https://displayed.example</a><a href="https://user:secret@excluded.example/">Excluded credentialed link</a>') });
   await expect(intake.locator('.file-selection')).toContainText('selected.eml');
   await intake.getByRole('button', { name: 'Review locally', exact: true }).click();
   await expect(intake.getByRole('heading', { name: 'Extracted destinations' })).toBeFocused();
-  await expect(intake.getByText('different from the link destination', { exact: false })).toBeVisible();
+  await expect(intake.getByText('different from the link destination', { exact: false }).first()).toBeVisible();
+  const encoded = intake.getByLabel('Supplied link and encoded destination');
+  await expect(encoded).toContainText(/Displayed hostname.*displayed\.example.*Supplied link origin.*wrapper\.example.*Encoded destination · not visited.*embedded\.example/u);
   await expect(intake).toContainText('Partial analysis');
   await expect(intake).toContainText('Links containing credentials were not reviewed (1).');
   await expect(intake.getByRole('button', { name: 'Use excluded.example in Lookup', exact: true })).toHaveCount(0);

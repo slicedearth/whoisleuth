@@ -1,6 +1,7 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, test } from './fixtures';
-import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectFocusedResultsVisible, expectNoHorizontalOverflow, failBrowserLocalCollectionReads, failBrowserLocalReads, holdBrowserLocalReads, migrateLegacyBrowserData, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, useTheme } from './helpers';
+import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectFocusedResultsVisible, expectNoHorizontalOverflow, failBrowserLocalCollectionReads, failBrowserLocalReads, holdBrowserLocalReads, holdNextBrowserLocalCommitAcknowledgement, migrateLegacyBrowserData, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, useTheme } from './helpers';
+import { openCaseSection } from './console-navigation';
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
 import { productionChunkPath } from './production-build';
 import { normalizeCaseStore } from '../packages/cases/case-migration-model.mts';
@@ -119,12 +120,15 @@ test('retained identity navigation restores the exact query and source view afte
   page.on('request', request => { const path = new URL(request.url()).pathname; if (path.startsWith('/api/') && !['/api/session', '/api/capabilities'].includes(path)) requests.push(path); });
   const snapshot = parseInfrastructureObservation(await readFile('test/fixtures/infrastructure-observations/infrastructure-observation-v1.json', 'utf8'));
   const imported = convertInfrastructureObservation(snapshot);
-  const pin = { ...externalFindingCaseProjection(imported.findings[0]!, imported.source).evidencePin, id: 'navigation-snapshot' };
-  await page.goto('/dashboard');
+  const pin = { ...externalFindingCaseProjection(imported.findings[0]!, imported.source).evidencePin, id: 'navigation-snapshot', label: 'First retained pin' };
+  const otherSnapshot = convertInfrastructureObservation({ ...snapshot, id: 'second-navigation-snapshot',
+    sources: snapshot.sources.map(source => ({ ...source, name: 'Second review source' })) });
+  const otherPin = { ...externalFindingCaseProjection(otherSnapshot.findings[0]!, otherSnapshot.source).evidencePin,
+    id: 'other-navigation-pin', label: 'Second retained pin' };
   await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [
-    { ...caseRecord('navigation-case', 'example.test'), evidencePins: [pin] },
+    { ...caseRecord('navigation-case', 'example.test'), evidencePins: [pin, otherPin] },
     ...Array.from({ length: MAX_INVESTIGATION_SEARCH_RESULTS }, (_, index) => caseRecord(`navigation-padding-${index}`, `a${index}.example.test`)),
-  ] } });
+  ] } }, { destination: '/dashboard' });
   const before = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 51 });
   const navigationStorage = () => page.evaluate(() => ({
     local: Object.fromEntries(Object.entries(localStorage).filter(([key]) => key !== 'whoisleuth:theme:v1')),
@@ -153,11 +157,33 @@ test('retained identity navigation restores the exact query and source view afte
   await relationships.getByRole('button', { name: `Inspect retained evidence for ${digest}`, exact: true }).first().click();
   await expect(detail.getByRole('heading', { name: `Retained evidence for ${digest}`, exact: true })).toBeFocused();
   const history = detail.getByRole('region', { name: 'Retained observation history', exact: true });
-  await history.getByRole('link', { name: 'Open source case', exact: true }).first().click();
-  await expect(page).toHaveURL(/\/cases\?case=navigation-case/u);
+  await history.getByText('Filter history', { exact: true }).click();
+  await history.getByLabel('Saved collection').selectOption('cases');
+  await history.getByLabel('From date (UTC)').fill('2026-07-01');
+  await history.getByRole('button', { name: 'Apply history filters' }).click();
+  const openPin = history.getByRole('button', { name: /^Open source pin.*Second review source/u });
+  await expect(history.getByRole('button', { name: /^Open source pin/u })).toHaveCount(2);
+  await expect(history.getByRole('button', { name: /^Open source pin.*Supplied certificate/u })).toHaveCount(1);
+  await expect(openPin).toHaveAccessibleName(/Second review source.*2026/u);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await useTheme(page, 'dark');
+  await openPin.press('Enter');
+  await expect(page).toHaveURL(/\/cases\?case=navigation-case&section=evidence#case-source-pin-[0-9a-f-]{36}$/u);
+  const pinLink = page.url(), pinRow = page.locator(new URL(pinLink).hash);
+  await expect(pinRow).toContainText('Second retained pin');
+  await expect(pinRow).not.toContainText('First retained pin');
+  await expect(pinRow).toBeFocused();
+  await expect(pinRow).toBeInViewport();
+  await expectNoHorizontalOverflow(page);
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await useTheme(page, 'light');
+  await expect(pinRow).toBeVisible();
+  await expectNoHorizontalOverflow(page);
   await page.getByRole('link', { name: 'Return to retained infrastructure', exact: true }).click();
   await expect(detail.getByRole('heading', { name: `Retained evidence for ${digest}`, exact: true })).toBeFocused();
-  await expect(history.getByRole('link', { name: 'Open source case', exact: true }).first()).toBeVisible();
+  await expect(openPin).toBeVisible();
+  await expect(history.getByLabel('From date (UTC)')).toHaveValue('2026-07-01');
+  await expect(history.getByLabel('Saved collection')).toHaveValue('cases');
   await page.getByText('Tab references', { exact: true }).click();
   await page.getByText(/^Navigation trail ·/u).and(page.locator('summary')).click();
   const trail = page.getByRole('navigation', { name: 'Visited Console contexts', exact: true });
@@ -189,6 +215,12 @@ test('retained identity navigation restores the exact query and source view afte
   await page.getByRole('button', { name: 'Clear all tab references, visits and favourites', exact: true }).click();
   await expect(page.getByText('This tab navigation reference is no longer available. Clear the return link to browse current saved work.', { exact: true })).toBeVisible();
   await expect(detail).toHaveCount(0);
+  const savedSearch = page.getByRole('region', { name: 'Search saved work', exact: true });
+  await savedSearch.getByRole('searchbox', { name: 'Search saved work' }).fill('a0.example.test');
+  await expect(savedSearch.getByRole('list', { name: 'Local investigation search results' })
+    .getByRole('link', { name: 'Open case', exact: true })).toHaveAttribute('href', '/monitor?case=navigation-padding-0');
+  await page.goto(pinLink);
+  await expect(page.getByText('That source pin is no longer available in this tab or Case. No other pin was selected.', { exact: true })).toBeVisible();
   expect(requests).toEqual([]);
 });
 
@@ -781,14 +813,77 @@ test('saved-work search indexes a rich admitted Case workspace off the main thre
     expect(measurements.workerReadyAt).toBeGreaterThan(measurements.postMessageReturnedAt);
     expect(measurements.postMessageReturnedAt).toBeGreaterThanOrEqual(measurements.buildPostedAt);
     expect(measurements.taskOverflow).toBe(false);
-    await page.getByRole('searchbox', { name: 'Search saved work' }).fill('ns-11.capture-3.item-499.example');
+    const search = page.getByRole('searchbox', { name: 'Search saved work' });
     const results = page.getByRole('list', { name: 'Local investigation search results' });
+    await search.fill('item-');
+    const jump = page.getByRole('navigation', { name: 'Jump to saved-work results' });
+    const jumpPage = jump.getByRole('spinbutton', { name: 'Saved-work page number' });
+    await page.setViewportSize({ width: 320, height: 844 });
+    await useTheme(page, 'dark');
+    await jump.scrollIntoViewIfNeeded();
+    await expect(jumpPage).toBeInViewport();
+    await expectNoHorizontalOverflow(page);
+    await jumpPage.fill('60');
+    await jumpPage.press('Enter');
+    await expect(page.getByRole('navigation', { name: 'Saved-work search pages' }).getByRole('status')).toHaveText('Page 60 of 60');
+    await expectFocusedResultsVisible(page, results);
+    await expect(results.locator(':scope > li')).toHaveCount(50);
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await useTheme(page, 'light');
+    await expectNoHorizontalOverflow(page);
+
+    await search.fill('ns-11.capture-3.item-499.example');
     await expect(results.locator(':scope > li')).toHaveCount(1);
     await expect(results).toContainText('ns-11.capture-3.item-499.example');
+    await expect(jump).toHaveCount(0);
     await test.info().attach('saved-search-capacity-measurement', { body: JSON.stringify({
       ...measurements, caseCount: 500, snapshotCount: 2_000, storeBytes, searchableEntities: 3_000,
       timingAcceptance: 'informational', scope: 'activation includes browser collection reads; worker interval includes transfer and worker preparation',
       peakMemoryAvailable: false,
     }), contentType: 'application/json' });
   } finally { await probe.evaluate((value) => value.finish()).catch(() => undefined); await probe.dispose(); }
+
+  await page.goto('/cases?case=capacity-case-499');
+  await openCaseSection(page, 'History');
+  const note = page.getByRole('textbox', { name: 'Add note', exact: true });
+  await note.fill('Routine review note.');
+  const acknowledgement = await holdNextBrowserLocalCommitAcknowledgement(page, 'cases');
+  try {
+    await page.getByRole('button', { name: 'Add note', exact: true }).click();
+    await acknowledgement.wait();
+    await page.getByRole('button', { name: 'Search console navigation', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Go to' });
+    await dialog.getByRole('button', { name: 'Saved work', exact: true }).click();
+    const search = dialog.getByRole('searchbox', { name: 'Search saved work' });
+    await search.fill('ns-11.capture-3.item-499.example');
+    const results = dialog.getByRole('list', { name: 'Local investigation search results' });
+    await expect(results).toContainText('ns-11.capture-3.item-499.example');
+    const editProbe = await dialog.evaluateHandle(element => {
+      const worker = window.Worker;
+      const result = { hidden: false, ready: false, workers: 0 };
+      const observer = new MutationObserver(() => {
+        if (!element.querySelector('[aria-label="Local investigation search results"]')) result.hidden = true;
+      });
+      observer.observe(element, { childList: true, subtree: true });
+      window.Worker = class extends worker {
+        constructor(url: string | URL, options?: WorkerOptions) {
+          super(url, options);
+          if (options?.name !== 'saved-work-search') return;
+          result.workers++;
+          this.addEventListener('message', event => { if (event.data?.kind === 'build') result.ready = true; });
+        }
+      };
+      return { result, stop: () => { observer.disconnect(); window.Worker = worker; } };
+    });
+    try {
+      await acknowledgement.release();
+      await expect.poll(() => editProbe.evaluate(value => value.result.ready)).toBe(true);
+      await expect(results).toContainText('ns-11.capture-3.item-499.example');
+      await expect(dialog.getByText('Updating saved work.', { exact: false })).toHaveCount(0);
+      await expect(search).toHaveValue('ns-11.capture-3.item-499.example');
+      expect(await editProbe.evaluate(value => value.result)).toEqual({ ready: true, hidden: false, workers: 1 });
+    } finally { await editProbe.evaluate(value => value.stop()); await editProbe.dispose(); }
+    await page.keyboard.press('Escape');
+    await expect(note).toHaveValue('');
+  } finally { await acknowledgement.release(); }
 });

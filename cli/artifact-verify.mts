@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import type { OfflineInvestigationPackageDetails } from './investigation-package-review.mts';
 import type { BagItReview } from '../packages/interchange/bagit.mts';
 import { readEditableCaseExport } from '../packages/cases/case-export-input.mts';
+import { lookupEvidenceJsonText } from '../packages/contracts/lookup-evidence.mts';
 
 import { boundedJsonLimitsForBytes, parseBoundedJsonObject } from './bounded-json.mts';
 import {
@@ -57,7 +58,8 @@ import {
 import {
   SAVED_LOOKUP_SCHEMA,
   SUPPORTED_SAVED_LOOKUP_SCHEMA_VERSIONS,
-  parseCliLookupDocument,
+  admitParsedCliLookupDocument,
+  type CliLookupDocument,
 } from './saved-lookup.mts';
 import {
   DOMAIN_CONTROL_MANIFEST_SCHEMA,
@@ -263,10 +265,16 @@ function rejectUnsupportedCasePortabilityVersion(
 }
 
 export function parseOfflineArtifactJson(raw: string): UnknownRecord {
-  const value = parseBoundedJsonObject(raw, {
-    maximumBytes: MAX_OFFLINE_ARTIFACT_BYTES,
-    limits: boundedJsonLimitsForBytes(MAX_OFFLINE_ARTIFACT_BYTES),
+  const json = lookupEvidenceJsonText(raw);
+  const marked = json !== raw;
+  const maximumBytes = marked ? LOOKUP_EVIDENCE_PORTABLE_MAX_BYTES - 3 : MAX_OFFLINE_ARTIFACT_BYTES;
+  const value = parseBoundedJsonObject(json, {
+    maximumBytes,
+    limits: boundedJsonLimitsForBytes(maximumBytes),
   });
+  if (marked && value.schema !== LOOKUP_EVIDENCE_SCHEMA) {
+    throw new TypeError('A leading UTF-8 byte order mark is supported for Lookup evidence exports only.');
+  }
   if (value.schema !== WORKSPACE_ARCHIVE_SCHEMA && !isEncryptedWorkspaceArchive(value)
     && Buffer.byteLength(raw, 'utf8') > MAX_DOMAIN_CONTROL_MANIFEST_BYTES) {
     throw new TypeError(`Non-workspace artefacts are limited to ${MAX_DOMAIN_CONTROL_MANIFEST_BYTES} bytes.`);
@@ -451,11 +459,22 @@ async function verifySignedArtifact(
   });
 }
 
+type VerificationInput = Readonly<{
+  passphrase?: string | null;
+  onVerifiedPacketReferences?: (references: readonly CaseResponsePacket['artefactReferences'][number][] | null) => void;
+  onValidatedSavedLookup?: (lookup: CliLookupDocument) => void;
+}>;
+
+type ParsedOfflineArtifact = Readonly<{ raw: string; value: UnknownRecord }>;
+
+function parseOfflineArtifact(raw: string): ParsedOfflineArtifact {
+  return { raw, value: parseOfflineArtifactJson(raw) };
+}
+
 async function verifyOfflineArtifactCore(
-  raw: string,
-  options: Readonly<{ passphrase?: string | null }> = {},
+  { raw, value }: ParsedOfflineArtifact,
+  options: VerificationInput = {},
 ): Promise<OfflineArtifactVerificationCore> {
-  const value = parseOfflineArtifactJson(raw);
   const casePortabilityVerifier = selectCasePortabilityVerifier(value);
 
   if (casePortabilityVerifier?.id === 'cli-case-pack') {
@@ -555,6 +574,9 @@ async function verifyOfflineArtifactCore(
     if (!integrity || !await verifyCaseResponsePacketIntegrity(value as CaseResponsePacket)) {
       throw new TypeError('The case-response packet failed its manifest integrity check.');
     }
+    // Keep the parsed file private for any subsequent manifest comparison.
+    options.onVerifiedPacketReferences?.(Array.isArray(value.artefactReferences)
+      ? structuredClone(value.artefactReferences as CaseResponsePacket['artefactReferences']) : null);
     return Object.freeze({
       schema: OFFLINE_ARTIFACT_VERIFICATION_SCHEMA,
       version: OFFLINE_ARTIFACT_VERIFICATION_VERSION,
@@ -646,7 +668,9 @@ async function verifyOfflineArtifactCore(
     if (!SUPPORTED_SAVED_LOOKUP_SCHEMA_VERSIONS.some((supported) => supported === version)) {
       throw new UnsupportedOfflineArtifactError('This saved Lookup document version is not supported.');
     }
-    parseCliLookupDocument(raw, { label: 'Saved Lookup artefact' });
+    const byteLength = inputBytes(raw);
+    const lookup = admitParsedCliLookupDocument(value, byteLength, 'Saved Lookup artefact');
+    options.onValidatedSavedLookup?.(lookup);
     return Object.freeze({
       schema: OFFLINE_ARTIFACT_VERIFICATION_SCHEMA,
       version: OFFLINE_ARTIFACT_VERIFICATION_VERSION,
@@ -659,7 +683,7 @@ async function verifyOfflineArtifactCore(
         authenticatedEncryption: 'not_applicable',
       }),
       summary: Object.freeze({
-        inputBytes: inputBytes(raw),
+        inputBytes: byteLength,
         sectionCount: null,
         recordCount: null,
         ciphertextBytes: null,
@@ -688,11 +712,12 @@ function artifactMetadata(value: UnknownRecord): Readonly<{ schema: string | nul
 }
 
 async function verifyManifestIdentity(
-  artifactRaw: string,
+  { raw: artifactRaw, value: artifactValue }: ParsedOfflineArtifact,
   manifestRaw: string,
   entryId: string,
 ): Promise<NonNullable<OfflineArtifactVerificationReport['manifestIdentity']>> {
-  const manifestReport = await verifyOfflineArtifactCore(manifestRaw);
+  const manifest = parseOfflineArtifact(manifestRaw);
+  const manifestReport = await verifyOfflineArtifactCore(manifest);
   if (manifestReport.artifact.schema !== INVESTIGATION_MANIFEST_SCHEMA
     || manifestReport.artifact.kind !== 'signed_review_artifact'
     || manifestReport.state !== 'verified'
@@ -700,13 +725,11 @@ async function verifyManifestIdentity(
     || manifestReport.checks.contentIntegrityScope !== 'whole_artifact') {
     throw new TypeError('The selected manifest is not a fully integrity-verified investigation manifest.');
   }
-  const manifest = parseOfflineArtifactJson(manifestRaw);
-  const entries = Array.isArray(manifest.artifacts) ? manifest.artifacts : [];
+  const entries = Array.isArray(manifest.value.artifacts) ? manifest.value.artifacts : [];
   const entry = entries.find((candidate) => record(candidate)?.id === entryId);
   const item = record(entry);
   if (!item) throw new TypeError('The requested investigation manifest entry was not found.');
 
-  const artifactValue = parseOfflineArtifactJson(artifactRaw);
   const metadata = artifactMetadata(artifactValue);
   const actualByteLength = inputBytes(artifactRaw);
   const expectedByteLength = Number(item.byteLength);
@@ -751,14 +774,14 @@ async function verifyManifestIdentity(
 
 export async function verifyOfflineArtifact(
   raw: string,
-  options: Readonly<{
-    passphrase?: string | null;
+  options: VerificationInput & Readonly<{
     manifest?: Readonly<{ raw: string; entryId: string }> | null;
   }> = {},
 ): Promise<JsonOfflineArtifactVerificationReport> {
-  const report = await verifyOfflineArtifactCore(raw, options);
+  const artifact = parseOfflineArtifact(raw);
+  const report = await verifyOfflineArtifactCore(artifact, options);
   const manifestIdentity = options.manifest
-    ? await verifyManifestIdentity(raw, options.manifest.raw, options.manifest.entryId)
+    ? await verifyManifestIdentity(artifact, options.manifest.raw, options.manifest.entryId)
     : null;
   return Object.freeze({ ...report, manifestIdentity });
 }
@@ -865,6 +888,18 @@ export function formatOfflineArtifactVerification(
       for (const artifact of capture.artifacts) lines.push(`Capture ${artifact.capture} ${artifact.kind}: ${artifact.state}${artifact.matchingIds.length ? ` (${artifact.matchingIds.join(', ')})` : ''}`);
     }
     for (const item of report.package.caseFiles) lines.push(`Case files ${item.entryId} (${item.caseCount} Case${item.caseCount === 1 ? '' : 's'}): ${item.matched} of ${item.references} references matched; ${item.missing} missing`);
+    for (const { entryId, comparison } of report.package.packetFiles ?? []) {
+      if (!comparison) {
+        lines.push(`Response packet files ${entryId}: this packet format does not declare a file inventory`);
+        continue;
+      }
+      const matched = comparison.rows.filter(row => row.state === 'matched').length;
+      lines.push(`Response packet files ${entryId}: ${matched} of ${comparison.rows.length} references matched by SHA-256 and byte length`);
+      for (const [index, row] of comparison.rows.entries()) {
+        lines.push(`  Reference ${index + 1}: ${row.state.replaceAll('_', ' ')}${row.matchingIds.length ? ` (${row.matchingIds.join(', ')})` : ''}`);
+      }
+      if (comparison.unreferencedIds.length) lines.push(`  Files with no declared digest: ${comparison.unreferencedIds.join(', ')}`);
+    }
   }
   for (const limitation of report.limitations) lines.push(`Limitation: ${limitation}`);
   const nextSteps = offlineArtifactNextSteps(report);

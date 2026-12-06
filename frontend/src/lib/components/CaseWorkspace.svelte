@@ -4,7 +4,6 @@
   import { page } from '$app/state';
   import { beforeNavigate, goto } from '$app/navigation';
   import { onMount, tick, untrack } from 'svelte';
-  import { parseBoundedJson } from '#lib/bounded-json.ts';
 import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   import { registerAnalystUndo } from '#lib/analyst-undo.ts';
   import { createDraftRevision, restoreSubmittedFocus } from '#lib/controllers/submitted-draft.ts';
@@ -13,7 +12,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   import { preloadBestEffort } from '#lib/idle-preload.ts';
   import { readCaseNavigationContext, selectConsoleCase, recordVisitedConsoleCase } from '#lib/console-workflow-state.ts';
   import { monitorRouteKey, monitorRouteTarget } from '#lib/controllers/monitor-route-controller.ts';
-  import { caseWorkspaceHref, caseWorkspaceSection } from '#lib/analysis/case-response-stage.ts';
+  import { caseSavedNotesAnchor, caseSavedNotesHref, caseSourcePinNavigationId, caseWorkspaceHref, caseWorkspaceSection } from '#lib/analysis/case-response-stage.ts';
   import { casesForDomain } from '../../../../packages/cases/case-selection.mts';
   import type { CaseIncidentInput } from '../analysis/case-model.ts';
   import { filterCaseList } from '../../../../packages/cases/case-list-view.mts';
@@ -31,7 +30,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     restoreCaseTags,
     exportCases,
     exportRiskCalibrationDataset,
-    importCases,
+    confirmCaseImport,
     loadCases,
     openCase,
     createCaseIncident,
@@ -49,7 +48,6 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     dispositionLabel,
     statusLabel,
   } from '../../../../packages/cases/case-record-decisions.mts';
-  import { MAX_CASE_IMPORT_BYTES } from '../../../../packages/contracts/case-portability.mts';
   import LocalCollectionState from '#lib/components/LocalCollectionState.svelte';
   import DeferredSurface from '#lib/components/DeferredSurface.svelte';
   import CaseWorkspaceToolbar from '#lib/components/CaseWorkspaceToolbar.svelte';
@@ -157,9 +155,10 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     tagDraft = caseTagDraft(record);
     tagExpected = [...record.tags];
   }
-  async function selectCase(record: CaseRecord) {
+  async function selectCase(record: CaseRecord, destination?: 'saved-notes') {
     selectionRevision.changed();
-    await navigateCase(record.id);
+    if (destination === 'saved-notes') await navigateCaseUrl(caseSavedNotesHref(record.id));
+    else await navigateCase(record.id);
   }
   async function returnToList(previousId = expandedId) {
     selectionRevision.changed();
@@ -171,7 +170,9 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   }
   async function focusCase(record: CaseRecord) {
     await tick();
-    if (!mounted || expandedId !== record.id || page.url.hash.startsWith('#case-response-') || page.url.searchParams.get('response') === '1') return;
+    if (!mounted || expandedId !== record.id || page.url.hash.startsWith('#case-response-')
+      || page.url.searchParams.get('response') === '1' || caseSourcePinNavigationId(page.url.hash) !== null
+      || (record.notes.length && page.url.hash === `#${caseSavedNotesAnchor(record.id)}` && caseWorkspaceSection(page.url) === 'history')) return;
     const target = document.getElementById(`case-head-${record.id}`);
     if (restoreSubmittedFocus(null, target, target?.closest('[data-case-workspace]'))) {
       target?.scrollIntoView({ block: 'center' });
@@ -470,24 +471,8 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     dispositionFilter = '';
     caseSearch = '';
   }
-  async function importCaseFile(event: Event) {
-    const input = event.currentTarget as HTMLInputElement;
-    const file = input.files?.[0];
-    if (!file)
-      return;
-    try {
-      if (file.size > MAX_CASE_IMPORT_BYTES)
-        throw new Error(`Case imports are limited to ${MAX_CASE_IMPORT_BYTES} bytes.`);
-      const result = await importCases(parseBoundedJson(await file.text(), { label: 'Case import', maximumBytes: MAX_CASE_IMPORT_BYTES }));
-      const success = `Imported ${result.added} new and ${result.updated} merged cases${result.skipped ? `; skipped ${result.skipped} invalid or over-limit record${result.skipped === 1 ? '' : 's'}` : ''}${result.brandProfileReferencesOmitted ? `; omitted ${result.brandProfileReferencesOmitted} brand profile reference${result.brandProfileReferencesOmitted === 1 ? '' : 's'} beyond the retained bounds` : ''}${result.authoredHistoryOmitted ? `; omitted ${result.authoredHistoryOmitted} malformed, duplicate or over-limit authored-history record${result.authoredHistoryOmitted === 1 ? '' : 's'}` : ''}${result.evidenceHistoryOmitted ? `; omitted ${result.evidenceHistoryOmitted} imported evidence snapshot${result.evidenceHistoryOmitted === 1 ? '' : 's'} to preserve local history` : ''}.`;
-      await reconcileCommittedCaseSnapshot(result, success);
-    }
-    catch (cause) {
-      caseMessage = cause instanceof Error ? cause.message : 'Case import failed';
-    }
-    finally {
-      input.value = '';
-    }
+  function onCasesImported(result: Awaited<ReturnType<typeof confirmCaseImport>>, message: string) {
+    void reconcileCommittedCaseSnapshot(result, message);
   }
   function restoreGuidedQueueTarget() {
     if (page.url.hash !== '#case-review-queue')
@@ -714,7 +699,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     <CaseWorkspaceToolbar
       domain={newDomain} setDomain={(value) => { newCaseDraft.changed(); newDomain = value; }}
       {trackDomain} {openingCase} caseCount={cases.length} calibrationSelectedCount={calibrationCaseIds.length}
-      {downloadCases} {reviewCalibrationDataset} {importCaseFile} message="" />
+      {downloadCases} {reviewCalibrationDataset} {onCasesImported} />
     <CaseIncidentForm records={cases} initialDomain={newDomain} create={createIncident} created={openCreatedIncident} ondirty={(dirty) => incidentDraftDirty = dirty} />
     <details class="draft-inventory-disclosure" ontoggle={e => { if (e.currentTarget.open) evidenceCasesVisited = true; }}>
       <summary>Evidence-first Cases</summary>

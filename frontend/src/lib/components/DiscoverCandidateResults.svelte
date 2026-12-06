@@ -2,9 +2,10 @@
   import Pagination from '#lib/components/Pagination.svelte';
   import { CT_DATE_LABELS } from '#lib/analysis/ct-results.ts';
   import type { CtHistoryObservationState } from '#lib/analysis/ct-history.ts';
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy, untrack, type Snippet } from 'svelte';
   import { MAX_POPULARITY_LIST_BYTES, POPULARITY_LIMITATION } from '../../../../packages/analysis/popularity-list.mts';
   import { runPopularityListWorker } from '#lib/popularity-list-worker.ts';
+  import { keepFocusBelow } from '#lib/visible-focus.ts';
 
   type CertificateEvidence = {
     certificateCount: number;
@@ -23,6 +24,7 @@
     scripts: string[];
     mixedScript: boolean;
     referenceDomains: string[];
+    seedMatch: string | null;
     certificateEvidence: CertificateEvidence | null;
   };
 
@@ -30,6 +32,11 @@
     selectedCount,
     candidateCount,
     continueToBulk,
+    shortlistSelected,
+    shortlisting,
+    shortlistLimit,
+    shortlistStatus,
+    shortlistSaved,
     filter,
     setFilter,
     candidateScope,
@@ -58,10 +65,17 @@
     pageSize,
     setPage,
     toggleCandidate,
+    brandRetention,
+    calibration,
   }: {
     selectedCount: number;
     candidateCount: number;
     continueToBulk: () => void | Promise<void>;
+    shortlistSelected: () => void | Promise<void>;
+    shortlisting: boolean;
+    shortlistLimit: number;
+    shortlistStatus: string;
+    shortlistSaved: boolean;
     filter: string;
     setFilter: (value: string) => void;
     candidateScope: string;
@@ -92,7 +106,10 @@
     pageSize: number;
     setPage: (page: number) => void;
     toggleCandidate: (domain: string) => void;
+    brandRetention?: Snippet;
+    calibration?: Snippet;
   } = $props();
+  let selectionHeader: HTMLElement;
 
   function candidateSortGuidance(sort: string, isStructured: boolean): string {
     if (sort === 'review-signals') {
@@ -197,8 +214,21 @@
   }
 </script>
 
-<section class="results card">
-  <header class="section-head"><div><p class="eyebrow">Candidates</p><h2>{selectedCount} selected of {candidateCount}</h2></div><button class="primary" onclick={continueToBulk} disabled={!selectedCount}>Continue to Bulk with {selectedCount}</button></header>
+<section class="results card" aria-labelledby="discover-candidates-title"
+  use:keepFocusBelow={() => selectionHeader && getComputedStyle(selectionHeader).position === 'sticky' ? selectionHeader : null}>
+  <header class="section-head" class:has-selection={selectedCount > 0} bind:this={selectionHeader}>
+    <div><p class="eyebrow">Candidates</p><h2 id="discover-candidates-title" tabindex="-1">{selectedCount} selected of {candidateCount}</h2></div>
+    <div class="selection-actions">
+      <button class="primary" aria-label={`Continue to Bulk with ${selectedCount}`} onclick={continueToBulk} disabled={!selectedCount}>Continue to Bulk</button>
+      <button class="btn" onclick={shortlistSelected} disabled={!selectedCount || selectedCount > shortlistLimit || shortlisting}
+        aria-describedby={selectedCount > shortlistLimit ? 'discover-shortlist-help discover-shortlist-limit' : 'discover-shortlist-help'}>{shortlisting ? 'Saving shortlist…' : 'Save to shortlist'}</button>
+    </div>
+  </header>
+  <p class="candidate-note" id="discover-shortlist-help">Shortlist saves names locally. No Brand Profile or Lookup needed.</p>
+  {#if selectedCount > shortlistLimit}<p class="candidate-note" id="discover-shortlist-limit">Select at most {shortlistLimit} candidates to save to Shortlist.</p>{/if}
+  {#if shortlistStatus}<p class="candidate-note" role="status">{shortlistStatus}</p>{/if}
+  {#if shortlistSaved}<a class="shortlist-link" href="/bulk#bulk-shortlist">Open shortlist in Bulk</a>{/if}
+  {@render brandRetention?.()}
   <div class="toolbar results-toolbar">
     <input value={filter} oninput={(event) => setFilter(event.currentTarget.value)} aria-label="Filter candidates" placeholder={structured ? 'Filter by domain or observed hostname' : 'Filter candidates'}>
     <label>Show
@@ -243,6 +273,7 @@
     <p class="candidate-note" role="status">{popularityStatus}</p>
     {#if popularity}<p class="candidate-note">{POPULARITY_LIMITATION}</p>{/if}
   </details>
+  {@render calibration?.()}
   <p class="candidate-note sort-guidance" role="status" aria-live="polite" aria-atomic="true">
     {candidateSortGuidance(candidateSort, structured)}
   </p>
@@ -259,7 +290,8 @@
             <span class="candidate-badges">
               {#if candidate.unicodeDomain}<span class="candidate-badge">Internationalised</span>{/if}
               {#if candidate.mixedScript}<span class="candidate-badge warning">Mixed writing scripts</span>{/if}
-              {#if candidate.referenceDomains.length}<span class="candidate-badge warning">Source or profile visual match</span>{/if}
+              {#if candidate.seedMatch}<span class="candidate-badge warning">Visual match to seed: {candidate.seedMatch}</span>
+              {:else if candidate.referenceDomains.length}<span class="candidate-badge warning">Source or profile visual match</span>{/if}
               {#if candidate.ctObservationState}<span class={`ct-history-state ${candidate.ctObservationState}`}>{ctObservationLabel(candidate.ctObservationState)}</span>{/if}
               {#if popularity?.ranks.get(candidate.domain)}<span class="candidate-badge popularity">Ranked #{popularity.ranks.get(candidate.domain)?.toLocaleString()} in selected list</span>{/if}
             </span>
@@ -270,7 +302,7 @@
               <ul>{#each candidate.reviewCues as cue}<li>{cue}</li>{/each}</ul>
             </details>
           {/if}
-          {#if candidate.referenceDomains.length}
+          {#if candidate.referenceDomains.length && !candidate.seedMatch}
             <details class="candidate-context reference-matches">
               <summary>{candidate.referenceDomains.length} visual match{candidate.referenceDomains.length === 1 ? '' : 'es'}<span class="sr-only"> for {candidate.domain}</span></summary>
               <ul>{#each candidate.referenceDomains as domain}<li>{domain}</li>{/each}</ul>
@@ -309,6 +341,9 @@
 <style>
   .results{margin-top:16px;padding:var(--card-pad)}
   .results h2{margin:0}
+  #discover-candidates-title{scroll-margin-block-start:calc(var(--console-toolbar-height,64px) + var(--triage-notice-height,0px) + 12px)}
+  .selection-actions{display:flex;flex-wrap:wrap;gap:8px}
+  .shortlist-link{display:inline-flex;min-height:44px;align-items:center;font-size:var(--text-sm)}
   .results-toolbar{display:grid;grid-template-columns:minmax(220px,1fr) repeat(3,minmax(140px,auto));margin:16px 0 12px}
   .results-toolbar label{display:grid;gap:4px;color:var(--muted);font:600 var(--text-2xs) var(--mono)}
   .results-toolbar select{min-width:0}
@@ -324,7 +359,7 @@
   .candidate small{display:block;margin-top:4px;color:var(--muted);font-size:var(--text-2xs);text-transform:capitalize}
   .script-summary{display:block;margin-top:4px;color:var(--muted);font-size:var(--text-2xs)}
   .candidate-badges{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
-  .candidate-badge{display:inline-block;padding:3px 8px;border:1px solid rgb(var(--accent-rgb) / .35);border-radius:99px;color:var(--accent);font:600 var(--text-2xs) var(--mono)}
+  .candidate-badge{display:inline-block;max-width:100%;overflow-wrap:anywhere;padding:3px 8px;border:1px solid rgb(var(--accent-rgb) / .35);border-radius:99px;color:var(--accent);font:600 var(--text-2xs) var(--mono)}
   .candidate-badge.warning{border-color:rgb(var(--amber-rgb) / .45);color:var(--amber)}
   .candidate-badge.popularity{border-color:var(--border-strong);color:var(--muted)}
   .popularity-list{margin:10px 0 0;font-size:var(--text-xs)}.popularity-list>summary{min-height:36px;padding-block:6px;cursor:pointer;font-weight:600}
@@ -348,7 +383,13 @@
   @media(max-width:700px){
     .results-toolbar,.candidate-list{grid-template-columns:1fr}
     .results-toolbar label,.results-toolbar select,.results-toolbar button{width:100%}
-    .results .section-head{display:block}
-    .results .section-head button{width:100%;margin-top:14px}
+    .results .section-head{display:grid;gap:7px}
+    .results .section-head.has-selection{
+      position:sticky;top:calc(var(--console-toolbar-height,64px) + var(--triage-notice-height,0px));
+      z-index:6;padding-block:8px;background:var(--panel);border-block-end:1px solid var(--border)
+    }
+    .selection-actions{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:6px}
+    .selection-actions button{min-width:0;min-height:44px;padding-inline:6px;white-space:normal}
+    .has-selection .eyebrow{display:none}
   }
 </style>

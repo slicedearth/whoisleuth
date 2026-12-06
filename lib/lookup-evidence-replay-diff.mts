@@ -25,12 +25,18 @@ export type LookupEvidenceReplayDiffRow = Readonly<{
 }>;
 
 // Browser replay and the CLI name each difference class with these labels.
-export const LOOKUP_EVIDENCE_REPLAY_DIFF_KIND_LABELS: Readonly<Record<LookupEvidenceReplayDiffRow['kind'], string>> = Object.freeze({
+const LOOKUP_EVIDENCE_REPLAY_DIFF_KIND_LABELS: Readonly<Record<LookupEvidenceReplayDiffRow['kind'], string>> = Object.freeze({
   observed_change: 'observed change',
   collection_quality_difference: 'collection difference',
   interpretation_difference: 'interpretation difference',
   unchanged: 'unchanged',
 });
+export function lookupEvidenceReplayDiffLabel(row: LookupEvidenceReplayDiffRow): string {
+  // Keep the versioned collection-difference bucket, but do not imply that
+  // a fact with unclear coverage represents an actual collection change.
+  return row.kind === 'collection_quality_difference' && (row.id.startsWith('fact:') || row.left === row.right)
+    ? 'not comparable' : LOOKUP_EVIDENCE_REPLAY_DIFF_KIND_LABELS[row.kind];
+}
 export const LOOKUP_EVIDENCE_REPLAY_DIFF_NO_CHANGES = 'No differences were found in the compared facts and sources.';
 
 function sameCanonicalText(left: unknown, right: unknown): boolean {

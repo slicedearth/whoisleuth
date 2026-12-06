@@ -32,6 +32,14 @@ export const LOOKUP_EVIDENCE_PORTABLE_MAX_ARRAY_ITEMS = 10_000;
 export const LOOKUP_EVIDENCE_PORTABLE_MAX_KEY_LENGTH = 256;
 export const LOOKUP_EVIDENCE_PORTABLE_MAX_STRING_LENGTH = 1024 * 1024;
 
+/** Bounds for direct authority samples retained in one Deep Lookup. */
+export const DNS_DELEGATION_SAMPLE_LIMITS = Object.freeze({ nameservers: 4, addressesPerNameserver: 2 });
+
+/** A leading UTF-8 marker is framing, not JSON. Preserve it when measuring or hashing the selected file. */
+export function lookupEvidenceJsonText(raw: string): string {
+  return raw.startsWith('\uFEFF') ? raw.slice(1) : raw;
+}
+
 export const LOOKUP_EVIDENCE_COMPATIBILITY = defineSchemaCompatibility({
   id: 'export.lookup-evidence',
   kind: 'export',

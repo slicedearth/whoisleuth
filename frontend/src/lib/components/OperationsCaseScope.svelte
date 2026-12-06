@@ -2,8 +2,9 @@
   import type { CaseRecord } from '#lib/cases.ts';
   import type { OperationsReportSourceState } from '#lib/analysis/brand-protection-operations-report.ts';
   import { buildOperationsScopeReview } from '#lib/analysis/operations-contributors.ts';
-  import { caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
+  import { caseDeliveryNoticeHref, caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
+  import { horizontalKeyboardScroll } from '#lib/horizontal-keyboard-scroll.ts';
   import CaseIncidentCoverage from './CaseIncidentCoverage.svelte';
 
   let { records, sourceState, campaignDomains }: {
@@ -28,8 +29,8 @@
     {#if review.casesOmitted}<p>{review.casesOmitted} Cases outside the inspection cap. Counts and missing-member coverage are incomplete.</p>{/if}
     {#if review.missingDomains?.length}<details><summary>{review.missingDomains.length} campaign domain{review.missingDomains.length === 1 ? '' : 's'} without an inspected Case</summary><ul>{#each review.missingDomains as domain}<li><code>{domain}</code> · object coverage unavailable</li>{/each}</ul></details>{/if}
     {#if visible.length}
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex -- the named overflow region provides native keyboard access to all columns -->
-      <div class="table-wrap" role="region" aria-label="Remaining Case object and outcome scope" tabindex="0"><table>
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -- the named overflow region provides keyboard access to all columns -->
+      <div class="table-wrap" role="region" aria-label="Remaining Case object and outcome scope" tabindex="0" use:horizontalKeyboardScroll><table>
         <caption>Separate Case scope; no campaign elimination or response causation inferred</caption>
         <thead><tr><th scope="col">Case</th><th scope="col">Retained objects</th><th scope="col">Recorded provider outcome</th><th scope="col">Independent review and closure</th></tr></thead>
         <tbody>{#each visible as row (row.record.id)}<tr>
@@ -44,7 +45,7 @@
             {#if row.lifecycle.latestClosure}<small>Recorded closure: {row.lifecycle.latestClosure.reason.replaceAll('_', ' ')}</small><small>Closure ID: {row.lifecycle.latestClosure.id}</small><time datetime={row.lifecycle.latestClosure.createdAt}>Closure recorded: {formatEvidenceDate(row.lifecycle.latestClosure.createdAt)}</time>{/if}
           </td>
         </tr>
-        {#if row.coverage.length}<tr class="object-details"><td colspan="4"><CaseIncidentCoverage record={row.record} /></td></tr>{/if}
+        {#if row.coverage.length}<tr class="object-details"><td colspan="4"><CaseIncidentCoverage record={row.record} deliveryNoticeHref={caseDeliveryNoticeHref} /></td></tr>{/if}
         {/each}</tbody>
       </table></div>
       {#if pages > 1}<nav aria-label="Case outcome scope pages"><button class="btn" type="button" disabled={currentPage <= 1} onclick={() => page = currentPage - 1}>Previous Case scope</button><span>Page {currentPage} of {pages}</span><button class="btn" type="button" disabled={currentPage >= pages} onclick={() => page = currentPage + 1}>Next Case scope</button></nav>{/if}

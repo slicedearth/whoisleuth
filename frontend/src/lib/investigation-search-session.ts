@@ -1,16 +1,16 @@
 import type { InvestigationProjectionInput, InvestigationStoreName } from './analysis/investigation-projection.ts';
-import type { InvestigationHistory, InvestigationSearchResponse } from './analysis/investigation-search.ts';
+import type { InvestigationHistoryFilters, InvestigationSearchResponse } from './analysis/investigation-search.ts';
 import type { InvestigationContextPreview } from './analysis/investigation-context-preview.ts';
 import type { RetainedInfrastructureSnapshotReview } from '../../../packages/investigation/retained-infrastructure-snapshots.mts';
 import type { InvestigationInfrastructure, InvestigationInfrastructureOptions,
   InvestigationInfrastructureRelationships } from './analysis/investigation-infrastructure.ts';
-import type { InvestigationSearchSummary, SearchWorkerOperation, SearchWorkerRequest, SearchWorkerResponse } from './investigation-search-worker-model.ts';
+import type { SavedInvestigationHistory, InvestigationSearchSummary, SearchWorkerOperation, SearchWorkerRequest, SearchWorkerResponse } from './investigation-search-worker-model.ts';
 
 export type InvestigationSearchSession = Readonly<{
   summary: InvestigationSearchSummary;
   search: (query: string, options?: Readonly<{ page?: number; pageSize?: number }>) => Promise<InvestigationSearchResponse>;
   preview: (query: string, page?: number) => Promise<InvestigationContextPreview>;
-  history: (entityId: string, page?: number) => Promise<InvestigationHistory>;
+  history: (entityId: string, page?: number, filters?: InvestigationHistoryFilters) => Promise<SavedInvestigationHistory>;
   infrastructure: (options?: InvestigationInfrastructureOptions) => Promise<InvestigationInfrastructure>;
   infrastructureSnapshots: (selectedIds?: readonly string[], page?: number) => Promise<RetainedInfrastructureSnapshotReview>;
   infrastructureRelationships: (entityId: string, page?: number, topologyQuery?: string) => Promise<InvestigationInfrastructureRelationships>;
@@ -24,7 +24,7 @@ type Pending = {
 
 /** One active operation and the latest queued query per operation bound work without cancelling unrelated views. */
 export async function createInvestigationSearchSession(
-  collections: InvestigationProjectionInput,
+  collections: InvestigationProjectionInput | Blob,
   unavailableStores: readonly InvestigationStoreName[],
   options: Readonly<{ signal?: AbortSignal; createWorker?: () => Worker }> = {},
 ): Promise<InvestigationSearchSession> {
@@ -91,8 +91,9 @@ export async function createInvestigationSearchSession(
   options.signal?.addEventListener('abort', abort, { once: true });
   if (options.signal?.aborted) abort();
   try {
-    const initial = await request({ kind: 'build', collections, unavailableStores });
-    if (initial.kind !== 'build') throw new Error('Saved-work search could not be prepared.');
+    const initial = await request(collections instanceof Blob ? { kind: 'build_selected_cases', file: collections }
+      : { kind: 'build', collections, unavailableStores });
+    if (initial.kind !== 'build' && initial.kind !== 'build_selected_cases') throw new Error('Saved-work search could not be prepared.');
     return Object.freeze({
       summary: initial.summary,
       async search(query: string, parameters: Readonly<{ page?: number; pageSize?: number }> = {}) {
@@ -105,8 +106,8 @@ export async function createInvestigationSearchSession(
         if (reply.kind !== 'preview') throw new Error('Saved context could not return results.');
         return reply.result;
       },
-      async history(entityId: string, page?: number) {
-        const reply = await request({ kind: 'history', entityId, ...(page === undefined ? {} : { page }) });
+      async history(entityId: string, page?: number, filters?: InvestigationHistoryFilters) {
+        const reply = await request({ kind: 'history', entityId, ...(page === undefined ? {} : { page }), ...(filters ? { filters: { ...filters } } : {}) });
         if (reply.kind !== 'history') throw new Error('Saved history could not return results.');
         return reply.result;
       },

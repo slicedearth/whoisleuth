@@ -13,6 +13,7 @@ import { buildOfflineEvidenceReviewWithLocalResources, formatOfflineEvidenceRevi
 import { runCli } from '../cli/runner.mts';
 import EXIT_CODES from '../cli/exit-codes.mts';
 import { buildSchemaCompatibilityInventory } from '../tools/schema-compatibility.mts';
+import { CLI_SOURCE_EXECUTABLE } from '../tools/cli-source-executable.mts';
 import { environmentWithoutV8Coverage } from './helpers/subprocess-environment.mts';
 import { deferred } from './deferred.mts';
 
@@ -291,7 +292,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) for (const mode of ['stdout
       };
       syncBuiltinESMExports();
     `)}`;
-    const child = spawn(process.execPath, ['--import', preload, 'bin/whoisleuth.mts', 'review-evidence', source, '--mmdb', FIXTURE,
+    const child = spawn(process.execPath, ['--import', preload, CLI_SOURCE_EXECUTABLE, 'review-evidence', source, '--mmdb', FIXTURE,
       ...(mode === 'file' ? ['--json', '--output', output] : mode === 'quiet' ? ['--quiet'] : mode === 'strict' ? ['--strict-exit'] : [])],
       { env: environmentWithoutV8Coverage(), stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
     let stdout = '', stderr = '';

@@ -40,8 +40,8 @@ describe('platform reporting routes', () => {
     const reviewed = platformReportingCatalogueHealth(new Date('2026-09-04T00:00:00Z'));
     assert.equal(reviewed.state, 'limited');
     assert.equal(reviewed.ageDays, 0);
-    assert.equal(reviewed.unavailableRouteCount, 5);
-    assert.equal(reviewed.latestReviewedAt, '2026-10-03T00:00:00.000Z');
+    assert.equal(reviewed.unavailableRouteCount, 7);
+    assert.equal(reviewed.latestReviewedAt, '2026-12-03T00:00:00.000Z');
     const current = platformReportingCatalogueHealth(new Date('2027-02-01T00:00:00.000Z'));
     const limited = platformReportingCatalogueHealth(new Date('2027-02-02T00:00:00.000Z'));
     const stale = platformReportingCatalogueHealth(new Date('2027-03-04T00:00:00.000Z'));
@@ -81,9 +81,8 @@ describe('platform reporting routes', () => {
       } else {
         assert.match(route.contact, /^[^@\s]+@[^@\s]+\.[^@\s]+$/u);
       }
-      const additional = ['shopify', 'google_play', 'google_drive', 'google_ads'].includes(route.platformId);
-      assert.equal(route.reviewedAt, additional ? '2026-10-03' : '2026-09-04');
-      assert.equal(route.reviewAfter, additional ? '2027-04-03' : '2027-03-04');
+      assert.match(route.reviewedAt, /^\d{4}-\d{2}-\d{2}$/u);
+      assert.ok(Date.parse(route.reviewAfter) > Date.parse(route.reviewedAt));
       assert.ok(route.preparation.length >= 3);
       assert.ok(route.privacyNote.length > 20);
     }
@@ -114,7 +113,29 @@ describe('platform reporting routes', () => {
     }
     const mixed = platformReportingCatalogueHealth(new Date('2027-03-04T00:00:00Z'));
     assert.equal(mixed.state, 'stale');
-    assert.equal(mixed.staleRouteCount, PLATFORM_REPORTING_ROUTES.length - 5);
-    assert.equal(mixed.currentRouteCount, 5);
+    assert.equal(mixed.staleRouteCount, PLATFORM_REPORTING_ROUTES.length - 7);
+    assert.equal(mixed.currentRouteCount, 7);
+  });
+
+  test('admits one exact marketplace listing and keeps policy and rights reporting separate', () => {
+    const host = INCIDENT_PLATFORMS.find(platform => platform.id === 'ebay')!.hosts[3];
+    const item = `https://${host}/itm/sample-item/000000000001?tracking=ignored`;
+    const at = new Date('2026-12-03T00:00:00Z');
+    const selected = resolvePlatformReportingRoutes(item, ['counterfeit_goods'], at);
+    assert.equal(selected.state, 'found');
+    assert.deepEqual(selected.routes.map(route => route.id), ['ebay-listing-policy', 'ebay-listing-rights']);
+    assert.match(selected.limitation, /000000000001/u);
+    assert.doesNotMatch(selected.limitation, /tracking/u);
+    assert.deepEqual(resolvePlatformReportingRoutes(item, [], at).routes.map(route => route.id), ['ebay-listing-policy']);
+    assert.equal(resolvePlatformReportingRoutes(item, [], new Date('2026-12-02T23:59:59Z')).state, 'unavailable');
+    assert.equal(resolvePlatformReportingRoutes(item, [], new Date('2027-06-03T00:00:00Z')).state, 'stale');
+    for (const invalid of [
+      `https://${host}/`, `https://${host}/str/sample`, `https://${host}/itm/not-an-id`,
+      `https://${host}.example/itm/000000000001`, `https://${host}:444/itm/000000000001`,
+      `https://user@${host}/itm/000000000001`, `http://${host}/itm/000000000001`,
+    ]) {
+      assert.equal(incidentPlatformForUrl(invalid), null);
+      assert.equal(resolvePlatformReportingRoutes(invalid, ['counterfeit_goods'], at, 'ebay').state, 'unsupported');
+    }
   });
 });

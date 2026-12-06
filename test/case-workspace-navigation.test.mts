@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { caseWorkspaceHref, caseWorkspaceSection } from '../frontend/src/lib/analysis/case-response-stage.ts';
+import { caseRecordedDeliveryAnchor, caseRecordedDeliveryHref, caseWorkspaceHref, caseWorkspaceSection } from '../frontend/src/lib/analysis/case-response-stage.ts';
 
 describe('Case workspace navigation', () => {
   it('opens a summary by default and recognises each distinct working section', () => {
@@ -23,5 +23,13 @@ describe('Case workspace navigation', () => {
     const url = new URL(caseWorkspaceHref('id&section=response', 'evidence'), 'https://example.test');
     assert.equal(url.searchParams.get('case'), 'id&section=response');
     assert.equal(url.searchParams.get('section'), 'evidence');
+  });
+  it('links delivery events by Case, action and event without delimiter collisions', () => {
+    const url = new URL(caseRecordedDeliveryHref('case-1', 'action-1', 'event-1'), 'https://example.test');
+    assert.equal(url.searchParams.get('case'), 'case-1');
+    assert.equal(caseWorkspaceSection(url), 'response');
+    assert.equal(url.hash, '#case-response-delivery-case-1:action-1:event-1');
+    assert.notEqual(caseRecordedDeliveryAnchor('case-1', 'action-2', 'event-1'), url.hash.slice(1));
+    assert.notEqual(caseRecordedDeliveryAnchor('case-1', 'action-1', 'event'), caseRecordedDeliveryAnchor('case-1', 'action', '1-event'));
   });
 });

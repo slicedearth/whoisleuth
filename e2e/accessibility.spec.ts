@@ -257,7 +257,7 @@ test('scans representative public initial, error, populated, and expanded states
   await mobileComparison.locator('summary').click();
   await expect(mobileComparison).toHaveAttribute('open', '');
   await expectNoAccessibilityViolations(page, testInfo, 'public-populated-expanded-light-mobile', { headingOrder: true });
-  await page.getByRole('button', { name: 'Open case' }).click();
+  await page.getByRole('button', { name: 'Open tab-only practice case' }).click();
   await expect(page.getByRole('heading', { name: 'Document and revisit exampleshop-login.example' })).toBeVisible();
   expectCheckedHeadingOrder(await new AxeBuilder({ page }).withRules(['heading-order']).analyze(), 'public monitor demo');
 });

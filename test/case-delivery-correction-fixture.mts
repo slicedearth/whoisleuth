@@ -3,26 +3,32 @@ import { buildCaseResponsePacket, buildCaseResponseReviewDigest, RESPONSE_AUTHOR
 import { deliveryReceiptForPacket, type CasePacketCorrection } from '../packages/cases/case-packet-correction.mts';
 
 export const CORRECTION_FIXTURE_TIME = '2026-10-03T10:00:00.000Z';
-export function correctionFixture() {
+export function correctionFixture({ domain = 'delivery.example.test', audience = 'internal_soc' }: {
+  domain?: string; audience?: 'internal_soc' | 'registrar' | 'registry';
+} = {}) {
   let clock = Date.parse(CORRECTION_FIXTURE_TIME);
   const time = () => new Date(clock += 1000).toISOString();
-  let record = createCase({ domain: 'delivery.example.test', title: 'Review two retained observations',
-    incidentTarget: 'https://delivery.example.test/one', evidencePin: { label: 'Correction observation', value: 'The retained capture concerns a demonstration form, not a live credential submission.',
+  const firstUrl = `https://${domain}/one`;
+  let record = createCase({ domain, title: 'Review two retained observations',
+    incidentTarget: firstUrl, evidencePin: { label: 'Correction observation', value: 'The retained capture concerns a demonstration form, not a live credential submission.',
       source: 'Fixture corrected capture', sourceState: 'complete', completeness: 'complete', observedAt: CORRECTION_FIXTURE_TIME,
-      observationHostname: 'delivery.example.test', collectionDepth: 'deep', limitations: ['Only the supplied capture was reviewed.'] } }, CORRECTION_FIXTURE_TIME);
+      observationHostname: domain, collectionDepth: 'deep', limitations: ['Only the supplied capture was reviewed.'] } }, CORRECTION_FIXTURE_TIME);
   const change = (patch: Parameters<typeof updateCase>[2]) => {
     record = updateCase([record], record.id, patch, time()).record;
     return record;
   };
-  change({ incidentTarget: 'https://delivery.example.test/two' });
-  const objects = record.workflowMetadata!.incidentTargets.map(target => ({ kind: 'page' as const, identifier: target.url, incidentTargetId: target.id }));
-  change({ action: { type: 'internal_review', recipient: 'Example review desk', contactSource: 'Reviewed fixture route', routeObservedAt: CORRECTION_FIXTURE_TIME,
+  change({ incidentTarget: `https://${domain}/two` });
+  const objects = audience === 'internal_soc'
+    ? record.workflowMetadata!.incidentTargets.map(target => ({ kind: 'page' as const, identifier: target.url, incidentTargetId: target.id }))
+    : [{ kind: 'domain' as const, identifier: domain, incidentTargetId: null }];
+  const type = audience === 'registrar' ? 'registrar_report' : audience === 'registry' ? 'registry_report' : 'internal_review';
+  change({ action: { type, recipient: 'Example review desk', contactSource: 'Reviewed fixture route', routeObservedAt: CORRECTION_FIXTURE_TIME,
     routeReviewAfter: '2026-10-05T10:00:00.000Z', responseObjects: objects } });
   const originalId = record.actions[0]!.id;
   const transition = (id: string, nextState: string, extra: Record<string, unknown> = {}) => change({ actionUpdate: { id,
     transition: { nextState, sourceClass: 'analyst', provenance: 'Explicit fixture analyst event', ...extra } } });
-  const input = (id: string) => ({ profile: 'internal_soc', category: 'Retained observation review', affectedParty: 'Example service',
-    abusiveUrls: ['https://delivery.example.test/one'], observedHarm: 'The original observation requires review against the corrected retained capture.',
+  const input = (id: string) => ({ profile: audience, category: 'Retained observation review', affectedParty: 'Example service',
+    abusiveUrls: [firstUrl], observedHarm: 'The original observation requires review against the corrected retained capture.',
     observedAt: CORRECTION_FIXTURE_TIME, actionId: id, selectedEvidencePinIds: record.evidencePins.map(pin => pin.id),
     readiness: {
       infrastructureResponsibility: { state: 'complete', detail: 'The exact fixture object and recipient responsibility were reviewed.', limitations: [] },

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
+import { runCli } from '../cli/runner.mts';
 
 import {
   LOOKALIKE_CALIBRATION_INPUT_SCHEMA,
   buildLookalikeCalibration,
-} from '../cli/lookalike-calibration.mts';
+} from '../packages/investigation/lookalike-calibration.mts';
 
 const NOW = '2026-08-04T00:00:00.000Z';
 
@@ -40,5 +41,20 @@ describe('lookalike review-yield calibration', () => {
       { id: 'candidate-1', mutationFamilies: ['homoglyph'], disposition: 'expected' },
       { id: 'candidate-1', mutationFamilies: ['homoglyph'], disposition: 'expected' },
     ]), NOW), /duplicated/u);
+  });
+
+  test('reads the browser handoff format through the offline command', async () => {
+    let output = '', error = '';
+    const input = JSON.stringify({ schema: LOOKALIKE_CALIBRATION_INPUT_SCHEMA, version: 1,
+      records: [{ id: 'sample-1', mutationFamilies: ['character_omission'], disposition: 'false_positive' }] });
+    assert.equal(await runCli(['lookalike-calibrate', 'reviewed-candidates.json', '--json'], {
+      readRiskCalibrationInput: source => { assert.equal(source, 'reviewed-candidates.json'); return input; },
+      now: () => NOW,
+      stdout: { write: text => { output += text; } }, stderr: { write: text => { error += text; } },
+      runUnifiedLookup: () => assert.fail('Calibration must not run a Lookup'),
+    }), 0);
+    assert.equal(error, '');
+    assert.equal(JSON.parse(output).summary.falsePositiveRate, 1);
+    assert.doesNotMatch(output, /sample-1/u);
   });
 });

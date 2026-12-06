@@ -1,5 +1,5 @@
-import PostalMime, { type Email } from 'postal-mime';
-import { parse, defaultTreeAdapter, type DefaultTreeAdapterTypes } from 'parse5';
+import type { Email } from 'postal-mime';
+import type { DefaultTreeAdapterTypes } from 'parse5';
 import { sha256ArtifactBytes } from '../evidence/artifact-integrity.mts';
 import { createLinkIntake } from './link-intake.mts';
 import { createIndicatorIntake, MAX_INTAKE_INDICATOR_TEXT } from './intake-indicators.mts';
@@ -12,11 +12,27 @@ import { requestedActionHints } from './requested-action-hints.mts';
 import { reviewMailAuthentication, aggregateMailAuthentication } from './mail-authentication-review.mts';
 import { MAX_AUTHENTICATION_HEADERS, type MailAuthenticationHeader } from '../contracts/mail-authentication.mts';
 import { MAX_MESSAGE_INTAKE_BYTES,
-  MAX_MESSAGE_PARTS, MAX_MESSAGE_DEPTH, MAX_MESSAGE_HTML_NODES,
+  MAX_MESSAGE_PARTS, MAX_MESSAGE_DEPTH, MAX_MESSAGE_HTML_NODES, MAX_INTAKE_URL_LENGTH,
   type IntakeLink, type MessageActionHint, type MessageIdentity, type MessageAuthenticationClaim,
   type MessageIntakeKind, type MessageIntakeResult } from '../contracts/message-intake.mts';
 
 const HTML_TEXT_BLOCK = /^(?:address|article|aside|blockquote|body|dd|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|table|tr|ul)$/u;
+const MAX_CALENDAR_LINES = 50_000;
+const CALENDAR_LINK_FIELDS = new Set(['URL', 'DESCRIPTION', 'LOCATION', 'X-ALT-DESC', 'ATTACH']);
+
+function calendarField(line: string) {
+  let quoted = false, start = 0;
+  const fields: string[] = [];
+  for (let index = 0; index < Math.min(line.length, MAX_INTAKE_URL_LENGTH); index++) {
+    const char = line[index];
+    if (char === '"') quoted = !quoted;
+    if (quoted || (char !== ';' && char !== ':')) continue;
+    fields.push(line.slice(start, index));
+    start = index + 1;
+    if (char === ':') return { parameters: fields.slice(1), value: line.slice(start) };
+  }
+  return null;
+}
 
 export type SelectedEmailObserver = Readonly<{
   text: (value: string, format: 'plain' | 'html') => void;
@@ -24,8 +40,10 @@ export type SelectedEmailObserver = Readonly<{
   incomplete: () => void;
 }>;
 
+type EmailPartDigest = MessageIntakeResult['report']['messageParts'][number];
+
 /** All parsing is inert. Only HTTP(S) link targets are offered for deliberate collection. */
-export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeKind, reviewedAt: string, qrText?: readonly string[], selectedEmail?: SelectedEmailObserver): Promise<MessageIntakeResult> {
+export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeKind, reviewedAt: string, qrText?: readonly string[], selectedEmail?: SelectedEmailObserver, onEmailPart?: (value: EmailPartDigest) => void): Promise<MessageIntakeResult> {
   const base = await createIntakeReport(bytes, kind, reviewedAt);
   if (!['text', 'email', 'calendar', 'qr'].includes(kind)) throw new TypeError('Use the selected-file intake entry point for this format.');
   const links = createLinkIntake(), indicators = createIndicatorIntake(), identities: MessageIdentity[] = [], authenticationClaims: MessageAuthenticationClaim[] = [];
@@ -40,7 +58,8 @@ export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeK
     links.addText(value, source, kind === 'email' ? { partId, page: null } : undefined);
     if (includeIndicators) indicators.addText(value, source, { partId, page: null });
   };
-  function html(value: string, partId: string, observer?: SelectedEmailObserver) {
+  async function html(value: string, partId: string, observer?: SelectedEmailObserver) {
+    const { parse, defaultTreeAdapter } = await import('parse5');
     // parse5 never renders, loads resources, or runs supplied script.
     let allocated = 0;
     const htmlBound = new Error('HTML work bound');
@@ -109,11 +128,25 @@ export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeK
   function calendar(value: string, partId: string) {
     const unfolded = value.replace(/\r?\n[ \t]/gu, '');
     // No attendee names, addresses, descriptions or event identifiers enter the report.
-    for (const line of unfolded.split(/\r?\n/u)) {
-      const colon = line.indexOf(':');
-      if (colon < 0) continue;
-      const key = line.slice(0, colon).split(';', 1)[0]?.toUpperCase();
-      if (['URL', 'DESCRIPTION', 'LOCATION', 'X-ALT-DESC'].includes(key ?? '')) text(line.slice(colon + 1).replace(/\\n/giu, '\n').replace(/\\([,;\\])/gu, '$1'), 'calendar', partId);
+    let lines = 0;
+    for (const [line] of unfolded.matchAll(/[^\r\n]+/gu)) {
+      if (++lines > MAX_CALENDAR_LINES) { bounds.add('Calendar lines'); break; }
+      const name = /^[A-Z-]{1,32}(?=[:;]|$)/iu.exec(line)?.[0]?.toUpperCase();
+      if (!name || !CALENDAR_LINK_FIELDS.has(name)) continue;
+      const field = calendarField(line);
+      if (name === 'ATTACH') {
+        // A supplied URI can be reviewed as text; its body, like inline
+        // binary data, was not inspected or opened.
+        unreviewedAttachments++;
+        if (!field || field.parameters.some(parameter => /^ENCODING=/iu.test(parameter))) continue;
+        const valueTypes = field.parameters.filter(parameter => /^VALUE=/iu.test(parameter));
+        if (valueTypes.length && (valueTypes.length !== 1 || !/^VALUE=(?:URI|"URI")$/iu.test(valueTypes[0]!))) continue;
+        links.add(field.value, 'calendar', '', null, 0, { partId, page: null });
+      } else if (field) {
+        text(field.value.replace(/\\n/giu, '\n').replace(/\\([,;\\])/gu, '$1'), 'calendar', partId);
+      } else {
+        bounds.add('Unreviewed calendar field');
+      }
     }
   }
   function identity(part: number, role: MessageIdentity['role'], domains: readonly string[]) {
@@ -142,11 +175,14 @@ export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeK
     if (depth > MAX_MESSAGE_DEPTH || reviewedParts >= MAX_MESSAGE_PARTS) { bounds.add('Message nesting or parts'); unreviewedAttachments++; return; }
     decodedBytes += input.byteLength;
     if (decodedBytes > MAX_MESSAGE_INTAKE_BYTES * 2) { bounds.add('Decoded message bytes'); unreviewedAttachments++; return; }
+    const { default: PostalMime } = await import('postal-mime');
     let mail: Email;
     try { mail = await PostalMime.parse(input, { maxNestingDepth: MAX_MESSAGE_DEPTH, maxHeadersSize: 256 * 1024, rfc822Attachments: true, forceRfc822Attachments: true, attachmentEncoding: 'arraybuffer' }); }
     catch { throw new TypeError('The message could not be decoded within the MIME nesting and header limits. No input was retained.'); }
     const part = ++reviewedParts;
-    messageParts.push({ part, parentPart, digestSha256: parentPart === null ? base.source.digestSha256 : await sha256ArtifactBytes(input), byteLength: input.byteLength });
+    const identity = { part, parentPart, digestSha256: parentPart === null ? base.source.digestSha256 : await sha256ArtifactBytes(input), byteLength: input.byteLength };
+    messageParts.push(identity);
+    onEmailPart?.(identity);
     headers(mail, part);
     const observer = parentPart === null ? selectedEmail : undefined;
     observer?.replyTo(mail.headers.filter(header => header.key === 'reply-to').map(header => header.value));
@@ -159,7 +195,7 @@ export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeK
         observer.incomplete();
         return;
       }
-      if (outerType === 'text/html' && mail.html) html(mail.html, 'message-1', observer);
+      if (outerType === 'text/html' && mail.html) await html(mail.html, 'message-1', observer);
       else if (outerType === 'text/plain' && mail.text) observer.text(mail.text, 'plain');
       else observer.incomplete();
       return;
@@ -167,7 +203,7 @@ export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeK
     if (mail.text) {
       text(mail.text, 'text', `message-${part}`);
     }
-    if (mail.html) html(mail.html, `message-${part}`);
+    if (mail.html) await html(mail.html, `message-${part}`);
     for (const attachment of mail.attachments) {
       if (reviewedParts >= MAX_MESSAGE_PARTS) { bounds.add('Message parts'); unreviewedAttachments++; continue; }
       const body = typeof attachment.content === 'string' ? new TextEncoder().encode(attachment.content) : new Uint8Array(attachment.content);

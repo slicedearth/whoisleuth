@@ -1,19 +1,94 @@
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { mock, test } from 'node:test';
 import express from 'express';
-import type { Server } from 'node:http';
+import { request as httpRequest, type Server } from 'node:http';
 import { deferred } from './deferred.mts';
 import { createLookupHandler, type LookupHandlerDependencies } from '../netlify/functions/lookup.mts';
-import { registerNetworkApiRoutes, apiErrorHandler, type NetworkRouteServices } from '../server.mts';
+import { registerNetworkApiRoutes, registerPortableOperationRoutes, apiErrorHandler, type NetworkRouteServices } from '../server.mts';
 import { buildSessionCookie, createSessionToken } from '../lib/auth.mts';
 import { defaultOperationBudget, operationBudgetTargetFor } from '../lib/operation-budget.mts';
 import { requestLookup } from '../lib/lookup-request.mts';
 import { LOOKUP_PROGRESS_CONTENT_TYPE } from '../lib/lookup-progress-http.mts';
 import { plannedLookupProgressSources } from '../lib/lookup-source-progress.mts';
 import { MAX_LOOKUP_SELECTION_BODY_BYTES } from '../lib/lookup-selected-request.mts';
+import { createPortableOperationStore, initialisePortableOperationState } from '../lib/server/portable-operation-state.mts';
+import { runPortableOperations } from '../tools/portable-operations.mts';
 
 process.env.SITE_PASSWORD ||= 'fixture-stream-password';
 process.env.SESSION_SECRET ||= 'fixture-stream-session-key-long-enough';
+
+test('portable monitoring routes keep request admission and share only configured encrypted state with the worker', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'whoisleuth-portable-http-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await initialisePortableOperationState(directory);
+  const env = {
+    WHOISLEUTH_OPERATION_STATE_DIRECTORY: directory,
+    WHOISLEUTH_SCHEDULED_MONITORING: '1',
+    WHOISLEUTH_SCHEDULED_MONITOR_NAMESPACE: 'http:monitor:test',
+    WHOISLEUTH_SCHEDULED_MONITOR_KEY: randomBytes(32).toString('base64'),
+    RETAINED_SOURCE_EDITIONS: '1',
+  };
+  const app = express();
+  registerPortableOperationRoutes(app, env);
+  app.use('/api', apiErrorHandler);
+  const server = await new Promise<Server>((resolve, reject) => {
+    const running = app.listen(0, '127.0.0.1', () => resolve(running));
+    running.once('error', reject);
+  });
+  t.after(async () => { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); });
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const origin = `http://127.0.0.1:${address.port}`;
+  const cookie = buildSessionCookie(createSessionToken(), { secure: false }).split(';')[0]!;
+  const check = (path: string, init?: RequestInit) => fetch(`${origin}${path}`, init);
+  const request = (body: string, headers: Record<string, string> = {}) => check('/api/scheduled-monitor', {
+    method: 'POST', headers: { cookie, origin, 'content-type': 'application/json', ...headers }, body,
+  });
+  const store = createPortableOperationStore(directory, 'monitor');
+  assert.equal((await check('/api/scheduled-monitor')).status, 401);
+  assert.equal((await request('{}', { origin: 'https://other.example' })).status, 403);
+  assert.equal((await request('{')).status, 400);
+  assert.equal((await request('{}', { 'content-encoding': 'gzip' })).status, 415);
+  // A declared oversize body is rejected from the headers. Do not race the
+  // response by continuing to upload bytes after the server closes the socket.
+  const oversized = await new Promise<number | undefined>((resolve, reject) => {
+    const sending = httpRequest(`${origin}/api/scheduled-monitor`, { method: 'POST', headers: {
+      cookie, origin, 'content-type': 'application/json', 'content-length': String(1024 * 1024 + 1),
+    } }, response => {
+      response.resume();
+      response.once('end', () => { resolve(response.statusCode); sending.destroy(); });
+    });
+    sending.on('error', reject);
+    sending.setTimeout(5_000, () => sending.destroy(new Error('Expected oversized request to be rejected from headers.')));
+    sending.flushHeaders();
+  });
+  assert.equal(oversized, 413);
+  assert.equal((await store.read(env.WHOISLEUTH_SCHEDULED_MONITOR_NAMESPACE)).value, null);
+
+  const created = await request(JSON.stringify({ action: 'create', name: 'Selected watchlist', intervalHours: 24,
+    entry: { updatedAt: new Date().toISOString(), results: [{ domain: 'alpha.invalid', scanDepth: 'fast', availability: 'registered' }], baseline: [], history: [] } }));
+  assert.equal(created.status, 200);
+  assert.equal(created.headers.get('cache-control'), 'no-store');
+  assert.equal((await created.json()).state.watchlists.length, 1);
+  assert.doesNotMatch((await store.read(env.WHOISLEUTH_SCHEDULED_MONITOR_NAMESPACE)).value!, /alpha\.invalid|Selected watchlist/u);
+  assert.equal((await check('/api/infrastructure-edition', { headers: { cookie } })).status, 403);
+  assert.equal((await check('/api/infrastructure-edition', { headers: { cookie, origin } })).status, 404);
+  assert.equal((await check('/api/infrastructure-edition?q=example.test', { headers: { cookie, origin } })).status, 400);
+
+  // The real worker must record the held observation without contacting any target.
+  const cycle = JSON.parse(await runPortableOperations(['monitor', '--approve-network'], { env: { ...env, WHOISLEUTH_DISABLE_LOOKUP: '1' } }));
+  assert.equal(cycle.status, 'partial');
+  const read = await check('/api/scheduled-monitor', { headers: { cookie, origin } });
+  assert.equal(read.status, 200);
+  const watchlist = (await read.json()).state.watchlists[0];
+  assert.equal(watchlist.name, 'Selected watchlist');
+  assert.ok(watchlist.lastRunAt);
+});
+
 const RESULT = { query: 'example.test', type: 'domain', registrableDomain: 'example.test', rdap: {}, whois: {},
   availability: { applicable: true, state: 'unknown' }, diagnostics: { version: 8, rdap: { status: 'unsupported' }, whois: { status: 'partial' }, availability: { status: 'complete' } } };
 

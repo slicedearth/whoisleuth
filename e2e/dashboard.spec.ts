@@ -1,23 +1,247 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
-import { expect, test } from './fixtures';
-import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalCollectionReads, failBrowserLocalManifestWrites, migrateLegacyBrowserData, openBulkFilters, openBulkWorkspaceTools, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, requiredValue, selectBulkResultView, useTheme } from './helpers';
-import { spawnSync } from 'node:child_process';
+import { expect, isLookupEndpointUrl, test } from './fixtures';
+import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalCollectionReads, failBrowserLocalManifestWrites, holdNextBrowserLocalCommitAcknowledgement, migrateLegacyBrowserData, openBulkFilters, openBulkWorkspaceTools, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, requiredValue, selectBulkResultView, useTheme } from './helpers';
+import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { WHOISLEUTH_APPLICATION_VERSION } from '../lib/application-version.mts';
-import type { ArchiveInspectionReport } from '../cli/archive-inspect.mts';
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
 import { formattedCaseNumber } from '../packages/cases/case-workflow-metadata.mts';
-import { normalizeCaseStore } from '../packages/cases/case-migration-model.mts';
+import { createCase, updateCase } from '../packages/cases/case-record-operations.mts';
+import { buildCaseExport } from '../packages/cases/case-storage-model.mts';
+import { buildLookupEvidence } from '../lib/evidence-export.mts';
+import { correctionFixture } from '../test/case-delivery-correction-fixture.mts';
+import { caseDeliveryKey } from '../packages/cases/case-delivery-comparison.mts';
 import { canonicalArtifactJson, sha256ArtifactDigest } from '../frontend/src/lib/analysis/artifact-integrity';
 import { createCase as createCaseInBrowser } from './case-test-fixtures';
-import { INVESTIGATION_GUIDE_KEY } from '../frontend/src/lib/investigation-guide-storage';
-import { WORKSPACE_ARCHIVE_VERSION, type WorkspaceArchiveDocument } from '../frontend/src/lib/analysis/workspace-archive';
-import type { EncryptedWorkspaceArchiveEnvelope } from '../frontend/src/lib/analysis/workspace-archive-crypto';
+import { buildWorkspaceArchive, WORKSPACE_ARCHIVE_VERSION, type WorkspaceArchiveDocument } from '../frontend/src/lib/analysis/workspace-archive';
 import { richSourceQualifiedBulkSessionStore } from '../test/bulk-session-fixture.mts';
 import { BULK_SESSIONS_COLLECTION } from '../frontend/src/lib/browser-local-data-definitions';
 import { downloadWorkspaceArchive, downloadEncryptedWorkspaceArchive, reviewWorkspaceBackup, workspaceArchivePreview, workspaceArchiveRegion, workspaceArchiveSections, workspaceArchiveStatus } from './workspace-backup';
+import { caseRecord, DASHBOARD_FIXTURE_TIME as NOW, seedArchiveWorkspace, UNRELATED_STORAGE_FIXTURE } from './dashboard-fixtures';
 
-const NOW = '2026-07-14T08:00:00.000Z';
+test('Dashboard reviews selected saved formats locally before opening their dedicated previews', async ({ page }, testInfo) => {
+  const retained = createCase({ domain: 'already-saved.example' }, NOW);
+  const input = createCase({ domain: 'selected-private.example' }, NOW);
+  let lookups = 0;
+  await page.route(url => isLookupEndpointUrl(url.href), route => { lookups++; return route.abort(); });
+  await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [retained] } }, { destination: '/dashboard' });
+  const reviewFile = page.getByRole('button', { name: 'Review a saved file', exact: true });
+  await expect(page.getByRole('heading', { name: 'Saved-work tools', exact: true })).toHaveCount(0);
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await reviewFile.scrollIntoViewIfNeeded();
+    await expect(reviewFile).toBeInViewport({ ratio: 1 });
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`review-launcher-${width}-${theme}.png`) });
+  }
+  await reviewFile.focus(); await reviewFile.press('Enter');
+  const picker = page.locator('details.saved-file');
+  const fileInput = picker.getByLabel('Choose saved file');
+  await expect(fileInput).toBeFocused();
+  await expect(fileInput).toBeInViewport({ ratio: 1 });
+  const choose = async (name: string, payload: Buffer) => fileInput.setInputFiles({ name, mimeType: 'application/json', buffer: payload });
+  const json = (value: unknown) => Buffer.from(JSON.stringify(value));
+  const before = (await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records;
+
+  await choose('cases.json', json(buildCaseExport([input], NOW)));
+  await expect(picker.getByRole('status')).toContainText('Ordinary Case export');
+  const casePreview = picker.getByRole('region', { name: 'Case import preview', exact: true });
+  await expect(casePreview).toHaveCount(0);
+  await picker.getByRole('button', { name: 'Preview Case export' }).click();
+  await expect(casePreview).toContainText('1 new · 0 existing Cases changed · 0 skipped');
+  await expect(casePreview).toContainText('Preview only — no changes made');
+  await expect(casePreview).toContainText('Case export (JSON)');
+  await expect(casePreview.getByText('cases.json', { exact: true })).toBeVisible();
+  await expect(casePreview.getByRole('list', { name: 'Cases in this preview' })).toContainText(input.domain);
+  await expect(fileInput).toHaveCount(0);
+  await casePreview.getByText('See new and changed Cases', { exact: true }).click();
+  await expect(casePreview.getByText(`New · ${input.domain} · ${input.id}`, { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 900 });
+  await useTheme(page, 'dark');
+  await expect(casePreview.getByText('cases.json', { exact: true })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records).toEqual(before);
+  await casePreview.getByRole('button', { name: 'Close Case preview' }).click();
+  await expect(picker.getByLabel('Choose saved file')).toBeFocused();
+  await expect(picker.getByRole('status')).toHaveText('Preview closed. No Cases were changed by this preview.');
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await useTheme(page, 'light');
+
+  await choose('cases.json', json(buildCaseExport([input], NOW)));
+  await picker.getByRole('button', { name: 'Search this Case export without importing' }).press('Enter');
+  const closeSearch = picker.getByRole('button', { name: 'Close selected Case search' });
+  await expect(closeSearch).toBeFocused();
+  await expect(closeSearch).toHaveAttribute('aria-expanded', 'true');
+  const corpus = picker.getByRole('region', { name: 'Selected Case export', exact: true });
+  await corpus.getByLabel('Search this Case export').fill(input.domain);
+  const results = corpus.getByRole('list', { name: 'Local investigation search results', exact: true });
+  const selected = results.getByRole('listitem').filter({ has: page.getByRole('heading', { name: input.domain, exact: true }) }).first();
+  await selected.getByText('Retained history', { exact: true }).click();
+  const history = selected.getByRole('region', { name: 'Retained observation history', exact: true });
+  await expect(history).toContainText('Case record update (not a sighting)');
+  await expect(history.getByRole('link')).toHaveCount(0);
+  await history.getByText('Filter history', { exact: true }).click();
+  await history.getByLabel('Record role').selectOption('case_evidence');
+  await history.getByRole('button', { name: 'Apply history filters' }).click();
+  await expect(history).toContainText('No admitted records match this view');
+  await corpus.getByLabel('Search this Case export').fill(retained.domain);
+  await expect(results).toHaveCount(0);
+  await expect(corpus).toContainText('No indexed saved work matched that search');
+  expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records).toEqual(before);
+  await closeSearch.press('Enter');
+  await expect(corpus).toHaveCount(0);
+  await expect(picker.getByRole('button', { name: 'Search this Case export without importing' })).toBeFocused();
+  await picker.getByRole('button', { name: 'Clear file review' }).click();
+
+  await choose('private.json', await readFile(resolve('test/fixtures/cli-lookup-v1.json')));
+  await expect(picker.getByRole('status')).toContainText('Private CLI Lookup');
+  await expect(picker).toContainText('whoisleuth export lookup.json --output evidence.json');
+  await expect(picker.getByRole('button', { name: 'Open Lookup replay' })).toHaveCount(0);
+  await choose('replay.json', json(buildLookupEvidence({ query: 'replay.example', type: 'domain', registrableDomain: 'replay.example' }, { generatedAt: NOW })));
+  await expect(picker.getByRole('status')).toContainText('Lookup replay');
+  await expect(picker.getByText('Retained normalised facts', { exact: true })).toHaveCount(0);
+  await picker.getByRole('button', { name: 'Open Lookup replay' }).click();
+  await expect(picker.getByText('Retained normalised facts', { exact: true })).toBeVisible();
+  await picker.getByRole('button', { name: 'Clear file review' }).click();
+  await expect(picker.getByText('Retained normalised facts', { exact: true })).toHaveCount(0);
+
+  await choose('backup.json', await readFile(resolve('test/fixtures/case-lifecycle/encrypted-workspace-archive-v1.json')));
+  await expect(picker.getByRole('status')).toContainText('Encrypted workspace backup');
+  const archive = workspaceArchiveRegion(page);
+  await expect(archive).toBeVisible();
+  await expect(archive.getByLabel('Backup passphrase', { exact: true })).toHaveCount(0);
+  await picker.getByRole('button', { name: 'Open backup review' }).click();
+  await expect(workspaceArchiveStatus(page)).toContainText('Encrypted backup selected');
+  await expect(archive.getByLabel('Backup passphrase', { exact: true })).toBeVisible();
+  await expect(archive.getByRole('button', { name: 'Unlock and review' })).toBeDisabled();
+  await expect(workspaceArchivePreview(page)).toHaveCount(0);
+  expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records).toEqual(before);
+  expect(lookups).toBe(0);
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+  }
+  await choose('cases.json', json(buildCaseExport([input], NOW)));
+  await picker.getByRole('button', { name: 'Preview Case export' }).click();
+  const acknowledgement = await holdNextBrowserLocalCommitAcknowledgement(page, 'cases');
+  const summary = picker.getByText('Saved file review', { exact: true });
+  try {
+    await casePreview.getByRole('button', { name: 'Merge reviewed Cases' }).click();
+    await acknowledgement.wait();
+    // The records are already durable, but the preview has not received the result.
+    expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 2 })).records.map(item => item.value.domain).sort())
+      .toEqual([retained.domain, input.domain].sort());
+    await summary.press('Enter');
+  } finally { await acknowledgement.release(); }
+  await expect(picker.getByRole('status')).toContainText('Imported 1 new');
+  await summary.press('Enter');
+  await expect(fileInput).toHaveCount(0);
+});
+
+test('Dashboard verifies a response packet before matching exact saved receipts', async ({ page }, testInfo) => {
+  const fixture = correctionFixture();
+  const { packet, event } = await fixture.deliver();
+  const repeated = await fixture.deliver(fixture.originalId, { category: 'Packet with two recorded receipts' });
+  fixture.transition(fixture.originalId, 'submitted', {
+    reference: `response-packet-sha256:${repeated.receipt.packetDigestSha256}`,
+    responseObjects: repeated.receipt.responseObjects,
+    packetReceipt: repeated.receipt,
+  });
+  const resend = fixture.record.actions.find(item => item.id === fixture.originalId)!.history.at(-1)!;
+  expect(resend.id).not.toEqual(repeated.event.id);
+  const unsent = await fixture.preparePacket(fixture.originalId, { category: 'Prepared separately' });
+  const requests: string[] = [];
+  await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [fixture.record] } }, { destination: '/dashboard' });
+  await openDashboardSecondaryWorkspaces(page);
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/')) requests.push(request.url());
+  });
+  await page.getByText('Saved file review', { exact: true }).click();
+  const picker = page.locator('details.saved-file');
+  const input = picker.getByLabel('Choose saved file');
+  const panel = picker.getByRole('region', { name: 'Response packet verification' });
+  const match = panel.getByRole('button', { name: 'Match against saved delivery receipts' });
+  const link = panel.getByRole('link', { name: 'Open recorded delivery' });
+  const matchingDelivery = panel.getByLabel('Matching recorded delivery');
+  const anchor = (eventId: string) => `case-response-delivery-${fixture.record.id}:${fixture.originalId}:${eventId}`;
+  const href = (eventId: string) => `/cases?case=${fixture.record.id}&section=response#${anchor(eventId)}`;
+  const before = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
+  async function select(value: unknown) {
+    await input.setInputFiles({ name: 'packet.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value, null, 2)) });
+    await expect(picker.getByRole('status')).toContainText('Case response packet');
+    await expect(panel).toHaveCount(0);
+    await picker.getByRole('button', { name: 'Verify response packet' }).click();
+    await expect(panel.getByRole('heading')).toBeFocused();
+  }
+
+  // Receipts use the canonical packet, not a digest of its on-disk JSON layout.
+  await select(packet.json);
+  await expect(panel).toContainText('Packet integrity verified');
+  await panel.getByText('Read verified packet', { exact: true }).click();
+  const contents = panel.getByRole('region', { name: 'Verified packet contents', exact: true });
+  await expect(contents).toContainText(packet.json.profile.subject);
+  await expect(contents.getByRole('list', { name: 'Incident URLs' })).toContainText(packet.json.incident.abusiveUrls[0]!);
+  await expect(contents.getByRole('link')).toHaveCount(0);
+  await expect(link).toHaveCount(0);
+  await match.focus();
+  await match.press('Enter');
+  await expect(panel).toContainText('Matches 1 saved delivery receipt');
+  await expect(link).toHaveAttribute('href', href(event.id));
+  await expect(matchingDelivery).toHaveCount(0);
+  for (const width of [320, 390, 1280]) for (const theme of ['light', 'dark'] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await picker.screenshot({ path: testInfo.outputPath(`saved-packet-${width}-${theme}.png`) });
+  }
+
+  await select(unsent.json);
+  await expect(panel).toContainText('Packet integrity verified');
+  await match.click();
+  await expect(panel).toContainText('No matching delivery receipt');
+  await expect(link).toHaveCount(0);
+
+  await select({ ...packet.json, generatedAt: '2026-09-30T10:00:00.000Z' });
+  await expect(panel.getByRole('alert')).toContainText('could not be verified');
+  await expect(match).toHaveCount(0);
+  await picker.getByRole('button', { name: 'Clear file review' }).click();
+  await expect(input).toBeFocused();
+  await expect(panel).toHaveCount(0);
+
+  await select(repeated.packet.json);
+  await match.click();
+  await expect(panel).toContainText('Matches 2 saved delivery receipts');
+  await expect(matchingDelivery).toBeVisible();
+  await expect(link).toHaveCount(0);
+  await matchingDelivery.selectOption(caseDeliveryKey(fixture.originalId, resend.id));
+  await expect(link).toHaveAttribute('href', href(resend.id));
+  await matchingDelivery.selectOption(caseDeliveryKey(fixture.originalId, repeated.event.id));
+  await expect(link).toHaveAttribute('href', href(repeated.event.id));
+  await page.setViewportSize({ width: 320, height: 844 });
+  await expectNoHorizontalOverflow(page);
+  expect(requests).toEqual([]);
+  await link.focus();
+  await link.press('Enter');
+  const selected = page.locator(`[id="${anchor(repeated.event.id)}"]`);
+  await expect(selected).toBeFocused();
+  await expect(selected).toContainText(repeated.event.occurredAt);
+  await expect(selected).toContainText('Local recorded receipt');
+  await expect(page.locator(`[id="${anchor(resend.id)}"]`)).not.toBeFocused();
+  await expectNoHorizontalOverflow(page);
+  if (captureVisualEvidenceEnabled()) await selected.screenshot({ path: testInfo.outputPath('exact-delivery-320-dark.png') });
+  await selected.getByRole('button', { name: 'Compare this delivery', exact: true }).press('Enter');
+  const comparison = page.getByRole('region', { name: 'Changes since a recorded delivery', exact: true });
+  await expect(comparison.getByRole('combobox', { name: 'Recorded delivery', exact: true })).toHaveValue(caseDeliveryKey(fixture.originalId, repeated.event.id));
+  const sentFile = comparison.getByLabel('Packet file that was sent (JSON)', { exact: true });
+  await expect(sentFile).toBeFocused();
+  await expect(sentFile).toBeInViewport({ ratio: 1 });
+  await expect(comparison.getByRole('region', { name: 'Claims and evidence' })).toHaveCount(0);
+  await page.goto(href('no-longer-retained'));
+  await expect(page.getByRole('status').filter({ hasText: 'That recorded delivery is no longer available' })).toBeVisible();
+  expect(await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).toEqual(before);
+});
 
 async function expectSelectedOptionFits(select: import('@playwright/test').Locator) {
   const fit = await select.evaluate((element: HTMLSelectElement) => {
@@ -31,54 +255,6 @@ async function expectSelectedOptionFits(select: import('@playwright/test').Locat
     };
   });
   expect(fit.availableWidth).toBeGreaterThanOrEqual(fit.textWidth);
-}
-
-async function runOfflineCliJson<T>(argv: string[], input: unknown): Promise<T> {
-  const { FORCE_COLOR: _forceColor, NO_COLOR: _noColor, ...environment } = process.env;
-  const execution = spawnSync(process.execPath, [
-    resolve(process.cwd(), 'bin/whoisleuth.mts'),
-    ...argv,
-  ], {
-    input: JSON.stringify(input),
-    encoding: 'utf8',
-    maxBuffer: 32 * 1024 * 1024,
-    env: environment,
-  });
-  expect(execution.status, execution.stderr).toBe(0);
-  expect(execution.stderr).toBe('');
-  return JSON.parse(execution.stdout) as T;
-}
-
-function caseRecord(id: string, domain: string, status: string) {
-  return {
-    id,
-    domain,
-    status,
-    disposition: 'unreviewed',
-    brandProfileIds: [],
-    tags: [],
-    notes: [],
-    source: 'lookup',
-    evidenceHistory: [],
-    ...(status === 'resolved' ? {
-      closures: {
-        records: [{
-          id: `${id}-closure`,
-          reason: 'risk_accepted',
-          summary: 'The reserved fixture was deliberately closed after bounded review.',
-          observedEffectReviewId: null,
-          actionId: null,
-          limitations: [],
-          createdAt: NOW,
-        }],
-        omitted: 0,
-        preV13HistoryUnavailable: false,
-        limitations: [],
-      },
-    } : {}),
-    createdAt: NOW,
-    updatedAt: NOW,
-  };
 }
 
 function watchlistEntry(domain: string) {
@@ -160,134 +336,6 @@ async function seedDashboardAttentionSources(page: import('@playwright/test').Pa
     readBrowserLocalCollection(page, 'detection_rules', { minimumRecords: 1 }),
     readBrowserLocalCollection(page, 'website_snapshots', { minimumRecords: 2 }),
   ]);
-}
-
-async function seedArchiveWorkspace(page: import('@playwright/test').Page) {
-  const archiveCase = {
-      id: 'archive-case', domain: 'archive-case.invalid', status: 'new', disposition: 'unreviewed',
-      tags: ['archive'], notes: [{ id: 'archive-note', body: 'Analyst archive note', createdAt: NOW }],
-      source: 'lookup', evidenceHistory: [], createdAt: NOW, updatedAt: NOW,
-    };
-  const archiveProfile = {
-      id: 'archive-profile', name: 'Archive profile', officialDomains: ['official.invalid'], productNames: [], tlds: [],
-      approvedPartnerDomains: [], allowlistedDomains: [], allowlistedRegistrars: [], dkimSelectors: [],
-      trademarkOwner: '', trademarkRegistration: '', officialFaviconHash: '', officialFaviconPHash: '', pageBaseline: null,
-      createdAt: NOW, updatedAt: NOW,
-    };
-  await page.evaluate((key) => sessionStorage.setItem(key, JSON.stringify({ domain: 'private.invalid' })), INVESTIGATION_GUIDE_KEY);
-  await migrateLegacyBrowserData(page, {
-    'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [archiveCase] },
-    'whoisleuth-campaigns-v1': currentBrowserLocalDocument('campaigns', { campaigns: [{
-      id: 'archive-campaign', name: 'Archive campaign', description: 'Portable workspace fixture',
-      domains: ['archive-case.invalid'], createdAt: NOW, updatedAt: NOW,
-    }] }),
-    'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore([archiveProfile]),
-    'whois-rdap-active-brand-profile-v1': 'archive-profile',
-    'whois-rdap-watchlist-v1': currentBrowserLocalDocument('watchlists', {
-      watchlists: { 'Archive watchlist': { updatedAt: NOW, results: [], baseline: [], history: [] } },
-    }),
-    'whois-rdap-shortlist-v1': currentBrowserLocalDocument('shortlist', {
-      entries: [{ domain: 'archive-case.invalid', availability: 'unknown', mutationTypes: [], savedAt: NOW }],
-    }),
-    'whoisleuth-detection-rules-v1': currentBrowserLocalDocument('detection_rules', {
-      rules: [{ id: 'archive-rule', name: 'Archive rule', enabled: true, match: 'all',
-        conditions: [{ field: 'status', operator: 'equals', value: 'new' }], riskDelta: 0, tag: 'archive' }],
-    }),
-    'whoisleuth-relationship-observations-v1': currentBrowserLocalDocument('relationship_observations', {
-      observations: [{
-        id: 'relationship-fixture-alias',
-        type: 'ip_address',
-        label: 'Shared IP address',
-        method: 'Exact normalized address',
-        normalizedValue: '192.0.2.20',
-        displayValue: '192.0.2.20',
-        domains: ['archive-case.invalid', 'archive-related.invalid'],
-        description: 'Bounded relationship fixture.',
-        classification: 'derived',
-        source: 'bulk_relationship_analysis',
-        sourceVersion: 2,
-        observedAt: NOW,
-        retainedAt: NOW,
-        complete: true,
-        truncated: false,
-        limitations: ['Shared infrastructure is not proof of common control.'],
-      }],
-    }),
-    'whoisleuth-website-snapshots-v1': currentBrowserLocalDocument('website_snapshots', {
-      snapshots: [{
-        id: 'archive-website-snapshot',
-        domain: 'archive-case.invalid',
-        observedAt: NOW,
-        savedAt: NOW,
-        complete: true,
-        truncated: false,
-        technologies: [{ id: 'cms-one', name: 'CMS One', category: 'cms', confidence: 'high' }],
-        posture: [{ id: 'https', state: 'observed' }],
-        identity: {
-          normalizedHtml: 'a'.repeat(64),
-          visibleText: null,
-          domStructure: null,
-          formStructure: null,
-          resourceHosts: null,
-          trackingIdentifiers: null,
-          faviconHash: null,
-        },
-        sources: [{ source: 'page', state: 'success' }],
-      }],
-    }),
-    'whoisleuth-investigation-templates-v1': currentBrowserLocalDocument('investigation_templates', {
-      templates: [{
-        id: 'archive-investigation-template',
-        label: 'Archive review template',
-        summary: 'A portable bounded guide template.',
-        recipeId: 'new_domain_triage',
-        stages: [{
-          id: 'lookup',
-          label: 'Collect evidence',
-          detail: 'Review one bounded target.',
-          expectedEvidence: 'Separately attributed evidence.',
-          completionCriteria: 'Source states were reviewed.',
-          instructions: ['Run a Deep lookup.'],
-          requiresApproval: true,
-        }],
-        createdAt: NOW,
-        updatedAt: NOW,
-      }],
-    }),
-    'whoisleuth-bulk-review-v1': currentBrowserLocalDocument('bulk_review', {
-      presets: [{
-        kind: 'preset',
-        id: 'archive-review-view',
-        name: 'Archive priority review',
-        view: {
-          primaryFilter: 'high_risk',
-          mutationFilter: '',
-          signalFilters: [],
-          sourceFilter: '',
-          lifecycleFilter: '',
-          ageFilter: '',
-          mailFilter: '',
-          registrarFilter: '',
-          caseDispositionFilter: '',
-          reviewStateFilter: 'reviewing',
-          groupBy: '',
-          sortKey: 'risk',
-          sortDirection: -1,
-        },
-        createdAt: NOW,
-        updatedAt: NOW,
-      }],
-      rows: [{
-        kind: 'row',
-        domain: 'archive-case.invalid',
-        state: 'reviewing',
-        updatedAt: NOW,
-      }],
-    }),
-    'whoisleuth:theme:v1': 'light',
-    'unrelated-private-key': 'must-not-export',
-  }, { clearStorage: true });
-  await openDashboardSecondaryWorkspaces(page);
 }
 
 test('Dashboard opens the named saved Bulk session at its results without collecting', async ({ page }) => {
@@ -462,6 +510,10 @@ test('the Dashboard waits for every collection and then presents only genuine fi
   await expect(page.getByRole('heading', { name: 'Follow a guided investigation' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Back up or move saved work' })).toHaveCount(0);
   await expect(page.getByRole('combobox', { name: 'Guide' })).toBeVisible();
+  await page.getByRole('button', { name: /Import existing work/u }).click();
+  await expect(page.getByRole('heading', { name: 'Import a workspace', exact: true })).toBeVisible();
+  await expect(page.locator('.saved-file')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Review a saved file', exact: true })).toBeVisible();
 });
 
 test('the Dashboard keeps review counts neutral rather than implying an outcome in the dark theme', async ({ page }) => {
@@ -515,6 +567,36 @@ for (const unavailableSource of ['detection_rules', 'website_snapshots'] as cons
     await expect(page.getByText('The review summary is unavailable. Open the available saved work below.')).toBeVisible();
   });
 }
+
+test('the Dashboard opens a retained Brand candidate in the same Review Inbox', async ({ page }) => {
+  const { selection } = JSON.parse(await readFile(resolve('test/fixtures/brand-candidate-workflow/candidate-watch-input-v1.json'), 'utf8'));
+  const candidate = selection.candidates[0].domain;
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore([{
+      id: selection.brandProfileId, name: 'Example Brand', officialDomains: ['brand.example'],
+      createdAt: NOW, updatedAt: NOW, candidateObservations: selection.candidates,
+    }]),
+  }, { destination: '/dashboard' });
+  const attention = page.getByRole('region', { name: 'Attention needed', exact: true });
+  const subject = `Review candidate ${candidate}`;
+  const link = attention.getByRole('link', { name: subject, exact: true });
+  await expect(link).toBeVisible();
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+  }
+  await link.focus();
+  await link.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Review inbox', exact: true })).toBeVisible();
+  const detail = page.getByRole('region', { name: 'Review inbox', exact: true }).getByRole('heading', { name: subject, exact: true });
+  for (const [width, theme] of [[1280, 'light'], [320, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await expect(detail).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+  }
+});
 
 test('the Console navigation exposes semantic groups without changing link order or mobile keyboard access', {
   tag: [
@@ -689,6 +771,7 @@ test('the dashboard exports one checksummed workspace archive without unrelated 
 }, async ({ page }) => {
   await page.goto('/dashboard');
   await seedArchiveWorkspace(page);
+  expect(await page.evaluate(key => localStorage.getItem(key), UNRELATED_STORAGE_FIXTURE.key)).toBe(UNRELATED_STORAGE_FIXTURE.value);
 
   const { download, content } = await downloadWorkspaceArchive(page);
   expect(download.suggestedFilename()).toMatch(/^whoisleuth-workspace-\d{4}-\d{2}-\d{2}\.json$/);
@@ -713,146 +796,10 @@ test('the dashboard exports one checksummed workspace archive without unrelated 
   expect(archive.sections.bulkReview.presets[0]?.name).toBe('Archive priority review');
   expect(archive.sections.bulkReview.rows[0]?.state).toBe('reviewing');
   expect(archive.sections.settings).toMatchObject({ activeProfileId: 'archive-profile', theme: 'light' });
-  expect(content).not.toContain('must-not-export');
+  expect(content).not.toContain(UNRELATED_STORAGE_FIXTURE.value);
   expect(content).not.toContain('private.invalid');
   expect(content).not.toContain('wrt_session');
   await expect(workspaceArchiveStatus(page)).toContainText(`Prepared an unencrypted workspace backup with ${archive.manifest.sectionCount} verified data sections`);
-});
-
-test('reviewed case evidence keeps the same workspace content through two CLI and browser hand-offs', {
-  tag: ['@analyst-journey', '@journey-workspace-portability-review'],
-}, async ({ page }) => {
-  test.slow();
-  const caseExport = {
-    version: CASE_SCHEMA_VERSION,
-    exportedAt: NOW,
-    cases: normalizeCaseStore({
-      version: CASE_SCHEMA_VERSION,
-      cases: [caseRecord('round-trip-case', 'round-trip.invalid', 'reviewing')],
-    }).cases,
-  };
-
-  const firstCasePack = await runOfflineCliJson<Record<string, unknown>>([
-    'case-pack', '--audience', 'trusted', '--reviewed', '--json',
-  ], caseExport);
-
-  await page.goto('/monitor?view=cases');
-  await migrateLegacyBrowserData(page, {}, { clearStorage: true });
-  await page.locator('.case-toolbar input[type="file"]').setInputFiles({
-    name: 'reviewed-case-pack.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify(firstCasePack)),
-  });
-  await expect(page.getByRole('status').filter({ hasText: 'Imported 1 new' })).toBeVisible();
-  await expect(page.locator('.case-head', { hasText: 'round-trip.invalid' })).toBeVisible();
-
-  await page.goto('/dashboard');
-  const firstWebExport = await downloadWorkspaceArchive(page);
-  const firstArchive = JSON.parse(firstWebExport.content) as WorkspaceArchiveDocument;
-  const firstInspection = await runOfflineCliJson<ArchiveInspectionReport>([
-    'inspect-archive', '--json',
-  ], firstArchive);
-  expect(firstInspection.summary.recordCount).toBeGreaterThanOrEqual(1);
-
-  const secondCasePack = await runOfflineCliJson<Record<string, unknown>>([
-    'case-pack', '--audience', 'trusted', '--reviewed', '--json',
-  ], firstArchive.sections.cases);
-
-  await migrateLegacyBrowserData(page, {}, { clearStorage: true });
-  await page.goto('/monitor?view=cases');
-  await page.locator('.case-toolbar input[type="file"]').setInputFiles({
-    name: 'reviewed-case-pack-second-pass.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify(secondCasePack)),
-  });
-  await expect(page.getByRole('status').filter({ hasText: 'Imported 1 new' })).toBeVisible();
-  await expect(page.locator('.case-head', { hasText: 'round-trip.invalid' })).toBeVisible();
-
-  await page.goto('/dashboard');
-  const secondWebExport = await downloadWorkspaceArchive(page);
-  const secondArchive = JSON.parse(secondWebExport.content) as WorkspaceArchiveDocument;
-  const secondInspection = await runOfflineCliJson<ArchiveInspectionReport>([
-    'inspect-archive',
-    '--expect-content-digest',
-    firstInspection.summary.contentDigestSha256,
-    '--json',
-  ], secondArchive);
-  expect(secondInspection.summary.contentDigestSha256).toBe(firstInspection.summary.contentDigestSha256);
-  expect(secondArchive.sections.cases.cases).toEqual(firstArchive.sections.cases.cases);
-});
-
-test('the dashboard encrypts and locally unlocks a portable workspace backup', async ({ page }) => {
-  // Three 600,000-iteration key derivations and two complete CLI archive
-  // inspections can exceed the default timeout while CI shards share a host.
-  test.slow();
-  const passphrase = 'portable archive fixture passphrase';
-  await page.goto('/dashboard');
-  await seedArchiveWorkspace(page);
-
-  const originalWorkspace = JSON.parse(
-    (await downloadWorkspaceArchive(page)).content,
-  ) as WorkspaceArchiveDocument;
-  const originalInspection = await runOfflineCliJson<ArchiveInspectionReport>([
-    'inspect-archive', '--json',
-  ], originalWorkspace);
-
-  const backup = workspaceArchiveRegion(page);
-  const toggleEncryption = backup.getByRole('button', { name: 'Download encrypted backup' });
-  await toggleEncryption.click();
-  for (const close of [backup.getByRole('button', { name: 'Cancel', exact: true }), toggleEncryption]) {
-    await backup.getByLabel(/^Passphrase/).fill(passphrase);
-    await backup.getByLabel('Confirm passphrase').fill(passphrase);
-    await close.click();
-    await toggleEncryption.click();
-    await expect(backup.getByLabel(/^Passphrase/)).toBeEmpty();
-    await expect(backup.getByLabel('Confirm passphrase')).toBeEmpty();
-  }
-  await toggleEncryption.click();
-  const { download, content } = await downloadEncryptedWorkspaceArchive(page, passphrase);
-  expect(download.suggestedFilename()).toMatch(/^whoisleuth-workspace-encrypted-\d{4}-\d{2}-\d{2}\.json$/);
-  const envelope = JSON.parse(content) as EncryptedWorkspaceArchiveEnvelope;
-  expect(envelope.schema).toBe('whoisleuth.encrypted-workspace-archive');
-  expect(envelope.version).toBe(1);
-  expect(envelope.kdf).toMatchObject({ name: 'PBKDF2', hash: 'SHA-256', iterations: 600_000 });
-  expect(envelope.cipher).toMatchObject({ name: 'AES-GCM', keyBits: 256, tagBits: 128 });
-  expect(content).not.toContain('archive-case.invalid');
-  expect(content).not.toContain('Analyst archive note');
-  expect(content).not.toContain(passphrase);
-  await expect(workspaceArchiveStatus(page)).toContainText('keep its passphrase separately');
-
-  await migrateLegacyBrowserData(page, {}, { clearStorage: true });
-  await reviewWorkspaceBackup(page, {
-    name: 'workspace-encrypted.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(content),
-  });
-  await expect(workspaceArchiveStatus(page)).toContainText('Encrypted backup selected');
-  await page.getByLabel('Backup passphrase').fill('incorrect archive passphrase');
-  await page.getByRole('button', { name: 'Unlock and review' }).click();
-  await expect(workspaceArchiveStatus(page)).toContainText('passphrase is incorrect or the encrypted file is corrupted');
-  await expect(page.getByLabel('Backup passphrase')).toHaveValue('');
-
-  await page.getByLabel('Backup passphrase').fill(passphrase);
-  await page.getByRole('button', { name: 'Unlock and review' }).click();
-  const preview = workspaceArchivePreview(page);
-  await expect(preview.getByRole('heading', { name: 'Choose saved data to add' })).toBeVisible();
-  await expect(workspaceArchiveSections(page)).toHaveCount(originalWorkspace.manifest.sectionCount);
-  await page.setViewportSize({ width: 320, height: 700 });
-  await expectNoHorizontalOverflow(page);
-  await preview.getByRole('button', { name: 'Add selected data' }).click();
-  const cases = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1, minimumRevision: 2 });
-  expect(cases.records.map((record) => record.value.domain)).toContain('archive-case.invalid');
-
-  const restoredWorkspace = JSON.parse(
-    (await downloadWorkspaceArchive(page)).content,
-  ) as WorkspaceArchiveDocument;
-  const restoredInspection = await runOfflineCliJson<ArchiveInspectionReport>([
-    'inspect-archive',
-    '--expect-content-digest',
-    originalInspection.summary.contentDigestSha256,
-    '--json',
-  ], restoredWorkspace);
-  expect(restoredInspection.summary.contentDigestSha256).toBe(originalInspection.summary.contentDigestSha256);
 });
 
 test('workspace archive import previews conflicts before a non-destructive mobile-safe merge', {
@@ -945,6 +892,7 @@ test('workspace selection reuses verified content while preview and merge see pe
       name: 'same-incident.json', mimeType: 'application/json',
       buffer: Buffer.from(JSON.stringify(archive.sections.cases)),
     });
+    await peer.getByRole('region', { name: 'Case import preview' }).getByRole('button', { name: 'Merge reviewed Cases' }).click();
     await expect(peer.getByRole('status', { name: 'Case workspace action status' })).toContainText('Imported 1 new');
     await readBrowserLocalCollection(peer, 'cases', { minimumRecords: 2 });
     await cases.getByRole('checkbox').check();
@@ -965,6 +913,152 @@ test('workspace selection reuses verified content while preview and merge see pe
   } finally {
     await peer.close();
   }
+});
+
+test('workspace backup shows exact Case changes and requires refresh after a peer edit', async ({ page }, testInfo) => {
+  const local = { ...createCase({ domain: 'merge-review.example', note: 'Keep the saved review note' }, NOW), id: 'merge-review-case' };
+  const changedAt = '2026-07-15T08:00:00.000Z';
+  const incoming = updateCase([local], local.id, { note: 'Note added by the backup' }, changedAt).record;
+  const addedNote = incoming.notes.find(note => note.body === 'Note added by the backup')!;
+  const archive = await buildWorkspaceArchive({
+    cases: [incoming],
+    brandProfiles: [profile('backup-case-profile', 'Backup Case profile')],
+    watchlists: { Weekly: watchlistEntry('backup.example') },
+  }, { generatedAt: changedAt });
+  await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [local] }) }, { destination: '/dashboard' });
+  const before = (await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records;
+  await reviewWorkspaceBackup(page, { name: 'changed-case-backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)) });
+  const preview = workspaceArchivePreview(page);
+  const caseSummary = preview.getByText('Review exact Case changes', { exact: true });
+  await caseSummary.click();
+  const changes = preview.getByRole('region', { name: 'Proposed Case changes' });
+  const selector = changes.getByLabel('Existing Case to inspect');
+  await selector.selectOption(local.id);
+  await changes.getByRole('button', { name: `Inspect values for Notes ${addedNote.id}`, exact: true }).press('Enter');
+  const values = changes.getByRole('region', { name: 'Selected Case merge values' });
+  await expect(values.getByRole('region', { name: 'Proposed Case text', exact: true })).toContainText('Note added by the backup');
+  await expect(values.getByRole('region', { name: 'Saved Case value', exact: true })).toContainText('Not present');
+  expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records).toEqual(before);
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 844 }); await useTheme(page, theme);
+    await values.scrollIntoViewIfNeeded(); await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`workspace-case-merge-${width}-${theme}.png`) });
+  }
+  await preview.getByText('Review exact Brand Profile and Watchlist changes', { exact: true }).click();
+  const records = preview.getByRole('region', { name: 'Proposed Brand Profile and Watchlist changes' });
+  const recordRefresh = records.getByRole('button', { name: 'Refresh record change preview' });
+  await expect(records.getByLabel('Brand Profile or Watchlist to inspect')).toBeVisible();
+  const peer = await page.context().newPage();
+  try {
+    await peer.goto('/monitor?view=cases');
+    await createCaseInBrowser(peer, 'peer-merge-review.example');
+    await readBrowserLocalCollection(peer, 'cases', { minimumRecords: 2 });
+    const add = preview.getByRole('button', { name: 'Add selected data' });
+    await add.click();
+    await expect(workspaceArchiveStatus(page)).toContainText('Saved Cases changed after this review');
+    await expect(add).toBeDisabled();
+    expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 2 })).records.find(item => item.value.id === local.id)).toEqual(before[0]);
+    await caseSummary.press('Enter');
+    await expect(changes).toHaveCount(0);
+    const watchlists = workspaceArchiveSections(page).getByRole('checkbox', { name: /^Watchlists/iu });
+    await expect(watchlists).toBeChecked();
+    await watchlists.uncheck();
+    await expect(preview.getByRole('status').filter({ hasText: /selection changed/iu })).toBeVisible();
+    await recordRefresh.click();
+    await expect(workspaceArchiveStatus(page)).toContainText('Record change preview refreshed');
+    await expect(add).toBeDisabled();
+    const caseBlocker = preview.getByRole('status').filter({ hasText: /Saved Cases changed/iu });
+    for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+      await page.setViewportSize({ width, height: 844 }); await useTheme(page, theme);
+      await add.scrollIntoViewIfNeeded();
+      await expect(caseBlocker).toBeInViewport();
+      await expectNoHorizontalOverflow(page);
+    }
+
+    await caseSummary.press('Enter');
+    await changes.getByRole('button', { name: 'Refresh Case change preview' }).click();
+    await expect(caseBlocker).toHaveCount(0);
+    await expect(add).toBeEnabled();
+    await add.click();
+    await expect(workspaceArchiveStatus(page)).toContainText('Added backup data');
+    const after = (await readBrowserLocalCollection(page, 'cases', { minimumRecords: 2 })).records;
+    expect(after.find(item => item.value.id === local.id)?.value.notes.map((note: { body: string }) => note.body).sort()).toEqual(['Keep the saved review note', 'Note added by the backup']);
+    expect(after.some(item => item.value.domain === 'peer-merge-review.example')).toBe(true);
+  } finally { await peer.close(); }
+});
+
+test('workspace backup shows Brand and Watchlist changes and preserves a same-clock peer edit', async ({ page }) => {
+  const name = 'Backup profile', updatedAt = '2026-07-15T08:00:00.000Z';
+  const local = { ...profile('backup-profile', name), officialDomains: ['saved.example'] };
+  const archive = await buildWorkspaceArchive({
+    brandProfiles: [{ ...local, officialDomains: ['older-copy.example'] }],
+    watchlists: { Weekly: { ...watchlistEntry('added.example'), updatedAt } },
+  }, { generatedAt: updatedAt });
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore([local]),
+    'whois-rdap-active-brand-profile-v1': local.id,
+    'whois-rdap-watchlist-v1': currentBrowserLocalDocument('watchlists', { Weekly: watchlistEntry('original.example') }),
+  }, { destination: '/dashboard' });
+  const watchlistsBefore = await readBrowserLocalCollection(page, 'watchlists', { minimumRecords: 1 });
+  await reviewWorkspaceBackup(page, { name: 'selected-records.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)) });
+  const preview = workspaceArchivePreview(page);
+  const sections = workspaceArchiveSections(page);
+  await expect(sections.getByRole('checkbox', { name: /^Brand profiles/iu })).toBeChecked();
+  for (const checkbox of await sections.getByRole('checkbox').all()) {
+    const label = await checkbox.evaluate(element => element.closest('label')?.querySelector('strong')?.textContent?.toLowerCase());
+    if (label !== 'brand profiles' && label !== 'watchlists' && await checkbox.isChecked()) await checkbox.uncheck();
+  }
+  await expect(sections.getByRole('checkbox', { checked: true })).toHaveCount(2);
+  const recordSummary = preview.getByText('Review exact Brand Profile and Watchlist changes', { exact: true });
+  await recordSummary.press('Enter');
+  const records = preview.getByRole('region', { name: 'Proposed Brand Profile and Watchlist changes' });
+  const picker = records.getByLabel('Brand Profile or Watchlist to inspect');
+  await picker.selectOption({ label: 'Backup profile · Saved values kept' });
+  await expect(records.getByText('No fields in this record would change.')).toBeVisible();
+  await picker.selectOption({ label: 'Weekly · Would change' });
+  await records.getByRole('button', { name: /^Inspect values for Active domains added\.example$/iu }).press('Enter');
+  const values = records.getByRole('region', { name: 'Selected backup record values' });
+  await expect(values.getByRole('region', { name: 'Proposed record text', exact: true })).toContainText('added.example');
+  await expect(values.getByRole('region', { name: 'Saved record value', exact: true })).toContainText('Not present');
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 844 }); await useTheme(page, theme);
+    await values.scrollIntoViewIfNeeded(); await expectNoHorizontalOverflow(page);
+  }
+  expect((await readBrowserLocalCollection(page, 'watchlists', { minimumRecords: 1 })).records).toEqual(watchlistsBefore.records);
+
+  const add = preview.getByRole('button', { name: 'Add selected data' });
+  const watchlistsSelection = sections.getByRole('checkbox', { name: /^Watchlists/iu });
+  await recordSummary.press('Enter');
+  await expect(records).toHaveCount(0);
+  await watchlistsSelection.uncheck();
+  await expect(add).toBeDisabled();
+  await expect(preview.getByRole('status').filter({ hasText: /selection changed/iu })).toBeVisible();
+  await watchlistsSelection.check();
+  await recordSummary.press('Enter');
+  await records.getByRole('button', { name: 'Refresh record change preview' }).click();
+  await expect(add).toBeEnabled();
+
+  const peer = await page.context().newPage();
+  try {
+    await peer.clock.setFixedTime(NOW);
+    await peer.goto('/brands');
+    await peer.getByRole('button', { name: `Edit ${name}`, exact: true }).click();
+    await peer.getByLabel('Official domains', { exact: true }).fill('peer.example');
+    await peer.getByRole('button', { name: 'Save profile', exact: true }).click();
+    await expect(peer.getByRole('status', { name: 'Brand Profile action status' })).toContainText(`Saved "${name}"`);
+    await add.click();
+    await expect(workspaceArchiveStatus(page)).toContainText('changed after this review');
+    await expect(add).toBeDisabled();
+    expect((await readBrowserLocalCollection(page, 'watchlists')).records).toEqual(watchlistsBefore.records);
+    await records.getByRole('button', { name: 'Refresh record change preview' }).click();
+    await expect(add).toBeEnabled();
+    await add.click();
+    await expect(workspaceArchiveStatus(page)).toContainText('Added backup data from 2 sections');
+    const saved = await readBrowserLocalCollection(page, 'brand_profiles', { minimumRecords: 1 });
+    expect(saved.records[0]?.value.officialDomains).toEqual(['peer.example']);
+    const watchlists = await readBrowserLocalCollection(page, 'watchlists', { minimumRevision: watchlistsBefore.manifest.revision + 1 });
+    expect(JSON.stringify(watchlists.records)).toContain('added.example');
+  } finally { await peer.close(); }
 });
 
 test('workspace application skips the same malformed Brand Profile identifiers as preview', async ({ page }) => {

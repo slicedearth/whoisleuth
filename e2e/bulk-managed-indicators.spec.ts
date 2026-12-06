@@ -20,6 +20,16 @@ test('near-limit indicator files survive browser renewal, download and reimport 
   const section = page.getByRole('region', { name: 'Indicator revisions', exact: true });
   await section.getByLabel('Preview a retained revision').setInputFiles({ name: 'large.json', mimeType: 'application/json', buffer: Buffer.from(serializeManagedIndicatorSet(baseline)) });
   await expect(section.getByLabel('Imported indicator revision preview')).toContainText('Retained identities: 1000');
+  const disclosure = section.getByText('Review deadlines', { exact: true });
+  await disclosure.press('Enter');
+  const deadlines = section.getByRole('region', { name: 'Managed indicator deadlines' });
+  const counts = deadlines.getByRole('status').filter({ hasText: /upcoming/u });
+  await expect(counts).toContainText('1000 upcoming · 0 expired · 0 withdrawn');
+  await expect(deadlines.getByRole('listitem')).toHaveCount(12);
+  await deadlines.getByLabel('Upcoming window').selectOption({ label: '7 days' });
+  await expect(counts).toContainText('0 upcoming');
+  await expect(deadlines.getByRole('listitem')).toHaveCount(0);
+  await disclosure.press('Enter'); await expect(deadlines).toHaveCount(0);
   await section.getByRole('button', { name: 'Use this revision as baseline' }).click();
   const form = section.getByRole('form', { name: 'Prepare indicator revision' });
   await form.getByLabel(`Renew ${baseline.entries[0]!.domain}`, { exact: true }).check();
@@ -54,6 +64,42 @@ async function openRetainedIndicators(page: import('@playwright/test').Page) {
   await expect(section).toContainText('Baseline revision 1');
   return section;
 }
+
+test('a verified indicator revision compares exact query names in just one local snapshot', async ({ page }) => {
+  const now = '2026-10-04T00:00:00.000Z';
+  const domains = ['www.example.test', 'edge.example.test', 'example.test'];
+  const revision = (await buildManagedIndicatorRevision({ name: 'Selected indicator fixture', basis: 'Reviewed records',
+    expiresAt: '2026-11-04T00:00:00.000Z', selectedDomains: domains,
+    rows: domains.map(domain => ({ domain, availability: 'registered', risk: 85, analystDisposition: 'suspicious', profileContext: { sourceState: 'ready' } })),
+  }, now)).manifest;
+  const collection: string[] = [];
+  page.on('request', request => { if (new URL(request.url()).pathname.startsWith('/api/')) collection.push(request.url()); });
+  await page.goto('/bulk'); await openBulkWorkspaceTools(page, 'indicators');
+  const section = page.getByRole('region', { name: 'Indicator revisions', exact: true });
+  await section.getByLabel('Preview a retained revision').setInputFiles({
+    name: 'revision.json', mimeType: 'application/json', buffer: Buffer.from(serializeManagedIndicatorSet(revision)),
+  });
+  const toggle = section.getByText('Compare with a saved DNS snapshot', { exact: true });
+  await toggle.press('Enter');
+  const review = section.getByRole('region', { name: 'Exact DNS name comparison', exact: true });
+  await review.getByLabel('Saved infrastructure snapshot', { exact: true }).setInputFiles('test/fixtures/infrastructure-observations/infrastructure-observation-v1.json');
+  await expect(review.getByRole('status')).toContainText('1 exact name matched across 4 selected DNS rows');
+  const list = review.getByRole('list', { name: 'Exact queried-name matches', exact: true });
+  await expect(list).toContainText('www.example.test');
+  await expect(list).not.toContainText('edge.example.test');
+  await list.getByText('2 matching DNS rows · 1 retained identity', { exact: true }).click();
+  await expect(list.getByRole('list', { name: 'DNS observation rows' })).toContainText('Selected DNS fixture');
+  await expect(list.getByRole('list', { name: 'DNS observation rows' })).not.toContainText('198.51.100.1');
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 700 }); await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+  }
+  await toggle.press('Enter'); await expect(review).toHaveCount(0);
+  await expect(toggle).toBeFocused();
+  await expect(review.getByRole('list', { name: 'Exact queried-name matches', exact: true })).toHaveCount(0);
+  await toggle.press('Enter'); await expect(review.getByRole('status')).toHaveCount(0);
+  expect(collection.filter(url => /\/api\/(?:lookup|bulk|discover|ct-search)/u.test(url))).toEqual([]);
+});
 
 test('retained indicators require an explicit reviewed withdrawal and preserve native identities without storage or collection', async ({ page }, info) => {
   const section = await openRetainedIndicators(page);

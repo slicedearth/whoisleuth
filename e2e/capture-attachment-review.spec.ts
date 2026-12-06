@@ -223,9 +223,13 @@ test('multi-capture conditions remain selectable, bounded and separate from elig
       await grid.scrollIntoViewIfNeeded(); await expectNoHorizontalOverflow(page);
       await grid.focus(); await expect(grid).toBeFocused();
       if (width === 320) {
+        expect(await grid.evaluate(element => element.scrollWidth - element.clientWidth)).toBeGreaterThan(0);
         await grid.evaluate(element => { element.scrollLeft = 0; });
-        await grid.press('ArrowRight');
+        await page.keyboard.press('ArrowRight');
         await expect.poll(() => grid.evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
+        await page.keyboard.press('ArrowLeft');
+        await expect.poll(() => grid.evaluate(element => element.scrollLeft)).toBe(0);
+        await expect(grid).toBeFocused();
       }
       if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`capture-matrix-${theme}-${width}.png`) });
     }

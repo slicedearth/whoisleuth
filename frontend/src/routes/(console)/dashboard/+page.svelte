@@ -1,6 +1,6 @@
 <script lang="ts">
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
-  import { onMount, tick } from 'svelte';
+  import { getContext, onMount, tick } from 'svelte';
   import { isLocalApplication } from '#lib/local-application-context.ts';
   let localApplication = $state(false);
   onMount(() => { localApplication = isLocalApplication(); });
@@ -10,6 +10,7 @@
   import PageHeading from '#lib/components/PageHeading.svelte';
   import DashboardAttentionSummary from '#lib/components/DashboardAttentionSummary.svelte';
   import DeferredSurface from '#lib/components/DeferredSurface.svelte';
+  import type { SavedFileOpenRequest } from '#lib/components/SavedFileReview.svelte';
   import { readBrowserLocalData, subscribeBrowserLocalData } from '#lib/browser-local-data-service.ts';
   import type { BrowserLocalCollectionDocumentMap } from '#lib/browser-local-data-definitions.ts';
   import { preloadBestEffort, preloadOnIdle } from '#lib/idle-preload.ts';
@@ -25,6 +26,8 @@
   import { statusLabel } from '#lib/analysis/case-record-decisions.ts';
   import { ANALYST_REVIEW_REQUIRED_COLLECTION_IDS } from '#lib/analysis/analyst-review-source-state.ts';
   import { restoreSubmittedFocus } from '#lib/controllers/submitted-draft.ts';
+  import { CONSOLE_SAVED_WORK_SEARCH } from '#lib/console-workflow-state.ts';
+  const openSavedWorkSearch = getContext<(origin: HTMLElement) => Promise<void>>(CONSOLE_SAVED_WORK_SEARCH);
   let workspaceManagerRequested = $state(false);
   let lookupTarget = $state('');
   let recentCases = $state<BrowserLocalCollectionDocumentMap['cases']>([]);
@@ -45,8 +48,9 @@
   let summaryRecovery = $state<'read' | 'reload'>('read');
   let secondaryOpen = $state(false);
   let firstUseTool = $state<'guide' | 'import' | ''>('');
+  let savedFileOpenRequest = $state.raw<SavedFileOpenRequest>();
   $effect(() => {
-    if (page.url.searchParams.has('infrastructure') || page.url.hash === '#retained-infrastructure') { firstUseTool = ''; secondaryOpen = true; }
+    if (page.url.searchParams.has('infrastructure') || page.url.hash === '#retained-infrastructure') openSavedWorkTools();
   });
   let workspaceState = $state<DashboardWorkspaceState>('loading');
   let attentionSummary = $state<DashboardAttentionSummaryModel | null>(null);
@@ -111,16 +115,13 @@
         nextAttentionUnavailable = true;
       } else {
         try {
-          const modules = await loadDeferredModule(() => Promise.all([
-            import('#lib/analysis/analyst-review-inbox.ts'),
-            import('#lib/analysis/certificate-review-inbox.ts'),
-            import('#lib/analysis/analyst-review-local-projections.ts'),
-          ]), { signal: moduleController.signal });
+          const { buildWorkspaceReviewInbox } = await loadDeferredModule(
+            () => import('#lib/analysis/workspace-review-inbox.ts'), { signal: moduleController.signal },
+          );
           if (!current()) return;
-          const [{ buildAnalystReviewInbox }, { buildCertificateReviewInbox }, { buildLocalAnalystReviewProjection }] = modules;
           const reviewState = documents.get('analyst_review_state') as BrowserLocalCollectionDocumentMap['analyst_review_state'];
           const reviewNow = new Date().toISOString();
-          const localProjection = buildLocalAnalystReviewProjection({
+          const inbox = buildWorkspaceReviewInbox({
             cases: caseRecords,
             profiles,
             detectionRules: documents.get('detection_rules') as BrowserLocalCollectionDocumentMap['detection_rules'],
@@ -129,17 +130,8 @@
             bulkSessions: documents.get('bulk_sessions') as BrowserLocalCollectionDocumentMap['bulk_sessions'],
             reviewState,
           }, reviewNow);
-          const certificateInbox = buildCertificateReviewInbox(profiles, caseRecords, { now: reviewNow, reviewState });
-          const inbox = buildAnalystReviewInbox({
-            cases: caseRecords,
-            watchlists,
-            bulkSessions: documents.get('bulk_sessions') as BrowserLocalCollectionDocumentMap['bulk_sessions'],
-            reviewState,
-            projectedItems: [...localProjection.items, ...certificateInbox.reviewItems],
-            projectedAdmissions: [localProjection.admission, certificateInbox.reviewAdmission],
-          }, reviewNow);
           nextAttention = buildDashboardAttentionSummary({
-            reviewItems: inbox.items,
+            inbox,
             cases: caseRecords,
             watchlistCount: Object.keys(watchlists).length,
             now: reviewNow,
@@ -209,7 +201,14 @@
   }
 
   function openFirstUseTool(tool: 'guide' | 'import') {
+    savedFileOpenRequest = undefined;
     firstUseTool = firstUseTool === tool ? '' : tool;
+  }
+
+  function openSavedWorkTools(request?: SavedFileOpenRequest) {
+    savedFileOpenRequest = request;
+    firstUseTool = '';
+    secondaryOpen = true;
   }
 
   function preloadSecondaryWorkspaces() {
@@ -247,11 +246,19 @@
 </svelte:head>
 
 <PageHeading eyebrow="Console" title="Dashboard" description="Continue your work or investigate a new target." />
+<div class="saved-actions" role="group" aria-label="Continue saved work">
+  {#if openSavedWorkSearch}<button type="button" class="link-action" aria-haspopup="dialog" onclick={event => void openSavedWorkSearch(event.currentTarget)}>Search saved work</button>{/if}
+  <button type="button" class="link-action" aria-controls={secondaryOpen && !firstUseTool ? 'dashboard-secondary-workspaces' : undefined}
+    onpointerenter={preloadSecondaryWorkspaces} onfocus={preloadSecondaryWorkspaces}
+    onclick={event => openSavedWorkTools({ focusOwner: event.currentTarget })}>Review a saved file</button>
+</div>
 {#if workAhead && attentionSummary}<DashboardAttentionSummary summary={attentionSummary} />{/if}
 <form class="dashboard-lookup" bind:this={investigateForm} onsubmit={openLookup}>
   <label for="dashboard-target">Investigate a target</label>
-  <div><input id="dashboard-target" bind:value={lookupTarget} maxlength="253" placeholder="Domain, IP address or ASN" autocomplete="off" autocapitalize="none" spellcheck="false"><button class="primary" type="submit" disabled={!lookupTarget.trim()}>Open Lookup</button></div>
-  <nav aria-label="New investigation"><a class="text-link" href="/discover">Discover candidates</a><a class="text-link" href="/bulk">Triage a list</a>{#if workspaceState === 'returning'}<button type="button" class="link-action" onclick={() => openFirstUseTool('guide')}>Start a guided investigation</button>{/if}</nav>
+  <div class="dashboard-target"><input id="dashboard-target" bind:value={lookupTarget} maxlength="253" placeholder="Domain, IP address or ASN" autocomplete="off" autocapitalize="none" spellcheck="false"><button class="primary" type="submit" disabled={!lookupTarget.trim()}>Open Lookup</button></div>
+  <div class="dashboard-actions">
+    <nav aria-label="New investigation"><a class="text-link" href="/discover">Discover candidates</a><a class="text-link" href="/bulk">Triage a list</a>{#if workspaceState === 'returning'}<button type="button" class="link-action" onclick={() => openFirstUseTool('guide')}>Start a guided investigation</button>{/if}</nav>
+  </div>
 </form>
 {#if workspaceMutationStatus}<p class="workspace-mutation-status" role="status" aria-live="polite" aria-atomic="true">{workspaceMutationStatus}</p>{/if}
 {#if summaryError}<div class="summary-error"><p role="status">{summaryError}</p>{#if summaryRecovery === 'reload'}<p>Reloading clears unsaved form edits.</p>{/if}<button id="refresh-dashboard-summary" class="btn" type="button" disabled={summaryPending} onclick={retryLocalSummary}>{summaryRecovery === 'reload' ? 'Reload review tools' : 'Refresh saved-work summary'}</button></div>{/if}
@@ -308,7 +315,7 @@
     <h2 id="secondary-launcher-title">Saved-work and guided tools</h2>
     <p>Search local work, hand off a browser target, manage templates, follow a guide, or import and export the local workspace.</p>
   </div>
-  <button class="btn" type="button" aria-expanded={secondaryOpen} aria-controls={secondaryOpen ? 'dashboard-secondary-workspaces' : undefined} onpointerenter={preloadSecondaryWorkspaces} onfocus={preloadSecondaryWorkspaces} onclick={()=>{firstUseTool='';secondaryOpen=true;}}>Open saved-work tools</button>
+  <button class="btn" type="button" aria-expanded={secondaryOpen && !firstUseTool} aria-controls={secondaryOpen && !firstUseTool ? 'dashboard-secondary-workspaces' : undefined} onpointerenter={preloadSecondaryWorkspaces} onfocus={preloadSecondaryWorkspaces} onclick={()=>openSavedWorkTools()}>Open saved-work tools</button>
 </section>
 {/if}
 {/if}
@@ -323,7 +330,7 @@
   <div id={firstUseTool ? 'dashboard-first-use-tool' : 'dashboard-secondary-workspaces'}>
     <DeferredSurface
       load={() => import('#lib/components/DashboardSecondaryWorkspaces.svelte')}
-      props={{mode:firstUseTool || 'all',onsummarychange:refreshLocalSummary}}
+      props={{mode:firstUseTool || 'all',onsummarychange:refreshLocalSummary,savedFileOpenRequest}}
       loadingLabel="Loading saved-work tools."
       unavailableLabel="Saved-work tools could not be loaded."
       placeholder="workspace"
@@ -332,9 +339,12 @@
 {/if}
 
 <style>
-  .dashboard-lookup{padding:16px 0 22px;border-bottom:1px solid var(--border)}.dashboard-lookup>label{display:block;margin-bottom:8px;font-weight:650}.dashboard-lookup>div{display:flex;gap:8px}.dashboard-lookup input{min-width:0;flex:1}.dashboard-lookup nav{display:flex;flex-wrap:wrap;gap:10px 20px;margin-top:12px;font-size:var(--text-sm)}.link-action{padding:0;border:0;background:none;color:var(--accent);font:inherit;text-decoration:underline;text-underline-offset:3px}.dashboard-work-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,.48fr);gap:24px;align-items:start}.dashboard-work-grid>div{min-width:0}.dashboard-work-grid.single{grid-template-columns:minmax(0,1fr)}.recent-cases{min-width:0;margin-top:28px}.recent-cases header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.recent-cases h2{margin:0;font-size:var(--text-lg)}.recent-cases a{font-size:var(--text-sm)}.recent-cases ol{padding:0;list-style:none}.recent-cases li{border-bottom:1px solid var(--border)}.recent-cases li a{display:grid;gap:5px;padding:14px 0;overflow-wrap:anywhere}.recent-cases li span,.recent-cases>p{color:var(--muted);font-size:var(--text-xs);line-height:1.5}.recent-cases nav{display:grid;gap:8px;margin-top:22px}.recent-bulk{margin-top:22px}.recent-bulk header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.recent-bulk h3{margin:0;font-size:var(--text-md)}.recent-cases nav a{display:flex;justify-content:space-between;gap:10px}
+  .dashboard-lookup{padding:16px 0 22px;border-bottom:1px solid var(--border)}.dashboard-lookup>label{display:block;margin-bottom:8px;font-weight:650}.dashboard-target{display:flex;gap:8px}.dashboard-target input{min-width:0;flex:1}
+  .saved-actions,.dashboard-actions nav{display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px}.saved-actions,.dashboard-actions{margin-top:12px;font-size:var(--text-sm)}
+  .saved-actions button,.dashboard-actions :is(a,button){display:inline-flex;align-items:center;min-height:24px}.link-action{padding:0;border:0;background:none;color:var(--interface-accent);font:inherit;text-decoration:underline;text-underline-offset:.18em}
+  .dashboard-work-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,.48fr);gap:24px;align-items:start}.dashboard-work-grid>div{min-width:0}.dashboard-work-grid.single{grid-template-columns:minmax(0,1fr)}.recent-cases{min-width:0;margin-top:28px}.recent-cases header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.recent-cases h2{margin:0;font-size:var(--text-lg)}.recent-cases a{font-size:var(--text-sm)}.recent-cases ol{padding:0;list-style:none}.recent-cases li{border-bottom:1px solid var(--border)}.recent-cases li a{display:grid;gap:5px;padding:14px 0;overflow-wrap:anywhere}.recent-cases li span,.recent-cases>p{color:var(--muted);font-size:var(--text-xs);line-height:1.5}.recent-cases nav{display:grid;gap:8px;margin-top:22px}.recent-bulk{margin-top:22px}.recent-bulk header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.recent-bulk h3{margin:0;font-size:var(--text-md)}.recent-cases nav a{display:flex;justify-content:space-between;gap:10px}
   @media(max-width:1150px){.dashboard-work-grid{grid-template-columns:1fr}.recent-cases{margin-top:0}}
-  @media(max-width:460px){.dashboard-lookup>div{flex-direction:column}}
+  @media(max-width:460px){.dashboard-target{flex-direction:column}}
   .workspace-directory{margin:20px 0;padding:16px;scroll-margin-top:80px}.workspace-directory summary{font:700 var(--text-sm) var(--font-heading)}.workspace-directory-body{padding-top:18px}
   .workspace-mutation-status{margin:16px 0 0;padding:10px 12px;border-left:2px solid var(--accent2);background:color-mix(in srgb,var(--accent2) 7%,transparent);color:var(--text);font-size:var(--text-sm);line-height:1.5}
   .summary-error{margin:14px 0 0;color:var(--amber);font-size:var(--text-sm)}

@@ -3,6 +3,18 @@
 Message intake remains local and inert. It does not resolve indicators, open
 links, consult reputation services, execute attachments or apply controls.
 
+Calendar attachment URLs are supplied references, not inspected documents.
+The report counts these and inline or unsupported attachments as unreviewed.
+For URLs embedded in other links, the review shows the supplied origin and
+encoded destination separately. Neither proves a redirect was followed.
+
+For two to twelve selected EML files (16 MiB combined), open **Compare
+forwarded email files** under the email input. The comparison groups only
+byte-identical whole emails or attached emails read by the existing MIME
+reader. It does not group similar subjects, shared non-email attachments or
+recipients. Open one source file in the normal local review when ready;
+comparison results and files are cleared when you close the comparison.
+
 ## Payment changes
 
 In Lookup, open **Review a payment change** and select an earlier file you

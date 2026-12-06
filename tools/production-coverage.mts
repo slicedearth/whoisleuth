@@ -60,6 +60,7 @@ export type CoverageExclusion = Readonly<{
 // filters. A file that becomes measured contributes normally to every coverage
 // threshold; its browser/framework owner can remain without a declaration edit.
 export const PRODUCTION_COVERAGE_EXCLUSIONS: readonly CoverageExclusion[] = Object.freeze([
+  Object.freeze({ source: 'frontend/src/lib/analysis/investigation-search-labels.ts', category: 'browser_adapter', owner: 'e2e/investigation-search.spec.ts' }),
   Object.freeze({ source: 'frontend/src/lib/analyst-review-state.ts', category: 'browser_adapter', owner: 'e2e/analyst-operations.spec.ts' }),
   Object.freeze({ source: 'frontend/src/lib/analyst-undo.ts', category: 'browser_adapter', owner: 'e2e/analyst-operations.spec.ts' }),
   Object.freeze({ source: 'frontend/src/lib/browser-workspace-provider.ts', category: 'browser_adapter', owner: 'e2e/browser-workspaces.spec.ts' }),
@@ -78,10 +79,12 @@ export const PRODUCTION_COVERAGE_EXCLUSIONS: readonly CoverageExclusion[] = Obje
   Object.freeze({ source: 'frontend/src/lib/ct-history.ts', category: 'browser_adapter', owner: 'e2e/discover.spec.ts' }),
   Object.freeze({ source: 'frontend/src/lib/detection-rules.ts', category: 'browser_adapter', owner: 'e2e/hosted-monitoring.spec.ts' }),
   Object.freeze({ source: 'frontend/src/lib/download-local-file.ts', category: 'browser_adapter', owner: 'e2e/investigation-package.spec.ts' }),
+  Object.freeze({ source: 'frontend/src/lib/horizontal-keyboard-scroll.ts', category: 'browser_adapter', owner: 'e2e/operations-case-scope.spec.ts' }),
   Object.freeze({ source: 'frontend/src/lib/investigation-search.ts', category: 'browser_adapter', owner: 'e2e/investigation-search.spec.ts' }),
   Object.freeze({ source: 'frontend/src/lib/investigation-templates.ts', category: 'browser_adapter', owner: 'e2e/dashboard.spec.ts' }),
   Object.freeze({ source: 'frontend/src/lib/local-data-platform-probe.ts', category: 'browser_adapter', owner: 'e2e/local-data-platform.spec.ts' }),
   Object.freeze({ source: 'frontend/src/lib/pdf-intake-worker.ts', category: 'browser_adapter', owner: 'e2e/selected-document-intake.spec.ts' }),
+  Object.freeze({ source: 'frontend/src/lib/registry-authority-edition-worker.ts', category: 'browser_adapter', owner: 'e2e/lookup-evidence-design.spec.ts' }),
   Object.freeze({ source: 'frontend/src/lib/relationship-observations.ts', category: 'browser_adapter', owner: 'e2e/case-relationship-workflows.spec.ts' }),
   Object.freeze({ source: 'frontend/src/lib/review-session.ts', category: 'browser_adapter', owner: 'e2e/review-session.spec.ts' }),
   Object.freeze({ source: 'frontend/src/lib/shortlist.ts', category: 'browser_adapter', owner: 'e2e/shortlist-storage.spec.ts' }),
@@ -89,6 +92,7 @@ export const PRODUCTION_COVERAGE_EXCLUSIONS: readonly CoverageExclusion[] = Obje
   Object.freeze({ source: 'frontend/src/lib/workers/investigation-package.worker.ts', category: 'browser_adapter', owner: 'e2e/investigation-package.spec.ts' }),
   Object.freeze({ source: 'frontend/src/lib/workers/local-application.worker.ts', category: 'browser_adapter', owner: 'e2e/local-application.spec.ts' }),
   Object.freeze({ source: 'frontend/src/lib/workers/pdf-parser.worker.ts', category: 'browser_adapter', owner: 'e2e/selected-document-intake.spec.ts' }),
+  Object.freeze({ source: 'frontend/src/lib/workers/registry-authority-edition.worker.ts', category: 'browser_adapter', owner: 'e2e/lookup-evidence-design.spec.ts' }),
   Object.freeze({ source: 'frontend/src/lib/workspace-archive.ts', category: 'browser_adapter', owner: 'e2e/dashboard.spec.ts' }),
   Object.freeze({ source: 'frontend/src/routes/(public)/guide/+page.ts', category: 'framework_entry', owner: 'e2e/public-guide.spec.ts' }),
   Object.freeze({ source: 'frontend/src/routes/(public)/resources/[slug]/+page.ts', category: 'framework_entry', owner: 'e2e/public-guide.spec.ts' }),

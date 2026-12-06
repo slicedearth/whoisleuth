@@ -127,6 +127,23 @@ test('distinguishes profile-unevaluated rows from false trust and high Risk', ()
   }), true);
 });
 
+test('identifies which Brand Profile context was retained with a Risk result', () => {
+  const knownNoProfile = result();
+  const context = knownNoProfile.saved.profileContext;
+  const withContext = (profileContext: typeof context) => result({
+    saved: { ...knownNoProfile.saved, profileContext },
+  });
+  const contexts = [
+    [knownNoProfile, 'No profile applied'],
+    [withContext({ ...context, activeProfileId: 'profile-1', profileUpdatedAt: '2026-07-20T00:00:00Z' }), 'Profile applied'],
+    [withContext({ ...context, sourceState: 'mixed' }), 'Mixed profile context'],
+    [withContext({ ...context, sourceState: 'unavailable' }), 'Profile context unavailable'],
+  ] as const;
+  for (const [row, label] of contexts) {
+    assert.ok(buildBulkRiskPresentation(row, buildBulkRiskComparison([row])).provenanceLabel.startsWith(label));
+  }
+});
+
 test('derives one transient comparable cohort and keeps incompatible Risk evidence inconclusive', () => {
   const comparable = result({ domain: 'comparable.example', risk: 12 });
   const peer = result({ domain: 'peer.example', risk: 84 });
@@ -195,6 +212,29 @@ test('builds triage and table rows without route-owned transformation logic', ()
   assert.equal(display.risk.exactScore, 75);
   assert.match(display.risk.factors[0]?.label ?? '', /Observed review signal/u);
   assert.match(display.responseHref, /monitor\?case=/u);
+});
+
+test('explains missing website evidence without changing the retained activity or mail flags', () => {
+  const missing = result({ activity: '—' });
+  const fast = result({ activity: '— · MX+SPF', saved: { ...missing.saved, scanDepth: 'fast' } });
+  const partial = result({ activity: '—', saved: {
+    ...missing.saved, webCollectionQuality: { version: 1, page: 'partial', favicon: 'complete', combined: 'partial' },
+  } });
+  const unavailable = result({ activity: '—', saved: {
+    ...missing.saved, webCollectionQuality: { version: 1, page: 'unavailable', favicon: 'unknown', combined: 'partial' },
+  } });
+  const active = result();
+  const failed = result({ activity: '—', status: 'error' });
+  const rows = [fast, partial, unavailable, missing, active, failed];
+  const display = buildBulkResultDisplayRows({
+    visibleResults: rows, allResults: rows, shortlistedDomains: new Set(), caseByDomain: new Map(),
+    reviewStateByDomain: new Map(), mutationLabels: {},
+  });
+  assert.deepEqual(display.map(row => row.activity), [
+    'Website not collected · MX+SPF', 'Website evidence incomplete', 'Website evidence unavailable',
+    'Website status unknown', 'Active site', 'No website result retained',
+  ]);
+  assert.equal(fast.activity, '— · MX+SPF');
 });
 
 test('Bulk rows compare the earliest logged certificate with the current registration date', () => {

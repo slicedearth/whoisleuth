@@ -9,6 +9,7 @@ import type { LookupTaskEvidenceKind } from './lookup-decision-support.ts';
 import type { LookupHttpResponse, LookupViewModel } from './lookup-response.ts';
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { lookupObservationHostname } from '../../../../packages/evidence/lookup-target.mts';
+import { projectDnsChangeObservation } from '../../../../packages/investigation/dns-change-verification.mts';
 
 export function latestLookupTimestamp(...values: unknown[]): string | null {
   const timestamps = values
@@ -107,6 +108,9 @@ export function buildLookupDnsRehearsalEvidence(
   const sameRegistrationScope = lookupObservationHostname(availability) === (availability.domain ?? result?.registrableDomain);
   return {
     evidenceComplete: sameRegistrationScope && dnsEvidence.complete === true,
+    verification: result?.type === 'domain' ? projectDnsChangeObservation({
+      domain: result.registrableDomain ?? availability.domain, availability, rdap: lookupView.rdap, rdapDiagnostic: lookupView.diagnostics.rdap,
+    }) : null,
     currentGlue: records(rec(rec(dnsEvidence.delegation).registry).nameserverDetails),
     currentDs: records(rdapParsed.dsData),
     currentMx: sameRegistrationScope ? records(dnsRecords.mx) : [],

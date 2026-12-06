@@ -2,7 +2,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test as base, expect } from './fixtures';
-import { startVerifiedLocalProcess } from '../tools/local-application-process.mts';
+import { installedLocalRecoveryEntry, LOCAL_APPLICATION_SOURCE_EXECUTABLE,
+  startVerifiedLocalProcess } from '../tools/local-application-process.mts';
 import { consoleWorkspaceIdentity } from './console-navigation';
 
 type Instance = Awaited<ReturnType<typeof startVerifiedLocalProcess>>;
@@ -13,10 +14,11 @@ type LocalFixture = {
 
 export const test = base.extend<{ localApplication: LocalFixture }>({
   localApplication: async ({}, use) => {
+    const installedEntry = installedLocalRecoveryEntry();
     const temporary = await mkdtemp(path.join(tmpdir(), 'whoisleuth-browser-local-'));
     let workspace = path.join(temporary, 'selected workspace with a deliberately descriptive folder name');
     const launch = (create: boolean, port?: number) => startVerifiedLocalProcess({ workspace, create, ...(port ? { port } : {}), cwd: temporary,
-      entry: path.resolve(__dirname, '../packages/local-application/bin/whoisleuth-local.mts'),
+      entry: installedEntry ?? path.resolve(__dirname, '..', LOCAL_APPLICATION_SOURCE_EXECUTABLE),
       guard: path.resolve(__dirname, '../tools/browser-server-egress-guard.mts') });
     let instance: Instance | undefined;
     try {

@@ -1,14 +1,17 @@
 #!/usr/bin/env node
 
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, lstatSync } from 'node:fs';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 import { PLAYWRIGHT_FUNCTIONAL_PROJECT, PLAYWRIGHT_PERFORMANCE_AUTHORITY_PROJECT,
   isPlaywrightFunctionalSpec, isPlaywrightPerformanceAuthoritySpec } from './playwright-execution-contract.mts';
 import { runPlaywrightProcess } from './playwright-process.mts';
 import { createHostedBrowserWorkspace, runHostedBrowserWorkspace } from './hosted-browser-workspace.mts';
+import { assertFrontendBuildIntegrity } from './frontend-build-integrity.mts';
 import { playwrightRunArtifacts } from './playwright-run-artifacts.mts';
 import {
   readPlaywrightResultData,
@@ -22,7 +25,9 @@ import { localPortIsFree, npmExecutableName } from './maintainer-tool-helpers.mt
 import { isNodeIntegrationTest } from './toolchain-compatibility.mts';
 import {
   createVerificationOwnershipPlan,
+  readVerificationSourceInventory,
   type SpecialisedCheck,
+  type VerificationBrowserReason,
   type VerificationOwnershipPlan,
 } from './verification-ownership.mts';
 
@@ -42,16 +47,20 @@ type FocusedCommand = Readonly<{
 
 export type FocusedVerificationOptions = Readonly<{
   list: boolean;
+  review?: true;
   changed: boolean;
   iteration?: true;
+  reuseBuild?: true;
   paths: readonly string[];
   since?: string;
+  browserSpecs?: readonly string[];
 }>;
 
 export type FocusedVerificationExecution = Readonly<{
-  scope: 'iteration' | 'integration';
+  scope: 'iteration' | 'integration' | 'browser-subset';
   commands: readonly FocusedCommand[];
   browserSpecs: readonly string[];
+  reuseBuild: boolean;
   cleanupBrowserArtifacts: boolean;
   deferredSpecialisedChecks: readonly SpecialisedCheck[];
   deferredBrowserSpecs: readonly string[];
@@ -83,8 +92,11 @@ const SPECIALISED_EXECUTION: Readonly<Record<SpecialisedCheck, SpecialisedExecut
   'staged-security': 'delivery-only',
 });
 
-function npmCommand(script: string, selectedBy: readonly string[]): FocusedCommand {
-  return Object.freeze({ id: script, selectedBy: Object.freeze([...selectedBy]), executable: npmExecutableName(), args: Object.freeze(['run', script]) });
+function npmCommand(script: string, selectedBy: readonly string[], scriptArgs: readonly string[] = []): FocusedCommand {
+  return Object.freeze({
+    id: script, selectedBy: Object.freeze([...selectedBy]), executable: npmExecutableName(),
+    args: Object.freeze(['run', script, ...(scriptArgs.length ? ['--', ...scriptArgs] : [])]),
+  });
 }
 
 export function focusedBrowserLanes(specs: readonly string[]) {
@@ -111,25 +123,35 @@ export function parseFocusedVerificationOptions(args: readonly string[]): Focuse
   const options = separator < 0 ? args : args.slice(0, separator);
   const explicitPaths = separator < 0 ? [] : args.slice(separator + 1);
   const listCount = options.filter((value) => value === '--list').length;
+  const reviewCount = options.filter(value => value === '--review').length;
   const changedCount = options.filter((value) => value === '--changed').length;
   const iterationCount = options.filter(value => value === '--iteration').length;
+  const reuseBuildCount = options.filter(value => value === '--reuse-build').length;
   const sinceOptions = options.filter(value => value.startsWith('--since='));
   const since = sinceOptions[0]?.slice('--since='.length);
+  const browserPrefix = '--browser-spec=';
+  const browserSpecs = options.filter(value => value.startsWith(browserPrefix)).map(value => value.slice(browserPrefix.length));
   const paths = [
-    ...options.filter((value) => value !== '--list' && value !== '--changed' && value !== '--iteration' && !value.startsWith('--since=')),
+    ...options.filter((value) => value !== '--list' && value !== '--review' && value !== '--changed' && value !== '--iteration'
+      && value !== '--reuse-build' && !value.startsWith('--since=') && !value.startsWith(browserPrefix)),
     ...explicitPaths,
   ];
-  if (listCount > 1 || changedCount > 1 || iterationCount > 1 || paths.some((value) => value.startsWith('-'))
-    || (changedCount > 0 && paths.length > 0) || sinceOptions.length > 1
+  if (listCount > 1 || reviewCount > 1 || (listCount && reviewCount) || changedCount > 1
+    || iterationCount > 1 || reuseBuildCount > 1 || paths.some((value) => value.startsWith('-'))
+    || (changedCount > 0 && paths.length > 0) || sinceOptions.length > 1 || (iterationCount && (browserSpecs.length || reuseBuildCount))
     || (since !== undefined && (!since || since.length > 320 || /^[\s-]|[\s\0]/u.test(since) || changedCount || paths.length))) {
-    throw new TypeError('Usage: node tools/focused-verification.mts [--list] [--iteration] [--changed | --since=<commit> | [--] <changed-path> ...]');
+    throw new TypeError('Usage: node tools/focused-verification.mts [--list | --review] [--iteration | [--reuse-build] [--browser-spec=<selected-spec> ...]] [--changed | --since=<commit> | [--] <changed-path> ...]');
   }
+  if (browserSpecs.length) focusedBrowserLanes(browserSpecs);
   return Object.freeze({
     list: listCount === 1,
+    ...(reviewCount ? { review: true as const } : {}),
     changed: changedCount === 1 || paths.length === 0,
     paths: Object.freeze(paths),
     ...(iterationCount ? { iteration: true as const } : {}),
+    ...(reuseBuildCount ? { reuseBuild: true as const } : {}),
     ...(since === undefined ? {} : { since }),
+    ...(browserSpecs.length ? { browserSpecs: Object.freeze(browserSpecs) } : {}),
   });
 }
 
@@ -167,26 +189,63 @@ export function discoverFocusedVerificationChanges(since = 'HEAD', repositoryRoo
   ], repositoryRoot));
   const paths = [...new Set([...tracked, ...untracked])].sort();
   if (!paths.length) throw new Error('Focused verification found no changed paths.');
-  return Object.freeze({ paths: Object.freeze(paths), removedBrowserSpecs: Object.freeze(removedBrowserSpecs.sort()) });
+  return Object.freeze({ base, paths: Object.freeze(paths), removedBrowserSpecs: Object.freeze(removedBrowserSpecs.sort()) });
+}
+
+/** Guard an interactive handoff using local file identities, not cached test results. */
+export function focusedReviewFingerprint(since = 'HEAD', repositoryRoot = REPOSITORY_ROOT): string {
+  const hash = createHash('sha256');
+  const commit = (ref: string) => gitOutput(['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`], repositoryRoot).trim();
+  hash.update(JSON.stringify([commit('HEAD'), commit(since)]) + '\n');
+  const files = readVerificationSourceInventory(repositoryRoot);
+  // Also track the independent installed dependency inventory, if npm created
+  // one. The application lockfile and dependency configuration are tracked.
+  for (const file of new Set([...files, 'node_modules/.package-lock.json'])) {
+    const stat = lstatSync(path.join(repositoryRoot, file), { bigint: true, throwIfNoEntry: false });
+    if (stat && !stat.isFile()) throw new Error('Cannot review a focused plan with a non-regular source entry. Run without --review.');
+    hash.update(JSON.stringify([file, stat ? [
+      stat.dev, stat.ino, stat.mode, stat.size, stat.mtimeNs, stat.ctimeNs,
+    ].map(value => value.toString()) : null]) + '\n');
+  }
+  return hash.digest('hex');
+}
+
+function confirmFocusedReview(): Promise<boolean> {
+  const prompt = createInterface({ input: process.stdin, output: process.stdout });
+  return new Promise(resolve => {
+    prompt.once('close', () => resolve(false));
+    prompt.question('Run this verification plan? [y/N] ', answer => {
+      resolve(/^(?:y|yes)$/iu.test(answer.trim()));
+      prompt.close();
+    });
+  });
 }
 
 export function buildFocusedVerificationExecution(
   plan: VerificationOwnershipPlan,
-  options: Pick<FocusedVerificationOptions, 'iteration'> = {},
+  options: Pick<FocusedVerificationOptions, 'iteration' | 'browserSpecs' | 'reuseBuild'> = {},
 ): FocusedVerificationExecution {
+  const requested = options.browserSpecs;
+  if (requested) {
+    if (options.iteration || !requested.length) throw new TypeError('Choose a nonempty browser subset without --iteration.');
+    focusedBrowserLanes(requested);
+    const outsidePlan = requested.filter(spec => !plan.focusedBrowserChecks.includes(spec));
+    if (outsidePlan.length) throw new TypeError(`Browser specs not selected by the ownership plan: ${outsidePlan.join(', ')}.`);
+  }
+  const discoverySpecs = requested ?? plan.focusedBrowserChecks;
   const commands: FocusedCommand[] = [];
   const unitChecks = plan.focusedUnitChecks.filter(file => !isNodeIntegrationTest(file));
   const integrationChecks = plan.focusedUnitChecks.filter(isNodeIntegrationTest);
   const browserPaths = plan.assignments.filter(assignment => assignment.focusedBrowserChecks.length).map(assignment => assignment.changedPath);
-  if (plan.focusedBrowserChecks.length) {
+  if (discoverySpecs.length) {
     // Discovery loads the real configuration and selected specifications but
     // does not start the server, setup, or a browser. A broken import should
     // fail before unit coverage, package assembly, or a production build.
     commands.push(Object.freeze({
       id: 'browser-discovery', executable: process.execPath,
       selectedBy: browserPaths,
-      args: Object.freeze([PLAYWRIGHT_CLI, 'test', ...plan.focusedBrowserChecks,
-        ...focusedBrowserLanes(plan.focusedBrowserChecks).map(lane => `--project=${lane.project}`), '--list', '--reporter=json']),
+      args: Object.freeze([PLAYWRIGHT_CLI, 'test', ...discoverySpecs,
+        ...focusedBrowserLanes(discoverySpecs).map(lane => `--project=${lane.project}`), '--list', '--reporter=json']),
       environment: Object.freeze({ CI: '', WHOISLEUTH_E2E_USE_BUILD: '0', WHOISLEUTH_E2E_PERFORMANCE_FIRST: '1', PLAYWRIGHT_JSON_OUTPUT_FILE: '' }),
     }));
   }
@@ -230,7 +289,7 @@ export function buildFocusedVerificationExecution(
   // typecheck the server, CLI, test and browser-test projects for a UI edit.
   if (frontendChanged) commands.push(npmCommand('check', [...frontendPaths, ...plan.conservativeFallbackPaths]));
   const compilerProjects = new Map<string, string[]>();
-  if (sharedSourceChanged) commands.push(npmCommand('typecheck', fullCompilerPaths));
+  if (sharedSourceChanged) commands.push(npmCommand('typecheck', fullCompilerPaths, options.iteration ? ['--incremental'] : []));
   for (const file of typedPaths) {
     if (sharedSourceChanged) break;
     if (file.startsWith('frontend/src/')) continue;
@@ -261,8 +320,13 @@ export function buildFocusedVerificationExecution(
     if (!commands.some((command) => command.id === script)) commands.push(npmCommand(script, selectedBy));
   }
 
-  const browserSpecs = Object.freeze(options.iteration ? [] : [...plan.focusedBrowserChecks]);
-  if (browserSpecs.length && !commands.some((command) => command.id === 'build')) {
+  const browserSpecs = Object.freeze(options.iteration ? [] : [...discoverySpecs]);
+  const reuseBuild = options.reuseBuild === true;
+  if (reuseBuild && (!browserSpecs.length || plan.changedPaths.some(file => !file.startsWith('e2e/'))
+    || commands.some(command => command.id === 'build'))) {
+    throw new TypeError('--reuse-build requires a focused browser run for browser-test-only paths with no required build.');
+  }
+  if (!reuseBuild && browserSpecs.length && !commands.some((command) => command.id === 'build')) {
     commands.push(npmCommand('build', browserPaths));
   }
   commands.push(Object.freeze({ id: 'diff-whitespace', selectedBy: plan.changedPaths, executable: 'git', args: Object.freeze(['diff', '--check']) }));
@@ -272,14 +336,43 @@ export function buildFocusedVerificationExecution(
     || commands.some((command) => command.id === 'build' || command.id === 'frontend:loading-report');
 
   return Object.freeze({
-    scope: options.iteration ? 'iteration' : 'integration',
+    scope: options.iteration ? 'iteration' : requested ? 'browser-subset' : 'integration',
     commands: Object.freeze(commands),
     browserSpecs,
+    reuseBuild,
     cleanupBrowserArtifacts: producesBrowserArtifacts,
     deferredSpecialisedChecks: Object.freeze([...deferred].sort()),
-    deferredBrowserSpecs: Object.freeze(options.iteration ? [...plan.focusedBrowserChecks] : []),
+    deferredBrowserSpecs: Object.freeze(plan.focusedBrowserChecks.filter(spec => !browserSpecs.includes(spec))),
     deferredIntegrationChecks: Object.freeze(options.iteration ? integrationChecks : []),
   });
+}
+
+// Order from a specific recorded link to broader precautionary coverage.
+const BROWSER_REASON_LABELS = {
+  'edited-spec': 'Edited specifications',
+  'component-contract': 'Named component contracts',
+  'resolved-test-import': 'Resolved test imports',
+  'route-reference': 'Detected route references',
+  'route-or-owner': 'Route family or owner coverage',
+  'conservative-fallback': 'Conservative fallback',
+} satisfies Record<VerificationBrowserReason, string>;
+
+function renderBrowserReasons(plan: VerificationOwnershipPlan, specs: readonly string[]): readonly string[] {
+  if (!specs.length) return [];
+  const remaining = new Set(specs);
+  const evidence = new Map<VerificationBrowserReason, Set<string>>();
+  for (const assignment of plan.assignments) for (const group of assignment.browserEvidence) {
+    const matches = evidence.get(group.reason) ?? new Set<string>();
+    for (const spec of group.specs) if (remaining.has(spec)) matches.add(spec);
+    evidence.set(group.reason, matches);
+  }
+  const lines = ['Browser selection reasons (strongest recorded link per spec; a route reference does not prove component coverage):'];
+  for (const reason of Object.keys(BROWSER_REASON_LABELS) as VerificationBrowserReason[]) {
+    const matches = specs.filter(spec => evidence.get(reason)?.has(spec) && remaining.delete(spec));
+    if (matches.length) lines.push(`  ${BROWSER_REASON_LABELS[reason]} (${matches.length}): ${matches.join(', ')}.`);
+  }
+  if (remaining.size) lines.push(`  No recorded reason (${remaining.size}): ${[...remaining].join(', ')}.`);
+  return lines;
 }
 
 export function renderExecutionPlan(
@@ -299,15 +392,20 @@ export function renderExecutionPlan(
       return `Selected ${isNodeIntegrationTest(check) ? 'integration' : 'unit'} test: ${check} — selected by ${selectedBy.map(assignment => assignment.changedPath).join(', ')}.`;
     }),
     ...plan.interpretation.slice(-1),
-    ...execution.commands.map((command) => `Run: ${command.id} — selected by ${command.selectedBy.join(', ')}.`),
-    `Focused browser specs: ${execution.browserSpecs.length}${execution.browserSpecs.length ? ` (${execution.browserSpecs.join(', ')})` : ''}.`,
+    ...execution.commands.map((command) => `Run: ${command.id}${command.args.includes('--incremental') ? ' (incremental)' : ''} — selected by ${command.selectedBy.join(', ')}.`),
+    ...(execution.reuseBuild ? ['Frontend build: verify and reuse existing output for this local browser run.'] : []),
+    `Focused browser specs: ${execution.browserSpecs.length}.`,
     ...(execution.deferredSpecialisedChecks.length
       ? [`Checks deferred: ${execution.deferredSpecialisedChecks.join(', ')}.`]
       : []),
-    ...(execution.deferredBrowserSpecs.length ? [`Browser execution deferred: ${execution.deferredBrowserSpecs.join(', ')}.`] : []),
+    ...(execution.deferredBrowserSpecs.length ? [`Browser execution deferred: ${execution.scope === 'iteration'
+      ? `${execution.deferredBrowserSpecs.length} planned specs (reasons below)` : execution.deferredBrowserSpecs.join(', ')}.`] : []),
+    ...renderBrowserReasons(plan, execution.scope === 'iteration' ? execution.deferredBrowserSpecs : execution.browserSpecs),
     ...(execution.deferredIntegrationChecks.length ? [`Integration execution deferred: ${execution.deferredIntegrationChecks.join(', ')}.`] : []),
     ...(execution.scope === 'iteration'
       ? ['Iteration is not integration acceptance. Run the same selection without --iteration before completing the batch.'] : []),
+    ...(execution.scope === 'browser-subset'
+      ? [`Local browser subset: ${execution.browserSpecs.length} of ${plan.focusedBrowserChecks.length} selected specs. This is not the full local browser plan.`] : []),
     'This focused result covers the listed paths and checks only. Complete hosted checks are required before merge; release checks remain separate.',
     `Optional full local CI reproduction: npm run ${plan.fullVerificationScript} -- --list. Omit -- --list to execute it.`,
     'Timing-sensitive changes also require npm run test:e2e:stress. Release-only checks, including the production dependency audit, follow docs/releasing.md.',
@@ -420,12 +518,33 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
   let failure: unknown;
   try {
     const options = parseFocusedVerificationOptions(args);
-    const changes = options.changed ? discoverFocusedVerificationChanges(options.since)
-      : { paths: options.paths, removedBrowserSpecs: [] };
-    const plan = await createVerificationOwnershipPlan(changes.paths, changes.removedBrowserSpecs);
+    if (options.review && (process.env.CI || !process.stdin.isTTY || !process.stdout.isTTY)) {
+      throw new Error('--review requires a local interactive terminal. Use --list to print without running.');
+    }
+    if ((options.browserSpecs || options.reuseBuild) && process.env.CI) {
+      throw new Error('--browser-spec and --reuse-build are for local diagnosis only.');
+    }
+    const reviewFingerprint = options.review ? focusedReviewFingerprint(options.since) : null;
+    const changes = options.changed ? discoverFocusedVerificationChanges(options.since) : null;
+    const plan = await createVerificationOwnershipPlan(changes?.paths ?? options.paths, changes?.removedBrowserSpecs, changes ?? undefined);
     const execution = buildFocusedVerificationExecution(plan, options);
     process.stdout.write(renderExecutionPlan(plan, execution));
     if (options.list) return 0;
+    if (reviewFingerprint !== null) {
+      if (!await confirmFocusedReview()) {
+        process.stdout.write('Plan declined; no verification checks ran.\n');
+        return 0;
+      }
+      if (reviewFingerprint !== focusedReviewFingerprint(options.since)) {
+        throw new Error('Source or dependency inputs changed during review. Run focused verification again to review a fresh plan.');
+      }
+    }
+    if (execution.reuseBuild) {
+      if (!existsSync(path.join(REPOSITORY_ROOT, 'frontend', 'build'))) {
+        throw new Error('No frontend build to verify. Run npm run build before using --reuse-build.');
+      }
+      assertFrontendBuildIntegrity(REPOSITORY_ROOT);
+    }
     existingArtifacts = (await inspectVerificationArtifacts('none', false)).remaining;
     for (const command of execution.commands) {
       if (execution.cleanupBrowserArtifacts

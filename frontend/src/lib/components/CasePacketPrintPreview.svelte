@@ -2,6 +2,8 @@
   import { onMount, tick } from 'svelte';
   import type { CaseResponsePacket } from '#lib/analysis/case-response-packet.ts';
   import PreparedPacketTimeline from './PreparedPacketTimeline.svelte';
+  import CasePacketReadingSummary from './CasePacketReadingSummary.svelte';
+  import { casePacketReadingSummary } from '../../../../packages/cases/case-response-packet-render.mts';
   import './print-surface.css';
 
   let { packet, onvalidate, onclose }: {
@@ -100,6 +102,7 @@
     {#if error}<p role="alert">{error}</p>{/if}
   </div>
     {#if correction}<section aria-labelledby="packet-report-correction"><h3 id="packet-report-correction">{correction.purpose === 'correction' ? 'Correction request' : 'Retraction request'}</h3><p>Original delivery event {correction.deliveryEventId} · canonical packet v{correction.packetVersion}</p><p class="identifier">Original SHA-256: {correction.packetDigestSha256}</p><h4>Analyst reason</h4><p class="prose">{correction.reason}</p><h4>Previous statement</h4><p class="prose">{correction.previousStatement}</p><h4>Corrected statement</h4><p class="prose">{correction.correctedStatement || 'Request to retract the previous statement'}</p><p>Corrected evidence references: {correction.evidencePinIds.join(', ')}</p><p>This new request does not establish sending, acceptance, reversal, restoration or independent recheck.</p></section>{/if}
+    {#if readingView === 'full' || readingView === 'brief'}<div class="screen-timeline"><CasePacketReadingSummary summary={casePacketReadingSummary(packet)} /></div>{/if}
     {#if readingView === 'timeline'}<div class="screen-timeline"><PreparedPacketTimeline {packet} /></div>{/if}
     <section class="full-print-section" hidden={readingView === 'evidence' || readingView === 'timeline'} aria-labelledby="packet-report-incident"><h3 id="packet-report-incident" tabindex="-1">{correction ? 'Retained incident context' : 'Incident'}</h3>
       <dl class="report-facts"><div><dt>Category</dt><dd>{packet.incident.category}</dd></div><div><dt>Affected party</dt><dd>{packet.incident.affectedParty}</dd></div><div><dt>Observed</dt><dd>{@render timestamp(packet.incident.observedAt)}</dd></div></dl>

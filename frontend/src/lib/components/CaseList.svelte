@@ -7,7 +7,7 @@
     statusLabel,
   } from '../../../../packages/cases/case-record-decisions.mts';
   import type { CaseRecord } from '../cases.ts';
-  import { caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
+  import { caseHasResponseWork, caseSavedNotesHref, caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
   import { handlesLocalLink } from '#lib/link-activation.ts';
   import AnalystWorkbench from './AnalystWorkbench.svelte';
   import CaseEvidenceFact from './CaseEvidenceFact.svelte';
@@ -15,11 +15,11 @@
   import { buildCaseDecisionOverview, latestRetainedCaseReview } from '../../../../packages/cases/case-decision-overview.mts';
   import IntelligenceIcon from './IntelligenceIcon.svelte';
   import { MAX_CASE_BATCH_MUTATIONS } from '../../../../packages/cases/case-batch-limits.mts';
-  import { openRetainedPeek } from '#lib/controllers/retained-peek-key.ts';
+  import { activateRetainedControl, openRetainedPeek } from '#lib/controllers/retained-peek-key.ts';
 
   let { records, selectCase, formatDate, currentPage, pageCount, setPage, calibrationMode = false, calibrationCaseIds, toggleCalibrationCase, tagMode = false, tagCaseIds = [], tagSelectionDisabled = false, toggleTagCase }: {
     records: CaseRecord[];
-    selectCase: (record: CaseRecord) => void;
+    selectCase: (record: CaseRecord, destination?: 'saved-notes') => void;
     formatDate: (value: string) => string;
     currentPage: number;
     pageCount: number;
@@ -73,7 +73,13 @@
         </div>
       {/if}
       {#if caseTypeRecords(record).length || record.tags.length}<div class="tag-row">{#each caseTypeRecords(record) as type}<span class="tag">{type.label}</span>{/each}{#each record.tags as tag}<span class="tag">{tag}</span>{/each}</div>{/if}
-      <button class="btn peek" type="button" aria-pressed={inspectedId === record.id} aria-keyshortcuts="P" title="Preview retained evidence: P while this button is focused" onclick={() => inspectedId = record.id} onkeydown={event => openRetainedPeek(event, () => inspectedId = record.id)}>Inspect retained evidence<span class="sr-only"> for Case {caseNumber(record.id)}</span></button>
+      {#if record.notes.length && !caseHasResponseWork(record)}
+        <a class="btn peek" href={caseSavedNotesHref(record.id)} onclick={(event) => {
+          if (handlesLocalLink(event)) { event.preventDefault(); selectCase(record, 'saved-notes'); }
+        }}>Review saved notes<span class="sr-only"> for Case {caseNumber(record.id)}</span></a>
+      {:else}
+        <button class="btn peek" type="button" aria-pressed={inspectedId === record.id} aria-keyshortcuts="P" title="Preview retained evidence: P while this button is focused" onclick={event => activateRetainedControl(event.currentTarget, () => inspectedId = record.id)} onkeydown={event => openRetainedPeek(event, () => inspectedId = record.id)}>Inspect retained evidence<span class="sr-only"> for Case {caseNumber(record.id)}</span></button>
+      {/if}
     </article>
   {/each}
   {#if !records.length}<p class="count">No cases match the current filters.</p>{/if}

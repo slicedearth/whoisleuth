@@ -3,6 +3,7 @@ import {
   buildWorkspaceArchive,
   mergeReadyWorkspaceArchiveData,
   prepareWorkspaceArchive,
+  summarizeWorkspaceArchivePreview,
   WORKSPACE_ARCHIVE_SECTION_IDS,
 } from './analysis/workspace-archive.ts';
 import type { WorkspaceArchivePreviewSection } from './analysis/workspace-archive.ts';
@@ -12,17 +13,21 @@ import {
   encryptWorkspaceArchive,
 } from './analysis/workspace-archive-crypto.ts';
 import { ACTIVE_PROFILE_KEY, activeProfileId, loadProfiles, setActiveProfile } from './brand-profiles';
-import { workspacePreferenceStorage } from './browser-workspace-context.ts';
+import { currentBrowserWorkspaceId, workspacePreferenceStorage } from './browser-workspace-context.ts';
 import { THEME_CHANGE_EVENT, THEME_STORAGE_KEY, applyThemePreference, normalizeThemePreference, readThemePreference, setThemePreference } from './theme';
 import {
   browserLocalDataCollection,
   browserLocalDataProvider,
-  readBrowserLocalDataCollections,
+  readBrowserLocalDataSnapshot,
+  readBrowserLocalDataSnapshotIdentity,
 } from './browser-local-data-service.ts';
 import type { AnyLocalDataCollectionDefinition } from './browser-local-data-content.ts';
 import { guardedWorkspaceRollback, guardedWorkspaceSettingsRollback } from './analysis/workspace-rollback.ts';
 import { rethrowUnknownWorkspaceCommit } from './analysis/workspace-import-outcome.ts';
+import { isWorkspaceRecordReviewSection, prepareWorkspaceRecordMergeReview, type WorkspaceRecordMergeReview } from './analysis/workspace-record-merge-review.ts';
 import { WORKSPACE_ARCHIVE_COLLECTIONS as SECTION_COLLECTIONS } from '../../../packages/contracts/browser-local-collection-manifest.mts';
+import { caseStoreSavePreviewIsCurrent, prepareCaseImport, type CaseImportPreview } from '../../../packages/cases/case-storage-model.mts';
+import type { CaseRecord } from '../../../packages/cases/case-record-contracts.mts';
 
 export { MAX_WORKSPACE_ARCHIVE_BYTES } from './analysis/workspace-archive.ts';
 export {
@@ -46,6 +51,14 @@ export type WorkspaceImportSummary = {
   evidenceHistoryOmitted: number;
 };
 
+export class WorkspaceCaseReviewChangedError extends Error {
+  constructor() { super('Saved Cases changed after this review. Refresh the Case change preview before adding the selected data.'); }
+}
+
+export class WorkspaceRecordReviewChangedError extends Error {
+  constructor() { super('Saved Brand Profiles or Watchlists changed after this review. Refresh the record change preview before adding the selected data.'); }
+}
+
 function importSummary(
   id: string,
   result: Pick<WorkspaceImportSummary, 'added' | 'updated' | 'skipped'> & Partial<Omit<WorkspaceImportSummary, 'id'>>,
@@ -63,19 +76,29 @@ function importSummary(
 }
 
 const SETTINGS_KEYS = [ACTIVE_PROFILE_KEY, THEME_STORAGE_KEY];
+const ARCHIVE_COLLECTIONS = SECTION_COLLECTIONS.map(([, collection]) => collection);
+const reviewSettings = () => ({ activeProfileId: activeProfileId(), theme: readThemePreference() });
+const reviewIdentity = (workspace: string, identity: string, settings: ReturnType<typeof reviewSettings>) =>
+  JSON.stringify([workspace, identity, settings]);
+
 async function localInput() {
-  const documents = await readBrowserLocalDataCollections(SECTION_COLLECTIONS.map(([, collection]) => collection));
-  return {
+  const workspace = currentBrowserWorkspaceId();
+  const { documents, identity } = await readBrowserLocalDataSnapshot(ARCHIVE_COLLECTIONS);
+  if (workspace !== currentBrowserWorkspaceId()) throw new Error('The active workspace changed. Retry from the intended workspace.');
+  const settings = reviewSettings();
+  const input = {
     ...Object.fromEntries(SECTION_COLLECTIONS.map(([section, collection]) => [section, documents[collection]])),
-    settings: {
-      activeProfileId: activeProfileId(),
-      theme: readThemePreference(),
-    },
+    cases: documents.cases,
+    brandProfiles: documents.brand_profiles,
+    watchlists: documents.watchlists,
+    settings,
   };
+  return { input, workspace, identity: reviewIdentity(workspace, identity, settings) };
 }
 
 export async function createWorkspaceArchive(generatedAt = new Date().toISOString()) {
-  return buildWorkspaceArchive(await localInput(), { generatedAt });
+  const { input } = await localInput();
+  return buildWorkspaceArchive(input, { generatedAt });
 }
 
 export async function createWorkspaceArchiveDownload(generatedAt = new Date().toISOString()) {
@@ -115,20 +138,48 @@ export async function decryptLocalWorkspaceArchive(raw: unknown, passphrase: str
   return decryptWorkspaceArchive(raw, passphrase);
 }
 
-export async function previewLocalWorkspaceArchive(raw: unknown, selectedSectionIds?: readonly string[]): Promise<WorkspacePreview> {
-  return (await prepareLocalWorkspaceArchive(raw)).preview(selectedSectionIds);
-}
-
-/** A page-scoped verified archive; local records are read afresh for every action. */
+/** Reuse verified estimates on selection while the local collection revisions match. */
 export async function prepareLocalWorkspaceArchive(raw: unknown) {
+  const workspace = currentBrowserWorkspaceId();
   const archive = await prepareWorkspaceArchive(raw);
-  async function preview(selectedSectionIds?: readonly string[]) {
-    return archive.preview(await localInput(), selectedSectionIds ? { selectedSectionIds } : {});
+  let estimates: { identity: string; select: ReturnType<typeof archive.preparePreview> } | undefined;
+  function requireWorkspace() {
+    if (workspace !== currentBrowserWorkspaceId()) throw new Error('The active workspace changed. Retry from the intended workspace.');
+  }
+  async function refresh() {
+    requireWorkspace();
+    const snapshot = await localInput();
+    requireWorkspace();
+    if (estimates?.identity !== snapshot.identity) estimates = { identity: snapshot.identity, select: archive.preparePreview(snapshot.input) };
+    return { ...snapshot, select: estimates.select };
   }
   return Object.freeze({
     read: archive.read,
-    preview,
-    merge: async (selectedIds: string[]) => mergeWorkspacePreview(await preview(selectedIds), selectedIds),
+    async preview(selectedSectionIds?: readonly string[]) {
+      requireWorkspace();
+      let select: NonNullable<typeof estimates>['select'] | undefined;
+      if (estimates) {
+        const identity = await readBrowserLocalDataSnapshotIdentity(ARCHIVE_COLLECTIONS);
+        requireWorkspace();
+        if (identity !== null && estimates.identity === reviewIdentity(workspace, identity, reviewSettings())) select = estimates.select;
+      }
+      select ??= (await refresh()).select;
+      return select.summary(selectedSectionIds ? { selectedSectionIds } : {});
+    },
+    reviewCases: async (selectedIds: readonly string[]) => {
+      const snapshot = await refresh();
+      const checked = snapshot.select.full({ selectedSectionIds: selectedIds });
+      const section = checked.sections.find(item => item.id === 'cases' && item.status === 'ready' && item.selected);
+      if (!section) throw new Error('The Cases section is not ready for this selection. Review the backup sections before adding data.');
+      return { preview: summarizeWorkspaceArchivePreview(checked), cases: prepareCaseImport(snapshot.input.cases, section.data) };
+    },
+    reviewRecords: async (selectedIds: readonly string[]) => {
+      const snapshot = await refresh();
+      const checked = snapshot.select.full({ selectedSectionIds: selectedIds });
+      return { preview: summarizeWorkspaceArchivePreview(checked), records: prepareWorkspaceRecordMergeReview(snapshot.workspace, snapshot.input, checked.sections, checked.generatedAt) };
+    },
+    merge: async (selectedIds: string[], reviewedCases: CaseImportPreview | null = null, reviewedRecords: WorkspaceRecordMergeReview | null = null) =>
+      mergeWorkspacePreview((await refresh()).select.full({ selectedSectionIds: selectedIds }), selectedIds, reviewedCases, reviewedRecords),
   });
 }
 
@@ -185,12 +236,18 @@ export async function mergeLocalWorkspaceArchive(raw: unknown, selectedIds: stri
 async function mergeWorkspacePreview(
   preview: WorkspacePreview,
   selectedIds: string[],
+  reviewedCases: CaseImportPreview | null,
+  reviewedRecords: WorkspaceRecordMergeReview | null,
 ) {
   const selected = new Set(selectedIds);
   const sections = preview.sections.filter((section) => section.status === 'ready' && selected.has(section.id));
   if (!sections.length) throw new Error('Select at least one supported archive section to merge.');
   const settingsSnapshot = snapshotSettings();
   const dataSections = sections.filter((section) => section.id !== 'settings');
+  if (reviewedCases && !dataSections.some(section => section.id === 'cases')) throw new WorkspaceCaseReviewChangedError();
+  if (reviewedRecords && dataSections.filter(section => isWorkspaceRecordReviewSection(section.id)).length !== reviewedRecords.groups.length) {
+    throw new WorkspaceRecordReviewChangedError();
+  }
   const definitionEntries = await Promise.all(SECTION_COLLECTIONS.map(async ([section, collection]) => [
     section,
     await browserLocalDataCollection(collection),
@@ -211,6 +268,13 @@ async function mergeWorkspacePreview(
         const next = new Map(documents);
         const summaries: WorkspaceImportSummary[] = [];
         const input = Object.fromEntries(SECTION_COLLECTIONS.map(([section, collection]) => [section, documents.get(collection)]));
+        // The provider can retry this callback against another tab's write.
+        if (reviewedCases && !caseStoreSavePreviewIsCurrent(input.cases as CaseRecord[], reviewedCases)) {
+          throw new WorkspaceCaseReviewChangedError();
+        }
+        if (reviewedRecords && !reviewedRecords.isCurrent(currentBrowserWorkspaceId(), input, dataSections)) {
+          throw new WorkspaceRecordReviewChangedError();
+        }
         for (const result of mergeReadyWorkspaceArchiveData(input, dataSections, preview.generatedAt)) {
           const definition = definitionBySection.get(result.id);
           if (!definition) throw new Error('The selected workspace section has no storage owner.');
@@ -228,6 +292,7 @@ async function mergeWorkspacePreview(
       results.push(importSummary(settingsSection.id, result));
     }
   } catch (cause) {
+    if (!dataApplied && (cause instanceof WorkspaceCaseReviewChangedError || cause instanceof WorkspaceRecordReviewChangedError)) throw cause;
     rethrowUnknownWorkspaceCommit(cause);
     let fullyRestored = true;
     try {

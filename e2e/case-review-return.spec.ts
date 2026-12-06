@@ -6,6 +6,8 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { buildCaseExport } from '../packages/cases/case-storage-model.mts';
 import { buildCaseResponsePacket } from '../packages/cases/case-response-packet.mts';
+import { caseDeliveryKey } from '../packages/cases/case-delivery-comparison.mts';
+import { correctionFixture } from '../test/case-delivery-correction-fixture.mts';
 import { holdPacketFileDigest } from './held-packet-digest';
 import { canonicalArtifactJsonV2 } from '../packages/evidence/artifact-integrity.mts';
 import { createCase, updateCase } from '../packages/cases/case-record-operations.mts';
@@ -46,6 +48,39 @@ function reviewed(current: CaseRecord) {
 }
 function upload(value: unknown) { return { name: 'review-return.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)) }; }
 
+test('two recorded deliveries only compare after both selected packets match', async ({ page }) => {
+  const fixture = correctionFixture();
+  const first = await fixture.deliver();
+  const second = await fixture.deliver(fixture.originalId, { observedHarm: 'A later fictional observation was clarified.' });
+  await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [fixture.record] }) }, {
+    clearStorage: true, destination: `/cases?case=${fixture.record.id}&section=response`,
+  });
+  const saved = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
+  await page.getByText('Compare Case exports or response packets', { exact: true }).click();
+  const comparison = page.getByRole('region', { name: 'Read-only Case export comparison', exact: true });
+  const status = comparison.getByRole('status', { name: 'Case export comparison status', exact: true });
+  await comparison.getByRole('checkbox', { name: 'Verify both packets against recorded deliveries', exact: true }).check();
+  const left = comparison.getByLabel('Baseline export (JSON)'), right = comparison.getByLabel('Comparison export (JSON)');
+  const leftReceipt = comparison.getByLabel('Baseline recorded delivery'), rightReceipt = comparison.getByLabel('Comparison recorded delivery');
+  const firstKey = caseDeliveryKey(fixture.originalId, first.event.id), secondKey = caseDeliveryKey(fixture.originalId, second.event.id);
+  await expect(left).toBeDisabled();
+  await leftReceipt.selectOption(firstKey);
+  await expect(rightReceipt.locator('option:disabled')).toHaveJSProperty('value', firstKey);
+  await rightReceipt.selectOption(secondKey);
+  await left.setInputFiles(upload(first.packet.json));
+  await right.setInputFiles(upload(first.packet.json));
+  await expect(comparison.getByRole('alert')).toContainText('canonical digest differs');
+  await expect(status).toContainText('Comparison unavailable');
+  await right.setInputFiles(upload(second.packet.json));
+  await expect(comparison.getByText('Packet matches the baseline delivery receipt.')).toBeVisible();
+  await expect(comparison.getByText('Packet matches the comparison delivery receipt.')).toBeVisible();
+  await expect(status).toContainText(/[1-9]\d* changed/u);
+  await rightReceipt.selectOption('');
+  await expect(status).toContainText('Comparison unavailable');
+  await expect(right).toBeDisabled();
+  expect(await readBrowserLocalCollection(page, 'cases')).toEqual(saved);
+});
+
 test('selected Case exports compare read-only with exact records, replacement and disposal', async ({ page }, testInfo) => {
   const { section, current } = await seed(page);
   let lookupRequests = 0;
@@ -81,6 +116,19 @@ test('selected Case exports compare read-only with exact records, replacement an
   await expect(values.getByText('Not present in this selected copy.', { exact: true })).toBeVisible();
   await comparison.getByRole('button', { name: 'Next differences', exact: true }).click();
   await expect(values).toHaveCount(0);
+  const find = comparison.getByRole('searchbox', { name: 'Filter fields or record IDs in Case export comparison', exact: true });
+  await find.fill('  COMPARISON-ONLY-NOTE  ');
+  await expect(comparison.getByRole('listitem')).toHaveCount(1);
+  await expect(status).toContainText('1 of 14 rows');
+  await expect(status).toContainText('12 changed · 1 only in comparison · 1 only in baseline');
+  await expect(comparison.getByRole('navigation', { name: 'Case export comparison pages' })).toHaveCount(0);
+  await find.fill('Deliberately selected new note');
+  await expect(comparison.getByRole('listitem')).toHaveCount(0);
+  await expect(status).toContainText('0 of 14 rows');
+  await find.fill('Notes');
+  await expect(status).toContainText('14 of 14 rows');
+  await expect(comparison.getByRole('navigation', { name: 'Case export comparison pages' })).toContainText('Page 1 of 2');
+  await find.fill('comparison-only-note');
   const comparisonRow = comparison.getByRole('listitem').filter({ has: page.getByText('comparison-only-note', { exact: true }) });
   await expect(comparisonRow).toHaveCount(1);
   await comparisonRow.getByRole('button').click();
@@ -94,6 +142,7 @@ test('selected Case exports compare read-only with exact records, replacement an
   }
   await second.setInputFiles(upload(left));
   await expect(status).toContainText('0 changed · 0 only in comparison · 0 only in baseline');
+  await expect(find).toHaveCount(0);
   await expect(values).toHaveCount(0);
   await comparison.getByRole('button', { name: 'Clear comparison', exact: true }).click();
   await expect(status).toContainText('Comparison unavailable');
@@ -188,6 +237,49 @@ test('selected response packets require full admission and retain read-only scop
     expect((await new AxeBuilder({ page }).include('.handoff-comparison').analyze()).violations).toEqual([]);
     if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`packet-comparison-${theme}-${width}.png`) });
   }
+  const unrelated = JSON.parse(await readFile(path.join(__dirname, '../test/fixtures/case-lifecycle/case-response-packet-v13.json'), 'utf8'));
+  const packageCopies = async (packets: unknown[]) => (await buildInvestigationPackage({ workflow: 'Response packet review',
+    configurationDigestSha256: null, artifacts: packets.map(packet => ({ content: JSON.stringify(packet) })),
+  }, AFTER, '2.11.0')).bytes;
+  const plain = await packageCopies([right, left]), phrase = 'Packaged packet pair fixture';
+  const encrypted = await encryptInvestigationPackage(await packageCopies([unrelated, right]), phrase);
+  const baselinePackage = comparison.getByRole('button', { name: 'Use a package for the baseline', exact: true });
+  const comparisonPackage = comparison.getByRole('button', { name: 'Use a package for the comparison', exact: true });
+  const baselineFile = comparison.getByLabel('Baseline packet package', { exact: true });
+  const comparisonFile = comparison.getByLabel('Comparison packet package', { exact: true });
+  const entry = comparison.getByRole('combobox', { name: 'Response packet entry' });
+  await baselinePackage.press('Enter'); await expect(baselineFile).toBeVisible();
+  await comparisonPackage.press('Enter'); await expect(baselineFile).toHaveCount(0);
+  await expect(comparisonFile).toBeVisible();
+  await baselinePackage.press('Enter'); await expect(comparisonFile).toHaveCount(0);
+  await baselineFile.setInputFiles({ name: 'earlier.zip', mimeType: 'application/zip', buffer: Buffer.from(plain) });
+  await expect(entry).toBeVisible();
+  await expect(status).toContainText('Comparison unavailable');
+  await entry.selectOption('artifact-2');
+  await comparison.getByRole('button', { name: 'Use packet as baseline' }).press('Enter');
+  await expect(baselineFile).toHaveCount(0); await expect(baselinePackage).toBeFocused();
+  await expect(status).toContainText('1 only in comparison · 1 only in baseline');
+  await comparisonPackage.press('Enter');
+  await comparisonFile.setInputFiles({ name: 'later.wlep', mimeType: 'application/octet-stream', buffer: Buffer.from(encrypted) });
+  const password = comparison.getByLabel('Unlock package passphrase');
+  await password.fill(phrase); await password.press('Enter');
+  await expect(password).toHaveCount(0);
+  const usePacket = comparison.getByRole('button', { name: 'Use packet as comparison' });
+  await entry.selectOption('artifact-1'); await usePacket.press('Enter');
+  await expect(entry).toHaveAccessibleDescription(`${Buffer.byteLength(JSON.stringify(unrelated)).toLocaleString('en-AU')} bytes`);
+  await expect(comparison.getByRole('alert')).toContainText('exact Case ID and domain');
+  await expect(status).toContainText('Comparison unavailable');
+  await expect(comparison.getByText(/Response packet schema/u)).toHaveCount(1);
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 720 }); await useTheme(page, theme);
+    await usePacket.scrollIntoViewIfNeeded(); await expectNoHorizontalOverflow(page);
+    expect((await new AxeBuilder({ page }).include('.handoff-comparison').analyze()).violations).toEqual([]);
+    if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`packaged-packet-pair-${theme}-${width}.png`) });
+  }
+  await entry.selectOption('artifact-2'); await usePacket.press('Enter');
+  await expect(comparisonFile).toHaveCount(0); await expect(comparisonPackage).toBeFocused();
+  await expect(status).toContainText('1 only in comparison · 1 only in baseline');
+  await expect(comparison.getByRole('alert')).toHaveCount(0);
   await second.setInputFiles(upload(buildCaseExport([record], AFTER)));
   await expect(comparison.getByRole('alert')).toContainText('not one of each');
   await expect(status).toContainText('Comparison unavailable');
@@ -196,7 +288,6 @@ test('selected response packets require full admission and retain read-only scop
   await second.setInputFiles(upload(invalid));
   await expect(comparison.getByRole('alert')).toContainText('reviewed-input digest');
   await expect(status).toContainText('Comparison unavailable');
-  const unrelated = JSON.parse(await readFile(path.join(__dirname, '../test/fixtures/case-lifecycle/case-response-packet-v13.json'), 'utf8'));
   await second.setInputFiles(upload(unrelated));
   await expect(comparison.getByRole('alert')).toContainText('exact Case ID and domain');
   await comparison.getByRole('button', { name: 'Clear comparison', exact: true }).click();

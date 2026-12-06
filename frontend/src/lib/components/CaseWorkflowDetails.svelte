@@ -4,6 +4,7 @@
   import { tick } from 'svelte';
   import { reviewClock } from '#lib/review-clock.ts';
   import { createDraftRevision } from '#lib/controllers/submitted-draft.ts';
+  import { caseDeliveryNoticeHref } from '#lib/analysis/case-response-stage.ts';
   import {
     CASE_TYPES,
     MAX_CASE_INCIDENT_TARGETS,
@@ -69,13 +70,14 @@
   });
   const typeReadiness = $derived(buildCaseTypeEvidenceReadiness(record));
   const catalogueHealth = $derived(platformReportingCatalogueHealth(new Date($reviewClock)));
+  const manuallySelectablePlatforms = INCIDENT_PLATFORMS.filter(platform => !platform.exactListing);
   const routeGroups = $derived.by<RouteGroup[]>(() => {
     const groups = new Map<string, RouteGroup>();
     for (const target of incidentTargets) {
       const resolution = resolvePlatformReportingRoutes(target.url, selectedTypes, new Date($reviewClock), manualPlatforms[target.id] || undefined);
       let hostname = 'other host';
       try { hostname = new URL(target.url).hostname; } catch { /* already validated */ }
-      const key = JSON.stringify([resolution.platform?.id ?? `unsupported:${hostname}`, Boolean(manualPlatforms[target.id])]);
+      const key = JSON.stringify([resolution.platform?.id ?? `unsupported:${hostname}`, Boolean(manualPlatforms[target.id]), resolution.platform?.exactListing ? target.id : null]);
       const existing = groups.get(key);
       if (existing) {
         existing.targets.push(target.url);
@@ -274,7 +276,7 @@
     {#if incidentTargets.length}
       <ol class="target-list">
         {#each incidentTargets as target}
-          <li><div class="target-context"><a href={target.url} target="_blank" rel="noopener noreferrer">{target.url}<span class="sr-only"> (opens in a new tab)</span></a><label>Reporting platform for this incident<select aria-label={`Reporting platform for ${target.url}`} value={manualPlatforms[target.id] ?? ''} onchange={event => manualPlatforms[target.id] = event.currentTarget.value as IncidentPlatformId | ''}><option value="">Match the exact hostname</option>{#each INCIDENT_PLATFORMS as platform}<option value={platform.id}>{platform.label} · analyst-selected</option>{/each}</select></label></div><button class="btn small" type="button" disabled={busy} onclick={() => void resolveIncidentTarget(target.id)}>Remove from active scope</button></li>
+          <li><div class="target-context"><a href={target.url} target="_blank" rel="noopener noreferrer">{target.url}<span class="sr-only"> (opens in a new tab)</span></a><label>Reporting platform for this incident<select aria-label={`Reporting platform for ${target.url}`} value={manualPlatforms[target.id] ?? ''} onchange={event => manualPlatforms[target.id] = event.currentTarget.value as IncidentPlatformId | ''}><option value="">Match the incident URL</option>{#each manuallySelectablePlatforms as platform}<option value={platform.id}>{platform.label} · analyst-selected</option>{/each}</select></label></div><button class="btn small" type="button" disabled={busy} onclick={() => void resolveIncidentTarget(target.id)}>Remove from active scope</button></li>
         {/each}
       </ol>
     {:else}
@@ -282,11 +284,11 @@
     {/if}
   </section>
 
-  {#key record.id}<CaseIncidentCoverage {record} />{/key}
+  {#key record.id}<CaseIncidentCoverage {record} deliveryNoticeHref={caseDeliveryNoticeHref} />{/key}
 
   {#if routeGroups.length}
     <section class="reporting-routes" aria-labelledby={`reporting-routes-title-${record.id}`}>
-      <div class="section-heading"><div><h5 id={`reporting-routes-title-${record.id}`}>Official platform routes</h5><p>Matched from incident hostnames or your explicit platform choice and the selected case types. A manual choice is not provider evidence, is not saved and does not contact anyone.</p></div></div>
+      <div class="section-heading"><div><h5 id={`reporting-routes-title-${record.id}`}>Official platform routes</h5><p>Matched from incident URLs or your explicit platform choice and the selected case types. A manual choice is not provider evidence, is not saved and does not contact anyone.</p></div></div>
       <p class="empty">Retained catalogue: {catalogueHealth.state} · reviewed {catalogueHealth.reviewedAt.slice(0, 10)} to {catalogueHealth.latestReviewedAt.slice(0, 10)} · earliest review deadline {catalogueHealth.reviewAfter.slice(0, 10)}. {catalogueHealth.currentRouteCount} within review windows · {catalogueHealth.staleRouteCount} stale · {catalogueHealth.unavailableRouteCount} not yet reviewable. No live route check is performed.</p>
       <div class="route-groups">
         {#each routeGroups as group (JSON.stringify([record.id, group.key, group.targets]))}
@@ -304,7 +306,15 @@
                   {/each}
                 </fieldset>
                 <p>{route.privacyNote}</p>
-                <div class="route-actions"><a class="btn" href={routeHref(route)} target={route.channel === 'url' ? '_blank' : undefined} rel={route.channel === 'url' ? 'noopener noreferrer' : undefined}>{route.channel === 'email' ? `Prepare email to ${route.contact}` : 'Open official route'}<span class="sr-only"> ({route.channel === 'email' ? 'opens the mail application' : 'opens in a new tab'})</span></a><a href={route.guidanceUrl} target="_blank" rel="noopener noreferrer">Official guidance<span class="sr-only"> (opens in a new tab)</span></a><button class="btn" type="button" disabled={busy || typesDirty || reportingActionExists(route)} title={typesDirty ? 'Save the selected Case types before creating a reporting action.' : undefined} onclick={() => void createReportingAction(route)}>{reportingActionExists(route) ? 'Action already active' : typesDirty ? 'Save Case types first' : 'Create drafting action'}</button></div>
+                <div class="route-actions">
+                  {#if group.resolution.platform?.exactListing}
+                    <a class="btn" href={route.guidanceUrl} target="_blank" rel="noopener noreferrer">Read official reporting guidance<span class="sr-only"> (opens in a new tab)</span></a>
+                  {:else}
+                    <a class="btn" href={routeHref(route)} target={route.channel === 'url' ? '_blank' : undefined} rel={route.channel === 'url' ? 'noopener noreferrer' : undefined}>{route.channel === 'email' ? `Prepare email to ${route.contact}` : 'Open official route'}<span class="sr-only"> ({route.channel === 'email' ? 'opens the mail application' : 'opens in a new tab'})</span></a>
+                    <a href={route.guidanceUrl} target="_blank" rel="noopener noreferrer">Official guidance<span class="sr-only"> (opens in a new tab)</span></a>
+                    <button class="btn" type="button" disabled={busy || typesDirty || reportingActionExists(route)} title={typesDirty ? 'Save the selected Case types before creating a reporting action.' : undefined} onclick={() => void createReportingAction(route)}>{reportingActionExists(route) ? 'Action already active' : typesDirty ? 'Save Case types first' : 'Create drafting action'}</button>
+                  {/if}
+                </div>
               </section>
             {/each}
           </article>

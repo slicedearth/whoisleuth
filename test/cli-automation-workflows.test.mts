@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { link, open, rename, unlink, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Writable } from 'node:stream';
+import { Readable, Writable } from 'node:stream';
 import { describe, test } from 'node:test';
 
 import { CliUsageError, parseCliArguments } from '../cli/arguments.mts';
@@ -11,6 +11,7 @@ import { createBulkCheckpointWriter, parseBulkCheckpoint } from '../cli/bulk-che
 import EXIT_CODES from '../cli/exit-codes.mts';
 import { buildCliLookupDocument } from '../cli/formatters/json.mts';
 import { buildCliLookupDiff, formatCliLookupDiff } from '../cli/lookup-diff.mts';
+import { buildLookupDiffBrowserPanels } from '../cli/lookup-browser-view.mts';
 import { buildCliLookupReconciliation, formatCliLookupReconciliation } from '../cli/lookup-reconcile.mts';
 import { buildCliLookupTimeline, formatCliLookupTimeline } from '../cli/lookup-timeline.mts';
 import { parseSavedLookupDocument } from '../cli/saved-lookup.mts';
@@ -110,7 +111,7 @@ function lookupResult(domain: string, status = 'success', address?: string) {
       domain,
       state: 'registered',
       confidence: 'high',
-      dns: { status: 'success', records: {
+      dns: { status: 'success', diagnostics: { a: { status: 'success', detail: 'records' }, aaaa: { status: 'not_found', detail: 'no_data' } }, records: {
         a: [address ?? (domain.startsWith('left') ? '192.0.2.10' : '192.0.2.20')], aaaa: [], cname: [], caa: [],
       } },
     },
@@ -156,7 +157,8 @@ function scopedLookup(
     availability: {
       ...source.availability, observationHostname: hostname,
       state: options.registration ?? 'registered',
-      dns: options.dns ?? { status: 'success', records: { a: [address], ns: ['resolver.example'] } },
+      dns: options.dns ?? { status: 'success', records: { a: [address], ns: ['resolver.example'] },
+        diagnostics: { a: { status: 'success', detail: 'records' } } },
       webCollectionQuality: capturedWebCollectionQuality('complete', 'complete'),
       ...(options.technology ? { technologyProfile: {
         status: options.technology.status, findings: options.technology.ids.map(id => ({ id })),
@@ -273,6 +275,18 @@ test('saved Lookup comparison does not mistake omitted or capped answers for a c
   const cappedRight = make(next, { a: [...retained.slice(0, -1), '192.0.2.200'], aaaa: ['2001:db8::1'] });
   const capped = compare(cappedLeft, cappedRight).find(row => row.id === 'dns-a');
   assert.deepEqual([capped?.state, capped?.leftSourceState, capped?.rightSourceState], ['unavailable', 'partial', 'partial']);
+});
+
+test('saved Lookup comparison keeps historical address values without inferring a family outcome', () => {
+  const next = '2026-08-02T00:00:00.000Z';
+  const historical = scopedLookup('example.test', NOW, '192.0.2.1', {
+    dns: { status: 'success', records: { a: ['192.0.2.1'], aaaa: [] } },
+  });
+  const current = scopedLookup('example.test', next, '192.0.2.2');
+  const rows = buildCliLookupDiff(historical, current, next, { domainMode: 'same' }).comparison.rows;
+  const address = rows.find(row => row.id === 'dns-a');
+  assert.deepEqual([address?.state, address?.left, address?.right], ['unavailable', '192.0.2.1', '192.0.2.2']);
+  assert.equal(rows.find(row => row.id === 'dns-aaaa')?.state, 'unavailable');
 });
 
 test('registration publication changes and partial nameserver sets do not establish same-source drift', () => {
@@ -1010,6 +1024,8 @@ describe('direct reports and saved Lookup diff', () => {
     const right = savedLookup('right.example');
     const direct = buildCliLookupDiff(left, right, NOW);
     assert.equal(direct.schema, 'whoisleuth.cli.lookup-diff');
+    assert.equal(direct.freshnessReference, undefined);
+    assert.equal(direct.comparison.freshness.state, 'unknown');
     assert.ok(direct.comparison.counts.different + direct.comparison.counts.conflicting > 0);
     assert.equal(direct.comparison.rows.find((row) => row.id === 'official-assets')?.state, 'unavailable');
     assert.equal(direct.comparison.rows.find((row) => row.id === 'official-assets')?.left, 'Not observed');
@@ -1029,6 +1045,79 @@ describe('direct reports and saved Lookup diff', () => {
     assert.equal(lookupCalled, false);
     assert.equal(JSON.parse(stdout.value()).schema, 'whoisleuth.cli.lookup-diff');
     assert.doesNotMatch(stdout.value(), /response|contact/iu);
+  });
+
+  test('labels the saved freshness clock and distinguishes unchanged DNS from unavailable evidence', async () => {
+    const captured = '2026-02-02T00:00:00.000Z';
+    const addressOutcomes = { a: { status: 'success', detail: 'records' }, aaaa: { status: 'success', detail: 'records' } };
+    const left = scopedLookup('example.test', '2026-02-01T00:00:00.000Z', '192.0.2.1', {
+      dns: { status: 'success', diagnostics: addressOutcomes, records: { a: ['192.0.2.1'], aaaa: ['2001:db8::1'] } },
+    });
+    const right = scopedLookup('example.test', captured, '192.0.2.2', {
+      dns: { status: 'success', diagnostics: addressOutcomes, records: { a: ['192.0.2.2'], aaaa: ['2001:db8::1'] } },
+    });
+    async function diff(args: string[]) {
+      const stdout = capture();
+      assert.equal(await runCli(['diff', 'left.json', 'right.json', ...args], {
+        stdout: stdout.stream, stderr: capture().stream, now: () => NOW,
+        readDiffInput: async source => source === 'left.json' ? left : right,
+        runUnifiedLookup: () => assert.fail('An offline diff must not collect.'),
+      }), EXIT_CODES.SUCCESS);
+      return stdout.value();
+    }
+    const terminal = await diff([]);
+    assert.match(terminal, /^Right observed\s+2026-02-02T00:00:00\.000Z\nFreshness clock\s+current · 0 days as of right-hand capture \(offline\)\nChanged/mu);
+    const browse = buildLookupDiffBrowserPanels(buildCliLookupDiff(left, right, NOW, { domainMode: 'same' }));
+    assert.ok(browse[0]?.lines.includes('Freshness clock: current · 0 days as of right-hand capture (offline)'));
+    assert.match(terminal, /^Unchanged fields: .*AAAA records/mu);
+    assert.match(terminal, /A records \[different\][\s\S]+\[unavailable\]/u);
+    assert.match(terminal, /freshness is relative to the right-hand saved Lookup \(2026-02-02T00:00:00\.000Z\), not the time/u);
+    const output = JSON.parse(await diff(['--json']));
+    assert.equal(output.generatedAt, NOW);
+    assert.deepEqual(output.freshnessReference, { basis: 'right_saved_lookup', at: captured });
+    assert.equal(output.comparison.observedAt, captured);
+    assert.equal(output.comparison.freshness.ageDays, 0);
+    assert.equal(output.comparison.freshness.state, 'current');
+    assert.ok(output.limitations.some((text: string) => text.includes(captured) && text.includes('freshness')));
+  });
+
+  test('reads historical and current saved Lookups from files and stdin without relaxing admission', async t => {
+    const directory = await mkdtemp(join(tmpdir(), 'saved-lookup-review-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const legacy = await readFile(new URL('./fixtures/cli-lookup-v1.json', import.meta.url), 'utf8');
+    const current = await readFile(new URL('./fixtures/cli-lookup-v3.json', import.meta.url), 'utf8');
+    const leftFilename = join(directory, 'earlier.json');
+    const filename = join(directory, 'current.json');
+    await writeFile(leftFilename, legacy);
+    await writeFile(filename, current);
+    const execute = async (args: string[], input = '') => {
+      const [stdout, stderr] = [capture(), capture()];
+      const code = await runCli(args, {
+        stdin: Readable.from([Buffer.from(input)]), stdout: stdout.stream, stderr: stderr.stream,
+        now: () => NOW, runUnifiedLookup: () => assert.fail('Saved Lookup review must not collect.'),
+      });
+      return { code, stdout: stdout.value(), stderr: stderr.value() };
+    };
+    const diffArgs = ['diff', leftFilename, filename, '--json'];
+    const viewArgs = ['view', '--json'];
+    const diff = await execute(diffArgs);
+    assert.equal(diff.code, EXIT_CODES.SUCCESS, diff.stderr);
+    assert.deepEqual(JSON.parse(diff.stdout), buildCliLookupDiff(legacy, current, NOW, { domainMode: 'auto' }));
+    const marked = '\uFEFF' + legacy;
+    const view = await execute(viewArgs, marked);
+    assert.equal(view.code, EXIT_CODES.SUCCESS, view.stderr);
+    assert.deepEqual(JSON.parse(view.stdout), parseSavedLookupDocument(legacy));
+    await writeFile(leftFilename, marked);
+    assert.equal((await execute(diffArgs)).code, EXIT_CODES.USAGE);
+
+    const duplicate = legacy.trimEnd().slice(0, -1) + ',"\\u0071uery":"example.test"}';
+    await writeFile(leftFilename, duplicate);
+    for (const args of [viewArgs, diffArgs]) {
+      const invalid = await execute(args, duplicate);
+      assert.equal(invalid.code, EXIT_CODES.USAGE);
+      assert.equal(invalid.stdout, '');
+      assert.match(invalid.stderr, /duplicate object key/u);
+    }
   });
 
   test('orders and compares a bounded same-domain observation history offline', async () => {

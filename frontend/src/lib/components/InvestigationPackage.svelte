@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { onDestroy, tick } from 'svelte';
-  import { WORKSPACE_ARCHIVE_SCHEMA, ENCRYPTED_WORKSPACE_ARCHIVE_SCHEMA } from '../../../../packages/contracts/case-portability.mts';
+  import { onDestroy, onMount, tick } from 'svelte';
+  import { CASE_RESPONSE_PACKET_SCHEMA, WORKSPACE_ARCHIVE_SCHEMA, ENCRYPTED_WORKSPACE_ARCHIVE_SCHEMA } from '../../../../packages/contracts/case-portability.mts';
   import { MAX_INVESTIGATION_MANIFEST_ARTIFACTS, MAX_INVESTIGATION_MANIFEST_ARTIFACT_BYTES, MAX_INVESTIGATION_MANIFEST_TOTAL_BYTES, investigationFileMediaType, investigationImageParentIncluded } from '../../../../packages/investigation/investigation-manifest.mts';
   import { runInvestigationPackageWorker } from '#lib/investigation-package-worker.ts';
   import type { BrowserInvestigationPackageReview, SelectedInvestigationFile } from '#lib/investigation-package-worker-model.ts';
@@ -15,6 +15,7 @@
   import DeferredSurface from './DeferredSurface.svelte';
   import { LOOKUP_EVIDENCE_SCHEMA } from '#lib/analysis/evidence-export.ts';
   import type { LookupEvidenceReplay } from '#lib/analysis/lookup-evidence-replay.ts';
+  import { captureConsoleReferenceScope, subscribeConsoleReferenceView } from '#lib/console-workflow-state.ts';
 
   let { onworkspace }: { onworkspace?: (file: Blob) => Promise<void> } = $props();
   type Selection = SelectedInvestigationFile & { name: string; key: number };
@@ -49,17 +50,20 @@
     } finally { if (generation === lookupGeneration) lookupPending = false; }
   }
   let reviewPage = $state(0);
-  let activeArtifact = $state('');
+  type EntryReview = 'file' | 'packet';
+  let activeArtifact = $state<{ id: string; kind: EntryReview } | null>(null);
   let artifactTrigger: HTMLButtonElement | null = null;
+  const loadPacketReview = () => import('./SavedResponsePacketReview.svelte');
   let workflow = $state('Evidence handoff');
   let busy = $state(false);
   let reviewFormat = $state<'evidence' | 'bagit'>('evidence');
   let message = $state('');
   let error = $state('');
+  let packageHeading = $state<HTMLHeadingElement>();
   let reviewHeading = $state<HTMLHeadingElement>();
   let sourceInput = $state<HTMLInputElement>();
   let packageInput = $state<HTMLInputElement>();
-  let packageSelector = $state<{ reset(): void }>();
+  let packageSelector = $state<EvidencePackageInput>();
   let folderInput = $state<HTMLInputElement>();
   let reviewKind = $state<'ZIP' | 'folder'>('ZIP');
   let selectedList = $state<HTMLUListElement>();
@@ -68,6 +72,30 @@
   const totalBytes = $derived(selected.reduce((sum, item) => sum + item.file.size, 0));
   const selectedRows = $derived(selected.slice(selectedPage * PAGE_SIZE, (selectedPage + 1) * PAGE_SIZE));
   const reviewRows = $derived(review?.entries.slice(reviewPage * PAGE_SIZE, (reviewPage + 1) * PAGE_SIZE) ?? []);
+  let reviewGeneration = 0;
+
+  function clearReview() {
+    review = null; caseReview = null; reviewPage = 0; activeArtifact = null; artifactTrigger = null; error = ''; message = '';
+  }
+
+  function clearReviewScope() {
+    reviewGeneration++;
+    packageSelector?.reset();
+    if (operation) {
+      controller?.abort(); controller = null; busy = false; operation = null;
+    }
+    clearReview();
+  }
+
+  export async function reviewFile(file: Blob): Promise<boolean> {
+    if (busy) return false;
+    const generation = reviewGeneration;
+    reviewFormat = 'evidence';
+    await tick();
+    if (generation !== reviewGeneration || !packageSelector || busy) return false;
+    packageHeading?.focus();
+    return packageSelector.selectFile(file);
+  }
 
   async function cancel() {
     const cancelled = operation;
@@ -101,7 +129,7 @@
   }
   async function choosePackage(file: Blob, passphrase?: string): Promise<boolean> {
     if (busy) return false;
-    review = null; caseReview = null; reviewPage = 0; activeArtifact = ''; error = ''; message = '';
+    clearReview();
     reviewKind = 'ZIP';
     busy = true;
     operation = 'inspect';
@@ -123,7 +151,7 @@
     const input = event.currentTarget as HTMLInputElement;
     if (!input.files?.length || busy) { input.value = ''; return; }
     packageSelector?.reset();
-    review = null; caseReview = null; reviewPage = 0; activeArtifact = ''; error = ''; message = ''; reviewKind = 'folder';
+    clearReview(); reviewKind = 'folder';
     busy = true; operation = 'inspectFolder';
     const current = new AbortController(); controller = current;
     try {
@@ -141,13 +169,27 @@
   async function closeReview() {
     review = null;
     caseReview = null;
-    activeArtifact = '';
+    activeArtifact = null;
+    artifactTrigger = null;
     message = 'Package review closed. No saved records were changed.';
     await tick();
     (reviewKind === 'folder' ? folderInput : packageInput)?.focus();
   }
   async function closeArtifact() {
-    activeArtifact = ''; await tick(); artifactTrigger?.focus();
+    const trigger = artifactTrigger;
+    activeArtifact = null; artifactTrigger = null;
+    await tick();
+    if (!activeArtifact && trigger?.isConnected) trigger.focus();
+  }
+  function toggleArtifact(id: string, kind: EntryReview, trigger: HTMLButtonElement) {
+    if (activeArtifact?.id === id && activeArtifact.kind === kind) {
+      void closeArtifact();
+      return;
+    }
+    artifactTrigger = trigger; activeArtifact = { id, kind };
+  }
+  function moveReviewPage(change: number) {
+    activeArtifact = null; artifactTrigger = null; reviewPage += change;
   }
   async function openWorkspace(id: string) {
     const file = review?.contents.get(id);
@@ -165,11 +207,20 @@
     downloadLocalFile(file, `${id}.${json ? 'json' : 'bin'}`);
     message = `Prepared verified bytes for ${id} for download. Confirm that the download completed; no browser data was imported.`;
   }
-  onDestroy(() => { controller?.abort(); lookupGeneration++; });
+  onMount(() => {
+    let owner = captureConsoleReferenceScope();
+    return subscribeConsoleReferenceView(() => {
+      const next = captureConsoleReferenceScope();
+      if (owner.workspaceId !== next.workspaceId || owner.generation !== next.generation) clearReviewScope();
+      owner = next;
+    });
+  });
+  onDestroy(() => { controller?.abort(); reviewGeneration++; lookupGeneration++; });
 </script>
 
+<svelte:window onpagehide={clearReviewScope} />
 <section class="package card" aria-labelledby="investigation-package-title">
-  <header><p class="eyebrow">Portable evidence</p><h2 id="investigation-package-title">Package and review evidence files</h2>
+  <header><p class="eyebrow">Portable evidence</p><h2 id="investigation-package-title" tabindex="-1" bind:this={packageHeading}>Package and review evidence files</h2>
     <p>Keep JSON, screenshots and other selected files together with byte digests and source declarations. Processing stays in this browser; files are not uploaded.</p></header>
   <details class="create-package">
     <summary>Create a package from files</summary>
@@ -199,10 +250,10 @@
   </details>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <p class="status" role="status" aria-live="polite">{message}</p>
-  <label class="review-format">Review format<select bind:value={reviewFormat} disabled={busy} onchange={() => { review = null; caseReview = null; message = ''; error = ''; packageSelector?.reset(); }}><option value="evidence">Evidence package</option><option value="bagit">BagIt 1.0</option></select></label>
+  <label class="review-format">Review format<select bind:value={reviewFormat} disabled={busy} onchange={() => { clearReview(); packageSelector?.reset(); }}><option value="evidence">Evidence package</option><option value="bagit">BagIt 1.0</option></select></label>
   {#if reviewFormat === 'bagit'}<BagItEvidenceReview disabled={busy} onbusy={value => busy = value} />
   {:else}
-  <EvidencePackageInput bind:this={packageSelector} bind:control={packageInput} label="Review evidence package" disabled={busy} onreview={choosePackage} onselect={() => { review = null; caseReview = null; reviewPage = 0; activeArtifact = ''; error = ''; message = ''; }} />
+  <EvidencePackageInput bind:this={packageSelector} bind:control={packageInput} label="Review evidence package" disabled={busy} onreview={choosePackage} onselect={clearReview} />
   <label class="file-label review-file">Review evidence folder<input bind:this={folderInput} type="file" webkitdirectory multiple onchange={chooseFolder} disabled={busy}></label>
   {#if busy && controller}<button class="btn cancel-package" type="button" onclick={cancel}>Cancel package processing</button>{/if}
   {#if review}
@@ -211,7 +262,7 @@
       <p>{review.manifest.artifacts.length} file{review.manifest.artifacts.length === 1 ? '' : 's'} · {review.manifest.summary.totalBytes.toLocaleString()} bytes · Private audience · No storage changes</p>
       {#if review.encryption === 'verified'}<p>Encrypted container authenticated. Downloading an individual entry below produces its original, unencrypted bytes.</p>{/if}
       <dl class="review-facts"><div><dt>File identity</dt><dd>{review.identityVerified ? 'Every file matches its manifest' : 'Some files were rejected'}</dd></div><div><dt>Packaging event</dt><dd>{review.manifest.generatedAt} (local clock)</dd></div><div><dt>Trusted signatures and timestamps</dt><dd>Not checked</dd></div><div><dt>Factual accuracy</dt><dd>Not established by file identity</dd></div></dl>
-      <p>Matching bytes do not validate a file's format: workspace files open the usual import preview, and <code>verify-artifact --package</code> in the CLI checks other supported formats. JSON is shown as text and PNGs as images; other files can only be downloaded, and no scripts or links run.</p>
+      <p>Matching bytes do not validate a file's format. Open a supported Lookup, response packet or workspace to check it separately, or use <code>verify-artifact --package</code> in the CLI. Inline previews show JSON as text and PNGs as images without running scripts or opening links.</p>
       {#if caseReview}<section aria-label="Case handoff completeness">
         <h4>Case handoff completeness</h4>
         <p>One exact current Case in {caseReview.entryId}. {caseReview.attachments.length - caseReview.missing.length} of {caseReview.attachments.length} original file references have matching bytes. This does not establish who reviewed the Case or whether its conclusions are correct.</p>
@@ -231,6 +282,10 @@
       <ul class="entries review-entries">
         {#each reviewRows as item (item.entry.id)}
           {@const workspace = item.entry.schema === WORKSPACE_ARCHIVE_SCHEMA || item.entry.schema === ENCRYPTED_WORKSPACE_ARCHIVE_SCHEMA}
+          {@const file = review.contents.get(item.entry.id)}
+          {@const canReviewPacket = review.identityVerified && item.entry.schema === CASE_RESPONSE_PACKET_SCHEMA && !!file}
+          {@const packetOpen = activeArtifact?.id === item.entry.id && activeArtifact.kind === 'packet'}
+          {@const fileOpen = activeArtifact?.id === item.entry.id && activeArtifact.kind === 'file'}
           <li class:rejected={item.state === 'rejected'}>
             <div class="entry-head"><h4>{item.entry.id}</h4><strong>{item.state === 'rejected' ? 'Rejected' : 'Bytes verified'}</strong></div>
             <p>{item.entry.byteLength.toLocaleString()} bytes · {item.entry.schema ?? 'Opaque or unversioned file'}{item.entry.version ? ` v${item.entry.version}` : ''}</p>
@@ -247,18 +302,27 @@
             {#if item.state === 'identity_verified'}
               <div class="entry-actions"><button class="btn" type="button" onclick={() => downloadEntry(item.entry.id, item.interpretation !== 'opaque')} disabled={busy}>Download {item.entry.id}</button>{#if workspace && onworkspace}<button class="primary" type="button" onclick={() => void openWorkspace(item.entry.id)} disabled={busy}>Review workspace {item.entry.id}</button>{/if}
                 {#if item.entry.schema === LOOKUP_EVIDENCE_SCHEMA}<button class="primary" type="button" disabled={lookupPending} onclick={event => void openLookup(item.entry.id, event.currentTarget)}>Review Lookup {item.entry.id}</button>{/if}
+                {#if canReviewPacket}<button class="btn" type="button" aria-expanded={packetOpen}
+                  onclick={event => toggleArtifact(item.entry.id, 'packet', event.currentTarget)}>{packetOpen ? 'Close response packet review' : 'Review response packet'} {item.entry.id}</button>{/if}
               </div>
               {@const mediaType = 'mediaType' in item.entry ? item.entry.mediaType : 'application/json'}
-              {#if supportsArtifactPreview(mediaType) && review.contents.has(item.entry.id)}
-                <button class="btn" type="button" aria-expanded={activeArtifact === item.entry.id}
-                  onclick={event => { artifactTrigger = event.currentTarget; if (activeArtifact === item.entry.id) void closeArtifact(); else activeArtifact = item.entry.id; }}>{activeArtifact === item.entry.id ? 'Close inline review' : 'View'} {item.entry.id}</button>
-                {#if activeArtifact === item.entry.id}<ArtifactPreview file={review.contents.get(item.entry.id)!} {mediaType} label={item.entry.id} />{/if}
+              {#if supportsArtifactPreview(mediaType) && file}
+                <button class="btn" type="button" aria-expanded={fileOpen}
+                  onclick={event => toggleArtifact(item.entry.id, 'file', event.currentTarget)}>{fileOpen ? 'Close inline review' : 'View'} {item.entry.id}</button>
+                {#if fileOpen}<ArtifactPreview {file} {mediaType} label={item.entry.id} />{/if}
+              {/if}
+              {#if canReviewPacket && packetOpen && file}
+                {#key file}<DeferredSurface load={loadPacketReview}
+                  props={{ file, packaged: { entryId: item.entry.id, verifiedEntries: review.entries
+                    .filter(candidate => candidate.state === 'identity_verified' && candidate.entry.id !== item.entry.id)
+                    .map(candidate => candidate.entry) } }}
+                  loadingLabel="Opening saved response packet…" unavailableLabel="The response packet review could not be opened." />{/key}
               {/if}
             {/if}
           </li>
         {/each}
       </ul>
-      <nav class="paging" aria-label="Package entries"><button class="btn" type="button" onclick={() => { activeArtifact = ''; reviewPage--; }} disabled={busy || reviewPage === 0}>Previous entries</button><span>Page {reviewPage + 1} of {Math.ceil(review.entries.length / PAGE_SIZE)}</span><button class="btn" type="button" onclick={() => { activeArtifact = ''; reviewPage++; }} disabled={busy || (reviewPage + 1) * PAGE_SIZE >= review.entries.length}>Next entries</button></nav>
+      <nav class="paging" aria-label="Package entries"><button class="btn" type="button" onclick={() => moveReviewPage(-1)} disabled={busy || reviewPage === 0}>Previous entries</button><span>Page {reviewPage + 1} of {Math.ceil(review.entries.length / PAGE_SIZE)}</span><button class="btn" type="button" onclick={() => moveReviewPage(1)} disabled={busy || (reviewPage + 1) * PAGE_SIZE >= review.entries.length}>Next entries</button></nav>
       <button class="btn" type="button" onclick={closeReview} disabled={busy}>Close package review</button>
     </div>
   {/if}

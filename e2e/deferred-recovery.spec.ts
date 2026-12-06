@@ -61,6 +61,10 @@ function isChunk(route: Route, pathname: string): boolean {
   return new URL(route.request().url()).pathname === pathname;
 }
 
+function failModule(route: Route): Promise<void> {
+  return route.fulfill({ status: 200, contentType: 'text/javascript', body: 'throw new Error("Synthetic deferred module failure");' });
+}
+
 async function failChunkOnce(page: Page, pathname: string): Promise<() => number> {
   let requestCount = 0;
   await page.route('**/*', async (route) => {
@@ -70,11 +74,7 @@ async function failChunkOnce(page: Page, pathname: string): Promise<() => number
     }
     requestCount += 1;
     if (requestCount === 1) {
-      await route.fulfill({
-        status: 200,
-        contentType: 'text/javascript',
-        body: 'throw new Error("Synthetic deferred module failure");',
-      });
+      await failModule(route);
       return;
     }
     await route.fallback();
@@ -536,12 +536,25 @@ test('public examples and demo stages terminate failed module activation with re
   expect(exampleRequests()).toBe(1);
 
   const demoChunk = productionChunkPath('src/lib/components/demo-stages/brands.ts');
-  await failChunkOnce(page, demoChunk);
+  let failStage = true;
+  let failedStageRequests = 0;
+  // Focus and pointer movement can preload the module before activation.
+  // Hold the fault through activation, not just the first speculative request.
+  await page.route(url => url.origin === ALLOWED_ORIGIN && url.pathname === demoChunk, async (route) => {
+    if (!failStage) return route.fallback();
+    failedStageRequests++;
+    await failModule(route);
+  });
   await page.goto('/demo');
   await page.getByRole('button', { name: 'Begin with Brands' }).click();
   const workspace = page.getByRole('region', { name: 'Brands demo workspace' });
   await expect(workspace.getByRole('alert')).toContainText('This part of the demo could not be loaded.');
-  await expect(workspace.getByRole('button', { name: 'Reload page' })).toBeVisible();
   await expect(workspace).toHaveAttribute('aria-busy', 'false');
+  expect(failedStageRequests).toBeGreaterThan(0);
+
+  failStage = false;
+  await workspace.getByRole('button', { name: 'Reload page', exact: true }).click();
+  await expect(workspace.getByRole('heading', { name: 'Define the official identity', exact: true })).toBeVisible();
+  await expect(workspace.getByRole('alert')).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
 });

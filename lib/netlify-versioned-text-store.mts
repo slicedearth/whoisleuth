@@ -1,18 +1,6 @@
 // Strong, bounded text reads and conditional writes over Netlify Blobs.
 import { abortable } from './abort.mts';
-
-export type VersionedTextSnapshot = { value: string | null; version: string | null };
-export type VersionedTextStore = {
-  read: (key: string, options?: { signal?: AbortSignal }) => Promise<VersionedTextSnapshot>;
-  compareAndSet: (key: string, expectedVersion: string | null, nextValue: string, options?: { signal?: AbortSignal }) => Promise<boolean>;
-};
-export type ConditionalVersionedTextReader = Pick<VersionedTextStore, 'read'> & {
-  readIfChanged: (key: string, version: string, options?: { signal?: AbortSignal }) => Promise<VersionedTextSnapshot | 'unchanged'>;
-};
-
-export class InvalidVersionedTextEntry extends TypeError {
-  constructor() { super('Netlify Blobs returned an invalid versioned text entry.'); }
-}
+import { InvalidVersionedTextEntry, type ConditionalVersionedTextReader, type VersionedTextSnapshot, type VersionedTextStore } from './versioned-text-store.mts';
 
 type NetlifyBlobReadResult = {
   data: unknown;

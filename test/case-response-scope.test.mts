@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { caseResponseScopeReview } from '../packages/cases/case-response-scope.mts';
+import { caseExactResponseHandoff, caseResponseScopeReview } from '../packages/cases/case-response-scope.mts';
 import type { CaseRecord } from '../packages/cases/case-record-contracts.mts';
 import { SCOPE_FIXTURE_TIME as NOW, responseScopeFixture as fixture } from './case-response-scope-fixture.mts';
 
@@ -12,6 +12,34 @@ test('removing an advert leaves its landing page, and says which other request c
   assert.deepEqual(review.unaddressed[0]?.otherActionIds, [domainWide]);
   assert.equal(review.broaderThanEvidence, false);
   assert.deepEqual(review.concerns, []);
+});
+
+test('an edited exact incident URL is not covered by an old action that shares its row ID', () => {
+  const { record, advert, advertOnly } = fixture();
+  const changed = { ...record, workflowMetadata: { ...record.workflowMetadata!, incidentTargets:
+    record.workflowMetadata!.incidentTargets.map(target => target.id === advert.id ? { ...target, url: 'https://ads.example.test/another' } : target) } };
+  const review = caseResponseScopeReview(changed, advertOnly, new Date(NOW))!;
+  assert.ok(review.unaddressed.some(item => item.incidentTargetId === advert.id));
+  assert.equal(review.targetContext.find(item => item.id === advert.id)?.covered, false);
+  assert.deepEqual(caseExactResponseHandoff(record, advert.url), { host: 'ads.example.test', retained: true, exactActions: 1, broaderActions: 0 });
+  assert.deepEqual(caseExactResponseHandoff(changed, 'https://ads.example.test/another'), { host: 'ads.example.test', retained: true, exactActions: 0, broaderActions: 0 });
+  assert.equal(caseExactResponseHandoff(record, 'https://scope.example.test/not-retained').broaderActions, 1);
+});
+
+test('a child host observation and its destination do not retarget the registration or the request', () => {
+  const { record, page, domainWide } = fixture();
+  const host = `login.${record.domain}`;
+  const updated = { ...record, workflowMetadata: { ...record.workflowMetadata!, incidentTargets:
+    [{ ...page, url: `https://${host}/review?private=retained` }] },
+    evidenceHistory: [{ ...record.evidenceHistory[0], observationHostname: host, capturedAt: NOW, source: 'Fixture Lookup',
+      registrar: 'Fixture Registrar', httpFinalOrigin: 'https://destination.example.test/?private=omit' }] } as CaseRecord;
+  const context = caseResponseScopeReview(updated, domainWide, new Date(NOW))!.targetContext[0]!;
+  assert.equal(context.scope?.relation, 'child');
+  assert.equal(context.scope?.registrableDomain, record.domain);
+  assert.equal(context.destination?.hostname, 'destination.example.test');
+  assert.equal(context.registrar?.name, 'Fixture Registrar');
+  assert.equal(context.route.platform, null);
+  assert.doesNotMatch(JSON.stringify(context), /private=/u);
 });
 
 test('a whole-domain request is broader than the page evidence and names retained collateral concerns only', () => {

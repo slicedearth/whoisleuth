@@ -13,6 +13,7 @@ import type {
   RelationshipObservationAdapterResult,
 } from './observation-envelope.mts';
 import type {
+  InfrastructureSourcePin,
   InvestigationEntity,
   InvestigationEntityType,
   InvestigationObservation,
@@ -46,6 +47,7 @@ export interface InvestigationCollectionProjectionContext {
   ) => InvestigationEntity | null;
   addObservation: (
     candidate: ObservationCandidate,
+    sourcePin?: InfrastructureSourcePin,
   ) => InvestigationObservation | null;
   linkObservationEntity: (
     observation: InvestigationObservation | null,

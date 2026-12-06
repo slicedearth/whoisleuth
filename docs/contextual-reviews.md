@@ -112,6 +112,12 @@ declared source and exact evidence references, and can be deliberately saved as
 ordinary Case files. The reusable input remains a separate download containing
 the selected Case, not an additional workspace copy.
 
+Beside a dated exact-hostname sighting, select one saved domain history report
+from the matched Case to compare its declarations with that evidence date. The
+comparison checks the file’s saved byte length and digest and admits only
+declared boundaries for the Case’s registration domain. It reads no other
+saved attachment and does not save the comparison or update the source Case.
+
 ## Platform objects
 
 Schema: `whoisleuth.platform-continuity.input`. `evidence` is an array:

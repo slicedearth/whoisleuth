@@ -10,9 +10,8 @@ import { certificateChronologyEligibility } from '../packages/evidence/evidence-
 import { lookupRegistrationCreatedObservations } from '../lib/lookup-key-facts.mts';
 import { parseLookupEvidenceReplay } from '../lib/lookup-evidence-replay.mts';
 import { CliUsageError } from './errors.mts';
-import { isLookupEvidenceText } from './lookup-evidence-format.mts';
+import { readCliLookupReviewInput } from './lookup-evidence-format.mts';
 import { safeTerminalValue } from './formatters/terminal-shared.mts';
-import { parseCliLookupDocument } from './saved-lookup.mts';
 
 // Compares a saved Lookup's registration creation date with a certificate-log
 // search and a web archive history for the same domain, offline, using the
@@ -36,7 +35,10 @@ export type CliPriorRegistrationDocument = Readonly<{
 type Registration = Readonly<{ domain: string; createdAt: string | null; source: string | null }>;
 
 async function readRegistration(raw: string): Promise<Registration> {
-  if (isLookupEvidenceText(raw)) {
+  let input;
+  try { input = readCliLookupReviewInput(raw); }
+  catch (error) { throw new CliUsageError(`Saved Lookup: ${error instanceof Error ? error.message : 'the file is invalid.'}`); }
+  if (input.kind === 'lookup_evidence') {
     let replay;
     try { replay = await parseLookupEvidenceReplay(raw); }
     catch (error) { throw new CliUsageError(`Evidence export: ${error instanceof Error ? error.message : 'the file is invalid.'}`); }
@@ -44,9 +46,7 @@ async function readRegistration(raw: string): Promise<Registration> {
     if (!domain) throw new CliUsageError('The evidence export does not describe a registrable domain.');
     return { domain, createdAt: replay.registrationCreation?.createdAt ?? null, source: replay.registrationCreation?.source ?? null };
   }
-  let document;
-  try { document = parseCliLookupDocument(raw); }
-  catch (error) { throw new CliUsageError(`Saved Lookup: ${error instanceof Error ? error.message : 'the file is invalid.'}`); }
+  const { document } = input;
   const domain = typeof document.registrableDomain === 'string' ? canonicalRegistrableDomain(document.registrableDomain) : null;
   if (document.type !== 'domain' || !domain) throw new CliUsageError('prior-registration needs a saved domain Lookup or its evidence export.');
   const selected = selectRegistrationCreation(lookupRegistrationCreatedObservations(document).map((fact) => ({

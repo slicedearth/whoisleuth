@@ -30,6 +30,7 @@
   import {
     CASE_RESPONSE_STAGE_DEFINITIONS,
     CASE_STAGE_SECTION,
+    caseHasResponseWork,
     caseWorkspaceHref,
     type CaseWorkspaceSection,
     type CaseResponsePresentation,
@@ -48,6 +49,8 @@
     advancedInitially = false,
     activeSection,
     selectSection,
+    onopennote,
+    sourcePinTarget = null,
     summary,
     evidence,
     history,
@@ -61,15 +64,15 @@
     advancedInitially?: boolean;
     activeSection: CaseWorkspaceSection;
     selectSection: (section: CaseWorkspaceSection) => void | Promise<void>;
+    onopennote: (origin: HTMLElement, view: 'editor' | 'saved') => void | Promise<void>;
+    sourcePinTarget?: Readonly<{ anchorId: string; pinId: string }> | null;
     summary: Snippet;
     evidence: Snippet;
     history: Snippet;
     exports: Snippet;
   } = $props();
   // Closure checks wait until the Case has work or leaves New, so a new Case starts with its first step.
-  const caseHasWork = $derived(record.evidencePins.length > 0 || record.evidenceHistory.length > 0
-    || record.sightings.length > 0 || record.decisions.length > 0 || record.assertions.length > 0 || record.actions.length > 0
-    || (record.attachments?.length ?? 0) > 0);
+  const caseHasWork = $derived(caseHasResponseWork(record));
   const caseHasStarted = $derived(record.status !== 'new' || caseHasWork);
 
   let presentationMode = $state<CaseResponsePresentation>('quick');
@@ -77,6 +80,7 @@
 
   let mutationBusy = $state(false);
   let actionStage = $state<ReturnType<typeof CaseActionStage>>();
+  let packetWorkspace = $state<ReturnType<typeof CaseResponsePacketWorkspace>>();
   let outcomeStage = $state<ReturnType<typeof CaseOutcomeStage>>();
   const investigationContext = $derived(caseInvestigationContext(record));
   const reviewNow = $derived(new Date($reviewClock).toISOString());
@@ -129,7 +133,7 @@
     focusFallback: (() => HTMLElement | null) | null = null,
     draft?: CaseDraftReceipt,
   ): Promise<boolean> {
-    return persistOperation(() => editCase(record.id, patch, draft), success, focusFallback, Boolean(draft));
+    return persistOperation(() => editCase(record.id, patch, draft), success, focusFallback, { recoveryOwnsFailure: Boolean(draft) });
   }
 
   async function persistReviewReturn(preview: ReviewReturn, keys: readonly string[], focus: () => HTMLElement | null): Promise<boolean> {
@@ -140,7 +144,7 @@
     operation: () => ReturnType<typeof editCase>,
     success: string,
     focusFallback: (() => HTMLElement | null) | null,
-    recoveryOwnsFailure = false,
+    { recoveryOwnsFailure = false, onFailure = onmessage }: { recoveryOwnsFailure?: boolean; onFailure?: (message: string) => void } = {},
   ): Promise<boolean> {
     if (mutationBusy) return false;
     const focusTarget = document.activeElement instanceof HTMLElement
@@ -152,7 +156,7 @@
       try {
         committed = await operation();
       } catch (cause) {
-        onmessage(cause instanceof Error ? cause.message : 'Could not update the case response record.');
+        onFailure(cause instanceof Error ? cause.message : 'Could not update the case response record.');
         if (recoveryOwnsFailure && failedLocalMutationOutcome(cause) === 'unknown') throw cause;
         return false;
       }
@@ -251,11 +255,22 @@
     <button type="button" aria-pressed={presentationMode === 'advanced'} onclick={() => presentationMode = 'advanced'}>Advanced</button>
   </div>
   <div class="case-section" role="group" hidden={activeSection !== 'summary'} aria-label="Case summary">
-  {#if !caseHasWork}
-    <section class="next-action-summary" aria-label="First evidence">
-      <h3>Add the first piece of evidence</h3>
-      <p>Review a saved observation or attach selected material before recording a conclusion.</p>
-      <button class="btn" type="button" onclick={() => void openStage('observation')}>Open observation</button>
+  {#if !caseHasWork && record.notes.length}
+    <section class="next-action-summary" aria-label="Saved local notes">
+      <h3>{countLabel(record.notes.length, 'local note')} saved</h3>
+      <p>No Lookup snapshot attached to this Case.</p>
+      <div class="case-summary-actions">
+        <button class="btn" type="button" onclick={(event) => void onopennote(event.currentTarget, 'saved')}>Review saved notes</button>
+      </div>
+    </section>
+  {:else if !caseHasWork}
+    <section class="next-action-summary" aria-label="Start this Case">
+      <h3>Start with a note or evidence</h3>
+      <p>Save what you know without running a Lookup, or open the observation view to review or attach evidence.</p>
+      <div class="case-summary-actions">
+        <button class="btn" type="button" onclick={(event) => void onopennote(event.currentTarget, 'editor')}>Record a note without collecting</button>
+        <button class="btn" type="button" onclick={() => void openStage('observation')}>Open observation</button>
+      </div>
     </section>
   {/if}
   {#if investigationContext}
@@ -316,7 +331,7 @@
     {#key record.id}
       <div class="case-section" role="group" hidden={activeSection !== 'evidence'} aria-label="Case evidence">
       {@render evidence()}
-      <CaseObservationStage {record} {mutationBusy} {persist} mode={presentationMode} />
+      <CaseObservationStage {record} {mutationBusy} {persist} {sourcePinTarget} mode={presentationMode} />
       <CaseAttachments {record} {mutationBusy} {persistOperation} {onmessage} />
       <CaseMessageIntake {record} {mutationBusy} {persistOperation} />
       <CaseContextReviewEntry {record} {mutationBusy} {persistOperation} />
@@ -336,8 +351,10 @@
       <div class="case-section" role="group" hidden={activeSection !== 'response'} aria-label="Case response workspace">
       <CaseResponseQueue {record} {mutationBusy} onaction={openQueuedAction} onrecheck={openQueuedRecheck} onrequest={openRequestedEvidence} />
       <CaseIdentityReview {record} {mutationBusy} {persist} {persistOperation} />
-      <CaseActionStage bind:this={actionStage} {record} {mutationBusy} {persist} mode={presentationMode} onadvanced={() => void openAdvancedStage('response_decision')} />
+      <CaseActionStage bind:this={actionStage} {record} {mutationBusy} {persist} mode={presentationMode} onadvanced={() => void openAdvancedStage('response_decision')}
+        oncomparedelivery={(key, origin) => void packetWorkspace?.openComparisonForDelivery(key, origin)} />
       <CaseResponsePacketWorkspace
+        bind:this={packetWorkspace}
         {record}
         visible={activeSection === 'response'}
         {onmessage}
@@ -387,6 +404,7 @@
   .next-action-summary span { color: var(--muted); font-size: var(--text-xs); }
   .next-action-summary p { grid-column: 1/-1; margin: 2px 0 0; color: var(--muted); font-size: var(--text-sm); line-height: 1.5; }
   .next-action-summary .btn { justify-self: start; }
+  .case-summary-actions { grid-column: 1/-1; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
   @media (max-width: 480px) {
     .case-context { grid-template-columns: minmax(0,1fr); }
     .summary-links { grid-template-columns: minmax(0,1fr); }

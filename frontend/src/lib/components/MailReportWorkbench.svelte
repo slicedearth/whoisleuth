@@ -3,6 +3,7 @@
   import { onDestroy } from 'svelte';
   import type { BrandProfile } from '#lib/brand-profiles.ts';
   import MailReportDetails from './MailReportDetails.svelte';
+  import MailReportPeriodComparison from './MailReportPeriodComparison.svelte';
   import { runMailReportWorker } from '#lib/mail-report-worker.ts';
   import {
     MAX_MAIL_REPORT_FILE_BYTES,
@@ -179,6 +180,7 @@
       <p class="scope-warning"><strong>Profile scope unresolved:</strong> {review.profileScope.unresolvedScopeDomains.join(', ')}</p>
     {/if}
 
+    {#if reports.length >= 2}<MailReportPeriodComparison {reports} />{/if}
     <div class="reports">
       {#each reports as report, index (report.source.digestSha256)}
         <MailReportDetails {report} position={index + 1} copy={review.retransmissions.find((group) => group.sourceDigests.includes(report.source.digestSha256)) ?? null} />

@@ -2,6 +2,7 @@
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import { onMount } from 'svelte';
   import { readBrowserStorageHealth, requestBrowserPersistence, type BrowserStorageHealth } from '#lib/browser-storage-health.ts';
+  import WorkspaceStorageFootprint from './WorkspaceStorageFootprint.svelte';
   let { preparedAt = null }: { preparedAt?: string | null } = $props();
   let health = $state<BrowserStorageHealth>({ persisted: null, usage: null, quota: null, persistenceAvailable: false });
   let busy = $state(false);
@@ -39,6 +40,7 @@
     {#if health.persistenceAvailable && health.persisted !== true}<button class="btn" type="button" disabled={busy} onclick={() => void request()}>Request persistent storage</button>{/if}
   </div>
   {#if message}<p role="status">{message}</p>{/if}
+  <WorkspaceStorageFootprint />
 </details>
 
 <style>

@@ -5,6 +5,7 @@ import { identityEventExample, identityEventScope } from '../fixtures/identity-e
 import { expectNoHorizontalOverflow, useTheme, readBrowserLocalCollection } from './helpers';
 import { openSeededTimelineCase, caseRecord } from './case-test-fixtures';
 import { CASE_SCHEMA_VERSION } from '../packages/cases/case-record-contracts.mts';
+import { IDENTITY_EVENTS_INPUT_SCHEMA, IDENTITY_EVENTS_INPUT_VERSION } from '../packages/contracts/identity-events.mts';
 
 test('identity preview compares only explicit scope and retains the minimised report through the Case owner', async ({ page }, testInfo) => {
   let collections = 0;
@@ -53,4 +54,78 @@ test('identity preview compares only explicit scope and retains the minimised re
   expect(JSON.stringify(stored.records)).not.toContain('private-user');
   expect(stored.records[0]!.value.evidencePins[0]).toMatchObject({ observedAt: null, completeness: 'inconclusive' });
   expect(collections).toBe(0);
+});
+
+test('a selected authorisation link compares an independent tenant and time scope without retaining the event file', async ({ page }) => {
+  const requests: string[] = [];
+  await page.setViewportSize({ width: 320, height: 844 });
+  await openSeededTimelineCase(page, 'incident.example', [caseRecord({ domain: 'incident.example' })], CASE_SCHEMA_VERSION);
+  const before = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
+  await page.route(url => isLookupEndpointUrl(url.href) || url.hostname.endsWith('.example'), route => {
+    requests.push(route.request().url());
+    return route.abort();
+  });
+  await page.getByText('Review a message, link or selected file', { exact: true }).click();
+  const intake = page.locator('details.intake');
+  const scope = identityEventScope(), usedLink = 'https://login.example';
+  const link = `${usedLink}/private-authorisation-path?client_id=${scope.applicationId}&response_type=code&state=fixture-private-state`;
+  const text = intake.getByLabel('Text to review');
+  await text.fill(`${link}\nhttps://ambiguous.example/?client_id=${scope.applicationId}&client_id=${scope.tenantId}&response_type=code`);
+  await intake.getByRole('button', { name: 'Review locally', exact: true }).click();
+  const open = intake.getByText('Compare with Entra sign-in events', { exact: true });
+  await expect(open).toHaveCount(1);
+  await open.press('Enter');
+  const comparison = intake.getByRole('region', { name: 'Selected link and sign-in comparison', exact: true });
+  await expect(comparison).toContainText(usedLink);
+  await expect(comparison).not.toContainText('private-authorisation-path');
+  const file = comparison.getByLabel('Select a sign-in export');
+  const select = (value: unknown) => file.setInputFiles({ name: 'selected-sign-ins.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)) });
+  const first = identityEventExample().value[0]!;
+  const selectedRows = [
+    ...identityEventExample().value.slice(0, 2),
+    { ...first, resourceTenantId: '33333333-3333-4333-8333-333333333333' },
+    { ...first, createdDateTime: '2026-01-01T00:15:00Z' },
+  ];
+  await select({ value: [...selectedRows, { ignored: true }], '@odata.nextLink': 'https://events.example/next-token' });
+  const events = comparison.getByRole('region', { name: 'Selected identity events' });
+  await expect(events).toContainText('Invalid records omitted: 1');
+  await expect(events).toContainText('another page');
+  await expect(events).not.toContainText(/events\.example|private-user|Actor \d/u);
+  const app = events.getByLabel('Application ID from the link');
+  await expect(app).toHaveValue(scope.applicationId);
+  await expect(app).not.toBeEditable();
+  const compare = events.getByRole('button', { name: 'Compare supplied fields' });
+  await compare.click();
+  await expect(events.getByRole('alert')).toContainText('resource tenant');
+  await events.getByLabel('Resource tenant ID (required)').fill(scope.tenantId);
+  await events.getByLabel('From (ISO time with timezone)').fill(scope.startedAt);
+  await events.getByLabel('Until (ISO time with timezone)').fill(scope.endedAt);
+  await compare.press('Enter');
+  await expect(events.getByRole('status')).toContainText('Exact scoped matches: 1 · Outside selected scope: 2 · Incomplete comparisons: 1');
+  await expect(events.getByRole('listitem').nth(1)).toContainText('Not established (incomplete)');
+  await expect(events.getByRole('listitem').nth(2)).toContainText('Tenant: different');
+  await expect(events.getByRole('listitem').nth(3)).toContainText('Time: different');
+  await expectNoHorizontalOverflow(page);
+  expect((await new AxeBuilder({ page }).include('.link-identity').analyze()).violations).toEqual([]);
+
+  const [download] = await Promise.all([page.waitForEvent('download'), intake.getByRole('button', { name: 'Download review', exact: true }).click()]);
+  const chunks: Buffer[] = [];
+  for await (const chunk of (await download.createReadStream())!) chunks.push(Buffer.from(chunk));
+  const exported = Buffer.concat(chunks).toString('utf8');
+  expect(JSON.parse(exported)).not.toHaveProperty('identityEventReview');
+  expect(exported).not.toContain(scope.tenantId);
+
+  await select({ schema: IDENTITY_EVENTS_INPUT_SCHEMA, version: IDENTITY_EVENTS_INPUT_VERSION, provider: 'entra', events: selectedRows, match: scope });
+  await expect(events.getByLabel('Resource tenant ID (required)')).toHaveValue('');
+  await expect(events.getByRole('status')).toHaveCount(0);
+  await comparison.getByRole('button', { name: 'Close comparison and return to link' }).press('Enter');
+  await expect(open).toBeFocused();
+  await expect(comparison).toHaveCount(0);
+  await open.press('Enter');
+  await expect(file).toHaveValue('');
+  await expect(events).toHaveCount(0);
+  await text.fill('A different message.');
+  await expect(comparison).toHaveCount(0);
+  expect(await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).toEqual(before);
+  expect(requests).toEqual([]);
 });

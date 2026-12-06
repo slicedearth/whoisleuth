@@ -6,7 +6,6 @@ import { randomUUID } from 'node:crypto';
 import { classifyQuery } from './classify.mts';
 import { networkFeaturePolicy, featureDecision } from './feature-policy.mts';
 import { runUnifiedLookup } from './lookup.mts';
-import { createNetlifyBlobVersionedTextStore } from './scheduled-monitor-netlify-store.mts';
 import { ScheduledMonitorRepository } from './scheduled-monitor-repository.mts';
 import {
   ENABLE_ENV,
@@ -27,7 +26,7 @@ import {
   type ScheduledMonitorRecoveryReport,
   type ScheduledMonitorState,
 } from '../packages/monitoring/scheduled-monitor-model.mts';
-import type { NetlifyBlobStore } from './scheduled-monitor-netlify-store.mts';
+import type { VersionedTextStore } from './versioned-text-store.mts';
 import type { ScheduledMonitorLookupOptions } from '../packages/monitoring/scheduled-monitor-dispatcher.mts';
 import type {
   EnvironmentInput,
@@ -37,14 +36,14 @@ import type {
 
 type RuntimeOptions = {
   env?: EnvironmentInput | null;
-  blobStore?: NetlifyBlobStore | ((signal: AbortSignal) => NetlifyBlobStore);
+  openStore?: (signal: AbortSignal) => VersionedTextStore;
   lookup?: (domain: string, options: ScheduledMonitorLookupOptions) => Promise<unknown>;
   now?: () => number;
   randomUUID?: () => string;
   /** Test seam for the optional alert transport. */
   deliverAlert?: typeof deliverMonitorAlert;
 };
-type RepositoryRuntimeOptions = Pick<RuntimeOptions, 'env'> & { blobStore?: NetlifyBlobStore };
+type RepositoryRuntimeOptions = Pick<RuntimeOptions, 'env'> & { store?: VersionedTextStore };
 
 const SCHEDULED_MONITOR_UNAVAILABLE_CODE = 'SCHEDULED_MONITOR_UNAVAILABLE';
 
@@ -71,12 +70,12 @@ function createScheduledMonitorRepository(options: RepositoryRuntimeOptions = {}
       configuration.reason || 'Scheduled monitoring is unavailable.',
     );
   }
-  if (!options.blobStore) {
-    throw new ScheduledMonitorUnavailableError('Scheduled monitoring Blob storage is unavailable.');
+  if (!options.store) {
+    throw new ScheduledMonitorUnavailableError('Scheduled monitoring storage is unavailable.');
   }
   const source = env as EnvironmentInput;
   return new ScheduledMonitorRepository<ScheduledMonitorState, ScheduledMonitorRecoveryReport>({
-    rawStore: createNetlifyBlobVersionedTextStore(options.blobStore),
+    rawStore: options.store,
     encryptionKey: String(source[KEY_ENV]),
     namespace: String(source[NAMESPACE_ENV]),
     emptyState: emptyScheduledMonitorState,
@@ -103,8 +102,9 @@ function createScheduledMonitorRuntime(options: RuntimeOptions = {}) {
   if (configuration.status === 'unavailable') {
     return { ...configuration, run: unavailableRun(configuration.reason || 'Scheduled monitoring is unavailable.') };
   }
-  if (!options.blobStore) {
-    const reason = 'Scheduled monitoring Blob storage is unavailable.';
+  const openStore = options.openStore;
+  if (!openStore) {
+    const reason = 'Scheduled monitoring storage is unavailable.';
     return {
       status: 'unavailable' as const,
       enabled: true,
@@ -133,7 +133,6 @@ function createScheduledMonitorRuntime(options: RuntimeOptions = {}) {
       ...(requestOptions.signal ? { signal: requestOptions.signal } : {}),
     });
   });
-  const blobStore = options.blobStore;
   const webhook = monitorWebhookConfiguration(source);
   const deliverAlert = options.deliverAlert ?? deliverMonitorAlert;
   return {
@@ -142,7 +141,7 @@ function createScheduledMonitorRuntime(options: RuntimeOptions = {}) {
       const counts = { attempted: 0, delivered: 0, rejected: 0, failed: 0 };
       const result = await runScheduledMonitorCycle({
         repository: (signal: AbortSignal) => createScheduledMonitorRepository({
-          env, blobStore: typeof blobStore === 'function' ? blobStore(signal) : blobStore,
+          env, store: openStore(signal),
         }),
         lookup,
         ...(options.now ? { now: options.now } : {}),

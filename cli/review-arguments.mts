@@ -35,7 +35,13 @@ type CaseArguments = {
   inputSource: string | null;
   expectedFileDigest: string | null;
   receiptDigest: string | null;
+  comparisonReceiptDigest?: string;
+  comparisonPackageEntryId?: string;
+  comparisonPassphraseSource?: string;
+  packageEntryId?: string;
+  passphraseSource?: string;
   showValues: boolean;
+  browse?: true;
   output: 'terminal' | 'json';
 } & TerminalOptions;
 
@@ -104,6 +110,11 @@ type ReviewEvidenceArguments = {
   action: 'review-evidence';
   source: string | null;
   mmdbSource: string | null;
+  againstLookupSource: string | null;
+  anchorAt: string | null;
+  anchorSignatureSource: string | null;
+  anchorCaSource: string | null;
+  anchorCaSha256: string | null;
   assistProof?: 'ct' | 'timestamp';
   output: 'terminal' | 'json';
   strictExit: boolean;
@@ -120,6 +131,7 @@ type IndicatorSetArguments = {
   operation: (typeof CLI_INDICATOR_OPERATIONS)[number];
   source: string | null;
   inventorySource?: string;
+  previousRuleSource?: string;
   output: 'terminal' | 'json';
 } & TerminalOptions;
 
@@ -161,21 +173,41 @@ function parseCaseArguments(parsed: ParsedCommandArguments<CaseArguments['action
   const inputSource = parsed.optionValue('--input');
   const expectedFileDigest = parsed.optionValue('--expect-file-digest');
   const receiptDigest = parsed.optionValue('--receipt-digest');
+  const packageEntryId = parsed.optionValue('--manifest-entry');
+  const passphraseSource = parsed.optionValue('--passphrase-file');
+  const comparisonReceiptDigest = parsed.optionValue('--comparison-receipt-digest');
+  const comparisonPackageEntryId = parsed.optionValue('--comparison-manifest-entry');
+  const comparisonPassphraseSource = parsed.optionValue('--comparison-passphrase-file');
   const showValues = parsed.hasOption('--show-values');
+  const browse = parsed.hasOption('--browse');
   if (source === '-' || inputSource === '-' || noteSource === '-')
     throw new CliUsageError('Case operations require selected files, not stdin.');
   if (operation !== 'open' && !source) throw new CliUsageError(`${operation} requires a Case file.`);
   if (operation !== 'compare' && (receiptDigest !== null || showValues))
     throw new CliUsageError('--receipt-digest and --show-values belong to case compare.');
+  if (operation !== 'compare' && browse) throw new CliUsageError('--browse belongs to case compare.');
+  if (operation !== 'compare' && (packageEntryId !== null || passphraseSource !== null))
+    throw new CliUsageError('--manifest-entry and --passphrase-file belong to case compare with a baseline package.');
+  if (operation !== 'compare' && (comparisonReceiptDigest !== null || comparisonPackageEntryId !== null || comparisonPassphraseSource !== null))
+    throw new CliUsageError('Comparison receipt and evidence package options belong to case compare.');
   if (operation === 'compare') {
     if (!inputSource) throw new CliUsageError('case compare requires the comparison file with --input.');
     if (parsed.hasOption('--output') || caseId || domain || title || newIncident || text !== null || noteSource !== null || expectedFileDigest !== null)
-      throw new CliUsageError('case compare is read-only and accepts only a baseline file, --input, --receipt-digest, --show-values and output presentation options.');
-    if (receiptDigest !== null && !/^[a-f0-9]{64}$/u.test(receiptDigest))
-      throw new CliUsageError('--receipt-digest requires the 64 lowercase hexadecimal characters recorded on the delivery receipt.');
+      throw new CliUsageError('case compare is read-only. Choose a baseline and a comparison file without mutation options.');
+    for (const [flag, digest] of [['--receipt-digest', receiptDigest], ['--comparison-receipt-digest', comparisonReceiptDigest]] as const) {
+      if (digest !== null && !/^[a-f0-9]{64}$/u.test(digest))
+        throw new CliUsageError(`${flag} requires the 64 lowercase hexadecimal characters recorded on the delivery receipt.`);
+    }
+    if (passphraseSource === '-') throw new CliUsageError('--passphrase-file requires a separate local file.');
+    if (comparisonPassphraseSource === '-') throw new CliUsageError('--comparison-passphrase-file requires a separate local file.');
     return {
       action: 'case', operation, source, caseId, domain, title, newIncident, text, noteSource, inputSource, expectedFileDigest,
-      receiptDigest, showValues, output: jsonOutput(parsed), ...terminalOptions(parsed),
+      receiptDigest, showValues, ...(packageEntryId === null ? {} : { packageEntryId }),
+      ...(passphraseSource === null ? {} : { passphraseSource }),
+      ...(comparisonReceiptDigest === null ? {} : { comparisonReceiptDigest }),
+      ...(comparisonPackageEntryId === null ? {} : { comparisonPackageEntryId }),
+      ...(comparisonPassphraseSource === null ? {} : { comparisonPassphraseSource }),
+      ...(browse ? { browse: true as const } : {}), output: jsonOutput(parsed), ...terminalOptions(parsed),
     };
   }
   if (operation !== 'show' && !parsed.hasOption('--output'))
@@ -279,6 +311,11 @@ export const REVIEW_ARGUMENT_PARSERS = Object.freeze({
     action: 'review-evidence',
     source: parsed.positionalValue('source'),
     mmdbSource: parsed.optionValue('--mmdb'),
+    againstLookupSource: parsed.optionValue('--against-lookup'),
+    anchorAt: parsed.optionValue('--anchor-at'),
+    anchorSignatureSource: parsed.optionValue('--anchor-signature'),
+    anchorCaSource: parsed.optionValue('--anchor-ca'),
+    anchorCaSha256: parsed.optionValue('--anchor-ca-sha256'),
     ...(parsed.hasOption('--assist-proof') ? { assistProof: parsed.optionValue('--assist-proof') as 'ct' | 'timestamp' } : {}),
     output: jsonOutput(parsed),
     strictExit: parsed.hasOption('--strict-exit'),
@@ -290,11 +327,15 @@ export const REVIEW_ARGUMENT_PARSERS = Object.freeze({
     const operation = parsed.positionalValue('operation') as IndicatorSetArguments['operation'];
     const source = parsed.positionalValue('source');
     const inventorySource = parsed.optionValue('--inventory');
+    const previousRuleSource = parsed.optionValue('--previous');
     if (operation === 'impact') {
       if (!source || source === '-' || !inventorySource || inventorySource === '-' || parsed.hasOption('--output') || parsed.hasOption('--force'))
         throw new CliUsageError('indicator-set impact requires selected rules and --inventory files. It reports to standard output only.');
+      if (previousRuleSource === '-') throw new CliUsageError('--previous requires a selected earlier DNS rule file.');
     } else if (inventorySource) throw new CliUsageError('--inventory applies only to indicator-set impact.');
-    return { action: 'indicator-set', operation, source, ...(inventorySource ? { inventorySource } : {}), output: jsonOutput(parsed), ...terminalOptions(parsed) };
+    else if (previousRuleSource) throw new CliUsageError('--previous applies only to indicator-set impact.');
+    return { action: 'indicator-set', operation, source, ...(inventorySource ? { inventorySource } : {}),
+      ...(previousRuleSource ? { previousRuleSource } : {}), output: jsonOutput(parsed), ...terminalOptions(parsed) };
   },
   'case-pack': (parsed: ParsedCommandArguments<CasePackArguments['action']>): CasePackArguments => ({
     action: 'case-pack',

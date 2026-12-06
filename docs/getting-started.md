@@ -92,7 +92,10 @@ then run `npm run local:app -- --workspace ../review-workspace --init --offline`
 Choose a folder outside the checkout for real work. This mode uses a private
 launch link rather than the hosting password and does not use IndexedDB for
 saved collections. `npm run local:package:check` verifies an installed package
-against the current production build.
+against the current production build. For an existing workspace, run
+`npm run local:app -- --workspace ../review-workspace --check-workspace` with
+all instances stopped to check its header, access and journal state without
+starting the app.
 
 ## Frontend development
 
@@ -113,15 +116,25 @@ review, not a full local test run. During editing use
 preview and run the affected checks:
 
 ```bash
-npm run verification:focused -- --list
-npm run verification:focused
+npm run verification:focused -- --review
 ```
 
-The plan explains selected owners and import dependents. Pass explicit
+In a local terminal, `--review` lets you accept or decline the displayed plan
+without analysing the inputs twice. If the checkout changes before confirmation,
+run it again. Use `--list` when you only want the plan. Pass explicit
 repository-relative paths after `--` to narrow the declared scope, or
 `--since=<base-commit>` to include a batch's local commits and working changes.
-Documentation
-changes select offline document checks; documents included in the CLI also
+For targeted local browser diagnosis, repeat `--browser-spec=e2e/<name>.spec.ts`
+for exact specs in the plan. The runner lists the browser specs left out and
+keeps the other selected checks. This cannot be combined with `--iteration` or
+used as evidence that the full browser selection passed.
+To rerun browser tests after changing only files under `e2e/`, keep a build
+from `npm run build` and pass `--reuse-build` with those paths. The runner
+verifies the build against the current checkout and rejects a missing or stale
+build. It does not rebuild automatically or skip other selected checks. This
+option is local only; omit it for application changes and batch acceptance.
+
+Documentation changes select offline document checks; documents included in the CLI also
 select package-document checks. Unit selection retains resolved runtime consumers,
 tests reachable from unresolved local imports, and missing test roots. No resolved
 consumer or an unavailable dependency graph selects the full unit inventory.

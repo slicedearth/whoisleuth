@@ -33,6 +33,8 @@ export type BrowserLocalDataProviderBoundary = Readonly<{
   restoreLegacyCopies: BrowserLocalDataProvider['restoreLegacyCopies'];
   read: BrowserLocalDataProvider['read'];
   readMany: BrowserLocalDataProvider['readMany'];
+  readManySnapshot: BrowserLocalDataProvider['readManySnapshot'];
+  readManySnapshotIdentity: BrowserLocalDataProvider['readManySnapshotIdentity'];
   update: BrowserLocalDataProvider['update'];
   updateMany: BrowserLocalDataProvider['updateMany'];
   close?: BrowserLocalDataProvider['close'];
@@ -183,6 +185,17 @@ export function createBrowserLocalDataService(
     return Object.fromEntries(documents) as Pick<BrowserLocalCollectionDocumentMap, Collection>;
   }
 
+  async function readManySnapshot<Collection extends BrowserLocalCollectionId>(ids: readonly Collection[]) {
+    const [provider, definitions] = await Promise.all([activeProvider(), Promise.all(ids.map(collection))]);
+    const { documents, identity } = await provider.readManySnapshot(definitions);
+    return { documents: Object.fromEntries(documents) as Pick<BrowserLocalCollectionDocumentMap, Collection>, identity };
+  }
+
+  async function readManySnapshotIdentity(ids: readonly BrowserLocalCollectionId[]) {
+    const [provider, definitions] = await Promise.all([activeProvider(), Promise.all(ids.map(collection))]);
+    return provider.readManySnapshotIdentity(definitions);
+  }
+
   async function update<Collection extends BrowserLocalCollectionId, Result>(
     id: Collection,
     updater: BrowserLocalDataUpdater<BrowserLocalCollectionDocumentMap[Collection], Result>,
@@ -216,6 +229,8 @@ export function createBrowserLocalDataService(
     restoreLegacyCopies,
     read,
     readMany,
+    readManySnapshot,
+    readManySnapshotIdentity,
     update,
     updateMany,
     collection,
@@ -252,6 +267,12 @@ export async function readBrowserLocalDataCollections<Collection extends Browser
 ): Promise<Pick<BrowserLocalCollectionDocumentMap, Collection>> {
   return defaultService.readMany(collections);
 }
+
+export function readBrowserLocalDataSnapshot<Collection extends BrowserLocalCollectionId>(collections: readonly Collection[]) {
+  return defaultService.readManySnapshot(collections);
+}
+
+export const readBrowserLocalDataSnapshotIdentity = defaultService.readManySnapshotIdentity;
 
 export async function updateBrowserLocalData<Collection extends BrowserLocalCollectionId, Result>(
   collection: Collection,

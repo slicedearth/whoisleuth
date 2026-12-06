@@ -1,8 +1,12 @@
 <script lang="ts">
   import type { CaseRecord } from '#lib/cases.ts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
+  import { horizontalKeyboardScroll } from '#lib/horizontal-keyboard-scroll.ts';
   import { buildCaseIncidentCoverage } from '../../../../packages/cases/case-workflow-metadata.mts';
-  let { record }: { record: CaseRecord } = $props();
+  let { record, deliveryNoticeHref }: {
+    record: CaseRecord;
+    deliveryNoticeHref?: (caseId: string, actionId: string, eventId: string) => string;
+  } = $props();
   const id = $props.id();
   let page = $state(1);
   let disclosures = $state<(HTMLDetailsElement | undefined)[]>([]);
@@ -22,8 +26,8 @@
 <details class="coverage">
   <summary>Exact incident-object coverage · {rows.length} retained objects</summary>
   {#if rows.length}
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex -- the named overflow region provides native keyboard access to every column -->
-    <div class="table-wrap" role="region" aria-label="Incident link coverage table" tabindex="0">
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -- the named overflow region provides keyboard access to every column -->
+    <div class="table-wrap" role="region" aria-label="Incident link coverage table" tabindex="0" use:horizontalKeyboardScroll>
       <table>
         <caption
           >Explicit object identities and retained incident links, including analyst-resolved links</caption
@@ -171,6 +175,7 @@
                                 : 'Retained but not applied to current state'} · {event.provenance}</small
                             >
                             {#if event.reference}<small>Reference: {event.reference}</small>{/if}
+                            {#if event.applied && deliveryNoticeHref}<a href={deliveryNoticeHref(record.id, context.actionId, event.id)}>Review a notice for this delivery</a>{/if}
                             {#if event.packetReceipt}
                               <small
                                 >Packet recipient: {event.packetReceipt.recipient} · audience

@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures';
 import {
+  boundingBox,
   currentBrowserLocalDocument,
   failNextBrowserLocalManifestWrite,
   holdBrowserLocalTransaction,
@@ -70,6 +71,31 @@ test('Bulk review undo preserves a newer row state written in another tab', asyn
   } finally {
     await other.close();
   }
+});
+
+test('mobile Bulk review focus stays below the view switcher while undo is available', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 336 });
+  await runBulkScan(page, DOMAINS);
+  await openBulkWorkspaceTools(page, 'review');
+  await page.getByRole('button', { name: 'Show details for undo-a.example', exact: true }).click();
+  const state = page.getByLabel('Review state for undo-a.example', { exact: true });
+  const before = await state.inputValue();
+  await state.selectOption('reviewing');
+  const undo = page.getByRole('region', { name: 'Undo analyst change' });
+  await expect(undo).toBeVisible();
+
+  await state.focus();
+  await page.keyboard.press('Tab');
+  await state.evaluate(element => { window.scrollBy(0, element.getBoundingClientRect().top - 72); });
+  await page.keyboard.press('Shift+Tab');
+  await expect(state).toBeFocused();
+  const switcher = page.getByRole('group', { name: 'Bulk result view', exact: true });
+  const [control, bar] = await Promise.all([boundingBox(state), boundingBox(switcher)]);
+  expect(control.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+  await expect(state).toBeInViewport({ ratio: 1 });
+
+  await undo.getByRole('button', { name: 'Undo', exact: true }).press('Enter');
+  await expect(state).toHaveValue(before);
 });
 
 test('a saved-view deletion checks the selected record and preserves a later name draft', async ({ page }) => {

@@ -56,7 +56,7 @@ export const publicGuideGoals: readonly PublicGuideGoal[] = Object.freeze([
     title: 'Review a suspicious message',
     summary: 'Inspect supplied text or a message file locally. Compare displayed links with their destinations before choosing any lookup.',
     requirements: 'Console access and text or a selected file. Open Review a message, link or selected file in Lookup; review does not open its links.',
-    example: Object.freeze({ label: 'Fictional case practice', href: '/demo#case-practice' }),
+    example: Object.freeze({ label: 'Fictional message review', href: '/demo?practice=email-only#case-practice' }),
     steps: Object.freeze([
       Object.freeze({ id: 'supply', label: 'Supply material', href: '#tool-lookup-input' }),
       Object.freeze({ id: 'review', label: 'Review indicators', href: '#tool-lookup-result' }),

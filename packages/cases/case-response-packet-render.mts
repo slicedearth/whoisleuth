@@ -2,6 +2,29 @@ import type { CaseResponsePacket } from './case-response-packet-types.mts';
 import { RESPONSE_AUTHORISATION_CONFIRMATION_IDS, responseContactLabel as contactLabel } from './case-response-packet-vocabulary.mts';
 import { escapeCaseMarkdownInline as escapeMarkdown } from './case-markdown.mts';
 
+/** Historical readers keep absent fields unknown, not empty or inferred. */
+export type CasePacketReadingInput = Partial<Pick<CaseResponsePacket,
+  'actionBinding' | 'escalationHistory' | 'recipientRoute' | 'selectedEvidence' | 'readiness' | 'contradictions'>>;
+
+export function casePacketReadingSummary(packet: CasePacketReadingInput) {
+  const actionId = packet.actionBinding?.selectedActionId;
+  const action = actionId ? packet.escalationHistory?.find(item => item.actionId === actionId) : undefined;
+  const correction = action?.correction;
+  const route = packet.recipientRoute;
+  return {
+    action: action ? {
+      label: correction ? (correction.purpose === 'correction' ? 'Correction request' : 'Retraction request') : action.type.replaceAll('_', ' '),
+      recipient: route && route.actionId === actionId ? route.contact : action.recipient,
+      objects: action.responseObjects ?? null,
+      correctedStatement: correction?.correctedStatement ?? null,
+    } : null,
+    hasActionBinding: packet.actionBinding !== undefined,
+    selectedEvidence: packet.selectedEvidence?.length ?? null,
+    checks: packet.readiness?.rows.filter(row => row.requiredForAuthorisation && row.state !== 'complete') ?? null,
+    contradictions: packet.contradictions?.filter(item => item.state === 'open') ?? null,
+  };
+}
+
 /** Render only the projected packet, never the source Case or private inputs. */
 export function renderCaseResponsePacket(packet: CaseResponsePacket): { markdown: string; email: string } {
   const {

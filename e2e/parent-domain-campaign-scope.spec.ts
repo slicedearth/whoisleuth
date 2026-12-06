@@ -269,38 +269,48 @@ test('presents loading and ready parent-domain evidence without inferring a load
   await page.goto('/bulk');
   await migrateLegacyBrowserData(page, parentScopeStorage(), { destination: '/bulk' });
   await expect(page.locator('#console-navigation')).toBeVisible();
-  await page.evaluate(() => {
-    const originalGet = IDBObjectStore.prototype.get;
-    let pending = true;
-    IDBObjectStore.prototype.get = function delayedCaseRead(query: IDBValidKey | IDBKeyRange) {
-      const request = originalGet.call(this, query);
-      if (!pending || this.name !== 'manifests' || query !== 'cases') return request;
-      pending = false;
-      const store = this;
-      const releaseAt = performance.now() + 1_500;
-      const keepTransactionAlive = () => {
-        const keepAlive = originalGet.call(store, '__parent_scope_case_read_hold__');
-        keepAlive.onsuccess = () => {
-          if (performance.now() < releaseAt) keepTransactionAlive();
-        };
-      };
-      keepTransactionAlive();
-      return request;
-    };
-  });
   const monitor = page.locator('#console-navigation').getByRole('link', { name: /^Review inbox/u });
   await monitor.evaluate((link) => link.setAttribute('href', '/monitor?view=campaigns&campaign=parent-scope-campaign'));
-  await monitor.click();
-
-  const scope = page.getByRole('region', { name: 'Parent-domain scope' });
-  await expect(scope).toContainText('Case evidence is loading. No hostname or parent count is inferred yet.', {
-    timeout: 2_000,
+  const heldRead = await page.evaluateHandle(() => {
+    const originalGet = IDBObjectStore.prototype.get;
+    let held = false;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    IDBObjectStore.prototype.get = function holdCaseRead(query: IDBValidKey | IDBKeyRange) {
+      const request = originalGet.call(this, query);
+      const transaction = this.transaction;
+      if (location.pathname !== '/monitor' || this.name !== 'manifests' || query !== 'cases'
+        || transaction.mode !== 'readonly' || !transaction.objectStoreNames.contains('records')) return request;
+      IDBObjectStore.prototype.get = originalGet;
+      const complete = transaction.oncomplete;
+      if (!complete) throw new Error('The Case read has no completion handler.');
+      // Let IndexedDB finish normally; only defer delivery of this one acknowledgement.
+      transaction.oncomplete = (event) => {
+        held = true;
+        void gate.then(() => complete.call(transaction, event));
+      };
+      return request;
+    };
+    return { isHeld: () => held, release: () => { IDBObjectStore.prototype.get = originalGet; release(); } };
   });
-  expect(await scope.getByRole('table').count()).toBe(0);
-  expect(await scope.getByText(/0 of .* exact hostnames/u).count()).toBe(0);
-  await expect(scope.getByRole('table', {
-    name: 'Exact retained hostnames grouped by canonical registrable parent',
-  })).toBeVisible();
+  const releaseRead = () => heldRead.evaluate(control => control.release());
+  const scope = page.getByRole('region', { name: 'Parent-domain scope' });
+  const loading = scope.getByRole('status').filter({ hasText: 'Case evidence is loading. No hostname or parent count is inferred yet.' });
+  try {
+    await monitor.click();
+    await expect.poll(() => heldRead.evaluate(control => control.isHeld())).toBe(true);
+    await expect(loading).toBeVisible();
+    await expect(scope.getByRole('table')).toHaveCount(0);
+    await expect(scope.getByText(/0 of .* exact hostnames/u)).toHaveCount(0);
+
+    await releaseRead();
+    await expect(scope.getByRole('table', {
+      name: 'Exact retained hostnames grouped by canonical registrable parent',
+    })).toBeVisible();
+    await expect(loading).toHaveCount(0);
+  } finally {
+    await releaseRead().finally(() => heldRead.dispose());
+  }
 });
 
 test('presents unavailable and insufficient parent-domain evidence without misleading zeroes', async ({ page }) => {

@@ -4,7 +4,7 @@
   import { reviewCaseImageDerivation, type CaseAttachment } from '../../../../packages/cases/case-attachment-model.mts';
   import type { PersistCaseOperation } from '#lib/analysis/case-response-stage.ts';
   import { isoFromUtcInput, utcDateTimeInputAttributes } from '#lib/analysis/case-response-form-values.ts';
-  import { prepareCaseAttachmentFiles, prepareCaseAttachmentExport, readRetainedCaseFile, removeRetainedCaseAttachment, retainCaseAttachments, type SelectedCaseAttachment } from '#lib/case-attachments.ts';
+  import { MissingCaseFileError, prepareCaseAttachmentFiles, prepareCaseAttachmentExport, readRetainedCaseFile, removeRetainedCaseAttachment, restoreRetainedCaseFile, retainCaseAttachments, type SelectedCaseAttachment } from '#lib/case-attachments.ts';
   import { downloadLocalFile } from '#lib/download-local-file.ts';
   import { supportsArtifactPreview } from '#lib/artifact-preview.ts';
   import { trackTransientCaseDraft } from '#lib/controllers/case-draft.svelte.ts';
@@ -32,6 +32,8 @@
   let loading = $state('');
   let preview = $state.raw<{ attachment: CaseAttachment; file: Blob } | null>(null);
   let removing = $state<CaseAttachment | null>(null);
+  let missing = $state.raw<{ attachment: CaseAttachment; trigger: HTMLButtonElement } | null>(null);
+  let restoreError = $state('');
   let error = $state('');
   let imageReview = $state<CaseImageReview>();
   let imageBusy = $state(false);
@@ -45,13 +47,15 @@
   let generation = 0;
   let activeCaseId: string | undefined;
   let previewTrigger: HTMLButtonElement | null = null;
+  let restoration: AbortController | undefined;
   trackTransientCaseDraft(() => pending.length > 0 || preparing);
   $effect(() => {
     if (record.id === activeCaseId) return;
     activeCaseId = record.id;
-    generation++; pending = []; earlier = new Map(); source = ''; observedAt = ''; preview = null; removing = null; error = ''; preparing = false; loading = ''; exportIds = [];
+    restoration?.abort();
+    generation++; pending = []; earlier = new Map(); source = ''; observedAt = ''; preview = null; removing = null; missing = null; error = ''; preparing = false; loading = ''; exportIds = [];
   });
-  onDestroy(() => { generation++; });
+  onDestroy(() => { generation++; restoration?.abort(); });
 
   async function select(event: Event) {
     const selected = event.currentTarget as HTMLInputElement;
@@ -89,14 +93,38 @@
     if (!download && imageReview && !imageReview.confirmDiscard()) return;
     const current = ++generation;
     if (!download) { preview = null; previewTrigger = trigger; }
-    loading = attachment.id; error = '';
+    loading = attachment.id; error = ''; missing = null; restoreError = '';
     try {
       const file = await readRetainedCaseFile(attachment);
       if (current !== generation || !record.attachments?.some(item => item.id === attachment.id)) return;
       if (download) { downloadLocalFile(file, attachment.fileName); onmessage(`Prepared the verified ${attachment.derivation ? 'derived' : 'original'} file download.`); }
       else preview = { attachment, file };
-    } catch (cause) { if (current === generation) error = cause instanceof Error ? cause.message : 'The original file could not be read.'; }
+    } catch (cause) {
+      if (current !== generation) return;
+      error = cause instanceof Error ? cause.message : 'The original file could not be read.';
+      if (cause instanceof MissingCaseFileError) missing = { attachment, trigger };
+    }
     finally { if (current === generation) loading = ''; }
+  }
+
+  async function restore(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.item(0), unavailable = missing;
+    input.value = '';
+    if (!file || !unavailable || restoration || mutationBusy || preparing || loading || imageBusy) return;
+    const controller = restoration = new AbortController();
+    const caseId = record.id;
+    error = '';
+    restoreError = '';
+    try {
+      await persistOperation(async () => {
+        const saved = await restoreRetainedCaseFile(caseId, unavailable.attachment, file, controller.signal);
+        if (missing === unavailable) missing = null;
+        return saved;
+      }, 'Restored the verified bytes to the existing file reference.', () => input.isConnected ? input : unavailable.trigger, {
+        onFailure: message => { if (missing === unavailable && !controller.signal.aborted) restoreError = message; },
+      });
+    } finally { restoration = undefined; }
   }
 
   async function closePreview() {
@@ -172,7 +200,12 @@
             {#if supportsArtifactPreview(attachment.mediaType)}<button class="btn" type="button" aria-label={`Preview ${attachment.fileName}`} disabled={mutationBusy || Boolean(loading) || preparing || imageBusy} onclick={event => void open(attachment, false, event.currentTarget)}>Preview</button>{/if}
             <button class="btn" type="button" aria-label={`Download ${attachment.derivation ? 'derivative' : 'original'} ${attachment.fileName}`} disabled={mutationBusy || Boolean(loading) || preparing || imageBusy} onclick={event => void open(attachment, true, event.currentTarget)}>Download {attachment.derivation ? 'derivative' : 'original'}</button>
             <button class="btn" type="button" aria-label={`Remove ${attachment.fileName}`} disabled={mutationBusy || Boolean(loading) || preparing || imageBusy} onclick={() => removing = attachment}>Remove</button>
+            {#if missing?.attachment.id === attachment.id}
+              {@const label = `Restore matching ${attachment.derivation ? 'derivative' : 'original'}`}
+              <label class="file-select btn">{label}<input type="file" aria-label={`${label} for ${attachment.fileName}`} disabled={mutationBusy || Boolean(loading) || preparing || imageBusy} onchange={restore}></label>
+            {/if}
           </div>
+          {#if missing?.attachment.id === attachment.id && restoreError}<p class="file-error" role="alert">{restoreError}</p>{/if}
           {#if loading === attachment.id}<p role="status">Verifying retained bytes…</p>{/if}
           {#if removing?.id === attachment.id}<div class="remove-file"><p>Remove this reference and its original bytes if no other Case references them?</p>{#if record.attachments.some(item => item.derivation?.sourceAttachmentId === attachment.id)}<p>Retained derivatives will keep their source fingerprint, but will no longer retain this source file.</p>{/if}<button class="btn" type="button" disabled={mutationBusy || imageBusy} onclick={() => void remove()}>Confirm removal</button><button class="btn" type="button" disabled={mutationBusy} onclick={() => removing = null}>Keep file</button></div>{/if}
         </li>
@@ -201,10 +234,10 @@
   .pending-files{display:grid;gap:12px}.pending-files ul,.retained-files{list-style:none;padding:0;margin:0}.seen-before{flex-basis:100%;color:var(--muted);font-size:var(--text-2xs)}.pending-files li{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:6px 0;font-size:var(--text-xs);overflow-wrap:anywhere}
   .source-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.source-fields label{display:grid;gap:5px;min-width:0;font-size:var(--text-xs)}.source-fields input{width:100%;min-width:0}.primary{justify-self:start}
   .retained-files>li{display:grid;gap:8px;min-width:0;padding:15px 0;border-top:1px solid var(--border)}.file-heading{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:baseline;min-width:0}.file-heading span{color:var(--muted);font-size:var(--text-2xs);overflow-wrap:anywhere}
-  .file-digest code{font:400 var(--text-2xs)/1.5 var(--mono);overflow-wrap:anywhere}.file-actions,.remove-file{display:flex;flex-wrap:wrap;gap:8px}.remove-file{align-items:center}.file-actions button{white-space:normal;overflow-wrap:anywhere;max-width:100%}.file-error{color:var(--danger)}
+  .file-digest code{font:400 var(--text-2xs)/1.5 var(--mono);overflow-wrap:anywhere}.file-actions,.remove-file{display:flex;flex-wrap:wrap;gap:8px}.remove-file{align-items:center}.file-actions :is(button,label){white-space:normal;overflow-wrap:anywhere;max-width:100%}.file-error{color:var(--danger)}
   .file-preview{display:grid;gap:14px;min-width:0;border-top:1px solid var(--border);padding-top:14px}.file-preview>button{justify-self:start}.derivation{min-width:0}.derivation summary{padding:8px 0}.derivation p,.derivation li{font-size:var(--text-xs);overflow-wrap:anywhere}.derivation ol{padding-left:1.5em}
   .integrity-explainer{min-width:0}.integrity-explainer>summary{padding:8px 0}.integrity-explainer p{margin-top:8px}
   .file-export-selection{min-width:0}.file-export-selection>summary{padding:8px 0}.file-export-selection>p{margin:10px 0}.export-selection{display:grid;gap:4px}.export-selection label{display:flex;align-items:center;gap:8px;min-width:0;min-height:44px;font-size:var(--text-xs);overflow-wrap:anywhere}.export-selection input{flex:none}
   .selected-image-review{min-width:0;margin:12px 0}.selected-image-review>summary{padding:8px 0}.selected-image-review ul{list-style:none;padding:0;margin:12px 0;display:grid;gap:12px}.selected-image-review li{display:grid;gap:6px;min-width:0}
-  @media(max-width:600px){.source-fields{grid-template-columns:minmax(0,1fr)}.files-body{padding:12px}.file-actions{align-items:stretch}.file-actions button{flex:1 1 100%}}
+  @media(max-width:600px){.source-fields{grid-template-columns:minmax(0,1fr)}.files-body{padding:12px}.file-actions{align-items:stretch}.file-actions :is(button,label){flex:1 1 100%}}
 </style>

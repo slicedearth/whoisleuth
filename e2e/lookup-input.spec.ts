@@ -3,7 +3,6 @@ import { expect, test } from './fixtures';
 import { boundingBox, expandLookupFamilies, expectNoHorizontalOverflow, holdBrowserLocalReads, lookupDomainIdentity, openLookupOverviewReviews, openLookupOptionalSources, readBrowserLocalCollection, useTheme } from './helpers';
 import { TEST_SITE_PASSWORD } from './constants.ts';
 import { readFile } from 'node:fs/promises';
-import { buildLookupEvidence } from '../frontend/src/lib/analysis/evidence-export';
 import { holdFixtureResponse } from './held-response';
 
 const ACTIVE_PROFILE_KEY = 'whois-rdap-active-brand-profile-v1';
@@ -15,24 +14,6 @@ const ACTIVE_PROFILE_KEY = 'whois-rdap-active-brand-profile-v1';
 test.beforeEach(async ({ page }) => {
   await page.goto('/lookup');
 });
-
-function replayEvidence(target: string, registrar: string) {
-  return JSON.stringify(buildLookupEvidence({
-    query: target,
-    registrableDomain: target,
-    type: 'domain',
-    availability: { state: 'registered', confidence: 'high', domain: target },
-    rdap: { parsed: { domain: target, registrar: { name: registrar } } },
-    diagnostics: {
-      rdap: { status: 'success', fetchedAt: '2026-08-10T00:00:00.000Z' },
-      whois: { status: 'skipped' },
-      availability: { status: 'complete' },
-    },
-  }, {
-    generatedAt: '2026-08-10T00:00:00.000Z',
-    applicationVersion: '1.47.4',
-  }));
-}
 
 test('a single domain can be entered normally', async ({ page }) => {
   const query = page.locator('#query');
@@ -114,7 +95,7 @@ test('unanswered Lookup questions link to existing evidence without initiating c
   await page.route('**/api/lookup?*', async route => {
     requests.push(route.request().url());
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
-      query: 'questions.invalid', type: 'domain', registrableDomain: 'questions.invalid',
+      query: 'questions.invalid', type: 'domain', registrableDomain: 'questions.invalid', observedAt: '2026-10-03T10:00:00.000Z',
       availability: { applicable: true, state: 'registered', confidence: 'high', domain: 'questions.invalid' },
       rdap: { parsed: { domain: 'questions.invalid', registrar: { name: 'Fixture registrar' } } },
       whois: { parsed: {}, chain: [] },
@@ -131,8 +112,23 @@ test('unanswered Lookup questions link to existing evidence without initiating c
   await expect(questions).toContainText('What was the website doing at the observed time?');
   const route = questions.getByRole('link', { name: 'Reviewed case and recipient route', exact: true });
   await expect(route).toHaveAttribute('href', '#case-response');
-  await route.click();
-  await expect(page.locator('#case-response-title')).toBeInViewport();
+  const back = page.getByRole('button', { name: 'Back to question', exact: true });
+  for (const [width, theme] of [[1280, 'light'], [320, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 760 });
+    await useTheme(page, theme);
+    await route.focus();
+    await route.press('Enter');
+    await expect(page.locator('#case-response-title')).toBeInViewport();
+    await expect(back).toBeFocused();
+    await expect(back).toBeInViewport({ ratio: 1 });
+    await expect(back).toHaveAccessibleDescription(/Registration: questions\.invalid · Result time: 03 Oct 2026/u);
+    await expectNoHorizontalOverflow(page);
+    await back.press('Enter');
+    await expect(route).toBeFocused();
+    await expect(route).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveURL(/#overview$/u);
+    await expect(back).toHaveCount(0);
+  }
   expect(requests).toHaveLength(1);
   await expectNoHorizontalOverflow(page);
 });
@@ -710,76 +706,6 @@ test('a completed Case action cannot publish beneath a replacement Lookup', asyn
   await expect(page.getByRole('button', { name: 'Create case' })).toBeEnabled();
 });
 
-test('a delayed replay comparison cannot rebind to a replacement primary capture', async ({ page }, testInfo) => {
-  const replay = page.locator('details.replay');
-  await replay.locator(':scope > summary').focus();
-  await replay.locator(':scope > summary').press('Enter');
-  if (captureVisualEvidenceEnabled()) {
-    for (const theme of ['dark', 'light'] as const) {
-      await useTheme(page, theme);
-      for (const width of [320, 1280]) {
-        await page.setViewportSize({ width, height: 900 });
-        await expectNoHorizontalOverflow(page);
-        await replay.screenshot({ path: testInfo.outputPath(`replay-${theme}-${width}.png`) });
-      }
-    }
-  }
-  const primaryInput = replay.locator('input[type="file"]').first();
-  await primaryInput.setInputFiles({
-    name: 'primary-a.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(replayEvidence('primary-a.example.test', 'Registrar A')),
-  });
-  await expect(replay.getByRole('heading', { name: 'primary-a.example.test' })).toBeVisible();
-
-  await page.evaluate(() => {
-    const original = File.prototype.text;
-    let hold = true;
-    File.prototype.text = function text() {
-      if (!hold) return original.call(this);
-      hold = false;
-      return new Promise<string>((resolve, reject) => {
-        Reflect.set(window, '__releaseReplayComparisonRead', async () => {
-          await original.call(this).then(resolve, reject);
-        });
-      });
-    };
-  });
-  const comparisonInput = replay.getByRole('region', { name: 'Compare another capture', exact: true }).locator('input[type="file"]');
-  await comparisonInput.setInputFiles({
-    name: 'comparison-b.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(replayEvidence('primary-a.example.test', 'Registrar B')),
-  });
-  await expect(replay.getByText('Reading second evidence…', { exact: true })).toBeVisible();
-  await comparisonInput.evaluate((control) => {
-    if (!(control instanceof HTMLInputElement) || !control.value) throw new Error('The held comparison input must retain its selection.');
-    Reflect.set(window, '__heldComparisonControl', control);
-  });
-
-  await primaryInput.setInputFiles({
-    name: 'primary-c.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(replayEvidence('primary-c.example.test', 'Registrar C')),
-  });
-  await expect(replay.getByRole('heading', { name: 'primary-c.example.test' })).toBeVisible();
-  await page.evaluate(async () => {
-    const release = Reflect.get(window, '__releaseReplayComparisonRead');
-    if (typeof release !== 'function') throw new Error('The replay comparison read gate was not installed.');
-    await release();
-  });
-  // The original control is cleared in the completed handler, even after its
-  // DOM node was replaced with the new primary capture's controls.
-  await expect.poll(() => page.evaluate(() => {
-    const control = Reflect.get(window, '__heldComparisonControl');
-    if (!(control instanceof HTMLInputElement)) throw new Error('The held comparison control was not captured.');
-    return control.value;
-  })).toBe('');
-  await expect(replay.locator('.comparison-status')).toBeEmpty();
-  await expect(replay.locator('.comparison-counts')).toHaveCount(0);
-  await expect(replay).not.toContainText('Compared comparison-b.json locally');
-});
-
 test.describe('lookup timeout presentation', () => {
   test.use({ allowExpectedLookup504Noise: true });
 
@@ -954,7 +880,7 @@ test('does not show a saved Fast result after a same-domain Deep handoff', async
   await page.getByLabel('Scan mode').selectOption('deep');
   await page.getByRole('button', { name: 'Scan 1 domain' }).click();
   await expect(page.locator('.results-table tbody tr')).toHaveCount(1);
-  await page.getByRole('button', { name: `Inspect ${domain}`, exact: true }).click();
+  await page.getByRole('button', { name: `Open Lookup for ${domain}`, exact: true }).click();
 
   await expect(page.locator('#query')).toHaveValue(domain);
   await expect(page.getByRole('radio', { name: /Deep/u })).toBeChecked();

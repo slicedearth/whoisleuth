@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { readBoundedRegularFile } from '../lib/bounded-file.mts';
 import { CASE_SCHEMA_VERSION, MAX_EDITABLE_CASE_OUTPUT_BYTES } from '../packages/contracts/case-portability.mts';
+import { MAX_DOMAIN_CONTROL_MANIFEST_BYTES } from '../packages/contracts/domain-control-manifest.mts';
 
 import type { RunInstalledCli } from './installed-cli-check.mts';
 
@@ -52,6 +54,14 @@ export async function checkInstalledCaseFiles(temporaryRoot: string, run: RunIns
   await writeFile(inputFile, JSON.stringify({ label: 'New pin', value: 'Observation', unexpected: true }));
   await run(['case', 'pin', file, '--input', inputFile, '--output', file, '--force'], 'offline Case lossy-input refusal', 2, /Pin field unexpected/u);
   if (!(await bytes()).equals(original)) throw new TypeError('Installed Case refusal modified its source.');
+  await writeFile(inputFile, JSON.stringify(opened));
+  const comparison = JSON.parse(await run(['case', 'compare', inputFile, '--input', file, '--json'], 'offline Case comparison'));
+  const changes = comparison.groups?.find((group: { group: string }) => group.group === 'evidence')?.rows;
+  if (comparison.valuesIncluded !== false || !changes?.some((row: { field: string; state: string }) => row.field === 'notes' && row.state === 'comparison_only')
+    || JSON.stringify(comparison).includes(note)) {
+    throw new TypeError('Installed Case comparison did not report the added note without revealing its text.');
+  }
+  await run(['case', 'compare', inputFile, '--input', file, '--browse'], 'offline Case browser non-terminal refusal', 2, /interactive terminal input and output/u);
   const verifiedCase = JSON.parse(await run(['verify-artifact', file, '--json', '--strict-exit'], 'offline ordinary Case verification'));
   if (verifiedCase.artifact?.kind !== 'case_export' || verifiedCase.state !== 'structure_valid' || verifiedCase.checks?.contentIntegrity !== 'not_checked') {
     throw new TypeError('Installed ordinary Case verification confused structure and byte integrity.');
@@ -76,5 +86,28 @@ export async function checkInstalledCaseFiles(temporaryRoot: string, run: RunIns
   const incomplete = JSON.parse(await run(['verify-artifact', '--package', partialFile, '--json', '--strict-exit'], 'offline missing Case original refusal', 4));
   if (incomplete.state !== 'partial' || incomplete.checks?.contentIntegrity !== 'verified' || incomplete.package?.caseFiles?.[0]?.missing !== 1) {
     throw new TypeError('Installed package verification treated a missing Case original as complete.');
+  }
+
+  const response = join(temporaryRoot, 'saved-response.json'), sentPackage = join(temporaryRoot, 'sent-response.wlep');
+  const fixture = await readBoundedRegularFile(fileURLToPath(new URL('../test/fixtures/case-lifecycle/case-response-packet-v14.json', import.meta.url)), {
+    maximumBytes: MAX_DOMAIN_CONTROL_MANIFEST_BYTES, minimumBytes: 1, label: 'Synthetic response packet fixture',
+  });
+  await writeFile(response, fixture, { flag: 'wx', mode: 0o600 });
+  await run(['manifest', originalFile, response, '--workflow', 'Response review', '--package', '--output', sentPackage,
+    '--passphrase-file', passphraseFile], 'offline packaged response preparation');
+  const sent = JSON.parse(fixture.toString('utf8'));
+  const receiptDigest = sent.integrity.digestSha256;
+  const packaged = JSON.parse(await run(['case', 'compare', sentPackage, '--input', response, '--manifest-entry', 'artifact-2',
+    '--receipt-digest', receiptDigest, '--passphrase-file', passphraseFile, '--json'], 'offline packaged delivery comparison'));
+  if (packaged.receipt?.state !== 'matched' || packaged.baseline?.fileDigest !== `sha256:${createHash('sha256').update(fixture).digest('hex')}`
+    || packaged.groups?.some((group: { rows: unknown[] }) => group.rows.length) || packaged.valuesIncluded !== false) {
+    throw new TypeError('Installed packaged delivery comparison lost the exact packet entry or removed its disclosure boundary.');
+  }
+  const compared = JSON.parse(await run(['case', 'compare', response, '--receipt-digest', receiptDigest,
+    '--input', sentPackage, '--comparison-manifest-entry', 'artifact-2', '--comparison-passphrase-file', passphraseFile,
+    '--comparison-receipt-digest', receiptDigest, '--json'], 'offline comparison package receipt binding'));
+  if (compared.receipt?.state !== 'matched' || compared.comparisonReceipt?.state !== 'matched'
+    || compared.comparison?.fileDigest !== packaged.baseline.fileDigest || compared.valuesIncluded !== false) {
+    throw new TypeError('Installed comparison did not verify the selected second package entry against its receipt.');
   }
 }

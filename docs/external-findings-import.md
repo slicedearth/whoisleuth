@@ -336,6 +336,13 @@ these observations but does not apply withdrawals to them, even if a producer
 used a private namespace. A bare flag or a mismatched object type cannot
 withdraw a valid copy.
 
+Before merging selected claims, open **Check selected claims against saved
+Cases** for exact hostname and certificate-fingerprint matches. An input
+hostname, an observed hostname and an earlier imported claim are shown as
+different sources. The same source file or publisher record does not count as
+another imported match. The review stays in memory and never changes a Case,
+adds an observation, fetches a target or establishes corroboration.
+
 For every merged assertion, WHOISleuth stores the normalised entity, source-file
 SHA-256 digest, format, source name, publisher when declared, external
 identifier, external timestamps, confidence when declared, labels, and

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
   import AnalystWorkbench from './AnalystWorkbench.svelte';
-  import { openRetainedPeek } from '#lib/controllers/retained-peek-key.ts';
+  import { activateRetainedControl, openRetainedPeek } from '#lib/controllers/retained-peek-key.ts';
   import BrandCandidateEvidence from './BrandCandidateEvidence.svelte';
   import BrandPatternGroup from './BrandPatternGroup.svelte';
   import Pagination from './Pagination.svelte';
@@ -20,7 +20,7 @@
     saveBrandCandidateException,
     type BrandProfile,
   } from '#lib/brand-profiles.ts';
-  import { setShortlistSelection } from '#lib/shortlist.ts';
+  import { candidateShortlistSummary, shortlistCandidateDomains } from '#lib/shortlist.ts';
   import {
     emptyAnalystReviewStateStore,
     type AnalystReviewStateStore,
@@ -273,13 +273,9 @@
     busy = true;
     const current = ownsCompletion();
     try {
-      const result = await setShortlistSelection(
-        chosen.map((row) => ({ domain: row.candidate.domain })),
-        true,
-        'retain',
-      );
+      const result = await shortlistCandidateDomains(chosen.map((row) => row.candidate.domain));
       if (!current()) return;
-      message = `${result.added} domains added to Shortlist; ${result.retained} already present and unchanged; ${result.skipped} skipped. New candidates have unknown availability and no score.`;
+      message = candidateShortlistSummary(result);
     } catch (cause) {
       if (!current()) return;
       message = cause instanceof Error ? cause.message : 'Could not shortlist the selection.';
@@ -375,7 +371,7 @@
           <article class:inspected={inspected === row.candidate.domain}>
             <label><input type="checkbox" checked={selected.has(row.candidate.domain)} onchange={(event) => toggle(row.candidate.domain, event.currentTarget.checked)} disabled={busy || disabled || !ready} /> <strong>{row.candidate.domain}</strong></label>
             <span>{row.status.replaceAll('_', ' ')}</span>
-            <button class="btn small" type="button" aria-label={`Inspect ${row.candidate.domain}`} aria-pressed={inspected === row.candidate.domain} aria-keyshortcuts="P" title="Preview retained evidence: P while this button is focused" onclick={() => inspected = row.candidate.domain} onkeydown={event => openRetainedPeek(event, () => inspected = row.candidate.domain)}>Inspect</button>
+            <button class="btn small" type="button" aria-label={`Inspect ${row.candidate.domain}`} aria-pressed={inspected === row.candidate.domain} aria-keyshortcuts="P" title="Preview retained evidence: P while this button is focused" onclick={event => activateRetainedControl(event.currentTarget, () => inspected = row.candidate.domain)} onkeydown={event => openRetainedPeek(event, () => inspected = row.candidate.domain)}>Inspect</button>
           </article>
         {/each}
       </div>
@@ -406,7 +402,11 @@
         <p>{chosen.length} selected. The action form applies to that exact selection, not whichever item is open.</p>
       {/if}
     {/snippet}
-    {#snippet inspector()}{#if inspectedRow}<BrandCandidateEvidence row={inspectedRow} />{/if}{/snippet}
+    {#snippet inspector()}
+      {#if inspectedRow}
+        {#key inspectedRow.candidate.domain}<BrandCandidateEvidence row={inspectedRow} {cases} />{/key}
+      {/if}
+    {/snippet}
   </AnalystWorkbench>
   <fieldset disabled={busy || disabled || !ready}>
     <legend>Explicit selected-domain review</legend>

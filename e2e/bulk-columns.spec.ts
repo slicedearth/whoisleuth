@@ -28,7 +28,7 @@ test('saved Bulk columns survive reload without collecting targets or dropping r
   await expect(row.locator('td[data-label="Registrar"]')).toHaveCount(0);
   await expect(row.locator('td[data-label="Risk"]')).toHaveCount(1);
   await expect(row.locator('td[data-label="Domain"]')).toContainText('columns.example');
-  await expect(row.getByRole('button', { name: 'Inspect columns.example', exact: true })).toBeVisible();
+  await expect(row.getByRole('button', { name: 'Open Lookup for columns.example', exact: true })).toBeVisible();
   await openBulkWorkspaceTools(page, 'review');
   await page.getByRole('textbox', { name: 'New view name' }).fill('Evidence columns');
   await page.getByRole('button', { name: 'Save current view', exact: true }).click();
@@ -57,7 +57,7 @@ test('saved Bulk columns survive reload without collecting targets or dropping r
       await picker.scrollIntoViewIfNeeded();
       await expectNoHorizontalOverflow(page);
       if (width >= 1024) {
-        const wrappedLabels = await page.locator('.results-table th,.results-table .draft-actions .inspect').evaluateAll(elements => elements.filter(element => {
+        const wrappedLabels = await page.locator('.results-table th,.results-table .draft-actions .open-lookup').evaluateAll(elements => elements.filter(element => {
           const range = document.createRange(); range.selectNodeContents(element.querySelector('button') ?? element);
           const lines = new Set([...range.getClientRects()].filter(rect => rect.height > 0).map(rect => Math.round(rect.top)));
           return lines.size > 1;

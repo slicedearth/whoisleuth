@@ -1,11 +1,36 @@
 import type { ICruiseResult } from 'dependency-cruiser';
+import { CLI_SOURCE_EXECUTABLE } from './cli-source-executable.mts';
+import { LOCAL_APPLICATION_SOURCE_EXECUTABLE, LOCAL_APPLICATION_PACKAGE_SMOKE } from './local-application-process.mts';
 
 type RuntimeImportGap = Readonly<{ source: string; specifier: string }>;
+export type RuntimeImportEdge = RuntimeImportGap & Readonly<{ target: string | null }>;
 type ConsumerSelection = Readonly<{
   consumers: ReadonlyMap<string, readonly string[]>;
   fallbackPaths: readonly string[];
   uncertainConsumers: readonly string[];
 }>;
+
+/** A subprocess launch does not import the executable into the test process. */
+export function cliSourceExecutableEdges(graph: Pick<ICruiseResult, 'modules'>): readonly RuntimeImportEdge[] {
+  return graph.modules.flatMap(({ source, dependencies }) => {
+    if (!(source.startsWith('test/') || source.startsWith('e2e/'))
+      || !dependencies.some(edge => edge.resolved === 'tools/cli-source-executable.mts'
+        && !edge.couldNotResolve && !edge.typeOnly && !edge.preCompilationOnly)) return [];
+    return [{ source, specifier: CLI_SOURCE_EXECUTABLE, target: CLI_SOURCE_EXECUTABLE }];
+  });
+}
+
+/** Trace the native entry and the packaged smoke subprocess to their existing owners. */
+export function localApplicationExecutableEdges(graph: Pick<ICruiseResult, 'modules'>): readonly RuntimeImportEdge[] {
+  return graph.modules.flatMap(({ source, dependencies }) => {
+    if (!dependencies.some(edge => edge.resolved === 'tools/local-application-process.mts'
+      && !edge.couldNotResolve && !edge.typeOnly && !edge.preCompilationOnly)) return [];
+    const targets = source === 'tools/local-application-package.mts'
+      ? [LOCAL_APPLICATION_SOURCE_EXECUTABLE, LOCAL_APPLICATION_PACKAGE_SMOKE]
+      : source.startsWith('test/') || source.startsWith('e2e/') ? [LOCAL_APPLICATION_SOURCE_EXECUTABLE] : [];
+    return targets.map(target => ({ source, specifier: target, target }));
+  });
+}
 
 /** One resolved reverse graph per plan. An unresolved local edge can conceal
  * any changed dependency, but only consumers of its importer are uncertain.
@@ -13,12 +38,18 @@ type ConsumerSelection = Readonly<{
 export function indexRuntimeConsumers(
   graph: Pick<ICruiseResult, 'modules'>,
   maximumModules: number,
+  additionalEdges: readonly RuntimeImportEdge[] = [],
 ) {
   if (graph.modules.length > maximumModules)
     throw new TypeError('Dependency graph exceeds the inventory bound.');
   const sources = new Set(graph.modules.map((module) => module.source));
   const dependents = new Map<string, Set<string>>();
   const unresolved: RuntimeImportGap[] = [];
+  function addEdge(source: string, target: string) {
+    const incoming = dependents.get(target) ?? new Set<string>();
+    incoming.add(source);
+    dependents.set(target, incoming);
+  }
   for (const module of graph.modules) {
     for (const dependency of module.dependencies) {
       if (dependency.typeOnly === true || dependency.preCompilationOnly === true) continue;
@@ -27,10 +58,12 @@ export function indexRuntimeConsumers(
           unresolved.push({ source: module.source, specifier: dependency.module });
         continue;
       }
-      const incoming = dependents.get(dependency.resolved) ?? new Set<string>();
-      incoming.add(module.source);
-      dependents.set(dependency.resolved, incoming);
+      addEdge(module.source, dependency.resolved);
     }
+  }
+  for (const { source, specifier, target } of additionalEdges) {
+    if (target !== null && sources.has(target)) addEdge(source, target);
+    else unresolved.push({ source, specifier });
   }
   function closure(roots: Iterable<string>): ReadonlySet<string> {
     const visited = new Set(roots);

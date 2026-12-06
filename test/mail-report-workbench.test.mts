@@ -6,6 +6,7 @@ import zipFixtures from '../fixtures/zip-fixtures.mts';
 
 import {
   buildMailReportReview,
+  compareMailReportPeriods,
   expandMailReportFile,
   importMailReportReview,
   MAX_DMARC_RECORDS,
@@ -78,6 +79,52 @@ const TLS_REPORT = {
     ],
   }],
 };
+
+test('compares complete non-overlapping reports with the exact reporter and scope', async () => {
+  const laterXml = DMARC_XML.replace('report-1', 'report-2').replace('1785888000', '1785974400').replace('1785801600', '1785888000');
+  const parse = async (xml: string) => (await parseMailReportFiles('period.xml', encoder.encode(xml)))[0]!;
+  const earlier = await parse(DMARC_XML), later = await parse(laterXml.replace('<count>3</count>', '<count>1</count>'));
+  const pair = (left: typeof earlier, right: typeof later, copies: typeof earlier[] = []) =>
+    compareMailReportPeriods([left, right, ...copies], left.source.digestSha256, right.source.digestSha256);
+  const compared = pair(earlier, later);
+  assert.equal(compared.state, 'compared');
+  if (compared.state === 'compared') assert.deepEqual(compared.rows.find(row => row.id === 'bothFailed'), {
+    id: 'bothFailed', label: 'Both checks failed', earlier: { count: 3, total: 15 }, later: { count: 1, total: 13 },
+  });
+  const combined = await buildMailReportReview([earlier, later], [], ISO);
+  assert.equal(combined.summary.dmarcBothFailed, 4);
+  assert.equal(combined.summary.dmarcDkimPass, 24);
+  assert.deepEqual(pair(later, earlier), { state: 'incomparable', reason: 'order' });
+  assert.deepEqual(pair(earlier, await parse(laterXml.replace('1785888000', '1785887999'))), { state: 'incomparable', reason: 'overlap' });
+  assert.deepEqual(pair(earlier, await parse(laterXml.replace('<begin>1785888000</begin>', ''))), { state: 'incomparable', reason: 'period' });
+  assert.deepEqual(pair(earlier, await parse(laterXml.replace('Example Reporter', 'Example  Reporter'))), { state: 'incomparable', reason: 'scope' });
+  assert.deepEqual(pair(earlier, await parse(laterXml.replace('<domain>example.test</domain>', '<domain>different.example</domain>'))), { state: 'incomparable', reason: 'scope' });
+  assert.deepEqual(pair(earlier, later, [await parse(DMARC_XML.replace('<count>12</count>', '<count>13</count>'))]), { state: 'incomparable', reason: 'copies' });
+  assert.deepEqual(pair({ ...earlier, truncated: true }, later), { state: 'incomparable', reason: 'incomplete' });
+});
+
+test('compares TLS session denominators separately for matching domain and policy types', async () => {
+  const before = structuredClone(TLS_REPORT);
+  const tlsa = structuredClone(before.policies[0]!);
+  tlsa.policy['policy-type'] = 'tlsa';
+  before.policies.push(tlsa);
+  const after = structuredClone(before);
+  after['report-id'] = 'tls-2';
+  after['date-range'] = { 'start-datetime': '2026-08-04T00:00:00Z', 'end-datetime': '2026-08-05T00:00:00Z' };
+  after.policies[0]!.summary['total-failure-session-count'] = 2;
+  after.policies.reverse();
+  const from = async (value: typeof before) => (await parseMailReportFiles('separate.json', encoder.encode(JSON.stringify(value))))[0]!;
+  const earlier = await from(before), later = await from(after);
+  const compared = compareMailReportPeriods([earlier, later], earlier.source.digestSha256, later.source.digestSha256);
+  assert.equal(compared.state, 'compared');
+  if (compared.state === 'compared') assert.deepEqual(compared.rows.map(({ label, earlier, later }) => [label, earlier, later]), [
+    ['example.test · sts failed sessions', { count: 4, total: 24 }, { count: 2, total: 22 }],
+    ['example.test · tlsa failed sessions', { count: 4, total: 24 }, { count: 4, total: 24 }],
+  ]);
+  after.policies[1]!.policy['policy-type'] = 'tlsa';
+  const ambiguous = await from(after);
+  assert.deepEqual(compareMailReportPeriods([earlier, ambiguous], earlier.source.digestSha256, ambiguous.source.digestSha256), { state: 'incomparable', reason: 'policies' });
+});
 
 describe('local aggregate mail report parsing', () => {
   test('parses bounded DMARC XML without expanding document entities', async () => {

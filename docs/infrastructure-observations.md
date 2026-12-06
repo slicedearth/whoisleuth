@@ -44,7 +44,10 @@ the current source page. Its diagram has a 50-relationship budget; the paginated
 source list and exact snapshot review retain access to evidence beyond the diagram.
 
 Follow a retained domain to an address or certificate, then open its supporting
-Case. **Return to retained infrastructure** restores the exact query, filters,
+Case. **Open source pin** opens the exact retained infrastructure pin instead
+of searching the Case for a similar label. This reference applies only to the
+current tab and workspace; if it expires or the pin is missing, no replacement
+is selected. **Return to retained infrastructure** restores the exact query, filters,
 page positions and selected identity. **Tab references → Navigation trail** also
 lets you return to earlier successful pivots. This trail lives only in the
 current tab and workspace; it creates no observed relationships. Sources are

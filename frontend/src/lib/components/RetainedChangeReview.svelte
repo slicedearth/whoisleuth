@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { downloadLocalFile } from '#lib/download-local-file.ts';
   import { selectComparisonReportRows } from '../../../../packages/comparison/comparison-row-report.mts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
@@ -14,6 +14,7 @@
     type ComparisonLedgerDetails,
     type ComparisonLedgerIndexSide,
     type ComparisonLedgerMode,
+    type ComparisonLedgerState,
   } from '#lib/analysis/comparison-ledger.ts';
   import type { CaseRecord } from '#lib/cases.ts';
   import type { WebsiteProfileSnapshot } from '#lib/website-snapshots.ts';
@@ -77,6 +78,42 @@
   const details = $derived(selectedItem
     ? buildComparisonLedgerDetails(ledgerInput, { itemIds: [selectedItem.id] })
     : EMPTY_DETAILS);
+  const rowGroups = [
+    { id: 'observed', label: 'Observed changes' },
+    { id: 'coverage', label: 'Coverage changes' },
+    { id: 'incomparable', label: 'Couldn’t compare' },
+  ] as const;
+  type RowGroup = typeof rowGroups[number]['id'];
+  const stateGroups: Record<ComparisonLedgerState, RowGroup | null> = {
+    added: 'observed', removed: 'observed', different: 'observed', collection_changed: 'coverage',
+    conflict: 'incomparable', model_changed: 'incomparable', incomplete: 'incomparable',
+    unavailable: 'incomparable', unsupported: 'incomparable', not_compared: 'incomparable', equivalent: null,
+  };
+  const groups = $derived(rowGroups.map(group => ({
+    ...group,
+    rows: details.rows.filter(row => (row.state === 'added' && row.mode === 'membership' && row.family === 'membership'
+      // A newly included row in a saved result set is coverage, not target change.
+      ? 'coverage' : stateGroups[row.state]) === group.id),
+  })));
+  let rowFilter = $state<RowGroup | null>(null);
+  const activeGroup = $derived(groups.find(group => group.id === rowFilter && group.rows.length > 0));
+  let rowHeading = $state<HTMLHeadingElement>();
+  let rowSummary = $state<HTMLElement>();
+
+  async function showRows(group: RowGroup | null) {
+    const current = details;
+    rowFilter = group;
+    await tick();
+    if (current === details) rowHeading?.focus();
+  }
+
+  function returnToSummary() {
+    const target = rowSummary?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]:enabled')
+      ?? rowSummary?.querySelector<HTMLHeadingElement>('h4');
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'center', behavior: 'instant' });
+  }
+
   let reportSelection = $state.raw<ReturnType<typeof selectComparisonReportRows> | null>(null);
   let reportDetails = $state.raw<ComparisonLedgerDetails | null>(null);
   let reportStatus = $state('');
@@ -146,6 +183,11 @@
     return `${when(earlier)} → ${when(later)}`;
   }
 
+  function selectComparison(id: string) {
+    selectedItemId = id;
+    rowFilter = null;
+  }
+
   function chooseBulkPair(): void {
     const earlier = orderedBulkSessions.find((item) => item.id === earlierBulkId);
     const later = orderedBulkSessions.find((item) => item.id === laterBulkId);
@@ -162,7 +204,7 @@
       return;
     }
     selectedBulkPair = { earlierSessionId: earlier.id, laterSessionId: later.id };
-    selectedItemId = comparisonLedgerBulkPairIndexId(earlier.id, later.id);
+    selectComparison(comparisonLedgerBulkPairIndexId(earlier.id, later.id));
     pairStatus = `Added the explicit ${earlier.name} to ${later.name} pair to this transient review.`;
   }
 </script>
@@ -194,7 +236,7 @@
 
   {#if index.items.length}
     <label class="owner-select">Retained owner or explicit pair
-      <select value={selectedItemId} onchange={(event) => selectedItemId = event.currentTarget.value}>
+      <select value={selectedItemId} onchange={(event) => selectComparison(event.currentTarget.value)}>
         <option value="">Choose retained comparison</option>
         {#each index.items as item (item.id)}
           <option value={item.id}>{item.label} · {comparisonTimeSummary(item)} · {MODE_LABELS[item.mode]}</option>
@@ -220,7 +262,24 @@
   {#if selectedItem}
     <article class="selected-comparison" aria-labelledby="selected-comparison-title">
       <ComparisonFrame>
-      {#snippet header()}<div><p class="eyebrow">Selected retained comparison</p><h3 id="selected-comparison-title">{selectedItem.label}</h3></div><a class="owner-link" href={selectedItem.ownerHref}>Open owning record <IntelligenceIcon name="arrow-right" size={16} /></a>{/snippet}
+      {#snippet header()}
+        <div><p class="eyebrow">Selected retained comparison</p><h3 id="selected-comparison-title">{selectedItem.label}</h3></div>
+        <a class="owner-link" href={selectedItem.ownerHref}>Open owning record <IntelligenceIcon name="arrow-right" size={16} /></a>
+        <section class="row-summary" aria-labelledby="retained-row-summary" bind:this={rowSummary}>
+          <h4 id="retained-row-summary" tabindex="-1">Exact-row summary</h4>
+          <div class="row-groups">
+            {#each groups as group (group.id)}
+              <button class="btn" type="button" aria-pressed={activeGroup?.id === group.id}
+                aria-controls="retained-exact-rows" disabled={!group.rows.length} onclick={() => void showRows(group.id)}>
+                <strong>{group.rows.length}</strong> {group.label}
+              </button>
+            {/each}
+          </div>
+          {#if details.omissions.detailRows || details.omissions.sourceRows}
+            <p>Counts cover available exact rows only; some rows were omitted.</p>
+          {/if}
+        </section>
+      {/snippet}
       {#snippet left()}
         <section aria-label="Earlier comparison source"><h4>Earlier</h4><dl class="comparison-metadata">
           <div><dt>Source</dt><dd>{selectedItem.earlier.source}</dd></div>
@@ -263,14 +322,23 @@
         </div>
         <p role="status" aria-live="polite">{reportStatus || `${reportSelection?.rowIds.length ?? 0} selected. Choose rows below.`}</p>
       </section>
-      <ComparisonLedgerRows
-        rows={details.rows}
-        totalRows={details.totalRows}
-        omittedRows={details.omissions.detailRows}
-        duplicateRows={details.omissions.duplicateDetailRows}
-        sourceOmittedRows={details.omissions.sourceRows}
-        selection={{ rowIds: reportSelection?.rowIds ?? [], toggle: selectReportRow }}
-      />
+      <section class="exact-rows" id="retained-exact-rows" aria-labelledby="retained-exact-row-title">
+        <h4 id="retained-exact-row-title" bind:this={rowHeading} tabindex="-1">{activeGroup ? `${activeGroup.label} · exact rows` : 'Exact retained rows'}</h4>
+        {#if activeGroup}
+          <div class="report-actions">
+            <button class="btn" type="button" onclick={returnToSummary}>Back to summary</button>
+            <button class="btn" type="button" onclick={() => void showRows(null)}>Show all exact rows</button>
+          </div>
+        {/if}
+        <ComparisonLedgerRows
+          rows={activeGroup?.rows ?? details.rows}
+          totalRows={details.totalRows}
+          omittedRows={details.omissions.detailRows}
+          duplicateRows={details.omissions.duplicateDetailRows}
+          sourceOmittedRows={details.omissions.sourceRows}
+          selection={{ rowIds: reportSelection?.rowIds ?? [], toggle: selectReportRow }}
+        />
+      </section>
       </ComparisonFrame>
     </article>
   {/if}
@@ -296,6 +364,16 @@
   .empty-state p{margin-top:6px;color:var(--muted)}
   .selected-comparison{margin-top:16px;padding-top:16px;border-top:1px solid var(--border)}
   .owner-link{font-weight:800;overflow-wrap:anywhere}
+  .row-summary{flex:1 0 100%;min-width:0}
+  .row-summary h4,.exact-rows h4{margin:0 0 7px}
+  .row-groups{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;max-width:36rem}
+  .row-groups button{display:flex;flex-direction:column;justify-content:center;gap:2px;min-width:0;min-height:44px;padding:6px 4px;white-space:normal;overflow-wrap:anywhere;text-align:center;font-size:var(--text-xs)}
+  .row-groups button strong{font-size:var(--text-md)}
+  .row-groups button[aria-pressed=true]{border-color:var(--interface-accent)}
+  .row-groups button:disabled{color:var(--muted);opacity:1}
+  .row-summary p{margin:7px 0 0;color:var(--muted);font-size:var(--text-sm)}
+  .exact-rows{min-width:0;margin-top:16px}
+  .exact-rows h4{scroll-margin-top:5rem}
   .comparison-metadata{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 14px;margin:14px 0 0}
   .comparison-metadata div{min-width:0;padding:9px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}
   dt{font-size:var(--text-xs);font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}

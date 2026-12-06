@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import BrowserLookupHandoff from '#lib/components/BrowserLookupHandoff.svelte';
   import SavedWorkSearch from '#lib/components/SavedWorkSearch.svelte';
+  import SavedFileReview, { type SavedFileOpenRequest } from '#lib/components/SavedFileReview.svelte';
   import InvestigationTemplateManager from '#lib/components/InvestigationTemplateManager.svelte';
   import WorkspaceArchive from '#lib/components/WorkspaceArchive.svelte';
   import InvestigationPackage from '#lib/components/InvestigationPackage.svelte';
@@ -17,9 +18,10 @@
     formatBrowserSupportDiagnostics,
   } from '#lib/browser-support-diagnostics.ts';
 
-  let { onsummarychange, mode = 'all' }: {
+  let { onsummarychange, mode = 'all', savedFileOpenRequest }: {
     onsummarychange?: (message?: string) => void | Promise<void>;
     mode?: 'all' | 'guide' | 'import';
+    savedFileOpenRequest?: SavedFileOpenRequest | undefined;
   } = $props();
 
   const publicResource = publicResources[0];
@@ -34,6 +36,7 @@
   let supportDiagnostics = $state('');
   let supportStatus = $state('');
   let workspaceArchive = $state<WorkspaceArchive>();
+  let investigationPackage = $state<InvestigationPackage>();
   const selectedRecipe = $derived(investigationRecipes.find((recipe) => recipe.id === guideRecipeId) || investigationRecipes[0]);
   const compatibleTemplates = $derived(templates.filter((template) => template.recipeId === guideRecipeId));
 
@@ -59,6 +62,15 @@
   async function handleArchiveImport(resultMessage: string) {
     await Promise.all([refreshSecondaryWorkspaces(), onsummarychange?.(resultMessage)]);
     workspaceMessage = workspaceMessage ? `${resultMessage} ${workspaceMessage}` : resultMessage;
+  }
+
+  async function openWorkspaceReview(file: Parameters<WorkspaceArchive['reviewFile']>[0]) {
+    if (!workspaceArchive) throw new Error('Workspace review is unavailable.');
+    await workspaceArchive.reviewFile(file);
+  }
+
+  async function openPackageReview(file: Blob) {
+    return await investigationPackage?.reviewFile(file) ?? false;
   }
 
   function startGuide(event: SubmitEvent) {
@@ -103,6 +115,7 @@
   <p class="workspace-message" role="status" aria-live="polite">{workspaceMessage}</p>
 
   {#if mode === 'all'}
+    <SavedFileReview openRequest={savedFileOpenRequest} onworkspace={openWorkspaceReview} onpackage={openPackageReview} />
     <BrowserLookupHandoff />
     <SavedWorkSearch />
   {/if}
@@ -141,10 +154,7 @@
 
   {#if mode === 'all'}<InvestigationTemplateManager {templates} loadState={templateLoadState} onchange={(value) => { templates = value; if (!value.some((item) => item.id === guideTemplateId)) guideTemplateId = ''; }} />{/if}
   {#if mode !== 'guide'}
-    <InvestigationPackage onworkspace={async file => {
-      if (!workspaceArchive) throw new Error('Workspace review is unavailable.');
-      await workspaceArchive.reviewFile(file);
-    }} />
+    <InvestigationPackage bind:this={investigationPackage} onworkspace={openWorkspaceReview} />
     <WorkspaceArchive bind:this={workspaceArchive} onimport={handleArchiveImport} importOnly={mode === 'import'} />
   {/if}
   {#if mode === 'all'}

@@ -4,7 +4,7 @@
   import type { CaseRecord } from '../cases.ts';
   import { buildCaseResponseLifecycleSummary } from '#lib/analysis/case-response-model.ts';
   import { list } from '#lib/analysis/case-response-form-values.ts';
-  import type { CaseResponsePresentation, PersistCaseResponse } from '#lib/analysis/case-response-stage.ts';
+  import { caseObjectReturnAnchor, type CaseResponsePresentation, type PersistCaseResponse } from '#lib/analysis/case-response-stage.ts';
   import { createCaseDraft } from '#lib/controllers/case-draft.svelte.ts';
   import CaseDraftRecovery from './CaseDraftRecovery.svelte';
   import CaseRecheckReview from './CaseRecheckReview.svelte';
@@ -13,7 +13,9 @@
   import { selectedCaseResponseObject, caseResponseObjectChoices } from '../../../../packages/cases/case-response-object.mts';
   import CaseLinkedEvidence from './CaseLinkedEvidence.svelte';
   import { CASE_RECHECK_CONDITIONS } from '../../../../packages/cases/case-recheck-model.mts';
-  import { caseClosureReviewBlocker, caseClosureActionBlocker, caseClosureHistoryQualification } from '../../../../packages/cases/case-response-outcomes.mts';
+  import { caseClosureReviewBlocker, caseClosureActionBlocker, caseClosureHistoryQualification, caseObjectReturnReview, caseRecheckEvidenceWindow } from '../../../../packages/cases/case-response-outcomes.mts';
+  import CaseRecheckEvidenceWindow from './CaseRecheckEvidenceWindow.svelte';
+  import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
 
   let { record, mode, mutationBusy, persist }: {
     record: CaseRecord;
@@ -37,6 +39,7 @@
     closureLimitations: '', responseObject: ''
   });
   const responseLifecycle = $derived(buildCaseResponseLifecycleSummary(record));
+  const returnReviews = $derived(caseObjectReturnReview(record));
   const closureNeedsReview = $derived(closureDraft.value.closureReason === 'independently_not_reproduced' || closureDraft.value.closureReason === 'infrastructure_changed');
   const closureNeedsAction = $derived(closureDraft.value.closureReason === 'provider_reported_resolution_not_independently_checked');
   const closureObject = $derived(caseResponseObjectChoices(record).find(choice => choice.value === closureDraft.value.responseObject)?.object);
@@ -78,6 +81,25 @@
     <summary>{mode === 'quick' ? 'Record recheck outcome and closure' : 'Review independent observations and record closure'}</summary>
     <div class="response-form remediation-review">
       <p class="notice">Provider responses, independent observations and analyst closure are separate records.</p>
+      {#if returnReviews.length}
+        <details open={returnReviews.some(review => review.returned)} class="return-review">
+          <summary>Post-closure rechecks</summary>
+          <ul aria-label="Exact objects previously not reproduced">
+            {#each returnReviews as { closure, baseline, object, returned, window } (closure.id)}
+              <li id={caseObjectReturnAnchor(record.id, closure.id)} tabindex="-1">
+                <strong>{returned ? 'Possible return — review' : 'Previously not reproduced'}</strong>
+                <p>{object.identifier}</p>
+                {#if window}
+                  <CaseRecheckEvidenceWindow {window} returned />
+                  <p>The original closure is unchanged.</p>
+                {:else}
+                  <p>{baseline.followUpAt ? `Recorded follow-up: ${formatEvidenceDate(baseline.followUpAt)}.` : 'Consider recording a dated follow-up for this exact object.'} No qualifying return is established.</p>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        </details>
+      {/if}
       <a class="btn" href={`/lookup?q=${encodeURIComponent(caseLookupTarget(record))}&case=${encodeURIComponent(record.id)}`}>Prepare a recheck for {caseLookupTarget(record)}</a>
       <dl class="separate-times">
         <div><dt>Provider outcome time</dt><dd>{responseLifecycle.latestProviderOutcome ? `${responseLifecycle.latestProviderOutcome.occurredAt} · ${responseLifecycle.latestProviderOutcome.outcome.replaceAll('_', ' ')}` : `Withheld — ${responseLifecycle.providerOutcomeState}`}</dd></div>
@@ -93,10 +115,14 @@
       <CaseRecheckReview bind:this={recheckReview} {record} {mode} {mutationBusy} {persist} />
       {#if record.observedEffects.reviews.length}
         <ol class="records embedded-records" aria-label="Independent observed-effect reviews">
-          {#each [...record.observedEffects.reviews].reverse() as review}
+          {#each [...record.observedEffects.reviews].reverse() as review (review.id)}
+            {@const window = caseRecheckEvidenceWindow(record, review)}
             <li><strong>{review.state.replaceAll('_', ' ')}</strong><p>{review.source}</p><p>Object: {review.responseObject ? `${review.responseObject.kind.replaceAll('_', ' ')} · ${review.responseObject.identifier}` : 'Unknown binding'}{review.objectOutcome ? ` · observed ${review.objectOutcome.replaceAll('_', ' ')}` : ''}</p>
               {#if review.recheck}<p><strong>{review.recheck.question}</strong><br>{review.recheck.targetHostname} · {review.recheck.conditions}<br><small>Conditions: {CASE_RECHECK_CONDITIONS[review.recheck.conditionsMatch]} · question {review.recheck.questionId}</small></p>{/if}
-              <small>Review ID {review.id} · {review.observedAt} · {review.sourceClass} · {review.completeness}</small>{#if review.evidencePinId}<CaseLinkedEvidence pins={record.evidencePins} ids={[review.evidencePinId]} />{/if}{#if review.sightingId}<small>Sighting: {review.sightingId}</small>{/if}{#if review.followUpAt}<small>Scheduled follow-up: {review.followUpAt}</small>{/if}{#if review.limitations.length}<small>Limitations: {review.limitations.join('; ')}</small>{/if}</li>
+              <small>Review ID {review.id} · {review.observedAt} · {review.sourceClass} · {review.completeness}</small>
+              {#if window}<details><summary>Compare this recheck with its baseline</summary><CaseRecheckEvidenceWindow {window} /></details>
+              {:else if review.evidencePinId}<CaseLinkedEvidence pins={record.evidencePins} ids={[review.evidencePinId]} />{/if}
+              {#if review.sightingId}<small>Sighting: {review.sightingId}</small>{/if}{#if review.followUpAt}<small>Scheduled follow-up: {review.followUpAt}</small>{/if}{#if review.limitations.length}<small>Limitations: {review.limitations.join('; ')}</small>{/if}</li>
           {/each}
         </ol>
       {/if}
@@ -133,3 +159,12 @@
   </details>
 
 </section>
+
+<style>
+  .return-review { min-width: 0; overflow-wrap: anywhere; }
+  .return-review summary { cursor: pointer; }
+  .return-review ul { padding-inline-start: 1.35rem; }
+  .return-review li + li { margin-top: .5rem; }
+  .return-review p { margin-block: .2rem; }
+  .return-review li:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+</style>

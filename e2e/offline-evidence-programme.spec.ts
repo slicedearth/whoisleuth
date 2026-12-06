@@ -89,10 +89,16 @@ test('source-linked indicators and supplied distribution context retain only the
   expect(requests).toBe(0);
 });
 
-test('registration boundaries preserve earlier history and survive explicit report retention', async ({
+test('saved registration boundaries qualify an earlier exact hostname sighting without changing the Case', async ({
   page,
 }) => {
-  const record = historyCase();
+  await page.clock.setFixedTime('2026-09-24T00:00:00.000Z');
+  const earlierHostname = 'historical.example.test';
+  const original = historyCase();
+  const record = updateCase([original], original.id, { evidencePin: {
+    label: 'Retained earlier hostname', value: 'Selected hostname observation', source: 'Fixture capture', sourceState: 'reviewed', completeness: 'complete',
+    observationHostname: earlierHostname, observedAt: '2026-09-20T00:00:00.000Z',
+  } }, original.updatedAt).record;
   await openSeededTimelineCase(page, record.domain, [record], CASE_SCHEMA_VERSION);
   await openCaseSection(page, 'Evidence');
   const entry = page.locator('.context-entry');
@@ -129,6 +135,29 @@ test('registration boundaries preserve earlier history and survive explicit repo
   expect(saved.records[0]!.value.assertions).toEqual(record.assertions);
   await page.setViewportSize({ width: 320, height: 900 });
   await expectNoHorizontalOverflow(page);
+
+  await page.goto('/cases');
+  const imports = page.locator('details', { has: page.getByText('Import external observations and claims', { exact: true }) });
+  await imports.getByText('Import external observations and claims', { exact: true }).click();
+  await imports.locator('input[type="file"]').setInputFiles({ name: 'earlier-host.stix.json', mimeType: 'application/stix+json', buffer: Buffer.from(JSON.stringify({
+    type: 'bundle', id: 'bundle--00000000-0000-4000-8000-000000000201', objects: [{
+      type: 'indicator', spec_version: '2.1', id: 'indicator--00000000-0000-4000-8000-000000000202', pattern_type: 'stix',
+      pattern: `[domain-name:value = '${earlierHostname}']`, valid_from: '2026-09-22T00:00:00.000Z',
+    }],
+  })) });
+  await imports.getByText('Check selected claims against saved Cases', { exact: true }).click();
+  const sightings = imports.getByRole('region', { name: 'Saved Case indicator matches' });
+  await sightings.getByText('Registration context from saved evidence', { exact: true }).click();
+  const context = sightings.getByRole('region', { name: 'Saved registration context' });
+  await expect(context.getByRole('list', { name: 'Later declared registration boundaries' })).toHaveCount(0);
+  await context.getByRole('button', { name: 'Compare with saved registration boundaries' }).click();
+  await expect(context.getByRole('status')).toContainText('The latest dated evidence predates a declared registration boundary');
+  await expect(context.getByRole('list', { name: 'Later declared registration boundaries' })).toContainText('reregistration reported');
+  for (const [width, theme] of [[390, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 900 }); await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+  }
+  expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records).toEqual(saved.records);
 });
 
 test('containment handoff selects exact retained requests, previews audience disclosure and preserves open state in a resolved Case', async ({

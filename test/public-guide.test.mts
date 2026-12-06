@@ -69,9 +69,10 @@ test('public guide separates domain, supplied-message, Brand and retained-Case s
     assert.equal(goal.steps.every((step) => /^#[a-z][a-z0-9-]*$/u.test(step.href)), true);
     assert.ok(goal.title && goal.summary && goal.requirements && goal.example.label);
     assert.match(goal.requirements, /Console access/u);
-    assert.match(goal.example.href, /^\/demo(?:#case-practice)?$/u);
+    if (goal.id !== 'review-a-message') assert.match(goal.example.href, /^\/demo(?:#case-practice)?$/u);
   }
   const message = publicGuideGoals.find(goal => goal.id === 'review-a-message')!;
+  assert.equal(message.example.href, '/demo?practice=email-only#case-practice');
   assert.match(message.summary, /locally/u);
   assert.match(message.requirements, /does not open its links/u);
   const retainedCase = publicGuideGoals.find(goal => goal.id === 'track-important-findings')!;

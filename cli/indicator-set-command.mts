@@ -1,4 +1,4 @@
-import { buildManagedIndicatorRevision, managedIndicatorState, parseManagedIndicatorJson, readManagedIndicatorSet } from '../packages/interchange/managed-indicator-set.mts';
+import { buildManagedIndicatorRevision, managedIndicatorState, parseManagedIndicatorJson, readManagedIndicatorSet, reviewManagedIndicatorDeadlines } from '../packages/interchange/managed-indicator-set.mts';
 import { exportManagedIndicators } from '../packages/interchange/managed-indicator-export.mts';
 import { MAX_MANAGED_INDICATOR_PLAN_BYTES, MAX_MANAGED_INDICATOR_SET_BYTES } from '../packages/contracts/analyst-interchange.mts';
 import type { CliArguments } from './arguments.mts';
@@ -6,7 +6,7 @@ import type { CliCommandContext } from './runner-types.mts';
 
 import { safeTerminalValue } from './formatters/terminal.mts';
 import EXIT_CODES from './exit-codes.mts';
-import { MAX_DNSMASQ_PREVIEW_BYTES, reviewDnsmasqIndicatorImpact } from '../packages/interchange/defensive-indicator-export.mts';
+import { compareDefensiveIndicatorImpact, MAX_DNS_RULE_PREVIEW_BYTES, reviewDefensiveIndicatorImpact } from '../packages/interchange/defensive-indicator-export.mts';
 import { CliUsageError } from './errors.mts';
 
 export type IndicatorSetCommandDependencies = {
@@ -17,18 +17,27 @@ export type IndicatorSetCommandDependencies = {
 export async function runIndicatorSetCommand(args: Extract<CliArguments, { action: 'indicator-set' }>, dependencies: IndicatorSetCommandDependencies, context: CliCommandContext): Promise<number> {
   if (args.operation === 'impact') {
     context.setFailureLabel('DNS rule impact');
-    const [rules, inventory] = await Promise.all([
-      context.readInput(args.source, MAX_DNSMASQ_PREVIEW_BYTES, 'Selected dnsmasq export'),
-      context.readInput(args.inventorySource!, MAX_DNSMASQ_PREVIEW_BYTES, 'Known-good inventory'),
+    const [rules, inventory, previous] = await Promise.all([
+      context.readInput(args.source, MAX_DNS_RULE_PREVIEW_BYTES, 'Selected DNS rule export'),
+      context.readInput(args.inventorySource!, MAX_DNS_RULE_PREVIEW_BYTES, 'Known-good inventory'),
+      args.previousRuleSource ? context.readInput(args.previousRuleSource, MAX_DNS_RULE_PREVIEW_BYTES, 'Earlier DNS rule export') : null,
     ]);
-    let report: ReturnType<typeof reviewDnsmasqIndicatorImpact>;
-    try { report = reviewDnsmasqIndicatorImpact(rules, inventory); }
+    let report: ReturnType<typeof reviewDefensiveIndicatorImpact> | ReturnType<typeof compareDefensiveIndicatorImpact>;
+    try { report = previous === null ? reviewDefensiveIndicatorImpact(rules, inventory) : compareDefensiveIndicatorImpact(previous, rules, inventory); }
     catch (cause) { throw new CliUsageError(cause instanceof Error ? cause.message : 'The selected rule or inventory could not be read.'); }
     dependencies.signal?.throwIfAborted();
     if (!args.quiet) {
-      const summary = `${report.matches.length} of ${report.inventory} supplied hostnames match ${report.rules} reviewed rule${report.rules === 1 ? '' : 's'}.`;
-      const lines = [summary, ...report.matches.map(row => `${row.hostname} · ${safeTerminalValue(row.role)} · ${row.rule}`), ...report.limitations, ''];
-      context.writeStdout(args.output === 'json' ? `${JSON.stringify(report)}\n` : context.terminal(lines.join('\n'), args.color));
+      if (args.output === 'json') context.writeStdout(`${JSON.stringify(report)}\n`);
+      else {
+        const describe = (row: ReturnType<typeof reviewDefensiveIndicatorImpact>['matches'][number]) => `${row.hostname} · ${safeTerminalValue(row.role)} · ${row.rule}`;
+        const lines = 'newlyCovered' in report ? [
+          `Compared ${report.previousRules} earlier and ${report.proposedRules} proposed rules for ${report.inventory} supplied hostnames.`,
+          `Newly covered: ${report.newlyCovered.length}`, ...report.newlyCovered.map(describe),
+          `No longer covered: ${report.noLongerCovered.length}`, ...report.noLongerCovered.map(describe),
+          `Still covered: ${report.stillCovered} · Still uncovered: ${report.stillUncovered}`,
+        ] : [`${report.matches.length} of ${report.inventory} supplied hostnames match ${report.rules} reviewed rule${report.rules === 1 ? '' : 's'}.`, ...report.matches.map(describe)];
+        context.writeStdout(context.terminal([...lines, ...report.limitations, ''].join('\n'), args.color));
+      }
     }
     return EXIT_CODES.SUCCESS;
   }
@@ -47,6 +56,15 @@ export async function runIndicatorSetCommand(args: Extract<CliArguments, { actio
     const lines = [`${safeTerminalValue(manifest.name)} · revision ${manifest.revision}`, `Set ${manifest.id}`, `Content digest ${manifest.integrity.digestSha256}`,
       'Content verified; authorship and earlier revisions are not authenticated.'];
     if (revision) lines.push(`Changes: ${revision.changes.length} · unchanged: ${revision.unchanged} · excluded candidates: ${revision.exclusions.length}`);
+    if (args.operation === 'inspect') {
+      const deadlines = reviewManagedIndicatorDeadlines(manifest, now, 30);
+      if (!deadlines) lines.push('Deadline review unavailable: the review time precedes this revision.');
+      else {
+        lines.push(`Review deadlines through ${deadlines.through}: ${deadlines.upcoming.length} upcoming · ${deadlines.expired} expired · ${deadlines.withdrawn} withdrawn.`);
+        const next = deadlines.upcoming[0];
+        if (next) lines.push(`Earliest upcoming deadline: ${next.domain} · ${next.expiresAt}.`);
+      }
+    }
     for (const entry of manifest.entries) lines.push(`${entry.domain} · ${managedIndicatorState(entry, now)} · ${entry.id}`,
       `  Review expires ${entry.expiresAt} · source observed ${entry.observation.observedAt ?? 'time unavailable'}`,
       `  ${safeTerminalValue(entry.reviewBasis)}`);

@@ -67,6 +67,15 @@ describe('bounded client-side behaviour profile', () => {
     assert.deepEqual(result.indicators, []);
   });
 
+  test('a legacy copy control alone is not a paired shell-instruction lead', () => {
+    const { indicators } = analyzeClientBehavior({
+      html: '<button>Copy example</button><script>document.execCommand("copy"); document.execCommand("bold");</script>'
+        + '<script src="/external.js">navigator.clipboard.writeText(value);</script>',
+    });
+    assert.equal(indicators.find(item => item.id === 'clipboard_access')?.occurrences, 1);
+    assert.doesNotMatch(indicators[0]!.explanation, /pasting into a shell/u);
+  });
+
   test('marks source and tokenizer limits partial', () => {
     const result = analyzeClientBehavior({
       html: `<script>${'localStorage;'.repeat(6_000)}</script>`,

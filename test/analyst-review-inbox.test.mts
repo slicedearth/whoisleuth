@@ -10,6 +10,7 @@ import {
   buildAnalystReviewInbox,
   filterAnalystReviewItems,
   MAX_ANALYST_REVIEW_ITEMS,
+  retainTopAnalystReviewItems,
 } from '../frontend/src/lib/analysis/analyst-review-inbox.ts';
 import {
   analystReviewMaterialFingerprint,
@@ -22,8 +23,31 @@ import type { CaseRecord } from '../frontend/src/lib/analysis/case-model.ts';
 import { createCase } from '../packages/cases/case-model.mts';
 import type { BulkSession } from '../frontend/src/lib/analysis/bulk-session-model.ts';
 import type { WatchlistCollection } from '../frontend/src/lib/analysis/watchlist-store.ts';
+import { postClosureFixture } from './post-closure-fixture.mts';
 
 const NOW = '2026-07-28T08:00:00.000Z';
+
+test('one exact-object return is queued even without a dated follow-up', () => {
+  const { closed, returned, returnAt, review } = postClosureFixture();
+  const inspect = (record: CaseRecord, at = returnAt) => buildAnalystReviewInbox({ cases: [record] }, at).items
+    .filter(item => item.kind === 'observed_effect_review');
+  const rows = inspect(returned);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]!.dueAt, null);
+  assert.equal(rows[0]!.nextAction, 'review');
+  assert.equal(rows[0]!.observedAt, returnAt);
+  assert.equal(new URL(rows[0]!.href, 'https://console.example').searchParams.get('section'), 'response');
+  assert.ok(rows[0]!.href.endsWith(returned.closures.records[0]!.id));
+  assert.equal(inspect(closed).length, 0);
+  assert.equal(inspect(returned, closed.updatedAt).length, 0);
+  for (const options of [{ other: true }, { comparable: false }, { completeness: 'partial' }]) {
+    assert.equal(inspect(review(closed, returnAt, 'still_observed', options)).length, 0);
+  }
+  const scheduled = { ...returned, observedEffects: { ...returned.observedEffects, reviews: returned.observedEffects.reviews.map(item =>
+    item.observedAt === returnAt ? { ...item, followUpAt: '2026-09-06T10:00:00.000Z' } : item) } };
+  assert.equal(inspect(scheduled).length, 1);
+  assert.equal(inspect(scheduled)[0]!.dueAt, '2026-09-06T10:00:00.000Z');
+});
 
 test('review time labels name the underlying event rather than claiming every time is an observation', () => {
   for (const [kind, label] of [
@@ -556,6 +580,22 @@ describe('analyst review inbox', () => {
     assert.equal(inbox.admission.omittedAtLeast, 18);
     assert.equal(inbox.admission.totalIsExact, false);
     assert.equal(inbox.truncated, true);
+  });
+
+  test('global and per-producer caps retain actionable work before deferred and reviewed candidates', () => {
+    const base = buildAnalystReviewInbox({ cases: [caseRecord()] }, NOW).items[0]!;
+    function item(id: string, priority: AnalystReviewItem['priority'], dueAt: string | null): AnalystReviewItem {
+      const { lifecycle: _lifecycle, ...input } = base;
+      return { ...input, id, priority, dueAt, completeness: 'complete', age: 'current',
+        subjectKey: analystReviewSubjectKey('case', [id]), materialFingerprint: analystReviewMaterialFingerprint([id]) };
+    }
+    const open = item('ordinary-open', 'normal', null), upcoming = item('urgent-upcoming', 'urgent', '2026-07-29T00:00:00Z');
+    const resolved = item('urgent-resolved', 'urgent', '2026-07-27T00:00:00Z');
+    const reviewState = setAnalystReviewDecision(emptyAnalystReviewStateStore(), resolved, { disposition: 'resolved', rationale: 'Reviewed retained evidence.', reviewedAt: NOW });
+    const projectedItems = [resolved, upcoming, open];
+    assert.deepEqual(retainTopAnalystReviewItems(projectedItems, { now: NOW, limit: 2, reviewState }).items.map(row => row.id), [open.id, upcoming.id]);
+    const inbox = buildAnalystReviewInbox({ projectedItems, reviewState }, NOW);
+    assert.deepEqual(inbox.items.map(row => [row.id, analystReviewQueue(row, NOW)]), [[open.id, 'needs_action'], [upcoming.id, 'waiting'], [resolved.id, 'reviewed']]);
   });
 
   test('does not reuse a dismissal across adversarially colliding legacy gap identifiers', () => {

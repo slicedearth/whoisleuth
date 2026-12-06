@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { buildMonitoringPlan } from '../packages/monitoring/monitoring-plan.mts';
+import { buildMonitoringPlan, reviewMonitoringCapacity } from '../packages/monitoring/monitoring-plan.mts';
 import { MONITORING_PLAN_INPUT_SCHEMA, MONITORING_PLAN_VERSION } from '../packages/contracts/monitoring-plan.mts';
 import { normalizeWatchlistEntry } from '../packages/workspace/watchlist-history.mts';
 import { buildWatchlistExport } from '../packages/workspace/watchlist-store.mts';
@@ -87,9 +87,33 @@ test('the production CLI reviews the same local plan with valid JSON and quiet o
   assert.equal(requests, 0);
   assert.equal(stderr, '');
   stdout = '';
+  assert.equal(await runCli(['review-evidence', 'plan.json'], dependencies), 0);
+  assert.match(stdout, /Nominal recurring attempts per day: 1.*Weekly checks: 0/u);
+  assert.doesNotMatch(stdout, /shortfall/u);
+  stdout = '';
   assert.equal(await runCli(['review-evidence', 'plan.json', '--quiet'], dependencies), 0);
   assert.equal(stdout, '');
   assert.equal(requests, 0);
+});
+
+test('nominal capacity distinguishes recurring shortfall from a weekly alignment peak', () => {
+  const watchlists = { One: entry(['regular.example', 'weekly.example']), Two: entry(['weekly.example']) };
+  const targetPolicies = [{ domain: 'weekly.example', purpose: 'registration', intervalHours: 168, priority: 'p3' }];
+  const mixed = buildMonitoringPlan(selection(watchlists, { intervalHours: 6, maxLookupsPerDay: 4, targetPolicies }), AT);
+  assert.equal(mixed.counts.plannedLookupsPerWeek, 29);
+  const review = reviewMonitoringCapacity(mixed);
+  assert.equal(review.recurringDaily, 4);
+  assert.equal(review.weeklyTargets, 1);
+  assert.equal(review.weeklyShortfall, 1);
+  assert.equal(review.alignedDayShortfall, 1);
+
+  const adequateWeek = buildMonitoringPlan(selection(watchlists, { intervalHours: 12, maxLookupsPerDay: 3, targetPolicies: [
+    ...targetPolicies, { domain: 'regular.example', purpose: 'registration', intervalHours: 24, priority: 'p3' },
+  ] }), AT);
+  assert.equal(reviewMonitoringCapacity(adequateWeek).weeklyShortfall, 0);
+  const weeklyOnly = buildMonitoringPlan(selection(watchlists, { intervalHours: 168, maxLookupsPerDay: 1 }), AT);
+  assert.equal(reviewMonitoringCapacity(weeklyOnly).weeklyShortfall, 0);
+  assert.equal(reviewMonitoringCapacity(weeklyOnly).alignedDayShortfall, 1);
 });
 
 test('per-domain purpose, cadence and priority remain independent and version-1 plans keep their defaults', () => {
@@ -158,6 +182,57 @@ test('the real command previews without requests and executes resumable priority
   assert.equal(h.calls.length, 3);
   assert.deepEqual((await readdir(h.root)).sort(), ['plan.json', 'state.json']);
   assert.notEqual((await h.run(['--approve-network', '--output', h.state, '--force'])).code, 0);
+  assert.equal(h.calls.length, 3);
+});
+
+test('state preview uses dispatch and quota rules without touching the saved file or collecting', async t => {
+  const h = await localHarness(t, selection({ Private: entry(['alpha.example', 'beta.example', 'gamma.example']) }, { maxLookupsPerDay: 3 }));
+  const preview = async () => {
+    const before = await readFile(h.state, 'utf8'), attempts = h.calls.length;
+    const run = await h.run(['--preview-state']);
+    assert.equal(run.code, 0, run.stderr);
+    assert.doesNotMatch(run.stdout, /alpha\.example|beta\.example|gamma\.example|example-lease|Private/u);
+    assert.equal(h.calls.length, attempts);
+    assert.equal(await readFile(h.state, 'utf8'), before);
+    assert.deepEqual((await readdir(h.root)).sort(), ['plan.json', 'state.json']);
+    return JSON.parse(run.stdout);
+  };
+  assert.notEqual((await h.run(['--preview-state'])).code, 0, 'the preview must not initialise a missing file');
+  assert.deepEqual(await readdir(h.root), ['plan.json']);
+  assert.throws(() => parseCliArguments(['monitor-tick', h.plan, '--preview-state']), CliUsageError);
+  assert.throws(() => parseCliArguments(['monitor-tick', h.plan, '--preview-state', '--state', h.state, '--approve-network']), CliUsageError);
+  assert.throws(() => parseCliArguments(['monitor-tick', h.plan, '--preview-state', '--state', h.state, '--output', h.state]), CliUsageError);
+  assert.equal((await h.run(['--approve-network'])).code, 0);
+
+  const incomplete = await readFile(h.state, 'utf8');
+  const result = await preview();
+  assert.equal(result.next.action, 'resume');
+  assert.equal(result.groups[0].remainingInRun, 1);
+  assert.equal(result.quota.remaining, 1);
+  const leased = JSON.parse(incomplete);
+  const leaseId = 'example-lease-cursor';
+  leased.scheduler.activeRun.lease = { token: leaseId, cursor: 2, expiresAt: '2026-11-01T00:01:15.000Z' };
+  leased.scheduler.watchlists[0].status = 'running';
+  await writeFile(h.state, JSON.stringify(leased));
+  assert.equal((await preview()).next.action, 'active_lease');
+  h.advance(1);
+  assert.equal((await preview()).next.action, 'resume');
+
+  assert.equal((await h.run(['--approve-network'])).code, 0);
+  assert.equal(h.calls.at(-1)?.domain, 'gamma.example');
+  assert.equal((await preview()).next.action, 'daily_quota');
+  h.advance(24);
+  assert.equal((await preview()).next.action, 'start');
+
+  await writeFile(h.state, incomplete);
+  h.advance(24);
+  const expired = await preview();
+  assert.equal(expired.next.action, 'nothing_due');
+  assert.equal(expired.groups[0].status, 'would_back_off');
+  const execution = await h.run(['--approve-network']);
+  assert.equal(execution.code, 0, execution.stderr);
+  assert.equal((await h.readState()).scheduler.watchlists[0].nextRunAt, expired.groups[0].nextEligibleAt);
+  assert.equal((await preview()).groups[0].status, 'backoff');
   assert.equal(h.calls.length, 3);
 });
 

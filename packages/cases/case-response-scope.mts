@@ -2,6 +2,8 @@ import { normalizeDomain } from '../evidence/domain-name.mts';
 import type { CaseRecord } from './case-record-contracts.mts';
 import type { CaseResponseObject } from './case-response-object.mts';
 import { caseSnapshotObservedHost, currentCaseEvidence } from './case-evidence-model.mts';
+import { observedDestinationHostname, registrationObjectScope } from '../evidence/registration-object-scope.mts';
+import { resolvePlatformReportingRoutes } from './platform-reporting-routes.mts';
 
 // "Am I asking for the right thing to be removed?" A read-only comparison of one
 // action's explicit object scope with the objects the Case evidences. It names
@@ -23,11 +25,23 @@ export type CaseResponseScopeConcern = Readonly<{
 export type CaseResponseScopeReview = Readonly<{
   actionId: string;
   objects: readonly CaseResponseObject[];
+  /** Incident identity, observed destination and candidate route have independent provenance. */
+  targetContext: readonly CaseResponseTargetContext[];
   /** Open incident links this action does not cover, with any other action that does. */
   unaddressed: readonly Readonly<{ incidentTargetId: string; url: string; otherActionIds: readonly string[] }>[];
   /** A domain or hostname request while the evidence identifies specific links. */
   broaderThanEvidence: boolean;
   concerns: readonly CaseResponseScopeConcern[];
+}>;
+
+type CaseResponseTargetContext = Readonly<{
+  id: string;
+  hostname: string;
+  scope: ReturnType<typeof registrationObjectScope>;
+  destination: { hostname: string; observedAt: string; source: string } | null;
+  registrar: { name: string; observedAt: string; source: string } | null;
+  covered: boolean;
+  route: ReturnType<typeof resolvePlatformReportingRoutes>;
 }>;
 
 function hostOf(value: string): string {
@@ -41,7 +55,7 @@ function specificPage(value: string): boolean {
 
 /** Whether an explicit object covers one incident link. */
 function covers(object: CaseResponseObject, target: { id: string; url: string }): boolean {
-  if (object.incidentTargetId === target.id) return true;
+  if (object.incidentTargetId !== null) return object.incidentTargetId === target.id && object.identifier === target.url;
   const host = hostOf(target.url);
   if (!host) return false;
   if (object.kind === 'hostname') return host === object.identifier;
@@ -49,12 +63,49 @@ function covers(object: CaseResponseObject, target: { id: string; url: string })
   return false;
 }
 
-export function caseResponseScopeReview(record: CaseRecord, actionId: string): CaseResponseScopeReview | null {
+/** The Lookup handoff must match the current exact URL and never select a broader action implicitly. */
+export function caseExactResponseHandoff(record: CaseRecord, exactUrl: string) {
+  const targets = (record.workflowMetadata?.incidentTargets ?? []).filter(target => target.state === 'open' && target.url === exactUrl);
+  const exactActions = record.actions.filter(action => action.responseObjects?.some(object => object.incidentTargetId !== null
+    && targets.some(target => covers(object, target))));
+  const host = hostOf(exactUrl);
+  const broaderActions = record.actions.filter(action => !exactActions.includes(action) && action.responseObjects?.some(object =>
+    object.incidentTargetId === null && covers(object, { id: '', url: exactUrl })));
+  return { host, retained: targets.length > 0, exactActions: exactActions.length, broaderActions: broaderActions.length } as const;
+}
+
+export function caseResponseScopeReview(record: CaseRecord, actionId: string, now = new Date()): CaseResponseScopeReview | null {
   const action = record.actions.find((item) => item.id === actionId);
   if (!action) return null;
   const objects = action.responseObjects ?? [];
   const targets = (record.workflowMetadata?.incidentTargets ?? []).filter((target) => target.state === 'open');
-  const unaddressed = targets.filter((target) => !objects.some((object) => covers(object, target))).map((target) => Object.freeze({
+  const observedHost = (snapshot: CaseRecord['evidenceHistory'][number]) => caseSnapshotObservedHost(record.domain, snapshot);
+  const byHost = new Map<string, ReturnType<typeof currentCaseEvidence>>();
+  function latestFor(host: string) {
+    const retained = byHost.get(host);
+    if (retained) return retained;
+    const evidence = currentCaseEvidence({ evidenceHistory: record.evidenceHistory.filter(snapshot => observedHost(snapshot) === host) });
+    byHost.set(host, evidence);
+    return evidence;
+  }
+  const currentRegistration = currentCaseEvidence(record).snapshot;
+  const targetContext = targets.map(target => {
+    const hostname = hostOf(target.url);
+    const scope = registrationObjectScope(record.domain, hostname);
+    const snapshot = latestFor(hostname).snapshot;
+    const destinationHost = snapshot && observedDestinationHostname(snapshot.httpFinalOrigin);
+    return {
+      id: target.id, hostname, scope: scope?.relation === 'unknown' ? null : scope,
+      // A snapshot was scoped to the host, not necessarily the current incident URL.
+      destination: snapshot && destinationHost ? { hostname: destinationHost, observedAt: snapshot.capturedAt, source: snapshot.source } : null,
+      registrar: scope?.observedHostname && currentRegistration?.registrar
+        ? { name: currentRegistration.registrar, observedAt: currentRegistration.capturedAt, source: currentRegistration.source } : null,
+      covered: objects.some(object => covers(object, target)),
+      route: resolvePlatformReportingRoutes(target.url, record.workflowMetadata?.types ?? [], now),
+    };
+  });
+  const coveredIds = new Set(targetContext.filter(target => target.covered).map(target => target.id));
+  const unaddressed = targets.filter(target => !coveredIds.has(target.id)).map((target) => Object.freeze({
     incidentTargetId: target.id,
     url: target.url,
     otherActionIds: Object.freeze(record.actions.filter((other) => other.id !== action.id
@@ -64,8 +115,6 @@ export function caseResponseScopeReview(record: CaseRecord, actionId: string): C
   const concerns: CaseResponseScopeConcern[] = [];
   if (wide.length) {
     // Each snapshot observed one host; a historical snapshot without one observed the apex.
-    const observedHost = (snapshot: CaseRecord['evidenceHistory'][number]) => caseSnapshotObservedHost(record.domain, snapshot);
-    const latestFor = (host: string) => currentCaseEvidence({ evidenceHistory: record.evidenceHistory.filter((snapshot) => observedHost(snapshot) === host) });
     // Without a unique latest snapshot, the candidates that could be latest decide
     // only when they agree; a true/false split disagrees, anything else is unknown.
     const mailState = (host: string) => {
@@ -107,6 +156,7 @@ export function caseResponseScopeReview(record: CaseRecord, actionId: string): C
   return Object.freeze({
     actionId: action.id,
     objects,
+    targetContext: Object.freeze(targetContext),
     unaddressed: Object.freeze(unaddressed),
     broaderThanEvidence: targets.some((target) => specificPage(target.url) && wide.some((object) => covers(object, target))),
     concerns: Object.freeze(concerns),

@@ -1,6 +1,5 @@
-import { REGISTRY_CAPABILITIES_VERSION, registryCapabilityFor } from '../lib/registry-capabilities.mts';
-import { buildRiskCalibrationSummaryReport } from '../packages/analysis/risk-calibration-summary.mts';
-import { explainRiskScore, explainRiskScoreV8, RISK_MODEL_VERSION, RISK_REVIEW_THRESHOLD } from '../packages/analysis/risk-scoring.mts';
+import type { explainRiskScore } from '../packages/analysis/risk-scoring.mts';
+import { formatJsonDocument } from '../packages/interchange/json-output.mts';
 import type { CliArguments } from './arguments.mts';
 import { buildCliCommandCatalogue, formatCliCommandCatalogue, selectCliCommands } from './command-catalogue.mts';
 import {
@@ -11,40 +10,12 @@ import {
   COMMAND_USAGE,
 } from './command-reference.mts';
 import { buildShellCompletion } from './completion.mts';
-import { buildDoctorReport, buildDoctorSummary, formatDoctorReport } from './doctor.mts';
 import { boundedCliErrorMessage, CliUsageError } from './errors.mts';
 import EXIT_CODES from './exit-codes.mts';
-import { formatJsonDocument } from './formatters/json.mts';
-import {
-  formatTerminalRegistrySupport,
-  formatTerminalRiskCalibration,
-} from './formatters/terminal.mts';
-import { buildCliManual } from './manual.mts';
-import {
-  MAX_LOOKALIKE_CALIBRATION_BYTES,
-  buildLookalikeCalibration,
-  formatLookalikeCalibration,
-} from './lookalike-calibration.mts';
-import {
-  MAX_REGISTRY_COHORT_INPUT_BYTES,
-  buildRegistryCohortReport,
-  formatRegistryCohortReport,
-} from './registry-cohort.mts';
-import { buildRegistryDoctorReport, formatRegistryDoctorReport } from './registry-doctor.mts';
-import { buildRegistryFixtureScaffold } from './registry-fixture-scaffold.mts';
-import { buildRegistrySupportDocument } from './registry-support.mts';
-import { buildRegistrarRouteDocument, formatRegistrarRouteDocument } from './registrar-route.mts';
-import {
-  MAX_RISK_CALIBRATION_INPUT_BYTES,
-  buildRiskCalibrationReport,
-  parseRiskCalibrationDataset,
-  serializeRiskCalibrationReport,
-} from './risk-calibration.mts';
 import type { CliCommandContext } from './runner-types.mts';
 import type { RegistryCompatibilityRow } from '../lib/registry-capabilities.mts';
 import type { resolvePublicAddresses, safeFetch } from '../lib/safe-fetch.mts';
 import type { whoisQuery } from '../lib/whois-transport.mts';
-import { MAX_SAVED_LOOKUP_INPUT_BYTES } from './saved-lookup.mts';
 import { SUPPORT_INLINE_COMMANDS } from './inline-command-families.mts';
 
 import { runDiscriminatedCommandHandler, type DiscriminatedCommandHandlerMap } from './discriminated-command-handlers.mts';
@@ -106,6 +77,7 @@ async function runManualCommand(
   dependencies: SupportCommandDependencies,
   context: CliCommandContext,
 ): Promise<number> {
+  const { buildCliManual } = await import('./manual.mts');
   context.writeStdout(buildCliManual({
     commands: CLI_COMMANDS,
     collections: COMMAND_COLLECTION,
@@ -122,6 +94,7 @@ async function runDoctorCommand(
   context: CliCommandContext,
 ): Promise<number> {
   context.setFailureLabel('CLI diagnostics');
+  const { buildDoctorReport, buildDoctorSummary, formatDoctorReport } = await import('./doctor.mts');
   const buildReport = () => buildDoctorReport({
     version: context.packageVersion,
     generatedAt: context.now(),
@@ -152,6 +125,9 @@ async function runRegistrySupportCommand(
   context.setFailureLabel('Registry support');
   const requestedInput = args.target || await context.readSingleInput();
   if (!requestedInput) throw new CliUsageError('registry-support requires one domain or suffix as an argument or on stdin.');
+  const [{ REGISTRY_CAPABILITIES_VERSION, registryCapabilityFor }, { buildRegistrySupportDocument }] = await Promise.all([
+    import('../lib/registry-capabilities.mts'), import('./registry-support.mts'),
+  ]);
   const lookupCapability = dependencies.registryCapabilityFor || registryCapabilityFor;
   const capability = lookupCapability(requestedInput);
   if (!capability) throw new CliUsageError('registry-support requires a valid domain or suffix.');
@@ -160,7 +136,7 @@ async function runRegistrySupportCommand(
   if (!args.quiet) {
     context.writeStdout(args.output === 'json'
       ? formatJsonDocument(document)
-      : context.terminal(formatTerminalRegistrySupport(document), args.color));
+      : context.terminal((await import('./formatters/terminal.mts')).formatTerminalRegistrySupport(document), args.color));
   }
   return EXIT_CODES.SUCCESS;
 }
@@ -175,6 +151,7 @@ async function runRegistrarRouteCommand(
   if (ianaId !== null && (!/^\d{1,8}$/u.test(ianaId) || Number(ianaId) === 0)) {
     throw new CliUsageError('registrar-route requires a numeric registrar IANA ID.');
   }
+  const { buildRegistrarRouteDocument, formatRegistrarRouteDocument } = await import('./registrar-route.mts');
   const document = buildRegistrarRouteDocument(ianaId, new Date(context.now()));
   if (!args.quiet) {
     context.writeStdout(args.output === 'json'
@@ -190,6 +167,9 @@ async function runRegistryDoctorCommand(
   context: CliCommandContext,
 ): Promise<number> {
   context.setFailureLabel('Registry compatibility diagnostic');
+  const [{ MAX_SAVED_LOOKUP_INPUT_BYTES }, { buildRegistryDoctorReport, formatRegistryDoctorReport }] = await Promise.all([
+    import('./saved-lookup.mts'), import('./registry-doctor.mts'),
+  ]);
   let input: string;
   try {
     input = dependencies.readCompareInput
@@ -215,6 +195,7 @@ async function runRegistryCohortCommand(
   context: CliCommandContext,
 ): Promise<number> {
   context.setFailureLabel('Registry quality cohort');
+  const { MAX_REGISTRY_COHORT_INPUT_BYTES, buildRegistryCohortReport, formatRegistryCohortReport } = await import('./registry-cohort.mts');
   let input: string;
   try {
     input = dependencies.readCompareInput
@@ -241,6 +222,7 @@ async function runRegistryScaffoldCommand(
   context: CliCommandContext,
 ): Promise<number> {
   context.setFailureLabel('Registry fixture scaffold');
+  const { buildRegistryFixtureScaffold } = await import('./registry-fixture-scaffold.mts');
   try {
     context.writeStdout(buildRegistryFixtureScaffold(args.profile, args.suffix, args.scenario));
   } catch (error) {
@@ -255,6 +237,8 @@ async function runRiskCalibrationCommand(
   context: CliCommandContext,
 ): Promise<number> {
   context.setFailureLabel('Risk calibration');
+  const { MAX_RISK_CALIBRATION_INPUT_BYTES, buildRiskCalibrationReport, parseRiskCalibrationDataset, serializeRiskCalibrationReport } =
+    await import('./risk-calibration.mts');
   let input: string;
   try {
     input = dependencies.readRiskCalibrationInput
@@ -265,6 +249,7 @@ async function runRiskCalibrationCommand(
     throw new CliUsageError(`Could not read Risk calibration input: ${boundedCliErrorMessage(error, 'Input could not be read')}`);
   }
   if (!input.trim()) throw new CliUsageError('risk-calibrate requires one dataset JSON file or a dataset on stdin.');
+  const { explainRiskScore, explainRiskScoreV8, RISK_MODEL_VERSION, RISK_REVIEW_THRESHOLD } = await import('../packages/analysis/risk-scoring.mts');
   const dataset = parseRiskCalibrationDataset(input);
   const report = buildRiskCalibrationReport(dataset, dependencies.explainRiskScore || explainRiskScore, {
     generatedAt: context.now(),
@@ -277,10 +262,10 @@ async function runRiskCalibrationCommand(
   });
   if (!args.quiet) {
     context.writeStdout(args.output === 'summary_json'
-      ? serializeRiskCalibrationReport(buildRiskCalibrationSummaryReport(report))
+      ? serializeRiskCalibrationReport((await import('../packages/analysis/risk-calibration-summary.mts')).buildRiskCalibrationSummaryReport(report))
       : args.output === 'json'
         ? serializeRiskCalibrationReport(report)
-        : context.terminal(formatTerminalRiskCalibration(report), args.color));
+        : context.terminal((await import('./formatters/terminal.mts')).formatTerminalRiskCalibration(report), args.color));
   }
   return EXIT_CODES.SUCCESS;
 }
@@ -291,6 +276,7 @@ async function runLookalikeCalibrationCommand(
   context: CliCommandContext,
 ): Promise<number> {
   context.setFailureLabel('Lookalike review-yield calibration');
+  const { MAX_LOOKALIKE_CALIBRATION_BYTES, buildLookalikeCalibration, formatLookalikeCalibration } = await import('../packages/investigation/lookalike-calibration.mts');
   let input: string;
   try {
     input = dependencies.readRiskCalibrationInput

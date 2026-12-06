@@ -1,11 +1,12 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import IntelligenceIcon from '#lib/components/IntelligenceIcon.svelte';
   import DeferredSurface from './DeferredSurface.svelte';
   import { isNavigationItemActive, type NavigationItem } from '#lib/workspaces.ts';
   import { loadDeferredModule, reloadDeferredModulePage } from '#lib/deferred-module.ts';
+  import { caseSourcePinNavigationId } from '#lib/analysis/case-response-stage.ts';
 
   type ConsoleCommand = NavigationItem & {
     group: string;
@@ -13,16 +14,18 @@
 
   let {
     onclose,
+    startInSavedWork = false,
     keyboardHints = $bindable(false),
   }: {
     onclose: (restoreFocus?: boolean) => void | Promise<void>;
+    startInSavedWork?: boolean;
     keyboardHints?: boolean;
   } = $props();
 
   let commands = $state<readonly ConsoleCommand[]>([]);
   let destinationsState = $state<'loading' | 'ready' | 'unavailable'>('loading');
   let query = $state('');
-  let mode = $state<'pages' | 'saved' | 'documentation'>('pages');
+  let mode = $state<'pages' | 'saved' | 'documentation'>(untrack(() => startInSavedWork ? 'saved' : 'pages'));
   let searchFocused = $state(false);
 
   async function selectMode(next: typeof mode) {
@@ -38,7 +41,7 @@
     await onclose(false);
     await goto(`${target.pathname}${target.search}${target.hash}`);
     await tick();
-    document.getElementById('main-content')?.focus({ preventScroll: true });
+    if (caseSourcePinNavigationId(target.hash) === null) document.getElementById('main-content')?.focus({ preventScroll: true });
   }
   let selectedIndex = $state(0);
   let searchInput = $state<HTMLInputElement>();
@@ -92,7 +95,8 @@
       destinationsState = 'ready';
       selectIndex(query ? 0 : Math.max(0, commands.findIndex((command) => isNavigationItemActive(command, page.url))));
     }).catch(() => { if (!controller.signal.aborted) destinationsState = 'unavailable'; });
-    void tick().then(() => searchInput?.focus());
+    // Keep the dialog keyboard-operable while the saved-work input loads.
+    (searchInput ?? dialog)?.focus();
     return () => controller.abort();
   });
 
@@ -220,6 +224,7 @@
     role="dialog"
     aria-modal="true"
     aria-labelledby="command-palette-title"
+    tabindex="-1"
     bind:this={dialog}
   >
     <header>

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import DataVisualization from '#lib/components/DataVisualization.svelte';
+  import { horizontalKeyboardScroll } from '#lib/horizontal-keyboard-scroll.ts';
 
   type LegendColour =
     | 'registration'
@@ -49,7 +50,7 @@
 
 <DataVisualization {id} {eyebrow} {title} {description} {metric} {metricLabel} compact>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -- the bounded chart is keyboard reachable -->
-  <div class:replace-on-mobile={fallbackMode === 'mobile'} class="visual-frame" role="img" tabindex="0" aria-label={visualLabel}>
+  <div class:replace-on-mobile={fallbackMode === 'mobile'} class="visual-frame" role="img" tabindex="0" aria-label={visualLabel} use:horizontalKeyboardScroll>
     {@render visual()}
   </div>
   <ul class="visual-legend" aria-label={legendLabel}>

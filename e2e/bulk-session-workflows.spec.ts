@@ -354,7 +354,7 @@ test('saves compact Bulk sessions, restores them after reload, and compares late
   await page.getByRole('group', { name: 'Bulk result view' }).getByRole('button', { name: 'List', exact: true }).click();
   const restoredRisk = page.locator('.results-table tbody tr').first().locator('td[data-label="Risk"]');
   await expect(restoredRisk).toContainText('Lower');
-  await restoredRisk.locator('summary[aria-label*="Inspect Risk model and factors"]').click();
+  await restoredRisk.locator('summary[aria-label*="Risk factors"]').click();
   await expect(restoredRisk).toContainText('6/100');
   await expect(page.getByRole('status').filter({ hasText: /Loaded Baseline review/ })).toBeVisible();
 });

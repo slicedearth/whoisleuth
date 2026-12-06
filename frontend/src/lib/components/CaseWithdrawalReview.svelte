@@ -11,14 +11,14 @@
 
   let { cases, format, withdrawnIds }: { cases: readonly CaseRecord[]; format: ExternalIntelligenceFormat; withdrawnIds: readonly string[] } = $props();
   const matches = $derived(matchCaseWithdrawals(cases, format, withdrawnIds));
-  let caseId = $state(''), page = $state(1);
+  let caseId = $state(''), page = $state(1), expanded = $state(false);
   let inventories = $state.raw<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
   const match = $derived(matches.find(item => item.record.id === caseId));
   const review = $derived(match ? reviewCaseWithdrawal(match) : null);
   const pageSize = 10;
 </script>
 
-<details class="withdrawal-review">
+<details class="withdrawal-review" bind:open={expanded} ontoggle={event => { if (!event.currentTarget.open) inventories = new Map(); }}>
   <summary>Review reported withdrawals · {matches.length} {matches.length === 1 ? 'matching Case' : 'matching Cases'}</summary>
   <div class="review" aria-label="Reported withdrawal review" role="region">
     <p>Matches use the source format and record ID, not just the domain. This file’s publisher is not verified. Nothing in a Case or delivery record is changed.</p>
@@ -56,9 +56,9 @@
           <h4>Recorded deliveries</h4>
           {#if selected.deliveries.length}
             <p>Verify copies against recorded receipts to check for the linked pin IDs. A match does not show that the recipient received anything.</p>
-            {#key caseId}
+            {#if expanded}{#key caseId}
               <CasePacketCopySelection deliveries={selected.deliveries} onverified={(found) => { inventories = found; page = 1; }} />
-            {/key}
+            {/key}{/if}
             <ol start={(page - 1) * pageSize + 1}>
               {#each selected.deliveries.slice((page - 1) * pageSize, page * pageSize) as delivery (delivery.key)}
                 {@const inventory = inventories.get(caseDeliveryCopyKey(delivery.receipt))}

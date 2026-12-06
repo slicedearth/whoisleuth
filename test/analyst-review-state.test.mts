@@ -15,6 +15,7 @@ import {
   migrateDevelopmentAnalystReviewStateStore,
   normalizeAnalystReviewStateStore,
   orphanedAnalystReviewStates,
+  prepareAnalystReviewLifecycle,
   serializeAnalystReviewStateStore,
   setAnalystReviewDecision,
   type AnalystReviewItem,
@@ -53,6 +54,24 @@ function item(overrides: Partial<AnalystReviewItem> = {}): AnalystReviewItem {
 }
 
 describe('canonical analyst Review Item lifecycle', () => {
+  test('prepared lifecycle decisions are bounded snapshots and retain the same invalidation rules', () => {
+    const observed = item();
+    const stored = setAnalystReviewDecision(emptyAnalystReviewStateStore(), observed, {
+      disposition: 'expected', rationale: 'Time-limited review.', reviewedAt: NOW, expiresAt: '2026-08-24T00:00:00Z',
+    });
+    const editable = { ...stored, records: stored.records.map(record => ({ ...record })) };
+    const prepared = prepareAnalystReviewLifecycle(editable, NOW);
+    editable.records[0]!.rationale = 'Edited after preparation.';
+    assert.equal(prepared.evaluate(observed).state, 'expected');
+    assert.equal(prepared.evaluate(observed).decision?.rationale, 'Time-limited review.');
+    assert.equal(Reflect.set(prepared.evaluate(observed).decision!, 'disposition', 'resolved'), false);
+    const changed = { ...observed, materialFingerprint: analystReviewMaterialFingerprint(['changed']) };
+    assert.equal(prepared.evaluate(changed).state, 'invalidated');
+    assert.equal(prepareAnalystReviewLifecycle(stored, '2026-08-24T00:00:00Z').evaluate(observed).state, 'expired');
+    assert.equal(prepared.evaluate({ ...observed, subjectKey: analystReviewSubjectKey('case', ['other']) }).decision, null);
+    assert.throws(() => prepareAnalystReviewLifecycle({ ...stored, records: [...stored.records, ...structuredClone(stored.records)] }, NOW), /duplicate subject/u);
+  });
+
   test('ordinary form line breaks keep the existing canonical stored rationale without admitting unsafe controls', () => {
     const save = (rationale: string) => setAnalystReviewDecision(emptyAnalystReviewStateStore(), item(), {
       disposition: 'open', rationale, reviewedAt: NOW,

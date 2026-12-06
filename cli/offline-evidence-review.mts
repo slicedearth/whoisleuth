@@ -39,7 +39,7 @@ import { INFRASTRUCTURE_COMPARISON_INPUT_SCHEMA, MAX_INFRASTRUCTURE_COMPARISON_I
 import { CASE_CONTAINMENT_INPUT_SCHEMA, readCaseContainmentInput, formatCaseContainmentHandoff, type CaseContainmentHandoff } from '../packages/cases/case-containment-handoff.mts';
 import { BIMI_CERTIFICATE_INPUT_SCHEMA } from '../packages/contracts/bimi-certificate.mts';
 import { MONITORING_PLAN_INPUT_SCHEMA, MONITORING_PLAN_SUPPORTED_VERSIONS } from '../packages/contracts/monitoring-plan.mts';
-import { buildMonitoringPlan } from '../packages/monitoring/monitoring-plan.mts';
+import { buildMonitoringPlan, reviewMonitoringCapacity } from '../packages/monitoring/monitoring-plan.mts';
 import { CT_INCLUSION_INPUT_SCHEMA } from '../packages/contracts/ct-inclusion-proof.mts';
 import { TIMESTAMP_TOKEN_INPUT_SCHEMA } from '../packages/contracts/timestamp-token.mts';
 import { SELECTED_SERVICE_CONTEXT_INPUT_SCHEMA } from '../packages/contracts/selected-service-context.mts';
@@ -282,8 +282,14 @@ function formatOfflineEvidenceReview(document: Awaited<ReturnType<typeof buildOf
     }
     lines.push('Selected-list context only; no evidence or Risk changes.');
   } else if (document.kind === 'monitoring_plan') {
+    const capacity = reviewMonitoringCapacity(document.result as ReturnType<typeof buildMonitoringPlan>);
     lines.push(`Targets ${count(counts.distinctTargets)} · planned Lookups per week ${count(counts.plannedLookupsPerWeek)}`,
       `Mode ${safeTerminalValue(result.mode)} · interval ${safeTerminalValue(result.intervalHours)} hours`,
+      `Local quota: ${capacity.dailyQuota} attempts per UTC day · ${capacity.weeklyQuota} per week.`,
+      `Nominal recurring attempts per day: ${capacity.recurringDaily}. Weekly checks: ${capacity.weeklyTargets}. Attempts if all weekly checks align: ${capacity.alignedDay}.`,
+      ...(capacity.weeklyShortfall ? [`Nominal weekly shortfall: ${capacity.weeklyShortfall} attempts.`] : []),
+      ...(capacity.alignedDayShortfall ? [`Aligned day shortfall: ${capacity.alignedDayShortfall} attempts.`] : []),
+      'This is a capacity scenario, not a due-time or catch-up estimate.',
       'Requests, storage and cost: not estimated. No collection or schedule change.');
   } else if (document.kind === 'bimi_certificate' || document.kind === 'ct_inclusion' || document.kind === 'timestamp_token') {
     if (document.kind === 'bimi_certificate') lines.push(`Domain ${safeTerminalValue(result.domain)}`);

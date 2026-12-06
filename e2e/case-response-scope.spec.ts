@@ -31,6 +31,9 @@ test('a packet shows what the selected request covers, leaves untouched and coul
   await expect(scope).toContainText('narrower request');
   await expect(scope).toContainText('does not show whether mail');
   await expect(scope).toContainText('mail.scope.example.test');
+  await scope.getByText('Incident hosts and possible recipients', { exact: true }).click();
+  await expect(scope.getByRole('listitem').filter({ hasText: 'ads.example.test · not addressed' })).toContainText('Outside this Case');
+  await expect(scope.getByRole('listitem').filter({ hasText: 'scope.example.test · addressed by this request' })).toContainText('registrable domain');
   for (const theme of ['light', 'dark'] as const) {
     await useTheme(page, theme);
     for (const width of [390, 1280]) {

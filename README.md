@@ -53,7 +53,10 @@ Start or resume work from **Dashboard**, then choose an analyst job:
 The [Resources hub](https://www.whoisleuth.com/resources) offers worked guides;
 the [application guide](docs/application-guide.md) covers tools and saved work.
 Collection and sharing are deliberate actions. WHOISleuth prepares response
-material; it does not submit reports.
+material; it does not submit reports. A response packet can be shared with
+selected originals in one local evidence package and read after verification
+without importing a Case. Keep that package to compare the recorded delivery
+with a later response packet without extracting a separate file.
 
 In a browser workspace, open **Cases → Evidence-first Cases** to start with a supplied PNG and a title even
 if no domain is known. Review an EML offline and choose which attributed

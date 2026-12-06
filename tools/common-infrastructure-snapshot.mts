@@ -38,6 +38,11 @@ function retainedComparisonValue(value: JsonRecord): JsonRecord {
   return contract;
 }
 
+/** The installed tools carry this generated asset; indentation is not source evidence. */
+export function serializeCommonInfrastructureSnapshot(value: Snapshot | JsonRecord): string {
+  return `${JSON.stringify(value)}\n`;
+}
+
 export function parseArguments(args: readonly string[]): { commit: string; checkOnly: boolean } {
   let commit = DEFAULT_UPSTREAM_COMMIT;
   let checkOnly = false;
@@ -85,7 +90,7 @@ export async function main(args = process.argv.slice(2), options: MainOptions = 
       ...options,
       now: () => retainedSnapshot ? new Date(String(retainedSnapshot.generatedAt)) : now,
     });
-    const output = `${JSON.stringify(snapshot, null, 2)}\n`;
+    const output = serializeCommonInfrastructureSnapshot(snapshot);
     if (Buffer.byteLength(output, 'utf8') > MAX_SNAPSHOT_BYTES) {
       throw new TypeError('Generated Common-infrastructure snapshot exceeds its byte limit.');
     }

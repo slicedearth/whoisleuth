@@ -18,14 +18,16 @@
   import DocumentationSearch from './DocumentationSearch.svelte';
   import CaseEvidenceRelationships from './CaseEvidenceRelationships.svelte';
   import CaseResponseObjectSelect from './CaseResponseObjectSelect.svelte';
+  import CaseAdvertisementEvidence from './CaseAdvertisementEvidence.svelte';
   import { selectedCaseResponseObject } from '../../../../packages/cases/case-response-object.mts';
   import { CASE_SIGHTING_CHANNELS, CASE_SIGHTING_DEVICES } from '../../../../packages/cases/case-sighting-context.mts';
 
-  let { record, mode, mutationBusy, persist }: {
+  let { record, mode, mutationBusy, persist, sourcePinTarget = null }: {
     record: CaseRecord;
     mode: CaseResponsePresentation;
     mutationBusy: boolean;
     persist: PersistCaseResponse;
+    sourcePinTarget?: Readonly<{ anchorId: string; pinId: string }> | null;
   } = $props();
 
   let expanded = $state(false);
@@ -155,11 +157,13 @@
       <button class="primary" type="submit" disabled={pinDraft.state.busy || mutationBusy}>Pin evidence</button>
       <CaseDraftRecovery draft={pinDraft} />
     </form>
+    <CaseAdvertisementEvidence {record} mutationBusy={mutationBusy || pinDraft.state.busy} {persist} />
     <DocumentationSearch initialQuery="evidence" label="Evidence guidance" />
     {#if record.evidencePins.length}
       <ol class="records">
         {#each [...record.evidencePins].reverse() as pin}
-          <li>
+          {@const anchorId = sourcePinTarget?.pinId === pin.id ? sourcePinTarget.anchorId : undefined}
+          <li id={anchorId} tabindex="-1">
             <CaseEvidenceFact {pin} copyable />
           </li>
         {/each}

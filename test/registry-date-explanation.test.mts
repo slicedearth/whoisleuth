@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { explainRegistryDate } from '../frontend/src/lib/analysis/registry-date-explanation.ts';
 import { MAX_LOOKUP_DISPLAY_VALUE_LENGTH } from '../frontend/src/lib/analysis/lookup-display-shared.ts';
+import { parseRdap } from '../lib/rdap-normalization.mts';
 
 test('date explanations preserve exact source text and a supplied offset conversion across the UTC date boundary', () => {
   const parsed = { lifecycle: { createdDate: '2024-03-14T01:00:00+10:00', createdDateIso: '2024-03-13T15:00:00.000Z' } };
@@ -67,6 +68,21 @@ test('publication failure states remain distinct from an absent date', () => {
     assert.equal(result.variants[0]!.source.state, 'missing');
     assert.match(result.limitations[0]!, new RegExp(state.replaceAll('_', ' ')));
   }
+});
+
+test('typed expiry explanations keep exact registry and registrar events without selecting conflicting dates', () => {
+  const first = '2027-10-04T00:00:00Z', second = '2026-10-03T23:59:59Z', conflicting = '2026-10-05T00:00:00Z';
+  const parsed = parseRdap('domain', { objectClassName: 'domain', ldhName: 'example.test', events: [
+    { eventAction: 'expiration', eventDate: first }, { eventAction: 'registrar expiration', eventDate: second },
+    { eventAction: 'registrar expiration', eventDate: conflicting },
+  ] });
+  const rows = explainRegistryDate(parsed, 'expiryDate', 'rdap', 'complete').expiryEvents;
+  assert.deepEqual(rows.map(row => [row.action, row.state, row.dates]), [['expiration', 'reported', [first]], ['registrar expiration', 'conflicting', [second, conflicting]]]);
+  assert.equal(explainRegistryDate({ events: [{ action: 'expiration', date: first }] }, 'expiryDate', 'rdap', 'complete').expiryEvents[1]?.state, 'not_reported');
+  assert.equal(explainRegistryDate({ events: [], eventsTruncated: true }, 'expiryDate', 'rdap', 'complete').expiryEvents[1]?.state, 'incomplete');
+  assert.equal(explainRegistryDate({ events: [{ action: 'registrar expiration', date: 'not a date' }] }, 'expiryDate', 'rdap', 'complete').expiryEvents[1]?.state, 'incomplete');
+  assert.deepEqual(explainRegistryDate(parsed, 'expiryDate', 'rdap', 'not_found').expiryEvents, []);
+  assert.deepEqual(explainRegistryDate(parsed, 'expiryDate', 'whois', 'complete').expiryEvents, []);
 });
 
 test('bounded scalar handling neither shortens values nor executes source accessors', () => {

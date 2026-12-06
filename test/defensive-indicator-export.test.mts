@@ -157,6 +157,24 @@ test('reviewed export requires explicit selection and an analyst disposition whe
 test('rejects non-array input rather than traversing arbitrary objects', () => {
   assert.throws(() => buildDefensiveIndicatorExport({}), /requires an array/);
 });
+
+test('descendant rules cannot cover protected hosts in the selected Brand inventory', () => {
+  const domains = ['shop.example', 'help.shop.example', 'other.example'];
+  const rows = domains.map(domain => result(domain, { analystDisposition: 'suspicious' }));
+  const options = { generatedAt: NOW, selectedDomains: domains, approvedPartnerDomains: ['status.help.shop.example', 'notother.example'] };
+  for (const format of ['dnsmasq', 'rpz']) {
+    const wide = buildDefensiveIndicatorExport(rows, { ...options, format, includeWildcards: true });
+    assert.deepEqual(wide.domains, ['other.example']);
+    assert.deepEqual(wide.scopeOverlaps.map(({ domain, hostname }) => [domain, hostname]), [
+      ['help.shop.example', 'status.help.shop.example'], ['shop.example', 'status.help.shop.example'],
+    ]);
+    assert.deepEqual(JSON.parse(wide.rollbackContent).removes.map(({ domain }: { domain: string }) => domain), ['other.example']);
+    assert.doesNotMatch(wide.content + wide.manifestContent + wide.rollbackContent, /status\.help\.shop\.example/u);
+  }
+  for (const format of ['hosts', 'rpz']) {
+    assert.deepEqual(buildDefensiveIndicatorExport(rows, { ...options, format }).domains, [...domains].sort());
+  }
+});
 test('offline impact checks the emitted rule against exact and descendant inventory hosts', async context => {
   const rule = buildDefensiveIndicatorExport([result('candidate.invalid')], { format: 'dnsmasq', generatedAt: NOW });
   const directory = await mkdtemp(join(tmpdir(), 'dns-rule-impact-'));
@@ -179,8 +197,54 @@ test('offline impact checks the emitted rule against exact and descendant invent
     { hostname: 'candidate.invalid', role: 'Application', rule: 'address=/candidate.invalid/0.0.0.0' },
     { hostname: 'status.candidate.invalid', role: 'Status page', rule: 'address=/candidate.invalid/0.0.0.0' },
   ]);
+  for (const includeWildcards of [false, true]) {
+    const rpz = buildDefensiveIndicatorExport([result('candidate.invalid')], { format: 'rpz', includeWildcards, generatedAt: NOW });
+    await writeFile(rules, rpz.content);
+    stdout = '';
+    assert.equal(await runCli(args, deps), 0, stderr);
+    assert.deepEqual(JSON.parse(stdout).matches.map(({ hostname }: { hostname: string }) => hostname),
+      includeWildcards ? ['candidate.invalid', 'status.candidate.invalid'] : ['candidate.invalid']);
+  }
+  await writeFile(rules, buildDefensiveIndicatorExport([result('candidate.invalid')], { format: 'rpz', generatedAt: NOW }).content + '$INCLUDE other.zone\n');
+  stdout = '';
+  assert.equal(await runCli(args, deps), 2);
+  assert.equal(stdout, '');
   await writeFile(rules, 'address=/#/0.0.0.0');
   stdout = '';
   assert.equal(await runCli(args, deps), 2);
   assert.equal(stdout, '');
+});
+
+test('offline impact compares bounded earlier and proposed rules against the same inventory', async context => {
+  const directory = await mkdtemp(join(tmpdir(), 'dns-rule-delta-'));
+  context.after(() => rm(directory, { recursive: true, force: true }));
+  const previous = join(directory, 'previous.txt'), proposed = join(directory, 'proposed.zone'), inventory = join(directory, 'inventory.json');
+  const rules = (domains: string[], format: 'dnsmasq' | 'rpz') => buildDefensiveIndicatorExport(domains.map(domain => result(domain)), { format, generatedAt: NOW }).content;
+  await writeFile(previous, rules(['old.example.test', 'keep.example.test'], 'dnsmasq'));
+  await writeFile(proposed, rules(['new.example.test', 'status.keep.example.test'], 'rpz'));
+  await writeFile(inventory, JSON.stringify(['status.old.example.test', 'new.example.test', 'status.keep.example.test', 'notold.example.test']
+    .map(hostname => ({ hostname, role: 'Selected service' }))));
+  let stdout = '', stderr = '';
+  const deps = { stdout: { write(value: string) { stdout += value; } }, stderr: { write(value: string) { stderr += value; } },
+    runUnifiedLookup: () => { throw new Error('Rule comparison must not request a lookup.'); } };
+  const args = ['indicator-set', 'impact', proposed, '--previous', previous, '--inventory', inventory];
+  assert.equal(await runCli([...args, '--json'], deps), 0, stderr);
+  const delta = JSON.parse(stdout);
+  assert.deepEqual(delta.newlyCovered, [{ hostname: 'new.example.test', role: 'Selected service', rule: 'new.example.test CNAME .' }]);
+  assert.deepEqual(delta.noLongerCovered, [{ hostname: 'status.old.example.test', role: 'Selected service', rule: 'address=/old.example.test/0.0.0.0' }]);
+  assert.deepEqual([delta.previousRules, delta.proposedRules, delta.inventory, delta.stillCovered, delta.stillUncovered], [2, 2, 4, 1, 1]);
+  stdout = '';
+  assert.equal(await runCli(args, deps), 0, stderr);
+  assert.match(stdout, /Newly covered: 1[\s\S]*new\.example\.test[\s\S]*No longer covered: 1[\s\S]*status\.old\.example\.test/u);
+  await writeFile(proposed, rules([], 'rpz'));
+  stdout = '';
+  assert.equal(await runCli([...args, '--json'], deps), 0, stderr);
+  assert.equal(JSON.parse(stdout).noLongerCovered.length, 2);
+  for (const content of ['', '$TTL 60\n', 'address=/#/0.0.0.0']) {
+    await writeFile(proposed, content);
+    stdout = '';
+    assert.notEqual(await runCli([...args, '--json'], deps), 0);
+    assert.equal(stdout, '');
+  }
+  assert.equal(await runCli(['indicator-set', 'inspect', proposed, '--previous', previous], deps), 2);
 });

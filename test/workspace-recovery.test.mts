@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { buildWorkspaceArchive, mergeReadyWorkspaceArchiveData, prepareWorkspaceArchive, readWorkspaceArchive } from '../packages/workspace/workspace-archive.mts';
-import { compareRecoveredWorkspace, formatRecoverySetInventory, inspectCaseOriginalFiles, inspectRecoveryFiles, matchRecoveryFiles, recoverySourceIndex, workspaceAttachmentGroups, workspaceBackupCoverage, type RecoveryPackageIdentity } from '../packages/workspace/workspace-recovery.mts';
+import { compareRecoveredWorkspace, formatRecoverySetInventory, identifySelectedRecoveryFiles, inspectCaseOriginalFiles, inspectRecoveryFiles, matchesRecoveryOriginal, matchRecoveryFiles, recoverySelectionLimitIssue, recoverySourceIndex, workspaceAttachmentGroups, workspaceBackupCoverage, workspaceOriginalRequirements, type RecoveryPackageIdentity } from '../packages/workspace/workspace-recovery.mts';
 import { MAX_CASES } from '../packages/contracts/case-portability.mts';
 import { plaintextLocalBinaryCodec } from '../frontend/src/lib/browser-local-binaries.ts';
 import type { CaseAttachment } from '../packages/cases/case-attachment-model.mts';
@@ -41,11 +41,27 @@ test('backup coverage keeps a known empty file list distinct from unsupported or
   const unsupported = await fixture();
   Object.assign(unsupported.sections.find(item => item.id === 'cases')!, { status: 'unsupported', reason: 'This section uses newer schema 999.' });
   assert.deepEqual(workspaceBackupCoverage(unsupported).originals, { state: 'unknown' });
+  assert.throws(() => workspaceOriginalRequirements(unsupported));
   assert.equal(workspaceBackupCoverage(unsupported).sections.find(item => item.id === 'cases')!.reason, 'This section uses newer schema 999.');
   const inconsistent = await fixture();
   const rows = (inconsistent.sections.find(item => item.id === 'cases')!.data as { cases: { attachments: CaseAttachment[] }[] }).cases;
   rows[1]!.attachments[0] = { ...rows[1]!.attachments[0]!, byteLength: BODY.byteLength + 1 };
   assert.deepEqual(workspaceBackupCoverage(inconsistent).originals, { state: 'unknown' });
+});
+
+test('backup file selection checks exact bytes without discarding matching originals or counting duplicate provenance', async () => {
+  const source = await fixture();
+  const before = structuredClone(source);
+  const required = workspaceOriginalRequirements(source);
+  const references = [];
+  for await (const { reference } of identifySelectedRecoveryFiles([
+    new File([BODY], 'renamed.txt'), new File([new Uint8Array(BODY.byteLength)], 'original.txt'), new File([BODY], 'another-copy.txt'),
+  ])) references.push(reference);
+  assert.deepEqual(references.map(reference => matchesRecoveryOriginal(required, reference)), [true, false, true]);
+  assert.equal(required.size, 1);
+  assert.equal(required.get(DIGEST)?.references.length, 2);
+  assert.equal(matchesRecoveryOriginal(required, { digestSha256: DIGEST, byteLength: BODY.byteLength - 1 }), false);
+  assert.deepEqual(source, before);
 });
 
 test('backup coverage retains historical-section explanations without inventing saved decisions or views', async () => {
@@ -350,6 +366,14 @@ test('complete original bytes match the downloaded backup regardless of filename
   ] as const) {
     await assert.rejects(matchRecoveryFiles(groups, files), expected);
   }
+});
+
+test('verified package entries must fit the recovery count and byte budgets', () => {
+  const sizes = Array.from({ length: MAX_SELECTED_FILES }, () => 1);
+  sizes[0] = MAX_SELECTED_FILE_TOTAL_BYTES - sizes.length + 1;
+  assert.equal(recoverySelectionLimitIssue(sizes, size => size), null);
+  assert.ok(recoverySelectionLimitIssue([...sizes, 1], size => size));
+  assert.ok(recoverySelectionLimitIssue([MAX_SELECTED_FILE_TOTAL_BYTES, 1], size => size));
 });
 
 test('selected immutable bodies and declarations cannot be replaced across asynchronous hashing', async () => {

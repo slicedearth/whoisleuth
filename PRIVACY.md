@@ -132,6 +132,19 @@ These sensitive fields are included in deliberate Brand, Watchlist and workspace
 exports. Hosted monitoring requests omit candidate/context metadata and local
 password-form attribution. Restoring a hosted list preserves local contexts.
 
+Lookalike calibration in Discover keeps the selected candidates and labels in
+page memory. A deliberate dataset download contains only file-local sample
+IDs, mutation families and chosen dispositions. Domains, Brand and Case
+identifiers, notes and unlabelled candidates are not included. Neither
+previewing nor downloading runs a Lookup or saves a decision.
+
+A selected Zeek DNS excerpt is read in the browser's local replay worker, for
+the observed hostname in an explicitly opened Lookup replay. Only matching
+timestamps, query types, response codes, answer counts and truncation flags
+reach the preview. Raw answer values, client and resolver addresses, connection
+identifiers and other log fields are not shown or retained. There is no export,
+Case import, upload or source request for this preview.
+
 Domain-feed file import processes a selected plain-domain file locally, without
 uploading it or querying its domains. Only deliberately retained candidates,
 match reasons, source labels and file digests enter the existing Brand or
@@ -158,7 +171,9 @@ times, byte counts and digests; filesystem paths are not stored. Originals can
 contain sensitive content that ordinary Case metadata excludes. Public and
 trusted CLI Case packs exclude these references. JSON backups contain references
 only, not original bytes. Removing a reference deletes its bytes only when no
-other Case in the workspace references them. No file is uploaded automatically.
+other Case in the workspace references them. An explicit restore checks a selected
+copy's size and SHA-256 and saves matching bytes only where they are missing. It
+adds no reference or new provenance. No file is uploaded automatically.
 
 Saved-work infrastructure inventory and source-linked history are disposable
 views of the current workspace's bounded retained records. Filters, selections
@@ -202,11 +217,27 @@ the recipient projection; notes enter the internal side only when selected.
 The comparison is excluded from printing and every recipient export and is
 cleared on close, packet refresh, source/options changes, section changes or navigation.
 Recipient reading modes use only the actual packet and do not change its bytes.
+The recipient review checks structured sharing metadata in the prepared fields
+and in retained claims explicitly linked to selected pins or included as
+contradictions. A separate deliberate check reads up to eight selected,
+verified JSON originals of up to 1 MiB each and displays recognised markings
+and counts of potentially sensitive field names, not those fields' values.
+The check stays in page memory and does not save, upload, redact or clear
+anything for sharing.
+Dashboard saved-file review reads a selected, bounded JSON, ZIP or encrypted
+package in the tab. Selection identifies its format without unlocking,
+importing, uploading or starting collection. Opening it hands the file to the
+appropriate local review. A Case export can be searched without importing it,
+or previewed and merged into the current workspace only after confirmation.
+A response packet can be checked against saved delivery receipts locally;
+matching a receipt is not proof of delivery. Backups and encrypted packages
+open in their own reviews. Unlocking a protected copy does not import it.
 Pinned checkpoint references and the bounded Console navigation trail
 remain in tab memory. They contain exact Case/checkpoint or retained-infrastructure
 identifiers, display labels, section choices, search/filter text and view positions,
-not duplicate evidence. Return links contain a tab reference number, not the
-saved query. They clear on lock, sign-out, workspace
+not duplicate evidence. Opening an infrastructure source pin keeps only its
+exact reference in tab memory. These navigation links use a tab reference
+number, not a pin identifier or saved query. They clear on lock, sign-out, workspace
 replacement or leaving the Console and are not included in backups or exports.
 
 Unfinished Case response forms are saved automatically as bounded recovery
@@ -248,7 +279,11 @@ clearing or departure discards it. It is excluded from printing and all exports.
 
 Tab-scoped dictionaries, candidate handoffs, guided-investigation progress and
 similar transient state use bounded memory or `sessionStorage`. The one-use
-candidate handoff uses a random token and is removed when accepted. Appearance
+candidate handoff uses a random token and is removed when accepted. Bulk keeps
+the admitted handoff and its results in tab memory when returning from Lookup.
+Returning does not collect again or save a session. **Save to shortlist** in
+Discover writes only the explicitly selected domain names as unscanned entries,
+without replacing existing evidence. Appearance
 preferences (colour, reading density, decorative effects and terminal-style headers) can use `localStorage`. These records are not uploaded merely because
 they exist.
 
@@ -438,6 +473,12 @@ packets also stays in page memory. The full private copies, file digests and
 selected-value views are not saved, uploaded or added to recipient attachments. Replacing a file,
 clearing or closing the comparison, or leaving the Case releases those temporary
 references. Saved work is not used as an implicit comparison baseline.
+Optional delivery comparison checks both selected packets against their local
+receipts in memory; it does not notify recipients or verify external delivery.
+The DNS-abuse escalation worksheet uses a matching receipt, selected packet and
+selected root registry edition in page memory. The edition and the manual checks
+are not saved, uploaded or exported. It neither changes the Case nor sends a
+report; opening a publisher or guidance link is separate external navigation.
 
 Brand Profiles can retain official-channel URLs and handles, rights owners,
 registration identifiers, jurisdictions, source URLs and review notes. These
@@ -589,6 +630,23 @@ Registrar standing is matched locally using only the numeric IANA ID already
 present in registration evidence. Lookup makes no additional IANA or ICANN
 request for it.
 
+The registration authority panel can read up to two explicitly selected
+editions of a TLD registry, agreement, bulk-transfer notice, aggregate TLD report
+or permitted zone extract
+in local browser workers. It shows only the selected TLD, registrar pair or exact
+delegation, along with each file digest and date if known. The original bytes
+are not returned to the page.
+It does not request a publisher response, accept credentials, upload the file or
+save it in a Lookup or Case. Publisher links are ordinary deliberate navigation;
+the delegation link contains the TLD, not the looked-up domain.
+
+The selected SVG preview parses one local file as inert text and does not render
+the artwork, follow references or retain exact URL paths, queries or fragments.
+Its selected bytes and review are not uploaded, stored or exported. Searching a
+selected ordinary Case export prepares an isolated in-memory index. The selected
+file is not merged with the workspace, and its record IDs are not used as links
+to records in the workspace. Closing either review discards its selection.
+
 An optional hosted source-edition worker contacts fixed public certificate,
 known-exploited, registrar-standing and infrastructure publishers independently
 of lookups. Its site store contains bounded public projections, digests and
@@ -607,17 +665,18 @@ credentials. Normal Lookup does not refresh the file or install a schedule.
 
 Optional scheduled monitoring is disabled by default. When configured, the
 worker retains only the bounded application-encrypted compact watchlist
-projection and ordinary object metadata needed to operate it. The hosting
-Blob store receives ciphertext, not the browser workspace or the key embedded
-in that object. The configured worker runtime receives the encryption key
+projection and ordinary storage metadata needed to operate it. The configured
+store (the hosting platform's Blob store or a private SQLite file on a
+self-hosted Node installation) receives ciphertext, not the browser workspace
+or an embedded key. The configured worker runtime receives the encryption key
 through its deployment environment, so an operator or hosting runtime with
 environment access can decrypt the state while configured. Anyone signed in
 to the same deployment can view and manage the hosted watchlists and their
 retained evidence; ordinary browser-local watchlists remain separate. Deleting a
-scheduled watchlist rewrites the encrypted logical state; it does not delete
-the Blob object. Disabling collection also leaves the object in place. Physical
-object deletion is a separate deployment-operator action through the hosting
-platform, as documented in the operations guide.
+scheduled watchlist rewrites the encrypted logical state; it does not delete the
+Blob object or SQLite file. Disabling collection also leaves storage in place.
+Physical object deletion, removal of the SQLite file and backup removal are
+separate deployment-operator actions, as documented in the operations guide.
 
 Each scheduled run uses the Fast compact collection contract: registration-led
 RDAP and the bounded authoritative DNS fallback where required. It omits WHOIS,
@@ -737,7 +796,10 @@ cursor/lease in a selected private plaintext file. File locks and atomic writes
 protect local progress; no hosted store, paid provider, daemon or operating-system
 schedule is enabled. Raw responses, exact page URLs, private watchlist context
 and Brand-based scoring are excluded from monitor state. Input/output and state
-file retention remain under the operator’s control.
+file retention remain under the operator’s control. The offline state preview
+reads one explicitly selected matching state file and reports group timing and
+remaining attempts without printing targets, observations or lease tokens. It
+makes no requests, takes no lease and writes no file.
 
 Selected shared-service/scanner context compares
 identifiers already in the view with one local warning-list file and optional
@@ -764,6 +826,18 @@ identifiers. It omits targets, URLs, file/folder/user names, credentials, header
 timestamps, version metadata and free-form diagnostic details. Normal detailed
 diagnostics can include error messages and should be inspected before sharing.
 The summary does not enable network checks or automatically save or upload anything.
+
+DNS change verification compares a selected rehearsal with an admitted later
+Lookup locally. It shows only the domain, NS/DS values, comparison states and
+their times. The browser does not retain the plan, and CLI comparison output
+does not disclose local input paths. Neither refreshes, uploads or edits the
+selected inputs.
+
+Offline root trust-anchor review reads the selected public XML and optional
+detached signature and independently pinned CA file. The report contains
+publication values, check states and digests, not original bytes, certificates
+or local paths. It makes no network request, reads no ambient trust store and
+does not change resolver or application trust.
 
 With explicit `review-evidence --mmdb`, the CLI reads one selected local database
 of at most 512 MiB. It is not bundled, downloaded, updated or transmitted. Current
@@ -823,6 +897,12 @@ IP addresses, tokens, session identifiers and provider error text are excluded.
 Optional comparisons retain the analyst-selected field and time scope; matching
 does not establish account compromise. No provider API is contacted.
 
+When comparing a selected authorisation link with an Entra sign-in file, only
+the supplied application ID and the analyst's resource-tenant and time scope
+are compared. No actors are matched across inputs. The second file and the
+comparison are used in page memory, not uploaded, downloaded or saved to a Case.
+Closing the comparison or replacing the reviewed input discards them.
+
 A popularity list selected in Discover, or passed to `discover --popularity-list`,
 is read locally to mark ranked candidates. The browser keeps it in page memory
 only; neither surface uploads, saves or copies the list. When ranked candidates
@@ -836,11 +916,27 @@ Private backups and internal and trusted packs keep retained ranks; public packs
 Message intake processes selected text, email, calendar, still PNG, PDF, DOCX and HAR files
 locally, without opening links or executing attachments. Exact URLs remain in
 the temporary review; downloaded summaries omit paths, queries, fragments,
-message bodies, subjects and address local parts. Selecting a destination fills
+message bodies, subjects and address local parts. Calendar attachment references
+can contribute hostnames; their bodies are not fetched or decoded. Selecting a destination fills
 Lookup without starting collection. Saving a review in a Case is explicit;
 retaining the unredacted original requires a separate choice. Reported account
 actions can be recorded as analyst claims and select recovery guidance. They
 do not establish account compromise.
+The optional sightings check compares one chosen destination hostname or the
+selected file's whole-file digest with retained Case metadata in the open
+workspace. It does not read saved original bytes, open the destination, upload,
+link, or save a match, or add it to the review download.
+
+The forwarded-email comparison reads selected EML files locally, returns only
+file-position and digest matches and review coverage, and does not store or
+export the comparison. File names are shown in the current view only.
+
+Top-level domain application review compares exact labels with a selected CSV
+in the browser. The file, its digest and matches are not uploaded or saved.
+
+Pinning an advertisement library entry deliberately saves the typed creative
+details in the current Case, bound to its already selected incident link.
+It does not retrieve the record, open its landing page or retain a capture.
 
 Payment change review compares two explicitly selected PDF, TXT or EML files in
 a local worker. Only field states and source locations are shown. Payment details,
@@ -928,6 +1024,27 @@ and changes no saved records. A workspace file requires its separate import
 preview and confirmation. Checksum identity, supported format, signature trust,
 timestamp assurance and factual accuracy remain separate results. Downloaded
 packages remain until the operator deletes them.
+
+A response handoff can include the exact prepared packet and only the original
+files deliberately selected and verified for that download. Originals keep their
+unredacted bytes; the full Case is not included. A recipient can read a verified
+packet in page memory without opening its URLs, importing a Case or uploading
+the packet. Preparing or downloading a package does not record or send a delivery.
+An optional size check prepares the selected ZIP or encrypted package in memory
+and compares its byte length with a limit you enter. It does not download or
+retain that preparation. Download checks the limit again without dropping files.
+Browser and CLI delivery comparison can check an explicitly selected packet entry
+from a local ZIP or encrypted package. No extracted file is written or uploaded.
+The browser clears the selection when the comparison closes, and the CLI omits
+compared field values unless requested. Evidence-pin and withdrawal reviews can
+also match a selected package entry to a local receipt. They keep only the
+matching receipt identities and pin IDs as results in the open review. The
+read-only comparison of two response packets can select an entry from a package
+on either side. A free comparison does not verify delivery receipts. In the
+recorded-delivery comparison, each packet is checked against its own selected
+receipt or, in the CLI, against the digest you supply. This identifies the
+recorded copy, not its delivery to the intended recipient.
+
 BagIt exports include unchanged selected files and source declarations in an
 unencrypted ZIP or new folder. BagIt review reads only selected local files;
 fetch.txt locations are never requested. File paths and fetch locations are
@@ -978,9 +1095,18 @@ created and the originals are not redacted or changed.
 
 Temporary Brand review references select an existing compact page baseline and
 PNG references from explicitly associated Cases. Context labels and choices
-stay in page memory; only a deliberately previewed original is read. Panel
-closure, Brand or Case source refresh, navigation and reload discard the review.
+stay in page memory; only an explicitly selected original or comparison pair is
+read. Panel closure, Brand or Case source refresh, navigation and reload discard
+the review.
 It is excluded from printing and exports and does not change saved evidence.
+
+The Brand renewal ledger reads explicitly selected bounded Lookup evidence files
+locally and shows only typed expiry events for declared official domains in
+current profiles. The indicator DNS comparison reads one selected infrastructure
+snapshot and checks exact queried names against the verified revision already in
+view; answer values, source URLs and indicator notes do not enter the result.
+These views make no requests, do not import or store records, and clear when
+closed or when the reviewed source or workspace changes.
 
 The retained evidence gallery searches current Case-file metadata and saved
 website-profile contributions locally. Search reads no original file bodies.
@@ -1035,6 +1161,14 @@ decryption happen in browser memory using password-based authenticated
 encryption. The passphrase and derived key are not persisted or sent. Encryption
 protects the downloaded file while locked, not an open Console or an unencrypted working workspace,
 malicious extension, compromised device or weak passphrase.
+
+The backup file check reads only selected originals or evidence packages and
+keeps matches by digest and byte length in the open preview. It does not write
+files or create, restore or change a workspace.
+Exact Case changes in the backup review compare a saved Case with its proposed
+merge in page memory, without writing data or opening original files. The on-demand
+workspace storage breakdown reads collection sizes and existing file references,
+not original file bodies; it does not save or export the breakdown.
 
 Recovery rehearsal restores a reviewed backup into a new, separately named
 browser-local workspace without switching the active workspace. An encrypted
@@ -1097,7 +1231,10 @@ and a source-qualified summary through existing Case controls. Incident, platfor
 storefront reviews also retain their reusable metadata input; names, stable
 object IDs, origins, source references and analyst declarations may be sensitive.
 Domain-history input downloads contain the selected Case but are not duplicated
-in its storage. Connector reports exclude raw configuration, local paths,
+in its storage. Registration context beside an earlier sighting reads only the
+saved domain history report you select, checks it against its local file
+identity, and displays the relevant declared dates without retaining a new
+comparison. Connector reports exclude raw configuration, local paths,
 arguments, environment/header values, authentication material and URL paths or
 queries; names, package identities, origins and metadata counts remain visible.
 No file is uploaded, software executed or endpoint contacted by these reviews.
@@ -1178,7 +1315,7 @@ same temporary controls.
 | Transient hosted results | End with the bounded operation or cache lifetime; ordinary hosting logs follow the operator's platform configuration. |
 | Session cookie | Remains until expiry, sign-out or browser removal; rotate the signing secret for global invalidation. |
 | Browser workspace | Remains until removed through the relevant control or browser site data is cleared. |
-| Optional monitoring | Deleting a scheduled watchlist rewrites the encrypted logical state. The Blob object remains until the deployment operator deletes that object through the hosting platform. |
+| Optional monitoring | Deleting a scheduled watchlist rewrites encrypted logical state. Its configured store and any backups remain until the operator removes them. |
 | Downloaded and CLI files | Remain on the operator's filesystem until the operator deletes them. |
 | Contact draft | Remains in page/email-client memory; WHOISleuth does not retain it. |
 
@@ -1206,7 +1343,7 @@ provider terms, retention and response process for their use. This notice is not
 legal advice. Requests concerning source-published registration data may need to
 be directed to the responsible registry or registrar. Browser records and local
 exports remain under the user's or operator's control; an operator who enables
-hosted monitoring must also manage its encrypted object.
+hosted monitoring must also manage its encrypted storage.
 
 The public deployment uses Netlify for hosting and functions and Cloudflare
 Turnstile for protected contact verification. Upstash is used only when the

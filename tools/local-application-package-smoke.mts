@@ -1,20 +1,21 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createCase } from '../packages/cases/case-record-operations.mts';
 import { serializeCaseStore } from '../packages/cases/case-storage-model.mts';
 import { BROWSER_LOCAL_COLLECTION_MANIFEST_BY_ID } from '../packages/contracts/browser-local-collection-manifest.mts';
-import { startVerifiedLocalProcess } from './local-application-process.mts';
+import { LOCAL_APPLICATION_INSTALLED_EXECUTABLE, startVerifiedLocalProcess } from './local-application-process.mts';
 
 const [packageDirectory, guard] = process.argv.slice(2);
 if (!packageDirectory || !guard) throw new Error('An installed local package and its fixture network guard are required.');
 const root = path.resolve(packageDirectory, 'runtime');
 const protocol: typeof import('../packages/workspace/local-application-protocol.mts') = await import(pathToFileURL(path.join(root, 'packages/workspace/local-application-protocol.mjs')).href);
-const executable = path.join(root, 'packages/local-application/bin/whoisleuth-local.mjs');
+const executable = path.join(packageDirectory, LOCAL_APPLICATION_INSTALLED_EXECUTABLE);
 const temporary = await mkdtemp(path.join(tmpdir(), 'whoisleuth-installed-local-')), workspace = path.join(temporary, 'workspace');
 const checks: string[] = [];
 
@@ -69,5 +70,16 @@ try {
   const file = await readFile(path.join(workspace, 'workspace.sqlite')); assert.equal(file.subarray(0, 16).toString('binary'), 'SQLite format 3\0');
   checks.push('process restart preserves Case identity and content', 'clean termination leaves a readable workspace');
   await instance.close(); instance = undefined;
+  const entries = (await readdir(workspace)).sort();
+  const probe = spawnSync(process.execPath, ['--import', guard, executable, '--workspace', workspace, '--check-workspace'],
+    { cwd: temporary, encoding: 'utf8', timeout: 10_000, maxBuffer: 16_384 });
+  assert.equal(probe.error, undefined);
+  assert.equal(probe.status, 0);
+  assert.equal(probe.stderr, '');
+  assert.match(probe.stdout, /filesystem access checks passed/u);
+  assert.ok(!probe.stdout.includes(workspace) && !probe.stdout.includes(record.id));
+  assert.deepEqual((await readdir(workspace)).sort(), entries);
+  assert.deepEqual(await readFile(path.join(workspace, 'workspace.sqlite')), file);
+  checks.push('workspace preflight exits without a server, private output or workspace changes');
   process.stdout.write(JSON.stringify(checks) + '\n');
 } finally { await instance?.close(); await rm(temporary, { recursive: true, force: true }); }

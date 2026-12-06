@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, isLookupEndpointUrl } from './fixtures';
 import { correctionFixture } from '../test/case-delivery-correction-fixture.mts';
+import { postClosureFixture } from '../test/post-closure-fixture.mts';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { createCase, updateCase } from '../packages/cases/case-record-operations.mts';
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
@@ -8,7 +9,7 @@ import { buildCaseExport } from '../packages/cases/case-storage-model.mts';
 import { openSeededTimelineCase, openCaseResponseWorkspace } from './case-test-fixtures';
 import { openCaseClassification, openCaseSection } from './console-navigation';
 import { caseWorkspaceActionStatus } from './case-response-fixtures';
-import { expectNoHorizontalOverflow, failNextBrowserLocalManifestWrite, failNextBrowserLocalCollectionReadAfterWrite, readBrowserLocalCollection, useTheme } from './helpers';
+import { expectNoHorizontalOverflow, failNextBrowserLocalManifestWrite, failNextBrowserLocalCollectionReadAfterWrite, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
 
 const before = '2026-09-01T10:00:00.000Z', after = '2026-09-02T10:00:00.000Z';
 function fixture() {
@@ -21,6 +22,85 @@ function fixture() {
   }, before).record;
   return { record, objects };
 }
+
+test('the Review inbox opens the exact evidence window for a return without a due date', async ({ page }) => {
+  const { closed, returnAt, responseObject, review: saveReview } = postClosureFixture();
+  const unavailableAt = '2026-09-03T11:00:00.000Z';
+  const failed = saveReview(closed, unavailableAt, 'unavailable', { completeness: 'partial' });
+  const returned = saveReview(failed, returnAt, 'still_observed');
+  await page.clock.setFixedTime(returnAt);
+  await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [returned] } }, { destination: '/monitor?view=inbox&queue=all' });
+  const inbox = page.getByRole('region', { name: 'Review inbox', exact: true });
+  await inbox.getByRole('button', { name: `Inspect review: Possible return for ${returned.domain}` }).click();
+  await expect(inbox).toContainText('1 intervening check');
+  const review = inbox.getByRole('link', { name: 'Review', exact: true });
+  await review.press('Enter');
+  const row = page.getByRole('list', { name: 'Exact objects previously not reproduced' }).locator(':scope > li')
+    .filter({ hasText: responseObject.identifier });
+  await expect(row).toBeVisible();
+  const earlier = row.getByRole('region', { name: 'Earlier recheck evidence' });
+  const later = row.getByRole('region', { name: 'Later recheck evidence' });
+  await earlier.getByText('Linked evidence (1)', { exact: true }).click();
+  await later.getByText('Linked evidence (1)', { exact: true }).click();
+  await expect(earlier).toContainText('Supplied not reproduced observation');
+  await expect(later).toContainText('Supplied still observed observation');
+  await expect(later.locator('time').first()).toHaveAttribute('datetime', returnAt);
+  const checks = row.locator('details').filter({ has: page.getByText('Checks between observations (1)', { exact: true }) });
+  await checks.locator('summary').click();
+  await expect(checks.locator('time')).toHaveAttribute('datetime', unavailableAt);
+  await expect(checks).toContainText(/unavailable · partial/u);
+  await page.getByText('Compare this recheck with its baseline', { exact: true }).click();
+  const baseline = page.getByRole('region', { name: 'Baseline evidence', exact: true });
+  await baseline.getByText('Linked evidence (1)', { exact: true }).click();
+  await expect(baseline).toContainText('Original condition observed');
+  for (const [width, theme] of [[390, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 900 }); await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+  }
+  const saved = (await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records[0]!.value;
+  expect(saved.closures).toEqual(returned.closures);
+  expect(saved.status).toBe(returned.status);
+});
+
+test('a post-closure cue stays scoped and an advertisement library date is not an observation', async ({ page }) => {
+  const { returned, returnAt, responseObject } = postClosureFixture();
+  await page.clock.setFixedTime(returnAt);
+  await openSeededTimelineCase(page, returned.domain, [returned], CASE_SCHEMA_VERSION);
+  await openCaseResponseWorkspace(page, '', 'quick');
+  await openCaseSection(page, 'Response');
+  const status = page.getByRole('list', { name: 'Exact objects previously not reproduced' });
+  await expect(status).toContainText('Possible return — review');
+  await expect(status).toContainText(responseObject.identifier);
+  const initial = (await readBrowserLocalCollection(page, 'cases')).records[0]!.value;
+  expect(initial.closures).toEqual(returned.closures);
+  await openCaseSection(page, 'Evidence');
+  const observation = page.getByRole('region', { name: 'Case observations' });
+  const disclosure = observation.getByText('Record an advertisement library entry', { exact: true });
+  if (!(await disclosure.isVisible())) await observation.getByText('Pin an observed fact', { exact: true }).click();
+  await disclosure.click();
+  const form = observation.getByRole('form', { name: 'Pin advertisement library details' });
+  const advertisement = { ...responseObject, kind: 'advertisement' as const };
+  await form.getByLabel('Exact advertisement link').selectOption(JSON.stringify(advertisement));
+  await form.getByLabel('Library name').fill('Example transparency record');
+  await form.getByLabel('Creative ID').fill('EXAMPLE-CREATIVE-5');
+  await form.getByLabel('Last shown by the platform').fill('2026-08-31');
+  for (const theme of ['light', 'dark'] as const) {
+    await useTheme(page, theme);
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(form).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+    }
+  }
+  await form.getByRole('button', { name: 'Pin library details' }).click();
+  await expect(caseWorkspaceActionStatus(page)).toContainText('Pinned platform-reported advertisement details.');
+  const saved = (await readBrowserLocalCollection(page, 'cases')).records[0]!.value;
+  expect(saved.evidencePins.find(pin => pin.value.includes('EXAMPLE-CREATIVE-5'))).toMatchObject({
+    responseObject: advertisement, observedAt: null, completeness: 'unknown',
+  });
+  expect(saved.closures).toEqual(initial.closures);
+  expect(saved.status).toBe(initial.status);
+});
 
 test('exact affected subset survives failed writes and committed refresh failure without duplicating the shared receipt', async ({ page }) => {
   const { record, objects } = fixture();
@@ -103,6 +183,7 @@ for (const keepAuthored of [false, true]) test(`imported competing legal termina
   await openSeededTimelineCase(page,record.domain,[resolved],CASE_SCHEMA_VERSION);
   await page.getByRole('link',{name:'All Cases',exact:true}).click();
   await page.getByRole('region',{name:'Case workspace controls'}).getByLabel('Import Cases JSON',{exact:true}).setInputFiles({name:'conflicting-case.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(buildCaseExport([conflicting],'2026-09-03T00:00:00.000Z')))});
+  await page.getByRole('region', { name: 'Case import preview' }).getByRole('button', { name: 'Merge reviewed Cases' }).click();
   await expect(caseWorkspaceActionStatus(page)).toContainText('Imported 0 new and 1 merged cases');
   await page.locator('.case-head',{hasText:record.domain}).click();
   await openCaseResponseWorkspace(page,'','advanced'); await openCaseSection(page,'Response');
@@ -200,7 +281,19 @@ test('exact-object coverage separates recipients, packet preparation and deliver
   await original.getByText('Current recipient route', { exact: true }).click();
   await original.getByText('Review and authorisation events · 2', { exact: true }).click();
   await original.getByText('Recorded deliveries · 2', { exact: true }).click();
-  for (const delivery of [first, second]) await expect(original.locator('code').filter({ hasText: delivery.receipt.packetDigestSha256 })).toBeVisible();
+  const noticeLinks = original.getByRole('link', { name: 'Review a notice for this delivery', exact: true });
+  await expect(noticeLinks).toHaveCount(2);
+  for (const delivery of [first, second]) {
+    const packetDigest = page.locator('code').filter({ hasText: delivery.receipt.packetDigestSha256 });
+    const row = original.getByRole('listitem').filter({ has: packetDigest });
+    await expect(row.locator('code')).toBeVisible();
+    const href = await row.getByRole('link', { name: 'Review a notice for this delivery', exact: true }).getAttribute('href');
+    expect(href).toBeTruthy();
+    const url = new URL(href!, page.url());
+    expect(url.pathname).toBe('/cases');
+    expect(url.searchParams.get('case')).toBe(fixture.record.id);
+    expect(url.hash.endsWith(`:${fixture.originalId}:${delivery.event.id}`)).toBe(true);
+  }
   await expect(original).toContainText('Packet prepared:');
   await expect(original).toContainText('Analyst-recorded delivery:');
   const linked = one.getByRole('listitem', { name: `Example review desk · action ${correction.id}`, exact: true });

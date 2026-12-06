@@ -27,6 +27,7 @@ import {
   commandPositionalSpecs,
   isCliCommand,
   metaActionDefinition,
+  staticCliHelp,
   type CliGrammarConstraint,
   type CliHandlerOwner,
   type CliNetworkEffect,
@@ -49,6 +50,7 @@ import { SUPPORT_COMMAND_HANDLERS } from '../cli/support-command-runner.mts';
 import { WORKFLOW_COMMAND_HANDLERS } from '../cli/workflow-command-runner.mts';
 import EXIT_CODES from '../cli/exit-codes.mts';
 import { CLI_PUBLIC_GUIDANCE } from '../packages/contracts/public-product.mts';
+import { CLI_SOURCE_EXECUTABLE } from '../tools/cli-source-executable.mts';
 import {
   CLI_COMMAND_SEMANTICS,
   CLI_HELP_GROUP_ORDER,
@@ -130,6 +132,11 @@ function withGrammarOption(
 ): string[] {
   const specification = commandOptionSpec(command, option);
   assert.ok(specification && specification.arity === 1, `${command} ${option}`);
+  if (command === 'case' && ['--manifest-entry', '--comparison-manifest-entry'].includes(option)) {
+    const argv = ['case', 'compare', 'baseline.json', '--input', 'comparison.json', '--receipt-digest', 'a'.repeat(64)];
+    if (option === '--comparison-manifest-entry') argv.push('--comparison-receipt-digest', 'b'.repeat(64));
+    return [...argv, option, value];
+  }
   let argv = withoutOption(MINIMUM_ARGUMENTS[command], option, 1);
   if (command === 'workflow-plan' && option === '--explain') argv = ['workflow-plan'];
   if (option === '--fail-on') argv = argv.filter((argument) => argument !== '--plan');
@@ -398,10 +405,23 @@ describe('canonical CLI command registry', () => {
       );
     }
 
-    for (const relativePath of ['bin/whoisleuth.mts', 'cli/completion.mts']) {
+    for (const relativePath of [CLI_SOURCE_EXECUTABLE, 'cli/completion.mts']) {
       const source = readFileSync(new URL(`../${relativePath}`, import.meta.url), 'utf8');
       assert.doesNotMatch(source, /['"`]--(?:help|version)['"`]|['"`]-[hV]['"`]/u, relativePath);
     }
+  });
+
+  test('serves the registered help directly without taking over other invocations', () => {
+    for (const alias of metaActionDefinition('help').aliases) {
+      assert.equal(staticCliHelp([alias]), HELP);
+      for (const command of CLI_COMMANDS) {
+        assert.equal(staticCliHelp([command, alias]), commandHelp(command), `${command} ${alias}`);
+      }
+    }
+    assert.equal(staticCliHelp(['example.test', '--help']), null);
+    assert.equal(staticCliHelp(['lookup', '--help', '--palette', 'dark']), null);
+    assert.equal(staticCliHelp(['verify-artifact', '--', '--help']), null);
+    assert.equal(staticCliHelp(['verify-artifact', '--', '--profile']), null);
   });
 
   test('treats every argument after the option separator as a literal positional value', () => {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { DefensiveRuleOverlap } from '../../../../packages/interchange/defensive-indicator-export.mts';
   import type { BulkSortDirection, BulkSortKey } from '#lib/analysis/bulk-sort.ts';
   import type { BulkAgeFilter, BulkGroupBy, BulkLifecycleFilter, BulkMailFilter, BulkSourceFilter } from '#lib/analysis/bulk-triage.ts';
 
@@ -20,6 +21,7 @@
     setIndicatorFormat,
     exportIndicators,
     indicatorCount,
+    indicatorScopeOverlaps,
     indicatorEligibilityAvailable,
     indicatorProfileContextUnavailableCount,
     indicatorWildcards,
@@ -89,6 +91,7 @@
     setIndicatorFormat: (value: IndicatorFormat) => void;
     exportIndicators: () => void;
     indicatorCount: number;
+    indicatorScopeOverlaps: readonly DefensiveRuleOverlap[];
     indicatorEligibilityAvailable: boolean;
     indicatorProfileContextUnavailableCount: number;
     indicatorWildcards: boolean;
@@ -185,6 +188,17 @@
   </div>
 </div>
 <p class:mobile-collapsed={!outputPanelOpen} class="review-note">Defensive exports use only shortlisted domains with a Suspicious or Confirmed abuse case disposition. {#if !caseAvailable}Case dispositions could not be read, so indicator eligibility is unavailable.{:else if shortlistAvailable}{selectedIndicatorCount} shortlisted domain{selectedIndicatorCount === 1 ? ' is' : 's are'} in the current result set.{indicatorProfileContextUnavailableCount?` ${indicatorProfileContextUnavailableCount} selected row${indicatorProfileContextUnavailableCount===1?' is':'s are'} excluded because Brand Profile context is unavailable.`:''}{:else} Shortlist membership could not be read, so its count and selection state are unavailable.{/if} A review manifest and rollback set are downloaded with the indicator file.</p>
+{#if indicatorEligibilityAvailable && indicatorScopeOverlaps.length}
+  <div class:mobile-collapsed={!outputPanelOpen} class="rule-scope">
+    <p role="status">{indicatorScopeOverlaps.length} {indicatorScopeOverlaps.length === 1 ? 'rule is' : 'rules are'} excluded because the selected format can affect a known hostname. Choose an exact-host format to review them again.</p>
+    <ul aria-label="Defensive rules excluded for overlapping scope">
+      {#each indicatorScopeOverlaps.slice(0, 8) as overlap (overlap.domain)}
+        <li><strong>{overlap.domain}</strong> can also cover <strong>{overlap.hostname}</strong> ({overlap.role}).</li>
+      {/each}
+    </ul>
+    {#if indicatorScopeOverlaps.length > 8}<p>{indicatorScopeOverlaps.length - 8} more rules omitted.</p>{/if}
+  </div>
+{/if}
 <div id="bulk-advanced-filter-panel" class:mobile-collapsed={!filterPanelOpen} class="advanced-filter-panel">
   <div class="advanced-filters">
   <label class="field">Mutation<select value={mutationFilter} onchange={(event) => setMutationFilter(event.currentTarget.value)}><option value="">All mutations</option>{#each mutationOptions as mutation}<option value={mutation.value}>{mutation.label}</option>{/each}</select></label>
@@ -222,6 +236,8 @@
 <div class:mobile-collapsed={!outputPanelOpen} class="save-watchlist"><input aria-label="Watchlist name" value={watchlistName} oninput={(event) => setWatchlistName(event.currentTarget.value)} placeholder="Watchlist name"><button class="btn" onclick={saveSelectedResults} disabled={profileContextState !== 'ready' || !selectedCount || monitorSelectedBlockedCount>0}>Save selected</button><button class="btn" onclick={saveResults} disabled={profileContextState !== 'ready' || monitorAllBlockedCount>0}>Save to Monitor</button><span role="status" aria-live="polite">{saveStatus}{#if selectedCount && monitorSelectedBlockedCount} {monitorSelectedBlockedCount} selected row{monitorSelectedBlockedCount===1?' requires':'s require'} a local rescan before a selected Monitor save.{/if}{#if monitorAllBlockedCount} {monitorAllBlockedCount} result row{monitorAllBlockedCount===1?' requires':'s require'} a local rescan before an aggregate Monitor save.{/if}</span></div>
 
 <style>
+  .rule-scope{font-size:var(--text-xs);overflow-wrap:anywhere;min-width:0;margin-block:.5rem}
+  .rule-scope p,.rule-scope ul{margin-block:.3rem}
   .triage-head{display:flex;min-width:0;justify-content:space-between;gap:14px}
   .filters,.triage-head>div{display:flex;min-width:0;flex-wrap:wrap;gap:6px}
   .mobile-review-bar,.mobile-selection-toggle{display:none}

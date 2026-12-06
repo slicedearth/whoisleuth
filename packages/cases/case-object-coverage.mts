@@ -6,7 +6,7 @@ import {
   sameCaseResponseObject,
   type CaseResponseObject,
 } from './case-response-object.mts';
-import { correctionDelivery } from './case-packet-correction.mts';
+import { correctionDelivery, isCaseDeliveryEvent } from './case-packet-correction.mts';
 
 export function caseIncidentObjects(
   record: Pick<CaseRecord, 'workflowMetadata'> &
@@ -105,13 +105,7 @@ export function buildCaseIncidentCoverage(record: Parameters<typeof caseIncident
             event.sourceClass === 'analyst' &&
             (event.nextState === 'reviewed' || event.nextState === 'authorised'),
         ),
-        // A repeated submitted-state update alone does not establish another delivery.
-        deliveryEvents: events.filter(
-          (event) =>
-            event.sourceClass === 'analyst' &&
-            event.nextState === 'submitted' &&
-            (event.previousState === 'authorised' || Boolean(event.packetReceipt)),
-        ),
+        deliveryEvents: events.filter(isCaseDeliveryEvent),
         correction,
       };
     });

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,6 +9,7 @@ import { runCli } from '../cli/runner.mts';
 import EXIT_CODES from '../cli/exit-codes.mts';
 import { CLI_LOOKUP_EVIDENCE_DIFF_SCHEMA } from '../cli/lookup-evidence-diff.mts';
 import { CLI_LOOKUP_EVIDENCE_VIEW_SCHEMA } from '../cli/lookup-evidence-replay.mts';
+import { verifyOfflineArtifact } from '../cli/artifact-verify.mts';
 import { buildLookupEvidence } from '../frontend/src/lib/analysis/evidence-export.ts';
 import { parseLookupEvidenceReplay } from '../frontend/src/lib/analysis/lookup-evidence-replay.ts';
 import { buildLookupEvidenceReplayDiff } from '../frontend/src/lib/analysis/lookup-evidence-replay-diff.ts';
@@ -206,4 +208,33 @@ test('view reports invalid evidence exports as usage errors without output', asy
   assert.equal(result.code, EXIT_CODES.USAGE);
   assert.equal(result.stdout, '');
   assert.match(result.stderr, /Evidence export:/u);
+});
+
+test('browser replay, CLI review and offline verification accept the same marked Lookup evidence bytes', async t => {
+  const file = await files(t);
+  const plain = await cliExport(file, 'original', saved, EARLIER);
+  const marked = `\uFEFF${plain}`;
+  const markedPath = await file('marked.json', marked);
+  const plainPath = await file('plain.json', plain);
+  const digest = (value: string) => createHash('sha256').update(value).digest('hex');
+  const browser = await parseLookupEvidenceReplay(new TextEncoder().encode(marked), { expectedSha256: digest(marked) });
+  assert.equal(browser.digestVerified, true);
+
+  const view = await cli(['view', markedPath, '--json']);
+  assert.equal(view.code, EXIT_CODES.SUCCESS, view.stderr);
+  const { replay } = JSON.parse(view.stdout);
+  assert.deepEqual(replay, JSON.parse(JSON.stringify({ ...browser, digestVerified: false })));
+
+  const diff = await cli(['diff', markedPath, plainPath, '--json']);
+  assert.equal(diff.code, EXIT_CODES.SUCCESS, diff.stderr);
+  const comparison = JSON.parse(diff.stdout);
+  assert.equal(comparison.left.digestSha256, digest(marked));
+  assert.equal(comparison.right.digestSha256, digest(plain));
+  assert.equal(comparison.comparison.counts.observedChanges, 0);
+
+  const verification = await verifyOfflineArtifact(marked);
+  assert.equal(verification.artifact.kind, 'lookup_evidence');
+  assert.equal(verification.state, 'structure_valid');
+  assert.equal(verification.summary.inputBytes, Buffer.byteLength(marked));
+  await assert.rejects(verifyOfflineArtifact(`\uFEFF${marked}`));
 });

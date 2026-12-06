@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { HANDOFF_SOURCE_LABELS } from '#lib/candidate-handoff-core.ts';
+  import { HANDOFF_SOURCE_LABELS, handoffMatchesNavigationSource } from '#lib/candidate-handoff-core.ts';
   import DisclosureToggleIcon from '#lib/components/DisclosureToggleIcon.svelte';
   import { downloadLocalFile } from '#lib/download-local-file.ts';
   import { goto } from '$app/navigation';
@@ -9,6 +9,7 @@
   import BulkMobileDisclosure from '#lib/components/BulkMobileDisclosure.svelte';
   import DeferredSurface from '#lib/components/DeferredSurface.svelte';
   import PageHeading from '#lib/components/PageHeading.svelte';
+  import { keepFocusBelow } from '#lib/visible-focus.ts';
   import {
     activeProfile,
     isDomainAllowlisted,
@@ -72,6 +73,8 @@
     clearBulkViewFilters,
     createBulkViewState,
     restoreBulkView,
+    type BulkListDisclosures,
+    type BulkQueueSummary,
   } from '#lib/controllers/bulk-view-state.ts';
   import {
     bulkProfileContextsMatch,
@@ -124,7 +127,7 @@
     disabledCapability,
     type CapabilityGetter,
   } from '#lib/capabilities.ts';
-  import { readBulkWorkflowState, writeBulkWorkflowState } from '#lib/console-workflow-state.ts';
+  import { captureConsoleReferenceScope, readBulkWorkflowState, writeBulkWorkflowState } from '#lib/console-workflow-state.ts';
   import {
     loadInvestigationGuide,
     selectInvestigationGuideFocusDomain,
@@ -188,7 +191,8 @@
   type WorkspaceTool = 'sessions' | 'review' | 'indicators';
   type BulkReviewApi = typeof import('#lib/bulk-review.ts');
   type RelationshipApi = typeof import('#lib/relationship-observations.ts');
-  let handoff = $state<CandidateHandoff | null>(null);
+  let handoff = $state.raw<CandidateHandoff | null>(null);
+  let retainTabResults: (wasRunning?: boolean) => void = () => {};
   let input = $state('');
   let mode = $state<ScanMode>('fast');
   let pacing = $state<BulkPacing>('standard');
@@ -203,6 +207,19 @@
   // Any explicit change to the draft reopens a collapsed scan summary.
   let queueOpenRequest = $state(0);
   let queueRestoreRequest = $state(0);
+  let queueRestoreSummary = $state<BulkQueueSummary>('saved');
+  let queueSummary: BulkQueueSummary | null = null;
+  const closedDisclosures: BulkListDisclosures = { row: new Set(), risk: new Set() };
+  let listDisclosures = $state.raw<BulkListDisclosures>(closedDisclosures);
+  let lookupOrigin: string | null = null;
+  let pendingListFocus: string | null = null;
+  function changeListDisclosure(kind: keyof BulkListDisclosures, domain: string, open: boolean) {
+    if (listDisclosures[kind].has(domain) === open) return;
+    const next = new Set(listDisclosures[kind]);
+    if (open) next.add(domain);
+    else next.delete(domain);
+    listDisclosures = { ...listDisclosures, [kind]: next };
+  }
   const domainImport = new BulkDomainImport(value => {
     if (value.input !== undefined) { input = value.input; queueOpenRequest++; }
     status = value.status;
@@ -272,6 +289,7 @@
   let sessionToOpen = $state.raw<BulkSession | null>(null);
   let sessionLinkStatus = $state('');
   let mobileResultView = $state<MobileResultView>('list');
+  let mobileResultNavigation = $state<HTMLDivElement>();
   let bulkReviewApi: BulkReviewApi | null = null;
   let relationshipApi: RelationshipApi | null = null;
   let bulkReviewLoad: Promise<void> | null = null;
@@ -384,6 +402,9 @@
       selectedDomains: [...shortlistedDomains],
       officialDomains: profile?.officialDomains || [],
       allowlistedDomains: profile?.allowlistedDomains || [],
+      approvedPartnerDomains: profile?.approvedPartnerDomains || [],
+      format: indicatorFormat,
+      includeWildcards: indicatorWildcards,
     }),
   );
   const indicatorCount = $derived(
@@ -477,6 +498,20 @@
       riskComparison,
     }),
   );
+  function focusReturningListRow() {
+    if (!pendingListFocus) return;
+    const row = resultRows.find(row => row.domain === pendingListFocus);
+    pendingListFocus = null;
+    const heading = document.getElementById('bulk-results-title');
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== document.documentElement && active !== heading && active !== document.getElementById('results')) return;
+    const source = row ? document.getElementById(`bulk-result-${row.resultIndex}`) : null;
+    const action = [...(source?.querySelectorAll<HTMLButtonElement>('button[data-open-lookup]') ?? [])]
+      .find(button => button.getClientRects().length > 0);
+    const target = action ?? heading;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: action ? 'center' : 'start' });
+  }
   // Provenance remains exact-host only. A subdomain candidate may collapse to
   // its registrable collection target, but its CT or mutation context must not
   // be misattributed to that broader domain.
@@ -751,17 +786,11 @@
   });
 
   async function initializeLocalContext(
-    handoffNavigation: boolean,
+    incomingHandoff: CandidateHandoff | null,
     investigationTarget: string,
     restored: ReturnType<typeof readBulkWorkflowState<ScanResult>>,
   ) {
-    const handoffToken = routePage.url.searchParams.get('handoff') || '';
-    const handoffSource = routePage.url.searchParams.get('source') || '';
-    handoff =
-      handoffNavigation && handoffToken
-        ? consumeCandidateHandoff(handoffToken, handoffSource)
-        : null;
-    if (handoffNavigation && handoff) setDomainInput(handoff.candidates.map((c) => c.domain).join('\n'));
+    if (incomingHandoff) setDomainInput(incomingHandoff.candidates.map((c) => c.domain).join('\n'));
     else if (investigationTarget && !restored) {
       setDomainInput(investigationTarget);
       scanController.restore([], 0);
@@ -844,8 +873,11 @@
 
   onMount(() => {
     const requestedUrl = routePage.url.href;
+    const owner = captureConsoleReferenceScope();
     const handoffNavigation =
       routePage.url.searchParams.has('source') && routePage.url.searchParams.has('handoff');
+    const handoffToken = routePage.url.searchParams.get('handoff') || '';
+    const handoffSource = routePage.url.searchParams.get('source') || '';
     const investigationTarget =
       parseDomainInput(routePage.url.searchParams.get('investigation') || '').entries[0] || '';
     const activeGuide = investigationTarget ? loadInvestigationGuide() : null;
@@ -855,30 +887,69 @@
         : investigationTarget
           ? `target\u0000${investigationTarget}`
           : '';
-    const candidateState = handoffNavigation ? null : readBulkWorkflowState<ScanResult>();
+    const candidateState = readBulkWorkflowState<ScanResult>();
+    const priorHandoff = candidateState?.handoff;
+    // A browser history return can name a handoff whose one-time storage
+    // record has already been consumed. Restore only that same admitted batch.
+    const returningHandoff = handoffNavigation && priorHandoff && priorHandoff.token === handoffToken
+      && handoffMatchesNavigationSource(priorHandoff.source, handoffSource);
+    const incomingHandoff = handoffNavigation && handoffToken && !returningHandoff
+      ? consumeCandidateHandoff(handoffToken, handoffSource) : null;
     const restored =
-      candidateState && (!investigationTarget || candidateState.guideContext === guideContext)
+      candidateState && (!handoffNavigation || returningHandoff)
+        && (!investigationTarget || candidateState.guideContext === guideContext)
         ? candidateState
         : null;
+    const returnOrigin = routePage.url.hash === '#bulk-results-title'
+      || (!routePage.url.hash && (returningHandoff || !routePage.url.search))
+      ? restored?.lookupOrigin ?? null : null;
+    handoff = incomingHandoff ?? restored?.handoff ?? null;
     // Keep the previous snapshot authoritative until profile reconciliation
     // has admitted its rows. An empty controller is only a loading placeholder.
     let restorationPending = restored !== null;
     if (restored) {
-      setDomainInput(restored.input);
+      setDomainInput(restored.input, false);
+      if (returnOrigin && restored.queueSummary) {
+        queueRestoreSummary = restored.queueSummary;
+        queueRestoreRequest++;
+      } else queueOpenRequest++;
       sessionWorkspace.restoreInput(restored.resultInput ?? null);
       mode = restored.mode;
       pacing = normalizeBulkPacing(restored.pacing);
       scanController.restore([], restored.total);
       view = restoreBulkView(restored.view, restored.page);
+      mobileResultView = restored.resultView ?? 'list';
+      listDisclosures = restored.listDisclosures ?? closedDisclosures;
+      if (mobileResultView === 'list') pendingListFocus = returnOrigin;
       status = restored.status;
       indicatorFormat = restored.indicatorFormat;
       indicatorWildcards = restored.indicatorWildcards === true;
       watchlistName = restored.watchlistName;
     }
-    void initializeLocalContext(handoffNavigation, investigationTarget, restored).finally(
+    void initializeLocalContext(incomingHandoff, investigationTarget, restored).finally(
       async () => {
         if (moduleController.signal.aborted) return;
         restorationPending = false;
+        if (routePage.url.hash === '#bulk-shortlist') {
+          void ensurePrimaryResultContext();
+          await tick();
+          if (moduleController.signal.aborted) return;
+          const toggle = document.getElementById('bulk-shortlist-toggle');
+          toggle?.scrollIntoView({ block: 'center' });
+          toggle?.focus({ preventScroll: true });
+          return;
+        }
+        if ((routePage.url.hash === '#bulk-results-title' || returnOrigin) && results.length) {
+          // The lazy list restores the originating control after it has rendered.
+          // Non-list or no-longer-visible origins fall back to the results heading.
+          if (mobileResultView === 'list' && returnOrigin && resultRows.some(row => row.domain === returnOrigin)) return;
+          await tick();
+          if (moduleController.signal.aborted) return;
+          const heading = document.getElementById('bulk-results-title');
+          heading?.scrollIntoView({ block: 'start' });
+          heading?.focus({ preventScroll: true });
+          return;
+        }
         if (routePage.url.hash !== '#bulk-sessions-title') {
           if (!handoffNavigation && !investigationTarget && routePage.url.href === requestedUrl) await openLinkedSession(requestedUrl);
           return;
@@ -890,18 +961,13 @@
         restoreBulkSessionsTarget();
       },
     );
-    return () => {
-      domainImport.dispose();
-      monitorActions.dispose();
-      moduleController.abort();
-      sessionWorkspace.dispose();
-      shortlistWorkspace.dispose();
-      const wasRunning = scan.running;
-      scanController.dispose();
+    retainTabResults = (wasRunning = false) => {
+      const scope = captureConsoleReferenceScope();
+      if (scope.workspaceId !== owner.workspaceId || scope.generation !== owner.generation) return;
       if (restorationPending && restored) {
         // Queue edits are next-run intent, not evidence. Preserve the opaque
         // snapshot until Profile reconciliation while keeping those edits.
-        writeBulkWorkflowState({ ...restored, input, mode, pacing });
+        writeBulkWorkflowState({ ...restored, input, mode, pacing, queueSummary: queueOpenRequest ? null : restored.queueSummary ?? null, lookupOrigin: null });
         return;
       }
       const retainedResults = scanController.results;
@@ -912,6 +978,7 @@
         : currentProfileContext();
       writeBulkWorkflowState({
         guideContext,
+        handoff,
         input,
         mode,
         resultInput: sessionWorkspace.state.input,
@@ -921,6 +988,10 @@
         results: retainedResults,
         profileContext: retainedProfileContext,
         view: bulkNavigationView(view),
+        resultView: mobileResultView,
+        listDisclosures,
+        queueSummary,
+        lookupOrigin,
         page: view.page,
         status: wasRunning
           ? `Stopped after ${scan.completed} of ${scan.total} lookups when you left Bulk. Completed results were retained.`
@@ -930,6 +1001,16 @@
         indicatorWildcards,
         watchlistName,
       });
+    };
+    return () => {
+      domainImport.dispose();
+      monitorActions.dispose();
+      moduleController.abort();
+      sessionWorkspace.dispose();
+      shortlistWorkspace.dispose();
+      const wasRunning = scan.running;
+      scanController.dispose();
+      retainTabResults(wasRunning);
     };
   });
   const caseActions = new BulkCaseActions({
@@ -1198,7 +1279,9 @@
     const origin = document.activeElement;
     mode = session.mode;
     setDomainInput(session.domains.join('\n'), false);
+    queueRestoreSummary = 'saved';
     queueRestoreRequest++;
+    listDisclosures = closedDisclosures;
     const restoreRequest = queueRestoreRequest;
     const current = currentProfileContext();
     let quarantined = 0;
@@ -1292,12 +1375,20 @@
           : 'Could not retain the selected guide target. Try again when tab storage is available.';
       return;
     }
-    await goto(`/lookup?q=${encodeURIComponent(row.domain)}&depth=deep#query`);
+    // Make the snapshot available before Lookup renders its return affordance.
+    lookupOrigin = row.domain;
+    retainTabResults();
+    await goto(`/lookup?q=${encodeURIComponent(row.domain)}&depth=deep#query`, {
+      state: { returnToBulkResults: true },
+    });
   }
   const collection = new BulkCollectionWorkflow(scanController, sessionWorkspace, {
     context: () => ({ mode, pacing, profile, profileSourceState }),
     active: () => !moduleController.signal.aborted,
-    prepareView: () => { domainImport.changed(); monitorActions.cancel(); void ensurePrimaryResultContext(); view.page = 1; },
+    prepareView: (replace) => {
+      domainImport.changed(); monitorActions.cancel(); void ensurePrimaryResultContext(); view.page = 1;
+      if (replace) listDisclosures = closedDisclosures;
+    },
     status: message => { status = message; },
     provenance,
   });
@@ -1449,7 +1540,8 @@
       selectedDomains: [...shortlistedDomains],
       officialDomains: profile?.officialDomains || [],
       allowlistedDomains: profile?.allowlistedDomains || [],
-      includeWildcards: indicatorWildcards,
+      approvedPartnerDomains: profile?.approvedPartnerDomains || [],
+      includeWildcards: indicatorFormat === 'rpz' && indicatorWildcards,
     };
     try {
       const reviewed = buildDefensiveIndicatorExport(reviewedIndicatorRows, {
@@ -1561,6 +1653,8 @@
   hasResults={results.length > 0}
   openRequest={queueOpenRequest}
   restoreRequest={queueRestoreRequest}
+  restoreSummary={queueRestoreSummary}
+  onsummarychanged={summary => { queueSummary = summary; }}
 />
 
 <p class="local-context-status" role="status">{localContextStatus}</p>
@@ -1625,18 +1719,26 @@
 
 <p class="review-status" role="status" aria-label="Bulk review action status" aria-atomic="true">{bulkReviewStatus}</p>
 
+{#snippet shortlistPanel()}
+  <BulkMobileDisclosure id="bulk-shortlist" initiallyExpanded={routePage.url.hash === '#bulk-shortlist'} title={shortlistSourceState === 'ready' ? `Shortlist (${shortlist.length})` : 'Shortlist'} description="Review and manage the saved shortlist." onpreload={()=>preloadModule(()=>import('#lib/components/BulkShortlist.svelte'))} onopen={ensurePrimaryResultContext}>
+    <DeferredSurface load={()=>import('#lib/components/BulkShortlist.svelte')} props={{domains:shortlist.map((item)=>item.domain),status:shortlistStatus,sourceState:shortlistSourceState,loadShortlisted,downloadShortlist,importShortlistFile,removeAllShortlisted}} loadingLabel="Loading the saved shortlist." unavailableLabel="The shortlist workspace could not be loaded." />
+  </BulkMobileDisclosure>
+{/snippet}
+
 {#if results.length}
-  <section id="results" class="triage card" tabindex="-1" aria-labelledby="bulk-results-title">
-    <div class="results-heading"><h2 id="bulk-results-title" tabindex="-1">Results</h2><p>{filtered.length} of {results.length} rows · {selectedRows.length} selected</p></div>
-    <div class="mobile-result-switcher workspace-view-nav" role="group" aria-label="Bulk result view">
+  <section id="results" class="triage card" tabindex="-1" aria-labelledby="bulk-results-title"
+    use:keepFocusBelow={() => mobileResultNavigation && getComputedStyle(mobileResultNavigation).position === 'sticky' ? mobileResultNavigation : null}>
+    <div class="results-heading"><h2 id="bulk-results-title" tabindex="-1">Results</h2><p>{filtered.length} of {results.length} rows · {shortlistSourceState === 'ready' ? `${selectedRows.length} selected` : shortlistSourceState === 'unavailable' ? 'Selection unavailable' : 'Loading selection…'}</p></div>
+    <div class="mobile-result-switcher workspace-view-nav" role="group" aria-label="Bulk result view" bind:this={mobileResultNavigation}>
       <button type="button" aria-controls="bulk-review-panel" aria-pressed={mobileResultView==='review'} onpointerenter={()=>preloadResultView('review')} onfocus={()=>preloadResultView('review')} onclick={()=>selectResultView('review')}>Review</button>
       <button type="button" aria-controls="bulk-list-panel" aria-pressed={mobileResultView==='list'} onpointerenter={()=>preloadResultView('list')} onfocus={()=>preloadResultView('list')} onclick={()=>selectResultView('list')}>List</button>
       <button type="button" aria-controls="bulk-analysis-panel" aria-pressed={mobileResultView==='analysis'} onpointerenter={()=>preloadResultView('analysis')} onfocus={()=>preloadResultView('analysis')} onclick={()=>selectResultView('analysis')}>Analysis</button>
     </div>
+    {@render shortlistPanel()}
     <BulkMobileDisclosure title="Filters and result actions" description="Filter, sort, export, retain, or rescan the current result set." onpreload={()=>preloadModule(()=>import('#lib/components/BulkTriageControls.svelte'))}>
       <DeferredSurface
         load={()=>import('#lib/components/BulkTriageControls.svelte')}
-        props={{counts,filter: view.filter,setFilter,running: scan.running,retryErrors,exportCsv,indicatorFormat,setIndicatorFormat:(value:'domains'|'hosts'|'dnsmasq'|'rpz'|'stix'|'misp')=>indicatorFormat=value,exportIndicators:exportDefensiveIndicators,indicatorCount,indicatorEligibilityAvailable,indicatorProfileContextUnavailableCount,indicatorWildcards,setIndicatorWildcards:(value:boolean)=>indicatorWildcards=value,selectedIndicatorCount,mutationFilter: view.mutationFilter,setMutationFilter:(value:string)=>{view.mutationFilter=value;view.page=1;},mutationOptions:mutationOptions.map((value)=>({value,label:mutationLabels[value]||value.replaceAll('_',' ')})),signalFilters: view.signalFilters,toggleSignal,sourceFilter: view.sourceFilter,reviewFilter:view.reviewStateFilter,setSourceFilter:(value:BulkSourceFilter)=>{view.sourceFilter=value;view.page=1;},lifecycleFilter: view.lifecycleFilter,setLifecycleFilter:(value:BulkLifecycleFilter)=>{view.lifecycleFilter=value;view.page=1;},ageFilter: view.ageFilter,setAgeFilter:(value:BulkAgeFilter)=>{view.ageFilter=value;view.page=1;},mailFilter: view.mailFilter,setMailFilter:(value:BulkMailFilter)=>{view.mailFilter=value;view.page=1;},registrarFilter: view.registrarFilter,setRegistrarFilter:(value:string)=>{view.registrarFilter=value;view.page=1;},caseDispositionFilter: view.caseDispositionFilter,setCaseDispositionFilter:(value:string)=>{view.caseDispositionFilter=value;view.page=1;},groupBy: view.groupBy,setGroupBy:(value:BulkGroupBy)=>view.groupBy=value,advancedFilterOptions,clearFilters,sortKey: view.sortKey,sortDirection: view.sortDirection,setSortKey,setSortDirection,indicatorStatus,riskComparisonSummary:riskComparison.summary,matchedCount:filtered.length,resultCount:results.length,visibleCount:visibleResults.length,currentPage,pageCount,watchlistName,setWatchlistName,saveResults,saveSelectedResults,saveStatus,selectedCount:selectedRows.length,monitorAllBlockedCount,monitorSelectedBlockedCount,selectFiltered,clearFilteredSelection,exportSelectedCsv,deepRescanSelected,createCasesSelected,setSelectedDisposition,caseMutationBusy,caseOptions,profileContextState:profileSourceState,shortlistAvailable:shortlistSourceState==='ready',caseAvailable:casesSourceState==='ready',reviewAvailable:bulkReviewSourceState==='ready'}}
+        props={{counts,filter: view.filter,setFilter,running: scan.running,retryErrors,exportCsv,indicatorFormat,setIndicatorFormat:(value:'domains'|'hosts'|'dnsmasq'|'rpz'|'stix'|'misp')=>indicatorFormat=value,exportIndicators:exportDefensiveIndicators,indicatorCount,indicatorScopeOverlaps:indicatorPreflight.scopeOverlaps,indicatorEligibilityAvailable,indicatorProfileContextUnavailableCount,indicatorWildcards,setIndicatorWildcards:(value:boolean)=>indicatorWildcards=value,selectedIndicatorCount,mutationFilter: view.mutationFilter,setMutationFilter:(value:string)=>{view.mutationFilter=value;view.page=1;},mutationOptions:mutationOptions.map((value)=>({value,label:mutationLabels[value]||value.replaceAll('_',' ')})),signalFilters: view.signalFilters,toggleSignal,sourceFilter: view.sourceFilter,reviewFilter:view.reviewStateFilter,setSourceFilter:(value:BulkSourceFilter)=>{view.sourceFilter=value;view.page=1;},lifecycleFilter: view.lifecycleFilter,setLifecycleFilter:(value:BulkLifecycleFilter)=>{view.lifecycleFilter=value;view.page=1;},ageFilter: view.ageFilter,setAgeFilter:(value:BulkAgeFilter)=>{view.ageFilter=value;view.page=1;},mailFilter: view.mailFilter,setMailFilter:(value:BulkMailFilter)=>{view.mailFilter=value;view.page=1;},registrarFilter: view.registrarFilter,setRegistrarFilter:(value:string)=>{view.registrarFilter=value;view.page=1;},caseDispositionFilter: view.caseDispositionFilter,setCaseDispositionFilter:(value:string)=>{view.caseDispositionFilter=value;view.page=1;},groupBy: view.groupBy,setGroupBy:(value:BulkGroupBy)=>view.groupBy=value,advancedFilterOptions,clearFilters,sortKey: view.sortKey,sortDirection: view.sortDirection,setSortKey,setSortDirection,indicatorStatus,riskComparisonSummary:riskComparison.summary,matchedCount:filtered.length,resultCount:results.length,visibleCount:visibleResults.length,currentPage,pageCount,watchlistName,setWatchlistName,saveResults,saveSelectedResults,saveStatus,selectedCount:selectedRows.length,monitorAllBlockedCount,monitorSelectedBlockedCount,selectFiltered,clearFilteredSelection,exportSelectedCsv,deepRescanSelected,createCasesSelected,setSelectedDisposition,caseMutationBusy,caseOptions,profileContextState:profileSourceState,shortlistAvailable:shortlistSourceState==='ready',caseAvailable:casesSourceState==='ready',reviewAvailable:bulkReviewSourceState==='ready'}}
         loadingLabel="Loading filters and result actions."
         unavailableLabel="Filters and result actions could not be loaded. The primary result list remains available."
       />
@@ -1657,7 +1759,8 @@
       {#if mobileResultView==='list'}
       <DeferredSurface
         load={()=>import('#lib/components/BulkResultsTable.svelte')}
-        props={{rows:resultRows,columns:view.resultColumns,setColumns:(value:BulkResultColumn[])=>view.resultColumns=value,caseRecords:cases,selectIncident:selectIncidentCase,sortKey: view.sortKey,sortDirection: view.sortDirection,setSort,toggleSaved:toggleSavedAt,caseOptions,setDisposition:setDispositionAt,trackCase:trackCaseAt,inspectDomain:inspectAt,copyDraft,currentPage,pageCount,setPage:(value:number)=>view.page=value,draftStatus,caseStatus,setReviewState:setReviewStateAt,shortlistSourceState,caseSourceState:casesSourceState,reviewSourceState:bulkReviewSourceState}}
+        props={{rows:resultRows,columns:view.resultColumns,setColumns:(value:BulkResultColumn[])=>view.resultColumns=value,caseRecords:cases,selectIncident:selectIncidentCase,sortKey: view.sortKey,sortDirection: view.sortDirection,setSort,toggleSaved:toggleSavedAt,caseOptions,setDisposition:setDispositionAt,trackCase:trackCaseAt,inspectDomain:inspectAt,disclosures:listDisclosures,changeDisclosure:changeListDisclosure,copyDraft,currentPage,pageCount,setPage:(value:number)=>view.page=value,draftStatus,caseStatus,setReviewState:setReviewStateAt,shortlistSourceState,caseSourceState:casesSourceState,reviewSourceState:bulkReviewSourceState}}
+        onready={focusReturningListRow}
         loadingLabel="Loading the primary Bulk result list."
         unavailableLabel="The primary Bulk result list could not be loaded. Collected results remain in this tab."
       />
@@ -1720,16 +1823,14 @@
     {/if}
     {/if}
   </div>
+{:else}
+  {@render shortlistPanel()}
 {/if}
-
-<BulkMobileDisclosure title="Shortlist" description="Review and manage the saved shortlist." onpreload={()=>preloadModule(()=>import('#lib/components/BulkShortlist.svelte'))} onopen={ensurePrimaryResultContext}>
-  <DeferredSurface load={()=>import('#lib/components/BulkShortlist.svelte')} props={{domains:shortlist.map((item)=>item.domain),status:shortlistStatus,sourceState:shortlistSourceState,loadShortlisted,downloadShortlist,importShortlistFile,removeAllShortlisted}} loadingLabel="Loading the saved shortlist." unavailableLabel="The shortlist workspace could not be loaded." />
-</BulkMobileDisclosure>
 
 <style>
   .linked-session { padding: var(--card-pad); margin-block: 12px; overflow-wrap: anywhere; }
   .linked-session button { margin-inline-end: 6px; }
-  #bulk-results-title { scroll-margin-block-start: 80px; }
+  #bulk-results-title { scroll-margin-block-start: calc(var(--console-toolbar-height,64px) + var(--triage-notice-height,0px) + 16px); }
   :is(.local-context-status, .linked-session-status) {
     margin: 12px 0 0;
     color: var(--amber);
@@ -1829,7 +1930,7 @@
   .mobile-result-switcher {
     position: sticky;
     z-index: 6;
-    top: calc(var(--console-toolbar-height, 0px) + 8px);
+    top: calc(var(--console-toolbar-height, 0px) + var(--triage-notice-height,0px) + 8px);
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     margin: 12px 0;

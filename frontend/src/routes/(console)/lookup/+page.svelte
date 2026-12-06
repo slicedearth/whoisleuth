@@ -12,10 +12,9 @@
   import LookupResultSkeleton from '#lib/components/LookupResultSkeleton.svelte';
   import LookupAssessment from '#lib/components/LookupAssessment.svelte';
   import LookupFamilySummary from '#lib/components/LookupFamilySummary.svelte';
-  import LookupEvidenceReplay from '#lib/components/LookupEvidenceReplay.svelte';
   import type { CheckpointFact } from '#lib/analysis/case-evidence-checkpoint.ts';
   import LookupForm from '#lib/components/LookupForm.svelte';
-  import MessageIntake from '#lib/components/MessageIntake.svelte';
+  import LookupMaterialIntake from '#lib/components/LookupMaterialIntake.svelte';
   import PaymentChangeReview from '#lib/components/PaymentChangeReview.svelte';
   import LookupTaskGuidance from '#lib/components/LookupTaskGuidance.svelte';
   import LookupEvidenceSection from '#lib/components/LookupEvidenceSection.svelte';
@@ -27,6 +26,7 @@
   import { lookupSectionSurfaces } from '#lib/components/lookup-section-surfaces.ts';
   import LookupSavedContextPreview from '#lib/components/LookupSavedContextPreview.svelte';
   import LookupResultHeader from '#lib/components/LookupResultHeader.svelte';
+  import EvidenceTimestamp from '#lib/components/EvidenceTimestamp.svelte';
   import { hasLookupUrlScheme, lookupObservationHostname } from '../../../../../packages/evidence/lookup-target.mts';
   import LookupPresentationControls from '#lib/components/LookupPresentationControls.svelte';
   import DeferredSurface from '#lib/components/DeferredSurface.svelte';
@@ -80,6 +80,7 @@
     type CapabilityGetter,
   } from '#lib/capabilities.ts';
   import {
+    readBulkWorkflowState,
     readLookupWorkflowState,
     writeLookupWorkflowState,
     selectConsoleCase,
@@ -429,7 +430,42 @@
     replaceHash: (href) => window.history.replaceState(window.history.state, '', href),
     rendered: tick,
   });
-  const evidenceLinkNavigation = (node: HTMLElement) => sectionNavigation.links(node);
+  let questionOrigin = $state.raw<Readonly<{
+    link: HTMLAnchorElement;
+    response: typeof session.observation.response;
+    task: typeof session.task;
+  }> | null>(null);
+  let questionReturnButton = $state<HTMLButtonElement>();
+  const currentQuestionOrigin = $derived(questionOrigin?.response === session.observation.response
+    && questionOrigin?.task === session.task ? questionOrigin : null);
+  $effect(() => {
+    if (questionOrigin && !currentQuestionOrigin) questionOrigin = null;
+  });
+  function rememberQuestionSource(link: HTMLAnchorElement) {
+    if (!link.hasAttribute('data-lookup-question-source')) return;
+    const origin = { link, response: session.observation.response, task: session.task };
+    questionOrigin = origin;
+    void tick().then(() => {
+      if (currentQuestionOrigin === origin && document.activeElement === link) {
+        questionReturnButton?.focus({ preventScroll: true });
+      }
+    });
+  }
+  async function returnToQuestion() {
+    const origin = currentQuestionOrigin;
+    if (!origin) return;
+    questionOrigin = null;
+    pageLifecycle.anchor?.stop();
+    window.history.replaceState(window.history.state, '', '#overview');
+    const disclosure = origin.link.closest('details');
+    if (disclosure) disclosure.open = true;
+    await tick();
+    if (origin.response !== session.observation.response || origin.task !== session.task) return;
+    const focus = origin.link.isConnected ? origin.link : document.querySelector<HTMLElement>('.open-questions > summary');
+    (focus ?? document.getElementById('overview'))?.scrollIntoView({ block: focus ? 'center' : 'start', inline: 'nearest' });
+    focus?.focus({ preventScroll: true });
+  }
+  const evidenceLinkNavigation = (node: HTMLElement) => sectionNavigation.links(node, rememberQuestionSource);
   const restoreDeferredLookupTarget = () => sectionNavigation.contentReady();
   function navigateToCurrentLookupHash() {
     if (session.observation.response) void sectionNavigation.navigate(window.location.hash);
@@ -582,6 +618,9 @@
   title="Lookup"
   description="Collect evidence for a domain, IP address or ASN."
 />
+{#if page.state.returnToBulkResults && readBulkWorkflowState()?.results.length}
+  <p class="bulk-return"><a href="/bulk#bulk-results-title">Back to Bulk results</a></p>
+{/if}
 {#if invalidCaseReference}<p class="local-context-status" role="status"
     >The Case reference is invalid. No Case was selected.</p
   >{/if}
@@ -633,8 +672,7 @@
 </LookupForm>
 
 <div id="lookup-setup-extras" data-lookup-setup hidden={lookupResultShown && !lookupSetupOpen}>
-<MessageIntake
-  headingLevel={2}
+<LookupMaterialIntake
   disabled={session.loading}
   onselect={async (target) => {
     session.request.query = target;
@@ -649,7 +687,6 @@
 
 <LookupSavedContextPreview query={session.request.query} />
 
-<LookupEvidenceReplay />
 </div>
 
 {#if profileContextLimitation}<p class="local-context-status" role="status"
@@ -710,7 +747,21 @@
       links={resultSectionLinks()}
       trackCurrent
       onnavigate={(href) => void sectionNavigation.navigate(href)}
+      action={currentQuestionOrigin ? questionReturn : undefined}
     />
+
+    {#snippet questionReturn()}
+      <button type="button" class="btn small question-return" aria-label="Back to question"
+        aria-describedby="lookup-question-return-context" bind:this={questionReturnButton} onclick={returnToQuestion}>
+        Back to question
+        <small id="lookup-question-return-context">
+          {#if observationHostname}Service: {observationHostname}
+          {:else if session.observation.response?.registrableDomain}Registration: {session.observation.response.registrableDomain}
+          {:else}Scope not recorded{/if}
+          · Result time: <EvidenceTimestamp value={lookupObservedAt} copyable={false} unavailable="Not recorded" />
+        </small>
+      </button>
+    {/snippet}
 
     {#snippet overviewSection()}
       <LookupEvidenceSection id="overview" title="Overview" family="overview">
@@ -849,6 +900,7 @@
         target={session.observation.target}
         resultType={session.observation.response?.type ?? ''}
         caseId={caseRecord?.id ?? ''}
+        registrarFact={keyFacts.find(fact => fact.id === 'registration.registrar')}
         {sourceCheckpoint}
       />
     {/snippet}
@@ -1039,6 +1091,8 @@
 {/if}
 
 <style>
+  .bulk-return { margin: 0 0 .75rem; font-size: var(--text-sm); }
+  .bulk-return a { display: inline-flex; align-items: center; min-height: 44px; }
   .result-root {
     min-width: 0;
     overflow-x: clip;
@@ -1051,6 +1105,8 @@
   .result-root > :global(.local-nav-shell) {
     margin-top: 8px;
   }
+  .question-return { display: grid; gap: 2px; max-inline-size: min(43vw, 17rem); min-height: 38px; text-align: start; white-space: normal; }
+  .question-return small { color: var(--muted); font: 500 var(--text-2xs)/1.35 var(--font-sans); overflow-wrap: anywhere; }
   .detailed-assessment {
     margin-top: 12px;
     border-block: 1px solid var(--border);

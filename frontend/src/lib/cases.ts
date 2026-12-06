@@ -9,13 +9,14 @@ import {
   buildCaseExport,
   enforceStoreBudget,
   prepareCaseStoreSave,
+  prepareCaseImport,
   caseStoreSavePreviewIsCurrent,
+  type CaseImportPreview,
 } from '../../../packages/cases/case-storage-model.mts';
 import {
   addCaseBrandProfileId,
   removeCaseBrandProfileId,
 } from '../../../packages/cases/case-brand-profile-references.mts';
-import { mergeCases } from '../../../packages/cases/case-migration-model.mts';
 import { casesForDomain } from '../../../packages/cases/case-selection.mts';
 import {
   createCaseIncident as createCaseIncidentModel,
@@ -412,19 +413,21 @@ export async function deleteCase(id: string): Promise<{ cases: CaseRecord[]; del
   });
 }
 
-export async function importCases(value: unknown): Promise<ReturnType<typeof mergeCases> & { pruned: number }> {
+export async function previewCaseImport(value: unknown): Promise<CaseImportPreview> {
+  return prepareCaseImport(await loadCases(), value);
+}
+
+export class CaseImportPreviewChangedError extends Error {
+  constructor() { super('Saved Cases changed after this preview. Review the file again before merging.'); }
+}
+
+export function confirmCaseImport(preview: CaseImportPreview, signal: AbortSignal): Promise<{ cases: CaseRecord[]; pruned: number }> {
   return updateBrowserLocalData('cases', (current) => {
-    const result = mergeCases(current, value);
-    const { cases, pruned } = boundedCases(result.cases);
-    return {
-      document: cases,
-      result: {
-        ...result,
-        cases,
-        pruned,
-      },
-    };
-  });
+    // Rechecked on every provider retry, including when another tab commits
+    // between this read and the attempted write.
+    if (!caseStoreSavePreviewIsCurrent(current, preview)) throw new CaseImportPreviewChangedError();
+    return { document: preview.cases, result: { cases: preview.cases, pruned: preview.pruned } };
+  }, { signal });
 }
 
 export async function importCaseReviewReturn(preview: CaseReviewReturn, keys: readonly string[]) {

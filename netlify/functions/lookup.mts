@@ -9,10 +9,8 @@ import { json, netlifyJsonToResponse, readRequestTextCapped, withNetlifyFetchApi
 import { MAX_LOOKUP_SELECTION_BODY_BYTES } from '../../lib/lookup-selected-request.mts';
 import { createRetainedLookupSourceReader } from '../../lib/retained-source-reader.mts';
 import { retainedSourceStoreFactory, retainedSourcesEnabled } from '../../lib/retained-source-netlify.mts';
-import type { LookupSourceEditions } from '../../lib/retained-source-data.mts';
 
 type LookupHandlerDependencies = LookupHttpDependencies & Readonly<{
-  readSourceEditions?: (signal?: AbortSignal) => Promise<LookupSourceEditions>;
   sourceEditionsEnabled?: string;
 }>;
 type LookupFunctionContext = Readonly<{ waitUntil?: (completion: Promise<unknown>) => void; deploy?: { context?: unknown } }>;
@@ -40,18 +38,11 @@ function createLookupHandler(dependencies: LookupHandlerDependencies = {
     });
     if (!operation.ok) return netlifyJsonToResponse(json(operation.status, operation.body, operation.status === 405 ? { Allow: 'GET, POST' } : {}));
     const target = operationBudgetTargetFor('lookup', operation.options);
-    const readSourceEditions = dependencies.readSourceEditions;
-    const lookupDependencies = readSourceEditions
-      && retainedSourcesEnabled(context, dependencies.sourceEditionsEnabled ?? process.env.RETAINED_SOURCE_EDITIONS)
-      ? {
-          ...dependencies,
-          async runUnifiedLookup(classified, options) {
-            if (classified.type !== 'domain' || options?.fast || options?.compact) return dependencies.runUnifiedLookup(classified, options);
-            const sourceEditions = await readSourceEditions(options?.signal);
-            return dependencies.runUnifiedLookup(classified, { ...options, sourceEditions });
-          },
-        } satisfies LookupHttpDependencies
-      : dependencies;
+    const lookupDependencies: LookupHttpDependencies = {
+      ...dependencies,
+      readSourceEditions: retainedSourcesEnabled(context, dependencies.sourceEditionsEnabled ?? process.env.RETAINED_SOURCE_EDITIONS)
+        ? dependencies.readSourceEditions : undefined,
+    };
     // Without a lifecycle extension, use ordinary JSON rather than abandoning a lease after headers.
     if (!operation.streaming || !context?.waitUntil) {
       return netlifyJsonToResponse(await withNetlifyOperationBudget(guard.sessionKey, target,

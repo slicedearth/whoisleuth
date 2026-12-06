@@ -61,7 +61,6 @@ const profile = normalizeBrandProfile(
 )!;
 
 async function seed(page: import('@playwright/test').Page, extra: Record<string, unknown> = {}) {
-  await page.goto('/brands');
   await migrateLegacyBrowserData(
     page,
     {
@@ -142,8 +141,7 @@ test('candidate inspection preserves queue state and keeps inspected and submitt
   await expect(contributors.getByRole('button', { name: /^Inspect grouped / })).toHaveCount(4);
   await expect(contributors.locator('li').filter({ hasText: 'sample-28.example' })).toContainText('Exact official-domain declaration; not a safety verdict.');
   const groupedInspect = contributors.getByRole('button', { name: 'Inspect grouped sample-28.example', exact: true });
-  await groupedInspect.focus();
-  await groupedInspect.press('Enter');
+  await groupedInspect.click();
   await expect(workspace.getByRole('heading', { name: 'sample-28.example', exact: true })).toBeFocused();
   await expect(evidence).toContainText('login.sample-28.example');
   await expect(preview).toContainText(candidate.domain);
@@ -347,14 +345,14 @@ test('switching Brand replaces an initial context read and ignores its late fail
     await destination.fill('Second Brand review');
     await workspace.getByRole('button', { name: 'Shortlist selected', exact: true }).click();
     const status = workspace.getByRole('status', { name: 'Candidate review action status' });
-    await expect(status).toContainText('1 domains added to Shortlist');
+    await expect(status).toContainText('1 added to Shortlist');
     await release();
     await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     await expect(selected).toBeEnabled();
     await expect(selected).toBeChecked();
     await expect(reason).toHaveValue('Keep this new Brand draft after the old read finishes.');
     await expect(destination).toHaveValue('Second Brand review');
-    await expect(status).toContainText('1 domains added to Shortlist');
+    await expect(status).toContainText('1 added to Shortlist');
     await expect(workspace.getByText('Saved watch and review context is unavailable or loading.', { exact: false })).toHaveCount(0);
   } finally { if (!page.isClosed()) await release(); }
 });
@@ -375,7 +373,7 @@ test('candidate nomination preserves full Shortlist evidence and a concurrent ob
   const nominate = workspace.getByRole('button', { name: 'Shortlist selected', exact: true });
   const before = (await readBrowserLocalCollection(page, 'shortlist', { minimumRecords: 1 })).records[0]!.value;
   await nominate.click();
-  await expect(workspace.getByRole('status')).toContainText('0 domains added to Shortlist; 1 already present and unchanged; 0 skipped');
+  await expect(workspace.getByRole('status')).toContainText('0 added to Shortlist · 1 already saved and unchanged · 0 skipped');
   expect((await readBrowserLocalCollection(page, 'shortlist')).records[0]!.value).toEqual(before);
   const peer = await context.newPage();
   try {
@@ -646,12 +644,49 @@ test('conflicting exception import orders leave the browser store unchanged', as
   }
 });
 
-test('the candidate inspector shows an exact earlier Case sighting without linking it', async ({ page }) => {
-  const earlier = createCase({ domain: 'candidate.example', title: 'Earlier candidate review' }, NOW);
-  const workspace = await seed(page, { 'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [earlier] } });
+test('the candidate inspector keeps observed sibling sightings separate from the grouped domain', async ({ page }) => {
+  const [source] = candidate.sources;
+  const login = source!.observedHostname, support = 'support.candidate.example', other = 'unseen.candidate.example';
+  const sources = [source!, { ...source!, observedHostname: support }, { ...source!, observedHostname: other }];
+  const withSiblings = normalizeBrandProfile({ ...profile, candidateObservations: [{ ...candidate, sources }] }, { nowIso: NOW })!;
+  const earlier = createCase({ domain: candidate.domain, title: 'Earlier candidate review' }, NOW);
+  const savedLookup = (title: string, inputHostname: string, observationHostname: string, capturedAt: string) => createCase({
+    domain: candidate.domain, title, evidence: { inputHostname, observationHostname, capturedAt, availability: 'registered' },
+  }, NOW);
+  const loginCase = savedLookup('Retained sign-in hostname', login, login, '2000-01-01T00:00:00.000Z');
+  const supportCase = savedLookup('Retained support hostname', support, support, '2000-01-02T00:00:00.000Z');
+  const submitted = savedLookup('Hostname submitted only', login, candidate.domain, NOW);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const workspace = await seed(page, {
+    'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore([withSiblings]),
+    'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [earlier, loginCase, supportCase, submitted] },
+  });
+  const before = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 4 });
+  const requests: string[] = [];
+  page.on('request', request => { if (request.url().includes('/api/')) requests.push(request.url()); });
   await workspace.getByRole('button', { name: 'Inspect candidate.example', exact: true }).click();
   const sightings = workspace.getByRole('region', { name: 'Earlier sightings of candidate.example' });
   await expect(sightings.getByRole('link', { name: 'Earlier candidate review' })).toBeVisible();
   await expect(sightings).toContainText('Case domain');
-  await expect(sightings).toContainText('not that the Cases are related');
+  const evidence = workspace.getByRole('complementary', { name: 'Retained evidence inspector' });
+  const review = (hostname: string) => evidence.locator(`summary[aria-label="Review retained sightings for ${hostname}"]`);
+  const exact = (hostname: string) => evidence.getByRole('region', { name: `Earlier sightings of ${hostname}`, exact: true });
+  await expect(evidence).toContainText('Source interval and continuous coverage are unknown.');
+  await review(login).press('Enter');
+  await expect(exact(login).getByRole('link', { name: 'Retained sign-in hostname' })).toHaveAttribute('href', new RegExp(`case=${loginCase.id}(?:&|$)`, 'u'));
+  await expect(exact(login).getByRole('listitem').filter({ hasText: 'Retained sign-in hostname' })).toContainText('Lookup observation · last observed 01 Jan 2000');
+  await expect(exact(login).getByRole('listitem').filter({ hasText: 'Hostname submitted only' })).toContainText('Lookup input (another host observed) · observation time not recorded');
+  await expect(exact(login).getByRole('link')).toHaveCount(2);
+  await review(support).press('Enter');
+  await expect(exact(login)).toHaveCount(0);
+  await expect(exact(support).getByRole('link', { name: 'Retained support hostname' })).toBeVisible();
+  await expect(exact(support).getByRole('link')).toHaveCount(1);
+  await review(other).press('Enter');
+  await expect(evidence.getByRole('status')).toContainText('No exact match');
+  await review(other).press('Enter');
+  await expect(review(other)).toBeFocused();
+  await expect(workspace.getByRole('heading', { name: candidate.domain, exact: true })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  expect(await readBrowserLocalCollection(page, 'cases', { minimumRecords: 4 })).toEqual(before);
+  expect(requests).toEqual([]);
 });

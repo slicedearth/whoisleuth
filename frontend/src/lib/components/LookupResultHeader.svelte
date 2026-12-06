@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import { availabilityStatusDisplay } from '#lib/analysis/availability-status-display.ts';
   import { handlesLocalLink } from '#lib/link-activation.ts';
@@ -38,12 +39,19 @@
   } = $props();
 
   let exportMenuOpen = $state(false);
+  let exportSummary = $state<HTMLElement>();
   let includeAttribution = $state(true);
   const availability = $derived(availabilityStatusDisplay(resultState));
   const observationTime = $derived(observedAt && Number.isFinite(Date.parse(observedAt)) ? observedAt : null);
-  function runExport(action: () => void) {
+  async function runExport(event: MouseEvent, action: () => void) {
+    const control = event.currentTarget;
     action();
+    const returnFocus = document.activeElement === control;
     exportMenuOpen = false;
+    if (returnFocus) {
+      await tick();
+      if (document.activeElement === document.body || document.activeElement === control) exportSummary?.focus({ preventScroll: true });
+    }
   }
 </script>
 
@@ -65,19 +73,19 @@
     <div class="result-actions">
       {#if caseHref}<a class="btn" href={caseHref} onclick={(event) => { if (handlesLocalLink(event)) onCaseOpen(); }}>{caseLabel}</a>{/if}
       <details class="export-menu" bind:open={exportMenuOpen}>
-        <summary class="btn">Export</summary>
+        <summary class="btn" bind:this={exportSummary}>Export</summary>
         <div class="export-options" role="group" aria-label="Export Lookup result">
           {#if onReportExport}
-            <button type="button" onclick={() => runExport(() => onReportExport(includeAttribution))}>Download report</button>
+            <button type="button" onclick={(event) => void runExport(event, () => onReportExport(includeAttribution))}>Download report</button>
             <label class="export-choice">
               <input type="checkbox" bind:checked={includeAttribution}>
               <span>Include generator footer</span>
             </label>
           {/if}
           {#if onBriefExport}
-            <button type="button" onclick={() => runExport(onBriefExport)}>Download brief</button>
+            <button type="button" onclick={(event) => void runExport(event, onBriefExport)}>Download brief</button>
           {/if}
-          <button type="button" onclick={() => runExport(onExport)}>Export evidence JSON</button>
+          <button type="button" onclick={(event) => void runExport(event, onExport)}>Export evidence JSON</button>
         </div>
       </details>
     </div>

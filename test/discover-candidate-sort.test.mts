@@ -37,9 +37,9 @@ const candidates = [
   candidate('mixed.example', ['single']),
 ];
 const metadata = new Map<string, CandidateMetadata>([
-  ['zeta.example', { hasIdn: false, unicodeDomain: '', scripts: [], mixedScript: false, referenceDomains: [] }],
-  ['alpha.example', { hasIdn: true, unicodeDomain: 'alpha.example', scripts: ['Latin'], mixedScript: false, referenceDomains: ['official.example'] }],
-  ['mixed.example', { hasIdn: true, unicodeDomain: 'mixed.example', scripts: ['Latin', 'Cyrillic'], mixedScript: true, referenceDomains: [] }],
+  ['zeta.example', { hasIdn: false, unicodeDomain: '', scripts: [], mixedScript: false, referenceDomains: [], seedMatch: null }],
+  ['alpha.example', { hasIdn: true, unicodeDomain: 'alpha.example', scripts: ['Latin'], mixedScript: false, referenceDomains: ['official.example'], seedMatch: null }],
+  ['mixed.example', { hasIdn: true, unicodeDomain: 'mixed.example', scripts: ['Latin', 'Cyrillic'], mixedScript: true, referenceDomains: [], seedMatch: null }],
 ]);
 
 describe('Discover candidate sorting', () => {

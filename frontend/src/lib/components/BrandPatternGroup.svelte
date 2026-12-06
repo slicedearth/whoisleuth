@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { projectBrandCandidateReview } from '../../../../packages/monitoring/brand-candidate-review.mts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
+  import { activateRetainedControl } from '#lib/controllers/retained-peek-key.ts';
   import Pagination from './Pagination.svelte';
   type Row = ReturnType<typeof projectBrandCandidateReview>[number];
   let { members, ruleKey, reason, inspected, oninspect }: {
@@ -33,7 +34,7 @@
                 <p>Exact rule exception for <code>{exception.exception.ruleKey}</code> · {exception.state}: {exception.exception.reason} · expires {formatEvidenceDate(exception.exception.expiresAt)}.</p>
               {/each}
             </div>
-            <button class="btn small" type="button" aria-label={`Inspect grouped ${row.candidate.domain}`} aria-pressed={inspected === row.candidate.domain} onclick={() => oninspect(row.candidate.domain)}>Inspect</button>
+            <button class="btn small" type="button" aria-label={`Inspect grouped ${row.candidate.domain}`} aria-pressed={inspected === row.candidate.domain} onclick={event => activateRetainedControl(event.currentTarget, () => oninspect(row.candidate.domain))}>Inspect</button>
           </li>
         {/each}
       </ul>

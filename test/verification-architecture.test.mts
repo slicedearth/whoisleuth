@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { environmentWithoutV8Coverage } from './helpers/subprocess-environment.mts';
 
 import { buildAnalystJourneyAssurance, parseAnalystJourneySource } from '../tools/analyst-journey-assurance.mts';
+import { browserWorkerReferences } from '../tools/browser-route-impact.mts';
+import { cliSourceExecutableEdges, indexRuntimeConsumers } from '../tools/runtime-test-consumers.mts';
 import { browserVerificationMatrix, selectBalancedBrowserShard } from '../tools/playwright-balanced-shard.mts';
 import { reportPaths } from '../tools/playwright-shard-aggregate.mts';
 import {
@@ -22,6 +24,7 @@ import {
   assertFocusedBrowserCoverage,
   focusedBrowserLanes,
   discoverFocusedVerificationChanges,
+  focusedReviewFingerprint,
   parseFocusedVerificationOptions,
   renderExecutionPlan,
 } from '../tools/focused-verification.mts';
@@ -47,14 +50,63 @@ import {
   leafComponentContracts,
   readVerificationSourceInventory,
 } from '../tools/verification-ownership.mts';
-
-function rawProfile(): Record<string, unknown> {
-  return JSON.parse(readFileSync(new URL(`../${VERIFICATION_TIMING_PROFILE_PATH}`, import.meta.url), 'utf8')) as Record<string, unknown>;
-}
+import { privacyCatalogueWordingPaths } from '../tools/verification-catalogue-impact.mts';
+import { PRIVACY_CATALOGUE_FIXTURE_FILE, PRIVACY_CATALOGUE_JSON_FILE, renderPrivacyCatalogueFixtureMetadata } from '../tools/privacy-data-flow-catalogue.mts';
+import { renderPrivacyDataFlowCatalogueJson } from '../tools/privacy-data-flow-catalogue-renderer.mts';
+import { serialisePrivacyDataFlowCatalogue } from '../packages/contracts/privacy-data-flow-catalogue.mts';
 
 const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 describe('verification architecture contracts', () => {
+  test('finds runtime launchers across unit, shell and browser tests and keeps unknown entry points conservative', () => {
+    const executable = 'bin/whoisleuth.mts';
+    const unknown = 'bin/unresolved-fixture.mts';
+    const reference = { module: '../tools/cli-source-executable.mts', resolved: 'tools/cli-source-executable.mts' };
+    const unit = 'test/cli-process.test.mts';
+    const harness = 'test/support/shell-completion-harness.mts';
+    const shell = 'test/cli-shell-completion.integration.test.mts';
+    const browser = 'e2e/artifact-review.spec.ts';
+    const unrelated = 'test/unrelated.test.mts';
+    const tooling = 'tools/assembly.mts';
+    const inventory = [unit, shell, browser, unrelated];
+    const graph = { modules: [
+      { source: executable, dependencies: [] },
+      { source: reference.resolved, dependencies: [] },
+      { source: unit, dependencies: [reference] },
+      { source: harness, dependencies: [reference] },
+      { source: shell, dependencies: [{ module: './support/shell-completion-harness.mts', resolved: harness }] },
+      { source: browser, dependencies: [reference] },
+      { source: unrelated, dependencies: [{ ...reference, typeOnly: true }, { module: '../tools/assembly.mts', resolved: tooling }] },
+      { source: tooling, dependencies: [reference] },
+    ] } as Parameters<typeof indexRuntimeConsumers>[0];
+    const index = indexRuntimeConsumers(graph, 8, cliSourceExecutableEdges(graph));
+    const selected = index.select([executable, unknown], inventory);
+    assert.deepEqual(selected.consumers.get(executable), [unit, shell, browser]);
+    assert.deepEqual(selected.consumers.get(unknown), inventory);
+    assert.deepEqual(selected.fallbackPaths, [unknown]);
+    assert.ok(buildVerificationOwnershipPlan([executable]).mandatorySpecialisedChecks.includes('cli-package'));
+
+    const missing = { modules: graph.modules.filter(module => module.source !== executable) };
+    const incomplete = indexRuntimeConsumers(missing, 8, cliSourceExecutableEdges(missing));
+    assert.deepEqual(incomplete.select([executable], inventory).consumers.get(executable), inventory);
+    assert.deepEqual(incomplete.select([executable], inventory, false).uncertainConsumers, [unit, shell, browser]);
+  });
+
+  test('focuses standalone route-only checks without narrowing shared request admission', () => {
+    const shared = buildVerificationOwnershipPlan(['lib/server/standalone-request-boundary.mts', 'server.mts']);
+    assert.deepEqual(shared.conservativeFallbackPaths, ['lib/server/standalone-request-boundary.mts', 'server.mts']);
+    assert.ok(shared.focusedBrowserChecks.includes('e2e/auth.spec.ts'));
+
+    for (const routes of ['standalone-network-routes.mts', 'standalone-portable-routes.mts']) {
+      const plan = buildVerificationOwnershipPlan([`lib/server/${routes}`]);
+      assert.deepEqual(plan.conservativeFallbackPaths, []);
+      assert.ok(plan.focusedUnitChecks.includes('test/lookup-http-endpoints.test.mts'));
+      assert.ok(plan.focusedUnitChecks.includes('test/server-typescript-boundary.test.mts'));
+      assert.ok(plan.mandatorySpecialisedChecks.includes('local-package'));
+      assert.ok(plan.focusedUnitChecks.length < shared.focusedUnitChecks.length);
+    }
+  });
+
   test('focused cleanup preserves pre-existing artefacts while explicit cleanup still removes its selected group', async () => {
     const repositoryRoot = mkdtempSync(path.join(tmpdir(), 'verification-cleanup-'));
     const options = { repositoryRoot };
@@ -113,41 +165,6 @@ describe('verification architecture contracts', () => {
     const matrix = browserVerificationMatrix(first);
     assert.deepEqual(matrix.include.filter(row => row.kind === 'functional').map(row => row.shard), first.shards.map(shard => `${shard.shard}/${first.shardCount}`));
     assert.deepEqual(matrix.include.filter(row => row.kind === 'performance'), [{ kind: 'performance', label: 'performance' }]);
-  });
-
-  test('rejects missing, duplicate, unknown, malformed, and unmeasured timing identities', () => {
-    const retained = rawProfile();
-    const inventory = (retained.files as Array<{ file: string }>).map((item) => item.file);
-    assert.doesNotThrow(() => parseVerificationTimingProfile(JSON.stringify(retained), inventory));
-    const variants: Array<readonly [string, RegExp, (value: Record<string, unknown>) => void]> = [
-      ['missing', /inventory mismatch: 1 missing and 0 unknown/u, (value) => { (value.files as unknown[]).pop(); }],
-      ['duplicate', /test identities must not repeat/u, (value) => { (value.files as unknown[]).push(structuredClone((value.files as unknown[])[0])); }],
-      ['unknown', /inventory mismatch: 0 missing and 1 unknown/u, (value) => {
-        const files = value.files as Array<Record<string, unknown>>;
-        const unit = files.find((item) => item.lane === 'unit');
-        assert.ok(unit);
-        files.push({ ...unit, file: 'test/unknown.test.mts' });
-      }],
-      ['malformed', /repository-relative maintained test identity/u, (value) => { ((value.files as Array<Record<string, unknown>>)[0]!).file = '../outside.test.mts'; }],
-      ['unmeasured', /Timing weight .* must be an integer between 1 and/u, (value) => { ((value.files as Array<Record<string, unknown>>)[0]!).weightMs = 0; }],
-      ['excess provenance', /must retain 1 to \d+ provenance records/u, (value) => {
-        const provenance = value.provenance as Array<Record<string, unknown>>;
-        while (provenance.length <= MAX_TIMING_PROVENANCE) {
-          provenance.push({
-            id: `unit-excess-${provenance.length}`,
-            lane: 'unit',
-            environmentClass: 'fixture',
-            sampleBasis: 'fixture',
-            sampleCount: 1,
-          });
-        }
-      }],
-    ];
-    for (const [label, expected, mutate] of variants) {
-      const value = rawProfile();
-      mutate(value);
-      assert.throws(() => parseVerificationTimingProfile(JSON.stringify(value), inventory), expected, label);
-    }
   });
 
   test('discovers new and removed tests without rewriting historical timings or pretending estimates were measured', () => {
@@ -392,6 +409,8 @@ describe('verification architecture contracts', () => {
     assert.match(explanation, /production dependency audit.*docs\/releasing\.md/u);
     assert.ok(plan.focusedUnitChecks.length > 0);
     assert.ok(plan.focusedBrowserChecks.includes('e2e/dashboard.spec.ts'));
+    const workspace = plan.assignments.find(assignment => assignment.changedPath === 'packages/workspace/workspace-archive.mts');
+    assert.ok(workspace?.focusedBrowserChecks.includes('e2e/dashboard-cli-handoff.spec.ts'));
     assert.equal(plan.userFacingBrowserRequired, true);
     assert.match(plan.interpretation[0]!, /selected local scope.*do not establish merge or release readiness/u);
     assert.ok(plan.focusedUnitChecks.every((file) => /^test\/[^/]+\.test\.mts$/u.test(file)));
@@ -591,6 +610,16 @@ describe('verification architecture contracts', () => {
     }
   });
 
+  test('selects export parity when a compatibility facade or its owner changes', () => {
+    const facade = 'frontend/src/lib/analysis/investigation-search.ts';
+    const owner = 'packages/investigation/investigation-search.mts';
+    const unrelated = 'frontend/src/lib/analysis/evidence-time.ts';
+    const testFile = 'test/shared-domain-facades.test.mts';
+    const plan = buildVerificationOwnershipPlan([facade, owner, unrelated]);
+    const covered = plan.assignments.filter(assignment => assignment.focusedUnitChecks.includes(testFile));
+    assert.deepEqual(covered.map(assignment => assignment.changedPath), [facade, owner]);
+  });
+
   test('public routes include their own discovered behaviour specifications', () => {
     const demo = buildVerificationOwnershipPlan(['frontend/src/routes/(public)/demo/+page.svelte']);
     assert.ok(demo.focusedBrowserChecks.includes('e2e/demo.spec.ts'));
@@ -607,6 +636,7 @@ describe('verification architecture contracts', () => {
     assert.deepEqual(contracts.get(file), [spec]);
     const plan = buildVerificationOwnershipPlan([file], { componentContracts: contracts });
     assert.deepEqual(plan.focusedBrowserChecks, [spec]);
+    assert.deepEqual(plan.assignments[0]!.browserEvidence, [{ reason: 'component-contract', specs: [spec] }]);
     assert.equal(plan.fullVerificationScript, 'verification:ci');
     assert.equal(leafComponentContracts([file], graph, []).size, 0);
     graph.modules[0]!.dependencies[0]!.couldNotResolve = true;
@@ -659,6 +689,31 @@ describe('verification architecture contracts', () => {
     assert.equal(buildVerificationOwnershipPlan(['test/helpers/subprocess-environment.mts']).focusedUnitChecks.includes('test/helpers/subprocess-environment.mts'), false);
   });
 
+  test('browser worker edges only resolve literal bundled entries and missing targets keep conservative consumers', () => {
+    const client = 'frontend/src/lib/example-worker.ts';
+    const worker = 'frontend/src/lib/workers/example.worker.ts';
+    const specifier = './workers/example.worker.ts';
+    const [consumer, unrelated] = ['test/consumer.test.mts', 'test/unrelated.test.mts'];
+    assert.deepEqual(browserWorkerReferences(`
+      const copy = "new Worker(new URL('./workers/quoted.worker.ts', import.meta.url))";
+      const client = new Worker(new URL('${specifier}', import.meta.url), { type: 'module' });
+    `), [specifier]);
+    assert.deepEqual(browserWorkerReferences(`
+      new Worker(input);
+      new Worker(new URL('${specifier}', location.href));
+    `), [null]);
+    const graph = { modules: [
+      { source: consumer, dependencies: [{ module: '../frontend/src/lib/example-worker.ts', resolved: client }] },
+      { source: unrelated, dependencies: [] },
+      { source: client, dependencies: [] }, { source: worker, dependencies: [] },
+    ] } as Parameters<typeof indexRuntimeConsumers>[0];
+    const resolved = indexRuntimeConsumers(graph, 4, [{ source: client, specifier, target: worker }]);
+    assert.deepEqual(resolved.select([worker], [consumer, unrelated]).consumers.get(worker), [consumer]);
+    const missing = indexRuntimeConsumers(graph, 4, [{ source: client, specifier, target: worker.replace('example', 'missing') }]);
+    assert.deepEqual(missing.select([worker], [consumer, unrelated]).consumers.get(worker), [consumer, unrelated]);
+    assert.deepEqual(missing.select([worker], [consumer, unrelated], false).consumers.get(worker), [consumer]);
+  });
+
   test('keeps erased type dependencies in compiler checks without treating them as runtime consumers', () => {
     const inventory = ['test/runtime.test.mts', 'test/type-only.test.mts'];
     const graph = { modules: [
@@ -701,6 +756,29 @@ describe('verification architecture contracts', () => {
     assert.deepEqual(known.focusedBrowserChecks, buildVerificationOwnershipPlan([stage]).focusedBrowserChecks);
   });
 
+  test('explains the strongest recorded browser link and retains unknown coverage in the plan', () => {
+    const component = 'frontend/src/lib/components/IndicatorDnsReview.svelte';
+    const edited = 'e2e/bulk-managed-indicators.spec.ts', imported = 'e2e/bulk-analysis.spec.ts';
+    const referenced = 'e2e/bulk-session-workflows.spec.ts', precaution = 'e2e/brand-renewal.spec.ts';
+    const plan = buildVerificationOwnershipPlan([component, edited], {
+      routeConsumers: new Map([[component, ['frontend/src/routes/(console)/bulk/+page.svelte']]]),
+      importedBrowserTests: new Map([[component, [edited, imported]]]),
+      routeBrowserTests: new Map([[component, [edited, imported, referenced]]]),
+      fallbackBrowserTests: new Map([[component, [imported, precaution]]]),
+    });
+    const full = buildFocusedVerificationExecution(plan);
+    const preview = renderExecutionPlan(plan, full);
+    assert.match(preview, /Edited specifications \(1\): e2e\/bulk-managed-indicators\.spec\.ts\./u);
+    assert.match(preview, /Resolved test imports \(1\): e2e\/bulk-analysis\.spec\.ts\./u);
+    assert.match(preview, /Detected route references \(1\): e2e\/bulk-session-workflows\.spec\.ts\./u);
+    assert.match(preview, /Route family or owner coverage \(\d+\): .*e2e\/bulk-presentation\.spec\.ts/u);
+    assert.match(preview, /Conservative fallback \(1\): e2e\/brand-renewal\.spec\.ts\./u);
+    assert.ok(full.browserSpecs.includes(precaution));
+    const iteration = buildFocusedVerificationExecution(plan, { iteration: true });
+    assert.deepEqual(iteration.deferredBrowserSpecs, full.browserSpecs);
+    assert.match(renderExecutionPlan(plan, iteration), /Browser execution deferred: \d+ planned specs/u);
+  });
+
   test('discovers frontend controller coverage through consumers rather than unrelated default workflows', () => {
     const helper = 'frontend/src/lib/controllers/ordinary-reference-filter.ts';
     const unit = 'test/ordinary-reference-filter.test.mts';
@@ -723,6 +801,21 @@ describe('verification architecture contracts', () => {
       routeConsumers: new Map([[helper, ['frontend/src/routes/(console)/new-workflow/+page.svelte']]]),
     });
     assert.deepEqual(unknown.focusedBrowserChecks, missing.focusedBrowserChecks);
+  });
+
+  test('keeps shared controls on their known Discover and Registry Support workflows', () => {
+    const file = 'frontend/src/lib/components/Pagination.svelte';
+    const routes = [
+      'frontend/src/routes/(console)/discover/+page.svelte',
+      'frontend/src/routes/(console)/registry-support/+page.svelte',
+    ];
+    const plan = buildVerificationOwnershipPlan([file], { routeConsumers: new Map([[file, routes]]) });
+    assert.ok(plan.focusedBrowserChecks.includes('e2e/discover.spec.ts'));
+    assert.ok(plan.focusedBrowserChecks.includes('e2e/registry-support.spec.ts'));
+    assert.ok(plan.focusedBrowserChecks.includes('e2e/accessibility.spec.ts'));
+    assert.ok(plan.focusedUnitChecks.includes('test/registry-support-view.test.mts'));
+    assert.equal(plan.focusedBrowserChecks.includes('e2e/bulk-analysis.spec.ts'), false);
+    assert.deepEqual(plan.assignments[0]!.selectionNotes, []);
   });
 
   test('does not assign frontend workflow ownership to a similarly named CLI helper', () => {
@@ -855,6 +948,8 @@ describe('verification architecture contracts', () => {
       integration.commands.find(command => command.id === 'focused-unit')?.args);
     assert.deepEqual(iteration.commands.find(command => command.id === 'check')?.selectedBy, [paths[1]]);
     assert.deepEqual(iteration.commands.find(command => command.id === 'typecheck')?.selectedBy, [paths[0]]);
+    assert.deepEqual(iteration.commands.find(command => command.id === 'typecheck')?.args, ['run', 'typecheck', '--', '--incremental']);
+    assert.deepEqual(integration.commands.find(command => command.id === 'typecheck')?.args, ['run', 'typecheck']);
     assert.ok(integration.commands.some(command => command.id === 'schema:inventory'));
     for (const command of integration.commands) {
       assert.ok(command.selectedBy.length, command.id);
@@ -862,6 +957,7 @@ describe('verification architecture contracts', () => {
     }
     const rendered = renderExecutionPlan(plan, iteration);
     assert.match(rendered, /Iteration is not integration acceptance/u);
+    assert.match(rendered, /Run: typecheck \(incremental\)/u);
     assert.match(rendered, /Browser execution deferred:/u);
     assert.match(rendered, /Run: check — selected by frontend\/src\/lib\/components\/LookupAtAGlance.svelte/u);
   });
@@ -951,7 +1047,7 @@ describe('verification architecture contracts', () => {
   test('a timing-data refresh checks scheduling and journey coverage without running browsers', async () => {
     const plan = await createVerificationOwnershipPlan([VERIFICATION_TIMING_PROFILE_PATH]);
     assert.deepEqual(plan.conservativeFallbackPaths, []);
-    assert.deepEqual(plan.focusedUnitChecks, ['test/verification-architecture.test.mts']);
+    assert.deepEqual(plan.focusedUnitChecks, ['test/verification-architecture.test.mts', 'test/verification-timing-profile.test.mts']);
     const execution = buildFocusedVerificationExecution(plan);
     assert.deepEqual(execution.browserSpecs, []);
     assert.ok(execution.commands.some(command => command.id === 'verification:timing:check'));
@@ -1082,6 +1178,9 @@ describe('verification architecture contracts', () => {
   test('accepts automatic or explicit focused paths and rejects ambiguous options', () => {
     assert.deepEqual(parseFocusedVerificationOptions([]), { list: false, changed: true, paths: [] });
     assert.deepEqual(parseFocusedVerificationOptions(['--changed', '--list']), { list: true, changed: true, paths: [] });
+    assert.deepEqual(parseFocusedVerificationOptions(['--iteration', '--review']), { list: false, review: true, iteration: true, changed: true, paths: [] });
+    assert.throws(() => parseFocusedVerificationOptions(['--review', '--list']), /Usage/u);
+    assert.throws(() => parseFocusedVerificationOptions(['--review', '--review']), /Usage/u);
     assert.deepEqual(parseFocusedVerificationOptions(['frontend/src/app.css']), {
       list: false,
       changed: false,
@@ -1102,6 +1201,17 @@ describe('verification architecture contracts', () => {
     for (const args of [['--since='], ['--since=HEAD', '--changed'], ['--since=HEAD', 'README.md'], ['--since=HEAD', '--since=HEAD~1'], ['--since=--help']]) {
       assert.throws(() => parseFocusedVerificationOptions(args), /Usage/u);
     }
+  });
+
+  test('focused review refuses noninteractive input before analysing or executing a plan', () => {
+    const result = spawnSync(process.execPath, ['tools/focused-verification.mts', '--review', 'cli/doctor.mts'], {
+      cwd: REPOSITORY_ROOT, encoding: 'utf8', input: 'yes\n', timeout: 10_000, maxBuffer: 64 * 1024,
+      env: environmentWithoutV8Coverage(),
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 2);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /requires a local interactive terminal/u);
   });
 
   test('accepts an optional path separator without interpreting following paths as options', () => {
@@ -1127,6 +1237,108 @@ describe('verification architecture contracts', () => {
     }
   });
 
+  test('the explicit local browser subset retains other planned checks and identifies every browser omission', () => {
+    const spec = 'e2e/lookup-evidence-design.spec.ts';
+    const plan = buildVerificationOwnershipPlan([
+      'frontend/src/lib/components/LookupAtAGlance.svelte', spec, 'e2e/lookup-anchor-navigation.spec.ts',
+      'test/lookup-claim-readiness.test.mts',
+    ]);
+    const full = buildFocusedVerificationExecution(plan);
+    const opts = parseFocusedVerificationOptions([`--browser-spec=${spec}`, '--list']);
+    const subset = buildFocusedVerificationExecution(plan, opts);
+    assert.deepEqual(subset.browserSpecs, [spec]);
+    assert.ok(subset.deferredBrowserSpecs.includes('e2e/lookup-anchor-navigation.spec.ts'));
+    assert.equal(subset.browserSpecs.length + subset.deferredBrowserSpecs.length, full.browserSpecs.length);
+    assert.deepEqual(subset.commands[0]?.args.filter(arg => arg.endsWith('.spec.ts')), [spec]);
+    assert.deepEqual(subset.commands.slice(1), full.commands.slice(1));
+    assert.match(renderExecutionPlan(plan, subset), /Local browser subset: 1 of \d+/u);
+    assert.throws(() => parseFocusedVerificationOptions([`--browser-spec=${spec}`, `--browser-spec=${spec}`]), /unique/u);
+    assert.throws(() => parseFocusedVerificationOptions([`--browser-spec=${spec}`, '--iteration']), /Usage/u);
+    assert.throws(() => buildFocusedVerificationExecution(plan, { browserSpecs: ['e2e/workspace-recovery.spec.ts'] }), /not selected/u);
+  });
+
+  test('reuses a verified build only for local browser-test diagnosis without replacing other checks', () => {
+    const spec = 'e2e/registry-support.spec.ts';
+    const opts = parseFocusedVerificationOptions(['--reuse-build', `--browser-spec=${spec}`, spec]);
+    const plan = buildVerificationOwnershipPlan(opts.paths);
+    const normal = buildFocusedVerificationExecution(plan);
+    const reuse = buildFocusedVerificationExecution(plan, opts);
+    assert.equal(normal.reuseBuild, false);
+    assert.equal(reuse.reuseBuild, true);
+    assert.deepEqual(reuse.browserSpecs, normal.browserSpecs);
+    assert.ok(normal.commands.some(command => command.id === 'build'));
+    assert.deepEqual(reuse.commands, normal.commands.filter(command => command.id !== 'build'));
+    assert.match(renderExecutionPlan(plan, reuse), /verify and reuse existing output/u);
+    assert.throws(() => parseFocusedVerificationOptions(['--reuse-build', '--reuse-build', spec]), /Usage/u);
+    assert.throws(() => parseFocusedVerificationOptions(['--reuse-build', '--iteration', spec]), /Usage/u);
+    assert.throws(() => buildFocusedVerificationExecution(plan, { reuseBuild: true, iteration: true }), /--reuse-build/u);
+    assert.throws(() => buildFocusedVerificationExecution(buildVerificationOwnershipPlan(['frontend/src/app.css', spec]), opts), /browser-test-only/u);
+    assert.throws(() => buildFocusedVerificationExecution(buildVerificationOwnershipPlan(['test/registry-support-view.test.mts']), { reuseBuild: true }), /browser-test-only/u);
+  });
+
+  test('proven catalogue wording retains privacy checks without the missing-consumer fallback', async () => {
+    const directory = mkdtempSync(path.join(tmpdir(), 'whoisleuth-catalogue-impact-'));
+    const git = (...args: string[]) => {
+      const result = spawnSync('git', args, { cwd: directory, encoding: 'utf8' });
+      assert.ifError(result.error);
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim();
+    };
+    const files = [PRIVACY_CATALOGUE_JSON_FILE, PRIVACY_CATALOGUE_FIXTURE_FILE];
+    const writePair = (json: string) => {
+      writeFileSync(path.join(directory, files[0]!), json);
+      writeFileSync(path.join(directory, files[1]!), renderPrivacyCatalogueFixtureMetadata(json));
+    };
+    const commit = () => {
+      git('add', ...files);
+      git('-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'Retain catalogue fixture');
+      return git('rev-parse', 'HEAD');
+    };
+    try {
+      git('init', '--quiet');
+      git('config', 'user.name', 'Fixture Maintainer');
+      git('config', 'user.email', 'maintainer@example.invalid');
+      for (const file of files) mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
+      const current = renderPrivacyDataFlowCatalogueJson();
+      const earlier = JSON.parse(current);
+      const caseFlow = earlier.cliOperationFlows.find((row: { command: string }) => row.command === 'case');
+      caseFlow.nonInferences[1] = 'Earlier wording for the local Case command.';
+      writePair(serialisePrivacyDataFlowCatalogue(earlier));
+      const wordingBase = commit();
+
+      // A still-valid modification to a structured retention field cannot
+      // take the presentation-only path even with coherent fixture metadata.
+      caseFlow.retention.durationControl = 'different_retention_control';
+      writePair(serialisePrivacyDataFlowCatalogue(earlier));
+      const structuralBase = commit();
+      writePair(current);
+
+      const changes = discoverFocusedVerificationChanges(wordingBase, directory);
+      assert.deepEqual(changes.paths, files);
+      assert.equal(changes.base, wordingBase);
+      const plan = await createVerificationOwnershipPlan(changes.paths, changes.removedBrowserSpecs, { ...changes, repositoryRoot: directory });
+      assert.match(renderExecutionPlan(plan, buildFocusedVerificationExecution(plan)), /only catalogue wording changed/u);
+      assert.ok(plan.focusedUnitChecks.includes('test/privacy-data-flow-catalogue.test.mts'));
+      assert.ok(plan.focusedUnitChecks.includes('test/privacy-contract.test.mts'));
+      assert.ok(!plan.focusedUnitChecks.includes('test/abort.test.mts'));
+      assert.ok(plan.focusedBrowserChecks.includes('e2e/privacy-data-flow-catalogue.spec.ts'));
+      assert.ok(plan.mandatorySpecialisedChecks.includes('privacy-catalogue'));
+      assert.ok(plan.mandatorySpecialisedChecks.includes('schema-inventory'));
+
+      for (const base of [structuralBase, '0'.repeat(40), 'HEAD']) {
+        assert.deepEqual(await privacyCatalogueWordingPaths(files, base, directory), []);
+      }
+      const wide = await createVerificationOwnershipPlan([PRIVACY_CATALOGUE_JSON_FILE], [], { base: structuralBase, repositoryRoot: directory });
+      assert.ok(wide.focusedUnitChecks.includes('test/abort.test.mts'));
+      assert.ok(wide.interpretation.some(line => line.includes('Complete unit fallback')));
+
+      writeFileSync(path.join(directory, PRIVACY_CATALOGUE_FIXTURE_FILE), renderPrivacyCatalogueFixtureMetadata('wrong bytes'));
+      assert.deepEqual(await privacyCatalogueWordingPaths(files, wordingBase, directory), []);
+      writePair(current + ' ');
+      assert.deepEqual(await privacyCatalogueWordingPaths(files, wordingBase, directory), []);
+    } finally { rmSync(directory, { recursive: true, force: true }); }
+  });
+
   test('a focused batch includes committed, staged, working and new files from its explicit baseline', () => {
     const directory = mkdtempSync(path.join(tmpdir(), 'whoisleuth-focused-history-'));
     const git = (...args: string[]) => {
@@ -1146,6 +1358,16 @@ describe('verification architecture contracts', () => {
       for (const file of ['committed.ts', 'staged.ts', 'working.ts', 'deleted.ts']) writeFileSync(path.join(directory, file), 'export const value = 1;\n');
       git('add', '.'); git('-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'Initial fixture');
       const base = git('rev-parse', 'HEAD');
+      const initialFingerprint = focusedReviewFingerprint(base, directory);
+      assert.equal(focusedReviewFingerprint(base, directory), initialFingerprint);
+      const sameSize = path.join(directory, 'working.ts');
+      const original = statSync(sameSize);
+      writeFileSync(sameSize, 'export const value = 2;\n');
+      utimesSync(sameSize, original.atime, original.mtime);
+      const changedFingerprint = focusedReviewFingerprint(base, directory);
+      assert.notEqual(changedFingerprint, initialFingerprint);
+      writeFileSync(path.join(directory, 'new.ts'), 'export {};\n');
+      assert.notEqual(focusedReviewFingerprint(base, directory), changedFingerprint);
       writeFileSync(path.join(directory, 'committed.ts'), 'export const value = 2;\n');
       git('add', 'committed.ts'); git('-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'Change fixture');
       writeFileSync(path.join(directory, 'staged.ts'), 'export const value = 2;\n'); git('add', 'staged.ts');

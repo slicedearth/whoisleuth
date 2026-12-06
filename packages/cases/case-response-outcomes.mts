@@ -9,7 +9,7 @@ import {
 import {
   latestObservationCohort,
 } from '../evidence/latest-observations.mts';
-import { readCaseRecheckAnswerContext, assertRecheckNonReproduction, COMPARATIVE_CASE_OBJECT_OUTCOMES } from './case-recheck-model.mts';
+import { readCaseRecheckAnswerContext, assertRecheckNonReproduction, caseRecheckComparisonBlockers, COMPARATIVE_CASE_OBJECT_OUTCOMES } from './case-recheck-model.mts';
 import { readCaseResponseObject, readCaseResponseObjectOutcome, assertCaseObjectOutcome, sameCaseResponseObject, type CaseResponseObject } from './case-response-object.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import {
@@ -389,6 +389,85 @@ export function caseClosureHistoryQualification(closure: CaseClosureRecord, acti
     Date.parse(event.occurredAt) > Date.parse(latest) ? event.occurredAt : latest, closure.createdAt);
   return caseClosureProviderBlocker(action, closure.responseObject, latestAt) === null ? null
     : 'As of the latest retained receipt, provider history does not support a new closure for this scope. This historical analyst decision is preserved; it does not establish current remediation.';
+}
+
+function sameRecheckQuestion(left: CaseObservedEffectReview, right: CaseObservedEffectReview): boolean {
+  const one = left.recheck, two = right.recheck;
+  return Boolean(one && two && one.questionId === two.questionId && one.question === two.question
+    && one.conditions === two.conditions && one.targetHostname === two.targetHostname
+    && one.baselinePinId === two.baselinePinId && sameCaseResponseObject(left.responseObject, right.responseObject)
+    && sameCaseResponseObject(one.responseObject, left.responseObject)
+    && sameCaseResponseObject(two.responseObject, right.responseObject));
+}
+
+function comparableEffectPin(review: CaseObservedEffectReview, pins: readonly CaseEvidencePin[], baselinePinId?: string): CaseEvidencePin | undefined {
+  const context = review.recheck;
+  const pin = pins.find(item => item.id === review.evidencePinId);
+  const time = normalizeExplicitIsoTimestamp(review.observedAt);
+  const recordedAt = normalizeExplicitIsoTimestamp(review.createdAt);
+  if (!context || !sameCaseResponseObject(context.responseObject, review.responseObject)
+    || review.sourceClass === 'import' || review.completeness !== 'complete' || !time || !recordedAt
+    || time > recordedAt || pin?.observedAt !== review.observedAt
+    || caseRecheckComparisonBlockers(baselinePinId ? { ...context, baselinePinId } : context, pins, pin).length) return;
+  return pin;
+}
+
+type EffectEvidence = Readonly<{ evidencePins: readonly CaseEvidencePin[]; observedEffects: CaseObservedEffectHistory }>;
+
+/** Two dated observations, never a transition timestamp or a continuous state. */
+export function caseRecheckEvidenceWindow(record: EffectEvidence, later: CaseObservedEffectReview, earlier?: CaseObservedEffectReview) {
+  const { evidencePins, observedEffects } = record;
+  if (earlier ? later.state !== 'still_observed' || earlier.state !== 'not_reproduced' || !sameRecheckQuestion(earlier, later)
+    : later.state !== 'not_reproduced') return null;
+  const before = earlier ? comparableEffectPin(earlier, evidencePins) : evidencePins.find(pin => pin.id === later.recheck?.baselinePinId);
+  const after = comparableEffectPin(later, evidencePins, before?.id);
+  const start = normalizeExplicitIsoTimestamp(before?.observedAt);
+  const end = normalizeExplicitIsoTimestamp(after?.observedAt);
+  if (!before || !after || !start || !end || start >= end) return null;
+  const between = observedEffects.reviews.filter(review => {
+    if (!sameRecheckQuestion(review, later)) return false;
+    const at = normalizeExplicitIsoTimestamp(review.observedAt);
+    return at && start < at && at < end;
+  }).sort((left, right) => Date.parse(left.observedAt) - Date.parse(right.observedAt) || compareCodeUnits(left.id, right.id));
+  return { start, end, before, after, between, historyOmitted: observedEffects.omitted > 0 };
+}
+
+/** Review cues only: neither a provider outcome nor a generic hostname check can reopen an object. */
+export function caseObjectReturnReview(record: Readonly<{
+  observedEffects: CaseObservedEffectHistory;
+  closures: CaseClosureHistory;
+  evidencePins: readonly CaseEvidencePin[];
+}>) {
+  const { evidencePins, observedEffects, closures } = record;
+  const candidates = new Map<string, CaseClosureRecord[]>();
+  const byPin = new Map(evidencePins.map(pin => [pin.id, pin]));
+  const byReview = new Map(observedEffects.reviews.map(review => [review.id, review]));
+  for (const closure of closures.records) {
+    const object = closure.responseObject;
+    if (!object?.incidentTargetId) continue; // Require a URL or exact platform object, not a whole hostname.
+    const key = JSON.stringify([object.kind, object.identifier, object.incidentTargetId]);
+    const existing = candidates.get(key);
+    if (existing) existing.push(closure); else candidates.set(key, [closure]);
+  }
+  const results = [];
+  for (const scoped of candidates.values()) {
+    const cohort = latestObservationCohort(scoped, row => row.createdAt);
+    if (cohort.latest.length !== 1 || cohort.undated.length) continue;
+    const closure = cohort.latest[0]!, object = closure.responseObject!;
+    if (closure.reason !== 'independently_not_reproduced' || !closure.observedEffectReviewId) continue;
+    const baseline = byReview.get(closure.observedEffectReviewId);
+    const context = baseline?.recheck;
+    const baselinePin = baseline?.evidencePinId ? byPin.get(baseline.evidencePinId) : undefined;
+    if (!baseline || baseline.sourceClass === 'import' || !context || !baselinePin || baselinePin.observedAt !== baseline.observedAt
+      || caseClosureReviewBlocker(closure.reason, baseline, closure.createdAt, object, evidencePins)) continue;
+
+    const later = latestObservationCohort(observedEffects.reviews.filter(review => sameRecheckQuestion(review, baseline)
+      && Date.parse(review.observedAt) > Date.parse(closure.createdAt)), review => review.observedAt);
+    const followUp = later.latest.length === 1 && !later.undated.length ? later.latest[0]! : null;
+    const window = followUp ? caseRecheckEvidenceWindow(record, followUp, baseline) : null;
+    results.push({ closure, baseline, object, returned: window ? followUp : null, window });
+  }
+  return results;
 }
 
 export function appendCaseClosure(

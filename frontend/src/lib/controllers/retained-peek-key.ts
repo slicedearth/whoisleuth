@@ -5,3 +5,9 @@ export function openRetainedPeek(event: KeyboardEvent, open: () => void): void {
   event.preventDefault();
   open();
 }
+
+/** Bind a deliberate inspection or return to its exact control, including in pointer-first browsers. */
+export function activateRetainedControl(control: HTMLButtonElement, activate: () => void): void {
+  control.focus({ preventScroll: true });
+  activate();
+}

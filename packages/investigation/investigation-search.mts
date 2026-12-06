@@ -115,12 +115,13 @@ export interface InvestigationHistoryEntry {
 
 /** Disposable view over the retained projection, never a saved history store. */
 export interface InvestigationHistory {
-  state: 'ready' | 'unavailable';
+  state: 'ready' | 'unavailable' | 'invalid_filter';
   entityId: string;
   label: string;
   canonical: string;
   entries: InvestigationHistoryEntry[];
   total: number;
+  availableTotal: number;
   page: number;
   pageCount: number;
   firstObservedAt: string | null;
@@ -128,6 +129,11 @@ export interface InvestigationHistory {
   partial: boolean;
   limitations: string[];
 }
+
+/** Calendar boundaries are inclusive UTC dates. Source is the exact retained label. */
+export type InvestigationHistoryFilters = Readonly<{
+  since?: string; until?: string; store?: InvestigationStoreName | ''; kind?: InvestigationObservationKind | ''; source?: string;
+}>;
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -489,12 +495,20 @@ export function investigationHistory(
   rawProjection: unknown,
   entityId: unknown,
   requestedPage = 1,
+  filters: InvestigationHistoryFilters = {},
 ): InvestigationHistory {
   const unavailable: InvestigationHistory = {
-    state: 'unavailable', entityId: '', label: '', canonical: '', entries: [], total: 0,
+    state: 'unavailable', entityId: '', label: '', canonical: '', entries: [], total: 0, availableTotal: 0,
     page: 1, pageCount: 1, firstObservedAt: null, lastObservedAt: null, partial: true,
     limitations: ['The selected saved item is unavailable in this projection.'],
   };
+  const isoDay = (date: string) => /^\d{4}-\d{2}-\d{2}$/u.test(date) && timestamp(`${date}T00:00:00Z`) !== null;
+  if ((filters.since && !isoDay(filters.since)) || (filters.until && !isoDay(filters.until))
+    || (filters.since && filters.until && filters.since > filters.until)
+    || (filters.store && !STORES.has(filters.store)) || (filters.kind && !OBSERVATION_KINDS.has(filters.kind))
+    || (filters.source && boundedText(filters.source, 40) !== filters.source)) {
+    return { ...unavailable, state: 'invalid_filter', limitations: ['Choose supported sources and an ordered range of UTC dates.'] };
+  }
   const projection = readBoundedInvestigationProjection(rawProjection);
   const id = exactIdentity(entityId);
   if (projection.state !== 'ready' || !id) return unavailable;
@@ -517,9 +531,15 @@ export function investigationHistory(
     if (!observation || duplicates.has(observation.id)) { withheld += 1; continue; }
     observations.push(observation);
   }
-  observations.sort((left, right) => right.observedAt.localeCompare(left.observedAt)
+  const selected = observations.filter(observation => {
+    const day = observation.observedAt.slice(0, 10);
+    return (!filters.since || day >= filters.since) && (!filters.until || day <= filters.until)
+      && (!filters.store || observation.store === filters.store) && (!filters.kind || observation.kind === filters.kind)
+      && (!filters.source || observation.source === filters.source);
+  });
+  selected.sort((left, right) => right.observedAt.localeCompare(left.observedAt)
     || left.id.localeCompare(right.id));
-  const pageCount = Math.max(1, Math.ceil(observations.length / MAX_INVESTIGATION_SEARCH_RESULTS));
+  const pageCount = Math.max(1, Math.ceil(selected.length / MAX_INVESTIGATION_SEARCH_RESULTS));
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? Math.min(pageCount, requestedPage) : 1;
   const sources = normalizeSources(projection.sources);
   const partial = projection.truncated || entity.observationsTruncated || withheld > 0
@@ -527,21 +547,14 @@ export function investigationHistory(
     || observations.some(observation => observation.complete !== true || observation.truncated === true);
   return {
     state: 'ready', entityId: id, label: entity.label, canonical: entity.canonical,
-    entries: observations.slice((page - 1) * MAX_INVESTIGATION_SEARCH_RESULTS, page * MAX_INVESTIGATION_SEARCH_RESULTS)
-      .map(observation => ({
-        id: observation.id, sourceStore: observation.store, recordId: observation.recordId,
-        source: observation.source, observedAt: observation.observedAt, kind: observation.kind,
-        complete: observation.complete, truncated: observation.truncated, limitations: observation.limitations,
-        // For an indicator, every row must open its own source, not a selected
-        // representative Case or a fresh network collection.
-        ...retainedInvestigationSourcePivot(observation),
-      })),
-    total: observations.length, page, pageCount,
-    firstObservedAt: observations.at(-1)?.observedAt ?? null,
-    lastObservedAt: observations[0]?.observedAt ?? null,
+    // Each row still opens its own retained source, never a representative Case.
+    entries: selected.slice((page - 1) * MAX_INVESTIGATION_SEARCH_RESULTS, page * MAX_INVESTIGATION_SEARCH_RESULTS).map(investigationHistoryEntry),
+    total: selected.length, availableTotal: observations.length, page, pageCount,
+    firstObservedAt: selected.at(-1)?.observedAt ?? null,
+    lastObservedAt: selected[0]?.observedAt ?? null,
     partial,
     limitations: boundedStrings([
-      'This interval describes retained observations, not when an indicator was created or stopped being used.',
+      'These dates describe retained records, not when an indicator was created or stopped being used. A saved record update is not a sighting.',
       ...(withheld ? [`${withheld} malformed, undated or ambiguous source records could not be shown.`] : []),
       ...(entity.observationsTruncated ? ['The source marks its references as incomplete; all linked observations admitted by this projection remain pageable.'] : []),
       ...boundedStrings(projection.limitations, MAX_INVESTIGATION_SEARCH_LIMITATIONS),
@@ -755,73 +768,62 @@ function matchEntry(
   return representative ? { score, term: representative } : null;
 }
 
-export function searchInvestigationIndex(
+type InvestigationSearchPageOptions = Readonly<{ page?: number; pageSize?: number }>;
+type InvestigationSearchPage = (options?: InvestigationSearchPageOptions) => InvestigationSearchResponse;
+
+function prepareInvestigationSearchPage(
   index: InvestigationSearchIndex,
   rawQuery: unknown,
-  options: Readonly<{ page?: number; pageSize?: number }> = {},
-): InvestigationSearchResponse {
+): InvestigationSearchPage {
   if (index.state !== 'ready') {
-    return {
+    return () => ({
       state: 'invalid',
       query: '',
       results: [],
       totalMatches: 0,
       truncated: false,
       detail: index.limitations[0] || 'The local investigation index is unavailable.',
-    };
+    });
   }
   if (typeof rawQuery !== 'string') {
-    return { state: 'invalid', query: '', results: [], totalMatches: 0, truncated: false, detail: 'Enter a text search query.' };
+    return () => ({ state: 'invalid', query: '', results: [], totalMatches: 0, truncated: false, detail: 'Enter a text search query.' });
   }
   if (rawQuery.length > MAX_INVESTIGATION_SEARCH_QUERY_LENGTH || CONTROL_RE.test(rawQuery)) {
-    return {
+    return () => ({
       state: 'invalid',
       query: '',
       results: [],
       totalMatches: 0,
       truncated: false,
       detail: `Search queries must be ${MAX_INVESTIGATION_SEARCH_QUERY_LENGTH} characters or fewer and contain no control characters.`,
-    };
+    });
   }
   const query = normalizeSearchText(rawQuery);
-  if (!query) return { state: 'idle', query: '', results: [], totalMatches: 0, truncated: false, detail: '' };
+  if (!query) return () => ({ state: 'idle', query: '', results: [], totalMatches: 0, truncated: false, detail: '' });
   const tokens = [...new Set(query.split(' ').filter(Boolean))];
   if (tokens.length > MAX_INVESTIGATION_SEARCH_TOKENS) {
-    return {
+    return () => ({
       state: 'invalid',
       query,
       results: [],
       totalMatches: 0,
       truncated: false,
       detail: `Use ${MAX_INVESTIGATION_SEARCH_TOKENS} search terms or fewer.`,
-    };
-  }
-
-  const matches: InvestigationSearchResult[] = [];
-  for (const entry of index.entries) {
-    const match = matchEntry(entry, query, tokens);
-    if (!match) continue;
-    const { terms: _terms, termsTruncated: _termsTruncated, ...result } = entry;
-    matches.push({
-      ...result,
-      matchedField: match.term.field,
-      matchedValue: match.term.value,
-      score: match.score,
     });
   }
+
+  const matches: { entry: InvestigationSearchEntry; term: InvestigationSearchTerm; score: number }[] = [];
+  for (const entry of index.entries) {
+    const match = matchEntry(entry, query, tokens);
+    if (match) matches.push({ entry, ...match });
+  }
   matches.sort((left, right) => left.score - right.score
-    || TYPE_PRIORITY[left.entityType] - TYPE_PRIORITY[right.entityType]
-    || left.label.localeCompare(right.label)
-    || left.canonical.localeCompare(right.canonical)
-    || left.entityId.localeCompare(right.entityId));
-  const pageSize = Number.isSafeInteger(options.pageSize) && options.pageSize! > 0
-    ? Math.min(options.pageSize!, MAX_INVESTIGATION_SEARCH_RESULTS) : MAX_INVESTIGATION_SEARCH_RESULTS;
-  const pageCount = Math.max(1, Math.ceil(matches.length / pageSize));
-  const page = Number.isSafeInteger(options.page) && options.page! > 0 ? Math.min(options.page!, pageCount) : 1;
-  const start = (page - 1) * pageSize;
-  const results = matches.slice(start, start + pageSize);
-  if (!results.length) {
-    return {
+    || TYPE_PRIORITY[left.entry.entityType] - TYPE_PRIORITY[right.entry.entityType]
+    || left.entry.label.localeCompare(right.entry.label)
+    || left.entry.canonical.localeCompare(right.entry.canonical)
+    || left.entry.entityId.localeCompare(right.entry.entityId));
+  if (!matches.length) {
+    return () => ({
       state: 'no_matches',
       query,
       results: [],
@@ -829,17 +831,40 @@ export function searchInvestigationIndex(
       truncated: index.truncated,
       detail: index.truncated ? 'No match was found in the searchable subset. Local search coverage is partial.'
         : 'No indexed saved work matched that search. This does not establish absence elsewhere.',
-    };
+    });
   }
-  return {
-    state: 'results',
-    query,
-    results,
-    totalMatches: matches.length,
-    truncated: index.truncated || matches.length > results.length,
-    detail: `${matches.length > results.length
-      ? `Showing matches ${start + 1}–${start + results.length} of ${matches.length}.`
-      : `${matches.length} local match${matches.length === 1 ? '' : 'es'}.`}${index.truncated ? ' Search coverage is partial.' : ''}`,
+  return (options = {}) => {
+    const pageSize = Number.isSafeInteger(options.pageSize) && options.pageSize! > 0
+      ? Math.min(options.pageSize!, MAX_INVESTIGATION_SEARCH_RESULTS) : MAX_INVESTIGATION_SEARCH_RESULTS;
+    const pageCount = Math.ceil(matches.length / pageSize);
+    const page = Number.isSafeInteger(options.page) && options.page! > 0 ? Math.min(options.page!, pageCount) : 1;
+    const start = (page - 1) * pageSize;
+    const results = matches.slice(start, start + pageSize).map(({ entry, term, score }) => {
+      const { terms: _terms, termsTruncated: _termsTruncated, ...result } = entry;
+      return { ...result, matchedField: term.field, matchedValue: term.value, score };
+    });
+    return {
+      state: 'results', query, results, totalMatches: matches.length,
+      truncated: index.truncated || matches.length > results.length,
+      detail: `${matches.length > results.length
+        ? `Showing matches ${start + 1}–${start + results.length} of ${matches.length}.`
+        : `${matches.length} local match${matches.length === 1 ? '' : 'es'}.`}${index.truncated ? ' Search coverage is partial.' : ''}`,
+    };
+  };
+}
+
+export function searchInvestigationIndex(index: InvestigationSearchIndex, query: unknown, options?: InvestigationSearchPageOptions) {
+  return prepareInvestigationSearchPage(index, query)(options);
+}
+
+/** A disposable worker index keeps only its most recent bounded ranking. */
+export function createInvestigationSearchQuery(index: InvestigationSearchIndex) {
+  let previous: { query: string; readPage: InvestigationSearchPage } | undefined;
+  return (query: unknown, options?: InvestigationSearchPageOptions): InvestigationSearchResponse => {
+    if (previous && previous.query === query) return previous.readPage(options);
+    const readPage = prepareInvestigationSearchPage(index, query);
+    previous = typeof query === 'string' && query.length <= MAX_INVESTIGATION_SEARCH_QUERY_LENGTH ? { query, readPage } : undefined;
+    return readPage(options);
   };
 }
 

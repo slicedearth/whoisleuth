@@ -9,7 +9,7 @@ import { createIntakeReport } from './intake-report.mts';
 const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const instant = (value: unknown) => typeof value === 'string' ? normalizeExplicitIsoTimestamp(value) : null;
 const guid = (value: unknown) => typeof value === 'string' && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/iu.test(value) ? value.toLowerCase() : null;
-function applicationId(value: unknown, provider: IdentityEventProvider): string | null {
+export function normalizeIdentityApplicationId(value: unknown, provider: IdentityEventProvider): string | null {
   return provider === 'entra' ? guid(value) : typeof value === 'string' && /^0oa[a-z\d]{17}$/iu.test(value) ? value : null;
 }
 function protocol(value: unknown): IdentityEvent['protocol'] {
@@ -46,7 +46,7 @@ function extractEvents(input: readonly unknown[], provider: IdentityEventProvide
     const row = record(value);
     if (provider === 'entra') {
       if (!Object.hasOwn(row, 'createdDateTime') || !Object.hasOwn(row, 'status')) { invalidEvents++; continue; }
-      const app = applicationId(row.appId, provider), code = record(row.status).errorCode;
+      const app = normalizeIdentityApplicationId(row.appId, provider), code = record(row.status).errorCode;
       events.push({ sequence: index + 1, actorLabel: actor(row.userId), applicationIds: app ? [app] : [], tenantId: guid(row.resourceTenantId),
         // A client category (for example Browser) is not an authentication protocol.
         protocol: protocol(row.authenticationProtocol), kind: 'sign_in', occurredAt: instant(row.createdDateTime),
@@ -54,7 +54,7 @@ function extractEvents(input: readonly unknown[], provider: IdentityEventProvide
     } else {
       if (typeof row.eventType !== 'string' || !Object.hasOwn(row, 'published')) { invalidEvents++; continue; }
       const targets = Array.isArray(row.target) ? row.target : [];
-      const apps = targets.filter(target => record(target).type === 'AppInstance').map(target => applicationId(record(target).id, provider)).filter((id): id is string => id !== null);
+      const apps = targets.filter(target => record(target).type === 'AppInstance').map(target => normalizeIdentityApplicationId(record(target).id, provider)).filter((id): id is string => id !== null);
       const outcome = record(row.outcome).result;
       events.push({ sequence: index + 1, actorLabel: actor(record(row.actor).id), applicationIds: [...new Set(apps)], tenantId: null,
         protocol: 'unknown', kind: eventKind(row.eventType), occurredAt: instant(row.published),
@@ -66,7 +66,7 @@ function extractEvents(input: readonly unknown[], provider: IdentityEventProvide
 
 export function readIdentityMatchScope(raw: unknown, provider: IdentityEventProvider): IdentityMatchScope {
   const source = exact(raw, ['applicationId', 'tenantId', 'actorLabel', 'startedAt', 'endedAt'], 'Identity comparison scope');
-  const app = applicationId(source.applicationId, provider), tenant = source.tenantId === null ? null : guid(source.tenantId);
+  const app = normalizeIdentityApplicationId(source.applicationId, provider), tenant = source.tenantId === null ? null : guid(source.tenantId);
   const start = instant(source.startedAt), end = instant(source.endedAt);
   if (!app || !start || !end || Date.parse(end) < Date.parse(start) || source.tenantId !== null && !tenant
     || source.actorLabel !== null && (typeof source.actorLabel !== 'string' || !/^Actor [1-9]\d{0,4}$/u.test(source.actorLabel))) {

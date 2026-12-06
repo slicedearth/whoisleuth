@@ -1,5 +1,8 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test, isLookupEndpointUrl } from './fixtures';
+import { holdFixtureResponse } from './held-response';
 import { currentBrowserLocalDocument, expectNoHorizontalOverflow, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
+import { productionChunkPath } from './production-build';
 import { createCase, updateCase } from '../packages/cases/case-model.mts';
 import { appendCaseObservedEffectReview } from '../packages/cases/case-response-outcomes.mts';
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
@@ -55,15 +58,57 @@ test('campaign domain scope keeps incident IDs and unresolved objects separate w
   }
   const region = scope.getByRole('region', { name: 'Remaining Case object and outcome scope', exact: true });
   await page.setViewportSize({ width: 320, height: 844 });
-  await region.focus(); await region.press('ArrowRight');
-  await expect.poll(() => region.evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
+  expect(await region.evaluate(element => element.scrollWidth - element.clientWidth)).toBeGreaterThan(0);
+  await region.focus();
+  await expect(region).toBeFocused();
+  await region.evaluate(element => { element.scrollLeft = 0; });
+  const horizontalPosition = () => region.evaluate(element => element.scrollLeft);
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(horizontalPosition).toBeGreaterThan(0);
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(horizontalPosition).toBe(0);
+  await expect(region).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(region).not.toBeFocused();
+  const caseLink = region.getByRole('link', { name: 'First separate incident · Case scope-first', exact: true });
+  await caseLink.focus();
+  await expect(caseLink).toBeFocused();
+  expect(await caseLink.evaluate(element => element.dispatchEvent(new KeyboardEvent('keydown', {
+    key: 'ArrowRight', bubbles: true, cancelable: true,
+  })))).toBe(true);
   expect(await readBrowserLocalCollection(page, 'cases', { minimumRecords: 3 })).toEqual(before);
   expect(requests).toBe(0);
 });
 
 test('operations object scope is independent of report time window and excluded from aggregate export', async ({ page }) => {
+  const workerPath = productionChunkPath('src/lib/workers/retained-review.worker.ts');
+  const preparation = await holdFixtureResponse(page, url => url.pathname === workerPath, {
+    status: 200, contentType: 'text/javascript', body: await readFile(`frontend/build${workerPath}`),
+  });
   await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: records() } }, { destination: '/monitor', clearStorage: true });
-  await page.getByText('Case reports and follow-up tools', { exact: true }).click();
+  await preparation.received;
+  const disclosure = page.locator('details.monitor-reports');
+  const summary = disclosure.locator(':scope > summary');
+  const gaps = page.getByRole('region', { name: 'Evidence gaps', exact: true });
+  try {
+    await expect(page.getByRole('region', { name: 'Review inbox', exact: true })).toBeVisible();
+    await expect(gaps).toHaveCount(0);
+    await summary.scrollIntoViewIfNeeded();
+    const bounds = await summary.boundingBox();
+    expect(bounds).not.toBeNull();
+    await page.mouse.move(bounds!.x + bounds!.width / 2, bounds!.y + bounds!.height / 2);
+    await page.mouse.down();
+    try {
+      // Complete the real review between pointer down and up, as it can happen during a click.
+      await preparation.release();
+      await expect(gaps).toBeVisible();
+    } finally {
+      await page.mouse.up();
+    }
+    await expect(disclosure).toHaveJSProperty('open', true);
+  } finally {
+    await preparation.release();
+  }
   const report = page.locator('.operations-report'), scope = report.locator('details.case-scope');
   await scope.locator(':scope > summary').click();
   await expect(scope).toContainText('3 separate Cases · 2 open incident links · 1 analyst-resolved links');

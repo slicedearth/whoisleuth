@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { BrowserLocalDataError, BrowserLocalDataProvider, type LocalDataCollectionDefinition } from '../frontend/src/lib/browser-local-data.ts';
+import fc from 'fast-check';
+import { BrowserLocalDataError, BrowserLocalDataProvider, prepareLocalDataContent, type LocalDataCollectionDefinition } from '../frontend/src/lib/browser-local-data.ts';
 import { localDataManifestMatches, type LocalDataCapture, type LocalDataStorage, type LocalDataStorageCommit, type LocalDataStoredBinary } from '../packages/workspace/local-data-storage.mts';
 import { BROWSER_LOCAL_COLLECTIONS, CASES_COLLECTION } from '../frontend/src/lib/browser-local-data-definitions.ts';
+import { deferred } from './deferred.mts';
+import { fastCheckParameters } from './helpers/fast-check-config.mts';
 import { currentCaseFixture, CURRENT_CASE_TIME } from './support/current-case.mts';
 
 const DEFINITION: LocalDataCollectionDefinition<string[]> = {
@@ -104,6 +107,27 @@ test('opening saved collections uses one verified snapshot without rewriting or 
   assert.deepEqual([...await reopened.readMany([DEFINITION, SECOND])], [['fixture', ['first']], ['second', ['later']]]);
 });
 
+test('display revisions avoid reading records and never stand in for a verified snapshot', async () => {
+  const store = memoryStorage(), provider = new BrowserLocalDataProvider({ storageAdapter: store.adapter });
+  await provider.initialize([DEFINITION, SECOND]);
+  const definitions = [DEFINITION, SECOND];
+  const initial = await provider.readManySnapshot(definitions);
+  store.captures.length = 0;
+  assert.equal(await provider.readManySnapshotIdentity(definitions), initial.identity);
+  assert.deepEqual(store.captures, []);
+  await provider.update(SECOND, () => ({ document: ['saved elsewhere'], result: null }));
+  const latest = await provider.readManySnapshotIdentity(definitions);
+  assert.notEqual(latest, initial.identity);
+  assert.equal((await provider.readManySnapshot(definitions)).identity, latest);
+  const collection = store.collections.get(SECOND.id)!;
+  store.collections.set(SECOND.id, { ...collection, records: [] });
+  assert.equal(await provider.readManySnapshotIdentity(definitions), latest);
+  await assert.rejects(provider.readManySnapshot(definitions), { code: 'LOCAL_DATA_INTEGRITY' });
+  store.collections.delete(SECOND.id);
+  assert.equal(await provider.readManySnapshotIdentity(definitions), null);
+  await provider.close();
+});
+
 test('creating a missing collection captures existing revisions together and preserves their records', async () => {
   const store = memoryStorage(), first = new BrowserLocalDataProvider({ storageAdapter: store.adapter });
   await first.initialize([DEFINITION, SECOND]);
@@ -176,6 +200,104 @@ test('adapter updates retain the existing pure updater, full-revision conflict r
   await first.update(DEFINITION, document => ({ document, result: null }));
   assert.equal(store.changes.length, commits);
 });
+
+for (const outcome of ['acknowledged', 'cancelled before commit', 'cancelled after commit', 'acknowledgement lost'] as const) {
+  test(`reconciles concurrent workspace saves when ${outcome}`, async context => {
+    // Use the same digest without an unscheduled native background completion.
+    // Only fixture I/O is modelled; the provider still verifies each snapshot.
+    context.mock.method(globalThis.crypto.subtle, 'digest', async (algorithm: AlgorithmIdentifier, bytes: BufferSource) => {
+      assert.equal(algorithm, 'SHA-256');
+      assert.ok(bytes instanceof Uint8Array);
+      return Uint8Array.from(createHash('sha256').update(bytes).digest()).buffer;
+    });
+    await fc.assert(fc.asyncProperty(fc.scheduler(), async scheduler => {
+      const store = memoryStorage();
+      const controller = new AbortController();
+      const firstReads = deferred<void>();
+      const readRevisions: number[] = [];
+      let racing = false;
+      const step = async (label: string) => {
+        if (racing) await scheduler.schedule(Promise.resolve(), label);
+      };
+      const acknowledged: string[] = [];
+      const providerFor = (writer: 'local' | 'peer') => new BrowserLocalDataProvider({
+        now: () => new Date(CURRENT_CASE_TIME),
+        storageAdapter: {
+          ...store.adapter,
+          async capture(ids) {
+            const snapshot = await store.adapter.capture(ids);
+            // Both writers actually read the same saved revision before any
+            // commit; their response order, preparation and retry can vary.
+            if (racing && readRevisions.length < 2) {
+              readRevisions.push(snapshot[0]!.manifest.revision);
+              if (readRevisions.length === 2) firstReads.resolve();
+              await firstReads.promise;
+            }
+            await step(`${writer} snapshot ready`);
+            return snapshot;
+          },
+          async commit(change) {
+            await step(`${writer} starts the transaction`);
+            await store.adapter.commit(change);
+            if (racing && writer === 'local' && outcome === 'cancelled after commit') controller.abort();
+            await step(`${writer} transaction reply`);
+            if (racing && writer === 'local' && outcome === 'acknowledgement lost') {
+              throw new BrowserLocalDataError('LOCAL_DATA_TIMEOUT', 'Fixture reply lost after the write.');
+            }
+          },
+        },
+        async prepareInBackground(...args) {
+          const prepared = await prepareLocalDataContent(...args);
+          await step(`${writer} preparation ready`);
+          if (writer === 'local' && outcome === 'cancelled before commit') controller.abort();
+          return prepared;
+        },
+        oncommit: () => { if (racing) acknowledged.push(writer); },
+      });
+      const local = providerFor('local'), peer = providerFor('peer');
+      try {
+        await local.initialize([DEFINITION]);
+        await local.update(DEFINITION, () => ({ document: ['retained'], result: null }));
+        await peer.initialize([DEFINITION]);
+        const before = store.collections.get(DEFINITION.id)!.manifest.revision;
+        let proposals = 0;
+        const add = (entry: string) => (document: string[]) => {
+          proposals++;
+          return { document: [...document, entry], result: entry };
+        };
+        racing = true;
+        const results = await scheduler.waitFor(Promise.allSettled([
+          local.update(DEFINITION, add('local'), { preparation: 'background', signal: controller.signal }),
+          peer.update(DEFINITION, add('peer'), { preparation: 'background' }),
+        ]));
+        racing = false;
+
+        const [localResult, peerResult] = results;
+        const cancelled = outcome === 'cancelled before commit';
+        const unknown = outcome === 'acknowledgement lost';
+        assert.deepEqual(peerResult, { status: 'fulfilled', value: 'peer' });
+        if (cancelled || unknown) {
+          assert.equal(localResult.status, 'rejected');
+          if (cancelled) assert.equal(localResult.reason.name, 'AbortError');
+          else {
+            assert.equal(localResult.reason.code, 'LOCAL_DATA_COMMIT_UNKNOWN');
+            await assert.rejects(local.update(DEFINITION, () => assert.fail('Do not retry an uncertain write.')), { code: 'LOCAL_DATA_COMMIT_UNKNOWN' });
+          }
+        } else {
+          assert.deepEqual(localResult, { status: 'fulfilled', value: 'local' });
+        }
+        assert.deepEqual(readRevisions, [before, before]);
+        assert.equal(proposals, cancelled ? 2 : 3, 'Only a confirmed conflict may rerun the stale writer.');
+        assert.deepEqual(acknowledged.sort(), cancelled || unknown ? ['peer'] : ['local', 'peer']);
+        assert.equal(store.collections.get(DEFINITION.id)!.manifest.revision, before + (cancelled ? 1 : 2));
+        assert.deepEqual((await peer.read(DEFINITION)).sort(), cancelled ? ['peer', 'retained'] : ['local', 'peer', 'retained']);
+      } finally {
+        await local.close();
+        await peer.close();
+      }
+    }), fastCheckParameters(16, 0x5a_7e));
+  });
+}
 
 test('multi-collection adapter updates compare unchanged dependencies and commit together', async () => {
   const store = memoryStorage();

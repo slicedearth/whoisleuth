@@ -35,7 +35,7 @@
 
   <section><h2>Availability and responsibility</h2><p>The service may be changed, limited, suspended, or withdrawn. Data sources can be delayed, incomplete, unavailable, or wrong. You remain responsible for validating evidence and for the consequences of your investigation, retention, disclosure, reporting, or defensive action.</p></section>
 
-  <section><h2>Questions or concerns</h2><p>Use the <a href="/contact">protected contact form</a> for privacy requests, request-policy concerns, or service questions. Do not send credentials, secrets, raw personal registration data, or unnecessary investigation evidence.</p></section>
+  <section><h2>Questions or concerns</h2><p>Use <a href="/contact">Prepare a contact email</a> for privacy requests, outbound request concerns or security reports. This prepares a draft; it does not send it. Do not include credentials, secrets, raw personal registration data or unnecessary investigation evidence.</p></section>
 </article>
 
 <style>

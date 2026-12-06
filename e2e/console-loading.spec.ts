@@ -1,6 +1,11 @@
 import { performance as hostPerformance } from 'node:perf_hooks';
 import { expect, test } from './fixtures';
 import type { CDPSession, Page, TestInfo } from '@playwright/test';
+import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, migrateLegacyBrowserData, readBrowserLocalCollection } from './helpers';
+import { populatedReviewProfiles } from '../test/populated-review-inbox-fixture.mts';
+import { buildLocalAnalystReviewProjection } from '../frontend/src/lib/analysis/analyst-review-local-projections.ts';
+import { emptyAnalystReviewStateStore, setAnalystReviewDecision } from '../packages/monitoring/analyst-review-state.mts';
+import { LEGACY_ANALYST_REVIEW_STATE_KEY, LEGACY_PROFILES_KEY } from '../frontend/src/lib/browser-local-data-contract.ts';
 import {
   PERFORMANCE_SAMPLE_COUNT,
   PERFORMANCE_TIMING_POLICY,
@@ -19,6 +24,7 @@ type ConsoleRoute = Readonly<{
   heading: 'Lookup' | 'Review inbox' | 'CLI command reference';
   readyControl: 'lookup-input' | 'monitor-inbox' | 'cli-search';
   readinessTargets: readonly BrowserReadinessTarget[];
+  workload?: 'populated_review_inbox';
   budget: Readonly<{
     layoutShiftScore: number;
   }>;
@@ -31,6 +37,7 @@ type RuntimeProbe = Readonly<{
   layoutShiftSupported: boolean;
   layoutShiftCount: number;
   layoutShiftScore: number;
+  layoutShiftElements: readonly string[];
   firstContentfulPaintMs: number | null;
   domContentLoadedMs: number | null;
   loadEventMs: number | null;
@@ -42,6 +49,7 @@ type ConsoleLoadingMeasurement = RuntimeProbe & Readonly<{
   mode: 'authenticated_local_chromium_cold_load';
   readinessClock: 'navigation_start_to_animation_frame';
   path: ConsoleRoute['path'];
+  workload?: ConsoleRoute['workload'];
   budget: ConsoleRoute['budget'];
   transferPolicy: 'observational';
   timingPolicy: typeof PERFORMANCE_TIMING_POLICY;
@@ -58,6 +66,7 @@ type ConsoleLoadingSampleSet = Readonly<{
   version: 4;
   mode: 'authenticated_local_chromium_repeated_cold_load';
   path: ConsoleRoute['path'];
+  workload?: ConsoleRoute['workload'];
   budget: ConsoleRoute['budget'];
   transferPolicy: 'observational';
   timingPolicy: typeof PERFORMANCE_TIMING_POLICY;
@@ -75,6 +84,19 @@ type ConsoleLoadingSampleSet = Readonly<{
   limitations: readonly string[];
 }>;
 
+const monitorRoute: ConsoleRoute = Object.freeze({
+  path: '/monitor',
+  heading: 'Review inbox',
+  readyControl: 'monitor-inbox',
+  readinessTargets: Object.freeze([
+    Object.freeze({ selector: 'h1', exactText: 'Review inbox' }),
+    Object.freeze({ selector: '#tab-inbox', requireEnabled: true }),
+  ]),
+  // The compact empty inbox may move the footer as local reads settle;
+  // primary navigation must remain stable. Retain the existing layout limit.
+  budget: Object.freeze({ layoutShiftScore: 0.025 }),
+});
+
 const routes: readonly ConsoleRoute[] = Object.freeze([
   // Lookup and Monitor render their declared targets only after the protected
   // session and browser-local workspace gates complete in the client. The
@@ -90,17 +112,14 @@ const routes: readonly ConsoleRoute[] = Object.freeze([
     ]),
     budget: Object.freeze({ layoutShiftScore: 0.01 }),
   }),
+  monitorRoute,
   Object.freeze({
-    path: '/monitor',
-    heading: 'Review inbox',
-    readyControl: 'monitor-inbox',
+    ...monitorRoute,
+    workload: 'populated_review_inbox',
     readinessTargets: Object.freeze([
-      Object.freeze({ selector: 'h1', exactText: 'Review inbox' }),
-      Object.freeze({ selector: '#tab-inbox', requireEnabled: true }),
+      ...monitorRoute.readinessTargets,
+      Object.freeze({ selector: '.admission-warning .warning' }),
     ]),
-    // The compact empty inbox may move the footer as local reads settle;
-    // primary navigation must remain stable. Retain the existing layout limit.
-    budget: Object.freeze({ layoutShiftScore: 0.025 }),
   }),
   Object.freeze({
     path: '/cli/commands',
@@ -114,6 +133,35 @@ const routes: readonly ConsoleRoute[] = Object.freeze([
     budget: Object.freeze({ layoutShiftScore: 0.01 }),
   }),
 ]);
+
+async function preparePopulatedReviewStorage(page: Page) {
+  // Keep the scenario recent without replacing the browser's timing APIs.
+  const now = new Date().toISOString();
+  const profiles = populatedReviewProfiles(now);
+  const items = buildLocalAnalystReviewProjection({ profiles }, now).items;
+  const decisions = items.slice(0, 250).reduce((state, item) => setAnalystReviewDecision(state, item, {
+    disposition: 'resolved', rationale: 'Reviewed this retained planned change.', reviewedAt: now,
+  }), emptyAnalystReviewStateStore());
+  expect(decisions.records).toHaveLength(250);
+  const entries = {
+    [LEGACY_PROFILES_KEY]: currentBrandProfileBrowserStore(profiles),
+    [LEGACY_ANALYST_REVIEW_STATE_KEY]: currentBrowserLocalDocument('analyst_review_state', decisions),
+  };
+  return async () => {
+    // Migrate the synthetic fixture outside the measured navigation. Each
+    // sample then starts with saved IndexedDB data and a cleared HTTP cache.
+    await migrateLegacyBrowserData(page, entries, { destination: '/dashboard' });
+    await Promise.all([
+      readBrowserLocalCollection(page, 'brand_profiles', { minimumRecords: profiles.length }),
+      readBrowserLocalCollection(page, 'analyst_review_state', { minimumRecords: decisions.records.length }),
+    ]);
+    const attention = page.getByRole('region', { name: 'Attention needed', exact: true });
+    await expect(attention.getByText(/review counts do not cover omitted items/iu)).toBeVisible();
+    await page.goto('/robots.txt');
+    const session = await page.context().newCDPSession(page);
+    try { await session.send('Network.clearBrowserCache'); } finally { await session.detach(); }
+  };
+}
 
 function numberField(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0
@@ -144,6 +192,7 @@ async function installMainThreadProbe(page: Page): Promise<void> {
         layoutShiftSupported: boolean;
         layoutShiftCount: number;
         layoutShiftScore: number;
+        layoutShiftElements: string[];
       };
     };
     const probe = scope.__whoisleuthLoadingRuntime = {
@@ -153,6 +202,7 @@ async function installMainThreadProbe(page: Page): Promise<void> {
       layoutShiftSupported: false as boolean,
       layoutShiftCount: 0,
       layoutShiftScore: 0,
+      layoutShiftElements: [] as string[],
     };
     if (typeof PerformanceObserver === 'undefined') return;
     if (PerformanceObserver.supportedEntryTypes.includes('longtask')) {
@@ -169,10 +219,18 @@ async function installMainThreadProbe(page: Page): Promise<void> {
       probe.layoutShiftSupported = true;
       const observer = new PerformanceObserver((list) => {
         for (const entry of list.getEntries()) {
-          const shift = entry as PerformanceEntry & { hadRecentInput?: boolean; value?: number };
+        const shift = entry as PerformanceEntry & {
+          hadRecentInput?: boolean; value?: number; sources?: readonly { node: Node | null }[];
+        };
           if (shift.hadRecentInput || typeof shift.value !== 'number') continue;
           probe.layoutShiftCount += 1;
           probe.layoutShiftScore += shift.value;
+        for (const { node } of shift.sources ?? []) {
+          if (probe.layoutShiftElements.length >= 8) break;
+          if (!(node instanceof Element)) continue;
+          const tag = node.closest('footer, header, nav')?.tagName ?? node.tagName;
+          if (!probe.layoutShiftElements.includes(tag)) probe.layoutShiftElements.push(tag);
+        }
         }
       });
       observer.observe({ type: 'layout-shift', buffered: true });
@@ -190,6 +248,7 @@ async function browserRuntimeProbe(page: Page): Promise<RuntimeProbe> {
         layoutShiftSupported: boolean;
         layoutShiftCount: number;
         layoutShiftScore: number;
+        layoutShiftElements: string[];
       };
     };
     const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
@@ -201,6 +260,7 @@ async function browserRuntimeProbe(page: Page): Promise<RuntimeProbe> {
       layoutShiftSupported: scope.__whoisleuthLoadingRuntime?.layoutShiftSupported ?? false,
       layoutShiftCount: scope.__whoisleuthLoadingRuntime?.layoutShiftCount ?? 0,
       layoutShiftScore: Math.round((scope.__whoisleuthLoadingRuntime?.layoutShiftScore ?? 0) * 10_000) / 10_000,
+      layoutShiftElements: scope.__whoisleuthLoadingRuntime?.layoutShiftElements ?? [],
       firstContentfulPaintMs: paint ? Math.round(paint.startTime * 100) / 100 : null,
       domContentLoadedMs: navigation ? Math.round(navigation.domContentLoadedEventEnd * 100) / 100 : null,
       loadEventMs: navigation ? Math.round(navigation.loadEventEnd * 100) / 100 : null,
@@ -229,6 +289,13 @@ async function measureConsoleRoute(
         : page.getByRole('searchbox', { name: 'Search commands' });
     await readyControl.waitFor();
     await expect(readyControl).toBeEnabled();
+    if (route.workload) {
+      const inbox = page.getByRole('region', { name: 'Review inbox', exact: true });
+      await expect(inbox.getByText(/Showing 500 of 640 review items/u)).toBeVisible();
+      await expect(inbox.getByRole('button', { name: 'Needs action 390', exact: true })).toBeVisible();
+      await expect(inbox.getByRole('button', { name: 'Reviewed 110', exact: true })).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+    }
     const hostReadyMs = Math.round((hostPerformance.now() - hostStartedAt) * 100) / 100;
     await page.waitForLoadState('networkidle');
     const measurement: ConsoleLoadingMeasurement = Object.freeze({
@@ -237,6 +304,7 @@ async function measureConsoleRoute(
       mode: 'authenticated_local_chromium_cold_load',
       readinessClock: 'navigation_start_to_animation_frame',
       path: route.path,
+      ...(route.workload ? { workload: route.workload } : {}),
       budget: route.budget,
       transferPolicy: 'observational',
       timingPolicy: PERFORMANCE_TIMING_POLICY,
@@ -256,7 +324,7 @@ async function measureConsoleRoute(
         'Elapsed time and long-task duration are observations for the recorded execution context, not universal performance guarantees or CI timing thresholds.',
       ]),
     });
-    await testInfo.attach(`console-loading-${route.path.slice(1)}-sample-${sample}.json`, {
+    await testInfo.attach(`console-loading-${route.workload ?? route.path.slice(1)}-sample-${sample}.json`, {
       body: Buffer.from(`${JSON.stringify(measurement, null, 2)}\n`, 'utf8'),
       contentType: 'application/json',
     });
@@ -268,12 +336,14 @@ async function measureConsoleRoute(
 }
 
 for (const route of routes) {
-  test(`authenticated cold load for ${route.path} preserves deterministic loading contracts`, async ({ page }, testInfo) => {
+  test(`authenticated cold load for ${route.path}${route.workload ? ' with a populated workspace' : ''} preserves deterministic loading contracts`, async ({ page }, testInfo) => {
+    const seed = route.workload ? await preparePopulatedReviewStorage(page) : null;
     await installMainThreadProbe(page);
     await installNavigationReadinessMark(page, route.readinessTargets);
     const measurements: ConsoleLoadingMeasurement[] = [];
     for (let sample = 1; sample <= PERFORMANCE_SAMPLE_COUNT; sample += 1) {
       await resetPerformanceSampleState(page);
+      await seed?.();
       const measurement = await measureConsoleRoute(page, route, testInfo, sample);
       measurements.push(measurement);
       expect(measurement.completedRequestCount, 'the CDP transfer probe must observe the cold route load').toBeGreaterThan(0);
@@ -288,6 +358,7 @@ for (const route of routes) {
       version: 4,
       mode: 'authenticated_local_chromium_repeated_cold_load',
       path: route.path,
+      ...(route.workload ? { workload: route.workload } : {}),
       budget: route.budget,
       transferPolicy: 'observational',
       timingPolicy: PERFORMANCE_TIMING_POLICY,
@@ -300,14 +371,16 @@ for (const route of routes) {
       encodedTransferBytesMaximum: Math.max(...measurements.map((measurement) => measurement.encodedTransferBytes)),
       samples: Object.freeze([...measurements]),
       limitations: Object.freeze([
-        'Three independently cache-cleared, browser-local-state-cleared samples retain their median and maximum for performance review.',
+        seed
+          ? 'Three cache-cleared samples start with the same synthetic IndexedDB workspace: 640 change windows and 250 retained review decisions. Fixture migration is outside the measured navigation.'
+          : 'Three independently cache-cleared, browser-local-state-cleared samples retain their median and maximum for performance review.',
         'Samples share one Chromium and local server process; this reduces scheduler noise and is not a first-process cold-start claim.',
         'Browser readiness and host navigation/assertion duration remain separate observations; neither is converted into a host-derived acceptance limit.',
         'Compare repeated runs of the same workload under comparable conditions before attributing a timing difference to a code change.',
         'Every sample must record transfer and pass functional readiness and layout checks; the bounded test timeout still rejects hangs.',
       ]),
     });
-    await testInfo.attach(`console-loading-${route.path.slice(1)}-samples.json`, {
+    await testInfo.attach(`console-loading-${route.workload ?? route.path.slice(1)}-samples.json`, {
       body: Buffer.from(`${JSON.stringify(sampleSet, null, 2)}\n`, 'utf8'),
       contentType: 'application/json',
     });

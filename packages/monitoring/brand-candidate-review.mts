@@ -10,8 +10,7 @@ import { sha256IdentityHex } from '../evidence/record-identity.mts';
 import {
   analystReviewSubjectKey,
   analystReviewAgeAt,
-  analystReviewLifecycle,
-  emptyAnalystReviewStateStore,
+  prepareAnalystReviewLifecycle,
   type AnalystReviewItem,
   type AnalystReviewStateStore,
 } from './analyst-review-state.mts';
@@ -130,12 +129,13 @@ export function candidateReviewItem(
 export function projectBrandCandidateReview(
   profile: BrandProfile,
   watchlists: WatchlistCollection,
-  reviewState: AnalystReviewStateStore = emptyAnalystReviewStateStore(),
+  reviewState?: AnalystReviewStateStore,
   now = new Date().toISOString(),
 ) {
+  const review = prepareAnalystReviewLifecycle(reviewState, now);
   return profile.candidateObservations.slice(0, 200).map((candidate) => {
     const item = candidateReviewItem(candidate, profile, now),
-      lifecycle = analystReviewLifecycle(item, reviewState, now);
+      lifecycle = review.evaluate(item);
     const matches = candidate.matches.filter((match) => match.brandProfileId === profile.id);
     const exceptionStates = profile.candidateExceptions
       .filter((exception) => exception.domain === candidate.domain)

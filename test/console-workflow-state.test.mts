@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import {
   clearConsoleWorkflowState,
@@ -29,7 +30,13 @@ import {
   updateVisitedConsoleInfrastructure,
   captureConsoleReferenceScope,
   consoleInfrastructureHref,
+  readConsoleCaseSourcePin,
+  rememberConsoleCaseSourcePin,
 } from '../frontend/src/lib/console-workflow-state.ts';
+import { caseSourcePinAnchor, caseSourcePinNavigationId, retainedCaseSourcePinId } from '../frontend/src/lib/analysis/case-response-stage.ts';
+import { parseInfrastructureObservation } from '../packages/investigation/infrastructure-observation.mts';
+import { convertInfrastructureObservation } from '../packages/interchange/external-findings-converters.mts';
+import { externalFindingCaseProjection } from '../packages/interchange/external-findings-import.mts';
 import { bulkReviewView, createBulkViewState } from '../frontend/src/lib/controllers/bulk-view-state.ts';
 import { lockBrowserWorkspace } from '../frontend/src/lib/browser-workspace-unlock.ts';
 import { isNavigationItemActive, monitorViewNavigation } from '../frontend/src/lib/workspaces.ts';
@@ -220,6 +227,50 @@ test('visited Case context is bounded navigation state, not selection intent or 
     if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow); else removeWindow();
     if (previousStorage) Object.defineProperty(globalThis, 'sessionStorage', previousStorage); else Reflect.deleteProperty(globalThis, 'sessionStorage');
   }
+});
+
+test('exact source pin references expire without redirecting old links to another Case or pin', () => {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const previousStorage = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  setWindow({}); Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: { getItem: () => null } });
+  try {
+    clearConsoleReferenceView();
+    const scope = captureConsoleReferenceScope();
+    const source = { caseId: 'source-case', pinId: 'source-pin', snapshotId: 'retained-snapshot' };
+    const other = { ...source, pinId: 'other-pin' };
+    const first = rememberConsoleCaseSourcePin(source, scope);
+    assert.ok(first !== null);
+    assert.equal(caseSourcePinNavigationId(`#${caseSourcePinAnchor(first)}`), first);
+    assert.equal(caseSourcePinNavigationId('#case-source-pin-7'), null);
+    assert.equal(readConsoleCaseSourcePin('another-case', first), null);
+    assert.deepEqual(readConsoleCaseSourcePin(source.caseId, first), source);
+    const second = rememberConsoleCaseSourcePin(other, scope);
+    assert.ok(second !== null && second !== first);
+    assert.equal(readConsoleCaseSourcePin(source.caseId, first), null);
+    assert.deepEqual(readConsoleCaseSourcePin(source.caseId, second), other);
+    clearConsoleReferenceView();
+    assert.equal(readConsoleCaseSourcePin(source.caseId, second), null);
+    assert.equal(rememberConsoleCaseSourcePin(source, scope), null);
+  } finally {
+    clearConsoleWorkflowState();
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow); else removeWindow();
+    if (previousStorage) Object.defineProperty(globalThis, 'sessionStorage', previousStorage); else Reflect.deleteProperty(globalThis, 'sessionStorage');
+  }
+});
+
+test('a retained source target requires the exact current pin and snapshot identity', () => {
+  const snapshot = parseInfrastructureObservation(readFileSync('test/fixtures/infrastructure-observations/infrastructure-observation-v1.json', 'utf8'));
+  const imported = convertInfrastructureObservation(snapshot);
+  const original = externalFindingCaseProjection(imported.findings[0]!, imported.source).evidencePin;
+  const pin = { ...original, id: 'source-pin', createdAt: snapshot.observedAt };
+  const other = { ...pin, id: 'other-pin' };
+  const record = { id: 'source-case', evidencePins: [other, pin] };
+  const source = { caseId: record.id, pinId: pin.id, snapshotId: snapshot.id };
+  assert.equal(retainedCaseSourcePinId(record, source), pin.id);
+  assert.equal(retainedCaseSourcePinId({ ...record, evidencePins: [other] }, source), null);
+  assert.equal(retainedCaseSourcePinId({ ...record, evidencePins: [pin, pin] }, source), null);
+  assert.equal(retainedCaseSourcePinId(record, { ...source, snapshotId: 'changed' }), null);
+  assert.equal(retainedCaseSourcePinId({ ...record, id: 'different-case' }, source), null);
 });
 
 test('cross-family navigation copies view context, bounds the shared trail and rejects stale completions after clear or lock', () => {

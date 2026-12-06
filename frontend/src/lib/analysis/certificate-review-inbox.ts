@@ -8,6 +8,7 @@ import { canonicalPostureRecords } from '../../../../packages/evidence/domain-co
 import {
   MAX_ANALYST_REVIEW_ITEMS,
   analystReviewLifecycle,
+  prepareAnalystReviewLifecycle,
   analystReviewMaterialFingerprint,
   analystReviewSubjectKey,
   analystReviewAgeAt,
@@ -21,6 +22,7 @@ import {
   retainTopAnalystReviewItems,
   type AnalystReviewProjectionAdmission,
 } from './analyst-review-inbox.ts';
+import { analystReviewNeedsAttention } from './analyst-review-attention.ts';
 
 export const CERTIFICATE_REVIEW_INBOX_VERSION = 1;
 export const MAX_CERTIFICATE_REVIEW_FINDINGS = MAX_ANALYST_REVIEW_ITEMS;
@@ -519,8 +521,10 @@ function compareFindings(left: CertificateReviewFinding, right: CertificateRevie
     || left.id.localeCompare(right.id);
 }
 
-function lifecycleNeedsAttention(lifecycle: AnalystReviewLifecycle): boolean {
-  return !['expected', 'suppressed', 'resolved'].includes(lifecycle.state);
+function findingNeedsReview(finding: CertificateReviewFinding, evaluate?: (item: AnalystReviewItem) => AnalystReviewLifecycle): boolean {
+  if (finding.state !== 'expected') return true;
+  const lifecycle = evaluate?.(finding.item);
+  return !!lifecycle?.decision && analystReviewNeedsAttention(lifecycle);
 }
 
 export function certificateFindingEntersReview(
@@ -528,10 +532,7 @@ export function certificateFindingEntersReview(
   reviewState: AnalystReviewStateStore | undefined,
   now: string,
 ): boolean {
-  if (finding.state !== 'expected') return true;
-  if (!reviewState) return false;
-  const lifecycle = analystReviewLifecycle(finding.item, reviewState, now);
-  return lifecycle.decision !== null && lifecycleNeedsAttention(lifecycle);
+  return findingNeedsReview(finding, reviewState ? item => analystReviewLifecycle(item, reviewState, now) : undefined);
 }
 
 export function buildCertificateReviewInbox(
@@ -546,7 +547,8 @@ export function buildCertificateReviewInbox(
   const findings: CertificateReviewFinding[] = [];
   const reviewCandidates: AnalystReviewItem[] = [];
   const reviewCandidateCounts: Partial<Record<AnalystReviewEvidenceFamily, number>> = {};
-  const reviewStateSubjects = new Set(options.reviewState?.records.map((record) => record.subjectKey) ?? []);
+  const review = options.reviewState ? prepareAnalystReviewLifecycle(options.reviewState, now) : null;
+  const reviewStateSubjects = new Set(review?.records.map((record) => record.subjectKey) ?? []);
   const informationalSubjectKeys = new Set<string>();
   const domains = new Set<string>();
   let inputCount = 0;
@@ -554,7 +556,7 @@ export function buildCertificateReviewInbox(
     inputCount += candidates.length;
     findings.push(...candidates);
     for (const candidate of candidates) {
-      if (certificateFindingEntersReview(candidate, options.reviewState, now)) {
+      if (findingNeedsReview(candidate, review?.evaluate)) {
         reviewCandidates.push(candidate.item);
         reviewCandidateCounts[candidate.item.evidenceFamily] = (reviewCandidateCounts[candidate.item.evidenceFamily] ?? 0) + 1;
       } else if (candidate.state === 'expected' && reviewStateSubjects.has(candidate.item.subjectKey)) {

@@ -10,7 +10,7 @@
     risk: number;
     nextAction: string;
     compactAction: string;
-    signals: readonly string[];
+    signals: readonly Readonly<{ label: string; kind: 'Observed' | 'Context' | 'Review' }>[];
     evidence: Readonly<{
       registry: Readonly<{ status: string }>;
       dns: Readonly<{ status: string }>;
@@ -29,7 +29,7 @@
     Object.freeze({
       id: 'credential-lure', domain: SYNTHETIC_BRAND.loginDomain, mutation: 'Brand + login term', availability: 'Registered', risk: 78,
       nextAction: 'Review the limited website evidence', compactAction: 'Review website',
-      signals: Object.freeze(['Recently observed registration', 'Password form present']),
+      signals: [{ label: 'Recently observed registration', kind: 'Observed' }, { label: 'Password form present', kind: 'Observed' }] as const,
       evidence: Object.freeze({
         registry: Object.freeze({ status: 'Complete' }), dns: Object.freeze({ status: 'Complete' }),
         website: Object.freeze({ status: 'Limited' }), certificate: Object.freeze({ status: 'Complete' }),
@@ -47,7 +47,7 @@
     Object.freeze({
       id: 'character-edit', domain: SYNTHETIC_BRAND.lookalikeDomain, mutation: 'Character substitution', availability: 'Registered', risk: 34,
       nextAction: 'Repeat certificate collection', compactAction: 'Repeat certificate',
-      signals: Object.freeze(['Character edit', 'Parked page pattern']),
+      signals: [{ label: 'Character edit', kind: 'Context' }, { label: 'Parked page pattern', kind: 'Review' }] as const,
       evidence: Object.freeze({
         registry: Object.freeze({ status: 'Complete' }), dns: Object.freeze({ status: 'Complete' }),
         website: Object.freeze({ status: 'Limited' }), certificate: Object.freeze({ status: 'Unavailable' }),
@@ -65,7 +65,7 @@
     Object.freeze({
       id: 'alternate-tld', domain: SYNTHETIC_BRAND.alternateDomain, mutation: 'Alternate TLD', availability: 'Unknown', risk: 52,
       nextAction: 'Repeat registration collection', compactAction: 'Repeat registration',
-      signals: Object.freeze(['Official label on alternate TLD', 'Collection intentionally incomplete']),
+      signals: [{ label: 'Official label on alternate TLD', kind: 'Context' }, { label: 'Collection intentionally incomplete', kind: 'Review' }] as const,
       evidence: Object.freeze({
         registry: Object.freeze({ status: 'Inconclusive' }), dns: Object.freeze({ status: 'Unavailable' }),
         website: Object.freeze({ status: 'Limited' }), certificate: Object.freeze({ status: 'Unavailable' }),
@@ -196,6 +196,7 @@
       class="preview-tab-panel"
       class:source-view={previewView === 'sources'}
       role="tabpanel"
+      tabindex="0"
       aria-labelledby={`homepage-preview-tab-${previewView}`}
     >
       {#if previewView === 'overview'}
@@ -205,9 +206,8 @@
           <div><small>Next review</small><strong>{compactMonitorAction}</strong><span class="triage-score">Risk triage {selected.risk}/100</span></div>
         </div>
         <div class="preview-findings" role="group" aria-label="Synthetic lookup summary">
-          {#each selected.signals.slice(0, 2) as signal, index}
-            {@const status = index === 0 ? 'Observed' : 'Review'}
-            <p><span class="chip finding-state {evidenceStatusChipClass(status)}">{status}</span><strong>{signal}</strong></p>
+          {#each selected.signals as signal}
+            <p><span class="chip finding-state {evidenceStatusChipClass(signal.kind)}">{signal.kind}</span><strong>{signal.label}</strong></p>
           {/each}
         </div>
       {:else if previewView === 'sources'}
@@ -219,17 +219,17 @@
             <desc id="homepage-evidence-svg-description">Registry, DNS, website, and certificate observations remain separate. They feed an assessment layer, which suggests review or another bounded collection step.</desc>
             <path class="evidence-edge" d={evidencePath} />
             <path class="evidence-flow chart-flow" aria-hidden="true" d={evidencePath} />
-            <g class={`map-node state-${topologyNodes[0]?.status}`} transform="translate(18 22)"><rect width="124" height="44" rx="9"/><text x="12" y="18">Registry</text><text class="node-state" x="12" y="34">{topologyNodes[0]?.status}</text></g>
-            <g class={`map-node state-${topologyNodes[1]?.status}`} transform="translate(18 80)"><rect width="124" height="44" rx="9"/><text x="12" y="18">DNS</text><text class="node-state" x="12" y="34">{topologyNodes[1]?.status}</text></g>
-            <g class={`map-node state-${topologyNodes[2]?.status}`} transform="translate(18 138)"><rect width="124" height="44" rx="9"/><text x="12" y="18">Website</text><text class="node-state" x="12" y="34">{topologyNodes[2]?.status}</text></g>
+            <g class={`map-node state-${topologyNodes[0]?.status}`} transform="translate(18 22)"><rect width="124" height="44" rx="9"/><text x="12" y="18">Registry</text><text class="node-state" x="12" y="34">{topologyNodes[0]?.detail}</text></g>
+            <g class={`map-node state-${topologyNodes[1]?.status}`} transform="translate(18 80)"><rect width="124" height="44" rx="9"/><text x="12" y="18">DNS</text><text class="node-state" x="12" y="34">{topologyNodes[1]?.detail}</text></g>
+            <g class={`map-node state-${topologyNodes[2]?.status}`} transform="translate(18 138)"><rect width="124" height="44" rx="9"/><text x="12" y="18">Website</text><text class="node-state" x="12" y="34">{topologyNodes[2]?.detail}</text></g>
             <g class="map-node assessment-node" transform="translate(278 91)"><rect width="96" height="50" rx="12"/><text x="48" y="20" text-anchor="middle">Assessment</text><text class="node-state" x="48" y="37" text-anchor="middle">Explainable</text></g>
-            <g class={`map-node state-${topologyNodes[3]?.status}`} transform="translate(478 48)"><rect width="124" height="44" rx="9"/><text x="12" y="18">Certificate</text><text class="node-state" x="12" y="34">{topologyNodes[3]?.status}</text></g>
+            <g class={`map-node state-${topologyNodes[3]?.status}`} transform="translate(478 48)"><rect width="124" height="44" rx="9"/><text x="12" y="18">Certificate</text><text class="node-state" x="12" y="34">{topologyNodes[3]?.detail}</text></g>
             <g class="map-node action-node" transform="translate(478 128)"><rect width="124" height="48" rx="9"/><text x="62" y="19" text-anchor="middle">Next review action</text><text class="node-state" x="62" y="36" text-anchor="middle">{compactMonitorAction}</text></g>
           </svg>
         </div>
         <ul class="mobile-source-summary" aria-label="Synthetic evidence item status">
           {#each topologyNodes as node}
-            <li class={`state-${node.status}`}><span>{node.label}</span><strong>{node.status}</strong></li>
+            <li class={`state-${node.status}`}><span>{node.label}</span><strong>{node.detail}</strong></li>
           {/each}
         </ul>
         <p class="mobile-next-action"><strong>Next review action</strong><span>{monitorAction}</span></p>
@@ -289,6 +289,7 @@
   .preview-tabs button:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
   .mobile-domain-picker{display:none}
   .preview-tab-panel{min-width:0}
+  .preview-tab-panel:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
   .assessment{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--border)}
   .assessment div{display:grid;gap:4px;padding:13px;background:var(--panel)}.assessment small{color:var(--muted);font:var(--text-2xs) var(--mono)}.assessment strong{color:var(--text);font:750 1.05rem var(--mono)}.assessment strong span{color:var(--muted);font-size:.62rem}.assessment .triage-score{color:var(--muted);font:600 .56rem var(--mono)}
   .preview-findings{display:grid;gap:1px;padding:1px;background:var(--border)}

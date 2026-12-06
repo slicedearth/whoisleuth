@@ -3,10 +3,13 @@ import assert from 'node:assert/strict';
 import PostalMime from 'postal-mime';
 import { createLinkIntake, refangIntakeUrl } from '../packages/investigation/link-intake.mts';
 import { reviewMessageInput } from '../packages/investigation/message-intake.mts';
+import { formatMessageIntake } from '../cli/intake-command.mts';
+import { runMessageBatchOperation } from '../frontend/src/lib/message-intake-worker-model.ts';
 import { MAX_INTAKE_LINKS, MAX_MESSAGE_INTAKE_BYTES, MAX_MESSAGE_DEPTH } from '../packages/contracts/message-intake.mts';
 import { identityRecoveryFollowUp, reviewIdentityIncident } from '../packages/investigation/identity-incident-review.mts';
 import { compareCaseIncomingNotice, appendCaseAction, appendCaseActionTransition } from '../packages/cases/case-response-actions.mts';
 import { createCase, updateCase } from '../packages/cases/case-model.mts';
+import { correctionFixture } from './case-delivery-correction-fixture.mts';
 
 const now = '2026-09-22T00:00:00Z';
 const bytes = (value: string) => new TextEncoder().encode(value);
@@ -94,6 +97,32 @@ test('notice references distinguish submission from acknowledgement and incomple
     const review = compareCaseIncomingNotice(incomplete, report, { reference: 'unrecorded', now });
     assert.equal(review.comparisons.find(row => row.label === 'Delivery reference')!.state, 'unknown');
   }
+});
+
+test('notice comparison distinguishes receipt-backed resends from other submitted-state updates', async () => {
+  const fixture = correctionFixture();
+  const first = await fixture.deliver();
+  const second = await fixture.deliver(fixture.originalId, { category: 'A separately prepared follow-up' });
+  fixture.transition(fixture.originalId, 'submitted', { providerOutcome: 'no_response', reference: 'CHECK-ONLY' });
+  fixture.transition(fixture.originalId, 'acknowledged', { sourceClass: 'provider', reference: 'ACKNOWLEDGEMENT' });
+  const action = fixture.record.actions[0]!;
+  const { report } = await reviewMessageInput(bytes('Selected local notice'), 'text', fixture.time());
+  const compare = (reference: string, deliveryEventId?: string) => compareCaseIncomingNotice(action, report, {
+    reference, ...(deliveryEventId ? { deliveryEventId } : {}), now: fixture.time(),
+  }).comparisons.find(row => row.label === 'Delivery reference')?.state;
+  assert.equal(second.event.previousState, 'submitted');
+  assert.equal(second.event.applied, true);
+  assert.notEqual(second.event.reference, first.event.reference);
+  assert.equal(compare(first.event.reference!), 'match');
+  assert.equal(compare(second.event.reference!), 'match');
+  assert.equal(compare('CHECK-ONLY'), 'unknown');
+  assert.equal(compare('ACKNOWLEDGEMENT'), 'unknown');
+  assert.equal(compare('ACKNOWLEDGEMENT', second.event.id), 'unknown');
+  const selected = compareCaseIncomingNotice(action, report, { reference: 'ACKNOWLEDGEMENT', deliveryEventId: second.event.id, now: fixture.time() });
+  assert.equal(selected.comparisons.find(row => row.label === 'Latest action reference')?.state, 'match');
+  assert.equal(compare(first.event.reference!, second.event.id), 'mismatch');
+  assert.equal(compare(second.event.reference!, second.event.id), 'match');
+  assert.equal(compare(second.event.reference!, 'missing-event'), 'unknown');
 });
 
 test('a requested recovery follow-up remains open after an external resolution', () => {
@@ -305,6 +334,42 @@ test('folded calendar fields and defanged links stay offline and private', async
   const result = await reviewMessageInput(bytes('BEGIN:VCALENDAR\r\nATTENDEE:mailto:private@example.test\r\nURL:https://calendar.exam\r\n ple/secret\r\nDESCRIPTION:hxxps://other[.]example/path\r\nEND:VCALENDAR'), 'calendar', now);
   assert.deepEqual(result.report.links.map(link => link.hostname), ['calendar.example', 'other.example']);
   assert.equal(JSON.stringify(result.report).includes('private'), false);
+});
+
+test('calendar attachment URI references are extracted but their content stays unreviewed', async () => {
+  const invitation = [
+    'BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'ATTACH;FMTTYPE="text/plain;example:quoted":https://files.example/private?key=held',
+    'ATTACH;ENCODING=BASE64;VALUE=BINARY:aW5saW5l',
+    'ATTACH;VALUE=URI:cid:unavailable@example.invalid', 'END:VEVENT', 'END:VCALENDAR',
+  ].join('\r\n');
+  const { report } = await reviewMessageInput(bytes(invitation), 'calendar', now);
+  assert.deepEqual(report.links.map(link => [link.hostname, link.source, link.location?.partId]), [['files.example', 'calendar', 'input']]);
+  assert.equal(report.coverage.unreviewedAttachments, 3);
+  assert.equal(report.coverage.state, 'partial');
+  assert.doesNotMatch(JSON.stringify(report), /key=held|aW5saW5l|unavailable@example/u);
+});
+
+test('terminal intake distinguishes a supplied link from its unvisited encoded value', async () => {
+  const { report } = await reviewMessageInput(bytes('https://wrapper.example/?url=https%3A%2F%2Ftarget.example%2Fprivate%3Fkey%3Dheld'), 'text', now);
+  assert.match(formatMessageIntake(report), /https:\/\/target\.example · encoded destination \(not visited\) in https:\/\/wrapper\.example/u);
+  assert.doesNotMatch(formatMessageIntake(report), /key=held|\/private/u);
+});
+
+test('selected email comparison groups exact nested originals, not shared attachments or similar content', async () => {
+  const original = 'From: sender@original.example\r\nContent-Type: text/plain\r\n\r\nPrivate subject matter.';
+  const calendar = 'BEGIN:VCALENDAR\r\nURL:https://meeting.example/\r\nEND:VCALENDAR';
+  const wrap = (subject: string, attached: string) => [
+    `Subject: ${subject}`, 'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary=copy', '',
+    '--copy', 'Content-Type: message/rfc822', '', attached,
+    '--copy', 'Content-Type: text/calendar', '', calendar, '--copy--', '',
+  ].join('\r\n');
+  const files = [wrap('private-first', original), wrap('private-second', original), wrap('private-third', original + ' Changed.')].map(text => new Blob([text]));
+  const response = await runMessageBatchOperation({ kind: 'email-batch', files, reviewedAt: now });
+  assert.equal(response.kind, 'email-batch');
+  assert.equal(response.result.groups.length, 1);
+  assert.deepEqual(response.result.groups[0]?.entries, [{ file: 0, part: 2, originalFile: false }, { file: 1, part: 2, originalFile: false }]);
+  assert.doesNotMatch(JSON.stringify(response), /private-|Private subject matter|meeting\.example/u);
+  assert.deepEqual(await runMessageBatchOperation({ kind: 'email-batch', files: [files[0]!], reviewedAt: now }), { kind: 'error' });
 });
 
 test('intake rejects unsupported and oversized inputs before parsing', async () => {

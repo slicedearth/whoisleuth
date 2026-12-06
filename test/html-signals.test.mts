@@ -440,6 +440,18 @@ describe('pageIdentity', () => {
     assert.doesNotMatch(JSON.stringify({ role, behavior }), /private-key|private-value|class="login"/u);
   });
 
+  test('pairs a static copy marker with bounded visible wording without retaining either source', async () => {
+    const result = await extractHtmlSignals(
+      '<p>Paste the example into the terminal. Private-source-sentinel</p><script>document.execCommand("copy")</script>',
+      'sample.example', { observedAt },
+    );
+    const profile = requiredValue(result.clientBehaviorProfile);
+    const clipboard = profile.indicators.find(item => item.id === 'clipboard_access');
+    assert.equal(clipboard?.occurrences, 1);
+    assert.match(clipboard!.explanation, /pasting into a shell/u);
+    assert.doesNotMatch(JSON.stringify(profile), /Private-source-sentinel|execCommand/u);
+  });
+
   test('summarizes bounded homepage publication declarations and static structure without retaining values', async () => {
     const result = await extractHtmlSignals(`
       <html><head>

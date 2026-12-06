@@ -1,6 +1,7 @@
 import type { UnknownRecord } from './saved-lookup.mts';
 import type { CliLookupDiffDocument } from './lookup-diff.mts';
 import { formatTerminalLookup, safeTerminalValue } from './formatters/terminal.mts';
+import { formatSavedLookupFreshness } from './formatters/terminal-shared.mts';
 import {
   presentTerminalOutput,
   wrapTerminalOutput,
@@ -141,6 +142,7 @@ function buildLookupDiffBrowserPanels(document: CliLookupDiffDocument): LookupBr
     id: 'overview', label: 'Overview', lines: [
       `Left: ${safeTerminalValue(document.left.domain)} · ${safeTerminalValue(document.left.generatedAt)}`,
       `Right: ${safeTerminalValue(document.right.domain)} · ${safeTerminalValue(document.right.generatedAt)}`,
+      ...(document.freshnessReference ? [`Freshness clock: ${formatSavedLookupFreshness(document.comparison.freshness)}`] : []),
       ...Object.entries(document.comparison.counts).map(([state, count]) => `${state.replaceAll('_', ' ')}: ${count}`),
       '', ...document.limitations.map((value) => safeTerminalValue(value)),
     ],

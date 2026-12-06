@@ -122,7 +122,7 @@ test('partial contributing TLS stays qualified through saved Bulk restore and ex
 test('long domains retain a readable table column and wrap safely in mobile cards', async ({ page }) => {
   const domain = `long-${'b'.repeat(58)}`;
   await page.setViewportSize({ width: 1024, height: 844 });
-  await runBulkScan(page, [domain]);
+  await runBulkScan(page, [domain], { failed: 1 });
 
   const row = page.locator('.results-table tbody tr');
   const domainValue = row.locator('td[data-label="Domain"] strong');
@@ -143,7 +143,7 @@ test('long domains retain a readable table column and wrap safely in mobile card
 
 test('results become labelled stacked cards at mobile width, with compact and full-width fields', async ({ page }) => {
   const domains = invalidDomains(5);
-  await runBulkScan(page, domains);
+  await runBulkScan(page, domains, { failed: domains.length });
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('group', { name: 'Bulk result view' }).getByRole('button', { name: 'List', exact: true }).click();
@@ -156,6 +156,8 @@ test('results become labelled stacked cards at mobile width, with compact and fu
 
   const row = page.locator('.results-table tbody tr').first();
   const rowBox = await boundingBox(row);
+  const openLookup = row.getByRole('button', { name: `Open Lookup for ${domains[0]}`, exact: true });
+  await expect(openLookup).toBeVisible();
 
   const compactLabels = ['Registration', 'Risk'];
   for (const label of compactLabels) {
@@ -177,20 +179,22 @@ test('results become labelled stacked cards at mobile width, with compact and fu
   }
 
   await row.getByRole('button', { name: `Show details for ${domains[0]}` }).click();
-  const fullWidthLabels = ['Website', 'Registrar', 'Mutation', 'Actions'];
+  const fullWidthLabels = ['Website', 'Registrar', 'Mutation'];
   for (const label of fullWidthLabels) {
     const cell = row.locator(`td[data-label="${label}"]`);
     const cellBox = await boundingBox(cell);
     expect(cellBox.width, `${label} should be full-width`).toBeGreaterThan(rowBox.width * 0.85);
     expect(await pseudoContent(cell, '::before')).toContain(label);
   }
+  await expect(openLookup).toBeVisible();
+  await expect(row.locator('td[data-label="Actions"]')).toBeHidden();
 
   await expectNoHorizontalOverflow(page);
 });
 
 test('a 101-result scan paginates 100 then 1, and Previous/Next update the page', async ({ page }) => {
   const domains = invalidDomains(101);
-  await runBulkScan(page, domains);
+  await runBulkScan(page, domains, { failed: domains.length });
 
   const pagination = page.getByRole('navigation', { name: 'Bulk result pages' });
   const previousButton = pagination.getByRole('button', { name: 'Previous' });
@@ -248,7 +252,7 @@ test('IDN official-domain skeleton evidence renders, filters, and contributes on
   const riskCell = row.locator('td[data-label="Risk"]');
   await expect(riskCell).toContainText('Lower');
   await expect(riskCell).toContainText(`Risk model v${RISK_MODEL_VERSION}`);
-  await riskCell.locator('summary[aria-label*="Inspect Risk model and factors"]').click();
+  await riskCell.locator('summary[aria-label*="Risk factors"]').click();
   await expect(riskCell).toContainText('26/100');
   await expect(riskCell).toContainText(/IDN skeleton matches an official Brand Profile domain/u);
 
@@ -262,7 +266,7 @@ test('IDN official-domain skeleton evidence renders, filters, and contributes on
 test('the current Risk model exposes capped cross-family corroboration in Bulk triage', async ({ page }) => {
   const profile = {
     id: 'risk-profile', name: 'Example profile', officialDomains: ['official.example'], productNames: [], tlds: ['example'],
-    approvedPartnerDomains: [], allowlistedDomains: [], allowlistedRegistrars: [], dkimSelectors: [],
+    approvedPartnerDomains: ['support.candidate.example'], allowlistedDomains: [], allowlistedRegistrars: [], dkimSelectors: [],
     trademarkOwner: '', trademarkRegistration: '', officialFaviconHash: 'a'.repeat(64), officialFaviconPHash: '', pageBaseline: null,
     createdAt: '2026-07-13T00:00:00.000Z', updatedAt: '2026-07-13T00:00:00.000Z',
   };
@@ -300,8 +304,9 @@ test('the current Risk model exposes capped cross-family corroboration in Bulk t
   const riskCell = row.locator('td[data-label="Risk"]');
   await expect(riskCell).toContainText('Elevated');
   await expect(riskCell).toContainText(`Risk model v${RISK_MODEL_VERSION}`);
-  await riskCell.locator('summary[aria-label*="Inspect Risk model and factors"]').click();
+  await riskCell.locator('summary[aria-label*="Risk factors"]').click();
   await expect(riskCell).toContainText('79/100');
+  await expect(riskCell).toContainText('Profile applied to this scan');
   await expect(riskCell).toContainText(/Corroborating context across 3 independent evidence families/u);
 
   await openBulkFilters(page);
@@ -310,6 +315,15 @@ test('the current Risk model exposes capped cross-family corroboration in Bulk t
   await row.locator('.star').click();
   await row.getByRole('button', { name: /Create case/ }).click();
   await row.locator('select.case-disp').selectOption('suspicious');
+
+  await page.getByLabel('Defensive format').selectOption('dnsmasq');
+  await expect(page.getByRole('list', { name: 'Defensive rules excluded for overlapping scope' })).toContainText('support.candidate.example');
+  await expect(page.getByRole('button', { name: 'Export 0 reviewed indicators' })).toBeDisabled();
+  await page.getByLabel('Defensive format').selectOption('rpz');
+  await expect(page.getByRole('button', { name: 'Export 1 reviewed indicator' })).toBeEnabled();
+  await page.getByLabel('Include wildcard subdomains').check();
+  await expect(page.getByRole('button', { name: 'Export 0 reviewed indicators' })).toBeDisabled();
+  await page.getByLabel('Include wildcard subdomains').uncheck();
 
   await page.getByLabel('Defensive format').selectOption('hosts');
   const hostDownloads = await captureDownloads(page, async () => {

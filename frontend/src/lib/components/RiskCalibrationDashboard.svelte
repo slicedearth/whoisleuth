@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
+  import { horizontalKeyboardScroll } from '#lib/horizontal-keyboard-scroll.ts';
   import {
     calibrationIntervalLabel,
     calibrationRateLabel,
@@ -95,7 +96,7 @@
     <details class="threshold-replay" open={report.summary.scoreBands.not_scored < report.summary.total}>
     <summary><h3>Threshold replay{#if report.summary.scoreBands.not_scored === report.summary.total} · no scored records{/if}</h3></summary>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -- scrollable threshold table must be keyboard reachable -->
-    <div class="threshold-table-shell" role="region" tabindex="0" aria-label="Scrollable threshold metrics">
+    <div class="threshold-table-shell" role="region" tabindex="0" aria-label="Scrollable threshold metrics" use:horizontalKeyboardScroll>
       <table>
         <caption class="visually-hidden">Risk calibration metrics and Wilson 95 percent intervals by fixed threshold</caption>
         <thead><tr><th>Threshold</th><th>Counts</th><th>Precision</th><th>Recall</th><th>Specificity</th><th>F1</th><th>Balanced accuracy</th></tr></thead>

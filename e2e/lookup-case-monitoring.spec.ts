@@ -1,6 +1,6 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import type { Page } from '@playwright/test';
-import { openCaseMetadata, openCaseSection } from './console-navigation';
+import { openCaseClassification, openCaseMetadata, openCaseSection } from './console-navigation';
 
 import { expect, test } from './fixtures';
 import {
@@ -144,7 +144,9 @@ test('Lookup recheck owns an explicit outcome draft and retains a saved question
   }
 });
 
-test('an Incident URL sends only its hostname and retains exact Case context only by choice', async ({ page }, testInfo) => {
+test('an Incident URL sends only its hostname and retains exact Case context only by choice', {
+  tag: ['@analyst-journey', '@journey-reviewed-response-decision'],
+}, async ({ page }, testInfo) => {
   const incidentUrl = 'https://login.incident.invalid/sign-in?reference=fixture,secondary;third#review';
   const lookupTarget = 'login.incident.invalid';
   const caseDomain = 'incident.invalid';
@@ -201,7 +203,20 @@ test('an Incident URL sends only its hostname and retains exact Case context onl
   expect(exact.records[0]?.value?.workflowMetadata?.investigationContext).toEqual(
     expect.objectContaining({ incidentUrl, urlRetention: 'exact' }),
   );
-  await caseCard.getByRole('link', { name: 'Open Case', exact: true }).click();
+  const brief = page.getByRole('region', { name: 'Exact-object response brief' });
+  await expect(brief).toContainText('not an open object');
+  await expect(brief).not.toContainText('reference=fixture');
+  await brief.getByRole('link', { name: 'Review Classification and incident links in Cases' }).click();
+  await openCaseClassification(page);
+  const links = page.getByRole('region', { name: 'Incident links', exact: true });
+  await links.getByRole('textbox', { name: /^Exact HTTP\(S\) URL/u }).fill(incidentUrl);
+  await links.getByRole('button', { name: 'Add incident link', exact: true }).click();
+  await expect(links.getByRole('link', { name: new RegExp(lookupTarget.replaceAll('.', '\\.')) })).toBeVisible();
+  await page.getByRole('link', { name: 'Return to Lookup', exact: true }).click();
+  await expect(brief).toContainText('exact link is retained');
+  await expect(brief).toContainText('0 recorded actions');
+  await brief.getByRole('link', { name: 'Review objects and recipient in Cases' }).click();
+  await expect(page).toHaveURL(/section=response/u);
   await openCaseSection(page, 'Evidence');
   const capture = page.locator('.capture-workspace');
   await capture.locator(':scope > summary').click();

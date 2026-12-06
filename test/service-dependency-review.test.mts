@@ -287,12 +287,14 @@ describe('service dependency review projection', () => {
         mx: { status: 'not_found' },
       },
     };
+    const httpEvidence = { source: 'http', finalUrl: 'https://example.test/' };
     const current = buildServiceDependencyReview({
       domain: 'example.test',
       authorizedScope: ['tenant.service.test'],
       signatures: signature,
       dnsEvidence: evidence,
       dnsRecords: { cname: ['tenant.service.test'], https: [], ns: [], mx: [] },
+      httpEvidence,
       pageTitle: ' Site   Not Found ',
       observedAt: '2026-07-29T08:00:00.000Z',
       now: '2026-07-30T08:00:00.000Z',
@@ -312,6 +314,7 @@ describe('service dependency review projection', () => {
       signatures: signature,
       dnsEvidence: evidence,
       dnsRecords: { cname: ['tenant.service.test'], https: [], ns: [], mx: [] },
+      httpEvidence,
       pageTitle: 'site not found',
       observedAt: '2026-05-01T08:00:00.000Z',
       now: '2026-07-30T08:00:00.000Z',
@@ -323,9 +326,34 @@ describe('service dependency review projection', () => {
       signatures: signature,
       dnsEvidence: { ...evidence, complete: false },
       dnsRecords: { cname: ['tenant.service.test'], https: [], ns: [], mx: [] },
+      httpEvidence,
       pageTitle: 'site not found',
     });
     assert.equal(incomplete?.dependencies[0]?.qualification, 'inconclusive');
     assert.doesNotMatch(JSON.stringify(current), /claimable":true|vulnerable":true/u);
+  });
+
+  test('a redirect title can qualify the exact destination, not a different alias at the same provider', () => {
+    const input = {
+      domain: 'example.test',
+      authorizedScope: ['service.test'],
+      signatures: [{ id: 'fixture', label: 'Example service', targetSuffixes: ['service.test'], deprovisionPageTitles: ['site not found'] }],
+      dnsEvidence: { source: 'dns', complete: true, diagnostics: {
+        cname: { status: 'success' }, https: { status: 'not_found' }, ns: { status: 'not_found' }, mx: { status: 'not_found' },
+      } },
+      dnsRecords: { cname: ['first.service.test', 'final.service.test'] },
+      pageTitle: 'Site not found', observedAt: '2026-07-29T08:00:00.000Z', now: '2026-07-30T08:00:00.000Z',
+    };
+    const finalUrl = 'https://final.service.test/';
+    const redirected = buildServiceDependencyReview({ ...input, httpEvidence: { source: 'http', finalUrl } });
+    assert.deepEqual(redirected?.dependencies.map(({ recordType, target, state, qualification }) => [recordType, target, state, qualification]), [
+      ['CNAME', 'first.service.test', 'candidate', 'shared_platform'],
+      ['CNAME', 'final.service.test', 'active', 'known_deprovision_pattern'],
+      ['HTTP', 'final.service.test', 'active', 'known_deprovision_pattern'],
+    ]);
+    const unknown = buildServiceDependencyReview({ ...input, httpEvidence: { finalUrl } });
+    assert.deepEqual(unknown?.dependencies.map(({ state, qualification }) => [state, qualification]), [
+      ['candidate', 'shared_platform'], ['candidate', 'shared_platform'],
+    ]);
   });
 });

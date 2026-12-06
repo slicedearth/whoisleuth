@@ -1,6 +1,7 @@
 import type { CaseRecord } from './case-model.ts';
 import type { CaseResponseMutation } from '../../../../packages/cases/case-record-contracts.mts';
 import type { CaseDraftReceipt } from '../../../../packages/contracts/case-drafts.mts';
+import type { InfrastructureSourcePin } from '../../../../packages/investigation/investigation-projection.mts';
 
 export const CASE_RESPONSE_STAGE_DEFINITIONS = Object.freeze({
   observation: Object.freeze({ number: 1, label: 'Observation' }),
@@ -54,6 +55,71 @@ export function caseWorkspaceHref(id: string, section: CaseWorkspaceSection = 's
   return `/cases?${params}`;
 }
 
+export function caseHasResponseWork(record: CaseRecord): boolean {
+  return record.evidencePins.length > 0 || record.evidenceHistory.length > 0 || record.sightings.length > 0
+    || record.decisions.length > 0 || record.assertions.length > 0 || record.actions.length > 0
+    || (record.attachments?.length ?? 0) > 0;
+}
+
+export function caseSavedNotesAnchor(caseId: string): string {
+  return `case-saved-notes-${caseId}`;
+}
+
+export function caseSavedNotesHref(caseId: string): string {
+  return `${caseWorkspaceHref(caseId, 'history')}#${caseSavedNotesAnchor(caseId)}`;
+}
+
+const CASE_SOURCE_PIN_PREFIX = 'case-source-pin-';
+
+export function caseSourcePinAnchor(navigationId: string): string {
+  return `${CASE_SOURCE_PIN_PREFIX}${navigationId}`;
+}
+
+export function caseSourcePinNavigationId(hash: string): string | null {
+  if (!hash.startsWith(`#${CASE_SOURCE_PIN_PREFIX}`)) return null;
+  const id = hash.slice(CASE_SOURCE_PIN_PREFIX.length + 1);
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(id) ? id : null;
+}
+
+export function retainedCaseSourcePinId(record: Pick<CaseRecord, 'id' | 'evidencePins'>, source: InfrastructureSourcePin | null): string | null {
+  if (!source || source.caseId !== record.id) return null;
+  const pins = record.evidencePins.filter(pin => pin.id === source.pinId);
+  return pins.length === 1 && pins[0]?.infrastructureObservation?.id === source.snapshotId ? source.pinId : null;
+}
+
+export function caseNoticeIntakeId(caseId: string): string {
+  return `case-response-observation-notice-${caseId}`;
+}
+
+export function caseDeliveryNoticeHref(caseId: string, actionId: string, eventId: string): string {
+  return `${caseWorkspaceHref(caseId, 'evidence')}#${caseNoticeIntakeId(caseId)}:${encodeURIComponent(actionId)}:${encodeURIComponent(eventId)}`;
+}
+
+export function caseNoticeIntakeRequest(hash: string, caseId: string) {
+  const anchorId = caseNoticeIntakeId(caseId);
+  const prefix = `#${anchorId}:`;
+  if (!hash.startsWith(prefix)) return null;
+  const match = /^([A-Za-z0-9_-]{1,64}):([A-Za-z0-9_-]{1,64})$/u.exec(hash.slice(prefix.length, prefix.length + 130));
+  return { anchorId, selection: match ? { actionId: match[1]!, eventId: match[2]! } : null };
+}
+
+export function caseRecordedDeliveryPrefix(caseId: string): string {
+  return `case-response-delivery-${caseId}:`;
+}
+
+export function caseRecordedDeliveryAnchor(caseId: string, actionId: string, eventId: string): string {
+  // Retained action and event identifiers cannot contain the separator.
+  return `${caseRecordedDeliveryPrefix(caseId)}${actionId}:${eventId}`;
+}
+
+export function caseRecordedDeliveryHref(caseId: string, actionId: string, eventId: string): string {
+  return `${caseWorkspaceHref(caseId, 'response')}#${caseRecordedDeliveryAnchor(caseId, actionId, eventId)}`;
+}
+
+export function caseObjectReturnAnchor(caseId: string, closureId: string): string {
+  return `case-response-return-${caseId}-${closureId}`;
+}
+
 export type PersistCaseResponse = (
   patch: CaseResponseMutation,
   success: string,
@@ -65,4 +131,5 @@ export type PersistCaseOperation = (
   operation: () => Promise<{ record: CaseRecord; cases: CaseRecord[]; pruned: number }>,
   success: string,
   focusFallback: (() => HTMLElement | null) | null,
+  options?: { onFailure?: (message: string) => void },
 ) => Promise<boolean>;

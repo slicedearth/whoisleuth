@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { beforeNavigate } from '$app/navigation';
+  import { horizontalKeyboardScroll } from '#lib/horizontal-keyboard-scroll.ts';
   import { compareObservationContexts, MAX_CAPTURE_COMPARISON_CONTEXTS } from '../../../../packages/comparison/capture-context.mts';
   import type { CaptureManifestContext } from '../../../../packages/interchange/web-capture-import.mts';
   import Pagination from './Pagination.svelte';
@@ -115,8 +116,8 @@
     {/if}
     {#if comparison}
       <p>Observation times: {comparison.time.state === 'unknown' ? 'not fully retained' : comparison.time.state === 'same_instant' ? 'the same instant' : 'different instants'}.</p>
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex -- the named overflow region provides native keyboard access to every selected observation -->
-      <div class="matrix-scroll" role="region" aria-label="Selected capture condition comparison" tabindex="0">
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -- the named overflow region provides keyboard access to every selected observation -->
+      <div class="matrix-scroll" role="region" aria-label="Selected capture condition comparison" tabindex="0" use:horizontalKeyboardScroll>
         <table>
           <caption>Declared conditions for {selected.length} selected observations</caption>
           <thead><tr><th scope="col">Condition</th>{#each selected as item (item.key)}<th scope="col">{item.label}<span>{item.context.domain}</span><span>{item.context.observedAt ?? 'Observation time not retained'}</span></th>{/each}</tr></thead>

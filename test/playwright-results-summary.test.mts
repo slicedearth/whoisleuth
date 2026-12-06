@@ -43,6 +43,7 @@ function fixture(attachmentBody?: string) {
           status: 'unexpected',
           projectName: 'chromium',
           results: [{ status: 'failed', duration: 800, retry: 0, attachments: [{ name: 'trace' }],
+            errorLocation: { file: '/checkout/e2e/console.spec.ts', line: 47, column: 5 },
             errors: [{ message: 'Error: expect(locator).toBeVisible()\nReceived: private assertion values /home/runner/private.txt' }] }],
         }],
       }],
@@ -80,6 +81,7 @@ describe('Playwright result summary', () => {
     const summary = summarizePlaywrightResults(fixture(), '1-of-2');
     const markdown = renderPlaywrightResultSummary(summary);
     assert.match(markdown, /console\.spec\.ts:42 \(chromium\).*assertion was not satisfied/u);
+    assert.equal(summary.findings.find(result => result.status === 'failed')?.failureLine, 47);
     assert.doesNotMatch(markdown, /private assertion values|\/home\/runner/u);
     assert.deepEqual({
       total: summary.total,

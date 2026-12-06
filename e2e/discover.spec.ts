@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { expect, test } from './fixtures';
 import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalManifestWrites, holdBrowserLocalReads, holdBrowserLocalTransaction, holdNextBrowserLocalCommitAcknowledgement, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
 import { BASE_URL } from './constants.ts';
 import type { Page } from '@playwright/test';
+import { buildLookalikeCalibration } from '../packages/investigation/lookalike-calibration.mts';
 
 // Every CT search below is fulfilled locally with fixture JSON, so no test
 // contacts crt.sh, WHOIS, RDAP, DNS, or any external service. Canonical
@@ -112,6 +114,120 @@ async function mockRdapNameserverSearch(page: Page) {
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/discover');
+});
+
+test('mobile candidate selection shortlists names without a profile and keeps Undo clear of shortlist actions', async ({ page }) => {
+  const observed = 'exampleshop-login.example';
+  const unobserved = 'examplesh0p.example';
+  const requests: string[] = [];
+  await page.setViewportSize({ width: 390, height: 844 });
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-shortlist-v1': currentBrowserLocalDocument('shortlist', {
+      entries: [{ domain: observed, availability: 'registered', riskScore: 72, savedAt: '2026-06-26T11:15:00.000Z' }],
+    }),
+  }, { destination: '/discover' });
+  await useTheme(page, 'dark');
+  await page.route('**/api/lookup?*', route => {
+    const domain = new URL(route.request().url()).searchParams.get('q') ?? '';
+    requests.push(domain);
+    return route.fulfill({ json: {
+      availability: { applicable: true, domain, state: 'registered', confidence: 'high' },
+      diagnostics: { version: 7, rdap: { status: 'complete' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
+    } });
+  });
+  await page.getByRole('textbox', { name: 'Brand or domain' }).fill('exampleshop.example');
+  await page.getByRole('textbox', { name: 'TLDs', exact: true }).fill('example');
+  await page.getByRole('button', { name: /^Impersonation/ }).click();
+  await page.getByRole('button', { name: 'Generate candidates' }).press('Enter');
+  await expect(page.getByRole('heading', { name: /^0 selected of/ })).toBeFocused();
+  const filter = page.getByRole('textbox', { name: 'Filter candidates' });
+  for (const domain of [observed, unobserved]) {
+    await filter.fill(domain);
+    await page.getByRole('button', { name: 'Select filtered (1)' }).click();
+  }
+  const seedMatch = page.locator('.candidate').getByText('Visual match to seed: exampleshop.example', { exact: true });
+  await expect(seedMatch).toBeVisible();
+  await expect(page.locator('.candidate .reference-matches')).toHaveCount(0);
+  await page.getByRole('textbox', { name: 'Brand or domain' }).fill('different.example');
+  await expect(seedMatch).toBeVisible();
+  const handoff = page.getByRole('button', { name: 'Continue to Bulk with 2' });
+  const save = page.getByRole('button', { name: 'Save to shortlist' });
+  await expect(save).toHaveAccessibleDescription(/No Brand Profile or Lookup needed/u);
+  const brandReview = page.getByRole('region', { name: 'Review before monitoring', exact: true });
+  await expect(brandReview.getByRole('button', { name: 'Retain selected for Brand review' })).toBeDisabled();
+  expect(await save.evaluate(button => Boolean(button.compareDocumentPosition(
+    document.getElementById('discover-brand-retention')!,
+  ) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  await page.locator('.candidate').first().scrollIntoViewIfNeeded();
+  await expect(handoff).toBeInViewport({ ratio: 1 });
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await save.click();
+  await expect(page.getByText('1 added to Shortlist · 1 already saved and unchanged · 0 skipped', { exact: false })).toBeVisible();
+  const { records } = await readBrowserLocalCollection(page, 'shortlist', { minimumRecords: 2 });
+  expect(records.map(record => record.value)).toEqual(expect.arrayContaining([
+    expect.objectContaining({ domain: observed, availability: 'registered', riskScore: 72, savedAt: '2026-06-26T11:15:00.000Z' }),
+    expect.objectContaining({ domain: unobserved, availability: 'unknown', riskScore: null }),
+  ]));
+  expect(requests).toEqual([]);
+  await expectNoHorizontalOverflow(page);
+
+  await page.getByRole('link', { name: 'Open shortlist in Bulk' }).click();
+  const open = page.getByRole('button', { name: 'Load for scan' });
+  await expect(open).toBeVisible();
+  await open.click();
+  expect(requests).toEqual([]);
+  await page.getByRole('button', { name: 'Scan 2 domains', exact: true }).click();
+  const remove = page.getByRole('button', { name: `Remove ${unobserved} from shortlist`, exact: true });
+  await remove.click();
+  const undo = page.getByRole('region', { name: 'Undo analyst change' });
+  await expect(undo).toBeVisible();
+  await open.evaluate(button => button.scrollIntoView({ block: 'center' }));
+  await expect(undo).toBeInViewport({ ratio: 1 });
+  await expect(open).toBeInViewport({ ratio: 1 });
+  const noticeBox = await undo.boundingBox();
+  const actionBox = await open.boundingBox();
+  expect(noticeBox).not.toBeNull();
+  expect(actionBox).not.toBeNull();
+  expect(noticeBox!.y + noticeBox!.height).toBeLessThan(actionBox!.y);
+  await open.click();
+  expect(requests.slice().sort()).toEqual([observed, unobserved].sort());
+});
+
+test('downloads only explicitly labelled lookalikes for offline yield calibration', async ({ page }) => {
+  await page.getByLabel('Brand or domain').fill('example');
+  await page.getByRole('textbox', { name: 'TLDs' }).fill('example');
+  await page.getByRole('button', { name: 'Generate candidates' }).click();
+  const checkboxes = page.locator('.candidate input[type="checkbox"]');
+  await checkboxes.nth(0).check();
+  await checkboxes.nth(1).check();
+  const review = page.locator('details.calibration');
+  await review.locator(':scope > summary').press('Enter');
+  await review.getByRole('button', { name: /Start sample from selection/u }).click();
+  const labels = review.getByRole('combobox', { name: /Calibration disposition for/u });
+  await expect(labels).toHaveCount(2);
+  await expect(labels.first()).toHaveValue('');
+  await labels.first().selectOption('false_positive');
+  await checkboxes.nth(2).check();
+  await expect(labels).toHaveCount(2);
+  await expect(review.getByRole('status')).toContainText('1 labelled of 2 eligible');
+  await expect(review.getByText(/Small sample/u).first()).toBeVisible();
+  for (const [theme, width] of [['dark', 320], ['light', 1280]] as const) {
+    await useTheme(page, theme);
+    await page.setViewportSize({ width, height: 900 });
+    await expectNoHorizontalOverflow(page);
+  }
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    review.getByRole('button', { name: 'Download calibration dataset' }).click(),
+  ]);
+  const raw = await readFile((await download.path())!, 'utf8');
+  expect(raw).not.toContain('.example');
+  expect(JSON.parse(raw).records).toEqual([
+    { id: 'sample-1', disposition: 'false_positive', mutationFamilies: expect.arrayContaining([expect.any(String)]) },
+  ]);
+  expect(buildLookalikeCalibration(raw).summary).toMatchObject({ reviewedCandidates: 1, falsePositiveRate: 1 });
+  await page.getByRole('button', { name: 'Generate candidates' }).click();
+  await expect(review.getByRole('button', { name: 'Download calibration dataset' })).toHaveCount(0);
 });
 
 for (const contextChange of ['none', 'leave', 'selection', 'mode'] as const) {
@@ -388,7 +504,7 @@ test.describe('popularity rank in Bulk', () => {
     await expect(page).toHaveURL(/\/bulk/);
     expect(JSON.stringify(await page.evaluate(() => ({ ...sessionStorage })))).not.toContain('unrelated.example');
     await page.getByRole('button', { name: /^Scan 1 domain$/ }).click();
-    await expect(page.locator('.status')).toHaveText('Completed 1 of 1 lookups.', { timeout: 20_000 });
+    await expect(page.locator('.status')).toHaveText('Attempted 1 of 1 lookups · 0 returned results · 1 failed.', { timeout: 20_000 });
     const digest = createHash('sha256').update(list).digest('hex').slice(0, 12);
     await expect(page.locator('.results-table tbody tr', { hasText: domain }).first().locator('.popularity-label'))
       .toHaveText(`Ranked #42 in selected list · sha256:${digest}`);
@@ -763,7 +879,7 @@ test('advanced two-character Unicode generation is explicit, bounded, and review
     .toHaveText(`Advanced two-character Unicode confusable (${count})`);
   await expect(page.locator('.candidate').first()).toContainText('Unicode:');
   await expect(page.locator('.candidate').first()).toContainText('Advanced two-character Unicode confusable');
-  await expect(page.locator('.candidate').first()).toContainText('Source or profile visual match');
+  await expect(page.locator('.candidate').first()).toContainText('Visual match to seed: scope.invalid');
   await expectNoHorizontalOverflow(page);
 });
 
@@ -1017,7 +1133,7 @@ test.describe('CT provenance badge in Bulk results', () => {
     await expect(page).toHaveURL(/\/bulk/);
 
     await page.getByRole('button', { name: /^Scan 2 domains$/ }).click();
-    await expect(page.locator('.status')).toHaveText('Completed 2 of 2 lookups.', { timeout: 20_000 });
+    await expect(page.locator('.status')).toHaveText('Attempted 2 of 2 lookups · 0 returned results · 2 failed.', { timeout: 20_000 });
 
     const exampleRow = page.locator('.results-table tbody tr', { hasText: 'example.invalid' }).first();
     const ctDetails = exampleRow.locator('details.ct-source');
@@ -1032,8 +1148,10 @@ test.describe('CT provenance badge in Bulk results', () => {
 test('Bulk marks a CT candidate whose earliest certificate predates its current registration', async ({ page }) => {
   // example.invalid was first logged on 1 January 2026; other.invalid on 1 February 2026.
   const created: Record<string, string> = { 'example.invalid': '2026-05-01T00:00:00.000Z', 'other.invalid': '2025-01-01T00:00:00.000Z' };
+  const requests: string[] = [];
   await page.route('**/api/lookup?*', (route) => {
     const domain = new URL(route.request().url()).searchParams.get('q') ?? '';
+    requests.push(domain);
     return route.fulfill({ json: {
       availability: { applicable: true, domain, observedAt: '2026-07-20T00:05:00.000Z', state: 'registered', confidence: 'high',
         registrar: { name: 'Example Registrar' }, createdDate: created[domain], source: 'rdap', nameservers: ['ns1.shared.example'] },
@@ -1056,6 +1174,48 @@ test('Bulk marks a CT candidate whose earliest certificate predates its current 
   await expect(later.getByText('Certificate logged before current registration', { exact: true })).toHaveCount(0);
   await later.locator('details.ct-source summary').click();
   await expect(later.locator('details.ct-source')).toContainText('does not show that the current registration is the first');
+
+  // The original Discover URL still names a consumed handoff. Returning must
+  // reopen its collected rows, not an empty queue or a different session.
+  await earlier.getByRole('button', { name: 'Open Lookup for example.invalid', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Lookup', exact: true })).toBeVisible();
+  const returnLink = page.getByRole('link', { name: 'Back to Bulk results' });
+  await expect(returnLink).toBeVisible();
+  await page.goBack();
+  await expect(page.locator('.results-table tbody tr')).toHaveCount(2);
+  await expect(earlier.getByText('Certificate logged before current registration', { exact: true })).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const openLookup = earlier.getByRole('button', { name: 'Open Lookup for example.invalid', exact: true });
+  const more = earlier.getByRole('button', { name: /details for example\.invalid/u });
+  const risk = earlier.getByLabel('Risk factors for example.invalid', { exact: true });
+  const riskDetails = earlier.locator('details.risk-detail');
+  const riskWidthRatio = () => riskDetails.evaluate(detail => detail.getBoundingClientRect().width / detail.closest('tr')!.getBoundingClientRect().width);
+  await expect(openLookup).toBeVisible();
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  await expect.poll(riskWidthRatio).toBeLessThan(0.6);
+  await more.click();
+  await risk.click();
+  await expect(riskDetails).toContainText('No profile applied to this scan');
+  await expect.poll(riskWidthRatio).toBeGreaterThan(0.8);
+  const save = earlier.getByRole('button', { name: 'Add example.invalid to shortlist', exact: true });
+  await save.click();
+  const shortlist = page.getByRole('region', { name: 'Results', exact: true }).getByRole('button', { name: /^Shortlist \(1\)/u });
+  await expect(shortlist).toBeVisible();
+  await openLookup.press('Enter');
+  await returnLink.press('Enter');
+  await expect(page.locator('.results-table tbody tr')).toHaveCount(2);
+  await expect(openLookup).toBeFocused();
+  await expect(openLookup).toBeInViewport();
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+  await expect(riskDetails).toHaveAttribute('open', '');
+  await expect.poll(riskWidthRatio).toBeGreaterThan(0.8);
+  await expect(page.locator('#domains')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Edit inputs', exact: true })).toBeVisible();
+  await shortlist.click();
+  await expect(page.getByRole('heading', { name: 'Shortlist · 1', exact: true })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  expect(requests.slice().sort()).toEqual(['example.invalid', 'other.invalid']);
 });
 
 test('a complete CT baseline persists across reload and labels newly observed domains', async ({ page }) => {

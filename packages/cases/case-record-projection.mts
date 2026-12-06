@@ -1,6 +1,6 @@
 import type { CaseRecord } from './case-record-contracts.mts';
 import { withoutSightingContext } from './case-sighting-context.mts';
-import { ANALYST_CONTEXT_CASE_SCHEMA_VERSION, SIGHTING_CONTEXT_CASE_SCHEMA_VERSION } from '../contracts/case-portability.mts';
+import { ANALYST_CONTEXT_CASE_SCHEMA_VERSION, CASE_SCHEMA_VERSION, SIGHTING_CONTEXT_CASE_SCHEMA_VERSION } from '../contracts/case-portability.mts';
 import { COLLECTION_RECEIPT_CASE_SCHEMA_VERSION, PUBLIC_CASE_SCHEMA_VERSION, INCIDENT_CASE_SCHEMA_VERSION, EVIDENCE_FOLLOW_UP_CASE_SCHEMA_VERSION, MAX_CASE_IMPORT_BYTES } from '../contracts/case-portability.mts';
 import { caseStatusIsClosed } from './case-record-decisions.mts';
 import { caseEvidenceWithoutCollectionReceipts } from './case-evidence-model.mts';
@@ -150,7 +150,7 @@ const CASE_FIELD_RULES = Object.freeze({
   workflowMetadata: fieldRule('workflowMetadata', PUBLIC_REDACT, (record, profile) => (
     record.workflowMetadata === undefined ? undefined : profile === 'public'
       ? { types: [...record.workflowMetadata.types], incidentTargets: [], investigationContext: null }
-      : structuredClone(record.workflowMetadata)
+      : record.workflowMetadata
   ), {
     nestedSensitiveFields: ['incidentTargets', 'investigationContext'],
     audienceExclusions: { public: { label: 'Private incident links and investigation context', order: 4, sinceVersion: EVIDENCE_FOLLOW_UP_CASE_SCHEMA_VERSION } },
@@ -168,7 +168,7 @@ const CASE_FIELD_RULES = Object.freeze({
   source: preservedField('source'),
   evidenceHistory: fieldRule('evidenceHistory', SHARED_REDACT, (record, profile) => (
     profile === 'trusted' || profile === 'public'
-      ? caseEvidenceWithoutCollectionReceipts(record) : structuredClone(record.evidenceHistory)
+      ? caseEvidenceWithoutCollectionReceipts(record) : record.evidenceHistory
   ), {
     nestedSensitiveFields: ['collectionReceipt'],
     audienceExclusions: {
@@ -176,33 +176,31 @@ const CASE_FIELD_RULES = Object.freeze({
       public: { label: 'Private collection receipts', order: 4, sinceVersion: COLLECTION_RECEIPT_CASE_SCHEMA_VERSION },
     },
   }),
-  evidencePins: fieldRule('evidencePins', PUBLIC_REDACT, (record, profile) => structuredClone(record.evidencePins).map(pin => {
-    if (profile !== 'public') return pin;
-    const { responseObject: _scope, infrastructureObservation: _infrastructure, ...publicPin } = pin;
-    return publicPin;
-  }), { nestedSensitiveFields: ['responseObject', 'infrastructureObservation'], audienceExclusions: { public: { label: 'Exact-object evidence scope and infrastructure observations', order: 4, sinceVersion: 18 } } }),
+  evidencePins: fieldRule('evidencePins', PUBLIC_REDACT, (record, profile) => (
+    profile === 'public' ? record.evidencePins.map(({ responseObject: _scope, infrastructureObservation: _infrastructure, ...pin }) => pin) : record.evidencePins
+  ), { nestedSensitiveFields: ['responseObject', 'infrastructureObservation'], audienceExclusions: { public: { label: 'Exact-object evidence scope and infrastructure observations', order: 4, sinceVersion: 18 } } }),
   checkpointCollectionReceipts: fieldRule('checkpointCollectionReceipts', SHARED_EXCLUDE, (record, profile) => (
-    profile === 'trusted' || profile === 'public' ? undefined : structuredClone(record.checkpointCollectionReceipts)
+    profile === 'trusted' || profile === 'public' ? undefined : record.checkpointCollectionReceipts
   ), { audienceExclusions: {
     trusted: { label: 'Private collection receipts', order: 4, sinceVersion: COLLECTION_RECEIPT_CASE_SCHEMA_VERSION },
     public: { label: 'Private collection receipts', order: 4, sinceVersion: COLLECTION_RECEIPT_CASE_SCHEMA_VERSION },
   } }),
   evidenceLinks: fieldRule('evidenceLinks', PUBLIC_EXCLUDE, (record, profile) => (
-    profile === 'public' ? undefined : structuredClone(record.evidenceLinks)
+    profile === 'public' ? undefined : record.evidenceLinks
   ), { audienceExclusions: { public: { label: 'Analyst evidence relationships', order: 4, sinceVersion: EVIDENCE_FOLLOW_UP_CASE_SCHEMA_VERSION } } }),
-  decisions: fieldRule('decisions', PRESERVE, (record) => structuredClone(record.decisions)),
+  decisions: preservedField('decisions'),
   actions: fieldRule('actions', TRUSTED_REDACT_PUBLIC_EXCLUDE, (record, profile) => (
     profile === 'public'
       ? []
       : profile === 'trusted'
-        ? structuredClone(record.actions).map((item) => {
+        ? record.actions.map((item) => {
           const { correction: _privateCorrection, ...shared } = item;
           return { ...shared, recipient: '[redacted]', history: shared.history.map(event => {
             const { packetReceipt: _privateReceipt, ...sharedEvent } = event;
             return sharedEvent;
           }) };
         })
-        : structuredClone(record.actions)
+        : record.actions
   ), {
     nestedSensitiveFields: ['recipient', 'responseObjects', 'correction', 'packetReceipt'],
     audienceExclusions: {
@@ -211,14 +209,14 @@ const CASE_FIELD_RULES = Object.freeze({
     },
   }),
   assertions: fieldRule('assertions', PUBLIC_EXCLUDE, (record, profile) => (
-    profile === 'public' ? [] : structuredClone(record.assertions)
+    profile === 'public' ? [] : record.assertions
   ), {
     audienceExclusions: { public: { label: 'Analyst assertions', order: 4 } },
   }),
   manualTrail: fieldRule('manualTrail', SHARED_REDACT, (record, profile) => (
     profile === 'trusted' || profile === 'public'
-      ? structuredClone(record.manualTrail).map((item) => ({ ...item, target: null }))
-      : structuredClone(record.manualTrail)
+      ? record.manualTrail.map((item) => ({ ...item, target: null }))
+      : record.manualTrail
   ), {
     nestedSensitiveFields: ['target'],
     audienceExclusions: {
@@ -226,16 +224,16 @@ const CASE_FIELD_RULES = Object.freeze({
       public: { label: 'Manual trail targets', order: 6 },
     },
   }),
-  sightings: fieldRule('sightings', SHARED_REDACT, (record, profile) => structuredClone(record.sightings).map(item => (
-    profile === 'trusted' || profile === 'public' ? withoutSightingContext(item) : item
-  )), { nestedSensitiveFields: ['context'], audienceExclusions: {
+  sightings: fieldRule('sightings', SHARED_REDACT, (record, profile) => (
+    profile === 'trusted' || profile === 'public' ? record.sightings.map(withoutSightingContext) : record.sightings
+  ), { nestedSensitiveFields: ['context'], audienceExclusions: {
     trusted: { label: 'Private sighting encounter and capture context', order: 4, sinceVersion: SIGHTING_CONTEXT_CASE_SCHEMA_VERSION },
     public: { label: 'Private sighting encounter and capture context', order: 4, sinceVersion: SIGHTING_CONTEXT_CASE_SCHEMA_VERSION },
   } }),
   observedEffects: fieldRule('observedEffects', PUBLIC_REDACT, (record, profile) => (
     profile === 'public'
       ? publicObservedEffectHistory(record.observedEffects.preV13HistoryUnavailable)
-      : structuredClone(record.observedEffects)
+      : record.observedEffects
   ), {
     audienceExclusions: {
       public: { label: 'Independent observed-effect reviews and closure history', order: 8 },
@@ -244,19 +242,19 @@ const CASE_FIELD_RULES = Object.freeze({
   closures: fieldRule('closures', PUBLIC_REDACT, (record, profile) => (
     profile === 'public'
       ? publicClosureHistory(record.closures.preV13HistoryUnavailable)
-      : structuredClone(record.closures)
+      : record.closures
   ), {
     audienceExclusions: {
       public: { label: 'Independent observed-effect reviews and closure history', order: 8 },
     },
   }),
   branches: fieldRule('branches', PUBLIC_EXCLUDE, (record, profile) => (
-    profile === 'public' ? [] : structuredClone(record.branches ?? [])
+    profile === 'public' ? [] : record.branches ?? []
   ), {
     audienceExclusions: { public: { label: 'Investigation branches', order: 5 } },
   }),
   attachments: fieldRule('attachments', SHARED_EXCLUDE, (record, profile) => (
-    profile === 'trusted' || profile === 'public' ? undefined : structuredClone(record.attachments)
+    profile === 'trusted' || profile === 'public' ? undefined : record.attachments
   ), {
     audienceExclusions: {
       trusted: { label: 'Retained file references and provenance', order: 5, sinceVersion: INCIDENT_CASE_SCHEMA_VERSION },
@@ -264,12 +262,13 @@ const CASE_FIELD_RULES = Object.freeze({
     },
   }),
   analystContext: fieldRule('analystContext', PUBLIC_EXCLUDE, (record, profile) => (
-    profile === 'public' ? undefined : structuredClone(record.analystContext)
+    profile === 'public' ? undefined : record.analystContext
   ), { audienceExclusions: { public: { label: 'Analyst-selected list ranks', order: 5, sinceVersion: ANALYST_CONTEXT_CASE_SCHEMA_VERSION } } }),
   createdAt: preservedField('createdAt'),
   updatedAt: preservedField('updatedAt'),
 } satisfies { [K in CaseField]: CaseFieldRule<K> });
 
+/** Select fields privately; detach them before returning a record to a caller. */
 function projectCase(record: CaseRecord, profile: CaseProjectionProfile): CaseRecord {
   const projected: Partial<CompleteCaseRecord> = {};
   for (const key of Object.keys(CASE_FIELD_RULES) as CaseField[]) {
@@ -287,11 +286,16 @@ function projectCase(record: CaseRecord, profile: CaseProjectionProfile): CaseRe
 }
 
 export function projectCaseForDurableWrite(record: CaseRecord): CaseRecord {
-  return projectCase(record, 'durable');
+  return structuredClone(projectCase(record, 'durable'));
 }
 
 export function projectCaseForAudience(record: CaseRecord, audience: CaseAudience): CaseRecord {
-  return projectCase(record, audience);
+  return structuredClone(projectCase(record, audience));
+}
+
+/** Apply the same field policy without copying evidence that is immediately encoded. */
+export function serializeDurableCaseStore(cases: readonly CaseRecord[]): string {
+  return JSON.stringify({ version: CASE_SCHEMA_VERSION, cases: cases.map(record => projectCase(record, 'durable')) });
 }
 
 /** Field names used by the bounded hidden-copy defence, derived from policy. */

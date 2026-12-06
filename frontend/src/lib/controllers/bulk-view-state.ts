@@ -10,6 +10,13 @@ export type BulkViewState = Omit<BulkReviewPresetView, 'primaryFilter' | 'signal
   page: number;
 };
 
+export type BulkQueueSummary = 'completed' | 'saved';
+
+export type BulkListDisclosures = Readonly<{
+  row: ReadonlySet<string>;
+  risk: ReadonlySet<string>;
+}>;
+
 export function createBulkViewState(): BulkViewState {
   return {
     filter: 'all', mutationFilter: '', signalFilters: new Set(), sourceFilter: '', lifecycleFilter: '',

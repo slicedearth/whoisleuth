@@ -5,19 +5,28 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import { parseLocalApplicationArguments } from '../packages/local-application/arguments.mts';
+import { installedLocalRecoveryEntry, LOCAL_APPLICATION_INSTALLED_EXECUTABLE, LOCAL_APPLICATION_RECOVERY_ENTRY_ENV,
+  LOCAL_APPLICATION_SOURCE_EXECUTABLE as entry } from '../tools/local-application-process.mts';
 import { localApplicationPackageInputs, localApplicationPackageManifest } from '../tools/local-application-package.mts';
 import { optionalPackageLock, assertInstalledPackageDependencies, captureOptionalPackageFiles, assertInstalledOptionalPackage, validateOptionalPackageFiles, bundledPackageDependencyNames } from '../tools/optional-package.mts';
 import { CI_CLI_RUNTIME_SCRIPTS } from '../tools/ci-verification.mts';
 import { buildVerificationOwnershipPlan } from '../tools/verification-ownership.mts';
 import { buildFocusedVerificationExecution } from '../tools/focused-verification.mts';
 
-const entry = 'packages/local-application/bin/whoisleuth-local.mts';
 const worker = 'lib/local-application-worker.mts';
 const manifest = { name: '@slicedearth/whoisleuth-local', private: true, version: '1.0.0', license: 'AGPL-3.0-only', description: 'Local application.' };
 const graph = (sources: string[]) => ({ modules: sources.map(source => ({ source, dependencies: [] })) });
 const dependency = (version: string, dependencies = {}) => ({ version, dependencies, resolved: 'https://registry.npmjs.org/example/-/example-1.0.0.tgz', integrity: 'sha512-Zml4dHVyZQ==' });
 
 describe('local application package', () => {
+  test('installed recovery only accepts an explicitly selected compiled entry', () => {
+    const installed = path.resolve('installed', LOCAL_APPLICATION_INSTALLED_EXECUTABLE);
+    assert.equal(installedLocalRecoveryEntry({}), undefined);
+    assert.equal(installedLocalRecoveryEntry({ [LOCAL_APPLICATION_RECOVERY_ENTRY_ENV]: installed }), installed);
+    for (const invalid of ['', path.resolve(entry), LOCAL_APPLICATION_INSTALLED_EXECUTABLE]) {
+      assert.throws(() => installedLocalRecoveryEntry({ [LOCAL_APPLICATION_RECOVERY_ENTRY_ENV]: invalid }), /source fallback is disabled/iu);
+    }
+  });
   test('native help and argument failures need neither a workspace nor a server', () => {
     for (const args of [[], ['--help'], ['-h'], ['--version'], ['--offline'], ['--host', '0.0.0.0']]) {
       const result = spawnSync(process.execPath, ['--import', path.resolve('tools/browser-server-egress-guard.mts'), path.resolve(entry), ...args], {
@@ -44,6 +53,11 @@ describe('local application package', () => {
     assert.deepEqual(parseLocalApplicationArguments(['--workspace', './review folder', '--init', '--offline', '--port', '65535']),
       { operation: 'start', workspace: './review folder', create: true, offline: true, port: 65535 });
     assert.equal(parseLocalApplicationArguments(['--workspace', './existing']).port, 0);
+    assert.deepEqual(parseLocalApplicationArguments(['--workspace', './existing', '--check-workspace']), { operation: 'check', workspace: './existing' });
+    assert.throws(() => parseLocalApplicationArguments(['--check-workspace']));
+    for (const flags of [['--init'], ['--offline'], ['--port=0']]) {
+      assert.throws(() => parseLocalApplicationArguments(['--workspace', './existing', '--check-workspace', ...flags]));
+    }
     for (const args of [['--offline'], ['--workspace', ''], ['--workspace', './one', '--workspace', './two'], ['--workspace', './one', '--port', '065'],
       ['--workspace', './one', '--port', '65536'], ['--host', '0.0.0.0'], ['--workspace', 'a\nb'], ['--workspace', 'a'.repeat(4097)], ['--help', '--init']]) {
       assert.throws(() => parseLocalApplicationArguments(args));

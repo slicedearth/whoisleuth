@@ -93,7 +93,7 @@ export class LookupSectionNavigation {
   }
 
   /** Preserve normal modified-click/browser navigation for every other link. */
-  links(node: HTMLElement): Readonly<{ destroy: () => void }> {
+  links(node: HTMLElement, onfollow?: (link: HTMLAnchorElement) => void): Readonly<{ destroy: () => void }> {
     const click = (event: MouseEvent) => {
       if (
         event.defaultPrevented ||
@@ -105,10 +105,11 @@ export class LookupSectionNavigation {
       )
         return;
       if (!(event.target instanceof Element)) return;
-      const href =
-        event.target.closest<HTMLAnchorElement>('a[href^="#"]')?.getAttribute('href') ?? '';
-      if (!lookupEvidenceFamilyForHref(href)) return;
+      const link = event.target.closest<HTMLAnchorElement>('a[href^="#"]');
+      const href = link?.getAttribute('href') ?? '';
+      if (!link || !lookupEvidenceFamilyForHref(href)) return;
       event.preventDefault();
+      onfollow?.(link);
       void this.navigate(href);
     };
     node.addEventListener('click', click);

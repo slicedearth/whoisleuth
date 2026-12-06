@@ -235,6 +235,7 @@ const integer = (description: string, ranges: (command: CliCommand) => readonly 
   optionDefinition('integer', description, { integerRanges: ranges, defaultValue })
 );
 
+const MANIFEST_ENTRY_IDS = Array.from({ length: MAX_INVESTIGATION_MANIFEST_ARTIFACTS }, (_, index) => `artifact-${index + 1}`);
 const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--input-format': enumeration('Select the local observation input format.', ['mapping', ...RECON_JSONL_FORMATS], 'mapping'),
   '--stdio': flag('Serve the optional local read-only MCP protocol on stdin/stdout.'),
@@ -339,7 +340,9 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--passphrase-file': file('Read the archive passphrase from a local file, not a command-line value.'),
   '--manifest': file('Use the selected investigation manifest.'),
   '--bagit': flag('Verify the selected package as BagIt 1.0.'),
-  '--manifest-entry': enumeration('Select an artefact entry from the supplied manifest.', Array.from({ length: MAX_INVESTIGATION_MANIFEST_ARTIFACTS }, (_, index) => `artifact-${index + 1}`)),
+  '--manifest-entry': enumeration('Select an artefact entry from the supplied manifest or baseline evidence package.', MANIFEST_ENTRY_IDS),
+  '--comparison-manifest-entry': enumeration('Select the response packet entry from the comparison evidence package.', MANIFEST_ENTRY_IDS),
+  '--comparison-passphrase-file': file('Read the comparison package passphrase from a separate local file.'),
   '--search': text('Search the selected local archive.'),
   '--require-match': flag('Require the local archive search to find a match.'),
   '--reveal': flag('Include retained values otherwise redacted by archive inspection.'),
@@ -348,6 +351,11 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--public-key-file': file('Read the public verification key from this local file.'),
   '--trust-store-file': file('Read the analyst-selected signer trust store.'),
   '--mmdb': file('Read one selected local MMDB (up to 512 MiB); version-2 queries require a justified freshness policy.'),
+  '--against-lookup': file('Compare a saved DNS change rehearsal with one later saved domain Lookup or evidence export.'),
+  '--anchor-at': text('Review a selected root trust-anchor XML at this explicit date and time, including timezone.'),
+  '--anchor-signature': file('Verify a selected detached CMS signature over the unchanged root trust-anchor XML.'),
+  '--anchor-ca': file('Read the certificate-only PEM containing the deliberately selected signing CA.'),
+  '--anchor-ca-sha256': text('Match an independently verified SHA-256 fingerprint of the selected signing CA certificate.'),
   '--assist-proof': enumeration('Select bounded local proof files interactively; prompts use stderr and no request is made.', ['ct', 'timestamp']),
   '--audience': enumeration('Choose the export audience and its field-disclosure policy.', ['internal', 'trusted', 'public']),
   '--reviewed': flag('Confirm the required human review of the exported material.'),
@@ -356,6 +364,7 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--ct-results': file('Read certificate-log search JSON written by ct-search --json.'),
   '--archive-history': file('Read web archive history JSON written by archive-history --json.'),
   '--state': file('Retain bounded local monitoring progress and attempt accounting in this private file.'),
+  '--preview-state': flag('Inspect initial dispatch and available attempts from the selected local monitor state, without executing or writing.'),
   '--limit': integer('Limit the number of watchlist targets checked in this run.', () => Object.freeze([BASE_INTEGER_RANGE(1, 20)]), () => 20),
   '--marking': enumeration('Declare the information-sharing marking.', ['clear', 'green', 'amber', 'amber-strict', 'red']),
   '--recipient-scope': enumeration('Declare the intended recipient scope.', ['public', 'community', 'organization', 'named-recipients']),
@@ -383,6 +392,7 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--input': file('Read the selected local input file.'),
   '--expect-file-digest': text('Require the input file to match this SHA-256 digest.'),
   '--receipt-digest': text('Require the baseline response packet to match this recorded delivery-receipt digest.'),
+  '--comparison-receipt-digest': text('Require the comparison response packet to match its own recorded delivery-receipt digest.'),
   '--show-values': flag('Include the compared values; otherwise only fields, record IDs and change states are shown.'),
 } as const satisfies Readonly<Record<string, CliOptionDefinition>>);
 

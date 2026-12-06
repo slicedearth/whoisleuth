@@ -4,6 +4,7 @@
     LookupTimingSource,
   } from '#lib/analysis/lookup-response.ts';
   import { formatCollectionDuration } from '#lib/analysis/lookup-display-shared.ts';
+  import { horizontalKeyboardScroll } from '#lib/horizontal-keyboard-scroll.ts';
   import { projectCollectionTiming } from '#lib/analysis/visualization-models.ts';
   import { LOOKUP_SOURCE_LABELS as sourceLabels } from '#lib/analysis/lookup-source-labels.ts';
 
@@ -70,7 +71,7 @@
 
   {#if chart.sources.length}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -- scrollable diagnostic chart must be keyboard reachable -->
-    <div class="timing-chart" role="img" tabindex="0" aria-label={`Overlapping collection timing for ${chart.sources.length} source branches`}>
+    <div class="timing-chart" role="img" tabindex="0" aria-label={`Overlapping collection timing for ${chart.sources.length} source branches`} use:horizontalKeyboardScroll>
       <svg class="data-chart" width={chart.width} height={chart.height} viewBox={`0 0 ${chart.width} ${chart.height}`} aria-hidden="true">
         <defs>
           <linearGradient id={`${chartId}-bar`}><stop offset="0" class="bar-stop-start" /><stop offset="1" class="bar-stop-end" /></linearGradient>

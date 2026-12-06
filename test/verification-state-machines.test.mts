@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { describe, test, type TestContext } from 'node:test';
+import { describe, test } from 'node:test';
 
 import fc from 'fast-check';
 
@@ -35,14 +35,10 @@ import {
   isLegalCaseActionTransition,
   type CaseActionEventSourceClass,
 } from '../packages/cases/case-response-model.mts';
-import { fastCheckParameters, fastCheckReplayDetails } from './helpers/fast-check-config.mts';
+import { fastCheckParameters } from './helpers/fast-check-config.mts';
 
 const NOW = '2026-08-22T00:00:00.000Z';
 const PROPERTY_PARAMETERS = fastCheckParameters(80, 0x0051_a7e);
-
-function replay(context: TestContext, label: string): void {
-  context.diagnostic(`${label}. ${fastCheckReplayDetails(PROPERTY_PARAMETERS)}`);
-}
 
 function profile(index: number) {
   return {
@@ -70,8 +66,7 @@ function profile(index: number) {
 }
 
 describe('bounded verification state machines', () => {
-  test('migrates browser-local profiles while refusing every future import without mutation', (context) => {
-    replay(context, 'browser-local migration');
+  test('migrates browser-local profiles while refusing every future import without mutation', () => {
     fc.assert(fc.property(
       fc.array(fc.constantFrom('load_legacy', 'merge_current', 'reject_future'), { minLength: 1, maxLength: 24 }),
       (actions) => {
@@ -105,8 +100,7 @@ describe('bounded verification state machines', () => {
     ), PROPERTY_PARAMETERS);
   });
 
-  test('keeps Case status and decisions legal and append-only', (context) => {
-    replay(context, 'Case lifecycle');
+  test('keeps Case status and decisions legal and append-only', () => {
     const statuses = CASE_STATUSES.map((item) => item.value);
     const validRationale = fc.string({ maxLength: 39 }).map((suffix) => `R${suffix}`);
     const invalidRationale = fc.oneof(
@@ -178,8 +172,7 @@ describe('bounded verification state machines', () => {
     }
   });
 
-  test('distinguishes completed requests, analyst cancellation, and timeouts', async (context) => {
-    replay(context, 'request completion');
+  test('distinguishes completed requests, analyst cancellation, and timeouts', async () => {
     type FetchImplementation = NonNullable<LookupRequestOptions['fetchImpl']>;
     const pendingFetch: FetchImplementation = (_input, init) => new Promise<Response>((_resolve, reject) => {
       const signal = init?.signal;
@@ -215,8 +208,7 @@ describe('bounded verification state machines', () => {
     ), { ...PROPERTY_PARAMETERS, numRuns: Math.min(PROPERTY_PARAMETERS.numRuns, 30) });
   });
 
-  test('preserves admitted limited source identities through storage, export and import', (context) => {
-    replay(context, 'evidence source states');
+  test('preserves admitted limited source identities through storage, export and import', () => {
     const requiredStates = ['partial', 'unavailable', 'unsupported', 'skipped', 'error', 'not_found'] as const;
     fc.assert(fc.property(
       fc.array(fc.constantFrom(...requiredStates), { minLength: 1, maxLength: 10 }),
@@ -241,8 +233,7 @@ describe('bounded verification state machines', () => {
     ), { ...PROPERTY_PARAMETERS, examples: [[requiredStates.slice()]] });
   });
 
-  test('runs only fixed workflow prefixes and pauses at network or analyst approval boundaries', async (context) => {
-    replay(context, 'fixed workflow lifecycle');
+  test('runs only fixed workflow prefixes and pauses at network or analyst approval boundaries', async () => {
     await fc.assert(fc.asyncProperty(
       fc.constantFrom(...RUNNABLE_INVESTIGATION_PLAN_RECIPES),
       fc.boolean(),

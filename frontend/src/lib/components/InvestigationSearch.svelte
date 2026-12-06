@@ -14,9 +14,10 @@
     type InvestigationSearchResult,
     type InvestigationSearchSourceSummary,
   } from '#lib/analysis/investigation-search.ts';
+  import { investigationStoreLabels } from '#lib/analysis/investigation-search-labels.ts';
   import type { InvestigationSearchSession } from '#lib/investigation-search-session.ts';
 
-  let { session, loadError = '', compact = false, onopen }: { session: InvestigationSearchSession | null; loadError?: string; compact?: boolean; onopen?: (href: string) => void | Promise<void> } = $props();
+  let { session, loadError = '', compact = false, refreshing = false, selectedFile = false, onopen }: { session: InvestigationSearchSession | null; loadError?: string; compact?: boolean; refreshing?: boolean; selectedFile?: boolean; onopen?: (href: string) => void | Promise<void> } = $props();
   let queryInput = $state<HTMLInputElement>();
   const instanceId = $props.id();
   onMount(() => { if (compact) queryInput?.focus(); });
@@ -33,9 +34,13 @@
   let queryError = $state('');
   let historyEntity = $state<string | null>(null);
   let completed = $state.raw<{ session: InvestigationSearchSession; query: string; page: number; response: InvestigationSearchResponse } | null>(null);
-  let focusRequest: { query: string; page: number } | null = null;
+  let focusRequest: { query: string; page: number; origin: Element | null } | null = null;
   const index = $derived(session?.summary ?? null);
-  const response = $derived(completed?.session === session && completed?.query === query ? completed.response : null);
+  // The parent remounts this view when the workspace scope changes. Only the
+  // same query and page may keep their previous rows during an index swap.
+  const response = $derived(index?.state === 'ready' && !queryError && completed?.query === query
+    && (completed.session === session || completed.page === resultPage) ? completed.response : null);
+  const showingPreviousIndex = $derived(refreshing || Boolean(response && completed?.session !== session));
   const pageCount = $derived(Math.max(1, Math.ceil((response?.totalMatches ?? 0) / MAX_INVESTIGATION_SEARCH_RESULTS)));
   const currentPage = $derived(Math.min(completed?.page ?? 1, pageCount));
   const recentResults = $derived(index?.recentResults ?? []);
@@ -49,23 +54,24 @@
     const currentSession = session;
     const currentQuery = query;
     const page = resultPage;
-    if (!currentSession) return;
+    if (!currentSession) { completed = null; pending = false; return; }
     let active = true;
     pending = true;
     queryError = '';
     void currentSession.search(currentQuery, { page }).then(async (result: InvestigationSearchResponse) => {
-      if (!active) return;
+      if (!active || session !== currentSession) return;
       completed = { session: currentSession, query: currentQuery, page, response: result };
       pending = false;
       if (focusRequest && focusRequest.query === currentQuery && focusRequest.page === page) {
+        const { origin } = focusRequest;
         focusRequest = null;
         await tick();
-        if (!active) return;
+        if (!active || origin !== document.activeElement) return;
         resultList?.focus({ preventScroll: true });
         resultList?.scrollIntoView({ block: 'start' });
       }
     }).catch(() => {
-      if (!active) return;
+      if (!active || session !== currentSession) return;
       pending = false;
       queryError = 'Saved-work search could not return results. Reload the page to retry.';
     });
@@ -84,13 +90,7 @@
     identifier: 'Identifier',
     value: 'Relationship value',
   };
-  const storeLabels: Record<string, string> = {
-    cases: 'Cases',
-    campaigns: 'Campaigns',
-    brandProfiles: 'Brand profiles',
-    relationshipRows: 'Scan relationship evidence',
-    relationshipObservations: 'Retained relationship observations',
-  };
+  const storeLabels: Readonly<Partial<Record<string, string>>> = investigationStoreLabels;
 
   function evidenceState(result: InvestigationSearchResult): string {
     if (result.complete === true && result.truncated !== true) return 'Complete';
@@ -103,8 +103,10 @@
   }
   function setResultPage(value: number) {
     if (pending) return;
-    resultPage = Math.min(pageCount, Math.max(1, value));
-    focusRequest = { query, page: resultPage };
+    const next = Math.min(pageCount, Math.max(1, value));
+    if (resultPage === next) return;
+    resultPage = next;
+    focusRequest = { query, page: next, origin: document.activeElement };
   }
 </script>
 
@@ -132,13 +134,13 @@
         </ul>
       </details>
     {/if}
-    <a class="result-action" href={result.href} onclick={event => openResult(event, result.href)}>{result.action} <IntelligenceIcon name="arrow-right" size={16} /></a>
+    {#if !selectedFile}<a class="result-action" href={result.href} onclick={event => openResult(event, result.href)}>{result.action} <IntelligenceIcon name="arrow-right" size={16} /></a>{/if}
     <details class="history-disclosure" open={historyEntity === result.entityId} ontoggle={event => {
       if (event.currentTarget.open) historyEntity = result.entityId;
       else if (historyEntity === result.entityId) historyEntity = null;
     }}>
       <summary>Retained history</summary>
-      {#if historyEntity === result.entityId}<InvestigationHistory {session} entityId={result.entityId} onopen={openResult} />{/if}
+      {#if historyEntity === result.entityId}<InvestigationHistory {session} entityId={result.entityId} onopen={openResult} {selectedFile} />{/if}
     </details>
   </article>
 {/snippet}
@@ -147,13 +149,13 @@
   <div class="search-intro">
     <div>
       <p class="eyebrow">Find saved work</p>
-      <h2 id={`${instanceId}-title`}>Search saved work</h2>
-      <p>Find saved domains, cases, campaigns, brand profiles, and related infrastructure without starting another check.</p>
+      <h2 id={`${instanceId}-title`}>{selectedFile ? 'Selected Case export' : 'Search saved work'}</h2>
+      <p>{selectedFile ? 'Review identities and their history in this file without importing it.' : 'Find saved domains, cases, campaigns, brand profiles, and related infrastructure without starting another check.'}</p>
     </div>
     <span class="index-count">{index?.state === 'ready' ? `${index.entityCount} searchable item${index.entityCount === 1 ? '' : 's'}` : loadError || index ? 'Index unavailable' : 'Preparing index'}</span>
   </div>
 
-  <label for={`${instanceId}-query`}>Search saved work</label>
+  <label for={`${instanceId}-query`}>{selectedFile ? 'Search this Case export' : 'Search saved work'}</label>
   <input
     id={`${instanceId}-query`}
     bind:this={queryInput}
@@ -164,9 +166,10 @@
     autocomplete="off"
     autocapitalize="none"
     spellcheck="false"
-    placeholder="Domain, case, brand, or IP"
+    placeholder={selectedFile ? 'Domain, Case or IP' : 'Domain, case, brand, or IP'}
   >
-  <p class="search-note">This searches only data already retained in this workspace. It does not contact a provider or start a new check.</p>
+  <p class="search-note">{selectedFile ? 'Only this file is searched. Nothing is imported, uploaded or matched against workspace records.' : 'This searches only data already retained in this workspace. It does not contact a provider or start a new check.'}</p>
+  {#if showingPreviousIndex}<p class="state-row" role="status">Updating saved work. Results shown are from the previous index.</p>{/if}
 
   <details class="search-details">
     <summary aria-live="polite">{loadError || (index && index.state !== 'ready') ? 'Search unavailable' : sourceWarnings.length || index?.truncated ? 'Search incomplete' : 'Search details'}</summary>
@@ -204,7 +207,7 @@
 
   {#if !query.trim()}
     <details class="recent-work">
-      <summary>Recent saved work</summary>
+      <summary>{selectedFile ? 'Recent records in this file' : 'Recent saved work'}</summary>
       {#if !index && !loadError}<p>Preparing recent saved work.</p>
       {:else if loadError || index?.state !== 'ready'}<p>Recent saved work is unavailable. Open search details for the reported limitation.</p>
       {:else if !recentResults.length}<p>No recent items are present in this search index.</p>
@@ -234,6 +237,7 @@
     {/if}
 
     {#if response?.state === 'results'}
+      <Pagination {currentPage} {pageCount} setPage={setResultPage} ariaLabel="Jump to saved-work results" pageInputLabel="Saved-work page number" announcePage={false} />
       <ol class="result-list independent-grid paged-results" aria-label="Local investigation search results" aria-busy={pending} tabindex="-1" bind:this={resultList}>
         {#each response.results as result (result.entityId)}
           <li>{@render resultCard(result)}</li>

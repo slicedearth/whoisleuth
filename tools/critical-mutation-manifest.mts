@@ -14,6 +14,7 @@ export type CriticalMutant = Readonly<{
     | 'public_address_enforcement'
     | 'artifact_structure_integrity'
     | 'local_mutation_outcome'
+    | 'case_durable_round_trip'
     | 'evidence_completeness'
     | 'protocol_null_mx'
     | 'observation_time_order'
@@ -76,7 +77,7 @@ export const CRITICAL_MUTATION_MANIFEST: readonly CriticalMutant[] = Object.free
   Object.freeze({
     id: 'timing-profile-rejects-unknown-tests', area: 'verification_inventory_identity',
     search: 'if (missing.length || unknown.length)', replacement: 'if (missing.length)',
-    focusedTests: Object.freeze(['test/verification-architecture.test.mts']), timeoutMs: 20_000,
+    focusedTests: Object.freeze(['test/verification-timing-profile.test.mts']), timeoutMs: 20_000,
   }),
   Object.freeze({
     id: 'authority-dns-delegation-required',
@@ -140,6 +141,14 @@ export const CRITICAL_MUTATION_MANIFEST: readonly CriticalMutant[] = Object.free
     search: "  return outcome === 'committed';",
     replacement: '  return true;',
     focusedTests: Object.freeze(['test/local-mutation-outcome.test.mts']),
+    timeoutMs: 20_000,
+  }),
+  Object.freeze({
+    id: 'case-durable-store-keeps-notes',
+    area: 'case_durable_round_trip',
+    search: "cases: cases.map(record => projectCase(record, 'durable'))",
+    replacement: "cases: cases.map(record => projectCase({ ...record, notes: [] }, 'durable'))",
+    focusedTests: Object.freeze(['test/model-contract-properties.test.mts']),
     timeoutMs: 20_000,
   }),
   Object.freeze({

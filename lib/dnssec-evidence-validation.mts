@@ -128,6 +128,7 @@ function dnskeyTag(rdata: Buffer): number {
 }
 
 function ownerWire(value: string): Buffer {
+  if (value === '.') return Buffer.of(0);
   const output: number[] = [];
   for (const label of value.split('.')) {
     const bytes = Buffer.from(label, 'ascii');
@@ -141,6 +142,12 @@ function dsDigest(owner: string, dnskey: DnssecDnskeyRecord, digestType: number)
   const hash = digestType === 1 ? 'sha1' : digestType === 2 ? 'sha256' : digestType === 4 ? 'sha384' : null;
   if (!hash) return null;
   return createHash(hash).update(ownerWire(owner)).update(dnskeyRdata(dnskey)).digest('hex').toUpperCase();
+}
+
+/** Compare already normalised publication values, including the DNS root. */
+export function dnskeyMatchesPublishedDs(owner: string, dnskey: DnssecDnskeyRecord, ds: DnssecDsRecord): boolean {
+  return dnskey.algorithm === ds.algorithm && dnskeyTag(dnskeyRdata(dnskey)) === ds.keyTag
+    && dsDigest(owner, dnskey, ds.digestType) === ds.digest.toUpperCase();
 }
 
 function normalizeRrsig(value: unknown): DnssecRrsigRecord | null {
@@ -238,11 +245,7 @@ function validateDnssecEvidence(input: DnssecEvidenceInput): DnssecEvidenceRepor
   const unsupportedDigestCount = dsRecords.filter((item) => ![1, 2, 4].includes(item.digestType)).length;
   let matchedDsCount = 0;
   for (const ds of dsRecords) {
-    const matched = dnskeys.some((dnskey) => {
-      if (dnskey.algorithm !== ds.algorithm) return false;
-      const rdata = dnskeyRdata(dnskey);
-      return dnskeyTag(rdata) === ds.keyTag && dsDigest(normalizedOwner, dnskey, ds.digestType) === ds.digest;
-    });
+    const matched = dnskeys.some((dnskey) => dnskeyMatchesPublishedDs(normalizedOwner, dnskey, ds));
     if (matched) matchedDsCount += 1;
   }
 

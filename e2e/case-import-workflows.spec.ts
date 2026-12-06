@@ -14,6 +14,7 @@ import { MAX_CASE_IMPORT_BYTES, MAX_CASE_STORE_BYTES } from '../packages/contrac
 import { correctionFixture, CORRECTION_FIXTURE_TIME } from '../test/case-delivery-correction-fixture.mts';
 import { createCase as createCaseRecord, updateCase } from '../packages/cases/case-model.mts';
 import { externalIntelligenceAssertionContent, parseExternalIntelligenceDocument } from '../frontend/src/lib/analysis/external-intelligence-import.ts';
+import { buildInvestigationPackage } from '../packages/investigation/investigation-package.mts';
 
 // Bounded external evidence imports, Case management and Bulk handoff coverage.
 
@@ -57,6 +58,9 @@ test('a complete maximum-size Case file imports without losing records or notes'
   const input = page.getByRole('region', { name: 'Case workspace controls' }).getByLabel('Import Cases JSON', { exact: true });
   const start = performance.now();
   await input.setInputFiles({ name: 'complete-cases.json', mimeType: 'application/json', buffer: Buffer.from(raw) });
+  const preview = page.getByRole('region', { name: 'Case import preview', exact: true });
+  await expect(preview).toContainText('500 new');
+  await preview.getByRole('button', { name: 'Merge reviewed Cases' }).click();
   await expect(caseWorkspaceActionStatus(page)).toContainText('Imported 500 new and 0 merged cases.');
   const imported = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 500 });
   const retained = imported.records.map(record => record.value);
@@ -68,7 +72,7 @@ test('a complete maximum-size Case file imports without losing records or notes'
     notes: retained.reduce((sum, record) => sum + record.notes.length, 0), hostElapsedMs: performance.now() - start,
   })) });
   await input.setInputFiles({ name: 'over-bound-cases.json', mimeType: 'application/json', buffer: Buffer.alloc(MAX_CASE_IMPORT_BYTES + 1, 32) });
-  await expect(caseWorkspaceActionStatus(page)).toContainText(`Case imports are limited to ${MAX_CASE_IMPORT_BYTES} bytes.`);
+  await expect(preview.getByRole('alert')).toContainText(`Case imports are limited to ${MAX_CASE_IMPORT_BYTES} bytes.`);
   const after = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 500 });
   expect(after.records).toEqual(imported.records);
   await expectNoHorizontalOverflow(page);
@@ -651,6 +655,9 @@ test('portable WACZ evidence verifies package fixity before using the WARC priva
 
 test('STIX claims require an existing selected case and remain separate from collected evidence', async ({ page }, testInfo) => {
   await openCasesView(page);
+  await createCase(page, 'reported.invalid');
+  await page.getByRole('link', { name: 'All Cases', exact: true }).click();
+  await expect(page).toHaveURL(/\/cases$/u);
   await createCase(page, 'intelligence-case.invalid');
   await page.getByRole('link', { name: 'All Cases', exact: true }).click();
   const externalImport = page.locator('details', { hasText: 'Import external observations and claims' });
@@ -707,6 +714,13 @@ test('STIX claims require an existing selected case and remain separate from col
   await expect(externalImport).toContainText('1 excluded');
   await expect(externalImport.locator('.records')).not.toContainText('withdrawn.invalid');
   await expect(externalImport.locator('.publisher-validity')).toHaveCount(1);
+  const storedBeforeReview = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 2 });
+  await externalImport.getByText('Check selected claims against saved Cases', { exact: true }).click();
+  const matches = externalImport.getByRole('region', { name: 'Saved Case indicator matches' });
+  await expect(matches.getByRole('link', { name: 'reported.invalid' })).toBeVisible();
+  await expect(matches).toContainText('Case domain');
+  await expect(matches.locator('time')).toHaveCount(0);
+  expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 2 })).records).toEqual(storedBeforeReview.records);
   const structure = externalImport.getByLabel('Interchange source structure', { exact: true });
   await structure.getByText('Source objects, relationships and transformations', { exact: true }).click();
   await expect(structure).toContainText('Relationships — preview only, not imported');
@@ -780,7 +794,12 @@ test('a reported withdrawal traces exact claims across Cases without changing th
   await packet.setInputFiles(blob('different.json', unrelated.json));
   await expect(review.getByRole('status')).toContainText('0 verified');
   await expect(review.getByText('Unknown · no verified copy')).toBeVisible();
-  await packet.setInputFiles(blob('recorded.json', sent.packet.json));
+  const savedCopy = await buildInvestigationPackage({ workflow: 'Earlier response review', configurationDigestSha256: null,
+    artifacts: [{ content: JSON.stringify(sent.packet.json) }] }, CORRECTION_FIXTURE_TIME, '2.11.0');
+  await review.getByText('Use an earlier packet from a package', { exact: true }).click();
+  await review.getByLabel('Earlier evidence package').setInputFiles({ name: 'recorded.zip', mimeType: 'application/zip', buffer: Buffer.from(savedCopy.bytes) });
+  await review.getByRole('combobox', { name: 'Response packet entry' }).selectOption('artifact-1');
+  await review.getByRole('button', { name: 'Add packet to this check' }).press('Enter');
   await expect(review.getByText('1 linked pin ID in this verified copy')).toBeVisible();
   for (const [width, theme] of [[390, 'dark'], [1280, 'light']] as const) {
     await page.setViewportSize({ width, height: 844 }); await useTheme(page, theme);
@@ -831,7 +850,7 @@ test('deleting a case removes it after confirmation', async ({ page }) => {
   await expect(page.locator('.case-head', { hasText: 'delete-me.invalid' })).toHaveCount(0);
 });
 
-test('a case file imports and merges through the Cases toolbar', async ({ page }) => {
+test('a Case file needs a fresh workspace preview before the toolbar can merge it', async ({ page }, testInfo) => {
   await openCasesView(page);
   await createCase(page, 'local.invalid');
   await page.getByRole('link', { name: 'All Cases', exact: true }).click();
@@ -864,6 +883,30 @@ test('a case file imports and merges through the Cases toolbar', async ({ page }
     buffer: Buffer.from(JSON.stringify(importPayload)),
   });
 
+  const preview = page.getByRole('region', { name: 'Case import preview', exact: true });
+  await expect(preview).toContainText('1 new · 0 existing Cases changed · 0 skipped');
+  await preview.getByText('See new and changed Cases', { exact: true }).click();
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 844 }); await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await preview.screenshot({ path: testInfo.outputPath(`case-import-${width}-${theme}.png`) });
+  }
+  const merge = preview.getByRole('button', { name: 'Merge reviewed Cases' });
+  const before = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
+  expect(before.records.map(item => item.value.domain)).toEqual(['local.invalid']);
+  const peer = await page.context().newPage();
+  try {
+    await peer.goto('/cases');
+    await createCase(peer, 'peer-change.example');
+    const afterPeer = await readBrowserLocalCollection(peer, 'cases', { minimumRecords: 2 });
+    await merge.click();
+    await expect(preview.getByRole('alert')).toContainText('Saved Cases changed');
+    await expect(merge).toHaveCount(0);
+    expect(await readBrowserLocalCollection(page, 'cases', { minimumRecords: 2 })).toEqual(afterPeer);
+    await preview.getByRole('button', { name: 'Review again' }).click();
+    await expect(preview).toContainText('1 new · 0 existing Cases changed');
+    await merge.click();
+  } finally { await peer.close(); }
   await expect(caseWorkspaceActionStatus(page).filter({ hasText: 'Imported 1 new' })).toBeVisible();
   await expect(page.locator('.case-head', { hasText: 'local.invalid' })).toBeVisible();
   await expect(page.locator('.case-head', { hasText: 'imported.invalid' })).toBeVisible();
@@ -917,7 +960,7 @@ test.describe('cases from Bulk', () => {
     );
 
     await page.goto('/bulk');
-    await runBulkScan(page, bulkDomains);
+    await runBulkScan(page, bulkDomains, { failed: bulkDomains.length });
 
     const caseCell = page.locator('td[data-label="Case"]').first();
     const create = caseCell.getByRole('button', { name: /Create case/ });

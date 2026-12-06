@@ -48,7 +48,7 @@ function lookupDocument() {
         status: 'partial',
         complete: false,
         diagnostics: {
-          a: { status: 'success' },
+          a: { status: 'success', detail: 'records' },
           aaaa: { status: 'error' },
           mx: { status: 'success' },
           spf: { status: 'success' },
@@ -138,6 +138,7 @@ class BrowserInput extends EventEmitter {
   isTTY = true;
   isRaw = false;
   paused = true;
+  readableFlowing?: boolean | null;
   setRawMode(value: boolean) { this.isRaw = value; }
   resume() { this.paused = false; }
   pause() { this.paused = true; }
@@ -153,6 +154,21 @@ class BrowserOutput extends EventEmitter {
 }
 
 describe('lookup terminal evidence browser', () => {
+  test('quitting pauses a previously idle TTY without taking over an already active reader', async () => {
+    for (const initialFlow of [null, true] as const) {
+      const input = new BrowserInput();
+      input.readableFlowing = initialFlow;
+      input.paused = false; // Node does not initially report an idle TTY as paused.
+      const output = new BrowserOutput();
+      const session = browseLookupDocument(lookupDocument(), { input, output, environment: { TERM: 'xterm' } });
+      input.emit('data', 'q');
+      await session;
+      assert.equal(input.paused, initialFlow === null);
+      assert.equal(input.isRaw, false);
+      assert.equal(input.listenerCount('data'), 0);
+    }
+  });
+
   test('opens validated saved evidence and comparisons through the real offline command paths', async () => {
     const earlier = serializeCliLookupDocument(buildCliLookupDocument('example.test', classifyQuery('example.test'), lookupDocument(), '2026-08-13T00:00:00.000Z', 'deep'));
     const laterResult = lookupDocument();

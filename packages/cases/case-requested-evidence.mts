@@ -72,13 +72,18 @@ export function assertEvidenceRequestEvent(request: CaseEvidenceRequest | undefi
       : event.sourceClass !== 'analyst' || request.previousEventIds.length === 0))) throw new TypeError('Requested evidence has incompatible event provenance.');
 }
 
+/** A packet digest and an ordinary provider reference identify different objects. */
+export function responsePacketReferenceDigest(reference: string | null | undefined): string | null {
+  return /^response-packet-sha256:([a-f0-9]{64})$/u.exec(reference ?? '')?.[1] ?? null;
+}
+
 /** A digest belongs to the explicit delivery event, never the latest mutable reference. */
 export function submittedPacketReceipts(action: Pick<CaseActionRecord, 'history'>) {
   return action.history.flatMap(event => {
-    const match = /^response-packet-sha256:([a-f0-9]{64})$/u.exec(event.reference ?? '');
+    const digestSha256 = responsePacketReferenceDigest(event.reference);
     return event.applied && ['authorised', 'submitted'].includes(event.previousState ?? '') && event.nextState === 'submitted'
-      && event.sourceClass === 'analyst' && match
-      ? [{ eventId: event.id, digestSha256: match[1]!, occurredAt: event.occurredAt }] : [];
+      && event.sourceClass === 'analyst' && digestSha256
+      ? [{ eventId: event.id, digestSha256, occurredAt: event.occurredAt }] : [];
   });
 }
 

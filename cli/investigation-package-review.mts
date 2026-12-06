@@ -6,6 +6,7 @@ import { hasEncryptedInvestigationPackagePrefix, MAX_ENCRYPTED_INVESTIGATION_PAC
 import { decryptInvestigationPackage } from '../packages/investigation/investigation-package-crypto.mts';
 import { readEditableCaseExport } from '../packages/cases/case-export-input.mts';
 import { matchCaseReviewFiles } from '../packages/cases/case-review-package.mts';
+import { compareCaseDeliveryOriginals } from '../packages/cases/case-delivery-comparison.mts';
 import {
   OFFLINE_ARTIFACT_VERIFICATION_SCHEMA, OFFLINE_ARTIFACT_VERIFICATION_VERSION,
   UnsupportedOfflineArtifactError, isCompleteOfflineArtifactVerification, verifyOfflineArtifact,
@@ -13,6 +14,14 @@ import {
 } from './artifact-verify.mts';
 
 type EntryState = 'admitted' | 'opaque' | 'unsupported' | 'rejected' | 'review_required';
+type PacketFileComparison = ReturnType<typeof compareCaseDeliveryOriginals>;
+type PacketFileReview = Readonly<{
+  entryId: string;
+  comparison: Readonly<{
+    rows: readonly Readonly<Pick<PacketFileComparison['rows'][number], 'state' | 'matchingIds'>>[];
+    unreferencedIds: readonly string[];
+  }> | null;
+}>;
 
 export async function verifyOfflineInvestigationFolder(files: ReadonlyMap<string, Uint8Array>): Promise<OfflineArtifactVerificationReport> {
   const report = await verifyOfflineInvestigationPackage(encodeInvestigationPackageEntries(files));
@@ -41,6 +50,7 @@ export type OfflineInvestigationPackageDetails = Readonly<{
   links: readonly InvestigationPackageSourceLink[];
   captureManifests: readonly InvestigationPackageCaptureReview[];
   caseFiles: readonly Readonly<{ entryId: string; caseCount: number; references: number; matched: number; missing: number }>[];
+  packetFiles?: readonly PacketFileReview[];
 }>;
 
 export async function verifyOfflineInvestigationPackage(input: Uint8Array, passphrase?: string): Promise<OfflineArtifactVerificationReport> {
@@ -49,7 +59,7 @@ export async function verifyOfflineInvestigationPackage(input: Uint8Array, passp
     if (typeof passphrase !== 'string') throw new TypeError('Encrypted evidence packages require --passphrase-file. No content was decrypted.');
     const decrypted = await decryptInvestigationPackage(input, passphrase);
     try {
-      const report = await verifyOfflineInvestigationPackage(decrypted.bytes);
+      const report = await reportInspectedInvestigationPackage(decrypted.bytes, decrypted.review);
       return Object.freeze({ ...report,
         checks: Object.freeze({ ...report.checks, authenticatedEncryption: 'verified' }),
         summary: Object.freeze({ ...report.summary, inputBytes: input.byteLength, ciphertextBytes: decrypted.ciphertextBytes }),
@@ -60,9 +70,17 @@ export async function verifyOfflineInvestigationPackage(input: Uint8Array, passp
   if (passphrase !== undefined) throw new TypeError('A passphrase was supplied for an unencrypted evidence package. No encrypted-container assurance can be given.');
   if (!(input instanceof Uint8Array) || input.byteLength > MAX_INVESTIGATION_PACKAGE_BYTES) throw new TypeError('Investigation package exceeds its input limit.');
   const bytes = new Uint8Array(input);
-  const inspected = await inspectInvestigationPackage(bytes);
+  return reportInspectedInvestigationPackage(bytes, await inspectInvestigationPackage(bytes));
+}
+
+async function reportInspectedInvestigationPackage(
+  bytes: Uint8Array,
+  inspected: Awaited<ReturnType<typeof inspectInvestigationPackage>>,
+): Promise<OfflineArtifactVerificationReport> {
   const entries: Array<OfflineInvestigationPackageDetails['entries'][number]> = [];
   const caseFiles: Array<OfflineInvestigationPackageDetails['caseFiles'][number]> = [];
+  const packetFiles: PacketFileReview[] = [];
+  const verifiedEntries = inspected.entries.filter(item => item.state === 'identity_verified').map(item => item.entry);
   for (const reviewed of inspected.entries) {
     let state: EntryState = reviewed.state === 'rejected' ? 'rejected' : reviewed.interpretation === 'opaque' ? 'opaque' : 'unsupported';
     let verification: OfflineInvestigationPackageDetails['entries'][number]['verification'] = null;
@@ -71,13 +89,24 @@ export async function verifyOfflineInvestigationPackage(input: Uint8Array, passp
     if (reviewed.state === 'identity_verified' && reviewed.interpretation === 'not_checked') {
       try {
         const raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(inspected.contents.get(reviewed.entry.id)!);
-        const result = await verifyOfflineArtifact(raw);
+        const result = await verifyOfflineArtifact(raw, {
+          onVerifiedPacketReferences(references) {
+            const entryId = reviewed.entry.id;
+            const comparison = references === null ? null
+              : compareCaseDeliveryOriginals(references, verifiedEntries.filter(entry => entry.id !== entryId));
+            // Use reference order and generated entry IDs; labels and digests can be private.
+            packetFiles.push({ entryId, comparison: comparison && {
+              rows: comparison.rows.map(({ state, matchingIds }) => ({ state, matchingIds })),
+              unreferencedIds: comparison.unreferencedIds,
+            } });
+          },
+        });
         verification = { artifact: result.artifact, state: result.state, checks: result.checks, summary: result.summary };
         state = isCompleteOfflineArtifactVerification(result) ? 'admitted' : 'review_required';
         if (state === 'review_required') issue = 'The supported reader requires additional verification before complete assurance.';
         if (result.artifact.kind === 'case_export') {
-          const candidates = inspected.entries.filter(item => item.entry.id !== reviewed.entry.id && item.state === 'identity_verified')
-            .map(item => ({ id: item.entry.id, digestSha256: item.entry.contentDigestSha256, byteLength: item.entry.byteLength }));
+          const candidates = verifiedEntries.filter(entry => entry.id !== reviewed.entry.id)
+            .map(entry => ({ id: entry.id, digestSha256: entry.contentDigestSha256, byteLength: entry.byteLength }));
           const cases = readEditableCaseExport(raw);
           let references = 0, missing = 0;
           for (const record of cases) {
@@ -112,12 +141,14 @@ export async function verifyOfflineInvestigationPackage(input: Uint8Array, passp
     manifestIdentity: null,
     package: Object.freeze({ digestSha256: await sha256ArtifactBytes(bytes), audience: 'private', storageEffect: 'none',
       signatureTrust: 'not_checked', timestampAssurance: 'not_checked', factualAccuracy: 'not_established',
-      entries: Object.freeze(entries), links: inspected.links, captureManifests: inspected.captureManifests, caseFiles: Object.freeze(caseFiles) }),
+      entries: Object.freeze(entries), links: inspected.links, captureManifests: inspected.captureManifests, caseFiles: Object.freeze(caseFiles),
+      ...(packetFiles.length ? { packetFiles: Object.freeze(packetFiles) } : {}) }),
     limitations: Object.freeze([
       'The manifest and selected file bytes are checked independently. Re-compressing the ZIP can change its archive digest without changing its verified file content.',
       'Opaque files are retained byte-for-byte, not rendered, executed or validated as images or documents. Unsupported JSON remains separate from admitted source formats.',
       'Capture attachment checks bind selected bytes to the capture manifest declaration, not to a trusted publisher or real website observation.',
       'Case-file checks match original references to other verified package bytes by length and digest, not by filename or claimed source. Missing originals make the package partial; no file is fetched or imported.',
+      ...(packetFiles.length ? ['Response packet file matches describe this copy only. They do not change the package verification state or exit status, and do not establish delivery.'] : []),
       'Source declarations and packaging times are not authenticated. Signatures and timestamp tokens require their own verification and trust decisions.',
       'Image derivation declares the immediate parent fingerprint and editing operations, not proof of transformation or complete redaction. Parent bytes are optional; missing declarations leave editing history unknown.',
       'This command does not import, overwrite or collect evidence. Unchanged bytes and valid source structure do not establish factual accuracy, currentness or safe sharing.',

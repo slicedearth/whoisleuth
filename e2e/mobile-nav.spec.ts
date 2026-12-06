@@ -172,6 +172,40 @@ for (const viewport of VIEWPORTS) {
   });
 }
 
+test('the 320px header separates the wordmark and keeps sign out readable with enlarged text', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 640 });
+  await page.goto('/lookup');
+  const header = page.locator('.shell > header');
+  const logo = header.getByRole('link', { name: 'WHOISleuth Dashboard', exact: true }).locator('svg');
+  const search = header.getByRole('button', { name: 'Search console navigation', exact: true });
+  const signOut = header.getByRole('button', { name: 'Sign out', exact: true });
+  const menu = header.getByRole('button', { name: 'Toggle navigation', exact: true });
+  const signOutSize = () => signOut.evaluate(element => parseFloat(getComputedStyle(element).fontSize));
+  const widerSize = await signOutSize();
+  await page.setViewportSize({ width: 320, height: 640 });
+  const narrowSize = await signOutSize();
+  expect(narrowSize).toBeLessThan(widerSize);
+
+  for (const scale of [100, 150]) {
+    await page.evaluate(percent => { document.documentElement.style.fontSize = `${percent}%`; }, scale);
+    for (const theme of ['light', 'dark'] as const) {
+      await useTheme(page, theme);
+      await page.evaluate(() => document.fonts.ready);
+      expect(await signOutSize()).toBeCloseTo(narrowSize * scale / 100);
+      const wordmark = await boundingBox(logo);
+      const buttons = await Promise.all([boundingBox(search), boundingBox(signOut), boundingBox(menu)]);
+      expect(buttons[0].x - (wordmark.x + wordmark.width), 'space after the wordmark').toBeGreaterThanOrEqual(11.5);
+      for (const [index, box] of buttons.entries()) {
+        expect(box.width).toBeGreaterThanOrEqual(44);
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(box.y).toBeCloseTo(buttons[0].y);
+        expect(box.x + box.width).toBeLessThanOrEqual(buttons[index + 1]?.x ?? 320);
+      }
+      if (captureVisualEvidenceEnabled()) await header.screenshot({ path: testInfo.outputPath(`private-header-${theme}-320-text-${scale}.png`) });
+    }
+  }
+});
+
 test('the desktop header keeps sign out reachable while the sidebar scrolls independently', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 560 });
   await page.goto('/lookup');

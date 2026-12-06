@@ -40,7 +40,12 @@ test('contact handoff keeps the draft local and reveals only the selected role r
       contentType: 'application/javascript',
       body: `window.turnstile={
         render:(container,options)=>{
-          container.textContent='Verification ready';
+          const verification=document.createElement('button');
+          verification.type='button';
+          verification.textContent='Verification ready';
+          verification.style.width=options.size==='compact'?'150px':'300px';
+          verification.style.height=options.size==='compact'?'140px':'65px';
+          container.replaceChildren(verification);
           queueMicrotask(()=>options.callback('fixture'));
           return 'contact-widget';
         },
@@ -55,6 +60,13 @@ test('contact handoff keeps the draft local and reveals only the selected role r
   await expect(page.getByRole('heading', { name: 'Prepare a contact email' })).toBeVisible();
   await expect(page.getByText('Your draft stays in this browser.')).toBeVisible();
   await expect(page.getByText('Verification ready')).toBeVisible();
+  const challenge = page.getByRole('button', { name: 'Verification ready' });
+  const fits = () => challenge.evaluate(button => {
+    const control = button.getBoundingClientRect(), shell = button.closest('.challenge-shell')!.getBoundingClientRect();
+    return control.left >= shell.left && control.right <= shell.right && control.bottom <= shell.bottom;
+  });
+  await expect(challenge).toHaveCSS('width', '300px');
+  expect(await fits()).toBe(true);
   await expect(page.locator('body')).not.toContainText('privacy@example.test');
 
   await page.getByLabel('Subject').fill('A bounded privacy request');
@@ -91,7 +103,19 @@ test('contact handoff keeps the draft local and reveals only the selected role r
   await expectNoHorizontalOverflow(page);
 
   await page.setViewportSize({ width: 320, height: 700 });
+  await expect(challenge).toHaveCSS('width', '150px');
+  expect(await fits()).toBe(true);
+  await challenge.focus();
+  await expect(challenge).toBeFocused();
   await expectNoHorizontalOverflow(page);
+  await useTheme(page, 'dark');
+  await page.reload();
+  await expect(challenge).toHaveCSS('width', '150px');
+  expect(await fits()).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await expect(challenge).toHaveCSS('width', '300px');
+  expect(await fits()).toBe(true);
 });
 
 test('contact handoff fails closed when a deployment is not configured', async ({ page }) => {

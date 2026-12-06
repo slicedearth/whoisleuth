@@ -1,11 +1,12 @@
 import { expect, test } from './fixtures';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   buildLookupEvidence,
 } from '../frontend/src/lib/analysis/evidence-export';
 import { ctInclusionFixture, timestampTokenFixture } from '../fixtures/cryptographic-proofs.mts';
-import { expectNoHorizontalOverflow, useTheme } from './helpers';
+import { boundingBox, expectNoHorizontalOverflow, useTheme } from './helpers';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { sectionedLookupFixture } from './lookup-design-fixtures';
 import { deferred } from '../test/deferred.mts';
@@ -59,7 +60,7 @@ test('selected proof files are reviewed locally with separate cryptographic resu
   expect(requests).toBe(0);
 });
 
-function replayEvidence(target = 'legacy.example.test'): Record<string, unknown> {
+function replayEvidence(target = 'legacy.example.test', registrar = 'Example Registrar'): Record<string, unknown> {
   return buildLookupEvidence({
     query: target,
     registrableDomain: target,
@@ -72,7 +73,7 @@ function replayEvidence(target = 'legacy.example.test'): Record<string, unknown>
     rdap: {
       parsed: {
         domain: target,
-        registrar: { name: 'Example Registrar' },
+        registrar: { name: registrar },
         nameservers: [`ns1.${target}`],
       },
     },
@@ -120,6 +121,51 @@ function replayEvidence(target = 'legacy.example.test'): Record<string, unknown>
     applicationVersion: '1.34.1',
   });
 }
+
+test('previews only the supplied Zeek rows for the exact saved Lookup host and selected time', async ({ page }) => {
+  let requests = 0;
+  await page.route('**/api/lookup**', route => { requests++; return route.abort(); });
+  await page.goto('/lookup');
+  const replay = page.locator('details.replay');
+  await replay.locator(':scope > summary').click();
+  const host = 'observed.example.test';
+  const chooseReplay = replay.getByLabel('Choose evidence JSON');
+  await chooseReplay.setInputFiles({ name: 'lookup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(replayEvidence(host))) });
+  const zeek = replay.locator('details.zeek-preview');
+  await zeek.locator(':scope > summary').press('Enter');
+  await zeek.getByText('Limit sensor event times (optional)', { exact: true }).click();
+  await zeek.getByLabel('From (ISO time with offset)').fill('2026-01-01T00:00:00Z');
+  await zeek.getByLabel('Through (ISO time with offset)').fill('2026-01-02T00:00:00Z');
+  const row = { query: host, ts: Date.parse('2026-01-01T12:00:00Z') / 1000, qtype: 1 };
+  const bytes = Buffer.from([
+    { ...row, rcode: 3, uid: 'hidden-uid', 'id.orig_h': '192.0.2.31' },
+    { ...row, rcode: 0, answers: [] },
+    { ...row },
+    { ...row, query: 'sibling.example.test', rcode: 0, answers: ['hidden-answer.example.test'] },
+    { ...row, ts: row.ts - 86400, rcode: 0 },
+  ].map(value => JSON.stringify(value)).join('\n'));
+  await zeek.getByLabel('Zeek DNS JSONL excerpt').setInputFiles({ name: 'dns.log', mimeType: 'text/plain', buffer: bytes });
+  await zeek.getByRole('button', { name: 'Preview sensor rows' }).click();
+  await expect(zeek.getByRole('status')).toContainText('3 displayed · 5 file rows · 2 outside scope');
+  const sensor = zeek.getByRole('region', { name: 'Supplied Zeek sensor rows' });
+  await expect(zeek.getByRole('region', { name: 'Saved Lookup DNS' })).toBeVisible();
+  await expect(sensor.getByRole('listitem')).toHaveCount(3);
+  await expect(sensor).toContainText('NXDOMAIN');
+  await expect(sensor).toContainText('Empty recorded answer list');
+  await expect(sensor).toContainText('Response code not recorded');
+  await expect(zeek).not.toContainText(/hidden-|192\.0\.2\.31|sibling\.example/u);
+  for (const [theme, width] of [['dark', 320], ['light', 1280]] as const) {
+    await useTheme(page, theme);
+    await page.setViewportSize({ width, height: 900 });
+    await expectNoHorizontalOverflow(page);
+  }
+  await chooseReplay.setInputFiles({ name: 'other.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(replayEvidence('different.example.test'))) });
+  await zeek.locator(':scope > summary').click();
+  await expect(zeek).toContainText('different.example.test');
+  await expect(zeek.getByRole('button', { name: 'Preview sensor rows' })).toBeDisabled();
+  await expect(sensor).toHaveCount(0);
+  expect(requests).toBe(0);
+});
 
 test('offline replay uses isolated graph identifiers and has no live evidence links', async ({ page }) => {
   let lookupRequests = 0;
@@ -217,6 +263,211 @@ test('offline replay uses isolated graph identifiers and has no live evidence li
   await expect(replay.locator('.comparison-status.status-success')).toHaveAttribute('role', 'status');
   expect(lookupRequests).toBe(requestBaseline);
   await expect(page).toHaveURL(/\/lookup$/u);
+});
+
+test('offline replay checks selected bytes and labels both copies independently', async ({ page }) => {
+  let requests = 0;
+  await page.route('**/api/lookup**', route => { requests++; return route.abort(); });
+  await page.goto('/lookup');
+  const replay = page.locator('details.replay');
+  await replay.locator(':scope > summary').press('Enter');
+  const text = JSON.stringify(replayEvidence('example.test'));
+  const marked = Buffer.concat([Buffer.from(`\uFEFF${text}`), Buffer.alloc(4 * 1024 * 1024, 0x20)]), plain = Buffer.from(text);
+  const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+  await replay.getByLabel(/^Expected SHA-256/u).fill(digest(marked));
+  await replay.getByLabel('Choose evidence JSON', { exact: true }).setInputFiles({
+    name: 'marked.json', mimeType: 'application/json', buffer: marked,
+  });
+  await expect(replay.getByRole('status').filter({ hasText: 'verified its checksum' })).toBeVisible();
+  await replay.getByLabel('Choose second evidence JSON', { exact: true }).setInputFiles({
+    name: 'plain.json', mimeType: 'application/json', buffer: plain,
+  });
+  const sides = replay.getByRole('definition').filter({ hasText: 'sha256:' });
+  await expect(sides).toHaveCount(2);
+  await expect(sides.filter({ hasText: 'marked.json' })).toContainText(`sha256:${digest(marked).slice(0, 12)}`);
+  await expect(sides.filter({ hasText: 'plain.json' })).toContainText(`sha256:${digest(plain).slice(0, 12)}`);
+  expect(requests).toBe(0);
+});
+
+test('backwards keyboard focus keeps the replay picker below the fixed header', async ({ page, browserName }) => {
+  await page.setViewportSize({ width: 320, height: 480 });
+  await page.goto('/lookup');
+  const replay = page.locator('details.replay');
+  await replay.locator(':scope > summary').press('Enter');
+  const input = replay.getByLabel('Choose evidence JSON', { exact: true });
+  const picker = input.locator('..');
+  const checksum = replay.getByRole('textbox', { name: /^Expected SHA-256/u });
+  const header = page.getByRole('banner');
+  const tabModifier = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+' : '';
+
+  for (const scale of [100, 200]) {
+    await page.evaluate(percent => { document.documentElement.style.fontSize = `${percent}%`; }, scale);
+    await checksum.focus();
+    await picker.evaluate(element => { window.scrollBy(0, element.getBoundingClientRect().top - 8); });
+    await page.keyboard.press(`${tabModifier}Shift+Tab`);
+    await expect(input).toBeFocused();
+    await expect.poll(async () => {
+      const [control, banner] = await Promise.all([boundingBox(picker), boundingBox(header)]);
+      return control.y - (banner.y + banner.height);
+    }).toBeGreaterThanOrEqual(0);
+    await expect(picker).toBeInViewport({ ratio: 1 });
+  }
+});
+
+test('a replay comparison fits its disclosure at 320px with enlarged text', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto('/lookup');
+  await page.evaluate(() => { document.documentElement.style.fontSize = '150%'; });
+  const replay = page.locator('details.replay');
+  await replay.locator(':scope > summary').press('Enter');
+  await replay.getByLabel('Choose evidence JSON', { exact: true }).setInputFiles({
+    name: 'first.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(replayEvidence('example.test', 'Registrar A'))),
+  });
+  const comparison = replay.getByRole('region', { name: 'Compare another capture', exact: true });
+  const second = comparison.getByLabel('Choose second evidence JSON', { exact: true });
+  const name = 'secondcapturewithalongretainedfilename.json';
+  await second.setInputFiles({
+    name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(replayEvidence('example.test', 'Registrar B'))),
+  });
+  await expect(comparison.getByRole('definition').filter({ hasText: name })).toBeVisible();
+  const picker = second.locator('..');
+
+  for (const theme of ['light', 'dark'] as const) {
+    await useTheme(page, theme);
+    await page.evaluate(() => document.fonts.ready);
+    await second.focus();
+    await expect(second).toBeFocused();
+    const [outer, card, control] = await Promise.all([boundingBox(replay), boundingBox(comparison), boundingBox(picker)]);
+    expect(outer.x + outer.width).toBeLessThanOrEqual(320);
+    expect(card.x + card.width).toBeLessThanOrEqual(outer.x + outer.width);
+    expect(control.x + control.width).toBeLessThanOrEqual(card.x + card.width);
+    const labelRight = await picker.getByText('Choose second evidence JSON', { exact: true }).evaluate(label => {
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      return range.getBoundingClientRect().right;
+    });
+    expect(labelRight).toBeLessThan(control.x + control.width);
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) {
+      await comparison.evaluate(element => { window.scrollBy(0, element.getBoundingClientRect().top - 80); });
+      await page.screenshot({ path: testInfo.outputPath(`replay-comparison-${theme}-320-text-150.png`) });
+    }
+  }
+});
+
+test('replacing a replay capture clears the completed comparison', async ({ page }) => {
+  await page.goto('/lookup');
+  const replay = page.locator('details.replay');
+  await replay.locator(':scope > summary').press('Enter');
+  const primary = replay.getByLabel('Choose evidence JSON', { exact: true });
+  await primary.setInputFiles({
+    name: 'primary.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(replayEvidence('primary.example.test', 'Registrar A'))),
+  });
+  const comparison = replay.getByRole('region', { name: 'Compare another capture', exact: true });
+  await comparison.getByLabel('Choose second evidence JSON', { exact: true }).setInputFiles({
+    name: 'comparison.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(replayEvidence('primary.example.test', 'Registrar B'))),
+  });
+  await expect(comparison.getByRole('status')).toContainText('comparison.json');
+  await expect(comparison.getByRole('definition').filter({ hasText: 'comparison.json' })).toBeVisible();
+
+  await primary.setInputFiles({
+    name: 'replacement.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(replayEvidence('replacement.example.test', 'Registrar C'))),
+  });
+  await expect(replay.getByRole('heading', { name: 'replacement.example.test' })).toBeVisible();
+  await expect(comparison.getByRole('status')).toBeEmpty();
+  await expect(comparison.getByRole('definition')).toHaveCount(0);
+});
+
+test('a delayed replay comparison cannot rebind to a replacement primary capture', async ({ page }, testInfo) => {
+  await page.goto('/lookup');
+  const replay = page.locator('details.replay');
+  await replay.locator(':scope > summary').focus();
+  await replay.locator(':scope > summary').press('Enter');
+  if (captureVisualEvidenceEnabled()) {
+    for (const theme of ['dark', 'light'] as const) {
+      await useTheme(page, theme);
+      for (const width of [320, 1280]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expectNoHorizontalOverflow(page);
+        await replay.screenshot({ path: testInfo.outputPath(`replay-${theme}-${width}.png`) });
+      }
+    }
+  }
+  const primaryInput = replay.getByLabel('Choose evidence JSON', { exact: true });
+  await primaryInput.setInputFiles({
+    name: 'primary-a.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(replayEvidence('primary-a.example.test', 'Registrar A'))),
+  });
+  await expect(replay.getByRole('heading', { name: 'primary-a.example.test' })).toBeVisible();
+
+  await page.evaluate(() => {
+    const NativeWorker = window.Worker;
+    window.Worker = class extends NativeWorker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        if (options?.name !== 'lookup-evidence-replay') return;
+        this.addEventListener('message', (event) => {
+          if (event.data?.kind !== 'compare') return;
+          event.stopImmediatePropagation();
+          window.Worker = NativeWorker;
+          Reflect.set(window, '__deliverReplayComparison', () => {
+            if (!this.onmessage) throw new Error('The replay worker has no reply handler.');
+            this.onmessage(event);
+          });
+        }, { once: true });
+      }
+    };
+  });
+  const comparison = replay.getByRole('region', { name: 'Compare another capture', exact: true });
+  const comparisonInput = comparison.getByLabel('Choose second evidence JSON', { exact: true });
+  await comparisonInput.setInputFiles({
+    name: 'comparison-b.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(replayEvidence('primary-a.example.test', 'Registrar B'))),
+  });
+  await expect(replay.getByText('Reading second evidence…', { exact: true })).toBeVisible();
+  await expect(comparison.locator('input[type="file"]')).toHaveValue('');
+  await expect.poll(() => page.evaluate(() => typeof Reflect.get(window, '__deliverReplayComparison'))).toBe('function');
+  await primaryInput.evaluate((control: HTMLInputElement, contents) => {
+    const deliver = Reflect.get(window, '__deliverReplayComparison');
+    if (typeof deliver !== 'function') throw new Error('No comparison reply was held.');
+    const replacement = new DataTransfer();
+    replacement.items.add(new File([contents], 'primary-c.json', { type: 'application/json' }));
+    // Resolve the real worker reply, then select the new file in the same task.
+    // Cancellation alone cannot stop a continuation already queued to run.
+    deliver();
+    control.files = replacement.files;
+    control.dispatchEvent(new Event('change', { bubbles: true }));
+  }, JSON.stringify(replayEvidence('primary-c.example.test', 'Registrar C')));
+  await expect(replay.getByRole('heading', { name: 'primary-c.example.test' })).toBeVisible();
+  await expect(comparison.getByRole('status')).toBeEmpty();
+  await expect(comparison.getByRole('definition')).toHaveCount(0);
+});
+
+test('offline replay reports when local file processing cannot start', async ({ page }) => {
+  await page.addInitScript(() => {
+    const NativeWorker = window.Worker;
+    window.Worker = class extends NativeWorker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        if (options?.name === 'lookup-evidence-replay') throw new DOMException('Worker blocked in this test.');
+        super(url, options);
+      }
+    };
+  });
+  let requests = 0;
+  await page.route('**/api/lookup**', route => { requests++; return route.abort(); });
+  await page.goto('/lookup');
+  const replay = page.locator('details.replay');
+  await replay.locator(':scope > summary').press('Enter');
+  const input = replay.getByLabel('Choose evidence JSON', { exact: true });
+  await input.setInputFiles({
+    name: 'evidence.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(replayEvidence())),
+  });
+  await expect(replay.getByRole('alert')).toContainText(/local evidence replay worker is unavailable/iu);
+  await expect(input).toBeEnabled();
+  await expect(replay.locator('.lookup-evidence-reading')).toHaveCount(0);
+  expect(requests).toBe(0);
 });
 
 test('an arriving Lookup does not take focus out of an open offline replay', async ({ page }) => {

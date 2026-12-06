@@ -273,7 +273,7 @@ test('storage estimates are independent of explicit retention requests and backu
   await downloadWorkspaceArchive(page);
   const archive = workspaceArchiveRegion(page);
   const health = archive.locator('.storage-health');
-  await health.locator('summary').click();
+  await health.locator(':scope > summary').click();
   await expect(health).toContainText('2 MiB');
   await expect(health).toContainText('20 MiB');
   await expect(health).not.toContainText('None recorded');

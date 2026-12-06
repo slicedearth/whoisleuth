@@ -188,11 +188,6 @@ function record(value: unknown): Record<string, unknown> {
     : {};
 }
 
-function boundedLine(value: unknown, maximum = 500): string {
-  if (typeof value !== 'string' || CONTROL.test(value) || value.length > maximum * 2) return '';
-  return value.replace(/\s+/gu, ' ').trim().slice(0, maximum);
-}
-
 function recordInput(
   value: string | readonly unknown[] | undefined,
   normalize: (value: unknown) => string,

@@ -57,6 +57,14 @@ appearance preferences and temporary page state.
 
 ## Storage and recovery
 
+With all instances stopped, run
+`npx --no-install whoisleuth-local --workspace ./investigation --check-workspace`
+before reopening a copied or existing workspace. It checks the database header,
+filesystem access and supported journal mode without starting the Console,
+opening SQLite or printing saved records or paths. A transaction journal blocks
+the check; stop every instance and review recovery if it remains. A passing
+check does not verify database contents or replace a backup rehearsal.
+
 The selected folder contains `workspace.sqlite` and may briefly contain its
 transaction journal. Saved collections and evidence files share atomic writes;
 concurrent tabs use revision checks. A lost acknowledgement is checked against
@@ -136,6 +144,15 @@ npm run build
 npm run local:app -- --workspace ../investigation --init --offline
 npm run local:package:check -- --candidate /tmp/local-application-candidate
 ```
+
+With the project's Chromium test browser already installed, run
+`npm run local:package:check -- --browser-recovery` to also rehearse recovery
+against the installed archive. The fixture uses disposable offline workspaces:
+it imports an encrypted backup, rejects a non-matching original, and verifies
+the recovered bytes against the unchanged file reference after restart. It also
+imports a populated historical Case export and checks retained response history
+after restart. The recovery check needs neither the normal web test server nor
+its sign-in fixture. The default package check does not require a browser.
 
 Package verification uses the existing source-closure compiler and verified
 production-build identity. Assembly downloads lockfile-pinned dependencies into

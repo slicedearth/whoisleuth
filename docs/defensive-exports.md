@@ -15,13 +15,26 @@ Export preflight checks the explicit selection and reviewed dispositions separat
 
 Every file includes its generation time and a false-positive warning. These are heuristic candidate indicators, not declarations that a domain is malicious. WHOISleuth never applies, uploads, or submits the generated rules automatically. Review the domains and test the target resolver or blocking system before deployment.
 
-To check the scope of a dnsmasq export, run
+Bulk omits dnsmasq and wildcard RPZ rules that could also cover an official,
+approved partner or allowlisted hostname in the current Brand Profile. It shows
+an example overlap per omitted rule before downloading. An exact-host format
+does not carry that descendant scope. This check only covers known names.
+
+To check the scope of a dnsmasq or RPZ export, run
 `whoisleuth indicator-set impact rules.txt --inventory known-good.json`.
 The inventory is a JSON array of unique, known-good hostnames with their roles,
 for example `[{"hostname":"status.example.test","role":"Status page"}]`.
 The preview identifies exact and descendant matches for the emitted IPv4 sink
-lines. It does not parse arbitrary resolver configuration, check other record
-types, query DNS or apply the rules. A zero means no matches in the supplied list.
+lines, or potential exact and wildcard overlap for the emitted RPZ zone. It
+does not evaluate wildcard precedence, parse arbitrary resolver configuration,
+check other record types, query DNS or apply the rules. A zero means no matches
+in the supplied list.
+
+For an earlier and proposed export, add `--previous earlier.zone` to the impact
+command. It uses the same selected inventory for both files and shows which
+hostnames gain or lose potential coverage. A more specific rule replacing a
+broader one is not a coverage loss if the same hostname is still matched. This is
+a comparison of the selected exports, not a deployment or a resolver simulation.
 
 The response-policy export uses a 60-second TTL and a bounded 32-bit serial derived from the generation time. Its QNAME owners are relative and are interpreted beneath the policy-zone origin selected by the receiving DNS configuration; the `CNAME .` response target remains absolute. The hosts and dnsmasq formats use the local IPv4 sink address `0.0.0.0`; environments requiring a different policy should transform the reviewed file after export.
 

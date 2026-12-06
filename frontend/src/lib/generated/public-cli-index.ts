@@ -342,7 +342,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": true,
       "networkEffect": "offline",
-      "options": "--help --output --force --config --profile --palette --assist-proof --mmdb --json --strict-exit --quiet --no-color"
+      "options": "--help --output --force --config --profile --palette --assist-proof --mmdb --against-lookup --anchor-at --anchor-signature --anchor-ca --anchor-ca-sha256 --json --strict-exit --quiet --no-color"
     },
     {
       "id": "brief",
@@ -358,7 +358,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "respond",
       "common": true,
       "networkEffect": "offline",
-      "options": "--help --output --force --config --profile --palette --case-id --domain --title --new-incident --text --note-file --input --expect-file-digest --receipt-digest --show-values --json --no-color"
+      "options": "--help --output --force --config --profile --palette --case-id --domain --title --new-incident --text --note-file --input --expect-file-digest --receipt-digest --manifest-entry --passphrase-file --comparison-receipt-digest --comparison-manifest-entry --comparison-passphrase-file --show-values --browse --json --no-color"
     },
     {
       "id": "indicator-set",
@@ -366,7 +366,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "respond",
       "common": false,
       "networkEffect": "offline",
-      "options": "--help --output --force --config --profile --palette --inventory --json --quiet --no-color"
+      "options": "--help --output --force --config --profile --palette --inventory --previous --json --quiet --no-color"
     },
     {
       "id": "case-pack",
@@ -398,7 +398,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "assure",
       "common": false,
       "networkEffect": "conditional_network",
-      "options": "--help --output --force --config --profile --palette --state --approve-network --json --events --quiet --no-color"
+      "options": "--help --output --force --config --profile --palette --state --preview-state --approve-network --json --events --quiet --no-color"
     },
     {
       "id": "assurance",

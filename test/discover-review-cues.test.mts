@@ -7,7 +7,7 @@ import {
 
 test('builds a fixed explainable cue list from already-derived candidate evidence', () => {
   assert.deepEqual(discoverReviewCues({
-    referenceMatch: true,
+    referenceMatch: 'reference',
     mixedScript: true,
     internationalized: true,
     generationPathCount: 3,
@@ -21,9 +21,19 @@ test('builds a fixed explainable cue list from already-derived candidate evidenc
   ]);
 });
 
+test('names a seed comparison without changing the number of review cues', () => {
+  assert.deepEqual(discoverReviewCues({
+    referenceMatch: 'seed',
+    mixedScript: false,
+    internationalized: false,
+    generationPathCount: 1,
+    certificateObserved: false,
+  }), ['visual match to the generation seed']);
+});
+
 test('does not create a cue from a single generation path or absent evidence', () => {
   assert.deepEqual(discoverReviewCues({
-    referenceMatch: false,
+    referenceMatch: null,
     mixedScript: false,
     internationalized: false,
     generationPathCount: 1,

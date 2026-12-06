@@ -4,6 +4,7 @@ import { describe, test } from 'node:test';
 import { buildLocalAnalystReviewProjection } from '../frontend/src/lib/analysis/analyst-review-local-projections.ts';
 import { normalizeBrandProfile } from '../frontend/src/lib/analysis/brand-profile-model.ts';
 import { requiredValue } from './value-assertions.mts';
+import { populatedReviewProfiles } from './populated-review-inbox-fixture.mts';
 import { buildAnalystReviewInbox } from '../frontend/src/lib/analysis/analyst-review-inbox.ts';
 import { analystReviewSubjectKey, emptyAnalystReviewStateStore, setAnalystReviewDecision } from '../frontend/src/lib/analysis/analyst-review-state.ts';
 import { createCase, updateCase } from '../packages/cases/case-record-operations.mts';
@@ -78,16 +79,7 @@ describe('local analyst Review Item projections', () => {
   });
 
   test('display admission does not orphan a retained decision whose subject still exists', () => {
-    const profiles = Array.from({ length: 4 }, (_, group) => {
-      const domains = Array.from({ length: 20 }, (_, index) => `domain-${group}-${index}.example`);
-      return requiredValue(normalizeBrandProfile({
-        id: `profile-${group}`, name: `Profile ${group}`, officialDomains: domains, createdAt: NOW, updatedAt: NOW,
-        desiredPostureBaselines: domains.map((domain) => ({
-          domain, updatedAt: '2026-08-22T04:00:00.000Z',
-          approvedChangeWindows: Array.from({ length: 8 }, (_, index) => ({ ...WINDOWS.first, id: `window-${index}`, summary: `Change ${index}` })),
-        })),
-      }));
-    });
+    const profiles = populatedReviewProfiles();
     const all = profiles.flatMap((entry) => buildLocalAnalystReviewProjection({ profiles: [entry] }, NOW).items);
     assert.equal(all.length, 640);
     const projection = buildLocalAnalystReviewProjection({ profiles }, NOW);

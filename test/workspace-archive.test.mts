@@ -9,6 +9,7 @@ import {
   WORKSPACE_ARCHIVE_VERSION,
   buildWorkspaceArchive,
   mergeReadyWorkspaceArchiveData,
+  prepareWorkspaceArchive,
   previewWorkspaceArchive,
   readWorkspaceArchive,
 } from '../frontend/src/lib/analysis/workspace-archive.ts';
@@ -17,6 +18,7 @@ import { createRelationshipObservation } from '../frontend/src/lib/analysis/rela
 import { sha256ArtifactDigest } from '../frontend/src/lib/analysis/artifact-integrity.ts';
 import { CASE_SCHEMA_VERSION, MAX_EVIDENCE_SNAPSHOTS_PER_CASE, MAX_NOTES_PER_CASE, createCase, mergeCases, normalizeCaseStore, updateCase, type CaseRecord } from '../frontend/src/lib/analysis/case-model.ts';
 import { mergeBrandProfiles } from '../frontend/src/lib/analysis/brand-profile-model.ts';
+import { compareWorkspaceMergeRecord, prepareWorkspaceRecordMergeReview } from '../frontend/src/lib/analysis/workspace-record-merge-review.ts';
 import {
   BULK_PROFILE_CONTEXT_IMPORTED_LIMITATION,
   mergeBulkSessions,
@@ -77,6 +79,38 @@ function profile() {
     updatedAt: NOW,
   };
 }
+
+test('reviews actual Brand and Watchlist merge results and rejects same-time or cross-workspace changes', async () => {
+  const later = '2026-07-20T02:00:00.000Z';
+  const stored = (domain: string, updatedAt = NOW) => ({ updatedAt, results: [{ domain, scanDepth: 'fast', availability: 'registered' }] });
+  const local = { brandProfiles: [profile(), { ...profile(), id: 'private', name: 'Not in backup' }],
+    watchlists: { Weekly: stored('saved.example') } };
+  const backup = await buildWorkspaceArchive({
+    brandProfiles: [{ ...profile(), officialDomains: ['older-value.example'] }, { ...profile(), id: 'added', name: 'Added profile' }],
+    watchlists: { Weekly: { ...stored('incoming.example', later), history: [{ checkedAt: later, mode: 'fast', changes: [{
+      domain: 'history-only.example', field: 'registrarName', before: 'Earlier registrar', after: 'Later registrar',
+    }] }] } },
+  }, { generatedAt: later });
+  const selection = ['brandProfiles', 'watchlists'];
+  const preview = await previewWorkspaceArchive(backup, local, { selectedSectionIds: selection });
+  const review = prepareWorkspaceRecordMergeReview('workspace-one', local, preview.sections, preview.generatedAt);
+  const brand = requiredValue(review.groups.find(group => group.id === 'brandProfiles'));
+  assert.deepEqual(brand.records.map(({ name, state }) => [name, state]), [['Archive profile', 'kept'], ['Added profile', 'new']]);
+  assert.deepEqual(brand.records[0]?.after?.officialDomains, ['official.invalid']);
+  const watch = requiredValue(review.groups.find(group => group.id === 'watchlists'));
+  assert.equal(watch.records[0]?.state, 'changed');
+  const comparison = compareWorkspaceMergeRecord(requiredValue(watch.records[0]));
+  assert.deepEqual(comparison.rows.filter(row => row.field === 'activeDomains').map(({ recordId, state }) => [recordId, state]), [
+    ['saved.example', 'unchanged'], ['incoming.example', 'comparison_only'],
+  ]);
+  assert.ok(comparison.rows.some(row => row.field === 'results' && row.recordId === 'saved.example' && row.state === 'baseline_only'));
+  assert.ok(comparison.rows.some(row => row.field === 'history' && JSON.stringify(row.comparison)?.includes('history-only.example')));
+  const ready = preview.sections.filter(section => section.selected && section.status === 'ready');
+  assert.equal(review.isCurrent('workspace-one', structuredClone(local), ready), true);
+  assert.equal(review.isCurrent('workspace-two', local, ready), false);
+  assert.equal(review.isCurrent('workspace-one', local, ready.filter(section => section.id !== 'watchlists')), false);
+  assert.equal(review.isCurrent('workspace-one', { ...local, watchlists: { Weekly: stored('peer.example') } }, ready), false);
+});
 
 function relationshipObservation() {
   return createRelationshipObservation({
@@ -817,6 +851,8 @@ describe('portable workspace archive', () => {
     const local = emptyInput();
     local.brandProfiles = [{ ...profile(), id: 'local-profile', name: 'Local profile' }];
     local.settings.activeProfileId = 'local-profile';
+    const prepared = await prepareWorkspaceArchive(archive);
+    const { full: select, summary } = prepared.preparePreview(local);
 
     const withoutProfiles = await previewWorkspaceArchive(archive, local, {
       selectedSectionIds: ['settings'],
@@ -826,6 +862,11 @@ describe('portable workspace archive', () => {
     assert.equal(settingsWithoutProfiles?.skipped, 1);
     assert.equal(settingsWithoutProfiles?.normalizedSettings?.activeProfileId, 'local-profile');
     assert.match(settingsWithoutProfiles?.reason ?? '', /not available in the selected Profile data/iu);
+    assert.deepEqual(select({ selectedSectionIds: ['settings'] }), withoutProfiles);
+    const summaryWithoutProfiles = summary({ selectedSectionIds: ['settings'] });
+    assert.deepEqual(summaryWithoutProfiles.sections.find(section => section.id === 'settings')?.normalizedSettings,
+      settingsWithoutProfiles?.normalizedSettings);
+    assert.ok(summaryWithoutProfiles.sections.every(section => !Object.hasOwn(section, 'data')));
 
     const withProfiles = await previewWorkspaceArchive(archive, local, {
       selectedSectionIds: ['brandProfiles', 'settings'],
@@ -833,6 +874,15 @@ describe('portable workspace archive', () => {
     const settingsWithProfiles = withProfiles.sections.find((section) => section.id === 'settings');
     assert.equal(settingsWithProfiles?.skipped, 0);
     assert.equal(settingsWithProfiles?.normalizedSettings?.activeProfileId, 'profile-one');
+    assert.deepEqual(select({ selectedSectionIds: ['brandProfiles', 'settings'] }), withProfiles);
+
+    const edited = select({ selectedSectionIds: ['brandProfiles', 'settings'] });
+    edited.sections.length = 0;
+    local.settings.activeProfileId = '';
+    assert.deepEqual(select({ selectedSectionIds: ['settings'] }), withoutProfiles);
+    assert.deepEqual(select({ selectedSectionIds: ['brandProfiles', 'settings'] }), withProfiles);
+    const fresh = prepared.preparePreview(local).full({ selectedSectionIds: ['settings'] });
+    assert.equal(fresh.sections.find(section => section.id === 'settings')?.normalizedSettings?.activeProfileId, '');
   });
 
   test('distinguishes an intentional Settings clear from missing, non-string, and invalid active-profile values', async () => {

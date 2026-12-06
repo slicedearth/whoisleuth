@@ -85,7 +85,11 @@ export interface InvestigationProjectionInput {
 
 export interface InvestigationProjectionOptions {
   generatedAt?: unknown;
+  // Optional local navigation metadata; never part of the exported projection.
+  onSourcePin?: (observationId: string, source: InfrastructureSourcePin | null) => void;
 }
+
+export type InfrastructureSourcePin = Readonly<{ caseId: string; pinId: string; snapshotId: string }>;
 
 export interface InvestigationSchemaVersions {
   case?: number | null;
@@ -511,9 +515,13 @@ export function buildInvestigationProjection(
     return entity;
   }
 
-  function addObservation(candidate: ObservationCandidate): InvestigationObservation | null {
+  function addObservation(candidate: ObservationCandidate, sourcePin?: InfrastructureSourcePin): InvestigationObservation | null {
     const existing = observations.get(candidate.id);
-    if (existing) return existing;
+    if (existing) {
+      // A coalesced identity must not point to an arbitrary source pin.
+      options.onSourcePin?.(candidate.id, null);
+      return existing;
+    }
     if (observations.size >= MAX_PROJECTION_OBSERVATIONS) { truncated = true; return null; }
     const sourceEntityIds = [...new Set(candidate.entityIds.filter((id) => entities.has(id)))].sort();
     const entityIds = sourceEntityIds.slice(0, MAX_PROJECTION_REFERENCES);
@@ -526,6 +534,7 @@ export function buildInvestigationProjection(
       limitations: boundedLimitations(candidate.limitations),
     };
     observations.set(observation.id, observation);
+    if (sourcePin) options.onSourcePin?.(observation.id, sourcePin);
     for (const entityId of entityIds) {
       const entity = entities.get(entityId);
       if (!entity) continue;

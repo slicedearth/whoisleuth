@@ -6,11 +6,15 @@
   import { caseIncidentTargets, caseTypeIds } from '../../../../packages/cases/case-workflow-metadata.mts';
   import { resolvePlatformReportingRoutes } from '../../../../packages/cases/platform-reporting-routes.mts';
   import { reviewClock } from '#lib/review-clock.ts';
-  let { record, result }: { record: CaseRecord; result: MessageIntakeResult } = $props();
+  import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
+  let { record, result, selectedDelivery = null }: {
+    record: CaseRecord; result: MessageIntakeResult; selectedDelivery?: Readonly<{ actionId: string; eventId: string }> | null;
+  } = $props();
   let actionId = $state(''), reference = $state(''), organisation = $state(''), confirmed = $state(false), page = $state(1);
-  const action = $derived(record.actions.find(value => value.id === actionId) ?? null);
+  const action = $derived(record.actions.find(value => value.id === (selectedDelivery?.actionId ?? actionId)) ?? null);
+  const delivery = $derived(action?.history.find(event => event.id === selectedDelivery?.eventId));
   const review = $derived.by(() => {
-    try { return compareCaseIncomingNotice(action, result.report, { reference, claimedOrganisation: organisation, confirmedOutOfBand: confirmed, now: new Date($reviewClock).toISOString() }); }
+    try { return compareCaseIncomingNotice(action, result.report, { reference, ...(selectedDelivery ? { deliveryEventId: selectedDelivery.eventId } : {}), claimedOrganisation: organisation, confirmedOutOfBand: confirmed, now: new Date($reviewClock).toISOString() }); }
     catch { return { comparisons: [{ label: 'Notice fields', state: 'unknown' as const, explanation: 'Use bounded single-line comparison fields. No conclusion is available.' }], routeFreshness: 'unknown' as const, confirmation: 'not_reported' as const }; }
   });
   const pages = $derived(Math.max(1, Math.ceil(review.comparisons.length / 10)));
@@ -18,18 +22,25 @@
   const visible = $derived(review.comparisons.slice((currentPage - 1) * 10, currentPage * 10));
   const officialRoutes = $derived.by(() => {
     if (!action) return [];
+    const recipient = selectedDelivery ? delivery?.packetReceipt?.recipient : action.recipient;
+    if (!recipient) return [];
     const routes = caseIncidentTargets(record, { includeResolved: true }).flatMap(target => resolvePlatformReportingRoutes(target.url, caseTypeIds(record), new Date($reviewClock)).routes);
-    return routes.filter((route, index) => route.contact === action.recipient && routes.findIndex(other => other.id === route.id) === index);
+    return routes.filter((route, index) => route.contact === recipient && routes.findIndex(other => other.id === route.id) === index);
   });
   function clearFields() { reference = ''; organisation = ''; confirmed = false; page = 1; }
 </script>
 
-<details class="notice">
+<details class="notice" open={Boolean(selectedDelivery)}>
   <summary>Compare an unexpected response notice locally</summary>
   <p>This comparison stays in page memory and is not included when saving the intake review. It does not authenticate a sender, confirm a provider outcome, close this case or authorise disclosure.</p>
-  <label>Recorded action<select bind:value={actionId} onchange={clearFields}><option value="">Choose an action</option>{#each record.actions as item (item.id)}<option value={item.id}>{item.type.replaceAll('_', ' ')} · {item.recipient} · {item.id}</option>{/each}</select></label>
+  {#if delivery}
+    <p><strong>Selected recorded delivery:</strong> <time datetime={delivery.occurredAt}>{formatEvidenceDate(delivery.occurredAt)}</time>.
+      {#if delivery.packetReceipt}The receipt holds a packet digest. A provider ticket may be recorded on a later acknowledgement or update.{:else}Enter the reference from the notice to compare it with this delivery.{/if}</p>
+  {:else}
+    <label>Recorded action<select bind:value={actionId} onchange={clearFields}><option value="">Choose an action</option>{#each record.actions as item (item.id)}<option value={item.id}>{item.type.replaceAll('_', ' ')} · {item.recipient} · {item.id}</option>{/each}</select></label>
+  {/if}
   {#if action}
-    <p>Retained recipient: {action.recipient}. Route source: {action.contactSource ?? 'Not retained'}. Route freshness: {review.routeFreshness}. Source text is not a trusted link or authenticated identity.</p>
+    <p>{#if delivery}Recorded packet recipient: {delivery.packetReceipt?.recipient ?? 'Not retained'}. {/if}Current action recipient: {action.recipient}. Current route source: {action.contactSource || 'Not retained'}. Route freshness: {review.routeFreshness}. Source text is not a trusted link or authenticated identity.</p>
     <label>Reference in the notice (optional, transient)<input bind:value={reference} maxlength={MAX_RESPONSE_REFERENCE_LENGTH} oninput={() => { confirmed = false; page = 1; }} autocomplete="off" spellcheck="false"></label>
     <label>Claimed organisation (optional, transient)<input bind:value={organisation} maxlength={MAX_RESPONSE_LABEL_LENGTH} oninput={() => confirmed = false} autocomplete="off"></label>
     <ul>{#each visible as comparison}<li><strong>{comparison.label} · {comparison.state}</strong><p>{comparison.explanation}</p></li>{/each}</ul>

@@ -108,15 +108,21 @@ equivalent wording.
 Start with focused verification for behavioural changes. While editing:
 
 ```bash
-npm run verification:focused -- --iteration --list
-npm run verification:focused -- --iteration
+npm run verification:focused -- --iteration --review
 ```
 
 Iteration runs selected unit/type checks and browser discovery without building
-or running browsers, package checks or native integration tests. At the batch
+or running browsers, package checks or native integration tests. If it selects
+the five-project type check, it uses the local incremental cache. At the batch
 boundary, preview and run the selection without `--iteration`. The runner
 builds once when needed and reports the selected checks and deferrals. Report
 local-only results as focused verification, not merge or release readiness.
+
+For repeated compiler-only checks, use `npm run typecheck -- --incremental`.
+It checks the same five projects and regenerates Svelte's types before checking.
+The first run prepares a separate disposable compiler cache for each project
+under `node_modules/.cache/whoisleuth-typecheck`. The ordinary
+`npm run typecheck` command and hosted checks do not use that cache.
 
 For a fast all-domain feedback pass, use `npm run test:unit`. Repository-wide
 integration checks use the `.integration.test.mts` suffix and run through
@@ -131,6 +137,17 @@ shared CI unit group runs `npm run verification:redis:check` before coverage;
 it checks a reachable local Docker socket or the exact binaries in
 `WHOISLEUTH_VERIFICATION_REDIS_BIN_DIR` without starting a server or pulling an
 image. The Redis suite still starts and cleans up its own private fixture.
+
+Run `npm run test:properties` for bounded generated protocol, saved-data and
+workspace tests. Use `npm run test:properties:stress` for the expanded sample;
+the hosted test-health run uses its run number as the seed. For a failed
+property, copy the replay command from the job summary into a POSIX shell at
+the same checkout revision. It targets one test and starts at the shrunk
+counterexample without reshrinking it. If no replay command is available,
+inspect the ordinary test output for details. Use unique property
+test names within each test file so replay selects only the intended test.
+The curated `npm run test:mutation` gate checks that critical assertions fail
+when tested against specific incorrect behaviours.
 
 Small leaf components can have a `<kebab-name>.component.spec.ts` browser
 contract exercised through a real page. Focused selection uses it only when the
@@ -150,10 +167,20 @@ readiness, layout stability, module isolation and request boundaries remain
 blocking. Review measurements for material regressions rather than updating
 a size baseline whenever an implementation changes.
 
-Use `npm run verification:focused -- --list` followed by
-`npm run verification:focused` for the working diff. For a batch spanning local
-commits, add `--since=<base-commit>` to include committed, staged, unstaged and
-new files. To select explicit paths during editing:
+Use `npm run verification:focused -- --review` to inspect and run the same plan
+in a local interactive terminal. Source or dependency inventory changes before
+confirmation require a fresh plan. Use `--list` for a preview without execution.
+Browser reasons distinguish edited specs and named component contracts from
+resolved test imports, route references, broader route or owner coverage and
+conservative fallbacks. Each spec is listed under its strongest recorded link;
+visiting a route is not proof that a test exercises a particular component.
+For a batch spanning local commits, add `--since=<base-commit>` to include
+committed, staged, unstaged and new files. When a generated privacy catalogue
+change is proven to affect only CLI wording, its privacy, schema and browser
+checks still run, but the catalogue and its matching fixture metadata do not
+trigger the full unit fallback. The inputs that generated them keep their own
+checks. Structural changes, missing baselines and unverified generation keep
+the conservative plan. To select explicit paths during editing:
 
 ```bash
 npm run verification:focused -- --iteration --list cli/doctor.mts
@@ -162,17 +189,20 @@ npm run verification:focused -- --iteration 'frontend/src/lib/components/CopyBut
 
 The first `--` passes arguments through npm. An optional second `--` separates
 verification options from paths. `--list` previews without executing checks;
-remove `--iteration` for integration acceptance. Read the plan: runtime imports
-and routes referenced by browser tests find consumers, while domain rules
-preserve workflow checks. Ordinary frontend
-components and models inherit the checks of their consuming routes; known families
-retain their workflow suites. Shared-code edits keep all compiler projects checked,
+remove `--iteration` for integration acceptance. Read the plan: runtime imports,
+literal module-relative worker URLs and routes referenced by browser tests find
+consumers, while domain rules preserve workflow checks. Tests and their helpers
+that launch the source CLI import the shared executable path so the planner can
+follow those subprocesses as well. Ordinary frontend components and models inherit
+the checks of their consuming routes; known families retain their workflow suites.
+Shared-code edits keep all compiler projects checked,
 so erased type imports need not select unrelated runtime tests.
 The changed-path plan reports removed browser specs explicitly. The old file
 cannot run, but timing and journey checks remain selected.
 If the graph finds no unit consumer for a runtime module, the planner can fall
-back to the full unit inventory. An unresolved local import keeps its reachable
-test consumers selected for every source change and is named in the plan;
+back to the full unit inventory. An unresolved local import or worker URL keeps
+its reachable test consumers selected for every source change and is named in
+the plan;
 missing graph roots remain conservative. Unexplained interface
 changes select all functional browser tests. A full run remains available for infrastructure
 changes and reproducing CI; see [verification](docs/getting-started.md#verification).

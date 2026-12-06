@@ -164,7 +164,7 @@ export function createVerificationRules(
         'test/workspace-rollback.test.mts',
         'test/model-contract-properties.test.mts',
       ),
-      focusedBrowser: browser('e2e/dashboard.spec.ts', 'e2e/local-data-platform.spec.ts'),
+      focusedBrowser: browser(...browserSpecsForPrefixes(['dashboard']), 'e2e/local-data-platform.spec.ts'),
       specialised: specialised(
         'architecture',
         'schema-inventory',
@@ -248,10 +248,28 @@ export function createVerificationRules(
       browserRequired: true,
     }),
     Object.freeze({
+      id: 'standalone-api-routes',
+      area: 'standalone API route registration',
+      priority: 35,
+      matches: (value: string) => value === 'lib/server/standalone-network-routes.mts'
+        || value === 'lib/server/standalone-portable-routes.mts',
+      focusedUnit: unit(
+        'test/domain-feed-api.test.mts',
+        'test/lookup-http-endpoints.test.mts',
+        'test/server-api-errors.test.mts',
+        'test/server-routing.test.mts',
+        'test/server-typescript-boundary.test.mts',
+      ),
+      focusedBrowser: browser(),
+      specialised: specialised('architecture', 'local-package', 'privacy-catalogue', 'staged-security'),
+      browserRequired: false,
+    }),
+    Object.freeze({
       id: 'shared-runtime',
       area: 'shared runtime and evidence orchestration',
       priority: 30,
-      matches: (value: string) => value.startsWith('lib/'),
+      // Like the server entry point, shared request admission keeps the conservative plan.
+      matches: (value: string) => value.startsWith('lib/') && value !== 'lib/server/standalone-request-boundary.mts',
       focusedUnit: unit(
         'test/model-contract-properties.test.mts',
         'test/evidence-quality-properties.test.mts',
@@ -406,6 +424,28 @@ export function createVerificationRules(
       browserRequired: true,
     }),
     Object.freeze({
+      id: 'frontend-discover-impact',
+      area: 'Discover analyst workflow',
+      priority: 0,
+      impactOnly: true,
+      matches: (value: string) => value.startsWith('frontend/src/routes/(console)/discover/'),
+      focusedUnit: unit('test/discover-candidate-sort.test.mts', 'test/discover-review-cues.test.mts'),
+      focusedBrowser: browserSpecsForPrefixes(['discover']),
+      specialised: specialised('browser-timing-plan'),
+      browserRequired: true,
+    }),
+    Object.freeze({
+      id: 'frontend-registry-support-impact',
+      area: 'Registry Support reference experience',
+      priority: 0,
+      impactOnly: true,
+      matches: (value: string) => value.startsWith('frontend/src/routes/(console)/registry-support/'),
+      focusedUnit: unit('test/registry-support-view.test.mts'),
+      focusedBrowser: browserSpecsForPrefixes(['registry-support']),
+      specialised: specialised('browser-timing-plan'),
+      browserRequired: true,
+    }),
+    Object.freeze({
       id: 'frontend-bulk-impact',
       area: 'Bulk analyst workflow',
       priority: 0,
@@ -445,7 +485,8 @@ export function createVerificationRules(
       matches: (value: string) =>
         value.startsWith('frontend/src/') &&
         !CASE_FORM_COMPONENT.test(value) &&
-        (value === 'frontend/src/lib/cases.ts' ||
+        (value.startsWith('frontend/src/routes/(console)/cases/') ||
+          value === 'frontend/src/lib/cases.ts' ||
           /\/(?:Case|case-)[^/]*\.(?:svelte|ts|mts)$/u.test(value)),
       focusedUnit: unit(
         'test/case-model.test.mts',
@@ -561,7 +602,7 @@ export function createVerificationRules(
       area: 'browser scheduling measurements',
       priority: 40,
       matches: (value: string) => value === VERIFICATION_TIMING_PROFILE_PATH,
-      focusedUnit: unit('test/verification-architecture.test.mts'),
+      focusedUnit: unit('test/verification-architecture.test.mts', 'test/verification-timing-profile.test.mts'),
       focusedBrowser: browser(),
       specialised: specialised('browser-timing-plan', 'analyst-journey-assurance'),
       browserRequired: false,

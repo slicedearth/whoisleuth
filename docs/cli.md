@@ -20,6 +20,21 @@ application and capture archives are separate from the public CLI package.
 The generated [privacy and data-flow catalogue](https://github.com/slicedearth/whoisleuth/blob/main/docs/privacy-data-flow-catalogue.md)
 lists the network, recipient, retention and export boundary for every command.
 
+## Before your first command
+
+Open a terminal and enter one command at a time. Run `whoisleuth --version` to
+check whether the CLI is installed. If it isn't, check `node --version` and
+`npm --version`, then follow [installation](#installation). Installation from
+npm downloads the package; it is separate from an offline evidence exercise.
+
+For a saved-file exercise, put the downloads together without changing their
+names. In macOS or Linux, run `cd "$HOME/Downloads"` if they are in your usual
+Downloads folder. In Windows PowerShell, use `cd "$HOME\Downloads"` for the
+same default folder. If you saved them elsewhere, put that folder's path in
+quotes after `cd` instead. Use `pwd` (macOS or Linux) or `Get-Location`
+(PowerShell) to check where the terminal is looking. Put file paths with spaces
+in quotes, too.
+
 ## Installation
 
 Public releases require Node.js 24 or later. Release verification uses the
@@ -85,8 +100,22 @@ The launcher offers both offline actions. In the terminal browser, use the arrow
 keys to change panels, `/` to search, `?` for help and `q` to close. Omit
 `--browse` for ordinary output or add `--json` for scripts. Comparison panels
 retain source uncertainty; an unavailable value is not an observed absence.
+For two saved Lookups of the same domain, comparison freshness is relative to
+the right-hand observation, not today's network state. Text and browser output
+show the state and age as of that capture beside the observation dates. JSON includes
+`freshnessReference` with `basis: "right_saved_lookup"` and the reference time
+in `at`; the top-level `generatedAt` is when the comparison ran. The nested
+`left.generatedAt` and `right.generatedAt` are the saved capture times. The reference
+is absent for different domains and in older saved diff reports. Text lists
+unchanged field names separately from differences and unavailable evidence;
+JSON also contains the retained values for the unchanged fields.
+A and AAAA comparisons require a recorded outcome for each family. Historical
+Lookups with only an overall DNS status retain their addresses, but cannot
+establish that an address set changed or stayed the same.
 The [CLI quick tasks](https://www.whoisleuth.com/cli) offer a matching pair of
 fictional saved Lookups to try both commands without collecting a domain.
+For that pair, JSON reports `state: "current"` and `ageDays: 0` as of the
+later capture on 23 August 2026 UTC, regardless of when you run the comparison.
 
 Pasted URLs normally select only their hostname. To collect one particular
 page, use `whoisleuth lookup 'https://portal.example.test/review' --deep --exact-url`.
@@ -154,9 +183,10 @@ The reverse also works. `view` reads one Lookup evidence export and `diff`
 compares two for the same target, whether they came from `export` or from
 **Export evidence JSON** in browser Lookup. Both use the same validation as
 browser replay; `diff` keeps observed changes separate from collection and
-interpretation differences. The two exports are compared as left and right in
-the order given, because an export time does not show when each source was
-observed:
+interpretation differences. An optional leading UTF-8 byte order mark does not
+alter the evidence, but remains part of the file checksum. The two exports are
+compared as left and right in the order given, because an export time does not
+show when each source was observed:
 
 ```bash
 whoisleuth view evidence.json
@@ -232,6 +262,30 @@ Exit 4 under `--strict-exit` means at least one requested check did not pass.
 The same local file review is available in Brands → Tools → Review current
 settings, without running the networked settings review.
 
+### Verify a planned DNS change
+
+```bash
+whoisleuth review-evidence rehearsal.json --against-lookup later.json --json --strict-exit
+```
+
+Select a saved DNS change rehearsal of up to 128 KiB and a later private domain
+Lookup or portable Lookup evidence file. The report compares Before, Planned
+and Observed nameservers and DS values for the same registration domain.
+Re-exporting older evidence does not refresh it. Registry RDAP, recursive NS
+and each sampled authoritative NS answer are separate. Portable evidence may
+omit direct samples; a private saved Deep Lookup can retain them. Direct
+parent queries and recursive DS are unavailable in ordinary Lookup.
+`--strict-exit` returns 4 when required NS observations or intended registry
+DS do not match or cannot be verified. It requires at least one direct sample
+per intended nameserver and all retained samples for those servers to match.
+A Deep Lookup samples at most four nameservers and two addresses per server.
+A larger nameserver plan cannot pass with one Lookup. The report distinguishes
+no retained direct sample and an unreachable address from a complete answer
+that differs from the plan. An unreachable address remains unverified even
+if another address matches. Direct parent evidence and recursive DS are not
+required. The inputs are read locally,
+never rewritten, submitted or refreshed. Review output before sharing.
+
 ### Offline certificate-log and timestamp proofs
 
 `review-evidence proof.json --json --strict-exit` also accepts these version-1
@@ -274,19 +328,59 @@ trust store is consulted. A passed review means the supported checks matched
 the selected trust material, not evidence truth, current platform trust or a
 legal assurance. Incomplete or mismatching checks return 4 with `--strict-exit`.
 
+### Offline DNS root trust-anchor publication
+
+Use the published [root trust-anchor files](https://www.iana.org/dnssec/files)
+you obtained independently. The reference date must include a timezone:
+
+```bash
+whoisleuth review-evidence root-anchors.xml --anchor-at 2026-08-21T00:00:00Z --json
+```
+
+This reads the RFC 9718 XML directly. It reports the listed DS digests, each
+declared interval, and any supplied DNSKEY-to-DS binding. An interval includes
+its start but not its end. It does not identify the key actually signing or
+establish resolver trust. For exact-byte signature verification:
+
+```bash
+whoisleuth review-evidence root-anchors.xml --anchor-at 2026-08-21T00:00:00Z \
+  --anchor-signature root-anchors.p7s --anchor-ca trusted-ca.pem \
+  --anchor-ca-sha256 "$EXPECTED_CA_SHA256" --json --strict-exit
+```
+
+The fingerprint must identify one independently trusted CA certificate's DER
+bytes; do not trust the CA embedded in the signature or treat a digest copied
+from a file of unknown origin as independent trust. The signature, CA pin,
+signer purpose and certificate path at review time are separate checks.
+Only the bounded single-signer RSA/SHA-256 detached profile is supported.
+Each file is limited to 64 KiB and remains unchanged. Strict mode returns 4
+when signature checks or eligible publication checks are incomplete; it
+does not assert that revocation or live signing was checked. No files are
+downloaded, installed as trust anchors or carried into a DNS request.
+
 ### Monitoring workload and selected warning data
 
 `whoisleuth.monitoring-plan.input` version 2 contains `watchlists` in the
 existing watchlist-store or export format, `purpose` (`registration` for Fast
 or `configuration` for Deep) and `intervalHours` (6, 12, 24 or 168).
 `review-evidence plan.json --json` previews distinct targets, overlapping
-memberships and planned Lookups per week. Optional `targetPolicies` entries
+memberships and planned Lookups per week. Omit `--json` to also see nominal
+capacity against the local daily quota and an aligned-weekly-check scenario.
+These are not predictions of due times or catch-up work. Optional `targetPolicies` entries
 contain an exact active `domain`, `purpose`, `intervalHours` and `priority`
 (`p1`–`p4` or `unassigned`); `maxLookupsPerDay` bounds local attempts. Version 1 remains readable
 with its global settings. Request counts, storage and cost remain unestimated.
 The browser’s Watchlist History view offers the same settings and a plan download.
 
-`whoisleuth monitor-tick plan.json` is an offline preview. To execute one local
+`whoisleuth monitor-tick plan.json` previews planned workload offline. Add
+`--preview-state --state monitor-state.json` to inspect an existing matching
+state file. It shows which groups are due, held by a lease, waiting or backing
+off, the initial dispatch choice, and remaining UTC-day attempts. It
+prints no hostnames, observations or lease tokens, takes no lease and writes no
+file. This is a snapshot, not a prediction of further dispatch or completion.
+State preview cannot be combined with network approval or file output.
+
+To execute one local
 cycle, use `monitor-tick plan.json --state monitor-state.json --approve-network
 --json --output observations.json`; add `--events` for JSON Lines progress on
 standard error in place of the summary line. Each invocation starts at most two serial
@@ -364,9 +458,12 @@ This is an offline literal match, not a feed download or target Lookup. The
 [candidate-review guide](https://github.com/slicedearth/whoisleuth/blob/main/docs/brand-candidate-review.md#review-a-domain-feed) covers
 source attribution and the separate Watchlist handoff.
 
-`discover` accepts a brand label or registrable domain and supports multi-part
-public suffixes in `--tlds` (for example, `co.uk,com.au`). It preserves the full
-suffix and does not collect candidate evidence; use `discover-scan` only after
+`discover` accepts a brand label or registrable domain (the part you register,
+not a child name such as `shop.example.test`). The `--tlds` option sets the
+domain endings, including multi-part suffixes (for example, `co.uk,com.au`).
+To print just names with lookalike letters and digits such as `o` and `0`, try
+`whoisleuth discover exampleshop.example --families ascii_homoglyph --tlds example --domains`.
+Generation does not collect candidate evidence; use `discover-scan` only after
 reviewing its separate network plan. Subdomains and URLs are not generation seeds.
 
 ## Command groups
@@ -408,7 +505,9 @@ the website's transient structured policy scope is not included in that export.
 Networked commands run from the local machine and contact the sources named in
 their focused help. They do not use the hosted login or hosted usage controls.
 `lookup --plan` lists planned source families and disclosure targets before
-collection. `doctor` is offline unless `--network` is selected.
+collection. An example target such as `example.test` is reserved for practice;
+the plan describes requests without sending them or saying they would succeed.
+`doctor` is offline unless `--network` is selected.
 
 For troubleshooting that you intend to share, use
 `whoisleuth doctor --summary-json > diagnostics.json`. This summary keeps numeric
@@ -869,13 +968,42 @@ whoisleuth case compare sent-packet.json --input current-packet.json \
   --receipt-digest <64-hex receipt digest>
 ```
 
+If you kept the sent packet in an evidence package, first use
+`verify-artifact --package --json` to identify its entry, then select it explicitly:
+
+```sh
+whoisleuth case compare sent.zip --manifest-entry artifact-2 \
+  --receipt-digest "$RECEIPT_DIGEST" --input current-packet.json
+```
+
+Set `RECEIPT_DIGEST` to the digest from the recorded delivery. For an encrypted
+baseline use the `.wlep` file and `--passphrase-file ./passphrase.txt` for both
+commands. The package and selected packet are checked without extracting files;
+the comparison's baseline file digest identifies the packet bytes, not the ZIP.
+
+To compare two recorded deliveries, provide each receipt digest. The second
+packet can be standalone JSON or an explicitly selected entry from a separate
+ZIP or WLEP package:
+
+```sh
+whoisleuth case compare first.zip --manifest-entry artifact-2 \
+  --receipt-digest "$FIRST_RECEIPT_DIGEST" --input second.wlep \
+  --comparison-manifest-entry artifact-1 --comparison-receipt-digest "$SECOND_RECEIPT_DIGEST" \
+  --comparison-passphrase-file ./comparison-passphrase.txt --json
+```
+
+Either side can be encrypted with its own passphrase file. The report adds a
+`comparisonReceipt` result only when the second digest was supplied.
+
 `case compare` also accepts two exports of one Case. Changes are grouped into
 claims and evidence, recipient and disclosure scope, and issuance details such
 as the generation time. Only fields, record IDs and change states are printed;
-add `--show-values` to include the values, or `--json` for the versioned
-`whoisleuth.cli.case-compare` report. An entry only in the baseline is absent
-from the comparison copy, not deleted from the Case. A baseline that does not
-match the receipt is reported without comparing and returns 4; an unreadable or
+add `--show-values` to include the values. Add `--browse` to navigate and search
+the same groups in an interactive terminal (press `?` for keys). For scripts,
+omit `--browse` and use `--json` for the versioned `whoisleuth.cli.case-compare`
+report. An entry only in the baseline is absent
+from the comparison copy, not deleted from the Case. A packet that does not
+match its supplied receipt is reported without comparing and returns 4; an unreadable or
 mismatched pair of files returns 2. A matching digest identifies the packet
 recorded for the delivery, not its receipt by the recipient.
 
@@ -898,7 +1026,13 @@ export, with a separate manifest allowance. Original-file limits remain unchange
 without repairing content. Package verification also reports original-reference
 completeness for each case file; `--strict-exit` returns 4 when a referenced original is missing.
 An ordinary case JSON file alone provides structural validity, not a checksum.
-They use generated entry names, not original paths. Ordinary ZIPs and folders
+For each independently verified response packet in the package, the report also
+compares declared files with other verified entries by SHA-256 and byte length.
+JSON includes these advisory results under `package.packetFiles`, in packet
+reference order, without printing evidence labels or values. A packet format
+with no file inventory has a `null` comparison. A packet reference that does
+not match does not change the package state or `--strict-exit` behaviour.
+Packages use generated entry names, not original paths. Ordinary ZIPs and folders
 are private and unencrypted; packaging does not redact selected files. The report distinguishes
 file identity, supported source formats, opaque content, exact capsule/source
 links, declared image derivation and capture-manifest attachment matches.
@@ -1131,13 +1265,26 @@ whoisleuth indicator-set stix indicators-r1.json --output indicators-r1.stix.jso
 whoisleuth indicator-set misp indicators-r1.json --output indicators-r1.misp.json
 ```
 
-Before applying an exported dnsmasq file elsewhere, use
+The text view of `indicator-set inspect` lists the 30-day UTC review workload
+and earliest upcoming deadline, separate from expired and withdrawn counts.
+`--json` still emits the verified revision itself. No deadlines are scheduled
+or applied to another system.
+
+Before applying an exported dnsmasq or RPZ file elsewhere, use
 `whoisleuth indicator-set impact rules.txt --inventory known-good.json`.
 Supply a JSON array of unique `{"hostname":"status.example.test","role":"Status page"}`
-rows. The offline preview reports which supplied names match the exported IPv4
-sink rules, including their subdomains. It does not emulate the deployed
-resolver, check other record types or change any configuration. Use `--json`
+rows. The offline preview reports exact and descendant matches for the exported
+IPv4 sink rules, or potential exact and wildcard overlap in the RPZ zone. It
+does not evaluate wildcard precedence, emulate a deployed resolver, check other
+record types or change any configuration. Use `--json`
 for local structured output; the matches may expose your inventory.
+
+For a revision, run `whoisleuth indicator-set impact proposed.zone --previous
+earlier.zone --inventory known-good.json` (on one line). It reports names that
+gain or lose potential coverage and counts names whose coverage is unchanged.
+Both exports and the inventory are limited to 1 MiB each. A generated zero-rule
+export is valid for a comparison; blank or unsupported files are not treated as
+empty policy. The original single-file output is unchanged.
 
 Later plans embed the last manifest as `previous` and explicitly list `renewIds`
 or `withdrawIds`. New domains still require reviewed rows and selection.
@@ -1289,6 +1436,9 @@ review and monitor checkpoints retain their original versioned interpretation.
 ## Exit codes
 
 See the [exit-code reference](cli-reference.md#files-output-and-automation).
+An exit code is the number a command gives your terminal when it finishes. On
+the very next line, use `echo $?` on macOS or Linux, or `$LASTEXITCODE` in
+PowerShell, to see the previous command's number.
 A completed command can still contain partial sources; use the selected
 command's strict-exit policy when automation requires complete evidence.
 

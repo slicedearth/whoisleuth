@@ -74,5 +74,5 @@ export function dnsAddressFamilyEvidence(dnsValue: unknown, family: 'a' | 'aaaa'
           : state === 'error' ? DNS_QUERY_OUTCOMES.error.label
             : state === 'skipped' ? DNS_QUERY_OUTCOMES.skipped.label
               : diagnostic.status === 'not_found' ? 'Negative DNS outcome not recorded' : null;
-  return { outcome, value, state, complete, truncated };
+  return { outcome, value, state, complete, truncated } as const;
 }

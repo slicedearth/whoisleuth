@@ -1,4 +1,5 @@
 import { registryDateIso } from '../../../../packages/evidence/registry-dates.mts';
+import { describeRegistryExpiryEvents } from '../../../../packages/evidence/registry-expiry-events.mts';
 import { MAX_LOOKUP_DISPLAY_ARRAY_ITEMS, MAX_LOOKUP_DISPLAY_VALUE_LENGTH } from './lookup-display-shared.ts';
 import type { RegistrationTraceState } from './lookup-registry-display.ts';
 
@@ -66,6 +67,7 @@ export function explainRegistryDate(parsed: unknown, field: RegistryDateField, k
       : `The RDAP parser selects the latest valid ${field === 'expiryDate' ? 'expiration' : 'last changed'} event before adding the ISO companion.`;
   return {
     state, variants, aliasesDiffer, limitations, rule,
+    expiryEvents: field === 'expiryDate' && kind === 'rdap' && (state === 'complete' || state === 'partial') ? describeRegistryExpiryEvents(parsed, state === 'complete') : [],
     provenance: kind === 'whois'
       ? 'The parsed record does not identify the selected WHOIS hop or line for this field.'
       : 'The lifecycle summary does not identify a unique original RDAP event or event index.',

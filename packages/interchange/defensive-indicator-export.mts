@@ -19,7 +19,7 @@ export {
 } from '../contracts/analyst-interchange.mts';
 
 export const MAX_DEFENSIVE_INDICATORS = 2000;
-export const MAX_DNSMASQ_PREVIEW_BYTES = 1024 * 1024;
+export const MAX_DNS_RULE_PREVIEW_BYTES = 1024 * 1024;
 export const MAX_DEFENSIVE_INDICATOR_INPUTS = MAX_DEFENSIVE_INDICATORS * 4;
 export const DEFENSIVE_INDICATOR_FORMATS = Object.freeze(['domains', 'hosts', 'dnsmasq', 'rpz'] as const);
 export type DefensiveIndicatorFormat = typeof DEFENSIVE_INDICATOR_FORMATS[number];
@@ -39,6 +39,7 @@ type DefensiveIndicatorExportOptions = {
   selectedDomains?: unknown;
   allowlistedDomains?: unknown;
   officialDomains?: unknown;
+  approvedPartnerDomains?: unknown;
   commonInfrastructureDomains?: unknown;
   includeWildcards?: unknown;
   expiryDays?: unknown;
@@ -57,9 +58,20 @@ export type DefensiveIndicatorPreflight = {
   entries: DefensiveIndicatorEntry[];
   domains: string[];
   exclusions: Array<{ domain: string; reason: DefensiveIndicatorExclusionReason }>;
+  scopeOverlaps: DefensiveRuleOverlap[];
   truncated: boolean;
   explicitSelection: boolean;
 };
+
+export type DefensiveRuleOverlap = Readonly<{ domain: string; hostname: string; role: string }>;
+
+function* ruleDomains(hostname: string, exact: ReadonlySet<string>, descendants: ReadonlySet<string>) {
+  if (exact.has(hostname)) yield hostname;
+  for (let dot = hostname.indexOf('.'); dot >= 0; dot = hostname.indexOf('.', dot + 1)) {
+    const suffix = hostname.slice(dot + 1);
+    if (descendants.has(suffix)) yield suffix;
+  }
+}
 
 function plainRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -161,6 +173,7 @@ export function prepareDefensiveIndicatorExport(
   const selected = normalizedDomainSet(options.selectedDomains);
   const official = normalizedDomainSet(options.officialDomains);
   const allowlisted = normalizedDomainSet(options.allowlistedDomains);
+  const partners = normalizedDomainSet(options.approvedPartnerDomains);
   const common = normalizedDomainSet(options.commonInfrastructureDomains);
   const retainedLimit = Number.isSafeInteger(limit) && limit > 0
     ? Math.min(limit, MAX_DEFENSIVE_INDICATORS)
@@ -193,7 +206,7 @@ export function prepareDefensiveIndicatorExport(
       exclude(domain, 'official_domain');
       continue;
     }
-    if (allowlisted.has(domain)) {
+    if (allowlisted.has(domain) || partners.has(domain)) {
       exclude(domain, 'allowlisted_domain');
       continue;
     }
@@ -213,6 +226,21 @@ export function prepareDefensiveIndicatorExport(
     if (!accepted.has(domain)) accepted.set(domain, source);
   }
 
+  const scopeOverlaps: DefensiveRuleOverlap[] = [];
+  if (options.format === 'dnsmasq' || (options.format === 'rpz' && options.includeWildcards === true)) {
+    // Omitting the most specific rule alone could leave another rule covering
+    // the protected host. Report one example per omitted rule, locally only.
+    const descendants = new Set(accepted.keys()), exact = new Set<string>();
+    for (const [inventory, role] of [[official, 'official'], [partners, 'approved partner'], [allowlisted, 'allowlisted'], [common, 'common infrastructure']] as const) {
+      for (const hostname of inventory) {
+        for (const domain of ruleDomains(hostname, exact, descendants)) {
+          if (accepted.delete(domain)) scopeOverlaps.push({ domain, hostname, role });
+        }
+      }
+    }
+    scopeOverlaps.sort((left, right) => left.domain.localeCompare(right.domain));
+  }
+
   const candidates = [...accepted.entries()]
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([domain, source]) => ({ domain, source }));
@@ -221,6 +249,7 @@ export function prepareDefensiveIndicatorExport(
     entries,
     domains: entries.map((entry) => entry.domain),
     exclusions: exclusions.sort((left, right) => left.domain.localeCompare(right.domain) || left.reason.localeCompare(right.reason)),
+    scopeOverlaps,
     truncated: records.length > MAX_DEFENSIVE_INDICATOR_INPUTS || candidates.length > retainedLimit,
     explicitSelection,
   };
@@ -255,46 +284,85 @@ function formatDnsmasq(domains: readonly string[], generatedAt: string): string 
 
 function dnsmasqRule(domain: string): string { return `address=/${domain}/0.0.0.0`; }
 
-/** Inspect only the exact dnsmasq subset this exporter emits, not arbitrary
- * resolver configuration. A rule covers its name and dot-boundary children. */
-export function reviewDnsmasqIndicatorImpact(rulesText: string, inventoryText: string) {
-  if (rulesText.length > MAX_DNSMASQ_PREVIEW_BYTES || new TextEncoder().encode(rulesText).byteLength > MAX_DNSMASQ_PREVIEW_BYTES)
+function readDefensiveRules(rulesText: string, allowExplicitEmpty = false) {
+  if (rulesText.length > MAX_DNS_RULE_PREVIEW_BYTES || new TextEncoder().encode(rulesText).byteLength > MAX_DNS_RULE_PREVIEW_BYTES)
     throw new TypeError('The selected rules exceed the preview byte limit.');
-  const rules = new Set<string>();
+  const exactRules = new Set<string>(), wildcardRules = new Set<string>();
   const lines = rulesText.split(/\r?\n/u);
-  if (lines.length > MAX_DEFENSIVE_INDICATORS + 12) throw new TypeError('The selected rules exceed the line limit.');
-  for (const line of lines) {
-    if (!line.trim() || line.startsWith('#')) continue;
-    const hostname = /^address=\/([^/]+)\/0\.0\.0\.0$/u.exec(line)?.[1];
-    if (!hostname || normalizeDomain(hostname) !== hostname || line !== dnsmasqRule(hostname))
-      throw new TypeError('Select an exported dnsmasq rule file with only exact domain-to-IPv4-sink lines.');
-    rules.add(hostname);
-    if (rules.size > MAX_DEFENSIVE_INDICATORS) throw new TypeError('The selected file contains too many rule domains.');
+  const rpz = lines.find(line => line.trim() && !line.startsWith(';')) === '$TTL 60';
+  if (lines.length > MAX_DEFENSIVE_INDICATORS * (rpz ? 2 : 1) + 12) throw new TypeError('The selected rules exceed the line limit.');
+  const content = lines.filter(line => line.trim() && !line.startsWith(rpz ? ';' : '#'));
+  if (rpz) {
+    const [, soa, ns] = content.splice(0, 3);
+    const serial = /^@ IN SOA localhost\. root\.localhost\. \((0|[1-9][0-9]{0,9}) 60 60 60 60\)$/u.exec(soa ?? '')?.[1];
+    if (serial === undefined || Number(serial) > 0xffff_ffff || ns !== '@ IN NS localhost.')
+      throw new TypeError('Select an exported RPZ file with its original policy-zone header.');
   }
-  if (!rules.size) throw new TypeError('No supported dnsmasq rules were supplied.');
-  const inventory = array(parseBoundedJson(inventoryText, { label: 'Known-good inventory', maximumBytes: MAX_DNSMASQ_PREVIEW_BYTES }),
+  for (const line of content) {
+    const rule = rpz ? /^(\*\.)?([^ ]+) CNAME \.$/u.exec(line) : null;
+    const hostname = rpz ? rule?.[2] : /^address=\/([^/]+)\/0\.0\.0\.0$/u.exec(line)?.[1];
+    if (!hostname || normalizeDomain(hostname) !== hostname)
+      throw new TypeError('Select an exported dnsmasq or RPZ file with only supported hostname rules.');
+    (rule?.[1] ? wildcardRules : exactRules).add(hostname);
+    if (exactRules.size > MAX_DEFENSIVE_INDICATORS || wildcardRules.size > MAX_DEFENSIVE_INDICATORS)
+      throw new TypeError('The selected file contains too many rule domains.');
+  }
+  const prefix = rpz ? ';' : '#';
+  const generatedAt = timestamp(lines[1]?.slice(`${prefix} Generated `.length));
+  const explicitEmpty = allowExplicitEmpty && generatedAt && header(prefix, generatedAt, 0).every((line, index) => lines[index] === line);
+  if ((!exactRules.size && !explicitEmpty) || [...wildcardRules].some(host => !exactRules.has(host)))
+    throw new TypeError('No supported rule set was supplied; RPZ wildcard rules require their companion exact rules.');
+  return { exactRules, wildcardRules, rpz };
+}
+
+function readDefensiveImpactInventory(inventoryText: string) {
+  const inventory = array(parseBoundedJson(inventoryText, { label: 'Known-good inventory', maximumBytes: MAX_DNS_RULE_PREVIEW_BYTES }),
     'Known-good inventory', MAX_DEFENSIVE_INDICATORS, 1);
   const names = new Set<string>();
-  const matches: Array<{ hostname: string; role: string; rule: string }> = [];
-  for (const value of inventory) {
+  return inventory.map(value => {
     const item = exact(value, ['hostname', 'role'], 'Inventory row');
     const hostname = normalizeDomain(text(item.hostname, 'Inventory hostname', 253));
     const role = text(item.role, 'Inventory service role', 120);
     if (!hostname || names.has(hostname)) throw new TypeError('Supply a unique valid hostname for each inventory row.');
     names.add(hostname);
-    for (let suffix = hostname; suffix;) {
-      if (rules.has(suffix)) {
-        matches.push({ hostname, role, rule: dnsmasqRule(suffix) });
-        break;
-      }
-      const dot = suffix.indexOf('.');
-      suffix = dot < 0 ? '' : suffix.slice(dot + 1);
-    }
+    return { hostname, role };
+  });
+}
+
+function checkDefensiveImpact({ exactRules, wildcardRules, rpz }: ReturnType<typeof readDefensiveRules>, inventory: ReturnType<typeof readDefensiveImpactInventory>) {
+  const matches: Array<{ hostname: string; role: string; rule: string }> = [];
+  for (const { hostname, role } of inventory) {
+    const matched = ruleDomains(hostname, exactRules, rpz ? wildcardRules : exactRules).next().value;
+    if (matched) matches.push({ hostname, role, rule: rpz ? `${hostname === matched ? '' : '*.'}${matched} CNAME .` : dnsmasqRule(matched) });
   }
-  return { rules: rules.size, inventory: names.size, matches, limitations: [
-    'Matches describe the most specific matching exported IPv4 sink rule, not the resolver’s complete configuration or other record types.',
+  return { rules: exactRules.size + wildcardRules.size, inventory: inventory.length, matches, limitations: [
+    rpz ? 'Matches show potential exact or wildcard overlap in the exported zone, not wildcard precedence or the resolver’s effective policy.'
+      : 'Matches describe the most specific matching exported IPv4 sink rule, not the resolver’s complete configuration or other record types.',
     'Only the supplied inventory was checked. Nothing was applied or queried.',
   ] };
+}
+
+/** Inspect the exporter’s dnsmasq or RPZ subset, not arbitrary DNS policy. */
+export function reviewDefensiveIndicatorImpact(rulesText: string, inventoryText: string) {
+  return checkDefensiveImpact(readDefensiveRules(rulesText), readDefensiveImpactInventory(inventoryText));
+}
+
+/** Compare potential coverage of the same inventory, never effective DNS policy. */
+export function compareDefensiveIndicatorImpact(previousText: string, proposedText: string, inventoryText: string) {
+  const previousRules = readDefensiveRules(previousText, true), proposedRules = readDefensiveRules(proposedText, true);
+  const inventory = readDefensiveImpactInventory(inventoryText);
+  const before = checkDefensiveImpact(previousRules, inventory), after = checkDefensiveImpact(proposedRules, inventory);
+  const previousNames = new Set(before.matches.map(row => row.hostname));
+  const proposedNames = new Set(after.matches.map(row => row.hostname));
+  const newlyCovered = after.matches.filter(row => !previousNames.has(row.hostname));
+  const noLongerCovered = before.matches.filter(row => !proposedNames.has(row.hostname));
+  const stillCovered = before.matches.length - noLongerCovered.length;
+  return {
+    previousRules: before.rules, proposedRules: after.rules, inventory: inventory.length,
+    newlyCovered, noLongerCovered, stillCovered, stillUncovered: inventory.length - before.matches.length - newlyCovered.length,
+    limitations: ['Coverage means a potential match in the selected exports only. Wildcard precedence, other record types and the resolver’s effective policy were not evaluated.',
+      'Only the supplied inventory was checked. Nothing was applied or queried.'],
+  };
 }
 
 function formatRpz(domains: readonly string[], generatedAt: string, includeWildcards: boolean): string {
@@ -375,6 +443,7 @@ export function buildDefensiveIndicatorExport(
     entries: collected.entries,
     exclusions: collected.exclusions,
     explicitSelection: collected.explicitSelection,
+    scopeOverlaps: collected.scopeOverlaps,
     includeWildcards,
     truncated: collected.truncated,
     filename: `whoisleuth-defensive-domains-${generatedAt.slice(0, 10)}.${format === 'rpz' ? 'zone' : 'txt'}`,

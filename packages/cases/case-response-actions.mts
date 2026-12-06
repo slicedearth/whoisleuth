@@ -1,7 +1,7 @@
 // Append-only response actions: transitions, reconciliation and bounded history.
 import { readCaseRouteGuidance } from './case-route-guidance.mts';
-import { readCaseEvidenceRequest, readCasePacketAmendment, assertEvidenceRequestEvent, assertEvidenceRequestHistory, assertEvidenceRequestTransition, assertPacketAmendment } from './case-requested-evidence.mts';
-import { readCaseDeliveryPacketReceipt, readCasePacketCorrection, assertDeliveryPacketReceipt, correctionDelivery } from './case-packet-correction.mts';
+import { readCaseEvidenceRequest, readCasePacketAmendment, assertEvidenceRequestEvent, assertEvidenceRequestHistory, assertEvidenceRequestTransition, assertPacketAmendment, responsePacketReferenceDigest } from './case-requested-evidence.mts';
+import { readCaseDeliveryPacketReceipt, readCasePacketCorrection, assertDeliveryPacketReceipt, correctionDelivery, isCaseDeliveryEvent } from './case-packet-correction.mts';
 import { MAX_INTAKE_LINKS, MAX_MESSAGE_PARTS, type MessageIntakeReport } from '../contracts/message-intake.mts';
 import { emailRecipient } from '../evidence/email-recipient.mts';
 import { responseRouteFreshness } from './response-route-freshness.mts';
@@ -62,6 +62,7 @@ export type CaseNoticeComparison = Readonly<{
 /** Advisory page-memory comparison; neither authenticated identity nor a mutation. */
 export function compareCaseIncomingNotice(action: CaseActionRecord | null, report: MessageIntakeReport, input: Readonly<{
   reference?: string;
+  deliveryEventId?: string;
   claimedOrganisation?: string;
   confirmedOutOfBand?: boolean;
   now: string;
@@ -76,12 +77,22 @@ export function compareCaseIncomingNotice(action: CaseActionRecord | null, repor
     return value.trim();
   };
   const reference = bounded(input.reference, MAX_RESPONSE_REFERENCE_LENGTH);
+  const packetReference = responsePacketReferenceDigest(reference) !== null;
+  const compareReference = (retained: string | null | undefined): CaseNoticeComparison['state'] => {
+    if (!reference || !retained || packetReference !== (responsePacketReferenceDigest(retained) !== null)) return 'unknown';
+    return reference === retained ? 'match' : 'mismatch';
+  };
   const organisation = bounded(input.claimedOrganisation, MAX_RESPONSE_LABEL_LENGTH);
-  const recipient = emailRecipient(action?.recipient);
+  const selectedDelivery = input.deliveryEventId !== undefined;
+  const deliveries = action?.history.filter(event => event.applied && isCaseDeliveryEvent(event)
+    && (!selectedDelivery || event.id === input.deliveryEventId)) ?? [];
+  const route = selectedDelivery ? deliveries[0]?.packetReceipt?.recipient : action?.recipient;
+  const routeBasis = selectedDelivery ? 'recorded packet recipient hostname, when retained' : 'selected action recipient hostname';
+  const recipient = emailRecipient(route);
   let recipientHostname: string | null = recipient ? recipient.slice(recipient.lastIndexOf('@') + 1).toLowerCase() : null;
-  if (!recipientHostname && action) {
+  if (!recipientHostname && route) {
     try {
-      const url = new URL(action.recipient);
+      const url = new URL(route);
       if (['https:', 'http:'].includes(url.protocol) && !url.username && !url.password) recipientHostname = url.hostname;
     } catch { /* A free-text recipient does not establish a route hostname. */ }
   }
@@ -94,7 +105,7 @@ export function compareCaseIncomingNotice(action: CaseActionRecord | null, repor
     comparisons.push({
       label: `Part ${identity.part} ${identity.role.replaceAll('_', ' ')} domain: ${identity.domain}`,
       state: recipientHostname ? identity.domain.toLowerCase() === recipientHostname ? 'match' : 'mismatch' : 'unknown',
-      explanation: 'Compared only with the selected action recipient hostname. Domain agreement does not authenticate the sender; different domains may require independent clarification.',
+      explanation: `Compared only with the ${routeBasis}. Domain agreement does not authenticate the sender; different domains may require independent clarification.`,
     });
   }
   if (!senderDomains) comparisons.push({ label: 'Sender domains', state: 'unknown', explanation: 'No From or Reply-To domain was retained. Exact sender addresses are not retained.' });
@@ -105,12 +116,13 @@ export function compareCaseIncomingNotice(action: CaseActionRecord | null, repor
     state: recipientHostname ? link.hostname.toLowerCase() === recipientHostname ? 'match' : 'mismatch' : 'unknown',
     explanation: 'Hostname context only, not an exact route match or authority check. Supplied destinations have not been opened.',
   });
-  const deliveryReferences = action?.history.filter(event => event.applied && event.previousState === 'authorised'
-    && event.nextState === 'submitted' && event.sourceClass === 'analyst' && event.reference).map(event => event.reference) ?? [];
-  comparisons.push({ label: 'Delivery reference', state: !reference || !deliveryReferences.length ? 'unknown'
-    : deliveryReferences.includes(reference) ? 'match' : action!.historyOmitted > 0 ? 'unknown' : 'mismatch',
-  explanation: 'Compared with retained, applied submission events only. Acknowledgements and later updates have separate references; missing submission history remains unknown. Matching text does not authenticate a notice.' });
-  comparisons.push({ label: 'Latest action reference', state: reference && action?.reference ? reference === action.reference ? 'match' : 'mismatch' : 'unknown',
+  const deliveryReferences = deliveries.map(event => compareReference(event.reference));
+  comparisons.push({ label: 'Delivery reference', state: deliveryReferences.includes('match') ? 'match'
+    : !deliveryReferences.length || deliveryReferences.includes('unknown') || (!selectedDelivery && action!.historyOmitted > 0) ? 'unknown' : 'mismatch',
+  explanation: selectedDelivery
+    ? 'Compared only with the selected delivery. A packet digest cannot confirm or rule out a provider ticket. Matching text does not authenticate a notice.'
+    : 'Compared with retained deliveries. Packet digests and provider references are not interchangeable; missing or incomparable delivery references remain unknown. Matching text does not authenticate a notice.' });
+  comparisons.push({ label: 'Latest action reference', state: compareReference(action?.reference),
     explanation: 'Compared with the latest retained reference from any applied action event. This may be an acknowledgement or later update, not the delivery reference.' });
   comparisons.push({ label: 'Claimed organisation', state: 'unknown', explanation: organisation ? 'The entered organisation is an analyst-supplied claim. Retained contact-source text is not a structured authenticated organisation identity.' : 'No organisation claim was supplied; no authenticated organisation identity is inferred.' });
   return {

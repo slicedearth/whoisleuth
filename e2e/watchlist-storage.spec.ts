@@ -87,6 +87,10 @@ test('watchlist workload preview separates purpose and cadence without collectin
   await plan.getByRole('combobox', { name: 'Collection purpose', exact: true }).selectOption('configuration');
   await plan.getByRole('combobox', { name: 'Check interval', exact: true }).selectOption('6');
   await expect(plan.locator('dd').nth(1)).toHaveText('28');
+  const capacity = plan.getByRole('region', { name: 'Local monitoring capacity' });
+  await plan.getByLabel('Local daily attempt quota').selectOption({ label: '1 Lookup attempts' });
+  await expect(capacity).toContainText('Nominal weekly shortfall: 21');
+  await expect(capacity).toContainText('Recurring daily shortfall: 3');
   await plan.getByText('Targets and execution requirements', { exact: true }).click();
   await expect(plan).toContainText('example.test');
   await expect(plan).toContainText('Deep collection is not available in hosted monitoring');
@@ -95,6 +99,7 @@ test('watchlist workload preview separates purpose and cadence without collectin
   await plan.getByRole('combobox', { name: 'Domain check interval', exact: true }).selectOption('24');
   await plan.getByRole('combobox', { name: 'Domain review priority', exact: true }).selectOption('p1');
   await expect(plan.locator('dd').nth(1)).toHaveText('7');
+  await expect(capacity).not.toContainText('shortfall');
   await expect(plan.getByRole('combobox', { name: 'Collection purpose', exact: true })).toHaveValue('configuration');
   const downloaded = page.waitForEvent('download');
   await plan.getByRole('button', { name: 'Download local monitoring plan', exact: true }).click();
@@ -336,4 +341,17 @@ test('watchlist history focuses one domain without implying complete coverage', 
   await page.getByRole('button', { name: 'Close navigation', exact: true }).click();
   await expect(page.locator('article.case-detail')).toContainText('priority.invalid');
   await expect(page.getByRole('status', { name: 'Case workspace action status' })).toContainText('Watchlist history remains separately attributed');
+  const returnLink = page.getByRole('link', { name: 'Return to Watchlist history' });
+  const returnHref = await returnLink.getAttribute('href');
+  expect(returnHref).toMatch(/^\/monitor\?view=watchlists&watchlist-return=[a-f0-9-]+$/u);
+  await page.goBack();
+  const selectedHeading = domainHistory.getByRole('heading', { name: 'priority.invalid' });
+  await expect(selectedHeading).toBeFocused();
+  await expect(history.getByLabel('History focus')).toHaveValue('priority.invalid');
+  await domainHistory.getByRole('button', { name: 'Open case' }).click();
+  await returnLink.click();
+  await expect(selectedHeading).toBeFocused();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'History', exact: true }).first()).toBeVisible();
+  await expect(domainHistory).toHaveCount(0);
 });

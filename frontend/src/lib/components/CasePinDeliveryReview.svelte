@@ -13,13 +13,13 @@
     for (const pin of record.evidencePins) counts.set(pin.label, (counts.get(pin.label) ?? 0) + 1);
     return counts;
   });
-  let pinId = $state(''), page = $state(0);
+  let pinId = $state(''), page = $state(0), expanded = $state(false);
   let verified = $state.raw<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
   const pageSize = 20;
 </script>
 
 {#if record.evidencePins.length && (deliveries.length || withoutReceipts)}
-  <details class="pin-delivery">
+  <details class="pin-delivery" bind:open={expanded} ontoggle={event => { if (!event.currentTarget.open) verified = new Map(); }}>
     <summary>Check which recorded deliveries included a pin</summary>
     <section aria-label="Evidence pin delivery review">
       <p>Choose a pin and the earlier packet copies you have. A verified match shows what a copy contained, not whether its recipient received it.</p>
@@ -29,7 +29,7 @@
           <option value={pin.id}>{(labelCounts.get(pin.label) ?? 0) > 1 ? caseEvidenceChoiceName(pin, index) : pin.label}</option>
         {/each}
       </select></label>
-      {#if pinId && deliveries.length}
+      {#if expanded && pinId && deliveries.length}
         <CasePacketCopySelection {deliveries} onverified={(inventories) => { verified = inventories; page = 0; }} />
         <ol start={page * pageSize + 1}>
           {#each deliveries.slice(page * pageSize, (page + 1) * pageSize) as delivery (delivery.key)}

@@ -6,7 +6,7 @@ import {
 } from '../packages/contracts/retained-source-edition.mts';
 import { digestSourceEdition, SOURCE_EDITION_DIGEST } from '../packages/evidence/retained-source-edition.mts';
 import { admitRetainedSourceData, type EditionFile } from './retained-source-data.mts';
-import type { VersionedTextStore } from './netlify-versioned-text-store.mts';
+import type { VersionedTextStore } from './versioned-text-store.mts';
 
 export const RETAINED_SOURCE_STORE = 'retained-source-editions-v1';
 export const MAX_EDITION_STATE_BYTES = 8 * 1024 * 1024;
@@ -45,7 +45,7 @@ function isReviewSource(source: HostedSourceId): source is ReviewSourceId {
   return REVIEW_SOURCE_IDS.some(id => source === id);
 }
 
-function parseEditionControl(text: string, source: HostedSourceId): Control {
+export function parseEditionControl(text: string, source: HostedSourceId): Control {
   if (text.length > SOURCE_CONTROL_BYTES) throw new TypeError('Source control exceeds its byte bound.');
   const value = parseBoundedJsonObject(text, { maximumBytes: SOURCE_CONTROL_BYTES, label: 'Source control' });
   const fields = Object.keys(value).length;

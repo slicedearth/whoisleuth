@@ -12,6 +12,7 @@ import {
   verifyCaseSentPacket,
   verifiedDeliveryPinInventory,
   caseDeliveryCopyKey,
+  compareCaseDeliveryOriginals,
 } from '../packages/cases/case-delivery-comparison.mts';
 import type { CaseResponsePacket } from '../packages/cases/case-response-packet-types.mts';
 
@@ -21,6 +22,20 @@ const packet = JSON.parse(packetBytes.toString('utf8')) as CaseResponsePacket;
 const receipt = { caseId: packet.case.id, target: packet.case.domain, packetDigestSha256: packet.integrity.digestSha256, packetVersion: packet.schemaVersion };
 
 describe('sent packet comparison', () => {
+  test('a file digest alone cannot establish a matching packet reference', () => {
+    const digest = 'a'.repeat(64);
+    const reference = { id: 'evidence-1', label: 'Retained original', digestSha256: digest, byteLength: 10,
+      mediaType: 'application/octet-stream', capturedAt: '2026-10-01T00:00:00.000Z', source: 'Fixture', limitations: [] };
+    const entry = { id: 'artifact-1', contentDigestSha256: `sha256:${digest}`, byteLength: 6 };
+    const review = compareCaseDeliveryOriginals([reference], [entry]);
+    assert.equal(review.rows[0]?.state, 'length_mismatch');
+    assert.deepEqual(review.rows[0]?.matchingIds, []);
+    assert.deepEqual(review.unreferencedIds, []);
+    const duplicate = { ...entry, id: 'artifact-2', byteLength: 10 };
+    const matches = compareCaseDeliveryOriginals([reference], [duplicate, { ...duplicate, id: 'artifact-3' }]);
+    assert.deepEqual(matches.rows[0]?.matchingIds, ['artifact-2', 'artifact-3']);
+  });
+
   test('the comparison shows the later current pin date, not an earlier capture date', async () => {
     const { correctionFixture } = await import('./case-delivery-correction-fixture.mts');
     const fixture = correctionFixture();

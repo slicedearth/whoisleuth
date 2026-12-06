@@ -1,5 +1,4 @@
 <script lang="ts">
-  import HorizontalNavigation from '#lib/components/HorizontalNavigation.svelte';
   import { monitorViewNavigation } from '#lib/workspaces.ts';
   type View = 'inbox' | 'timeline' | 'watchlists' | 'cases' | 'campaigns' | 'relationships' | 'rules' | 'certificates';
   type Counts = Record<View, number | null>;
@@ -39,20 +38,22 @@
 
 </script>
 
-<div class="view-groups">
-    <div class="view-group" role="presentation">
-      <HorizontalNavigation label="Monitor views" activeKey={view}>
-        {#each group.views as tab}
-          <button role="tab" id={`tab-${tab.view}`} aria-selected={view === tab.view} aria-controls="monitor-view-panel" tabindex={view === tab.view ? 0 : -1} class:active={view === tab.view} onpointerenter={() => preloadView(tab.view)} onfocus={() => preloadView(tab.view)} onclick={() => setView(tab.view)} onkeydown={tabKeydown}>{tab.label} <span aria-hidden="true">{counts[tab.view] ?? '—'}</span><span class="sr-only">{counts[tab.view] === null ? countStates[tab.view] === 'loading' ? 'count loading' : 'count unavailable' : `${counts[tab.view]} saved`}</span></button>
-        {/each}
-      </HorizontalNavigation>
-    </div>
+<div class="workspace-view-nav monitor-views" role="tablist" aria-label="Monitor views">
+  {#each tabs as tab (tab.view)}
+    <button role="tab" id={`tab-${tab.view}`} aria-selected={view === tab.view} aria-controls="monitor-view-panel"
+      tabindex={view === tab.view ? 0 : -1} onpointerenter={() => preloadView(tab.view)} onfocus={() => preloadView(tab.view)}
+      onclick={() => setView(tab.view)} onkeydown={tabKeydown}>
+      <span class="tab-label">{tab.label}</span>
+      <span class="tab-count" aria-hidden="true">{counts[tab.view] ?? '—'}</span>
+      <span class="sr-only">{counts[tab.view] === null ? countStates[tab.view] === 'loading' ? 'count loading' : 'count unavailable' : `${counts[tab.view]} saved`}</span>
+    </button>
+  {/each}
 </div>
 
 <style>
-  .view-groups{margin-bottom:16px}
-  .view-group{min-width:0}
-  button{position:relative}
-  button span[aria-hidden="true"]{padding:1px 7px;border-radius:99px;background:var(--border);color:var(--text);font-size:var(--text-2xs)}
-  @media(max-width:760px){.view-groups{grid-template-columns:minmax(0,1fr)}button{min-height:44px;padding-inline:10px}}
+  .monitor-views{margin-block:0 16px}
+  button{position:relative;max-inline-size:100%;text-align:start}
+  .tab-label{min-width:0;overflow-wrap:anywhere}
+  .tab-count{flex:none;min-inline-size:calc(4ch + 14px);padding:1px 7px;border-radius:99px;background:var(--border);color:var(--text);font-size:var(--text-2xs);font-variant-numeric:tabular-nums;text-align:center}
+  @media(max-width:760px){button{padding-inline:10px}}
 </style>

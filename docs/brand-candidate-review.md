@@ -1,5 +1,18 @@
 # Review candidates before monitoring
 
+## Compare top-level domain applications
+
+In **Brands → Tools → Top-level domain applications**, select a dated
+Applications CSV downloaded from the [official Applications
+register](https://newgtldprogram-aps.icann.org/applications). Clear source
+filters first: a download only covers the returned rows. Confirm the exact
+single-label terms suggested from the active Brand. The review preserves each
+matching application ID and its reported status, including inactive records.
+It does not compare variants, verify the register's current status, establish
+rights or file an objection. Nothing is uploaded or stored.
+
+## Review selected candidates
+
 In Discover, select exact domains and choose **Retain selected for Brand review**.
 This saves a nomination and its bounded source context, not a Lookup result.
 In Brands, **Candidate review** shows matching reasons, full observed hostnames,
@@ -14,6 +27,11 @@ keyboard; the shortcut is not active while editing a field. On narrow screens,
 the inspector replaces the queue until you return.
 The inspector also lists any saved Case that already retains this exact
 domain, with where it was retained and when; it does not link the Cases.
+On a source row, open **Review retained sightings** to check its full observed
+hostname instead. A sibling hostname or the candidate's parent domain does not
+match. A name retained only as Lookup input has no observation time. Open a
+matching Case if useful, or close the review to continue on the same candidate.
+This makes no requests and leaves the candidate and Cases unchanged.
 
 Select individual candidates to shortlist, dismiss with a reason and expiry,
 defer until review, or preview an exact Watchlist destination. Selections across

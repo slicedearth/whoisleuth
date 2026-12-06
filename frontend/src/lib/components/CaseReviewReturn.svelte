@@ -3,6 +3,7 @@
   import { onDestroy, tick } from 'svelte';
   import type { CaseRecord } from '#lib/cases.ts';
   import { buildCaseExport } from '../../../../packages/cases/case-storage-model.mts';
+  import { caseRecordedDeliveries } from '../../../../packages/cases/case-delivery-comparison.mts';
   import { MAX_CASE_IMPORT_BYTES } from '../../../../packages/contracts/case-portability.mts';
   import { canonicalArtifactJsonV2, sha256ArtifactBytes } from '../../../../packages/evidence/artifact-integrity.mts';
   import { CASE_REVIEW_KINDS, previewCaseReviewReturn, selectedCaseReviewRows, type CaseReviewReturn, type CaseReviewRow } from '../../../../packages/cases/case-review-return.mts';
@@ -120,7 +121,7 @@
   <h3 id={`case-review-heading-${record.id}`} tabindex="-1" bind:this={heading}>Review with another analyst</h3>
   <details ontoggle={event => comparing = event.currentTarget.open}>
     <summary>Compare Case exports or response packets</summary>
-    {#if comparing}{#key record.id}<CaseHandoffComparison caseId={record.id} domain={record.domain} />{/key}{/if}
+    {#if comparing}{#key record.id}<CaseHandoffComparison caseId={record.id} domain={record.domain} deliveries={caseRecordedDeliveries(record)} />{/key}{/if}
   </details>
   <details>
     <summary>Share a copy or review returned entries</summary>

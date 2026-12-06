@@ -10,6 +10,9 @@ import { buildInvestigationSearchIndex, investigationHistory, searchInvestigatio
 import { projectInvestigationContextPreview } from '../frontend/src/lib/analysis/investigation-context-preview.ts';
 import { investigationInfrastructure, investigationInfrastructureRelationships } from '../packages/investigation/investigation-infrastructure.mts';
 import { CASE_SCHEMA_VERSION } from '../frontend/src/lib/analysis/case-model.ts';
+import { createCase } from '../packages/cases/case-record-operations.mts';
+import { buildCaseExport } from '../packages/cases/case-storage-model.mts';
+import { deferred } from './deferred.mts';
 
 const collections = {
   cases: { version: CASE_SCHEMA_VERSION, cases: Array.from({ length: 124 }, (_, position) => ({
@@ -82,14 +85,41 @@ test('worker queries match the pure owner while transferring only summary and re
 
 test('session routes paged history through the same cancellable worker', async () => {
   const { worker, session } = await prepared();
-  const pending = session.history('entity-1', 3);
-  assert.deepEqual(worker.messages.at(-1), { id: 2, kind: 'history', entityId: 'entity-1', page: 3 });
+  const filters = { kind: 'case_evidence' as const, since: '2026-09-01' };
+  const pending = session.history('entity-1', 3, filters);
+  assert.deepEqual(worker.messages.at(-1), { id: 2, kind: 'history', entityId: 'entity-1', page: 3, filters });
   const result = investigationHistory(null, 'entity-1');
   worker.reply({ id: 2, kind: 'history', result });
   assert.deepEqual(await pending, result);
   session.dispose();
   await assert.rejects(session.history('entity-1'), { name: 'AbortError' });
   assert.equal(worker.terminated, 1);
+});
+
+test('a selected-file worker builds only the complete admitted Case export, without returning its raw contents', async () => {
+  const now = '2026-10-03T00:00:00.000Z';
+  const record = createCase({ domain: 'selected-only.example' }, now);
+  const file = new Blob([JSON.stringify(buildCaseExport([record], now))]);
+  const reply = deferred<SearchWorkerResponse>();
+  const later: SearchWorkerResponse[] = [];
+  const handle = createInvestigationSearchWorkerHandler(value => { if (value.id === 2) reply.resolve(value); else later.push(value); });
+  handle({ id: 1, kind: 'build', collections, unavailableStores: [] });
+  handle({ id: 2, kind: 'build_selected_cases', file });
+  const result = await reply.promise;
+  assert.ok(result.kind === 'build_selected_cases');
+  assert.equal(result.summary.sources.cases.records, 1);
+  assert.equal(result.summary.sources.relationshipRows.state, 'absent');
+  assert.equal('cases' in result, false);
+  handle({ id: 3, kind: 'search', query: 'selected-only.example' });
+  handle({ id: 4, kind: 'search', query: 'target-0.example' });
+  const found = later.find(value => value.id === 3);
+  assert.ok(found?.kind === 'search' && found.result.state === 'results');
+  assert.ok(found.result.results.every(result => !result.href));
+  assert.ok(later.some(value => value.id === 4 && value.kind === 'search' && value.result.state === 'no_matches'));
+  handle({ id: 5, kind: 'history', entityId: found.result.results[0]!.entityId });
+  const history = later.find(value => value.id === 5);
+  assert.ok(history?.kind === 'history' && history.result.entries.length > 0);
+  assert.ok(history.result.entries.every(entry => !entry.href));
 });
 
 test('worker infrastructure filters before paging and transfers only selected relationship sources', () => {
@@ -198,9 +228,12 @@ test('worker replacement removes the previous index and has no search-before-bui
   assert.deepEqual(replies.shift(), { id: 1, kind: 'error', detail: 'Saved-work search has not been prepared.' });
   handle({ id: 2, kind: 'build', collections, unavailableStores: [] });
   replies.shift();
-  handle({ id: 3, kind: 'build', collections: {}, unavailableStores: [] });
+  handle({ id: 3, kind: 'search', query: 'target', page: 2 });
+  const earlier = replies.shift();
+  assert.ok(earlier?.kind === 'search' && earlier.result.totalMatches > 50 && earlier.result.results.length === 50);
+  handle({ id: 4, kind: 'build', collections: {}, unavailableStores: [] });
   replies.shift();
-  handle({ id: 4, kind: 'search', query: 'target' });
+  handle({ id: 5, kind: 'search', query: 'target', page: 2 });
   const result = replies.shift();
   assert.ok(result?.kind === 'search');
   assert.equal(result.result.totalMatches, 0);

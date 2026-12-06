@@ -19,19 +19,19 @@ import {
 } from './lookup-timeline.mts';
 import {
   MAX_RETAINED_ARTIFACT_DIFF_BYTES,
-  buildCliRetainedArtifactDiff,
+  prepareCliRetainedArtifactDiff,
   formatCliRetainedArtifactDiff,
 } from './retained-artifact-diff.mts';
 import type { CliCommandContext } from './runner-types.mts';
 import { MAX_SAVED_LOOKUP_INPUT_BYTES, parseCliLookupDocument } from './saved-lookup.mts';
 import { formatTerminalLookup } from './formatters/terminal.mts';
 import { CLI_LOOKUP_DIFF_SCHEMA } from './lookup-diff.mts';
-import { browseLookupDocument, browseLookupComparison, canBrowseLookup, type LookupBrowserOptions } from './lookup-browser.mts';
+import { browseLookupDocument, browseLookupComparison, offlineBrowserOptions } from './lookup-browser.mts';
 import type { BoundedTextStream } from './bulk.mts';
 import type { TerminalEnvironment } from './terminal-presentation.mts';
 import { HISTORY_INLINE_COMMANDS } from './inline-command-families.mts';
 import { MAX_MCP_TOTAL_BYTES } from '../packages/contracts/local-tool-adapter.mts';
-import { isLookupEvidenceText } from './lookup-evidence-format.mts';
+import { readCliLookupReviewInput } from './lookup-evidence-format.mts';
 
 import { runDiscriminatedCommandHandler, type DiscriminatedCommandHandlerMap } from './discriminated-command-handlers.mts';
 
@@ -80,21 +80,6 @@ async function runMcpCommand(
   return EXIT_CODES.SUCCESS;
 }
 
-function offlineBrowserOptions(
-  sources: readonly (string | null)[], dependencies: HistoryCommandDependencies, context: CliCommandContext, color: boolean,
-): LookupBrowserOptions {
-  if (sources.some((source) => !source || source === '-')) {
-    throw new CliUsageError('--browse requires named files because interactive stdin is reserved for navigation.');
-  }
-  const input = dependencies.stdin || process.stdin;
-  const environment = dependencies.environment || process.env;
-  if (!canBrowseLookup(input, context.stdout, environment)) {
-    throw new CliUsageError('--browse requires interactive terminal input and output. Omit it when redirecting.');
-  }
-  return { input, output: context.stdout, environment, color, palette: context.presentation(color).palette,
-    ...(dependencies.signal ? { signal: dependencies.signal } : {}) };
-}
-
 async function runViewCommand(
   args: Extract<HistoryCommandArguments, { action: 'view' }>, dependencies: HistoryCommandDependencies, context: CliCommandContext,
 ): Promise<number> {
@@ -103,7 +88,8 @@ async function runViewCommand(
   const input = dependencies.readDiffInput
     ? await dependencies.readDiffInput(args.source || '-')
     : await context.readInput(args.source, MAX_SAVED_LOOKUP_INPUT_BYTES, 'Saved Lookup');
-  if (isLookupEvidenceText(input)) {
+  const selected = readCliLookupReviewInput(input);
+  if (selected.kind === 'lookup_evidence') {
     context.setFailureLabel('Lookup evidence export');
     if (args.edition) throw new CliUsageError('Certificate edition review requires a private saved Deep domain Lookup, not an evidence export.');
     if (browser) throw new CliUsageError('--browse opens saved Lookups. Omit it to read an evidence export.');
@@ -113,7 +99,7 @@ async function runViewCommand(
       ? formatJsonDocument(evidence) : context.terminal(formatCliLookupEvidenceView(evidence), args.color));
     return EXIT_CODES.SUCCESS;
   }
-  const document = parseCliLookupDocument(input);
+  const { document } = selected;
   if (args.edition) {
     const { reviewCertificateEdition, formatCertificateEditionReview } = await import('./certificate-edition-review.mts');
     const review = await reviewCertificateEdition(document, args.edition, args.previousCache, context.readInput, context.now());
@@ -124,8 +110,6 @@ async function runViewCommand(
   return EXIT_CODES.SUCCESS;
 }
 
-// Routes view and diff inputs before full validation; malformed JSON falls
-// through to the saved-Lookup or retained-artefact parser, which reports it precisely.
 async function runRetainedDiffCommand(
   args: Extract<HistoryCommandArguments, { action: 'diff' }>,
   dependencies: HistoryCommandDependencies,
@@ -146,12 +130,10 @@ async function runRetainedDiffCommand(
     if (error instanceof CliUsageError) throw error;
     throw new CliUsageError(`Could not read retained diff input: ${boundedCliErrorMessage(error, 'Input could not be read')}`);
   }
-  const leftEvidence = isLookupEvidenceText(leftInput), rightEvidence = isLookupEvidenceText(rightInput);
-  if (leftEvidence || rightEvidence) {
-    if (!leftEvidence || !rightEvidence) {
-      throw new CliUsageError('diff compares two evidence exports or two saved Lookups. Run whoisleuth export on the saved Lookup first.');
-    }
-    if (args.leftSessionId || args.rightSessionId) throw new CliUsageError('Saved-session selectors apply only to Bulk session exports.');
+  const selected = prepareCliRetainedArtifactDiff(
+    leftInput, rightInput, { leftSessionId: args.leftSessionId, rightSessionId: args.rightSessionId }, true,
+  );
+  if (selected.kind === 'lookup_evidence') {
     if (browser) throw new CliUsageError('--browse currently supports two saved Lookup files. Omit it for other retained artefacts.');
     const { buildCliLookupEvidenceDiff, formatCliLookupEvidenceDiff } = await import('./lookup-evidence-diff.mts');
     const evidenceDiff = await buildCliLookupEvidenceDiff(leftInput, rightInput, context.now());
@@ -162,12 +144,7 @@ async function runRetainedDiffCommand(
     }
     return EXIT_CODES.SUCCESS;
   }
-  const document = buildCliRetainedArtifactDiff(
-    leftInput,
-    rightInput,
-    { leftSessionId: args.leftSessionId, rightSessionId: args.rightSessionId },
-    context.now(),
-  );
+  const document = selected.compare(context.now());
   if (browser) {
     if (document.schema !== CLI_LOOKUP_DIFF_SCHEMA) throw new CliUsageError('--browse currently supports two saved Lookup files. Omit it for other retained artefacts.');
     await browseLookupComparison(document, browser);

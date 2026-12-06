@@ -8,9 +8,9 @@ import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.
 import { buildMonitoringPlan, monitoringPriorityRank } from '../packages/monitoring/monitoring-plan.mts';
 import { createScheduledWatchlist, emptyScheduledMonitorState, normalizeScheduledMonitorStateWithRecovery,
   MAX_SCHEDULED_DOMAINS, type ScheduledMonitorState } from '../packages/monitoring/scheduled-monitor-model.mts';
-import type { ScheduledMonitorRepositoryContract } from '../packages/monitoring/scheduled-monitor-dispatcher.mts';
+import { selectScheduledMonitorTick, SCHEDULED_MONITOR_RETRY_DELAY_MS, type ScheduledMonitorRepositoryContract } from '../packages/monitoring/scheduled-monitor-dispatcher.mts';
 import { buildWatchlistExport } from '../packages/workspace/watchlist-store.mts';
-import { LOCAL_MONITOR_STATE_SCHEMA, LOCAL_MONITOR_STATE_VERSION, MAX_LOCAL_MONITOR_STATE_BYTES, LOCAL_MONITOR_STALE_RUN_MS } from '../packages/contracts/monitoring-plan.mts';
+import { LOCAL_MONITOR_STATE_SCHEMA, LOCAL_MONITOR_STATE_VERSION, LOCAL_MONITOR_TICK_PREVIEW_SCHEMA, LOCAL_MONITOR_TICK_PREVIEW_VERSION, MAX_LOCAL_MONITOR_STATE_BYTES, LOCAL_MONITOR_STALE_RUN_MS } from '../packages/contracts/monitoring-plan.mts';
 import { MAX_WATCHLIST_IMPORT_BYTES } from '../packages/contracts/workspace-portability.mts';
 import { CliUsageError } from './errors.mts';
 import type { LookupDependency } from './runner-types.mts';
@@ -87,15 +87,54 @@ function initialScheduler(plan: MonitorPlan, at: string): ScheduledMonitorState 
   return state;
 }
 
+function quotaAt(state: LocalState, at: string) {
+  const day = at.slice(0, 10);
+  if (!Number.isFinite(Date.parse(at)) || day < state.quota.day) throw new CliUsageError('The local monitoring clock moved behind its retained quota day. No collection started.');
+  return day > state.quota.day ? { day, attempts: 0 } : state.quota;
+}
+
+/** Rehearse only the initial dispatch, not the outcome or subsequent work. */
+export function previewLocalMonitorTick(plan: MonitorPlan, state: LocalState, at: string) {
+  const quota = quotaAt(state, at), nowMs = Date.parse(at);
+  const dailyLimit = plan.localLimits.maxLookupsPerDay, remaining = dailyLimit - quota.attempts;
+  const { expired, run, leaseUntil, due } = selectScheduledMonitorTick(state.scheduler, nowMs, LOCAL_MONITOR_STALE_RUN_MS);
+  const dueIds = new Set(due.map(group => group.id));
+  const retryAt = expired ? new Date(nowMs + SCHEDULED_MONITOR_RETRY_DELAY_MS).toISOString() : null;
+  const groups = state.scheduler.watchlists.map(group => {
+    const active = run?.watchlistId === group.id ? run : null;
+    const backsOff = group.id === expired?.watchlistId;
+    const nextRunMs = Date.parse(group.nextRunAt ?? '');
+    // Expiry schedules a one-hour retry, distinct from any normal cadence.
+    const inBackoff = (group.status === 'failed' || group.status === 'partial') && nextRunMs > nowMs
+      && nextRunMs - Date.parse(group.updatedAt) === SCHEDULED_MONITOR_RETRY_DELAY_MS;
+    const status = active ? leaseUntil ? 'held_by_lease' : 'resumable'
+      : backsOff ? 'would_back_off' : inBackoff ? 'backoff' : dueIds.has(group.id) ? 'due' : 'waiting';
+    return { id: group.id, status, intervalHours: group.intervalHours, targetCount: group.sources.length,
+      remainingInRun: active ? active.sources.length - active.cursor : null,
+      nextEligibleAt: active ? leaseUntil ?? at : backsOff ? retryAt : group.nextRunAt };
+  });
+  const first = due[0];
+  const action = !remaining ? 'daily_quota' : leaseUntil ? 'active_lease' : run ? 'resume' : first ? 'start' : 'nothing_due';
+  const nextGroupId = action === 'resume' || action === 'active_lease' ? run?.watchlistId ?? null : action === 'start' ? first?.id ?? null : null;
+  return {
+    schema: LOCAL_MONITOR_TICK_PREVIEW_SCHEMA, version: LOCAL_MONITOR_TICK_PREVIEW_VERSION, asOf: at,
+    quota: { ...quota, dailyLimit, remaining, cycleLimit: Math.min(remaining, MAX_CYCLE_LOOKUPS) },
+    dueGroups: due.length,
+    next: { action, groupId: nextGroupId },
+    groups,
+    networkRequestsMade: false, stateChanged: false,
+    limitations: ['The next action reflects this selected snapshot and clock only. It neither claims a lease nor predicts completion or further dispatch.'],
+  };
+}
+
 /** One bounded invocation, not another scheduler or an installed background job. */
 export async function runLocalMonitorTick(options: Readonly<{ plan: MonitorPlan; state: LocalState; lookup: LookupDependency;
   persist: (text: string) => Promise<void>; now: () => string; signal?: AbortSignal;
   /** Reports each settled attempt by ordinal and outcome only; no domain or evidence leaves this boundary. */
   onLookupSettled?: (settled: Readonly<{ attempt: number; ok: boolean }>) => void }>) {
   let current = structuredClone(options.state);
-  const at = options.now(), nowMs = Date.parse(at);
-  if (!Number.isFinite(nowMs) || at.slice(0, 10) < current.quota.day) throw new CliUsageError('The local monitoring clock moved behind its retained quota day. No collection started.');
-  if (at.slice(0, 10) > current.quota.day) current.quota = { day: at.slice(0, 10), attempts: 0 };
+  const at = options.now();
+  current.quota = quotaAt(current, at);
   const pendingWrites = new Set<Promise<void>>();
   const persist = async () => {
     const text = `${JSON.stringify(current, null, 2)}\n`;

@@ -1,7 +1,7 @@
 import type { LookupEvidenceReplay } from '../lib/lookup-evidence-replay.mts';
 import {
   buildLookupEvidenceReplayDiff,
-  LOOKUP_EVIDENCE_REPLAY_DIFF_KIND_LABELS,
+  lookupEvidenceReplayDiffLabel,
   LOOKUP_EVIDENCE_REPLAY_DIFF_NO_CHANGES,
 } from '../lib/lookup-evidence-replay-diff.mts';
 import { CliUsageError } from './errors.mts';
@@ -80,14 +80,14 @@ export function formatCliLookupEvidenceDiff(document: CliLookupEvidenceDiffDocum
     `Left export      exported ${safeTerminalValue(document.left.exportedAt)} · sha256:${safeTerminalValue(document.left.digestSha256.slice(0, 12))}`,
     `Right export     exported ${safeTerminalValue(document.right.exportedAt)} · sha256:${safeTerminalValue(document.right.digestSha256.slice(0, 12))}`,
     `Observed         ${counts.observedChanges}`,
-    `Collection       ${counts.collectionDifferences}`,
+    `Collection limits  ${counts.collectionDifferences}`,
     `Interpretation   ${counts.interpretationDifferences}`,
     `Unchanged        ${counts.unchanged}`,
     '',
   ];
   if (!rows.length) output.push(LOOKUP_EVIDENCE_REPLAY_DIFF_NO_CHANGES);
   for (const row of rows) {
-    output.push(`${safeTerminalValue(row.label)} [${LOOKUP_EVIDENCE_REPLAY_DIFF_KIND_LABELS[row.kind]}]`);
+    output.push(`${safeTerminalValue(row.label)} [${lookupEvidenceReplayDiffLabel(row)}]`);
     output.push(`  Left:  ${safeTerminalValue(row.left)}`);
     output.push(`  Right: ${safeTerminalValue(row.right)}`);
     output.push(`  ${safeTerminalValue(row.explanation)}`);

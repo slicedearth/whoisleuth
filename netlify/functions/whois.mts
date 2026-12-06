@@ -1,5 +1,5 @@
-import { classifyQuery } from '../../lib/classify.mts';
 import { buildWhoisChain, parseWhoisChain } from '../../lib/whois.mts';
+import { prepareWhoisHttpOperation } from '../../lib/whois-http-operation.mts';
 import { operationBudgetTargetFor } from '../../lib/operation-budget.mts';
 import { guardNetlifyNetworkRequest, withNetlifyOperationBudget } from '../../lib/netlify-network-guard.mts';
 import { json, withNetlifyApiErrorBoundary } from '../../lib/http.mts';
@@ -17,26 +17,11 @@ async function handleWhois(
   const guard = guardNetlifyNetworkRequest(event, 'whois', ['GET']);
   if (guard.response) return guard.response;
 
-  const q = ((event.queryStringParameters && event.queryStringParameters.q) || '').trim();
-  if (!q) return json(400, { error: 'Missing query parameter "q"' });
-
-  let classified;
-  try {
-    classified = classifyQuery(q);
-  } catch {
-    return json(400, { error: 'Invalid query' });
-  }
-
+  const prepared = prepareWhoisHttpOperation(event.queryStringParameters?.q || '');
+  if (!prepared.ok) return json(prepared.status, prepared.body);
   return withNetlifyOperationBudget(guard.sessionKey, operationBudgetTargetFor('whois'), async () => {
-    const chain = await dependencies.buildWhoisChain(classified.value);
-    return json(200, {
-      query: q,
-      type: classified.type,
-      inputHostname: classified.inputHostname,
-      registrableDomain: classified.registrableDomain,
-      chain,
-      parsed: dependencies.parseWhoisChain(chain, classified.type === 'domain' ? classified.registrableDomain ?? classified.value : undefined),
-    });
+    const chain = await prepared.collect(dependencies.buildWhoisChain);
+    return json(200, prepared.response(chain, dependencies.parseWhoisChain));
   });
 }
 

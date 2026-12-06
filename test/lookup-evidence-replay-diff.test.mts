@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { buildLookupEvidenceReplayDiff } from '../frontend/src/lib/analysis/lookup-evidence-replay-diff.ts';
+import { lookupEvidenceReplayDiffLabel } from '../lib/lookup-evidence-replay-diff.mts';
 import { buildLookupAssetGraph } from '../packages/investigation/lookup-asset-graph.mts';
 import type { LookupEvidenceReplay } from '../frontend/src/lib/analysis/lookup-evidence-replay.ts';
 import {
@@ -32,6 +33,16 @@ function replay(overrides: Partial<LookupEvidenceReplay> = {}): LookupEvidenceRe
 }
 
 describe('offline Lookup evidence replay diff', () => {
+  test('same retained value with unknown qualification is not presented as a change', () => {
+    const capture = replay({ facts: [{ id: 'dns.a', label: 'A address result', value: '192.0.2.1', sourceId: 'dns', source: 'DNS',
+      sourceState: 'unknown', sourceComplete: false }] });
+    const report = buildLookupEvidenceReplayDiff(capture, capture);
+    const row = report.rows.find(item => item.id === 'fact:dns.a');
+    assert.ok(row);
+    assert.equal(lookupEvidenceReplayDiffLabel(row), 'not comparable');
+    assert.equal(report.counts.observedChanges, 0);
+  });
+
   test('DNS-family failures and historical unknowns remain collection differences even when both values are present', () => {
     const before = replay({ facts: [{ id: 'dns.a', label: 'A address result', value: '192.0.2.1', sourceId: 'dns', source: 'DNS', sourceState: 'success', sourceComplete: true }] });
     const missingFamily = replay({ facts: [] });

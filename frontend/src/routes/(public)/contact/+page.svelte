@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { requestJsonCapped, SMALL_JSON_RESPONSE_BYTES } from '#lib/bounded-json-response.ts';
   import PageHeading from '#lib/components/PageHeading.svelte';
   import PublicSeo from '#lib/components/PublicSeo.svelte';
@@ -7,11 +7,13 @@
   import { recipientMailto } from '../../../../../packages/evidence/email-recipient.mts';
 
   type ContactCategory = 'privacy' | 'outbound' | 'security';
+  type WidgetSize = 'normal' | 'compact';
   type TurnstileApi = {
     render: (container: HTMLElement, options: {
       sitekey: string;
       action: string;
       theme: 'auto';
+      size: WidgetSize;
       callback: (token: string) => void;
       'expired-callback': () => void;
       'error-callback': () => void;
@@ -28,6 +30,7 @@
   };
   const TURNSTILE_SCRIPT_ID = 'whoisleuth-turnstile-script';
   const TURNSTILE_SCRIPT_URL = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+  const NORMAL_WIDGET_WIDTH = 300;
 
   let category = $state<ContactCategory>('privacy');
   let categories = $state<ContactCategory[]>([]);
@@ -37,6 +40,8 @@
   let challengeToken = $state('');
   let widgetElement: HTMLDivElement;
   let widgetId = $state<string | null>(null);
+  let widgetSize: WidgetSize | null = null;
+  let widgetGeneration = 0;
   let loading = $state(true);
   let submitting = $state(false);
   let error = $state('');
@@ -83,20 +88,35 @@
     return api;
   }
 
-  function renderChallenge(api: TurnstileApi) {
+  function renderChallenge(api: TurnstileApi, size: WidgetSize) {
+    const current = ++widgetGeneration;
     if (widgetId) api.remove(widgetId);
+    widgetId = null;
     challengeToken = '';
+    widgetSize = size;
     widgetId = api.render(widgetElement, {
       sitekey: siteKey,
       action: 'contact_route',
       theme: 'auto',
-      callback: (token) => { challengeToken = token.slice(0, 2_048); error = ''; },
-      'expired-callback': () => { challengeToken = ''; },
+      size,
+      callback: (token) => { if (current === widgetGeneration) { challengeToken = token.slice(0, 2_048); error = ''; } },
+      'expired-callback': () => { if (current === widgetGeneration) challengeToken = ''; },
       'error-callback': () => {
+        if (current !== widgetGeneration) return;
         challengeToken = '';
         error = 'The verification challenge could not complete. Try again.';
       },
     });
+  }
+
+  function fitChallenge() {
+    // Only shrink an existing widget. Expanding again need not discard a token.
+    if (loading || submitting || !widgetId || widgetSize !== 'normal' || widgetElement.clientWidth >= NORMAL_WIDGET_WIDTH) return;
+    const api = turnstileApi();
+    if (api) {
+      try { renderChallenge(api, 'compact'); }
+      catch { error = 'The verification challenge could not reload. Reload the page to try again.'; }
+    }
   }
 
   function resetResolvedContact() {
@@ -135,7 +155,10 @@
       siteKey = record.siteKey;
       categories = configuredCategories;
       category = configuredCategories[0] ?? 'privacy';
-      renderChallenge(await loadTurnstile());
+      const api = await loadTurnstile();
+      loading = false;
+      await tick();
+      if (widgetElement?.isConnected) renderChallenge(api, widgetElement.clientWidth >= NORMAL_WIDGET_WIDTH ? 'normal' : 'compact');
     } catch {
       categories = [];
       siteKey = '';
@@ -193,12 +216,23 @@
       const api = turnstileApi();
       if (api && widgetId) api.reset(widgetId);
       submitting = false;
+      fitChallenge();
     }
   }
 
   onMount(() => {
+    let fitFrame = 0;
+    const resize = new ResizeObserver(() => {
+      if (fitFrame) return;
+      // Replacing the widget changes its height. Do that outside observer delivery.
+      fitFrame = requestAnimationFrame(() => { fitFrame = 0; fitChallenge(); });
+    });
+    resize.observe(widgetElement);
     void initialize();
     return () => {
+      resize.disconnect();
+      if (fitFrame) cancelAnimationFrame(fitFrame);
+      widgetGeneration++;
       const api = turnstileApi();
       if (api && widgetId) api.remove(widgetId);
     };
@@ -248,7 +282,7 @@
       <div bind:this={widgetElement}></div>
     </div>
 
-    <button class="primary" type="submit" disabled={loading || submitting || !categories.length}>
+    <button class="primary" type="submit" disabled={loading || submitting || !widgetId || !categories.length}>
       {submitting ? 'Verifying…' : 'Verify and prepare email'}
     </button>
 
@@ -287,7 +321,8 @@
   .privacy-boundary{padding:13px 14px;border:1px solid color-mix(in srgb,var(--accent) 34%,var(--border));border-radius:var(--radius-sm);background:rgb(var(--accent-rgb) / .055)}
   .privacy-boundary strong{color:var(--accent);font:750 var(--text-sm) var(--mono)}
   .privacy-boundary p,.challenge-shell p,.prepared p{margin:5px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.55}
-  .challenge-shell{min-height:66px;display:flex;align-items:center;overflow:hidden}
+  .challenge-shell{min-height:66px;display:grid;grid-template-columns:minmax(0,1fr);align-content:center;overflow:hidden}
+  .challenge-shell>div{min-width:0}
   .challenge-shell.loading{padding:12px;border:1px dashed var(--border);border-radius:var(--radius-sm)}
   button.primary{justify-self:start}
   .form-feedback:empty{display:none}

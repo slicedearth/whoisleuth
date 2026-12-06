@@ -12,21 +12,31 @@
   onDestroy(() => { generation += 1; passphrase = ''; selected = null; });
   export function reset() { generation += 1; passphrase = ''; selected = null; error = ''; working = false; }
 
-  async function choose(event: Event) {
-    const input = event.currentTarget as HTMLInputElement, file = input.files?.[0]; input.value = '';
-    if (!file || disabled || working) return;
+  export async function selectFile(file: Blob): Promise<boolean> {
+    if (disabled || working) return false;
     const current = ++generation;
     selected = null; passphrase = ''; error = ''; working = true;
     onselect();
     try {
       if (file.size < 22 || file.size > MAX_ENCRYPTED_INVESTIGATION_PACKAGE_BYTES) throw new Error('Select one evidence package within the supported byte limit.');
       const prefix = new Uint8Array(await file.slice(0, ENCRYPTED_INVESTIGATION_PACKAGE_HEADER_BYTES).arrayBuffer());
-      if (current !== generation) return;
+      if (current !== generation) return false;
       if (hasEncryptedInvestigationPackagePrefix(prefix)) {
         selected = file;
-      } else await onreview(file);
-    } catch { if (current === generation) error = 'The selected evidence package could not be read. No saved records were changed.'; }
-    finally { if (current === generation) { working = false; await tick(); if (selected) passwordInput?.focus(); } }
+        return true;
+      }
+      return await onreview(file) && current === generation;
+    } catch {
+      if (current === generation) error = 'The selected evidence package could not be read. No saved records were changed.';
+      return false;
+    } finally {
+      if (current === generation) { working = false; await tick(); if (current === generation && selected) passwordInput?.focus(); }
+    }
+  }
+
+  function choose(event: Event) {
+    const input = event.currentTarget as HTMLInputElement, file = input.files?.[0]; input.value = '';
+    if (file) void selectFile(file);
   }
 
   async function unlock() {

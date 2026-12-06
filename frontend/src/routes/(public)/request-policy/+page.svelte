@@ -53,7 +53,7 @@
   <section aria-labelledby="control-title">
     <h2 id="control-title">Operator controls and concerns</h2>
     <p>The hosted Console is access-controlled and applies request-rate, concurrency, and operation-cost limits. Self-hosted operators are responsible for their own users, deployment configuration, egress, and compliance with upstream terms.</p>
-    <p>If WHOISleuth traffic is causing a problem, use the <a href="/contact">protected contact form</a> and include the affected hostname, approximate UTC time, and relevant request details. Do not include passwords, tokens, or unnecessary personal data.</p>
+    <p>If WHOISleuth traffic is causing a problem, <a href="/contact">prepare a contact email</a> with the affected hostname, approximate UTC time and relevant request details. Do not include passwords, tokens or unnecessary personal data.</p>
   </section>
 </article>
 

@@ -88,6 +88,42 @@ test('local Review Items use exact retained pairs and keep complete baselines th
   const oldRecord = createCase({ domain: 'old.example.test' }, '2026-10-03T00:00:00.000Z');
   assert.ok(!buildLocalAnalystReviewProjection({ cases: [oldRecord] }, '2026-10-03T00:00:00.000Z').items.some(row => row.title === 'Source-qualified infrastructure review'));
 });
+test('local infrastructure review does not select a tied baseline or latest snapshot by pin identity', () => {
+  const now = '2026-10-03T00:00:00.000Z';
+  const record = createCase({ domain: 'example.test' }, now);
+  const project = (snapshots: ReturnType<typeof fixture>[]) => {
+    const evidencePins = snapshots.map((snapshot, index) => {
+      const document = convertInfrastructureObservation(snapshot);
+      return { ...externalFindingCaseProjection(document.findings[0]!, document.source).evidencePin,
+        id: `snapshot-pin-${index}`, createdAt: snapshot.observedAt };
+    });
+    return buildLocalAnalystReviewProjection({ cases: [{ ...record, evidencePins }] }, now)
+      .items.filter(row => row.sourceIds.includes('infrastructure_snapshot'));
+  };
+  const earlier = fixture();
+  const next = later();
+  const alternate = (snapshot: typeof earlier) => {
+    const copy = structuredClone(snapshot);
+    copy.id += '-alternate';
+    copy.dns[2]!.values = ['192.0.2.26'];
+    return copy;
+  };
+  assert.equal(project([earlier, next]).length, 0);
+  const different = project([alternate(earlier), next]);
+  assert.equal(different.length, 1);
+  assert.equal(different[0]?.completeness, 'complete');
+
+  for (const [first, tied, last] of [
+    [earlier, alternate(earlier), next],
+    [next, alternate(next), earlier],
+  ] as const) {
+    const ambiguous = project([first, tied, last]);
+    assert.equal(ambiguous.length, 1);
+    assert.equal(ambiguous[0]?.completeness, 'inconclusive');
+    assert.deepEqual(project([tied, first, last]), ambiguous);
+    assert.notEqual(ambiguous[0]?.subjectKey, different[0]?.subjectKey);
+  }
+});
 test('projection links aliases to response owner, separates wildcard patterns and independently sourced roles', () => {
   const entities: InvestigationEntity[] = [], observations: InvestigationObservation[] = [], relationships: InvestigationRelationship[] = [];
   const caseEntity: InvestigationEntity = { id: 'case-one', type: 'case', canonical: 'case-one', label: 'Case', properties: {}, observationIds: [], observationsTruncated: false };

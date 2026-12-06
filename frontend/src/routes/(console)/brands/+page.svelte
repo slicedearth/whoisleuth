@@ -10,6 +10,7 @@
   import BrandReviewInbox from '#lib/components/BrandReviewInbox.svelte';
   import BrandAssetRegisterSummary from '#lib/components/BrandAssetRegisterSummary.svelte';
   import BrandPostureCalendar from '#lib/components/BrandPostureCalendar.svelte';
+  import BrandRenewalLedger from '#lib/components/BrandRenewalLedger.svelte';
   import { reviewClock } from '#lib/review-clock.ts';
   import BrandReferenceReview from '#lib/components/BrandReferenceReview.svelte';
   import DeferredSurface from '#lib/components/DeferredSurface.svelte';
@@ -115,6 +116,11 @@
     certificates: {
       label: 'Certificate events',
       load: () => import('#lib/components/BrandCertificateEventReplay.svelte'),
+      retainDraft: false,
+    },
+    applications: {
+      label: 'Top-level domain applications',
+      load: () => import('#lib/components/BrandTldApplicationReview.svelte'),
       retainDraft: false,
     },
     attestations: {
@@ -1146,6 +1152,8 @@
         <DeferredSurface load={brandWorkbenches.posture.load} props={{active,disabledReason:postureReason,auditing,results:auditResults,audit,retainObservation}} loadingLabel="Loading the current-settings review." unavailableLabel="The current-settings review could not be loaded." placeholder="workspace" />
       {:else if brandWorkbench==='certificates'&&active}
         <DeferredSurface load={brandWorkbenches.certificates.load} props={{active,cases,unavailable:certificateReplayUnavailable}} loadingLabel="Loading certificate events." unavailableLabel="Certificate events could not be loaded." placeholder="workspace" />
+      {:else if brandWorkbench==='applications'&&brandsView==='tools'}
+        {#key active.id}<DeferredSurface load={brandWorkbenches.applications.load} props={{active}} loadingLabel="Loading application comparison." unavailableLabel="The application comparison could not be loaded." placeholder="workspace" />{/key}
       {/if}
       {/if}
       {#if openedDraftTools.tools.includes('mail')}
@@ -1171,6 +1179,7 @@
     {#if candidateReviewProfile}<DeferredSurface load={()=>import('#lib/components/BrandCandidateReviewWorkspace.svelte')} props={{active:candidateReviewProfile,onrefresh:refreshProfiles,disabled:profileWriteDisabled||active?.id!==candidateReviewProfile.id||activePreferenceSourceState!=='ready'}} loadingLabel="Loading retained candidate review…" unavailableLabel="Retained candidate review could not be loaded. No candidate state was changed." placeholder="workspace" />{/if}
     <BrandAssetRegisterSummary projection={brandAssetRegister} />
     {#if brandsView === 'overview' && active}<BrandPostureCalendar profile={active} now={new Date($reviewClock).toISOString()} />{/if}
+    {#if brandsView === 'overview' && profileSourceState === 'ready' && profiles.length}<BrandRenewalLedger {profiles} />{/if}
     {#if brandsView === 'overview' && active}<BrandReferenceReview profile={active} {cases} casesState={caseSourceState} />{/if}
     </div>
   </div>

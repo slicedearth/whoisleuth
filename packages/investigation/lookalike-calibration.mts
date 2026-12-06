@@ -1,12 +1,11 @@
-import { Buffer } from 'node:buffer';
-
-import { scanBoundedJson } from '../packages/analysis/bounded-json.mts';
+import { scanBoundedJson } from '../analysis/bounded-json.mts';
 
 const LOOKALIKE_CALIBRATION_INPUT_SCHEMA = 'whoisleuth.lookalike-calibration-input';
 const LOOKALIKE_CALIBRATION_SCHEMA = 'whoisleuth.lookalike-calibration';
 const LOOKALIKE_CALIBRATION_VERSION = 1;
 const MAX_LOOKALIKE_CALIBRATION_BYTES = 2 * 1024 * 1024;
 const MAX_LOOKALIKE_CALIBRATION_RECORDS = 5_000;
+const MAX_LOOKALIKE_CALIBRATION_FAMILIES = 12;
 const MIN_LOOKALIKE_CALIBRATION_SAMPLE = 20;
 
 // Version 1 intentionally admits reviewed Case dispositions only. This local
@@ -61,7 +60,7 @@ function emptyCounts(): Record<Disposition, number> {
 }
 
 function buildLookalikeCalibration(raw: string, generatedAt = new Date().toISOString()): LookalikeCalibrationReport {
-  if (Buffer.byteLength(raw, 'utf8') > MAX_LOOKALIKE_CALIBRATION_BYTES) {
+  if (raw.length > MAX_LOOKALIKE_CALIBRATION_BYTES || new TextEncoder().encode(raw).byteLength > MAX_LOOKALIKE_CALIBRATION_BYTES) {
     throw new TypeError(`Lookalike calibration input is limited to ${MAX_LOOKALIKE_CALIBRATION_BYTES} bytes.`);
   }
   let parsed: unknown;
@@ -90,8 +89,8 @@ function buildLookalikeCalibration(raw: string, generatedAt = new Date().toISOSt
       throw new TypeError(`records[${index}].disposition is not a supported reviewed disposition.`);
     }
     const disposition = item.disposition as Disposition;
-    if (!Array.isArray(item.mutationFamilies) || item.mutationFamilies.length < 1 || item.mutationFamilies.length > 12) {
-      throw new TypeError(`records[${index}].mutationFamilies must contain from 1 to 12 identifiers.`);
+    if (!Array.isArray(item.mutationFamilies) || item.mutationFamilies.length < 1 || item.mutationFamilies.length > MAX_LOOKALIKE_CALIBRATION_FAMILIES) {
+      throw new TypeError(`records[${index}].mutationFamilies must contain from 1 to ${MAX_LOOKALIKE_CALIBRATION_FAMILIES} identifiers.`);
     }
     const families = [...new Set(item.mutationFamilies.map((value) => token(value, `records[${index}].mutationFamilies`)))];
     totalCounts[disposition] += 1;
@@ -161,8 +160,10 @@ export {
   LOOKALIKE_CALIBRATION_VERSION,
   MAX_LOOKALIKE_CALIBRATION_BYTES,
   MAX_LOOKALIKE_CALIBRATION_RECORDS,
+  MAX_LOOKALIKE_CALIBRATION_FAMILIES,
   MIN_LOOKALIKE_CALIBRATION_SAMPLE,
+  DISPOSITIONS as LOOKALIKE_CALIBRATION_DISPOSITIONS,
   buildLookalikeCalibration,
   formatLookalikeCalibration,
 };
-export type { LookalikeCalibrationReport };
+export type { Disposition as LookalikeCalibrationDisposition, LookalikeCalibrationReport };

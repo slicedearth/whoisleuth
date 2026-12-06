@@ -151,6 +151,7 @@ test('Bulk retry retains stronger prior observations and reports the preservatio
   const retained = await h.workflow.run(['example.test'], false, true);
   assert.equal(retained?.length, 1);
   assert.equal(h.scan.results[0]?.availability, original?.availability);
+  assert.match(h.statuses.at(-1)!, /Attempted 1 of 1 lookups · 0 returned results · 1 failed/);
   assert.match(h.statuses.at(-1)!, /Retained 1 stronger prior result/);
   assert.ok(h.effects.includes('begin:false'));
   h.scan.dispose();

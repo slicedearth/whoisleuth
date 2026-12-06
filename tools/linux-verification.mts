@@ -35,6 +35,7 @@ export async function parseLinuxVerificationArguments(args: readonly string[]) {
     const { parseFocusedVerificationOptions } = await import('./focused-verification.mts');
     const { buildVerificationOwnershipPlan } = await import('./verification-ownership.mts');
     const focused = parseFocusedVerificationOptions(args.slice(1));
+    if (focused.browserSpecs) throw new TypeError('Browser subset selection is not supported by Linux CI reproduction.');
     if (focused.changed) throw new TypeError('Linux focused verification requires explicit repository-relative changed paths.');
     const paths = buildVerificationOwnershipPlan(focused.paths).changedPaths;
     return Object.freeze({ mode: 'focused' as const,

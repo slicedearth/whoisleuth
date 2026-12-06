@@ -15,7 +15,7 @@
 <section class="calendar card" aria-labelledby="brand-calendar-title">
   <header>
     <h2 id="brand-calendar-title">Renewal and posture calendar</h2>
-    <p>Dates retained in this profile for the next {calendar.windowDays} days, and each official domain's latest reviewed settings. Registry expiry is not collected by the settings review; open a Lookup for the current expiry.</p>
+    <p>Dates retained in this profile for the next {calendar.windowDays} days, and each official domain's latest reviewed settings. The settings review does not collect registry expiry. Prepare a Lookup from the relevant row, then decide whether to run it.</p>
   </header>
   {#if calendar.events.length}
     <ol class="events" aria-label="Upcoming and due dates">
@@ -39,7 +39,9 @@
         <tbody>
           {#each calendar.domains as row (row.domain)}
             <tr>
-              <th scope="row" data-label="Domain">{row.domain}</th>
+              <th scope="row" data-label="Domain">{row.domain}
+                <a class="expiry-link" href={`/lookup?q=${encodeURIComponent(row.domain)}&depth=fast#query`} aria-label={`Prepare expiry Lookup for ${row.domain}`}>Prepare expiry Lookup</a>
+              </th>
               <td data-label="Reviewed">{#if row.observedAt}<time datetime={row.observedAt}>{formatEvidenceDate(row.observedAt)}</time>{:else if row.observation === 'ambiguous'}Conflicting reviews{:else}Not reviewed{/if}</td>
               {#each ['registration_lock', 'dnssec', 'caa'] as const as control}
                 <td data-label={control === 'registration_lock' ? 'Transfer lock' : control === 'dnssec' ? 'DNSSEC' : 'CAA'}><span class={`chip control-${row.controls[control]}`}>{CONTROL_LABELS[row.controls[control]]}</span></td>
@@ -67,6 +69,7 @@
   table{width:100%;border-collapse:collapse;font-size:var(--text-xs)}
   th,td{padding:8px 10px;border-top:1px solid var(--border);text-align:left;vertical-align:top}
   tbody th{font-family:var(--mono);font-weight:600;overflow-wrap:anywhere}
+  .expiry-link{display:block;width:fit-content;margin-top:.25rem;font:var(--text-xs) var(--font-sans)}
   @media(max-width:640px){
     .events li{grid-template-columns:minmax(0,1fr) auto}.events time{grid-column:1/-1}
     /* Each domain becomes a labelled block instead of a sideways-scrolling row. */

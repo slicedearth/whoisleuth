@@ -6,6 +6,8 @@ import { sectionedLookupFixture } from './lookup-design-fixtures';
 import { createHash } from 'node:crypto';
 import { canonicalArtifactJsonV2 } from '../packages/evidence/artifact-integrity.mts';
 import { ACQUISITION_MANUAL_CHECKS, type AcquisitionDecisionPacket } from '../packages/investigation/acquisition-decision-packet.mts';
+import { REGISTRY_AUTHORITY_EDITIONS } from '../packages/investigation/registry-authority-edition.mts';
+import { dnsChangeGaps, NEW_NS, OLD_NS } from '../test/dns-change-verification-fixture.mts';
 
 // Data-heavy Lookup evidence presentation and accessibility coverage.
 
@@ -13,6 +15,58 @@ function analystQuestion(page: import('@playwright/test').Page) {
   return page.getByRole('region', { name: 'Question and depth guidance' })
     .getByLabel('Analyst question');
 }
+
+test('verifies a selected DNS change plan against the scoped Lookup without new requests', async ({ page }) => {
+  const domain = 'cutover.example';
+  const fixture = sectionedLookupFixture(domain);
+  const { later, plan: rehearsal, unsampled, unreachableAddress } = dnsChangeGaps(domain);
+  Object.assign(fixture.rdap.parsed, later.rdap.parsed);
+  Object.assign(fixture.diagnostics.rdap, later.diagnostics.rdap);
+  Object.assign(fixture.availability.dns, later.dns, {
+    records: { ...fixture.availability.dns.records, ...later.dns.records },
+    diagnostics: { ...fixture.availability.dns.diagnostics, ...later.dns.diagnostics },
+  });
+  let requests = 0;
+  await page.route('**/api/lookup?*', route => {
+    requests++;
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fixture) });
+  });
+  await page.goto('/lookup');
+  await page.locator('#query').fill(domain);
+  await page.getByRole('button', { name: 'Run lookup' }).click();
+  await page.getByRole('button', { name: 'Expand details: Web and DNS evidence' }).click();
+  await page.locator('details[aria-labelledby="dns-title"] > summary').click();
+  await page.getByText('Verify a planned DNS change', { exact: true }).click();
+  const review = page.getByRole('region', { name: 'DNS change verification' });
+  const plan = { name: 'plan.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(rehearsal)) };
+  await review.getByLabel('Choose a saved DNS change rehearsal').setInputFiles(plan);
+  const rechecks = review.getByRole('region', { name: 'What still needs checking' });
+  const items = rechecks.getByRole('listitem');
+  await expect(items).toHaveCount(3);
+  await expect(items.filter({ hasText: unsampled })).toContainText('No direct sample retained');
+  await expect(items.filter({ hasText: unreachableAddress })).toContainText('Sampled address unreachable');
+  await expect(items.filter({ hasText: OLD_NS })).toContainText('Observed answer differs from the plan');
+  await expect(rechecks.getByText('Direct parent referral')).toHaveCount(0);
+  const comparison = review.getByRole('list', { name: 'DNS change comparison' });
+  const registry = comparison.getByRole('listitem').filter({ hasText: 'Registry RDAP publication · NS' });
+  await expect(registry).toContainText('Matches plan');
+  await expect(registry).toContainText(NEW_NS);
+  const recursive = comparison.getByRole('listitem').filter({ hasText: 'Recursive resolver · NS' });
+  await expect(recursive).toContainText('Differs from plan');
+  await expect(recursive).toContainText(OLD_NS);
+  await expect(comparison.getByRole('listitem').filter({ hasText: 'Direct parent referral' })).toContainText('Not verified');
+  for (const [width, theme] of [[320, 'light'], [1280, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
+    await expectNoHorizontalOverflow(page);
+    expect(await review.evaluate(section => section.scrollWidth - section.clientWidth)).toBeLessThanOrEqual(0);
+  }
+  await review.getByRole('button', { name: 'Clear comparison' }).click();
+  await expect(rechecks).toHaveCount(0);
+  await expect(comparison).toHaveCount(0);
+  await expect(review.getByLabel('Choose a saved DNS change rehearsal')).toBeFocused();
+  expect(requests).toBe(1);
+});
 
 test('the service review retains all admitted nameserver and mail dependencies plus the HTTP host', async ({ page }, testInfo) => {
   const fixture = sectionedLookupFixture('dependencies.example');
@@ -110,6 +164,53 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
   await expect(keyFacts.locator('[data-fact-id="tls.issuer"] dd')).toContainText('Not collected');
   await expect(keyFacts.locator('[data-fact-id="http.response_status"] small')).toHaveText(/^HTTP · success · \d{2} \w+ 2026, /u);
   await expect(keyFacts.getByRole('link', { name: 'Registration sources' })).toHaveAttribute('href', '#registry');
+  const authoritySummary = page.getByText('Registration authority and observed object', { exact: true });
+  await authoritySummary.click();
+  const registryEdition = page.getByRole('region', { name: 'Review a selected registry edition' });
+  await expect(authoritySummary.locator('..')).toContainText('Fixture Registrar LLC');
+  await expect(authoritySummary.locator('..')).toContainText('Registry RDAP · success');
+  await registryEdition.getByLabel('Choose source edition').setInputFiles({
+    name: 'selected-edition.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
+      meta: { source: REGISTRY_AUTHORITY_EDITIONS.root.declaredSource, specversion: 1, generated: '2026-08-21T00:00:00Z' },
+      domains: [{ name: 'invalid', type: 'generic', manager: { organization: 'Fixture Registry', email: 'private@example.test' } }],
+    })),
+  });
+  await expect(registryEdition).toContainText('Fixture Registry');
+  await expect(registryEdition).not.toContainText('private@example.test');
+  await expect(registryEdition).toContainText('sha256:');
+  await registryEdition.getByText('Compare a second edition', { exact: true }).click();
+  const worker = page.waitForEvent('worker', candidate => candidate.url().includes('registry-authority-edition'));
+  const nextEdition = Buffer.from(JSON.stringify({
+    meta: { source: REGISTRY_AUTHORITY_EDITIONS.root.declaredSource, specversion: 1, generated: '2026-08-22T00:00:00Z' },
+    domains: [{ name: 'invalid', type: 'generic', manager: { organization: 'Other Fixture Registry' } },
+      ...Array.from({ length: 1_600 }, (_, index) => ({ name: `fixture${index}`, extra: 'x'.repeat(2_000) }))],
+  }));
+  expect(nextEdition.byteLength).toBeGreaterThan(3_000_000);
+  await registryEdition.getByLabel('Choose comparison edition').setInputFiles({
+    name: 'second-edition.json', mimeType: 'application/json', buffer: nextEdition,
+  });
+  await worker;
+  const comparedEditions = registryEdition.getByRole('region', { name: 'Registry edition comparison' });
+  await expect(comparedEditions.getByRole('listitem').filter({ hasText: 'Delegation manager' })).toContainText('Retained values differ');
+  await expect(comparedEditions).toContainText('2026-08-21T00:00:00.000Z');
+  await expect(comparedEditions).toContainText('2026-08-22T00:00:00.000Z');
+  await expect(comparedEditions.getByText(/sha256:/u)).toHaveCount(2);
+  await expect(comparedEditions).toContainText('Other Fixture Registry');
+  const authorityViewport = page.viewportSize();
+  const authorityTheme = await page.evaluate(() => document.documentElement.dataset.theme);
+  for (const [width, theme] of [[320, 'light'], [1280, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.evaluate(value => document.documentElement.dataset.theme = value, theme);
+    await expectNoHorizontalOverflow(page);
+    expect(await registryEdition.evaluate(section => section.scrollWidth - section.clientWidth)).toBeLessThanOrEqual(0);
+  }
+  if (authorityViewport) await page.setViewportSize(authorityViewport);
+  await page.evaluate(value => { if (value === undefined) delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = value; }, authorityTheme);
+  await authoritySummary.click();
+  await authoritySummary.click();
+  await expect(registryEdition).not.toContainText('Fixture Registry');
+  await expect(comparedEditions).toHaveCount(0);
+  await authoritySummary.click();
   await expect(page.getByRole('heading', { name: 'Web and DNS evidence' })).toBeVisible();
   // Saved website snapshots compare against the collected evidence, so they follow it.
   expect(await page.locator('#web-evidence').evaluate((section) => {
@@ -314,6 +415,18 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
   await expect(activationContext).toContainText('Cross-layer timing inconclusive');
 
   const atAGlance = page.locator('.at-a-glance');
+  const overviewReviews = atAGlance.getByText('Observations and next reviews', { exact: true }).locator('..');
+  const openQuestions = atAGlance.getByText(/^Questions needing evidence \([1-9]\d*\)$/u);
+  await expect(openQuestions).toBeVisible();
+  await expect(overviewReviews).toHaveJSProperty('open', false);
+  const questions = openQuestions.locator('..').locator(':scope > ul > li');
+  const totalQuestions = Number((await openQuestions.textContent())?.match(/\((\d+)\)/u)?.[1]);
+  await expect(questions).toHaveCount(totalQuestions);
+  await expect(questions.first()).toBeHidden();
+  await openQuestions.press('Enter');
+  await expect(questions.first().getByRole('link').first()).toBeVisible();
+  await expect(overviewReviews).toHaveJSProperty('open', false);
+  await openQuestions.press('Enter');
   await openLookupOverviewReviews(page);
   const nextReviewQueue = atAGlance.locator('.next-actions');
   await expect(nextReviewQueue).toHaveCount(1);
@@ -1073,8 +1186,10 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
   }
 
   const downloadPromise = page.waitForEvent('download');
-  await page.locator('.export-menu > summary').click();
-  await page.getByRole('button', { name: 'Export evidence JSON' }).click();
+  const exportSummary = page.locator('.export-menu > summary');
+  await exportSummary.press('Enter');
+  await page.getByRole('button', { name: 'Export evidence JSON' }).press('Enter');
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toMatch(/^whoisleuth-evidence-sectioned-result\.invalid-.+\.json$/);
+  await expect(exportSummary).toBeFocused();
 });

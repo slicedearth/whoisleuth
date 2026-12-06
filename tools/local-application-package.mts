@@ -22,9 +22,12 @@ import {
 import { MAX_PACKAGE_COMPILER_CONTEXT_BYTES, MAX_PACKAGE_COMPILER_CONTEXT_FILE_BYTES, MAX_PACKAGE_GRAPH_BYTES, PACKAGE_PROCESS_TIMEOUT_MS } from './package-resource-bounds.mts';
 import { optionalPackageInputs, assertInstalledPackageDependencies, optionalPackageLock, captureOptionalPackageFiles, assertInstalledOptionalPackage, validateOptionalPackageFiles, buildOptionalPackageNotices, bundledPackageDependencyNames } from './optional-package.mts';
 import { pathIsWithin, requireJsonRecord as object, dependencyCruiserExecutable } from './maintainer-tool-helpers.mts';
+import { LOCAL_APPLICATION_SOURCE_EXECUTABLE as ENTRY, LOCAL_APPLICATION_INSTALLED_EXECUTABLE, LOCAL_APPLICATION_PACKAGE_SMOKE,
+  LOCAL_APPLICATION_RECOVERY_ENTRY_ENV, LOCAL_APPLICATION_RECOVERY_SPEC } from './local-application-process.mts';
+import { playwrightBrowserCacheDirectory } from './ci-verification.mts';
+import { summarizePlaywrightResults } from './playwright-results-summary.mts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const ENTRY = 'packages/local-application/bin/whoisleuth-local.mts';
 const PACKAGE_SOURCE = 'packages/local-application/package.json';
 const WORKER = path.relative(ROOT, fileURLToPath(LOCAL_APPLICATION_WORKER_URL)).split(path.sep).join('/');
 const ENTRIES = [ENTRY, WORKER];
@@ -50,24 +53,38 @@ export function localApplicationPackageManifest(sourceValue: unknown, lockfileVa
   const bundled = bundledPackageDependencyNames(lockfileValue, dependencies);
   const pinned = Object.fromEntries(bundled.map(name => [name, normalizeBoundedStableSemanticVersion(object(lock[`node_modules/${name}`], 'Locked dependency').version)]));
   return { name: source.name, version: normalizeBoundedStableSemanticVersion(source.version), private: true, type: 'module', license: source.license,
-    description: source.description, bin: { 'whoisleuth-local': `runtime/${ENTRY.replace(/\.mts$/u, '.mjs')}` }, engines: { node: '>=24.19.0' },
+    description: source.description, bin: { 'whoisleuth-local': LOCAL_APPLICATION_INSTALLED_EXECUTABLE }, engines: { node: '>=24.19.0' },
     dependencies: pinned, bundleDependencies: bundled, repository: { type: 'git', url: WHOISLEUTH_SOURCE_REPOSITORY_GIT_URL }, homepage: WHOISLEUTH_PROJECT_URL };
 }
 
 type LocalInstalledInput = Readonly<{
   root: string; manifest: ReturnType<typeof localApplicationPackageManifest>; lockfile: Record<string, unknown>;
   dependencies: readonly string[]; fileIdentity: readonly (readonly [string, { bytes: number; sha256: string }])[];
+  browserRecovery: boolean;
 }>;
+
+function installedRecoveryFailure(cause: unknown): Error {
+  if (cause instanceof Error && 'stdout' in cause && typeof cause.stdout === 'string') {
+    try {
+      const { findings, runErrors } = summarizePlaywrightResults(parse(cause.stdout));
+      const details = findings.slice(0, 2).map(({ title, line, failureLine, reason }) =>
+        `${title} (${LOCAL_APPLICATION_RECOVERY_SPEC}:${failureLine ?? line ?? '?'}): ${reason}`);
+      details.push(...runErrors.slice(0, 2));
+      if (details.length) return new Error(`Installed recovery failed: ${details.join('; ')}.`, { cause });
+    } catch { /* The child may have stopped without a complete report. */ }
+  }
+  return new Error('Installed recovery did not produce a usable diagnostic. Check Chromium installation and the local test runtime.', { cause });
+}
 
 async function verifyInstalledLocal(archive: string, input: LocalInstalledInput) {
   const { root, manifest, lockfile, dependencies, fileIdentity } = input;
-  return withPackageInstallation(async ({ installed, home, run }) => {
+  return withPackageInstallation(async ({ temporary, installed, home, environment, run }) => {
     await writeFile(path.join(installed, 'package.json'), '{"private":true}\n');
     await run('npm', ['install', '--offline', '--ignore-scripts', '--omit=optional', '--no-audit', '--no-fund', archive], installed);
     const packageRoot = path.join(installed, 'node_modules', ...manifest.name.split('/'));
     const dependencyCount = await assertInstalledOptionalPackage(packageRoot, new Map(fileIdentity), parse(await readFile(path.join(installed, 'package-lock.json'))), lockfile, dependencies, manifest.name);
     assert.deepEqual(parse(await readFile(path.join(packageRoot, 'package.json'))), manifest);
-    const executable = path.join(packageRoot, 'runtime', ENTRY.replace(/\.mts$/u, '.mjs'));
+    const executable = path.join(packageRoot, LOCAL_APPLICATION_INSTALLED_EXECUTABLE);
     const guard = ['--import', path.join(root, 'tools/browser-server-egress-guard.mts')];
     const checks: string[] = ['exact installed package and dependency integrity'];
     for (const args of [[], ['--help'], ['-h'], ['--version']]) {
@@ -76,16 +93,29 @@ async function verifyInstalledLocal(archive: string, input: LocalInstalledInput)
       if (args[0] === '--version') assert.equal(result.stdout, `${manifest.version}\n`); else assert.match(result.stdout, /Saved records, drafts and retained files live in the selected folder/u);
       checks.push(args.join(' ') || 'zero-argument help');
     }
-    const smoke = await run(process.execPath, [path.join(root, 'tools/local-application-package-smoke.mts'), packageRoot, path.join(root, 'tools/browser-server-egress-guard.mts')], home);
+    const smoke = await run(process.execPath, [path.join(root, LOCAL_APPLICATION_PACKAGE_SMOKE), packageRoot, path.join(root, 'tools/browser-server-egress-guard.mts')], home);
     assert.equal(smoke.stderr, '');
     const smokeChecks: unknown = JSON.parse(smoke.stdout);
     if (!Array.isArray(smokeChecks) || !smokeChecks.length || smokeChecks.some(value => typeof value !== 'string')) throw new Error('Installed local checks did not report completion.');
     checks.push(...smokeChecks);
+    if (input.browserRecovery) {
+      environment[LOCAL_APPLICATION_RECOVERY_ENTRY_ENV] = executable;
+      environment.PLAYWRIGHT_BROWSERS_PATH = playwrightBrowserCacheDirectory();
+      delete environment.PLAYWRIGHT_JSON_OUTPUT_FILE;
+      // The fixture starts the installed executable and uses its own local session.
+      const recovery = await run(process.execPath, [path.join(root, 'node_modules', '@playwright', 'test', 'cli.js'),
+        'test', '--config=e2e/local-application-recovery.config.ts', '--reporter=json', '--output', path.join(temporary, 'recovery-results')], root)
+        .catch(cause => { throw installedRecoveryFailure(cause); });
+      const stats = object(parse(recovery.stdout).stats, 'Installed recovery result');
+      assert.deepEqual([stats.expected, stats.unexpected, stats.flaky, stats.skipped], [2, 0, 0, 0], 'Both installed recovery journeys must pass without skips or retries.');
+      checks.push('installed browser restores backup metadata and verifies recovered original bytes after restart',
+        'installed browser imports a historical Case and verifies its identity and retained history after restart');
+    }
     return { installedChecks: checks, dependencyCount };
   });
 }
 
-export async function checkLocalApplicationPackage(repositoryRoot = ROOT, candidateDirectory?: string) {
+export async function checkLocalApplicationPackage(repositoryRoot = ROOT, candidateDirectory?: string, browserRecovery = false) {
   const root = await realpath(repositoryRoot), build = assertFrontendBuildIntegrity(root);
   const temporary = await mkdtemp(path.join(tmpdir(), 'whoisleuth-local-package-'));
   const sourceRoot = path.join(temporary, 'source'), staged = path.join(temporary, 'package'), runtime = path.join(staged, 'runtime');
@@ -146,7 +176,7 @@ export async function checkLocalApplicationPackage(repositoryRoot = ROOT, candid
     assert.equal(await buildOptionalPackageNotices(root, inputs.dependencies, 'Local application server', lockfile), notices);
     const { installedChecks: checks, dependencyCount } = await verifyPackageRuntimes(
       fileURLToPath(import.meta.url), path.join(packed, pack.filename), MAX_LOCAL_PACKAGE_PACKED_BYTES,
-      { root, manifest, lockfile, dependencies: inputs.dependencies, fileIdentity: [...fileIdentity] },
+      { root, manifest, lockfile, dependencies: inputs.dependencies, fileIdentity: [...fileIdentity], browserRecovery },
       verifyInstalledLocal,
     );
     const archiveFile = `whoisleuth-local-${manifest.version}.tgz`;
@@ -172,8 +202,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       const { archive, input } = await readPackageRuntimeRequest<LocalInstalledInput>(args[1]!, MAX_LOCAL_PACKAGE_PACKED_BYTES);
       process.stdout.write(JSON.stringify(await verifyInstalledLocal(archive, input)) + '\n');
     } else {
-      if (args.length && (args.length !== 2 || args[0] !== '--candidate' || !args[1])) throw new Error('Usage: local-application-package [--candidate <new-external-directory>]');
-      process.stdout.write(JSON.stringify(await checkLocalApplicationPackage(ROOT, args[1]), null, 2) + '\n');
+      const browserRecovery = args[0] === '--browser-recovery';
+      if (browserRecovery) args.shift();
+      if (args.length && (args.length !== 2 || args[0] !== '--candidate' || !args[1])) throw new Error('Usage: local-application-package [--browser-recovery] [--candidate <new-external-directory>]');
+      process.stdout.write(JSON.stringify(await checkLocalApplicationPackage(ROOT, args[1], browserRecovery), null, 2) + '\n');
     }
   } catch (cause) { process.stderr.write((cause instanceof Error ? cause.message : 'Local application package verification failed.') + '\n'); process.exitCode = 1; }
 }

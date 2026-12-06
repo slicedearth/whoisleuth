@@ -552,6 +552,8 @@ test('awaited updates retain concurrent records and commit only against the curr
   const provider = new BrowserLocalDataProvider({ indexedDB: harness.factory, storage: NULL_STORAGE });
   try {
     await provider.initialize([WRITE_DEFINITION]);
+    const initial = await provider.readManySnapshot([WRITE_DEFINITION]);
+    assert.equal(initial.identity, (await provider.readManySnapshot([WRITE_DEFINITION])).identity);
     let release!: () => void;
     const hold = new Promise<void>((resolve) => { release = resolve; });
     let updating!: () => void;
@@ -576,7 +578,9 @@ test('awaited updates retain concurrent records and commit only against the curr
     harness.acknowledge();
     assert.equal(await pending, 'saved');
     assert.deepEqual(seen, [[], ['other-tab']]);
-    assert.deepEqual(await provider.read(WRITE_DEFINITION), ['other-tab', 'selected-file']);
+    const final = await provider.readManySnapshot([WRITE_DEFINITION]);
+    assert.deepEqual(final.documents.get(WRITE_DEFINITION.id), ['other-tab', 'selected-file']);
+    assert.notEqual(final.identity, initial.identity);
     assert.equal(harness.state.writeTransactions, 2, 'The stale transaction is refused before the current revision is saved.');
   } finally { harness.acknowledge(); await provider.close(); restoreKeyRange(); }
 });

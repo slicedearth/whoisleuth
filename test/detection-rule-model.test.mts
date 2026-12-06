@@ -21,6 +21,7 @@ import {
   recoverDetectionRuleStore,
   normalizeRuleCondition,
   operatorsForRuleField,
+  prepareDetectionRuleEvaluator,
   serializeDetectionRuleStore,
   updateDetectionRule,
 } from '../frontend/src/lib/analysis/detection-rule-model.ts';
@@ -147,6 +148,22 @@ test('rule-set evaluation is bounded, deterministic and does not mutate inputs',
   const result = evaluateRuleSet(records, [rule()]);
   assert.deepEqual(result.map((item) => item.domain), ['example.invalid', 'two.invalid']);
   assert.deepEqual(records, before);
+});
+
+test('prepared rules do not reinterpret later edits or select either of two tied snapshots', () => {
+  const selected = rule();
+  const evaluate = prepareDetectionRuleEvaluator([selected]);
+  selected.enabled = false;
+  assert.equal(evaluate(caseRecord()).matchedRules.length, 1);
+  assert.equal(evaluateDetectionRules(caseRecord(), [selected]).matchedRules.length, 0);
+  const prior = snapshot();
+  const competing = snapshot({ id: 'different', fingerprint: 'different', hasPasswordField: false, riskScore: 31 });
+  for (const evidenceHistory of [[prior, competing], [competing, prior]]) {
+    const result = evaluate(caseRecord({ evidenceHistory }));
+    assert.deepEqual(result.matchedRules, []);
+    assert.equal(result.builtInRiskScore, null);
+    assert.equal(result.contextualRiskScore, null);
+  }
 });
 
 test('rule preview reports affected dispositions and collisions without changing the rule store', () => {
