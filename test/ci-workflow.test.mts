@@ -100,8 +100,8 @@ type WorkflowFixture = {
     needs?: string[];
     permissions?: Record<string, string>;
     env?: Record<string, string>;
-    strategy?: { 'fail-fast'?: boolean; matrix?: { browser?: string[] } };
-    'timeout-minutes'?: number;
+    strategy?: { 'fail-fast'?: boolean; matrix?: { include?: { browser: string; timeout_minutes: number }[] } };
+    'timeout-minutes'?: number | string;
     'continue-on-error'?: boolean;
     steps: Array<{
       name?: string;
@@ -160,8 +160,19 @@ function scheduledWorkflow(source: string, cron: string): WorkflowFixture {
   assert.deepEqual(workflow.on.schedule, [{ cron }]);
   assert.deepEqual(workflow.permissions, { contents: 'read' });
   assert.equal(workflow.concurrency?.['cancel-in-progress'], false);
-  for (const job of Object.values(workflow.jobs)) {
-    assert.ok(Number.isInteger(job['timeout-minutes']) && job['timeout-minutes']! > 0 && job['timeout-minutes']! <= 60);
+  for (const [jobId, job] of Object.entries(workflow.jobs)) {
+    const timeout = job['timeout-minutes'];
+    let timeouts = [timeout];
+    if (timeout === '${{ matrix.timeout_minutes }}') {
+      const matrix = requiredValue(job.strategy?.matrix);
+      assert.deepEqual(Object.keys(matrix), ['include']);
+      timeouts = requiredValue(matrix.include).map(lane => lane.timeout_minutes);
+    }
+    assert.ok(
+      timeouts.length > 0 && timeouts.every(minutes =>
+        typeof minutes === 'number' && Number.isInteger(minutes) && minutes > 0 && minutes <= 60),
+      `${jobId} must give every scheduled job variant a timeout between 1 and 60 minutes`,
+    );
     assert.notEqual(job['continue-on-error'], true);
     if (job.permissions) assert.ok(Object.values(job.permissions).every(value => value === 'read' || value === 'none'));
     for (const step of job.steps) assert.notEqual(step['continue-on-error'], true);
@@ -997,10 +1008,10 @@ describe('continuous integration workflow', () => {
     const browserJob = requiredValue(Object.values(workflow.jobs).find(job =>
       job.steps.some(step => step.run?.startsWith('npm run test:e2e:cross-browser'))));
     assert.equal(browserJob.env?.WHOISLEUTH_E2E_USE_BUILD, '1');
-    assert.deepEqual(browserJob.strategy?.matrix?.browser, ['firefox', 'webkit']);
     assert.equal(browserJob.strategy?.['fail-fast'], false);
     assert.equal(browserJob.env?.WHOISLEUTH_CROSS_BROWSER_PROJECT, '${{ matrix.browser }}');
-    const engines = requiredValue(browserJob.strategy?.matrix?.browser);
+    const engines = requiredValue(browserJob.strategy?.matrix?.include).map(lane => lane.browser);
+    assert.deepEqual(engines, ['firefox', 'webkit']);
     const label = requiredValue(browserJob.env?.WHOISLEUTH_PLAYWRIGHT_RUN_LABEL);
     const upload = requiredValue(browserJob.steps.find(step => step.uses?.startsWith('actions/upload-artifact@')));
     for (const template of [label, String(upload.with?.name)]) {

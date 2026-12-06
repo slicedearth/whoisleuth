@@ -15,7 +15,7 @@ concurrency:
 jobs:
   profile:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -91,12 +91,17 @@ jobs:
           retention-days: 14
 
   cross-browser:
+    name: cross-browser (${{ matrix.browser }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.timeout_minutes }}
     strategy:
       fail-fast: false
       matrix:
-        browser: [firefox, webkit]
+        include:
+          - browser: firefox
+            timeout_minutes: 30
+          - browser: webkit
+            timeout_minutes: 40
     env:
       WHOISLEUTH_E2E_USE_BUILD: '1'
       WHOISLEUTH_CROSS_BROWSER_PROJECT: ${{ matrix.browser }}

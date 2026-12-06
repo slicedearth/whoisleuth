@@ -77,7 +77,7 @@ type HealthStep = { run?: string; uses?: string; if?: string; with?: Record<stri
 const healthWorkflow = parse(readFileSync(new URL('../.github/workflows/test-health.yml', import.meta.url), 'utf8'));
 const healthJobs = healthWorkflow.jobs as Record<string, {
   steps: HealthStep[];
-  strategy?: { matrix?: { browser?: string[] } };
+  strategy?: { matrix?: { include?: { browser: string }[] } };
 }>;
 const healthSteps = requiredValue(healthJobs.profile).steps;
 
@@ -159,7 +159,7 @@ function capturedCommands(source: string, failure = false, environment: Record<s
     .map(line => JSON.parse(line) as { argv: string[]; multiplier: string; seed: string }) };
 }
 
-for (const browser of requiredValue(healthJobs['cross-browser']?.strategy?.matrix?.browser)) {
+for (const { browser } of requiredValue(healthJobs['cross-browser']?.strategy?.matrix?.include)) {
   test(`scheduled ${browser} job executes its own preparation and preserves failure evidence`, () => {
     const steps = requiredValue(healthJobs['cross-browser']).steps;
     const environment = { WHOISLEUTH_CROSS_BROWSER_PROJECT: browser };
