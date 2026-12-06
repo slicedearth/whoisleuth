@@ -173,6 +173,12 @@ cluster reviews or the bundled range catalogue.
 | Registrar reporting routes | Reread each source page `npm run registrar:routes:review` lists as due, update the entry's review dates in `packages/investigation/registrar-reporting-routes.mts`, then `npm run registrar:routes:check`; add `--icann-report /path/to/monthly-report.csv` to rank uncatalogued registrars |
 | Root zone, RDAP bootstrap and extensions | [Registry data contract](registry-data-contract.md); refresh the reviewed baseline and capability projections together |
 
+The generated SSLBL module stores its fingerprints as fixed-width base64 of the
+SHA-1 bytes to keep the CLI package within its source budget. It expands them
+into the same snapshot shape, entry count and digests when it loads, and its
+unit test requires the checked-in file to equal the generator's output for its
+own entries.
+
 RDAP capability interpretation lives in `lib/rdap-capabilities.mts`. Saved
 Lookup evidence retains its review date and selects the corresponding semantic
 catalogue epoch; future or unsupported review dates are rejected. A date-only
