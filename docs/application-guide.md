@@ -407,6 +407,20 @@ incomplete records stay separate. Other pages are not requested. Close the
 panel to discard the comparison and return to the link. Neither the second
 file nor the comparison becomes part of a download or saved Case.
 
+To check a reported sign-in link against the application you expect, open
+**Compare with the expected sign-in application** on that link. Enter the market
+and the HTTPS sign-in origin from a source you reviewed independently, plus the
+tenant and application ID if that source states them, and the date you reviewed
+it. Nothing is filled in from the link. The exact origin is compared, and tenant
+and application are compared where both sides state them. A tenant is read from
+the link only when its path names one; routing names such as `common` do not
+count. The result is **Matches the reviewed reference**, **Same provider,
+different application** (same origin, different tenant or application),
+**Different sign-in origin** or **Not established** when either side leaves a
+value out. Reference and reported values are shown side by side. The comparison
+does not start a sign-in or contact a provider, and it is not an authentication
+or safety verdict. Neither side is saved or downloaded.
+
 The same review is available in a Case's **Evidence** section, where you can save
 the minimised report and source hash and, separately, the private original. In
 **Response**, **Account and device recovery** suggests follow-ups based on

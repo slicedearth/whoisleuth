@@ -1,0 +1,80 @@
+<script lang="ts">
+  import { tick } from 'svelte';
+  import { SIGN_IN_COMPARISON_LABELS, SIGN_IN_FIELD_LABELS, compareSignInReference, readReportedSignIn, readSignInReference,
+    type SignInReferenceComparison } from '../../../../packages/workspace/brand-sign-in-reference.mts';
+  import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
+
+  /** `exactUrl` stays in this transient panel; it is read for the reported side only. */
+  let { exactUrl, clientId, disabled = false }: { exactUrl: string; clientId: string | null; disabled?: boolean } = $props();
+  // The reference starts empty: no value is copied from the reported request.
+  let market = $state(''), origin = $state(''), tenantId = $state(''), applicationId = $state(''), reviewedOn = $state('');
+  let result = $state.raw<SignInReferenceComparison | null>(null), error = $state('');
+  let resultHeading = $state<HTMLElement>();
+  function changed() { result = null; error = ''; }
+  // A different reported request starts a fresh comparison rather than reusing an earlier reference or result.
+  $effect(() => { void exactUrl; void clientId; market = ''; origin = ''; tenantId = ''; applicationId = ''; reviewedOn = ''; changed(); });
+  async function compare(event: SubmitEvent) {
+    event.preventDefault();
+    if (disabled) return;
+    try {
+      const reference = readSignInReference({ market, origin, tenantId, applicationId, reviewedAt: reviewedOn ? `${reviewedOn}T00:00:00Z` : '' }, new Date().toISOString());
+      result = compareSignInReference(reference, readReportedSignIn(exactUrl, clientId));
+      error = '';
+      await tick(); resultHeading?.focus();
+    } catch (cause) {
+      result = null;
+      error = cause instanceof TypeError ? cause.message : 'The reference could not be compared.';
+    }
+  }
+  const rows = $derived(result ? [
+    { label: 'Sign-in origin', expected: result.reference.origin, reported: result.reported.origin, state: result.fields.origin },
+    { label: 'Tenant', expected: result.reference.tenantId, reported: result.reported.tenantId, state: result.fields.tenant },
+    { label: 'Application', expected: result.reference.applicationId, reported: result.reported.applicationId, state: result.fields.application },
+  ] : []);
+</script>
+
+<section class="sign-in-reference" aria-label="Expected sign-in application comparison">
+  <p>Enter the sign-in details for one market from a source you reviewed independently, not from this link. They stay in this panel and are not saved, downloaded or sent.</p>
+  <form onsubmit={compare}>
+    <fieldset {disabled}>
+      <legend class="sr-only">Reviewed sign-in reference</legend>
+      <label>Market<input bind:value={market} oninput={changed} required maxlength="20" placeholder="AU or GLOBAL" autocomplete="off" spellcheck="false"></label>
+      <label>Expected HTTPS sign-in origin<input bind:value={origin} oninput={changed} required maxlength="2048" type="url" placeholder="https://login.example" autocomplete="off" spellcheck="false"></label>
+      <label>Expected tenant (optional)<input bind:value={tenantId} oninput={changed} maxlength="253" autocomplete="off" spellcheck="false"></label>
+      <label>Expected application ID (optional)<input bind:value={applicationId} oninput={changed} maxlength="160" autocomplete="off" spellcheck="false"></label>
+      <label>Reference reviewed on<input bind:value={reviewedOn} oninput={changed} required type="date"></label>
+      <button class="btn" type="submit">Compare with reviewed reference</button>
+    </fieldset>
+  </form>
+  {#if error}<p role="alert">{error}</p>{/if}
+  {#if result}
+    <div class="result" data-state={result.state}>
+      <p class="state" bind:this={resultHeading} tabindex="-1"><strong>{SIGN_IN_COMPARISON_LABELS[result.state]}</strong> · {result.reference.market} · reference reviewed <time datetime={result.reference.reviewedAt.slice(0, 10)}>{formatEvidenceDate(result.reference.reviewedAt.slice(0, 10))}</time></p>
+      <ul class="fields" aria-label="Sign-in fields compared">
+        {#each rows as row (row.label)}
+          <li>
+            <span class="field-name">{row.label} · {SIGN_IN_FIELD_LABELS[row.state]}</span>
+            <dl>
+              <div><dt>Reviewed reference</dt><dd><code>{row.expected ?? 'Not stated'}</code></dd></div>
+              <div><dt>Reported request</dt><dd><code>{row.reported ?? 'Not stated'}</code></dd></div>
+            </dl>
+          </li>
+        {/each}
+      </ul>
+      <details><summary>What this comparison does not establish</summary><ul>{#each result.limitations as limitation}<li>{limitation}</li>{/each}</ul></details>
+    </div>
+  {/if}
+</section>
+
+<style>
+  .sign-in-reference,.result,form,fieldset{display:grid;gap:12px;min-width:0}
+  p{margin:0}p,li,dt,dd,label,legend{font-size:var(--text-xs);line-height:1.6;overflow-wrap:anywhere}p{color:var(--muted)}
+  fieldset{border:0;padding:0;margin:0;grid-template-columns:repeat(2,minmax(0,1fr))}label{display:grid;gap:4px;min-width:0}input{min-width:0;width:100%;min-height:44px}
+  button{justify-self:start;white-space:normal;max-width:100%;grid-column:1/-1}
+  .state{color:var(--text)}.fields{display:grid;gap:10px;margin:0;padding:0;list-style:none}.fields>li{border-top:1px solid var(--border);padding-top:8px;min-width:0}
+  .field-name{font-weight:650}dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:4px 0 0}dl>div{min-width:0}dt{color:var(--muted)}dd{margin:0;min-width:0}code{overflow-wrap:anywhere;word-break:break-word}
+  details summary{min-height:44px;align-content:center;cursor:pointer;font-size:var(--text-xs)}details ul{margin:8px 0 0;padding-left:22px}
+  .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}[role=alert]{color:var(--amber)}
+  @media(max-width:540px){fieldset{grid-template-columns:minmax(0,1fr)}}
+  @media print{.sign-in-reference{display:none}}
+</style>

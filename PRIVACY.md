@@ -905,6 +905,12 @@ are compared. No actors are matched across inputs. The second file and the
 comparison are used in page memory, not uploaded, downloaded or saved to a Case.
 Closing the comparison or replacing the reviewed input discards them.
 
+Comparing a reported sign-in link with an expected application uses the market,
+sign-in origin, tenant, application ID and review date you enter, and only the
+origin, tenant and client ID stated in that link. Both stay in page memory; they
+are not uploaded, downloaded, saved to a Case or added to a Brand Profile. No
+sign-in is started and no provider is contacted.
+
 A popularity list selected in Discover, or passed to `discover --popularity-list`,
 is read locally to mark ranked candidates. The browser keeps it in page memory
 only; neither surface uploads, saves or copies the list. When ranked candidates

@@ -18,6 +18,7 @@
   import LinkIdentityComparison from './LinkIdentityComparison.svelte';
   import IntakeContextEvidence from './IntakeContextEvidence.svelte';
   import BrandCustomerActionReview from './BrandCustomerActionReview.svelte';
+  import SignInReferenceComparison from './SignInReferenceComparison.svelte';
   import MessageCaseSightings from './MessageCaseSightings.svelte';
   import { locateIntakePhoneOccurrences, withIntakeDistributionContext } from '../../../../packages/investigation/intake-context.mts';
   import { normalizeIdentityApplicationId } from '../../../../packages/investigation/identity-event-intake.mts';
@@ -153,6 +154,11 @@
             {#if link.authorisation}
               <div class="auth"><svelte:element this={subheadingTag} class="subheading">{link.authorisation.kind === 'device_code_reference' ? 'Device-code page reference' : 'Authorisation request parameters'}</svelte:element>
                 <AuthorisationLinkFacts review={link.authorisation} />
+                {#if link.authorisation.kind === 'authorisation_parameters'}
+                  {@const exactUrl = result.targets.find(target => target.id === link.id)?.exactUrl}
+                  {#if exactUrl}<details class="sign-in-compare"><summary>Compare with the expected sign-in application</summary>
+                    <SignInReferenceComparison {exactUrl} clientId={link.authorisation.clientId} disabled={disabled || saving} /></details>{/if}
+                {/if}
                 {#if linkClientId}
                   <details name={identityReviewGroup} open={identityLink === link.id} ontoggle={event => {
                     if (!intakeOpen || !event.currentTarget.isConnected) return;
