@@ -308,6 +308,20 @@ JSON adds a separate top-level `intendedChecks` array; `result` and the
 the option is not used. The browser Lookup offers the same comparison under
 Web and DNS evidence → Verify a planned DNS change.
 
+A cutover script can make the MX comparison an exit gate with
+`--require-intended mx`, which needs `--check-intended mx`:
+
+```bash
+whoisleuth review-evidence rehearsal.json --against-lookup later.json \
+  --check-intended mx --require-intended mx --strict-exit --json
+```
+
+The command then returns 4 unless the MX check is `matches`. A difference and a
+not-verified result both fail, and the report keeps their separate state and
+reason; the check also carries `"required": true`. `--require-intended` does not
+change the NS and DS result. Without `--strict-exit`, an NS or DS failure still
+does not change the exit status; with both options, both gates must pass.
+
 ### Offline certificate-log and timestamp proofs
 
 `review-evidence proof.json --json --strict-exit` also accepts these version-1

@@ -278,3 +278,58 @@ test('CLI reports a selected MX check separately without changing default output
   } as CliDependencies), 0);
   assert.equal(requests, 0);
 });
+
+test('an explicitly required MX match gates the exit status without changing the reported reasons or the NS/DS gate', async () => {
+  const savedLookup = (mx: Parameters<typeof mxLater>[1]) => {
+    const later = mxLater(DOMAIN, mx);
+    return serializeCliLookupDocument(buildCliLookupDocument(DOMAIN, {
+      type: 'domain', inputHostname: DOMAIN, registrableDomain: DOMAIN, isSubdomain: false, value: DOMAIN,
+    }, { diagnostics: later.diagnostics, rdap: later.rdap, availability: { ...later.availability, applicable: true, state: 'registered', confidence: 'high' } }, RECHECK_AT, 'deep'));
+  };
+  const matching = savedLookup([{ priority: 10, exchange: 'mx-intended.example' }, { priority: 20, exchange: 'mx-backup.example' }]);
+  const differing = savedLookup([{ priority: 10, exchange: 'mx-intended.example' }, { priority: 30, exchange: 'mx-before.example' }]);
+  const plans = {
+    passing: JSON.stringify(dnsChangePlan(DOMAIN, { proposedMx: INTENDED_MX })),
+    unspecified: JSON.stringify(dnsChangePlan(DOMAIN, { proposedMx: '' })),
+    failing: JSON.stringify(dnsChangePlan(DOMAIN, { proposedMx: INTENDED_MX, proposedNameservers: 'ns-other.example' })),
+  };
+  let stdout = '', requests = 0;
+  const run = async (plan: string, later: string, args: string[]) => {
+    stdout = '';
+    const code = await runCli(['review-evidence', 'plan.json', '--against-lookup', 'later.json', ...args], {
+      stdout: { write(chunk: string) { stdout += chunk; } }, stderr: { write() {} },
+      now: () => RECHECK_AT, readArtifactInput: path => path === 'plan.json' ? plan : later,
+      runUnifiedLookup: async () => { requests++; throw new Error('Unexpected request'); },
+    } as CliDependencies);
+    return { code, report: args.includes('--json') ? JSON.parse(stdout) : null };
+  };
+  const required = ['--check-intended', 'mx', '--require-intended', 'mx', '--json'];
+  // [plan, later, extra, exit, MX state, NS/DS gate]
+  const cases: ReadonlyArray<readonly [string, string, readonly string[], number, string, boolean]> = [
+    [plans.passing, matching, [], 0, 'matches', true],
+    [plans.passing, differing, [], 4, 'differs', true],
+    [plans.unspecified, matching, [], 4, 'not_verified', true],
+    [plans.failing, matching, [], 0, 'matches', false],
+    [plans.failing, matching, ['--strict-exit'], 4, 'matches', false],
+    [plans.passing, matching, ['--strict-exit'], 0, 'matches', true],
+  ];
+  for (const [plan, later, extra, exit, state, gate] of cases) {
+    const checked = await run(plan, later, [...required, ...extra]);
+    const ordinary = await run(plan, later, ['--check-intended', 'mx', '--json', ...extra]);
+    assert.equal(checked.code, exit, `${state} ${extra.join(' ')}`);
+    assert.deepEqual([checked.report.intendedChecks[0].state, checked.report.result.gate.pass, checked.report.intendedChecks[0].required], [state, gate, true]);
+    // The result, state and reason equal the ordinary check; only the requirement and its limitation differ.
+    const { required: _required, limitations, ...rest } = checked.report.intendedChecks[0];
+    const { limitations: ordinaryLimitations, ...ordinaryRest } = ordinary.report.intendedChecks[0];
+    assert.deepEqual([rest, checked.report.result], [ordinaryRest, ordinary.report.result]);
+    assert.ok(!Object.hasOwn(ordinary.report.intendedChecks[0], 'required'));
+    assert.match(limitations.at(-1), /required: any state other than matches returns exit 4/u);
+    assert.match(ordinaryLimitations.at(-1), /does not change the strict NS and DS result or the exit status/u);
+    // Ordinary --check-intended never changes the exit status.
+    assert.equal(ordinary.code, extra.includes('--strict-exit') && !gate ? 4 : 0);
+  }
+  await run(plans.passing, differing, ['--check-intended', 'mx', '--require-intended', 'mx']);
+  assert.match(stdout, /Required match: not satisfied, so the exit status is 4\./u);
+  assert.equal((await run(plans.passing, matching, ['--require-intended', 'mx'])).code, 2, 'a requirement needs its comparison');
+  assert.equal(requests, 0);
+});

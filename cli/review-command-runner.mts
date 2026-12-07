@@ -345,7 +345,11 @@ async function runOfflineEvidenceReviewCommand(
       }
       if (!observation) throw new TypeError('Select evidence from a later domain Lookup.');
       result = verifyDnsChange(plan, observation);
-      intendedChecks = args.intendedChecks?.includes('mx') ? [reviewDnsChangeMx(plan, observation)] : [];
+      if (args.requiredIntendedChecks?.some(check => !args.intendedChecks?.includes(check))) {
+        throw new CliUsageError('--require-intended must name a record set also selected with --check-intended.');
+      }
+      intendedChecks = args.intendedChecks?.includes('mx')
+        ? [reviewDnsChangeMx(plan, observation, { required: args.requiredIntendedChecks?.includes('mx') === true })] : [];
     } catch (error) {
       throw new CliUsageError(boundedCliErrorMessage(error, 'Could not compare the selected files.'));
     }
@@ -367,7 +371,10 @@ async function runOfflineEvidenceReviewCommand(
       ].join('\n')),
       ...review.limitations, '',
     ].join('\n'));
-    return args.strictExit && !result.gate.pass ? EXIT_CODES.PARTIAL_FAILURE : EXIT_CODES.SUCCESS;
+    // Each requested gate is independent; when both are requested, both must pass.
+    const strictFailed = args.strictExit && !result.gate.pass;
+    const requiredFailed = intendedChecks.some(check => 'required' in check && check.required && check.state !== 'matches');
+    return strictFailed || requiredFailed ? EXIT_CODES.PARTIAL_FAILURE : EXIT_CODES.SUCCESS;
   }
   if (args.assistProof && (args.source || args.mmdbSource)) throw new CliUsageError('Assisted proof review cannot be combined with a JSON input or MMDB file.');
   const input = args.assistProof ? JSON.stringify(await readAssistedProofInput(args.assistProof, {

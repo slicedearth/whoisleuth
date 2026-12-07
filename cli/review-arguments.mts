@@ -114,6 +114,7 @@ type ReviewEvidenceArguments = {
   mmdbSource: string | null;
   againstLookupSource: string | null;
   intendedChecks?: readonly 'mx'[];
+  requiredIntendedChecks?: readonly 'mx'[];
   anchorAt: string | null;
   anchorSignatureSource: string | null;
   anchorCaSource: string | null;
@@ -318,6 +319,7 @@ export const REVIEW_ARGUMENT_PARSERS = Object.freeze({
     mmdbSource: parsed.optionValue('--mmdb'),
     againstLookupSource: parsed.optionValue('--against-lookup'),
     ...(parsed.hasOption('--check-intended') ? { intendedChecks: [parsed.optionValue('--check-intended') as 'mx'] } : {}),
+    ...(parsed.hasOption('--require-intended') ? { requiredIntendedChecks: [parsed.optionValue('--require-intended') as 'mx'] } : {}),
     anchorAt: parsed.optionValue('--anchor-at'),
     anchorSignatureSource: parsed.optionValue('--anchor-signature'),
     anchorCaSource: parsed.optionValue('--anchor-ca'),

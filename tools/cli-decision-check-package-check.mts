@@ -49,10 +49,10 @@ function savedLaterLookup(mx = OBSERVED_MX) {
     laterLookupResult(mx), RECHECK_AT, 'deep'));
 }
 
-function rehearsal(proposedNameservers: string) {
+function rehearsal(proposedNameservers: string, proposedMx = INTENDED_MX) {
   return buildDnsChangeRehearsalExport(buildDnsChangeRehearsal({
     domain: DOMAIN, currentNameservers: [OLD_NS], registryNameservers: [OLD_NS], proposedNameservers, proposedGlue: '',
-    proposedDs: `${DS.keyTag} ${DS.algorithm} ${DS.digestType} ${DS.digest}`, proposedMx: INTENDED_MX,
+    proposedDs: `${DS.keyTag} ${DS.algorithm} ${DS.digestType} ${DS.digest}`, proposedMx,
     dnssecChange: 'rotate', registrarLockChange: 'unchanged', certificateKeyChange: 'unchanged', certificateReplacementReady: false,
     ttlLowered: true, zonePrepublished: true, currentEvidenceComplete: true,
   }), { domain: DOMAIN, generatedAt: PLAN_AT });
@@ -96,6 +96,25 @@ export async function checkInstalledDecisionChecks(temporaryRoot: string, run: R
     if (Object.hasOwn(plain, 'intendedChecks') || JSON.stringify(checked.result) !== JSON.stringify(plain.result)
       || intended?.length !== 1 || intended[0]?.state !== mxState) {
       throw new TypeError(`Installed intended-MX review changed the ${name} default result or misreported the MX set.`);
+    }
+  }
+
+  // An explicit MX requirement gates the exit status on its own, keeps the reported state, and combines with --strict-exit.
+  const matching = join(temporaryRoot, 'decision-matching-lookup.json');
+  await writeFile(matching, savedLaterLookup(), { flag: 'wx', mode: 0o600 });
+  for (const [name, nameservers, proposedMx, lookup, extra, exitCode, mxState] of [
+    ['mismatch', NEW_NS, INTENDED_MX, later, [], 4, 'differs'],
+    ['unverified', NEW_NS, '', matching, [], 4, 'not_verified'],
+    ['match', NEW_NS, INTENDED_MX, matching, [], 0, 'matches'],
+    ['match with failing NS/DS', 'ns-other.example', INTENDED_MX, matching, ['--strict-exit'], 4, 'matches'],
+  ] as const) {
+    const plan = join(temporaryRoot, `decision-required-${name.replaceAll(/[^a-z]+/gu, '-')}-rehearsal.json`);
+    await writeFile(plan, JSON.stringify(rehearsal(nameservers, proposedMx)), { flag: 'wx', mode: 0o600 });
+    const checked = json(await run(['review-evidence', plan, '--against-lookup', lookup, '--check-intended', 'mx', '--require-intended', 'mx', '--json', ...extra],
+      `offline required MX ${name}`, exitCode), 'required MX review');
+    const intended = checked.intendedChecks as Array<Record<string, unknown>> | undefined;
+    if (intended?.length !== 1 || intended[0]?.state !== mxState || intended[0]?.required !== true) {
+      throw new TypeError(`Installed required-MX review changed the reported ${name} state or omitted the requirement.`);
     }
   }
 

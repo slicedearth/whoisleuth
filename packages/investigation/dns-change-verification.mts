@@ -257,7 +257,11 @@ function pairMx(intended: readonly string[], observed: readonly string[]) {
  * Compare an explicitly selected intended MX set with the later Lookup's resolver answer for the exact rehearsal
  * hostname. This is separate from the strict NS/DS gate and never changes it.
  */
-export function reviewDnsChangeMx(plan: ReturnType<typeof readDnsChangePlan>, later: DnsChangeObservation) {
+/**
+ * `required` records that the caller made this comparison an exit-status gate. It never changes the state or reason;
+ * without it the result is exactly the separately reported check.
+ */
+export function reviewDnsChangeMx(plan: ReturnType<typeof readDnsChangePlan>, later: DnsChangeObservation, options: Readonly<{ required?: boolean }> = {}) {
   if (plan.domain !== later.domain) throw new TypeError('The rehearsal and later Lookup must cover the same registration domain.');
   const mx = later.mx;
   const planTime = Date.parse(plan.generatedAt), exportedAt = later.exportedAt ? Date.parse(later.exportedAt) : null;
@@ -284,11 +288,14 @@ export function reviewDnsChangeMx(plan: ReturnType<typeof readDnsChangePlan>, la
     observed: comparable ? mx.values : null,
     observedOutcome: comparable && mx.outcome ? DNS_QUERY_OUTCOMES[mx.outcome].label : null,
     state, detail, pairs,
+    ...(options.required ? { required: true as const } : {}),
     limitations: [
       'A matching MX set concerns this one supplied resolver observation. It does not prove that mail is delivered, accepted, routed securely or authenticated.',
       'MX is compared only for the exact rehearsal hostname. Missing, partial, stale, conflicting or wrong-host evidence is not verified and is not an observed absence.',
       'Only an explicit, complete negative resolver outcome is shown as no MX records. A priority is compared only where the rehearsal specifies one.',
-      'This check is reported separately. It does not change the strict NS and DS result or the exit status.',
+      options.required
+        ? 'This check was required: any state other than matches returns exit 4. It does not change the strict NS and DS result.'
+        : 'This check is reported separately. It does not change the strict NS and DS result or the exit status.',
     ],
   };
 }
@@ -310,6 +317,7 @@ export function formatDnsChangeMxLines(check: DnsChangeMxReview): string[] {
     ...check.pairs.filter(pair => pair.state !== 'matches').map(pair =>
       `    ${pair.exchange}: ${DNS_CHANGE_MX_PAIR_LABELS[pair.state]} · intended ${mxPriorities(pair.intendedPriorities, pair.intendedPriorityUnspecified)} · observed ${mxPriorities(pair.observedPriorities, false)}`),
     ...(check.detail ? [`    ${check.detail}`] : []),
+    ...('required' in check && check.required ? [`    Required match: ${check.state === 'matches' ? 'satisfied' : 'not satisfied, so the exit status is 4'}.`] : []),
     '    A matching MX set does not prove mail delivery. This check does not change the strict NS and DS result.',
   ];
 }

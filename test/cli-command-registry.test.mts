@@ -142,6 +142,7 @@ function withGrammarOption(
   if (option === '--fail-on') argv = argv.filter((argument) => argument !== '--plan');
   if (option === '--manifest-entry' && !argv.includes('--manifest')) argv.push('--manifest', 'manifest.json');
   if (option === '--check-intended' && !argv.includes('--against-lookup')) argv.push('--against-lookup', 'later.json');
+  if (option === '--require-intended' && !argv.includes('--against-lookup')) argv.push('--against-lookup', 'later.json', '--check-intended', 'mx');
   if (whenOptionPresent === '--deep') {
     argv = argv.filter((argument) => argument !== '--fast' && argument !== '--deep');
     argv.push('--deep');
