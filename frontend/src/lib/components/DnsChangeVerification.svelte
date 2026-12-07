@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onDestroy, tick } from 'svelte';
   import { DNS_CHANGE_MX_LABELS, DNS_CHANGE_MX_PAIR_LABELS, DNS_CHANGE_ROW_LABELS, MAX_DNS_CHANGE_PLAN_BYTES,
-    compareDnsChangeRechecks, readDnsChangePlan, reviewDnsChange, reviewDnsChangeMx,
-    type DnsChangeObservation, type DnsChangeRecheckChange } from '../../../../packages/investigation/dns-change-verification.mts';
+    readDnsChangePlan, reviewDnsChange, reviewDnsChangeMx,
+    type DnsChangeObservation } from '../../../../packages/investigation/dns-change-verification.mts';
+  import { compareDnsChangeRechecks, type DnsChangeRecheckChange } from '../../../../packages/investigation/dns-change-recheck-comparison.mts';
   import { LOOKUP_EVIDENCE_PORTABLE_MAX_BYTES } from '../../../../packages/contracts/lookup-evidence.mts';
   import { runLookupEvidenceReplayWorker } from '#lib/lookup-evidence-replay-worker.ts';
 

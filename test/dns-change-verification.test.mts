@@ -5,7 +5,8 @@ import { runCli, type CliDependencies } from '../cli/runner.mts';
 import { buildCliLookupDocument, serializeCliLookupDocument } from '../cli/saved-lookup.mts';
 import { buildLookupEvidence } from '../lib/evidence-export.mts';
 import { parseLookupEvidenceReplay } from '../lib/lookup-evidence-replay.mts';
-import { compareDnsChangeRechecks, projectDnsChangeObservation, readDnsChangePlan, reviewDnsChange, reviewDnsChangeMx, verifyDnsChange } from '../packages/investigation/dns-change-verification.mts';
+import { projectDnsChangeObservation, readDnsChangePlan, reviewDnsChange, reviewDnsChangeMx, verifyDnsChange } from '../packages/investigation/dns-change-verification.mts';
+import { compareDnsChangeRechecks } from '../packages/investigation/dns-change-recheck-comparison.mts';
 import { dnsChangeGaps, dnsChangeMxRecheck, dnsChangePlan, dnsChangeRecheck, INTENDED_MX, NEW_NS, OLD_NS, PLAN_AT, RECHECK_AT } from './dns-change-verification-fixture.mts';
 
 const DOMAIN = 'example.test';
