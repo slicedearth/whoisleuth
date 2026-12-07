@@ -341,17 +341,21 @@ test('address claims use canonical IP normalisation, keep families separate and 
 });
 
 /** A later Lookup with one TLS observation; the leaf digest and the public-key digest are deliberately different. */
+/** A later Lookup with one TLS observation in the collector's shape; an undefined override removes that field. */
 function tlsRecheck(tls: Record<string, unknown>) {
   const base = dnsChangeMxRecheck(DOMAIN);
-  return { ...base, tls: { status: 'success', observedAt: RECHECK_AT, hostname: DOMAIN, complete: true, truncated: false,
-    certificate: { fingerprintSha256: 'a'.repeat(64), publicKey: { fingerprintSha256: 'b'.repeat(64) } }, ...tls } } as unknown as ReturnType<typeof dnsChangeMxRecheck>;
+  const merged: Record<string, unknown> = { source: 'tls', scanMode: 'deep', status: 'success', observedAt: RECHECK_AT, complete: true, truncated: false,
+    sniHost: DOMAIN, hostname: { matches: true, error: null },
+    certificate: { fingerprintSha256: 'a'.repeat(64), publicKey: { fingerprintSha256: 'b'.repeat(64) } }, ...tls };
+  for (const key of Object.keys(merged)) if (merged[key] === undefined) delete merged[key];
+  return { ...base, tls: merged } as unknown as ReturnType<typeof dnsChangeMxRecheck>;
 }
 async function tlsClaimCase(pinned: ReturnType<typeof dnsChangeMxRecheck>, original: Uint8Array | null) {
   const facts = buildLookupCheckpointFacts({ ...claimLookupResponse(pinned), availability: { ...claimLookupResponse(pinned).availability, tls: (pinned as unknown as { tls: unknown }).tls } } as unknown as Parameters<typeof buildLookupCheckpointFacts>[0], { collectionDepth: 'fast' });
   const base = createCase({ domain: DOMAIN, title: 'Certificate review' }, CLAIM_CASE_AT);
   const withPin = { ...base, evidencePins: appendCaseEvidencePins(base.evidencePins, checkpointPinInputs(facts, ['tls.certificate_sha256'], { checkpointId: 'tls-checkpoint' }), CLAIM_CASE_AT) };
-  const evidenceFor = (value: ReturnType<typeof dnsChangeMxRecheck>) => encoder.encode(JSON.stringify(buildLookupEvidence(
-    { ...claimLookupResponse(value), availability: { ...claimLookupResponse(value).availability, tls: (value as unknown as { tls: unknown }).tls } } as never, { generatedAt: RECHECK_AT })));
+  const evidenceFor = (value: ReturnType<typeof dnsChangeMxRecheck>, availability: Record<string, unknown> = {}) => encoder.encode(JSON.stringify(buildLookupEvidence(
+    { ...claimLookupResponse(value), availability: { ...claimLookupResponse(value).availability, tls: (value as unknown as { tls: unknown }).tls, ...availability } } as never, { generatedAt: RECHECK_AT })));
   const bytes = original ?? evidenceFor(pinned);
   const attachment = readCaseAttachment({ id: 'original-lookup', fileName: 'lookup-evidence.json', mediaType: 'application/json', source: 'Saved Lookup evidence',
     observedAt: RECHECK_AT, retainedAt: CLAIM_CASE_AT, byteLength: bytes.byteLength, digestSha256: await sha256ArtifactBytes(bytes) })!;
@@ -375,9 +379,27 @@ test('a TLS leaf certificate SHA-256 claim is reproduced only from the same leaf
   // The public-key digest never stands in for a missing leaf digest, even when it equals the claimed value.
   assert.deepEqual(await against({ certificate: { publicKey: { fingerprintSha256: 'a'.repeat(64) } } }), ['cannot_reproduce', 'incomplete_evidence']);
   assert.deepEqual(await against({ status: 'error' }), ['cannot_reproduce', 'incomplete_evidence']);
+  assert.deepEqual(await against({ status: 'partial' }), ['cannot_reproduce', 'incomplete_evidence']);
   assert.deepEqual(await against({ truncated: true }), ['cannot_reproduce', 'incomplete_evidence']);
-  assert.deepEqual(await against({ hostname: 'other.example' }), ['cannot_reproduce', 'different_host']);
+  // Quality must be stated: an omitted complete or truncated flag is not read as a favourable one.
+  for (const omitted of [{ complete: undefined }, { truncated: undefined }, { complete: undefined, truncated: undefined }]) {
+    assert.deepEqual(await against(omitted), ['cannot_reproduce', 'incomplete_evidence'], JSON.stringify(Object.keys(omitted)));
+  }
+  // The handshake host is the collector's sniHost; a sibling host is a different observation, and none is not complete.
+  assert.deepEqual(await against({ sniHost: 'www.example.test' }), ['cannot_reproduce', 'different_host']);
+  assert.deepEqual(await against({ sniHost: undefined }), ['cannot_reproduce', 'incomplete_evidence']);
   assert.deepEqual(await against({ observedAt: '2026-08-21T01:00:00.000Z' }), ['cannot_reproduce', 'different_time']);
+});
+
+test('a TLS sniHost never restores an observation scope that the Lookup envelope does not establish', async () => {
+  const pinned = tlsRecheck({});
+  const matching = await tlsClaimCase(pinned, null);
+  // The writer keeps this envelope, whose availability domain contradicts the query; the TLS host still names the claimed host.
+  const contradictory = matching.evidenceFor(pinned, { domain: 'other.test' });
+  const evidence = await readCaseClaimEvidence(contradictory, { digestSha256: await sha256ArtifactBytes(contradictory), byteLength: contradictory.byteLength });
+  assert.equal(evidence.state, 'lookup_evidence');
+  assert.deepEqual(evidence.state === 'lookup_evidence' && [evidence.tls?.hostname, evidence.tls?.complete, evidence.tls?.fingerprintSha256], [null, false, null]);
+  assert.deepEqual(await claimReport(await tlsClaimCase(pinned, contradictory), true, ['a'.repeat(64), 'other.test']), ['cannot_reproduce', 'different_host']);
 });
 
 test('a TLS claim must hold one leaf SHA-256, never a SHA-1 or a value from the wrong field', async () => {
