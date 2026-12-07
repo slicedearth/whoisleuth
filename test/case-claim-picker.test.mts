@@ -43,7 +43,7 @@ test('the picker lists the eligible observation and its originals, then checks t
   // Both choices are explicit, even with one candidate each, and the package is read once.
   assert.deepEqual([picked.prompts, picked.reads], [['Observation: ', 'Original: '], 1]);
   assert.match(picked.stderr, /1 {2}dns\.mx · example\.test · observed 2026-08-21T00:00:00\.000Z/u);
-  assert.match(picked.stderr, /lookup-evidence\.json · application\/json · \d+ bytes · in this package, can be checked/u);
+  assert.match(picked.stderr, /lookup-evidence\.json · application\/json · \d+ bytes · in this package, within the size limit \(support is checked after you choose it\)/u);
   assert.equal(picked.code, explicit.code);
   assert.equal(picked.stdout, explicit.stdout, 'the redacted report is identical to the explicit selection');
   assert.match(picked.stdout, /Claim check: Reproduced from this copy/u);
@@ -74,11 +74,39 @@ test('invalid answers ask again, and q or an empty answer cancels without a repo
   }
 });
 
-test('unsupported, incomplete and ambiguous pins are not offered, and a package with none cancels', async () => {
+test('a copy with nothing to select runs no claim check and keeps the package outcome, which is not a cancellation', async () => {
   const unsupported = await claimCaseFixture({ field: 'dns.caa' });
-  const none = await run(await packageOf(unsupported), ['--pick-claim'], ['1']);
-  assert.deepEqual([none.code, none.prompts, none.stdout], [EXIT_CODES.CANCELLED, [], '']);
-  assert.match(none.stderr, /No Case observation in this package is eligible/u);
+  const fixture = await claimCaseFixture();
+  const noOriginal = { ...fixture, record: { ...fixture.record, attachments: [] } };
+  for (const [name, bytes, reason] of [
+    ['no eligible observation', await packageOf(unsupported), /No Case observation in this package is eligible/u],
+    ['no referenced original', await packageOf(noOriginal as Fixture, false), /reference no original file/u],
+  ] as const) {
+    const baseline = await run(bytes, ['--strict-exit']);
+    const picked = await run(bytes, ['--pick-claim', '--strict-exit'], ['1', '1']);
+    assert.deepEqual([picked.code, picked.prompts, picked.stdout], [baseline.code, [], baseline.stdout], name);
+    assert.notEqual(picked.code, EXIT_CODES.CANCELLED, name);
+    assert.match(picked.stderr, reason);
+    assert.match(picked.stderr, /No claim check ran\. The package verification below is unchanged\./u);
+    assert.doesNotMatch(picked.stderr, /Cancelled by analyst/u);
+  }
+});
+
+test('a present opaque original is offered as within the size limit and is reported unsupported only after it is chosen', async () => {
+  const opaque = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new Array(64).fill(7)]);
+  const fixture = await claimCaseFixture({ original: opaque, fileName: 'capture.bin' });
+  const bytes = await packageOf(fixture);
+  const baseline = await run(bytes, ['--strict-exit']);
+  const picked = await run(bytes, ['--pick-claim', '--strict-exit'], ['1', '1']);
+  assert.match(picked.stderr, /capture\.bin · application\/json · 72 bytes · in this package, within the size limit/u);
+  assert.doesNotMatch(picked.stderr, /capture\.bin[^\n]*(?:can be checked|supported)/u);
+  assert.match(picked.stdout, /Claim check: Cannot reproduce from this copy/u);
+  assert.match(picked.stdout, /not a supported Lookup evidence export/u);
+  assert.equal(picked.code, baseline.code);
+  for (const value of ['capture.bin', fixture.pin.id, fixture.attachment.id, 'example.test']) assert.ok(!picked.stdout.includes(value), value);
+});
+
+test('unsupported, incomplete and ambiguous pins are not offered', async () => {
 
   const fixture = await claimCaseFixture();
   const partial = { ...fixture.record, evidencePins: appendCaseEvidencePin(fixture.record.evidencePins, {

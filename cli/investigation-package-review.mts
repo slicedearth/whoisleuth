@@ -59,7 +59,8 @@ export type OfflineInvestigationPackageDetails = Readonly<{
 
 /**
  * `claim` is either an explicit selection or, for an ordinary ZIP only, a chooser that is shown the eligible pins and
- * referenced originals of this same inspected copy and returns one explicit selection.
+ * referenced originals of this same inspected copy and returns one explicit selection, or null when there is nothing to
+ * select, in which case the package report is returned without a claim result.
  */
 export async function verifyOfflineInvestigationPackage(input: Uint8Array, passphrase?: string, claim?: CaseClaimSelection | CaseClaimChooser): Promise<OfflineArtifactVerificationReport> {
   if (!(input instanceof Uint8Array) || input.byteLength > MAX_ENCRYPTED_INVESTIGATION_PACKAGE_BYTES) throw new TypeError('Investigation package exceeds its input limit.');
@@ -149,7 +150,7 @@ async function reportInspectedInvestigationPackage(
     return entry ? inspected.contents.get(entry.id) ?? null : null;
   };
   // An interactive chooser sees only this inspected copy, so the selection and the comparison use the same bytes.
-  let selection: CaseClaimSelection | undefined;
+  let selection: CaseClaimSelection | null | undefined;
   if (typeof claim === 'function') {
     const listed = caseClaimCandidates(caseRecords, attachment => originalBytes(attachment) !== null);
     selection = await claim(listed.candidates, listed.omitted);

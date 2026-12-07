@@ -1103,12 +1103,16 @@ whoisleuth verify-artifact review.zip --package --pick-claim
 It reads the package once and lists, on stderr, the Case observations a claim
 check can compare (supported field, observed hostname and time) and then the
 originals that observation's Case references, each marked as in the package and
-checkable, too large, or not in the package. Nothing is paired for you, even when
-only one choice exists; `q` or an empty answer cancels with exit 130 and no
-report. The check then uses the same package bytes, and its report is the same
-redacted result as an explicit selection. `--pick-claim` requires a terminal and
-cannot be combined with `--json`, `--quiet`, the explicit flags, folders, BagIt
-or encrypted packages.
+within the size limit, too large, or not in the package. Being present is not
+being supported: an original is read as Lookup evidence only after you choose
+it. Nothing is paired for you, even when only one choice exists; `q` or an empty
+answer cancels with exit 130 and no report. If the package has no eligible
+observation, or the eligible observations' Cases reference no original, no claim
+check runs: stderr says so, and the ordinary package report and exit status
+follow. Otherwise the check uses the same package bytes, and its report is the
+same redacted result as an explicit selection. `--pick-claim` requires a
+terminal and cannot be combined with `--json`, `--quiet`, the explicit flags,
+folders, BagIt or encrypted packages.
 
 Both flags take Case identifiers, not file paths. They are in the Case review
 file carried by the package or folder, which is an ordinary Case export: the pin

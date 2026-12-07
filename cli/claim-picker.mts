@@ -12,7 +12,7 @@ type ClaimPickerOptions = Readonly<{
 }>;
 
 const ORIGINAL_STATUS: Readonly<Record<CaseClaimOriginalStatus, string>> = Object.freeze({
-  checkable: 'in this package, can be checked',
+  present_within_limit: 'in this package, within the size limit (support is checked after you choose it)',
   too_large: 'in this package, too large for claim comparison',
   not_in_copy: 'not in this package',
 });
@@ -26,6 +26,12 @@ function display(value: string): string {
 
 function cancelled(): DOMException {
   return new DOMException('Claim selection cancelled', 'AbortError');
+}
+
+/** No selection was possible: this is not a cancellation, and the package report still follows on stdout. */
+function nothingToSelect(write: (lines: readonly string[]) => void, reason: string): null {
+  write([reason, 'No claim check ran. The package verification below is unchanged.']);
+  return null;
 }
 
 /** The picker needs a terminal; scripts select by identifier instead. Checked before the package is read. */
@@ -59,11 +65,14 @@ export function createClaimPicker(options: ClaimPickerOptions): CaseClaimChooser
       options.output.write('Choose a listed number, or q to cancel.\n');
     }
   };
-  return async (candidates: readonly CaseClaimCandidate[], omitted: number): Promise<CaseClaimSelection> => {
+  return async (eligible: readonly CaseClaimCandidate[], omitted: number): Promise<CaseClaimSelection | null> => {
     const write = (lines: readonly string[]) => options.output.write(`${lines.join('\n')}\n`);
+    // Only observations whose Case references at least one original can be paired with one.
+    const candidates = eligible.filter(candidate => candidate.originals.length > 0);
     if (!candidates.length) {
-      write(['No Case observation in this package is eligible for a claim check.', 'Nothing was compared.']);
-      throw cancelled();
+      return nothingToSelect(write, eligible.length ? 'The eligible Case observations listed here belong to Cases that reference no original file.'
+        + (omitted ? ` ${omitted} more were not listed; select one with --claim-pin and --claim-file.` : '')
+        : 'No Case observation in this package is eligible for a claim check.');
     }
     write([
       '', 'Retained observations that can be checked (shown here only; the report does not repeat them):',
@@ -72,10 +81,6 @@ export function createClaimPicker(options: ClaimPickerOptions): CaseClaimChooser
       '  q  Cancel', '',
     ]);
     const pin = await choose(candidates, 'Observation: ');
-    if (!pin.originals.length) {
-      write(['That observation\'s Case references no original file.', 'Nothing was compared.']);
-      throw cancelled();
-    }
     write([
       '', 'Originals referenced by that Case. Choose the one you expect to support the observation; none is chosen for you:',
       ...pin.originals.map((original, index) => `  ${index + 1}  ${display(original.fileName)} · ${original.mediaType} · ${original.byteLength} bytes · ${ORIGINAL_STATUS[original.status]}`),

@@ -51,22 +51,27 @@ export async function reproduceSelectedCaseClaim(
   return reproduceCaseClaim(holder.pin, await readCaseClaimEvidence(await readOriginal(attachment), attachment));
 }
 
-/** Whether a referenced original can be checked from this copy. */
-export type CaseClaimOriginalStatus = 'checkable' | 'too_large' | 'not_in_copy';
+/**
+ * Whether this copy carries a referenced original's verified bytes and whether they are within the claim reader's size
+ * limit. Presence is not support: the bytes are interpreted only after the analyst selects them.
+ */
+export type CaseClaimOriginalStatus = 'present_within_limit' | 'too_large' | 'not_in_copy';
 export type CaseClaimOriginalChoice = Readonly<{
   attachmentId: string; fileName: string; mediaType: string; byteLength: number; status: CaseClaimOriginalStatus;
 }>;
 export type CaseClaimCandidate = Readonly<{
   pinId: string; field: string; hostname: string; observedAt: string; originals: readonly CaseClaimOriginalChoice[];
 }>;
-export type CaseClaimChooser = (candidates: readonly CaseClaimCandidate[], omitted: number) => Promise<CaseClaimSelection>;
+/** Returns one explicit selection, or null when the copy offers nothing to select; analyst cancellation throws an AbortError. */
+export type CaseClaimChooser = (candidates: readonly CaseClaimCandidate[], omitted: number) => Promise<CaseClaimSelection | null>;
 /** Interactive choices stay short enough to read; scripts can still select any pin by identifier. */
 export const MAX_CASE_CLAIM_CHOICES = 100;
 
 /**
  * List the pins in a copy that a claim check can compare, each with the originals its own Case references. Eligibility
  * uses the same checks as the comparison; a pin identifier held by more than one Case is left out rather than guessed.
- * Nothing is paired: every original the Case references is listed with whether this copy carries checkable bytes.
+ * Nothing is paired: every original the Case references is listed with whether this copy carries its verified bytes within
+ * the size limit. No original is parsed here; whether it is supported evidence is decided only after it is selected.
  */
 export function caseClaimCandidates(
   records: readonly Pick<CaseRecord, 'evidencePins' | 'attachments'>[],
@@ -87,7 +92,7 @@ export function caseClaimCandidates(
         pinId: pin.id, field: checked.claim.field!, hostname: checked.claim.hostname, observedAt: checked.claim.observedAt,
         originals: Object.freeze(attachments.slice(0, MAX_CASE_CLAIM_CHOICES).map(attachment => Object.freeze({
           attachmentId: attachment.id, fileName: attachment.fileName, mediaType: attachment.mediaType, byteLength: attachment.byteLength,
-          status: !isPresent(attachment) ? 'not_in_copy' as const : attachment.byteLength > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES ? 'too_large' as const : 'checkable' as const,
+          status: !isPresent(attachment) ? 'not_in_copy' as const : attachment.byteLength > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES ? 'too_large' as const : 'present_within_limit' as const,
         }))),
       }));
     }
