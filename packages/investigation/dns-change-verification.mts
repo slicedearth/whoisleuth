@@ -233,6 +233,12 @@ export type DnsChangeRecheckChange = RecheckSide & Readonly<{
   earlier: RecheckSide | null;
 }>;
 
+/** Two complete answers are the same record set regardless of order or repetition. */
+function sameRecordSet(left: readonly string[], right: readonly string[]): boolean {
+  const a = [...new Set(left)].sort(), b = [...new Set(right)].sort();
+  return a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
 /** Direction exists only when both paired rows carry observation times and the earlier one is strictly older. */
 function observedInOrder(earlier: string | null, later: string | null): boolean {
   const before = earlier ? Date.parse(earlier) : Number.NaN, after = later ? Date.parse(later) : Number.NaN;
@@ -273,13 +279,18 @@ export function compareDnsChangeRechecks(plan: ReturnType<typeof readDnsChangePl
   const before = index(earlier), after = index(later);
   const resolvedBlockers: DnsChangeRecheckChange[] = [], changedBlockers: DnsChangeRecheckChange[] = [], newlySampled: DnsChangeRecheckChange[] = [];
   const unordered: DnsChangeRecheckChange[] = [], notRechecked: DnsChangeRecheckChange[] = [];
+  // A blocker can stay a blocker while its complete answer changes; that is reported without implying progress.
+  const changedEvidence: DnsChangeRecheckChange[] = [];
   for (const [key, entry] of after) {
     const prior = before.get(key);
     // A source the earlier recheck did not sample is new evidence, not a resolved blocker.
     if (!prior) { newlySampled.push(change(entry, undefined)); continue; }
     const stateChanged = prior.row.state !== entry.row.state || prior.reason !== entry.reason;
-    if (!stateChanged) continue;
+    const evidenceChanged = !stateChanged && entry.row.state === 'differs' && prior.row.observed !== null && entry.row.observed !== null
+      && !sameRecordSet(prior.row.observed, entry.row.observed);
+    if (!stateChanged && !evidenceChanged) continue;
     if (!observedInOrder(prior.row.observedAt, entry.row.observedAt)) unordered.push(change(entry, prior));
+    else if (!stateChanged) changedEvidence.push(change(entry, prior));
     else if (entry.row.state === 'matches') resolvedBlockers.push(change(entry, prior));
     else changedBlockers.push(change(entry, prior));
   }
@@ -290,7 +301,7 @@ export function compareDnsChangeRechecks(plan: ReturnType<typeof readDnsChangePl
     // Saved times describe the files, not their evidence; observation times are carried on each row.
     earlier: { exportedAt: earlierObservation.exportedAt, gate: earlier.verification.gate },
     later: { exportedAt: laterObservation.exportedAt, gate: later.verification.gate },
-    resolvedBlockers, changedBlockers, newlySampled, unordered, notRechecked, directSamplesCompared,
+    resolvedBlockers, changedBlockers, changedEvidence, newlySampled, unordered, notRechecked, directSamplesCompared,
   };
 }
 

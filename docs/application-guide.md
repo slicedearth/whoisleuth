@@ -519,7 +519,10 @@ different resolver or authoritative samples are never treated as the same row.
 Direction comes from each paired row's own observation time, not from when a
 file was saved. **Changed blockers** lists required rows that block now with a
 new or different reason, and **Resolved blockers** lists required rows that now
-match; both need the earlier row to be strictly older. A source the earlier file
+match; both need the earlier row to be strictly older. **Blocker evidence
+changed** lists rows that still differ from the plan but whose complete answer
+changed, with both answers; this is not progress, and the same records in
+another order are not a change. A source the earlier file
 did not sample appears under **Newly sampled in this Lookup**, not as resolved.
 When the times are equal, missing or reversed, the difference is shown under
 **Differences without an established order** as context, never as progress.

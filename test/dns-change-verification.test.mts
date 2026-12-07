@@ -421,3 +421,21 @@ test('a newer saved Lookup read through the evidence reader never makes an older
   assert.deepEqual(forward.resolvedBlockers.map(row => [row.source, row.record, row.earlier?.observedAt, row.observedAt]), [['Registry RDAP publication', 'NS', EARLY, LATE]]);
   assert.ok([...forward.resolvedBlockers, ...forward.changedBlockers, ...forward.unordered].every(row => !row.source.startsWith('Direct nameserver')));
 });
+
+test('a blocker whose complete answer changes is reported as changed evidence, and a reordered set is not a change', () => {
+  const { unsampled } = dnsChangeGaps(DOMAIN);
+  const recursive = (at: string, ns: readonly string[]) => gapsObservation([], at, { recursiveNs: ns });
+  const changed = compareDnsChangeRechecks(gapsPlan(), recursive(EARLY, [OLD_NS]), recursive(LATE, ['ns-other.example', OLD_NS]));
+  assert.deepEqual(changed.changedEvidence.map(row => [row.source, row.state, row.earlier?.observed, row.observed, row.earlier?.observedAt, row.observedAt]),
+    [['Recursive resolver', 'differs', [OLD_NS], [OLD_NS, 'ns-other.example'], EARLY, LATE]]);
+  assert.deepEqual([changed.changedBlockers, changed.resolvedBlockers, changed.earlier.gate.pass, changed.later.gate.pass], [[], [], false, false]);
+  // Without an established order the same change is context only.
+  assert.deepEqual(compareDnsChangeRechecks(gapsPlan(), recursive(LATE, [OLD_NS]), recursive(EARLY, ['ns-other.example'])).unordered.map(row => row.source), ['Recursive resolver']);
+  const pool = [OLD_NS, 'ns-other.example', 'ns-third.example', 'ns-fourth.example'];
+  fc.assert(fc.property(fc.shuffledSubarray(pool, { minLength: 1 }), fc.boolean(), (set, alter) => {
+    const later = alter ? [...set.filter(value => value !== 'ns-third.example'), 'ns-fifth.example'] : [...set].reverse();
+    const result = compareDnsChangeRechecks(gapsPlan(), recursive(EARLY, set), recursive(LATE, later));
+    // Never a change for the same set in another order; always one for a different complete set. Planned values never appear.
+    return result.changedEvidence.length === (alter ? 1 : 0) && !set.includes(NEW_NS) && !later.includes(unsampled);
+  }), { numRuns: 60, seed: 2121 });
+});

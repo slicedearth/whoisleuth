@@ -100,10 +100,10 @@ test('shows what changed since an earlier saved recheck without letting an earli
     diagnostics: { ...fixture.availability.dns.diagnostics, ...later.dns.diagnostics },
   });
   // A saved Lookup: registry NS still old, recursive NS already on the planned set, observed at the given time.
-  const saved = (observedAt: string) => buildLookupEvidence({ query: domain, type: 'domain', inputHostname: domain, registrableDomain: domain,
+  const saved = (observedAt: string, recursiveNs: readonly string[] = [NEW_NS, unsampled]) => buildLookupEvidence({ query: domain, type: 'domain', inputHostname: domain, registrableDomain: domain,
     diagnostics: { ...later.diagnostics, rdap: { ...later.diagnostics.rdap, fetchedAt: observedAt } },
     rdap: { parsed: { ...later.rdap.parsed, nameservers: [OLD_NS] } },
-    availability: { domain, observationHostname: domain, dns: { ...later.dns, observedAt, records: { ns: [NEW_NS, unsampled] } }, applicable: true, state: 'registered', confidence: 'high' },
+    availability: { domain, observationHostname: domain, dns: { ...later.dns, observedAt, records: { ns: [...recursiveNs] } }, applicable: true, state: 'registered', confidence: 'high' },
   } as unknown as Parameters<typeof buildLookupEvidence>[0], { generatedAt: RECHECK_AT });
   const earlier = saved('2026-08-20T12:00:00.000Z');
   let requests = 0;
@@ -157,6 +157,17 @@ test('shows what changed since an earlier saved recheck without letting an earli
   await expect(since.getByRole('list', { name: 'Resolved blockers' })).toHaveCount(0);
   await expect(since.getByRole('list', { name: 'Changed blockers' })).toHaveCount(0);
   await expect(since.getByRole('list', { name: 'Differences without an established order' }).getByRole('listitem')).toHaveCount(2);
+  // A blocker whose complete answer changed is reported as changed evidence, with both answers, not as progress.
+  await since.getByLabel('Choose an earlier saved Lookup').setInputFiles({ name: 'other-answer.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(saved('2026-08-20T12:00:00.000Z', ['ns-other.example']))) });
+  const evidence = since.getByRole('list', { name: 'Blocker evidence changed' }).getByRole('listitem').filter({ hasText: 'Recursive resolver · NS' });
+  await expect(evidence).toContainText('Earlier answered: ns-other.example');
+  await expect(evidence).toContainText(`Now answered: ${OLD_NS}`);
+  await expect(since.getByRole('list', { name: 'Resolved blockers' }).getByRole('listitem').filter({ hasText: 'Recursive resolver' })).toHaveCount(0);
+  await page.setViewportSize({ width: 320, height: 844 });
+  await evidence.scrollIntoViewIfNeeded();
+  await expectNoHorizontalOverflow(page);
+  if (captureVisualEvidenceEnabled()) await since.screenshot({ path: testInfo.outputPath('dns-recheck-evidence-320.png') });
   expect(requests).toBe(1);
 });
 

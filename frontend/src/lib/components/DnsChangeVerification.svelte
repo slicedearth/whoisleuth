@@ -270,18 +270,20 @@
         </dl>
         <p>This Lookup decides every current result. Direction comes from each row's own observation time, not from when a file was saved, and an earlier match never offsets a later blocker.</p>
         {#if !comparison.directSamplesCompared}<p>Direct nameserver samples are not compared: one of the two files retained none, and a sample is never matched with a different one.</p>{/if}
-        {#snippet times(item: DnsChangeRecheckChange)}
+        {#snippet times(item: DnsChangeRecheckChange, showValues: boolean)}
           <p>Now: {item.reason ? recheckLabels[item.reason] : DNS_CHANGE_ROW_LABELS[item.state]}{#if item.observedAt}{' · observed '}<time datetime={item.observedAt}>{item.observedAt}</time>{/if}</p>
-          {#if item.earlier}<p>Earlier: {earlierText(item)}{#if item.earlier.observedAt}{' · observed '}<time datetime={item.earlier.observedAt}>{item.earlier.observedAt}</time>{:else}{' · observation time not retained'}{/if}</p>{/if}
+          {#if showValues && item.observed}<p class="values-line">Now answered: <code>{item.observed.join(' · ') || 'No records'}</code></p>{/if}
+          {#if item.earlier}<p>Earlier: {earlierText(item)}{#if item.earlier.observedAt}{' · observed '}<time datetime={item.earlier.observedAt}>{item.earlier.observedAt}</time>{:else}{' · observation time not retained'}{/if}</p>
+            {#if showValues && item.earlier.observed}<p class="values-line">Earlier answered: <code>{item.earlier.observed.join(' · ') || 'No records'}</code></p>{/if}{/if}
         {/snippet}
-        {#snippet changeList(items: readonly DnsChangeRecheckChange[], heading: string, kind: string)}
+        {#snippet changeList(items: readonly DnsChangeRecheckChange[], heading: string, kind: string, showValues = false)}
           {#if items.length}
             <h5>{heading}</h5>
             <ul class="changes" aria-label={heading}>
               {#each items as item (`${item.source}:${item.record}:${item.address}`)}
                 <li>
                   <span class="check-name"><strong>{changeName(item)}</strong>{#if item.address}{' · '}<code>{item.address}</code>{/if}</span>
-                  {@render times(item)}
+                  {@render times(item, showValues)}
                   <button type="button" class="btn small" aria-label={`Show row ${changeName(item)} · ${kind}`} onclick={event => select(rowKey(item), event, SINCE_LABEL)}>Show row</button>
                 </li>
               {/each}
@@ -289,11 +291,15 @@
           {/if}
         {/snippet}
         {@render changeList(comparison.changedBlockers, 'Changed blockers', 'changed blocker')}
+        {#if comparison.changedEvidence.length}
+          <p>The rows below still differ from the plan, but their complete answer changed between the rechecks. This is not progress and does not change either strict result.</p>
+          {@render changeList(comparison.changedEvidence, 'Blocker evidence changed', 'changed evidence', true)}
+        {/if}
         {@render changeList(comparison.resolvedBlockers, 'Resolved blockers', 'resolved blocker')}
         {@render changeList(comparison.newlySampled, 'Newly sampled in this Lookup', 'newly sampled')}
         {#if comparison.unordered.length}
           <p>The rows below differ, but their observation times are equal, missing or reversed, so they do not show which came first. They are context, not progress.</p>
-          {@render changeList(comparison.unordered, 'Differences without an established order', 'unordered difference')}
+          {@render changeList(comparison.unordered, 'Differences without an established order', 'unordered difference', true)}
         {/if}
         {#if comparison.notRechecked.length}
           <h5>Earlier blockers not in this recheck</h5>
@@ -304,7 +310,7 @@
             {/each}
           </ul>
         {/if}
-        {#if !comparison.changedBlockers.length && !comparison.resolvedBlockers.length && !comparison.newlySampled.length && !comparison.unordered.length && !comparison.notRechecked.length}
+        {#if !comparison.changedBlockers.length && !comparison.changedEvidence.length && !comparison.resolvedBlockers.length && !comparison.newlySampled.length && !comparison.unordered.length && !comparison.notRechecked.length}
           <p>No required row changed between the two rechecks.</p>
         {/if}
         <button type="button" class="btn small" onclick={clearEarlier}>Clear earlier recheck</button>
@@ -321,7 +327,7 @@
   .rechecks{background:var(--panel)}
   .since{display:grid;gap:8px;padding:8px;border:1px solid var(--border);border-radius:var(--radius-sm);min-width:0}
   .since h5{margin:0}.since dl{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;margin:0}.since dl>div{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;min-width:0}.since dd{margin:0}
-  .changes{display:grid;gap:8px;margin:0;padding-inline-start:1.25rem}.changes li{display:grid;gap:4px;justify-items:start;min-width:0}.changes p{margin:0}
+  .changes{display:grid;gap:8px;margin:0;padding-inline-start:1.25rem}.changes li{display:grid;gap:4px;justify-items:start;min-width:0}.changes p{margin:0}.values-line code{overflow-wrap:anywhere;word-break:break-word}
   h4{margin:0}
   [tabindex="-1"]:focus{outline:2px solid var(--focus);outline-offset:3px}
   .rechecks ul{display:grid;gap:8px;margin:0;padding-inline-start:1.25rem}
