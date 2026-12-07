@@ -11,6 +11,7 @@
   const issueLabel: Readonly<Record<ArcHeaderIssue, string>> = {
     missing_instance: 'No readable instance number', unreadable_tags: 'Tags could not be read',
     instance_out_of_range: 'Instance outside 1–50', unsupported_algorithm: 'Algorithm other than rsa-sha256',
+    unreadable_results: 'Some result clauses were malformed or beyond the reading limit and are not reported',
   };
   const headerLabel = { seal: 'ARC-Seal', message_signature: 'ARC-Message-Signature', authentication_results: 'ARC-Authentication-Results' } as const;
   function cancel() { operation?.abort(); operation = null; busy = false; }

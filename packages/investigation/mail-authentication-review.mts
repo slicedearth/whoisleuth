@@ -13,6 +13,9 @@ const RESULTS: Readonly<Record<MailAuthenticationClaim['method'], readonly strin
   arc: ['pass', 'fail', 'none'],
 };
 
+const MALFORMED_RESULT_CLAUSE = 'A result clause is malformed.';
+const CLAUSES_BEYOND_BOUND = 'Some clauses exceed the authentication review bound.';
+
 /** Remove comments, never quoted content. Keep separators so tokens cannot join. */
 function withoutComments(value: string): string | null {
   let depth = 0, quoted = false, escaped = false, output = '';
@@ -84,7 +87,7 @@ function readHeader(input: HeaderInput, part: number, headerIndex: number, dupli
   if (!segments) return invalid('Header has unbalanced quoting or comments.');
   const clauses = segments.slice(0, MAX_AUTHENTICATION_CLAUSES + 1).map(withoutComments);
   if (clauses.some(value => value === null)) return invalid('Header comments could not be parsed.');
-  if (segments.length > MAX_AUTHENTICATION_CLAUSES + 1) issues.add('Some clauses exceed the authentication review bound.');
+  if (segments.length > MAX_AUTHENTICATION_CLAUSES + 1) issues.add(CLAUSES_BEYOND_BOUND);
   if (headerName === 'received-spf') {
     const first = /^\s*([a-z][a-z0-9_-]*)\b(.*)$/iu.exec(clauses.shift()! ?? '');
     if (!first || !KEYWORD.test(first[1]!)) return invalid('The reported SPF result is malformed.');
@@ -115,7 +118,7 @@ function readHeader(input: HeaderInput, part: number, headerIndex: number, dupli
   if (!clauses.length) issues.add('The header does not contain a result clause.');
   for (const clause of clauses) {
     const match = /^\s*([a-z][a-z0-9_-]*)(?:\s*\/\s*(\d{1,9}))?\s*=\s*([a-z][a-z0-9_-]*)(?=\s|$)(.*)$/iu.exec(clause!);
-    if (!match || !KEYWORD.test(match[1]!) || !KEYWORD.test(match[3]!)) { issues.add('A result clause is malformed.'); continue; }
+    if (!match || !KEYWORD.test(match[1]!) || !KEYWORD.test(match[3]!)) { issues.add(MALFORMED_RESULT_CLAUSE); continue; }
     const method = match[1]!.toLowerCase();
     if (!MAIL_AUTHENTICATION_METHODS.includes(method as MailAuthenticationClaim['method'])) { issues.add('A reported authentication method is outside this review.'); continue; }
     const supplied = properties(match[4]!);
@@ -129,6 +132,28 @@ function readHeader(input: HeaderInput, part: number, headerIndex: number, dupli
     claims.push({ method: known, methodVersion, result, state, domains: projected.domains, duplicateProperties: projected.duplicateProperties });
   }
   return { ...base, authservId, state: issues.size ? claims.length ? 'partial' : 'malformed' : 'parsed', claims, issues: [...issues] };
+}
+
+/**
+ * Read one ARC-Authentication-Results value: an `i=` instance segment, then ordinary Authentication-Results syntax read by
+ * the same clause reader, so quoted reasons, escapes and comments are never mistaken for results. `null` means the value
+ * is oversized, contains unsupported controls or has unbalanced quoting or comments. Claims come only from well-formed
+ * clauses; `resultsComplete` is false when a clause was malformed, clipped by the bound or unsupported.
+ */
+export function readArcAuthenticationResults(value: string): Readonly<{
+  instance: string | null; claims: readonly MailAuthenticationClaim[]; resultsComplete: boolean;
+}> | null {
+  if (value.length > MAX_AUTHENTICATION_VALUE_LENGTH || hasUnsupportedMailHeaderControls(value)) return null;
+  const segments = lexicalSegments(value, ';');
+  if (!segments) return null;
+  const first = withoutComments(segments[0] ?? '');
+  if (first === null) return null;
+  const instance = /^\s*i\s*=\s*(\d{1,9})\s*$/iu.exec(first)?.[1] ?? null;
+  if (instance === null || segments.length < 2) return { instance, claims: [], resultsComplete: false };
+  const header = readHeader({ name: 'authentication-results', value: segments.slice(1).join(';') }, 1, 1, null);
+  const resultsComplete = !['malformed', 'unsupported'].includes(header.state)
+    && !header.issues.includes(MALFORMED_RESULT_CLAUSE) && !header.issues.includes(CLAUSES_BEYOND_BOUND);
+  return { instance, claims: header.claims.filter(claim => claim.state === 'reported'), resultsComplete };
 }
 
 /** Physical header order is preserved. Equal service names never imply trust. */

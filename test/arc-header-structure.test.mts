@@ -61,3 +61,37 @@ test('the per-part ARC reader is bounded before grouping', () => {
   assert.equal(structure.sets.reduce((total, set) => total + set.counts.seal, 0), MAX_ARC_HEADERS_PER_PART);
   assert.equal(reviewArcPartStructure(1, [{ name: 'dkim-signature', value: 'v=1' }]), null);
 });
+
+test('reported ARC results come only from well-formed top-level clauses, never from comments, quoted reasons or clipped clauses', async () => {
+  const folded = [
+    'ARC-Authentication-Results: i=1 (first hop); mx.relay.example;',
+    '\tspf=pass smtp.mailfrom=sender.example (dmarc=pass appears only in this comment);',
+    '\tdkim=fail reason="looks like \\"arc=pass\\" and spf=softfail" header.d=sender.example;',
+    '\tdmarc=none',
+  ].join('\r\n');
+  const headers = [
+    folded,
+    'ARC-Authentication-Results: i=2; mx.relay.example; spf=pass; dkim=; dmarc',
+    'ARC-Authentication-Results: i=3; mx.relay.example; spf=pass (unclosed comment',
+    `ARC-Authentication-Results: i=4; mx.relay.example; ${Array.from({ length: 70 }, () => 'spf=pass').join('; ')}`,
+    'ARC-Authentication-Results: i=5; mx.relay.example; (dkim=pass only in a comment)',
+  ];
+  const response = await runArcStructureOperation({ kind: 'arc-structure', message: new Blob([eml(headers)]), reviewedAt: AT });
+  assert.equal(response.kind, 'arc-structure');
+  if (response.kind !== 'arc-structure') return;
+  const [part] = response.result.parts;
+  const results = (instance: number) => part!.sets.find(set => set.instance === instance)?.reportedResults.map(item => `${item.method}=${item.result}`);
+  // The folded header keeps its three genuine results; the commented and quoted look-alikes are not results.
+  assert.deepEqual(results(1), ['spf=pass', 'dkim=fail', 'dmarc=none']);
+  // A malformed clause adds nothing, and its well-formed neighbour is still reported.
+  assert.deepEqual(results(2), ['spf=pass']);
+  // Clauses beyond the reader's bound are not read, and the reported list stays bounded.
+  assert.ok(results(4)!.length <= 16 && results(4)!.every(value => value === 'spf=pass'));
+  assert.deepEqual(results(5), []);
+  // An unbalanced comment makes the whole header unreadable rather than partly read.
+  assert.equal(part!.sets.some(set => set.instance === 3), false);
+  assert.deepEqual(part!.issues.filter(item => item.header === 'authentication_results').map(item => item.issue),
+    ['unreadable_results', 'unreadable_tags', 'unreadable_results', 'unreadable_results']);
+  const serialised = JSON.stringify(response.result);
+  for (const value of ['relay.example', 'sender.example', 'looks like', 'comment', 'softfail', 'arc=pass']) assert.ok(!serialised.includes(value), value);
+});

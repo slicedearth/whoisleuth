@@ -50,7 +50,11 @@ Headers without a readable instance, with an instance outside 1–50, with
 unreadable tags or with an algorithm other than `rsa-sha256` are listed
 separately as structure that could not be grouped or is unsupported. What the
 headers report, such as a seal's `cv=` value and stated method results, sits
-behind its own disclosure and is labelled as not verified. No key is looked up,
+behind its own disclosure and is labelled as not verified. Results are read with
+the same Authentication-Results reader as the review: only a method and result
+at the start of a top-level clause count, so text inside comments or quoted
+reasons is never a result, and a malformed or clipped clause is listed as a
+structure issue instead of being read. No key is looked up,
 no signature is verified, no sealer is trusted and forwarding is not inferred.
 The preview keeps no header text and is not part of the intake report, its
 download or a saved Case.
