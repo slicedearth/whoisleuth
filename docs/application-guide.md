@@ -429,6 +429,16 @@ its exact URL longer. The result is:
   usable HTTPS origin or the application matches but only one side states a
   tenant.
 
+You can also enter an **Expected return origin**, such as `https://app.example`,
+from the same independent source. It is compared with the origin the review
+already read from the link's `redirect_uri`; the return address is never opened,
+and its path and query are not compared, so this is not redirect-URI validation.
+A **Return origin** row then shows a match, a difference or not established. A
+missing or repeated `redirect_uri` never matches. When the application otherwise
+matches, the headline becomes **Same sign-in application, different return
+origin** or **Same sign-in application; return origin not established** unless
+the return origin matches. Without an expected return origin, nothing changes.
+
 Reference and reported values are shown side by side. The comparison
 does not start a sign-in or contact a provider, and it is not an authentication
 or safety verdict. Neither side is saved or downloaded.

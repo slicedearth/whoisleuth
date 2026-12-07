@@ -4,21 +4,27 @@
     type SignInReferenceComparison } from '../../../../packages/workspace/brand-sign-in-reference.mts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
 
-  /** The admitted link's `origin` and `exactUrl` stay in this transient panel; they are read for the reported side only. */
-  let { origin: reportedOrigin, exactUrl, clientId, disabled = false }: { origin: string; exactUrl: string; clientId: string | null; disabled?: boolean } = $props();
+  /**
+   * The admitted link's `origin`, `exactUrl` and declared return origin stay in this transient panel; they are read for
+   * the reported side only and the return address is never opened.
+   */
+  let { origin: reportedOrigin, exactUrl, clientId, redirectOrigin = null, duplicateParameters = [], disabled = false }: {
+    origin: string; exactUrl: string; clientId: string | null; redirectOrigin?: string | null; duplicateParameters?: readonly string[]; disabled?: boolean;
+  } = $props();
   // The reference starts empty: no value is copied from the reported request.
-  let market = $state(''), origin = $state(''), tenantId = $state(''), applicationId = $state(''), reviewedOn = $state('');
+  let market = $state(''), origin = $state(''), tenantId = $state(''), applicationId = $state(''), returnOrigin = $state(''), reviewedOn = $state('');
   let result = $state.raw<SignInReferenceComparison | null>(null), error = $state('');
   let resultHeading = $state<HTMLElement>();
   function changed() { result = null; error = ''; }
   // A different reported request starts a fresh comparison rather than reusing an earlier reference or result.
-  $effect(() => { void reportedOrigin; void exactUrl; void clientId; market = ''; origin = ''; tenantId = ''; applicationId = ''; reviewedOn = ''; changed(); });
+  $effect(() => { void reportedOrigin; void exactUrl; void clientId; void redirectOrigin; void duplicateParameters;
+    market = ''; origin = ''; tenantId = ''; applicationId = ''; returnOrigin = ''; reviewedOn = ''; changed(); });
   async function compare(event: SubmitEvent) {
     event.preventDefault();
     if (disabled) return;
     try {
-      const reference = readSignInReference({ market, origin, tenantId, applicationId, reviewedAt: reviewedOn ? `${reviewedOn}T00:00:00Z` : '' }, new Date().toISOString());
-      result = compareSignInReference(reference, readReportedSignIn({ origin: reportedOrigin, exactUrl }, clientId));
+      const reference = readSignInReference({ market, origin, tenantId, applicationId, returnOrigin, reviewedAt: reviewedOn ? `${reviewedOn}T00:00:00Z` : '' }, new Date().toISOString());
+      result = compareSignInReference(reference, readReportedSignIn({ origin: reportedOrigin, exactUrl, redirectOrigin, duplicateParameters }, clientId));
       error = '';
       await tick(); resultHeading?.focus();
     } catch (cause) {
@@ -30,6 +36,9 @@
     { label: 'Sign-in origin', expected: result.reference.origin, reported: result.reported.origin, state: result.fields.origin },
     { label: 'Tenant', expected: result.reference.tenantId, reported: result.reported.tenantId, state: result.fields.tenant },
     { label: 'Application', expected: result.reference.applicationId, reported: result.reported.applicationId, state: result.fields.application },
+    // Shown only when an expected return origin was entered.
+    ...(result.reference.returnOrigin === null ? [] : [{ label: 'Return origin', expected: result.reference.returnOrigin,
+      reported: result.reported.returnOriginDuplicated ? 'Repeated in the request; not used' : result.reported.returnOrigin, state: result.fields.returnOrigin }]),
   ] : []);
 </script>
 
@@ -42,6 +51,7 @@
       <label>Expected HTTPS sign-in origin<input bind:value={origin} oninput={changed} required maxlength="2048" type="url" placeholder="https://login.example" autocomplete="off" spellcheck="false"></label>
       <label>Expected tenant (optional)<input bind:value={tenantId} oninput={changed} maxlength="253" autocomplete="off" spellcheck="false"></label>
       <label>Expected application ID (optional)<input bind:value={applicationId} oninput={changed} maxlength="160" autocomplete="off" spellcheck="false"></label>
+      <label>Expected return origin (optional)<input bind:value={returnOrigin} oninput={changed} maxlength="2048" type="url" placeholder="https://app.example" autocomplete="off" spellcheck="false"></label>
       <label>Reference reviewed on<input bind:value={reviewedOn} oninput={changed} required type="date"></label>
       <button class="btn" type="submit">Compare with reviewed reference</button>
     </fieldset>

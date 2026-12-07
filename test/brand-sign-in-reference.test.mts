@@ -15,7 +15,10 @@ function admitted(text: string) {
   const intake = createLinkIntake();
   intake.addText(text);
   const { links, targets, rejected } = intake.result();
-  return { link: links[0] ? { origin: links[0].origin, exactUrl: targets[0]!.exactUrl } : null, clientId: links[0]?.authorisation?.clientId ?? null, rejected };
+  const authorisation = links[0]?.authorisation;
+  return { link: links[0] ? { origin: links[0].origin, exactUrl: targets[0]!.exactUrl,
+    redirectOrigin: authorisation?.redirectOrigin ?? null, duplicateParameters: authorisation?.duplicateParameters ?? [] } : null,
+  clientId: authorisation?.clientId ?? null, rejected };
 }
 function reportedFrom(url: string, clientId?: string | null) {
   const { link, clientId: intakeClientId } = admitted(url);
@@ -31,7 +34,7 @@ test('an exact origin, tenant and application match is reported only when every 
   assert.deepEqual([expected.market, expected.origin, expected.tenantId], ['AU', 'https://login.example', TENANT]);
   const result = compareSignInReference(expected, reportedFrom(request(TENANT), APPLICATION.toUpperCase()));
   assert.equal(result.state, 'matches');
-  assert.deepEqual(result.fields, { origin: 'matched', tenant: 'matched', application: 'matched' });
+  assert.deepEqual(result.fields, { origin: 'matched', tenant: 'matched', application: 'matched', returnOrigin: 'not_compared' });
   assert.match(result.limitations.join(' '), /not an authentication, consent or safety verdict/u);
 });
 
@@ -79,7 +82,7 @@ test('an admitted link whose canonical form grows past the input bound is still 
   assert.ok(link);
   assert.ok(raw.length <= MAX_INTAKE_URL_LENGTH && link.exactUrl.length > MAX_INTAKE_URL_LENGTH, `${raw.length} -> ${link.exactUrl.length}`);
   const matched = compareSignInReference(reference(), reportedFrom(raw));
-  assert.deepEqual([matched.state, matched.fields], ['matches', { origin: 'matched', tenant: 'matched', application: 'matched' }]);
+  assert.deepEqual([matched.state, matched.fields], ['matches', { origin: 'matched', tenant: 'matched', application: 'matched', returnOrigin: 'not_compared' }]);
   assert.deepEqual([matched.reported.origin, matched.reported.tenantId], ['https://login.example', TENANT]);
   const otherTenant = compareSignInReference(reference(), reportedFrom(expanding(OTHER_TENANT)));
   assert.deepEqual([otherTenant.state, otherTenant.fields.tenant], ['different_tenant', 'different']);
@@ -114,4 +117,44 @@ test('the reference is validated on its own and never learns values from the rep
   assert.equal(result.reference.applicationId, null);
   assert.equal(result.state, 'application_not_established');
   assert.ok(Object.isFrozen(expected));
+});
+
+test('an optional expected return origin is compared with the admitted redirect_uri origin only', () => {
+  const withReturn = (query: string) => request(TENANT, `client_id=${APPLICATION}&response_type=code${query}`);
+  const callback = '&redirect_uri=https%3A%2F%2Fapp.example%2Fcallback%3Fnext%3D%2Fhome';
+  // Without an expectation nothing changes: no field, no headline change, no extra limitation.
+  const plain = compareSignInReference(reference(), reportedFrom(withReturn(callback)));
+  const before = compareSignInReference(reference(), reportedFrom(request(TENANT)));
+  assert.deepEqual([plain.state, plain.fields.returnOrigin, plain.limitations], [before.state, 'not_compared', before.limitations]);
+  assert.equal(plain.reference.returnOrigin, null);
+
+  const expected = reference({ returnOrigin: 'https://app.example/' });
+  const matched = compareSignInReference(expected, reportedFrom(withReturn(callback)));
+  assert.deepEqual([matched.state, matched.fields.returnOrigin, matched.reported.returnOrigin], ['matches', 'matched', 'https://app.example']);
+  assert.match(matched.limitations.join(' '), /not redirect-URI validation/u);
+  const different = compareSignInReference(expected, reportedFrom(withReturn('&redirect_uri=https%3A%2F%2Fapp.example.net%2Fcallback')));
+  assert.deepEqual([different.state, different.fields.returnOrigin], ['different_return_origin', 'different']);
+  assert.match(SIGN_IN_COMPARISON_LABELS[different.state], /different return origin/u);
+  const missing = compareSignInReference(expected, reportedFrom(withReturn('')));
+  assert.deepEqual([missing.state, missing.fields.returnOrigin], ['return_origin_not_established', 'not_reported']);
+  // A repeated redirect_uri never matches, even when both copies name the expected origin.
+  const duplicated = compareSignInReference(expected, reportedFrom(withReturn(`${callback}${callback}`)));
+  assert.deepEqual([duplicated.state, duplicated.fields.returnOrigin, duplicated.reported.returnOriginDuplicated], ['return_origin_not_established', 'not_reported', true]);
+  assert.match(duplicated.limitations.join(' '), /repeats redirect_uri/u);
+  // A return origin only qualifies a match; it never upgrades or replaces a stronger result.
+  const otherApplication = compareSignInReference(expected, reportedFrom(withReturn(callback), OTHER_APPLICATION));
+  assert.equal(otherApplication.state, 'different_application');
+  const noApplication = compareSignInReference(reference({ applicationId: null, returnOrigin: 'https://app.example' }), reportedFrom(withReturn(callback)));
+  assert.equal(noApplication.state, 'application_not_established');
+});
+
+test('the expected return origin must be an origin, and a projection that is not one states nothing', () => {
+  assert.equal(reference({ returnOrigin: 'http://localhost:8400' }).returnOrigin, 'http://localhost:8400');
+  for (const returnOrigin of ['https://app.example/callback', 'https://app.example/?next=1', 'https://user@app.example', 'ftp://app.example', 'app.example']) {
+    assert.throws(() => reference({ returnOrigin }), /return origin only/u, returnOrigin);
+  }
+  const exactUrl = request(TENANT);
+  for (const redirectOrigin of ['https://app.example/callback', 'not a url', 'javascript:alert(1)']) {
+    assert.equal(readReportedSignIn({ origin: 'https://login.example', exactUrl, redirectOrigin }, APPLICATION).returnOrigin, null, redirectOrigin);
+  }
 });

@@ -12,13 +12,21 @@ export type SignInReference = Readonly<{
   origin: string;
   tenantId: string | null;
   applicationId: string | null;
+  /** Optional expected origin of the declared return address (redirect_uri); never the full return URI. */
+  returnOrigin: string | null;
   reviewedAt: string;
 }>;
-export type ReportedSignIn = Readonly<{ origin: string | null; tenantId: string | null; applicationId: string | null; tenantPlaceholder: boolean }>;
+export type ReportedSignIn = Readonly<{
+  origin: string | null; tenantId: string | null; applicationId: string | null; tenantPlaceholder: boolean;
+  returnOrigin: string | null; returnOriginDuplicated: boolean;
+}>;
 export type SignInFieldState = 'matched' | 'different' | 'not_reported' | 'not_in_reference' | 'not_compared';
-export type SignInComparisonState = 'matches' | 'different_application' | 'different_tenant' | 'application_not_established' | 'different_origin' | 'not_established';
+export type SignInComparisonState = 'matches' | 'different_return_origin' | 'return_origin_not_established' | 'different_application' | 'different_tenant'
+  | 'application_not_established' | 'different_origin' | 'not_established';
 export const SIGN_IN_COMPARISON_LABELS: Readonly<Record<SignInComparisonState, string>> = Object.freeze({
   matches: 'Matches the reviewed reference',
+  different_return_origin: 'Same sign-in application, different return origin',
+  return_origin_not_established: 'Same sign-in application; return origin not established',
   different_application: 'Same sign-in origin, different application',
   different_tenant: 'Same sign-in origin, different tenant',
   application_not_established: 'Same sign-in origin; application not established',
@@ -42,6 +50,14 @@ function httpsOrigin(value: unknown, maximumLength: number): string | null {
   let url: URL;
   try { url = new URL(value.trim()); } catch { return null; }
   if (url.protocol !== 'https:' || url.username || url.password || url.port || !normalizeDomain(url.hostname)) return null;
+  return url.origin;
+}
+/** A return origin may use HTTP or a port (for example a local native-app return); only its origin is ever compared. */
+function returnOrigin(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > MAX_ORIGIN_LENGTH) return null;
+  let url: URL;
+  try { url = new URL(value.trim()); } catch { return null; }
+  if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password || !url.hostname) return null;
   return url.origin;
 }
 function tenant(value: unknown): string | null {
@@ -75,12 +91,20 @@ export function readSignInReference(raw: Readonly<Record<string, unknown>>, now:
   return Object.freeze({
     action: 'sign_in', market: marketCode(raw.market), origin, tenantId,
     applicationId: optional(raw.applicationId, application, 'Enter the expected application ID using letters, digits and . _ ~ : -, or leave it blank.'),
+    returnOrigin: optional(raw.returnOrigin, value => {
+      const parsed = returnOrigin(value);
+      // Only an origin is accepted, so a full return URI is never implied to have been checked.
+      return parsed && (value as string).trim().replace(/\/$/u, '') === parsed ? parsed : null;
+    }, 'Enter the expected return origin only, such as https://app.example, without a path, query or credentials, or leave it blank.'),
     reviewedAt,
   });
 }
 
-/** The transient parts of one link the intake admitted: its parsed origin and canonical exact URL. */
-export type AdmittedSignInLink = Readonly<{ origin: string; exactUrl: string }>;
+/**
+ * The transient parts of one link the intake admitted: its parsed origin, canonical exact URL and, from the intake's
+ * authorisation review, the declared return origin and whether redirect_uri was repeated.
+ */
+export type AdmittedSignInLink = Readonly<{ origin: string; exactUrl: string; redirectOrigin?: string | null; duplicateParameters?: readonly string[] }>;
 /** Anchored at the end of the origin, so only the first path segment is read and the scan stops within 270 characters. */
 const TENANT_SEGMENT = /\/([^/?#]{1,253})\/oauth2(?:[/?#]|$)/iuy;
 
@@ -101,7 +125,11 @@ export function readReportedSignIn(link: AdmittedSignInLink, clientId: string | 
   }
   const lowered = segment ? decodeSegment(segment)?.toLowerCase() ?? null : null;
   const tenantPlaceholder = Boolean(lowered && TENANT_PLACEHOLDERS.has(lowered));
-  return Object.freeze({ origin, tenantId: tenantPlaceholder ? null : tenant(lowered), applicationId: application(clientId), tenantPlaceholder });
+  // The intake already read redirect_uri once and kept only its origin; a repeated parameter states no return origin.
+  const returnOriginDuplicated = link.duplicateParameters?.includes('redirect_uri') === true;
+  const reportedReturn = returnOriginDuplicated ? null : returnOrigin(link.redirectOrigin);
+  return Object.freeze({ origin, tenantId: tenantPlaceholder ? null : tenant(lowered), applicationId: application(clientId), tenantPlaceholder,
+    returnOrigin: reportedReturn !== null && reportedReturn === link.redirectOrigin ? reportedReturn : null, returnOriginDuplicated });
 }
 function decodeSegment(segment: string): string | null {
   try { return decodeURIComponent(segment); } catch { return null; }
@@ -117,6 +145,8 @@ export function compareSignInReference(reference: SignInReference, reported: Rep
   const origin = field(reference.origin, reported.origin);
   const tenantState = field(reference.tenantId, reported.tenantId);
   const applicationState = field(reference.applicationId, reported.applicationId);
+  // Compared only when the analyst supplied an expected return origin; otherwise it is left out entirely.
+  const returnState = reference.returnOrigin === null ? 'not_compared' as const : field(reference.returnOrigin, reported.returnOrigin);
   let state: SignInComparisonState;
   if (origin === 'different') state = 'different_origin';
   else if (origin !== 'matched') state = 'not_established';
@@ -125,13 +155,20 @@ export function compareSignInReference(reference: SignInReference, reported: Rep
   // A match needs an application ID that both sides state; a tenant either agrees or is absent from both.
   else if (applicationState === 'matched') state = tenantState === 'matched' || tenantState === 'not_compared' ? 'matches' : 'not_established';
   else state = 'application_not_established';
+  // An entered return origin can only qualify a match; it never turns another result into a match.
+  if (state === 'matches' && returnState === 'different') state = 'different_return_origin';
+  else if (state === 'matches' && returnState === 'not_reported') state = 'return_origin_not_established';
   return Object.freeze({
     state, reference, reported,
-    fields: Object.freeze({ origin, tenant: tenantState, application: applicationState }),
+    fields: Object.freeze({ origin, tenant: tenantState, application: applicationState, returnOrigin: returnState }),
     limitations: Object.freeze([
       'The reference is the value you supplied for this market. It is not read from the reported request, a provider or a saved record, and it is not kept.',
       'Origin, tenant and application are compared exactly where both sides state them. A missing value is not a match.',
       ...(reported.tenantPlaceholder ? ['The request uses a multi-tenant routing name, so it does not state one tenant.'] : []),
+      ...(reference.returnOrigin === null ? [] : [
+        'Only the origin of the declared return address (redirect_uri) is compared. Its path and query are not checked, so this is not redirect-URI validation, and the address is not opened.',
+        ...(reported.returnOriginDuplicated ? ['The request repeats redirect_uri, so no return origin is taken from it.'] : []),
+      ]),
       'This is not an authentication, consent or safety verdict. A match does not show that the request is legitimate or that anyone signed in.',
     ]),
   });

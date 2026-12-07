@@ -157,7 +157,8 @@
                 {#if link.authorisation.kind === 'authorisation_parameters'}
                   {@const exactUrl = result.targets.find(target => target.id === link.id)?.exactUrl}
                   {#if exactUrl}<details class="sign-in-compare"><summary>Compare with the expected sign-in application</summary>
-                    <SignInReferenceComparison origin={link.origin} {exactUrl} clientId={link.authorisation.clientId} disabled={disabled || saving} /></details>{/if}
+                    <SignInReferenceComparison origin={link.origin} {exactUrl} clientId={link.authorisation.clientId}
+                      redirectOrigin={link.authorisation.redirectOrigin} duplicateParameters={link.authorisation.duplicateParameters} disabled={disabled || saving} /></details>{/if}
                 {/if}
                 {#if linkClientId}
                   <details name={identityReviewGroup} open={identityLink === link.id} ontoggle={event => {

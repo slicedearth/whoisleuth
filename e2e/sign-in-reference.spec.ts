@@ -32,7 +32,7 @@ test('reported sign-in links are compared with an independently entered referenc
   await page.getByText('Review a message, link or selected file', { exact: true }).click();
   const intake = page.locator('details.intake');
   const links = [
-    authorize(`${TENANT}/`, `client_id=${APPLICATION}&state=fixture-private-state`),
+    authorize(`${TENANT}/`, `client_id=${APPLICATION}&state=fixture-private-state&redirect_uri=https%3A%2F%2Fapp.example%2Fcallback`),
     authorize(`${OTHER_TENANT}/`, `client_id=${APPLICATION}`),
     authorize('', 'client_id='),
     authorize(`${TENANT}/`, `client_id=${APPLICATION}&state=${PADDING}`),
@@ -50,7 +50,7 @@ test('reported sign-in links are compared with an independently entered referenc
   await opens.first().focus(); await page.keyboard.press('Enter');
   const panel = panels.first();
   // Nothing from the reported request is offered as a trusted value.
-  for (const label of ['Market', 'Expected HTTPS sign-in origin', 'Expected tenant (optional)', 'Expected application ID (optional)', 'Reference reviewed on'])
+  for (const label of ['Market', 'Expected HTTPS sign-in origin', 'Expected tenant (optional)', 'Expected application ID (optional)', 'Expected return origin (optional)', 'Reference reviewed on'])
     await expect(panel.getByLabel(label, { exact: true })).toHaveValue('');
   await fillReference(panel);
   const compare = panel.getByRole('button', { name: 'Compare with reviewed reference', exact: true });
@@ -83,6 +83,27 @@ test('reported sign-in links are compared with an independently entered referenc
     expect(expected && reported && Math.abs(expected.y - reported.y)).toBeLessThan(2);
     expect((await new AxeBuilder({ page }).include('.sign-in-reference').analyze()).violations).toEqual([]);
     if (captureVisualEvidenceEnabled()) await panel.screenshot({ path: testInfo.outputPath(`sign-in-reference-${theme}-${width}.png`) });
+  }
+
+  // An optional expected return origin is compared with the declared redirect_uri origin, and only when entered.
+  await expect(panel.getByRole('listitem').filter({ hasText: 'Return origin' })).toHaveCount(0);
+  await panel.getByLabel('Expected application ID (optional)', { exact: true }).fill(APPLICATION);
+  const expectedReturn = panel.getByLabel('Expected return origin (optional)', { exact: true });
+  for (const [value, headline, field] of [['https://app.example', 'Matches the reviewed reference', 'Return origin · Matches'],
+    ['https://other.example', 'different return origin', 'Return origin · Different']] as const) {
+    await expectedReturn.fill(value);
+    await compare.focus(); await page.keyboard.press('Enter');
+    await expect(state).toBeFocused();
+    await expect(state).toContainText(headline);
+    await expect(panel.getByRole('listitem').filter({ hasText: field })).toHaveCount(1);
+  }
+  await expect(panel).toContainText('not redirect-URI validation');
+  for (const [width, height] of [[320, 844], [1280, 800]] as const) {
+    await page.setViewportSize({ width, height });
+    await panel.getByRole('listitem').filter({ hasText: 'Return origin' }).scrollIntoViewIfNeeded();
+    await expectNoHorizontalOverflow(page);
+    expect((await new AxeBuilder({ page }).include('.sign-in-reference').analyze()).violations).toEqual([]);
+    if (captureVisualEvidenceEnabled()) await panel.screenshot({ path: testInfo.outputPath(`sign-in-return-origin-${width}.png`) });
   }
 
   const outcomes = [
