@@ -1,12 +1,13 @@
 import type { CaseEvidencePin } from './case-response-records.mts';
 import type { LookupAddressObservation, LookupMxObservation } from '../evidence/dns-query-outcome.mts';
 import { addressValue, canonicalIpAddress } from '../contracts/ip-address.mts';
+import { canonicalLeafCertificateSha256, type LookupTlsLeafObservation } from '../evidence/tls-leaf-observation.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { isValidAsciiHostname } from '../contracts/domain-name.mts';
 import { MAX_RESPONSE_VALUE_LENGTH } from '../contracts/case-portability.mts';
 
 /** Typed claims whose retained form can be checked against one supplied evidence file. */
-export const CASE_CLAIM_REPRODUCTION_FIELDS = Object.freeze(['dns.mx', 'dns.a', 'dns.aaaa'] as const);
+export const CASE_CLAIM_REPRODUCTION_FIELDS = Object.freeze(['dns.mx', 'dns.a', 'dns.aaaa', 'tls.certificate_sha256'] as const);
 export type CaseClaimReproductionField = typeof CASE_CLAIM_REPRODUCTION_FIELDS[number];
 export type CaseClaimReproductionState = 'reproduced' | 'inconsistent' | 'cannot_reproduce';
 export const CASE_CLAIM_REPRODUCTION_LABELS: Readonly<Record<CaseClaimReproductionState, string>> = Object.freeze({
@@ -29,7 +30,8 @@ export type CaseClaimEvidence =
   | Readonly<{ state: 'oversize' }>
   | Readonly<{ state: 'unrelated' }>
   | Readonly<{ state: 'lookup_evidence'; mx: LookupMxObservation | null;
-    addresses?: Readonly<{ a: LookupAddressObservation | null; aaaa: LookupAddressObservation | null }> }>;
+    addresses?: Readonly<{ a: LookupAddressObservation | null; aaaa: LookupAddressObservation | null }>;
+    tls?: LookupTlsLeafObservation | null }>;
 
 type ClaimPin = Pick<CaseEvidencePin, 'id' | 'field' | 'label' | 'value' | 'observationHostname' | 'observedAt'
   | 'completeness' | 'truncated'>;
@@ -64,6 +66,10 @@ function addressSet(value: string, family: 4 | 6): string[] | null {
 }
 
 function claimValues(field: string | null, value: string): string[] | null {
+  if (field === 'tls.certificate_sha256') {
+    const fingerprint = canonicalLeafCertificateSha256(value);
+    return fingerprint ? [fingerprint] : null;
+  }
   return field === 'dns.mx' ? hostSet(value) : field === 'dns.a' ? addressSet(value, 4) : field === 'dns.aaaa' ? addressSet(value, 6) : null;
 }
 
@@ -76,6 +82,12 @@ function observationFor(field: string, evidence: Extract<CaseClaimEvidence, { st
     if (!mx) return null;
     const values = mx.values?.map(value => value.slice(value.indexOf(' ') + 1)).filter(value => value !== '.') ?? null;
     return { hostname: mx.hostname, observedAt: mx.observedAt, complete: mx.complete && values !== null, values: mx.complete && values ? [...new Set(values)].sort() : null };
+  }
+  if (field === 'tls.certificate_sha256') {
+    // Only the leaf certificate digest from a complete TLS observation is compared; no other certificate value stands in.
+    const tls = evidence.tls;
+    if (!tls || tls.source !== 'tls') return null;
+    return { hostname: tls.hostname, observedAt: tls.observedAt, complete: tls.complete, values: tls.complete && tls.fingerprintSha256 ? [tls.fingerprintSha256] : null };
   }
   const address = field === 'dns.a' ? evidence.addresses?.a : field === 'dns.aaaa' ? evidence.addresses?.aaaa : null;
   if (!address || address.source !== 'dns') return null;
@@ -125,6 +137,7 @@ export function reproduceCaseClaim(selected: ClaimPin | null | 'ambiguous', evid
       'This compares one selected retained observation with one selected file from this copy. The Case does not record which file a pin came from, so the association is the analyst’s selection.',
       'A file omitted or redacted from this copy is not a contradiction. Matching bytes and a reproduced value do not establish factual accuracy, currentness, delivery or safe sharing.',
       'Only the exact observed hostname and the exact source observation time are compared. Another time or hostname cannot reproduce the claim.',
+      ...(pin?.field === 'tls.certificate_sha256' ? ['Only the leaf certificate SHA-256 is compared, never a public-key, SHA-1, issuer or chain value. A matching fingerprint does not verify certificate trust, validity or ownership.'] : []),
     ],
   } as const;
 }
@@ -153,7 +166,14 @@ const ADDRESS_REASON_DETAIL: Partial<Record<CaseClaimReproductionReason, (family
   values_match: (family: string) => `The selected file records the same ${family} addresses for the same hostname and time.`,
   values_differ: (family: string) => `The selected file records different ${family} addresses for the same hostname and time.`,
 });
+const TLS_REASON_DETAIL: Partial<Record<CaseClaimReproductionReason, string>> = Object.freeze({
+  evidence_unrelated: 'The selected file is not a supported Lookup evidence export with a TLS observation.',
+  incomplete_evidence: 'The selected file’s TLS observation is partial, failed or did not record a leaf certificate SHA-256, so it cannot reproduce the claim.',
+  values_match: 'The selected file records the same leaf certificate SHA-256 for the same hostname and time. This does not verify certificate trust.',
+  values_differ: 'The selected file records a different leaf certificate SHA-256 for the same hostname and time.',
+});
 function claimDetail(reason: CaseClaimReproductionReason, field: string | null): string {
+  if (field === 'tls.certificate_sha256' && TLS_REASON_DETAIL[reason]) return TLS_REASON_DETAIL[reason];
   const family = field === 'dns.a' ? 'A' : field === 'dns.aaaa' ? 'AAAA' : null;
   const address = family ? ADDRESS_REASON_DETAIL[reason] : undefined;
   return address ? address(family!) : CLAIM_REASON_DETAIL[reason];

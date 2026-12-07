@@ -43,9 +43,9 @@
 
 <section class="claim-check" aria-labelledby={`${id}-heading`}>
   <h4 id={`${id}-heading`}>Check one claim against this copy</h4>
-  <p>Choose one retained MX, A or AAAA observation and the original you expect to support it. Only your selection links them: the Case does not record which file a pin came from, and nothing is chosen by filename or order.</p>
+  <p>Choose one retained MX, A, AAAA or TLS leaf certificate observation and the original you expect to support it. Only your selection links them: the Case does not record which file a pin came from, and nothing is chosen by filename or order.</p>
   {#if !pins.length}
-    <p>This Case has no retained MX, A or AAAA observation with a supported check.</p>
+    <p>This Case has no retained MX, A, AAAA or TLS leaf certificate observation with a supported check.</p>
   {:else if !attachments.length}
     <p>This Case references no original files to check against.</p>
   {:else}

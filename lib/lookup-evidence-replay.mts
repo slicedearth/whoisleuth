@@ -38,6 +38,7 @@ import {
   validPagePublicationMetadata,
 } from './homepage-metadata-contract.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
+import { lookupTlsLeafObservation, type LookupTlsLeafObservation } from '../packages/evidence/tls-leaf-observation.mts';
 import { dnsAddressFamilyEvidence, lookupAddressObservation, lookupMxObservation, type LookupAddressObservation, type LookupMxObservation } from '../packages/evidence/dns-query-outcome.mts';
 import { CLI_LOOKUP_SCHEMA } from '../packages/contracts/cli-lookup.mts';
 import { lookupEvidenceJsonText } from '../packages/contracts/lookup-evidence.mts';
@@ -98,6 +99,8 @@ export type LookupEvidenceReplay = Readonly<{
   mxObservation?: LookupMxObservation;
   /** Requested with the MX answer for a selected claim check; each address family stays separate. */
   addressObservations?: Readonly<{ a: LookupAddressObservation; aaaa: LookupAddressObservation }>;
+  /** Requested for a selected claim check; the leaf certificate SHA-256 with its hostname and source time. */
+  tlsLeafObservation?: LookupTlsLeafObservation;
   caseDomain: string | null;
   targetType: string;
   availability: string;
@@ -364,7 +367,7 @@ function validateDocumentShape(value: unknown): void {
 
 export async function parseLookupEvidenceReplay(
   input: string | Uint8Array,
-  options: Readonly<{ expectedSha256?: string; includeRegistrationExpiry?: true; includeDnsChangeObservation?: true; includeMxObservation?: true; includeAddressObservations?: true }> = {},
+  options: Readonly<{ expectedSha256?: string; includeRegistrationExpiry?: true; includeDnsChangeObservation?: true; includeMxObservation?: true; includeAddressObservations?: true; includeTlsLeafObservation?: true }> = {},
 ): Promise<LookupEvidenceReplay> {
   if (input.length > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES) throw new Error('Lookup evidence replay files are limited to 5 MB.');
   const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : input;
@@ -735,6 +738,8 @@ export async function parseLookupEvidenceReplay(
   const addressObservations = options.includeAddressObservations && query.type === 'domain' && typeof query.registrableDomain === 'string'
     ? Object.freeze({ a: lookupAddressObservation(availability, query.registrableDomain, 'a'), aaaa: lookupAddressObservation(availability, query.registrableDomain, 'aaaa') })
     : null;
+  const tlsLeafObservation = options.includeTlsLeafObservation && query.type === 'domain' && typeof query.registrableDomain === 'string'
+    ? lookupTlsLeafObservation(availability, query.registrableDomain) : null;
 
   return {
     version: 1,
@@ -751,6 +756,7 @@ export async function parseLookupEvidenceReplay(
     ...(dnsChangeObservation ? { dnsChangeObservation } : {}),
     ...(mxObservation ? { mxObservation } : {}),
     ...(addressObservations ? { addressObservations } : {}),
+    ...(tlsLeafObservation ? { tlsLeafObservation } : {}),
     observationHostname: lookupObservationHostname({
       ...availability, domain: availability.domain ?? query.registrableDomain,
     }),

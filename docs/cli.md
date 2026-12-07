@@ -1132,7 +1132,11 @@ is compared only with a complete later answer with addresses for that family at
 the exact hostname and time; addresses are normalised, so `2001:DB8:0::1` equals
 `2001:db8::1`. A negative, failed, partial or missing answer is not an observed
 absence and cannot contradict a claim, one family never stands in for the other,
-and older free-text address pins are not compared. The original must match its Case
+and older free-text address pins are not compared. A TLS leaf certificate claim
+(`tls.certificate_sha256`) compares only the leaf certificate SHA-256 from a
+complete TLS observation for the exact hostname and source time; a public-key
+(SPKI), SHA-1, issuer or chain value never stands in, and a matching fingerprint
+does not verify certificate trust. The original must match its Case
 reference by SHA-256 and byte length and must be a supported Lookup evidence
 export. An original whose recorded size exceeds the 5 MiB Lookup evidence limit
 is reported as too large for claim comparison, without reading it for the claim.

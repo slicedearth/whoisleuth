@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readCaseClaimEvidence, reproduceSelectedCaseClaim } from '../lib/case-claim-evidence.mts';
 import { runCli } from '../cli/runner.mts';
+import { buildLookupEvidence } from '../lib/evidence-export.mts';
 import { prepareCaseReviewHandoff } from '../frontend/src/lib/case-review-package.ts';
 import { runInvestigationPackageOperation } from '../frontend/src/lib/investigation-package-worker-model.ts';
 import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts';
@@ -337,4 +338,54 @@ test('address claims use canonical IP normalisation, keep families separate and 
   assert.equal(reproduceCaseClaim(claimPin({ field: 'dns.addresses', value: '192.0.2.10 · 2001:db8::1' }), evidence).reason, 'unsupported_claim');
   assert.match(a.detail, /A answer is partial, failed, negative/u);
   assert.match(aaaa('2001:db8::3').detail, /different AAAA addresses/u);
+});
+
+/** A later Lookup with one TLS observation; the leaf digest and the public-key digest are deliberately different. */
+function tlsRecheck(tls: Record<string, unknown>) {
+  const base = dnsChangeMxRecheck(DOMAIN);
+  return { ...base, tls: { status: 'success', observedAt: RECHECK_AT, hostname: DOMAIN, complete: true, truncated: false,
+    certificate: { fingerprintSha256: 'a'.repeat(64), publicKey: { fingerprintSha256: 'b'.repeat(64) } }, ...tls } } as unknown as ReturnType<typeof dnsChangeMxRecheck>;
+}
+async function tlsClaimCase(pinned: ReturnType<typeof dnsChangeMxRecheck>, original: Uint8Array | null) {
+  const facts = buildLookupCheckpointFacts({ ...claimLookupResponse(pinned), availability: { ...claimLookupResponse(pinned).availability, tls: (pinned as unknown as { tls: unknown }).tls } } as unknown as Parameters<typeof buildLookupCheckpointFacts>[0], { collectionDepth: 'fast' });
+  const base = createCase({ domain: DOMAIN, title: 'Certificate review' }, CLAIM_CASE_AT);
+  const withPin = { ...base, evidencePins: appendCaseEvidencePins(base.evidencePins, checkpointPinInputs(facts, ['tls.certificate_sha256'], { checkpointId: 'tls-checkpoint' }), CLAIM_CASE_AT) };
+  const evidenceFor = (value: ReturnType<typeof dnsChangeMxRecheck>) => encoder.encode(JSON.stringify(buildLookupEvidence(
+    { ...claimLookupResponse(value), availability: { ...claimLookupResponse(value).availability, tls: (value as unknown as { tls: unknown }).tls } } as never, { generatedAt: RECHECK_AT })));
+  const bytes = original ?? evidenceFor(pinned);
+  const attachment = readCaseAttachment({ id: 'original-lookup', fileName: 'lookup-evidence.json', mediaType: 'application/json', source: 'Saved Lookup evidence',
+    observedAt: RECHECK_AT, retainedAt: CLAIM_CASE_AT, byteLength: bytes.byteLength, digestSha256: await sha256ArtifactBytes(bytes) })!;
+  const record = addCaseAttachments(withPin, [attachment], CLAIM_CASE_AT);
+  return { record, pin: record.evidencePins.at(-1)!, attachment, original: bytes, evidenceFor, read: async () => [{ attachment, file: new Blob([new Uint8Array(bytes)]) }] };
+}
+
+test('a TLS leaf certificate SHA-256 claim is reproduced only from the same leaf digest at the exact hostname and time', async () => {
+  const pinned = tlsRecheck({});
+  const matching = await tlsClaimCase(pinned, null);
+  assert.deepEqual([matching.pin.field, matching.pin.value, matching.pin.completeness], ['tls.certificate_sha256', 'a'.repeat(64), 'complete']);
+  const secret = ['a'.repeat(64), 'b'.repeat(64), 'c'.repeat(64), 'other.example'];
+  assert.deepEqual(await claimReport(matching, true, secret), ['reproduced', 'values_match']);
+  const bytes = await claimPackage(matching as unknown as Awaited<ReturnType<typeof claimCaseFixture>>);
+  const json = JSON.parse((await verifyCommand(bytes, ['--claim-pin', matching.pin.id, '--claim-file', matching.attachment.id, '--json'])).stdout);
+  assert.equal(json.claimReproduction.field, 'tls.certificate_sha256');
+  assert.match(json.claimReproduction.limitations.join(' '), /does not verify certificate trust/u);
+
+  const against = async (later: Record<string, unknown>) => claimReport(await tlsClaimCase(pinned, matching.evidenceFor(tlsRecheck(later))), true, secret);
+  assert.deepEqual(await against({ certificate: { fingerprintSha256: 'c'.repeat(64), publicKey: { fingerprintSha256: 'b'.repeat(64) } } }), ['inconsistent', 'values_differ']);
+  // The public-key digest never stands in for a missing leaf digest, even when it equals the claimed value.
+  assert.deepEqual(await against({ certificate: { publicKey: { fingerprintSha256: 'a'.repeat(64) } } }), ['cannot_reproduce', 'incomplete_evidence']);
+  assert.deepEqual(await against({ status: 'error' }), ['cannot_reproduce', 'incomplete_evidence']);
+  assert.deepEqual(await against({ truncated: true }), ['cannot_reproduce', 'incomplete_evidence']);
+  assert.deepEqual(await against({ hostname: 'other.example' }), ['cannot_reproduce', 'different_host']);
+  assert.deepEqual(await against({ observedAt: '2026-08-21T01:00:00.000Z' }), ['cannot_reproduce', 'different_time']);
+});
+
+test('a TLS claim must hold one leaf SHA-256, never a SHA-1 or a value from the wrong field', async () => {
+  const fixture = await tlsClaimCase(tlsRecheck({}), null);
+  const evidence = await readCaseClaimEvidence(fixture.original, fixture.attachment);
+  const tls = (value: string) => reproduceCaseClaim(claimPin({ field: 'tls.certificate_sha256', label: 'TLS certificate SHA-256', value }), evidence);
+  assert.equal(tls('A'.repeat(64)).reason, 'values_match', 'hex case is normalised');
+  assert.equal(tls(Array.from({ length: 32 }, () => 'aa').join(':')).reason, 'values_match', 'a colon-separated digest is the same value');
+  for (const value of ['a'.repeat(40), 'a'.repeat(63), `${'a'.repeat(64)} · ${'a'.repeat(64)}`, 'not a digest']) assert.equal(tls(value).reason, 'incomplete_claim', value);
+  assert.equal(reproduceCaseClaim(claimPin({ field: 'tls.spki_sha256', value: 'b'.repeat(64) }), evidence).reason, 'unsupported_claim');
 });
