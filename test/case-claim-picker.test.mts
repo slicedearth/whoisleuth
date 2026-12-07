@@ -138,3 +138,19 @@ test('the picker stays out of scripts, JSON, folders, BagIt and encrypted packag
   const encrypted = await encryptInvestigationPackage(bytes, 'correct horse battery staple example');
   await assert.rejects(verifyOfflineInvestigationPackage(encrypted, undefined, async () => { throw new Error('The chooser must not run.'); }), /ordinary ZIP packages only/u);
 });
+
+test('the public claim example package reproduces its one claim through the picker and the explicit flags', async () => {
+  const { PUBLIC_EXAMPLE } = await import('../frontend/src/lib/generated/public-example-outputs/claim-check-package.ts');
+  const { PUBLIC_CLAIM_EXAMPLE_IDS } = await import('../tools/public-claim-example.mts');
+  const bytes = new Uint8Array(Buffer.from(PUBLIC_EXAMPLE.binaryBase64, 'base64'));
+  assert.match(PUBLIC_EXAMPLE.content, new RegExp(`${bytes.byteLength} bytes`, 'u'));
+  assert.match(PUBLIC_EXAMPLE.content, /Expected outcome: Reproduced from this copy/u);
+  const baseline = await run(bytes, ['--strict-exit']);
+  const picked = await run(bytes, ['--pick-claim', '--strict-exit'], ['1', '1']);
+  const explicit = await run(bytes, ['--claim-pin', PUBLIC_CLAIM_EXAMPLE_IDS.pinId, '--claim-file', PUBLIC_CLAIM_EXAMPLE_IDS.attachmentId, '--strict-exit']);
+  assert.deepEqual([baseline.code, picked.code, explicit.code], [0, 0, 0], 'the example package verifies completely');
+  assert.match(picked.stdout, /Claim check: Reproduced from this copy/u);
+  assert.equal(picked.stdout, explicit.stdout);
+  assert.match(picked.stderr, /1 {2}dns\.mx · example\.test/u);
+  assert.match(picked.stderr, /lookup-evidence\.json · application\/json · \d+ bytes · in this package, within the size limit/u);
+});

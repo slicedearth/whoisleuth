@@ -204,6 +204,16 @@ describe('public product catalogue', () => {
         assert.equal(example.content.startsWith(example.notice), true, example.id);
         continue;
       }
+      if (example.format === 'ZIP') {
+        // A binary example shows a readable summary and downloads its exact package bytes.
+        assert.ok('binaryBase64' in example && example.mediaType === 'application/zip', example.id);
+        const bytes = Buffer.from((example as { binaryBase64: string }).binaryBase64, 'base64');
+        assert.equal(bytes.subarray(0, 2).toString('latin1'), 'PK');
+        assert.equal(example.content.startsWith(example.notice), true, example.id);
+        assert.match(example.content, new RegExp(`${bytes.byteLength} bytes`, 'u'));
+        assert.ok(example.command.split(' ').includes(example.downloadName));
+        continue;
+      }
       const document = JSON.parse(example.content) as { cases?: readonly { tags?: readonly string[] }[] };
       if (example.direction === 'input') {
         assert.ok(example.command.split(' ').includes(example.downloadName));

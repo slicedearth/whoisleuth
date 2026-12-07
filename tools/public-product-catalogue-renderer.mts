@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { buildCliCasePack } from '../cli/case-pack.mts';
+import { buildPublicClaimExample } from './public-claim-example.mts';
 import { applyCliCaseOperation } from '../cli/case-command.mts';
 import { parseCliArguments } from '../cli/arguments.mts';
 import { CLI_COMMAND_REGISTRY, commandOptionHelp } from '../cli/command-reference.mts';
@@ -32,6 +33,11 @@ import {
 const EXAMPLE_TIME = '2026-08-23T00:00:00.000Z';
 const EARLIER_LOOKUP_TIME = '2026-08-22T00:00:00.000Z';
 const SYNTHETIC_NOTICE = 'Synthetic reserved-domain example. It is not a live finding and no request was made.';
+const ROOT_VERSION = (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version;
+// Built once with the real package writer; the generator is deterministic for fixed identifiers and times.
+const CLAIM_EXAMPLE = await buildPublicClaimExample(ROOT_VERSION);
+const CLAIM_EXAMPLE_FILE = 'synthetic-claim-review.zip';
+const CLAIM_EXAMPLE_COMMAND = `whoisleuth verify-artifact ${CLAIM_EXAMPLE_FILE} --package --pick-claim`;
 
 const GENERATED_MODULE_NOTICE = '// Generated from canonical runtime-neutral metadata. Do not edit by hand.\n';
 
@@ -318,6 +324,28 @@ function publicExamples() {
       mediaType: 'application/json',
     }),
     ...inputExamples,
+    Object.freeze({
+      id: 'claim-check-package',
+      direction: 'input' as const,
+      title: 'Evidence package with one claim to check',
+      format: 'ZIP',
+      command: CLAIM_EXAMPLE_COMMAND,
+      summary: 'One reserved-domain Case with a retained MX observation and the Lookup evidence it came from, for the browser recipient review and the CLI claim picker.',
+      synthetic: true,
+      notice: SYNTHETIC_NOTICE,
+      content: [
+        SYNTHETIC_NOTICE, '',
+        `${CLAIM_EXAMPLE_FILE} · ${CLAIM_EXAMPLE.bytes.byteLength} bytes · SHA-256 ${CLAIM_EXAMPLE.digestSha256}`,
+        'Contains one Case review file for example.test with one retained MX observation, and the Lookup evidence export that Case references.', '',
+        'Browser: Dashboard → Package and review evidence files → choose this ZIP → Open temporary Case review → Check one claim against this copy. Choose the MX observation and lookup-evidence.json.',
+        `CLI: ${CLAIM_EXAMPLE_COMMAND}, then choose 1 and 1 at the prompts.`, '',
+        'Expected outcome: Reproduced from this copy. The report does not repeat the hostnames, values or identifiers.',
+      ].join('\n'),
+      binaryBase64: Buffer.from(CLAIM_EXAMPLE.bytes).toString('base64'),
+      large: false,
+      downloadName: CLAIM_EXAMPLE_FILE,
+      mediaType: 'application/zip',
+    }),
     savedLookupSample('earlier'),
     savedLookupSample('later'),
   ]);

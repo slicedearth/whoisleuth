@@ -109,3 +109,38 @@ test('the recipient review reports a comparable contradiction from the packaged 
   expect(await readBrowserLocalCollection(page, 'cases')).toEqual(before);
   expect(lookupRequests).toBe(0);
 });
+
+test('the public claim example downloads as one package whose claim the recipient review reproduces', async ({ page }) => {
+  let lookupRequests = 0;
+  await page.route('**/api/lookup**', async route => { lookupRequests++; await route.abort(); });
+  await page.goto('/examples');
+  const card = page.locator('article[data-example="claim-check-package"]');
+  const open = card.getByRole('button', { name: /Open synthetic input for Evidence package with one claim to check/u });
+  await open.focus(); await page.keyboard.press('Enter');
+  const output = card.locator('.example-output');
+  await expect(output.getByRole('textbox')).toHaveValue(/Expected outcome: Reproduced from this copy/u);
+  // A binary package offers a download, not a copy of its readable summary.
+  await expect(output.getByRole('button', { name: 'Copy example', exact: true })).toHaveCount(0);
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await card.scrollIntoViewIfNeeded();
+    await expectNoHorizontalOverflow(page);
+  }
+  const [download] = await Promise.all([page.waitForEvent('download'), output.getByRole('button', { name: 'Download example', exact: true }).click()]);
+  expect(download.suggestedFilename()).toBe('synthetic-claim-review.zip');
+  const chunks: Buffer[] = [];
+  for await (const chunk of (await download.createReadStream())!) chunks.push(Buffer.from(chunk));
+  const bytes = Buffer.concat(chunks);
+  expect(bytes.subarray(0, 2).toString('latin1')).toBe('PK');
+
+  await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [createCase({ domain: 'existing.example' }, CLAIM_CASE_AT)] }) }, { clearStorage: true, destination: '/dashboard' });
+  await openDashboardSecondaryWorkspaces(page);
+  const before = await readBrowserLocalCollection(page, 'cases');
+  const packages = page.getByRole('region', { name: 'Package and review evidence files', exact: true });
+  await packages.getByLabel('Review evidence package', { exact: true }).setInputFiles({ name: 'synthetic-claim-review.zip', mimeType: 'application/zip', buffer: bytes });
+  await packages.getByRole('region', { name: 'Case handoff completeness', exact: true }).getByRole('button', { name: 'Open temporary Case review', exact: true }).click();
+  const claim = page.getByRole('dialog', { name: 'Temporary Case review', exact: true }).getByRole('region', { name: 'Check one claim against this copy', exact: true });
+  await expect(await checkClaim(claim, page)).toHaveText('Reproduced from this copy');
+  expect(await readBrowserLocalCollection(page, 'cases')).toEqual(before);
+  expect(lookupRequests).toBe(0);
+});

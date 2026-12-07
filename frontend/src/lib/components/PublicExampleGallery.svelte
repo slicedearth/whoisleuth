@@ -85,8 +85,14 @@
     }
   }
 
+  /** A binary example carries its bytes as base64 for download; its visible content is a readable summary. */
+  function binaryBytes(example: ExampleOutput): Uint8Array | null {
+    return 'binaryBase64' in example ? Uint8Array.from(atob(example.binaryBase64), character => character.charCodeAt(0)) : null;
+  }
+
   function downloadOutput(example: ExampleOutput) {
-    downloadLocalFile(new Blob([example.content], { type: example.mediaType }), example.downloadName);
+    const bytes = binaryBytes(example);
+    downloadLocalFile(new Blob([bytes ? new Uint8Array(bytes) : example.content], { type: example.mediaType }), example.downloadName);
     actionStatus = `${example.title} downloaded as a synthetic local example.`;
   }
 
@@ -117,7 +123,7 @@
           <div class="example-output" id={`example-output-${example.id}`}>
             <strong>{output.notice}</strong>
             <textarea class="output-scroll" readonly aria-label={`${output.title} synthetic ${output.direction}`} value={output.content}></textarea>
-            <div class="output-actions"><button type="button" onclick={() => void copyOutput(output)}>Copy example</button><button type="button" onclick={() => downloadOutput(output)}>Download example</button></div>
+            <div class="output-actions">{#if !('binaryBase64' in output)}<button type="button" onclick={() => void copyOutput(output)}>Copy example</button>{/if}<button type="button" onclick={() => downloadOutput(output)}>Download example</button></div>
           </div>
         {/if}
       </article>

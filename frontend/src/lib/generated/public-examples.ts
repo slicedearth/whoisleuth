@@ -7,6 +7,7 @@ export const PUBLIC_EXAMPLE_LOADERS = {
   "case-pin-input": () => import("./public-example-outputs/case-pin-input.ts").then(module => module.PUBLIC_EXAMPLE),
   "case-assess-input": () => import("./public-example-outputs/case-assess-input.ts").then(module => module.PUBLIC_EXAMPLE),
   "case-recheck-input": () => import("./public-example-outputs/case-recheck-input.ts").then(module => module.PUBLIC_EXAMPLE),
+  "claim-check-package": () => import("./public-example-outputs/claim-check-package.ts").then(module => module.PUBLIC_EXAMPLE),
   "saved-lookup-earlier": () => import("./public-example-outputs/saved-lookup-earlier.ts").then(module => module.PUBLIC_EXAMPLE),
   "saved-lookup-later": () => import("./public-example-outputs/saved-lookup-later.ts").then(module => module.PUBLIC_EXAMPLE),
 } as const;

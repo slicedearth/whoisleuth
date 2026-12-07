@@ -80,6 +80,17 @@ export const PUBLIC_EXAMPLES_INDEX = {
       "large": false
     },
     {
+      "id": "claim-check-package",
+      "direction": "input",
+      "title": "Evidence package with one claim to check",
+      "format": "ZIP",
+      "command": "whoisleuth verify-artifact synthetic-claim-review.zip --package --pick-claim",
+      "summary": "One reserved-domain Case with a retained MX observation and the Lookup evidence it came from, for the browser recipient review and the CLI claim picker.",
+      "synthetic": true,
+      "notice": "Synthetic reserved-domain example. It is not a live finding and no request was made.",
+      "large": false
+    },
+    {
       "id": "saved-lookup-earlier",
       "direction": "input",
       "title": "Saved Lookup · earlier observation",

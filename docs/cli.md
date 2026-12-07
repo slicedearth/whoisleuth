@@ -1100,6 +1100,11 @@ instead of copying identifiers:
 whoisleuth verify-artifact review.zip --package --pick-claim
 ```
 
+To try it, download **Evidence package with one claim to check** from the
+public examples. It is a small synthetic package for a reserved domain; choosing
+1 and then 1 reproduces its one MX claim, and the browser's temporary Case review
+reaches the same result from the same file.
+
 It reads the package once and lists, on stderr, the Case observations a claim
 check can compare (supported field, observed hostname and time) and then the
 originals that observation's Case references, each marked as in the package and
