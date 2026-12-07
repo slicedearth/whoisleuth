@@ -86,7 +86,10 @@ npm run cli:package:check
 This compiles the executable's bounded dependency closure, audits the archive,
 installs the exact tarball in a temporary directory, and exercises help,
 version, and offline commands across eager and lazy module loading. The
-generated manifest remains private.
+generated manifest remains private. Its terminal summary reports remaining
+packed and unpacked archive bytes and the source-admission bytes used, the
+unchanged limit and what remains, so headroom is visible before a change reaches
+a limit. The `--json` report and release-candidate report are unchanged.
 
 An explicitly approved release candidate can be assembled outside the working
 tree without performing a registry action:

@@ -7,7 +7,7 @@ import {
   type PackageSourceSnapshot, type PackageSnapshotState,
 } from './package-source.mts';
 import {
-  MAX_PACKAGE_GRAPH_BYTES, MAX_PACKAGE_FILE_BYTES,
+  MAX_PACKAGE_GRAPH_BYTES, MAX_PACKAGE_FILE_BYTES, MAX_PACKAGE_SOURCE_BYTES,
   MAX_PACKAGE_COMPILER_CONTEXT_BYTES, MAX_PACKAGE_COMPILER_CONTEXT_FILE_BYTES,
   PACKAGE_PROCESS_TIMEOUT_MS,
 } from './package-resource-bounds.mts';
@@ -97,6 +97,9 @@ export type CliPackageInventory = Readonly<{
   packageGraphModuleCount: number;
   compilerSourceCount: number;
   packedEntryCount: number;
+  /** Bytes the shared source-admission counter accepted, and its unchanged limit; maintainer output only. */
+  sourceAdmissionBytes: number;
+  sourceAdmissionLimit: number;
 }>;
 
 type CliPackageOptions = Readonly<{
@@ -633,7 +636,8 @@ export async function checkCliPackage(repositoryRoot: string, options: CliPackag
     // materialized tree; an ephemeral extra root can therefore only cause a
     // rejection, never an emitted package module.
     const liveClosure = await discoverPackageCompilerClosure(repositoryRoot, temporaryRoot, runtimeSources, { acceptsSource: source => LOCAL_SOURCE_PATTERN.test(source), contextFiles: CLI_PACKAGE_COMPILER_CONTEXT_FILES });
-    const copyState = { totalBytes: 0 };
+    // One counter admits package sources, support files and manifests; its total is reported as headroom.
+    const copyState: PackageSnapshotState = { totalBytes: 0, maximumBytes: MAX_PACKAGE_SOURCE_BYTES };
     const compilerState: PackageSnapshotState = {
       totalBytes: 0,
       maximumBytes: MAX_PACKAGE_COMPILER_CONTEXT_BYTES,
@@ -789,6 +793,8 @@ export async function checkCliPackage(repositoryRoot: string, options: CliPackag
       packageGraphModuleCount,
       compilerSourceCount: sources.length,
       packedEntryCount: entries.length,
+      sourceAdmissionBytes: copyState.totalBytes,
+      sourceAdmissionLimit: copyState.maximumBytes!,
     });
     options.observeInventory?.(inventory);
     const report = Object.freeze({
@@ -834,6 +840,10 @@ export function formatCliPackageReport(
     `Compiler source closure: ${report.sourceModuleCount} sources`,
     `Packed entries: ${report.packedEntryCount}`,
     `Archive bytes: ${report.packedBytes} packed / ${report.unpackedBytes} unpacked`,
+    `Archive headroom: ${MAX_CLI_PACKAGE_PACKED_BYTES - report.packedBytes} of ${MAX_CLI_PACKAGE_PACKED_BYTES} packed / ${MAX_CLI_PACKAGE_UNPACKED_BYTES - report.unpackedBytes} of ${MAX_CLI_PACKAGE_UNPACKED_BYTES} unpacked bytes remaining`,
+    ...(inventory
+      ? [`Source admission bytes: ${inventory.sourceAdmissionBytes} used / ${inventory.sourceAdmissionLimit} limit / ${inventory.sourceAdmissionLimit - inventory.sourceAdmissionBytes} remaining`]
+      : []),
     `Runtime dependencies: ${Object.entries(report.runtimeDependencies).map(([name, version]) => `${name}@${version}`).join(', ')}`,
     `Installed checks: ${report.installedChecks.join(', ')}`,
     ...(report.publicationEnabled

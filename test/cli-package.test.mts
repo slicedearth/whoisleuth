@@ -11,6 +11,7 @@ import {
   CLI_PACKAGE_INSTALLED_CHECK_TIMEOUT_MS,
   CLI_PACKAGE_SUPPORT_FILES,
   CLI_RUNTIME_DEPENDENCIES,
+  MAX_CLI_PACKAGE_PACKED_BYTES,
   MAX_CLI_PACKAGE_PROCESSING_ITEMS,
   buildCliPackageManifest,
   formatCliPackageReport,
@@ -396,7 +397,7 @@ describe('scoped CLI package contract', () => {
     });
     assert.throws(() => parseArguments(['--publish']), /Usage/u);
     assert.throws(() => parseArguments(['--release-candidate', '/tmp/release']), /Usage/u);
-    const output = formatCliPackageReport({
+    const report = {
       schema: 'whoisleuth.cli-package-check',
       version: 3,
       packageName: '@slicedearth/whoisleuth-cli',
@@ -417,13 +418,20 @@ describe('scoped CLI package contract', () => {
       publicationEnabled: false,
       archiveFilename: null,
       archiveSha256: null,
-    }, {
+    } as const;
+    const output = formatCliPackageReport(report, {
       runtimeGraphModuleCount: 166,
       packageGraphModuleCount: 168,
       compilerSourceCount: 156,
       packedEntryCount: 165,
+      sourceAdmissionBytes: 8_249_020,
+      sourceAdmissionLimit: 8_388_608,
     });
     assert.match(output, /Publication: disabled/u);
+    assert.match(output, /Source admission bytes: 8249020 used \/ 8388608 limit \/ 139588 remaining/u);
+    assert.match(output, new RegExp(`Archive headroom: ${MAX_CLI_PACKAGE_PACKED_BYTES - 700_000} of ${MAX_CLI_PACKAGE_PACKED_BYTES} packed`, 'u'));
+    // Without the maintainer inventory, the report alone cannot claim source headroom.
+    assert.doesNotMatch(formatCliPackageReport(report), /Source admission/u);
     assert.match(output, /Runtime dependency graph: 166 modules/u);
     assert.match(output, /Package dependency graph: 168 modules/u);
     assert.match(output, /Compiler source closure: 156 sources/u);
