@@ -226,32 +226,38 @@ function rowIdentity(source: string, record: string, address: string | null): st
   return address ? `${direct[1]}|${record}|${address}` : null;
 }
 
-export type DnsChangeRecheckChange = Readonly<{
+type RecheckSide = Readonly<{ state: DnsChangeRowState; observedAt: string | null; reason: DnsChangeRecheck['reason'] | null; observed: readonly string[] | null }>;
+export type DnsChangeRecheckChange = RecheckSide & Readonly<{
   source: string; record: string; address: string | null;
-  state: DnsChangeRowState; observedAt: string | null; reason: DnsChangeRecheck['reason'] | null;
-  earlier: Readonly<{ state: DnsChangeRowState; observedAt: string | null; reason: DnsChangeRecheck['reason'] | null }> | null;
+  /** The paired row from the other recheck, or null when that recheck has no row with this exact identity. */
+  earlier: RecheckSide | null;
 }>;
+
+/** Direction exists only when both paired rows carry observation times and the earlier one is strictly older. */
+function observedInOrder(earlier: string | null, later: string | null): boolean {
+  const before = earlier ? Date.parse(earlier) : Number.NaN, after = later ? Date.parse(later) : Number.NaN;
+  return Number.isFinite(before) && Number.isFinite(after) && before < after;
+}
 
 /**
  * What changed between two rechecks of the same rehearsal. Both are reviewed independently and keep their own strict
- * result; rows pair only on exact source, record and sampled address. The later recheck decides every current state:
- * an earlier match is shown as context and never offsets a later blocker.
+ * result; rows pair only on exact source, record and sampled address. Direction comes from each paired row's own
+ * observation time, never from when a file was saved: equal, missing or reversed times are shown as unordered context
+ * and never as progress. The current recheck decides every current state, so an earlier match never offsets a blocker.
  */
 export function compareDnsChangeRechecks(plan: ReturnType<typeof readDnsChangePlan>, earlierObservation: DnsChangeObservation, laterObservation: DnsChangeObservation) {
-  const earlierAt = earlierObservation.exportedAt ? Date.parse(earlierObservation.exportedAt) : null;
-  const laterAt = laterObservation.exportedAt ? Date.parse(laterObservation.exportedAt) : null;
-  if (earlierAt !== null && laterAt !== null && !(earlierAt < laterAt)) throw new TypeError('Choose a saved Lookup exported before this one.');
   const earlier = reviewDnsChange(plan, earlierObservation), later = reviewDnsChange(plan, laterObservation);
   // A file that retained no direct samples (such as a portable Lookup evidence export) cannot pair them at all.
   const sampled = (value: DnsChangeObservation) => value.authorities.some(([, attempts]) => attempts.length > 0);
   const directSamplesCompared = sampled(earlierObservation) && sampled(laterObservation);
+  type Entry = { row: typeof later.verification.rows[number]; address: string | null; reason: DnsChangeRecheck['reason'] | null };
   const index = (review: typeof earlier) => {
     const reasons = new Map<string, DnsChangeRecheck['reason']>();
     for (const recheck of review.rechecks) {
       const key = rowIdentity(recheck.source, recheck.record, recheck.address);
       if (key) reasons.set(key, recheck.reason);
     }
-    const rows = new Map<string, { row: typeof review.verification.rows[number]; address: string | null; reason: DnsChangeRecheck['reason'] | null }>();
+    const rows = new Map<string, Entry>();
     review.verification.rows.forEach((row, position) => {
       const address = review.rowAddresses[position] ?? null;
       const key = rowIdentity(row.source, row.record, address);
@@ -260,24 +266,31 @@ export function compareDnsChangeRechecks(plan: ReturnType<typeof readDnsChangePl
     });
     return rows;
   };
-  const before = index(earlier), after = index(later);
-  const change = (entry: { row: typeof later.verification.rows[number]; address: string | null; reason: DnsChangeRecheck['reason'] | null }, prior: typeof entry | undefined): DnsChangeRecheckChange => ({
-    source: entry.row.source, record: entry.row.record, address: entry.address, state: entry.row.state, observedAt: entry.row.observedAt, reason: entry.reason,
-    earlier: prior ? { state: prior.row.state, observedAt: prior.row.observedAt, reason: prior.reason } : null,
+  const side = (entry: Entry): RecheckSide => ({ state: entry.row.state, observedAt: entry.row.observedAt, reason: entry.reason, observed: entry.row.observed });
+  const change = (entry: Entry, prior: Entry | undefined): DnsChangeRecheckChange => ({
+    source: entry.row.source, record: entry.row.record, address: entry.address, ...side(entry), earlier: prior ? side(prior) : null,
   });
-  const newlyVerified: DnsChangeRecheckChange[] = [], changedBlockers: DnsChangeRecheckChange[] = [], notRechecked: DnsChangeRecheckChange[] = [];
+  const before = index(earlier), after = index(later);
+  const resolvedBlockers: DnsChangeRecheckChange[] = [], changedBlockers: DnsChangeRecheckChange[] = [], newlySampled: DnsChangeRecheckChange[] = [];
+  const unordered: DnsChangeRecheckChange[] = [], notRechecked: DnsChangeRecheckChange[] = [];
   for (const [key, entry] of after) {
     const prior = before.get(key);
-    if (entry.row.state === 'matches') { if (prior?.row.state !== 'matches') newlyVerified.push(change(entry, prior)); }
-    else if (!prior || prior.row.state === 'matches' || prior.reason !== entry.reason || prior.row.state !== entry.row.state) changedBlockers.push(change(entry, prior));
+    // A source the earlier recheck did not sample is new evidence, not a resolved blocker.
+    if (!prior) { newlySampled.push(change(entry, undefined)); continue; }
+    const stateChanged = prior.row.state !== entry.row.state || prior.reason !== entry.reason;
+    if (!stateChanged) continue;
+    if (!observedInOrder(prior.row.observedAt, entry.row.observedAt)) unordered.push(change(entry, prior));
+    else if (entry.row.state === 'matches') resolvedBlockers.push(change(entry, prior));
+    else changedBlockers.push(change(entry, prior));
   }
   // An earlier blocker absent from the later recheck was not rechecked; its absence is not a resolution.
   for (const [key, entry] of before) if (!after.has(key) && entry.row.state !== 'matches') notRechecked.push(change(entry, undefined));
   return {
     domain: plan.domain,
+    // Saved times describe the files, not their evidence; observation times are carried on each row.
     earlier: { exportedAt: earlierObservation.exportedAt, gate: earlier.verification.gate },
     later: { exportedAt: laterObservation.exportedAt, gate: later.verification.gate },
-    newlyVerified, changedBlockers, notRechecked, directSamplesCompared,
+    resolvedBlockers, changedBlockers, newlySampled, unordered, notRechecked, directSamplesCompared,
   };
 }
 

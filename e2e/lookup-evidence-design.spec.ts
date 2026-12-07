@@ -99,11 +99,13 @@ test('shows what changed since an earlier saved recheck without letting an earli
     records: { ...fixture.availability.dns.records, ...later.dns.records },
     diagnostics: { ...fixture.availability.dns.diagnostics, ...later.dns.diagnostics },
   });
-  // The earlier saved Lookup: registry NS still old, recursive NS already on the planned set.
-  const earlier = buildLookupEvidence({ query: domain, type: 'domain', inputHostname: domain, registrableDomain: domain, diagnostics: later.diagnostics,
+  // A saved Lookup: registry NS still old, recursive NS already on the planned set, observed at the given time.
+  const saved = (observedAt: string) => buildLookupEvidence({ query: domain, type: 'domain', inputHostname: domain, registrableDomain: domain,
+    diagnostics: { ...later.diagnostics, rdap: { ...later.diagnostics.rdap, fetchedAt: observedAt } },
     rdap: { parsed: { ...later.rdap.parsed, nameservers: [OLD_NS] } },
-    availability: { domain, observationHostname: domain, dns: { ...later.dns, records: { ns: [NEW_NS, unsampled] } }, applicable: true, state: 'registered', confidence: 'high' },
+    availability: { domain, observationHostname: domain, dns: { ...later.dns, observedAt, records: { ns: [NEW_NS, unsampled] } }, applicable: true, state: 'registered', confidence: 'high' },
   } as unknown as Parameters<typeof buildLookupEvidence>[0], { generatedAt: RECHECK_AT });
+  const earlier = saved('2026-08-20T12:00:00.000Z');
   let requests = 0;
   await page.route('**/api/lookup?*', route => {
     requests++;
@@ -124,7 +126,7 @@ test('shows what changed since an earlier saved recheck without letting an earli
   const blocker = blockers.getByRole('listitem').filter({ hasText: 'Recursive resolver · NS' });
   await expect(blocker).toContainText('Observed answer differs from the plan');
   await expect(blocker).toContainText('Earlier: Matches plan');
-  await expect(since.getByRole('list', { name: 'Newly verified rows' }).getByRole('listitem').filter({ hasText: 'Registry RDAP publication · NS' })).toContainText('Earlier: Differs from plan');
+  await expect(since.getByRole('list', { name: 'Resolved blockers' }).getByRole('listitem').filter({ hasText: 'Registry RDAP publication · NS' })).toContainText('Earlier: Differs from plan');
   await expect(since).toContainText('Direct nameserver samples are not compared');
   // Each strict result is shown separately; neither recheck passes.
   await expect(since.getByRole('definition').first()).toContainText('Not passed');
@@ -149,6 +151,12 @@ test('shows what changed since an earlier saved recheck without letting an earli
   await since.getByRole('button', { name: 'Clear earlier recheck' }).click();
   await expect(blockers).toHaveCount(0);
   await expect(since.getByLabel('Choose an earlier saved Lookup')).toBeFocused();
+  // A saved file whose evidence is no older than this Lookup cannot show progress: the differences are unordered context.
+  await since.getByLabel('Choose an earlier saved Lookup').setInputFiles({ name: 'same-time.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(saved(RECHECK_AT))) });
+  await expect(since.getByRole('status')).toHaveText('Earlier recheck compared.');
+  await expect(since.getByRole('list', { name: 'Resolved blockers' })).toHaveCount(0);
+  await expect(since.getByRole('list', { name: 'Changed blockers' })).toHaveCount(0);
+  await expect(since.getByRole('list', { name: 'Differences without an established order' }).getByRole('listitem')).toHaveCount(2);
   expect(requests).toBe(1);
 });
 

@@ -268,45 +268,44 @@
           <div><dt>Earlier strict NS and DS result</dt><dd>{comparison.earlier.gate.pass ? 'Matched' : 'Not passed'}{#if comparison.earlier.exportedAt}{' · saved '}<time datetime={comparison.earlier.exportedAt}>{comparison.earlier.exportedAt}</time>{/if}</dd></div>
           <div><dt>This Lookup's strict result</dt><dd>{comparison.later.gate.pass ? 'Matched' : 'Not passed'}{#if comparison.later.exportedAt}{' · saved '}<time datetime={comparison.later.exportedAt}>{comparison.later.exportedAt}</time>{/if}</dd></div>
         </dl>
-        <p>This Lookup decides every current result. An earlier match is shown for context and does not offset a later blocker.</p>
+        <p>This Lookup decides every current result. Direction comes from each row's own observation time, not from when a file was saved, and an earlier match never offsets a later blocker.</p>
         {#if !comparison.directSamplesCompared}<p>Direct nameserver samples are not compared: one of the two files retained none, and a sample is never matched with a different one.</p>{/if}
-        {#if comparison.changedBlockers.length}
-          <h5>Changed blockers</h5>
-          <ul class="changes" aria-label="Changed blockers">
-            {#each comparison.changedBlockers as item (`${item.source}:${item.record}:${item.address}`)}
-              <li>
-                <span class="check-name"><strong>{changeName(item)}</strong>{#if item.address}{' · '}<code>{item.address}</code>{/if}</span>
-                <p>Now: {item.reason ? recheckLabels[item.reason] : DNS_CHANGE_ROW_LABELS[item.state]}{#if item.observedAt}{' · observed '}<time datetime={item.observedAt}>{item.observedAt}</time>{/if}</p>
-                <p>Earlier: {earlierText(item)}{#if item.earlier?.observedAt}{' · observed '}<time datetime={item.earlier.observedAt}>{item.earlier.observedAt}</time>{/if}</p>
-                <button type="button" class="btn small" aria-label={`Show row ${changeName(item)} · changed blocker`} onclick={event => select(rowKey(item), event, SINCE_LABEL)}>Show row</button>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-        {#if comparison.newlyVerified.length}
-          <h5>Newly verified</h5>
-          <ul class="changes" aria-label="Newly verified rows">
-            {#each comparison.newlyVerified as item (`${item.source}:${item.record}:${item.address}`)}
-              <li>
-                <span class="check-name"><strong>{changeName(item)}</strong>{#if item.address}{' · '}<code>{item.address}</code>{/if}</span>
-                <p>Now: {DNS_CHANGE_ROW_LABELS[item.state]}{#if item.observedAt}{' · observed '}<time datetime={item.observedAt}>{item.observedAt}</time>{/if}</p>
-                <p>Earlier: {earlierText(item)}{#if item.earlier?.observedAt}{' · observed '}<time datetime={item.earlier.observedAt}>{item.earlier.observedAt}</time>{/if}</p>
-                <button type="button" class="btn small" aria-label={`Show row ${changeName(item)} · newly verified`} onclick={event => select(rowKey(item), event, SINCE_LABEL)}>Show row</button>
-              </li>
-            {/each}
-          </ul>
+        {#snippet times(item: DnsChangeRecheckChange)}
+          <p>Now: {item.reason ? recheckLabels[item.reason] : DNS_CHANGE_ROW_LABELS[item.state]}{#if item.observedAt}{' · observed '}<time datetime={item.observedAt}>{item.observedAt}</time>{/if}</p>
+          {#if item.earlier}<p>Earlier: {earlierText(item)}{#if item.earlier.observedAt}{' · observed '}<time datetime={item.earlier.observedAt}>{item.earlier.observedAt}</time>{:else}{' · observation time not retained'}{/if}</p>{/if}
+        {/snippet}
+        {#snippet changeList(items: readonly DnsChangeRecheckChange[], heading: string, kind: string)}
+          {#if items.length}
+            <h5>{heading}</h5>
+            <ul class="changes" aria-label={heading}>
+              {#each items as item (`${item.source}:${item.record}:${item.address}`)}
+                <li>
+                  <span class="check-name"><strong>{changeName(item)}</strong>{#if item.address}{' · '}<code>{item.address}</code>{/if}</span>
+                  {@render times(item)}
+                  <button type="button" class="btn small" aria-label={`Show row ${changeName(item)} · ${kind}`} onclick={event => select(rowKey(item), event, SINCE_LABEL)}>Show row</button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        {/snippet}
+        {@render changeList(comparison.changedBlockers, 'Changed blockers', 'changed blocker')}
+        {@render changeList(comparison.resolvedBlockers, 'Resolved blockers', 'resolved blocker')}
+        {@render changeList(comparison.newlySampled, 'Newly sampled in this Lookup', 'newly sampled')}
+        {#if comparison.unordered.length}
+          <p>The rows below differ, but their observation times are equal, missing or reversed, so they do not show which came first. They are context, not progress.</p>
+          {@render changeList(comparison.unordered, 'Differences without an established order', 'unordered difference')}
         {/if}
         {#if comparison.notRechecked.length}
           <h5>Earlier blockers not in this recheck</h5>
-          <ul class="changes" aria-label="Earlier blockers not rechecked">
+          <ul class="changes" aria-label="Earlier blockers not in this recheck">
             {#each comparison.notRechecked as item (`${item.source}:${item.record}:${item.address}`)}
               <li><span class="check-name"><strong>{changeName(item)}</strong>{#if item.address}{' · '}<code>{item.address}</code>{/if}</span>
                 <p>Earlier: {item.reason ? recheckLabels[item.reason] : DNS_CHANGE_ROW_LABELS[item.state]}. Not sampled in this Lookup, which is not a resolution.</p></li>
             {/each}
           </ul>
         {/if}
-        {#if !comparison.changedBlockers.length && !comparison.newlyVerified.length && !comparison.notRechecked.length}
-          <p>No blocker changed and no required row became verified.</p>
+        {#if !comparison.changedBlockers.length && !comparison.resolvedBlockers.length && !comparison.newlySampled.length && !comparison.unordered.length && !comparison.notRechecked.length}
+          <p>No required row changed between the two rechecks.</p>
         {/if}
         <button type="button" class="btn small" onclick={clearEarlier}>Clear earlier recheck</button>
       {/if}
