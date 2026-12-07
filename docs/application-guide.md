@@ -439,6 +439,14 @@ matches, the headline becomes **Same sign-in application, different return
 origin** or **Same sign-in application; return origin not established** unless
 the return origin matches. Without an expected return origin, nothing changes.
 
+**Expected scopes** takes the scope tokens your source lists, separated by
+spaces. They are compared with the link's declared scopes as exact,
+case-sensitive tokens, and the result lists **Additional requested scopes** and
+**Expected scopes not stated** beside the headline, which they never change.
+Provider shorthand is not expanded, and a requested scope does not show what was
+granted. A missing, repeated, clipped or partly unreadable scope declaration is
+shown as not comparable, never as an empty request.
+
 Reference and reported values are shown side by side. The comparison
 does not start a sign-in or contact a provider, and it is not an authentication
 or safety verdict. Neither side is saved or downloaded.

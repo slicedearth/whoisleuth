@@ -908,9 +908,10 @@ comparison are used in page memory, not uploaded, downloaded or saved to a Case.
 Closing the comparison or replacing the reviewed input discards them.
 
 Comparing a reported sign-in link with an expected application uses the market,
-sign-in origin, tenant, application ID, optional expected return origin and
-review date you enter, and only the origin, tenant, client ID and declared
-return origin (the origin of `redirect_uri`) already read from that link. Both
+sign-in origin, tenant, application ID, optional expected return origin,
+optional expected scopes and review date you enter, and only the origin,
+tenant, client ID, declared return origin (the origin of `redirect_uri`) and
+declared scope tokens already read from that link. Both
 stay in page memory; they are not uploaded, downloaded, saved to a Case or added
 to a Brand Profile. Neither the expected nor the declared return address is
 opened, and the comparison adds no storage, download or transmission. No sign-in

@@ -32,7 +32,7 @@ test('reported sign-in links are compared with an independently entered referenc
   await page.getByText('Review a message, link or selected file', { exact: true }).click();
   const intake = page.locator('details.intake');
   const links = [
-    authorize(`${TENANT}/`, `client_id=${APPLICATION}&state=fixture-private-state&redirect_uri=https%3A%2F%2Fapp.example%2Fcallback`),
+    authorize(`${TENANT}/`, `client_id=${APPLICATION}&state=fixture-private-state&redirect_uri=https%3A%2F%2Fapp.example%2Fcallback&scope=openid%20profile%20Mail.Read`),
     authorize(`${OTHER_TENANT}/`, `client_id=${APPLICATION}`),
     authorize('', 'client_id='),
     authorize(`${TENANT}/`, `client_id=${APPLICATION}&state=${PADDING}`),
@@ -50,7 +50,7 @@ test('reported sign-in links are compared with an independently entered referenc
   await opens.first().focus(); await page.keyboard.press('Enter');
   const panel = panels.first();
   // Nothing from the reported request is offered as a trusted value.
-  for (const label of ['Market', 'Expected HTTPS sign-in origin', 'Expected tenant (optional)', 'Expected application ID (optional)', 'Expected return origin (optional)', 'Reference reviewed on'])
+  for (const label of ['Market', 'Expected HTTPS sign-in origin', 'Expected tenant (optional)', 'Expected application ID (optional)', 'Expected return origin (optional)', 'Expected scopes (optional, separated by spaces)', 'Reference reviewed on'])
     await expect(panel.getByLabel(label, { exact: true })).toHaveValue('');
   await fillReference(panel);
   const compare = panel.getByRole('button', { name: 'Compare with reviewed reference', exact: true });
@@ -98,9 +98,19 @@ test('reported sign-in links are compared with an independently entered referenc
     await expect(panel.getByRole('listitem').filter({ hasText: field })).toHaveCount(1);
   }
   await expect(panel).toContainText('not redirect-URI validation');
+  // Expected scopes are compared as exact tokens beside the headline, which they never change.
+  await expect(panel.getByRole('region', { name: 'Scopes compared' })).toHaveCount(0);
+  await expectedReturn.fill('https://app.example');
+  await panel.getByLabel('Expected scopes (optional, separated by spaces)', { exact: true }).fill('openid profile mail.read');
+  await compare.focus(); await page.keyboard.press('Enter');
+  await expect(state).toBeFocused();
+  await expect(state).toContainText('Matches the reviewed reference');
+  const scopes = panel.getByRole('region', { name: 'Scopes compared' });
+  await expect(scopes.getByRole('definition').nth(0)).toHaveText('Mail.Read');
+  await expect(scopes.getByRole('definition').nth(1)).toHaveText('mail.read');
   for (const [width, height] of [[320, 844], [1280, 800]] as const) {
     await page.setViewportSize({ width, height });
-    await panel.getByRole('listitem').filter({ hasText: 'Return origin' }).scrollIntoViewIfNeeded();
+    await panel.getByRole('region', { name: 'Scopes compared' }).scrollIntoViewIfNeeded();
     await expectNoHorizontalOverflow(page);
     expect((await new AxeBuilder({ page }).include('.sign-in-reference').analyze()).violations).toEqual([]);
     if (captureVisualEvidenceEnabled()) await panel.screenshot({ path: testInfo.outputPath(`sign-in-return-origin-${width}.png`) });

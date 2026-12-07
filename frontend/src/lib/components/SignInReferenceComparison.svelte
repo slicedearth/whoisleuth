@@ -8,23 +8,24 @@
    * The admitted link's `origin`, `exactUrl` and declared return origin stay in this transient panel; they are read for
    * the reported side only and the return address is never opened.
    */
-  let { origin: reportedOrigin, exactUrl, clientId, redirectOrigin = null, duplicateParameters = [], disabled = false }: {
-    origin: string; exactUrl: string; clientId: string | null; redirectOrigin?: string | null; duplicateParameters?: readonly string[]; disabled?: boolean;
+  let { origin: reportedOrigin, exactUrl, clientId, redirectOrigin = null, duplicateParameters = [], scopes: reportedScopes = [], omittedParameters = true, disabled = false }: {
+    origin: string; exactUrl: string; clientId: string | null; redirectOrigin?: string | null; duplicateParameters?: readonly string[];
+    scopes?: readonly string[]; omittedParameters?: boolean; disabled?: boolean;
   } = $props();
   // The reference starts empty: no value is copied from the reported request.
-  let market = $state(''), origin = $state(''), tenantId = $state(''), applicationId = $state(''), returnOrigin = $state(''), reviewedOn = $state('');
+  let market = $state(''), origin = $state(''), tenantId = $state(''), applicationId = $state(''), returnOrigin = $state(''), expectedScopes = $state(''), reviewedOn = $state('');
   let result = $state.raw<SignInReferenceComparison | null>(null), error = $state('');
   let resultHeading = $state<HTMLElement>();
   function changed() { result = null; error = ''; }
   // A different reported request starts a fresh comparison rather than reusing an earlier reference or result.
-  $effect(() => { void reportedOrigin; void exactUrl; void clientId; void redirectOrigin; void duplicateParameters;
-    market = ''; origin = ''; tenantId = ''; applicationId = ''; returnOrigin = ''; reviewedOn = ''; changed(); });
+  $effect(() => { void reportedOrigin; void exactUrl; void clientId; void redirectOrigin; void duplicateParameters; void reportedScopes; void omittedParameters;
+    market = ''; origin = ''; tenantId = ''; applicationId = ''; returnOrigin = ''; expectedScopes = ''; reviewedOn = ''; changed(); });
   async function compare(event: SubmitEvent) {
     event.preventDefault();
     if (disabled) return;
     try {
-      const reference = readSignInReference({ market, origin, tenantId, applicationId, returnOrigin, reviewedAt: reviewedOn ? `${reviewedOn}T00:00:00Z` : '' }, new Date().toISOString());
-      result = compareSignInReference(reference, readReportedSignIn({ origin: reportedOrigin, exactUrl, redirectOrigin, duplicateParameters }, clientId));
+      const reference = readSignInReference({ market, origin, tenantId, applicationId, returnOrigin, scopes: expectedScopes, reviewedAt: reviewedOn ? `${reviewedOn}T00:00:00Z` : '' }, new Date().toISOString());
+      result = compareSignInReference(reference, readReportedSignIn({ origin: reportedOrigin, exactUrl, redirectOrigin, duplicateParameters, scopes: reportedScopes, omittedParameters }, clientId));
       error = '';
       await tick(); resultHeading?.focus();
     } catch (cause) {
@@ -52,6 +53,7 @@
       <label>Expected tenant (optional)<input bind:value={tenantId} oninput={changed} maxlength="253" autocomplete="off" spellcheck="false"></label>
       <label>Expected application ID (optional)<input bind:value={applicationId} oninput={changed} maxlength="160" autocomplete="off" spellcheck="false"></label>
       <label>Expected return origin (optional)<input bind:value={returnOrigin} oninput={changed} maxlength="2048" type="url" placeholder="https://app.example" autocomplete="off" spellcheck="false"></label>
+      <label class="wide">Expected scopes (optional, separated by spaces)<input bind:value={expectedScopes} oninput={changed} maxlength="10304" placeholder="openid profile" autocomplete="off" spellcheck="false"></label>
       <label>Reference reviewed on<input bind:value={reviewedOn} oninput={changed} required type="date"></label>
       <button class="btn" type="submit">Compare with reviewed reference</button>
     </fieldset>
@@ -71,6 +73,21 @@
           </li>
         {/each}
       </ul>
+      {#if result.scopes}
+        <section class="scopes" aria-label="Scopes compared">
+          <p class="field-name">Scopes · {result.scopes.state === 'compared' ? 'Compared as exact tokens' : 'Not comparable'}</p>
+          {#if result.scopes.state === 'not_comparable'}
+            <p>{result.scopes.issue === 'repeated' ? 'The request repeats its scope parameter' : result.scopes.issue === 'missing' ? 'The request states no scope' : 'The request’s scope declaration was clipped or partly unreadable'}, so its scopes are not compared and are not treated as an empty request.</p>
+          {:else if !result.scopes.additional.length && !result.scopes.notStated.length}
+            <p>The request states exactly the expected scope tokens.</p>
+          {:else}
+            <dl>
+              <div><dt>Additional requested scopes</dt><dd>{#if result.scopes.additional.length}<ul class="tokens">{#each result.scopes.additional as token (token)}<li><code>{token}</code></li>{/each}</ul>{:else}None{/if}</dd></div>
+              <div><dt>Expected scopes not stated</dt><dd>{#if result.scopes.notStated.length}<ul class="tokens">{#each result.scopes.notStated as token (token)}<li><code>{token}</code></li>{/each}</ul>{:else}None{/if}</dd></div>
+            </dl>
+          {/if}
+        </section>
+      {/if}
       <details><summary>What this comparison does not establish</summary><ul>{#each result.limitations as limitation}<li>{limitation}</li>{/each}</ul></details>
     </div>
   {/if}
@@ -80,7 +97,8 @@
   .sign-in-reference,.result,form,fieldset{display:grid;gap:12px;min-width:0}
   p{margin:0}p,li,dt,dd,label,legend{font-size:var(--text-xs);line-height:1.6;overflow-wrap:anywhere}p{color:var(--muted)}
   fieldset{border:0;padding:0;margin:0;grid-template-columns:repeat(2,minmax(0,1fr))}label{display:grid;gap:4px;min-width:0}input{min-width:0;width:100%;min-height:44px}
-  button{justify-self:start;white-space:normal;max-width:100%;grid-column:1/-1}
+  button,.wide{grid-column:1/-1}button{justify-self:start;white-space:normal;max-width:100%}
+  .scopes{display:grid;gap:6px;border-top:1px solid var(--border);padding-top:8px;min-width:0}.tokens{margin:0;padding-inline-start:1.1rem}
   .state{color:var(--text)}.fields{display:grid;gap:10px;margin:0;padding:0;list-style:none}.fields>li{border-top:1px solid var(--border);padding-top:8px;min-width:0}
   .field-name{font-weight:650}dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:4px 0 0}dl>div{min-width:0}dt{color:var(--muted)}dd{margin:0;min-width:0}code{overflow-wrap:anywhere;word-break:break-word}
   details summary{min-height:44px;align-content:center;cursor:pointer;font-size:var(--text-xs)}details ul{margin:8px 0 0;padding-left:22px}

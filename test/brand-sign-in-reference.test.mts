@@ -17,7 +17,8 @@ function admitted(text: string) {
   const { links, targets, rejected } = intake.result();
   const authorisation = links[0]?.authorisation;
   return { link: links[0] ? { origin: links[0].origin, exactUrl: targets[0]!.exactUrl,
-    redirectOrigin: authorisation?.redirectOrigin ?? null, duplicateParameters: authorisation?.duplicateParameters ?? [] } : null,
+    redirectOrigin: authorisation?.redirectOrigin ?? null, duplicateParameters: authorisation?.duplicateParameters ?? [],
+    scopes: authorisation?.scopes ?? [], omittedParameters: authorisation?.omittedParameters ?? true } : null,
   clientId: authorisation?.clientId ?? null, rejected };
 }
 function reportedFrom(url: string, clientId?: string | null) {
@@ -156,5 +157,32 @@ test('the expected return origin must be an origin, and a projection that is not
   const exactUrl = request(TENANT);
   for (const redirectOrigin of ['https://app.example/callback', 'not a url', 'javascript:alert(1)']) {
     assert.equal(readReportedSignIn({ origin: 'https://login.example', exactUrl, redirectOrigin }, APPLICATION).returnOrigin, null, redirectOrigin);
+  }
+});
+
+test('optional expected scopes are compared as exact tokens beside the headline, and incomplete declarations are not comparable', () => {
+  const withScope = (scope: string) => request(TENANT, `client_id=${APPLICATION}&response_type=code${scope}`);
+  const plain = compareSignInReference(reference(), reportedFrom(withScope('&scope=openid%20profile')));
+  assert.equal(plain.scopes, null, 'nothing is compared without an expectation');
+  const expected = reference({ scopes: 'openid profile mail.read' });
+  assert.deepEqual(expected.scopes, ['openid', 'profile', 'mail.read']);
+  const compared = compareSignInReference(expected, reportedFrom(withScope('&scope=openid%20profile%20Mail.Read%20offline_access')));
+  // Tokens are case-sensitive and shorthand is not expanded; the headline is unchanged by scopes.
+  assert.deepEqual([compared.state, compared.scopes?.state, compared.scopes?.additional, compared.scopes?.notStated],
+    ['matches', 'compared', ['Mail.Read', 'offline_access'], ['mail.read']]);
+  assert.match(compared.limitations.join(' '), /exact, case-sensitive tokens.*do not show what was granted/u);
+  const same = compareSignInReference(reference({ scopes: 'profile openid' }), reportedFrom(withScope('&scope=openid+profile')));
+  assert.deepEqual([same.scopes?.additional, same.scopes?.notStated], [[], []]);
+  const clipped = Array.from({ length: 65 }, (_, index) => `scope.${index}`).join('%20');
+  for (const [query, issue] of [
+    ['', 'missing'], ['&scope=', 'missing'], ['&scope=openid&scope=profile', 'repeated'],
+    [`&scope=${clipped}`, 'incomplete'], ['&scope=openid%20%3Cbad%3E', 'incomplete'],
+  ] as const) {
+    const result = compareSignInReference(expected, reportedFrom(withScope(query)));
+    assert.deepEqual([result.scopes?.state, result.scopes?.issue, result.scopes?.additional, result.scopes?.notStated], ['not_comparable', issue, [], []], query);
+    assert.equal(result.state, 'matches', 'an incomparable scope declaration never changes the headline');
+  }
+  for (const scopes of ['open id!', 'a'.repeat(161), Array.from({ length: 65 }, (_, index) => `s${index}`).join(' ')]) {
+    assert.throws(() => reference({ scopes }), /expected scopes/u, scopes.slice(0, 20));
   }
 });
