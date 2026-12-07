@@ -147,6 +147,46 @@ test('DKIM verification is separate from reported authentication and the intake 
   expect(lookups).toBe(0);
 });
 
+test('the ARC structure preview groups instances by part and keeps reported claims separate from structure', async ({ page }) => {
+  let lookups = 0;
+  await page.route(url => isLookupEndpointUrl(url.href), route => { lookups++; return route.abort(); });
+  const headers = [
+    'ARC-Seal: i=1; a=rsa-sha256; cv=none; d=sealer.example; s=sel; b=PRIVATESEAL',
+    'ARC-Message-Signature: i=1; a=rsa-sha256; d=sealer.example; s=sel; h=from; bh=x; b=PRIVATESIG',
+    'ARC-Authentication-Results: i=1; relay.example; spf=pass smtp.mailfrom=user@sender.example',
+    'ARC-Seal: i=2; a=rsa-sha256; cv=pass; d=sealer.example; s=sel; b=PRIVATESEAL2',
+  ];
+  const message = Buffer.from([...headers, 'From: sender@sender.example', 'Content-Type: text/plain', '', 'Hello', ''].join('\r\n'));
+  await page.goto('/lookup');
+  await page.getByText('Review a message, link or selected file', { exact: true }).click();
+  const intake = page.locator('details.intake');
+  await intake.getByLabel('Input type').selectOption('email');
+  await intake.getByLabel('Select a file', { exact: true }).setInputFiles({ name: 'message.eml', mimeType: 'message/rfc822', buffer: message });
+  await intake.getByRole('button', { name: 'Review locally', exact: true }).click();
+  await intake.getByText('Preview ARC header structure', { exact: true }).press('Enter');
+  const preview = intake.locator('details.arc-structure');
+  await preview.getByRole('button', { name: 'Preview ARC structure', exact: true }).press('Enter');
+  const part = preview.getByRole('region', { name: 'ARC structure in message part 1' });
+  await expect(part.getByRole('listitem').filter({ hasText: 'Instance 1' })).toContainText('One of each ARC header');
+  await expect(part.getByRole('listitem').filter({ hasText: 'Instance 2' })).toContainText('Incomplete set');
+  // Reported values sit behind their own disclosure and are labelled as not verified.
+  await part.getByText('What these headers report (not verified)', { exact: true }).press('Enter');
+  await expect(part).toContainText('seal reports cv=none');
+  await expect(part).toContainText('spf=pass');
+  await expect(preview).not.toContainText(/PRIVATE|sealer\.example|sender\.example|relay\.example/u);
+  for (const [width, theme] of [[320, 'light'], [1280, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await part.scrollIntoViewIfNeeded();
+    await expectNoHorizontalOverflow(page);
+  }
+  const [download] = await Promise.all([page.waitForEvent('download'), intake.getByRole('button', { name: 'Download review', exact: true }).click()]);
+  const chunks: Buffer[] = [];
+  for await (const chunk of (await download.createReadStream())!) chunks.push(Buffer.from(chunk));
+  expect(Buffer.concat(chunks).toString('utf8')).not.toMatch(/reportedChainValidation|missingInstances|PRIVATESEAL/u);
+  expect(lookups).toBe(0);
+});
+
 test('authorisation requests expose response and prompt intent without opening a destination', async ({ page }) => {
   let collections = 0;
   await page.route(url => isLookupEndpointUrl(url.href), route => { collections++; return route.abort(); });

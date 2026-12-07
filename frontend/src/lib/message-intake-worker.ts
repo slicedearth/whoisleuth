@@ -1,6 +1,7 @@
 import { runBrowserWorkerOperation } from './browser-worker-operation.ts';
 import type { MessageIntakeRequest, MessageIntakeResponse, PaymentReviewRequest, PaymentReviewResponse,
-  DkimReviewRequest, DkimReviewResponse, MessageBatchRequest, MessageBatchResponse } from './message-intake-worker-model.ts';
+  DkimReviewRequest, DkimReviewResponse, MessageBatchRequest, MessageBatchResponse, ArcStructureRequest, ArcStructureResponse } from './message-intake-worker-model.ts';
+import { MAX_MESSAGE_PARTS } from '../../../packages/contracts/message-intake.mts';
 import { DKIM_VERIFICATION_SCHEMA, DKIM_VERIFICATION_VERSION } from '../../../packages/contracts/dkim-verification.mts';
 import { MESSAGE_INTAKE_SCHEMA, MESSAGE_INTAKE_VERSION, MAX_INTAKE_LINKS, MAX_MESSAGE_BATCH_GROUPS } from '../../../packages/contracts/message-intake.mts';
 import { validateIntakeExtensions } from '../../../packages/investigation/intake-context.mts';
@@ -62,6 +63,20 @@ export function runDkimReviewWorker(request: DkimReviewRequest, signal: AbortSig
       const reply = value as DkimReviewResponse | null;
       if (reply?.kind !== 'dkim' || reply.result?.schema !== DKIM_VERIFICATION_SCHEMA || reply.result.schemaVersion !== DKIM_VERIFICATION_VERSION)
         throw new Error('Select the original message and a UTF-8 public-key declaration within the file limits.');
+      return reply.result;
+    },
+  });
+}
+
+export function runArcStructureWorker(request: ArcStructureRequest, signal: AbortSignal) {
+  return runBrowserWorkerOperation(request, {
+    signal, createWorker,
+    messages: { cancelled: 'ARC structure preview cancelled.', unavailable: 'Local preview is unavailable.',
+      timeout: 'The selected email did not finish processing.', unreadable: 'The ARC structure could not be read.', send: 'The selected email could not be read.' },
+    readResponse(value) {
+      const reply = value as ArcStructureResponse | null;
+      if (reply?.kind !== 'arc-structure' || !Array.isArray(reply.result.parts) || reply.result.parts.length > MAX_MESSAGE_PARTS)
+        throw new Error('The selected email could not be read within the message limits. Nothing was kept.');
       return reply.result;
     },
   });

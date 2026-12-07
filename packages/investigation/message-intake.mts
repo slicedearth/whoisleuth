@@ -43,7 +43,10 @@ export type SelectedEmailObserver = Readonly<{
 type EmailPartDigest = MessageIntakeResult['report']['messageParts'][number];
 
 /** All parsing is inert. Only HTTP(S) link targets are offered for deliberate collection. */
-export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeKind, reviewedAt: string, qrText?: readonly string[], selectedEmail?: SelectedEmailObserver, onEmailPart?: (value: EmailPartDigest) => void): Promise<MessageIntakeResult> {
+/** Each reviewed part's ARC headers, for a transient structure preview; they never enter the intake report. */
+export type ArcHeaderObserver = (part: number, headers: readonly Readonly<{ name: string; value: string }>[]) => void;
+
+export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeKind, reviewedAt: string, qrText?: readonly string[], selectedEmail?: SelectedEmailObserver, onEmailPart?: (value: EmailPartDigest) => void, onArcHeaders?: ArcHeaderObserver): Promise<MessageIntakeResult> {
   const base = await createIntakeReport(bytes, kind, reviewedAt);
   if (!['text', 'email', 'calendar', 'qr'].includes(kind)) throw new TypeError('Use the selected-file intake entry point for this format.');
   const links = createLinkIntake(), indicators = createIndicatorIntake(), identities: MessageIdentity[] = [], authenticationClaims: MessageAuthenticationClaim[] = [];
@@ -153,6 +156,8 @@ export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeK
     for (const domain of domains) identities.push({ part, role, domain });
   }
   function headers(mail: Email, part: number) {
+    // The parser's header limits already bound this list; the preview applies its own per-part bound.
+    onArcHeaders?.(part, mail.headers.filter(header => header.key.startsWith('arc-')).map(header => ({ name: header.key, value: header.value })));
     const sourceReview = reviewMailAuthentication(mail.headers.map(header => ({ name: header.key, value: header.value })), part, MAX_AUTHENTICATION_HEADERS - authenticationHeaders.length);
     authenticationHeaders.push(...sourceReview.headers);
     omittedAuthenticationHeaders += sourceReview.omittedHeaders;

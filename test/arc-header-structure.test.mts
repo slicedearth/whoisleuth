@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { runArcStructureOperation } from '../frontend/src/lib/message-intake-worker-model.ts';
+import { reviewMessageInput } from '../packages/investigation/message-intake.mts';
+import { reviewArcPartStructure, MAX_ARC_HEADERS_PER_PART } from '../packages/investigation/arc-header-structure.mts';
+
+const AT = '2026-08-21T00:00:00.000Z';
+const seal = (i: number | string, extra = '') => `ARC-Seal: i=${i}; a=rsa-sha256; cv=${i === 1 ? 'none' : 'pass'}; d=sealer.example; s=sel; t=1; b=PRIVATESEALSIGNATURE${extra}`;
+const sig = (i: number | string, a = 'rsa-sha256') => `ARC-Message-Signature: i=${i}; a=${a}; c=relaxed/relaxed; d=sealer.example; s=sel; h=from:to; bh=PRIVATEBODYHASH; b=PRIVATEMESSAGESIG`;
+const aar = (i: number | string) => `ARC-Authentication-Results: i=${i}; mx.private-relay.example; spf=pass smtp.mailfrom=user@sender.example; dkim=fail header.d=sender.example; dmarc=pass`;
+
+function eml(arcHeaders: readonly string[], body = 'Hello') {
+  return new TextEncoder().encode([...arcHeaders, 'From: sender@sender.example', 'To: analyst@recipient.example', 'Subject: Example', 'Content-Type: text/plain', '', body, ''].join('\r\n'));
+}
+
+test('ARC headers are grouped by instance within each message part, with incomplete, duplicate and unreadable structure separate', async () => {
+  const inner = new TextDecoder().decode(eml([seal(1), sig(1), aar(1)], 'Inner'));
+  const outer = [
+    seal(1), sig(1), aar(1),
+    seal(2), sig(2),
+    seal(3), seal(3, 'X'), sig(3), aar(3),
+    seal(5), sig(5, 'ed25519-sha256'), aar(5),
+    'ARC-Seal: i=6; a=rsa-sha256; i=6; b=x', 'ARC-Message-Signature: a=rsa-sha256; b=x', aar(51),
+    'From: sender@sender.example', 'To: analyst@recipient.example', 'Subject: Forwarded',
+    'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="b1"', '',
+    '--b1', 'Content-Type: text/plain', '', 'See attached', '--b1', 'Content-Type: message/rfc822', '', inner, '--b1--', '',
+  ].join('\r\n');
+  const response = await runArcStructureOperation({ kind: 'arc-structure', message: new Blob([outer]), reviewedAt: AT });
+  assert.equal(response.kind, 'arc-structure');
+  if (response.kind !== 'arc-structure') return;
+  const [top, nested] = response.result.parts;
+  assert.deepEqual(response.result.parts.map(part => part.part), [1, 2]);
+  assert.deepEqual(top!.sets.map(set => [set.instance, set.state]), [[1, 'complete'], [2, 'incomplete'], [3, 'duplicate'], [5, 'complete']]);
+  assert.deepEqual(top!.missingInstances, [4]);
+  assert.deepEqual(top!.issues.map(item => [item.header, item.issue]), [
+    ['message_signature', 'unsupported_algorithm'], ['seal', 'unreadable_tags'], ['message_signature', 'missing_instance'], ['authentication_results', 'instance_out_of_range'],
+  ]);
+  // Reported values are claims only; a duplicate seal leaves the chain validation it reports unknown.
+  assert.deepEqual([top!.sets[0]!.reportedChainValidation, top!.sets[2]!.reportedChainValidation], ['none', null]);
+  assert.deepEqual(top!.sets[0]!.reportedResults, [{ method: 'spf', result: 'pass' }, { method: 'dkim', result: 'fail' }, { method: 'dmarc', result: 'pass' }]);
+  assert.deepEqual(nested!.sets.map(set => [set.instance, set.state]), [[1, 'complete']]);
+  // No header text, identity, selector, hash or signature leaves the projection.
+  const serialised = JSON.stringify(response.result);
+  for (const value of ['PRIVATE', 'sealer.example', 'private-relay', 'sender.example', 'smtp.mailfrom', 'sel']) assert.ok(!serialised.includes(value), value);
+});
+
+test('the ARC preview does not change the intake report, and a message without ARC headers reports none', async () => {
+  const bytes = eml([seal(1), sig(1), aar(1)]);
+  const plain = await reviewMessageInput(new Uint8Array(bytes), 'email', AT);
+  const observed = await reviewMessageInput(new Uint8Array(bytes), 'email', AT, undefined, undefined, undefined, () => undefined);
+  assert.deepEqual(observed, plain);
+  const none = await runArcStructureOperation({ kind: 'arc-structure', message: new Blob([eml([])]), reviewedAt: AT });
+  assert.deepEqual(none.kind === 'arc-structure' && [none.result.parts, none.result.messageParts, none.result.coverage], [[], 1, 'reviewed']);
+  assert.deepEqual(await runArcStructureOperation({ kind: 'arc-structure', message: new Blob([]), reviewedAt: AT }), { kind: 'error' });
+});
+
+test('the per-part ARC reader is bounded before grouping', () => {
+  const headers = Array.from({ length: MAX_ARC_HEADERS_PER_PART + 3 }, (_, index) => ({ name: 'arc-seal', value: `i=${(index % 50) + 1}; a=rsa-sha256; cv=none; b=x` }));
+  const structure = reviewArcPartStructure(1, headers)!;
+  assert.equal(structure.bounded, true);
+  assert.equal(structure.sets.reduce((total, set) => total + set.counts.seal, 0), MAX_ARC_HEADERS_PER_PART);
+  assert.equal(reviewArcPartStructure(1, [{ name: 'dkim-signature', value: 'v=1' }]), null);
+});

@@ -961,7 +961,11 @@ supplied public key declaration. Its result includes the message digest,
 signing domain and selector, covered field names and positions, and check
 states. It transmits nothing, does not retain original bytes, field values or
 key material, and is not included in browser downloads or saved Case reviews.
-CLI output can be saved by the operator.
+CLI output can be saved by the operator. The ARC header structure preview reads
+the same selected message in the local worker and returns only instance
+numbers, header counts, structure issues and enumerated reported result
+tokens. It makes no request, keeps no header text and is not included in
+downloads or saved Case reviews.
 
 The public Link Inspector processes one supplied HTTP(S) link or bounded pasted
 plain text in page memory, without sign-in, uploads, target requests or saved

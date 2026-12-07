@@ -12,6 +12,7 @@
   import { defangedIndicator } from '#lib/analysis/evidence-copy.ts';
   import MailAuthenticationReview from './MailAuthenticationReview.svelte';
   import DkimVerification from './DkimVerification.svelte';
+  import ArcHeaderStructure from './ArcHeaderStructure.svelte';
   import AuthorisationLinkFacts from './AuthorisationLinkFacts.svelte';
   import SelectedInputEvidence from './SelectedInputEvidence.svelte';
   import IdentityEventEvidence from './IdentityEventEvidence.svelte';
@@ -213,7 +214,7 @@
         <details><summary>Review reported authentication sources</summary>
           {#key report.source.digestSha256}<MailAuthenticationReview headingTag={subheadingTag} review={report.authenticationReview} disabled={disabled || saving} onchange={authenticationReview => { if (result && !saving && !disabled) result = { ...result, report: { ...result.report, authenticationReview } }; }} />{/key}
         </details>
-        {#if reviewedFile}{#key report.source.digestSha256}<DkimVerification message={reviewedFile} disabled={disabled || saving} />{/key}{/if}
+        {#if reviewedFile}{#key report.source.digestSha256}<DkimVerification message={reviewedFile} disabled={disabled || saving} /><ArcHeaderStructure message={reviewedFile} disabled={disabled || saving} />{/key}{/if}
       {/if}
       <div class="actions">{#if onsave}<button type="button" class="btn primary" disabled={saving || disabled || contextPending} onclick={() => void save()}>{saving ? 'Saving…' : 'Save review in Case'}</button>{/if}
         {#if !phoneOnly || !selectedCount}<button type="button" class="btn" disabled={contextPending || disabled || saving} onclick={downloadReview}>Download review</button>{/if}
