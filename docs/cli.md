@@ -96,7 +96,8 @@ whoisleuth view lookup.json --browse
 whoisleuth diff earlier.json later.json --browse
 ```
 
-The launcher offers both offline actions. In the terminal browser, use the arrow
+The launcher offers both offline actions, and an offline claim check for a local
+evidence ZIP (see [portable evidence files](#portable-evidence-files)). In the terminal browser, use the arrow
 keys to change panels, `/` to search, `?` for help and `q` to close. Omit
 `--browse` for ordinary output or add `--json` for scripts. Comparison panels
 retain source uncertainty; an unavailable value is not an observed absence.
@@ -1077,6 +1078,23 @@ ORIGINAL_ID='replace-with-original-id'
 whoisleuth verify-artifact review.zip --package \
   --claim-pin "$PIN_ID" --claim-file "$ORIGINAL_ID" --json
 ```
+
+At a terminal, `--pick-claim` lets you choose both from an ordinary local ZIP
+instead of copying identifiers:
+
+```sh
+whoisleuth verify-artifact review.zip --package --pick-claim
+```
+
+It reads the package once and lists, on stderr, the Case observations a claim
+check can compare (supported field, observed hostname and time) and then the
+originals that observation's Case references, each marked as in the package and
+checkable, too large, or not in the package. Nothing is paired for you, even when
+only one choice exists; `q` or an empty answer cancels with exit 130 and no
+report. The check then uses the same package bytes, and its report is the same
+redacted result as an explicit selection. `--pick-claim` requires a terminal and
+cannot be combined with `--json`, `--quiet`, the explicit flags, folders, BagIt
+or encrypted packages.
 
 Both flags take Case identifiers, not file paths. They are in the Case review
 file carried by the package or folder, which is an ordinary Case export: the pin

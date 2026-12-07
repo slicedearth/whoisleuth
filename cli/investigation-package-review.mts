@@ -8,8 +8,9 @@ import { readEditableCaseExport } from '../packages/cases/case-export-input.mts'
 import { matchCaseReviewFiles } from '../packages/cases/case-review-package.mts';
 import { compareCaseDeliveryOriginals } from '../packages/cases/case-delivery-comparison.mts';
 import type { CaseRecord } from '../packages/cases/case-record-contracts.mts';
+import type { CaseAttachment } from '../packages/cases/case-attachment-model.mts';
 import { redactCaseClaimReproduction } from '../packages/cases/case-claim-reproduction.mts';
-import { reproduceSelectedCaseClaim, type CaseClaimSelection } from '../lib/case-claim-evidence.mts';
+import { caseClaimCandidates, reproduceSelectedCaseClaim, type CaseClaimChooser, type CaseClaimSelection } from '../lib/case-claim-evidence.mts';
 import {
   OFFLINE_ARTIFACT_VERIFICATION_SCHEMA, OFFLINE_ARTIFACT_VERIFICATION_VERSION,
   UnsupportedOfflineArtifactError, isCompleteOfflineArtifactVerification, verifyOfflineArtifact,
@@ -56,9 +57,14 @@ export type OfflineInvestigationPackageDetails = Readonly<{
   packetFiles?: readonly PacketFileReview[];
 }>;
 
-export async function verifyOfflineInvestigationPackage(input: Uint8Array, passphrase?: string, claim?: CaseClaimSelection): Promise<OfflineArtifactVerificationReport> {
+/**
+ * `claim` is either an explicit selection or, for an ordinary ZIP only, a chooser that is shown the eligible pins and
+ * referenced originals of this same inspected copy and returns one explicit selection.
+ */
+export async function verifyOfflineInvestigationPackage(input: Uint8Array, passphrase?: string, claim?: CaseClaimSelection | CaseClaimChooser): Promise<OfflineArtifactVerificationReport> {
   if (!(input instanceof Uint8Array) || input.byteLength > MAX_ENCRYPTED_INVESTIGATION_PACKAGE_BYTES) throw new TypeError('Investigation package exceeds its input limit.');
   if (hasEncryptedInvestigationPackagePrefix(input)) {
+    if (typeof claim === 'function') throw new TypeError('Interactive claim selection supports ordinary ZIP packages only. Use --claim-pin and --claim-file with an encrypted package.');
     if (typeof passphrase !== 'string') throw new TypeError('Encrypted evidence packages require --passphrase-file. No content was decrypted.');
     const decrypted = await decryptInvestigationPackage(input, passphrase);
     try {
@@ -79,7 +85,7 @@ export async function verifyOfflineInvestigationPackage(input: Uint8Array, passp
 async function reportInspectedInvestigationPackage(
   bytes: Uint8Array,
   inspected: Awaited<ReturnType<typeof inspectInvestigationPackage>>,
-  claim?: CaseClaimSelection,
+  claim?: CaseClaimSelection | CaseClaimChooser,
 ): Promise<OfflineArtifactVerificationReport> {
   const entries: Array<OfflineInvestigationPackageDetails['entries'][number]> = [];
   const caseFiles: Array<OfflineInvestigationPackageDetails['caseFiles'][number]> = [];
@@ -138,10 +144,17 @@ async function reportInspectedInvestigationPackage(
     && inspected.captureManifests.every(capture => capture.state === 'matched')
     && caseFiles.every(item => item.missing === 0);
   // A claim check is reported beside, never inside, package completeness and exit status.
-  const claimReproduction = claim ? redactCaseClaimReproduction(await reproduceSelectedCaseClaim(caseRecords, claim, async attachment => {
+  const originalBytes = (attachment: Pick<CaseAttachment, 'digestSha256' | 'byteLength'>) => {
     const entry = verifiedEntries.find(item => item.contentDigestSha256 === attachment.digestSha256 && item.byteLength === attachment.byteLength);
     return entry ? inspected.contents.get(entry.id) ?? null : null;
-  })) : null;
+  };
+  // An interactive chooser sees only this inspected copy, so the selection and the comparison use the same bytes.
+  let selection: CaseClaimSelection | undefined;
+  if (typeof claim === 'function') {
+    const listed = caseClaimCandidates(caseRecords, attachment => originalBytes(attachment) !== null);
+    selection = await claim(listed.candidates, listed.omitted);
+  } else selection = claim;
+  const claimReproduction = selection ? redactCaseClaimReproduction(await reproduceSelectedCaseClaim(caseRecords, selection, async attachment => originalBytes(attachment))) : null;
   return Object.freeze({
     schema: OFFLINE_ARTIFACT_VERIFICATION_SCHEMA, version: OFFLINE_ARTIFACT_VERIFICATION_VERSION,
     artifact: Object.freeze({ kind: 'investigation_package' as const, schema: INVESTIGATION_MANIFEST_SCHEMA, version: inspected.manifest.version }),

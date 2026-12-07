@@ -1032,7 +1032,10 @@ and changes no saved records. A workspace file requires its separate import
 preview and confirmation. Checksum identity, supported format, signature trust,
 timestamp assurance and factual accuracy remain separate results. A claim check
 reads one selected original from the handoff or package in page memory and
-compares it with one selected Case pin; nothing is saved, sent or collected.
+compares it with one selected Case pin; nothing is saved, sent or collected. In
+the CLI, `--pick-claim` lists that package's eligible observation hostnames and
+times and the referenced original filenames on the terminal (stderr) so you can
+choose; its report omits them.
 Downloaded packages remain until the operator deletes them.
 
 A response handoff can include the exact prepared packet and only the original

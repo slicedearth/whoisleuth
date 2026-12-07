@@ -49,3 +49,47 @@ export async function reproduceSelectedCaseClaim(
   if (attachment.byteLength > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES) return reproduceCaseClaim(holder.pin, Object.freeze({ state: 'oversize' }));
   return reproduceCaseClaim(holder.pin, await readCaseClaimEvidence(await readOriginal(attachment), attachment));
 }
+
+/** Whether a referenced original can be checked from this copy. */
+export type CaseClaimOriginalStatus = 'checkable' | 'too_large' | 'not_in_copy';
+export type CaseClaimOriginalChoice = Readonly<{
+  attachmentId: string; fileName: string; mediaType: string; byteLength: number; status: CaseClaimOriginalStatus;
+}>;
+export type CaseClaimCandidate = Readonly<{
+  pinId: string; field: string; hostname: string; observedAt: string; originals: readonly CaseClaimOriginalChoice[];
+}>;
+export type CaseClaimChooser = (candidates: readonly CaseClaimCandidate[], omitted: number) => Promise<CaseClaimSelection>;
+/** Interactive choices stay short enough to read; scripts can still select any pin by identifier. */
+export const MAX_CASE_CLAIM_CHOICES = 100;
+
+/**
+ * List the pins in a copy that a claim check can compare, each with the originals its own Case references. Eligibility
+ * uses the same checks as the comparison; a pin identifier held by more than one Case is left out rather than guessed.
+ * Nothing is paired: every original the Case references is listed with whether this copy carries checkable bytes.
+ */
+export function caseClaimCandidates(
+  records: readonly Pick<CaseRecord, 'evidencePins' | 'attachments'>[],
+  isPresent: (attachment: CaseAttachment) => boolean,
+): Readonly<{ candidates: readonly CaseClaimCandidate[]; omitted: number }> {
+  const holders = new Map<string, number>();
+  for (const record of records) for (const pin of record.evidencePins) holders.set(pin.id, (holders.get(pin.id) ?? 0) + 1);
+  const candidates: CaseClaimCandidate[] = [];
+  let omitted = 0;
+  for (const record of records) {
+    const attachments = readCaseAttachments(record.attachments) ?? [];
+    for (const pin of record.evidencePins) {
+      if (holders.get(pin.id) !== 1) continue;
+      const checked = reproduceCaseClaim(pin, Object.freeze({ state: 'not_referenced' }));
+      if (checked.reason !== 'evidence_not_referenced' || !checked.claim?.hostname || !checked.claim.observedAt) continue;
+      if (candidates.length >= MAX_CASE_CLAIM_CHOICES) { omitted++; continue; }
+      candidates.push(Object.freeze({
+        pinId: pin.id, field: checked.claim.field!, hostname: checked.claim.hostname, observedAt: checked.claim.observedAt,
+        originals: Object.freeze(attachments.slice(0, MAX_CASE_CLAIM_CHOICES).map(attachment => Object.freeze({
+          attachmentId: attachment.id, fileName: attachment.fileName, mediaType: attachment.mediaType, byteLength: attachment.byteLength,
+          status: !isPresent(attachment) ? 'not_in_copy' as const : attachment.byteLength > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES ? 'too_large' as const : 'checkable' as const,
+        }))),
+      }));
+    }
+  }
+  return Object.freeze({ candidates: Object.freeze(candidates), omitted });
+}

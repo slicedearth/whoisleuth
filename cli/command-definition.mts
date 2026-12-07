@@ -387,6 +387,7 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--case-id': text('Select the retained case identifier.'),
   '--claim-pin': text('Select one retained Case evidence pin by its Case identifier to reproduce from this copy. The report does not repeat it.'),
   '--claim-file': text('Select the Case original the pin is checked against by its Case attachment identifier, not a file path. The report does not repeat it.'),
+  '--pick-claim': flag('Choose one eligible Case observation and one original it references from a local ZIP package at a terminal prompt on stderr.'),
   '--domain': text('Supply the case domain.'),
   '--title': text('Supply the case title.'),
   '--new-incident': flag('Create a separate incident instead of updating a matching case.'),

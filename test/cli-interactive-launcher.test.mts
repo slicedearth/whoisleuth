@@ -46,6 +46,7 @@ describe('interactive CLI launcher', () => {
       [['6', 'left.json', 'right.json'], ['diff', '--browse', '--', 'left.json', 'right.json']],
       [['7'], ['review-evidence', '--assist-proof', 'ct']],
       [['8'], ['review-evidence', '--assist-proof', 'timestamp']],
+      [['9', '-review.zip'], ['verify-artifact', '--package', '--pick-claim', '--', '-review.zip']],
     ]) {
       assert.deepEqual(await launchInteractiveCli({ ...launcherFixture(), question: questionAnswers(answers!), environment: { TERM: 'xterm' } }), expected);
     }

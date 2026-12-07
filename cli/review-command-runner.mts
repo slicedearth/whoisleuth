@@ -64,11 +64,14 @@ import type { IndicatorSetCommandDependencies } from './indicator-set-command.mt
 import { MAX_SAVED_LOOKUP_INPUT_BYTES } from './saved-lookup.mts';
 import { REVIEW_INLINE_COMMANDS } from './inline-command-families.mts';
 import { readAssistedProofInput } from './selected-proof-input.mts';
+import { assertClaimPickerAvailable, createClaimPicker } from './claim-picker.mts';
 
 import { runDiscriminatedCommandHandler, type DiscriminatedCommandHandlerMap } from './discriminated-command-handlers.mts';
 
 export type ReviewCommandDependencies = CaseCommandDependencies & IntakeCommandDependencies & IndicatorSetCommandDependencies & {
   proofQuestion?: (prompt: string) => Promise<string>;
+  /** Test seam for --pick-claim answers; the terminal is used otherwise. */
+  claimQuestion?: (prompt: string) => Promise<string>;
   readArtifactInput?: (source?: string | null) => string | Promise<string>;
   readBinaryArtifactInput?: (source: string) => Uint8Array | Promise<Uint8Array>;
   readSourceReliabilityInput?: (source?: string | null) => string | Promise<string>;
@@ -131,6 +134,9 @@ async function runVerifyArtifactCommand(
   }
   if (args.package) {
     if (!args.source || args.source === '-') throw new CliUsageError('--package requires a selected ZIP file; binary stdin is not accepted.');
+    const pickerOptions = { output: context.stderr, ...(dependencies.signal ? { signal: dependencies.signal } : {}),
+      ...(dependencies.claimQuestion ? { question: dependencies.claimQuestion } : {}) };
+    if (args.pickClaim) assertClaimPickerAvailable(pickerOptions);
     let bytes: Uint8Array;
     try {
       bytes = dependencies.readBinaryArtifactInput ? await dependencies.readBinaryArtifactInput(args.source)
@@ -140,7 +146,8 @@ async function runVerifyArtifactCommand(
       throw new CliUsageError(`Could not read package input: ${boundedCliErrorMessage(error, 'Input could not be read')}`);
     }
     const passphrase = args.passphraseSource ? await context.readPassphraseSource(args.passphraseSource) : undefined;
-    const report = args.bagit ? await verifyOfflineBagIt(bytes) : await verifyOfflineInvestigationPackage(bytes, passphrase, args.claim);
+    const report = args.bagit ? await verifyOfflineBagIt(bytes)
+      : await verifyOfflineInvestigationPackage(bytes, passphrase, args.pickClaim ? createClaimPicker(pickerOptions) : args.claim);
     dependencies.signal?.throwIfAborted();
     writeReviewReport(context, args, report, formatOfflineArtifactVerification);
     return args.strictExit && !isCompleteOfflineArtifactVerification(report) ? EXIT_CODES.PARTIAL_FAILURE : EXIT_CODES.SUCCESS;

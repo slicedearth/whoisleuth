@@ -58,6 +58,7 @@ async function launchInteractiveCli(options: InteractiveLauncherOptions): Promis
       '  6  Compare two saved Lookups (offline)',
       '  7  Review selected certificate-log proof files (offline)',
       '  8  Review selected timestamp-token files (offline)',
+      '  9  Check one Case claim in a local evidence ZIP (offline)',
       '  q  Exit',
       '',
     ].join('\n'));
@@ -65,6 +66,11 @@ async function launchInteractiveCli(options: InteractiveLauncherOptions): Promis
   if (selection === 'q' || selection === 'quit' || selection === 'exit' || selection === '') return null;
   if (selection === '4') return ['commands'];
   if (selection === '7' || selection === '8') return ['review-evidence', '--assist-proof', selection === '7' ? 'ct' : 'timestamp'];
+  if (selection === '9') {
+    const archive = await ask('Evidence package ZIP file: ');
+    if (!archive || archive === '-') throw new CliUsageError('Choose a named local evidence package ZIP file.');
+    return ['verify-artifact', '--package', '--pick-claim', '--', archive];
+  }
   if (selection === '5' || selection === '6') {
     const left = await ask(selection === '5' ? 'Saved Lookup file: ' : 'Earlier or left Lookup file: ');
     if (!left || left === '-') throw new CliUsageError('Choose a named saved Lookup file.');

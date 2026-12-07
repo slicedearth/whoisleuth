@@ -246,7 +246,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "assure",
       "common": true,
       "networkEffect": "offline",
-      "options": "--help --output --force --config --profile --palette --passphrase-file --manifest --manifest-entry --package --bagit --folder --claim-pin --claim-file --json --strict-exit --quiet --no-color"
+      "options": "--help --output --force --config --profile --palette --passphrase-file --manifest --manifest-entry --package --bagit --folder --claim-pin --claim-file --pick-claim --json --strict-exit --quiet --no-color"
     },
     {
       "id": "interchange-report",
