@@ -182,8 +182,10 @@ not describe the whole platform:
   candidate share also appears on the reference, and any differing values do too.
 - **Shared, not on the selected example**: the official and candidate share
   values the reference does not show.
-- **Different, both on the selected example**: the official and candidate share
-  no value, and every value that differs appears on the reference.
+- **Differences also seen on the selected example**: the official and candidate
+  share no value, and every value that differs appears on the reference. This
+  includes a value only one side recorded, where the other side was reviewed and
+  recorded none.
 - **Meaningful observed difference**: the official and candidate differ in values
   the reference does not show.
 - **Could not compare**: a side was not reviewed, or neither recorded any values.

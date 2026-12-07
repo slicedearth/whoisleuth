@@ -226,6 +226,17 @@ test('challenge pairs separate overlap on the selected example, a meaningful dif
   await expect(row('Advertised payment methods').locator('.category-outcome')).toHaveText(STOREFRONT_CATEGORY_OUTCOMES.differences_on_example);
   await expect(row('Advertised payment methods')).toContainText('Exact shared values: 0');
   await payment.scrollIntoViewIfNeeded(); await expectNoHorizontalOverflow(page);
+  // A value only the official side recorded, also on the example, has the same outcome without implying both sides recorded it.
+  await load([asset], { candidate: [], reference: ['card'] }); await compare();
+  const outcome = row('Advertised payment methods').locator('.category-outcome');
+  await expect(outcome).toHaveText(STOREFRONT_CATEGORY_OUTCOMES.differences_on_example);
+  await expect(outcome).not.toContainText(/\bboth\b/iu);
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await outcome.scrollIntoViewIfNeeded(); await expectNoHorizontalOverflow(page);
+    const [cell, label] = await Promise.all([row('Advertised payment methods').boundingBox(), outcome.boundingBox()]);
+    expect(cell && label && label.x + label.width <= cell.x + cell.width + 1).toBe(true);
+  }
 });
 
 test('domain-history scopes survive report download, print, retention and related-target navigation', async ({ page }, testInfo) => {

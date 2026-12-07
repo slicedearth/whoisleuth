@@ -66,7 +66,7 @@ export const STOREFRONT_CATEGORY_OUTCOMES = Object.freeze({
   meaningful_difference: 'Meaningful observed difference',
   distinctive_overlap: 'Shared, not on the selected example',
   shared_template: 'Shared, also on the selected example',
-  differences_on_example: 'Different, both on the selected example',
+  differences_on_example: 'Differences also seen on the selected example',
   template_not_checked: 'Not checked against an example',
 } as const);
 export type StorefrontCategoryOutcome = keyof typeof STOREFRONT_CATEGORY_OUTCOMES;
@@ -75,8 +75,8 @@ export type StorefrontCategoryOutcome = keyof typeof STOREFRONT_CATEGORY_OUTCOME
  * Classifies one category for display without changing the retained report. `reference` is undefined when no
  * same-platform store was supplied and null when it was not inspected for this category. The outcome describes what
  * the one selected example shows, not the whole platform. Overlap the example also shows stays separate from values
- * that merely differ and both appear on the example; with nothing shared, the latter is never called shared.
- * Missing observations never classify.
+ * that merely differ, whether one side or both recorded them, and appear on the example; with nothing shared, the
+ * latter is never called shared. Missing observations never classify.
  */
 export function classifyStorefrontCategory(official: readonly string[] | null, candidate: readonly string[] | null, reference?: readonly string[] | null) {
   const none = { shared: [] as string[], differing: [] as string[], templateShared: null, distinctiveShared: null, explainedDifferences: null, unexplainedDifferences: null };

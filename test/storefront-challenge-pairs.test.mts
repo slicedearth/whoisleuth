@@ -15,6 +15,10 @@ const pairs = [
     left: [[ASSET], [ASSET], []], right: [[ASSET], [ASSET], null], outcomes: ['distinctive_overlap', 'template_not_checked'] },
   { name: 'differing values both on the selected example versus actual overlap also on it',
     left: [['card'], ['wallet'], ['card', 'wallet']], right: [['card'], ['card', 'wallet'], ['card', 'wallet']], outcomes: ['differences_on_example', 'shared_template'] },
+  { name: 'a value only one reviewed side recorded, on the selected example, versus a candidate that was not reviewed',
+    left: [['card'], [], ['card']], right: [['card'], null, ['card']], outcomes: ['differences_on_example', 'could_not_compare'] },
+  { name: 'a one-sided value on the selected example versus one the example does not show',
+    left: [['card'], [], ['card']], right: [['card'], [], []], outcomes: ['differences_on_example', 'meaningful_difference'] },
   { name: 'values recorded on both sides versus none recorded on either side',
     left: [['card'], ['card'], ['card']], right: [[], [], ['card']], outcomes: ['shared_template', 'could_not_compare'] },
 ] as const;
@@ -43,6 +47,12 @@ test('classification keeps every underlying value and never treats missing evide
   const disjoint = classifyStorefrontCategory(['card'], ['wallet'], ['card', 'wallet']);
   assert.deepEqual([disjoint.outcome, disjoint.shared, disjoint.templateShared, disjoint.explainedDifferences], ['differences_on_example', [], [], ['wallet', 'card']]);
   assert.match(STOREFRONT_CATEGORY_OUTCOMES[disjoint.outcome], /selected example/u);
+  // Only the official side recorded a value: the same outcome, and its label claims nothing about the other side.
+  const oneSided = classifyStorefrontCategory(['card'], [], ['card']);
+  assert.deepEqual([oneSided.outcome, oneSided.shared, oneSided.differing, oneSided.explainedDifferences], ['differences_on_example', [], ['card'], ['card']]);
+  assert.doesNotMatch(STOREFRONT_CATEGORY_OUTCOMES.differences_on_example, /\bboth\b|shared/iu);
+  // A reviewed side with no values is distinct from a side that was not reviewed.
+  assert.deepEqual([classifyStorefrontCategory(['card'], null, ['card']).reason, classifyStorefrontCategory([], [], ['card']).reason], ['candidate_not_reviewed', 'no_values']);
   const unchecked = classifyStorefrontCategory([ASSET], [ASSET]);
   assert.deepEqual([unchecked.outcome, unchecked.reason, unchecked.shared], ['template_not_checked', 'no_reference', [ASSET]]);
 });
