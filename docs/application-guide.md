@@ -414,8 +414,9 @@ tenant and application ID if that source states them, and the date you reviewed
 it. Nothing is filled in from the link. The exact origin is compared, and tenant
 and application are compared where both sides state them. A tenant is read from
 the link only when its path names one; routing names such as `common` do not
-count. Any link the review admitted, up to 8,192 characters, keeps its origin and
-tenant for this comparison. The result is:
+count. Any link the review admitted, up to 8,192 characters as pasted, keeps its
+origin and tenant for this comparison, even when encoding special characters makes
+its exact URL longer. The result is:
 
 - **Matches the reviewed reference** only when both sides state the same
   application ID, with the same tenant or no tenant on either side.

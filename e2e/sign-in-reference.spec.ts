@@ -5,12 +5,15 @@ import { test, expect, isLookupEndpointUrl } from './fixtures';
 import { expectNoHorizontalOverflow, readBrowserLocalCollection, useTheme } from './helpers';
 import { openSeededTimelineCase, caseRecord } from './case-test-fixtures';
 import { CASE_SCHEMA_VERSION } from '../packages/cases/case-record-contracts.mts';
+import { MAX_INTAKE_URL_LENGTH } from '../packages/contracts/message-intake.mts';
 
 const TENANT = '00000000-0000-4000-8000-000000000001';
 const OTHER_TENANT = '00000000-0000-4000-8000-000000000002';
 const APPLICATION = '00000000-0000-4000-8000-0000000000a1';
 const OTHER_APPLICATION = '00000000-0000-4000-8000-0000000000b2';
 const PADDING = 'x'.repeat(4096);
+/** Each character is one pasted character and six encoded ones, so the exact URL outgrows the pasted-link bound. */
+const EXPANDING = '\u00e9'.repeat(1500);
 const authorize = (path: string, query: string) => `https://login.example/${path}oauth2/v2.0/authorize?${query}&response_type=code`;
 
 async function fillReference(panel: Locator, market = 'au', applicationId = APPLICATION) {
@@ -33,8 +36,11 @@ test('reported sign-in links are compared with an independently entered referenc
     authorize(`${OTHER_TENANT}/`, `client_id=${APPLICATION}`),
     authorize('', 'client_id='),
     authorize(`${TENANT}/`, `client_id=${APPLICATION}&state=${PADDING}`),
+    authorize(`${TENANT}/`, `client_id=${APPLICATION}&state=${EXPANDING}`),
   ];
   expect(links[3]!.length).toBeGreaterThan(2048);
+  expect(links[4]!.length).toBeLessThan(MAX_INTAKE_URL_LENGTH);
+  expect(new URL(links[4]!).href.length).toBeGreaterThan(MAX_INTAKE_URL_LENGTH);
   await intake.getByLabel('Text to review').fill(links.join('\n'));
   await intake.getByRole('button', { name: 'Review locally', exact: true }).click();
   const opens = intake.getByText('Compare with the expected sign-in application', { exact: true });
@@ -83,6 +89,7 @@ test('reported sign-in links are compared with an independently entered referenc
     { index: 1, headline: 'different tenant', field: 'Tenant · Different' },
     { index: 2, headline: 'application not established', field: 'Application · Not in the reported request' },
     { index: 3, headline: 'Matches the reviewed reference', field: 'Tenant · Matches' },
+    { index: 4, headline: 'Matches the reviewed reference', field: 'Tenant · Matches' },
   ];
   for (const { index, headline, field } of outcomes) {
     await opens.nth(index).click();
@@ -92,16 +99,18 @@ test('reported sign-in links are compared with an independently entered referenc
     await expect(other.locator('.result .state')).toContainText(headline);
     await expect(other.getByRole('listitem').filter({ hasText: field })).toHaveCount(1);
   }
-  // The long admitted link still states its origin and tenant on the reported side.
-  await expect(panels.nth(3).getByRole('listitem').filter({ hasText: 'Sign-in origin · Matches' })).toHaveCount(1);
-  await panels.nth(3).locator('.result').scrollIntoViewIfNeeded();
-  await expectNoHorizontalOverflow(page);
+  // Long admitted links, including one whose encoded form outgrows the pasted-link bound, still state their origin and tenant.
+  for (const index of [3, 4]) {
+    await expect(panels.nth(index).getByRole('listitem').filter({ hasText: 'Sign-in origin · Matches' })).toHaveCount(1);
+    await panels.nth(index).locator('.result').scrollIntoViewIfNeeded();
+    await expectNoHorizontalOverflow(page);
+  }
 
   const [download] = await Promise.all([page.waitForEvent('download'), intake.getByRole('button', { name: 'Download review', exact: true }).click()]);
   const chunks: Buffer[] = [];
   for await (const chunk of (await download.createReadStream())!) chunks.push(Buffer.from(chunk));
   const exported = Buffer.concat(chunks).toString('utf8');
-  for (const value of [OTHER_APPLICATION, TENANT, OTHER_TENANT, 'fixture-private-state', PADDING.slice(0, 64)]) expect(exported).not.toContain(value);
+  for (const value of [OTHER_APPLICATION, TENANT, OTHER_TENANT, 'fixture-private-state', PADDING.slice(0, 64), '%C3%A9%C3%A9']) expect(exported).not.toContain(value);
   expect(await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).toEqual(before);
   expect(requests).toEqual([]);
 });

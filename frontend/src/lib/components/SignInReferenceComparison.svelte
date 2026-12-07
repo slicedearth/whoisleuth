@@ -4,21 +4,21 @@
     type SignInReferenceComparison } from '../../../../packages/workspace/brand-sign-in-reference.mts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
 
-  /** `exactUrl` stays in this transient panel; it is read for the reported side only. */
-  let { exactUrl, clientId, disabled = false }: { exactUrl: string; clientId: string | null; disabled?: boolean } = $props();
+  /** The admitted link's `origin` and `exactUrl` stay in this transient panel; they are read for the reported side only. */
+  let { origin: reportedOrigin, exactUrl, clientId, disabled = false }: { origin: string; exactUrl: string; clientId: string | null; disabled?: boolean } = $props();
   // The reference starts empty: no value is copied from the reported request.
   let market = $state(''), origin = $state(''), tenantId = $state(''), applicationId = $state(''), reviewedOn = $state('');
   let result = $state.raw<SignInReferenceComparison | null>(null), error = $state('');
   let resultHeading = $state<HTMLElement>();
   function changed() { result = null; error = ''; }
   // A different reported request starts a fresh comparison rather than reusing an earlier reference or result.
-  $effect(() => { void exactUrl; void clientId; market = ''; origin = ''; tenantId = ''; applicationId = ''; reviewedOn = ''; changed(); });
+  $effect(() => { void reportedOrigin; void exactUrl; void clientId; market = ''; origin = ''; tenantId = ''; applicationId = ''; reviewedOn = ''; changed(); });
   async function compare(event: SubmitEvent) {
     event.preventDefault();
     if (disabled) return;
     try {
       const reference = readSignInReference({ market, origin, tenantId, applicationId, reviewedAt: reviewedOn ? `${reviewedOn}T00:00:00Z` : '' }, new Date().toISOString());
-      result = compareSignInReference(reference, readReportedSignIn(exactUrl, clientId));
+      result = compareSignInReference(reference, readReportedSignIn({ origin: reportedOrigin, exactUrl }, clientId));
       error = '';
       await tick(); resultHeading?.focus();
     } catch (cause) {

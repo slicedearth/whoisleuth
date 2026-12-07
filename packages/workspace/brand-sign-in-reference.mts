@@ -1,7 +1,6 @@
 import { normalizeDomain } from '../evidence/domain-name.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { marketCode } from './brand-customer-actions.mts';
-import { MAX_INTAKE_URL_LENGTH } from '../contracts/message-intake.mts';
 
 /**
  * Compare one reported sign-in request with one independently reviewed reference for the Sign in action in one market.
@@ -36,8 +35,8 @@ const IDENTIFIER = /^[A-Za-z0-9._~:-]{1,160}$/u;
 /** Provider routing names that select a class of accounts rather than one tenant. */
 const TENANT_PLACEHOLDERS = new Set(['common', 'organizations', 'consumers']);
 
-/** The analyst types the reference origin; the reported side keeps the link length the intake already admitted. */
-const MAX_REFERENCE_ORIGIN_LENGTH = 2048;
+/** The analyst types the reference origin; the reported side reuses the origin of the link the intake already admitted. */
+const MAX_ORIGIN_LENGTH = 2048;
 function httpsOrigin(value: unknown, maximumLength: number): string | null {
   if (typeof value !== 'string' || value.length > maximumLength) return null;
   let url: URL;
@@ -64,7 +63,7 @@ function optional<T>(value: unknown, read: (input: unknown) => T | null, message
 }
 
 export function readSignInReference(raw: Readonly<Record<string, unknown>>, now: string): SignInReference {
-  const origin = httpsOrigin(raw.origin, MAX_REFERENCE_ORIGIN_LENGTH);
+  const origin = httpsOrigin(raw.origin, MAX_ORIGIN_LENGTH);
   if (!origin) throw new TypeError('Enter the expected sign-in origin as an HTTPS address on a public domain, without a port or credentials.');
   const reviewedAt = normalizeExplicitIsoTimestamp(raw.reviewedAt);
   const clock = normalizeExplicitIsoTimestamp(now);
@@ -80,16 +79,25 @@ export function readSignInReference(raw: Readonly<Record<string, unknown>>, now:
   });
 }
 
+/** The transient parts of one link the intake admitted: its parsed origin and canonical exact URL. */
+export type AdmittedSignInLink = Readonly<{ origin: string; exactUrl: string }>;
+/** Anchored at the end of the origin, so only the first path segment is read and the scan stops within 270 characters. */
+const TENANT_SEGMENT = /\/([^/?#]{1,253})\/oauth2(?:[/?#]|$)/iuy;
+
 /**
- * Read only what the reported request itself states. A tenant is read from a /{tenant}/oauth2/ path segment;
- * a multi-tenant routing name is kept as a placeholder, never as a tenant.
+ * Read only what the reported request itself states, from the link the intake already admitted under its input bound.
+ * Canonical percent-encoding can lengthen the exact URL beyond that bound, so the URL is not reparsed or rebounded here:
+ * the admitted origin is revalidated as an HTTPS origin and the tenant is read from the /{tenant}/oauth2/ path segment
+ * immediately after it. A multi-tenant routing name is kept as a placeholder, never as a tenant.
  */
-export function readReportedSignIn(exactUrl: string, clientId: string | null): ReportedSignIn {
-  const origin = httpsOrigin(exactUrl, MAX_INTAKE_URL_LENGTH);
+export function readReportedSignIn(link: AdmittedSignInLink, clientId: string | null): ReportedSignIn {
+  // The origin must be the admitted link's own canonical HTTPS origin, the exact prefix of its canonical URL.
+  const origin = typeof link.origin === 'string' && httpsOrigin(link.origin, MAX_ORIGIN_LENGTH) === link.origin
+    && typeof link.exactUrl === 'string' && link.exactUrl.startsWith(`${link.origin}/`) ? link.origin : null;
   let segment: string | null = null;
   if (origin) {
-    const path = new URL(exactUrl).pathname;
-    segment = /^\/([^/]{1,253})\/oauth2(?:\/|$)/iu.exec(path)?.[1] ?? null;
+    TENANT_SEGMENT.lastIndex = origin.length;
+    segment = TENANT_SEGMENT.exec(link.exactUrl)?.[1] ?? null;
   }
   const lowered = segment ? decodeSegment(segment)?.toLowerCase() ?? null : null;
   const tenantPlaceholder = Boolean(lowered && TENANT_PLACEHOLDERS.has(lowered));
