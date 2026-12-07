@@ -141,7 +141,7 @@ async function reportInspectedInvestigationPackage(
   const claimReproduction = claim ? redactCaseClaimReproduction(await reproduceSelectedCaseClaim(caseRecords, claim, async attachment => {
     const entry = verifiedEntries.find(item => item.contentDigestSha256 === attachment.digestSha256 && item.byteLength === attachment.byteLength);
     return entry ? inspected.contents.get(entry.id) ?? null : null;
-  }), claim) : null;
+  })) : null;
   return Object.freeze({
     schema: OFFLINE_ARTIFACT_VERIFICATION_SCHEMA, version: OFFLINE_ARTIFACT_VERIFICATION_VERSION,
     artifact: Object.freeze({ kind: 'investigation_package' as const, schema: INVESTIGATION_MANIFEST_SCHEMA, version: inspected.manifest.version }),

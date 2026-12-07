@@ -110,10 +110,14 @@ const CLAIM_REASON_DETAIL: Readonly<Record<CaseClaimReproductionReason, string>>
 
 export type CaseClaimReproduction = ReturnType<typeof reproduceCaseClaim>;
 
-/** Redacted projection for reports that never print evidence values, hostnames or filenames. */
-export function redactCaseClaimReproduction(result: CaseClaimReproduction, selection: Readonly<{ pinId: string; attachmentId: string }>) {
+/**
+ * Redacted projection for reports that never print evidence values, hostnames or filenames. The analyst's two
+ * selectors are lookup inputs only: they are never repeated here, whether or not they named a pin and original in the
+ * copy, so a mistyped path or private label stays out of the report. The field, state, reason and explanation remain.
+ */
+export function redactCaseClaimReproduction(result: CaseClaimReproduction) {
   return Object.freeze({
-    pinId: selection.pinId, attachmentId: selection.attachmentId, field: result.claim?.field ?? null,
+    field: result.claim?.field ?? null,
     state: result.state, reason: result.reason, detail: result.detail,
     limitations: Object.freeze([...result.limitations,
       'This redacted report omits the observed hostname, times and values. Review them in a private copy before relying on the result.']),

@@ -905,7 +905,7 @@ export function formatOfflineArtifactVerification(
   }
   if (report.claimReproduction) {
     const claim = report.claimReproduction;
-    lines.push(`Claim check (pin ${claim.pinId}, original ${claim.attachmentId}): ${CASE_CLAIM_REPRODUCTION_LABELS[claim.state]}`,
+    lines.push(`Claim check: ${CASE_CLAIM_REPRODUCTION_LABELS[claim.state]}`,
       `  ${claim.detail}`, '  Reported separately; it does not change the package result or exit status.');
     for (const limitation of claim.limitations) lines.push(`  Claim limitation: ${limitation}`);
   }

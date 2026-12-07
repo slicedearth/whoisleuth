@@ -95,7 +95,7 @@ test('offline package review reproduces one selected claim without printing valu
   assert.deepEqual([report.claimReproduction.state, report.claimReproduction.reason, report.claimReproduction.field], ['reproduced', 'values_match', 'dns.mx']);
   assert.doesNotMatch(checked.stdout, /example\.test|mx-intended|mx-backup|lookup-evidence\.json|Mail cutover/u);
   const terminal = await verifyCommand(bytes, claim);
-  assert.match(terminal.stdout, /Claim check \(pin .+, original original-lookup\): Reproduced from this copy/u);
+  assert.match(terminal.stdout, /Claim check: Reproduced from this copy/u);
   assert.match(terminal.stdout, /does not change the package result or exit status/u);
   assert.doesNotMatch(terminal.stdout, /example\.test|mx-intended|mx-backup/u);
 });
@@ -125,6 +125,34 @@ test('offline package review keeps a comparable contradiction separate from omit
   const unknownPin = JSON.parse((await verifyCommand(matchingPackage, ['--claim-pin', 'pin-not-here', '--claim-file', matching.attachment.id, '--json'])).stdout);
   assert.equal(unknownPin.claimReproduction.reason, 'claim_not_in_copy');
   for (const report of [unknownFile, unknownPin]) assert.equal(report.claimReproduction.state, 'cannot_reproduce');
+});
+
+test('the redacted claim report never repeats either selector, including a path-like one, in JSON or terminal output', async () => {
+  const fixture = await claimCaseFixture();
+  const bytes = await claimPackage(fixture);
+  const pathLike = './private-notes/example-original.json';
+  const baseline = await verifyCommand(bytes, ['--json', '--strict-exit']);
+  const baselineTerminal = await verifyCommand(bytes, ['--strict-exit']);
+  const selections = [
+    { claim: ['--claim-pin', fixture.pin.id, '--claim-file', fixture.attachment.id], result: ['reproduced', 'values_match'] },
+    { claim: ['--claim-pin', fixture.pin.id, '--claim-file', pathLike], result: ['cannot_reproduce', 'evidence_not_referenced'] },
+  ] as const;
+  for (const { claim, result } of selections) {
+    const json = await verifyCommand(bytes, [...claim, '--json', '--strict-exit']);
+    const terminal = await verifyCommand(bytes, [...claim, '--strict-exit']);
+    const report = JSON.parse(json.stdout);
+    // The package result and exit status match the run without a claim selection, in both formats.
+    assert.deepEqual([json.code, report.state, report.checks, report.package], [baseline.code, JSON.parse(baseline.stdout).state, JSON.parse(baseline.stdout).checks, JSON.parse(baseline.stdout).package]);
+    assert.equal(terminal.code, baselineTerminal.code);
+    assert.deepEqual([report.claimReproduction.state, report.claimReproduction.reason, report.claimReproduction.field], [...result, 'dns.mx']);
+    assert.deepEqual(Object.keys(report.claimReproduction).sort(), ['detail', 'field', 'limitations', 'reason', 'state']);
+    assert.ok(report.claimReproduction.detail.length > 0);
+    assert.match(terminal.stdout, new RegExp(`Claim check: ${result[0] === 'reproduced' ? 'Reproduced from this copy' : 'Cannot reproduce from this copy'}`, 'u'));
+    assert.ok(terminal.stdout.includes(report.claimReproduction.detail), 'the terminal output keeps the explanation');
+    for (const output of [json.stdout, terminal.stdout, json.stderr, terminal.stderr]) {
+      for (const selector of [claim[1], claim[3], 'private-notes', 'example-original']) assert.ok(!output.includes(selector), `${selector} was repeated`);
+    }
+  }
 });
 
 test('claim selection requires both identifiers, an ordinary package and one unambiguous Case pin', async () => {

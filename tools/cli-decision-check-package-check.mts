@@ -111,9 +111,11 @@ export async function checkInstalledDecisionChecks(temporaryRoot: string, run: R
       `offline ${name} claim check`);
     const baseline = json(baselineOutput, 'package verification'), checked = json(output, 'claim check');
     const claim = checked.claimReproduction as Record<string, unknown> | undefined;
+    // The selectors are lookup inputs only; the redacted report repeats neither.
     if (checked.state !== baseline.state || Object.hasOwn(baseline, 'claimReproduction') || claim?.state !== state || claim.reason !== reason
-      || claim.pinId !== fixture.pinId || claim.attachmentId !== fixture.attachmentId || PRIVATE_VALUES.test(output)) {
-      throw new TypeError(`Installed claim check changed the ${name} package result or printed retained evidence values.`);
+      || Object.hasOwn(claim, 'pinId') || Object.hasOwn(claim, 'attachmentId') || output.includes(fixture.pinId) || output.includes(fixture.attachmentId)
+      || PRIVATE_VALUES.test(output)) {
+      throw new TypeError(`Installed claim check changed the ${name} package result or printed retained evidence values or selectors.`);
     }
   }
 }

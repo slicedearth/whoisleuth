@@ -1078,11 +1078,13 @@ whoisleuth verify-artifact review.zip --package \
   --claim-pin "$PIN_ID" --claim-file "$ORIGINAL_ID" --json
 ```
 
-Both identifiers are in the Case review file carried by the package or folder,
-which is an ordinary Case export: the pin is `cases[0].evidencePins[].id` for the
-MX observation, and the original is `cases[0].attachments[].id` for the saved
-Lookup evidence export. Neither is a filename, and the report does not print them
-back from the evidence.
+Both flags take Case identifiers, not file paths. They are in the Case review
+file carried by the package or folder, which is an ordinary Case export: the pin
+is `cases[0].evidencePins[].id` for the MX observation, and the original is
+`cases[0].attachments[].id` for the saved Lookup evidence export. A path or
+filename is never opened; it simply matches no Case original. The report does not
+repeat either identifier, in JSON or terminal output, and does not print values
+from the evidence.
 
 Only MX observations (`dns.mx`) are supported. The original must match its Case
 reference by SHA-256 and byte length and must be a supported Lookup evidence
