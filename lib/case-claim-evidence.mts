@@ -18,8 +18,9 @@ export async function readCaseClaimEvidence(bytes: Uint8Array | null, reference:
   const digest = /^sha256:([a-f0-9]{64})$/u.exec(reference.digestSha256)?.[1];
   if (!digest) return Object.freeze({ state: 'unrelated' });
   try {
-    const replay = await parseLookupEvidenceReplay(bytes, { expectedSha256: digest, includeMxObservation: true });
-    return Object.freeze({ state: 'lookup_evidence', mx: replay.mxObservation ?? null });
+    const replay = await parseLookupEvidenceReplay(bytes, { expectedSha256: digest, includeMxObservation: true, includeAddressObservations: true });
+    return Object.freeze({ state: 'lookup_evidence', mx: replay.mxObservation ?? null,
+      addresses: Object.freeze({ a: replay.addressObservations?.a ?? null, aaaa: replay.addressObservations?.aaaa ?? null }) });
   } catch (error) {
     // The shared reader rejects unsupported, malformed and checksum-inconsistent exports with ordinary errors.
     if (error instanceof Error) return Object.freeze({ state: 'unrelated' });

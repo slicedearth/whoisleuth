@@ -1121,7 +1121,14 @@ either identifier, in JSON or terminal output, and does not print values from
 the evidence. Its `field` is a supported claim identifier, or `null` for an
 unsupported pin.
 
-Only MX observations (`dns.mx`) are supported. The original must match its Case
+Supported observations are MX hosts (`dns.mx`) and the separate A (`dns.a`) and
+AAAA (`dns.aaaa`) address results that Case checkpoints record. An address claim
+must be a complete, non-empty set of canonical addresses of its own family, and
+is compared only with a complete later answer with addresses for that family at
+the exact hostname and time; addresses are normalised, so `2001:DB8:0::1` equals
+`2001:db8::1`. A negative, failed, partial or missing answer is not an observed
+absence and cannot contradict a claim, one family never stands in for the other,
+and older free-text address pins are not compared. The original must match its Case
 reference by SHA-256 and byte length and must be a supported Lookup evidence
 export. An original whose recorded size exceeds the 5 MiB Lookup evidence limit
 is reported as too large for claim comparison, without reading it for the claim.
@@ -1130,7 +1137,7 @@ package result can be `verified` while the claim cannot be reproduced. A retaine
 to the 1,000-character stored limit is incomplete rather than compared, including
 an older value at that limit that did not record the shortening. The check compares only the exact observed hostname and source observation
 time. The result, under `claimReproduction`, is `reproduced`, `inconsistent` (a
-complete answer for the same hostname and time lists different MX hosts) or
+complete answer for the same hostname and time lists different values) or
 `cannot_reproduce`, with a reason. A Case does not record which file a pin came
 from, so your selection is the only association. No file is chosen by name or
 order, and a pin identifier held by more than one Case in the copy is reported as

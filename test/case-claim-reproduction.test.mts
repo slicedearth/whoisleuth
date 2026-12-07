@@ -203,10 +203,10 @@ const LONG_MX = Array.from({ length: 10 }, (_, index) => ({
 }));
 
 /** Save the MX fact through the Lookup checkpoint producer, then pair it with one original in an ordinary Case. */
-async function checkpointClaimCase(pinned: ReturnType<typeof dnsChangeMxRecheck>, original: Uint8Array | null) {
+async function checkpointClaimCase(pinned: ReturnType<typeof dnsChangeMxRecheck>, original: Uint8Array | null, field = 'dns.mx') {
   const facts = buildLookupCheckpointFacts(claimLookupResponse(pinned) as unknown as Parameters<typeof buildLookupCheckpointFacts>[0], { collectionDepth: 'fast' });
   const base = createCase({ domain: DOMAIN, title: 'Mail cutover review' }, CLAIM_CASE_AT);
-  const withPin = { ...base, evidencePins: appendCaseEvidencePins(base.evidencePins, checkpointPinInputs(facts, ['dns.mx'], { checkpointId: 'mx-checkpoint' }), CLAIM_CASE_AT) };
+  const withPin = { ...base, evidencePins: appendCaseEvidencePins(base.evidencePins, checkpointPinInputs(facts, [field], { checkpointId: 'dns-checkpoint' }), CLAIM_CASE_AT) };
   const bytes = original ?? claimLookupEvidence(pinned);
   const attachment = readCaseAttachment({ id: 'original-lookup', fileName: 'lookup-evidence.json', mediaType: 'application/json', source: 'Saved Lookup evidence',
     observedAt: RECHECK_AT, retainedAt: CLAIM_CASE_AT, byteLength: bytes.byteLength, digestSha256: await sha256ArtifactBytes(bytes) })!;
@@ -214,11 +214,13 @@ async function checkpointClaimCase(pinned: ReturnType<typeof dnsChangeMxRecheck>
   return { record, pin: record.evidencePins.at(-1)!, attachment, original: bytes, read: async () => [{ attachment, file: new Blob([new Uint8Array(bytes)]) }] };
 }
 
-async function claimReport(fixture: Awaited<ReturnType<typeof checkpointClaimCase>>, includeOriginal = true) {
+async function claimReport(fixture: Awaited<ReturnType<typeof checkpointClaimCase>>, includeOriginal = true, privateValues: readonly string[] = []) {
   const bytes = await claimPackage(fixture as unknown as Awaited<ReturnType<typeof claimCaseFixture>>, includeOriginal);
   const claim = ['--claim-pin', fixture.pin.id, '--claim-file', fixture.attachment.id];
   const baseline = await verifyCommand(bytes, ['--json', '--strict-exit']);
   const checked = await verifyCommand(bytes, [...claim, '--json', '--strict-exit']);
+  const terminal = await verifyCommand(bytes, claim);
+  for (const value of privateValues) assert.ok(!checked.stdout.includes(value) && !terminal.stdout.includes(value), `${value} was printed`);
   assert.equal(checked.code, baseline.code, 'the claim never changes the strict exit status');
   const { state, reason } = JSON.parse(checked.stdout).claimReproduction as { state: string; reason: string };
   return [state, reason];
@@ -281,4 +283,58 @@ test('a package that verifies can still carry an original too large for claim co
   assert.match(report.claimReproduction.detail, /too large for claim comparison/u);
   assert.match(report.claimReproduction.detail, /verification of the file is separate/u);
   assert.doesNotMatch(report.claimReproduction.detail, /hashed/u);
+});
+
+/** A later Lookup whose resolver kept separate A and AAAA results; a family without a diagnostic was not recorded. */
+function addressRecheck(families: Readonly<{ a?: readonly string[] | 'no_data'; aaaa?: readonly string[] | 'no_data' | 'failed' }>) {
+  const base = dnsChangeMxRecheck(DOMAIN);
+  const records: Record<string, unknown> = { ...base.dns.records }, diagnostics: Record<string, unknown> = { ...base.dns.diagnostics };
+  for (const family of ['a', 'aaaa'] as const) {
+    const value = families[family];
+    if (value === undefined) continue;
+    records[family] = Array.isArray(value) ? [...value] : [];
+    diagnostics[family] = Array.isArray(value) ? { status: 'success', detail: 'records', truncated: false, discarded: 0 }
+      : value === 'no_data' ? { status: 'not_found', detail: 'no_data', truncated: false, discarded: 0 } : { status: 'error', detail: 'timeout', truncated: false, discarded: 0 };
+  }
+  return { ...base, dns: { ...base.dns, records, diagnostics } } as unknown as ReturnType<typeof dnsChangeMxRecheck>;
+}
+
+test('a checkpoint A or AAAA pin is reproduced from the same family only, and a missing AAAA answer does not affect A', async () => {
+  const pinned = addressRecheck({ a: ['192.0.2.10', '192.0.2.9'] });
+  const a = await checkpointClaimCase(pinned, null, 'dns.a');
+  assert.deepEqual([a.pin.field, a.pin.completeness, a.pin.value], ['dns.a', 'complete', '192.0.2.10 · 192.0.2.9']);
+  const ips = ['192.0.2.10', '192.0.2.9', '192.0.2.11', '2001:db8::1', '2001:db8::2'];
+  assert.deepEqual(await claimReport(a, true, ips), ['reproduced', 'values_match']);
+  // An unrecorded AAAA result yields no AAAA pin at all; a failed one yields a partial pin, never a comparable claim.
+  await assert.rejects(checkpointClaimCase(pinned, null, 'dns.aaaa'), /at least one selected fact/u);
+  const failed = addressRecheck({ a: ['192.0.2.10', '192.0.2.9'], aaaa: 'failed' });
+  const aaaa = await checkpointClaimCase(failed, null, 'dns.aaaa');
+  assert.equal(aaaa.pin.completeness, 'partial');
+  assert.deepEqual(await claimReport(aaaa, true, ips), ['cannot_reproduce', 'incomplete_claim']);
+  assert.deepEqual(await claimReport(await checkpointClaimCase(failed, null, 'dns.a'), true, ips), ['reproduced', 'values_match']);
+
+  // The same A claim against a complete different answer is inconsistent; an AAAA answer is never substituted for it.
+  assert.deepEqual(await claimReport(await checkpointClaimCase(pinned, claimLookupEvidence(addressRecheck({ a: ['192.0.2.11'] })), 'dns.a'), true, ips), ['inconsistent', 'values_differ']);
+  assert.deepEqual(await claimReport(await checkpointClaimCase(pinned, claimLookupEvidence(addressRecheck({ aaaa: ['2001:db8::1'] })), 'dns.a'), true, ips), ['cannot_reproduce', 'incomplete_evidence']);
+  // A negative or failed later answer is not an observed absence, so it cannot contradict a positive claim.
+  assert.deepEqual(await claimReport(await checkpointClaimCase(pinned, claimLookupEvidence(addressRecheck({ a: 'no_data' })), 'dns.a'), true, ips),
+    ['cannot_reproduce', 'incomplete_evidence']);
+  // A failed AAAA query in the original does not affect the A comparison.
+  assert.deepEqual(await claimReport(await checkpointClaimCase(pinned, claimLookupEvidence(addressRecheck({ a: ['192.0.2.9', '192.0.2.10'], aaaa: 'failed' })), 'dns.a'), true, ips),
+    ['reproduced', 'values_match']);
+});
+
+test('address claims use canonical IP normalisation, keep families separate and ignore legacy free text', async () => {
+  const v6 = addressRecheck({ aaaa: ['2001:DB8:0:0::1', '2001:db8::2'] });
+  const evidence = await readCaseClaimEvidence(claimLookupEvidence(v6), { digestSha256: await sha256ArtifactBytes(claimLookupEvidence(v6)), byteLength: claimLookupEvidence(v6).byteLength });
+  const aaaa = (value: string) => reproduceCaseClaim(claimPin({ field: 'dns.aaaa', label: 'AAAA address result', value }), evidence);
+  assert.deepEqual([aaaa('2001:db8::2 · 2001:0db8:0000::1').reason, aaaa('2001:db8::2 · 2001:db8::1').observed?.values], ['values_match', ['2001:db8::1', '2001:db8::2']]);
+  assert.equal(aaaa('2001:db8::3').reason, 'values_differ');
+  // An IPv4 value in an AAAA pin, an outcome label and comma-joined free text are not comparable claims.
+  for (const value of ['192.0.2.10', 'No data', '2001:db8::1, 2001:db8::2', '']) assert.equal(aaaa(value).reason, 'incomplete_claim', value);
+  const a = reproduceCaseClaim(claimPin({ field: 'dns.a', label: 'A address result', value: '192.0.2.10' }), evidence);
+  assert.equal(a.reason, 'incomplete_evidence', 'an unrecorded A family is never compared with AAAA');
+  assert.equal(reproduceCaseClaim(claimPin({ field: 'dns.addresses', value: '192.0.2.10 · 2001:db8::1' }), evidence).reason, 'unsupported_claim');
+  assert.match(a.detail, /A answer is partial, failed, negative/u);
+  assert.match(aaaa('2001:db8::3').detail, /different AAAA addresses/u);
 });

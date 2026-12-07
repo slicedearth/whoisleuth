@@ -45,16 +45,22 @@ export function dnsQueryFailureOutcome(code: unknown): DnsQueryOutcome {
   }
 }
 
-/** One family, one source state. Unrelated mail/delegation failures cannot erase it. */
-export function dnsAddressFamilyEvidence(dnsValue: unknown, family: 'a' | 'aaaa') {
-  const dns = record(dnsValue);
-  const diagnostic = record(record(dns.diagnostics)[family]);
+/** Canonical addresses of one family, bounded before parsing; anything of the other family or unparseable is dropped. */
+function familyAddresses(dns: Record<string, unknown>, family: 'a' | 'aaaa') {
   const raw = record(dns.records)[family];
   const candidates = Array.isArray(raw) ? raw.slice(0, MAX_LOOKUP_DNS_RECORDS_PER_TYPE) : [];
   const addresses = candidates.flatMap(value => {
     const address = canonicalIpAddress(value);
     return address && addressValue(address)?.family === (family === 'a' ? 4 : 6) ? [address] : [];
   });
+  return { raw, candidates, addresses };
+}
+
+/** One family, one source state. Unrelated mail/delegation failures cannot erase it. */
+export function dnsAddressFamilyEvidence(dnsValue: unknown, family: 'a' | 'aaaa') {
+  const dns = record(dnsValue);
+  const diagnostic = record(record(dns.diagnostics)[family]);
+  const { raw, candidates, addresses } = familyAddresses(dns, family);
   const malformed = raw !== undefined && !Array.isArray(raw)
     || candidates.length !== addresses.length;
   const truncated = diagnostic.truncated === true
@@ -126,11 +132,15 @@ const MAX_MX_HOSTS = 32;
  * The exact observed hostname's resolver MX answer, with its derived mail fields cross-checked. The hostname is
  * withheld when the availability scope names a different registration domain.
  */
+function scopedObservationHostname(availability: Record<string, unknown>, domain: string): string | null {
+  return (availability.domain === undefined || availability.domain === domain)
+    ? lookupObservationHostname({ domain: availability.domain ?? domain, observationHostname: availability.observationHostname }) : null;
+}
+
 export function lookupMxObservation(availabilityValue: unknown, domain: string) {
   const availability = record(availabilityValue);
   const dns = record(availability.dns);
-  const hostname = (availability.domain === undefined || availability.domain === domain)
-    ? lookupObservationHostname({ domain: availability.domain ?? domain, observationHostname: availability.observationHostname }) : null;
+  const hostname = scopedObservationHostname(availability, domain);
   const evidence = dns.source === 'dns' ? dnsMxEvidence(dns) : null;
   const values = evidence?.records ?? null;
   const exchanges = values ? values.map(value => value.slice(value.indexOf(' ') + 1)) : null;
@@ -151,3 +161,22 @@ export function lookupMxObservation(availabilityValue: unknown, domain: string) 
 }
 
 export type LookupMxObservation = ReturnType<typeof lookupMxObservation>;
+
+/**
+ * The exact observed hostname's resolver answer for one address family, kept separate from the other family. Values
+ * are canonical addresses and are present only for a complete answer; a negative, failed, partial or missing answer
+ * carries no values, so it can never stand for an observed absence in a claim comparison.
+ */
+export function lookupAddressObservation(availabilityValue: unknown, domain: string, family: 'a' | 'aaaa') {
+  const availability = record(availabilityValue);
+  const dns = record(availability.dns);
+  const evidence = dns.source === 'dns' ? dnsAddressFamilyEvidence(dns, family) : null;
+  const values = evidence?.complete ? [...new Set(familyAddresses(dns, family).addresses)].sort() : null;
+  return {
+    family, hostname: scopedObservationHostname(availability, domain), source: evidence ? 'dns' as const : null,
+    observedAt: normalizeExplicitIsoTimestamp(dns.observedAt), outcome: evidence?.outcome ?? null, state: evidence?.state ?? 'unknown',
+    complete: Boolean(evidence?.complete), values,
+  };
+}
+
+export type LookupAddressObservation = ReturnType<typeof lookupAddressObservation>;

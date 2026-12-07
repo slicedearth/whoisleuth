@@ -43,9 +43,9 @@
 
 <section class="claim-check" aria-labelledby={`${id}-heading`}>
   <h4 id={`${id}-heading`}>Check one claim against this copy</h4>
-  <p>Choose one retained MX observation and the original you expect to support it. Only your selection links them: the Case does not record which file a pin came from, and nothing is chosen by filename or order.</p>
+  <p>Choose one retained MX, A or AAAA observation and the original you expect to support it. Only your selection links them: the Case does not record which file a pin came from, and nothing is chosen by filename or order.</p>
   {#if !pins.length}
-    <p>This Case has no retained MX observation with a supported check.</p>
+    <p>This Case has no retained MX, A or AAAA observation with a supported check.</p>
   {:else if !attachments.length}
     <p>This Case references no original files to check against.</p>
   {:else}
@@ -72,13 +72,13 @@
         <div><dt>Retained claim</dt><dd>
           {#if result.claim}
             <span>{result.claim.label} · {result.claim.hostname ?? 'No recorded hostname'} · {formatEvidenceDate(result.claim.observedAt)}</span>
-            {#if hostList(result.claim.values)}<ul class="hosts">{#each hostList(result.claim.values)! as host}<li>{host}</li>{/each}</ul>{:else}<span>No comparable host set.</span>{/if}
+            {#if hostList(result.claim.values)}<ul class="hosts">{#each hostList(result.claim.values)! as host}<li>{host}</li>{/each}</ul>{:else}<span>No comparable value set.</span>{/if}
           {:else}Not in this copy.{/if}
         </dd></div>
         <div><dt>Selected file</dt><dd>
           {#if result.observed}
             <span>{result.observed.hostname ?? 'No recorded hostname'} · {formatEvidenceDate(result.observed.observedAt)}</span>
-            {#if hostList(result.observed.values)}<ul class="hosts">{#each hostList(result.observed.values)! as host}<li>{host}</li>{/each}</ul>{:else}<span>No complete MX answer to compare.</span>{/if}
+            {#if hostList(result.observed.values)}<ul class="hosts">{#each hostList(result.observed.values)! as host}<li>{host}</li>{/each}</ul>{:else}<span>No complete answer to compare.</span>{/if}
           {:else}No comparable observation was read.{/if}
         </dd></div>
       </dl>
