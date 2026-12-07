@@ -113,11 +113,13 @@ export type CaseClaimReproduction = ReturnType<typeof reproduceCaseClaim>;
 /**
  * Redacted projection for reports that never print evidence values, hostnames or filenames. The analyst's two
  * selectors are lookup inputs only: they are never repeated here, whether or not they named a pin and original in the
- * copy, so a mistyped path or private label stays out of the report. The field, state, reason and explanation remain.
+ * copy, so a mistyped path or private label stays out of the report. The field is reported only as one canonical
+ * supported identifier: imported pin field text for an unsupported claim is never copied. The state, reason and
+ * explanation remain.
  */
 export function redactCaseClaimReproduction(result: CaseClaimReproduction) {
   return Object.freeze({
-    field: result.claim?.field ?? null,
+    field: CASE_CLAIM_REPRODUCTION_FIELDS.find(field => field === result.claim?.field) ?? null,
     state: result.state, reason: result.reason, detail: result.detail,
     limitations: Object.freeze([...result.limitations,
       'This redacted report omits the observed hostname, times and values. Review them in a private copy before relying on the result.']),

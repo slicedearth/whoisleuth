@@ -31,11 +31,11 @@ export function claimPin(overrides: Record<string, unknown> = {}) {
 }
 
 /** One Case holding one retained MX pin and one original; the pin does not record which original it came from. */
-export async function claimCaseFixture(options: Readonly<{ value?: string; original?: Uint8Array; fileName?: string }> = {}) {
+export async function claimCaseFixture(options: Readonly<{ value?: string; original?: Uint8Array; fileName?: string; field?: string }> = {}) {
   const original = options.original ?? claimLookupEvidence();
   const base = createCase({ domain: CLAIM_DOMAIN, title: 'Mail cutover review', note: 'A retained private note.' }, CLAIM_CASE_AT);
   const pinned = { ...base, evidencePins: appendCaseEvidencePin(base.evidencePins, {
-    field: 'dns.mx', label: 'MX hosts', value: options.value ?? CLAIM_MX_VALUE, source: 'Recursive resolver',
+    field: options.field ?? 'dns.mx', label: 'MX hosts', value: options.value ?? CLAIM_MX_VALUE, source: 'Recursive resolver',
     observationHostname: CLAIM_DOMAIN, observedAt: RECHECK_AT, collectionDepth: 'fast', completeness: 'complete', truncated: false,
   }, CLAIM_CASE_AT) };
   const attachment = readCaseAttachment({ id: 'original-lookup', fileName: options.fileName ?? 'lookup-evidence.json', mediaType: 'application/json',

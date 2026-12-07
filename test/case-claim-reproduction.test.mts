@@ -155,6 +155,35 @@ test('the redacted claim report never repeats either selector, including a path-
   }
 });
 
+test('an unsupported imported pin field is never copied into the redacted report', async () => {
+  const privateField = 'private-label for example.test analyst';
+  const fixture = await claimCaseFixture({ field: privateField });
+  assert.equal(fixture.pin.field, privateField);
+  const bytes = await claimPackage(fixture);
+  const claim = ['--claim-pin', fixture.pin.id, '--claim-file', fixture.attachment.id];
+  const baseline = await verifyCommand(bytes, ['--json', '--strict-exit']);
+  const json = await verifyCommand(bytes, [...claim, '--json', '--strict-exit']);
+  const terminal = await verifyCommand(bytes, [...claim, '--strict-exit']);
+  const [before, report] = [JSON.parse(baseline.stdout), JSON.parse(json.stdout)];
+  assert.deepEqual([json.code, report.state, report.checks], [baseline.code, before.state, before.checks]);
+  assert.deepEqual([report.claimReproduction.state, report.claimReproduction.reason, report.claimReproduction.field], ['cannot_reproduce', 'unsupported_claim', null]);
+  for (const output of [json.stdout, terminal.stdout]) assert.ok(!output.includes('private-label'), 'the imported field text was copied');
+  assert.match(terminal.stdout, /Claim check: Cannot reproduce from this copy/u);
+});
+
+test('the original selector is compared exactly with stored Case IDs, including one that contains a slash', async () => {
+  const fixture = await claimCaseFixture();
+  const slashed = { ...fixture.attachment, id: 'case-a/original-lookup' };
+  const records = [{ ...fixture.record, attachments: [slashed] }];
+  const read = async () => fixture.original;
+  assert.equal((await reproduceSelectedCaseClaim(records, { pinId: fixture.pin.id, attachmentId: slashed.id }, read)).reason, 'values_match');
+  for (const attachmentId of ['original-lookup', './case-a/original-lookup', 'case-a/original-lookup/']) {
+    let reads = 0;
+    const result = await reproduceSelectedCaseClaim(records, { pinId: fixture.pin.id, attachmentId }, async () => { reads++; return fixture.original; });
+    assert.deepEqual([result.reason, reads], ['evidence_not_referenced', 0], attachmentId);
+  }
+});
+
 test('claim selection requires both identifiers, an ordinary package and one unambiguous Case pin', async () => {
   const fixture = await claimCaseFixture();
   const bytes = await claimPackage(fixture);
