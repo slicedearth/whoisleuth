@@ -1,8 +1,10 @@
 <script lang="ts">
   import { onDestroy, tick } from 'svelte';
   import { DNS_CHANGE_MX_LABELS, DNS_CHANGE_MX_PAIR_LABELS, DNS_CHANGE_ROW_LABELS, MAX_DNS_CHANGE_PLAN_BYTES,
-    readDnsChangePlan, reviewDnsChange, reviewDnsChangeMx,
-    type DnsChangeObservation } from '../../../../packages/investigation/dns-change-verification.mts';
+    compareDnsChangeRechecks, readDnsChangePlan, reviewDnsChange, reviewDnsChangeMx,
+    type DnsChangeObservation, type DnsChangeRecheckChange } from '../../../../packages/investigation/dns-change-verification.mts';
+  import { LOOKUP_EVIDENCE_PORTABLE_MAX_BYTES } from '../../../../packages/contracts/lookup-evidence.mts';
+  import { runLookupEvidenceReplayWorker } from '#lib/lookup-evidence-replay-worker.ts';
 
   let { observation }: { observation: DnsChangeObservation } = $props();
   let plan = $state.raw<ReturnType<typeof readDnsChangePlan> | null>(null);
@@ -16,14 +18,24 @@
     not_verified: 'Evidence not verified',
   } as const;
   const id = $props.id();
-  const recheckHeading = `${id}-rechecks`, summaryHeading = `${id}-summary`, mxHeading = `${id}-mx`;
+  const recheckHeading = `${id}-rechecks`, summaryHeading = `${id}-summary`, mxHeading = `${id}-mx`, sinceHeading = `${id}-since`;
   const MX_KEY = 'mx';
   let status = $state('');
   let selectedKey = $state<string | null>(null);
   let returnTarget = $state.raw<HTMLElement | null>(null);
+  let returnLabel = $state('Back to what still needs checking');
   let generation = 0;
   let picker: HTMLInputElement;
-  onDestroy(() => { generation++; });
+  // An earlier saved Lookup is read in the replay worker; only its DNS change projection is kept, in this panel.
+  let earlierObservation = $state.raw<DnsChangeObservation | null>(null);
+  let earlierStatus = $state('');
+  let earlierPicker = $state<HTMLInputElement>();
+  let earlierController: AbortController | null = null;
+  onDestroy(() => { generation++; earlierController?.abort(); });
+  const comparison = $derived.by(() => {
+    if (!plan || !earlierObservation) return null;
+    try { return compareDnsChangeRechecks(plan, earlierObservation, observation); } catch { return null; }
+  });
 
   const rowKey = (row: Readonly<{ source: string; record: string }>) => `${row.source}:${row.record}`;
   const targetId = (key: string) => key === MX_KEY ? mxHeading
@@ -53,6 +65,7 @@
     const request = ++generation;
     plan = null;
     selectedKey = null;
+    resetEarlier();
     status = 'Reading the selected plan locally…';
     try {
       if (!file.size || file.size > MAX_DNS_CHANGE_PLAN_BYTES) throw new RangeError('Choose a non-empty rehearsal export of up to 128 KiB.');
@@ -68,7 +81,45 @@
     }
   }
 
-  async function select(key: string, event: MouseEvent) {
+  function resetEarlier() {
+    earlierController?.abort();
+    earlierController = null;
+    earlierObservation = null;
+    earlierStatus = '';
+  }
+
+  async function readEarlier(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file || !plan) return;
+    resetEarlier();
+    const controller = new AbortController();
+    earlierController = controller;
+    earlierStatus = 'Reading the earlier saved Lookup locally…';
+    try {
+      if (!file.size || file.size > LOOKUP_EVIDENCE_PORTABLE_MAX_BYTES) throw new RangeError('Choose a non-empty Lookup evidence export of up to 5 MB.');
+      const { observation: earlier } = await runLookupEvidenceReplayWorker({ kind: 'dns_change', file: file.slice() }, controller.signal);
+      if (controller.signal.aborted || !plan) return;
+      if (!earlier) throw new TypeError('Select evidence from an earlier domain Lookup.');
+      compareDnsChangeRechecks(plan, earlier, observation);
+      earlierObservation = earlier;
+      earlierStatus = 'Earlier recheck compared.';
+    } catch (error) {
+      if (!controller.signal.aborted) earlierStatus = error instanceof TypeError || error instanceof RangeError
+        ? error.message : 'Could not read the selected earlier Lookup.';
+    } finally { if (earlierController === controller) earlierController = null; }
+  }
+
+  function clearEarlier() {
+    resetEarlier();
+    if (returnLabel !== 'Back to what still needs checking') { returnTarget = null; returnLabel = 'Back to what still needs checking'; }
+    earlierStatus = 'Earlier recheck cleared.';
+    earlierPicker?.focus();
+  }
+
+  async function select(key: string, event: MouseEvent, label = 'Back to what still needs checking') {
+    returnLabel = label;
     returnTarget = event.currentTarget as HTMLElement;
     selectedKey = key;
     await tick();
@@ -76,12 +127,13 @@
   }
 
   function back() {
-    const target = returnTarget?.isConnected ? returnTarget : document.getElementById(recheckHeading);
+    const target = returnTarget?.isConnected ? returnTarget : document.getElementById(returnLabel === 'Back to what still needs checking' ? recheckHeading : sinceHeading);
     target?.focus();
   }
 
   function clear() {
     generation++;
+    resetEarlier();
     plan = null;
     selectedKey = null;
     returnTarget = null;
@@ -89,6 +141,11 @@
     picker?.focus();
   }
 
+  const SINCE_LABEL = 'Back to changes since the earlier recheck';
+  const changeName = (item: DnsChangeRecheckChange) => `${item.source} · ${item.record}`;
+  const earlierText = (item: DnsChangeRecheckChange) => item.earlier
+    ? `${DNS_CHANGE_ROW_LABELS[item.earlier.state]}${item.earlier.reason && item.earlier.state !== 'matches' ? ` (${recheckLabels[item.earlier.reason].toLowerCase()})` : ''}`
+    : 'Not in the earlier recheck';
   const priorities = (values: readonly number[], unspecified = false) =>
     [...values.map(String), ...(unspecified ? ['priority not specified'] : [])].join(', ') || 'None';
 </script>
@@ -172,7 +229,7 @@
           </dl>
           <ul>{#each mx.limitations as limitation}<li>{limitation}</li>{/each}</ul>
         </details>
-        {#if selectedKey === MX_KEY && returnTarget}<button type="button" class="btn small" onclick={back}>Back to what still needs checking</button>{/if}
+        {#if selectedKey === MX_KEY && returnTarget}<button type="button" class="btn small" onclick={back}>{returnLabel}</button>{/if}
       </section>
     {/if}
     <ul class="rows" aria-label="DNS change comparison">
@@ -197,10 +254,63 @@
             </dl>
             {#if row.detail}<p>{row.detail}</p>{/if}
           </details>
-          {#if selected && returnTarget}<button type="button" class="btn small" onclick={back}>Back to what still needs checking</button>{/if}
+          {#if selected && returnTarget}<button type="button" class="btn small" onclick={back}>{returnLabel}</button>{/if}
         </li>
       {/each}
     </ul>
+    <section class="since" aria-labelledby={sinceHeading}>
+      <h4 id={sinceHeading} tabindex="-1">Changes since an earlier recheck</h4>
+      <p>Choose an earlier saved Lookup evidence file for {observation.domain}. Each recheck is reviewed separately against this rehearsal; rows are paired only by the same source, record and sampled address. Nothing is saved or refreshed.</p>
+      <label class="picker">Choose an earlier saved Lookup <input bind:this={earlierPicker} type="file" accept=".json,application/json" onchange={readEarlier} /></label>
+      <p role="status">{earlierStatus}</p>
+      {#if comparison}
+        <dl>
+          <div><dt>Earlier strict NS and DS result</dt><dd>{comparison.earlier.gate.pass ? 'Matched' : 'Not passed'}{#if comparison.earlier.exportedAt} · saved <time datetime={comparison.earlier.exportedAt}>{comparison.earlier.exportedAt}</time>{/if}</dd></div>
+          <div><dt>This Lookup's strict result</dt><dd>{comparison.later.gate.pass ? 'Matched' : 'Not passed'}{#if comparison.later.exportedAt} · saved <time datetime={comparison.later.exportedAt}>{comparison.later.exportedAt}</time>{/if}</dd></div>
+        </dl>
+        <p>This Lookup decides every current result. An earlier match is shown for context and does not offset a later blocker.</p>
+        {#if !comparison.directSamplesCompared}<p>Direct nameserver samples are not compared: one of the two files retained none, and a sample is never matched with a different one.</p>{/if}
+        {#if comparison.changedBlockers.length}
+          <h5>Changed blockers</h5>
+          <ul class="changes" aria-label="Changed blockers">
+            {#each comparison.changedBlockers as item (`${item.source}:${item.record}:${item.address}`)}
+              <li>
+                <span class="check-name"><strong>{changeName(item)}</strong>{#if item.address} · <code>{item.address}</code>{/if}</span>
+                <p>Now: {item.reason ? recheckLabels[item.reason] : DNS_CHANGE_ROW_LABELS[item.state]}{#if item.observedAt} · observed <time datetime={item.observedAt}>{item.observedAt}</time>{/if}</p>
+                <p>Earlier: {earlierText(item)}{#if item.earlier?.observedAt} · observed <time datetime={item.earlier.observedAt}>{item.earlier.observedAt}</time>{/if}</p>
+                <button type="button" class="btn small" aria-label={`Show changed row ${changeName(item)}`} onclick={event => select(rowKey(item), event, SINCE_LABEL)}>Show row</button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        {#if comparison.newlyVerified.length}
+          <h5>Newly verified</h5>
+          <ul class="changes" aria-label="Newly verified rows">
+            {#each comparison.newlyVerified as item (`${item.source}:${item.record}:${item.address}`)}
+              <li>
+                <span class="check-name"><strong>{changeName(item)}</strong>{#if item.address} · <code>{item.address}</code>{/if}</span>
+                <p>Now: {DNS_CHANGE_ROW_LABELS[item.state]}{#if item.observedAt} · observed <time datetime={item.observedAt}>{item.observedAt}</time>{/if}</p>
+                <p>Earlier: {earlierText(item)}{#if item.earlier?.observedAt} · observed <time datetime={item.earlier.observedAt}>{item.earlier.observedAt}</time>{/if}</p>
+                <button type="button" class="btn small" aria-label={`Show verified row ${changeName(item)}`} onclick={event => select(rowKey(item), event, SINCE_LABEL)}>Show row</button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        {#if comparison.notRechecked.length}
+          <h5>Earlier blockers not in this recheck</h5>
+          <ul class="changes" aria-label="Earlier blockers not rechecked">
+            {#each comparison.notRechecked as item (`${item.source}:${item.record}:${item.address}`)}
+              <li><span class="check-name"><strong>{changeName(item)}</strong>{#if item.address} · <code>{item.address}</code>{/if}</span>
+                <p>Earlier: {item.reason ? recheckLabels[item.reason] : DNS_CHANGE_ROW_LABELS[item.state]}. Not sampled in this Lookup, which is not a resolution.</p></li>
+            {/each}
+          </ul>
+        {/if}
+        {#if !comparison.changedBlockers.length && !comparison.newlyVerified.length && !comparison.notRechecked.length}
+          <p>No blocker changed and no required row became verified.</p>
+        {/if}
+        <button type="button" class="btn small" onclick={clearEarlier}>Clear earlier recheck</button>
+      {/if}
+    </section>
     <details class="disclosure"><summary>Comparison scope</summary><ul>{#each result.limitations as limitation}<li>{limitation}</li>{/each}</ul></details>
     <button type="button" class="btn" onclick={clear}>Clear comparison</button>
   {/if}
@@ -210,6 +320,9 @@
   .verification,.rows,.pairs{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0;padding:8px;overflow-wrap:anywhere}
   .summary,.rechecks,.mx{display:grid;gap:8px;padding:8px;border:1px solid var(--border);border-radius:var(--radius-sm);min-width:0}
   .rechecks{background:var(--panel)}
+  .since{display:grid;gap:8px;padding:8px;border:1px solid var(--border);border-radius:var(--radius-sm);min-width:0}
+  .since h5{margin:0}.since dl{display:grid;gap:4px;margin:0}.since dl>div{min-width:0}.since dd{margin:0}
+  .changes{display:grid;gap:8px;margin:0;padding-inline-start:1.25rem}.changes li{display:grid;gap:4px;justify-items:start;min-width:0}.changes p{margin:0}
   h4{margin:0}
   [tabindex="-1"]:focus{outline:2px solid var(--focus);outline-offset:3px}
   .rechecks ul{display:grid;gap:8px;margin:0;padding-inline-start:1.25rem}

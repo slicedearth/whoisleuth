@@ -511,6 +511,20 @@ observations, not global propagation or a validated DNSSEC chain. The
 comparison stays in this tab until you clear
 or close the review; nothing is added to the Lookup or Case.
 
+To see what changed since an earlier recheck, choose an earlier saved Lookup
+evidence file under **Changes since an earlier recheck**. Both rechecks are
+reviewed separately against the same rehearsal, and each keeps its own strict
+result. **Changed blockers** lists required rows that block now with a new or
+different reason, and **Newly verified** lists required rows that now match;
+each shows the exact source, sampled address where there is one, and both
+observation times. Rows are paired only by the same source, record and sampled
+address, so different resolver or authoritative samples are never treated as
+the same row. A saved evidence file keeps no direct nameserver samples, so those
+are not compared. This Lookup decides every current result: an earlier match is
+shown for context and never offsets a later blocker. **Show row** focuses the
+current row, and **Back to changes since the earlier recheck** returns to the
+item. The earlier file is read locally and is not kept.
+
 The result header shows the completed target, collection depth and observation
 time, even after you edit the form. **Open saved Case** opens the matching Case,
 and its **Return to Lookup** link brings back this result without collecting again

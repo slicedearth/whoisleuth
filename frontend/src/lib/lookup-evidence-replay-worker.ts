@@ -2,7 +2,7 @@ import type { LookupEvidenceReplay } from './analysis/lookup-evidence-replay.ts'
 import type { ZeekDnsPreview } from '../../../packages/interchange/zeek-dns-preview.mts';
 import { runBrowserWorkerOperation } from './browser-worker-operation.ts';
 import type {
-  LookupEvidenceRenewalBatch, LookupEvidenceReplayComparison, LookupEvidenceReplayRequest, LookupEvidenceReplayResponse,
+  LookupEvidenceDnsChangeRead, LookupEvidenceRenewalBatch, LookupEvidenceReplayComparison, LookupEvidenceReplayRequest, LookupEvidenceReplayResponse,
 } from './lookup-evidence-replay-worker-model.ts';
 
 export type { LookupEvidenceRenewalRow, LookupEvidenceReplayComparison } from './lookup-evidence-replay-worker-model.ts';
@@ -11,6 +11,7 @@ export function runLookupEvidenceReplayWorker(request: Extract<LookupEvidenceRep
 export function runLookupEvidenceReplayWorker(request: Extract<LookupEvidenceReplayRequest, { kind: 'compare' }>, signal: AbortSignal): Promise<LookupEvidenceReplayComparison>;
 export function runLookupEvidenceReplayWorker(request: Extract<LookupEvidenceReplayRequest, { kind: 'renewal' }>, signal: AbortSignal): Promise<LookupEvidenceRenewalBatch>;
 export function runLookupEvidenceReplayWorker(request: Extract<LookupEvidenceReplayRequest, { kind: 'zeek' }>, signal: AbortSignal): Promise<ZeekDnsPreview>;
+export function runLookupEvidenceReplayWorker(request: Extract<LookupEvidenceReplayRequest, { kind: 'dns_change' }>, signal: AbortSignal): Promise<LookupEvidenceDnsChangeRead>;
 export function runLookupEvidenceReplayWorker(request: LookupEvidenceReplayRequest, signal: AbortSignal) {
   return runBrowserWorkerOperation(request, {
     signal,

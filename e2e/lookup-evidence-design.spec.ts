@@ -7,7 +7,8 @@ import { createHash } from 'node:crypto';
 import { canonicalArtifactJsonV2 } from '../packages/evidence/artifact-integrity.mts';
 import { ACQUISITION_MANUAL_CHECKS, type AcquisitionDecisionPacket } from '../packages/investigation/acquisition-decision-packet.mts';
 import { REGISTRY_AUTHORITY_EDITIONS } from '../packages/investigation/registry-authority-edition.mts';
-import { dnsChangeGaps, dnsChangeMxRecheck, dnsChangePlan, INTENDED_MX, NEW_NS, OLD_NS } from '../test/dns-change-verification-fixture.mts';
+import { dnsChangeGaps, dnsChangeMxRecheck, dnsChangePlan, INTENDED_MX, NEW_NS, OLD_NS, RECHECK_AT } from '../test/dns-change-verification-fixture.mts';
+import { buildLookupEvidence } from '../lib/evidence-export.mts';
 
 // Data-heavy Lookup evidence presentation and accessibility coverage.
 
@@ -85,6 +86,69 @@ test('verifies a selected DNS change plan against the scoped Lookup without new 
   await expect(rechecks).toHaveCount(0);
   await expect(comparison).toHaveCount(0);
   await expect(review.getByLabel('Choose a saved DNS change rehearsal')).toBeFocused();
+  expect(requests).toBe(1);
+});
+
+test('shows what changed since an earlier saved recheck without letting an earlier match rescue a later blocker', async ({ page }, testInfo) => {
+  const domain = 'cutover.example';
+  const fixture = sectionedLookupFixture(domain);
+  const { later, plan: rehearsal, unsampled } = dnsChangeGaps(domain);
+  Object.assign(fixture.rdap.parsed, later.rdap.parsed);
+  Object.assign(fixture.diagnostics.rdap, later.diagnostics.rdap);
+  Object.assign(fixture.availability.dns, later.dns, {
+    records: { ...fixture.availability.dns.records, ...later.dns.records },
+    diagnostics: { ...fixture.availability.dns.diagnostics, ...later.dns.diagnostics },
+  });
+  // The earlier saved Lookup: registry NS still old, recursive NS already on the planned set.
+  const earlier = buildLookupEvidence({ query: domain, type: 'domain', inputHostname: domain, registrableDomain: domain, diagnostics: later.diagnostics,
+    rdap: { parsed: { ...later.rdap.parsed, nameservers: [OLD_NS] } },
+    availability: { domain, observationHostname: domain, dns: { ...later.dns, records: { ns: [NEW_NS, unsampled] } }, applicable: true, state: 'registered', confidence: 'high' },
+  } as unknown as Parameters<typeof buildLookupEvidence>[0], { generatedAt: RECHECK_AT });
+  let requests = 0;
+  await page.route('**/api/lookup?*', route => {
+    requests++;
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fixture) });
+  });
+  await page.goto('/lookup');
+  await page.locator('#query').fill(domain);
+  await page.getByRole('button', { name: 'Run lookup' }).click();
+  await page.getByRole('button', { name: 'Expand details: Web and DNS evidence' }).click();
+  await page.locator('details[aria-labelledby="dns-title"] > summary').click();
+  await page.getByText('Verify a planned DNS change', { exact: true }).click();
+  const review = page.getByRole('region', { name: 'DNS change verification' });
+  await review.getByLabel('Choose a saved DNS change rehearsal').setInputFiles({ name: 'plan.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(rehearsal)) });
+  const since = review.getByRole('region', { name: 'Changes since an earlier recheck' });
+  await since.getByLabel('Choose an earlier saved Lookup').setInputFiles({ name: 'earlier.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(earlier)) });
+  await expect(since.getByRole('status')).toHaveText('Earlier recheck compared.');
+  const blockers = since.getByRole('list', { name: 'Changed blockers' });
+  const blocker = blockers.getByRole('listitem').filter({ hasText: 'Recursive resolver · NS' });
+  await expect(blocker).toContainText('Observed answer differs from the plan');
+  await expect(blocker).toContainText('Earlier: Matches plan');
+  await expect(since.getByRole('list', { name: 'Newly verified rows' }).getByRole('listitem').filter({ hasText: 'Registry RDAP publication · NS' })).toContainText('Earlier: Differs from plan');
+  await expect(since).toContainText('Direct nameserver samples are not compared');
+  // Each strict result is shown separately; neither recheck passes.
+  await expect(since.getByRole('definition').first()).toContainText('Not passed');
+
+  const show = blocker.getByRole('button', { name: 'Show changed row Recursive resolver · NS' });
+  await show.focus(); await page.keyboard.press('Enter');
+  const comparison = review.getByRole('list', { name: 'DNS change comparison' });
+  const recursive = comparison.getByRole('listitem').filter({ hasText: 'Recursive resolver · NS' });
+  await expect(recursive).toHaveAttribute('aria-current', 'true');
+  await expect(recursive.getByText('Recursive resolver · NS', { exact: false }).first()).toBeFocused();
+  await recursive.getByRole('button', { name: 'Back to changes since the earlier recheck' }).press('Enter');
+  await expect(show).toBeFocused();
+  for (const [width, theme] of [[320, 'light'], [1280, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
+    await since.scrollIntoViewIfNeeded();
+    await expectNoHorizontalOverflow(page);
+    expect(await since.evaluate(section => section.scrollWidth - section.clientWidth)).toBeLessThanOrEqual(0);
+    expect((await new AxeBuilder({ page }).include('.since').analyze()).violations).toEqual([]);
+    if (captureVisualEvidenceEnabled()) await since.screenshot({ path: testInfo.outputPath(`dns-recheck-changes-${theme}-${width}.png`) });
+  }
+  await since.getByRole('button', { name: 'Clear earlier recheck' }).click();
+  await expect(blockers).toHaveCount(0);
+  await expect(since.getByLabel('Choose an earlier saved Lookup')).toBeFocused();
   expect(requests).toBe(1);
 });
 

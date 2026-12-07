@@ -143,6 +143,8 @@ export function reviewDnsChange(plan: ReturnType<typeof readDnsChangePlan>, late
   if (plan.domain !== later.domain) throw new TypeError('The rehearsal and later Lookup must cover the same registration domain.');
   const planTime = Date.parse(plan.generatedAt), exportedAt = later.exportedAt ? Date.parse(later.exportedAt) : null;
   const rechecks: DnsChangeRecheck[] = [];
+  /** The sampled address behind each row, in row order; a presentation aid only, never part of the report. */
+  const rowAddresses: (string | null)[] = [];
   function row(source: string, record: RecordType, before: readonly string[] | null,
     planned: readonly string[] | null, observed: Observation, required = true, note = '',
     authority?: Readonly<{ address: string | null; hasSample: boolean }>) {
@@ -165,6 +167,7 @@ export function reviewDnsChange(plan: ReturnType<typeof readDnsChangePlan>, late
       reason: state === 'differs' ? 'differs' : authority && !authority.hasSample ? 'no_sample' : observed.unreachable ? 'unreachable' : 'not_verified',
       observed: state === 'differs' ? observed.values : null, detail,
     });
+    rowAddresses.push(authority?.address ?? null);
     return { source, record, before, planned, observed: observed.values, observedAt: observed.observedAt, state, required, detail };
   }
   const baseline = (values: readonly string[]) => values.length ? values : null;
@@ -202,7 +205,7 @@ export function reviewDnsChange(plan: ReturnType<typeof readDnsChangePlan>, late
       'Before values describe only what was retained in the rehearsal; their original source coverage is not rechecked.',
     ],
   };
-  return { verification, rechecks };
+  return { verification, rechecks, rowAddresses };
 }
 
 /** Preserve the command's versioned report; rechecks are a local presentation. */
@@ -211,6 +214,74 @@ export function verifyDnsChange(plan: ReturnType<typeof readDnsChangePlan>, late
 }
 
 export type DnsChangeVerification = ReturnType<typeof verifyDnsChange>;
+
+/**
+ * The identity a row may be paired on across two rechecks. A direct sample is identified by its nameserver and sampled
+ * address, never by its position, so different authoritative samples are not interchangeable; a sample whose address
+ * was not retained cannot be paired at all.
+ */
+function rowIdentity(source: string, record: string, address: string | null): string | null {
+  const direct = /^(Direct nameserver · .+?)(?: · sample \d+)?$/u.exec(source);
+  if (!direct) return `${source}|${record}`;
+  return address ? `${direct[1]}|${record}|${address}` : null;
+}
+
+export type DnsChangeRecheckChange = Readonly<{
+  source: string; record: string; address: string | null;
+  state: DnsChangeRowState; observedAt: string | null; reason: DnsChangeRecheck['reason'] | null;
+  earlier: Readonly<{ state: DnsChangeRowState; observedAt: string | null; reason: DnsChangeRecheck['reason'] | null }> | null;
+}>;
+
+/**
+ * What changed between two rechecks of the same rehearsal. Both are reviewed independently and keep their own strict
+ * result; rows pair only on exact source, record and sampled address. The later recheck decides every current state:
+ * an earlier match is shown as context and never offsets a later blocker.
+ */
+export function compareDnsChangeRechecks(plan: ReturnType<typeof readDnsChangePlan>, earlierObservation: DnsChangeObservation, laterObservation: DnsChangeObservation) {
+  const earlierAt = earlierObservation.exportedAt ? Date.parse(earlierObservation.exportedAt) : null;
+  const laterAt = laterObservation.exportedAt ? Date.parse(laterObservation.exportedAt) : null;
+  if (earlierAt !== null && laterAt !== null && !(earlierAt < laterAt)) throw new TypeError('Choose a saved Lookup exported before this one.');
+  const earlier = reviewDnsChange(plan, earlierObservation), later = reviewDnsChange(plan, laterObservation);
+  // A file that retained no direct samples (such as a portable Lookup evidence export) cannot pair them at all.
+  const sampled = (value: DnsChangeObservation) => value.authorities.some(([, attempts]) => attempts.length > 0);
+  const directSamplesCompared = sampled(earlierObservation) && sampled(laterObservation);
+  const index = (review: typeof earlier) => {
+    const reasons = new Map<string, DnsChangeRecheck['reason']>();
+    for (const recheck of review.rechecks) {
+      const key = rowIdentity(recheck.source, recheck.record, recheck.address);
+      if (key) reasons.set(key, recheck.reason);
+    }
+    const rows = new Map<string, { row: typeof review.verification.rows[number]; address: string | null; reason: DnsChangeRecheck['reason'] | null }>();
+    review.verification.rows.forEach((row, position) => {
+      const address = review.rowAddresses[position] ?? null;
+      const key = rowIdentity(row.source, row.record, address);
+      if (!directSamplesCompared && row.source.startsWith('Direct nameserver · ')) return;
+      if (key && row.required) rows.set(key, { row, address, reason: reasons.get(key) ?? null });
+    });
+    return rows;
+  };
+  const before = index(earlier), after = index(later);
+  const change = (entry: { row: typeof later.verification.rows[number]; address: string | null; reason: DnsChangeRecheck['reason'] | null }, prior: typeof entry | undefined): DnsChangeRecheckChange => ({
+    source: entry.row.source, record: entry.row.record, address: entry.address, state: entry.row.state, observedAt: entry.row.observedAt, reason: entry.reason,
+    earlier: prior ? { state: prior.row.state, observedAt: prior.row.observedAt, reason: prior.reason } : null,
+  });
+  const newlyVerified: DnsChangeRecheckChange[] = [], changedBlockers: DnsChangeRecheckChange[] = [], notRechecked: DnsChangeRecheckChange[] = [];
+  for (const [key, entry] of after) {
+    const prior = before.get(key);
+    if (entry.row.state === 'matches') { if (prior?.row.state !== 'matches') newlyVerified.push(change(entry, prior)); }
+    else if (!prior || prior.row.state === 'matches' || prior.reason !== entry.reason || prior.row.state !== entry.row.state) changedBlockers.push(change(entry, prior));
+  }
+  // An earlier blocker absent from the later recheck was not rechecked; its absence is not a resolution.
+  for (const [key, entry] of before) if (!after.has(key) && entry.row.state !== 'matches') notRechecked.push(change(entry, undefined));
+  return {
+    domain: plan.domain,
+    earlier: { exportedAt: earlierObservation.exportedAt, gate: earlier.verification.gate },
+    later: { exportedAt: laterObservation.exportedAt, gate: later.verification.gate },
+    newlyVerified, changedBlockers, notRechecked, directSamplesCompared,
+  };
+}
+
+export type DnsChangeRecheckComparison = ReturnType<typeof compareDnsChangeRechecks>;
 
 export type DnsChangeMxState = 'matches' | 'differs' | 'not_verified';
 export type DnsChangeMxPairState = 'matches' | 'priority_differs' | 'missing' | 'unexpected';

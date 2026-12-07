@@ -4,7 +4,7 @@ import { runCli, type CliDependencies } from '../cli/runner.mts';
 import { buildCliLookupDocument, serializeCliLookupDocument } from '../cli/saved-lookup.mts';
 import { buildLookupEvidence } from '../lib/evidence-export.mts';
 import { parseLookupEvidenceReplay } from '../lib/lookup-evidence-replay.mts';
-import { projectDnsChangeObservation, readDnsChangePlan, reviewDnsChange, reviewDnsChangeMx, verifyDnsChange } from '../packages/investigation/dns-change-verification.mts';
+import { compareDnsChangeRechecks, projectDnsChangeObservation, readDnsChangePlan, reviewDnsChange, reviewDnsChangeMx, verifyDnsChange } from '../packages/investigation/dns-change-verification.mts';
 import { dnsChangeGaps, dnsChangeMxRecheck, dnsChangePlan, dnsChangeRecheck, INTENDED_MX, NEW_NS, OLD_NS, PLAN_AT, RECHECK_AT } from './dns-change-verification-fixture.mts';
 
 const DOMAIN = 'example.test';
@@ -332,4 +332,60 @@ test('an explicitly required MX match gates the exit status without changing the
   assert.match(stdout, /Required match: not satisfied, so the exit status is 4\./u);
   assert.equal((await run(plans.passing, matching, ['--require-intended', 'mx'])).code, 2, 'a requirement needs its comparison');
   assert.equal(requests, 0);
+});
+
+test('two rechecks of one rehearsal are compared row by row without letting an earlier match rescue a later failure', () => {
+  const scenario = dnsChangeGaps(DOMAIN);
+  const rehearsal = readDnsChangePlan(JSON.stringify(scenario.plan));
+  type Attempt = Readonly<{ address: string; state: string; nameservers: readonly string[] }>;
+  const planned = [NEW_NS, scenario.unsampled];
+  const observe = (attempts: readonly Attempt[], exportedAt: string) => {
+    const dns = { ...scenario.later.dns, delegation: { ...scenario.later.dns.delegation,
+      authorities: [{ nameserver: NEW_NS, state: 'partial', nameservers: planned, attempts }] } };
+    return projectDnsChangeObservation({ domain: DOMAIN, availability: { domain: DOMAIN, dns }, rdap: scenario.later.rdap,
+      rdapDiagnostic: scenario.later.diagnostics.rdap, exportedAt })!;
+  };
+  const v4 = { address: '192.0.2.8', state: 'success', nameservers: planned };
+  const earlier = observe([v4, { address: scenario.unreachableAddress, state: 'unreachable', nameservers: [] }], '2026-08-21T06:00:00.000Z');
+  const recovered = observe([v4, { address: scenario.unreachableAddress, state: 'success', nameservers: planned }], '2026-08-21T12:00:00.000Z');
+
+  const improved = compareDnsChangeRechecks(rehearsal, earlier, recovered);
+  assert.deepEqual(improved.newlyVerified.map(row => [row.source, row.address, row.state, row.earlier?.state, row.earlier?.reason]),
+    [[`Direct nameserver · ${NEW_NS} · sample 2`, scenario.unreachableAddress, 'matches', 'not_verified', 'unreachable']]);
+  // The unsampled nameserver still blocks for the same reason, so it is not reported as changed.
+  assert.deepEqual(improved.changedBlockers, []);
+  assert.deepEqual([improved.earlier.gate.pass, improved.later.gate.pass], [false, false], 'each strict result stays independent');
+
+  // The same sampled address that matched earlier and now differs is a new blocker; the earlier match is context only.
+  const regressed = observe([{ ...v4, nameservers: [OLD_NS] }, { address: scenario.unreachableAddress, state: 'success', nameservers: planned }], '2026-08-21T18:00:00.000Z');
+  const worse = compareDnsChangeRechecks(rehearsal, recovered, regressed);
+  assert.deepEqual(worse.changedBlockers.map(row => [row.address, row.state, row.reason, row.earlier?.state]), [['192.0.2.8', 'differs', 'differs', 'matches']]);
+  assert.deepEqual(worse.newlyVerified, []);
+
+  // Samples of different addresses are not interchangeable: a new address is unpaired and the earlier one was not rechecked.
+  const moved = observe([{ address: '192.0.2.99', state: 'unreachable', nameservers: [] }], '2026-08-21T18:00:00.000Z');
+  const shifted = compareDnsChangeRechecks(rehearsal, earlier, moved);
+  assert.deepEqual(shifted.changedBlockers.map(row => [row.address, row.reason, row.earlier]), [['192.0.2.99', 'unreachable', null]]);
+  assert.deepEqual(shifted.notRechecked.map(row => [row.address, row.reason]), [[scenario.unreachableAddress, 'unreachable']]);
+
+  assert.throws(() => compareDnsChangeRechecks(rehearsal, recovered, earlier), /exported before this one/u);
+  // The versioned verification report is unchanged by the presentation aid.
+  assert.ok(!Object.hasOwn(verifyDnsChange(rehearsal, earlier), 'rowAddresses'));
+});
+
+test('an earlier portable Lookup export is compared on registry and resolver rows, never on direct samples it did not retain', async () => {
+  const scenario = dnsChangeGaps(DOMAIN);
+  const planned = [NEW_NS, scenario.unsampled];
+  const earlierEvidence = buildLookupEvidence({ query: DOMAIN, type: 'domain', inputHostname: DOMAIN, registrableDomain: DOMAIN, diagnostics: scenario.later.diagnostics,
+    rdap: { parsed: { ...scenario.later.rdap.parsed, nameservers: [OLD_NS] } },
+    availability: { domain: DOMAIN, observationHostname: DOMAIN, dns: { ...scenario.later.dns, records: { ns: planned } }, applicable: true, state: 'registered', confidence: 'high' },
+  } as unknown as Parameters<typeof buildLookupEvidence>[0], { generatedAt: RECHECK_AT });
+  const earlier = (await parseLookupEvidenceReplay(new TextEncoder().encode(JSON.stringify(earlierEvidence)), { includeDnsChangeObservation: true })).dnsChangeObservation!;
+  const current = projectDnsChangeObservation({ domain: DOMAIN, availability: { domain: DOMAIN, observationHostname: DOMAIN, dns: scenario.later.dns },
+    rdap: scenario.later.rdap, rdapDiagnostic: scenario.later.diagnostics.rdap })!;
+  const result = compareDnsChangeRechecks(readDnsChangePlan(JSON.stringify(scenario.plan)), earlier, current);
+  assert.equal(result.directSamplesCompared, false);
+  assert.deepEqual(result.newlyVerified.map(row => [row.source, row.record, row.earlier?.state]), [['Registry RDAP publication', 'NS', 'differs']]);
+  assert.deepEqual(result.changedBlockers.map(row => [row.source, row.reason, row.earlier?.state]), [['Recursive resolver', 'differs', 'matches']]);
+  assert.ok([...result.newlyVerified, ...result.changedBlockers, ...result.notRechecked].every(row => !row.source.startsWith('Direct nameserver')));
 });
