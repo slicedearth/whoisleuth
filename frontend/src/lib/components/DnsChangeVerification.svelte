@@ -144,7 +144,7 @@
   const SINCE_LABEL = 'Back to changes since the earlier recheck';
   const changeName = (item: DnsChangeRecheckChange) => `${item.source} · ${item.record}`;
   const earlierText = (item: DnsChangeRecheckChange) => item.earlier
-    ? `${DNS_CHANGE_ROW_LABELS[item.earlier.state]}${item.earlier.reason && item.earlier.state !== 'matches' ? ` (${recheckLabels[item.earlier.reason].toLowerCase()})` : ''}`
+    ? `${DNS_CHANGE_ROW_LABELS[item.earlier.state]}${item.earlier.reason && item.earlier.reason !== 'differs' && item.earlier.state !== 'matches' ? ` (${recheckLabels[item.earlier.reason].toLowerCase()})` : ''}`
     : 'Not in the earlier recheck';
   const priorities = (values: readonly number[], unspecified = false) =>
     [...values.map(String), ...(unspecified ? ['priority not specified'] : [])].join(', ') || 'None';
@@ -265,8 +265,8 @@
       <p role="status">{earlierStatus}</p>
       {#if comparison}
         <dl>
-          <div><dt>Earlier strict NS and DS result</dt><dd>{comparison.earlier.gate.pass ? 'Matched' : 'Not passed'}{#if comparison.earlier.exportedAt} · saved <time datetime={comparison.earlier.exportedAt}>{comparison.earlier.exportedAt}</time>{/if}</dd></div>
-          <div><dt>This Lookup's strict result</dt><dd>{comparison.later.gate.pass ? 'Matched' : 'Not passed'}{#if comparison.later.exportedAt} · saved <time datetime={comparison.later.exportedAt}>{comparison.later.exportedAt}</time>{/if}</dd></div>
+          <div><dt>Earlier strict NS and DS result</dt><dd>{comparison.earlier.gate.pass ? 'Matched' : 'Not passed'}{#if comparison.earlier.exportedAt}{' · saved '}<time datetime={comparison.earlier.exportedAt}>{comparison.earlier.exportedAt}</time>{/if}</dd></div>
+          <div><dt>This Lookup's strict result</dt><dd>{comparison.later.gate.pass ? 'Matched' : 'Not passed'}{#if comparison.later.exportedAt}{' · saved '}<time datetime={comparison.later.exportedAt}>{comparison.later.exportedAt}</time>{/if}</dd></div>
         </dl>
         <p>This Lookup decides every current result. An earlier match is shown for context and does not offset a later blocker.</p>
         {#if !comparison.directSamplesCompared}<p>Direct nameserver samples are not compared: one of the two files retained none, and a sample is never matched with a different one.</p>{/if}
@@ -275,9 +275,9 @@
           <ul class="changes" aria-label="Changed blockers">
             {#each comparison.changedBlockers as item (`${item.source}:${item.record}:${item.address}`)}
               <li>
-                <span class="check-name"><strong>{changeName(item)}</strong>{#if item.address} · <code>{item.address}</code>{/if}</span>
-                <p>Now: {item.reason ? recheckLabels[item.reason] : DNS_CHANGE_ROW_LABELS[item.state]}{#if item.observedAt} · observed <time datetime={item.observedAt}>{item.observedAt}</time>{/if}</p>
-                <p>Earlier: {earlierText(item)}{#if item.earlier?.observedAt} · observed <time datetime={item.earlier.observedAt}>{item.earlier.observedAt}</time>{/if}</p>
+                <span class="check-name"><strong>{changeName(item)}</strong>{#if item.address}{' · '}<code>{item.address}</code>{/if}</span>
+                <p>Now: {item.reason ? recheckLabels[item.reason] : DNS_CHANGE_ROW_LABELS[item.state]}{#if item.observedAt}{' · observed '}<time datetime={item.observedAt}>{item.observedAt}</time>{/if}</p>
+                <p>Earlier: {earlierText(item)}{#if item.earlier?.observedAt}{' · observed '}<time datetime={item.earlier.observedAt}>{item.earlier.observedAt}</time>{/if}</p>
                 <button type="button" class="btn small" aria-label={`Show row ${changeName(item)} · changed blocker`} onclick={event => select(rowKey(item), event, SINCE_LABEL)}>Show row</button>
               </li>
             {/each}
@@ -288,9 +288,9 @@
           <ul class="changes" aria-label="Newly verified rows">
             {#each comparison.newlyVerified as item (`${item.source}:${item.record}:${item.address}`)}
               <li>
-                <span class="check-name"><strong>{changeName(item)}</strong>{#if item.address} · <code>{item.address}</code>{/if}</span>
-                <p>Now: {DNS_CHANGE_ROW_LABELS[item.state]}{#if item.observedAt} · observed <time datetime={item.observedAt}>{item.observedAt}</time>{/if}</p>
-                <p>Earlier: {earlierText(item)}{#if item.earlier?.observedAt} · observed <time datetime={item.earlier.observedAt}>{item.earlier.observedAt}</time>{/if}</p>
+                <span class="check-name"><strong>{changeName(item)}</strong>{#if item.address}{' · '}<code>{item.address}</code>{/if}</span>
+                <p>Now: {DNS_CHANGE_ROW_LABELS[item.state]}{#if item.observedAt}{' · observed '}<time datetime={item.observedAt}>{item.observedAt}</time>{/if}</p>
+                <p>Earlier: {earlierText(item)}{#if item.earlier?.observedAt}{' · observed '}<time datetime={item.earlier.observedAt}>{item.earlier.observedAt}</time>{/if}</p>
                 <button type="button" class="btn small" aria-label={`Show row ${changeName(item)} · newly verified`} onclick={event => select(rowKey(item), event, SINCE_LABEL)}>Show row</button>
               </li>
             {/each}
@@ -300,7 +300,7 @@
           <h5>Earlier blockers not in this recheck</h5>
           <ul class="changes" aria-label="Earlier blockers not rechecked">
             {#each comparison.notRechecked as item (`${item.source}:${item.record}:${item.address}`)}
-              <li><span class="check-name"><strong>{changeName(item)}</strong>{#if item.address} · <code>{item.address}</code>{/if}</span>
+              <li><span class="check-name"><strong>{changeName(item)}</strong>{#if item.address}{' · '}<code>{item.address}</code>{/if}</span>
                 <p>Earlier: {item.reason ? recheckLabels[item.reason] : DNS_CHANGE_ROW_LABELS[item.state]}. Not sampled in this Lookup, which is not a resolution.</p></li>
             {/each}
           </ul>
@@ -321,7 +321,7 @@
   .summary,.rechecks,.mx{display:grid;gap:8px;padding:8px;border:1px solid var(--border);border-radius:var(--radius-sm);min-width:0}
   .rechecks{background:var(--panel)}
   .since{display:grid;gap:8px;padding:8px;border:1px solid var(--border);border-radius:var(--radius-sm);min-width:0}
-  .since h5{margin:0}.since dl{display:grid;gap:4px;margin:0}.since dl>div{min-width:0}.since dd{margin:0}
+  .since h5{margin:0}.since dl{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;margin:0}.since dl>div{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;min-width:0}.since dd{margin:0}
   .changes{display:grid;gap:8px;margin:0;padding-inline-start:1.25rem}.changes li{display:grid;gap:4px;justify-items:start;min-width:0}.changes p{margin:0}
   h4{margin:0}
   [tabindex="-1"]:focus{outline:2px solid var(--focus);outline-offset:3px}
