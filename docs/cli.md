@@ -1087,7 +1087,9 @@ back from the evidence.
 Only MX observations (`dns.mx`) are supported. The original must match its Case
 reference by SHA-256 and byte length and must be a supported Lookup evidence
 export. An original whose recorded size exceeds the 5 MiB Lookup evidence limit
-is reported as too large before it is read or hashed. A retained value shortened
+is reported as too large for claim comparison, without reading it for the claim.
+Package verification still checks that file's digest and size separately, so the
+package result can be `verified` while the claim cannot be reproduced. A retained value shortened
 to the 1,000-character stored limit is incomplete rather than compared, including
 an older value at that limit that did not record the shortening. The check compares only the exact observed hostname and source observation
 time. The result, under `claimReproduction`, is `reproduced`, `inconsistent` (a

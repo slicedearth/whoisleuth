@@ -207,3 +207,21 @@ test('an original recorded above the Lookup evidence limit is refused before it 
   const atLimit = await readCaseClaimEvidence(fixture.original, { digestSha256: fixture.attachment.digestSha256, byteLength: LOOKUP_EVIDENCE_REPLAY_MAX_BYTES });
   assert.equal(atLimit.state, 'unverified', 'a reference at the limit is still read and checked');
 });
+
+test('a package that verifies can still carry an original too large for claim comparison', async () => {
+  const large = encoder.encode(JSON.stringify({ padding: 'x'.repeat(LOOKUP_EVIDENCE_REPLAY_MAX_BYTES) }));
+  assert.ok(large.byteLength > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES);
+  const fixture = await claimCaseFixture({ original: large });
+  const bytes = await claimPackage(fixture);
+  const claim = ['--claim-pin', fixture.pin.id, '--claim-file', fixture.attachment.id];
+  const baseline = await verifyCommand(bytes, ['--json', '--strict-exit']);
+  const checked = await verifyCommand(bytes, [...claim, '--json', '--strict-exit']);
+  const [before, report] = [JSON.parse(baseline.stdout), JSON.parse(checked.stdout)];
+  // Package integrity is checked as before; only the claim comparison declines the file.
+  assert.deepEqual([before.state, before.checks.contentIntegrity, baseline.code], ['verified', 'verified', 0]);
+  assert.deepEqual([report.state, report.checks, checked.code], [before.state, before.checks, baseline.code]);
+  assert.deepEqual([report.claimReproduction.state, report.claimReproduction.reason], ['cannot_reproduce', 'evidence_too_large']);
+  assert.match(report.claimReproduction.detail, /too large for claim comparison/u);
+  assert.match(report.claimReproduction.detail, /verification of the file is separate/u);
+  assert.doesNotMatch(report.claimReproduction.detail, /hashed/u);
+});

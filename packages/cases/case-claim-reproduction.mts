@@ -99,7 +99,7 @@ const CLAIM_REASON_DETAIL: Readonly<Record<CaseClaimReproductionReason, string>>
   evidence_not_referenced: 'The selected file is not an original referenced by the Case that holds this observation.',
   evidence_omitted: 'The selected file is not in this copy. Omission or redaction is not a contradiction.',
   evidence_unverified: 'The selected file did not pass its identity check, so its contents were not used.',
-  evidence_too_large: 'The selected file’s recorded size exceeds the 5 MiB Lookup evidence limit, so it was not read or hashed.',
+  evidence_too_large: 'The selected file’s recorded size exceeds the 5 MiB Lookup evidence limit, so it is too large for claim comparison and was not read for this check. Package or handoff verification of the file is separate.',
   evidence_unrelated: 'The selected file is not a supported Lookup evidence export with a resolver MX observation.',
   different_host: 'The selected file observed a different hostname.',
   different_time: 'The selected file records a different source observation time.',
