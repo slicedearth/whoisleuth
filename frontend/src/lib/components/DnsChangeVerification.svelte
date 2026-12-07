@@ -278,7 +278,7 @@
                 <span class="check-name"><strong>{changeName(item)}</strong>{#if item.address} · <code>{item.address}</code>{/if}</span>
                 <p>Now: {item.reason ? recheckLabels[item.reason] : DNS_CHANGE_ROW_LABELS[item.state]}{#if item.observedAt} · observed <time datetime={item.observedAt}>{item.observedAt}</time>{/if}</p>
                 <p>Earlier: {earlierText(item)}{#if item.earlier?.observedAt} · observed <time datetime={item.earlier.observedAt}>{item.earlier.observedAt}</time>{/if}</p>
-                <button type="button" class="btn small" aria-label={`Show changed row ${changeName(item)}`} onclick={event => select(rowKey(item), event, SINCE_LABEL)}>Show row</button>
+                <button type="button" class="btn small" aria-label={`Show row ${changeName(item)} · changed blocker`} onclick={event => select(rowKey(item), event, SINCE_LABEL)}>Show row</button>
               </li>
             {/each}
           </ul>
@@ -291,7 +291,7 @@
                 <span class="check-name"><strong>{changeName(item)}</strong>{#if item.address} · <code>{item.address}</code>{/if}</span>
                 <p>Now: {DNS_CHANGE_ROW_LABELS[item.state]}{#if item.observedAt} · observed <time datetime={item.observedAt}>{item.observedAt}</time>{/if}</p>
                 <p>Earlier: {earlierText(item)}{#if item.earlier?.observedAt} · observed <time datetime={item.earlier.observedAt}>{item.earlier.observedAt}</time>{/if}</p>
-                <button type="button" class="btn small" aria-label={`Show verified row ${changeName(item)}`} onclick={event => select(rowKey(item), event, SINCE_LABEL)}>Show row</button>
+                <button type="button" class="btn small" aria-label={`Show row ${changeName(item)} · newly verified`} onclick={event => select(rowKey(item), event, SINCE_LABEL)}>Show row</button>
               </li>
             {/each}
           </ul>

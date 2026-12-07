@@ -129,7 +129,7 @@ test('shows what changed since an earlier saved recheck without letting an earli
   // Each strict result is shown separately; neither recheck passes.
   await expect(since.getByRole('definition').first()).toContainText('Not passed');
 
-  const show = blocker.getByRole('button', { name: 'Show changed row Recursive resolver · NS' });
+  const show = blocker.getByRole('button', { name: 'Show row Recursive resolver · NS · changed blocker' });
   await show.focus(); await page.keyboard.press('Enter');
   const comparison = review.getByRole('list', { name: 'DNS change comparison' });
   const recursive = comparison.getByRole('listitem').filter({ hasText: 'Recursive resolver · NS' });
