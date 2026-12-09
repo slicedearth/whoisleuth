@@ -60,37 +60,55 @@ export type CaseClaimOriginalStatus = 'present_within_limit' | 'too_large' | 'no
 export type CaseClaimOriginalChoice = Readonly<{
   attachmentId: string; fileName: string; mediaType: string; byteLength: number; status: CaseClaimOriginalStatus;
 }>;
+/** Package-local context that tells otherwise identical observations apart. It is shown to the analyst only. */
+export type CaseClaimCaseContext = Readonly<{
+  /** The Case's position among the Cases in this copy, and how many there are. */
+  ordinal: number; caseCount: number;
+  domain: string; title: string | null;
+  /** Every original the Case references, including any beyond the listed choices. */
+  referencedOriginals: number;
+}>;
 export type CaseClaimCandidate = Readonly<{
   pinId: string; field: string; hostname: string; observedAt: string; originals: readonly CaseClaimOriginalChoice[];
+  caseContext: CaseClaimCaseContext;
 }>;
-/** Returns one explicit selection, or null when the copy offers nothing to select; analyst cancellation throws an AbortError. */
-export type CaseClaimChooser = (candidates: readonly CaseClaimCandidate[], omitted: number) => Promise<CaseClaimSelection | null>;
+/**
+ * Returns one explicit selection, or null when the copy offers nothing to select; analyst cancellation throws an
+ * AbortError. `omitted` counts listable observations beyond the cap; `withoutOriginal` counts eligible observations
+ * whose Case references no original, which are never listed.
+ */
+export type CaseClaimChooser = (candidates: readonly CaseClaimCandidate[], omitted: number, withoutOriginal: number) => Promise<CaseClaimSelection | null>;
 /** Interactive choices stay short enough to read; scripts can still select any pin by identifier. */
 export const MAX_CASE_CLAIM_CHOICES = 100;
 
 /**
  * List the pins in a copy that a claim check can compare, each with the originals its own Case references. Eligibility
  * uses the same checks as the comparison; a pin identifier held by more than one Case is left out rather than guessed.
- * Nothing is paired: every original the Case references is listed with whether this copy carries its verified bytes within
- * the size limit. No original is parsed here; whether it is supported evidence is decided only after it is selected.
+ * A pin whose Case references no original cannot be paired, so it is counted rather than listed, and the cap applies to
+ * the pins that remain. Nothing is paired: every original the Case references is listed with whether this copy carries
+ * its verified bytes within the size limit. No original is parsed here; whether it is supported evidence is decided only
+ * after it is selected.
  */
 export function caseClaimCandidates(
-  records: readonly Pick<CaseRecord, 'evidencePins' | 'attachments'>[],
+  records: readonly Pick<CaseRecord, 'evidencePins' | 'attachments' | 'domain' | 'title'>[],
   isPresent: (attachment: CaseAttachment) => boolean,
-): Readonly<{ candidates: readonly CaseClaimCandidate[]; omitted: number }> {
+): Readonly<{ candidates: readonly CaseClaimCandidate[]; omitted: number; withoutOriginal: number }> {
   const holders = new Map<string, number>();
   for (const record of records) for (const pin of record.evidencePins) holders.set(pin.id, (holders.get(pin.id) ?? 0) + 1);
   const candidates: CaseClaimCandidate[] = [];
-  let omitted = 0;
-  for (const record of records) {
+  let omitted = 0, withoutOriginal = 0;
+  for (const [index, record] of records.entries()) {
     const attachments = readCaseAttachments(record.attachments) ?? [];
+    const caseContext: CaseClaimCaseContext = Object.freeze({ ordinal: index + 1, caseCount: records.length,
+      domain: record.domain, title: record.title || null, referencedOriginals: attachments.length });
     for (const pin of record.evidencePins) {
       if (holders.get(pin.id) !== 1) continue;
       const checked = reproduceCaseClaim(pin, Object.freeze({ state: 'not_referenced' }));
       if (checked.reason !== 'evidence_not_referenced' || !checked.claim?.hostname || !checked.claim.observedAt) continue;
+      if (!attachments.length) { withoutOriginal++; continue; }
       if (candidates.length >= MAX_CASE_CLAIM_CHOICES) { omitted++; continue; }
       candidates.push(Object.freeze({
-        pinId: pin.id, field: checked.claim.field!, hostname: checked.claim.hostname, observedAt: checked.claim.observedAt,
+        pinId: pin.id, field: checked.claim.field!, hostname: checked.claim.hostname, observedAt: checked.claim.observedAt, caseContext,
         originals: Object.freeze(attachments.slice(0, MAX_CASE_CLAIM_CHOICES).map(attachment => Object.freeze({
           attachmentId: attachment.id, fileName: attachment.fileName, mediaType: attachment.mediaType, byteLength: attachment.byteLength,
           status: !isPresent(attachment) ? 'not_in_copy' as const : attachment.byteLength > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES ? 'too_large' as const : 'present_within_limit' as const,
@@ -98,5 +116,5 @@ export function caseClaimCandidates(
       }));
     }
   }
-  return Object.freeze({ candidates: Object.freeze(candidates), omitted });
+  return Object.freeze({ candidates: Object.freeze(candidates), omitted, withoutOriginal });
 }

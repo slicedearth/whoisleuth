@@ -2,13 +2,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runCli } from '../cli/runner.mts';
 import EXIT_CODES from '../cli/exit-codes.mts';
-import { caseClaimCandidates } from '../lib/case-claim-evidence.mts';
+import { caseClaimCandidates, MAX_CASE_CLAIM_CHOICES } from '../lib/case-claim-evidence.mts';
+import { createClaimPicker } from '../cli/claim-picker.mts';
+import { createCase } from '../packages/cases/case-record-operations.mts';
+import { addCaseAttachments } from '../packages/cases/case-attachment-model.mts';
 import { caseReviewDocument } from '../packages/cases/case-review-package.mts';
 import { buildInvestigationPackage } from '../packages/investigation/investigation-package.mts';
 import { appendCaseEvidencePin } from '../packages/cases/case-response-model.mts';
 import { verifyOfflineInvestigationPackage } from '../cli/investigation-package-review.mts';
 import { encryptInvestigationPackage } from '../packages/investigation/investigation-package-crypto.mts';
-import { CLAIM_CASE_AT, claimCaseFixture } from './case-claim-reproduction-fixture.mts';
+import { CLAIM_CASE_AT, CLAIM_DOMAIN, claimCaseFixture } from './case-claim-reproduction-fixture.mts';
+import { RECHECK_AT } from './dns-change-verification-fixture.mts';
 
 const AT = '2026-08-23T00:00:00.000Z';
 type Fixture = Awaited<ReturnType<typeof claimCaseFixture>>;
@@ -153,4 +157,64 @@ test('the public claim example package reproduces its one claim through the pick
   assert.equal(picked.stdout, explicit.stdout);
   assert.match(picked.stderr, /1 {2}dns\.mx · example\.test/u);
   assert.match(picked.stderr, /lookup-evidence\.json · application\/json · \d+ bytes · in this package, within the size limit/u);
+});
+
+test('identical observations in two Cases are told apart by Case context, and the analyst can go back from the originals', async () => {
+  const first = await claimCaseFixture();
+  const second = await claimCaseFixture();
+  const secondRecord = { ...second.record, title: 'Registrar transfer review' };
+  const built = await buildInvestigationPackage({ workflow: 'Case review', configurationDigestSha256: null, artifacts: [
+    { content: caseReviewDocument(first.record, CLAIM_CASE_AT) },
+    { content: caseReviewDocument(secondRecord, CLAIM_CASE_AT) },
+    { content: first.original, mediaType: 'application/octet-stream' as const },
+  ] }, AT, '0.0.0');
+  // Choose the second observation, go back from its originals, then choose the first.
+  const picked = await run(built.bytes, ['--pick-claim', '--strict-exit'], ['2', 'b', '1', '1']);
+  const explicit = await run(built.bytes, ['--claim-pin', first.pin.id, '--claim-file', first.attachment.id, '--strict-exit']);
+  assert.deepEqual(picked.prompts, ['Observation: ', 'Original: ', 'Observation: ', 'Original: ']);
+  const rows = picked.stderr.split('\n').filter(line => /^ {2}[12] {2}dns\.mx/u.test(line));
+  assert.equal(rows.length, 4, 'the observation list is shown again after going back');
+  assert.equal(new Set(rows).size, 2, 'the observation rows alone are identical across the two Cases');
+  assert.match(picked.stderr, /Case 1 of 2 · example\.test · “Mail cutover review” · 1 original referenced, 1 in this package/u);
+  assert.match(picked.stderr, /Case 2 of 2 · example\.test · “Registrar transfer review” · 1 original referenced, 1 in this package/u);
+  assert.match(picked.stderr, /Originals referenced by that Case \(Case 2 of 2 ·/u);
+  assert.match(picked.stderr, /b {2}Back to observations/u);
+  assert.deepEqual([picked.code, picked.stdout], [explicit.code, explicit.stdout], 'the selection is the first Case, exactly as if named');
+  for (const value of ['Mail cutover review', 'Registrar transfer review', 'Case 1 of 2', first.pin.id]) assert.ok(!picked.stdout.includes(value), value);
+  // Going back and then cancelling is still a cancellation, with no report.
+  const cancelled = await run(built.bytes, ['--pick-claim', '--strict-exit'], ['1', 'b', 'q']);
+  assert.deepEqual([cancelled.code, cancelled.stdout], [EXIT_CODES.CANCELLED, '']);
+  const invalid = await run(built.bytes, ['--pick-claim'], ['1', 'x', 'b', '2', '1']);
+  assert.match(invalid.stderr, /Choose a listed number, b to go back, or q to cancel\./u);
+});
+
+test('the interactive cap applies after observations whose Case references no original are set aside', async () => {
+  const fixture = await claimCaseFixture();
+  const withPins = (title: string, count: number, offset: number, attach: boolean) => {
+    let record = createCase({ domain: CLAIM_DOMAIN, title }, CLAIM_CASE_AT);
+    for (let index = 0; index < count; index++) {
+      record = { ...record, evidencePins: appendCaseEvidencePin(record.evidencePins, {
+        field: 'dns.mx', label: 'MX hosts', value: `mx-${offset + index}.example`, source: 'Recursive resolver',
+        observationHostname: CLAIM_DOMAIN, observedAt: RECHECK_AT, collectionDepth: 'fast', completeness: 'complete', truncated: false,
+      }, CLAIM_CASE_AT) };
+    }
+    return attach ? addCaseAttachments(record, [fixture.attachment], CLAIM_CASE_AT) : record;
+  };
+  // The Case without an original comes first, so a cap applied before setting it aside would hide listable observations.
+  const unpaired = withPins('No original', 40, 0, false);
+  const exact = [unpaired, withPins('A', 40, 100, true), withPins('B', 40, 200, true), withPins('C', 20, 300, true)];
+  const atCap = caseClaimCandidates(exact, () => true);
+  assert.deepEqual([atCap.candidates.length, atCap.omitted, atCap.withoutOriginal], [MAX_CASE_CLAIM_CHOICES, 0, 40]);
+  assert.ok(atCap.candidates.every(candidate => candidate.originals.length === 1 && candidate.caseContext.ordinal > 1));
+  const over = caseClaimCandidates([...exact.slice(0, 3), withPins('C', 21, 300, true)], () => true);
+  assert.deepEqual([over.candidates.length, over.omitted, over.withoutOriginal], [MAX_CASE_CLAIM_CHOICES, 1, 40]);
+  // The picker lists the capped choices and says what it set aside, then the analyst still chooses explicitly.
+  let output = '';
+  const picker = createClaimPicker({ output: { write(value: string) { output += value; return true; } } as never, question: async prompt => prompt === 'Observation: ' ? '100' : '1' });
+  const selection = await picker(over.candidates, over.omitted, over.withoutOriginal);
+  assert.deepEqual(selection, { pinId: over.candidates[99]!.pinId, attachmentId: fixture.attachment.id });
+  assert.match(output, /^ {2}100 {2}dns\.mx/mu);
+  assert.match(output, /1 more eligible observation\(s\) not listed; select them with --claim-pin\./u);
+  assert.match(output, /40 eligible observation\(s\) in Cases that reference no original are not listed\./u);
+  assert.match(output, /Case 4 of 4 · example\.test · “C” · 1 original referenced, 1 in this package/u);
 });

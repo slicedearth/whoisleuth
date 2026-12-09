@@ -153,7 +153,7 @@ async function reportInspectedInvestigationPackage(
   let selection: CaseClaimSelection | null | undefined;
   if (typeof claim === 'function') {
     const listed = caseClaimCandidates(caseRecords, attachment => originalBytes(attachment) !== null);
-    selection = await claim(listed.candidates, listed.omitted);
+    selection = await claim(listed.candidates, listed.omitted, listed.withoutOriginal);
   } else selection = claim;
   const claimReproduction = selection ? redactCaseClaimReproduction(await reproduceSelectedCaseClaim(caseRecords, selection, async attachment => originalBytes(attachment))) : null;
   return Object.freeze({

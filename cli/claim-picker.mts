@@ -17,11 +17,24 @@ const ORIGINAL_STATUS: Readonly<Record<CaseClaimOriginalStatus, string>> = Objec
   not_in_copy: 'not in this package',
 });
 const MAX_DISPLAY_SCALARS = 96;
+const MAX_CONTEXT_SCALARS = 48;
+const BACK = Symbol('back');
 
 /** Case text is untrusted: show it on one line, without control or invisible characters, and visibly shortened. */
-function display(value: string): string {
+function display(value: string, maximum = MAX_DISPLAY_SCALARS): string {
   const scalars = Array.from(value).map(character => hasUnsafeCliText(character) ? '�' : character);
-  return scalars.length > MAX_DISPLAY_SCALARS ? `${scalars.slice(0, MAX_DISPLAY_SCALARS - 1).join('')}…` : scalars.join('');
+  return scalars.length > maximum ? `${scalars.slice(0, maximum - 1).join('')}…` : scalars.join('');
+}
+
+const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
+
+/** Which Case in this copy an observation belongs to, and how many of its originals the copy carries. */
+function caseContextLine(candidate: CaseClaimCandidate): string {
+  const { ordinal, caseCount, domain, title, referencedOriginals } = candidate.caseContext;
+  const carried = candidate.originals.filter(original => original.status !== 'not_in_copy').length;
+  const carriedText = referencedOriginals > candidate.originals.length ? `${carried} of the ${candidate.originals.length} listed` : String(carried);
+  return [`Case ${ordinal} of ${caseCount}`, display(domain, MAX_CONTEXT_SCALARS), ...(title ? [`“${display(title, MAX_CONTEXT_SCALARS)}”`] : []),
+    `${plural(referencedOriginals, 'original')} referenced, ${carriedText} in this package`].join(' · ');
 }
 
 function cancelled(): DOMException {
@@ -43,8 +56,10 @@ export function assertClaimPickerAvailable(options: ClaimPickerOptions): void {
 }
 
 /**
- * Prompt on stderr for one eligible pin and then one original that pin's Case references. Every choice is explicit,
- * even when only one is listed; q or an empty answer cancels without a report.
+ * Prompt on stderr for one eligible pin and then one original that pin's Case references. Each observation shows which
+ * Case in this copy it belongs to, so identical observations in different Cases can be told apart. Every choice is
+ * explicit, even when only one is listed; b returns from the originals to the observations, and q or an empty answer
+ * cancels without a report.
  */
 export function createClaimPicker(options: ClaimPickerOptions): CaseClaimChooser {
   const input = options.input ?? process.stdin;
@@ -55,38 +70,48 @@ export function createClaimPicker(options: ClaimPickerOptions): CaseClaimChooser
     options.signal?.throwIfAborted();
     return answer;
   };
-  const choose = async <T,>(items: readonly T[], prompt: string): Promise<T> => {
+  const choose = async <T,>(items: readonly T[], prompt: string, allowBack = false): Promise<T | typeof BACK> => {
     for (;;) {
       const answer = (await ask(prompt)).toLowerCase();
       if (answer === '' || answer === 'q') throw cancelled();
+      if (allowBack && answer === 'b') return BACK;
       const index = /^\d{1,3}$/u.test(answer) ? Number(answer) - 1 : -1;
       const item = items[index];
       if (item !== undefined) return item;
-      options.output.write('Choose a listed number, or q to cancel.\n');
+      options.output.write(allowBack ? 'Choose a listed number, b to go back, or q to cancel.\n' : 'Choose a listed number, or q to cancel.\n');
     }
   };
-  return async (eligible: readonly CaseClaimCandidate[], omitted: number): Promise<CaseClaimSelection | null> => {
+  return async (candidates: readonly CaseClaimCandidate[], omitted: number, withoutOriginal = 0): Promise<CaseClaimSelection | null> => {
     const write = (lines: readonly string[]) => options.output.write(`${lines.join('\n')}\n`);
-    // Only observations whose Case references at least one original can be paired with one.
-    const candidates = eligible.filter(candidate => candidate.originals.length > 0);
+    // Only observations whose Case references at least one original are listed; the rest are counted.
     if (!candidates.length) {
-      return nothingToSelect(write, eligible.length ? 'The eligible Case observations listed here belong to Cases that reference no original file.'
-        + (omitted ? ` ${omitted} more were not listed; select one with --claim-pin and --claim-file.` : '')
+      return nothingToSelect(write, withoutOriginal ? 'The eligible Case observations in this package belong to Cases that reference no original file.'
         : 'No Case observation in this package is eligible for a claim check.');
     }
-    write([
-      '', 'Retained observations that can be checked (shown here only; the report does not repeat them):',
-      ...candidates.map((candidate, index) => `  ${index + 1}  ${candidate.field} · ${display(candidate.hostname)} · observed ${candidate.observedAt}`),
-      ...(omitted ? [`  ${omitted} more eligible observation(s) not listed; select them with --claim-pin.`] : []),
-      '  q  Cancel', '',
-    ]);
-    const pin = await choose(candidates, 'Observation: ');
-    write([
-      '', 'Originals referenced by that Case. Choose the one you expect to support the observation; none is chosen for you:',
-      ...pin.originals.map((original, index) => `  ${index + 1}  ${display(original.fileName)} · ${original.mediaType} · ${original.byteLength} bytes · ${ORIGINAL_STATUS[original.status]}`),
-      '  q  Cancel', '',
-    ]);
-    const original = await choose(pin.originals, 'Original: ');
-    return Object.freeze({ pinId: pin.pinId, attachmentId: original.attachmentId });
+    for (;;) {
+      write([
+        '', 'Retained observations that can be checked (shown here only; the report does not repeat them):',
+        ...candidates.flatMap((candidate, index) => [
+          `  ${index + 1}  ${candidate.field} · ${display(candidate.hostname)} · observed ${candidate.observedAt}`,
+          `     ${caseContextLine(candidate)}`,
+        ]),
+        ...(omitted ? [`  ${omitted} more eligible observation(s) not listed; select them with --claim-pin.`] : []),
+        ...(withoutOriginal ? [`  ${withoutOriginal} eligible observation(s) in Cases that reference no original are not listed.`] : []),
+        '  q  Cancel', '',
+      ]);
+      const pin = await choose(candidates, 'Observation: ');
+      if (pin === BACK) continue;
+      const unlisted = pin.caseContext.referencedOriginals - pin.originals.length;
+      write([
+        '', `Originals referenced by that Case (${caseContextLine(pin)}).`,
+        'Choose the one you expect to support the observation; none is chosen for you:',
+        ...pin.originals.map((original, index) => `  ${index + 1}  ${display(original.fileName)} · ${original.mediaType} · ${original.byteLength} bytes · ${ORIGINAL_STATUS[original.status]}`),
+        ...(unlisted > 0 ? [`  ${unlisted} more original(s) not listed; select one with --claim-pin and --claim-file.`] : []),
+        '  b  Back to observations', '  q  Cancel', '',
+      ]);
+      const original = await choose(pin.originals, 'Original: ', true);
+      if (original === BACK) continue;
+      return Object.freeze({ pinId: pin.pinId, attachmentId: original.attachmentId });
+    }
   };
 }

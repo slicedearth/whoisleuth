@@ -1108,9 +1108,14 @@ public examples. It is a small synthetic package for a reserved domain; choosing
 reaches the same result from the same file.
 
 It reads the package once and lists, on stderr, the Case observations a claim
-check can compare (supported field, observed hostname and time) and then the
-originals that observation's Case references, each marked as in the package and
-within the size limit, too large, or not in the package. Being present is not
+check can compare (supported field, observed hostname and time). Under each,
+a line names its Case in this package (its position, domain and a shortened
+title) and how many originals that Case references and the package carries, so
+identical observations in different Cases can be told apart. Observations whose
+Case references no original are counted rather than listed, and at most 100 of
+the rest are listed. After you choose one, the originals its Case references are
+listed, each marked as in the package and within the size limit, too large, or
+not in the package; `b` goes back to the observations. Being present is not
 being supported: an original is read as Lookup evidence only after you choose
 it. Nothing is paired for you, even when only one choice exists; `q` or an empty
 answer cancels with exit 130 and no report. If the package has no eligible
