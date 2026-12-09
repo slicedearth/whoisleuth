@@ -25,6 +25,21 @@ export type BulkDomainComparisonState =
   | 'missing'
   | 'not_recorded'
   | 'unavailable';
+/** Display-only comparison focus shared by the Bulk view and the terminal diff review. It never changes a row or count. */
+export type BulkDomainComparisonFocus = 'all' | 'differences' | 'unresolved';
+export const BULK_DOMAIN_COMPARISON_FOCUSES: readonly BulkDomainComparisonFocus[] = Object.freeze(['all', 'differences', 'unresolved']);
+// Each state maps to Differences, Unresolved or neither (equal); a new state must be classified.
+const FOCUS_OF_STATE: Readonly<Record<BulkDomainComparisonState, Exclude<BulkDomainComparisonFocus, 'all'> | null>> = Object.freeze({
+  equal: null, different: 'differences', conflicting: 'unresolved', missing: 'unresolved', not_recorded: 'unresolved', unavailable: 'unresolved',
+});
+export function bulkComparisonStateInFocus(state: BulkDomainComparisonState, focus: BulkDomainComparisonFocus): boolean {
+  return focus === 'all' || FOCUS_OF_STATE[state] === focus;
+}
+/** Rows with conflicting, one-sided, unrecorded or unavailable evidence, from the comparison's own counts. */
+export function unresolvedBulkComparisonCount(counts: Readonly<Record<BulkDomainComparisonState, number>>): number {
+  return (Object.keys(FOCUS_OF_STATE) as BulkDomainComparisonState[]).reduce((total, state) => total + (FOCUS_OF_STATE[state] === 'unresolved' ? counts[state] : 0), 0);
+}
+
 export type BulkDomainComparisonCategory =
   | 'certificate'
   | 'dns'

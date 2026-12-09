@@ -1262,3 +1262,82 @@ test('Case presence, incident choice and the coverage filter use the loaded exac
     if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`bulk-case-grouping-${width}-${theme}.png`) });
   }
 });
+
+test('the two-domain comparison focuses on differences or unresolved rows without changing totals or the export', async ({ page }, testInfo) => {
+  // bravo differs from alpha in registrar and nameservers; charlie carries the same evidence as alpha.
+  await page.route('**/api/lookup?*', route => {
+    const domain = new URL(route.request().url()).searchParams.get('q') || '';
+    const bravo = domain.startsWith('bravo');
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      availability: { applicable: true, domain, state: 'registered', confidence: 'high',
+        registrar: { name: bravo ? 'Second Registrar' : 'First Registrar' }, nameservers: bravo ? ['ns2.separate.example'] : ['ns1.shared.example'],
+        hasMx: true, hasNullMx: false, hasSpf: true, hasDmarc: false },
+      diagnostics: { version: 7, rdap: { status: 'complete' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
+    }) });
+  });
+  await runBulkScan(page, ['alpha-focus.example', 'bravo-focus.example']);
+  await selectBulkResultView(page, 'Analysis');
+  await page.getByRole('button', { name: /^Domain comparison\b/u }).click();
+  const comparison = page.getByRole('region', { name: 'Two-domain comparison' });
+  const show = comparison.getByRole('combobox', { name: 'Show rows' });
+  const rows = comparison.locator('tbody tr');
+  await expect(comparison.getByRole('table')).toBeVisible();
+  const total = await rows.count();
+  expect(total).toBeGreaterThan(0);
+  await expect(show).toHaveValue('all');
+  const summary = comparison.getByRole('group', { name: 'Comparison summary' });
+  const summaryText = await summary.textContent();
+  const states = await rows.evaluateAll(items => items.map(item => item.getAttribute('data-state')));
+  expect(states).toContain('equal');
+  expect(states).toContain('different');
+  expect(states.some(state => ['conflicting', 'missing', 'not_recorded', 'unavailable'].includes(state ?? ''))).toBe(true);
+
+  // Differences shows only recorded differences; totals stay, and the export still holds every row.
+  await show.focus();
+  await show.selectOption('differences');
+  await expect(show).toBeFocused();
+  const different = states.filter(state => state === 'different').length;
+  await expect(rows).toHaveCount(different);
+  expect(await rows.evaluateAll(items => items.every(item => item.getAttribute('data-state') === 'different'))).toBe(true);
+  await expect(comparison.getByRole('status')).toHaveText(`Showing ${different} of ${total} rows. The export still contains every row.`);
+  await expect(summary).toHaveText(summaryText!);
+  const download = page.waitForEvent('download');
+  await comparison.getByRole('button', { name: 'Export comparison' }).click();
+  const exported = JSON.parse(await readFile((await (await download).path())!, 'utf8'));
+  expect(exported.comparison.rows).toHaveLength(total);
+  expect(exported.integrity.digestSha256).toMatch(/^sha256:[a-f0-9]{64}$/u);
+
+  // Unresolved keeps each subtype with its source states, limitations and evidence links.
+  await show.selectOption('unresolved');
+  const unresolved = states.filter(state => ['conflicting', 'missing', 'not_recorded', 'unavailable'].includes(state ?? '')).length;
+  await expect(rows).toHaveCount(unresolved);
+  expect(await rows.evaluateAll(items => items.every(item => ['conflicting', 'missing', 'not_recorded', 'unavailable'].includes(item.getAttribute('data-state') ?? '')))).toBe(true);
+  await expect(rows.first()).toContainText('Exact source state');
+  await expect(rows.first()).toContainText('Comparison state');
+  await expect(comparison.getByRole('link', { name: 'View result row' })).toHaveCount(unresolved * 2);
+  for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1280, 'light'], [1280, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await show.scrollIntoViewIfNeeded();
+    await expectNoHorizontalOverflow(page);
+    // The shell clips overflow, so also prove that no comparison content extends past the section edge.
+    expect(await comparison.evaluate(section => {
+      const edge = section.getBoundingClientRect().right;
+      const cells = section.querySelectorAll('tbody td');
+      return cells.length > 0 ? [...section.querySelectorAll('*')].filter(element => element.getBoundingClientRect().right > edge + 0.5).length : -1;
+    })).toBe(0);
+    if (captureVisualEvidenceEnabled()) await comparison.screenshot({ path: testInfo.outputPath(`bulk-comparison-focus-${width}-${theme}.png`) });
+  }
+
+  // A new pair starts again from All. With no recorded difference, Differences says that is not equivalence.
+  await runBulkScan(page, ['alpha-focus.example', 'charlie-focus.example']);
+  await selectBulkResultView(page, 'Analysis');
+  const domainComparison = page.getByRole('button', { name: /^Domain comparison\b/u });
+  if (await domainComparison.getAttribute('aria-expanded') === 'false') await domainComparison.click();
+  await expect(comparison).toContainText('charlie-focus.example');
+  await expect(show).toHaveValue('all');
+  await show.selectOption('differences');
+  await expect(rows).toHaveCount(0);
+  await expect(comparison.getByRole('status')).toHaveText(/^No row is recorded as different\. That is not equivalence: \d+ rows? (?:is|are) unresolved\.$/u);
+  await expectNoHorizontalOverflow(page);
+});

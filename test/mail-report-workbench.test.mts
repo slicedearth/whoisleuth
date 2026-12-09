@@ -113,9 +113,14 @@ test('a DMARC period pair shows reported messages by canonical connecting IP, ap
   // Equal totals and equal outcome counts, but every message came from different addresses, and IPv6 is spelt differently.
   const earlier = await parse(report('ip-1', 1785801600, [row('192.0.2.10', 10, 'pass', 'fail'), row('2001:db8::1', 5, 'fail', 'fail'), row(null, 2, 'pass', 'pass')]));
   const later = await parse(report('ip-2', 1785888000, [row('198.51.100.7', 10, 'pass', 'fail'), row('2001:DB8:0:0::1', 5, 'fail', 'fail'), row('not-an-address', 2, 'pass', 'pass'), row('203.0.113.5', 0, 'pass', 'pass')]));
-  const compared = compareMailReportPeriods([earlier, later], earlier.source.digestSha256, later.source.digestSha256);
+  // The breakdown canonicalises every row of both reports, so the plain comparison does not build it.
+  const plain = compareMailReportPeriods([earlier, later], earlier.source.digestSha256, later.source.digestSha256);
+  assert.ok(plain.state === 'compared' && plain.kind === 'dmarc' && plain.sources === null);
+  const compared = compareMailReportPeriods([earlier, later], earlier.source.digestSha256, later.source.digestSha256, { connectingIps: true });
   assert.equal(compared.state, 'compared');
   if (compared.state !== 'compared') return;
+  assert.deepEqual(compared.rows, plain.rows);
+  assert.ok(compared.rows.every(row => row.failureTypes === undefined), 'DMARC rows carry no TLS failure types');
   assert.deepEqual(compared.rows.map(item => [item.label, item.earlier, item.later]), [
     ['DKIM alignment passed', { count: 12, total: 17 }, { count: 12, total: 17 }],
     ['SPF alignment passed', { count: 2, total: 17 }, { count: 2, total: 17 }],
@@ -135,7 +140,83 @@ test('a DMARC period pair shows reported messages by canonical connecting IP, ap
   assert.ok(!JSON.stringify(review).includes('unattributed'));
   // An incomparable pair shows no source breakdown.
   const overlapping = await parse(report('ip-3', 1785801600 + 3600, [row('192.0.2.10', 1, 'pass', 'pass')]));
-  assert.deepEqual(compareMailReportPeriods([earlier, overlapping], earlier.source.digestSha256, overlapping.source.digestSha256), { state: 'incomparable', reason: 'overlap' });
+  assert.deepEqual(compareMailReportPeriods([earlier, overlapping], earlier.source.digestSha256, overlapping.source.digestSha256, { connectingIps: true }), { state: 'incomparable', reason: 'overlap' });
+});
+
+test('matched TLS policies keep each period\'s reported failure types beside unchanged totals', async () => {
+  const period = (id: string, start: string, end: string, details: readonly Readonly<{ 'result-type'?: string; 'failed-session-count': number }>[] | null, policyType = 'sts') => ({
+    ...structuredClone(TLS_REPORT), 'report-id': id, 'date-range': { 'start-datetime': start, 'end-datetime': end },
+    policies: [{ ...structuredClone(TLS_REPORT.policies[0]!), policy: { ...TLS_REPORT.policies[0]!.policy, 'policy-type': policyType },
+      summary: { 'total-successful-session-count': 20, 'total-failure-session-count': 4 }, 'failure-details': details ?? undefined }],
+  });
+  const from = async (value: unknown) => (await parseMailReportFiles('types.json', encoder.encode(JSON.stringify(value))))[0]!;
+  const compare = (left: Awaited<ReturnType<typeof from>>, right: Awaited<ReturnType<typeof from>>) =>
+    compareMailReportPeriods([left, right], left.source.digestSha256, right.source.digestSha256);
+  // The same headline failure total in both periods, but entirely different reported types; a listed zero stays a zero.
+  const earlier = await from(period('types-1', '2026-08-03T00:00:00Z', '2026-08-04T00:00:00Z', [
+    { 'result-type': 'certificate-expired', 'failed-session-count': 3 }, { 'result-type': 'certificate-expired', 'failed-session-count': 1 },
+    { 'result-type': 'starttls-not-supported', 'failed-session-count': 0 },
+  ]));
+  const later = await from(period('types-2', '2026-08-04T00:00:00Z', '2026-08-05T00:00:00Z', [
+    { 'result-type': 'certificate-host-mismatch', 'failed-session-count': 4 }, { 'failed-session-count': 2 },
+  ]));
+  const compared = compare(earlier, later);
+  assert.equal(compared.state, 'compared');
+  if (compared.state !== 'compared') return;
+  // The existing summary row is unchanged.
+  assert.deepEqual([compared.rows[0]!.label, compared.rows[0]!.earlier, compared.rows[0]!.later], ['example.test · sts failed sessions', { count: 4, total: 24 }, { count: 4, total: 24 }]);
+  assert.deepEqual(compared.rows[0]!.failureTypes, {
+    earlierDetails: 3, laterDetails: 2,
+    types: [
+      { type: 'certificate-expired', earlier: 4, later: null },
+      { type: 'certificate-host-mismatch', earlier: null, later: 4 },
+      { type: 'unclassified', earlier: null, later: 2 },
+      { type: 'starttls-not-supported', earlier: 0, later: null },
+    ],
+    shortened: { earlier: [], later: [] },
+  });
+  // Two different reported types that share their first 100 characters are retained under one shortened label, so
+  // labels at that bound are listed per period and never paired; ordinary types, zeros and unlisted types still compare.
+  const prefix = 'x'.repeat(100);
+  const clippedEarlier = await from(period('types-7', '2026-08-03T00:00:00Z', '2026-08-04T00:00:00Z', [
+    { 'result-type': `${prefix}A`, 'failed-session-count': 4 }, { 'result-type': 'certificate-expired', 'failed-session-count': 2 },
+    { 'result-type': 'starttls-not-supported', 'failed-session-count': 0 },
+  ]));
+  const clippedLater = await from(period('types-8', '2026-08-04T00:00:00Z', '2026-08-05T00:00:00Z', [
+    { 'result-type': `${prefix}B`, 'failed-session-count': 4 }, { 'result-type': 'certificate-expired', 'failed-session-count': 2 },
+    { 'result-type': 'dnssec-invalid', 'failed-session-count': 1 },
+  ]));
+  // The parser's retained output is unchanged: each report keeps the 100-character label.
+  assert.ok(clippedEarlier.kind === 'tls-rpt' && clippedEarlier.policies[0]!.failureTypes.some(item => item.type === prefix && item.count === 4));
+  const clipped = compare(clippedEarlier, clippedLater);
+  assert.ok(clipped.state === 'compared');
+  if (clipped.state === 'compared') {
+    assert.deepEqual(clipped.rows[0]!.failureTypes, {
+      earlierDetails: 3, laterDetails: 3,
+      types: [
+        { type: 'certificate-expired', earlier: 2, later: 2 },
+        { type: 'dnssec-invalid', earlier: null, later: 1 },
+        { type: 'starttls-not-supported', earlier: 0, later: null },
+      ],
+      shortened: { earlier: [{ type: prefix, count: 4 }], later: [{ type: prefix, count: 4 }] },
+    });
+    assert.ok(!clipped.rows[0]!.failureTypes!.types.some(item => item.type === prefix), 'a shortened label is never a paired row');
+  }
+  // A period that supplies no failure details has unavailable types, not absent ones.
+  const undetailed = await from(period('types-3', '2026-08-05T00:00:00Z', '2026-08-06T00:00:00Z', null));
+  const unavailable = compare(earlier, undetailed);
+  assert.ok(unavailable.state === 'compared');
+  if (unavailable.state === 'compared') {
+    assert.equal(unavailable.rows[0]!.failureTypes!.laterDetails, 0);
+    assert.ok(unavailable.rows[0]!.failureTypes!.types.every(item => item.later === null));
+  }
+  // The existing incomparable cases give no breakdown at all.
+  const otherType = await from(period('types-4', '2026-08-05T00:00:00Z', '2026-08-06T00:00:00Z', [], 'tlsa'));
+  assert.deepEqual(compare(earlier, otherType), { state: 'incomparable', reason: 'policies' });
+  const overlapping = await from(period('types-5', '2026-08-03T12:00:00Z', '2026-08-04T12:00:00Z', []));
+  assert.deepEqual(compare(earlier, overlapping), { state: 'incomparable', reason: 'overlap' });
+  const ambiguous = await from({ ...period('types-6', '2026-08-05T00:00:00Z', '2026-08-06T00:00:00Z', []), policies: [...period('x', '', '', []).policies, ...period('y', '', '', []).policies] });
+  assert.deepEqual(compare(earlier, ambiguous), { state: 'incomparable', reason: 'policies' });
 });
 
 test('compares TLS session denominators separately for matching domain and policy types', async () => {
@@ -152,7 +233,8 @@ test('compares TLS session denominators separately for matching domain and polic
   const earlier = await from(before), later = await from(after);
   const compared = compareMailReportPeriods([earlier, later], earlier.source.digestSha256, later.source.digestSha256);
   assert.equal(compared.state, 'compared');
-  if (compared.state === 'compared') assert.equal(compared.sources, null, 'TLS reports have no connecting IP breakdown');
+  const requested = compareMailReportPeriods([earlier, later], earlier.source.digestSha256, later.source.digestSha256, { connectingIps: true });
+  assert.ok(requested.state === 'compared' && requested.sources === null, 'TLS reports have no connecting IP breakdown');
   if (compared.state === 'compared') assert.deepEqual(compared.rows.map(({ label, earlier, later }) => [label, earlier, later]), [
     ['example.test · sts failed sessions', { count: 4, total: 24 }, { count: 2, total: 22 }],
     ['example.test · tlsa failed sessions', { count: 4, total: 24 }, { count: 4, total: 24 }],

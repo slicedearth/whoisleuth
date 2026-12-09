@@ -21,6 +21,8 @@ export const MAX_DMARC_RECORDS = 50_000;
 export const MAX_TLS_POLICIES = 10_000;
 export const MAX_TLS_FAILURE_DETAILS = 10_000;
 export const MAX_TLS_MX_HOSTS = 10_000;
+/** Retained TLS-RPT result-type labels are cut to this many characters, so a label of this length may be shortened. */
+const MAX_TLS_FAILURE_TYPE_LABEL = 100;
 const MAX_MAIL_REPORT_JSON_CONTAINER_ITEMS = 100_000;
 
 export type MailInputCoverage = Readonly<{ supplied: number; inspected: number; retained: number; rejected: number }>;
@@ -555,7 +557,7 @@ async function parseTlsAggregateReport(file: ExpandedFile): Promise<ParsedMailRe
     const counts = new Map<string, number>();
     for (const raw of inspectedFailures) {
       const failure = object(raw);
-      const type = cleanText(failure['result-type'], 100) ?? 'unclassified';
+      const type = cleanText(failure['result-type'], MAX_TLS_FAILURE_TYPE_LABEL) ?? 'unclassified';
       counts.set(type, (counts.get(type) ?? 0) + boundedCount(failure['failed-session-count'], 'TLS-RPT failed session count'));
     }
     const mx = strings(published['mx-host'], MAX_TLS_MX_HOSTS);
@@ -734,12 +736,44 @@ function dmarcOutcomeCounts(report: DmarcAggregateReport) {
 }
 
 type MailPeriodOutcome = Readonly<{ count: number; total: number }>;
+/**
+ * One matched TLS policy's reported failure-detail types. A null count means that report lists no detail of that
+ * type, which is not a reported zero. details is how many failure-detail entries each report supplied; with none, the
+ * types are unavailable for that period rather than absent. Type counts are not distinct sessions and are never summed.
+ * A label at the retained length bound may have been shortened, and different reported types can share it, so such
+ * labels are listed per period in shortened and never paired across periods.
+ */
+type MailPeriodTypeCount = Readonly<{ type: string; count: number }>;
+export type MailPeriodFailureTypes = Readonly<{
+  earlierDetails: number;
+  laterDetails: number;
+  types: readonly Readonly<{ type: string; earlier: number | null; later: number | null }>[];
+  shortened: Readonly<{ earlier: readonly MailPeriodTypeCount[]; later: readonly MailPeriodTypeCount[] }>;
+}>;
 type MailPeriodRow = Readonly<{
   id: string;
   label: string;
   earlier: MailPeriodOutcome;
   later: MailPeriodOutcome;
+  failureTypes?: MailPeriodFailureTypes;
 }>;
+
+function tlsFailureTypes(earlier: TlsAggregatePolicy, later: TlsAggregatePolicy): MailPeriodFailureTypes {
+  const byType = new Map<string, { earlier: number | null; later: number | null }>();
+  const shortened: { earlier: MailPeriodTypeCount[]; later: MailPeriodTypeCount[] } = { earlier: [], later: [] };
+  for (const [side, policy] of [['earlier', earlier], ['later', later]] as const) {
+    for (const { type, count } of policy.failureTypes) {
+      if (type.length >= MAX_TLS_FAILURE_TYPE_LABEL) { shortened[side].push(Object.freeze({ type, count })); continue; }
+      const entry = byType.get(type) ?? { earlier: null, later: null };
+      entry[side] = count;
+      byType.set(type, entry);
+    }
+  }
+  const types = [...byType].map(([type, entry]) => Object.freeze({ type, ...entry }))
+    .sort((left, right) => Math.max(right.earlier ?? 0, right.later ?? 0) - Math.max(left.earlier ?? 0, left.later ?? 0) || left.type.localeCompare(right.type));
+  return Object.freeze({ earlierDetails: earlier.failureDetailCoverage.supplied, laterDetails: later.failureDetailCoverage.supplied, types: Object.freeze(types),
+    shortened: Object.freeze({ earlier: Object.freeze(shortened.earlier), later: Object.freeze(shortened.later) }) });
+}
 
 /** One report's rows for one canonical connecting IP: reported messages and those where both alignment checks failed. */
 type MailSourceCounts = Readonly<{ rows: number; messages: number; bothFailed: number }>;
@@ -777,8 +811,12 @@ function dmarcSourcesByIp(earlier: DmarcAggregateReport, later: DmarcAggregateRe
   return Object.freeze({ rows: Object.freeze(rows), unattributed: Object.freeze({ earlier: Object.freeze(unattributed.earlier), later: Object.freeze(unattributed.later) }) });
 }
 
-/** Compare two deliberately selected files. Do not combine other reporters or write a review artefact. */
-export function compareMailReportPeriods(reports: readonly ParsedMailReport[], earlierDigest: string, laterDigest: string) {
+/**
+ * Compare two deliberately selected files. Do not combine other reporters or write a review artefact. The DMARC
+ * connecting-IP breakdown is built only when requested, because it canonicalises every retained row of both reports.
+ */
+export function compareMailReportPeriods(reports: readonly ParsedMailReport[], earlierDigest: string, laterDigest: string,
+  options: Readonly<{ connectingIps?: boolean }> = {}) {
   assertMailReviewCapacity(reports);
   const unavailable = (reason: 'selection' | 'scope' | 'period' | 'overlap' | 'order' | 'incomplete' | 'copies' | 'policies') => ({ state: 'incomparable' as const, reason });
   const earlier = reports.find(report => report.source.digestSha256 === earlierDigest);
@@ -805,17 +843,18 @@ export function compareMailReportPeriods(reports: readonly ParsedMailReport[], e
     for (const [id, label] of [['dkimPass', 'DKIM alignment passed'], ['spfPass', 'SPF alignment passed'], ['bothFailed', 'Both DMARC alignment checks failed']] as const) {
       rows.push({ id, label, earlier: { count: before[id], total: earlier.totalMessages }, later: { count: after[id], total: later.totalMessages } });
     }
-    sources = dmarcSourcesByIp(earlier, later);
+    if (options.connectingIps) sources = dmarcSourcesByIp(earlier, later);
   } else if (earlier.kind === 'tls-rpt' && later.kind === 'tls-rpt') {
     const before = policiesByScope(earlier), after = policiesByScope(later);
     if (!before || !after || before.size !== after.size || [...before.keys()].some(key => !after.has(key))) return unavailable('policies');
     for (const [id, policy] of before) {
       const next = after.get(id)!;
       const sessions = (entry: TlsAggregatePolicy) => ({ count: entry.failedSessions, total: entry.successfulSessions + entry.failedSessions });
-      rows.push({ id, label: `${policy.policyDomain} · ${policy.policyType} failed sessions`, earlier: sessions(policy), later: sessions(next) });
+      rows.push({ id, label: `${policy.policyDomain} · ${policy.policyType} failed sessions`, earlier: sessions(policy), later: sessions(next),
+        failureTypes: tlsFailureTypes(policy, next) });
     }
   }
-  return { state: 'compared' as const, organization: earlier.organization!, scope: reportScope(earlier), earlier: left, later: right, rows, sources };
+  return { state: 'compared' as const, kind: earlier.kind, organization: earlier.organization!, scope: reportScope(earlier), earlier: left, later: right, rows, sources };
 }
 
 export async function buildMailReportReview(

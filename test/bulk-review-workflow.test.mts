@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { relationshipObservation } from '../packages/comparison/relationship-evidence.mts';
 import {
+  BULK_DOMAIN_COMPARISON_FOCUSES,
+  bulkComparisonStateInFocus,
+  unresolvedBulkComparisonCount,
   buildBulkDomainComparison,
   buildBulkDomainComparisonExport,
 } from '../frontend/src/lib/analysis/bulk-domain-comparison.ts';
@@ -293,6 +296,42 @@ describe('Bulk evidence review workflow', () => {
     const verification = await verifyOfflineArtifact(exported.content);
     assert.equal(verification.artifact.schema, 'whoisleuth.domain-comparison');
     assert.equal(verification.state, 'verified');
+  });
+
+  test('the display focus selects rows by canonical state and leaves rows, counts and the export complete', async () => {
+    const comparison = buildBulkDomainComparison(
+      result('left.example', { hasDmarc: null, pageTitle: null }),
+      result('right.example', { registrar: 'Other Registrar', hasDmarc: true, pageTitle: null }),
+      OBSERVED_AT, { now: Date.parse(GENERATED_AT) },
+    );
+    assert.ok(comparison);
+    const before = await buildBulkDomainComparisonExport(comparison, GENERATED_AT);
+    const shown = (focus: (typeof BULK_DOMAIN_COMPARISON_FOCUSES)[number]) => comparison.rows.filter(row => bulkComparisonStateInFocus(row.state, focus));
+    assert.deepEqual(BULK_DOMAIN_COMPARISON_FOCUSES, ['all', 'differences', 'unresolved']);
+    assert.equal(shown('all').length, comparison.rows.length);
+    assert.ok(shown('differences').some(row => row.id === 'registrar'));
+    assert.ok(shown('differences').every(row => row.state === 'different'));
+    // Unresolved keeps each subtype with its own source states, limitations and evidence links.
+    const unresolved = shown('unresolved');
+    assert.deepEqual(new Set(unresolved.map(row => row.state)), new Set(comparison.rows.map(row => row.state).filter(state => !['equal', 'different'].includes(state))));
+    assert.ok(unresolved.some(row => row.id === 'dmarc' && row.state === 'not_recorded'));
+    assert.ok(unresolved.some(row => row.id === 'page-title' && row.state === 'unavailable'));
+    assert.equal(unresolved.length, unresolvedBulkComparisonCount(comparison.counts));
+    // Equal rows appear only under All; every row is in exactly one of equal, Differences or Unresolved.
+    assert.ok(comparison.counts.equal > 0);
+    assert.equal(comparison.counts.equal + shown('differences').length + unresolved.length, comparison.rows.length);
+    // Focus is display-only: the comparison and its export digest are unchanged.
+    const after = await buildBulkDomainComparisonExport(comparison, GENERATED_AT);
+    assert.equal(after.content, before.content);
+    assert.equal(after.document.comparison.rows.length, comparison.rows.length);
+
+    // With no recorded difference, Differences is empty while unresolved rows remain, which is not equivalence.
+    const same = buildBulkDomainComparison(result('left.example', { pageTitle: null }), result('right.example', { pageTitle: null }), OBSERVED_AT,
+      { now: Date.parse(GENERATED_AT) });
+    assert.ok(same);
+    assert.equal(same.counts.different, 0);
+    assert.equal(same.rows.filter(row => bulkComparisonStateInFocus(row.state, 'differences')).length, 0);
+    assert.ok(unresolvedBulkComparisonCount(same.counts) > 0);
   });
 
   test('retains incomplete compact DNS sets and keeps source-health changes separate', () => {

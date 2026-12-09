@@ -397,7 +397,11 @@ with the exact declared URL (both times known, without a conflicting page
 reference), its number is named as a candidate only, not a chain; otherwise a
 later match is not established. Paths and queries are not shown,
 nothing is opened, and the list is not saved, downloaded or part of the CLI
-output.
+output. **Show request** and **Show candidate** open a retained request record
+by its request number in the current order and page; no control is offered for
+an ambiguous or unestablished match. If a host filter would hide the record, it
+is paused and the view says so. **Return to previous view** restores the filter,
+page and focus.
 
 Plain-text review can also pick out phone numbers for you to select, keeping the
 original spelling, source time and whether the text was transcribed or read by
@@ -794,6 +798,13 @@ Relationship summaries name the exact field behind a shared address, nameserver,
 mail server or certificate; shared infrastructure is common and does not by itself
 link domains.
 
+With exactly two results or two shortlisted results, **Domain comparison** shows
+every compared field. **Show rows** narrows the table to recorded differences or
+to unresolved rows (conflicting, one-sided, not recorded or unavailable
+evidence). The totals and **Export comparison** always cover every row, and a
+new pair starts from all rows. An empty Differences view is not equivalence
+while unresolved rows remain.
+
 You can save Bulk sessions, named views and per-domain review state. Saved
 sessions contain your targets, so treat them as investigation data.
 
@@ -926,7 +937,20 @@ report's own message count and the count where both DMARC alignment checks
 failed for every connecting IP, joining equivalent spellings of the same
 address. An IP a report does not list is shown as not listed rather than zero,
 and rows without a readable IP are counted separately. It does not identify a
-sender, show when a source started or stopped, or explain a change. DMARC
+sender, show when a source started or stopped, or explain a change. Because
+the breakdown reads every row of both reports, it is built only after you
+choose **Show connecting IP breakdown**. You can then search for an exact IPv4
+or IPv6 address, where equivalent spellings match, or list IPs that appear
+only in the earlier or only in the later report. A search distinguishes an
+incomplete address, an address neither report lists and a listed count of zero.
+For each matched TLS policy, **Failure types** shows the count each report's
+failure details give for each result type, or that a type is not listed or that
+the report has no failure details. These counts are separate from the summary
+totals and are not added up as distinct sessions. A type label at the 100-character
+retention limit may be shortened, so it is listed for each period without being
+compared. Policies are matched by domain
+and type only, so the published policy may differ between periods, and a failure
+type does not establish a cause. DMARC
 reports' DKIM and SPF columns are the policy-evaluated alignment results, not
 raw authentication results, and are labelled as alignment.
 

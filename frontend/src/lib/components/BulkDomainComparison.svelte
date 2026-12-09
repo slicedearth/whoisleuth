@@ -1,5 +1,8 @@
 <script lang="ts">
-  import type { BulkDomainComparison } from '#lib/analysis/bulk-domain-comparison.ts';
+  import { untrack } from 'svelte';
+  import {
+    bulkComparisonStateInFocus, unresolvedBulkComparisonCount, type BulkDomainComparison, type BulkDomainComparisonFocus,
+  } from '#lib/analysis/bulk-domain-comparison.ts';
 
   let {
     comparison,
@@ -10,6 +13,15 @@
     exportComparison: () => void | Promise<void>;
     openSettledRow: () => void;
   } = $props();
+
+  // Display-only focus over the canonical comparison states. Counts, rows, export and digest stay complete; a new pair
+  // starts again from All.
+  const id = $props.id();
+  let focus = $state<BulkDomainComparisonFocus>('all');
+  const pair = $derived(comparison ? JSON.stringify([comparison.leftDomain, comparison.rightDomain]) : '');
+  $effect(() => { pair; untrack(() => { focus = 'all'; }); });
+  const unresolved = $derived(comparison ? unresolvedBulkComparisonCount(comparison.counts) : 0);
+  const shownRows = $derived(comparison ? comparison.rows.filter(row => bulkComparisonStateInFocus(row.state, focus)) : []);
 
   function category(value: string): string {
     return value.charAt(0).toUpperCase() + value.slice(1);
@@ -54,12 +66,21 @@
       <span class="summary-unavailable"><strong>{comparison.counts.not_recorded}</strong> not recorded</span>
       <span class="summary-unavailable"><strong>{comparison.counts.unavailable}</strong> unavailable</span>
     </div>
+    <div class="focus">
+      <div class="field"><label for={`${id}-focus`}>Show rows</label><select id={`${id}-focus`} bind:value={focus}>
+        <option value="all">All rows ({comparison.rows.length})</option>
+        <option value="differences">Differences ({comparison.counts.different})</option>
+        <option value="unresolved">Unresolved ({unresolved})</option>
+      </select></div>
+      <p role="status">{#if focus === 'differences' && !shownRows.length && unresolved}No row is recorded as different. That is not equivalence: {unresolved} row{unresolved === 1 ? ' is' : 's are'} unresolved.{:else if focus === 'differences' && !shownRows.length}No row is recorded as different; every row is recorded as equal.{:else if focus === 'all'}Showing all {comparison.rows.length} rows.{:else}Showing {shownRows.length} of {comparison.rows.length} rows. The export still contains every row.{/if}</p>
+    </div>
+    {#if shownRows.length}
     <div class="table-wrap">
       <table>
         <caption>Exact retained values, source states, and derived field deltas</caption>
         <thead><tr><th>Evidence</th><th>{comparison.leftDomain}</th><th>{comparison.rightDomain}</th><th>Delta</th></tr></thead>
         <tbody>
-          {#each comparison.rows as row (row.id)}
+          {#each shownRows as row (row.id)}
             <tr data-state={row.state} class:different={row.state === 'different'}>
               <th scope="row" data-label="Evidence"><span>{category(row.category)}</span><strong>{row.label}</strong><small>{row.method}</small></th>
               <td data-label={comparison.leftDomain}>
@@ -84,6 +105,7 @@
         </tbody>
       </table>
     </div>
+    {/if}
     <ul class="limitations">{#each comparison.limitations as limitation}<li>{limitation}</li>{/each}</ul>
   </section>
 {/if}
@@ -102,6 +124,9 @@
   .comparison-summary .summary-different strong{color:var(--amber)}
   .comparison-summary .summary-conflicting strong{color:var(--danger)}
   .comparison-summary .summary-unavailable{border-style:dotted}
+  .focus{display:flex;flex-wrap:wrap;align-items:end;gap:8px 14px;min-width:0;margin-bottom:12px}
+  .focus .field{display:grid;gap:4px;min-width:0}.focus label{color:var(--muted);font-size:var(--text-2xs)}.focus select{min-width:0;max-width:100%}
+  .focus p{min-width:0;color:var(--muted);font-size:var(--text-2xs);line-height:1.5}
   .table-wrap{border:1px solid var(--border);border-radius:var(--radius-sm)}
   caption{padding:9px 10px;border-bottom:1px solid var(--border);color:var(--muted);font:650 var(--text-2xs) var(--mono);text-align:left}
   tr.different{background:rgb(var(--amber-rgb) / .035)}
@@ -123,12 +148,13 @@
     .table-wrap{margin-inline:0;overflow:visible;border:0}
     table,tbody{display:block}
     thead{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-    tbody{display:grid;gap:10px}
-    tr{display:block;padding:12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}
+    tbody{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+    tr{display:block;min-width:0;padding:12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}
     th,td{display:block;min-width:0;padding:9px 0;border:0;overflow-wrap:anywhere}
     th{padding-top:0;padding-bottom:11px;border-bottom:1px solid var(--border)}
     td::before{content:attr(data-label);display:block;margin-bottom:5px;color:var(--muted);font:600 .62rem var(--mono);letter-spacing:.06em;text-transform:uppercase;overflow-wrap:anywhere}
     td+td{border-top:1px solid var(--border)}
     .evidence-link{min-height:44px}
+    .chip{max-width:100%;white-space:normal;overflow-wrap:anywhere}
   }
 </style>

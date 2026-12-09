@@ -3,6 +3,9 @@ import type { CliLookupDiffDocument } from './lookup-diff.mts';
 import { formatTerminalLookup, safeTerminalValue } from './formatters/terminal.mts';
 import { formatSavedLookupFreshness } from './formatters/terminal-shared.mts';
 import {
+  BULK_DOMAIN_COMPARISON_FOCUSES, bulkComparisonStateInFocus, unresolvedBulkComparisonCount, type BulkDomainComparisonFocus,
+} from '../packages/investigation/bulk-domain-comparison.mts';
+import {
   presentTerminalOutput,
   wrapTerminalOutput,
   type TerminalEnvironment,
@@ -138,24 +141,19 @@ function buildLookupBrowserPanels(document: UnknownRecord): LookupBrowserPanel[]
 }
 
 /** Saved Lookup diff review focus: every row, only recorded differences, or only unresolved rows. */
-type LookupDiffFocus = 'all' | 'differences' | 'unresolved';
-const LOOKUP_DIFF_FOCUS_ORDER: readonly LookupDiffFocus[] = Object.freeze(['all', 'differences', 'unresolved']);
+type LookupDiffFocus = BulkDomainComparisonFocus;
+const LOOKUP_DIFF_FOCUS_ORDER = BULK_DOMAIN_COMPARISON_FOCUSES;
 const LOOKUP_DIFF_FOCUS_LABELS: Readonly<Record<LookupDiffFocus, string>> = Object.freeze({
   all: 'All rows', differences: 'Differences', unresolved: 'Unresolved',
 });
-const UNRESOLVED_DIFF_STATES = new Set(['conflicting', 'missing', 'not_recorded', 'unavailable']);
-
-function inLookupDiffFocus(state: string, focus: LookupDiffFocus): boolean {
-  return focus === 'all' || (focus === 'differences' ? state === 'different' : UNRESOLVED_DIFF_STATES.has(state));
-}
 
 /**
  * Panels for one saved Lookup diff in a review focus. The comparison is never recalculated: rows keep their existing
  * states, and the overview always keeps every count, so an empty Differences view does not read as equivalence.
  */
 function buildLookupDiffBrowserPanels(document: CliLookupDiffDocument, focus: LookupDiffFocus = 'all'): LookupBrowserPanel[] {
-  const rows = document.comparison.rows.filter((row) => inLookupDiffFocus(row.state, focus));
-  const unresolved = document.comparison.rows.filter((row) => UNRESOLVED_DIFF_STATES.has(row.state)).length;
+  const rows = document.comparison.rows.filter((row) => bulkComparisonStateInFocus(row.state, focus));
+  const unresolved = unresolvedBulkComparisonCount(document.comparison.counts);
   const panels: LookupBrowserPanel[] = [{
     // The totals and any empty-view note come first, so they fit the smallest supported terminal.
     id: 'overview', label: 'Overview', lines: [

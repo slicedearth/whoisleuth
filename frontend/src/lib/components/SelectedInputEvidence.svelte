@@ -12,6 +12,7 @@
   let { report, harRedirects = null, headingTag = 'h4' }: {
     report: MessageIntakeReport; harRedirects?: HarRedirectProjection | null; headingTag?: 'h3' | 'h4';
   } = $props();
+  const uid = $props.id();
   let page = $state(1);
   let order = $state<HarRequestOrder>('archive');
   const PAGE_SIZE = 20;
@@ -25,14 +26,45 @@
   const entries = $derived(rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE));
   async function showHost(key: string, event: MouseEvent) {
     filterReturn = event.currentTarget as HTMLElement;
-    hostFilter = key; page = 1;
+    hostFilter = key; page = 1; jump = null;
     await tick(); filterNote?.focus();
   }
   async function clearHost() {
     const target = filterReturn;
-    hostFilter = null; page = 1; filterReturn = null;
+    hostFilter = null; page = 1; filterReturn = null; jump = null;
     await tick(); if (target?.isConnected) target.focus();
   }
+  // A jump from the redirect list shows a retained request record by its archive position, in the current order and
+  // pages. If the host filter hides that record, the filter is paused, said so, and restored by the return control
+  // together with the previous page and focus. Any other navigation ends the jump. The generation guards focus moves
+  // that were pending when a different archive was reviewed.
+  type RequestJump = Readonly<{ sequence: number; previousFilter: string | null; previousPage: number; origin: HTMLElement | null; pausedFilter: string | null }>;
+  let jump = $state.raw<RequestJump | null>(null);
+  let reviewGeneration = 0;
+  const retainedSequences = $derived(new Set(waterfall.rows.map(row => row.entry.sequence)));
+  async function showRequest(sequence: number, event: MouseEvent) {
+    const record = waterfall.rows.find(row => row.entry.sequence === sequence);
+    if (!record) return;
+    const base = jump ?? { previousFilter: hostFilter, previousPage: page, pausedFilter: null };
+    const hidden = hostFilter !== null && harHostGroupKey(record.entry.origin) !== hostFilter;
+    const pausedFilter = hidden ? hostFilter : base.pausedFilter;
+    if (hidden) hostFilter = null;
+    const shown = hostFilter === null ? waterfall.rows : waterfall.rows.filter(row => harHostGroupKey(row.entry.origin) === hostFilter);
+    page = Math.floor(shown.indexOf(record) / PAGE_SIZE) + 1;
+    jump = { sequence, previousFilter: base.previousFilter, previousPage: base.previousPage, origin: event.currentTarget as HTMLElement, pausedFilter };
+    const generation = reviewGeneration;
+    await tick();
+    if (generation === reviewGeneration) document.getElementById(`${uid}-request-${sequence}`)?.focus();
+  }
+  async function returnFromJump() {
+    const current = jump;
+    if (!current) return;
+    hostFilter = current.previousFilter; page = current.previousPage; jump = null;
+    const generation = reviewGeneration;
+    await tick();
+    if (generation === reviewGeneration && current.origin?.isConnected) current.origin.focus();
+  }
+  function setRequestPage(next: number) { page = next; jump = null; }
   const LATER: Readonly<Record<HarLaterRequestState, string>> = {
     later_exact_request: 'started later with the exact declared URL and is the only eligible match in this file. It is a candidate only, not shown to follow from this redirect',
     not_established: 'A later request with the exact declared URL is not established',
@@ -43,7 +75,7 @@
   // recorded origin was the page. The choice stays in page memory, is labelled
   // as theirs and is not added to the minimised report or its download.
   let selectedPageOrigin = $state('');
-  $effect(() => { report.harReview; untrack(() => { selectedPageOrigin = ''; hostFilter = null; filterReturn = null; page = 1; }); });
+  $effect(() => { report.harReview; untrack(() => { selectedPageOrigin = ''; hostFilter = null; filterReturn = null; page = 1; jump = null; reviewGeneration++; }); });
   const recordedOrigins = $derived(harRecordedOrigins(report.harReview?.entries ?? []));
   const pageRecorded = $derived(summariseHarHosts(report.harReview?.entries ?? []).pageEvidence === 'document');
   const hosts = $derived(summariseHarHosts(report.harReview?.entries ?? [], { selectedPageOrigin: selectedPageOrigin || null }));
@@ -100,7 +132,16 @@
         {#if harRedirects.declarations.length}
           <ul>
             {#each harRedirects.declarations as item (item.sequence)}
-              <li>#{item.sequence} · status {item.status} · declared destination origin <code>{item.destinationOrigin}</code>. {#if item.laterMatch === 'later_exact_request'}Request #{item.laterSequence} {LATER[item.laterMatch]}.{:else}{LATER[item.laterMatch]}.{/if}</li>
+              {@const candidate = item.laterMatch === 'later_exact_request' && item.laterSequence !== null && retainedSequences.has(item.laterSequence) ? item.laterSequence : null}
+              <li>
+                <p>#{item.sequence} · status {item.status} · declared destination origin <code>{item.destinationOrigin}</code>. {#if item.laterMatch === 'later_exact_request'}Request #{item.laterSequence} {LATER[item.laterMatch]}.{:else}{LATER[item.laterMatch]}.{/if}</p>
+                {#if retainedSequences.has(item.sequence) || candidate !== null}
+                  <div class="jump-controls">
+                    {#if retainedSequences.has(item.sequence)}<button type="button" class="btn small" aria-label={`Show request #${item.sequence}, the redirect response`} onclick={event => void showRequest(item.sequence, event)}>Show request #{item.sequence}</button>{/if}
+                    {#if candidate !== null}<button type="button" class="btn small" aria-label={`Show candidate request #${candidate} for redirect #${item.sequence}`} onclick={event => void showRequest(candidate, event)}>Show candidate #{candidate}</button>{/if}
+                  </div>
+                {/if}
+              </li>
             {/each}
           </ul>
         {/if}
@@ -108,7 +149,7 @@
       </section>
     {/if}
     <label class="request-order">Request order
-      <select bind:value={order} onchange={() => page = 1}>
+      <select bind:value={order} onchange={() => { page = 1; jump = null; }}>
         <option value="archive">Archive order</option>
         <option value="started">Reported start time</option>
       </select>
@@ -130,8 +171,15 @@
       {#each entries as row (row.entry.sequence)}
         {@const entry = row.entry}
         {@const maximumPhase = Math.max(0, ...HAR_TIMING_PHASES.map(phase => entry.timings[phase] ?? 0))}
-        <li>
+        <li id={`${uid}-request-${entry.sequence}`} tabindex="-1">
           <strong>#{entry.sequence} · {entry.method} · {entry.origin ?? 'Origin unavailable'}</strong>
+          {#if jump?.sequence === entry.sequence}
+            <!-- The return control sits inside the shown record, so it is the next Tab stop after the focused record. -->
+            <div class="request-jump">
+              <p role="status">Showing request #{jump.sequence} from the declared redirect list.{#if jump.pausedFilter}{' '}The host filter for <strong>{jump.pausedFilter}</strong> is paused so the record can be shown.{/if}</p>
+              <button type="button" class="btn small" onclick={() => void returnFromJump()}>Return to previous view</button>
+            </div>
+          {/if}
           <p><EvidenceTimestamp value={entry.startedAt} label="reported request time" /></p>
           <p>Status: {entry.status ?? 'unavailable'} · {entry.mimeCategory} · {entry.resourceType} · {entry.durationMs === null ? 'Duration unavailable' : `${entry.durationMs} ms`}{entry.reportedFailure ? ' · Failure reported' : ''}</p>
           <p>{row.offsetMs === null ? 'Start offset unavailable' : `Starts ${row.offsetMs} ms after the earliest reported request`}</p>
@@ -146,7 +194,7 @@
       {/each}
     </ol>
     {#if waterfall.omittedEntries}<p>{waterfall.omittedEntries} additional records are outside the existing archive display bound.</p>{/if}
-    {#if rows.length > PAGE_SIZE}<Pagination currentPage={page} pageCount={Math.ceil(rows.length / PAGE_SIZE)} setPage={next => page = next} ariaLabel="HTTP sequence pages" />{/if}
+    {#if rows.length > PAGE_SIZE}<Pagination currentPage={page} pageCount={Math.ceil(rows.length / PAGE_SIZE)} setPage={setRequestPage} ariaLabel="HTTP sequence pages" />{/if}
   </section>
 {/if}
 
@@ -157,6 +205,8 @@
   .hosts thead th{color:var(--muted);font-weight:600}.hosts td{width:5.5rem;font-variant-numeric:tabular-nums}
   .host-filter{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}.host-filter p{min-width:0}.host-filter p:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
   .redirects{display:grid;gap:8px;min-width:0}.redirects>:first-child{margin:0;font-size:var(--text-xs)}.redirects ul{gap:6px}
+  .jump-controls,.request-jump{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;margin-top:4px}.request-jump p{min-width:0}
+  .request-records>li:focus-visible{outline:2px solid var(--focus);outline-offset:2px}.request-jump p{font-weight:600}
   .hosts tbody th{min-width:0;font-weight:600;overflow-wrap:anywhere}.hosts tbody th span,.hosts tbody th small{display:block}.hosts tbody th small{color:var(--muted);font-weight:400}
   @media(max-width:520px){.hosts thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.hosts tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--border)}.hosts tbody th{grid-column:1/-1;border:0}.hosts td{width:auto;border:0}.hosts td::before{display:block;color:var(--muted)}.hosts td:nth-of-type(1)::before{content:'Requests'}.hosts td:nth-of-type(2)::before{content:'Write methods'}.hosts td:nth-of-type(3)::before{content:'Failures'}.hosts td:nth-of-type(4){grid-column:1/-1}}
   .request-order,.page-origin{display:grid;gap:4px;max-width:320px;min-width:0;font-size:var(--text-xs)}.request-order select,.page-origin select{width:100%;min-width:0}.page-origin small{color:var(--muted)}
