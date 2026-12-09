@@ -156,12 +156,13 @@ test('a complete scope list is compared beside an unrelated omitted parameter, a
   await intake.getByLabel('Text to review').fill([
     authorize(`${TENANT}/`, `client_id=${APPLICATION}&scope=openid%20profile&prompt=unsupported_value`),
     authorize(`${TENANT}/`, `client_id=${APPLICATION}&scope=${clipped}&prompt=unsupported_value`),
+    authorize(`${TENANT}/`, `client_id=${APPLICATION}&scope=%3Cbad%3E`),
   ].join('\n'));
   await intake.getByRole('button', { name: 'Review locally', exact: true }).click();
   const opens = intake.getByText('Compare with the expected sign-in application', { exact: true });
-  await expect(opens).toHaveCount(2);
+  await expect(opens).toHaveCount(3);
   const panels = intake.getByRole('region', { name: 'Expected sign-in application comparison' });
-  for (const [index, expected] of [[0, 'Scopes · Compared as exact tokens'], [1, 'Scopes · Not comparable']] as const) {
+  for (const [index, expected] of [[0, 'Scopes · Compared as exact tokens'], [1, 'Scopes · Not comparable'], [2, 'Scopes · Not comparable']] as const) {
     await opens.nth(index).focus(); await page.keyboard.press('Enter');
     const panel = panels.nth(index);
     await fillReference(panel);
@@ -174,7 +175,12 @@ test('a complete scope list is compared beside an unrelated omitted parameter, a
     const scopes = panel.getByRole('region', { name: 'Scopes compared' });
     await expect(scopes.locator('.field-name')).toHaveText(expected);
     if (index === 0) await expect(scopes).toContainText('The request states exactly the expected scope tokens.');
-    else await expect(scopes).toContainText('clipped or partly unreadable');
+    else if (index === 1) await expect(scopes).toContainText('clipped or partly unreadable');
+    // A declaration whose only token was rejected is never described as stating no scope.
+    else {
+      await expect(scopes).toContainText('No readable scope token was retained from the request');
+      await expect(scopes).not.toContainText('states no scope');
+    }
     for (const [width, height] of [[320, 844], [1280, 800]] as const) {
       await page.setViewportSize({ width, height });
       await scopes.scrollIntoViewIfNeeded();

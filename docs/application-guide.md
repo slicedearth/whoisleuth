@@ -445,7 +445,8 @@ case-sensitive tokens, and the result lists **Additional requested scopes** and
 **Expected scopes not stated** beside the headline, which they never change.
 Provider shorthand is not expanded, and a requested scope does not show what was
 granted. A missing, repeated, clipped or partly unreadable scope declaration is
-shown as not comparable, never as an empty request. Another parameter the
+shown as not comparable, never as an empty request; when no readable token was
+retained, the review says so without claiming that the request stated no scope. Another parameter the
 review could not read, such as an unsupported `prompt` value, does not stop a
 complete scope declaration from being compared.
 

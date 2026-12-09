@@ -78,7 +78,7 @@
         <section class="scopes" aria-label="Scopes compared">
           <p class="field-name">Scopes · {result.scopes.state === 'compared' ? 'Compared as exact tokens' : 'Not comparable'}</p>
           {#if result.scopes.state === 'not_comparable'}
-            <p>{result.scopes.issue === 'repeated' ? 'The request repeats its scope parameter' : result.scopes.issue === 'missing' ? 'The request states no scope' : 'The request’s scope declaration was clipped or partly unreadable'}, so its scopes are not compared and are not treated as an empty request.</p>
+            <p>{result.scopes.issue === 'repeated' ? 'The request repeats its scope parameter' : result.scopes.issue === 'none_retained' ? 'No readable scope token was retained from the request' : 'The request’s scope declaration was clipped or partly unreadable'}, so its scopes are not compared and are not treated as an empty request.</p>
           {:else if !result.scopes.additional.length && !result.scopes.notStated.length}
             <p>The request states exactly the expected scope tokens.</p>
           {:else}

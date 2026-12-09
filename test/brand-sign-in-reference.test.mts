@@ -176,7 +176,7 @@ test('optional expected scopes are compared as exact tokens beside the headline,
   assert.deepEqual([same.scopes?.additional, same.scopes?.notStated], [[], []]);
   const clipped = Array.from({ length: 65 }, (_, index) => `scope.${index}`).join('%20');
   for (const [query, issue] of [
-    ['', 'missing'], ['&scope=', 'missing'], ['&scope=openid&scope=profile', 'repeated'],
+    ['', 'none_retained'], ['&scope=', 'none_retained'], ['&scope=openid&scope=profile', 'repeated'],
     [`&scope=${clipped}`, 'incomplete'], ['&scope=openid%20%3Cbad%3E', 'incomplete'],
   ] as const) {
     const result = compareSignInReference(expected, reportedFrom(withScope(query)));
@@ -201,7 +201,7 @@ test('a complete scope declaration is compared even when an unrelated authorisat
   // Missing, repeated, clipped and unreadable scope lists stay not comparable beside an unrelated omission.
   const clipped = Array.from({ length: 65 }, (_, index) => `scope.${index}`).join('%20');
   for (const [query, issue] of [
-    ['&prompt=unsupported_value', 'missing'], ['&scope=&prompt=unsupported_value', 'missing'],
+    ['&prompt=unsupported_value', 'none_retained'], ['&scope=&prompt=unsupported_value', 'none_retained'],
     ['&scope=openid&scope=profile&prompt=unsupported_value', 'repeated'],
     [`&scope=${clipped}&prompt=unsupported_value`, 'incomplete'], ['&scope=openid%20%3Cbad%3E&prompt=unsupported_value', 'incomplete'],
   ] as const) {
@@ -220,4 +220,18 @@ test('a complete scope declaration is compared even when an unrelated authorisat
   assert.equal(targets[0]!.scopesComplete, true);
   assert.ok(!JSON.stringify(links).includes('scopesComplete'));
   assert.deepEqual(Object.keys(links[0]!.authorisation!).sort(), ['clientId', 'duplicateParameters', 'kind', 'omittedParameters', 'prompt', 'redirectOrigin', 'responseTypes', 'scopes']);
+});
+
+test('a declaration whose only token is rejected is not comparable and is never read as an absent scope', () => {
+  const expected = reference({ scopes: 'openid' });
+  for (const scope of ['%3Cbad%3E', 'caf%C3%A9', 'x'.repeat(161)]) {
+    const url = request(TENANT, `client_id=${APPLICATION}&response_type=code&scope=${scope}`);
+    // The declaration is present, but the intake retained no readable token from it.
+    assert.deepEqual(admitted(url).authorisation?.scopes, [], scope);
+    const result = compareSignInReference(expected, reportedFrom(url));
+    assert.deepEqual([result.state, result.scopes?.state, result.scopes?.issue], ['matches', 'not_comparable', 'none_retained'], scope);
+  }
+  // The retained intake report is unchanged: it still records the omission and no scope tokens.
+  const { authorisation } = admitted(request(TENANT, `client_id=${APPLICATION}&response_type=code&scope=%3Cbad%3E`));
+  assert.deepEqual([authorisation?.scopes, authorisation?.omittedParameters], [[], true]);
 });

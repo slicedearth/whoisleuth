@@ -22,8 +22,12 @@ export type SignInReference = Readonly<{
 export type ReportedSignIn = Readonly<{
   origin: string | null; tenantId: string | null; applicationId: string | null; tenantPlaceholder: boolean;
   returnOrigin: string | null; returnOriginDuplicated: boolean;
-  /** The link's declared scopes, or null when the declaration is missing, repeated, clipped or unreadable. */
-  scopes: readonly string[] | null; scopeIssue: 'missing' | 'repeated' | 'incomplete' | null;
+  /**
+   * The link's declared scopes, or null when the declaration is repeated, clipped or unreadable, or no readable token
+   * was retained. none_retained covers both an absent declaration and one whose every token was rejected, so it never
+   * states that the request asked for no scope.
+   */
+  scopes: readonly string[] | null; scopeIssue: 'none_retained' | 'repeated' | 'incomplete' | null;
 }>;
 export type SignInFieldState = 'matched' | 'different' | 'not_reported' | 'not_in_reference' | 'not_compared';
 export type SignInComparisonState = 'matches' | 'different_return_origin' | 'return_origin_not_established' | 'different_application' | 'different_tenant'
@@ -154,7 +158,7 @@ export function readReportedSignIn(link: AdmittedSignInLink, clientId: string | 
   // An omitted unrelated parameter, such as an unsupported prompt value, does not make a complete scope list incomplete.
   const scopesIncomplete = link.scopesComplete === undefined ? link.omittedParameters !== false : link.scopesComplete !== true;
   const scopeIssue = link.duplicateParameters?.includes('scope') ? 'repeated' as const
-    : !link.scopes?.length ? 'missing' as const
+    : !link.scopes?.length ? 'none_retained' as const
       : scopesIncomplete || !link.scopes.every(token => typeof token === 'string' && SCOPE_TOKEN.test(token)) ? 'incomplete' as const : null;
   return Object.freeze({ origin, tenantId: tenantPlaceholder ? null : tenant(lowered), applicationId: application(clientId), tenantPlaceholder,
     returnOrigin: reportedReturn !== null && reportedReturn === link.redirectOrigin ? reportedReturn : null, returnOriginDuplicated,
