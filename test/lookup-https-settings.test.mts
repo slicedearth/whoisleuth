@@ -7,11 +7,11 @@ import { buildHttpsSettingsView } from '../frontend/src/lib/analysis/lookup-http
 const DNS_AT = '2026-09-01T00:00:00.000Z';
 const TLS_AT = '2026-09-01T00:05:00.000Z';
 
-type Overrides = Readonly<{ alpn?: string[]; noDefaultAlpn?: boolean; port?: number | null; target?: string | null; owner?: string; hints?: boolean; ech?: boolean; mode?: 'alias' | 'service'; unavailable?: boolean }>;
+type Overrides = Readonly<{ alpn?: string[]; noDefaultAlpn?: boolean; port?: number | null; target?: string | null; owner?: string; hints?: boolean; ech?: boolean; mode?: 'alias' | 'service'; unavailable?: boolean; targetIsOwner?: boolean }>;
 const httpsRecord = (options: Overrides = {}) => ({
   type: 'HTTPS', owner: options.owner ?? 'example.test', ttl: 300, priority: options.mode === 'alias' ? 0 : 1, mode: options.mode ?? 'service',
   target: options.unavailable ? null : options.target === undefined ? null : options.target,
-  targetIsOwner: !options.unavailable && (options.target === undefined || options.target === null),
+  targetIsOwner: options.targetIsOwner ?? (!options.unavailable && (options.target === undefined || options.target === null)),
   serviceUnavailable: options.unavailable === true, compatible: true, parametersIgnored: false,
   parameters: { mandatory: [], alpn: options.alpn ?? ['h3', 'h2'], noDefaultAlpn: options.noDefaultAlpn ?? false, port: options.port ?? null,
     ipv4hint: options.hints ? ['192.0.2.10'] : [], ipv6hint: [], opaque: options.ech ? [{ key: 5, name: 'ech', length: 64 }] : [],
@@ -42,13 +42,13 @@ const outcomes = (settings: ReturnType<typeof view>) => Object.fromEntries(setti
 test('advertised settings sit beside what the one TCP sample negotiated, and an advertised h3 option is not tested', () => {
   const settings = view([httpsRecord({ hints: true, ech: true })])!;
   assert.deepEqual([settings.advertised.name, settings.advertised.observedAt, settings.advertised.state], ['example.test', DNS_AT, 'service']);
-  assert.deepEqual(settings.advertised.services, [{ owner: 'example.test', priority: 1, target: null, alpn: ['h3', 'h2'], defaultAlpn: true, port: null, addressHints: true, ech: true }]);
+  assert.deepEqual(settings.advertised.services, [{ owner: 'example.test', priority: 1, targetIsOwner: true, target: null, alpn: ['h3', 'h2'], defaultAlpn: true, port: null, addressHints: true, ech: true }]);
   assert.deepEqual([settings.advertised.unavailableAdvisory, settings.advertised.answerIncomplete], [false, false]);
   assert.deepEqual([settings.sample?.sniHost, settings.sample?.port, settings.sample?.observedAt, settings.sample?.protocol, settings.sample?.alpn, settings.sample?.offered],
     ['example.test', 443, TLS_AT, 'TLSv1.3', 'h2', ['h2', 'http/1.1']]);
   // h3 cannot be negotiated over TCP; the implied http/1.1 was offered but the server chose h2.
   assert.deepEqual(outcomes(settings), { h3: 'not_tested_quic', h2: 'negotiated', 'http/1.1': 'offered_not_selected' });
-  assert.deepEqual(settings.untested, { otherTarget: false, otherPort: false, addressHints: true, ech: true });
+  assert.deepEqual(settings.untested, { otherTarget: false, unreadableTarget: false, otherPort: false, addressHints: true, ech: true });
   assert.equal(settings.differentNames, false);
 });
 
@@ -61,7 +61,7 @@ test('an h2-only TCP sample never turns an h3-only advertisement into a mismatch
 test('another target, port or name is labelled as an untested or different scope', () => {
   const settings = view([httpsRecord({ owner: 'www.example.test', target: 'svc.example.net', port: 8443, alpn: ['h2'] })], COMPLETE, { sniHost: 'example.test' })!;
   assert.equal(settings.advertised.name, 'www.example.test');
-  assert.deepEqual(settings.untested, { otherTarget: true, otherPort: true, addressHints: false, ech: false });
+  assert.deepEqual(settings.untested, { otherTarget: true, unreadableTarget: false, otherPort: true, addressHints: false, ech: false });
   assert.equal(settings.differentNames, true);
   assert.deepEqual(outcomes(settings), { h2: 'other_endpoint', 'http/1.1': 'other_endpoint' });
 });
@@ -78,6 +78,17 @@ test('an advertisement relates to the sample only when its name, effective targe
   // The same name, an explicit target equal to it and port 443 are comparable; h3 stays untested.
   assert.deepEqual(outcomes(view([httpsRecord({ target: 'example.test', port: 443, alpn: ['h3', 'h2'] })])),
     { h3: 'not_tested_quic', h2: 'negotiated', 'http/1.1': 'offered_not_selected' });
+  // A target that is not flagged as the record's own name and cannot be read stays unknown: never the same name,
+  // never related to the sample's negotiation, whether it is null or an unreadable string admitted by the reader.
+  for (const target of [null, 'not a hostname']) {
+    const unknown = view([httpsRecord({ target, targetIsOwner: false, alpn: ['h2'] })])!;
+    assert.deepEqual([unknown.advertised.services[0]!.targetIsOwner, unknown.advertised.services[0]!.target], [false, null], String(target));
+    assert.deepEqual(outcomes(unknown), { h2: 'not_tested', 'http/1.1': 'not_tested' }, String(target));
+    assert.deepEqual([unknown.untested.unreadableTarget, unknown.untested.otherTarget], [true, false], String(target));
+    // Beside a comparable record, the identifier it also carries is still related through that record only.
+    assert.deepEqual(outcomes(view([httpsRecord({ target, targetIsOwner: false, alpn: ['h3', 'h2'] }), httpsRecord({ alpn: ['h2'], noDefaultAlpn: true })])),
+      { h3: 'not_tested_quic', h2: 'negotiated', 'http/1.1': 'not_tested' }, String(target));
+  }
   // An identifier carried by a comparable record is related even when another record names another endpoint.
   assert.deepEqual(outcomes(view([httpsRecord({ alpn: ['h2'], noDefaultAlpn: true }), httpsRecord({ target: 'alternate.example', alpn: ['h3', 'h2'] })])),
     { h2: 'negotiated', h3: 'not_tested_quic', 'http/1.1': 'other_endpoint' });

@@ -120,6 +120,7 @@
   } as const;
   const untestedSettings = $derived(httpsSettings ? [
     httpsSettings.untested.otherTarget ? 'another target name' : '',
+    httpsSettings.untested.unreadableTarget ? 'a target that could not be read' : '',
     httpsSettings.untested.otherPort ? 'another port' : '',
     httpsSettings.untested.addressHints ? 'address hints' : '',
     httpsSettings.untested.ech ? 'Encrypted ClientHello (ECH)' : '',
@@ -216,7 +217,7 @@
             {#if advertised.state === 'service'}
               <ul>
                 {#each advertised.services as item, index (index)}
-                  <li>Priority {item.priority} · {#if item.target}target <code>{item.target}</code>{:else}same name{/if} · ALPN {item.alpn.length ? item.alpn.join(', ') : 'none listed'}{item.defaultAlpn ? ' (http/1.1 implied)' : ''} · {item.port === null ? 'default port' : `port ${item.port}`}{item.addressHints ? ' · address hints' : ''}{item.ech ? ' · ECH configuration' : ''}</li>
+                  <li>Priority {item.priority} · {#if item.targetIsOwner}same name{:else if item.target}target <code>{item.target}</code>{:else}target not readable{/if} · ALPN {item.alpn.length ? item.alpn.join(', ') : 'none listed'}{item.defaultAlpn ? ' (http/1.1 implied)' : ''} · {item.port === null ? 'default port' : `port ${item.port}`}{item.addressHints ? ' · address hints' : ''}{item.ech ? ' · ECH configuration' : ''}</li>
                 {/each}
               </ul>
               {#if advertised.omittedServices}<p>{advertised.omittedServices} more service record{advertised.omittedServices === 1 ? '' : 's'} not listed here; see DNS evidence.</p>{/if}

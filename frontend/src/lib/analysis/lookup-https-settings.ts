@@ -24,7 +24,9 @@ export type AdvertisedHttpsService = Readonly<{
   /** The record's own name, which the settings are advertised for. */
   owner: string | null;
   priority: number;
-  /** The service target; null means the record's own name. */
+  /** The record states that its target is its own name. */
+  targetIsOwner: boolean;
+  /** The readable service target; null when the target is the record's own name or, without that flag, cannot be read. */
   target: string | null;
   alpn: readonly string[];
   /** RFC 9460: without no-default-alpn, http/1.1 is also implied. */
@@ -36,7 +38,8 @@ export type AdvertisedHttpsService = Readonly<{
 
 /**
  * negotiated and offered_not_selected describe the sample to the same name, target and port, never use of the record;
- * other_endpoint means every record advertising the identifier names another name, target or port.
+ * other_endpoint means every record advertising the identifier names another name, target or port, and not_tested
+ * covers an identifier whose only records have a target that cannot be read.
  */
 export type AlpnOutcome = 'negotiated' | 'offered_not_selected' | 'not_tested_quic' | 'not_tested' | 'other_endpoint';
 export type HttpsSettingsView = Readonly<{
@@ -56,7 +59,7 @@ export type HttpsSettingsView = Readonly<{
   }> | null;
   /** One outcome for each distinct advertised ALPN identifier, in first-advertised order. */
   alpn: readonly Readonly<{ id: string; outcome: AlpnOutcome }>[];
-  untested: Readonly<{ otherTarget: boolean; otherPort: boolean; addressHints: boolean; ech: boolean }>;
+  untested: Readonly<{ otherTarget: boolean; unreadableTarget: boolean; otherPort: boolean; addressHints: boolean; ech: boolean }>;
   /** The advertised record name and the sample's SNI host are different names. */
   differentNames: boolean;
 }>;
@@ -79,6 +82,7 @@ function service(value: JsonRecord): AdvertisedHttpsService | null {
   return Object.freeze({
     owner: hostname(value.owner),
     priority,
+    targetIsOwner: value.targetIsOwner === true,
     target: value.targetIsOwner === true ? null : hostname(value.target),
     alpn: Object.freeze(alpn),
     defaultAlpn: parameters.noDefaultAlpn !== true,
@@ -126,14 +130,17 @@ export function buildHttpsSettingsView(input: Readonly<{
   const ids = [...new Set(listed.flatMap(identifiers))];
   const offered: readonly string[] = LOOKUP_TLS_OFFERED_ALPN;
   const sampleHost = sample?.sniHost ?? null;
+  // Only an explicit owner flag makes the record's own name its target; an unreadable target stays unknown.
+  const effectiveTarget = (item: AdvertisedHttpsService) => item.targetIsOwner ? item.owner : item.target;
   // The sample can relate to a record only when the record's name, effective target and port are the sample's own.
   const comparable = (item: AdvertisedHttpsService) => sample !== null && sampleHost !== null && item.owner === sampleHost
-    && (item.target ?? item.owner) === sampleHost && (item.port ?? LOOKUP_TLS_PORT) === sample.port;
+    && effectiveTarget(item) === sampleHost && (item.port ?? LOOKUP_TLS_PORT) === sample.port;
   const alpn = ids.map(id => {
-    const related = listed.some(item => comparable(item) && identifiers(item).includes(id));
+    const carriers = listed.filter(item => identifiers(item).includes(id));
+    const related = carriers.some(comparable);
     const outcome: AlpnOutcome = QUIC_ALPN.test(id) ? 'not_tested_quic'
       : !sample ? 'not_tested'
-        : !related ? 'other_endpoint'
+        : !related ? carriers.every(item => effectiveTarget(item) !== null) ? 'other_endpoint' : 'not_tested'
           : sample.alpn === id ? 'negotiated'
             : offered.includes(id) ? 'offered_not_selected' : 'not_tested';
     return Object.freeze({ id, outcome });
@@ -147,7 +154,8 @@ export function buildHttpsSettingsView(input: Readonly<{
     sample,
     alpn: Object.freeze(alpn),
     untested: Object.freeze({
-      otherTarget: listed.some(item => item.target !== null && item.target !== sampleHost),
+      otherTarget: listed.some(item => !item.targetIsOwner && item.target !== null && item.target !== sampleHost),
+      unreadableTarget: listed.some(item => !item.targetIsOwner && item.target === null),
       otherPort: listed.some(item => item.port !== null && item.port !== (sample?.port ?? LOOKUP_TLS_PORT)),
       addressHints: listed.some(item => item.addressHints),
       ech: listed.some(item => item.ech),
