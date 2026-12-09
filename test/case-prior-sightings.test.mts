@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { createCase, updateCase } from '../packages/cases/case-model.mts';
-import { casePriorFileSightings, casePriorHostnameSightings, reviewCaseIndicatorSightings } from '../packages/cases/case-prior-sightings.mts';
+import { casePriorFileSightings, casePriorFileSightingsForDigests, casePriorHostnameSightings, MAX_CASE_PRIOR_SIGHTING_CASES, reviewCaseIndicatorSightings } from '../packages/cases/case-prior-sightings.mts';
 import { parseExternalIntelligenceDocument, mergeExternalIntelligenceIntoCase } from '../frontend/src/lib/analysis/external-intelligence-import.ts';
 import { CERTIFICATE_OBSERVATION_ROWS_SCHEMA } from '../packages/contracts/external-observation-interchange.mts';
 
@@ -97,4 +97,33 @@ test('an advisory finds exact retained evidence without counting its own previou
     ]);
     assert.deepEqual(cert?.cases.map(item => [item.caseId, item.sources]), [[certificate.id, ['certificate_pin']]]);
   }
+});
+
+test('several selected files are matched in one pass with the same results as one digest at a time', () => {
+  type Record = Parameters<typeof casePriorFileSightings>[0][number];
+  const first = 'a'.repeat(64), second = 'b'.repeat(64), absent = 'c'.repeat(64);
+  const attachment = (digest: string, observedAt: string | null, id: string) => ({ id, fileName: `${id}.bin`, mediaType: 'application/octet-stream',
+    byteLength: 1, digestSha256: `sha256:${digest}`, source: null, observedAt, retainedAt: NOW });
+  const withFiles = (domain: string, files: ReturnType<typeof attachment>[]) => ({ ...(createCase({ domain }, NOW) as Record), attachments: files }) as Record;
+  // One Case retains the first file twice, with two observation times; another retains both files.
+  const repeated = withFiles('repeat.example.test', [attachment(first, NOW, 'one'), attachment(first, LATER, 'two')]);
+  const both = withFiles('both.example.test', [attachment(second, null, 'three'), attachment(first.toUpperCase(), null, 'four')]);
+  const none = withFiles('none.example.test', [attachment('d'.repeat(64), NOW, 'five')]);
+  const records = [none, both, repeated];
+  const selected = [`sha256:${first}`, second.toUpperCase(), absent, 'not-a-digest'];
+  const found = casePriorFileSightingsForDigests(records, selected);
+  assert.deepEqual([...found.keys()], selected);
+  // Each selected digest is keyed as given and matches exactly what the single-digest call returns.
+  for (const digest of selected) assert.deepEqual(found.get(digest), casePriorFileSightings(records, digest), digest);
+  const firstFound = found.get(`sha256:${first}`)!;
+  assert.deepEqual(firstFound.cases.map(item => [item.caseDomain, item.matches, item.latestObservedAt]),
+    [['repeat.example.test', 2, LATER], ['both.example.test', 1, null]]);
+  assert.deepEqual(found.get(second.toUpperCase())!.cases.map(item => item.caseDomain), ['both.example.test']);
+  assert.deepEqual([found.get(absent), found.get('not-a-digest')], [{ cases: [], omittedCases: 0 }, { cases: [], omittedCases: 0 }]);
+  // The result cap and omission count are unchanged.
+  const many = Array.from({ length: MAX_CASE_PRIOR_SIGHTING_CASES + 3 }, (_, index) => withFiles(`case${index}.example.test`, [attachment(first, null, `file-${index}`)]));
+  const capped = casePriorFileSightingsForDigests(many, [first]).get(first)!;
+  assert.deepEqual([capped.cases.length, capped.omittedCases], [MAX_CASE_PRIOR_SIGHTING_CASES, 3]);
+  assert.deepEqual(capped, casePriorFileSightings(many, first));
+  assert.equal(casePriorFileSightingsForDigests(records, []).size, 0);
 });

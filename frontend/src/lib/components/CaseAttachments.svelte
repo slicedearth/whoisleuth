@@ -15,7 +15,7 @@
   import CaseTextComparison from './CaseTextComparison.svelte';
   import EvidenceFileExport from './EvidenceFileExport.svelte';
   import { loadCases } from '#lib/cases.ts';
-  import { casePriorFileSightings, type CasePriorSightings } from '../../../../packages/cases/case-prior-sightings.mts';
+  import { casePriorFileSightingsForDigests, type CasePriorSightings } from '../../../../packages/cases/case-prior-sightings.mts';
   import { caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
 
@@ -29,6 +29,7 @@
   let pending = $state.raw<readonly SelectedCaseAttachment[]>([]);
   // Exact digest matches in saved Cases, read once per selection; never inferred when Cases are unreadable.
   let earlier = $state.raw<ReadonlyMap<string, CasePriorSightings>>(new Map());
+  let sightingsUnavailable = $state(false);
   let preparing = $state(false);
   let loading = $state('');
   let preview = $state.raw<{ attachment: CaseAttachment; file: Blob } | null>(null);
@@ -54,7 +55,7 @@
     if (record.id === activeCaseId) return;
     activeCaseId = record.id;
     restoration?.abort();
-    generation++; pending = []; earlier = new Map(); source = ''; observedAt = ''; preview = null; removing = null; missing = null; error = ''; preparing = false; loading = ''; exportIds = [];
+    generation++; pending = []; earlier = new Map(); sightingsUnavailable = false; source = ''; observedAt = ''; preview = null; removing = null; missing = null; error = ''; preparing = false; loading = ''; exportIds = [];
   });
   onDestroy(() => { generation++; restoration?.abort(); });
 
@@ -70,7 +71,10 @@
       const cases = await loadCases().catch(() => null);
       if (current === generation) {
         pending = ready;
-        earlier = new Map(cases ? ready.map(item => [item.attachment.digestSha256, casePriorFileSightings(cases, item.attachment.digestSha256)] as const) : []);
+        // One pass over saved metadata for the whole selection, using the digests already calculated for it.
+        earlier = cases ? casePriorFileSightingsForDigests(cases, ready.map(item => item.attachment.digestSha256)) : new Map();
+        // A failed read is not a negative match and does not block the selection.
+        sightingsUnavailable = cases === null;
       }
     } catch (cause) { if (current === generation) error = cause instanceof Error ? cause.message : 'The selected files could not be prepared.'; }
     finally { if (current === generation) preparing = false; }
@@ -159,6 +163,7 @@
     {#if pending.length}
       <section aria-label="Files selected for retention" class="pending-files">
         <h4>{pending.length} selected · not saved</h4>
+        {#if sightingsUnavailable}<p class="seen-before" role="status">Could not check saved Cases for identical files.</p>{/if}
         <ul>{#each pending as item}{@const seen = earlier.get(item.attachment.digestSha256)}<li><span>{item.attachment.fileName} · {item.attachment.byteLength.toLocaleString('en-AU')} bytes</span>{#if seen?.cases.length}<span class="seen-before">Identical file already retained in: {#each seen.cases as sighting, index (sighting.caseId)}{index ? ', ' : ''}<a href={caseWorkspaceHref(sighting.caseId)}>{sighting.caseId === record.id ? 'this Case' : sighting.caseTitle ?? sighting.caseDomain}</a>{sighting.latestObservedAt ? ` (observed ${formatEvidenceDate(sighting.latestObservedAt)})` : ''}{/each}{seen.omittedCases ? ` and ${seen.omittedCases} more` : ''}.</span>{/if}<button class="btn" type="button" disabled={mutationBusy || preparing} onclick={() => pending = pending.filter(candidate => candidate !== item)}>Remove {item.attachment.fileName} from selection</button></li>{/each}</ul>
         <div class="source-fields"><label>Source <input bind:value={source} maxlength="240" disabled={mutationBusy} placeholder="Optional source description"></label><label>Observed at (UTC) <input type="datetime-local" {...utcDateTimeInputAttributes} bind:value={observedAt} disabled={mutationBusy}></label></div>
         <p>An empty observation time remains unknown. Retaining the file does not create a new source observation.</p>
