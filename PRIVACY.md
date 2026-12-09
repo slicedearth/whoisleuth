@@ -1047,8 +1047,10 @@ timestamp assurance and factual accuracy remain separate results. A claim check
 reads one selected original from the handoff or package in page memory and
 compares it with one selected Case pin; nothing is saved, sent or collected. In
 the CLI, `--pick-claim` lists that package's eligible observation hostnames and
-times and the referenced original filenames on the terminal (stderr) so you can
-choose; its report omits them.
+times, each with its Case's position in the package, Case domain, a shortened
+Case title and counts of referenced and carried originals, and then the
+referenced original filenames, on the terminal (stderr) only so you can choose.
+The redacted report never includes them.
 Downloaded packages remain until the operator deletes them.
 
 A response handoff can include the exact prepared packet and only the original
