@@ -137,9 +137,33 @@ function buildLookupBrowserPanels(document: UnknownRecord): LookupBrowserPanel[]
   });
 }
 
-function buildLookupDiffBrowserPanels(document: CliLookupDiffDocument): LookupBrowserPanel[] {
+/** Saved Lookup diff review focus: every row, only recorded differences, or only unresolved rows. */
+type LookupDiffFocus = 'all' | 'differences' | 'unresolved';
+const LOOKUP_DIFF_FOCUS_ORDER: readonly LookupDiffFocus[] = Object.freeze(['all', 'differences', 'unresolved']);
+const LOOKUP_DIFF_FOCUS_LABELS: Readonly<Record<LookupDiffFocus, string>> = Object.freeze({
+  all: 'All rows', differences: 'Differences', unresolved: 'Unresolved',
+});
+const UNRESOLVED_DIFF_STATES = new Set(['conflicting', 'missing', 'not_recorded', 'unavailable']);
+
+function inLookupDiffFocus(state: string, focus: LookupDiffFocus): boolean {
+  return focus === 'all' || (focus === 'differences' ? state === 'different' : UNRESOLVED_DIFF_STATES.has(state));
+}
+
+/**
+ * Panels for one saved Lookup diff in a review focus. The comparison is never recalculated: rows keep their existing
+ * states, and the overview always keeps every count, so an empty Differences view does not read as equivalence.
+ */
+function buildLookupDiffBrowserPanels(document: CliLookupDiffDocument, focus: LookupDiffFocus = 'all'): LookupBrowserPanel[] {
+  const rows = document.comparison.rows.filter((row) => inLookupDiffFocus(row.state, focus));
+  const unresolved = document.comparison.rows.filter((row) => UNRESOLVED_DIFF_STATES.has(row.state)).length;
   const panels: LookupBrowserPanel[] = [{
+    // The totals and any empty-view note come first, so they fit the smallest supported terminal.
     id: 'overview', label: 'Overview', lines: [
+      `Rows: ${document.comparison.rows.length} · different: ${document.comparison.counts.different} · unresolved: ${unresolved}`,
+      ...(focus === 'differences' && !rows.length
+        ? [`No row is recorded as different. That is not equivalence: ${unresolved} row${unresolved === 1 ? ' is' : 's are'} unresolved.`] : []),
+      `Showing: ${LOOKUP_DIFF_FOCUS_LABELS[focus]}${focus === 'all' ? '' : ` (${rows.length} of ${document.comparison.rows.length} rows)`} · f changes focus`,
+      '',
       `Left: ${safeTerminalValue(document.left.domain)} · ${safeTerminalValue(document.left.generatedAt)}`,
       `Right: ${safeTerminalValue(document.right.domain)} · ${safeTerminalValue(document.right.generatedAt)}`,
       ...(document.freshnessReference ? [`Freshness clock: ${formatSavedLookupFreshness(document.comparison.freshness)}`] : []),
@@ -147,10 +171,10 @@ function buildLookupDiffBrowserPanels(document: CliLookupDiffDocument): LookupBr
       '', ...document.limitations.map((value) => safeTerminalValue(value)),
     ],
   }];
-  for (const category of new Set(document.comparison.rows.map((row) => row.category))) {
+  for (const category of new Set(rows.map((row) => row.category))) {
     panels.push({
       id: category, label: `${category[0]!.toUpperCase()}${category.slice(1)}`,
-      lines: document.comparison.rows.filter((row) => row.category === category).flatMap((row) => [
+      lines: rows.filter((row) => row.category === category).flatMap((row) => [
         `${safeTerminalValue(row.label)} [${row.state.replaceAll('_', ' ')}]`,
         `  Left: ${safeTerminalValue(row.left)}`,
         `  Right: ${safeTerminalValue(row.right)}`,
@@ -249,6 +273,8 @@ function buildLookupBrowserHelpFrame(
     query?: string;
     mode?: string;
     collecting?: boolean;
+    /** The saved Lookup diff review, which offers the f focus control. */
+    diffFocus?: boolean;
     width?: number;
     height?: number;
     color?: boolean;
@@ -270,6 +296,7 @@ function buildLookupBrowserHelpFrame(
       ? '  progress is transient and is never retained'
       : '  ↑/↓ j/k PgUp/PgDn Home/End  scroll',
     options.collecting ? '  ? / Esc  return to collection progress' : '  /  search rendered panels · n/N matches',
+    ...(options.diffFocus ? ['  f  cycle All, Differences and Unresolved rows'] : []),
     '  ? / Esc  return · q  close',
   ], options);
 }
@@ -347,6 +374,8 @@ function buildLookupBrowserFrame(
     palette?: TerminalPalette;
     environment?: TerminalEnvironment;
     searchStatus?: string;
+    /** The saved Lookup diff review focus, shown in the status line and footer controls. */
+    diffFocus?: LookupDiffFocus;
   }> = {},
 ): LookupBrowserFrame {
   const panels = options.panels ?? buildLookupBrowserPanels(document);
@@ -378,9 +407,10 @@ function buildLookupBrowserFrame(
   const visibleBody = body.slice(scrollOffset, scrollOffset + bodyCapacity);
   const firstVisibleLine = body.length ? scrollOffset + 1 : 0;
   const lastVisibleLine = body.length ? scrollOffset + visibleBody.length : 0;
+  const focus = options.diffFocus ? ` · ${LOOKUP_DIFF_FOCUS_LABELS[options.diffFocus]}` : '';
   const footer = [
-    options.searchStatus || `View ${activeIndex + 1}/${panels.length} · lines ${firstVisibleLine}-${lastVisibleLine}/${body.length}`,
-    '←→ panels ↑↓ scroll / find ? help q quit',
+    options.searchStatus || `View ${activeIndex + 1}/${panels.length} · lines ${firstVisibleLine}-${lastVisibleLine}/${body.length}${focus}`,
+    options.diffFocus ? '←→ panels ↑↓ / find f focus ? help q' : '←→ panels ↑↓ scroll / find ? help q quit',
   ].map((line) => clipTerminalLine(line, width));
   const value = [...header, ...visibleBody, ...footer].slice(0, height).join('\n');
   return Object.freeze({
@@ -413,6 +443,7 @@ function renderLookupBrowser(
 }
 
 export {
+  LOOKUP_DIFF_FOCUS_ORDER,
   MIN_LOOKUP_BROWSER_HEIGHT,
   MAX_LOOKUP_BROWSER_PANELS,
   MAX_LOOKUP_BROWSER_SEARCH_BYTES,
@@ -432,6 +463,7 @@ export {
   terminalDisplayWidth,
 };
 export type {
+  LookupDiffFocus,
   LookupBrowserCollectionSource,
   LookupBrowserFrame,
   LookupBrowserPanel,

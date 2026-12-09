@@ -27,7 +27,10 @@ import { formatTerminalLookup } from '../cli/formatters/terminal.mts';
 import { runCli } from '../cli/runner.mts';
 import EXIT_CODES from '../cli/exit-codes.mts';
 import { classifyQuery } from '../lib/classify.mts';
-import { buildCliLookupDocument, serializeCliLookupDocument } from '../cli/saved-lookup.mts';
+import { buildCliLookupDocument, parseSavedLookupDocument, serializeCliLookupDocument } from '../cli/saved-lookup.mts';
+import { buildLookupDiffBrowserPanels } from '../cli/lookup-browser-view.mts';
+import { compareSavedLookupDocuments } from '../cli/lookup-diff.mts';
+import { readFileSync } from 'node:fs';
 
 function lookupDocument() {
   return {
@@ -1004,5 +1007,118 @@ describe('lookup browse CLI contract', () => {
     assert.equal(saved.mode, 'deep');
     assert.match(stderr.value(), /Saved the completed private Lookup JSON/u);
     assert.match(stderr.value(), /raw public registry and WHOIS responses.*review it before sharing/u);
+  });
+});
+
+describe('saved Lookup diff review focus', () => {
+  const fixture = readFileSync(new URL('./fixtures/cli-lookup-v3.json', import.meta.url), 'utf8');
+  const AT = '2026-08-15T00:00:00.000Z';
+
+  test('focus views filter existing rows and always keep the full counts', () => {
+    const document = parseSavedLookupDocument(fixture);
+    const same = compareSavedLookupDocuments(document, document, AT, { domainMode: 'same' });
+    const all = buildLookupDiffBrowserPanels(same);
+    assert.deepEqual(buildLookupDiffBrowserPanels(same, 'all'), all);
+    const rows = (panels: ReturnType<typeof buildLookupDiffBrowserPanels>) => panels.slice(1).flatMap(panel => panel.lines.filter(line => /\[[a-z ]+\]$/u.test(line)));
+    assert.equal(rows(all).length, 28);
+    // No difference was recorded: Differences shows only the overview, which keeps every count and says this is not equivalence.
+    const differences = buildLookupDiffBrowserPanels(same, 'differences');
+    assert.deepEqual(differences.map(panel => panel.id), ['overview']);
+    const overview = differences[0]!.lines.join('\n');
+    for (const line of ['equal: 5', 'unavailable: 23', 'Rows: 28 · different: 0 · unresolved: 23', 'Showing: Differences (0 of 28 rows)']) assert.ok(overview.includes(line), line);
+    assert.match(overview, /not equivalence: 23 rows are unresolved/u);
+    const unresolved = rows(buildLookupDiffBrowserPanels(same, 'unresolved'));
+    assert.equal(unresolved.length, 23);
+    assert.ok(unresolved.every(line => /\[(?:unavailable|not recorded|conflicting|missing)\]$/u.test(line)));
+    // The comparison itself is untouched by any focus.
+    assert.deepEqual(same.comparison.counts, { conflicting: 0, different: 0, equal: 5, missing: 0, not_recorded: 0, unavailable: 23 });
+  });
+
+  test('the f control reaches a real difference, returns to unchanged rows and clears stale matches, without new reads', async () => {
+    // The real v3 saved Lookup and the same file with another registrar: one recorded difference beside unresolved rows.
+    const changed = JSON.parse(fixture);
+    changed.generatedAt = '2026-08-21T00:00:00.000Z';
+    changed.rdap.parsed.registrar.name = 'Other Registrar';
+    changed.whois.parsed.registrar = 'Other Registrar';
+    const later = JSON.stringify(changed);
+    const input = new BrowserInput();
+    const output = new BrowserOutput();
+    output.columns = 40;
+    const stderr = capture();
+    const frames: string[] = [];
+    const write = output.write.bind(output);
+    output.write = (chunk: string) => { frames.push(chunk); return write(chunk); };
+    let reads = 0;
+    const keys = ['/Example Registrar\r', 'f', 'l', 'f', 'f', '?', '?', 'q'];
+    input.resume = () => {
+      input.paused = false;
+      for (const key of keys) queueMicrotask(() => input.emit('data', key));
+    };
+    const code = await runCli(['diff', 'earlier.json', 'later.json', '--browse', '--no-color'], {
+      stdin: input, stdout: output, stderr: stderr.stream, environment: { TERM: 'xterm' }, now: () => AT,
+      readDiffInput: (source) => { reads += 1; return source === 'earlier.json' ? fixture : later; },
+      runUnifiedLookup: () => assert.fail('Offline viewing must not collect'),
+    });
+    assert.equal(code, EXIT_CODES.SUCCESS, stderr.value());
+    assert.equal(reads, 2, 'focus changes never reread the inputs');
+    const text = frames.map(frame => frame.replace(/\u001b\[[0-?]*[ -/]*[@-~]/gu, '')).filter(Boolean);
+    const at = (needle: string, from = 0) => text.findIndex((frame, index) => index >= from && frame.includes(needle));
+    // The search matched before the focus changed; afterwards the stale match status is gone.
+    const matched = at('Match 1/');
+    const differences = at('· Differences', matched);
+    assert.ok(matched !== -1 && differences > matched);
+    assert.ok(!text[differences]!.includes('Match 1/'));
+    // The current Registration panel still has a row in this focus, so it stays: the recorded difference is shown.
+    assert.match(text[differences]!, /Registrar \[different\][\s\S]*Other Registrar/u);
+    assert.match(text[differences]!, /View 2\/2/u);
+    // l moves on to the overview, which keeps every count.
+    const overview = at('different: 1', differences);
+    assert.ok(overview > differences);
+    const unresolved = at('· Unresolved', overview);
+    assert.ok(unresolved > overview);
+    // A third f returns to every row, including the unchanged ones, on the same panel.
+    const all = at('· All rows', unresolved);
+    assert.ok(all > unresolved);
+    assert.match(text[all]!, /Showing: All rows|\[equal\]/u);
+    assert.ok(text.some(frame => frame.includes('f  cycle All, Differences and Unresol')), 'help names the control');
+    // Narrow and without colour: every rendered line fits 40 columns and carries no colour sequence.
+    for (const frame of frames) assert.equal(/\u001b\[[0-9;]*m/u.test(frame), false);
+    for (const line of text.join('\n').split('\n')) assert.ok(terminalDisplayWidth(line) <= 40, line);
+    assert.equal(input.isRaw, false);
+    assert.equal(input.listenerCount('data'), 0);
+  });
+
+  test('at the minimum terminal size the first frame shows the totals, and an empty Differences view says it is not equivalence', async () => {
+    const input = new BrowserInput();
+    const output = new BrowserOutput();
+    output.columns = 40;
+    output.rows = 12;
+    const frames: string[] = [];
+    const write = output.write.bind(output);
+    output.write = (chunk: string) => { frames.push(chunk); return write(chunk); };
+    input.resume = () => {
+      input.paused = false;
+      for (const key of ['f', 'q']) queueMicrotask(() => input.emit('data', key));
+    };
+    const stderr = capture();
+    const code = await runCli(['diff', 'earlier.json', 'later.json', '--browse', '--no-color'], {
+      stdin: input, stdout: output, stderr: stderr.stream, environment: { TERM: 'xterm' }, now: () => AT,
+      readDiffInput: () => fixture, runUnifiedLookup: () => assert.fail('Offline viewing must not collect'),
+    });
+    assert.equal(code, EXIT_CODES.SUCCESS, stderr.value());
+    const text = frames.map(frame => frame.replace(/\u001b\[[0-?]*[ -/]*[@-~]/gu, '')).filter(frame => frame.includes('Overview:'));
+    // The initial rendered frame, at 40 columns by the minimum height, keeps the totals above the fold.
+    assert.match(text[0]!, /Rows: 28 · different: 0 · unresolved:\s*23/u);
+    assert.match(text[0]!, /All rows/u);
+    // The first Differences frame states that no recorded difference is not equivalence.
+    const differences = text.find(frame => frame.includes('· Differences'))!;
+    assert.match(differences, /No row is recorded as different\. That is\s+not equivalence: 23 rows are\s+unresolved\./u);
+    for (const frame of text) assert.ok(frame.split('\n').length <= 13, 'each frame fits the minimum height');
+  });
+
+  test('ordinary Lookup browsing has no focus control', () => {
+    const frame = renderLookupBrowser(lookupDocument(), { width: 60, height: 20 });
+    assert.equal(frame.includes('f focus'), false);
+    assert.equal(buildLookupBrowserHelpFrame(lookupDocument(), { width: 60, height: 20 }).includes('cycle All'), false);
   });
 });

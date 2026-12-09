@@ -25,6 +25,8 @@ import {
   buildLookupBrowserFrame,
   buildLookupBrowserPanels,
   buildLookupDiffBrowserPanels,
+  LOOKUP_DIFF_FOCUS_ORDER,
+  type LookupDiffFocus,
   buildLookupBrowserSearchFrame,
   buildLookupCollectionFrame,
   findLookupBrowserMatches,
@@ -106,6 +108,8 @@ export function offlineBrowserOptions(
 type InternalLookupBrowserOptions = LookupBrowserOptions & Readonly<{
   document?: UnknownRecord;
   panels?: readonly LookupBrowserPanel[];
+  /** Only the saved Lookup diff review supplies this; it rebuilds panels from the same comparison for each focus. */
+  diffPanels?: (focus: LookupDiffFocus) => readonly LookupBrowserPanel[];
   query?: string;
   mode?: 'fast' | 'deep';
   plannedSources?: readonly string[];
@@ -147,6 +151,7 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
   let collecting = document === null;
   let panels = document ? [...(options.panels || buildLookupBrowserPanels(document))] : [];
   let activeIndex = 0;
+  let diffFocus: LookupDiffFocus = 'all';
   let scrollOffset = 0;
   let maximumScrollOffset = 0;
   let pageSize = 1;
@@ -184,6 +189,7 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
           ...(options.query ? { query: options.query } : {}),
           ...(options.mode ? { mode: options.mode } : {}),
           collecting,
+          ...(options.diffPanels ? { diffFocus: true } : {}),
         });
       } else if (view === 'search' && document) {
         value = buildLookupBrowserSearchFrame(document, searchDraft, searchNotice, geometry);
@@ -207,6 +213,7 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
           ...geometry,
           environment,
           ...(searchStatus ? { searchStatus } : {}),
+          ...(options.diffPanels ? { diffFocus } : {}),
         });
         scrollOffset = frame.scrollOffset;
         maximumScrollOffset = frame.maximumScrollOffset;
@@ -429,6 +436,16 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
           searchDraft = '';
           searchNotice = '';
           redraw();
+        } else if ((character === 'f' || character === 'F') && options.diffPanels) {
+          // Keep the current panel when the new focus still has it; otherwise return to the overview. Search matches
+          // belonged to the previous panels, so they are cleared rather than remapped.
+          const currentId = panels[activeIndex]?.id;
+          diffFocus = LOOKUP_DIFF_FOCUS_ORDER[(LOOKUP_DIFF_FOCUS_ORDER.indexOf(diffFocus) + 1) % LOOKUP_DIFF_FOCUS_ORDER.length]!;
+          panels = [...options.diffPanels(diffFocus)];
+          activeIndex = Math.max(0, panels.findIndex((panel) => panel.id === currentId));
+          scrollOffset = 0;
+          clearSearch();
+          redraw();
         } else if (character === 'n') moveSearchMatch(1);
         else if (character === 'N') moveSearchMatch(-1);
         else if (character === '\t' || character === 'l' || character === 'L') movePanel(1);
@@ -589,7 +606,8 @@ export function browseOfflinePanels(
 }
 
 function browseLookupComparison(document: CliLookupDiffDocument, options: LookupBrowserOptions): Promise<void> {
-  return browseOfflinePanels(`${document.left.domain} ↔ ${document.right.domain}`, 'offline comparison', buildLookupDiffBrowserPanels(document), options);
+  return runLookupBrowserSession({ ...options, document: { query: `${document.left.domain} ↔ ${document.right.domain}`, mode: 'offline comparison' },
+    panels: buildLookupDiffBrowserPanels(document), diffPanels: (focus) => buildLookupDiffBrowserPanels(document, focus) }).then(() => undefined);
 }
 
 function browseLookupOperation(options: LookupBrowserOperationOptions): Promise<UnknownRecord> {

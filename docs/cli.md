@@ -101,6 +101,9 @@ evidence ZIP (see [portable evidence files](#portable-evidence-files)). In the t
 keys to change panels, `/` to search, `?` for help and `q` to close. Omit
 `--browse` for ordinary output or add `--json` for scripts. Comparison panels
 retain source uncertainty; an unavailable value is not an observed absence.
+In a `diff --browse` review, `f` cycles All, Differences and Unresolved rows.
+The Overview keeps every total in each view, and an empty Differences view says
+how many rows are unresolved rather than implying the files are equivalent.
 For two saved Lookups of the same domain, comparison freshness is relative to
 the right-hand observation, not today's network state. Text and browser output
 show the state and age as of that capture beside the observation dates. JSON includes
