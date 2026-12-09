@@ -1216,3 +1216,49 @@ test('keeps the current queue, results, filters, sort, and page during console n
   await expect(page.locator('#domains')).toHaveValue('', { timeout: 15_000 });
   await expect(page.locator('.results-table')).toHaveCount(0);
 });
+
+test('Case presence, incident choice and the coverage filter use the loaded exact-domain grouping', async ({ page }, testInfo) => {
+  const at = '2026-08-01T00:00:00.000Z';
+  const single = createCase({ domain: 'one-case.example' }, at);
+  const first = { ...createCase({ domain: 'two-cases.example' }, at), id: 'two-cases-first', title: 'First incident' };
+  const second = { ...createCase({ domain: 'two-cases.example' }, at), id: 'two-cases-second', title: 'Second incident' };
+  await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [single, first, second] }) });
+  await page.route('**/api/lookup?*', route => {
+    const domain = new URL(route.request().url()).searchParams.get('q') || '';
+    // Only skipped sources are recorded for this row: no completed outcome.
+    const skipped = domain === 'skipped-only.example';
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      // Without a completed source, no registration state is claimed for the skipped-only row.
+      availability: { applicable: true, domain, state: skipped ? 'unknown' : 'registered', confidence: skipped ? 'low' : 'high' },
+      diagnostics: { version: 7, rdap: { status: skipped ? 'skipped' : 'complete' }, whois: { status: 'skipped' }, availability: { status: skipped ? 'disabled' : 'complete' } },
+    }) });
+  });
+  await runBulkScan(page, ['none.example', 'one-case.example', 'two-cases.example', 'skipped-only.example']);
+  const row = (domain: string) => page.locator('tr').filter({ has: page.getByText(domain, { exact: true }) });
+  await expect(page.getByRole('button', { name: 'Create case for none.example', exact: true })).toBeVisible();
+  await expect(row('one-case.example').getByRole('combobox', { name: 'Disposition for one-case.example' })).toBeVisible();
+  await expect(row('one-case.example').getByLabel('Incident Case')).toHaveCount(0);
+  // Two independent incidents need an explicit choice before a disposition is shown.
+  const picker = row('two-cases.example').getByLabel('Incident Case');
+  await expect(picker).toBeVisible();
+  await expect(row('two-cases.example').getByRole('combobox', { name: 'Disposition for two-cases.example' })).toHaveCount(0);
+  await picker.selectOption('two-cases-second');
+  await expect(row('two-cases.example').getByRole('combobox', { name: 'Disposition for two-cases.example' })).toBeVisible();
+  // A row with only skipped sources is not in the completed coverage group.
+  await openBulkFilters(page);
+  const coverage = page.getByRole('combobox', { name: 'Source coverage', exact: true });
+  await expect(coverage.locator('option')).toHaveText(['Any coverage', 'A completed source, none limited', 'At least one limited source', 'No usable source outcome recorded']);
+  await coverage.selectOption('complete');
+  await expect(row('skipped-only.example')).toHaveCount(0);
+  await expect(row('one-case.example')).toHaveCount(1);
+  await coverage.selectOption('unrecorded');
+  await expect(row('skipped-only.example')).toHaveCount(1);
+  await expect(row('one-case.example')).toHaveCount(0);
+  await coverage.selectOption('');
+  for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1280, 'light'], [1280, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`bulk-case-grouping-${width}-${theme}.png`) });
+  }
+});

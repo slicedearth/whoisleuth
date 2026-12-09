@@ -174,8 +174,9 @@
   } from '#lib/analysis/bulk-mail-exposure.ts';
   import type { BulkReviewCockpitRow } from '#lib/analysis/bulk-review-cockpit.ts';
   import {
-    casesForDomain,
-    selectedCasesByDomain,
+    casesInGroup,
+    groupCasesByDomain,
+    selectedCasesFromGroups,
   } from '../../../../../packages/cases/case-selection.mts';
   import { registerAnalystUndo } from '#lib/analyst-undo.ts';
   const moduleController = new AbortController();
@@ -315,7 +316,9 @@
     ),
   );
   let caseSelections = $state<ReadonlyMap<string, string>>(new Map());
-  const caseByDomain = $derived(selectedCasesByDomain(cases, caseSelections));
+  // One exact-domain grouping of the loaded Case snapshot, reused for presence, choices and the selected incident.
+  const caseGroups = $derived(groupCasesByDomain(cases));
+  const caseByDomain = $derived(selectedCasesFromGroups(caseGroups, caseSelections));
   function selectIncidentCase(domain: string, id: string) {
     if (caseMutationBusy || !cases.some((record) => record.id === id && record.domain === domain))
       return false;
@@ -329,7 +332,7 @@
       selected,
       casesSourceState !== 'ready'
         ? 'unavailable'
-        : !selected && casesForDomain(cases, row.domain).length
+        : !selected && casesInGroup(caseGroups, row.domain).length
           ? 'selection_required'
           : 'ready',
     );
@@ -393,7 +396,7 @@
           ...row,
           analystDisposition:
             caseByDomain.get(row.domain)?.disposition ||
-            (casesForDomain(cases, row.domain).length ? 'selection_required' : 'unreviewed'),
+            (casesInGroup(caseGroups, row.domain).length ? 'selection_required' : 'unreviewed'),
         }))
       : [],
   );
@@ -1748,7 +1751,7 @@
       {#if mobileResultView==='review'}
         <DeferredSurface
           load={()=>import('#lib/components/BulkReviewCockpit.svelte')}
-          props={{rows:cockpitRows,caseRecords:cases,selectIncident:selectIncidentCase,retryPlan,retryStatus,setReviewState:setReviewStateAt,toggleSaved:toggleSavedAt,trackCase:trackCaseAt,caseOptions,setDisposition:setDispositionAt,watchlistName,setWatchlistName,saveToWatchlist:saveCurrentResultAt,actionStatus:saveStatus||caseStatus,inspectDomain:inspectAt,executeRetry:executeReviewedRetry,profileContextLoading:profileSourceState==='loading',shortlistAvailable:shortlistSourceState==='ready',caseAvailable:casesSourceState==='ready',reviewAvailable:bulkReviewSourceState==='ready'}}
+          props={{rows:cockpitRows,caseRecords:cases,caseGroups,selectIncident:selectIncidentCase,retryPlan,retryStatus,setReviewState:setReviewStateAt,toggleSaved:toggleSavedAt,trackCase:trackCaseAt,caseOptions,setDisposition:setDispositionAt,watchlistName,setWatchlistName,saveToWatchlist:saveCurrentResultAt,actionStatus:saveStatus||caseStatus,inspectDomain:inspectAt,executeRetry:executeReviewedRetry,profileContextLoading:profileSourceState==='loading',shortlistAvailable:shortlistSourceState==='ready',caseAvailable:casesSourceState==='ready',reviewAvailable:bulkReviewSourceState==='ready'}}
           loadingLabel="Loading result review."
           unavailableLabel="Result review could not be loaded. The primary result list remains available."
         />
@@ -1759,7 +1762,7 @@
       {#if mobileResultView==='list'}
       <DeferredSurface
         load={()=>import('#lib/components/BulkResultsTable.svelte')}
-        props={{rows:resultRows,columns:view.resultColumns,setColumns:(value:BulkResultColumn[])=>view.resultColumns=value,caseRecords:cases,selectIncident:selectIncidentCase,sortKey: view.sortKey,sortDirection: view.sortDirection,setSort,toggleSaved:toggleSavedAt,caseOptions,setDisposition:setDispositionAt,trackCase:trackCaseAt,inspectDomain:inspectAt,disclosures:listDisclosures,changeDisclosure:changeListDisclosure,copyDraft,currentPage,pageCount,setPage:(value:number)=>view.page=value,draftStatus,caseStatus,setReviewState:setReviewStateAt,shortlistSourceState,caseSourceState:casesSourceState,reviewSourceState:bulkReviewSourceState}}
+        props={{rows:resultRows,columns:view.resultColumns,setColumns:(value:BulkResultColumn[])=>view.resultColumns=value,caseGroups,selectIncident:selectIncidentCase,sortKey: view.sortKey,sortDirection: view.sortDirection,setSort,toggleSaved:toggleSavedAt,caseOptions,setDisposition:setDispositionAt,trackCase:trackCaseAt,inspectDomain:inspectAt,disclosures:listDisclosures,changeDisclosure:changeListDisclosure,copyDraft,currentPage,pageCount,setPage:(value:number)=>view.page=value,draftStatus,caseStatus,setReviewState:setReviewStateAt,shortlistSourceState,caseSourceState:casesSourceState,reviewSourceState:bulkReviewSourceState}}
         onready={focusReturningListRow}
         loadingLabel="Loading the primary Bulk result list."
         unavailableLabel="The primary Bulk result list could not be loaded. Collected results remain in this tab."

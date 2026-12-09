@@ -18,11 +18,19 @@ const LIMITED_SOURCE_STATES = new Set([
   'unsupported',
 ]);
 
+// A completed outcome for its own source. An explicit not_found is what that source reported, not a global absence
+// or a registration decision; skipped and disabled sources and expected unpublished protocols have no outcome.
+const COMPLETED_SOURCE_STATES = new Set(['complete', 'success', 'not_found']);
+
 export type BulkSourceCoverageObservation = Readonly<{
   source: string;
   state: string;
 }>;
 
+/**
+ * complete: at least one completed source outcome and no limited source. limited: an incomplete, unavailable or
+ * unexpectedly unsupported source. unrecorded: no source diagnostics, or none with a usable completed outcome.
+ */
 export type BulkSourceCoverageClass = 'complete' | 'limited' | 'unrecorded';
 
 type NormalizedObservation = Readonly<{
@@ -88,7 +96,8 @@ export function classifyBulkSourceCoverage(
 ): BulkSourceCoverageClass {
   const retained = observations(coverage);
   if (!retained.length) return 'unrecorded';
-  return limitedBulkSources(domain, retained).length ? 'limited' : 'complete';
+  if (limitedBulkSources(domain, retained).length) return 'limited';
+  return retained.some(({ state }) => COMPLETED_SOURCE_STATES.has(state)) ? 'complete' : 'unrecorded';
 }
 
 export function describeBulkSourceCoverage(

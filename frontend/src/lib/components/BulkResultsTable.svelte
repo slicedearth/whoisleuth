@@ -8,7 +8,7 @@
   import BulkRiskSummary from '#lib/components/BulkRiskSummary.svelte';
   import CasePicker from './CasePicker.svelte';
   import IntelligenceIcon from './IntelligenceIcon.svelte';
-  import { casesForDomain } from '../../../../packages/cases/case-selection.mts';
+  import { casesInGroup } from '../../../../packages/cases/case-selection.mts';
   import type { CaseRecord } from '#lib/analysis/case-model.ts';
   import type { BulkResultDisplayRow } from '#lib/analysis/bulk-route-model.ts';
   import type { BulkSortKey as SortKey } from '#lib/analysis/bulk-sort.ts';
@@ -21,7 +21,7 @@
     rows,
     columns = DEFAULT_BULK_RESULT_COLUMNS,
     setColumns,
-    caseRecords = [],
+    caseGroups,
     selectIncident,
     sortKey,
     sortDirection,
@@ -47,7 +47,8 @@
     rows: readonly BulkResultDisplayRow[];
     columns?: readonly BulkResultColumn[];
     setColumns: (value: BulkResultColumn[]) => void;
-    caseRecords?: CaseRecord[];
+    /** The page's one exact-domain grouping of its loaded Case snapshot. */
+    caseGroups: ReadonlyMap<string, readonly CaseRecord[]>;
     selectIncident: (domain: string, id: string) => boolean;
     sortKey: SortKey;
     sortDirection: 1 | -1;
@@ -185,7 +186,7 @@
     </tr></thead>
     <tbody>
       {#each rows as row}
-        {@const incidents=casesForDomain(caseRecords,row.domain)}
+        {@const incidents=casesInGroup(caseGroups,row.domain)}
         {@const expanded = disclosures.row.has(row.domain)}
         <tr id={`bulk-result-${row.resultIndex}`} class:error-row={row.errorRow} class:trusted-row={Boolean(row.trusted)}
           class:mobile-expanded={expanded} class:risk-expanded={columns.includes('risk') && disclosures.risk.has(row.domain)}>
@@ -206,7 +207,7 @@
             {:else if caseSourceState === 'idle'}<span class="source-unavailable">Case not loaded</span>
             {:else if !caseAvailable}<span class="source-unavailable">Case unavailable</span>
             {:else}
-              {#if incidents.length>1}<CasePicker id={`bulk-incident-${row.resultIndex}`} records={incidents} selectedId={row.caseRecord?.id??''} select={(id)=>selectIncident(row.domain,id)} />{/if}
+              {#if incidents.length>1||(incidents.length===1&&!row.caseRecord)}<CasePicker id={`bulk-incident-${row.resultIndex}`} records={incidents} selectedId={row.caseRecord?.id??''} select={(id)=>selectIncident(row.domain,id)} />{/if}
               {#if row.caseRecord}<div class="case-cell"><select class="case-disp" aria-label={`Disposition for ${row.domain}`} value={row.caseRecord.disposition} onchange={(event) => setDisposition(row.resultIndex, event.currentTarget.value)}>{#each caseOptions as option}<option value={option.value}>{option.label}</option>{/each}</select><a class="case-open" href={`/monitor?case=${encodeURIComponent(row.caseRecord.id)}`} aria-label={`Open case for ${row.domain}`}>Open</a></div>
               {:else if row.errorRow && row.error === LOOKUP_INVALID_QUERY_MESSAGE}<span class="source-unavailable">Rejected as not a lookup target</span>
               {:else if !incidents.length}<button class="btn small case-track" aria-label={`Create case for ${row.domain}`} onclick={(event) => void createCase(row.resultIndex, row.domain, event.currentTarget)}>＋ Create case</button>{/if}

@@ -7,7 +7,7 @@
   import AnalystWorkbench from './AnalystWorkbench.svelte';
   import { activateRetainedControl, openRetainedPeek } from '#lib/controllers/retained-peek-key.ts';
   import Pagination from './Pagination.svelte';
-  import { casesForDomain } from '../../../../packages/cases/case-selection.mts';
+  import { casesInGroup } from '../../../../packages/cases/case-selection.mts';
   import CasePriorSightings from './CasePriorSightings.svelte';
   import type { CaseRecord } from '#lib/analysis/case-model.ts';
   import {
@@ -19,6 +19,7 @@
   let {
     rows,
     caseRecords = [],
+    caseGroups,
     selectIncident,
     retryPlan,
     retryStatus,
@@ -40,6 +41,8 @@
   }: {
     rows: BulkReviewCockpitRow[];
     caseRecords?: CaseRecord[];
+    /** The page's one exact-domain grouping of the same Case snapshot. */
+    caseGroups: ReadonlyMap<string, readonly CaseRecord[]>;
     selectIncident: (domain: string, id: string) => boolean;
     retryPlan: BulkRetryPlan;
     retryStatus: string;
@@ -69,7 +72,7 @@
   const queueRows = $derived(rows.slice((currentQueuePage - 1) * 25, currentQueuePage * 25));
   const current = $derived(rows.find(row => row.domain === focusedDomain) ?? null);
   const cursor = $derived(current ? rows.indexOf(current) : -1);
-  const currentCases = $derived(current ? casesForDomain(caseRecords, current.domain) : []);
+  const currentCases = $derived(current ? casesInGroup(caseGroups, current.domain) : []);
   const officialLookupUrl = $derived(current ? officialRegistryLookupFor(current.domain) : null);
   const unresolved = $derived(reviewAvailable?rows.filter((row) => row.reviewState !== 'reviewed' && row.reviewState !== 'deferred').length:0);
   const canMove = $derived(rows.length > 1 && nextBulkReviewIndex(rows, cursor, 1) !== cursor);
@@ -169,7 +172,7 @@
       </div>
       {#if caseAvailable}<CasePriorSightings records={caseRecords} hostname={current.domain} />{/if}
       <div class="handoffs">
-        {#if caseAvailable && currentCases.length > 1}<CasePicker id="bulk-review-incident" records={currentCases} selectedId={current.caseRecord?.id ?? ''} select={(id) => selectIncident(current!.domain, id)} />{/if}
+        {#if caseAvailable && (currentCases.length > 1 || (currentCases.length === 1 && !current.caseRecord))}<CasePicker id="bulk-review-incident" records={currentCases} selectedId={current.caseRecord?.id ?? ''} select={(id) => selectIncident(current!.domain, id)} />{/if}
         <label>
           <span>Case disposition</span>
           <select

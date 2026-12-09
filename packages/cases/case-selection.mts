@@ -30,14 +30,29 @@ export function selectExistingCase(records: readonly CaseRecord[], domain: strin
   return matches[0] ?? null;
 }
 
-/** Only explicit or unambiguous selections may carry Case decisions into a domain view. */
-export function selectedCasesByDomain(records: readonly CaseRecord[], selections: ReadonlyMap<string, string> = new Map()): Map<string, CaseRecord> {
+/** One exact-domain grouping of a loaded Case snapshot, in snapshot order. It is never a parent or suffix match. */
+export function groupCasesByDomain(records: readonly CaseRecord[]): ReadonlyMap<string, readonly CaseRecord[]> {
   const grouped = new Map<string, CaseRecord[]>();
   for (const record of records) {
-    const group = grouped.get(record.domain) ?? [];
-    group.push(record);
-    grouped.set(record.domain, group);
+    const group = grouped.get(record.domain);
+    if (group) group.push(record); else grouped.set(record.domain, [record]);
   }
+  return grouped;
+}
+
+/** The Cases for exactly this domain from a grouping, matching casesForDomain on the same snapshot. */
+export function casesInGroup(grouped: ReadonlyMap<string, readonly CaseRecord[]>, value: unknown): readonly CaseRecord[] {
+  const domain = normalizeDomain(value);
+  return (domain && grouped.get(domain)) || [];
+}
+
+/** Only explicit or unambiguous selections may carry Case decisions into a domain view. */
+export function selectedCasesByDomain(records: readonly CaseRecord[], selections: ReadonlyMap<string, string> = new Map()): Map<string, CaseRecord> {
+  return selectedCasesFromGroups(groupCasesByDomain(records), selections);
+}
+
+/** The same selection rule over an existing grouping, so a view can keep one grouping for presence and choices. */
+export function selectedCasesFromGroups(grouped: ReadonlyMap<string, readonly CaseRecord[]>, selections: ReadonlyMap<string, string> = new Map()): Map<string, CaseRecord> {
   const selected = new Map<string, CaseRecord>();
   for (const [domain, group] of grouped) {
     const id = selections.get(domain);

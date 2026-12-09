@@ -77,7 +77,7 @@
 
   function sourceSummary(session: BulkSession): string {
     const classes = session.results.map((result) => classifyBulkSourceCoverage(result.domain, result.sourceCoverage));
-    if (classes.every((value) => value === 'unrecorded')) return 'Source coverage was not retained';
+    if (classes.every((value) => value === 'unrecorded')) return 'No usable source outcome was retained';
     const limited = classes.filter((value) => value === 'limited').length;
     return limited
       ? `${limited} result${limited === 1 ? '' : 's'} with limited source coverage`
