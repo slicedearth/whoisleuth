@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { serialize } from 'node:v8';
 import { runCli, type CliDependencies } from '../cli/runner.mts';
 import { readCliLookupReviewInput } from '../cli/lookup-evidence-format.mts';
 import { buildCliLookupDocument, serializeCliLookupDocument } from '../cli/saved-lookup.mts';
@@ -13,8 +14,8 @@ import { parseLookupEvidenceReplay } from '../lib/lookup-evidence-replay.mts';
 import { decodeBoundedUtf8 } from '../packages/analysis/bounded-text.mts';
 import { MAX_CLI_LOOKUP_BYTES } from '../packages/contracts/cli-lookup.mts';
 import { LOOKUP_EVIDENCE_PORTABLE_MAX_BYTES } from '../packages/contracts/lookup-evidence.mts';
-import { compareDnsChangeRechecks } from '../packages/investigation/dns-change-recheck-comparison.mts';
-import { projectSavedLookupDnsChangeObservation, readDnsChangePlan, verifyDnsChange } from '../packages/investigation/dns-change-verification.mts';
+import { compareDnsChangeRechecks, earlierRecheckObservation } from '../packages/investigation/dns-change-recheck-comparison.mts';
+import { projectSavedLookupDnsChangeObservation, readDnsChangePlan, verifyDnsChange, type DnsChangeObservation } from '../packages/investigation/dns-change-verification.mts';
 import { runLookupEvidenceReplayOperation } from '../frontend/src/lib/lookup-evidence-replay-worker-model.ts';
 import { dnsChangeGaps, NEW_NS, OLD_NS, RECHECK_AT } from './dns-change-verification-fixture.mts';
 
@@ -50,19 +51,25 @@ async function workerRead(bytes: Uint8Array<ArrayBuffer>): Promise<Outcome> {
   return { observation: response.result.observation };
 }
 
+/** The worker returns the CLI projection narrowed to the fields an earlier recheck is compared on. */
+const narrowed = (outcome: Outcome): Outcome => 'observation' in outcome && outcome.observation
+  ? { observation: earlierRecheckObservation(outcome.observation as DnsChangeObservation) } : outcome;
+
 async function parity(bytes: Uint8Array<ArrayBuffer>, message: string) {
   const [cli, worker] = [await cliRead(bytes), await workerRead(bytes)];
-  assert.deepEqual(worker, cli, message);
+  assert.deepEqual(worker, narrowed(cli), message);
   return worker;
 }
 
 type Attempt = Readonly<{ address: string; state: string; nameservers: readonly string[] }>;
 
 /** A real Deep Lookup writer output whose direct samples, resolver and registry share one observation time. */
-function deepLookup(observedAt: string, attempts: readonly Attempt[], options: Readonly<{ authorities?: readonly unknown[]; registryNs?: readonly string[] }> = {}) {
+function deepLookup(observedAt: string, attempts: readonly Attempt[], options: Readonly<{ authorities?: readonly unknown[]; registryNs?: readonly string[]; mx?: string }> = {}) {
   const { later, unsampled } = dnsChangeGaps(DOMAIN);
   const planned = [NEW_NS, unsampled];
-  const dns = { ...later.dns, observedAt, records: { ns: planned },
+  const mx = options.mx ? { records: { ns: planned, mx: [{ priority: 10, exchange: options.mx }] }, hasMx: true, mxHosts: [options.mx],
+    diagnostics: { ...later.dns.diagnostics, mx: { status: 'success', detail: 'records', truncated: false, discarded: 0 } } } : {};
+  const dns = { ...later.dns, observedAt, records: { ns: planned }, ...mx,
     delegation: { ...later.dns.delegation, observedAt,
       authorities: options.authorities ?? [{ nameserver: NEW_NS, state: 'partial', nameservers: planned, attempts }] } };
   return serializeCliLookupDocument(buildCliLookupDocument(DOMAIN, classifyQuery(DOMAIN), {
@@ -72,12 +79,14 @@ function deepLookup(observedAt: string, attempts: readonly Attempt[], options: R
   }, observedAt, 'deep'));
 }
 
-function portableEvidence(observedAt: string) {
+function portableEvidence(observedAt: string, mxName?: string) {
   const { later, unsampled } = dnsChangeGaps(DOMAIN);
+  const mx = mxName ? { records: { ns: [NEW_NS, unsampled], mx: [{ priority: 10, exchange: mxName }] }, hasMx: true, mxHosts: [mxName],
+    diagnostics: { ...later.dns.diagnostics, mx: { status: 'success', detail: 'records', truncated: false, discarded: 0 } } } : {};
   return JSON.stringify(buildLookupEvidence({ query: DOMAIN, type: 'domain', inputHostname: DOMAIN, registrableDomain: DOMAIN,
     diagnostics: { ...later.diagnostics, rdap: { ...later.diagnostics.rdap, fetchedAt: observedAt } },
     rdap: { parsed: { ...later.rdap.parsed, nameservers: [OLD_NS] } },
-    availability: { domain: DOMAIN, observationHostname: DOMAIN, dns: { ...later.dns, observedAt, records: { ns: [NEW_NS, unsampled] } },
+    availability: { domain: DOMAIN, observationHostname: DOMAIN, dns: { ...later.dns, observedAt, records: { ns: [NEW_NS, unsampled] }, ...mx },
       applicable: true, state: 'registered', confidence: 'high' },
   } as unknown as Parameters<typeof buildLookupEvidence>[0], { generatedAt: RECHECK_AT }));
 }
@@ -244,4 +253,25 @@ test('saved direct samples pair only at the same nameserver and address, and nev
   const portable = compareDnsChangeRechecks(plan, await read(portableEvidence(EARLY)), current);
   assert.equal(portable.directSamplesCompared, false);
   assert.ok(![...portable.resolvedBlockers, ...portable.changedBlockers, ...portable.newlySampled].some(row => row.source.startsWith('Direct nameserver')));
+});
+
+test('an earlier file leaves the worker with only the compared NS and DS fields, never its MX observation', async () => {
+  const mxName = 'mx-earlier-only.example';
+  const compared = ['authorities', 'domain', 'exportedAt', 'recursiveNs', 'registryDs', 'registryNs'];
+  for (const [name, raw] of [
+    ['saved Deep Lookup', deepLookup(EARLY, [{ address: '192.0.2.8', state: 'success', nameservers: [NEW_NS] }], { mx: mxName })],
+    ['portable evidence', portableEvidence(EARLY, mxName)],
+  ] as const) {
+    // The CLI projection, which also serves the current Lookup's MX check, keeps the MX answer.
+    const cli = await cliRead(encode(raw));
+    assert.ok('observation' in cli && JSON.stringify((cli.observation as DnsChangeObservation).mx).includes(mxName), name);
+    // The structured-clone bytes the worker posts carry no MX field or value.
+    const response = await runLookupEvidenceReplayOperation({ kind: 'dns_change', file: new Blob([encode(raw)]) });
+    assert.equal(response.kind, 'dns_change', name);
+    const posted = serialize(response);
+    assert.equal(posted.includes(mxName), false, name);
+    assert.equal(posted.includes('mx-'), false, name);
+    const observation = (response as Extract<typeof response, { kind: 'dns_change' }>).result.observation!;
+    assert.deepEqual(Object.keys(observation).sort(), compared, name);
+  }
 });

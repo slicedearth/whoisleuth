@@ -542,15 +542,18 @@ test('the DNS recheck picker compares a private saved Deep Lookup by sample iden
     diagnostics: { ...fixture.availability.dns.diagnostics, ...later.dns.diagnostics },
   });
   // Files from the real writers: a private saved Deep Lookup keeps direct samples, a portable export omits them.
-  const earlierResult = (attempts: readonly unknown[]) => ({
+  // Each also retains an MX answer that the earlier recheck never compares, so it must not leave the worker.
+  const mxName = 'mx-earlier-only.example';
+  const earlierResult = (attempts: readonly unknown[], authorities: readonly unknown[] = [{ nameserver: NEW_NS, state: 'partial', nameservers: planned, attempts }]) => ({
     diagnostics: { ...later.diagnostics, rdap: { ...later.diagnostics.rdap, fetchedAt: earlierAt } },
     rdap: { parsed: { ...later.rdap.parsed, nameservers: [OLD_NS] } },
     availability: { domain, observationHostname: domain, applicable: true, state: 'registered', confidence: 'high',
-      dns: { ...later.dns, observedAt: earlierAt, records: { ns: planned },
-        delegation: { ...later.dns.delegation, observedAt: earlierAt, authorities: [{ nameserver: NEW_NS, state: 'partial', nameservers: planned, attempts }] } } },
+      dns: { ...later.dns, observedAt: earlierAt, records: { ns: planned, mx: [{ priority: 10, exchange: mxName }] }, hasMx: true, mxHosts: [mxName],
+        diagnostics: { ...later.dns.diagnostics, mx: { status: 'success', detail: 'records', truncated: false, discarded: 0 } },
+        delegation: { ...later.dns.delegation, observedAt: earlierAt, authorities } } },
   });
   const file = (name: string, text: string) => ({ name, mimeType: 'application/json', buffer: Buffer.from(text) });
-  const deep = (name: string, attempts: readonly unknown[]) => file(name, serializeCliLookupDocument(buildCliLookupDocument(domain, classifyQuery(domain), earlierResult(attempts), earlierAt, 'deep')));
+  const deep = (name: string, attempts: readonly unknown[], authorities?: readonly unknown[]) => file(name, serializeCliLookupDocument(buildCliLookupDocument(domain, classifyQuery(domain), earlierResult(attempts, authorities), earlierAt, 'deep')));
   // The earlier sample positions are reversed: pairing follows the nameserver and address, not the position.
   const saved = deep('saved-deep.json', [
     { address: unreachableAddress, state: 'success', nameservers: planned },
@@ -558,6 +561,18 @@ test('the DNS recheck picker compares a private saved Deep Lookup by sample iden
   ]);
   const portable = file('portable.json', JSON.stringify(buildLookupEvidence({ query: domain, type: 'domain', inputHostname: domain, registrableDomain: domain,
     ...earlierResult([]) } as unknown as Parameters<typeof buildLookupEvidence>[0], { generatedAt: RECHECK_AT })));
+  // Record exactly what the replay worker posts back to the page.
+  await page.addInitScript(() => {
+    const NativeWorker = window.Worker, posted: string[] = [];
+    Object.defineProperty(window, '__replayWorkerMessages', { value: posted });
+    window.Worker = class extends NativeWorker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        if (options?.name === 'lookup-evidence-replay') this.addEventListener('message', event => posted.push(JSON.stringify(event.data)));
+      }
+    };
+  });
+  const postedMessages = () => page.evaluate(() => (window as unknown as { __replayWorkerMessages: string[] }).__replayWorkerMessages);
   let requests = 0;
   await page.route('**/api/lookup?*', route => {
     requests++;
@@ -600,6 +615,11 @@ test('the DNS recheck picker compares a private saved Deep Lookup by sample iden
   } finally { release(); }
   await expect(status).toHaveText('Earlier recheck compared.');
   await expect(notCompared).toHaveCount(0);
+  // The worker posted only the compared NS and DS fields; the earlier MX answer stayed behind.
+  const posted = await postedMessages();
+  expect(posted).toHaveLength(1);
+  expect(posted[0]).not.toContain(mxName);
+  expect(Object.keys(JSON.parse(posted[0]!).result.observation).sort()).toEqual(['authorities', 'domain', 'exportedAt', 'recursiveNs', 'registryDs', 'registryNs']);
   const resolvedSample = resolved.getByRole('listitem').filter({ hasText: 'Direct nameserver' });
   await expect(resolvedSample).toHaveCount(1);
   await expect(resolvedSample).toContainText('192.0.2.8');
@@ -623,7 +643,18 @@ test('the DNS recheck picker compares a private saved Deep Lookup by sample iden
   // The portable file still reports that it retained no direct samples, and no sample row is paired.
   await picker.setInputFiles(portable);
   await expect(status).toHaveText('Earlier recheck compared.');
-  await expect(notCompared).toBeVisible();
+  await expect(notCompared).toContainText('at least one observation has no usable direct sample');
+  await expect(since.getByRole('listitem').filter({ hasText: 'Direct nameserver' })).toHaveCount(0);
+  expect((await postedMessages()).some(message => message.includes(mxName))).toBe(false);
+
+  // A saved file that lists one nameserver twice keeps rows but no usable sample; that is not a repeated address.
+  await picker.setInputFiles(deep('listed-twice.json', [], [
+    { nameserver: NEW_NS, state: 'partial', nameservers: planned, attempts: [{ address: '192.0.2.8', state: 'unreachable', nameservers: [] }] },
+    { nameserver: NEW_NS, state: 'partial', nameservers: planned, attempts: [{ address: '192.0.2.8', state: 'success', nameservers: planned }] },
+  ]));
+  await expect(status).toHaveText('Earlier recheck compared.');
+  await expect(notCompared).toContainText('at least one observation has no usable direct sample');
+  await expect(since.getByText('appear more than once in a file', { exact: false })).toHaveCount(0);
   await expect(since.getByRole('listitem').filter({ hasText: 'Direct nameserver' })).toHaveCount(0);
 
   // A nameserver and address sampled twice has no single identity, so neither sample is paired.

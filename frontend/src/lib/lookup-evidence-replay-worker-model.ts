@@ -2,7 +2,8 @@ import { LOOKUP_EVIDENCE_REPLAY_MAX_BYTES, parseLookupEvidenceReplay, type Looku
 import { buildLookupEvidenceReplayDiff } from './analysis/lookup-evidence-replay-diff.ts';
 import { lookupEvidenceRenewalSelectionFits } from './lookup-evidence-renewal-selection.ts';
 import { MAX_ZEEK_DNS_BYTES, previewZeekDns, type ZeekDnsPreview, type ZeekDnsSelection } from '../../../packages/interchange/zeek-dns-preview.mts';
-import { projectSavedLookupDnsChangeObservation, type DnsChangeObservation } from '../../../packages/investigation/dns-change-verification.mts';
+import { projectSavedLookupDnsChangeObservation, type DnsChangeRecheckObservation } from '../../../packages/investigation/dns-change-verification.mts';
+import { earlierRecheckObservation } from '../../../packages/investigation/dns-change-recheck-comparison.mts';
 import { decodeBoundedUtf8 } from '../../../packages/analysis/bounded-text.mts';
 import { MAX_CLI_LOOKUP_BYTES } from '../../../packages/contracts/cli-lookup.mts';
 import { DOMAIN_SAVED_LOOKUP_ADMISSION, selectSavedLookupReviewInput } from '../../../lib/saved-lookup-document.mts';
@@ -16,8 +17,8 @@ export type LookupEvidenceReplayRequest =
   | Readonly<{ kind: 'zeek'; file: Blob; selection: ZeekDnsSelection }>
   | Readonly<{ kind: 'renewal'; files: readonly Blob[] }>
   | Readonly<{ kind: 'dns_change'; file: Blob }>;
-/** Only the DNS change projection leaves the worker; the rest of the selected Lookup file stays there. */
-export type LookupEvidenceDnsChangeRead = Readonly<{ observation: DnsChangeObservation | null }>;
+/** Only the NS and DS fields an earlier recheck is compared on leave the worker; the rest of the selected file stays there. */
+export type LookupEvidenceDnsChangeRead = Readonly<{ observation: DnsChangeRecheckObservation | null }>;
 export type LookupEvidenceReplayResponse =
   | { kind: 'read'; result: LookupEvidenceReplay }
   | { kind: 'compare'; result: LookupEvidenceReplayComparison }
@@ -50,9 +51,10 @@ async function readDnsChangeFile(file: Blob): Promise<LookupEvidenceDnsChangeRea
   const bytes = new Uint8Array(await file.arrayBuffer());
   try {
     const selection = selectSavedLookupReviewInput(decodeBoundedUtf8(bytes, DNS_CHANGE_FILE_LABEL), DOMAIN_SAVED_LOOKUP_ADMISSION, DNS_CHANGE_FILE_LABEL);
-    if (selection.kind === 'saved_lookup') return { observation: projectSavedLookupDnsChangeObservation(selection.document) };
-    const replay = await parseLookupEvidenceReplay(bytes, { includeDnsChangeObservation: true });
-    return { observation: replay.dnsChangeObservation ?? null };
+    const observation = selection.kind === 'saved_lookup'
+      ? projectSavedLookupDnsChangeObservation(selection.document)
+      : (await parseLookupEvidenceReplay(bytes, { includeDnsChangeObservation: true })).dnsChangeObservation;
+    return { observation: observation ? earlierRecheckObservation(observation) : null };
   } finally {
     bytes.fill(0);
   }

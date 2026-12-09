@@ -542,15 +542,16 @@ When the times are equal, missing or reversed, the difference is shown under
 **Differences without an established order** as context, never as progress.
 Each item shows the exact source, sampled address where there is one, and both
 observation times. A saved Deep Lookup keeps its direct nameserver samples, and
-a sample is compared only with the sample at the same nameserver and address. A
-portable evidence file keeps none, so direct samples are not compared and the
-review says so. When one file holds the same nameserver and address more than
+a sample is compared only with the sample at the same nameserver and address.
+When either observation has no usable direct sample, because a portable
+evidence file keeps none or repeated rows for one nameserver are withheld,
+direct samples are not compared and the review says so. When one file holds the same nameserver and address more than
 once, that sample has no single identity and is not compared. This Lookup
 decides every current result: an earlier match never offsets a later blocker.
 **Show row** focuses the current row, and **Back to changes since the earlier
 recheck** returns to the item. **Cancel reading** stops a read in progress, and
 choosing another file replaces the previous one. The earlier file is read in a
-local worker that returns only its DNS change values and times; it is not
+local worker that returns only its NS and DS values and times; it is not
 uploaded, kept or rewritten, and nothing is collected.
 
 The result header shows the completed target, collection depth and observation

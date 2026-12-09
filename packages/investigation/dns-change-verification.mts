@@ -138,6 +138,8 @@ export function projectSavedLookupDnsChangeObservation(lookup: Readonly<{
 }
 
 export type DnsChangeObservation = NonNullable<ReturnType<typeof projectDnsChangeObservation>>;
+/** The NS and DS fields a recheck review reads; the MX observation is read only by the separate MX check. */
+export type DnsChangeRecheckObservation = Omit<DnsChangeObservation, 'mx'>;
 export type DnsChangeRowState = 'matches' | 'differs' | 'not_verified' | 'not_planned';
 export const DNS_CHANGE_ROW_LABELS: Readonly<Record<DnsChangeRowState, string>> = Object.freeze({
   matches: 'Matches plan', differs: 'Differs from plan', not_verified: 'Not verified', not_planned: 'Not planned',
@@ -150,7 +152,7 @@ export type DnsChangeRecheck = Readonly<{
 }>;
 
 /** Describe the blockers from the same rows that decide the strict result. */
-export function reviewDnsChange(plan: ReturnType<typeof readDnsChangePlan>, later: DnsChangeObservation) {
+export function reviewDnsChange(plan: ReturnType<typeof readDnsChangePlan>, later: DnsChangeRecheckObservation) {
   if (plan.domain !== later.domain) throw new TypeError('The rehearsal and later Lookup must cover the same registration domain.');
   const planTime = Date.parse(plan.generatedAt), exportedAt = later.exportedAt ? Date.parse(later.exportedAt) : null;
   const rechecks: DnsChangeRecheck[] = [];
@@ -220,7 +222,7 @@ export function reviewDnsChange(plan: ReturnType<typeof readDnsChangePlan>, late
 }
 
 /** Preserve the command's versioned report; rechecks are a local presentation. */
-export function verifyDnsChange(plan: ReturnType<typeof readDnsChangePlan>, later: DnsChangeObservation) {
+export function verifyDnsChange(plan: ReturnType<typeof readDnsChangePlan>, later: DnsChangeRecheckObservation) {
   return reviewDnsChange(plan, later).verification;
 }
 

@@ -1,7 +1,13 @@
 // Browser-side comparison of two rechecks of one DNS change rehearsal. It reuses the shared single-recheck verifier
 // unchanged and is kept out of the module the CLI imports, so the installed command does not carry it.
 
-import { reviewDnsChange, type DnsChangeObservation, type DnsChangeRecheck, type DnsChangeRowState, type readDnsChangePlan } from './dns-change-verification.mts';
+import { reviewDnsChange, type DnsChangeRecheck, type DnsChangeRecheckObservation, type DnsChangeRowState, type readDnsChangePlan } from './dns-change-verification.mts';
+
+/** Keep only the fields the two-recheck comparison reads from an earlier file; its MX observation is never compared. */
+export function earlierRecheckObservation(observation: DnsChangeRecheckObservation): DnsChangeRecheckObservation {
+  const { domain, exportedAt, registryNs, registryDs, recursiveNs, authorities } = observation;
+  return { domain, exportedAt, registryNs, registryDs, recursiveNs, authorities };
+}
 
 /**
  * The identity a row may be paired on across two rechecks. A direct sample is identified by its nameserver and sampled
@@ -39,10 +45,11 @@ function observedInOrder(earlier: string | null, later: string | null): boolean 
  * observation time, never from when a file was saved: equal, missing or reversed times are shown as unordered context
  * and never as progress. The current recheck decides every current state, so an earlier match never offsets a blocker.
  */
-export function compareDnsChangeRechecks(plan: ReturnType<typeof readDnsChangePlan>, earlierObservation: DnsChangeObservation, laterObservation: DnsChangeObservation) {
+export function compareDnsChangeRechecks(plan: ReturnType<typeof readDnsChangePlan>, earlierObservation: DnsChangeRecheckObservation, laterObservation: DnsChangeRecheckObservation) {
   const earlier = reviewDnsChange(plan, earlierObservation), later = reviewDnsChange(plan, laterObservation);
-  // A file that retained no direct samples (such as a portable Lookup evidence export) cannot pair them at all.
-  const sampled = (value: DnsChangeObservation) => value.authorities.some(([, attempts]) => attempts.length > 0);
+  // An observation without a usable direct sample cannot pair one: a portable Lookup evidence export omits them, and
+  // repeated rows for one nameserver are withheld by the projection.
+  const sampled = (value: DnsChangeRecheckObservation) => value.authorities.some(([, attempts]) => attempts.length > 0);
   const directSamplesCompared = sampled(earlierObservation) && sampled(laterObservation);
   type Entry = { row: typeof later.verification.rows[number]; address: string | null; reason: DnsChangeRecheck['reason'] | null };
   const index = (review: typeof earlier) => {

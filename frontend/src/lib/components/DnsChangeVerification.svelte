@@ -2,7 +2,7 @@
   import { onDestroy, tick } from 'svelte';
   import { DNS_CHANGE_MX_LABELS, DNS_CHANGE_MX_PAIR_LABELS, DNS_CHANGE_ROW_LABELS, MAX_DNS_CHANGE_PLAN_BYTES,
     readDnsChangePlan, reviewDnsChange, reviewDnsChangeMx,
-    type DnsChangeObservation } from '../../../../packages/investigation/dns-change-verification.mts';
+    type DnsChangeObservation, type DnsChangeRecheckObservation } from '../../../../packages/investigation/dns-change-verification.mts';
   import { compareDnsChangeRechecks, type DnsChangeRecheckChange } from '../../../../packages/investigation/dns-change-recheck-comparison.mts';
   import { MAX_CLI_LOOKUP_BYTES } from '../../../../packages/contracts/cli-lookup.mts';
   import { runLookupEvidenceReplayWorker } from '#lib/lookup-evidence-replay-worker.ts';
@@ -27,9 +27,9 @@
   let returnLabel = $state('Back to what still needs checking');
   let generation = 0;
   let picker: HTMLInputElement;
-  // An earlier private saved Lookup or portable evidence file is read in the replay worker; only its DNS change
-  // projection is kept, in this panel.
-  let earlierObservation = $state.raw<DnsChangeObservation | null>(null);
+  // An earlier private saved Lookup or portable evidence file is read in the replay worker; only the NS and DS fields
+  // the comparison reads are kept, in this panel.
+  let earlierObservation = $state.raw<DnsChangeRecheckObservation | null>(null);
   let earlierStatus = $state('');
   let earlierReading = $state(false);
   let earlierPicker = $state<HTMLInputElement>();
@@ -284,7 +284,7 @@
           <div><dt>This Lookup's strict result</dt><dd>{comparison.later.gate.pass ? 'Matched' : 'Not passed'}{#if comparison.later.exportedAt}{' · saved '}<time datetime={comparison.later.exportedAt}>{comparison.later.exportedAt}</time>{/if}</dd></div>
         </dl>
         <p>This Lookup decides every current result. Direction comes from each row's own observation time, not from when a file was saved, and an earlier match never offsets a later blocker.</p>
-        {#if !comparison.directSamplesCompared}<p>Direct nameserver samples are not compared: one of the two files retained none, and a sample is never matched with a different one.</p>{/if}
+        {#if !comparison.directSamplesCompared}<p>Direct nameserver samples are not compared: at least one observation has no usable direct sample (a portable evidence file omits them), and a sample is never matched with a different one.</p>{/if}
         {#if comparison.ambiguousSamples}<p>{comparison.ambiguousSamples === 1 ? 'One direct sample is' : `${comparison.ambiguousSamples} direct samples are`} not compared because the same nameserver and address appear more than once in a file.</p>{/if}
         {#snippet times(item: DnsChangeRecheckChange, showValues: boolean)}
           <p>Now: {item.reason ? recheckLabels[item.reason] : DNS_CHANGE_ROW_LABELS[item.state]}{#if item.observedAt}{' · observed '}<time datetime={item.observedAt}>{item.observedAt}</time>{/if}</p>
