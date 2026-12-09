@@ -602,8 +602,11 @@ ownership, control, safety, activity, intent or maliciousness.
 Optional external intelligence adapters are disabled unless configured and
 explicitly selected. Depending on that selection, the canonical registrable
 domain can be sent to the configured search-only URLscan, URLhaus or ThreatFox
-adapter. These integrations do not submit a URL, sample, scan or report. A
-provider miss, failure or quota response is not evidence of safety.
+adapter. These integrations do not submit a URL, sample, scan or report. URLscan
+results are limited to scans marked public. The bounded response is parsed, but
+the finding fields of unlisted, private or unmarked scans the configured account
+can see are not used, displayed, logged or retained. A provider miss, failure or quota response is not
+evidence of safety.
 
 Optional domain-feed search is disabled until an operator configures the
 separate feed service. An explicit search sends only selected feed identifiers,

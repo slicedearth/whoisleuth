@@ -142,9 +142,17 @@ function findingCategory(tags: string[]): 'phishing' | 'malware' | 'spam' | 'sus
   return 'suspicious';
 }
 
+/** A record whose visibility is not exactly public; its finding fields are not used. */
+const NOT_PUBLIC = 'not_public' as const;
+
 function normalizeSearchFinding(value: unknown, targetDomain: string) {
   if (!isRecord(value)) return null;
   const task = isRecord(value.task) ? value.task : {};
+  // Authenticated searches can return unlisted or private scans visible to the account or its teams. The bounded
+  // response is parsed as a whole, but only a scan the provider marks exactly public is admitted; for any other or
+  // missing visibility, its identifier, target, title and verdict are not used, displayed, logged or retained, even if
+  // the response ignored the query's visibility constraint.
+  if (task.visibility !== 'public') return NOT_PUBLIC;
   const page = isRecord(value.page) ? value.page : {};
   const verdicts = isRecord(value.verdicts) ? value.verdicts : {};
   const id = boundedText(value._id, 80) || boundedText(task.uuid, 80);
@@ -177,7 +185,7 @@ function normalizeSearchFinding(value: unknown, targetDomain: string) {
 
 function searchUrl(targetDomain: string): string {
   const url = new URL(URLSCAN_SEARCH_ENDPOINT);
-  url.searchParams.set('q', `task.apexDomain:${targetDomain} AND date:>now-${URLSCAN_SEARCH_DAYS}d`);
+  url.searchParams.set('q', `task.apexDomain:${targetDomain} AND date:>now-${URLSCAN_SEARCH_DAYS}d AND task.visibility:public`);
   url.searchParams.set('size', String(URLSCAN_MAX_RESULTS));
   return url.toString();
 }
@@ -322,9 +330,10 @@ function createUrlscanIntelligenceAdapter(dependencies: AdapterDependencies = {}
       const rawResults = parsed.results.slice(0, URLSCAN_MAX_RESULTS);
       const normalized = rawResults.map((item) => normalizeSearchFinding(item, targetDomain));
       const findings = normalized
-        .filter((item): item is Exclude<ReturnType<typeof normalizeSearchFinding>, null | undefined> => Boolean(item));
+        .filter((item): item is Exclude<ReturnType<typeof normalizeSearchFinding>, null | undefined | typeof NOT_PUBLIC> => Boolean(item) && item !== NOT_PUBLIC);
       const overLimit = parsed.results.length > URLSCAN_MAX_RESULTS || parsed.has_more === true;
-      const invalid = normalized.filter((item) => item === null).length;
+      // Records whose public visibility is not verified are omitted like unreadable records: never reviewed, never a negative.
+      const invalid = normalized.filter((item) => item === null || item === NOT_PUBLIC).length;
       const reviewed = rawResults.length - invalid;
       if (parsed.results.length === 0 && !overLimit) {
         return result(targetDomain, {
@@ -344,17 +353,18 @@ function createUrlscanIntelligenceAdapter(dependencies: AdapterDependencies = {}
           ? overLimit
             ? `Found ${findings.length} archived malicious-verdict match${findings.length === 1 ? '' : 'es'} among the newest ${reviewed} bounded scan${reviewed === 1 ? '' : 's'}; older scans may exist.`
             : invalid > 0
-              ? `Found ${findings.length} archived malicious-verdict match${findings.length === 1 ? '' : 'es'}; ${invalid} provider record${invalid === 1 ? ' was' : 's were'} omitted because it could not be safely normalised.`
+              ? `Found ${findings.length} archived malicious-verdict match${findings.length === 1 ? '' : 'es'}; ${invalid} provider record${invalid === 1 ? ' was' : 's were'} omitted because public visibility could not be verified or the record could not be safely normalised.`
               : `Found ${findings.length} archived malicious-verdict match${findings.length === 1 ? '' : 'es'} among ${reviewed} recent scan${reviewed === 1 ? '' : 's'}.`
           : overLimit
             ? `No malicious verdict was found among the newest ${reviewed} bounded scan${reviewed === 1 ? '' : 's'}; older scans may exist.`
             : invalid > 0
-              ? `No malicious verdict was found among ${reviewed} normalised recent scan${reviewed === 1 ? '' : 's'}; ${invalid} provider record${invalid === 1 ? ' was' : 's were'} omitted.`
+              ? `No malicious verdict was found among ${reviewed} normalised recent scan${reviewed === 1 ? '' : 's'}; ${invalid} provider record${invalid === 1 ? ' was' : 's were'} omitted because public visibility could not be verified or the record could not be safely normalised.`
               : `No malicious verdict was found among ${reviewed} recent scan${reviewed === 1 ? '' : 's'} in the last ${URLSCAN_SEARCH_DAYS} days.`,
         upstreamStatus,
         findings,
         limitations: [
           'Search covers archived scans and provider verdicts only; it does not submit or rescan the domain.',
+          'Only scans the provider marks as public are reviewed; for unlisted, private and unverified records, no finding field is used, displayed, logged or retained.',
           `Search reviews only the newest ${URLSCAN_MAX_RESULTS} returned scans from the last ${URLSCAN_SEARCH_DAYS} days and filters their verdicts locally; older malicious scans may be missed.`,
         ],
       }, observedAt);

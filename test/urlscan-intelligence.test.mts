@@ -29,7 +29,7 @@ const UUID_B = '22222222-2222-4222-8222-222222222222';
 function searchRecord(overrides: Record<string, unknown> = {}) {
   return {
     _id: UUID_A,
-    task: { url: 'https://login.example.com/account?private=value', time: '2026-07-14T01:02:03.000Z' },
+    task: { url: 'https://login.example.com/account?private=value', time: '2026-07-14T01:02:03.000Z', visibility: 'public' },
     page: { title: 'Fixture sign-in' },
     verdicts: { malicious: true, categories: ['phishing'] },
     ...overrides,
@@ -111,12 +111,12 @@ describe('URLscan provider policy and configuration', () => {
 describe('URLscan archived-verdict lookup', () => {
   test('rejects zone-less provider times and canonicalizes explicit offsets', async () => {
     const invalid = await fixtureAdapter(async () => jsonResponse({
-      results: [searchRecord({ task: { url: 'https://login.example.com/', time: '2026-07-14T12:00:00.000' } })],
+      results: [searchRecord({ task: { url: 'https://login.example.com/', time: '2026-07-14T12:00:00.000', visibility: 'public' } })],
     })).lookupDomain('example.com', { env: ENABLED_ENV });
     assert.equal(invalid.state, 'partial');
     assert.deepEqual(invalid.findings, []);
     const offset = await fixtureAdapter(async () => jsonResponse({
-      results: [searchRecord({ task: { url: 'https://login.example.com/', time: '2026-07-14T12:00:00.000+01:00' } })],
+      results: [searchRecord({ task: { url: 'https://login.example.com/', time: '2026-07-14T12:00:00.000+01:00', visibility: 'public' } })],
     })).lookupDomain('example.com', { env: ENABLED_ENV });
     assert.equal(offset.findings[0]?.lastObservedAt, '2026-07-14T11:00:00.000Z');
   });
@@ -151,7 +151,7 @@ describe('URLscan archived-verdict lookup', () => {
     assert.equal(requestUrl.origin, 'https://urlscan.io');
     assert.equal(requestUrl.pathname, '/api/v1/search/');
     assert.equal(requestUrl.searchParams.get('size'), String(URLSCAN_MAX_RESULTS));
-    assert.equal(requestUrl.searchParams.get('q'), 'task.apexDomain:example.com AND date:>now-90d');
+    assert.equal(requestUrl.searchParams.get('q'), 'task.apexDomain:example.com AND date:>now-90d AND task.visibility:public');
     assert.equal(requestUrl.toString().includes('fixture-api-key'), false);
     assert.equal(requestUrl.toString().includes('account'), false);
     assert.equal(new Headers(options.headers).get('api-key'), 'fixture-api-key');
@@ -191,9 +191,9 @@ describe('URLscan archived-verdict lookup', () => {
   test('keeps non-malicious scans neutral while discarding cross-domain and malformed records', async () => {
     const adapter = fixtureAdapter(async () => jsonResponse({
       results: [
-        searchRecord({ task: { url: 'https://unrelated.example.net/' } }),
+        searchRecord({ task: { url: 'https://unrelated.example.net/', visibility: 'public' } }),
         searchRecord({ _id: UUID_B, verdicts: { malicious: false } }),
-        { task: { url: 'https://example.com/' } },
+        { task: { url: 'https://example.com/', visibility: 'public' } },
       ],
       has_more: false,
     }));
@@ -201,6 +201,47 @@ describe('URLscan archived-verdict lookup', () => {
     assert.equal(result.state, 'partial');
     assert.deepEqual(result.findings, []);
     assert.match(requiredValue(result.detail), /2 provider records were omitted/i);
+  });
+
+  test('admits only scans marked exactly public, even when a response ignores the visibility constraint', async () => {
+    const UUID_C = '33333333-3333-4333-8333-333333333333', UUID_D = '44444444-4444-4444-8444-444444444444';
+    const record = (id: string, title: string, visibility?: unknown) => searchRecord({
+      _id: id, page: { title }, task: { url: 'https://login.example.com/', time: '2026-07-14T01:02:03.000Z', ...(visibility === undefined ? {} : { visibility }) },
+    });
+    const adapter = fixtureAdapter(async () => jsonResponse({
+      results: [
+        record(UUID_A, 'Fixture public scan', 'public'),
+        record(UUID_B, 'Fixture unlisted scan', 'unlisted'),
+        record(UUID_C, 'Fixture private scan', 'private'),
+        record(UUID_D, 'Fixture unmarked scan'),
+        record('55555555-5555-4555-8555-555555555555', 'Fixture mixed-case scan', 'Public'),
+      ],
+      has_more: false,
+    }));
+    const result = await adapter.lookupDomain('example.com', { env: ENABLED_ENV });
+    assert.deepEqual(result.findings.map(finding => [finding.referenceUrl, finding.detail]),
+      [[`https://urlscan.io/result/${UUID_A}/`, 'Archived scan page title: Fixture public scan']]);
+    const serialised = JSON.stringify(result);
+    for (const value of [UUID_B, UUID_C, UUID_D, '55555555', 'unlisted scan', 'private scan', 'unmarked scan', 'mixed-case scan']) {
+      assert.equal(serialised.includes(value), false, value);
+    }
+    // Unverified records are omitted, so the result is partial rather than a complete review.
+    assert.equal(result.state, 'partial');
+    assert.match(requiredValue(result.detail), /4 provider records were omitted because public visibility could not be verified/u);
+    assert.match(result.observation.limitations.join(' '), /Only scans the provider marks as public are reviewed; for unlisted, private and unverified records, no finding field is used/u);
+  });
+
+  test('a response with only unverified visibility is partial, never a complete negative', async () => {
+    const adapter = fixtureAdapter(async () => jsonResponse({
+      results: [searchRecord({ task: { url: 'https://login.example.com/', visibility: 'unlisted' } }), searchRecord({ _id: UUID_B, task: { url: 'https://login.example.com/' } })],
+      has_more: false,
+    }));
+    const result = await adapter.lookupDomain('example.com', { env: ENABLED_ENV });
+    assert.equal(result.state, 'partial');
+    assert.deepEqual(result.findings, []);
+    assert.equal(result.observation.complete, false);
+    assert.match(requiredValue(result.detail), /among 0 normalised recent scans; 2 provider records were omitted/u);
+    assert.equal(JSON.stringify(result).includes('Fixture sign-in'), false);
   });
 
   test('returns a neutral miss when recent scans have no malicious verdict', async () => {
