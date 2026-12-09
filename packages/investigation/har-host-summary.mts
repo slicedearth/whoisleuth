@@ -60,6 +60,19 @@ function hostOf(origin: string): string | null {
   }
 }
 
+/** One origin's group identity: the key is its registrable domain, or the host for IP literals and other non-domain hosts. */
+function harHostGroup(origin: string | null): Readonly<{ key: string; registrableDomain: string | null }> | null {
+  const host = origin === null ? null : hostOf(origin);
+  if (host === null) return null;
+  const registrableDomain = canonicalRegistrableDomain(host);
+  return { key: registrableDomain ?? host, registrableDomain };
+}
+
+/** The key of the host group a request origin belongs to. The summary and any filter by group use this one identity. */
+export function harHostGroupKey(origin: string | null): string | null {
+  return harHostGroup(origin)?.key ?? null;
+}
+
 /**
  * The page is the earliest document request. Without one, it is inferred from
  * the earliest HTML response whose request type was not recorded; a response
@@ -99,10 +112,9 @@ export function summariseHarHosts(
   let requestsWithoutOrigin = 0;
 
   for (const entry of ordered) {
-    const host = entry.origin === null ? null : hostOf(entry.origin);
-    if (entry.origin === null || host === null) { requestsWithoutOrigin += 1; continue; }
-    const registrableDomain = canonicalRegistrableDomain(host);
-    const key = registrableDomain ?? host;
+    const identity = harHostGroup(entry.origin);
+    if (entry.origin === null || identity === null) { requestsWithoutOrigin += 1; continue; }
+    const { key, registrableDomain } = identity;
     const group = groups.get(key) ?? { registrableDomain, origins: new Map() };
     groups.set(key, group);
     const origin = group.origins.get(entry.origin) ?? { requests: 0, writeMethods: 0, failures: 0, types: new Set() };

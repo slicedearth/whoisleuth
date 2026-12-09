@@ -67,9 +67,9 @@
         {#if report.kind === 'dmarc'}
           <div class="table-wrap">
             <table aria-label={`${label} rows`}>
-              <thead><tr><th>Source IP</th><th>Header domain</th><th>Messages</th><th>DKIM</th><th>SPF</th><th>Disposition</th></tr></thead>
+              <thead><tr><th>Source IP</th><th>Header domain</th><th>Messages</th><th>DKIM alignment</th><th>SPF alignment</th><th>Disposition</th></tr></thead>
               <tbody>{#each filteredRecords.slice(offset, offset + pageSize) as row}
-                <tr><td data-label="Source IP">{row.sourceIp || 'Unavailable'}</td><td data-label="Header domain">{row.headerFrom || 'Unavailable'}</td><td data-label="Messages">{number(row.count)}</td><td data-label="DKIM">{row.dkim || 'Unknown'}</td><td data-label="SPF">{row.spf || 'Unknown'}</td><td data-label="Disposition">{row.disposition || 'Unknown'}</td></tr>
+                <tr><td data-label="Source IP">{row.sourceIp || 'Unavailable'}</td><td data-label="Header domain">{row.headerFrom || 'Unavailable'}</td><td data-label="Messages">{number(row.count)}</td><td data-label="DKIM alignment">{row.dkim || 'Unknown'}</td><td data-label="SPF alignment">{row.spf || 'Unknown'}</td><td data-label="Disposition">{row.disposition || 'Unknown'}</td></tr>
               {/each}</tbody>
             </table>
           </div>

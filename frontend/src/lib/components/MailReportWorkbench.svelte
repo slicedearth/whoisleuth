@@ -161,7 +161,7 @@
     <div class="summary" role="group" aria-label="Imported mail report summary">
       <article><strong>{review.summary.dmarcReports}</strong><span>DMARC reports</span></article>
       <article><strong>{formatNumber(review.summary.dmarcMessages)}</strong><span>Messages in retained rows</span></article>
-      <article><strong>{formatNumber(review.summary.dmarcBothFailed)}</strong><span>Both checks failed</span></article>
+      <article><strong>{formatNumber(review.summary.dmarcBothFailed)}</strong><span>Both DMARC alignment checks failed</span></article>
       <article><strong>{review.summary.tlsReports}</strong><span>TLS reports</span></article>
       <article><strong>{formatNumber(review.summary.tlsFailedSessions)}</strong><span>TLS failures</span></article>
     </div>

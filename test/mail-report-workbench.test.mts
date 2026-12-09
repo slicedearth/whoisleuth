@@ -89,7 +89,7 @@ test('compares complete non-overlapping reports with the exact reporter and scop
   const compared = pair(earlier, later);
   assert.equal(compared.state, 'compared');
   if (compared.state === 'compared') assert.deepEqual(compared.rows.find(row => row.id === 'bothFailed'), {
-    id: 'bothFailed', label: 'Both checks failed', earlier: { count: 3, total: 15 }, later: { count: 1, total: 13 },
+    id: 'bothFailed', label: 'Both DMARC alignment checks failed', earlier: { count: 3, total: 15 }, later: { count: 1, total: 13 },
   });
   const combined = await buildMailReportReview([earlier, later], [], ISO);
   assert.equal(combined.summary.dmarcBothFailed, 4);
@@ -101,6 +101,41 @@ test('compares complete non-overlapping reports with the exact reporter and scop
   assert.deepEqual(pair(earlier, await parse(laterXml.replace('<domain>example.test</domain>', '<domain>different.example</domain>'))), { state: 'incomparable', reason: 'scope' });
   assert.deepEqual(pair(earlier, later, [await parse(DMARC_XML.replace('<count>12</count>', '<count>13</count>'))]), { state: 'incomparable', reason: 'copies' });
   assert.deepEqual(pair({ ...earlier, truncated: true }, later), { state: 'incomparable', reason: 'incomplete' });
+});
+
+test('a DMARC period pair shows reported messages by canonical connecting IP, apart from unattributed rows', async () => {
+  const row = (ip: string | null, count: number, dkim: string, spf: string) =>
+    `<record><row>${ip === null ? '' : `<source_ip>${ip}</source_ip>`}<count>${count}</count><policy_evaluated><disposition>none</disposition><dkim>${dkim}</dkim><spf>${spf}</spf></policy_evaluated></row><identifiers><header_from>example.test</header_from></identifiers></record>`;
+  const report = (id: string, begin: number, rows: readonly string[]) => `<?xml version="1.0" encoding="UTF-8"?>
+<feedback><report_metadata><org_name>Example Reporter</org_name><report_id>${id}</report_id><date_range><begin>${begin}</begin><end>${begin + 86400}</end></date_range></report_metadata>
+<policy_published><domain>example.test</domain></policy_published>${rows.join('')}</feedback>`;
+  const parse = async (xml: string) => (await parseMailReportFiles('period.xml', encoder.encode(xml)))[0]!;
+  // Equal totals and equal outcome counts, but every message came from different addresses, and IPv6 is spelt differently.
+  const earlier = await parse(report('ip-1', 1785801600, [row('192.0.2.10', 10, 'pass', 'fail'), row('2001:db8::1', 5, 'fail', 'fail'), row(null, 2, 'pass', 'pass')]));
+  const later = await parse(report('ip-2', 1785888000, [row('198.51.100.7', 10, 'pass', 'fail'), row('2001:DB8:0:0::1', 5, 'fail', 'fail'), row('not-an-address', 2, 'pass', 'pass'), row('203.0.113.5', 0, 'pass', 'pass')]));
+  const compared = compareMailReportPeriods([earlier, later], earlier.source.digestSha256, later.source.digestSha256);
+  assert.equal(compared.state, 'compared');
+  if (compared.state !== 'compared') return;
+  assert.deepEqual(compared.rows.map(item => [item.label, item.earlier, item.later]), [
+    ['DKIM alignment passed', { count: 12, total: 17 }, { count: 12, total: 17 }],
+    ['SPF alignment passed', { count: 2, total: 17 }, { count: 2, total: 17 }],
+    ['Both DMARC alignment checks failed', { count: 5, total: 17 }, { count: 5, total: 17 }],
+  ]);
+  assert.deepEqual(compared.sources?.rows, [
+    { ip: '192.0.2.10', earlier: { rows: 1, messages: 10, bothFailed: 0 }, later: null },
+    { ip: '198.51.100.7', earlier: null, later: { rows: 1, messages: 10, bothFailed: 0 } },
+    { ip: '2001:db8::1', earlier: { rows: 1, messages: 5, bothFailed: 5 }, later: { rows: 1, messages: 5, bothFailed: 5 } },
+    // Listed with zero messages is not the same as not listed.
+    { ip: '203.0.113.5', earlier: null, later: { rows: 1, messages: 0, bothFailed: 0 } },
+  ]);
+  assert.deepEqual(compared.sources?.unattributed, { earlier: { rows: 1, messages: 2, bothFailed: 0 }, later: { rows: 1, messages: 2, bothFailed: 0 } });
+  // The exported review and its totals are unchanged by the comparison.
+  const review = await buildMailReportReview([earlier, later], [], ISO);
+  assert.deepEqual([review.summary.dmarcMessages, review.summary.dmarcBothFailed], [34, 10]);
+  assert.ok(!JSON.stringify(review).includes('unattributed'));
+  // An incomparable pair shows no source breakdown.
+  const overlapping = await parse(report('ip-3', 1785801600 + 3600, [row('192.0.2.10', 1, 'pass', 'pass')]));
+  assert.deepEqual(compareMailReportPeriods([earlier, overlapping], earlier.source.digestSha256, overlapping.source.digestSha256), { state: 'incomparable', reason: 'overlap' });
 });
 
 test('compares TLS session denominators separately for matching domain and policy types', async () => {
@@ -117,6 +152,7 @@ test('compares TLS session denominators separately for matching domain and polic
   const earlier = await from(before), later = await from(after);
   const compared = compareMailReportPeriods([earlier, later], earlier.source.digestSha256, later.source.digestSha256);
   assert.equal(compared.state, 'compared');
+  if (compared.state === 'compared') assert.equal(compared.sources, null, 'TLS reports have no connecting IP breakdown');
   if (compared.state === 'compared') assert.deepEqual(compared.rows.map(({ label, earlier, later }) => [label, earlier, later]), [
     ['example.test · sts failed sessions', { count: 4, total: 24 }, { count: 2, total: 22 }],
     ['example.test · tlsa failed sessions', { count: 4, total: 24 }, { count: 4, total: 24 }],

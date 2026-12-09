@@ -55,3 +55,33 @@ test('related documentation follows the guide task rather than catalogue orderin
   assert.ok(!related.some(item => item.href === '/resources/lookalike-domain-checker'));
   assert.ok(relatedPublicReferences('/cli').some(item => item.href === '/examples'));
 });
+
+test('results show a short excerpt near the match and land in the one guide section that holds it', () => {
+  const search = createDocumentationSearch();
+  // The matching step appears far past the start of the guide's description.
+  const guide = documentationSearchDocuments().find(item => item.href === '/resources/certificate-transparency-brand-protection')!;
+  assert.ok(guide.description.toLowerCase().indexOf('wildcard') > 200);
+  const wildcard = search('wildcard').find(result => result.href.startsWith('/resources/certificate-transparency-brand-protection'));
+  assert.ok(wildcard, 'the CT guide is found');
+  assert.equal(wildcard.href, '/resources/certificate-transparency-brand-protection#steps');
+  assert.match(wildcard.description, /wildcard/iu);
+  assert.ok(wildcard.description.startsWith('…') && wildcard.description.length <= 200);
+  // Terms found in more than one section leave the guide destination alone.
+  assert.ok(search('certificate transparency').some(result => result.href === '/resources/certificate-transparency-brand-protection'));
+  // A guide matched only through its title keeps its destination and opening excerpt.
+  const versus = search('versus').find(result => result.href.split('#')[0] === '/resources/rdap-vs-whois');
+  assert.equal(versus?.href, '/resources/rdap-vs-whois');
+  assert.ok(!versus?.description.startsWith('…'));
+  // Glossary and command destinations and their short descriptions are unchanged.
+  assert.deepEqual(search('DMARC')[0], { href: '/resources#term-dmarc', title: 'DMARC', category: 'Glossary',
+    description: documentationSearchDocuments().find(item => item.href === '/resources#term-dmarc')!.description });
+  assert.equal(search('verify-artifact')[0]?.href, '/cli/commands#command-verify-artifact');
+  for (const query of ['domain', 'certificate', 'wildcard', 'evidence']) {
+    const results = search(query);
+    assert.ok(results.length <= 12);
+    for (const result of results) {
+      assert.ok(result.description.length <= 200 && !/[<>]/u.test(result.description), result.href);
+      assert.ok(isPublicDocumentationHref(result.href), result.href);
+    }
+  }
+});

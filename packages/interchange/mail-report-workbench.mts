@@ -6,6 +6,7 @@ import { MAX_PROFILE_VALUES, MAX_PROFILE_VALUE_INPUTS } from '../contracts/works
 import { extractBoundedZipEntries } from './bounded-zip-extraction.mts';
 import { decompressBoundedGzip } from './bounded-gzip.mts';
 import { neutralizeUnsafeRetainedText } from './retained-text.mts';
+import { canonicalIpAddress } from '../contracts/ip-address.mts';
 
 export { MAIL_REPORT_SCHEMA, MAIL_REPORT_VERSION } from '../contracts/analyst-interchange.mts';
 
@@ -740,6 +741,42 @@ type MailPeriodRow = Readonly<{
   later: MailPeriodOutcome;
 }>;
 
+/** One report's rows for one canonical connecting IP: reported messages and those where both alignment checks failed. */
+type MailSourceCounts = Readonly<{ rows: number; messages: number; bothFailed: number }>;
+/** null means the IP is not listed in that report, which is not the same as a listed zero. */
+export type MailPeriodSource = Readonly<{ ip: string; earlier: MailSourceCounts | null; later: MailSourceCounts | null }>;
+export type MailPeriodSources = Readonly<{
+  rows: readonly MailPeriodSource[];
+  /** Rows whose source IP is missing or not a readable address; they stay counted here rather than attributed. */
+  unattributed: Readonly<{ earlier: MailSourceCounts; later: MailSourceCounts }>;
+}>;
+
+/**
+ * Group each selected report's retained, validated rows by canonical connecting IP, so equivalent spellings join.
+ * The DMARC dkim and spf values are the policy-evaluated alignment results, not raw authentication results. This
+ * describes what each report lists; it does not identify a sender, a cause, or activity outside the reports.
+ */
+function dmarcSourcesByIp(earlier: DmarcAggregateReport, later: DmarcAggregateReport): MailPeriodSources {
+  const empty = (): { rows: number; messages: number; bothFailed: number } => ({ rows: 0, messages: 0, bothFailed: 0 });
+  const unattributed = { earlier: empty(), later: empty() };
+  const byIp = new Map<string, { earlier: ReturnType<typeof empty> | null; later: ReturnType<typeof empty> | null }>();
+  for (const side of ['earlier', 'later'] as const) {
+    for (const row of (side === 'earlier' ? earlier : later).records) {
+      const ip = canonicalIpAddress(row.sourceIp);
+      const entry = byIp.get(ip ?? '') ?? { earlier: null, later: null };
+      const counts = ip === null ? unattributed[side] : entry[side] ?? empty();
+      counts.rows += 1;
+      counts.messages += row.count;
+      if (row.dkim === 'fail' && row.spf === 'fail') counts.bothFailed += row.count;
+      if (ip !== null) { entry[side] = counts; byIp.set(ip, entry); }
+    }
+  }
+  const rows = [...byIp].map(([ip, entry]) => Object.freeze({ ip, earlier: entry.earlier && Object.freeze({ ...entry.earlier }), later: entry.later && Object.freeze({ ...entry.later }) }))
+    .sort((left, right) => ((right.earlier?.messages ?? 0) + (right.later?.messages ?? 0)) - ((left.earlier?.messages ?? 0) + (left.later?.messages ?? 0))
+      || left.ip.localeCompare(right.ip));
+  return Object.freeze({ rows: Object.freeze(rows), unattributed: Object.freeze({ earlier: Object.freeze(unattributed.earlier), later: Object.freeze(unattributed.later) }) });
+}
+
 /** Compare two deliberately selected files. Do not combine other reporters or write a review artefact. */
 export function compareMailReportPeriods(reports: readonly ParsedMailReport[], earlierDigest: string, laterDigest: string) {
   assertMailReviewCapacity(reports);
@@ -761,11 +798,14 @@ export function compareMailReportPeriods(reports: readonly ParsedMailReport[], e
   }
 
   const rows: MailPeriodRow[] = [];
+  let sources: MailPeriodSources | null = null;
   if (earlier.kind === 'dmarc' && later.kind === 'dmarc') {
     const before = dmarcOutcomeCounts(earlier), after = dmarcOutcomeCounts(later);
-    for (const [id, label] of [['dkimPass', 'DKIM passed'], ['spfPass', 'SPF passed'], ['bothFailed', 'Both checks failed']] as const) {
+    // policy_evaluated reports DMARC alignment results, which are not the raw DKIM and SPF authentication results.
+    for (const [id, label] of [['dkimPass', 'DKIM alignment passed'], ['spfPass', 'SPF alignment passed'], ['bothFailed', 'Both DMARC alignment checks failed']] as const) {
       rows.push({ id, label, earlier: { count: before[id], total: earlier.totalMessages }, later: { count: after[id], total: later.totalMessages } });
     }
+    sources = dmarcSourcesByIp(earlier, later);
   } else if (earlier.kind === 'tls-rpt' && later.kind === 'tls-rpt') {
     const before = policiesByScope(earlier), after = policiesByScope(later);
     if (!before || !after || before.size !== after.size || [...before.keys()].some(key => !after.has(key))) return unavailable('policies');
@@ -775,7 +815,7 @@ export function compareMailReportPeriods(reports: readonly ParsedMailReport[], e
       rows.push({ id, label: `${policy.policyDomain} · ${policy.policyType} failed sessions`, earlier: sessions(policy), later: sessions(next) });
     }
   }
-  return { state: 'compared' as const, organization: earlier.organization!, scope: reportScope(earlier), earlier: left, later: right, rows };
+  return { state: 'compared' as const, organization: earlier.organization!, scope: reportScope(earlier), earlier: left, later: right, rows, sources };
 }
 
 export async function buildMailReportReview(

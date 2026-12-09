@@ -1,25 +1,49 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import type { MessageIntakeReport } from '../../../../packages/contracts/message-intake.mts';
   import { HAR_TIMING_PHASES } from '../../../../packages/contracts/har-review.mts';
   import { projectHarWaterfall, type HarRequestOrder } from '../../../../packages/investigation/har-waterfall.mts';
   import {
-    harHostDomainLabel, harHostPageNote, harHostWriteMethodNote, harRecordedOrigins, summariseHarHosts,
+    harHostDomainLabel, harHostGroupKey, harHostPageNote, harHostWriteMethodNote, harRecordedOrigins, summariseHarHosts,
   } from '../../../../packages/investigation/har-host-summary.mts';
+  import type { HarLaterRequestState, HarRedirectProjection } from '../../../../packages/investigation/har-redirect-declarations.mts';
   import Pagination from './Pagination.svelte';
   import EvidenceTimestamp from './EvidenceTimestamp.svelte';
-  let { report, headingTag = 'h4' }: { report: MessageIntakeReport; headingTag?: 'h3' | 'h4' } = $props();
+  let { report, harRedirects = null, headingTag = 'h4' }: {
+    report: MessageIntakeReport; harRedirects?: HarRedirectProjection | null; headingTag?: 'h3' | 'h4';
+  } = $props();
   let page = $state(1);
   let order = $state<HarRequestOrder>('archive');
   const PAGE_SIZE = 20;
   const waterfall = $derived(projectHarWaterfall(report.harReview?.entries ?? [], order));
-  const entries = $derived(waterfall.rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE));
+  // Showing one host group filters the existing rows, in their current order, before pagination. The group key is the
+  // summary's own identity for the group, never a suffix match or the displayed origins.
+  let hostFilter = $state<string | null>(null);
+  let filterReturn: HTMLElement | null = null;
+  let filterNote = $state<HTMLElement>();
+  const rows = $derived(hostFilter === null ? waterfall.rows : waterfall.rows.filter(row => harHostGroupKey(row.entry.origin) === hostFilter));
+  const entries = $derived(rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE));
+  async function showHost(key: string, event: MouseEvent) {
+    filterReturn = event.currentTarget as HTMLElement;
+    hostFilter = key; page = 1;
+    await tick(); filterNote?.focus();
+  }
+  async function clearHost() {
+    const target = filterReturn;
+    hostFilter = null; page = 1; filterReturn = null;
+    await tick(); if (target?.isConnected) target.focus();
+  }
+  const LATER: Readonly<Record<HarLaterRequestState, string>> = {
+    later_exact_request: 'started later with the exact declared URL and is the only eligible match in this file. It is a candidate only, not shown to follow from this redirect',
+    not_established: 'A later request with the exact declared URL is not established',
+    ambiguous: 'More than one eligible later request has the exact declared URL, so none is identified',
+  };
   const MAX_PAGE_ORIGIN_CHOICES = 100;
   // When the archive records no document request, the analyst may choose which
   // recorded origin was the page. The choice stays in page memory, is labelled
   // as theirs and is not added to the minimised report or its download.
   let selectedPageOrigin = $state('');
-  $effect(() => { report.harReview; untrack(() => { selectedPageOrigin = ''; }); });
+  $effect(() => { report.harReview; untrack(() => { selectedPageOrigin = ''; hostFilter = null; filterReturn = null; page = 1; }); });
   const recordedOrigins = $derived(harRecordedOrigins(report.harReview?.entries ?? []));
   const pageRecorded = $derived(summariseHarHosts(report.harReview?.entries ?? []).pageEvidence === 'document');
   const hosts = $derived(summariseHarHosts(report.harReview?.entries ?? [], { selectedPageOrigin: selectedPageOrigin || null }));
@@ -55,17 +79,32 @@
           </label>
         {/if}
         <table>
-          <thead><tr><th scope="col">Host</th><th scope="col">Requests</th><th scope="col">Write methods</th><th scope="col">Failures</th></tr></thead>
+          <thead><tr><th scope="col">Host</th><th scope="col">Requests</th><th scope="col">Write methods</th><th scope="col">Failures</th><th scope="col">Records</th></tr></thead>
           <tbody>
             {#each hosts.groups as group (group.label)}
               <tr data-domain={group.samePageDomain === null ? 'unknown' : group.samePageDomain ? 'page' : 'other'}>
                 <th scope="row"><span>{group.label}</span><small>{harHostDomainLabel(group)} · {group.origins.map(origin => origin.origin).join(', ')}{group.omittedOrigins ? ` +${group.omittedOrigins} more` : ''}</small></th>
                 <td>{group.requests}</td><td>{group.writeMethods}</td><td>{group.failures}</td>
+                <td><button type="button" class="btn small" aria-pressed={hostFilter === group.label} aria-label={`Show request records for ${group.label}`} onclick={event => void showHost(group.label, event)}>Show</button></td>
               </tr>
             {/each}
           </tbody>
         </table>
         {#if hosts.omittedGroups || hosts.requestsWithoutOrigin}<p>{hosts.omittedGroups ? `${hosts.omittedGroups} more host groups are outside this summary. ` : ''}{hosts.requestsWithoutOrigin ? `${hosts.requestsWithoutOrigin} request${hosts.requestsWithoutOrigin === 1 ? '' : 's'} had no usable origin.` : ''}</p>{/if}
+      </section>
+    {/if}
+    {#if harRedirects && (harRedirects.declarations.length || harRedirects.unreadable)}
+      <section class="redirects" aria-label="Declared redirect destinations">
+        <svelte:element this={headingTag === 'h3' ? 'h4' : 'h5'}>Declared redirect destinations</svelte:element>
+        <p>A redirect response in a HAR reports its Location target. A declared destination does not show that it was followed. Only its origin is shown; paths and queries are not, and nothing is opened. This list is not saved or downloaded.</p>
+        {#if harRedirects.declarations.length}
+          <ul>
+            {#each harRedirects.declarations as item (item.sequence)}
+              <li>#{item.sequence} · status {item.status} · declared destination origin <code>{item.destinationOrigin}</code>. {#if item.laterMatch === 'later_exact_request'}Request #{item.laterSequence} {LATER[item.laterMatch]}.{:else}{LATER[item.laterMatch]}.{/if}</li>
+            {/each}
+          </ul>
+        {/if}
+        {#if harRedirects.omitted || harRedirects.unreadable}<p>{harRedirects.omitted ? `${harRedirects.omitted} more declared destination${harRedirects.omitted === 1 ? ' is' : 's are'} outside this preview. ` : ''}{harRedirects.unreadable ? `${harRedirects.unreadable} redirect response${harRedirects.unreadable === 1 ? '' : 's'} declared a destination that could not be read or is unsupported.` : ''}</p>{/if}
       </section>
     {/if}
     <label class="request-order">Request order
@@ -80,6 +119,12 @@
       </p>
     {:else}<p>No usable start times were reported. Exact durations and phase details remain below.</p>{/if}
     {#if order === 'started'}<p>Records without a usable start time follow dated records. Tied starts retain archive order.</p>{/if}
+    {#if hostFilter !== null}
+      <div class="host-filter">
+        <p bind:this={filterNote} tabindex="-1" role="status">Showing {rows.length} of {waterfall.rows.length} request records for <strong>{hostFilter}</strong>.</p>
+        <button type="button" class="btn small" onclick={() => void clearHost()}>Show all request records</button>
+      </div>
+    {/if}
     {#if !entries.length}<p>No request records to display.</p>{/if}
     <ol class="request-records" aria-label="HTTP request records">
       {#each entries as row (row.entry.sequence)}
@@ -101,7 +146,7 @@
       {/each}
     </ol>
     {#if waterfall.omittedEntries}<p>{waterfall.omittedEntries} additional records are outside the existing archive display bound.</p>{/if}
-    {#if waterfall.rows.length > PAGE_SIZE}<Pagination currentPage={page} pageCount={Math.ceil(waterfall.rows.length / PAGE_SIZE)} setPage={next => page = next} ariaLabel="HTTP sequence pages" />{/if}
+    {#if rows.length > PAGE_SIZE}<Pagination currentPage={page} pageCount={Math.ceil(rows.length / PAGE_SIZE)} setPage={next => page = next} ariaLabel="HTTP sequence pages" />{/if}
   </section>
 {/if}
 
@@ -110,8 +155,10 @@
   .hosts{display:grid;gap:8px;min-width:0}.hosts>:first-child{margin:0;font-size:var(--text-xs)}
   .hosts table{width:100%;border-collapse:collapse;font-size:var(--text-xs)}.hosts th,.hosts td{padding:6px 8px;border-top:1px solid var(--border);text-align:left;vertical-align:top}
   .hosts thead th{color:var(--muted);font-weight:600}.hosts td{width:5.5rem;font-variant-numeric:tabular-nums}
+  .host-filter{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}.host-filter p{min-width:0}.host-filter p:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+  .redirects{display:grid;gap:8px;min-width:0}.redirects>:first-child{margin:0;font-size:var(--text-xs)}.redirects ul{gap:6px}
   .hosts tbody th{min-width:0;font-weight:600;overflow-wrap:anywhere}.hosts tbody th span,.hosts tbody th small{display:block}.hosts tbody th small{color:var(--muted);font-weight:400}
-  @media(max-width:520px){.hosts thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.hosts tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--border)}.hosts tbody th{grid-column:1/-1;border:0}.hosts td{width:auto;border:0}.hosts td::before{display:block;color:var(--muted)}.hosts td:nth-of-type(1)::before{content:'Requests'}.hosts td:nth-of-type(2)::before{content:'Write methods'}.hosts td:nth-of-type(3)::before{content:'Failures'}}
+  @media(max-width:520px){.hosts thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.hosts tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--border)}.hosts tbody th{grid-column:1/-1;border:0}.hosts td{width:auto;border:0}.hosts td::before{display:block;color:var(--muted)}.hosts td:nth-of-type(1)::before{content:'Requests'}.hosts td:nth-of-type(2)::before{content:'Write methods'}.hosts td:nth-of-type(3)::before{content:'Failures'}.hosts td:nth-of-type(4){grid-column:1/-1}}
   .request-order,.page-origin{display:grid;gap:4px;max-width:320px;min-width:0;font-size:var(--text-xs)}.request-order select,.page-origin select{width:100%;min-width:0}.page-origin small{color:var(--muted)}
   .request-records{padding-left:0;list-style:none}.request-records>li{min-width:0}
   .timing-track{position:relative;height:14px;margin:8px 2px;background:var(--panel-raised);border-block:1px solid var(--border)}

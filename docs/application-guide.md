@@ -385,7 +385,19 @@ origin was the page; the summary labels it as your choice, and it is not added t
 the report or its download. IP addresses have no registrable domain and are not
 compared.
 The summary counts POST, PUT, PATCH and DELETE requests to other domains; the
-method alone does not show what those requests sent or changed.
+method alone does not show what those requests sent or changed. **Show** on a
+host group lists only that group's request records, in the current order and
+before paging; **Show all request records** clears it, and a new archive starts
+unfiltered. The archive-wide counts do not change.
+**Declared redirect destinations** lists, for redirect responses (301, 302, 303,
+307 and 308), the request number, status and the origin of the destination the
+archive reports. A HAR records that destination; it does not show that it was
+followed. When exactly one eligible request in the same file started later
+with the exact declared URL (both times known, without a conflicting page
+reference), its number is named as a candidate only, not a chain; otherwise a
+later match is not established. Paths and queries are not shown,
+nothing is opened, and the list is not saved, downloaded or part of the CLI
+output.
 
 Plain-text review can also pick out phone numbers for you to select, keeping the
 original spelling, source time and whether the text was transcribed or read by
@@ -908,7 +920,15 @@ or TLS-RPT reports side by side. The files must have the same reporting
 organisation and policy scope, with complete, non-overlapping periods. The
 view shows counts and rates on each report's own totals; TLS policies are not
 pooled. Conflicting copies and ambiguous policies remain incomparable. The
-comparison stays in the tab and does not change the report export.
+comparison stays in the tab and does not change the report export. For a
+comparable DMARC pair, **Reported messages by connecting IP** lists each
+report's own message count and the count where both DMARC alignment checks
+failed for every connecting IP, joining equivalent spellings of the same
+address. An IP a report does not list is shown as not listed rather than zero,
+and rows without a readable IP are counted separately. It does not identify a
+sender, show when a source started or stopped, or explain a change. DMARC
+reports' DKIM and SPF columns are the policy-evaluated alignment results, not
+raw authentication results, and are labelled as alignment.
 
 ## Review inbox and monitoring
 

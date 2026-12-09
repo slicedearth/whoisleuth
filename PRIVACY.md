@@ -895,7 +895,12 @@ Document review retains source and part digests, page references, supported link
 and extraction coverage. Passwords are not requested or retained. HAR review
 retains request sequence, origins, method and MIME categories, status and reported
 timings; it excludes headers, cookies, bodies, usernames and private URL
-components. It does not replay requests.
+components. It does not replay requests. In the browser, the review also shows
+declared redirect destinations: the source request number, its redirect status
+and only the origin of the destination the archive reports, with the number of
+a single later request to the exact same URL when one exists. Exact URLs are
+compared only inside the local worker; the list is not saved, downloaded, added
+to a Case or included in CLI output.
 
 Identity-event review reads selected JSON exports locally. It retains provider,
 application and resource-tenant identifiers, protocol category, reported time and

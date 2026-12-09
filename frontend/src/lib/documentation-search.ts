@@ -8,14 +8,58 @@ import { PUBLIC_RESOURCES } from './public-resources.ts';
 import { documentationAnchor } from './documentation-anchors.ts';
 
 export type DocumentationResult = Readonly<{ href: string; title: string; category: string; description: string }>;
-type SearchDocument = DocumentationResult & { id: string; text: string };
+/** A guide section with an existing page anchor, or null for the guide's opening summary. */
+type DocumentSection = Readonly<{ anchor: string | null; text: string }>;
+type SearchDocument = DocumentationResult & { id: string; text: string; sections?: readonly DocumentSection[] };
+type IndexedDocument = DocumentationResult & { sections?: readonly DocumentSection[] };
+
+const SNIPPET_LENGTH = 200;
+const SNIPPET_LEAD = 60;
+// The same separators as the index's default tokenizer, so positions match the terms it matched.
+const TOKEN = /[^\n\r\p{Z}\p{P}]+/gu;
+
+function tokens(text: string): { term: string; index: number }[] {
+  return [...text.matchAll(TOKEN)].map(match => ({ term: match[0].toLowerCase(), index: match.index }));
+}
+
+/** A short plain-text excerpt around the earliest matched term, or the start when only the title matched. */
+function snippet(text: string, terms: ReadonlySet<string>): string {
+  const first = tokens(text).find(token => terms.has(token.term));
+  if (!first || text.length <= SNIPPET_LENGTH && first.index < SNIPPET_LENGTH) {
+    return text.length > SNIPPET_LENGTH ? `${text.slice(0, SNIPPET_LENGTH - 1)}…` : text;
+  }
+  let start = Math.max(0, first.index - SNIPPET_LEAD);
+  // Begin at a word boundary so the excerpt does not open mid-word.
+  if (start > 0) { const space = text.indexOf(' ', start); start = space !== -1 && space < first.index ? space + 1 : start; }
+  const room = SNIPPET_LENGTH - (start > 0 ? 1 : 0);
+  const end = Math.min(text.length, start + room - (start + room < text.length ? 1 : 0));
+  return `${start > 0 ? '…' : ''}${text.slice(start, end)}${end < text.length ? '…' : ''}`;
+}
+
+/** The one anchored section that holds every matched term while no other section holds any; otherwise none. */
+function matchedSection(sections: readonly DocumentSection[] | undefined, terms: ReadonlySet<string>): string | null {
+  if (!sections?.length || !terms.size) return null;
+  const holding = sections.map(section => new Set(tokens(section.text).map(token => token.term).filter(term => terms.has(term))));
+  const touched = holding.flatMap((found, index) => found.size ? [index] : []);
+  if (touched.length !== 1) return null;
+  const only = touched[0]!;
+  return holding[only]!.size === terms.size ? sections[only]!.anchor : null;
+}
 
 // Built only when search is opened. Every searchable fact comes from content
 // already rendered by its page; queries and results remain in memory.
 export function documentationSearchDocuments(): SearchDocument[] {
-  const documents: DocumentationResult[] = [
+  const documents: IndexedDocument[] = [
     ...PUBLIC_REFERENCE_DESTINATIONS.map(item => ({ href: item.href, title: item.label, category: 'Documentation', description: item.detail })),
-    ...PUBLIC_RESOURCES.map(resource => ({ href: `/resources/${resource.slug}`, title: resource.title, category: 'Evidence guide', description: [...resource.summary, ...resource.steps.map(step => `${step.title}. ${step.body}`), ...resource.evidence.map(item => `${item.source}. ${item.usefulFor}. ${item.limitation}`)].join(' ') })),
+    ...PUBLIC_RESOURCES.map(resource => {
+      // Each part keeps the anchor of the guide section that renders it.
+      const sections: DocumentSection[] = [
+        { anchor: null, text: resource.summary.join(' ') },
+        { anchor: 'steps', text: resource.steps.map(step => `${step.title}. ${step.body}`).join(' ') },
+        { anchor: 'evidence', text: resource.evidence.map(item => `${item.source}. ${item.usefulFor}. ${item.limitation}`).join(' ') },
+      ];
+      return { href: `/resources/${resource.slug}`, title: resource.title, category: 'Evidence guide', description: sections.map(section => section.text).join(' '), sections };
+    }),
     ...PUBLIC_CLI_INDEX.commands.map(command => ({ href: `/cli/commands#command-${command.id}`, title: command.id, category: 'CLI command', description: command.summary })),
     ...toolGuides.map(tool => ({ href: `/resources#tool-${tool.id}`, title: tool.name, category: 'Tool guide', description: `${tool.useWhen} ${tool.input} ${tool.result} ${tool.next}` })),
     ...referenceGuides.map(tool => ({ href: `/resources#reference-${tool.id}`, title: tool.name, category: 'Reference', description: `${tool.useWhen} ${tool.input} ${tool.result} ${tool.next}` })),
@@ -41,7 +85,11 @@ export function createDocumentationSearch() {
     if (!bounded) return [];
     return index.search(bounded).slice(0, 12).flatMap(result => {
       const document = byId.get(String(result.id));
-      return document ? [{ href: document.href, title: document.title, category: document.category, description: document.description.length > 200 ? `${document.description.slice(0, 197)}…` : document.description }] : [];
+      if (!document) return [];
+      const terms = new Set(result.terms.map(term => term.toLowerCase()));
+      const anchor = matchedSection(document.sections, terms);
+      return [{ href: anchor ? `${document.href}#${anchor}` : document.href, title: document.title, category: document.category,
+        description: snippet(document.description, terms) }];
     });
   };
 }

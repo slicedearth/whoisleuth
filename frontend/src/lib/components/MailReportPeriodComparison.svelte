@@ -5,10 +5,17 @@
   let { reports }: { reports: readonly ParsedMailReport[] } = $props();
   const id = $props.id();
   const pageSize = 8;
-  let earlier = $state(''), later = $state(''), page = $state(1), open = $state(false);
+  let earlier = $state(''), later = $state(''), page = $state(1), sourcePage = $state(1), open = $state(false);
   const comparison = $derived(open && earlier && later ? compareMailReportPeriods(reports, earlier, later) : null);
   const pageCount = $derived(comparison?.state === 'compared' ? Math.ceil(comparison.rows.length / pageSize) : 1);
   const currentPage = $derived(Math.min(page, pageCount));
+  const sources = $derived(comparison?.state === 'compared' ? comparison.sources : null);
+  const sourcePageCount = $derived(sources ? Math.max(1, Math.ceil(sources.rows.length / pageSize)) : 1);
+  const currentSourcePage = $derived(Math.min(sourcePage, sourcePageCount));
+  // null is an IP the report does not list, which is shown differently from a listed zero.
+  function listed(value: { messages: number; bothFailed: number } | null) {
+    return value ? `${number.format(value.messages)} message${value.messages === 1 ? '' : 's'} · ${number.format(value.bothFailed)} with both alignment checks failed` : 'Not listed in this report';
+  }
   const reasons = {
     selection: 'Choose two different reports.',
     scope: 'Choose the same report kind, reporting organisation and policy domain scope.',
@@ -33,11 +40,11 @@
       <h3 id={`${id}-title`}>Mail reporting periods</h3>
       <p>Select one report for each period. The comparison does not combine other files or change the export.</p>
       <div class="pickers">
-        <label>Earlier report<select bind:value={earlier} onchange={() => { page = 1; }}>
+        <label>Earlier report<select bind:value={earlier} onchange={() => { page = 1; sourcePage = 1; }}>
           <option value="">Choose an earlier report</option>
           {#each reports as report, index (report.source.digestSha256)}<option value={report.source.digestSha256}>{index + 1}. {report.source.name} · {report.kind.toUpperCase()} · {report.periodStart ?? 'Unknown date'}</option>{/each}
         </select></label>
-        <label>Later report<select bind:value={later} onchange={() => { page = 1; }}>
+        <label>Later report<select bind:value={later} onchange={() => { page = 1; sourcePage = 1; }}>
           <option value="">Choose a later report</option>
           {#each reports as report, index (report.source.digestSha256)}<option value={report.source.digestSha256}>{index + 1}. {report.source.name} · {report.kind.toUpperCase()} · {report.periodStart ?? 'Unknown date'}</option>{/each}
         </select></label>
@@ -56,6 +63,21 @@
         </ul>
         {#if pageCount > 1}<Pagination {currentPage} {pageCount} setPage={value => page = value} ariaLabel="Mail outcome pages" />{/if}
         <p>Rates use the reported totals for each period, which can differ in length or coverage. They do not establish a cause or verify the reporter.</p>
+        {#if sources}
+          <section class="sources" aria-labelledby={`${id}-sources`}>
+            <h4 id={`${id}-sources`}>Reported messages by connecting IP</h4>
+            <p>Each report's own rows, grouped by connecting IP address, with equivalent spellings joined. Alignment counts use the reports' policy-evaluated DKIM and SPF alignment, not raw authentication results. An IP not listed in a report is not a zero, and this does not identify a sender, show when a source started or stopped, explain a change or cover mail outside these two reports.</p>
+            <ul aria-label="Connecting IP comparison">
+              {#each sources.rows.slice((currentSourcePage - 1) * pageSize, currentSourcePage * pageSize) as row (row.ip)}
+                <li><strong><code>{row.ip}</code></strong><dl><div><dt>Earlier</dt><dd>{listed(row.earlier)}</dd></div><div><dt>Later</dt><dd>{listed(row.later)}</dd></div></dl></li>
+              {/each}
+            </ul>
+            {#if sourcePageCount > 1}<Pagination currentPage={currentSourcePage} pageCount={sourcePageCount} setPage={value => sourcePage = value} ariaLabel="Connecting IP pages" />{/if}
+            {#if sources.unattributed.earlier.rows || sources.unattributed.later.rows}
+              <p class="unattributed">Rows without a readable connecting IP, kept separate: earlier {sources.unattributed.earlier.rows ? listed(sources.unattributed.earlier) : 'none'} · later {sources.unattributed.later.rows ? listed(sources.unattributed.later) : 'none'}.</p>
+            {/if}
+          </section>
+        {/if}
       {/if}
     </section>
   {/if}
@@ -72,5 +94,8 @@
   ul { display: grid; gap: 8px; list-style: none; padding: 0; }
   li { padding: 8px 0; border-top: 1px solid var(--border); }
   dt, p { color: var(--muted); font-size: var(--text-sm); }
-  @media (max-width: 480px) { .pickers, .periods { grid-template-columns: minmax(0, 1fr); } }
+  .sources { display: grid; gap: 8px; min-width: 0; padding-top: 8px; border-top: 1px solid var(--border); }
+  .sources h4 { margin: 0; font-size: var(--text-sm); }
+  code { overflow-wrap: anywhere; }
+  @media (max-width: 480px) { .pickers, .periods, li dl { grid-template-columns: minmax(0, 1fr); } }
 </style>

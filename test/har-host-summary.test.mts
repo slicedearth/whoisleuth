@@ -4,6 +4,10 @@ import type { HarEntry } from '../packages/contracts/har-review.mts';
 import { harHostDomainLabel, harHostPageNote, harHostWriteMethodNote, harRecordedOrigins, MAX_HAR_HOST_GROUPS, summariseHarHosts } from '../packages/investigation/har-host-summary.mts';
 import { selectedHarFixture } from '../fixtures/selected-input-examples.mts';
 import { runCli } from '../cli/runner.mts';
+import { runMessageIntakeOperation } from '../frontend/src/lib/message-intake-worker-model.ts';
+import { reviewSelectedInput } from '../packages/investigation/selected-input-review.mts';
+import { harHostGroupKey } from '../packages/investigation/har-host-summary.mts';
+import { readHarRedirectProjection, MAX_HAR_REDIRECT_DECLARATIONS } from '../packages/investigation/har-redirect-declarations.mts';
 
 const timings = { blocked: null, dns: null, connect: null, ssl: null, send: null, wait: null, receive: null };
 function entry(sequence: number, origin: string | null, overrides: Partial<HarEntry> = {}): HarEntry {
@@ -143,4 +147,103 @@ test('CLI intake applies a page origin selection to the terminal host summary on
     assert.equal(refused.stdout, '');
     assert.match(refused.stderr, message);
   }
+});
+
+
+const AT = '2026-09-01T00:00:00.000Z';
+const at = (seconds: number) => new Date(Date.parse(AT) + seconds * 1000).toISOString();
+function harEntry(url: string, status: number, seconds: number | null, extra: Record<string, unknown> = {}, response: Record<string, unknown> = {}) {
+  return { ...(seconds === null ? {} : { startedDateTime: at(seconds) }), time: 10, request: { method: 'GET', url, headers: [] },
+    response: { status, headers: [{ name: 'Location', value: 'https://header-only.example/private-header-path' }], content: { mimeType: 'text/html' }, redirectURL: '', ...response },
+    timings: {}, ...extra };
+}
+const harBytes = (entries: readonly unknown[]) => new TextEncoder().encode(JSON.stringify({ log: { version: '1.2', entries } }));
+async function workerRead(entries: readonly unknown[]) {
+  const response = await runMessageIntakeOperation({ kind: 'har', file: new Blob([harBytes(entries)]), reviewedAt: AT });
+  assert.equal(response.kind, 'review');
+  return response as Extract<typeof response, { kind: 'review' }>;
+}
+
+test('a declared redirect keeps its source request, status and destination origin, and names one strictly later exact request', async () => {
+  const entries = [
+    harEntry('https://start.example/sign-in?session=PRIVATE-QUERY', 302, 0, { pageref: 'page_1' }, { redirectURL: '/next/PRIVATE-PATH?token=PRIVATE-TOKEN#frag' }),
+    harEntry('https://start.example/asset.js', 200, 1, { pageref: 'page_1' }),
+    harEntry('https://start.example/next/PRIVATE-PATH?token=PRIVATE-TOKEN', 200, 2, { pageref: 'page_1' }),
+  ];
+  const response = await workerRead(entries);
+  assert.deepEqual(response.harRedirects, { declarations: [{ sequence: 1, status: 302, destinationOrigin: 'https://start.example', laterMatch: 'later_exact_request', laterSequence: 3 }], omitted: 0, unreadable: 0 });
+  // What the worker posts carries no path, query, fragment, page reference or header value.
+  const posted = JSON.stringify(response);
+  for (const value of ['PRIVATE-PATH', 'PRIVATE-TOKEN', 'PRIVATE-QUERY', 'frag', 'page_1', 'header-only', 'private-header-path']) assert.ok(!posted.includes(value), value);
+  // The versioned report, which is downloaded and saved in a Case, is unchanged by the projection.
+  const plain = await reviewSelectedInput(harBytes(entries), 'har', AT);
+  assert.deepEqual(response.result, plain);
+  assert.ok(!JSON.stringify(plain.report).includes('redirect'));
+  assert.equal(readHarRedirectProjection(response.harRedirects)?.declarations.length, 1);
+});
+
+test('only recognised statuses with a readable credential-free HTTP(S) destination are declarations', async () => {
+  const response = await workerRead([
+    harEntry('https://start.example/a', 302, 0, {}, { redirectURL: 'https://user:secret@dest.example/' }),
+    harEntry('https://start.example/b', 301, 1, {}, { redirectURL: 'javascript:alert(1)' }),
+    harEntry('https://start.example/c', 307, 2, {}, { redirectURL: 'https://dest.example/\u0007' }),
+    harEntry('https://start.example/d', 303, 3, {}, { redirectURL: 42 }),
+    harEntry('https://start.example/e', 200, 4, {}, { redirectURL: 'https://dest.example/' }),
+    harEntry('https://start.example/f', 304, 5, {}, { redirectURL: 'https://dest.example/' }),
+    // An empty redirectURL records that no destination was reported, and raw headers are never read instead.
+    harEntry('https://start.example/g', 308, 6),
+    harEntry('https://start.example/h', 308, 7, {}, { redirectURL: '//other.example/x' }),
+  ]);
+  assert.deepEqual(response.harRedirects, { declarations: [{ sequence: 8, status: 308, destinationOrigin: 'https://other.example', laterMatch: 'not_established', laterSequence: null }], omitted: 0, unreadable: 4 });
+});
+
+test('a later candidate needs a strictly later dated exact URL, no conflicting page reference and no ambiguity', async () => {
+  const redirect = (seconds: number | null, extra: Record<string, unknown> = {}) => harEntry('https://start.example/go', 302, seconds, extra, { redirectURL: 'https://dest.example/landing' });
+  const cases: [string, unknown[], string][] = [
+    ['shared origin only', [redirect(0), harEntry('https://dest.example/other', 200, 1)], 'not_established'],
+    ['tied time', [redirect(0), harEntry('https://dest.example/landing', 200, 0)], 'not_established'],
+    ['undated candidate', [redirect(0), harEntry('https://dest.example/landing', 200, null)], 'not_established'],
+    ['undated redirect', [redirect(null), harEntry('https://dest.example/landing', 200, 1)], 'not_established'],
+    ['earlier request', [harEntry('https://dest.example/landing', 200, 0), redirect(1)], 'not_established'],
+    ['conflicting page', [redirect(0, { pageref: 'page_1' }), harEntry('https://dest.example/landing', 200, 1, { pageref: 'page_2' })], 'not_established'],
+    ['duplicate', [redirect(0), harEntry('https://dest.example/landing', 200, 1), harEntry('https://dest.example/landing', 200, 2)], 'ambiguous'],
+    ['one candidate', [redirect(0), harEntry('https://dest.example/landing', 200, 1, { pageref: 'page_9' })], 'later_exact_request'],
+  ];
+  for (const [name, entries, expected] of cases) {
+    const declaration = (await workerRead(entries)).harRedirects!.declarations[0]!;
+    assert.equal(declaration.laterMatch, expected, name);
+    assert.equal(declaration.destinationOrigin, 'https://dest.example', name);
+  }
+});
+
+test('the redirect preview is capped before matching and discloses omissions; other inputs and the CLI get no projection', async () => {
+  const entries = Array.from({ length: MAX_HAR_REDIRECT_DECLARATIONS + 3 }, (_, index) =>
+    harEntry(`https://start.example/${index}`, 302, index, {}, { redirectURL: `https://dest.example/${index}` }));
+  const capped = (await workerRead(entries)).harRedirects!;
+  assert.deepEqual([capped.declarations.length, capped.omitted], [MAX_HAR_REDIRECT_DECLARATIONS, 3]);
+  const text = await runMessageIntakeOperation({ kind: 'text', file: new Blob(['https://dest.example/x']), reviewedAt: AT });
+  assert.ok(text.kind === 'review' && !('harRedirects' in text));
+  // A malformed projection is rejected rather than shown.
+  for (const value of [{ declarations: [{ sequence: 1, status: 200, destinationOrigin: 'https://dest.example', laterMatch: 'not_established', laterSequence: null }], omitted: 0, unreadable: 0 },
+    { declarations: [{ sequence: 1, status: 302, destinationOrigin: 'https://dest.example/path', laterMatch: 'not_established', laterSequence: null }], omitted: 0, unreadable: 0 }]) {
+    assert.equal(readHarRedirectProjection(value), null);
+  }
+  for (const format of [[], ['--json']]) {
+    let stdout = '', stderr = '';
+    const code = await runCli(['intake', 'har', 'archive.har', ...format], {
+      readBinaryArtifactInput: async () => Buffer.from(harBytes([harEntry('https://start.example/go', 302, 0, {}, { redirectURL: 'https://dest.example/PRIVATE-CLI' })])),
+      stdout: { write(value: string) { stdout += value; } }, stderr: { write(value: string) { stderr += value; } }, now: () => AT,
+      runUnifiedLookup: async () => { throw new Error('No collection'); },
+    });
+    assert.equal(code, 0, stderr);
+    assert.ok(stdout.length > 0 && !stdout.includes('PRIVATE-CLI') && !stdout.includes('dest.example') && !/Declared redirect|redirectURL|harRedirects/u.test(stdout), format.join(' '));
+  }
+});
+
+test('a host group filter key is the summary group identity, not a suffix or a displayed origin', () => {
+  const summary = summariseHarHosts([entry(1, 'https://www.portal.example'), entry(2, 'https://cdn.portal.example'), entry(3, 'https://portal.example.net'), entry(4, 'https://192.0.2.10')]);
+  // portal.example.net belongs to example.net, so a label suffix never joins it to portal.example.
+  assert.deepEqual(summary.groups.map(group => group.label).sort(), ['192.0.2.10', 'example.net', 'portal.example']);
+  assert.deepEqual(['https://www.portal.example', 'https://cdn.portal.example', 'https://portal.example.net', 'https://192.0.2.10', null].map(harHostGroupKey),
+    ['portal.example', 'portal.example', 'example.net', '192.0.2.10', null]);
 });

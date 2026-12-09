@@ -206,3 +206,80 @@ test('HAR intake without a document request lets the analyst select the page ori
   await expect(hosts).toContainText('No document request identifies the page');
   expect(collectionCount()).toBe(0);
 });
+
+test('HAR review shows declared redirect origins and filters request rows by host group without exposing private URL parts', async ({ page }, testInfo) => {
+  // Record exactly what the intake worker posts back to the page.
+  await page.addInitScript(() => {
+    const NativeWorker = window.Worker, posted: string[] = [];
+    Object.defineProperty(window, '__intakeWorkerMessages', { value: posted });
+    window.Worker = class extends NativeWorker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        if (options?.name === 'message-intake') this.addEventListener('message', event => posted.push(JSON.stringify(event.data)));
+      }
+    };
+  });
+  const { intake, collectionCount } = await openOfflineIntake(page);
+  const at = (seconds: number) => new Date(Date.parse('2026-09-20T00:00:00Z') + seconds * 1000).toISOString();
+  const entry = (url: string, status: number, seconds: number, redirectURL = '', resource = 'document') => ({ startedDateTime: at(seconds), time: 5,
+    request: { method: 'GET', url, headers: [] }, response: { status, headers: [], content: { mimeType: 'text/html' }, redirectURL }, timings: {}, _resourceType: resource });
+  const entries = [
+    entry('https://start.request.example/sign-in?session=PRIVATE-QUERY', 302, 0, '/landing/PRIVATE-PATH?token=PRIVATE-TOKEN'),
+    entry('https://start.request.example/landing/PRIVATE-PATH?token=PRIVATE-TOKEN', 200, 1),
+    entry('https://start.request.example/out', 301, 2, 'https://elsewhere.example/PRIVATE-ELSEWHERE'),
+    // Twenty-five requests to another host group, so the filtered view still pages.
+    ...Array.from({ length: 25 }, (_, index) => entry(`https://cdn.other.example/asset-${index}.js`, 200, 3 + index, '', 'script')),
+  ];
+  await intake.getByLabel('Input type').selectOption('har');
+  await intake.getByLabel('Select a file', { exact: true }).setInputFiles({ name: 'redirects.har', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ log: { version: '1.2', entries } })) });
+  await intake.getByRole('button', { name: 'Review locally', exact: true }).click();
+  const redirects = intake.getByRole('region', { name: 'Declared redirect destinations' });
+  await expect(redirects.getByRole('listitem')).toHaveText([
+    '#1 · status 302 · declared destination origin https://start.request.example. Request #2 started later with the exact declared URL and is the only eligible match in this file. It is a candidate only, not shown to follow from this redirect.',
+    '#3 · status 301 · declared destination origin https://elsewhere.example. A later request with the exact declared URL is not established.',
+  ]);
+  await expect(redirects.getByRole('link')).toHaveCount(0);
+  const sequence = intake.getByRole('region', { name: 'Recorded HTTP sequence' });
+  const records = sequence.getByRole('list', { name: 'HTTP request records' }).getByRole('listitem');
+  await expect(records).toHaveCount(20);
+  // Show one host group's rows from the keyboard; the filter applies before paging and keeps the order.
+  const show = intake.getByRole('button', { name: 'Show request records for request.example' });
+  await show.focus(); await page.keyboard.press('Enter');
+  const status = sequence.getByRole('status').filter({ hasText: 'Showing' });
+  await expect(status).toHaveText('Showing 3 of 28 request records for request.example.');
+  await expect(status).toBeFocused();
+  await expect(show).toHaveAttribute('aria-pressed', 'true');
+  await expect(records.locator('strong')).toHaveText(['#1 · GET · https://start.request.example', '#2 · GET · https://start.request.example', '#3 · GET · https://start.request.example']);
+  await expect(sequence.getByRole('navigation', { name: 'HTTP sequence pages' })).toHaveCount(0);
+  await expect(sequence).toContainText('28 request records');
+  const other = intake.getByRole('button', { name: 'Show request records for other.example' });
+  await other.focus(); await page.keyboard.press('Enter');
+  await expect(status).toHaveText('Showing 25 of 28 request records for other.example.');
+  await expect(records).toHaveCount(20);
+  await expect(sequence.getByRole('navigation', { name: 'HTTP sequence pages' })).toBeVisible();
+  for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1280, 'light'], [1280, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await redirects.scrollIntoViewIfNeeded();
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await sequence.screenshot({ path: testInfo.outputPath(`har-redirects-${width}-${theme}.png`) });
+  }
+  await sequence.getByRole('button', { name: 'Show all request records' }).press('Enter');
+  await expect(status).toHaveCount(0);
+  await expect(other).toBeFocused();
+  await expect(other).toHaveAttribute('aria-pressed', 'false');
+  // Neither the posted worker result, the page nor the download carries private URL parts.
+  const posted = await page.evaluate(() => (window as unknown as { __intakeWorkerMessages: string[] }).__intakeWorkerMessages);
+  expect(posted.length).toBeGreaterThan(0);
+  for (const value of ['PRIVATE-PATH', 'PRIVATE-TOKEN', 'PRIVATE-QUERY', 'PRIVATE-ELSEWHERE']) {
+    expect(posted.join('\n')).not.toContain(value);
+    await expect(intake).not.toContainText(value);
+  }
+  const download = page.waitForEvent('download');
+  await intake.getByRole('button', { name: 'Download review', exact: true }).first().click();
+  const chunks: Buffer[] = [];
+  for await (const chunk of (await (await download).createReadStream())!) chunks.push(Buffer.from(chunk));
+  const saved = Buffer.concat(chunks).toString('utf8');
+  expect(saved).not.toMatch(/PRIVATE-|redirectURL|declared destination|elsewhere\.example/u);
+  expect(collectionCount()).toBe(0);
+});

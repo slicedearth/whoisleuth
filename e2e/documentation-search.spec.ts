@@ -349,3 +349,42 @@ test('methodology field cards print independently without saved work and restore
   expect(await page.evaluate(() => Reflect.get(window, 'fieldCardStorageAccess'))).toEqual([]);
   expect(collectionRequests).toEqual([]);
 });
+
+test('a search excerpt shows why a guide matched and opens the guide section that holds the match', async ({ page }, testInfo) => {
+  const requests: string[] = [];
+  page.on('request', request => { if (new URL(request.url()).pathname.startsWith('/api/') && !/\/(session|capabilities)$/u.test(new URL(request.url()).pathname)) requests.push(request.url()); });
+  await page.goto('/resources');
+  for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1280, 'light'], [1280, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 800 });
+    await useTheme(page, theme);
+    const trigger = page.getByRole('button', { name: 'Search documentation', exact: true });
+    await trigger.click();
+    const dialog = page.getByRole('dialog', { name: 'Search documentation', exact: true });
+    const input = dialog.getByRole('searchbox', { name: 'Command, task or term' });
+    await input.fill('wildcard');
+    const result = dialog.getByRole('link').filter({ hasText: 'Evidence guide' }).first();
+    await expect(result).toHaveAttribute('href', '/resources/certificate-transparency-brand-protection#steps');
+    await expect(result).toContainText(/wildcard-only/u);
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await dialog.screenshot({ path: testInfo.outputPath(`search-snippet-${theme}-${width}.png`) });
+    await input.press('Escape');
+    await expect(trigger).toBeFocused();
+  }
+  // Theme choices above are the page's own preference; the search itself must not add or change stored values.
+  const before = await page.evaluate(() => Object.keys(localStorage).sort());
+  await page.getByRole('button', { name: 'Search documentation', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Search documentation', exact: true });
+  const input = dialog.getByRole('searchbox', { name: 'Command, task or term' });
+  await input.fill('wildcard');
+  const expected = dialog.getByRole('link').filter({ hasText: 'Evidence guide' }).first();
+  await expect(expected).toBeVisible();
+  await input.press('ArrowDown');
+  await expect(expected).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL('/resources/certificate-transparency-brand-protection#steps');
+  const steps = page.locator('#steps');
+  await expect(steps).toBeInViewport();
+  await expect(steps.getByText(/wildcard-only/u)).toBeVisible();
+  expect(requests).toEqual([]);
+  expect(await page.evaluate(() => Object.keys(localStorage).sort())).toEqual(before);
+});

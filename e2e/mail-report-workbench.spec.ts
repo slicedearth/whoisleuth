@@ -95,9 +95,14 @@ test('reviews aggregate mail reports locally, exports them deliberately, and cle
   await comparison.getByLabel('Earlier report').selectOption({ index: 1 });
   await comparison.getByLabel('Later report').selectOption({ index: 3 });
   await expect(comparison.getByRole('status')).toContainText('Two non-overlapping periods');
-  const failed = comparison.getByRole('listitem').filter({ hasText: 'Both checks failed' });
+  const failed = comparison.getByRole('list', { name: 'Reported outcome comparison' }).getByRole('listitem').filter({ hasText: 'Both DMARC alignment checks failed' });
   await expect(failed).toContainText('3 of 15 · 20%');
   await expect(failed).toContainText('1 of 13 · 7.7%');
+  // Per connecting IP, each period keeps its own reported counts; an unlisted IP is not a zero.
+  const byIp = comparison.getByRole('list', { name: 'Connecting IP comparison' }).getByRole('listitem');
+  const sides = byIp.filter({ hasText: '198.51.100.7' }).getByRole('definition');
+  await expect(sides).toHaveText(['3 messages · 3 with both alignment checks failed', '1 message · 1 with both alignment checks failed']);
+  await expect(comparison).toContainText('not raw authentication results');
   for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
     await page.setViewportSize({ width, height: 844 }); await useTheme(page, theme);
     await expectNoHorizontalOverflow(page);
