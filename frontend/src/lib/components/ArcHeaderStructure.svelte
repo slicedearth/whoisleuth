@@ -62,12 +62,12 @@
             <ul>{#each part.issues as issue, index (index)}<li>{headerLabel[issue.header]} · {issueLabel[issue.issue]}</li>{/each}</ul>
           {/if}
           {#if part.bounded}<p>More ARC headers than the preview reads; later headers were not grouped.</p>{/if}
-          {#if part.sets.some(set => set.reportedChainValidation || set.reportedResults.length)}
+          {#if part.sets.some(set => set.reportedChainValidation || set.reportedResults.length || set.reportedResultsPartial)}
             <details><summary>What these headers report (not verified)</summary>
               <ul>
                 {#each part.sets as set (set.instance)}
-                  {#if set.reportedChainValidation || set.reportedResults.length}
-                    <li>Instance {set.instance}: {set.reportedChainValidation ? `seal reports cv=${set.reportedChainValidation}` : 'no single seal'}{#if set.reportedResults.length}{' · results '}{set.reportedResults.map(item => `${item.method}=${item.result}`).join(', ')}{/if}</li>
+                  {#if set.reportedChainValidation || set.reportedResults.length || set.reportedResultsPartial}
+                    <li>Instance {set.instance}: {set.reportedChainValidation ? `seal reports cv=${set.reportedChainValidation}` : 'no single seal'}{#if set.reportedResults.length}{' · results '}{set.reportedResults.map(item => `${item.method}=${item.result}`).join(', ')}{/if}{#if set.reportedResultsPartial}{set.reportedResults.length ? ' · partial: some reported results are not shown' : ' · reported results are not shown'}{/if}</li>
                   {/if}
                 {/each}
               </ul>

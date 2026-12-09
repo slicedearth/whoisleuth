@@ -14,6 +14,7 @@ const RESULTS: Readonly<Record<MailAuthenticationClaim['method'], readonly strin
 };
 
 const MALFORMED_RESULT_CLAUSE = 'A result clause is malformed.';
+const METHOD_OUTSIDE_REVIEW = 'A reported authentication method is outside this review.';
 const CLAUSES_BEYOND_BOUND = 'Some clauses exceed the authentication review bound.';
 
 /** Remove comments, never quoted content. Keep separators so tokens cannot join. */
@@ -120,7 +121,7 @@ function readHeader(input: HeaderInput, part: number, headerIndex: number, dupli
     const match = /^\s*([a-z][a-z0-9_-]*)(?:\s*\/\s*(\d{1,9}))?\s*=\s*([a-z][a-z0-9_-]*)(?=\s|$)(.*)$/iu.exec(clause!);
     if (!match || !KEYWORD.test(match[1]!) || !KEYWORD.test(match[3]!)) { issues.add(MALFORMED_RESULT_CLAUSE); continue; }
     const method = match[1]!.toLowerCase();
-    if (!MAIL_AUTHENTICATION_METHODS.includes(method as MailAuthenticationClaim['method'])) { issues.add('A reported authentication method is outside this review.'); continue; }
+    if (!MAIL_AUTHENTICATION_METHODS.includes(method as MailAuthenticationClaim['method'])) { issues.add(METHOD_OUTSIDE_REVIEW); continue; }
     const supplied = properties(match[4]!);
     const projected = domainsFromProperties(supplied.result);
     if (!supplied.complete) issues.add('Some result properties could not be parsed.');
@@ -134,26 +135,39 @@ function readHeader(input: HeaderInput, part: number, headerIndex: number, dupli
   return { ...base, authservId, state: issues.size ? claims.length ? 'partial' : 'malformed' : 'parsed', claims, issues: [...issues] };
 }
 
+/** An instance prefix with no comment or quoting before its first separator can be read even when the rest cannot. */
+const PLAIN_ARC_INSTANCE_PREFIX = /^[\t\n\r ]*i[\t\n\r ]*=[\t\n\r ]*(\d{1,9})[\t\n\r ]*;/iu;
+
 /**
  * Read one ARC-Authentication-Results value: an `i=` instance segment, then ordinary Authentication-Results syntax read by
- * the same clause reader, so quoted reasons, escapes and comments are never mistaken for results. `null` means the value
- * is oversized, contains unsupported controls or has unbalanced quoting or comments. Claims come only from well-formed
- * clauses; `resultsComplete` is false when a clause was malformed, clipped by the bound or unsupported.
+ * the same clause reader, so quoted reasons, escapes and comments are never mistaken for results. `null` means the
+ * instance itself cannot be read: unsupported controls, or quoting, comments or malformed text before the first
+ * separator. When only the text after a plain instance prefix is unreadable or oversized, the instance is returned
+ * without claims. Claims come only from well-formed clauses with a supported method version and result.
+ * `resultsComplete` is false when the results could not all be read: a malformed clause, unbalanced quoting or comments,
+ * or clauses beyond the bound. `resultsOmitted` is true when a readable result is not among the claims because its
+ * method, method version or result is outside this review.
  */
 export function readArcAuthenticationResults(value: string): Readonly<{
-  instance: string | null; claims: readonly MailAuthenticationClaim[]; resultsComplete: boolean;
+  instance: string | null; claims: readonly MailAuthenticationClaim[]; resultsComplete: boolean; resultsOmitted: boolean;
 }> | null {
-  if (value.length > MAX_AUTHENTICATION_VALUE_LENGTH || hasUnsupportedMailHeaderControls(value)) return null;
+  if (hasUnsupportedMailHeaderControls(value)) return null;
+  const unreadable = () => {
+    const instance = PLAIN_ARC_INSTANCE_PREFIX.exec(value.slice(0, 64))?.[1];
+    return instance ? { instance, claims: [], resultsComplete: false, resultsOmitted: false } : null;
+  };
+  if (value.length > MAX_AUTHENTICATION_VALUE_LENGTH) return unreadable();
   const segments = lexicalSegments(value, ';');
-  if (!segments) return null;
+  if (!segments) return unreadable();
   const first = withoutComments(segments[0] ?? '');
   if (first === null) return null;
   const instance = /^\s*i\s*=\s*(\d{1,9})\s*$/iu.exec(first)?.[1] ?? null;
-  if (instance === null || segments.length < 2) return { instance, claims: [], resultsComplete: false };
+  if (instance === null || segments.length < 2) return { instance, claims: [], resultsComplete: false, resultsOmitted: false };
   const header = readHeader({ name: 'authentication-results', value: segments.slice(1).join(';') }, 1, 1, null);
   const resultsComplete = !['malformed', 'unsupported'].includes(header.state)
     && !header.issues.includes(MALFORMED_RESULT_CLAUSE) && !header.issues.includes(CLAUSES_BEYOND_BOUND);
-  return { instance, claims: header.claims.filter(claim => claim.state === 'reported'), resultsComplete };
+  const resultsOmitted = header.claims.some(claim => claim.state !== 'reported') || header.issues.includes(METHOD_OUTSIDE_REVIEW);
+  return { instance, claims: header.claims.filter(claim => claim.state === 'reported'), resultsComplete, resultsOmitted };
 }
 
 /** Physical header order is preserved. Equal service names never imply trust. */

@@ -88,10 +88,54 @@ test('reported ARC results come only from well-formed top-level clauses, never f
   // Clauses beyond the reader's bound are not read, and the reported list stays bounded.
   assert.ok(results(4)!.length <= 16 && results(4)!.every(value => value === 'spf=pass'));
   assert.deepEqual(results(5), []);
-  // An unbalanced comment makes the whole header unreadable rather than partly read.
-  assert.equal(part!.sets.some(set => set.instance === 3), false);
+  // An unbalanced comment after a plain instance prefix counts towards that instance, with no results read from it.
+  assert.deepEqual(part!.sets.find(set => set.instance === 3)?.counts.authenticationResults, 1);
+  assert.deepEqual(results(3), []);
+  assert.deepEqual(part!.sets.map(set => [set.instance, set.reportedResultsPartial]), [[1, false], [2, true], [3, true], [4, true], [5, true]]);
   assert.deepEqual(part!.issues.filter(item => item.header === 'authentication_results').map(item => item.issue),
-    ['unreadable_results', 'unreadable_tags', 'unreadable_results', 'unreadable_results']);
+    ['unreadable_results', 'unreadable_results', 'unreadable_results', 'unreadable_results']);
   const serialised = JSON.stringify(response.result);
   for (const value of ['relay.example', 'sender.example', 'looks like', 'comment', 'softfail', 'arc=pass']) assert.ok(!serialised.includes(value), value);
+});
+
+test('result headers keep their instance for duplicate counting, and omitted or capped results are disclosed as partial', async () => {
+  const headers = [
+    // Instance 1: one valid set plus a second results header with the same plain prefix and an unclosed comment.
+    seal(1), sig(1), aar(1),
+    'ARC-Authentication-Results: i=1; mx.relay.example; dmarc=fail (unclosed comment',
+    // Instance 2: a supported SPF result beside an unsupported DMARC token and an unsupported DKIM method version.
+    seal(2), sig(2), 'ARC-Authentication-Results: i=2; mx.relay.example; spf=pass; dmarc=bestguesspass; dkim/2=pass',
+    // Instance 3: seventeen well-formed results, the last a DMARC failure beyond the listing cap.
+    seal(3), sig(3), `ARC-Authentication-Results: i=3; mx.relay.example; ${[...Array.from({ length: 16 }, () => 'spf=pass'), 'dmarc=fail'].join('; ')}`,
+    // Instance 4: a method outside this preview beside a supported one.
+    seal(4), sig(4), 'ARC-Authentication-Results: i=4; mx.relay.example; iprev=pass; spf=pass',
+    // Instance 5: every result supported and listed.
+    seal(5), sig(5), aar(5),
+    // An instance prefix that is itself inside unbalanced text cannot be read and stays ungrouped.
+    'ARC-Authentication-Results: i=6 (unclosed; mx.relay.example; spf=pass',
+  ];
+  const response = await runArcStructureOperation({ kind: 'arc-structure', message: new Blob([eml(headers)]), reviewedAt: AT });
+  assert.equal(response.kind, 'arc-structure');
+  if (response.kind !== 'arc-structure') return;
+  const [part] = response.result.parts;
+  const set = (instance: number) => part!.sets.find(item => item.instance === instance)!;
+  const listed = (instance: number) => set(instance).reportedResults.map(item => `${item.method}=${item.result}`);
+  // The malformed second header still counts, so instance 1 is a duplicate and neither header's results are shown.
+  assert.deepEqual([set(1).state, set(1).counts.authenticationResults, set(1).reportedResults, set(1).reportedResultsPartial], ['duplicate', 2, [], false]);
+  assert.deepEqual([listed(2), set(2).reportedResultsPartial], [['spf=pass'], true]);
+  // The cap is unchanged; the omission of the seventeenth result is disclosed.
+  assert.deepEqual([listed(3).length, listed(3).every(value => value === 'spf=pass'), set(3).reportedResultsPartial], [16, true, true]);
+  assert.deepEqual([listed(4), set(4).reportedResultsPartial], [['spf=pass'], true]);
+  assert.deepEqual([listed(5), set(5).reportedResultsPartial], [['spf=pass', 'dkim=fail', 'dmarc=pass'], false]);
+  assert.deepEqual(part!.sets.map(item => [item.instance, item.state]), [[1, 'duplicate'], [2, 'complete'], [3, 'complete'], [4, 'complete'], [5, 'complete']]);
+  assert.deepEqual(part!.issues.map(item => [item.header, item.issue]), [['authentication_results', 'unreadable_results'], ['authentication_results', 'unreadable_tags']]);
+  assert.deepEqual([part!.ungrouped, response.result.coverage], [1, 'partial']);
+  // Withheld values never leave the worker, and neither does header text.
+  const serialised = JSON.stringify(response.result);
+  for (const value of ['bestguesspass', 'iprev', 'relay.example', 'unclosed', 'sealer.example', '"method":"dmarc","result":"fail"']) {
+    assert.ok(!serialised.includes(value), value);
+  }
+  // A message whose ARC headers are all grouped keeps reviewed coverage.
+  const clean = await runArcStructureOperation({ kind: 'arc-structure', message: new Blob([eml([seal(1), sig(1), aar(1)])]), reviewedAt: AT });
+  assert.deepEqual(clean.kind === 'arc-structure' && [clean.result.coverage, clean.result.parts[0]!.ungrouped, clean.result.parts[0]!.sets[0]!.reportedResultsPartial], ['reviewed', 0, false]);
 });

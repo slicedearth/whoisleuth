@@ -74,7 +74,8 @@ export async function runArcStructureOperation(request: ArcStructureRequest): Pr
       if (structure) parts.push(structure);
     });
     return { kind: 'arc-structure', result: { parts, messageParts: report.messageParts.length,
-      coverage: report.coverage.state === 'reviewed' && !parts.some(part => part.bounded) ? 'reviewed' : 'partial' } };
+      // Headers that could not be grouped, or were beyond the per-part bound, leave the structure incomplete.
+      coverage: report.coverage.state === 'reviewed' && !parts.some(part => part.bounded || part.ungrouped) ? 'reviewed' : 'partial' } };
   } catch { return { kind: 'error' }; }
   finally { bytes?.fill(0); }
 }

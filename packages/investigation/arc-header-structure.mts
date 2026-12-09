@@ -25,6 +25,11 @@ export type ArcInstanceSet = Readonly<{
   reportedChainValidation: 'none' | 'pass' | 'fail' | 'unrecognised' | null;
   /** Method results stated in this instance's ARC-Authentication-Results, as reported. */
   reportedResults: readonly ArcResultClaim[];
+  /**
+   * The single ARC-Authentication-Results reported more than is listed: a malformed or unreadable clause, a method,
+   * method version or result outside this preview, or more results than the preview lists. Withheld values are not shown.
+   */
+  reportedResultsPartial: boolean;
 }>;
 export type ArcPartStructure = Readonly<{
   part: number;
@@ -32,6 +37,8 @@ export type ArcPartStructure = Readonly<{
   /** Instances missing between 1 and the highest instance seen. */
   missingInstances: readonly number[];
   issues: readonly Readonly<{ header: 'seal' | 'message_signature' | 'authentication_results'; issue: ArcHeaderIssue }>[];
+  /** ARC headers read but not grouped, because their instance could not be read or is outside 1–50. */
+  ungrouped: number;
   bounded: boolean;
 }>;
 
@@ -66,7 +73,8 @@ export function reviewArcPartStructure(part: number, headers: readonly ArcHeader
   if (!arc.length) return null;
   const bounded = arc.length > MAX_ARC_HEADERS_PER_PART;
   const issues: Array<ArcPartStructure['issues'][number]> = [];
-  const byInstance = new Map<number, { seal: number; messageSignature: number; authenticationResults: number; cv: ArcInstanceSet['reportedChainValidation']; results: ArcResultClaim[] }>();
+  let ungrouped = 0;
+  const byInstance = new Map<number, { seal: number; messageSignature: number; authenticationResults: number; cv: ArcInstanceSet['reportedChainValidation']; results: ArcResultClaim[]; partial: boolean }>();
   for (const header of arc.slice(0, MAX_ARC_HEADERS_PER_PART)) {
     const name = header.name.toLowerCase() as ArcHeaderName;
     const short = SHORT[name];
@@ -74,20 +82,21 @@ export function reviewArcPartStructure(part: number, headers: readonly ArcHeader
     let parsed: Map<string, string> | null = null;
     let results: ReturnType<typeof readArcAuthenticationResults> = null;
     if (name === 'arc-authentication-results') {
-      // The shared Authentication-Results reader: quoted reasons and comments never become results.
+      // The shared Authentication-Results reader: quoted reasons and comments never become results. A plain instance
+      // prefix is still read when the rest is not, so the header counts towards its instance without any results.
       results = readArcAuthenticationResults(header.value);
-      if (!results) { issues.push({ header: short, issue: 'unreadable_tags' }); continue; }
+      if (!results) { issues.push({ header: short, issue: 'unreadable_tags' }); ungrouped++; continue; }
       instance = instanceOf(results.instance ?? undefined);
       if (instance !== 'missing' && instance !== 'out_of_range' && !results.resultsComplete) issues.push({ header: short, issue: 'unreadable_results' });
     } else {
       parsed = tags(header.value);
-      if (!parsed) { issues.push({ header: short, issue: 'unreadable_tags' }); continue; }
+      if (!parsed) { issues.push({ header: short, issue: 'unreadable_tags' }); ungrouped++; continue; }
       instance = instanceOf(parsed.get('i'));
     }
-    if (instance === 'missing') { issues.push({ header: short, issue: 'missing_instance' }); continue; }
-    if (instance === 'out_of_range') { issues.push({ header: short, issue: 'instance_out_of_range' }); continue; }
+    if (instance === 'missing') { issues.push({ header: short, issue: 'missing_instance' }); ungrouped++; continue; }
+    if (instance === 'out_of_range') { issues.push({ header: short, issue: 'instance_out_of_range' }); ungrouped++; continue; }
     if (parsed && parsed.get('a')?.toLowerCase() !== 'rsa-sha256') issues.push({ header: short, issue: 'unsupported_algorithm' });
-    const entry = byInstance.get(instance) ?? { seal: 0, messageSignature: 0, authenticationResults: 0, cv: null, results: [] };
+    const entry = byInstance.get(instance) ?? { seal: 0, messageSignature: 0, authenticationResults: 0, cv: null, results: [], partial: false };
     if (name === 'arc-seal') {
       entry.seal++;
       const cv = parsed?.get('cv')?.toLowerCase();
@@ -96,8 +105,10 @@ export function reviewArcPartStructure(part: number, headers: readonly ArcHeader
     else {
       entry.authenticationResults++;
       if (entry.authenticationResults === 1) {
-        entry.results = (results?.claims ?? []).filter(claim => claim.methodVersion === 1).slice(0, MAX_ARC_RESULT_CLAIMS)
-          .map(claim => ({ method: claim.method, result: claim.result }));
+        const supported = (results?.claims ?? []).filter(claim => claim.methodVersion === 1);
+        entry.results = supported.slice(0, MAX_ARC_RESULT_CLAIMS).map(claim => ({ method: claim.method, result: claim.result }));
+        // The list stays capped and unsupported values stay withheld; the omission itself is reported.
+        entry.partial = !results?.resultsComplete || results.resultsOmitted || supported.length > MAX_ARC_RESULT_CLAIMS;
       }
     }
     byInstance.set(instance, entry);
@@ -110,13 +121,15 @@ export function reviewArcPartStructure(part: number, headers: readonly ArcHeader
     const values = Object.values(counts);
     const state: ArcSetState = values.some(count => count > 1) ? 'duplicate' : values.every(count => count === 1) ? 'complete' : 'incomplete';
     // A duplicate seal leaves its reported chain validation ambiguous, so none is shown.
+    // Two or more result headers for one instance are ambiguous, so neither one's results are shown.
+    const single = entry.authenticationResults === 1;
     return Object.freeze({ instance, state, counts: Object.freeze(counts), reportedChainValidation: entry.seal === 1 ? entry.cv : null,
-      reportedResults: Object.freeze(entry.authenticationResults === 1 ? entry.results : []) });
+      reportedResults: Object.freeze(single ? entry.results : []), reportedResultsPartial: single && entry.partial });
   });
   return Object.freeze({
     part, sets: Object.freeze(sets),
     missingInstances: Object.freeze(Array.from({ length: highest }, (_, index) => index + 1).filter(instance => !byInstance.has(instance))),
-    issues: Object.freeze(issues), bounded,
+    issues: Object.freeze(issues), ungrouped, bounded,
   });
 }
 

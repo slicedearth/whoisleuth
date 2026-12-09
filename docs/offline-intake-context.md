@@ -54,7 +54,13 @@ behind its own disclosure and is labelled as not verified. Results are read with
 the same Authentication-Results reader as the review: only a method and result
 at the start of a top-level clause count, so text inside comments or quoted
 reasons is never a result, and a malformed or clipped clause is listed as a
-structure issue instead of being read. No key is looked up,
+structure issue instead of being read. A results header whose plain `i=` prefix
+can be read still counts towards that instance even when the rest cannot, so a
+second, malformed header makes the set a duplicate and neither header's results
+are shown; a header whose instance cannot be read stays ungrouped and the
+review is marked partial. When an instance's results include a method, method
+version or result outside the preview, or more than the 16 listed, the listed
+results are marked partial and the omitted values are not shown. No key is looked up,
 no signature is verified, no sealer is trusted and forwarding is not inferred.
 The preview keeps no header text and is not part of the intake report, its
 download or a saved Case.
