@@ -139,3 +139,40 @@ test('result headers keep their instance for duplicate counting, and omitted or 
   const clean = await runArcStructureOperation({ kind: 'arc-structure', message: new Blob([eml([seal(1), sig(1), aar(1)])]), reviewedAt: AT });
   assert.deepEqual(clean.kind === 'arc-structure' && [clean.result.coverage, clean.result.parts[0]!.ungrouped, clean.result.parts[0]!.sets[0]!.reportedResultsPartial], ['reviewed', 0, false]);
 });
+
+test('a commented instance segment still counts when only the later result text is unreadable, and its results are withheld', async () => {
+  const read = async (second: string) => {
+    const response = await runArcStructureOperation({ kind: 'arc-structure', message: new Blob([eml([seal(1), sig(1), aar(1), second])]), reviewedAt: AT });
+    assert.equal(response.kind, 'arc-structure');
+    if (response.kind !== 'arc-structure') throw new Error('unreachable');
+    return response.result;
+  };
+  // The same balanced first segment is read whether the suffix is well formed or has an unclosed comment.
+  for (const second of [
+    'ARC-Authentication-Results: i=1 (first hop); mx.relay.example; dmarc=fail',
+    'ARC-Authentication-Results: i=1 (first hop); mx.relay.example; dmarc=fail (unclosed comment',
+    'ARC-Authentication-Results: i=1 (first; hop); mx.relay.example; dmarc=fail (unclosed comment',
+    'ARC-Authentication-Results: i = 1 ("quoted" (nested) hop) ; mx.relay.example; spf=pass "unclosed quote',
+  ]) {
+    const result = await read(second);
+    const [set] = result.parts[0]!.sets;
+    assert.deepEqual([set!.instance, set!.state, set!.counts.authenticationResults, set!.reportedResults, set!.reportedResultsPartial],
+      [1, 'duplicate', 2, [], false], second);
+    assert.equal(result.parts[0]!.ungrouped, 0, second);
+  }
+  // An unbalanced, unsupported or overlong first segment stays unreadable and ungrouped, and the review is partial.
+  for (const second of [
+    'ARC-Authentication-Results: i=1 (first hop; mx.relay.example; dmarc=fail',
+    'ARC-Authentication-Results: i=1 "label"; mx.relay.example; dmarc=fail (unclosed comment',
+    'ARC-Authentication-Results: i=1) ; mx.relay.example; dmarc=fail (unclosed comment',
+    `ARC-Authentication-Results: i=1 (${'x'.repeat(64)}); mx.relay.example; dmarc=fail (unclosed comment`,
+  ]) {
+    const result = await read(second);
+    const part = result.parts[0]!;
+    assert.deepEqual([part.sets[0]!.state, part.sets[0]!.counts.authenticationResults, part.ungrouped, result.coverage],
+      ['complete', 1, 1, 'partial'], second.slice(0, 60));
+    assert.deepEqual(part.issues.map(item => item.issue), ['unreadable_tags'], second.slice(0, 60));
+  }
+  const serialised = JSON.stringify(await read('ARC-Authentication-Results: i=1 (first hop); mx.relay.example; dmarc=fail (unclosed comment'));
+  for (const value of ['first hop', 'relay.example', 'unclosed', 'dmarc']) assert.ok(!serialised.includes(value), value);
+});

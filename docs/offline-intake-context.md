@@ -54,8 +54,9 @@ behind its own disclosure and is labelled as not verified. Results are read with
 the same Authentication-Results reader as the review: only a method and result
 at the start of a top-level clause count, so text inside comments or quoted
 reasons is never a result, and a malformed or clipped clause is listed as a
-structure issue instead of being read. A results header whose plain `i=` prefix
-can be read still counts towards that instance even when the rest cannot, so a
+structure issue instead of being read. A results header whose complete `i=`
+first segment can be read, including one with a balanced comment, still counts
+towards that instance even when the rest cannot, so a
 second, malformed header makes the set a duplicate and neither header's results
 are shown; a header whose instance cannot be read stays ungrouped and the
 review is marked partial. When an instance's results include a method, method

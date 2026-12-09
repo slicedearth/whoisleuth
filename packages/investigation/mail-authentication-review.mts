@@ -135,15 +135,33 @@ function readHeader(input: HeaderInput, part: number, headerIndex: number, dupli
   return { ...base, authservId, state: issues.size ? claims.length ? 'partial' : 'malformed' : 'parsed', claims, issues: [...issues] };
 }
 
-/** An instance prefix with no comment or quoting before its first separator can be read even when the rest cannot. */
-const PLAIN_ARC_INSTANCE_PREFIX = /^[\t\n\r ]*i[\t\n\r ]*=[\t\n\r ]*(\d{1,9})[\t\n\r ]*;/iu;
+const ARC_INSTANCE = /^\s*i\s*=\s*(\d{1,9})\s*$/iu;
+/** When the rest of a value cannot be read, its instance segment is looked for only within this many characters. */
+const ARC_INSTANCE_FALLBACK_WINDOW = 64;
+
+/**
+ * Read the instance from the first top-level segment when the value as a whole cannot be lexed. The shared lexer decides
+ * where that segment ends: the first separator before which the text lexes as one complete segment is outside every
+ * comment and quoted string. A segment that is unbalanced, longer than the window or not a plain `i=` value is unreadable.
+ */
+function arcInstanceFromFirstSegment(value: string): string | null {
+  const window = value.slice(0, ARC_INSTANCE_FALLBACK_WINDOW);
+  for (let end = window.indexOf(';'); end !== -1; end = window.indexOf(';', end + 1)) {
+    const segments = lexicalSegments(window.slice(0, end), ';');
+    // Null means this separator is inside a comment or quoted string, or the text before it is unbalanced.
+    if (!segments) continue;
+    if (segments.length !== 1) return null;
+    const first = withoutComments(segments[0]!);
+    return first === null ? null : ARC_INSTANCE.exec(first)?.[1] ?? null;
+  }
+  return null;
+}
 
 /**
  * Read one ARC-Authentication-Results value: an `i=` instance segment, then ordinary Authentication-Results syntax read by
  * the same clause reader, so quoted reasons, escapes and comments are never mistaken for results. `null` means the
- * instance itself cannot be read: unsupported controls, or quoting, comments or malformed text before the first
- * separator. When only the text after a plain instance prefix is unreadable or oversized, the instance is returned
- * without claims. Claims come only from well-formed clauses with a supported method version and result.
+ * instance itself cannot be read: unsupported controls, or an unbalanced, overlong or malformed first segment. When only
+ * the text after a complete instance segment is unreadable or oversized, the instance is returned without claims. Claims come only from well-formed clauses with a supported method version and result.
  * `resultsComplete` is false when the results could not all be read: a malformed clause, unbalanced quoting or comments,
  * or clauses beyond the bound. `resultsOmitted` is true when a readable result is not among the claims because its
  * method, method version or result is outside this review.
@@ -153,7 +171,7 @@ export function readArcAuthenticationResults(value: string): Readonly<{
 }> | null {
   if (hasUnsupportedMailHeaderControls(value)) return null;
   const unreadable = () => {
-    const instance = PLAIN_ARC_INSTANCE_PREFIX.exec(value.slice(0, 64))?.[1];
+    const instance = arcInstanceFromFirstSegment(value);
     return instance ? { instance, claims: [], resultsComplete: false, resultsOmitted: false } : null;
   };
   if (value.length > MAX_AUTHENTICATION_VALUE_LENGTH) return unreadable();
@@ -161,7 +179,7 @@ export function readArcAuthenticationResults(value: string): Readonly<{
   if (!segments) return unreadable();
   const first = withoutComments(segments[0] ?? '');
   if (first === null) return null;
-  const instance = /^\s*i\s*=\s*(\d{1,9})\s*$/iu.exec(first)?.[1] ?? null;
+  const instance = ARC_INSTANCE.exec(first)?.[1] ?? null;
   if (instance === null || segments.length < 2) return { instance, claims: [], resultsComplete: false, resultsOmitted: false };
   const header = readHeader({ name: 'authentication-results', value: segments.slice(1).join(';') }, 1, 1, null);
   const resultsComplete = !['malformed', 'unsupported'].includes(header.state)
