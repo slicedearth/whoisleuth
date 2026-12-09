@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ServiceDependencyReview } from '#lib/analysis/service-dependency-review.ts';
+  import type { AlpnOutcome, HttpsSettingsView } from '#lib/analysis/lookup-https-settings.ts';
   import BoundedRelationshipMap from '#lib/components/BoundedRelationshipMap.svelte';
   import type {
     ForceGraphLinkInput,
@@ -18,8 +19,10 @@
     falsePositiveTargets = $bindable(''),
     setAuthorizedScope,
     setFalsePositiveTargets,
+    httpsSettings = null,
   }: {
     review: ServiceDependencyReview;
+    httpsSettings?: HttpsSettingsView | null;
     target?: string;
     technologies?: TechnologyFinding[];
     libraries?: LibraryFinding[];
@@ -101,6 +104,24 @@
   function qualificationLabel(value: string): string {
     return value === 'unsupported_provider' ? 'no catalogue match' : value.replaceAll('_', ' ');
   }
+
+  const ALPN_OUTCOME: Readonly<Record<AlpnOutcome, string>> = {
+    negotiated: 'negotiated by this sample',
+    offered_not_selected: 'offered by the sample but not selected; not evidence that it is unsupported',
+    not_tested_quic: 'not tested: the sample used TCP, which cannot negotiate HTTP/3; not evidence of a mismatch',
+    not_tested: 'not tested by the sample',
+  };
+  const ADVERTISED_STATE = {
+    alias_only: 'Only alias-mode records were advertised; their targets are listed above as dependencies.',
+    none: 'No HTTPS record was published for this name.',
+    unavailable: 'The HTTPS record query did not complete, so what was advertised is unknown.',
+  } as const;
+  const untestedSettings = $derived(httpsSettings ? [
+    httpsSettings.untested.otherTarget ? 'another target name' : '',
+    httpsSettings.untested.otherPort ? 'another port' : '',
+    httpsSettings.untested.addressHints ? 'address hints' : '',
+    httpsSettings.untested.ech ? 'Encrypted ClientHello (ECH)' : '',
+  ].filter(Boolean) : []);
 </script>
 
 <details class="dependency-review card">
@@ -182,6 +203,45 @@
         {/each}
       </div>
     {/if}
+    {#if httpsSettings}
+      {@const { advertised, sample } = httpsSettings}
+      <section class="https-settings" aria-labelledby="https-settings-title">
+        <h5 id="https-settings-title">Advertised HTTPS settings beside the TLS sample</h5>
+        <div class="https-sides">
+          <div>
+            <p class="side-heading">Advertised by DNS</p>
+            <p class="scope">HTTPS record for <code>{advertised.name ?? 'the observed name'}</code> · {#if advertised.observedAt}observed <time datetime={advertised.observedAt}>{advertised.observedAt}</time>{:else}observation time not retained{/if}</p>
+            {#if advertised.state === 'service'}
+              <ul>
+                {#each advertised.services as item, index (index)}
+                  <li>Priority {item.priority} · {#if item.target}target <code>{item.target}</code>{:else}same name{/if} · ALPN {item.alpn.length ? item.alpn.join(', ') : 'none listed'}{item.defaultAlpn ? ' (http/1.1 implied)' : ''} · {item.port === null ? 'default port' : `port ${item.port}`}{item.addressHints ? ' · address hints' : ''}{item.ech ? ' · ECH configuration' : ''}</li>
+                {/each}
+              </ul>
+              {#if advertised.omittedServices}<p>{advertised.omittedServices} more service record{advertised.omittedServices === 1 ? '' : 's'} not listed here; see DNS evidence.</p>{/if}
+            {:else}
+              <p>{ADVERTISED_STATE[advertised.state]}</p>
+            {/if}
+          </div>
+          <div>
+            <p class="side-heading">Negotiated by the retained TLS sample</p>
+            {#if sample}
+              <p class="scope">One TCP connection to <code>{sample.sniHost ?? 'an unrecorded server name'}</code> on port {sample.port} · {#if sample.observedAt}observed <time datetime={sample.observedAt}>{sample.observedAt}</time>{:else}observation time not retained{/if}</p>
+              <p>{sample.protocol ?? 'TLS version not retained'} · ALPN {sample.alpn ?? 'none selected'} (offered {sample.offered.join(', ')})</p>
+            {:else}
+              <p>No TLS sample was retained in this Lookup.</p>
+            {/if}
+          </div>
+        </div>
+        {#if httpsSettings.differentNames}<p>The record name and the sample's server name differ, so they describe different scopes.</p>{/if}
+        {#if httpsSettings.alpn.length}
+          <ul class="alpn-outcomes" aria-label="Advertised ALPN identifiers">
+            {#each httpsSettings.alpn as item (item.id)}<li><code>{item.id}</code> · {sample ? ALPN_OUTCOME[item.outcome] : 'not tested: no TLS sample was retained'}</li>{/each}
+          </ul>
+        {/if}
+        {#if untestedSettings.length}<p>Not tested by the sample: {untestedSettings.join(', ')}.</p>{/if}
+        <p class="limit">DNS settings are what was advertised at their time; the sample is one handshake at its own time. A setting the sample did not exercise is not tested and is not evidence of a mismatch.</p>
+      </section>
+    {/if}
     <section class="next-steps" aria-labelledby="dependency-next-steps-title">
       <h5 id="dependency-next-steps-title">Manual verification</h5>
       <ol>{#each review.nextSteps as step}<li>{step}</li>{/each}</ol>
@@ -227,6 +287,15 @@
   .signature-context dt,.signature-context dd{margin:0;color:var(--muted);font-size:var(--text-2xs);overflow-wrap:anywhere}
   .signature-context dt{font-family:var(--mono);font-weight:700}
   .signature-context code{margin:0;font-size:var(--text-2xs)}
+  .https-settings{display:grid;gap:8px;min-width:0;padding:11px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}
+  .https-settings h5{margin:0;font:700 var(--text-xs) var(--mono)}
+  .https-sides{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .https-sides>div{min-width:0;padding:9px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}
+  .https-settings p,.https-settings li{margin:0;color:var(--muted);font-size:var(--text-2xs);line-height:1.5;overflow-wrap:anywhere}
+  .https-settings ul{display:grid;gap:4px;margin:6px 0 0;padding-left:18px}
+  .https-settings .side-heading{color:var(--text);font:700 var(--text-2xs) var(--mono)}
+  .https-settings .scope,.https-sides p+p{margin-top:4px}
+  .https-settings code{font-size:var(--text-2xs);overflow-wrap:anywhere}
   .next-steps{padding:11px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}
   .next-steps h5{margin:0;font:700 var(--text-xs) var(--mono)}
   .next-steps ol,.limits ul{margin:8px 0 0;padding-left:20px;color:var(--muted);font-size:var(--text-xs);line-height:1.55}
@@ -234,6 +303,6 @@
   @media(max-width:760px){
     .dependency-review>summary .disclosure-heading{align-items:flex-start}
     .review-status{max-width:48%}
-    .dependency-grid{grid-template-columns:minmax(0,1fr)}
+    .dependency-grid,.https-sides{grid-template-columns:minmax(0,1fr)}
   }
 </style>

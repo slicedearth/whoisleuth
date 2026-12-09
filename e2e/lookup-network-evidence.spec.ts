@@ -654,6 +654,61 @@ test('HTTP scope separates failed requests from retained final destinations', as
   expect(requests).toBe(2);
 });
 
+test('the service-dependency review shows advertised HTTPS settings beside the one TLS sample without implying more was tested', async ({ page }, testInfo) => {
+  const dnsAt = '2026-09-01T00:00:00.000Z', tlsAt = '2026-09-01T00:05:00.000Z';
+  let requests = 0;
+  const fixture = {
+    query: 'example.test', type: 'domain', inputHostname: 'example.test', registrableDomain: 'example.test', isSubdomain: false,
+    rdap: { parsed: {} }, whois: { parsed: {}, chain: [] },
+    diagnostics: { rdap: { status: 'success' }, whois: { status: 'skipped' } },
+    availability: {
+      state: 'registered', domain: 'example.test', observationHostname: 'example.test',
+      dns: { source: 'dns', status: 'success', scanMode: 'deep', complete: true, observedAt: dnsAt,
+        records: { a: ['192.0.2.10'], cname: [], ns: [], mx: [], https: [{
+          type: 'HTTPS', owner: 'example.test', ttl: 300, priority: 1, mode: 'service', target: null, targetIsOwner: true,
+          serviceUnavailable: false, compatible: true, parametersIgnored: false,
+          parameters: { mandatory: [], alpn: ['h3', 'h2'], noDefaultAlpn: false, port: null, ipv4hint: ['192.0.2.10'], ipv6hint: [],
+            opaque: [{ key: 5, name: 'ech', length: 64 }], unknownKeys: [], unsupportedMandatoryKeys: [] },
+        }] },
+        diagnostics: { a: { status: 'success' }, cname: { status: 'not_found' }, https: { status: 'success' }, ns: { status: 'not_found' }, mx: { status: 'not_found' } } },
+      tls: buildTlsObservation({ sniHost: 'example.test', protocol: 'TLSv1.3', alpnProtocol: 'h2' }, { observedAt: tlsAt, now: new Date(tlsAt) }),
+    },
+  };
+  expect(parseLookupHttpResponse(fixture).ok).toBe(true);
+  await page.route('**/api/lookup?*', route => { requests += 1; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fixture) }); });
+  await page.locator('#query').fill('example.test');
+  await page.getByRole('radio', { name: /Deep/u }).check();
+  await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'example.test', exact: true })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Result sections' }).getByRole('link', { name: 'Web & DNS', exact: true }).click();
+  const dependency = page.locator('details.dependency-review');
+  await dependency.locator(':scope > summary').focus();
+  if (await dependency.getAttribute('open') === null) await dependency.locator(':scope > summary').press('Enter');
+  const settings = dependency.getByRole('region', { name: 'Advertised HTTPS settings beside the TLS sample' });
+  // Each side names its own scope and time.
+  await expect(settings).toContainText(`HTTPS record for example.test · observed ${dnsAt}`);
+  await expect(settings).toContainText(`One TCP connection to example.test on port 443 · observed ${tlsAt}`);
+  await expect(settings).toContainText('Priority 1 · same name · ALPN h3, h2 (http/1.1 implied) · default port · address hints · ECH configuration');
+  await expect(settings).toContainText('TLSv1.3 · ALPN h2 (offered h2, http/1.1)');
+  const outcomes = settings.getByRole('list', { name: 'Advertised ALPN identifiers' }).getByRole('listitem');
+  await expect(outcomes).toHaveText([
+    'h3 · not tested: the sample used TCP, which cannot negotiate HTTP/3; not evidence of a mismatch',
+    'h2 · negotiated by this sample',
+    'http/1.1 · offered by the sample but not selected; not evidence that it is unsupported',
+  ]);
+  await expect(settings).toContainText('Not tested by the sample: address hints, Encrypted ClientHello (ECH).');
+  await expect(settings).not.toContainText(/ECH (?:was )?tested|verified|all protocols/iu);
+  for (const width of [320, 1280]) for (const theme of ['light', 'dark'] as const) {
+    await page.setViewportSize({ width, height: 844 });
+    await useTheme(page, theme);
+    await settings.scrollIntoViewIfNeeded();
+    await expectNoHorizontalOverflow(page);
+    expect(await settings.evaluate(section => section.scrollWidth - section.clientWidth)).toBeLessThanOrEqual(0);
+    if (captureVisualEvidenceEnabled()) await settings.screenshot({ path: testInfo.outputPath(`https-settings-${width}-${theme}.png`) });
+  }
+  expect(requests).toBe(1);
+});
+
 test('HTTP evidence presents bounded redirect provenance and response metadata', async ({ page }) => {
   test.slow();
   await page.evaluate((profileVersion) => {
