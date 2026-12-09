@@ -18,8 +18,9 @@ function admitted(text: string) {
   const authorisation = links[0]?.authorisation;
   return { link: links[0] ? { origin: links[0].origin, exactUrl: targets[0]!.exactUrl,
     redirectOrigin: authorisation?.redirectOrigin ?? null, duplicateParameters: authorisation?.duplicateParameters ?? [],
-    scopes: authorisation?.scopes ?? [], omittedParameters: authorisation?.omittedParameters ?? true } : null,
-  clientId: authorisation?.clientId ?? null, rejected };
+    scopes: authorisation?.scopes ?? [], omittedParameters: authorisation?.omittedParameters ?? true,
+    ...(targets[0]!.scopesComplete === undefined ? {} : { scopesComplete: targets[0]!.scopesComplete }) } : null,
+  clientId: authorisation?.clientId ?? null, rejected, authorisation };
 }
 function reportedFrom(url: string, clientId?: string | null) {
   const { link, clientId: intakeClientId } = admitted(url);
@@ -185,4 +186,38 @@ test('optional expected scopes are compared as exact tokens beside the headline,
   for (const scopes of ['open id!', 'a'.repeat(161), Array.from({ length: 65 }, (_, index) => `s${index}`).join(' ')]) {
     assert.throws(() => reference({ scopes }), /expected scopes/u, scopes.slice(0, 20));
   }
+});
+
+test('a complete scope declaration is compared even when an unrelated authorisation parameter was omitted', () => {
+  const expected = reference({ scopes: 'openid profile' });
+  const withQuery = (query: string) => request(TENANT, `client_id=${APPLICATION}&scope=openid%20profile${query}`);
+  for (const query of ['&response_type=code&prompt=unsupported_value', '&response_type=code&redirect_uri=not-a-url', '&response_type=code%20unsupported']) {
+    const { authorisation } = admitted(withQuery(query));
+    // The retained review still records the omission; only the scope list itself decides whether scopes are compared.
+    assert.equal(authorisation?.omittedParameters, true, query);
+    const result = compareSignInReference(expected, reportedFrom(withQuery(query)));
+    assert.deepEqual([result.scopes?.state, result.scopes?.issue, result.scopes?.additional, result.scopes?.notStated], ['compared', null, [], []], query);
+  }
+  // Missing, repeated, clipped and unreadable scope lists stay not comparable beside an unrelated omission.
+  const clipped = Array.from({ length: 65 }, (_, index) => `scope.${index}`).join('%20');
+  for (const [query, issue] of [
+    ['&prompt=unsupported_value', 'missing'], ['&scope=&prompt=unsupported_value', 'missing'],
+    ['&scope=openid&scope=profile&prompt=unsupported_value', 'repeated'],
+    [`&scope=${clipped}&prompt=unsupported_value`, 'incomplete'], ['&scope=openid%20%3Cbad%3E&prompt=unsupported_value', 'incomplete'],
+  ] as const) {
+    const result = compareSignInReference(expected, reportedFrom(request(TENANT, `client_id=${APPLICATION}&response_type=code${query}`)));
+    assert.deepEqual([result.scopes?.state, result.scopes?.issue], ['not_comparable', issue], query);
+    assert.equal(result.state, 'matches', 'the headline is unchanged');
+  }
+  // A caller without the transient scope completeness keeps the stricter rule.
+  const { link } = admitted(withQuery('&response_type=code&prompt=unsupported_value'));
+  const { scopesComplete: _transient, ...withoutTransient } = link!;
+  assert.equal(readReportedSignIn(withoutTransient, APPLICATION).scopeIssue, 'incomplete');
+  // Scope completeness is transient: it is never part of the retained intake report.
+  const intake = createLinkIntake();
+  intake.addText(withQuery('&response_type=code&prompt=unsupported_value'));
+  const { links, targets } = intake.result();
+  assert.equal(targets[0]!.scopesComplete, true);
+  assert.ok(!JSON.stringify(links).includes('scopesComplete'));
+  assert.deepEqual(Object.keys(links[0]!.authorisation!).sort(), ['clientId', 'duplicateParameters', 'kind', 'omittedParameters', 'prompt', 'redirectOrigin', 'responseTypes', 'scopes']);
 });

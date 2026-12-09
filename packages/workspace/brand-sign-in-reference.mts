@@ -121,6 +121,11 @@ export type AdmittedSignInLink = Readonly<{
   origin: string; exactUrl: string; redirectOrigin?: string | null; duplicateParameters?: readonly string[];
   /** The intake's retained scope tokens and whether it omitted any authorisation parameter. */
   scopes?: readonly string[]; omittedParameters?: boolean;
+  /**
+   * From the intake's transient target: whether the scope declaration itself was stated once and fully retained. When
+   * absent, any omitted authorisation parameter keeps the scopes from being compared.
+   */
+  scopesComplete?: boolean;
 }>;
 /** Anchored at the end of the origin, so only the first path segment is read and the scan stops within 270 characters. */
 const TENANT_SEGMENT = /\/([^/?#]{1,253})\/oauth2(?:[/?#]|$)/iuy;
@@ -146,9 +151,11 @@ export function readReportedSignIn(link: AdmittedSignInLink, clientId: string | 
   const returnOriginDuplicated = link.duplicateParameters?.includes('redirect_uri') === true;
   const reportedReturn = returnOriginDuplicated ? null : returnOrigin(link.redirectOrigin);
   // Scopes are comparable only when the intake kept a complete, single declaration; anything else is never an empty grant.
+  // An omitted unrelated parameter, such as an unsupported prompt value, does not make a complete scope list incomplete.
+  const scopesIncomplete = link.scopesComplete === undefined ? link.omittedParameters !== false : link.scopesComplete !== true;
   const scopeIssue = link.duplicateParameters?.includes('scope') ? 'repeated' as const
     : !link.scopes?.length ? 'missing' as const
-      : link.omittedParameters !== false || !link.scopes.every(token => typeof token === 'string' && SCOPE_TOKEN.test(token)) ? 'incomplete' as const : null;
+      : scopesIncomplete || !link.scopes.every(token => typeof token === 'string' && SCOPE_TOKEN.test(token)) ? 'incomplete' as const : null;
   return Object.freeze({ origin, tenantId: tenantPlaceholder ? null : tenant(lowered), applicationId: application(clientId), tenantPlaceholder,
     returnOrigin: reportedReturn !== null && reportedReturn === link.redirectOrigin ? reportedReturn : null, returnOriginDuplicated,
     scopes: scopeIssue ? null : Object.freeze([...new Set(link.scopes!)]), scopeIssue });

@@ -145,3 +145,42 @@ test('reported sign-in links are compared with an independently entered referenc
   expect(await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).toEqual(before);
   expect(requests).toEqual([]);
 });
+
+test('a complete scope list is compared beside an unrelated omitted parameter, and incomplete lists stay not comparable', async ({ page }, testInfo) => {
+  const requests: string[] = [];
+  await page.route(url => isLookupEndpointUrl(url.href) || url.hostname.endsWith('.example'), route => { requests.push(route.request().url()); return route.abort(); });
+  await page.goto('/lookup');
+  await page.getByText('Review a message, link or selected file', { exact: true }).click();
+  const intake = page.locator('details.intake');
+  const clipped = Array.from({ length: 65 }, (_, index) => `scope.${index}`).join('%20');
+  await intake.getByLabel('Text to review').fill([
+    authorize(`${TENANT}/`, `client_id=${APPLICATION}&scope=openid%20profile&prompt=unsupported_value`),
+    authorize(`${TENANT}/`, `client_id=${APPLICATION}&scope=${clipped}&prompt=unsupported_value`),
+  ].join('\n'));
+  await intake.getByRole('button', { name: 'Review locally', exact: true }).click();
+  const opens = intake.getByText('Compare with the expected sign-in application', { exact: true });
+  await expect(opens).toHaveCount(2);
+  const panels = intake.getByRole('region', { name: 'Expected sign-in application comparison' });
+  for (const [index, expected] of [[0, 'Scopes · Compared as exact tokens'], [1, 'Scopes · Not comparable']] as const) {
+    await opens.nth(index).focus(); await page.keyboard.press('Enter');
+    const panel = panels.nth(index);
+    await fillReference(panel);
+    await panel.getByLabel('Expected scopes (optional, separated by spaces)', { exact: true }).fill('openid profile');
+    const compare = panel.getByRole('button', { name: 'Compare with reviewed reference', exact: true });
+    await compare.focus(); await page.keyboard.press('Enter');
+    await expect(panel.locator('.result .state')).toBeFocused();
+    // The headline is unchanged either way; scopes are reported beside it.
+    await expect(panel.locator('.result .state')).toContainText('Matches the reviewed reference');
+    const scopes = panel.getByRole('region', { name: 'Scopes compared' });
+    await expect(scopes.locator('.field-name')).toHaveText(expected);
+    if (index === 0) await expect(scopes).toContainText('The request states exactly the expected scope tokens.');
+    else await expect(scopes).toContainText('clipped or partly unreadable');
+    for (const [width, height] of [[320, 844], [1280, 800]] as const) {
+      await page.setViewportSize({ width, height });
+      await scopes.scrollIntoViewIfNeeded();
+      await expectNoHorizontalOverflow(page);
+      if (captureVisualEvidenceEnabled()) await panel.screenshot({ path: testInfo.outputPath(`sign-in-scope-${index}-${width}.png`) });
+    }
+  }
+  expect(requests).toEqual([]);
+});

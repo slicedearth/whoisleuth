@@ -30,6 +30,15 @@ const safeIdentifier = (value: string | null): string | null => value && /^[a-zA
 const tokens = (value: string | null): string[] => (value ?? '').split(/\s+/u).filter(Boolean);
 
 export function reviewAuthorisationLink(url: URL): AuthorisationLinkReview | null {
+  return readAuthorisationLink(url)?.review ?? null;
+}
+
+/**
+ * The retained authorisation review and, separately for the transient comparison path, whether the scope declaration
+ * itself is complete: stated once, and every token retained within the token format and count bound. Another omitted
+ * parameter does not make the scope list incomplete.
+ */
+function readAuthorisationLink(url: URL): Readonly<{ review: AuthorisationLinkReview; scopesComplete: boolean }> | null {
   const params = url.searchParams;
   const authorisation = params.has('client_id') && (params.has('scope') || params.has('response_type') || params.has('redirect_uri'));
   const device = /\/(?:device|devicecode|devicelogin)(?:\/|$)/iu.test(url.pathname);
@@ -42,12 +51,15 @@ export function reviewAuthorisationLink(url: URL): AuthorisationLinkReview | nul
   const responseTypes = tokens(single('response_type')).filter(value => ['code', 'token', 'id_token', 'none'].includes(value));
   const prompt = tokens(single('prompt')).filter(value => ['none', 'login', 'consent', 'select_account', 'create'].includes(value));
   return {
-    kind: authorisation ? 'authorisation_parameters' : 'device_code_reference',
-    clientId: safeIdentifier(single('client_id')), scopes: retainedScopes,
-    redirectOrigin: redirect?.origin ?? null, responseTypes, prompt, duplicateParameters,
-    omittedParameters: scopes.length !== retainedScopes.length || (params.has('client_id') && !safeIdentifier(single('client_id')))
-      || (params.has('redirect_uri') && !redirect) || tokens(single('response_type')).length !== responseTypes.length
-      || tokens(single('prompt')).length !== prompt.length,
+    review: {
+      kind: authorisation ? 'authorisation_parameters' : 'device_code_reference',
+      clientId: safeIdentifier(single('client_id')), scopes: retainedScopes,
+      redirectOrigin: redirect?.origin ?? null, responseTypes, prompt, duplicateParameters,
+      omittedParameters: scopes.length !== retainedScopes.length || (params.has('client_id') && !safeIdentifier(single('client_id')))
+        || (params.has('redirect_uri') && !redirect) || tokens(single('response_type')).length !== responseTypes.length
+        || tokens(single('prompt')).length !== prompt.length,
+    },
+    scopesComplete: !duplicateParameters.includes('scope') && scopes.length > 0 && scopes.length === retainedScopes.length,
   };
 }
 
@@ -148,10 +160,13 @@ export function createLinkIntake() {
     const id = `link-${links.length + 1}`;
     // Compare the already admitted canonical URL, not its differently bounded raw spelling.
     const compared = compareIntakeDestinations(projectIntakeDestination(displayed, true), admittedDestination(url, registrationDomain));
+    const authorisation = readAuthorisationLink(url);
     links.push({ id, origin: url.origin, hostname: url.hostname, registrationDomain,
       source, ...(location ? { location } : {}), parentId, displayedHostname: shown, displayedDestination: compared === 'insufficient_evidence' ? 'not_a_hostname' : compared,
-      hasPrivateLocation: url.pathname !== '/' || Boolean(url.search || url.hash), authorisation: reviewAuthorisationLink(url) });
-    targets.push({ id, exactUrl: url.href });
+      hasPrivateLocation: url.pathname !== '/' || Boolean(url.search || url.hash), authorisation: authorisation?.review ?? null });
+    // Scope completeness travels only with the transient exact target, not in the retained report.
+    targets.push({ id, exactUrl: url.href,
+      ...(authorisation?.review.kind === 'authorisation_parameters' ? { scopesComplete: authorisation.scopesComplete } : {}) });
     for (const [name, value] of url.searchParams) {
       if (!EMBEDDED_KEYS.has(name.toLowerCase()) || !HTTP_PREFIX.test(value)) continue;
       if (depth >= MAX_EMBEDDED_LINK_DEPTH) { bounded = true; continue; }

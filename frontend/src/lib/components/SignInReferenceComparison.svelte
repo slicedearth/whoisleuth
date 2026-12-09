@@ -8,9 +8,9 @@
    * The admitted link's `origin`, `exactUrl` and declared return origin stay in this transient panel; they are read for
    * the reported side only and the return address is never opened.
    */
-  let { origin: reportedOrigin, exactUrl, clientId, redirectOrigin = null, duplicateParameters = [], scopes: reportedScopes = [], omittedParameters = true, disabled = false }: {
+  let { origin: reportedOrigin, exactUrl, clientId, redirectOrigin = null, duplicateParameters = [], scopes: reportedScopes = [], omittedParameters = true, scopesComplete = undefined, disabled = false }: {
     origin: string; exactUrl: string; clientId: string | null; redirectOrigin?: string | null; duplicateParameters?: readonly string[];
-    scopes?: readonly string[]; omittedParameters?: boolean; disabled?: boolean;
+    scopes?: readonly string[]; omittedParameters?: boolean; scopesComplete?: boolean | undefined; disabled?: boolean;
   } = $props();
   // The reference starts empty: no value is copied from the reported request.
   let market = $state(''), origin = $state(''), tenantId = $state(''), applicationId = $state(''), returnOrigin = $state(''), expectedScopes = $state(''), reviewedOn = $state('');
@@ -18,14 +18,15 @@
   let resultHeading = $state<HTMLElement>();
   function changed() { result = null; error = ''; }
   // A different reported request starts a fresh comparison rather than reusing an earlier reference or result.
-  $effect(() => { void reportedOrigin; void exactUrl; void clientId; void redirectOrigin; void duplicateParameters; void reportedScopes; void omittedParameters;
+  $effect(() => { void reportedOrigin; void exactUrl; void clientId; void redirectOrigin; void duplicateParameters; void reportedScopes; void omittedParameters; void scopesComplete;
     market = ''; origin = ''; tenantId = ''; applicationId = ''; returnOrigin = ''; expectedScopes = ''; reviewedOn = ''; changed(); });
   async function compare(event: SubmitEvent) {
     event.preventDefault();
     if (disabled) return;
     try {
       const reference = readSignInReference({ market, origin, tenantId, applicationId, returnOrigin, scopes: expectedScopes, reviewedAt: reviewedOn ? `${reviewedOn}T00:00:00Z` : '' }, new Date().toISOString());
-      result = compareSignInReference(reference, readReportedSignIn({ origin: reportedOrigin, exactUrl, redirectOrigin, duplicateParameters, scopes: reportedScopes, omittedParameters }, clientId));
+      result = compareSignInReference(reference, readReportedSignIn({ origin: reportedOrigin, exactUrl, redirectOrigin, duplicateParameters, scopes: reportedScopes, omittedParameters,
+        ...(scopesComplete === undefined ? {} : { scopesComplete }) }, clientId));
       error = '';
       await tick(); resultHeading?.focus();
     } catch (cause) {
