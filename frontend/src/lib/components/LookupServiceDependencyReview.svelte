@@ -106,15 +106,17 @@
   }
 
   const ALPN_OUTCOME: Readonly<Record<AlpnOutcome, string>> = {
-    negotiated: 'negotiated by this sample',
-    offered_not_selected: 'offered by the sample but not selected; not evidence that it is unsupported',
+    negotiated: 'the sample to the same name and port negotiated it; the sample did not use this record',
+    offered_not_selected: 'the sample to the same name and port offered it but it was not selected; not evidence that it is unsupported',
     not_tested_quic: 'not tested: the sample used TCP, which cannot negotiate HTTP/3; not evidence of a mismatch',
     not_tested: 'not tested by the sample',
+    other_endpoint: 'not tested: advertised for another name, target or port than the sample used',
   };
   const ADVERTISED_STATE = {
     alias_only: 'Only alias-mode records were advertised; their targets are listed above as dependencies.',
-    none: 'No HTTPS record was published for this name.',
-    unavailable: 'The HTTPS record query did not complete, so what was advertised is unknown.',
+    advisory_only: 'DNS published only an alias record with no target, which states that the service is unavailable at this name.',
+    none: 'The resolver returned no HTTPS record for this name at the time shown. That does not show that none exists elsewhere or later.',
+    unavailable: 'The HTTPS record answer failed, was incomplete or discarded records, so it does not show what was advertised or whether a record exists.',
   } as const;
   const untestedSettings = $derived(httpsSettings ? [
     httpsSettings.untested.otherTarget ? 'another target name' : '',
@@ -221,12 +223,16 @@
             {:else}
               <p>{ADVERTISED_STATE[advertised.state]}</p>
             {/if}
+            {#if advertised.unavailableAdvisory && advertised.state !== 'advisory_only'}<p>DNS also published an alias record with no target, which states that the service is unavailable at this name.</p>{/if}
+            {#if advertised.unavailableAdvisory}<p>This advisory is what DNS stated. It is not a reachability finding and names no target.</p>{/if}
+            {#if advertised.answerIncomplete && advertised.state !== 'unavailable'}<p>The answer was incomplete, so other records may exist.</p>{/if}
           </div>
           <div>
             <p class="side-heading">Negotiated by the retained TLS sample</p>
             {#if sample}
               <p class="scope">One TCP connection to <code>{sample.sniHost ?? 'an unrecorded server name'}</code> on port {sample.port} · {#if sample.observedAt}observed <time datetime={sample.observedAt}>{sample.observedAt}</time>{:else}observation time not retained{/if}</p>
               <p>{sample.protocol ?? 'TLS version not retained'} · ALPN {sample.alpn ?? 'none selected'} (offered {sample.offered.join(', ')})</p>
+              <p>The sample connects to the server name on port {sample.port} and does not read or use HTTPS records.</p>
             {:else}
               <p>No TLS sample was retained in this Lookup.</p>
             {/if}

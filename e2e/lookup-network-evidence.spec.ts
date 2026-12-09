@@ -693,9 +693,10 @@ test('the service-dependency review shows advertised HTTPS settings beside the o
   const outcomes = settings.getByRole('list', { name: 'Advertised ALPN identifiers' }).getByRole('listitem');
   await expect(outcomes).toHaveText([
     'h3 · not tested: the sample used TCP, which cannot negotiate HTTP/3; not evidence of a mismatch',
-    'h2 · negotiated by this sample',
-    'http/1.1 · offered by the sample but not selected; not evidence that it is unsupported',
+    'h2 · the sample to the same name and port negotiated it; the sample did not use this record',
+    'http/1.1 · the sample to the same name and port offered it but it was not selected; not evidence that it is unsupported',
   ]);
+  await expect(settings).toContainText('The sample connects to the server name on port 443 and does not read or use HTTPS records.');
   await expect(settings).toContainText('Not tested by the sample: address hints, Encrypted ClientHello (ECH).');
   await expect(settings).not.toContainText(/ECH (?:was )?tested|verified|all protocols/iu);
   for (const width of [320, 1280]) for (const theme of ['light', 'dark'] as const) {

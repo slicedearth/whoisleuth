@@ -494,10 +494,17 @@ When a Deep Lookup retained HTTPS service records or a TLS sample,
 **Advertised HTTPS settings beside the TLS sample** shows what DNS advertised
 for the record's name (priority, target, ALPN, port, address hints and whether
 an ECH configuration was published) next to what the one TCP connection to port
-443 negotiated, each with its own name and observation time. The sample offers
-only h2 and http/1.1, so an advertised h3 option is shown as not tested, never
-as a mismatch, and other targets, ports, address hints and ECH are listed as not
-tested. Nothing new is collected, scored or kept.
+443 negotiated, each with its own name and observation time. The sample does
+not read or use HTTPS records. An advertised protocol is related to the sample
+only when its record name, effective target and port are the sample's own;
+otherwise it is shown as advertised for another endpoint and not tested. The
+sample offers only h2 and http/1.1, so an advertised h3 option is shown as not
+tested, never as a mismatch, and other targets, ports, address hints and ECH
+are listed as not tested. An alias record with no target is shown as DNS's own
+statement that the service is unavailable, not as a reachability finding. An
+empty answer is described as what the resolver returned at that time, and an
+incomplete or discarding answer does not show that no record exists. Nothing
+new is collected, scored or kept.
 
 ### Reading the result
 

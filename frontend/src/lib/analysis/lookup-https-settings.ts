@@ -1,7 +1,9 @@
 // What the DNS HTTPS records advertised for a name, beside what the one retained TLS sample negotiated. Presentation
 // only: it reads evidence already in the Lookup and adds no collection, score or stored field. The TLS sample is one TCP
-// handshake to port 443 offering h2 and http/1.1, so an advertised option it could not exercise is reported as not
-// tested, never as a mismatch, and alternate endpoints, ports, address hints and ECH are never described as tested.
+// handshake to the server name on port 443 offering h2 and http/1.1; it never reads or uses an HTTPS record. An
+// advertised option is related to the sample only when its record name, effective target and port are the sample's,
+// and otherwise it is not tested. An option the sample could not exercise is never a mismatch, and alternate
+// endpoints, ports, address hints and ECH are never described as tested.
 
 import { isValidAsciiHostname } from '../../../../packages/contracts/domain-name.mts';
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
@@ -19,6 +21,8 @@ const QUIC_ALPN = /^h3(?:-\d{1,3})?$/u;
 const ECH_KEY = 5;
 
 export type AdvertisedHttpsService = Readonly<{
+  /** The record's own name, which the settings are advertised for. */
+  owner: string | null;
   priority: number;
   /** The service target; null means the record's own name. */
   target: string | null;
@@ -30,12 +34,21 @@ export type AdvertisedHttpsService = Readonly<{
   ech: boolean;
 }>;
 
-export type AlpnOutcome = 'negotiated' | 'offered_not_selected' | 'not_tested_quic' | 'not_tested';
+/**
+ * negotiated and offered_not_selected describe the sample to the same name, target and port, never use of the record;
+ * other_endpoint means every record advertising the identifier names another name, target or port.
+ */
+export type AlpnOutcome = 'negotiated' | 'offered_not_selected' | 'not_tested_quic' | 'not_tested' | 'other_endpoint';
 export type HttpsSettingsView = Readonly<{
   advertised: Readonly<{
     name: string | null; observedAt: string | null;
-    state: 'service' | 'alias_only' | 'none' | 'unavailable';
+    /** none needs a complete empty answer; an incomplete, failed or discarding answer cannot show absence. */
+    state: 'service' | 'alias_only' | 'advisory_only' | 'none' | 'unavailable';
     services: readonly AdvertisedHttpsService[]; omittedServices: number;
+    /** DNS published an alias record with no target, which states that the service is unavailable at this name. */
+    unavailableAdvisory: boolean;
+    /** The answer was marked truncated or had records discarded, so other records may exist. */
+    answerIncomplete: boolean;
   }>;
   sample: Readonly<{
     sniHost: string | null; port: number; observedAt: string | null; protocol: string | null; alpn: string | null;
@@ -64,6 +77,7 @@ function service(value: JsonRecord): AdvertisedHttpsService | null {
     .filter((id): id is string => typeof id === 'string' && ALPN_ID.test(id)).slice(0, MAX_LISTED_ALPN);
   const opaque = Array.isArray(parameters.opaque) ? parameters.opaque.map(rec) : [];
   return Object.freeze({
+    owner: hostname(value.owner),
     priority,
     target: value.targetIsOwner === true ? null : hostname(value.target),
     alpn: Object.freeze(alpn),
@@ -86,10 +100,16 @@ export function buildHttpsSettingsView(input: Readonly<{
   const services = (rawRecords ?? []).map(service).filter((item): item is AdvertisedHttpsService => item !== null)
     .sort((left, right) => left.priority - right.priority);
   const owners = new Set((rawRecords ?? []).map(item => hostname(item.owner)).filter(Boolean));
-  const queried = rawRecords !== null && ['success', 'not_found'].includes(String(httpsQuery.status));
+  const unavailableAdvisory = (rawRecords ?? []).some(item => item.mode === 'alias' && item.serviceUnavailable === true);
+  const aliases = (rawRecords ?? []).filter(item => item.mode === 'alias' && item.serviceUnavailable !== true && hostname(item.target));
+  const answerIncomplete = httpsQuery.truncated === true || (typeof httpsQuery.discarded === 'number' && httpsQuery.discarded > 0);
+  // Only an explicitly complete empty answer can say that the resolver returned no record at that time.
+  const completeEmpty = rawRecords !== null && rawRecords.length === 0 && ['success', 'not_found'].includes(String(httpsQuery.status))
+    && httpsQuery.truncated === false && httpsQuery.discarded === 0;
   const state = services.length ? 'service' as const
-    : rawRecords?.some(item => item.mode === 'alias') ? 'alias_only' as const
-      : queried && !rawRecords?.length ? 'none' as const : 'unavailable' as const;
+    : aliases.length ? 'alias_only' as const
+      : unavailableAdvisory ? 'advisory_only' as const
+        : completeEmpty ? 'none' as const : 'unavailable' as const;
   // A single owner names the advertised scope; otherwise the observed hostname the query was made for.
   const name = owners.size === 1 ? [...owners][0]! : hostname(input.observationHostname);
 
@@ -102,18 +122,27 @@ export function buildHttpsSettingsView(input: Readonly<{
   }) : null;
 
   const listed = services.slice(0, MAX_LISTED_SERVICES);
-  const ids = [...new Set(listed.flatMap(item => [...item.alpn, ...(item.defaultAlpn ? ['http/1.1'] : [])]))];
+  const identifiers = (item: AdvertisedHttpsService) => [...item.alpn, ...(item.defaultAlpn ? ['http/1.1'] : [])];
+  const ids = [...new Set(listed.flatMap(identifiers))];
   const offered: readonly string[] = LOOKUP_TLS_OFFERED_ALPN;
-  const alpn = ids.map(id => Object.freeze({ id, outcome: (
-    QUIC_ALPN.test(id) ? 'not_tested_quic'
-      : sample?.alpn === id ? 'negotiated'
-        : sample && offered.includes(id) ? 'offered_not_selected'
-          : 'not_tested') as AlpnOutcome }));
   const sampleHost = sample?.sniHost ?? null;
+  // The sample can relate to a record only when the record's name, effective target and port are the sample's own.
+  const comparable = (item: AdvertisedHttpsService) => sample !== null && sampleHost !== null && item.owner === sampleHost
+    && (item.target ?? item.owner) === sampleHost && (item.port ?? LOOKUP_TLS_PORT) === sample.port;
+  const alpn = ids.map(id => {
+    const related = listed.some(item => comparable(item) && identifiers(item).includes(id));
+    const outcome: AlpnOutcome = QUIC_ALPN.test(id) ? 'not_tested_quic'
+      : !sample ? 'not_tested'
+        : !related ? 'other_endpoint'
+          : sample.alpn === id ? 'negotiated'
+            : offered.includes(id) ? 'offered_not_selected' : 'not_tested';
+    return Object.freeze({ id, outcome });
+  });
   return Object.freeze({
     advertised: Object.freeze({
       name, observedAt: normalizeExplicitIsoTimestamp(input.dnsEvidence.observedAt), state,
       services: Object.freeze(listed), omittedServices: Math.max(0, services.length - listed.length),
+      unavailableAdvisory, answerIncomplete,
     }),
     sample,
     alpn: Object.freeze(alpn),
