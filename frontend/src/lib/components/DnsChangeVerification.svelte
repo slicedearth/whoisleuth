@@ -4,7 +4,7 @@
     readDnsChangePlan, reviewDnsChange, reviewDnsChangeMx,
     type DnsChangeObservation } from '../../../../packages/investigation/dns-change-verification.mts';
   import { compareDnsChangeRechecks, type DnsChangeRecheckChange } from '../../../../packages/investigation/dns-change-recheck-comparison.mts';
-  import { LOOKUP_EVIDENCE_PORTABLE_MAX_BYTES } from '../../../../packages/contracts/lookup-evidence.mts';
+  import { MAX_CLI_LOOKUP_BYTES } from '../../../../packages/contracts/cli-lookup.mts';
   import { runLookupEvidenceReplayWorker } from '#lib/lookup-evidence-replay-worker.ts';
 
   let { observation }: { observation: DnsChangeObservation } = $props();
@@ -27,9 +27,11 @@
   let returnLabel = $state('Back to what still needs checking');
   let generation = 0;
   let picker: HTMLInputElement;
-  // An earlier saved Lookup is read in the replay worker; only its DNS change projection is kept, in this panel.
+  // An earlier private saved Lookup or portable evidence file is read in the replay worker; only its DNS change
+  // projection is kept, in this panel.
   let earlierObservation = $state.raw<DnsChangeObservation | null>(null);
   let earlierStatus = $state('');
+  let earlierReading = $state(false);
   let earlierPicker = $state<HTMLInputElement>();
   let earlierController: AbortController | null = null;
   onDestroy(() => { generation++; earlierController?.abort(); });
@@ -85,6 +87,7 @@
   function resetEarlier() {
     earlierController?.abort();
     earlierController = null;
+    earlierReading = false;
     earlierObservation = null;
     earlierStatus = '';
   }
@@ -94,12 +97,14 @@
     const file = input.files?.[0];
     input.value = '';
     if (!file || !plan) return;
+    // A new selection replaces the previous one, including a read still in progress.
     resetEarlier();
     const controller = new AbortController();
     earlierController = controller;
+    earlierReading = true;
     earlierStatus = 'Reading the earlier saved Lookup locally…';
     try {
-      if (!file.size || file.size > LOOKUP_EVIDENCE_PORTABLE_MAX_BYTES) throw new RangeError('Choose a non-empty Lookup evidence export of up to 5 MB.');
+      if (!file.size || file.size > MAX_CLI_LOOKUP_BYTES) throw new RangeError('Choose a non-empty saved Lookup or Lookup evidence file of up to 8 MiB.');
       const { observation: earlier } = await runLookupEvidenceReplayWorker({ kind: 'dns_change', file: file.slice() }, controller.signal);
       if (controller.signal.aborted || !plan) return;
       if (!earlier) throw new TypeError('Select evidence from an earlier domain Lookup.');
@@ -107,9 +112,17 @@
       earlierObservation = earlier;
       earlierStatus = 'Earlier recheck compared.';
     } catch (error) {
-      if (!controller.signal.aborted) earlierStatus = error instanceof TypeError || error instanceof RangeError
-        ? error.message : 'Could not read the selected earlier Lookup.';
-    } finally { if (earlierController === controller) earlierController = null; }
+      // Reader and worker messages are fixed templates and do not quote the file's contents.
+      if (!controller.signal.aborted) earlierStatus = error instanceof Error ? error.message : 'Could not read the selected earlier Lookup.';
+    } finally {
+      if (earlierController === controller) { earlierController = null; earlierReading = false; }
+    }
+  }
+
+  function cancelEarlier() {
+    resetEarlier();
+    earlierStatus = 'Reading cancelled. Nothing was kept.';
+    earlierPicker?.focus();
   }
 
   function clearEarlier() {
@@ -261,9 +274,10 @@
     </ul>
     <section class="since" aria-labelledby={sinceHeading}>
       <h4 id={sinceHeading} tabindex="-1">Changes since an earlier recheck</h4>
-      <p>Choose an earlier saved Lookup evidence file for {observation.domain}. Each recheck is reviewed separately against this rehearsal; rows are paired only by the same source, record and sampled address. Nothing is saved or refreshed.</p>
+      <p>Choose an earlier private saved domain Lookup from the CLI, or a portable Lookup evidence file, for {observation.domain}. It is read only on this device and only its DNS change rows are kept. A saved Deep Lookup keeps its direct nameserver samples; a portable file omits them. Each recheck is reviewed separately against this rehearsal; rows are paired only by the same source, record and sampled address. Nothing is uploaded, saved or refreshed.</p>
       <label class="picker">Choose an earlier saved Lookup <input bind:this={earlierPicker} type="file" accept=".json,application/json" onchange={readEarlier} /></label>
       <p role="status">{earlierStatus}</p>
+      {#if earlierReading}<button type="button" class="btn small" onclick={cancelEarlier}>Cancel reading</button>{/if}
       {#if comparison}
         <dl>
           <div><dt>Earlier strict NS and DS result</dt><dd>{comparison.earlier.gate.pass ? 'Matched' : 'Not passed'}{#if comparison.earlier.exportedAt}{' · saved '}<time datetime={comparison.earlier.exportedAt}>{comparison.earlier.exportedAt}</time>{/if}</dd></div>
@@ -271,6 +285,7 @@
         </dl>
         <p>This Lookup decides every current result. Direction comes from each row's own observation time, not from when a file was saved, and an earlier match never offsets a later blocker.</p>
         {#if !comparison.directSamplesCompared}<p>Direct nameserver samples are not compared: one of the two files retained none, and a sample is never matched with a different one.</p>{/if}
+        {#if comparison.ambiguousSamples}<p>{comparison.ambiguousSamples === 1 ? 'One direct sample is' : `${comparison.ambiguousSamples} direct samples are`} not compared because the same nameserver and address appear more than once in a file.</p>{/if}
         {#snippet times(item: DnsChangeRecheckChange, showValues: boolean)}
           <p>Now: {item.reason ? recheckLabels[item.reason] : DNS_CHANGE_ROW_LABELS[item.state]}{#if item.observedAt}{' · observed '}<time datetime={item.observedAt}>{item.observedAt}</time>{/if}</p>
           {#if showValues && item.observed}<p class="values-line">Now answered: <code>{item.observed.join(' · ') || 'No records'}</code></p>{/if}

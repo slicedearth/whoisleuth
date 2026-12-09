@@ -51,20 +51,26 @@ export function compareDnsChangeRechecks(plan: ReturnType<typeof readDnsChangePl
       const key = rowIdentity(recheck.source, recheck.record, recheck.address);
       if (key) reasons.set(key, recheck.reason);
     }
-    const rows = new Map<string, Entry>();
+    const rows = new Map<string, Entry>(), repeated = new Set<string>();
     review.verification.rows.forEach((row, position) => {
       const address = review.rowAddresses[position] ?? null;
       const key = rowIdentity(row.source, row.record, address);
       if (!directSamplesCompared && row.source.startsWith('Direct nameserver · ')) return;
-      if (key && row.required) rows.set(key, { row, address, reason: reasons.get(key) ?? null });
+      if (!key || !row.required) return;
+      if (rows.has(key)) repeated.add(key);
+      rows.set(key, { row, address, reason: reasons.get(key) ?? null });
     });
-    return rows;
+    return { rows, repeated };
   };
   const side = (entry: Entry): RecheckSide => ({ state: entry.row.state, observedAt: entry.row.observedAt, reason: entry.reason, observed: entry.row.observed });
   const change = (entry: Entry, prior: Entry | undefined): DnsChangeRecheckChange => ({
     source: entry.row.source, record: entry.row.record, address: entry.address, ...side(entry), earlier: prior ? side(prior) : null,
   });
-  const before = index(earlier), after = index(later);
+  const earlierIndex = index(earlier), laterIndex = index(later);
+  // A nameserver and address sampled more than once in either recheck has no single identity, so it is never paired.
+  const ambiguous = new Set([...earlierIndex.repeated, ...laterIndex.repeated]);
+  for (const key of ambiguous) { earlierIndex.rows.delete(key); laterIndex.rows.delete(key); }
+  const before = earlierIndex.rows, after = laterIndex.rows;
   const resolvedBlockers: DnsChangeRecheckChange[] = [], changedBlockers: DnsChangeRecheckChange[] = [], newlySampled: DnsChangeRecheckChange[] = [];
   const unordered: DnsChangeRecheckChange[] = [], notRechecked: DnsChangeRecheckChange[] = [];
   // A blocker can stay a blocker while its complete answer changes; that is reported without implying progress.
@@ -90,6 +96,7 @@ export function compareDnsChangeRechecks(plan: ReturnType<typeof readDnsChangePl
     earlier: { exportedAt: earlierObservation.exportedAt, gate: earlier.verification.gate },
     later: { exportedAt: laterObservation.exportedAt, gate: later.verification.gate },
     resolvedBlockers, changedBlockers, changedEvidence, newlySampled, unordered, notRechecked, directSamplesCompared,
+    ambiguousSamples: ambiguous.size,
   };
 }
 

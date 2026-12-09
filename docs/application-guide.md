@@ -519,8 +519,14 @@ observations, not global propagation or a validated DNSSEC chain. The
 comparison stays in this tab until you clear
 or close the review; nothing is added to the Lookup or Case.
 
-To see what changed since an earlier recheck, choose an earlier saved Lookup
-evidence file under **Changes since an earlier recheck**. Both rechecks are
+To see what changed since an earlier recheck, choose an earlier private saved
+domain Lookup from the CLI (for example from `whoisleuth lookup example.test
+--deep --json --output lookup.json`; any supported saved Lookup version, up to
+8 MiB) or a portable Lookup evidence file (up to 5 MB) under
+**Changes since an earlier recheck**. The browser reads a saved Lookup with the
+same rules as the CLI, and a file that is malformed, from a newer version or
+for a different target is rejected rather than read another way. Only domain
+Lookups are accepted here. Both rechecks are
 reviewed separately against the same rehearsal, and each keeps its own strict
 result. Rows are paired only by the same source, record and sampled address, so
 different resolver or authoritative samples are never treated as the same row.
@@ -535,11 +541,17 @@ did not sample appears under **Newly sampled in this Lookup**, not as resolved.
 When the times are equal, missing or reversed, the difference is shown under
 **Differences without an established order** as context, never as progress.
 Each item shows the exact source, sampled address where there is one, and both
-observation times. A saved evidence file keeps no direct nameserver samples, so
-those are not compared. This Lookup decides every current result: an earlier
-match never offsets a later blocker. **Show row** focuses the current row, and
-**Back to changes since the earlier recheck** returns to the item. The earlier
-file is read locally and is not kept.
+observation times. A saved Deep Lookup keeps its direct nameserver samples, and
+a sample is compared only with the sample at the same nameserver and address. A
+portable evidence file keeps none, so direct samples are not compared and the
+review says so. When one file holds the same nameserver and address more than
+once, that sample has no single identity and is not compared. This Lookup
+decides every current result: an earlier match never offsets a later blocker.
+**Show row** focuses the current row, and **Back to changes since the earlier
+recheck** returns to the item. **Cancel reading** stops a read in progress, and
+choosing another file replaces the previous one. The earlier file is read in a
+local worker that returns only its DNS change values and times; it is not
+uploaded, kept or rewritten, and nothing is collected.
 
 The result header shows the completed target, collection depth and observation
 time, even after you edit the form. **Open saved Case** opens the matching Case,

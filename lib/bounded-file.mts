@@ -2,6 +2,8 @@ import { constants } from 'node:fs';
 import { lstat, open, realpath } from 'node:fs/promises';
 import path from 'node:path';
 
+import { decodeBoundedUtf8 } from '../packages/analysis/bounded-text.mts';
+
 // Caller-specific payload limits remain authoritative. The emergency ceiling
 // also admits a 64-MiB evidence package plus its bounded manifest/ZIP headers.
 const MAX_BOUNDED_FILE_BYTES = 128 * 1024 * 1024;
@@ -121,14 +123,6 @@ export async function readBoundedRegularFile(
  * is deliberately retained so re-encoding the returned string preserves the
  * exact bytes used by artefact identity and manifest checks.
  */
-export function decodeBoundedUtf8(bytes: Uint8Array, label = 'Input'): string {
-  try {
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-  } catch {
-    throw new TypeError(`${label.trim().slice(0, 120) || 'Input'} must contain valid UTF-8 text.`);
-  }
-}
-
 export async function readBoundedRegularTextFile(
   filePath: string,
   options: BoundedFileOptions,
@@ -198,5 +192,5 @@ export async function readBoundedRegularFileWithin(
   return identity.bytes;
 }
 
-export { MAX_BOUNDED_FILE_BYTES };
+export { decodeBoundedUtf8, MAX_BOUNDED_FILE_BYTES };
 export type { BoundedFileDependencies, BoundedFileOptions };

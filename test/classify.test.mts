@@ -7,8 +7,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { classifyQuery, isDirectLookupTarget } from '../lib/classify.mts';
 import { canonicalRegistrableDomain } from '../lib/registrable-domain.mts';
+import { classifyDomainQuery } from '../packages/analysis/domain-query.mts';
 
 const CLASSIFIER_SOURCE = readFileSync(new URL('../lib/classify.mts', import.meta.url), 'utf8');
+// Domain classification is shared with readers in both runtimes; the query
+// classifier delegates its domain branch to this owner.
+const DOMAIN_RULES_SOURCE = readFileSync(new URL('../packages/analysis/domain-query.mts', import.meta.url), 'utf8');
 
 describe('control characters', () => {
   test('rejects an embedded CRLF (WHOIS protocol injection)', () => {
@@ -136,10 +140,15 @@ describe('registrable-domain safety (eliminating false availability)', () => {
 
   test('keeps registrable identity bound to the canonical owner', () => {
     assert.match(
-      CLASSIFIER_SOURCE,
+      DOMAIN_RULES_SOURCE,
       /const registrableDomain = canonicalRegistrableDomain\(inputHostname\);/u,
     );
-    assert.doesNotMatch(CLASSIFIER_SOURCE, /parse\(inputHostname\)/u);
+    // The classifier has exactly one domain path, through the shared owner.
+    assert.match(CLASSIFIER_SOURCE, /return classifyDomainHost\(trimmed, q\);/u);
+    assert.doesNotMatch(CLASSIFIER_SOURCE, /canonicalRegistrableDomain|new URL\(/u);
+    for (const source of [CLASSIFIER_SOURCE, DOMAIN_RULES_SOURCE]) {
+      assert.doesNotMatch(source, /parse\(inputHostname\)/u);
+    }
   });
 
   test('rejects empty and hyphen-edged labels (a..com, -bad.com, bad-.com)', () => {
@@ -216,6 +225,33 @@ describe('direct Lookup shorthand recognition', () => {
       '',
     ]) {
       assert.equal(isDirectLookupTarget(target), false, target);
+    }
+  });
+});
+
+describe('shared domain rules', () => {
+  const outcome = (classify: () => unknown) => {
+    try { return { value: classify() }; } catch (error) { return { error: (error as Error).message }; }
+  };
+
+  test('classify a domain exactly as the query classifier does', () => {
+    for (const input of [
+      'example.com', ' Portal.Example.Test ', 'https://portal.example.test:443/path?q=1#x', 'münchen.example',
+      'shop.example.co.uk', 'portal.example.test.', 'example.com..', 'bad_label.example', '-bad.com', 'a..com',
+      `${'a'.repeat(64)}.com`, 'co.uk', 'localhost', 'example.com\r\nHELP', '', 'http://', 'user@example.com',
+    ]) {
+      assert.deepEqual(outcome(() => classifyDomainQuery(input)), outcome(() => classifyQuery(input)), input);
+    }
+  });
+
+  test('never admit an IP literal or ASN that the query classifier assigns another type', () => {
+    for (const input of [
+      '192.0.2.10', '198.51.100.1.', 'https://203.0.113.5/path', '2001:db8::10', '::ffff:192.0.2.1', 'fe80::1%eth0',
+      'AS64496', 'as64496', '64496', 'AS0', '0', 'AS4294967296', '4294967296',
+    ]) {
+      const classified = outcome(() => classifyQuery(input));
+      assert.ok(!('value' in classified) || (classified.value as { type: string }).type !== 'domain', input);
+      assert.throws(() => classifyDomainQuery(input), Error, input);
     }
   });
 });

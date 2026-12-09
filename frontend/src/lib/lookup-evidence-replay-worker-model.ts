@@ -2,7 +2,10 @@ import { LOOKUP_EVIDENCE_REPLAY_MAX_BYTES, parseLookupEvidenceReplay, type Looku
 import { buildLookupEvidenceReplayDiff } from './analysis/lookup-evidence-replay-diff.ts';
 import { lookupEvidenceRenewalSelectionFits } from './lookup-evidence-renewal-selection.ts';
 import { MAX_ZEEK_DNS_BYTES, previewZeekDns, type ZeekDnsPreview, type ZeekDnsSelection } from '../../../packages/interchange/zeek-dns-preview.mts';
-import type { DnsChangeObservation } from '../../../packages/investigation/dns-change-verification.mts';
+import { projectSavedLookupDnsChangeObservation, type DnsChangeObservation } from '../../../packages/investigation/dns-change-verification.mts';
+import { decodeBoundedUtf8 } from '../../../packages/analysis/bounded-text.mts';
+import { MAX_CLI_LOOKUP_BYTES } from '../../../packages/contracts/cli-lookup.mts';
+import { DOMAIN_SAVED_LOOKUP_ADMISSION, selectSavedLookupReviewInput } from '../../../lib/saved-lookup-document.mts';
 
 export type LookupEvidenceReplayComparison = ReturnType<typeof buildLookupEvidenceReplayDiff>;
 export type LookupEvidenceRenewalRow = NonNullable<LookupEvidenceReplay['registrationExpiry']> & Readonly<{ digest: string; exportedAt: string }>;
@@ -13,7 +16,7 @@ export type LookupEvidenceReplayRequest =
   | Readonly<{ kind: 'zeek'; file: Blob; selection: ZeekDnsSelection }>
   | Readonly<{ kind: 'renewal'; files: readonly Blob[] }>
   | Readonly<{ kind: 'dns_change'; file: Blob }>;
-/** Only the DNS change projection leaves the worker; the rest of the saved Lookup stays there. */
+/** Only the DNS change projection leaves the worker; the rest of the selected Lookup file stays there. */
 export type LookupEvidenceDnsChangeRead = Readonly<{ observation: DnsChangeObservation | null }>;
 export type LookupEvidenceReplayResponse =
   | { kind: 'read'; result: LookupEvidenceReplay }
@@ -28,6 +31,28 @@ async function readEvidenceFile(file: Blob, options?: Parameters<typeof parseLoo
   const bytes = new Uint8Array(await file.arrayBuffer());
   try {
     return await parseLookupEvidenceReplay(bytes, options);
+  } finally {
+    bytes.fill(0);
+  }
+}
+
+const DNS_CHANGE_FILE_LABEL = 'Selected Lookup file';
+
+/**
+ * Read one explicitly selected private saved domain Lookup or portable Lookup
+ * evidence file with the same strict selection as the CLI. Each format keeps
+ * its own byte and structure limits, and a saved Lookup that fails admission
+ * is rejected rather than read another way.
+ */
+async function readDnsChangeFile(file: Blob): Promise<LookupEvidenceDnsChangeRead> {
+  if (!file.size) throw new TypeError('The selected Lookup file is empty.');
+  if (file.size > MAX_CLI_LOOKUP_BYTES) throw new TypeError(`${DNS_CHANGE_FILE_LABEL} is limited to ${MAX_CLI_LOOKUP_BYTES} bytes.`);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  try {
+    const selection = selectSavedLookupReviewInput(decodeBoundedUtf8(bytes, DNS_CHANGE_FILE_LABEL), DOMAIN_SAVED_LOOKUP_ADMISSION, DNS_CHANGE_FILE_LABEL);
+    if (selection.kind === 'saved_lookup') return { observation: projectSavedLookupDnsChangeObservation(selection.document) };
+    const replay = await parseLookupEvidenceReplay(bytes, { includeDnsChangeObservation: true });
+    return { observation: replay.dnsChangeObservation ?? null };
   } finally {
     bytes.fill(0);
   }
@@ -52,10 +77,7 @@ async function reviewRenewalBatch(files: readonly Blob[]): Promise<LookupEvidenc
 export async function runLookupEvidenceReplayOperation(request: LookupEvidenceReplayRequest): Promise<LookupEvidenceReplayResponse> {
   try {
     if (request.kind === 'renewal') return { kind: 'renewal', result: await reviewRenewalBatch(request.files) };
-    if (request.kind === 'dns_change') {
-      const replay = await readEvidenceFile(request.file, { includeDnsChangeObservation: true });
-      return { kind: 'dns_change', result: { observation: replay.dnsChangeObservation ?? null } };
-    }
+    if (request.kind === 'dns_change') return { kind: 'dns_change', result: await readDnsChangeFile(request.file) };
     if (request.kind === 'zeek') {
       if (request.file.size === 0 || request.file.size > MAX_ZEEK_DNS_BYTES) throw new TypeError('Choose a non-empty Zeek DNS JSONL excerpt of at most 384 KiB.');
       const bytes = new Uint8Array(await request.file.arrayBuffer());

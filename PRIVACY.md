@@ -833,9 +833,12 @@ their times. When the intended MX check is selected, it also shows the
 intended and observed MX values for the exact rehearsal hostname. The browser
 does not retain the plan or the selection, and CLI comparison output
 does not disclose local input paths. Neither refreshes, uploads or edits the
-selected inputs. An earlier saved Lookup chosen for recheck changes is read in
-a local worker; only its DNS change values and times reach the page, and it is
-not kept.
+selected inputs. An earlier private saved CLI Lookup or portable Lookup
+evidence file chosen for recheck changes is read in a local worker; only its
+DNS change values and times, including any direct nameserver sample addresses
+the saved file retained, reach the page. The rest of the file, including
+registration contacts and diagnostics, stays in the worker and is discarded.
+The file is not uploaded, kept or rewritten, and nothing is collected.
 
 Offline root trust-anchor review reads the selected public XML and optional
 detached signature and independently pinned CA file. The report contains

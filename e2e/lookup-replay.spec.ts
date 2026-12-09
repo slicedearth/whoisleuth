@@ -10,6 +10,10 @@ import { boundingBox, expectNoHorizontalOverflow, useTheme } from './helpers';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { sectionedLookupFixture } from './lookup-design-fixtures';
 import { deferred } from '../test/deferred.mts';
+import { buildCliLookupDocument, serializeCliLookupDocument } from '../cli/saved-lookup.mts';
+import { classifyQuery } from '../lib/classify.mts';
+import { dnsChangeGaps, NEW_NS, OLD_NS, RECHECK_AT } from '../test/dns-change-verification-fixture.mts';
+import { productionChunkPath } from './production-build';
 
 test('selected proof files are reviewed locally with separate cryptographic results and no collection', async ({ page }, testInfo) => {
   let requests = 0;
@@ -524,4 +528,118 @@ test('offline replay announces malformed files as errors and incomplete success 
   const alert = replay.locator('.replay-status.status-error');
   await expect(alert).toHaveAttribute('role', 'alert');
   await expect(alert).toContainText('not valid JSON');
+});
+
+test('the DNS recheck picker compares a private saved Deep Lookup by sample identity and keeps a portable file honest', async ({ page }, testInfo) => {
+  const domain = 'cutover.example', earlierAt = '2026-08-20T12:00:00.000Z';
+  const fixture = sectionedLookupFixture(domain);
+  const { later, plan: rehearsal, unsampled, unreachableAddress } = dnsChangeGaps(domain);
+  const planned = [NEW_NS, unsampled];
+  Object.assign(fixture.rdap.parsed, later.rdap.parsed);
+  Object.assign(fixture.diagnostics.rdap, later.diagnostics.rdap);
+  Object.assign(fixture.availability.dns, later.dns, {
+    records: { ...fixture.availability.dns.records, ...later.dns.records },
+    diagnostics: { ...fixture.availability.dns.diagnostics, ...later.dns.diagnostics },
+  });
+  // Files from the real writers: a private saved Deep Lookup keeps direct samples, a portable export omits them.
+  const earlierResult = (attempts: readonly unknown[]) => ({
+    diagnostics: { ...later.diagnostics, rdap: { ...later.diagnostics.rdap, fetchedAt: earlierAt } },
+    rdap: { parsed: { ...later.rdap.parsed, nameservers: [OLD_NS] } },
+    availability: { domain, observationHostname: domain, applicable: true, state: 'registered', confidence: 'high',
+      dns: { ...later.dns, observedAt: earlierAt, records: { ns: planned },
+        delegation: { ...later.dns.delegation, observedAt: earlierAt, authorities: [{ nameserver: NEW_NS, state: 'partial', nameservers: planned, attempts }] } } },
+  });
+  const file = (name: string, text: string) => ({ name, mimeType: 'application/json', buffer: Buffer.from(text) });
+  const deep = (name: string, attempts: readonly unknown[]) => file(name, serializeCliLookupDocument(buildCliLookupDocument(domain, classifyQuery(domain), earlierResult(attempts), earlierAt, 'deep')));
+  // The earlier sample positions are reversed: pairing follows the nameserver and address, not the position.
+  const saved = deep('saved-deep.json', [
+    { address: unreachableAddress, state: 'success', nameservers: planned },
+    { address: '192.0.2.8', state: 'unreachable', nameservers: [] },
+  ]);
+  const portable = file('portable.json', JSON.stringify(buildLookupEvidence({ query: domain, type: 'domain', inputHostname: domain, registrableDomain: domain,
+    ...earlierResult([]) } as unknown as Parameters<typeof buildLookupEvidence>[0], { generatedAt: RECHECK_AT })));
+  let requests = 0;
+  await page.route('**/api/lookup?*', route => {
+    requests++;
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fixture) });
+  });
+  await page.goto('/lookup');
+  await page.locator('#query').fill(domain);
+  await page.getByRole('button', { name: 'Run lookup' }).click();
+  await page.getByRole('button', { name: 'Expand details: Web and DNS evidence' }).click();
+  await page.locator('details[aria-labelledby="dns-title"] > summary').click();
+  await page.getByText('Verify a planned DNS change', { exact: true }).click();
+  const review = page.getByRole('region', { name: 'DNS change verification' });
+  await review.getByLabel('Choose a saved DNS change rehearsal').setInputFiles(file('plan.json', JSON.stringify(rehearsal)));
+  const since = review.getByRole('region', { name: 'Changes since an earlier recheck' });
+  const picker = since.getByLabel('Choose an earlier saved Lookup');
+  const status = since.getByRole('status');
+  const resolved = since.getByRole('list', { name: 'Resolved blockers' });
+  const changed = since.getByRole('list', { name: 'Changed blockers' });
+  const notCompared = since.getByText('Direct nameserver samples are not compared', { exact: false });
+
+  // Hold the local worker so cancellation and replacement are observed before any result can arrive.
+  let release = () => {}, held = 0;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  await page.route(`**${productionChunkPath('src/lib/workers/lookup-evidence-replay.worker.ts')}`, async route => { held++; await wait; await route.fallback().catch(() => {}); });
+  try {
+    await picker.setInputFiles(saved);
+    await expect(status).toHaveText('Reading the earlier saved Lookup locally…');
+    await expect.poll(() => held).toBe(1);
+    const cancel = since.getByRole('button', { name: 'Cancel reading', exact: true });
+    await cancel.focus(); await page.keyboard.press('Enter');
+    await expect(status).toHaveText('Reading cancelled. Nothing was kept.');
+    await expect(picker).toBeFocused();
+    await expect(cancel).toHaveCount(0);
+    // A second selection replaces the first while both are still held; only the replacement may produce a result.
+    await picker.setInputFiles(portable);
+    await expect.poll(() => held).toBe(2);
+    await picker.setInputFiles(saved);
+    await expect.poll(() => held).toBe(3);
+    release();
+  } finally { release(); }
+  await expect(status).toHaveText('Earlier recheck compared.');
+  await expect(notCompared).toHaveCount(0);
+  const resolvedSample = resolved.getByRole('listitem').filter({ hasText: 'Direct nameserver' });
+  await expect(resolvedSample).toHaveCount(1);
+  await expect(resolvedSample).toContainText('192.0.2.8');
+  await expect(resolvedSample).toContainText('Earlier: Not verified (sampled address unreachable)');
+  await expect(resolvedSample.locator('time')).toHaveText([RECHECK_AT, earlierAt]);
+  // The current failure at the other address stays a blocker even though that sample matched earlier.
+  const changedSample = changed.getByRole('listitem').filter({ hasText: 'Direct nameserver' });
+  await expect(changedSample).toContainText(unreachableAddress);
+  await expect(changedSample).toContainText('Now: Sampled address unreachable');
+  await expect(changedSample).toContainText('Earlier: Matches plan');
+  await expect(since.getByRole('definition').first()).toContainText('Not passed');
+  for (const [width, theme] of [[320, 'light'], [1280, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 844 });
+    await useTheme(page, theme);
+    await since.scrollIntoViewIfNeeded();
+    await expectNoHorizontalOverflow(page);
+    expect(await since.evaluate(section => section.scrollWidth - section.clientWidth)).toBeLessThanOrEqual(0);
+    if (captureVisualEvidenceEnabled()) await since.screenshot({ path: testInfo.outputPath(`dns-recheck-saved-deep-${theme}-${width}.png`) });
+  }
+
+  // The portable file still reports that it retained no direct samples, and no sample row is paired.
+  await picker.setInputFiles(portable);
+  await expect(status).toHaveText('Earlier recheck compared.');
+  await expect(notCompared).toBeVisible();
+  await expect(since.getByRole('listitem').filter({ hasText: 'Direct nameserver' })).toHaveCount(0);
+
+  // A nameserver and address sampled twice has no single identity, so neither sample is paired.
+  await picker.setInputFiles(deep('repeated.json', [
+    { address: '192.0.2.8', state: 'success', nameservers: planned },
+    { address: '192.0.2.8', state: 'unreachable', nameservers: [] },
+  ]));
+  await expect(status).toHaveText('Earlier recheck compared.');
+  await expect(since).toContainText('One direct sample is not compared because the same nameserver and address appear more than once in a file.');
+  await expect(since.getByRole('listitem').filter({ hasText: '192.0.2.8' })).toHaveCount(0);
+
+  // A private file with an unsupported version is rejected as a saved Lookup and clears the previous comparison.
+  const future = JSON.parse(serializeCliLookupDocument(buildCliLookupDocument(domain, classifyQuery(domain), earlierResult([]), earlierAt, 'deep')));
+  await picker.setInputFiles(file('future.json', JSON.stringify({ ...future, version: 99 })));
+  await expect(status).toHaveText('Selected Lookup file must use whoisleuth.cli.lookup version 1 or 2 or 3.');
+  await expect(since.getByRole('button', { name: 'Clear earlier recheck' })).toHaveCount(0);
+  await expect(resolved).toHaveCount(0);
+  expect(requests).toBe(1);
 });

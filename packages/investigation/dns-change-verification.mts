@@ -126,6 +126,17 @@ export function projectDnsChangeObservation(input: Readonly<{
   };
 }
 
+/** Project a saved Lookup that has already passed the saved Lookup reader; other target classes have no projection. */
+export function projectSavedLookupDnsChangeObservation(lookup: Readonly<{
+  type: unknown; registrableDomain?: unknown; availability?: unknown; rdap?: unknown;
+  diagnostics: Readonly<{ rdap?: unknown }>; generatedAt: string;
+}>) {
+  return lookup.type === 'domain' ? projectDnsChangeObservation({
+    domain: lookup.registrableDomain, availability: lookup.availability, rdap: lookup.rdap,
+    rdapDiagnostic: lookup.diagnostics.rdap, exportedAt: lookup.generatedAt,
+  }) : null;
+}
+
 export type DnsChangeObservation = NonNullable<ReturnType<typeof projectDnsChangeObservation>>;
 export type DnsChangeRowState = 'matches' | 'differs' | 'not_verified' | 'not_planned';
 export const DNS_CHANGE_ROW_LABELS: Readonly<Record<DnsChangeRowState, string>> = Object.freeze({

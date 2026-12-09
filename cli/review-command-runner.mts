@@ -319,7 +319,7 @@ async function runOfflineEvidenceReviewCommand(
     if (args.assistProof || args.mmdbSource || args.againstLookupSource === '-' || args.againstLookupSource === args.source) {
       throw new CliUsageError('Select a separate named Lookup evidence file without assisted proof review or a database.');
     }
-    const { readDnsChangePlan, MAX_DNS_CHANGE_PLAN_BYTES, projectDnsChangeObservation, verifyDnsChange, DNS_CHANGE_ROW_LABELS,
+    const { readDnsChangePlan, MAX_DNS_CHANGE_PLAN_BYTES, projectSavedLookupDnsChangeObservation, verifyDnsChange, DNS_CHANGE_ROW_LABELS,
       reviewDnsChangeMx, formatDnsChangeMxLines } = await import('../packages/investigation/dns-change-verification.mts');
     const { readCliLookupReviewInput } = await import('./lookup-evidence-format.mts');
     const read = (path: string | null, maximum: number, label: string) => readReviewInput(
@@ -334,11 +334,7 @@ async function runOfflineEvidenceReviewCommand(
       const selection = readCliLookupReviewInput(later);
       let observation;
       if (selection.kind === 'saved_lookup') {
-        const lookup = selection.document;
-        observation = lookup.type === 'domain' ? projectDnsChangeObservation({
-          domain: lookup.registrableDomain, availability: lookup.availability, rdap: lookup.rdap,
-          rdapDiagnostic: lookup.diagnostics.rdap, exportedAt: lookup.generatedAt,
-        }) : null;
+        observation = projectSavedLookupDnsChangeObservation(selection.document);
       } else {
         const { parseLookupEvidenceReplay } = await import('../lib/lookup-evidence-replay.mts');
         observation = (await parseLookupEvidenceReplay(later, { includeDnsChangeObservation: true })).dnsChangeObservation;

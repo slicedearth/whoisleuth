@@ -285,7 +285,9 @@ no retained direct sample and an unreachable address from a complete answer
 that differs from the plan. An unreachable address remains unverified even
 if another address matches. Direct parent evidence and recursive DS are not
 required. The inputs are read locally,
-never rewritten, submitted or refreshed. Review output before sharing.
+never rewritten, submitted or refreshed. Review output before sharing. In the
+console, **Changes since an earlier recheck** admits the same private saved
+domain Lookup with the same reader rules, locally.
 
 To also compare the rehearsal's intended MX set, add `--check-intended mx`:
 
