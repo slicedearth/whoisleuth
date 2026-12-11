@@ -1632,6 +1632,15 @@ source record remains different from an explicit skipped collection. Expiry,
 review-due state or a material fingerprint change can return an item to review;
 viewing it does not resolve it.
 
+In the certificate review inbox, a retained live TLS or CAA fact counts only for
+the hostname it was collected on, so a check of a subdomain never decides an
+official domain's comparison. Lookup facts saved before hostnames were recorded
+count for the registrable domain those Lookups checked and are labelled that
+way. Other facts without a recorded hostname are not compared; a row for that
+kind of fact notes how many there are.
+**Retained fact** shows the host, source, time and values a row used, and links
+to the Case that holds that fact.
+
 Later comparison is explicit. It preserves collection-condition changes,
 unavailable components and incompatible model versions instead of treating
 omission as removal.

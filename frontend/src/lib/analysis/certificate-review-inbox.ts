@@ -1,10 +1,12 @@
-import { buildBrandCertificateEventReplay } from './brand-certificate-event-replay.ts';
+import { buildBrandCertificateEventReplay, prepareCertificateEventPins } from './brand-certificate-event-replay.ts';
 import type { BrandProfile, DesiredPostureBaseline } from './brand-profile-model.ts';
 import type { CaseRecord } from './case-model.ts';
 import { certificateSanPatternMatches } from './certificate-policy-review.ts';
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { latestObservationCohort } from '../../../../packages/evidence/latest-observations.mts';
 import { canonicalPostureRecords } from '../../../../packages/evidence/domain-control-runtime.mts';
+import { HOSTNAME_SCOPED_LOOKUP_EVIDENCE_SCHEMA_VERSION, LOOKUP_EVIDENCE_SCHEMA } from '../../../../packages/contracts/lookup-evidence.mts';
+import { canonicalRegistrableDomain } from '../../../../packages/analysis/registrable-domain.mts';
 import {
   MAX_ANALYST_REVIEW_ITEMS,
   analystReviewLifecycle,
@@ -47,6 +49,28 @@ export type CertificateReviewFindingKind =
   | 'historical_ct_no_deployment';
 export type CertificateReviewFindingState = 'expected' | 'review' | 'partial' | 'unavailable' | 'expired';
 
+/**
+ * Where a retained live TLS or exact-owner CAA fact applies. A recorded hostname is the host the evidence was
+ * collected for. A Lookup fact from before hostname-scoped evidence was collected at its registrable domain. Any
+ * other fact without a recorded hostname has no established scope and is never compared.
+ */
+export type CertificateRetainedFactScope = 'recorded_hostname' | 'historical_registrable_domain';
+
+/** The one retained fact a finding compared, for display only; it is not part of the Review Item's material. */
+export type CertificateRetainedFactContext = Readonly<{
+  pinId: string;
+  field: string;
+  hostname: string;
+  scope: CertificateRetainedFactScope;
+  source: string;
+  observedAt: string;
+  completeness: AnalystReviewCompleteness;
+  caseId: string;
+  observed: readonly string[];
+  configured: readonly string[];
+  basis: 'configured' | 'review_clock' | 'not_compared';
+}>;
+
 export type CertificateReviewFinding = Readonly<{
   id: string;
   profileId: string;
@@ -63,6 +87,7 @@ export type CertificateReviewFinding = Readonly<{
   spkiSha256: string | null;
   sources: readonly string[];
   limitations: readonly string[];
+  retainedFact: CertificateRetainedFactContext | null;
   item: AnalystReviewItem;
 }>;
 
@@ -80,6 +105,8 @@ export type CertificateReviewInbox = Readonly<{
 type RetainedFact = Readonly<{
   pinId: string;
   field: string;
+  hostname: string;
+  scope: CertificateRetainedFactScope;
   value: string;
   observedAt: string | null;
   source: string;
@@ -87,7 +114,11 @@ type RetainedFact = Readonly<{
   caseId: string;
   limitations: readonly string[];
 }>;
-type RetainedFactIndex = ReadonlyMap<string, readonly RetainedFact[]>;
+type RetainedFactIndex = Readonly<{
+  scoped: ReadonlyMap<string, readonly RetainedFact[]>;
+  // Facts whose collection host cannot be established, counted by Case domain and field for disclosure only.
+  unscoped: ReadonlyMap<string, number>;
+}>;
 
 const SHA256_RE = /^[a-f0-9]{64}$/iu;
 const INCOMPLETE_SOURCE_STATES = new Set([
@@ -124,6 +155,31 @@ function fieldValueIsUsable(field: string, value: string): boolean {
   return value.trim().length > 0;
 }
 
+/**
+ * The first Lookup evidence version each pre-hostname checkpoint producer stamped on a certificate fact. From the
+ * repository history before hostname-scoped evidence (schema 29): the live checkpoint emitted the TLS issuer and
+ * certificate digest from v21, the not-after time from v23, and CAA, certificate names and SPKI from v27; the replay
+ * checkpoint added only the certificate digest, for replayed v26 to v28 exports. No other field or version came from
+ * those producers.
+ */
+const PRE_HOSTNAME_CHECKPOINT_FIRST_VERSION: ReadonlyMap<string, number> = new Map([
+  ['tls.issuer', 21], ['tls.certificate_sha256', 21], ['tls.valid_to', 23],
+  ['dns.caa', 27], ['tls.san_dns_names', 27], ['tls.spki_sha256', 27],
+]);
+
+/**
+ * Those producers collected Deep DNS and TLS at the registrable domain and recorded no hostname (see
+ * lookupObservationHostname). Only their exact field and version provenance, on a Case whose domain is itself
+ * registrable, establishes the scope of a fact without a recorded hostname. The provenance is self-declared.
+ */
+function historicalRegistrableDomain(pin: CaseRecord['evidencePins'][number], field: string, record: CaseRecord): string | null {
+  const schema = pin.sourceSchema;
+  const first = PRE_HOSTNAME_CHECKPOINT_FIRST_VERSION.get(field);
+  if (!schema || first === undefined || schema.collection !== 'lookup_result' || schema.schema !== LOOKUP_EVIDENCE_SCHEMA
+    || schema.version < first || schema.version >= HOSTNAME_SCOPED_LOOKUP_EVIDENCE_SCHEMA_VERSION) return null;
+  return canonicalRegistrableDomain(record.domain) === record.domain ? record.domain : null;
+}
+
 function buildRetainedFactIndex(records: readonly CaseRecord[]): RetainedFactIndex {
   const fields = new Set([
     'dns.caa',
@@ -136,6 +192,7 @@ function buildRetainedFactIndex(records: readonly CaseRecord[]): RetainedFactInd
     'tls.valid_to',
   ]);
   const output = new Map<string, RetainedFact[]>();
+  const unscoped = new Map<string, number>();
   for (const record of records) {
     for (const pin of record.evidencePins) {
       const field = pin.field?.toLowerCase() ?? '';
@@ -148,9 +205,19 @@ function buildRetainedFactIndex(records: readonly CaseRecord[]): RetainedFactInd
         : pin.completeness === 'complete' && !INCOMPLETE_SOURCE_STATES.has(sourceState)
           ? 'complete'
           : 'inconclusive';
+      // Scope comes only from the recorded collection hostname or the historical producer contract, before any
+      // recency choice. A query, SAN, wildcard, source label or parent registration never supplies it.
+      const hostname = pin.observationHostname ?? historicalRegistrableDomain(pin, field, record);
+      if (!hostname) {
+        const key = retainedFactKey(record.domain, field);
+        unscoped.set(key, (unscoped.get(key) ?? 0) + 1);
+        continue;
+      }
       const candidate: RetainedFact = {
         pinId: pin.id,
         field,
+        hostname,
+        scope: pin.observationHostname ? 'recorded_hostname' : 'historical_registrable_domain',
         value: pin.value,
         observedAt: pin.observedAt,
         source: pin.source,
@@ -158,13 +225,13 @@ function buildRetainedFactIndex(records: readonly CaseRecord[]): RetainedFactInd
         caseId: record.id,
         limitations: pin.limitations,
       };
-      const key = retainedFactKey(record.domain, field);
+      const key = retainedFactKey(hostname, field);
       const existing = output.get(key) ?? [];
       existing.push(candidate);
       output.set(key, existing);
     }
   }
-  return output;
+  return { scoped: output, unscoped };
 }
 
 function currentRetainedFact(
@@ -173,7 +240,8 @@ function currentRetainedFact(
   fields: readonly string[],
   now: string,
 ) {
-  const cohort = latestObservationCohort(fields.flatMap((field) => index.get(retainedFactKey(domain, field)) ?? []), (candidate) => candidate.observedAt);
+  const cohort = latestObservationCohort(fields.flatMap((field) => index.scoped.get(retainedFactKey(domain, field)) ?? []), (candidate) => candidate.observedAt);
+  const unscoped = fields.reduce((total, field) => total + (index.unscoped.get(retainedFactKey(domain, field)) ?? 0), 0);
   const candidates = [...cohort.latest, ...cohort.undated];
   const fact = cohort.undated.length === 0 && cohort.latest.length === 1 ? cohort.latest[0]! : null;
   const limitation = cohort.undated.length
@@ -190,6 +258,9 @@ function currentRetainedFact(
     candidates,
     observedAt: cohort.undated.length ? '' : cohort.observedAt ?? '',
     limitation,
+    unscopedLimitations: unscoped
+      ? [`${unscoped} retained fact${unscoped === 1 ? '' : 's'} of this kind in Cases for this domain do${unscoped === 1 ? 'es' : ''} not record where ${unscoped === 1 ? 'it was' : 'they were'} observed, so ${unscoped === 1 ? 'it is' : 'they are'} not compared.`]
+      : [],
   };
 }
 
@@ -199,6 +270,39 @@ function retainedValues(value: string): string[] {
     .map((item) => item.trim().toLowerCase())
     .filter(Boolean))]
     .sort();
+}
+
+const HISTORICAL_SCOPE_LIMITATION = 'This retained Lookup fact predates recorded hostnames. Lookups of that version collected DNS and TLS at the registrable domain, so it is compared for that domain.';
+
+function factContext(
+  fact: RetainedFact & Readonly<{ observedAt: string }>,
+  observed: readonly string[],
+  configured: readonly string[] | null,
+  clock = false,
+): CertificateRetainedFactContext {
+  return {
+    pinId: fact.pinId,
+    field: fact.field,
+    hostname: fact.hostname,
+    scope: fact.scope,
+    source: fact.source,
+    observedAt: fact.observedAt,
+    completeness: fact.completeness,
+    caseId: fact.caseId,
+    observed,
+    configured: configured ?? [],
+    basis: fact.completeness !== 'complete' ? 'not_compared' : clock ? 'review_clock' : configured ? 'configured' : 'not_compared',
+  };
+}
+
+function scopeLimitations(fact: RetainedFact | null): string[] {
+  return fact?.scope === 'historical_registrable_domain' ? [HISTORICAL_SCOPE_LIMITATION] : [];
+}
+
+/** The ambiguity material uses the evidence projection retained before scope was displayed, so unchanged ties keep their decisions. */
+function ambiguityMaterial(candidate: RetainedFact): string {
+  const { pinId, field, value, observedAt, source, completeness, caseId, limitations } = candidate;
+  return analystReviewMaterialFingerprint([{ pinId, field, value, observedAt, source, completeness, caseId, limitations }]);
 }
 
 function changeWindowAt(desired: DesiredPostureBaseline, observedAt: string | null) {
@@ -211,7 +315,8 @@ function changeWindowAt(desired: DesiredPostureBaseline, observedAt: string | nu
 }
 
 function finding(
-  input: Omit<CertificateReviewFinding, 'id' | 'item'> & Readonly<{
+  input: Omit<CertificateReviewFinding, 'id' | 'item' | 'retainedFact'> & Readonly<{
+    retainedFact?: CertificateRetainedFactContext | null;
     stableIdentity: readonly unknown[];
     materialIdentity: readonly unknown[];
     completeness: AnalystReviewCompleteness;
@@ -261,7 +366,7 @@ function finding(
     campaignIds: [],
     dismissalTarget: null,
   };
-  return { ...input, id, item };
+  return { ...input, retainedFact: input.retainedFact ?? null, id, item };
 }
 
 function availabilityFinding(
@@ -280,7 +385,7 @@ function availabilityFinding(
       const byCase = new Map<string, string[]>();
       for (const candidate of selected.candidates) {
         const values = byCase.get(candidate.caseId) ?? [];
-        values.push(analystReviewMaterialFingerprint([candidate]));
+        values.push(ambiguityMaterial(candidate));
         byCase.set(candidate.caseId, values);
       }
       const material = [...byCase].map(([id, values]) => analystReviewMaterialFingerprint([id, values.sort()])).sort();
@@ -290,7 +395,7 @@ function availabilityFinding(
         label: `Review retained ${label} context for ${domain}`,
         detail: `${selected.limitation} ${selected.candidates.length} retained fact${selected.candidates.length === 1 ? '' : 's'} in ${byCase.size} Case${byCase.size === 1 ? '' : 's'} require source review.`,
         observedAt: selected.observedAt, notAfter: null, certificateSha256: null, spkiSha256: null,
-        sources: ['Retained Case evidence'], limitations: [selected.limitation],
+        sources: ['Retained Case evidence'], limitations: [selected.limitation, ...selected.unscopedLimitations],
         stableIdentity: [profile.id, domain, identity], materialIdentity: [fields, material],
         completeness: 'inconclusive', caseId: byCase.size === 1 ? [...byCase.keys()][0]! : null, now,
       }));
@@ -323,8 +428,11 @@ function availabilityFinding(
       sources: liveIssuer ? [liveIssuer.source] : ['Brand Profile baseline'],
       limitations: [
         ...(liveIssuer?.limitations ?? []),
+        ...scopeLimitations(liveIssuer),
+        ...issuerSelection.unscopedLimitations,
         'A retained live TLS observation describes what was served at its observation time; it does not establish current deployment, ownership, control, legitimacy, or safety.',
       ],
+      retainedFact: liveIssuer ? factContext(liveIssuer, [liveIssuer.value], [desired.tlsIssuer]) : null,
       stableIdentity: [profile.id, domain, 'live-tls-issuer'],
       materialIdentity: [desired.tlsIssuer, liveIssuer?.value, liveIssuer?.observedAt, liveIssuer?.completeness, liveIssuer?.source, liveIssuer?.limitations],
       completeness: liveIssuer?.completeness ?? 'inconclusive',
@@ -365,8 +473,11 @@ function availabilityFinding(
       sources: liveNames ? [liveNames.source] : ['Brand Profile baseline'],
       limitations: [
         ...(liveNames?.limitations ?? []),
+        ...scopeLimitations(liveNames),
+        ...namesSelection.unscopedLimitations,
         'Certificate names are compared only when the retained source is complete and untruncated; matching names do not establish ownership, control, legitimacy, or safety.',
       ],
+      retainedFact: liveNames ? factContext(liveNames, observedNames, desired.tlsSanPatterns) : null,
       stableIdentity: [profile.id, domain, 'live-tls-san'],
       materialIdentity: [desired.tlsSanPatterns, observedNames, liveNames?.observedAt, liveNames?.completeness, liveNames?.source, liveNames?.limitations],
       completeness: liveNames?.completeness ?? 'inconclusive',
@@ -375,7 +486,8 @@ function availabilityFinding(
     }));
   }
 
-  const liveDigest = select(['tls.certificate_sha256'], 'certificate digest', 'certificate_digest', 'live-certificate-digest').fact;
+  const digestSelection = select(['tls.certificate_sha256'], 'certificate digest', 'certificate_digest', 'live-certificate-digest');
+  const liveDigest = digestSelection.fact;
   if (liveDigest) {
     output.push(finding({
       profileId: profile.id,
@@ -395,8 +507,11 @@ function availabilityFinding(
       sources: [liveDigest.source],
       limitations: [
         ...liveDigest.limitations,
+        ...scopeLimitations(liveDigest),
+        ...digestSelection.unscopedLimitations,
         'A certificate SHA-256 digest is not an SPKI digest and does not by itself establish current deployment, ownership, control, legitimacy, or safety.',
       ],
+      retainedFact: factContext(liveDigest, [liveDigest.value.toLowerCase()], null),
       stableIdentity: [profile.id, domain, 'live-certificate-digest'],
       materialIdentity: [liveDigest.value.toLowerCase(), liveDigest.observedAt, liveDigest.completeness, liveDigest.source, liveDigest.limitations],
       completeness: liveDigest.completeness,
@@ -405,7 +520,8 @@ function availabilityFinding(
     }));
   }
 
-  const liveExpiry = select(['tls.valid_to'], 'certificate expiry', 'live_tls', 'live-certificate-expiry').fact;
+  const expirySelection = select(['tls.valid_to'], 'certificate expiry', 'live_tls', 'live-certificate-expiry');
+  const liveExpiry = expirySelection.fact;
   if (liveExpiry) {
     const notAfter = new Date(liveExpiry.value).toISOString();
     const expiryDays = (Date.parse(notAfter) - Date.parse(now)) / 86_400_000;
@@ -427,8 +543,11 @@ function availabilityFinding(
         sources: [liveExpiry.source],
         limitations: [
           ...liveExpiry.limitations,
+          ...scopeLimitations(liveExpiry),
+          ...expirySelection.unscopedLimitations,
           'This point-in-time live TLS fact does not establish whether the same certificate remains deployed.',
         ],
+        retainedFact: factContext(liveExpiry, [notAfter], null, true),
         stableIdentity: [profile.id, domain, 'live-certificate-expiry'],
         materialIdentity: [notAfter, liveExpiry.observedAt, liveExpiry.completeness, liveExpiry.source, liveExpiry.limitations],
         completeness: liveExpiry.completeness,
@@ -464,8 +583,11 @@ function availabilityFinding(
       sources: spki ? [spki.source] : ['Brand Profile baseline'],
       limitations: [
         ...(spki?.limitations ?? []),
+        ...scopeLimitations(spki),
+        ...keySelection.unscopedLimitations,
         'A certificate digest and an SPKI digest identify different material and are never treated as interchangeable.',
       ],
+      retainedFact: spki ? factContext(spki, [spki.value], [desired.tlsSpkiSha256]) : null,
       stableIdentity: [profile.id, domain, 'spki'],
       materialIdentity: [desired.tlsSpkiSha256, spki?.value, spki?.observedAt, spki?.completeness, spki?.source, spki?.limitations],
       completeness: spki?.completeness ?? 'inconclusive',
@@ -502,8 +624,11 @@ function availabilityFinding(
       sources: caa ? [caa.source] : ['Brand Profile baseline'],
       limitations: [
         ...(caa?.limitations ?? []),
+        ...scopeLimitations(caa),
+        ...caaSelection.unscopedLimitations,
         'CAA is a point-in-time DNS policy observation and is not historical proof of certificate issuance or deployment.',
       ],
+      retainedFact: caa ? factContext(caa, caa.value.split(' · '), desired.caa) : null,
       stableIdentity: [profile.id, domain, 'caa'],
       materialIdentity: [desired.caa, caa?.value, caa?.observedAt, caa?.completeness, caa?.source, caa?.limitations],
       completeness: caa?.completeness ?? 'inconclusive',
@@ -544,6 +669,7 @@ export function buildCertificateReviewInbox(
   const profiles = profilesValue.slice(0, 100).filter((profile) => !options.profileId || profile.id === options.profileId);
   const records = recordsValue.slice(0, 500);
   const retainedFacts = buildRetainedFactIndex(records);
+  const certificateEvents = prepareCertificateEventPins(records);
   const findings: CertificateReviewFinding[] = [];
   const reviewCandidates: AnalystReviewItem[] = [];
   const reviewCandidateCounts: Partial<Record<AnalystReviewEvidenceFamily, number>> = {};
@@ -575,7 +701,7 @@ export function buildCertificateReviewInbox(
     }
   };
   for (const profile of profiles) {
-    const replay = buildBrandCertificateEventReplay(profile, records);
+    const replay = buildBrandCertificateEventReplay(profile, records, certificateEvents);
     for (const domainReview of replay.domains) {
       domains.add(domainReview.domain);
       const desired = baseline(profile, domainReview.domain);

@@ -1,6 +1,7 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { openCaseClassification, openConsoleView, openInboxReview, inboxReviewControls } from './console-navigation';
 import type { Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 
 import { expect, test } from './fixtures';
 import { caseRecord, snapshot, openCaseResponseWorkspace } from './case-test-fixtures';
@@ -16,6 +17,7 @@ import {
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
 import type { CaseActionRecord } from '../frontend/src/lib/analysis/case-response-model.ts';
 import { LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../lib/evidence-export.mts';
+import { PUBLISHED_V2_LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../packages/contracts/lookup-evidence.mts';
 
 const PROFILES_KEY = 'whois-rdap-brand-profiles-v1';
 const ACTIVE_PROFILE_KEY = 'whois-rdap-active-brand-profile-v1';
@@ -121,8 +123,10 @@ function certificatePin(
   value: string,
   category: 'dns' | 'tls',
   source: string,
+  observationHostname?: string,
 ) {
   return {
+    ...(observationHostname ? { observationHostname } : {}),
     id,
     checkpointId: 'checkpoint-live-certificate-operations',
     label,
@@ -185,11 +189,13 @@ function certificateCase() {
       },
       createdAt: OBSERVED_AT,
     },
-    certificatePin('pin-live-issuer', 'tls.issuer', 'TLS issuer', 'Reviewed fixture issuer', 'tls', 'Retained Deep TLS observation'),
-    certificatePin('pin-live-san', 'tls.san_dns_names', 'TLS certificate DNS names', 'certificate-operations.example', 'tls', 'Retained Deep TLS observation'),
-    certificatePin('pin-live-digest', 'tls.certificate_sha256', 'TLS certificate SHA-256', CERTIFICATE_SHA256, 'tls', 'Retained Deep TLS observation'),
-    certificatePin('pin-live-spki', 'tls.spki_sha256', 'TLS public-key SHA-256', EXPECTED_SPKI_SHA256, 'tls', 'Retained Deep TLS observation'),
-    certificatePin('pin-live-caa', 'dns.caa', 'CAA records', '0 issue fixture-ca.example', 'dns', 'Retained Deep DNS observation')],
+    certificatePin('pin-live-issuer', 'tls.issuer', 'TLS issuer', 'Reviewed fixture issuer', 'tls', 'Retained Deep TLS observation', 'certificate-operations.example'),
+    // Saved from Lookup evidence before hostnames were recorded, when Deep TLS was collected at the registrable domain.
+    { ...certificatePin('pin-live-san', 'tls.san_dns_names', 'TLS certificate DNS names', 'certificate-operations.example', 'tls', 'Retained Deep TLS observation'),
+      sourceSchema: { collection: 'lookup_result', schema: 'whoisleuth.lookup-evidence', version: PUBLISHED_V2_LOOKUP_EVIDENCE_SCHEMA_VERSION } },
+    certificatePin('pin-live-digest', 'tls.certificate_sha256', 'TLS certificate SHA-256', CERTIFICATE_SHA256, 'tls', 'Retained Deep TLS observation', 'certificate-operations.example'),
+    certificatePin('pin-live-spki', 'tls.spki_sha256', 'TLS public-key SHA-256', EXPECTED_SPKI_SHA256, 'tls', 'Retained Deep TLS observation', 'certificate-operations.example'),
+    certificatePin('pin-live-caa', 'dns.caa', 'CAA records', '0 issue fixture-ca.example', 'dns', 'Retained Deep DNS observation', 'certificate-operations.example')],
     createdAt: OBSERVED_AT,
     updatedAt: OBSERVED_AT,
   });
@@ -688,13 +694,20 @@ test('one canonical Review Item lifecycle persists independently and recurs afte
 test('ambiguous and future certificate observations remain reviewable through the source Case', async ({ page }, testInfo) => {
   const collectionRequests = countCollectionRequests(page);
   const record = certificateCase();
-  record.evidencePins.push(certificatePin('pin-equal-time-issuer', 'tls.issuer', 'TLS issuer', 'Conflicting retained issuer', 'tls', 'Independent retained fixture observation'));
-  const key = certificatePin('pin-future-key', 'tls.spki_sha256', 'TLS public-key SHA-256', EXPECTED_SPKI_SHA256, 'tls', 'Future-dated retained fixture observation');
+  record.evidencePins.push(certificatePin('pin-equal-time-issuer', 'tls.issuer', 'TLS issuer', 'Conflicting retained issuer', 'tls', 'Independent retained fixture observation', 'certificate-operations.example'));
+  const key = certificatePin('pin-future-key', 'tls.spki_sha256', 'TLS public-key SHA-256', EXPECTED_SPKI_SHA256, 'tls', 'Future-dated retained fixture observation', 'certificate-operations.example');
   key.observedAt = '2099-01-01T00:00:00.000Z';
   record.evidencePins.push(key);
+  // A later checkpoint for a child host in a separate Case: it must not decide any apex comparison.
+  const childPins = [
+    certificatePin('pin-child-issuer', 'tls.issuer', 'TLS issuer', 'Child host issuer', 'tls', 'Retained Deep TLS observation', 'shop.certificate-operations.example'),
+    certificatePin('pin-child-caa', 'dns.caa', 'CAA records', '0 issue other-ca.example', 'dns', 'Retained Deep DNS observation', 'shop.certificate-operations.example'),
+  ].map((pin) => ({ ...pin, checkpointId: 'checkpoint-child-host', observedAt: '2026-08-24T00:00:00.000Z', createdAt: '2026-08-24T00:00:00.000Z' }));
+  const child = caseRecord({ id: 'case-certificate-child-host', domain: 'certificate-operations.example', status: 'reviewing', brandProfileIds: ['certificate-operations-profile'],
+    source: 'lookup', evidencePins: childPins, createdAt: '2026-08-24T00:00:00.000Z', updatedAt: '2026-08-24T00:00:00.000Z' });
   await migrateLegacyBrowserData(page, {
     [PROFILES_KEY]: currentBrandProfileBrowserStore([certificateProfile()]),
-    'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [record] },
+    'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [record, child] },
   }, { clearStorage: true, destination: '/monitor?view=certificates' });
   const inbox = page.getByRole('region', { name: 'Certificate review inbox' });
   await inbox.getByLabel('Evidence class').selectOption('spki');
@@ -721,6 +734,60 @@ test('ambiguous and future certificate observations remain reviewable through th
       if (captureVisualEvidenceEnabled()) { await testInfo.attach(`certificate-context-${viewport.width}-${theme}`, { body: await page.screenshot(), contentType: 'image/png' }); }
     }
   }
+  await expect(ambiguous.getByText('Retained fact', { exact: true })).toHaveCount(0);
+
+  // The apex CAA comparison names the exact retained fact it used; the newer child-host Case is not that source.
+  await inbox.getByLabel('Evidence class').selectOption('caa');
+  const caa = inbox.locator('.findings > li');
+  await expect(caa).toHaveCount(1);
+  await expect(caa.getByRole('heading')).toHaveText('Expected CAA evidence retained for certificate-operations.example');
+  const context = caa.locator('details.fact-context');
+  const contextSummary = context.locator('summary');
+  await contextSummary.focus();
+  await page.keyboard.press('Enter');
+  await expect(context).toHaveAttribute('open', '');
+  const facts = context.locator('dl > div');
+  await expect(facts.filter({ hasText: 'Host' })).toContainText('certificate-operations.example');
+  await expect(facts.filter({ hasText: 'Host' })).toContainText('Recorded collection host');
+  await expect(facts.filter({ hasText: 'Fact' })).toContainText('CAA records at this exact name');
+  await expect(facts.filter({ hasText: 'Observed' })).toContainText('0 issue fixture-ca.example');
+  await expect(facts.filter({ hasText: 'Configured' })).toContainText('0 issue fixture-ca.example');
+  await expect(caa).not.toContainText('shop.certificate-operations.example');
+  await expect(caa).not.toContainText('other-ca.example');
+  const caaSource = context.getByRole('link', { name: 'Open source Case evidence for Expected CAA evidence retained for certificate-operations.example', exact: true });
+  await expect(caaSource).toHaveAttribute('href', '/cases?case=case-certificate-operations&section=evidence');
+  for (const viewport of [{ width: 320, height: 700 }, { width: 1280, height: 720 }]) {
+    await page.setViewportSize(viewport);
+    for (const theme of ['light', 'dark'] as const) {
+      await useTheme(page, theme);
+      await caa.getByRole('heading').evaluate((element) => window.scrollTo({ top: Math.max(0, window.scrollY + element.getBoundingClientRect().top - 96), behavior: 'instant' }));
+      await expect(caaSource).toBeInViewport();
+      await expectNoHorizontalOverflow(page);
+      expect((await new AxeBuilder({ page }).include('section.certificate-inbox').analyze()).violations).toEqual([]);
+      if (captureVisualEvidenceEnabled()) { await testInfo.attach(`certificate-fact-context-${viewport.width}-${theme}`, { body: await page.screenshot(), contentType: 'image/png' }); }
+    }
+  }
+  // A Lookup fact saved before hostnames were recorded keeps its registrable-domain comparison and says so.
+  await inbox.getByLabel('Evidence class').selectOption('live_tls');
+  const names = inbox.locator('.findings > li').filter({ has: page.getByRole('heading', { name: 'Expected live TLS certificate names retained for certificate-operations.example' }) });
+  await names.locator('details.fact-context > summary').click();
+  await expect(names.locator('details.fact-context > summary')).toHaveText('Retained fact');
+  await expect(names.locator('details.fact-context dl > div').filter({ hasText: 'Host' })).toContainText('Registrable domain · collected before hostnames were recorded');
+  await expect(names.locator('details.limitations')).toContainText('predates recorded hostnames');
+  await inbox.getByLabel('Evidence class').selectOption('caa');
+  await contextSummary.focus();
+  // Changing the filter rebuilt the row, so its disclosure starts closed again.
+  await expect(context).not.toHaveAttribute('open');
+  await page.keyboard.press('Enter');
+  await expect(context).toHaveAttribute('open', '');
+  await page.keyboard.press('Tab');
+  await expect(caaSource).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL('/cases?case=case-certificate-operations&section=evidence');
+  await expect(page.locator('#case-head-case-certificate-operations')).toBeFocused();
+  await page.goBack();
+  await expect(page).toHaveURL('/monitor?view=certificates');
+
   await sourceLink.focus();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL('/cases?case=case-certificate-operations&section=evidence');

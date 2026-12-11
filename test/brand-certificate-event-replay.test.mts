@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { buildBrandCertificateEventReplay } from '../frontend/src/lib/analysis/brand-certificate-event-replay.ts';
+import { buildBrandCertificateEventReplay, MAX_REPLAY_EVENTS, prepareCertificateEventPins } from '../frontend/src/lib/analysis/brand-certificate-event-replay.ts';
 import { normalizeBrandProfile } from '../frontend/src/lib/analysis/brand-profile-model.ts';
 import { createCase } from '../frontend/src/lib/analysis/case-model.ts';
 import { requiredValue } from './value-assertions.mts';
@@ -126,6 +126,45 @@ describe('retained certificate expectation replay', () => {
     const event = requiredValue(replay.domains[0]?.events[0]);
     assert.equal(event.namesComplete, true);
     assert.equal(event.clauses.find((item) => item.id === 'san_patterns')?.state, 'review');
+  });
+
+  test('a pin list prepared once gives every profile the same replay and reads each Case once', () => {
+    const at = (minute: number) => new Date(Date.parse(NOW) - minute * 60_000).toISOString();
+    const event = (domain: string, id: string, observedAt: string | null) => {
+      const digest = id.repeat(64).slice(0, 64);
+      const record = createCase({ domain, source: 'import', evidencePin: {
+        label: 'External certificate finding', value: digest, field: 'certificateSha256', category: 'certificate', source: 'Deployment observation: Fixture feed',
+        sourceSchema: { collection: 'external_observations', schema: 'whoisleuth.certificate-observation-rows', version: 1 }, observedAt, completeness: 'complete', limitations: [],
+        certificateObservation: { eventId: digest, logId: 'fixture-log', certificateSha256: digest, issuer: 'Fixture issuer', notAfter: '2026-12-01T00:00:00.000Z', dnsNameCount: 2, namesComplete: true },
+      } }, NOW);
+      assert.ok(record.evidencePins[0]!.certificateObservation, 'the fixture retains a certificate event');
+      return { ...record, id: `case-${domain}-${id}-${observedAt ?? 'undated'}` };
+    };
+    // Shared and overlapping claims: one event retained by Cases for two official domains and an unrelated domain,
+    // equal-time and undated events, a Case without certificate pins, and more events than one replay keeps.
+    const records = [
+      event('official.example', 'd', at(5)), event('second.example', 'd', at(5)), event('unrelated.example', 'd', at(5)),
+      event('official.example', 'e', at(4)), event('second.example', 'f', at(4)), event('official.example', '1', null),
+      { ...createCase({ domain: 'official.example', title: 'No certificate pins' }, NOW), id: 'case-without-events' },
+      ...Array.from({ length: MAX_REPLAY_EVENTS + 1 }, (_, index) => event('bulk.example', index.toString(16).padStart(3, '0'), at(1_000 + index))),
+    ];
+    const profiles = [
+      profile(),
+      { ...profile(), id: 'second-profile', officialDomains: ['official.example', 'second.example'] },
+      { ...profile('Different issuer'), id: 'bulk-profile', officialDomains: ['bulk.example', 'second.example'] },
+    ];
+    let reads = 0;
+    const counted = records.map((record) => Object.defineProperty({ ...record }, 'evidencePins', { get() { reads += 1; return record.evidencePins; }, enumerable: true }));
+    const alone = profiles.map((item) => buildBrandCertificateEventReplay(item, records));
+    const prepared = prepareCertificateEventPins(counted);
+    assert.equal(reads, counted.length);
+    assert.deepEqual(profiles.map((item) => buildBrandCertificateEventReplay(item, counted, prepared)), alone);
+    assert.equal(reads, counted.length, 'replays reuse the prepared pins');
+    assert.equal(alone[2]!.truncated, true);
+    assert.deepEqual(alone[1]!.domains.find((item) => item.domain === 'second.example')!.events.find((item) => item.eventId.startsWith('d'))!.caseReferences.map((item) => item.domain),
+      ['official.example', 'second.example', 'unrelated.example']);
+    // A list prepared from other Cases is never used for this one.
+    assert.deepEqual(buildBrandCertificateEventReplay(profiles[1]!, records, prepareCertificateEventPins(records.slice(0, 2))), alone[1]);
   });
 
   test('ignores unrelated and malformed certificate pins and keeps missing evidence explicit', () => {
