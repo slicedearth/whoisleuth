@@ -1,6 +1,6 @@
 import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts';
 import type { RetainedFileReference } from '../packages/evidence/retained-file.mts';
-import { reproduceCaseClaim, type CaseClaimEvidence } from '../packages/cases/case-claim-reproduction.mts';
+import { reproduceCaseClaim, type CaseClaimEvidence, type CaseClaimReproduction } from '../packages/cases/case-claim-reproduction.mts';
 import { readCaseAttachments, type CaseAttachment } from '../packages/cases/case-attachment-model.mts';
 import type { CaseRecord } from '../packages/cases/case-record-contracts.mts';
 import { LOOKUP_EVIDENCE_REPLAY_MAX_BYTES, parseLookupEvidenceReplay } from './lookup-evidence-replay.mts';
@@ -30,26 +30,49 @@ export async function readCaseClaimEvidence(bytes: Uint8Array | null, reference:
 }
 
 export type CaseClaimSelection = Readonly<{ pinId: string; attachmentId: string }>;
+type SelectedPin = CaseRecord['evidencePins'][number];
+/**
+ * A selection resolved without reading any file: either the result the pin or the selection already establishes, or
+ * the pin and the referenced original whose verified evidence is still needed.
+ */
+export type ResolvedCaseClaimSelection =
+  | Readonly<{ result: CaseClaimReproduction }>
+  | Readonly<{ pin: SelectedPin; attachment: CaseAttachment }>;
+
+const NOT_REFERENCED: CaseClaimEvidence = Object.freeze({ state: 'not_referenced' });
 
 /**
- * Resolve one explicit pin and one explicit original from the Cases in a copy, then check the claim. The selection is
- * the only association: no file is chosen by name, order, proximity or content. A pin identifier held by more than one
- * Case is ambiguous rather than resolved to the first one.
+ * Resolve one explicit pin and one explicit original from the Cases in a copy. The selection is the only association:
+ * no file is chosen by name, order, proximity or content. A pin identifier held by more than one Case is ambiguous
+ * rather than resolved to the first one. The evaluator judges the pin itself before any evidence, so a pin it cannot
+ * compare on its own (unsupported or incomplete) gets that exact result here and no file is read for it.
  */
+export function resolveCaseClaimSelection(
+  records: readonly Pick<CaseRecord, 'evidencePins' | 'attachments'>[],
+  selection: CaseClaimSelection,
+): ResolvedCaseClaimSelection {
+  const holders = records.flatMap(record => record.evidencePins.filter(pin => pin.id === selection.pinId).map(pin => ({ record, pin })));
+  if (holders.length > 1) return Object.freeze({ result: reproduceCaseClaim('ambiguous', NOT_REFERENCED) });
+  const holder = holders[0];
+  if (!holder) return Object.freeze({ result: reproduceCaseClaim(null, NOT_REFERENCED) });
+  const pinOnly = reproduceCaseClaim(holder.pin, NOT_REFERENCED);
+  if (pinOnly.reason !== 'evidence_not_referenced') return Object.freeze({ result: pinOnly });
+  const attachment = readCaseAttachments(holder.record.attachments)?.find(item => item.id === selection.attachmentId);
+  if (!attachment) return Object.freeze({ result: pinOnly });
+  // A recorded size above the reader limit is known before any claim-specific read or hash.
+  if (attachment.byteLength > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES) return Object.freeze({ result: reproduceCaseClaim(holder.pin, Object.freeze({ state: 'oversize' })) });
+  return Object.freeze({ pin: holder.pin, attachment });
+}
+
+/** Resolve one explicit pin and one explicit original, then read and check the original only when the pin needs it. */
 export async function reproduceSelectedCaseClaim(
   records: readonly Pick<CaseRecord, 'evidencePins' | 'attachments'>[],
   selection: CaseClaimSelection,
   readOriginal: (attachment: CaseAttachment) => Promise<Uint8Array | null>,
 ) {
-  const holders = records.flatMap(record => record.evidencePins.filter(pin => pin.id === selection.pinId).map(pin => ({ record, pin })));
-  if (holders.length > 1) return reproduceCaseClaim('ambiguous', Object.freeze({ state: 'not_referenced' }));
-  const holder = holders[0];
-  if (!holder) return reproduceCaseClaim(null, Object.freeze({ state: 'not_referenced' }));
-  const attachment = readCaseAttachments(holder.record.attachments)?.find(item => item.id === selection.attachmentId);
-  if (!attachment) return reproduceCaseClaim(holder.pin, Object.freeze({ state: 'not_referenced' }));
-  // A recorded size above the reader limit is known before any claim-specific read or hash.
-  if (attachment.byteLength > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES) return reproduceCaseClaim(holder.pin, Object.freeze({ state: 'oversize' }));
-  return reproduceCaseClaim(holder.pin, await readCaseClaimEvidence(await readOriginal(attachment), attachment));
+  const resolved = resolveCaseClaimSelection(records, selection);
+  if ('result' in resolved) return resolved.result;
+  return reproduceCaseClaim(resolved.pin, await readCaseClaimEvidence(await readOriginal(resolved.attachment), resolved.attachment));
 }
 
 /**
@@ -101,6 +124,8 @@ export function caseClaimCandidates(
     const attachments = readCaseAttachments(record.attachments) ?? [];
     const caseContext: CaseClaimCaseContext = Object.freeze({ ordinal: index + 1, caseCount: records.length,
       domain: record.domain, title: record.title || null, referencedOriginals: attachments.length });
+    // One immutable choice list per Case, built only when a listed pin of this Case needs it.
+    let originals: readonly CaseClaimOriginalChoice[] | null = null;
     for (const pin of record.evidencePins) {
       if (holders.get(pin.id) !== 1) continue;
       const checked = reproduceCaseClaim(pin, Object.freeze({ state: 'not_referenced' }));
@@ -109,7 +134,7 @@ export function caseClaimCandidates(
       if (candidates.length >= MAX_CASE_CLAIM_CHOICES) { omitted++; continue; }
       candidates.push(Object.freeze({
         pinId: pin.id, field: checked.claim.field!, hostname: checked.claim.hostname, observedAt: checked.claim.observedAt, caseContext,
-        originals: Object.freeze(attachments.slice(0, MAX_CASE_CLAIM_CHOICES).map(attachment => Object.freeze({
+        originals: originals ??= Object.freeze(attachments.slice(0, MAX_CASE_CLAIM_CHOICES).map(attachment => Object.freeze({
           attachmentId: attachment.id, fileName: attachment.fileName, mediaType: attachment.mediaType, byteLength: attachment.byteLength,
           status: !isPresent(attachment) ? 'not_in_copy' as const : attachment.byteLength > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES ? 'too_large' as const : 'present_within_limit' as const,
         }))),

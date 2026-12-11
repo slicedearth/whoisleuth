@@ -1053,7 +1053,8 @@ and changes no saved records. A workspace file requires its separate import
 preview and confirmation. Checksum identity, supported format, signature trust,
 timestamp assurance and factual accuracy remain separate results. A claim check
 reads one selected original from the handoff or package in page memory and
-compares it with one selected Case pin; nothing is saved, sent or collected. In
+compares it with one or up to five selected pins from that Case; nothing is
+saved, sent or collected. In
 the CLI, `--pick-claim` lists that package's eligible observation hostnames and
 times, each with its Case's position in the package, Case domain, a shortened
 Case title and counts of referenced and carried originals, and then the

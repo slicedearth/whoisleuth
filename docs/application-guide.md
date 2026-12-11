@@ -1166,9 +1166,13 @@ should check. Send the passphrase separately.
 The reviewer unlocks the package in Dashboard's saved-work tools.
 **Open temporary Case review** shows the Case and its originals without touching
 their saved work, and closing the package clears it from the page. Both the
-sender's checked handoff and the temporary review offer **Check one claim against
-this copy**: choose one retained MX, A, AAAA or TLS leaf certificate observation
-and the original you expect to support it. The result is **Reproduced from this copy**, **Inconsistent**
+sender's checked handoff and the temporary review offer **Check claims against
+one original**: tick up to five retained MX, A, AAAA or TLS leaf certificate
+observations from the Case and choose the one original you expect to support
+them. Nothing is preselected. Each observation is checked on its own against a
+single read of that original; with more than one, a summary counts the results
+and each claim's values open separately, with no combined result. Each result is
+**Reproduced from this copy**, **Inconsistent**
 (the original lists different MX hosts or addresses for the same hostname and
 time) or **Cannot reproduce from this copy**, with both values shown together. A
 and AAAA are checked separately with canonical addresses, and only a complete

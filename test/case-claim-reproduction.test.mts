@@ -6,7 +6,9 @@ import { buildLookupEvidence } from '../lib/evidence-export.mts';
 import { prepareCaseReviewHandoff } from '../frontend/src/lib/case-review-package.ts';
 import { runInvestigationPackageOperation } from '../frontend/src/lib/investigation-package-worker-model.ts';
 import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts';
-import { reproduceCaseClaim } from '../packages/cases/case-claim-reproduction.mts';
+import { reproduceCaseClaim, redactCaseClaimReproduction } from '../packages/cases/case-claim-reproduction.mts';
+import { MAX_CASE_CLAIM_GROUP, reproduceCaseClaimGroup } from '../frontend/src/lib/case-claim-group.ts';
+import { appendCaseEvidencePin } from '../packages/cases/case-response-model.mts';
 import { dnsChangeMxRecheck, RECHECK_AT } from './dns-change-verification-fixture.mts';
 import { CLAIM_CASE_AT, CLAIM_DOMAIN, claimCaseFixture, claimLookupEvidence, claimLookupResponse, claimPin } from './case-claim-reproduction-fixture.mts';
 import { buildLookupCheckpointFacts, checkpointPinInputs } from '../frontend/src/lib/analysis/case-evidence-checkpoint.ts';
@@ -410,4 +412,104 @@ test('a TLS claim must hold one leaf SHA-256, never a SHA-1 or a value from the 
   assert.equal(tls(Array.from({ length: 32 }, () => 'aa').join(':')).reason, 'values_match', 'a colon-separated digest is the same value');
   for (const value of ['a'.repeat(40), 'a'.repeat(63), `${'a'.repeat(64)} · ${'a'.repeat(64)}`, 'not a digest']) assert.equal(tls(value).reason, 'incomplete_claim', value);
   assert.equal(reproduceCaseClaim(claimPin({ field: 'tls.spki_sha256', value: 'b'.repeat(64) }), evidence).reason, 'unsupported_claim');
+});
+
+/** Add one more retained pin to a Case, as the checkpoint flow stores it. */
+function withPin(record: Awaited<ReturnType<typeof claimCaseFixture>>['record'], pin: Record<string, unknown>) {
+  const next = { ...record, evidencePins: appendCaseEvidencePin(record.evidencePins, {
+    field: 'dns.mx', label: 'MX hosts', value: 'mx-backup.example · mx-intended.example', source: 'Recursive resolver',
+    observationHostname: DOMAIN, observedAt: RECHECK_AT, collectionDepth: 'fast', completeness: 'complete', truncated: false, ...pin,
+  } as Parameters<typeof appendCaseEvidencePin>[1], CLAIM_CASE_AT) };
+  return { record: next, pin: next.evidencePins.at(-1)! };
+}
+const countingReader = (bytes: Uint8Array | null) => {
+  const reader = Object.assign(async () => { reader.reads++; return bytes; }, { reads: 0 });
+  return reader;
+};
+const failingReader = () => Object.assign(async (): Promise<Uint8Array | null> => { failing.reads++; throw new Error('read failed'); }, { reads: 0 });
+const failing = { reads: 0 };
+
+test('a claim that cannot be compared on its own is answered without reading the original, with the same result', async () => {
+  const fixture = await claimCaseFixture();
+  for (const [overrides, reason] of [[{ completeness: 'partial' }, 'incomplete_claim'], [{ truncated: true }, 'incomplete_claim'],
+    [{ field: 'dns.caa' }, 'unsupported_claim'], [{ value: 'not a host list' }, 'incomplete_claim']] as const) {
+    const { record, pin } = withPin(fixture.record, overrides);
+    failing.reads = 0;
+    const result = await reproduceSelectedCaseClaim([record], { pinId: pin.id, attachmentId: fixture.attachment.id }, failingReader());
+    assert.equal(failing.reads, 0, JSON.stringify(overrides));
+    // Identical to the result the same pin receives after a successful read, including its redacted report form.
+    const afterRead = reproduceCaseClaim(pin, await evidence(fixture.original));
+    assert.deepEqual(result, afterRead, JSON.stringify(overrides));
+    assert.deepEqual(redactCaseClaimReproduction(result), redactCaseClaimReproduction(afterRead));
+    assert.equal(result.reason, reason);
+  }
+  // An eligible claim still needs the read, and a read failure is never relabelled as a comparison outcome.
+  failing.reads = 0;
+  await assert.rejects(reproduceSelectedCaseClaim([fixture.record], { pinId: fixture.pin.id, attachmentId: fixture.attachment.id }, failingReader()), /read failed/u);
+  assert.equal(failing.reads, 1);
+});
+
+test('a group of claims from one Case reads its one original at most once and keeps every outcome separate', async () => {
+  const fixture = await claimCaseFixture();
+  const partial = withPin(fixture.record, { completeness: 'partial' });
+  const unsupported = withPin(partial.record, { field: 'dns.caa' });
+  const differs = withPin(unsupported.record, { value: 'mx-other.example' });
+  const otherHost = withPin(differs.record, { observationHostname: `mail.${DOMAIN}` });
+  const record = otherHost.record;
+  const ids = [fixture.pin.id, partial.pin.id, unsupported.pin.id, differs.pin.id, otherHost.pin.id];
+  assert.equal(ids.length, MAX_CASE_CLAIM_GROUP);
+  const reader = countingReader(fixture.original);
+  const results = await reproduceCaseClaimGroup(record, ids, fixture.attachment.id, reader);
+  assert.equal(reader.reads, 1);
+  assert.deepEqual(results.map(result => [result.state, result.reason]), [
+    ['reproduced', 'values_match'], ['cannot_reproduce', 'incomplete_claim'], ['cannot_reproduce', 'unsupported_claim'],
+    ['inconsistent', 'values_differ'], ['cannot_reproduce', 'different_host'],
+  ]);
+  // Each result equals the single-claim result for the same selection.
+  for (const [index, pinId] of ids.entries()) {
+    assert.deepEqual(results[index], await reproduceSelectedCaseClaim([record], { pinId, attachmentId: fixture.attachment.id }, async () => fixture.original));
+  }
+  // A group with no comparable claim reads nothing, even with a failing reader.
+  failing.reads = 0;
+  const none = await reproduceCaseClaimGroup(record, [partial.pin.id, unsupported.pin.id], fixture.attachment.id, failingReader());
+  assert.deepEqual([failing.reads, none.map(result => result.reason)], [0, ['incomplete_claim', 'unsupported_claim']]);
+  // The group is bounded, needs distinct observations and never guesses one.
+  for (const bad of [[], [...ids, partial.pin.id].slice(0, MAX_CASE_CLAIM_GROUP + 1), [fixture.pin.id, fixture.pin.id]]) {
+    await assert.rejects(reproduceCaseClaimGroup(record, bad, fixture.attachment.id, countingReader(fixture.original)), RangeError);
+  }
+});
+
+test('a claim group fails closed for omitted, unverified, oversized and unrelated originals, and a read failure is not an outcome', async () => {
+  const fixture = await claimCaseFixture();
+  const partial = withPin(fixture.record, { completeness: 'partial' });
+  const ids = [fixture.pin.id, partial.pin.id];
+  const omitted = countingReader(null);
+  assert.deepEqual((await reproduceCaseClaimGroup(partial.record, ids, fixture.attachment.id, omitted)).map(result => result.reason), ['evidence_omitted', 'incomplete_claim']);
+  assert.equal(omitted.reads, 1);
+  const tampered = new Uint8Array(fixture.original); tampered[10] = tampered[10]! ^ 1;
+  assert.deepEqual((await reproduceCaseClaimGroup(partial.record, ids, fixture.attachment.id, countingReader(tampered))).map(result => result.reason), ['evidence_unverified', 'incomplete_claim']);
+  const unrelatedBytes = encoder.encode('not json');
+  const unrelated = await claimCaseFixture({ original: unrelatedBytes });
+  assert.deepEqual((await reproduceCaseClaimGroup(unrelated.record, [unrelated.pin.id], unrelated.attachment.id, countingReader(unrelatedBytes))).map(result => result.reason), ['evidence_unrelated']);
+  const large = { ...partial.record, attachments: (partial.record.attachments ?? []).map(item => ({ ...item, byteLength: LOOKUP_EVIDENCE_REPLAY_MAX_BYTES + 1 })) };
+  const oversize = countingReader(fixture.original);
+  assert.deepEqual([(await reproduceCaseClaimGroup(large, ids, fixture.attachment.id, oversize)).map(result => result.reason), oversize.reads],
+    [['evidence_too_large', 'incomplete_claim'], 0]);
+  failing.reads = 0;
+  await assert.rejects(reproduceCaseClaimGroup(partial.record, ids, fixture.attachment.id, failingReader()), /read failed/u);
+  assert.equal(failing.reads, 1);
+});
+
+test('one read serves DNS and TLS claims with their own clocks, so an exact time mismatch stays separate', async () => {
+  const TLS_AT = '2026-08-21T01:00:00.000Z';
+  const tls = await tlsClaimCase(tlsRecheck({ observedAt: TLS_AT }), null);
+  assert.equal(tls.pin.observedAt, TLS_AT);
+  const mx = withPin(tls.record, {});
+  const wrongClock = withPin(mx.record, { field: 'tls.certificate_sha256', label: 'TLS leaf certificate SHA-256', value: 'a'.repeat(64), source: 'TLS handshake', observedAt: RECHECK_AT });
+  const reader = countingReader(tls.original);
+  const results = await reproduceCaseClaimGroup(wrongClock.record, [tls.pin.id, mx.pin.id, wrongClock.pin.id], tls.attachment.id, reader);
+  assert.equal(reader.reads, 1);
+  assert.deepEqual(results.map(result => [result.state, result.reason, result.claim?.observedAt]), [
+    ['reproduced', 'values_match', TLS_AT], ['reproduced', 'values_match', RECHECK_AT], ['cannot_reproduce', 'different_time', RECHECK_AT],
+  ]);
 });

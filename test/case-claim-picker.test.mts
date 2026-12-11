@@ -5,7 +5,7 @@ import EXIT_CODES from '../cli/exit-codes.mts';
 import { caseClaimCandidates, MAX_CASE_CLAIM_CHOICES } from '../lib/case-claim-evidence.mts';
 import { createClaimPicker } from '../cli/claim-picker.mts';
 import { createCase } from '../packages/cases/case-record-operations.mts';
-import { addCaseAttachments } from '../packages/cases/case-attachment-model.mts';
+import { addCaseAttachments, readCaseAttachment } from '../packages/cases/case-attachment-model.mts';
 import { caseReviewDocument } from '../packages/cases/case-review-package.mts';
 import { buildInvestigationPackage } from '../packages/investigation/investigation-package.mts';
 import { appendCaseEvidencePin } from '../packages/cases/case-response-model.mts';
@@ -218,3 +218,48 @@ test('the interactive cap applies after observations whose Case references no or
   assert.match(output, /40 eligible observation\(s\) in Cases that reference no original are not listed\./u);
   assert.match(output, /Case 4 of 4 · example\.test · “C” · 1 original referenced, 1 in this package/u);
 });
+
+test('each Case\'s original choices are built once and checked for presence once, using only that Case\'s references', () => {
+  const pinned = (title: string, count: number) => {
+    let record = createCase({ domain: CLAIM_DOMAIN, title }, CLAIM_CASE_AT);
+    for (let index = 0; index < count; index++) {
+      record = { ...record, evidencePins: appendCaseEvidencePin(record.evidencePins, {
+        field: 'dns.mx', label: 'MX hosts', value: `mx-${index}.example`, source: 'Recursive resolver',
+        observationHostname: CLAIM_DOMAIN, observedAt: RECHECK_AT, collectionDepth: 'fast', completeness: 'complete', truncated: false,
+      }, CLAIM_CASE_AT) };
+    }
+    return record;
+  };
+  const originals = (count: number, size: number) => Array.from({ length: count }, (_, index) => readCaseAttachment({ id: `original-${index}`,
+    fileName: `lookup-${index}.json`, mediaType: 'application/json', source: 'Saved Lookup evidence', observedAt: RECHECK_AT, retainedAt: CLAIM_CASE_AT,
+    byteLength: size + index, digestSha256: `sha256:${(size + index).toString(16).padStart(64, '0')}` })!);
+  // 40 eligible pins and 128 referenced originals: 100 choices are listed, so 100 presence checks, not 40 x 100.
+  const large = addCaseAttachments(pinned('Same title', 40), originals(128, 100), CLAIM_CASE_AT);
+  const checked: unknown[] = [];
+  const listed = caseClaimCandidates([large], attachment => { checked.push(attachment); return true; });
+  assert.deepEqual([listed.candidates.length, listed.candidates[0]!.originals.length, checked.length], [40, MAX_CASE_CLAIM_CHOICES, MAX_CASE_CLAIM_CHOICES]);
+  assert.ok(listed.candidates.every(candidate => candidate.originals === listed.candidates[0]!.originals && Object.isFrozen(candidate.originals)));
+  assert.equal(listed.candidates[0]!.caseContext.referencedOriginals, 128);
+
+  // Two Cases that look identical (same domain, title and original IDs) keep their own references and availability.
+  const first = addCaseAttachments(pinned('Same title', 2), originals(2, 500), CLAIM_CASE_AT);
+  const second = addCaseAttachments(pinned('Same title', 2), originals(2, 900), CLAIM_CASE_AT);
+  const presentInSecondOnly = new Set(readCaseAttachmentsOf(second));
+  let checks = 0;
+  const pair = caseClaimCandidates([first, second], attachment => { checks++; return presentInSecondOnly.has(attachment.digestSha256); });
+  assert.equal(checks, 4);
+  assert.deepEqual(pair.candidates.map(candidate => [candidate.caseContext.ordinal, candidate.originals.map(original => [original.attachmentId, original.byteLength, original.status])]), [
+    [1, [['original-0', 500, 'not_in_copy'], ['original-1', 501, 'not_in_copy']]], [1, [['original-0', 500, 'not_in_copy'], ['original-1', 501, 'not_in_copy']]],
+    [2, [['original-0', 900, 'present_within_limit'], ['original-1', 901, 'present_within_limit']]], [2, [['original-0', 900, 'present_within_limit'], ['original-1', 901, 'present_within_limit']]],
+  ]);
+  // A Case whose pins are not listable never has its choices built or checked.
+  let unlisted = 0;
+  const partialOnly = addCaseAttachments({ ...pinned('Partial', 0), evidencePins: appendCaseEvidencePin([], { field: 'dns.mx', label: 'MX hosts', value: 'mx.example',
+    source: 'Recursive resolver', observationHostname: CLAIM_DOMAIN, observedAt: RECHECK_AT, collectionDepth: 'fast', completeness: 'partial', truncated: false }, CLAIM_CASE_AT) },
+  originals(3, 1_000), CLAIM_CASE_AT);
+  assert.deepEqual([caseClaimCandidates([partialOnly], () => { unlisted++; return true; }).candidates.length, unlisted], [0, 0]);
+});
+
+function readCaseAttachmentsOf(record: { attachments?: readonly { digestSha256: string }[] }) {
+  return (record.attachments ?? []).map(attachment => attachment.digestSha256);
+}

@@ -9,11 +9,17 @@ import { currentBrowserLocalDocument, expectNoHorizontalOverflow, migrateLegacyB
 import { openCaseSection } from './console-navigation';
 import { selectOriginal } from './case-attachment-fixtures';
 import { createCase } from '../packages/cases/case-record-operations.mts';
+import { appendCaseEvidencePin } from '../packages/cases/case-response-model.mts';
+import { RECHECK_AT } from '../test/dns-change-verification-fixture.mts';
 
 async function checkClaim(region: Locator, page: Page) {
   const check = region.getByRole('button', { name: 'Check claim', exact: true });
   await expect(check).toBeDisabled();
-  await region.getByLabel('Retained observation', { exact: true }).selectOption({ index: 1 });
+  // Nothing is preselected; the observation is ticked from the keyboard.
+  const observation = region.getByRole('group', { name: 'Retained observations (up to 5)', exact: true }).getByRole('checkbox').first();
+  await expect(observation).not.toBeChecked();
+  await observation.focus(); await page.keyboard.press('Space');
+  await expect(observation).toBeChecked();
   await region.getByLabel('Original to check against', { exact: true }).selectOption({ index: 1 });
   await check.focus(); await page.keyboard.press('Enter');
   const result = region.locator('.claim-result h5');
@@ -41,7 +47,13 @@ test('the sender preview reproduces one selected MX claim and treats an omitted 
   let lookupRequests = 0;
   await page.route('**/api/lookup**', async route => { lookupRequests++; await route.abort(); });
   const fixture = await claimCaseFixture();
-  const seeded = { ...fixture.record, attachments: [] };
+  // Two more retained MX observations: one holds other hosts, one is partial.
+  let evidencePins = fixture.record.evidencePins;
+  for (const [value, completeness] of [['mx-other.example', 'complete'], ['mx-intended.example', 'partial']] as const) {
+    evidencePins = appendCaseEvidencePin(evidencePins, { field: 'dns.mx', label: 'MX hosts', value, source: 'Recursive resolver',
+      observationHostname: fixture.record.domain, observedAt: RECHECK_AT, collectionDepth: 'fast', completeness, truncated: false }, CLAIM_CASE_AT);
+  }
+  const seeded = { ...fixture.record, evidencePins, attachments: [] };
   await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [seeded] }) }, {
     clearStorage: true, destination: `/cases?case=${seeded.id}&section=response`,
   });
@@ -54,7 +66,7 @@ test('the sender preview reproduces one selected MX claim and treats an omitted 
   const before = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
   const handoff = section.getByRole('region', { name: 'Prepare an encrypted handoff', exact: true });
   await handoff.getByRole('button', { name: 'Check handoff contents', exact: true }).click();
-  const claim = handoff.getByRole('region', { name: 'Check one claim against this copy', exact: true });
+  const claim = handoff.getByRole('region', { name: 'Check claims against one original', exact: true });
   const result = await checkClaim(claim, page);
   await expect(result).toHaveText('Reproduced from this copy');
   await expect(claim.locator('.claim-result')).toContainText('mx-intended.example');
@@ -65,6 +77,20 @@ test('the sender preview reproduces one selected MX claim and treats an omitted 
   // Changing the selection clears the result rather than leaving a stale conclusion.
   await claim.getByLabel('Original to check against', { exact: true }).selectOption({ index: 0 });
   await expect(claim.locator('.claim-result')).toHaveCount(0);
+
+  // The sender can check the three observations together against the same original, each with its own outcome.
+  const boxes = claim.getByRole('group', { name: 'Retained observations (up to 5)', exact: true }).getByRole('checkbox');
+  for (const index of [1, 2]) { await boxes.nth(index).focus(); await page.keyboard.press('Space'); }
+  await claim.getByLabel('Original to check against', { exact: true }).selectOption({ index: 1 });
+  await claim.getByRole('button', { name: 'Check 3 claims', exact: true }).focus(); await page.keyboard.press('Enter');
+  await expect(claim.locator('.claim-group h5')).toBeFocused();
+  await expect(claim.locator('.claim-counts')).toContainText('1 reproduced · 1 inconsistent · 1 cannot reproduce.');
+  await expect(claim.locator('.claim-outcomes > li strong')).toHaveText(['Observation 1: Reproduced from this copy', 'Observation 2: Inconsistent', 'Observation 3: Cannot reproduce from this copy']);
+  await inspectLayouts(page, claim, 'claim-sender-group', testInfo);
+  await boxes.nth(1).focus(); await page.keyboard.press('Space');
+  await expect(claim.locator('.claim-result')).toHaveCount(0);
+  for (const index of [0, 2]) { await boxes.nth(index).focus(); await page.keyboard.press('Space'); }
+  await expect(boxes.and(claim.getByRole('checkbox', { checked: true }))).toHaveCount(0);
 
   await handoff.getByRole('checkbox', { name: /lookup-evidence\.json/u }).uncheck();
   await handoff.getByRole('button', { name: 'Check handoff contents', exact: true }).click();
@@ -80,8 +106,16 @@ test('the recipient review reports a comparable contradiction from the packaged 
   let lookupRequests = 0;
   await page.route('**/api/lookup**', async route => { lookupRequests++; await route.abort(); });
   const fixture = await claimCaseFixture({ value: 'mx-other.example' });
+  // Five more retained MX observations: one matches the original, two are partial and two hold other hosts.
+  let evidencePins = fixture.record.evidencePins;
+  for (const [value, completeness] of [['mx-backup.example · mx-intended.example', 'complete'], ['mx-intended.example', 'partial'],
+    ['mx-third.example', 'complete'], ['mx-fourth.example', 'partial'], ['mx-fifth.example', 'complete']] as const) {
+    evidencePins = appendCaseEvidencePin(evidencePins, { field: 'dns.mx', label: 'MX hosts', value, source: 'Recursive resolver',
+      observationHostname: fixture.record.domain, observedAt: RECHECK_AT, collectionDepth: 'fast', completeness, truncated: false }, CLAIM_CASE_AT);
+  }
+  const record = { ...fixture.record, evidencePins };
   const built = await buildInvestigationPackage({ workflow: 'Case review', configurationDigestSha256: null, artifacts: [
-    { content: caseReviewDocument(fixture.record, CLAIM_CASE_AT) }, { content: fixture.original, mediaType: 'application/octet-stream' },
+    { content: caseReviewDocument(record, CLAIM_CASE_AT) }, { content: fixture.original, mediaType: 'application/octet-stream' },
   ] }, CLAIM_CASE_AT, '2.4.0');
   await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [createCase({ domain: 'existing.example' }, CLAIM_CASE_AT)] }) }, { clearStorage: true, destination: '/dashboard' });
   await openDashboardSecondaryWorkspaces(page);
@@ -91,13 +125,100 @@ test('the recipient review reports a comparable contradiction from the packaged 
   const completeness = packages.getByRole('region', { name: 'Case handoff completeness', exact: true });
   await completeness.getByRole('button', { name: 'Open temporary Case review', exact: true }).click();
   const temporary = page.getByRole('dialog', { name: 'Temporary Case review', exact: true });
-  const claim = temporary.getByRole('region', { name: 'Check one claim against this copy', exact: true });
+  const claim = temporary.getByRole('region', { name: 'Check claims against one original', exact: true });
   await expect(claim.getByLabel('Original to check against', { exact: true }).locator('option').nth(1)).not.toHaveText(/not in this package/u);
   const result = await checkClaim(claim, page);
   await expect(result).toHaveText('Inconsistent');
   await expect(claim.locator('.claim-result')).toContainText('different MX hosts for the same hostname and time');
   await expect(claim.locator('.claim-result')).toContainText('mx-other.example');
   await expect(claim.locator('.claim-result')).toContainText('mx-intended.example');
+
+  // A group from the same Case: the limit is stated and enforced, and every claim keeps its own outcome.
+  const observations = claim.getByRole('group', { name: 'Retained observations (up to 5)', exact: true });
+  const boxes = observations.getByRole('checkbox');
+  await expect(boxes).toHaveCount(6);
+  for (const index of [1, 2, 3, 4]) { await boxes.nth(index).focus(); await page.keyboard.press('Space'); }
+  await expect(observations.getByRole('status')).toHaveText('5 of 5 selected. Untick one to choose another.');
+  await expect(boxes.nth(5)).toBeDisabled();
+  await expect(claim.locator('.claim-result')).toHaveCount(0);
+  for (const index of [3, 4]) { await boxes.nth(index).focus(); await page.keyboard.press('Space'); }
+  await expect(observations.getByRole('status')).toHaveText('3 of 5 selected.');
+  const checkGroup = claim.getByRole('button', { name: 'Check 3 claims', exact: true });
+  await checkGroup.focus(); await page.keyboard.press('Enter');
+  const summary = claim.locator('.claim-group h5');
+  await expect(summary).toBeFocused();
+  await expect(summary).toHaveText('Results for 3 selected claims');
+  await expect(claim.locator('.claim-group')).toContainText('Selected original: lookup-evidence.json');
+  await expect(claim.locator('.claim-counts')).toHaveText('1 reproduced · 1 inconsistent · 1 cannot reproduce. Each claim has its own result; there is no combined result, and the file\'s identity does not verify any claim.');
+  const outcomes = claim.locator('.claim-outcomes > li');
+  await expect(outcomes.locator('strong')).toHaveText(['Observation 1: Inconsistent', 'Observation 2: Reproduced from this copy', 'Observation 3: Cannot reproduce from this copy']);
+  await expect(outcomes.nth(2)).toContainText('The retained observation is partial');
+  const compare = outcomes.nth(0).locator(':scope > details');
+  await compare.locator(':scope > summary').focus(); await page.keyboard.press('Enter');
+  await expect(compare).toHaveAttribute('open', '');
+  await expect(compare).toContainText('mx-other.example');
+  await expect(compare).toContainText('mx-intended.example');
+  // From an empty selection after reopening: tick the same three observations and check them again.
+  const rerunGroup = async () => {
+    for (const index of [0, 1, 2]) { await boxes.nth(index).focus(); await page.keyboard.press('Space'); }
+    await claim.getByLabel('Original to check against', { exact: true }).selectOption({ index: 1 });
+    await checkGroup.focus(); await page.keyboard.press('Enter');
+    await expect(summary).toBeFocused();
+  };
+  const reopen = completeness.getByRole('button', { name: 'Open temporary Case review', exact: true });
+  await inspectLayouts(page, claim, 'claim-group', testInfo, async theme => {
+    await temporary.getByRole('button', { name: 'Return to package', exact: true }).click();
+    await expect(reopen).toBeFocused();
+    await useTheme(page, theme);
+    await reopen.click();
+    await rerunGroup();
+  });
+  // Unticking an observation or changing the original discards the group result.
+  await boxes.nth(2).focus(); await page.keyboard.press('Space');
+  await expect(claim.locator('.claim-result')).toHaveCount(0);
+  await boxes.nth(2).focus(); await page.keyboard.press('Space');
+  await checkGroup.click();
+  await expect(summary).toBeFocused();
+  await claim.getByLabel('Original to check against', { exact: true }).selectOption({ index: 0 });
+  await expect(claim.locator('.claim-result')).toHaveCount(0);
+
+  // Ticked out of order and not next to each other: each result carries its own observation number, not a click position.
+  for (const index of [0, 1, 2]) { await boxes.nth(index).focus(); await page.keyboard.press('Space'); }
+  await expect(observations.getByRole('checkbox', { checked: true })).toHaveCount(0);
+  for (const index of [5, 1]) { await boxes.nth(index).focus(); await page.keyboard.press('Space'); }
+  await claim.getByLabel('Original to check against', { exact: true }).selectOption({ index: 1 });
+  await claim.getByRole('button', { name: 'Check 2 claims', exact: true }).focus(); await page.keyboard.press('Enter');
+  await expect(summary).toBeFocused();
+  await expect(summary).toHaveText('Results for 2 selected claims');
+  await expect(outcomes.locator('strong')).toHaveText(['Observation 2: Reproduced from this copy', 'Observation 6: Inconsistent']);
+  const sixth = claim.locator('.claim-outcomes > li[data-observation="6"]');
+  const sixthSummary = sixth.locator(':scope > details > summary');
+  await expect(sixthSummary).toHaveText('Compare values for observation 6');
+  await sixthSummary.focus(); await page.keyboard.press('Enter');
+  await expect(sixth.locator(':scope > details')).toContainText('mx-fifth.example');
+  await expect(claim.locator('.claim-outcomes > li[data-observation="2"] > details > summary')).toHaveText('Compare values for observation 2');
+
+  // Two observations that cannot be compared on their own: separate results, and nothing says the original was read.
+  for (const index of [5, 1, 2, 4]) { await boxes.nth(index).focus(); await page.keyboard.press('Space'); }
+  await expect(observations.getByRole('checkbox', { checked: true })).toHaveCount(2);
+  await claim.getByRole('button', { name: 'Check 2 claims', exact: true }).focus(); await page.keyboard.press('Enter');
+  await expect(summary).toHaveText('Results for 2 selected claims');
+  await expect(claim.locator('.claim-group')).toContainText('Selected original: lookup-evidence.json');
+  await expect(claim.locator('.claim-counts')).toContainText('0 reproduced · 0 inconsistent · 2 cannot reproduce.');
+  await expect(outcomes.locator('strong')).toHaveText(['Observation 3: Cannot reproduce from this copy', 'Observation 5: Cannot reproduce from this copy']);
+  await expect(outcomes).toContainText(['The retained observation is partial', 'The retained observation is partial']);
+  await expect(claim.locator('.claim-group')).not.toContainText(/checked against|read from/u);
+  await claim.locator('.claim-outcomes > li[data-observation="3"] > details > summary').click();
+  await expect(claim.locator('.claim-outcomes > li[data-observation="3"] > details')).toContainText('No comparable observation was read.');
+  for (const index of [2, 4]) { await boxes.nth(index).focus(); await page.keyboard.press('Space'); }
+
+  // Closing the temporary review clears the selection and any result; reopening starts empty.
+  await temporary.getByRole('button', { name: 'Return to package', exact: true }).click();
+  await completeness.getByRole('button', { name: 'Open temporary Case review', exact: true }).click();
+  await expect(claim.locator('.claim-result')).toHaveCount(0);
+  await expect(observations.getByRole('checkbox', { checked: true })).toHaveCount(0);
+  await expect(claim.getByLabel('Original to check against', { exact: true })).toHaveValue('');
+
   const open = completeness.getByRole('button', { name: 'Open temporary Case review', exact: true });
   await inspectLayouts(page, claim, 'claim-recipient', testInfo, async theme => {
     await temporary.getByRole('button', { name: 'Return to package', exact: true }).click();
@@ -139,7 +260,7 @@ test('the public claim example downloads as one package whose claim the recipien
   const packages = page.getByRole('region', { name: 'Package and review evidence files', exact: true });
   await packages.getByLabel('Review evidence package', { exact: true }).setInputFiles({ name: 'synthetic-claim-review.zip', mimeType: 'application/zip', buffer: bytes });
   await packages.getByRole('region', { name: 'Case handoff completeness', exact: true }).getByRole('button', { name: 'Open temporary Case review', exact: true }).click();
-  const claim = page.getByRole('dialog', { name: 'Temporary Case review', exact: true }).getByRole('region', { name: 'Check one claim against this copy', exact: true });
+  const claim = page.getByRole('dialog', { name: 'Temporary Case review', exact: true }).getByRole('region', { name: 'Check claims against one original', exact: true });
   await expect(await checkClaim(claim, page)).toHaveText('Reproduced from this copy');
   expect(await readBrowserLocalCollection(page, 'cases')).toEqual(before);
   expect(lookupRequests).toBe(0);
