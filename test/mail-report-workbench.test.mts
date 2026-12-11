@@ -219,6 +219,27 @@ test('matched TLS policies keep each period\'s reported failure types beside unc
   assert.deepEqual(compare(earlier, ambiguous), { state: 'incomparable', reason: 'policies' });
 });
 
+test('the connecting-IP breakdown keeps exact canonical grouping when identical spellings repeat past the reuse bound', async () => {
+  const row = (ip: string, count: number) => `<record><row><source_ip>${ip}</source_ip><count>${count}</count><policy_evaluated><disposition>none</disposition><dkim>fail</dkim><spf>fail</spf></policy_evaluated></row><identifiers><header_from>example.test</header_from></identifiers></record>`;
+  const report = (id: string, begin: number, rows: readonly string[]) => `<?xml version="1.0" encoding="UTF-8"?>
+<feedback><report_metadata><org_name>Example Reporter</org_name><report_id>${id}</report_id><date_range><begin>${begin}</begin><end>${begin + 86400}</end></date_range></report_metadata>
+<policy_published><domain>example.test</domain></policy_published>${rows.join('')}</feedback>`;
+  // 1,200 distinct addresses, more than the per-pass reuse bound, each spelled twice; the later report spells IPv6 differently.
+  const address = (index: number, upper: boolean) => index % 2 ? `${upper ? '2001:DB8:0:0' : '2001:db8:0:0'}::${index.toString(16)}` : `10.0.${index >> 8}.${index & 255}`;
+  const earlierRows = Array.from({ length: 2400 }, (_, index) => row(address(index % 1200, false), 1));
+  const laterRows = [...Array.from({ length: 2400 }, (_, index) => row(address(index % 1200, true), 2)), row('not-an-address', 3), row('not-an-address', 4)];
+  const [earlier] = await parseMailReportFiles('reuse-1.xml', encoder.encode(report('reuse-1', 1785801600, earlierRows)));
+  const [later] = await parseMailReportFiles('reuse-2.xml', encoder.encode(report('reuse-2', 1785888000, laterRows)));
+  const compared = compareMailReportPeriods([earlier!, later!], earlier!.source.digestSha256, later!.source.digestSha256, { connectingIps: true });
+  assert.ok(compared.state === 'compared' && compared.sources);
+  if (compared.state !== 'compared' || !compared.sources) return;
+  // Every address joins its other spelling in one row, with both periods' own counts.
+  assert.equal(compared.sources.rows.length, 1200);
+  assert.ok(compared.sources.rows.every(item => item.earlier?.rows === 2 && item.earlier.messages === 2 && item.later?.rows === 2 && item.later.messages === 4));
+  assert.ok(compared.sources.rows.some(item => item.ip === '2001:db8::4af'));
+  assert.deepEqual(compared.sources.unattributed, { earlier: { rows: 0, messages: 0, bothFailed: 0 }, later: { rows: 2, messages: 7, bothFailed: 7 } });
+});
+
 test('compares TLS session denominators separately for matching domain and policy types', async () => {
   const before = structuredClone(TLS_REPORT);
   const tlsa = structuredClone(before.policies[0]!);

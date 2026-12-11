@@ -4,7 +4,8 @@
   import { HAR_TIMING_PHASES } from '../../../../packages/contracts/har-review.mts';
   import { projectHarWaterfall, type HarRequestOrder } from '../../../../packages/investigation/har-waterfall.mts';
   import {
-    harHostDomainLabel, harHostGroupKey, harHostPageNote, harHostWriteMethodNote, harRecordedOrigins, summariseHarHosts,
+    harEntryReportsFailure, harEntryUsesWriteMethod, harHostDomainLabel, harHostGroupKey, harHostPageNote, harHostWriteMethodNote,
+    harRecordedOrigins, summariseHarHosts,
   } from '../../../../packages/investigation/har-host-summary.mts';
   import type { HarLaterRequestState, HarRedirectProjection } from '../../../../packages/investigation/har-redirect-declarations.mts';
   import Pagination from './Pagination.svelte';
@@ -22,8 +23,20 @@
   let hostFilter = $state<string | null>(null);
   let filterReturn: HTMLElement | null = null;
   let filterNote = $state<HTMLElement>();
-  const rows = $derived(hostFilter === null ? waterfall.rows : waterfall.rows.filter(row => harHostGroupKey(row.entry.origin) === hostFilter));
+  // A display-only record focus that uses the host summary's own failure and write-method criteria, so its counts and
+  // the records it shows always agree. It composes with the host filter and order and applies before pagination.
+  type RecordFocus = 'all' | 'failures' | 'writes';
+  let recordFocus = $state<RecordFocus>('all');
+  const FOCUS_PHRASES: Readonly<Record<RecordFocus, string>> = { all: '', failures: 'recorded failures', writes: 'write-method requests' };
+  const FOCUS_LABELS: Readonly<Record<RecordFocus, string>> = { all: 'All', failures: 'Recorded failures', writes: 'Write-method requests' };
+  const inHost = (row: (typeof waterfall.rows)[number], host: string | null) => host === null || harHostGroupKey(row.entry.origin) === host;
+  const inFocus = (row: (typeof waterfall.rows)[number], focus: RecordFocus) =>
+    focus === 'all' || (focus === 'failures' ? harEntryReportsFailure(row.entry) : harEntryUsesWriteMethod(row.entry));
+  const hostRows = $derived(hostFilter === null ? waterfall.rows : waterfall.rows.filter(row => inHost(row, hostFilter)));
+  const focusCounts = $derived({ all: hostRows.length, failures: hostRows.filter(row => inFocus(row, 'failures')).length, writes: hostRows.filter(row => inFocus(row, 'writes')).length });
+  const rows = $derived(recordFocus === 'all' ? hostRows : hostRows.filter(row => inFocus(row, recordFocus)));
   const entries = $derived(rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE));
+  function setRecordFocus(next: RecordFocus) { recordFocus = next; page = 1; jump = null; }
   async function showHost(key: string, event: MouseEvent) {
     filterReturn = event.currentTarget as HTMLElement;
     hostFilter = key; page = 1; jump = null;
@@ -35,23 +48,28 @@
     await tick(); if (target?.isConnected) target.focus();
   }
   // A jump from the redirect list shows a retained request record by its archive position, in the current order and
-  // pages. If the host filter hides that record, the filter is paused, said so, and restored by the return control
-  // together with the previous page and focus. Any other navigation ends the jump. The generation guards focus moves
-  // that were pending when a different archive was reviewed.
-  type RequestJump = Readonly<{ sequence: number; previousFilter: string | null; previousPage: number; origin: HTMLElement | null; pausedFilter: string | null }>;
+  // pages. If the host filter or the record focus hides that record, it is paused, said so, and restored by the return
+  // control together with the previous page and focus. Any other navigation ends the jump. The generation guards focus
+  // moves that were pending when a different archive was reviewed.
+  type RequestJump = Readonly<{ sequence: number; previousFilter: string | null; previousFocus: RecordFocus; previousPage: number; origin: HTMLElement | null;
+    pausedFilter: string | null; pausedFocus: RecordFocus | null }>;
   let jump = $state.raw<RequestJump | null>(null);
   let reviewGeneration = 0;
   const retainedSequences = $derived(new Set(waterfall.rows.map(row => row.entry.sequence)));
   async function showRequest(sequence: number, event: MouseEvent) {
     const record = waterfall.rows.find(row => row.entry.sequence === sequence);
     if (!record) return;
-    const base = jump ?? { previousFilter: hostFilter, previousPage: page, pausedFilter: null };
-    const hidden = hostFilter !== null && harHostGroupKey(record.entry.origin) !== hostFilter;
-    const pausedFilter = hidden ? hostFilter : base.pausedFilter;
-    if (hidden) hostFilter = null;
-    const shown = hostFilter === null ? waterfall.rows : waterfall.rows.filter(row => harHostGroupKey(row.entry.origin) === hostFilter);
+    const base = jump ?? { previousFilter: hostFilter, previousFocus: recordFocus, previousPage: page, pausedFilter: null, pausedFocus: null };
+    const hostHides = !inHost(record, hostFilter);
+    const focusHides = !inFocus(record, recordFocus);
+    const pausedFilter = hostHides ? hostFilter : base.pausedFilter;
+    const pausedFocus = focusHides ? recordFocus : base.pausedFocus;
+    if (hostHides) hostFilter = null;
+    if (focusHides) recordFocus = 'all';
+    const shown = waterfall.rows.filter(row => inHost(row, hostFilter) && inFocus(row, recordFocus));
     page = Math.floor(shown.indexOf(record) / PAGE_SIZE) + 1;
-    jump = { sequence, previousFilter: base.previousFilter, previousPage: base.previousPage, origin: event.currentTarget as HTMLElement, pausedFilter };
+    jump = { sequence, previousFilter: base.previousFilter, previousFocus: base.previousFocus, previousPage: base.previousPage,
+      origin: event.currentTarget as HTMLElement, pausedFilter, pausedFocus };
     const generation = reviewGeneration;
     await tick();
     if (generation === reviewGeneration) document.getElementById(`${uid}-request-${sequence}`)?.focus();
@@ -59,7 +77,7 @@
   async function returnFromJump() {
     const current = jump;
     if (!current) return;
-    hostFilter = current.previousFilter; page = current.previousPage; jump = null;
+    hostFilter = current.previousFilter; recordFocus = current.previousFocus; page = current.previousPage; jump = null;
     const generation = reviewGeneration;
     await tick();
     if (generation === reviewGeneration && current.origin?.isConnected) current.origin.focus();
@@ -75,10 +93,11 @@
   // recorded origin was the page. The choice stays in page memory, is labelled
   // as theirs and is not added to the minimised report or its download.
   let selectedPageOrigin = $state('');
-  $effect(() => { report.harReview; untrack(() => { selectedPageOrigin = ''; hostFilter = null; filterReturn = null; page = 1; jump = null; reviewGeneration++; }); });
+  $effect(() => { report.harReview; untrack(() => { selectedPageOrigin = ''; hostFilter = null; recordFocus = 'all'; filterReturn = null; page = 1; jump = null; reviewGeneration++; }); });
   const recordedOrigins = $derived(harRecordedOrigins(report.harReview?.entries ?? []));
-  const pageRecorded = $derived(summariseHarHosts(report.harReview?.entries ?? []).pageEvidence === 'document');
   const hosts = $derived(summariseHarHosts(report.harReview?.entries ?? [], { selectedPageOrigin: selectedPageOrigin || null }));
+  // A selection applies only when no document request was recorded, so the one summary already says whether it was.
+  const pageRecorded = $derived(hosts.pageEvidence === 'document');
 </script>
 
 {#if report.documentReview}
@@ -160,13 +179,24 @@
       </p>
     {:else}<p>No usable start times were reported. Exact durations and phase details remain below.</p>{/if}
     {#if order === 'started'}<p>Records without a usable start time follow dated records. Tied starts retain archive order.</p>{/if}
-    {#if hostFilter !== null}
+    <div class="request-order">
+      <label for={`${uid}-record-focus`}>Show records</label>
+      <select id={`${uid}-record-focus`} value={recordFocus} onchange={event => setRecordFocus(event.currentTarget.value as RecordFocus)}>
+        <option value="all">All ({focusCounts.all})</option>
+        <option value="failures">Recorded failures ({focusCounts.failures})</option>
+        <option value="writes">Write-method requests ({focusCounts.writes})</option>
+      </select>
+    </div>
+    {#if recordFocus === 'failures'}<p>Recorded failures are requests with a reported failure or an HTTP status of 400 or above. A missing status alone is neither a failure nor a successful collection.</p>
+    {:else if recordFocus === 'writes'}<p>Write-method requests use POST, PUT, PATCH or DELETE. The method alone does not show what a request sent or changed.</p>{/if}
+    {#if hostFilter !== null || recordFocus !== 'all'}
       <div class="host-filter">
-        <p bind:this={filterNote} tabindex="-1" role="status">Showing {rows.length} of {waterfall.rows.length} request records for <strong>{hostFilter}</strong>.</p>
-        <button type="button" class="btn small" onclick={() => void clearHost()}>Show all request records</button>
+        <p bind:this={filterNote} tabindex="-1" role="status">Showing {rows.length} of {waterfall.rows.length} request records{#if hostFilter !== null}{' '}for <strong>{hostFilter}</strong>{/if}{recordFocus === 'all' ? '' : `, ${FOCUS_PHRASES[recordFocus]} only`}.</p>
+        {#if hostFilter !== null}<button type="button" class="btn small" onclick={() => void clearHost()}>Show all hosts</button>{/if}
       </div>
     {/if}
-    {#if !entries.length}<p>No request records to display.</p>{/if}
+    {#if !waterfall.rows.length}<p>No request records to display.</p>
+    {:else if !entries.length}<p>No retained request record matches this view.{report.harReview.invalidEntries ? ` ${report.harReview.invalidEntries} invalid ${report.harReview.invalidEntries === 1 ? 'entry was' : 'entries were'} omitted from the archive and cannot be checked.` : ''}{waterfall.omittedEntries ? ` ${waterfall.omittedEntries} records outside the display bound are not checked.` : ''}</p>{/if}
     <ol class="request-records" aria-label="HTTP request records">
       {#each entries as row (row.entry.sequence)}
         {@const entry = row.entry}
@@ -176,7 +206,7 @@
           {#if jump?.sequence === entry.sequence}
             <!-- The return control sits inside the shown record, so it is the next Tab stop after the focused record. -->
             <div class="request-jump">
-              <p role="status">Showing request #{jump.sequence} from the declared redirect list.{#if jump.pausedFilter}{' '}The host filter for <strong>{jump.pausedFilter}</strong> is paused so the record can be shown.{/if}</p>
+              <p role="status">Showing request #{jump.sequence} from the declared redirect list.{#if jump.pausedFilter}{' '}The host filter for <strong>{jump.pausedFilter}</strong>{#if jump.pausedFocus}{' '}and the {FOCUS_LABELS[jump.pausedFocus]} view are{:else}{' '}is{/if}{' '}paused so the record can be shown.{:else if jump.pausedFocus}{' '}The {FOCUS_LABELS[jump.pausedFocus]} view is paused so the record can be shown.{/if}</p>
               <button type="button" class="btn small" onclick={() => void returnFromJump()}>Return to previous view</button>
             </div>
           {/if}
@@ -209,7 +239,7 @@
   .request-records>li:focus-visible{outline:2px solid var(--focus);outline-offset:2px}.request-jump p{font-weight:600}
   .hosts tbody th{min-width:0;font-weight:600;overflow-wrap:anywhere}.hosts tbody th span,.hosts tbody th small{display:block}.hosts tbody th small{color:var(--muted);font-weight:400}
   @media(max-width:520px){.hosts thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.hosts tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--border)}.hosts tbody th{grid-column:1/-1;border:0}.hosts td{width:auto;border:0}.hosts td::before{display:block;color:var(--muted)}.hosts td:nth-of-type(1)::before{content:'Requests'}.hosts td:nth-of-type(2)::before{content:'Write methods'}.hosts td:nth-of-type(3)::before{content:'Failures'}.hosts td:nth-of-type(4){grid-column:1/-1}}
-  .request-order,.page-origin{display:grid;gap:4px;max-width:320px;min-width:0;font-size:var(--text-xs)}.request-order select,.page-origin select{width:100%;min-width:0}.page-origin small{color:var(--muted)}
+  .request-order,.page-origin{display:grid;gap:4px;max-width:320px;min-width:0;font-size:var(--text-xs)}.request-order select,.page-origin select{width:100%;min-width:0}.request-order label{font-size:var(--text-xs)}.page-origin small{color:var(--muted)}
   .request-records{padding-left:0;list-style:none}.request-records>li{min-width:0}
   .timing-track{position:relative;height:14px;margin:8px 2px;background:var(--panel-raised);border-block:1px solid var(--border)}
   .timing-track .duration{position:absolute;top:3px;height:6px;background:var(--interface-accent);opacity:.65}

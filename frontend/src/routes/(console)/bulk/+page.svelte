@@ -4,7 +4,7 @@
   import { downloadLocalFile } from '#lib/download-local-file.ts';
   import { goto } from '$app/navigation';
   import { page as routePage } from '$app/state';
-  import { getContext, onMount, tick } from 'svelte';
+  import { getContext, onMount, tick, untrack } from 'svelte';
   import BulkScanQueue from '#lib/components/BulkScanQueue.svelte';
   import BulkMobileDisclosure from '#lib/components/BulkMobileDisclosure.svelte';
   import DeferredSurface from '#lib/components/DeferredSurface.svelte';
@@ -152,6 +152,7 @@
   import {
     buildBulkDomainComparison,
     buildBulkDomainComparisonExport,
+    type BulkDomainComparisonFocus,
   } from '#lib/analysis/bulk-domain-comparison.ts';
   import { buildBulkRetryPlan } from '#lib/analysis/bulk-retry-plan.ts';
   import {
@@ -501,6 +502,116 @@
       riskComparison,
     }),
   );
+  // The comparison's All / Differences / Unresolved choice lives here so it survives leaving the Analysis view; a new
+  // compared pair starts again from All.
+  let comparisonFocus = $state<BulkDomainComparisonFocus>('all');
+  let comparisonPair = '';
+  $effect(() => {
+    const pair = domainComparison ? JSON.stringify([domainComparison.leftDomain, domainComparison.rightDomain]) : '';
+    untrack(() => { if (pair !== comparisonPair) { comparisonPair = pair; comparisonFocus = 'all'; } });
+  });
+  // Opening a compared result binds to that exact retained result object, never to its index, so a changed scan or
+  // session cannot open a different domain at the same position. Filters, sort, shortlist and saved views are not
+  // changed: an in-filter result opens on its page, and a result the filters exclude is only named until the analyst
+  // explicitly shows it on its own. If the analyst's own list changes move it to another page, the list says where it
+  // is. Return goes back to the comparison only while the same ordered pair is still compared; otherwise it says so.
+  type ComparisonResult = (typeof results)[number];
+  type ComparisonJump = Readonly<{ target: ComparisonResult; domain: string; pair: readonly [ComparisonResult, ComparisonResult];
+    opener: string; previousPage: number }>;
+  let comparisonJump = $state.raw<ComparisonJump | null>(null);
+  let revealComparisonTarget = $state(false);
+  let comparisonReopen = $state(false);
+  let comparisonUnavailable = $state<string | null>(null);
+  let pendingComparisonFocus: ComparisonResult | null = null;
+  let pendingComparisonReturn: Readonly<{ pair: ComparisonJump['pair']; opener: string; domains: string }> | null = null;
+  const comparisonTargetIndex = $derived(comparisonJump ? results.indexOf(comparisonJump.target) : -1);
+  const comparisonTargetPosition = $derived(comparisonTargetIndex === -1 ? -1 : filtered.indexOf(comparisonJump!.target));
+  const comparisonTargetInFilter = $derived(comparisonTargetPosition !== -1);
+  const comparisonTargetPage = $derived(comparisonTargetInFilter ? Math.floor(comparisonTargetPosition / PAGE_SIZE) + 1 : 0);
+  // Shown means actually mounted: on the current page, or explicitly shown on its own while the filters exclude it.
+  const comparisonTargetShown = $derived(comparisonTargetIndex !== -1
+    && (comparisonTargetInFilter ? comparisonTargetPage === currentPage : revealComparisonTarget));
+  const samePair = (pair: ComparisonJump['pair']) => Boolean(domainComparison) && comparisonCandidates[0] === pair[0] && comparisonCandidates[1] === pair[1];
+  const comparisonTargetRows = $derived(comparisonJump && comparisonTargetIndex !== -1 && revealComparisonTarget && !comparisonTargetInFilter
+    ? buildBulkResultDisplayRows({ visibleResults: [comparisonJump.target], allResults: results, shortlistedDomains, caseByDomain,
+      reviewStateByDomain: bulkReviewStateByDomain, mutationLabels, riskComparison })
+    : null);
+  function openComparisonEvidence(event: MouseEvent, rowId: string, side: 'left' | 'right') {
+    const target = comparisonCandidates[side === 'left' ? 0 : 1];
+    const [left, right] = comparisonCandidates;
+    if (!target || !left || !right || !results.includes(target)) return;
+    event.preventDefault();
+    const previousPage = comparisonJump?.previousPage ?? view.page;
+    comparisonUnavailable = null;
+    comparisonJump = { target, domain: target.domain, pair: [left, right], opener: `${rowId}:${side}`, previousPage };
+    revealComparisonTarget = false;
+    const position = filtered.indexOf(target);
+    if (position !== -1) view.page = Math.floor(position / PAGE_SIZE) + 1;
+    pendingComparisonFocus = target;
+    selectResultView('list');
+  }
+  async function focusComparisonTarget() {
+    const target = pendingComparisonFocus;
+    pendingComparisonFocus = null;
+    if (!target || comparisonJump?.target !== target) return;
+    await tick();
+    if (comparisonJump?.target !== target) return;
+    const index = results.indexOf(target);
+    const element = comparisonTargetShown ? document.getElementById(`bulk-result-${index}`) : document.getElementById('bulk-comparison-jump-note');
+    element?.focus({ preventScroll: true });
+    element?.scrollIntoView({ block: 'center' });
+  }
+  async function showComparisonTarget() {
+    if (!comparisonJump || comparisonTargetIndex === -1) return;
+    revealComparisonTarget = true;
+    pendingComparisonFocus = comparisonJump.target;
+    await focusComparisonTarget();
+  }
+  async function showComparisonTargetPage() {
+    if (!comparisonJump || !comparisonTargetInFilter) return;
+    view.page = comparisonTargetPage;
+    pendingComparisonFocus = comparisonJump.target;
+    await focusComparisonTarget();
+  }
+  function endComparisonJump() {
+    comparisonJump = null; revealComparisonTarget = false; pendingComparisonFocus = null;
+    pendingComparisonReturn = null; comparisonReopen = false;
+  }
+  async function reportComparisonUnavailable(domains: string) {
+    comparisonUnavailable = `The comparison of ${domains} is no longer shown because the compared results or their order changed. Your filters and sort are unchanged.`;
+    await tick();
+    const note = document.getElementById('bulk-comparison-return-note');
+    note?.focus({ preventScroll: true });
+    note?.scrollIntoView({ block: 'center' });
+  }
+  async function returnToComparison() {
+    const jump = comparisonJump;
+    if (!jump) return;
+    const domains = `${jump.pair[0].domain} and ${jump.pair[1].domain}`;
+    view.page = jump.previousPage;
+    endComparisonJump();
+    selectResultView('analysis');
+    if (!samePair(jump.pair)) { await reportComparisonUnavailable(domains); return; }
+    pendingComparisonReturn = { pair: jump.pair, opener: jump.opener, domains };
+    comparisonReopen = true;
+  }
+  async function focusComparisonOpener() {
+    const pending = pendingComparisonReturn;
+    pendingComparisonReturn = null;
+    comparisonReopen = false;
+    if (!pending) return;
+    await tick();
+    // The comparison loaded asynchronously; it must still compare the same ordered results before its link is used.
+    if (!samePair(pending.pair)) { await reportComparisonUnavailable(pending.domains); return; }
+    const element = document.querySelector<HTMLElement>(`[data-comparison-opener="${CSS.escape(pending.opener)}"]`) ?? document.getElementById('domain-comparison-title');
+    element?.focus({ preventScroll: true });
+    element?.scrollIntoView({ block: 'center' });
+  }
+  function chooseResultView(next: MobileResultView) {
+    endComparisonJump();
+    comparisonUnavailable = null;
+    selectResultView(next);
+  }
   function focusReturningListRow() {
     if (!pendingListFocus) return;
     const row = resultRows.find(row => row.domain === pendingListFocus);
@@ -1733,9 +1844,9 @@
     use:keepFocusBelow={() => mobileResultNavigation && getComputedStyle(mobileResultNavigation).position === 'sticky' ? mobileResultNavigation : null}>
     <div class="results-heading"><h2 id="bulk-results-title" tabindex="-1">Results</h2><p>{filtered.length} of {results.length} rows · {shortlistSourceState === 'ready' ? `${selectedRows.length} selected` : shortlistSourceState === 'unavailable' ? 'Selection unavailable' : 'Loading selection…'}</p></div>
     <div class="mobile-result-switcher workspace-view-nav" role="group" aria-label="Bulk result view" bind:this={mobileResultNavigation}>
-      <button type="button" aria-controls="bulk-review-panel" aria-pressed={mobileResultView==='review'} onpointerenter={()=>preloadResultView('review')} onfocus={()=>preloadResultView('review')} onclick={()=>selectResultView('review')}>Review</button>
-      <button type="button" aria-controls="bulk-list-panel" aria-pressed={mobileResultView==='list'} onpointerenter={()=>preloadResultView('list')} onfocus={()=>preloadResultView('list')} onclick={()=>selectResultView('list')}>List</button>
-      <button type="button" aria-controls="bulk-analysis-panel" aria-pressed={mobileResultView==='analysis'} onpointerenter={()=>preloadResultView('analysis')} onfocus={()=>preloadResultView('analysis')} onclick={()=>selectResultView('analysis')}>Analysis</button>
+      <button type="button" aria-controls="bulk-review-panel" aria-pressed={mobileResultView==='review'} onpointerenter={()=>preloadResultView('review')} onfocus={()=>preloadResultView('review')} onclick={()=>chooseResultView('review')}>Review</button>
+      <button type="button" aria-controls="bulk-list-panel" aria-pressed={mobileResultView==='list'} onpointerenter={()=>preloadResultView('list')} onfocus={()=>preloadResultView('list')} onclick={()=>chooseResultView('list')}>List</button>
+      <button type="button" aria-controls="bulk-analysis-panel" aria-pressed={mobileResultView==='analysis'} onpointerenter={()=>preloadResultView('analysis')} onfocus={()=>preloadResultView('analysis')} onclick={()=>chooseResultView('analysis')}>Analysis</button>
     </div>
     {@render shortlistPanel()}
     <BulkMobileDisclosure title="Filters and result actions" description="Filter, sort, export, retain, or rescan the current result set." onpreload={()=>preloadModule(()=>import('#lib/components/BulkTriageControls.svelte'))}>
@@ -1760,10 +1871,28 @@
 
     <div id="bulk-list-panel" class:mobile-view-active={mobileResultView==='list'} class="mobile-result-panel list-result-panel">
       {#if mobileResultView==='list'}
+      {#if comparisonJump && comparisonTargetIndex === -1}
+        <div class="comparison-jump">
+          <p id="bulk-comparison-jump-note" tabindex="-1" role="status">The compared result for {comparisonJump.domain} is no longer in the current results, so nothing was opened.</p>
+          <button type="button" class="btn small" onclick={() => void returnToComparison()}>Return to comparison</button>
+        </div>
+      {:else if comparisonJump && !comparisonTargetShown && comparisonTargetInFilter}
+        <div class="comparison-jump">
+          <p id="bulk-comparison-jump-note" tabindex="-1" role="status">{comparisonJump.domain} from the domain comparison is on page {comparisonTargetPage} of the current list.</p>
+          <button type="button" class="btn small" onclick={() => void showComparisonTargetPage()}>Show it on page {comparisonTargetPage}</button>
+          <button type="button" class="btn small" onclick={() => void returnToComparison()}>Return to comparison</button>
+        </div>
+      {:else if comparisonJump && !comparisonTargetShown}
+        <div class="comparison-jump">
+          <p id="bulk-comparison-jump-note" tabindex="-1" role="status">{comparisonJump.domain} from the domain comparison is outside the current filters. Filters, sort, saved views and the shortlist are unchanged.</p>
+          <button type="button" class="btn small" onclick={() => void showComparisonTarget()}>Show only this result</button>
+          <button type="button" class="btn small" onclick={() => void returnToComparison()}>Return to comparison</button>
+        </div>
+      {/if}
       <DeferredSurface
         load={()=>import('#lib/components/BulkResultsTable.svelte')}
-        props={{rows:resultRows,columns:view.resultColumns,setColumns:(value:BulkResultColumn[])=>view.resultColumns=value,caseGroups,selectIncident:selectIncidentCase,sortKey: view.sortKey,sortDirection: view.sortDirection,setSort,toggleSaved:toggleSavedAt,caseOptions,setDisposition:setDispositionAt,trackCase:trackCaseAt,inspectDomain:inspectAt,disclosures:listDisclosures,changeDisclosure:changeListDisclosure,copyDraft,currentPage,pageCount,setPage:(value:number)=>view.page=value,draftStatus,caseStatus,setReviewState:setReviewStateAt,shortlistSourceState,caseSourceState:casesSourceState,reviewSourceState:bulkReviewSourceState}}
-        onready={focusReturningListRow}
+        props={{rows:comparisonTargetRows??resultRows,columns:view.resultColumns,setColumns:(value:BulkResultColumn[])=>view.resultColumns=value,caseGroups,selectIncident:selectIncidentCase,sortKey: view.sortKey,sortDirection: view.sortDirection,setSort,toggleSaved:toggleSavedAt,caseOptions,setDisposition:setDispositionAt,trackCase:trackCaseAt,inspectDomain:inspectAt,disclosures:listDisclosures,changeDisclosure:changeListDisclosure,copyDraft,currentPage:comparisonTargetRows?1:currentPage,pageCount:comparisonTargetRows?1:pageCount,setPage:(value:number)=>{ endComparisonJump(); view.page=value; },comparisonTarget:comparisonJump&&comparisonTargetShown?{resultIndex:comparisonTargetIndex,message:comparisonTargetRows?`Shown on its own from the domain comparison. It is outside the current filters, which are unchanged.`:`Shown from the domain comparison on page ${currentPage}. Filters and sort are unchanged.`,onReturn:()=>void returnToComparison()}:null,draftStatus,caseStatus,setReviewState:setReviewStateAt,shortlistSourceState,caseSourceState:casesSourceState,reviewSourceState:bulkReviewSourceState}}
+        onready={async () => { focusReturningListRow(); await focusComparisonTarget(); }}
         loadingLabel="Loading the primary Bulk result list."
         unavailableLabel="The primary Bulk result list could not be loaded. Collected results remain in this tab."
       />
@@ -1777,6 +1906,7 @@
       data-analysis-preload-ready={analysisPreloadReady ? 'true' : 'false'}
     >
       {#if mobileResultView==='analysis'}
+      {#if comparisonUnavailable}<p id="bulk-comparison-return-note" class="comparison-jump-note" tabindex="-1" role="status">{comparisonUnavailable}</p>{/if}
       <BulkMobileDisclosure title="Mail exposure" description="Review observed mail and authentication posture." onpreload={()=>preloadModule(()=>import('#lib/components/BulkMailExposureReview.svelte'))}>
         <DeferredSurface
           load={()=>import('#lib/components/BulkMailExposureReview.svelte')}
@@ -1786,8 +1916,8 @@
         />
       </BulkMobileDisclosure>
       {#if domainComparison}
-        <BulkMobileDisclosure title="Domain comparison" description="Compare two selected or settled domains." onpreload={()=>preloadModule(()=>import('#lib/components/BulkDomainComparison.svelte'))}>
-          <DeferredSurface load={()=>import('#lib/components/BulkDomainComparison.svelte')} props={{comparison:domainComparison,exportComparison:exportDomainComparison,openSettledRow:()=>selectResultView('list')}} loadingLabel="Loading the domain comparison." unavailableLabel="The domain comparison could not be loaded." />
+        <BulkMobileDisclosure title="Domain comparison" description="Compare two selected or settled domains." initiallyExpanded={comparisonReopen} onpreload={()=>preloadModule(()=>import('#lib/components/BulkDomainComparison.svelte'))}>
+          <DeferredSurface load={()=>import('#lib/components/BulkDomainComparison.svelte')} onready={focusComparisonOpener} props={{comparison:domainComparison,exportComparison:exportDomainComparison,openSettledRow:openComparisonEvidence,focus:comparisonFocus,setFocus:(value:BulkDomainComparisonFocus)=>comparisonFocus=value}} loadingLabel="Loading the domain comparison." unavailableLabel="The domain comparison could not be loaded." />
         </BulkMobileDisclosure>
       {/if}
       {#if view.groupBy}
@@ -1946,6 +2076,10 @@
     justify-content: center;
     padding-inline: 8px;
   }
+  .comparison-jump { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; margin: 0 0 12px; }
+  .comparison-jump p { min-width: 0; margin: 0; font-size: var(--text-sm); font-weight: 600; overflow-wrap: anywhere; }
+  .comparison-jump p:focus-visible, .comparison-jump-note:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .comparison-jump-note { min-width: 0; margin: 0 0 12px; font-size: var(--text-sm); font-weight: 600; overflow-wrap: anywhere; }
   .mobile-result-panel {
     display: none;
     min-width: 0;

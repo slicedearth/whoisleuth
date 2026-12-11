@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
   import {
     bulkComparisonStateInFocus, unresolvedBulkComparisonCount, type BulkDomainComparison, type BulkDomainComparisonFocus,
   } from '#lib/analysis/bulk-domain-comparison.ts';
@@ -8,18 +7,19 @@
     comparison,
     exportComparison,
     openSettledRow,
+    focus,
+    setFocus,
   }: {
     comparison: BulkDomainComparison | null;
     exportComparison: () => void | Promise<void>;
-    openSettledRow: () => void;
+    /** Opens the exact compared result for one side; the link keeps its retained href. */
+    openSettledRow: (event: MouseEvent, rowId: string, side: 'left' | 'right') => void;
+    /** Display-only focus over the canonical comparison states, owned by the page so it survives leaving this view. */
+    focus: BulkDomainComparisonFocus;
+    setFocus: (value: BulkDomainComparisonFocus) => void;
   } = $props();
 
-  // Display-only focus over the canonical comparison states. Counts, rows, export and digest stay complete; a new pair
-  // starts again from All.
   const id = $props.id();
-  let focus = $state<BulkDomainComparisonFocus>('all');
-  const pair = $derived(comparison ? JSON.stringify([comparison.leftDomain, comparison.rightDomain]) : '');
-  $effect(() => { pair; untrack(() => { focus = 'all'; }); });
   const unresolved = $derived(comparison ? unresolvedBulkComparisonCount(comparison.counts) : 0);
   const shownRows = $derived(comparison ? comparison.rows.filter(row => bulkComparisonStateInFocus(row.state, focus)) : []);
 
@@ -44,7 +44,7 @@
     <header>
       <div>
         <p class="eyebrow">Result comparison</p>
-        <h2 id="domain-comparison-title">Two-domain comparison</h2>
+        <h2 id="domain-comparison-title" tabindex="-1">Two-domain comparison</h2>
         <p>{comparison.leftDomain} and {comparison.rightDomain} appear in the field-by-field table. Missing evidence remains different from an observed difference.</p>
         <p class="freshness" data-state={comparison.freshness.state}>
           Evidence freshness: <strong>{comparison.freshness.state}</strong>
@@ -67,7 +67,7 @@
       <span class="summary-unavailable"><strong>{comparison.counts.unavailable}</strong> unavailable</span>
     </div>
     <div class="focus">
-      <div class="field"><label for={`${id}-focus`}>Show rows</label><select id={`${id}-focus`} bind:value={focus}>
+      <div class="field"><label for={`${id}-focus`}>Show rows</label><select id={`${id}-focus`} value={focus} onchange={event => setFocus(event.currentTarget.value as BulkDomainComparisonFocus)}>
         <option value="all">All rows ({comparison.rows.length})</option>
         <option value="differences">Differences ({comparison.counts.different})</option>
         <option value="unresolved">Unresolved ({unresolved})</option>
@@ -87,13 +87,13 @@
                 <span class="exact-value">{row.left}</span>
                 <small>{row.source}</small>
                 <small>Exact source state <code>{row.leftSourceState}</code></small>
-                {#if row.leftEvidenceHref}<a class="evidence-link" href={row.leftEvidenceHref} onclick={openSettledRow}>View result row</a>{/if}
+                {#if row.leftEvidenceHref}<a class="evidence-link" href={row.leftEvidenceHref} data-comparison-opener={`${row.id}:left`} onclick={event => openSettledRow(event, row.id, 'left')}>View result row</a>{/if}
               </td>
               <td data-label={comparison.rightDomain}>
                 <span class="exact-value">{row.right}</span>
                 <small>{row.source}</small>
                 <small>Exact source state <code>{row.rightSourceState}</code></small>
-                {#if row.rightEvidenceHref}<a class="evidence-link" href={row.rightEvidenceHref} onclick={openSettledRow}>View result row</a>{/if}
+                {#if row.rightEvidenceHref}<a class="evidence-link" href={row.rightEvidenceHref} data-comparison-opener={`${row.id}:right`} onclick={event => openSettledRow(event, row.id, 'right')}>View result row</a>{/if}
               </td>
               <td data-label="Delta">
                 <span class={`chip state-${row.state}`}>{assessment(row.state)}</span>
@@ -113,7 +113,7 @@
 <style>
   .comparison{margin-top:16px;padding:var(--card-pad)}
   header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
-  h2,p{margin:0}h2{margin-top:4px;font:700 var(--text-lg) var(--font-heading)}
+  h2,p{margin:0}h2{margin-top:4px;font:700 var(--text-lg) var(--font-heading)}h2:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
   header p:not(.eyebrow){max-width:760px;margin-top:7px;color:var(--muted);font-size:var(--text-sm);line-height:1.5}
   header .freshness{font-size:var(--text-2xs);font-family:var(--mono)}
   .freshness strong{color:var(--text);text-transform:capitalize}.freshness[data-state="stale"] strong{color:var(--amber)}

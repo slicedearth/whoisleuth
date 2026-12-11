@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { HarEntry } from '../packages/contracts/har-review.mts';
-import { harHostDomainLabel, harHostPageNote, harHostWriteMethodNote, harRecordedOrigins, MAX_HAR_HOST_GROUPS, summariseHarHosts } from '../packages/investigation/har-host-summary.mts';
+import { harEntryReportsFailure, harEntryUsesWriteMethod, harHostDomainLabel, harHostPageNote, harHostWriteMethodNote, harRecordedOrigins, MAX_HAR_HOST_GROUPS, summariseHarHosts } from '../packages/investigation/har-host-summary.mts';
 import { selectedHarFixture } from '../fixtures/selected-input-examples.mts';
 import { runCli } from '../cli/runner.mts';
 import { runMessageIntakeOperation } from '../frontend/src/lib/message-intake-worker-model.ts';
@@ -246,4 +246,40 @@ test('a host group filter key is the summary group identity, not a suffix or a d
   assert.deepEqual(summary.groups.map(group => group.label).sort(), ['192.0.2.10', 'example.net', 'portal.example']);
   assert.deepEqual(['https://www.portal.example', 'https://cdn.portal.example', 'https://portal.example.net', 'https://192.0.2.10', null].map(harHostGroupKey),
     ['portal.example', 'portal.example', 'example.net', '192.0.2.10', null]);
+});
+
+test('the record focus criteria are the summary\'s own failure and write-method counts', () => {
+  const entries = [
+    entry(1, 'https://www.portal.example', { status: null, reportedFailure: true }),
+    entry(2, 'https://www.portal.example', { status: null }),
+    entry(3, 'https://cdn.portal.example', { status: 404 }),
+    entry(4, 'https://cdn.portal.example', { method: 'POST', status: null }),
+    entry(5, 'https://api.other.example', { method: 'DELETE', status: 503 }),
+    entry(6, 'https://api.other.example', { method: 'GET', status: 302 }),
+    entry(7, null, { method: 'PUT', reportedFailure: true }),
+  ];
+  // A reported failure without a status counts; a missing status alone is neither a failure nor a success.
+  assert.deepEqual(entries.filter(harEntryReportsFailure).map(item => item.sequence), [1, 3, 5, 7]);
+  assert.deepEqual(entries.filter(harEntryUsesWriteMethod).map(item => item.sequence), [4, 5, 7]);
+  const summary = summariseHarHosts(entries);
+  const withOrigin = entries.filter(item => item.origin !== null);
+  assert.equal(summary.groups.reduce((sum, group) => sum + group.failures, 0), withOrigin.filter(harEntryReportsFailure).length);
+  assert.equal(summary.groups.reduce((sum, group) => sum + group.writeMethods, 0), withOrigin.filter(harEntryUsesWriteMethod).length);
+  assert.equal(summary.requestsWithoutOrigin, 1);
+});
+
+test('group identity is resolved once per distinct origin without changing grouping, order or unreadable counts', () => {
+  // Repeated exact origins, two origins sharing a registrable domain, an IP literal and an origin with no readable host.
+  const entries = Array.from({ length: 300 }, (_, index) => entry(index + 1, ['https://www.portal.example', 'https://cdn.portal.example',
+    'https://portal.example.net', 'https://192.0.2.10', 'not an origin'][index % 5]!, { method: index % 7 ? 'GET' : 'POST', status: index % 11 ? 200 : 500 }));
+  const summary = summariseHarHosts(entries);
+  assert.deepEqual(summary.groups.map(group => [group.label, group.requests, group.writeMethods, group.failures, group.origins.map(origin => [origin.origin, origin.requests])]), [
+    ['portal.example', 120, entries.filter((item, index) => index % 5 < 2 && harEntryUsesWriteMethod(item)).length,
+      entries.filter((item, index) => index % 5 < 2 && harEntryReportsFailure(item)).length, [['https://cdn.portal.example', 60], ['https://www.portal.example', 60]]],
+    ['192.0.2.10', 60, entries.filter((item, index) => index % 5 === 3 && harEntryUsesWriteMethod(item)).length,
+      entries.filter((item, index) => index % 5 === 3 && harEntryReportsFailure(item)).length, [['https://192.0.2.10', 60]]],
+    ['example.net', 60, entries.filter((item, index) => index % 5 === 2 && harEntryUsesWriteMethod(item)).length,
+      entries.filter((item, index) => index % 5 === 2 && harEntryReportsFailure(item)).length, [['https://portal.example.net', 60]]],
+  ]);
+  assert.equal(summary.requestsWithoutOrigin, 60);
 });

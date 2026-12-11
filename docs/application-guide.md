@@ -387,8 +387,14 @@ compared.
 The summary counts POST, PUT, PATCH and DELETE requests to other domains; the
 method alone does not show what those requests sent or changed. **Show** on a
 host group lists only that group's request records, in the current order and
-before paging; **Show all request records** clears it, and a new archive starts
-unfiltered. The archive-wide counts do not change.
+before paging; **Show all hosts** clears only that host filter, and a new archive
+starts unfiltered. The archive-wide counts do not change. **Show records** narrows the
+same list to recorded failures (a reported failure or an HTTP status of 400 or
+above; a missing status alone counts as neither a failure nor a success) or to
+write-method requests (POST, PUT, PATCH or DELETE), using the same rules as the
+host counts. It combines with the host filter and order, stays in effect when
+**Show all hosts** is used, and an empty view is kept separate from entries the
+archive could not provide.
 **Declared redirect destinations** lists, for redirect responses (301, 302, 303,
 307 and 308), the request number, status and the origin of the destination the
 archive reports. A HAR records that destination; it does not show that it was
@@ -399,9 +405,9 @@ later match is not established. Paths and queries are not shown,
 nothing is opened, and the list is not saved, downloaded or part of the CLI
 output. **Show request** and **Show candidate** open a retained request record
 by its request number in the current order and page; no control is offered for
-an ambiguous or unestablished match. If a host filter would hide the record, it
-is paused and the view says so. **Return to previous view** restores the filter,
-page and focus.
+an ambiguous or unestablished match. If the host filter or **Show records** would
+hide the record, it is paused and the view says so. **Return to previous view**,
+the next control after the shown record, restores them with the page and focus.
 
 Plain-text review can also pick out phone numbers for you to select, keeping the
 original spelling, source time and whether the text was transcribed or read by
@@ -803,7 +809,14 @@ every compared field. **Show rows** narrows the table to recorded differences or
 to unresolved rows (conflicting, one-sided, not recorded or unavailable
 evidence). The totals and **Export comparison** always cover every row, and a
 new pair starts from all rows. An empty Differences view is not equivalence
-while unresolved rows remain.
+while unresolved rows remain. **View result row** opens that exact retained
+result on its page of the current list without changing filters, sort, saved
+views or the shortlist. If the current filters exclude it, Bulk says so and
+offers **Show only this result**. If your own sort or filter changes move it to
+another page, the list says which page and offers to show it there. **Return to
+comparison** goes back to the same comparison choice and link while the same two
+results are still compared in the same order; otherwise it says the comparison is
+no longer shown. If the results have since been replaced, nothing is opened.
 
 You can save Bulk sessions, named views and per-domain review state. Saved
 sessions contain your targets, so treat them as investigation data.

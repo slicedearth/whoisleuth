@@ -790,13 +790,26 @@ export type MailPeriodSources = Readonly<{
  * The DMARC dkim and spf values are the policy-evaluated alignment results, not raw authentication results. This
  * describes what each report lists; it does not identify a sender, a cause, or activity outside the reports.
  */
+// Identical source-IP strings repeat across rows; this pass reuses their canonical form up to a small bound and then
+// canonicalises the rest directly. The reuse map lives only for one breakdown and is keyed by the exact retained string.
+const MAX_REUSED_IP_SPELLINGS = 1024;
+
 function dmarcSourcesByIp(earlier: DmarcAggregateReport, later: DmarcAggregateReport): MailPeriodSources {
   const empty = (): { rows: number; messages: number; bothFailed: number } => ({ rows: 0, messages: 0, bothFailed: 0 });
   const unattributed = { earlier: empty(), later: empty() };
   const byIp = new Map<string, { earlier: ReturnType<typeof empty> | null; later: ReturnType<typeof empty> | null }>();
+  const canonical = new Map<string, string | null>();
+  const canonicalOf = (value: string | null) => {
+    if (typeof value !== 'string') return canonicalIpAddress(value);
+    const known = canonical.get(value);
+    if (known !== undefined) return known;
+    const ip = canonicalIpAddress(value);
+    if (canonical.size < MAX_REUSED_IP_SPELLINGS) canonical.set(value, ip);
+    return ip;
+  };
   for (const side of ['earlier', 'later'] as const) {
     for (const row of (side === 'earlier' ? earlier : later).records) {
-      const ip = canonicalIpAddress(row.sourceIp);
+      const ip = canonicalOf(row.sourceIp);
       const entry = byIp.get(ip ?? '') ?? { earlier: null, later: null };
       const counts = ip === null ? unattributed[side] : entry[side] ?? empty();
       counts.rows += 1;

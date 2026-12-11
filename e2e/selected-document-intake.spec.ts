@@ -264,7 +264,7 @@ test('HAR review shows declared redirect origins and filters request rows by hos
     await expectNoHorizontalOverflow(page);
     if (captureVisualEvidenceEnabled()) await sequence.screenshot({ path: testInfo.outputPath(`har-redirects-${width}-${theme}.png`) });
   }
-  await sequence.getByRole('button', { name: 'Show all request records' }).press('Enter');
+  await sequence.getByRole('button', { name: 'Show all hosts' }).press('Enter');
   await expect(status).toHaveCount(0);
   await expect(other).toBeFocused();
   await expect(other).toHaveAttribute('aria-pressed', 'false');
@@ -350,7 +350,7 @@ test('a declared redirect jumps to its retained request records across host filt
   await expect(status('Showing request #')).toHaveCount(0);
 
   // Without a filter, the source request on page 1 is shown from page 2 in the current order, and return restores page 2.
-  await sequence.getByRole('button', { name: 'Show all request records' }).press('Enter');
+  await sequence.getByRole('button', { name: 'Show all hosts' }).press('Enter');
   await sequence.getByRole('navigation', { name: 'HTTP sequence pages' }).getByRole('button', { name: 'Next' }).click();
   const source = redirects.getByRole('button', { name: 'Show request #1, the redirect response', exact: true });
   await source.focus(); await page.keyboard.press('Enter');
@@ -372,5 +372,92 @@ test('a declared redirect jumps to its retained request records across host filt
   await expect(sequence).toContainText('3 request records');
   await expect(status('Showing request #')).toHaveCount(0);
   for (const value of ['PRIVATE-PATH', 'PRIVATE-QUERY', 'PRIVATE-ELSEWHERE']) await expect(intake).not.toContainText(value);
+  expect(collectionCount()).toBe(0);
+});
+
+test('a HAR record focus composes with the host filter, and a redirect jump pauses both and returns from the keyboard', async ({ page }, testInfo) => {
+  const { intake, collectionCount } = await openOfflineIntake(page);
+  const at = (seconds: number) => new Date(Date.parse('2026-09-21T00:00:00Z') + seconds * 1000).toISOString();
+  const entry = (url: string, method: string, status: number, seconds: number, extra: Record<string, unknown> = {}, redirectURL = '') => ({ startedDateTime: at(seconds), time: 5,
+    request: { method, url, headers: [] }, response: { status, headers: [], content: { mimeType: 'text/html' }, redirectURL }, timings: {}, _resourceType: 'document', ...extra });
+  const entries = [
+    entry('https://start.request.example/sign-in', 'GET', 302, 0, {}, '/landing'),
+    ...Array.from({ length: 22 }, (_, index) => entry(`https://cdn.other.example/asset-${index}.js`, 'GET', 200, 1 + index, { _resourceType: 'script' })),
+    // A reported failure with no HTTP status, and a write method; then a request with no status and no reported failure.
+    entry('https://api.request.example/submit', 'POST', 0, 24, { _error: 'net::ERR_CONNECTION_RESET' }),
+    entry('https://start.request.example/pending', 'GET', 0, 25),
+    entry('https://api.other.example/update', 'PUT', 500, 26),
+    entry('https://start.request.example/landing', 'GET', 200, 27),
+    entry('https://img.static.example/logo.png', 'GET', 200, 28),
+    // An unreadable entry is omitted by the reader, not checked by any view.
+    {},
+  ];
+  await intake.getByLabel('Input type').selectOption('har');
+  await intake.getByLabel('Select a file', { exact: true }).setInputFiles({ name: 'focus.har', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ log: { version: '1.2', entries } })) });
+  await intake.getByRole('button', { name: 'Review locally', exact: true }).click();
+  const redirects = intake.getByRole('region', { name: 'Declared redirect destinations' });
+  const sequence = intake.getByRole('region', { name: 'Recorded HTTP sequence' });
+  const records = sequence.getByRole('list', { name: 'HTTP request records' }).getByRole('listitem');
+  const shown = records.locator('strong:first-child');
+  const focus = sequence.getByRole('combobox', { name: 'Show records' });
+  const filterStatus = sequence.locator('.host-filter').getByRole('status');
+  await expect(sequence).toContainText('28 request records · 1 invalid entries omitted');
+  await expect(focus.locator('option')).toHaveText(['All (28)', 'Recorded failures (2)', 'Write-method requests (2)']);
+
+  // Host and focus intersect: the failure without a status counts, the request with no status and no failure does not.
+  const request = intake.getByRole('button', { name: 'Show request records for request.example' });
+  await request.focus(); await page.keyboard.press('Enter');
+  await expect(focus.locator('option')).toHaveText(['All (4)', 'Recorded failures (1)', 'Write-method requests (1)']);
+  await focus.selectOption('failures');
+  await expect(shown).toHaveText(['#24 · POST · https://api.request.example']);
+  await expect(filterStatus).toHaveText('Showing 1 of 28 request records for request.example, recorded failures only.');
+  await expect(sequence).toContainText('A missing status alone is neither a failure nor a successful collection.');
+  await focus.selectOption('writes');
+  await expect(shown).toHaveText(['#24 · POST · https://api.request.example']);
+  await expect(sequence).toContainText('The method alone does not show what a request sent or changed.');
+  await focus.selectOption('all');
+  await expect(shown).toHaveText(['#1 · GET · https://start.request.example', '#24 · POST · https://api.request.example', '#25 · GET · https://start.request.example', '#27 · GET · https://start.request.example']);
+
+  // No match is not the same as unreadable input.
+  await intake.getByRole('button', { name: 'Show request records for static.example' }).click();
+  await focus.selectOption('failures');
+  await expect(records).toHaveCount(0);
+  await expect(sequence).toContainText('No retained request record matches this view. 1 invalid entry was omitted from the archive and cannot be checked.');
+
+  // With another host and the failure focus, the candidate is hidden twice; the jump pauses both and names them.
+  const other = intake.getByRole('button', { name: 'Show request records for other.example' });
+  await other.click();
+  await expect(shown).toHaveText(['#26 · PUT · https://api.other.example']);
+  const candidate = redirects.getByRole('button', { name: 'Show candidate request #27 for redirect #1', exact: true });
+  await candidate.focus(); await page.keyboard.press('Enter');
+  const target = records.filter({ hasText: '#27 · GET · https://start.request.example' });
+  await expect(target).toBeFocused();
+  await expect(target.getByRole('status')).toHaveText('Showing request #27 from the declared redirect list. The host filter for other.example and the Recorded failures view are paused so the record can be shown.');
+  await expect(sequence.getByRole('navigation', { name: 'HTTP sequence pages' })).toContainText('Page 2 of 2');
+  await expect(focus).toHaveValue('all');
+  await page.keyboard.press('Tab');
+  await expect(target.getByRole('button', { name: 'Return to previous view' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(candidate).toBeFocused();
+  await expect(focus).toHaveValue('failures');
+  await expect(other).toHaveAttribute('aria-pressed', 'true');
+  await expect(shown).toHaveText(['#26 · PUT · https://api.other.example']);
+  await expect(filterStatus).toHaveText('Showing 1 of 28 request records for other.example, recorded failures only.');
+
+  // Showing all hosts removes only the host constraint; the chosen record focus stays in effect and is stated.
+  const allHosts = sequence.getByRole('button', { name: 'Show all hosts' });
+  await allHosts.focus(); await page.keyboard.press('Enter');
+  await expect(other).toBeFocused();
+  await expect(focus).toHaveValue('failures');
+  await expect(shown).toHaveText(['#24 · POST · https://api.request.example', '#26 · PUT · https://api.other.example']);
+  await expect(filterStatus).toHaveText('Showing 2 of 28 request records, recorded failures only.');
+  await expect(allHosts).toHaveCount(0);
+
+  for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1280, 'light'], [1280, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await sequence.screenshot({ path: testInfo.outputPath(`har-focus-${width}-${theme}.png`) });
+  }
   expect(collectionCount()).toBe(0);
 });

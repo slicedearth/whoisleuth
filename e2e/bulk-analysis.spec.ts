@@ -952,8 +952,10 @@ test('supports focused review and an evidence-qualified two-domain comparison', 
   await mobileEvidenceLink.focus();
   await expect(mobileEvidenceLink).toBeFocused();
   await mobileEvidenceLink.click();
-  await expect(page).toHaveURL(/#bulk-result-0$/u);
-  await expect(page.locator('#bulk-result-0')).toHaveCount(1);
+  // The link keeps its retained href, but opening it focuses that exact result instead of navigating by index.
+  await expect(page.locator('#bulk-result-0')).toBeFocused();
+  await expect(page.locator('#bulk-result-0')).toContainText('left-review.example');
+  await expect(page).not.toHaveURL(/#bulk-result-/u);
   await expectNoHorizontalOverflow(page);
   await expectNoHorizontalScrollContainers(page.locator('#results'));
 });

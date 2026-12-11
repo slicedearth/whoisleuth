@@ -739,3 +739,150 @@ test('leaving a paused scan retains every settled result and releases paused wor
   await expect(page.locator('.results-table tbody tr')).toHaveCount(1);
   await expect(page.getByRole('status').filter({ hasText: 'Stopped after 1 of 13 lookups when you left Bulk.' })).toBeVisible();
 });
+
+test('a comparison evidence link opens the exact retained row on its page and returns with the comparison focus intact', async ({ page }, testInfo) => {
+  // 150 retained results sorted by domain put the second compared result on page 2.
+  const session = richBulkSessionStore(150).sessions[0]!;
+  const [first, last] = [session.results[0]!.domain, session.results.at(-1)!.domain];
+  const entry = (domain: string) => ({ domain, savedAt: session.updatedAt, scanDepth: 'deep', availability: 'registered', mutationTypes: [] });
+  await migrateLegacyBrowserData(page, {
+    'whoisleuth-bulk-sessions-v1': currentBulkSessionBrowserStore([session]),
+    'whois-rdap-shortlist-v1': currentBrowserLocalDocument('shortlist', { entries: [entry(first), entry(last)] }),
+  });
+  await openBulkWorkspaceTools(page);
+  await page.getByRole('article').filter({ has: page.getByRole('heading', { name: session.name, exact: true }) }).getByRole('button', { name: 'Load', exact: true }).click();
+  await openBulkFilters(page);
+  await page.getByRole('combobox', { name: 'Desktop result sort', exact: true }).selectOption('domain');
+  await page.getByRole('combobox', { name: /^Order\b/u }).selectOption('1');
+  await selectBulkResultView(page, 'Analysis');
+  await page.getByRole('button', { name: /^Domain comparison\b/u }).click();
+  const comparison = page.getByRole('region', { name: 'Two-domain comparison' });
+  const show = comparison.getByRole('combobox', { name: 'Show rows' });
+  await show.selectOption('differences');
+  const opener = comparison.locator('tbody tr[data-state="different"]').first().locator('[data-comparison-opener$=":right"]');
+  await expect(opener).toHaveAttribute('href', '#bulk-result-149');
+  await opener.focus(); await page.keyboard.press('Enter');
+
+  // The exact row is focused on page 2 of the unchanged sorted list, with the return control as the next Tab stop.
+  const row = page.locator('#bulk-result-149');
+  await expect(row).toBeFocused();
+  await expect(row).toContainText(last);
+  await expect(row.getByRole('status')).toHaveText('Shown from the domain comparison on page 2. Filters and sort are unchanged.');
+  await expect(page.getByRole('navigation', { name: 'Bulk result pages' })).toContainText('Page 2 of 2');
+  await expect(page.getByRole('combobox', { name: 'Desktop result sort', exact: true })).toHaveValue('domain');
+  await page.keyboard.press('Tab');
+  const back = row.getByRole('button', { name: 'Return to comparison' });
+  await expect(back).toBeFocused();
+  for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1280, 'light'], [1280, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await row.screenshot({ path: testInfo.outputPath(`bulk-comparison-target-${width}-${theme}.png`) });
+  }
+  await back.focus(); await page.keyboard.press('Enter');
+
+  // Return reopens the comparison with Differences still selected and focus on the opener; the list is back on page 1.
+  await expect(opener).toBeFocused();
+  await expect(show).toHaveValue('differences');
+  await selectBulkResultView(page, 'List');
+  await expect(page.getByRole('navigation', { name: 'Bulk result pages' })).toContainText('Page 1 of 2');
+  await expect(page.getByRole('button', { name: 'Return to comparison' })).toHaveCount(0);
+
+  // The analyst's own sort change returns the list to page 1 while the opened result stays on page 2: the list says
+  // where it is and keeps the return, without undoing the sort.
+  const sort = page.getByRole('combobox', { name: 'Desktop result sort', exact: true });
+  const order = page.getByRole('combobox', { name: /^Order\b/u });
+  await selectBulkResultView(page, 'Analysis');
+  await page.getByRole('button', { name: /^Domain comparison\b/u }).click();
+  await opener.focus(); await page.keyboard.press('Enter');
+  await expect(row).toBeFocused();
+  await sort.selectOption('registrar');
+  const note = page.locator('#bulk-comparison-jump-note');
+  await expect(note).toHaveText(`${last} from the domain comparison is on page 2 of the current list.`);
+  await expect(page.getByRole('navigation', { name: 'Bulk result pages' })).toContainText('Page 1 of 2');
+  await expect(row).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Return to comparison' })).toHaveCount(1);
+  await expect(sort).toHaveValue('registrar');
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+  }
+  await page.getByRole('button', { name: 'Show it on page 2' }).focus(); await page.keyboard.press('Enter');
+  await expect(row).toBeFocused();
+  await expect(row.getByRole('status')).toHaveText('Shown from the domain comparison on page 2. Filters and sort are unchanged.');
+
+  // Reversing the order swaps the compared pair. Return then reports that the comparison is no longer shown and never
+  // focuses the same field's link, which now belongs to the other domain.
+  await sort.selectOption('domain');
+  await order.selectOption('-1');
+  const moved = page.locator('#bulk-result-149');
+  await expect(moved.getByRole('status')).toHaveText('Shown from the domain comparison on page 1. Filters and sort are unchanged.');
+  await moved.getByRole('button', { name: 'Return to comparison' }).focus(); await page.keyboard.press('Enter');
+  const unavailable = page.locator('#bulk-comparison-return-note');
+  await expect(unavailable).toBeFocused();
+  await expect(unavailable).toHaveText(`The comparison of ${first} and ${last} is no longer shown because the compared results or their order changed. Your filters and sort are unchanged.`);
+  await expect(page.locator('[data-comparison-opener]:focus')).toHaveCount(0);
+  await expect(order).toHaveValue('-1');
+  await expectNoHorizontalOverflow(page);
+});
+
+test('a compared result outside the current filters is named, shown only on request, and a replaced result is never opened', async ({ page }, testInfo) => {
+  const session = richBulkSessionStore(2).sessions[0]!;
+  session.results[1] = { ...session.results[1]!, registrar: 'Other Registrar' };
+  await migrateLegacyBrowserData(page, { 'whoisleuth-bulk-sessions-v1': currentBulkSessionBrowserStore([session]) });
+  await openBulkWorkspaceTools(page);
+  await page.getByRole('article').filter({ has: page.getByRole('heading', { name: session.name, exact: true }) }).getByRole('button', { name: 'Load', exact: true }).click();
+  await openBulkFilters(page);
+  const registrar = page.getByRole('combobox', { name: 'Registrar', exact: true });
+  await registrar.selectOption({ label: 'Example Registrar' });
+  await expect(page.locator('#bulk-result-1')).toHaveCount(0);
+  await selectBulkResultView(page, 'Analysis');
+  await page.getByRole('button', { name: /^Domain comparison\b/u }).click();
+  const comparison = page.getByRole('region', { name: 'Two-domain comparison' });
+  await comparison.getByRole('combobox', { name: 'Show rows' }).selectOption('unresolved');
+  const opener = comparison.locator('[data-comparison-opener$=":right"]').first();
+  await expect(opener).toHaveAttribute('href', '#bulk-result-1');
+  await opener.focus(); await page.keyboard.press('Enter');
+
+  // Excluded by the filter: named, nothing else changes, and the row appears only when explicitly requested.
+  const note = page.locator('#bulk-comparison-jump-note');
+  await expect(note).toBeFocused();
+  await expect(note).toHaveText('item0001.example from the domain comparison is outside the current filters. Filters, sort, saved views and the shortlist are unchanged.');
+  await expect(page.locator('#bulk-result-1')).toHaveCount(0);
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Show only this result' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  const row = page.locator('#bulk-result-1');
+  await expect(row).toBeFocused();
+  await expect(page.locator('tbody tr')).toHaveCount(1);
+  await expect(row.getByRole('status')).toHaveText('Shown on its own from the domain comparison. It is outside the current filters, which are unchanged.');
+  await expect(registrar.locator('option:checked')).toHaveText('Example Registrar');
+  for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1280, 'light'], [1280, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`bulk-comparison-outside-${width}-${theme}.png`) });
+  }
+  await row.focus(); await page.keyboard.press('Tab');
+  await expect(row.getByRole('button', { name: 'Return to comparison' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(opener).toBeFocused();
+  await expect(comparison.getByRole('combobox', { name: 'Show rows' })).toHaveValue('unresolved');
+
+  // Replacing the results (here by loading the session again) leaves an open jump bound to the old result: it is reported
+  // as no longer present, and the row now at the same position is not marked or focused.
+  await opener.focus(); await page.keyboard.press('Enter');
+  await expect(page.locator('#bulk-comparison-jump-note')).toBeFocused();
+  await openBulkWorkspaceTools(page);
+  await page.getByRole('article').filter({ has: page.getByRole('heading', { name: session.name, exact: true }) }).getByRole('button', { name: 'Load', exact: true }).click();
+  await expect(page.locator('#bulk-comparison-jump-note')).toHaveText('The compared result for item0001.example is no longer in the current results, so nothing was opened.');
+  await expect(page.getByRole('button', { name: 'Show only this result' })).toHaveCount(0);
+  await expect(page.locator('tbody tr').getByRole('button', { name: 'Return to comparison' })).toHaveCount(0);
+  // The replaced records are a different comparison, so return reports that instead of focusing a link in it.
+  await page.getByRole('button', { name: 'Return to comparison' }).focus(); await page.keyboard.press('Enter');
+  const unavailable = page.locator('#bulk-comparison-return-note');
+  await expect(unavailable).toBeFocused();
+  await expect(unavailable).toHaveText('The comparison of item0000.example and item0001.example is no longer shown because the compared results or their order changed. Your filters and sort are unchanged.');
+  await expect(page.locator('[data-comparison-opener]:focus')).toHaveCount(0);
+});
