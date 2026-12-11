@@ -293,7 +293,8 @@
       httpEvidence,
       authorizedScope: session.observation.serviceScope,
       falsePositiveTargets: session.observation.serviceFalsePositives,
-      pageTitle: pageIdentity.title,
+      // The retained homepage title; the page-identity profile carries no title field.
+      pageTitle: availability.pageTitle,
       observedAt: lookupObservedAt,
     }),
   );

@@ -58,4 +58,14 @@ describe('service-dependency signature audit', () => {
     assert.equal(changed.status, 'invalid');
     assert.match(changed.findings[0]?.issues.join(' ') ?? '', /Duplicate target suffix|Source is not declared/u);
   });
+
+  test('requires plain HTTPS guidance links and keeps earlier catalogue digests stable', () => {
+    const report = auditServiceDependencySignatures({
+      signatures: [{ ...SIGNATURE, guidanceUrls: ['http://service.test/guide?tracking=1'] }],
+      expectedDigestSha256: SIGNATURE_DIGEST,
+      now: () => new Date('2026-07-30T00:00:00.000Z'),
+    });
+    assert.equal(report.status, 'invalid');
+    assert.match(report.findings[0]?.issues.join(' ') ?? '', /plain HTTPS/u);
+  });
 });

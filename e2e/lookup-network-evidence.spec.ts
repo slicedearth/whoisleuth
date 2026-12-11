@@ -1,5 +1,6 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import type { Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
 import { readFile } from 'node:fs/promises';
 import { expandLookupFamilies, expectNoHorizontalOverflow, failNextBrowserLocalManifestWrite, holdBrowserLocalReads, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
@@ -488,7 +489,18 @@ test('deep DNS evidence distinguishes observed records from partial resolver fai
   await expect(card.getByRole('heading', { name: 'Authoritative DNS health' })).toBeVisible();
   await expect(card.getByText('Parent view and registry publication differ', { exact: true })).toBeVisible();
   await expect(card.getByText('1 nameserver could not be confirmed', { exact: true })).toBeVisible();
-  const directObservations = card.locator('.authority-detail').first();
+  // Every listed nameserver gets one maintenance row, with what the owner can verify and no takeover verdict.
+  const maintenance = card.locator('details.nameserver-review');
+  await expect(maintenance).toHaveAttribute('open', '');
+  await expect(maintenance.locator(':scope > summary')).toHaveText('Nameserver maintenance review · 2 of 3 need attention');
+  await expect(maintenance.locator('.nameserver-rows > li > div')).toHaveText([
+    /ns2\.exampleNot confirmed/u, /ns3\.exampleNot queried/u, /ns1\.exampleAnswered/u,
+  ]);
+  await expect(maintenance.locator('.nameserver-rows > li').nth(1)).toContainText('Listed by the registry publication only');
+  await expect(maintenance).toContainText('DNS answers cannot show it');
+  await expect(maintenance).toContainText('is not a finding');
+  await expect(maintenance).not.toContainText(/takeover|claimable|vulnerable/iu);
+  const directObservations = card.locator('.authority-detail').filter({ hasText: 'Direct nameserver observations' });
   await directObservations.getByText('Direct nameserver observations', { exact: true }).click();
   await expect(directObservations.getByText('ns2.example', { exact: true })).toBeVisible();
   await card.getByText('Authoritative record agreement', { exact: true }).click();
@@ -708,6 +720,73 @@ test('the service-dependency review shows advertised HTTPS settings beside the o
     if (captureVisualEvidenceEnabled()) await settings.screenshot({ path: testInfo.outputPath(`https-settings-${width}-${theme}.png`) });
   }
   expect(requests).toBe(1);
+});
+
+test('the service catalogue shows a generic title cue with its age and provider guidance, then withholds it once past review', async ({ page }, testInfo) => {
+  let requests = 0;
+  const fixture = (observedAt: string) => ({
+    query: 'example.test', type: 'domain', inputHostname: 'example.test', registrableDomain: 'example.test', isSubdomain: false,
+    rdap: { parsed: {} }, whois: { parsed: {}, chain: [] },
+    diagnostics: { rdap: { status: 'success' }, whois: { status: 'skipped' } },
+    availability: {
+      state: 'registered', domain: 'example.test', observationHostname: 'example.test',
+      dns: { source: 'dns', status: 'success', scanMode: 'deep', complete: true, observedAt,
+        records: { a: ['192.0.2.10'], cname: ['tenant.github.io'], ns: [], mx: [], https: [] },
+        diagnostics: { a: { status: 'success' }, cname: { status: 'success' }, https: { status: 'not_found' }, ns: { status: 'not_found' }, mx: { status: 'not_found' } } },
+      http: buildHttpObservation({ requestedUrl: 'https://example.test/', finalUrl: 'https://example.test/', response: new Response('', { status: 404 }) }, { observedAt }),
+      pageTitle: 'Site not found',
+    },
+  });
+  for (const [now, stale] of [['2027-06-09T12:00:00.000Z', false], ['2027-06-10T12:00:00.000Z', true]] as const) {
+    const body = fixture(new Date(Date.parse(now) - 60_000).toISOString());
+    expect(parseLookupHttpResponse(body).ok).toBe(true);
+    await page.clock.setFixedTime(now);
+    await page.unroute('**/api/lookup?*');
+    await page.route('**/api/lookup?*', route => { requests += 1; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) }); });
+    await page.goto('/lookup');
+    await page.locator('#query').fill('example.test');
+    await page.getByRole('radio', { name: /Deep/u }).check();
+    await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'example.test', exact: true })).toBeVisible();
+    await page.getByRole('navigation', { name: 'Result sections' }).getByRole('link', { name: 'Web & DNS', exact: true }).click();
+    const review = page.locator('details.dependency-review');
+    await review.locator(':scope > summary').focus();
+    if (await review.getAttribute('open') === null) await page.keyboard.press('Enter');
+    await expect(review).toHaveAttribute('open', '');
+    await expect(review).toContainText(/DNS and HTTP evidence observed \S+ · 0 days old\. Catalogue age is shown separately/u);
+    const row = review.locator('article').filter({ has: page.getByText('tenant.github.io', { exact: true }) });
+    await row.locator('details.signature-context > summary').click();
+    const context = row.locator('details.signature-context');
+    if (!stale) {
+      await expect(row.locator('.qualification')).toHaveText('generic page-error title');
+      await expect(row).toContainText('Page title site not found observed at example.test · generic wording, not provider-specific');
+      await expect(context).toContainText('Source date2026-12-11 · 180 days old');
+      await expect(context).toContainText('Within its review window');
+      await expect(context.getByRole('link', { name: /docs\.github\.com custom-domain guidance/u })).toHaveAttribute('href', /^https:\/\/docs\.github\.com\//u);
+      await expect(context.getByRole('link')).toHaveCount(4);
+    } else {
+      // A fresh Lookup cannot renew the catalogue: the target stays, the family label is overdue and the title cue withheld.
+      await expect(row.locator('.qualification')).toHaveText('catalogue review overdue');
+      await expect(row.locator('.classification')).toHaveText('Hosted static-site service · catalogue review overdue');
+      await expect(row).not.toContainText('Page title');
+      await expect(context).toContainText('Source date2026-12-11 · 181 days old');
+      await expect(context).toContainText('Past its review window; family label overdue and title cue withheld');
+      await expect(review).toContainText('withheld until the catalogue is re-reviewed');
+    }
+    await expect(review).toContainText('Compare each target with your own reviewed inventory');
+    await expect(review).not.toContainText(/is claimable|is vulnerable|takeover possible/iu);
+    for (const width of [320, 1280]) for (const theme of ['light', 'dark'] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await useTheme(page, theme);
+      await row.evaluate(element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await expectNoHorizontalOverflow(page);
+      // Scoped to the changed rows and steps; the shared relationship map is reviewed separately.
+      expect((await new AxeBuilder({ page }).include('details.dependency-review .dependency-grid').include('details.dependency-review .next-steps').analyze()).violations).toEqual([]);
+      if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`service-catalogue-${stale ? 'stale' : 'current'}-${width}-${theme}.png`) });
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
+  }
+  expect(requests).toBe(2);
 });
 
 test('HTTP evidence presents bounded redirect provenance and response metadata', async ({ page }) => {

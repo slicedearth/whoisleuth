@@ -4,6 +4,7 @@
   import { evidenceStatusTone } from '#lib/analysis/evidence-status-tone.ts';
   import type { DnsChangeObservation } from '../../../../packages/investigation/dns-change-verification.mts';
   import DeferredSurface from './DeferredSurface.svelte';
+  import type { delegationNameserverReview, DelegationNameserverCondition, DelegationNameserverRow } from '#lib/analysis/lookup-dns-display.ts';
   let {
     status,
     complete,
@@ -70,6 +71,7 @@
           discarded: number;
         }[];
       }[];
+      nameserverReview?: ReturnType<typeof delegationNameserverReview>;
       limitations: readonly string[];
     } | null;
     rehearsalEvidence?: {
@@ -93,6 +95,19 @@
     note?: string;
   } = $props();
   const loadVerification = () => import('./DnsChangeVerification.svelte');
+  const CONDITION_LABEL: Readonly<Record<DelegationNameserverCondition, string>> = {
+    lame: 'Refused or not authoritative',
+    unreachable: 'Not confirmed',
+    disagrees: 'Answers disagree',
+    partial: 'Partly checked',
+    not_queried: 'Not queried',
+    answered: 'Answered',
+  };
+  const LISTED_BY: Readonly<Record<DelegationNameserverRow['listedBy'], string>> = {
+    recursive_and_registry: 'Listed by the recursive delegation and the registry',
+    recursive_only: 'Listed by the recursive delegation only',
+    registry_only: 'Listed by the registry publication only',
+  };
   let verificationOpen = $state(false);
 </script>
 
@@ -132,6 +147,27 @@
             </article>
           {/each}
         </div>
+        {#if delegation.nameserverReview?.rows.length}
+          {@const review = delegation.nameserverReview}
+          <details class="authority-detail nameserver-review" open={review.attention > 0}>
+            <summary>Nameserver maintenance review · {review.attention ? `${review.attention} of ${review.rows.length} need attention` : `${review.rows.length} answered`}</summary>
+            <div>
+              <ul class="nameserver-rows">
+                {#each review.rows as row (row.nameserver)}
+                  <li class={`condition-${row.condition}`}>
+                    <div><strong>{row.nameserver}</strong><span class="authority-state">{CONDITION_LABEL[row.condition]}</span></div>
+                    <small>{LISTED_BY[row.listedBy]}</small>
+                    {#each row.reasons as reason}<p>{reason}</p>{/each}
+                  </li>
+                {/each}
+              </ul>
+              <section aria-label="What the domain owner can verify">
+                <p class="owner-heading">What the domain owner can verify</p>
+                <ol>{#each review.ownerSteps as step}<li>{step}</li>{/each}</ol>
+              </section>
+            </div>
+          </details>
+        {/if}
         {#if delegation.authorities.length}
           <details class="authority-detail">
             <summary>Direct nameserver observations</summary>
@@ -252,6 +288,18 @@
   .soa-detail div{min-width:0;padding:6px;border:1px solid var(--border);border-radius:var(--radius-sm)}
   .soa-detail dt{color:var(--muted);font:var(--text-2xs) var(--mono)}
   .soa-detail dd{margin:3px 0 0;overflow-wrap:anywhere;font:600 var(--text-2xs) var(--mono)}
+  .nameserver-rows{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+  .nameserver-rows li{min-width:0;padding:9px 11px;border:1px solid var(--border);border-left:3px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}
+  .nameserver-rows li>div{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+  .nameserver-rows strong{font:600 var(--text-xs) var(--mono);overflow-wrap:anywhere;min-width:0}
+  .nameserver-rows small{display:block;margin-top:3px}
+  .nameserver-rows li.condition-lame{border-left-color:var(--danger)}
+  .nameserver-rows li.condition-disagrees,.nameserver-rows li.condition-unreachable{border-left-color:var(--amber)}
+  .nameserver-rows li.condition-answered{border-left-color:var(--success)}
+  .nameserver-review .owner-heading{margin:4px 0 0;color:var(--text);font:600 var(--text-2xs) var(--font-heading)}
+  .nameserver-review ol{margin:5px 0 0;padding-left:20px;color:var(--muted);font-size:var(--text-2xs);line-height:1.55}
+  .authority-detail>summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+  @media(max-width:600px){.nameserver-rows li>div{flex-wrap:wrap}.nameserver-rows .authority-state{white-space:normal}}
   .authority-state.state-success{color:var(--success)}
   .authority-state.state-partial{color:var(--amber)}
   .authority-state.state-lame{color:var(--danger)}

@@ -284,6 +284,11 @@ export function buildLookupDnsDisplay(input: {
         registryNameservers: stringList(rec(delegation.registry).nameservers).slice(0, 16),
         findings: delegationFindings,
         authorities: delegationAuthorities,
+        nameserverReview: delegationNameserverReview({
+          parentNameservers: stringList(rec(delegation.parent).nameservers).slice(0, 16),
+          registryNameservers: stringList(rec(delegation.registry).nameservers).slice(0, 16),
+          authorities: delegationAuthorities,
+        }),
         recordMatrix: delegationRecordMatrix,
         limitations: stringList(delegation.limitations).slice(0, 8),
       }
@@ -316,5 +321,74 @@ export function buildLookupDnsDisplay(input: {
         ? boundedTechnologyText(diagnostic.error, 240) || 'query failed'
         : '';
     })(),
+  };
+}
+
+export type DelegationNameserverCondition = 'lame' | 'unreachable' | 'partial' | 'not_queried' | 'disagrees' | 'answered';
+export type DelegationNameserverRow = Readonly<{
+  nameserver: string;
+  listedBy: 'recursive_and_registry' | 'recursive_only' | 'registry_only';
+  condition: DelegationNameserverCondition;
+  reasons: readonly string[];
+}>;
+
+const CONDITION_ORDER: readonly DelegationNameserverCondition[] = ['lame', 'unreachable', 'disagrees', 'partial', 'not_queried', 'answered'];
+
+/**
+ * One row per delegated nameserver from the already-collected delegation evidence: where it was listed, what the
+ * bounded direct check showed, and why it needs the owner's attention. It never decides whether another party could
+ * take the delegation over; a provider's account policy cannot be observed from DNS answers.
+ */
+export function delegationNameserverReview(input: Readonly<{
+  parentNameservers: readonly string[];
+  registryNameservers: readonly string[];
+  authorities: readonly Readonly<{ nameserver: string; state: string; nameservers: readonly string[]; soa: Readonly<{ serial: number | null }> | null }>[];
+}>) {
+  const recursive = new Set(input.parentNameservers);
+  const registry = new Set(input.registryNameservers);
+  const checked = new Map(input.authorities.map((authority) => [authority.nameserver, authority]));
+  const serials = new Map<number, string[]>();
+  for (const authority of input.authorities) {
+    const serial = authority.soa?.serial;
+    if ((authority.state === 'success' || authority.state === 'partial') && serial !== null && serial !== undefined) {
+      serials.set(serial, [...(serials.get(serial) ?? []), authority.nameserver]);
+    }
+  }
+  const sameSet = (left: readonly string[], right: ReadonlySet<string>) => left.length === right.size && left.every((item) => right.has(item));
+  const rows: DelegationNameserverRow[] = [...new Set([...input.parentNameservers, ...input.registryNameservers, ...checked.keys()])].sort().map((nameserver) => {
+    const listedBy = recursive.has(nameserver) && registry.has(nameserver) ? 'recursive_and_registry' as const
+      : recursive.has(nameserver) ? 'recursive_only' as const : 'registry_only' as const;
+    const authority = checked.get(nameserver);
+    if (!authority) {
+      return { nameserver, listedBy, condition: 'not_queried' as const, reasons: ['Not queried directly in this Lookup; the bounded check selects at most four nameservers.'] };
+    }
+    if (authority.state === 'lame') return { nameserver, listedBy, condition: 'lame' as const, reasons: ['Refused the query or answered without authority for this domain.'] };
+    if (authority.state === 'unreachable') return { nameserver, listedBy, condition: 'unreachable' as const, reasons: ['No direct answer was obtained, or no eligible public address was available. This can be temporary.'] };
+    const reasons: string[] = [];
+    if (recursive.size && authority.nameservers.length && !sameSet(authority.nameservers, recursive)) {
+      reasons.push(`Its NS answer (${authority.nameservers.join(', ')}) differs from the recursive delegation.`);
+    }
+    const serial = authority.soa?.serial;
+    if (serials.size > 1 && serial !== null && serial !== undefined) {
+      reasons.push(`Its SOA serial ${serial} differs from ${[...serials].filter(([value]) => value !== serial).map(([value, names]) => `${value} at ${names.join(', ')}`).join('; ')}.`);
+    }
+    if (reasons.length) return { nameserver, listedBy, condition: 'disagrees' as const, reasons };
+    if (authority.state === 'partial') return { nameserver, listedBy, condition: 'partial' as const, reasons: ['Returned only part of the direct NS and SOA evidence.'] };
+    return { nameserver, listedBy, condition: 'answered' as const, reasons: [] };
+  }).sort((left, right) => CONDITION_ORDER.indexOf(left.condition) - CONDITION_ORDER.indexOf(right.condition) || left.nameserver.localeCompare(right.nameserver));
+  const attention = rows.filter((row) => row.condition !== 'answered').length;
+  const listsDiffer = input.parentNameservers.length > 0 && input.registryNameservers.length > 0
+    && !(input.parentNameservers.length === registry.size && input.parentNameservers.every((name) => registry.has(name)));
+  return {
+    rows,
+    attention,
+    ownerSteps: [
+      'For each listed nameserver, confirm it is one you operate or that it holds this zone in your own DNS provider account.',
+      ...(rows.some((row) => row.condition === 'lame') ? ['A refused or non-authoritative nameserver is still part of the delegation. Restore the zone in your own account at that provider, or remove that nameserver from the delegation at your registrar.'] : []),
+      ...(listsDiffer ? ['The recursive and registry lists differ. Confirm the intended nameserver set with your registrar before changing either side.'] : []),
+      ...(rows.some((row) => row.condition === 'unreachable' || row.condition === 'partial' || row.condition === 'not_queried') ? ['Unreachable, partially checked and unqueried nameservers are unconfirmed, not failed. Recheck before changing the delegation.'] : []),
+      'Whether a DNS provider lets another account create this zone is that provider\'s policy. DNS answers cannot show it; check the provider\'s documentation or ask the provider.',
+      'Using a DNS provider other than your registrar is normal and is not a finding.',
+    ],
   };
 }

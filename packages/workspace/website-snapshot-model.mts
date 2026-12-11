@@ -619,7 +619,7 @@ export function compareWebsiteSnapshots(beforeRaw: unknown, afterRaw: unknown) {
         target: right.target,
         recordType: right.recordType,
         state: 'active_to_deprovision_cue',
-        detail: 'An earlier active navigation target now matches a reviewed passive deprovision-page cue. Verify the service account and DNS manually; this does not establish claimability.',
+        detail: 'An earlier active navigation target now has a page title matching catalogue error-page wording. Verify the service account and DNS manually; the wording does not identify the provider, and this does not establish claimability.',
       });
     } else if (left?.state === 'active' && right?.state === 'unresolved') {
       dependencyTransitions.push({

@@ -101,8 +101,12 @@
     return dependency.relation === 'in_domain' ? 'within domain' : 'not classified';
   }
 
-  function qualificationLabel(value: string): string {
-    return value === 'unsupported_provider' ? 'no catalogue match' : value.replaceAll('_', ' ');
+  function qualificationLabel(dependency: ServiceDependencyReview['dependencies'][number]): string {
+    const value = dependency.qualification;
+    if (value === 'unsupported_provider') return 'no catalogue match';
+    if (value === 'catalogue_stale') return 'catalogue review overdue';
+    if (value === 'known_deprovision_pattern') return dependency.titleCue?.scope === 'provider_phrase' ? 'provider page phrase' : 'generic page-error title';
+    return value.replaceAll('_', ' ');
   }
 
   const ALPN_OUTCOME: Readonly<Record<AlpnOutcome, string>> = {
@@ -139,6 +143,7 @@
       <p role="note">Records not reviewed: {unreviewed.map(([kind, count]) => `${count} ${kind}`).join(', ')}. Their validity and dependencies are unknown. The accepted DNS records remain available in DNS evidence.</p>
     {/if}
     <p class="intro">Review the DNS and HTTP dependencies observed in this Lookup. Nameserver and mail targets are shown for context. Targets are not contacted or tested.</p>
+    <p class="intro">{#if review.observedAt}DNS and HTTP evidence observed <time datetime={review.observedAt}>{review.observedAt}</time>{review.observationAgeDays === null ? '' : ` · ${review.observationAgeDays} day${review.observationAgeDays === 1 ? '' : 's'} old`}{:else}Observation time not retained{/if}. Catalogue age is shown separately on each matched row; a fresh Lookup does not renew the catalogue.</p>
     <label class="scope-control">
       <span>Reviewed service scope <small>Optional, local to this Lookup view</small></span>
       <textarea
@@ -175,9 +180,12 @@
           <article class:attention={dependency.state === 'candidate' || dependency.state === 'unresolved'}>
             <header><span>{dependency.recordType}</span><strong>{dependencyStateLabel(dependency)}</strong></header>
             <code>{dependency.target}</code>
-            {#if dependency.serviceFamily}<p class="classification">{dependency.serviceFamily}</p>{/if}
+            {#if dependency.serviceFamily}<p class="classification">{dependency.serviceFamily}{dependency.catalogueFreshness === 'current' ? '' : ' · catalogue review overdue'}</p>{/if}
             {#if dependency.signatureReviewedAt || dependency.signatureProvenance}
               <p>{dependency.signatureProvenance ?? 'Reviewed local service catalogue'}{dependency.signatureReviewedAt ? ` · reviewed ${dependency.signatureReviewedAt}` : ''}</p>
+            {/if}
+            {#if dependency.titleCue}
+              <p>Page title <q>{dependency.titleCue.title}</q> observed at <code class="inline">{dependency.titleCue.finalHost}</code>{dependency.titleCue.scope === 'generic_page_error' ? ' · generic wording, not provider-specific' : ''}</p>
             {/if}
             {#if dependency.signatureSource || dependency.signatureLicense || dependency.signatureCatalogDigestSha256}
               <details class="signature-context">
@@ -186,13 +194,15 @@
                   {#if dependency.signatureSource}<div><dt>Source</dt><dd>{dependency.signatureSource}</dd></div>{/if}
                   {#if dependency.signatureLicense}<div><dt>Licence</dt><dd>{dependency.signatureLicense}</dd></div>{/if}
                   {#if dependency.signatureEvidenceTypes?.length}<div><dt>Evidence</dt><dd>{dependency.signatureEvidenceTypes.map((item) => item.replaceAll('_', ' ')).join(', ')}</dd></div>{/if}
-                  {#if dependency.signatureSourceDate}<div><dt>Source date</dt><dd>{dependency.signatureSourceDate}{dependency.signatureReviewAgeDays === undefined ? '' : ` · ${dependency.signatureReviewAgeDays} days old`}</dd></div>{/if}
+                  {#if dependency.signatureSourceDate}<div><dt>Source date</dt><dd>{dependency.signatureSourceDate}{dependency.signatureSourceAgeDays === undefined ? '' : ` · ${dependency.signatureSourceAgeDays} days old`}</dd></div>{/if}
+                  {#if dependency.catalogueFreshness}<div><dt>Catalogue</dt><dd>{dependency.catalogueFreshness === 'current' ? 'Within its review window' : dependency.catalogueFreshness === 'stale' ? 'Past its review window; family label overdue and title cue withheld' : 'Undated; family label not current and title cue withheld'}</dd></div>{/if}
                   {#if dependency.signatureCatalogDigestSha256}<div><dt>Catalogue digest</dt><dd><code>{dependency.signatureCatalogDigestSha256}</code></dd></div>{/if}
+                  {#if dependency.signatureGuidanceUrls?.length}<div><dt>Provider guidance</dt><dd><ul class="guidance">{#each dependency.signatureGuidanceUrls as url}<li><a href={url} target="_blank" rel="noopener noreferrer">{new URL(url).hostname}<span class="sr-only"> custom-domain guidance (opens in a new tab)</span></a></li>{/each}</ul></dd></div>{/if}
                 </dl>
               </details>
             {/if}
             {#if dependency.qualification !== 'not_applicable'}
-              <p class="qualification">{qualificationLabel(dependency.qualification)}</p>
+              <p class="qualification">{qualificationLabel(dependency)}</p>
             {/if}
             {#if dependency.scope !== 'unspecified'}
               <p class:scope-match={dependency.scope === 'authorized'} class="scope-state">
@@ -294,6 +304,10 @@
   .signature-context dt,.signature-context dd{margin:0;color:var(--muted);font-size:var(--text-2xs);overflow-wrap:anywhere}
   .signature-context dt{font-family:var(--mono);font-weight:700}
   .signature-context code{margin:0;font-size:var(--text-2xs)}
+  .signature-context .guidance{display:grid;gap:3px;margin:0;padding:0;list-style:none}
+  .signature-context a{color:var(--accent);overflow-wrap:anywhere}
+  .signature-context a:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+  article code.inline{display:inline;margin:0}
   .https-settings{display:grid;gap:8px;min-width:0;padding:11px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}
   .https-settings h5{margin:0;font:700 var(--text-xs) var(--mono)}
   .https-sides{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}

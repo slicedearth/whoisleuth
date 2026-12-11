@@ -513,6 +513,14 @@ are marked incomplete rather than counted as agreement.
 In **Service dependency review**, a page-title match after a redirect applies
 only to the final hostname, not to a different DNS alias at the same provider.
 A match is a cue for manual review, not a finding that the service is unassigned.
+The catalogue's titles are generic error wording, so a match never identifies
+the provider. Each matched row shows its catalogue source date and the
+provider's own custom-domain guidance. The catalogue is current for 180 days
+from its source date; after that, rows keep the observed target, mark the
+family label overdue and withhold the title cue, and a fresh Lookup does not
+renew it. When
+retiring a service, change the DNS record before deleting the provider
+resource.
 When a Deep Lookup retained HTTPS service records or a TLS sample,
 **Advertised HTTPS settings beside the TLS sample** shows what DNS advertised
 for the record's name (priority, target, ALPN, port, address hints and whether
