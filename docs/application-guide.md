@@ -1165,7 +1165,13 @@ should check. Send the passphrase separately.
 
 The reviewer unlocks the package in Dashboard's saved-work tools.
 **Open temporary Case review** shows the Case and its originals without touching
-their saved work, and closing the package clears it from the page. Both the
+their saved work, and closing the package clears it from the page. **Go to
+original files**, near the top, reaches the file list, which can show every
+reference, only those with matching bytes in this copy, or only those without.
+**Find by file name or full SHA-256** narrows it by part of a file name or by
+the exact digest as shown. Each reference is counted and listed separately,
+even when several share the same bytes, and nothing is opened, downloaded or
+changed until you choose it. Both the
 sender's checked handoff and the temporary review offer **Check claims against
 one original**: tick up to five retained MX, A, AAAA or TLS leaf certificate
 observations from the Case and choose the one original you expect to support
