@@ -328,6 +328,36 @@ test('offline replay checks selected bytes and labels both copies independently'
   expect(requests).toBe(0);
 });
 
+test('a replay Case handoff separates the requested host from the inspected page origin', async ({ page }) => {
+  let requests = 0;
+  await page.route('**/api/lookup**', route => { requests++; return route.abort(); });
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto('/lookup');
+  const replay = page.locator('details.replay');
+  await replay.locator(':scope > summary').press('Enter');
+  const target = 'alias.example';
+  const origin = 'https://portfolio.example';
+  for (const capturedBodyBytes of [0, 180]) {
+    const evidence = buildLookupEvidence({
+      type: 'domain', query: target, registrableDomain: target,
+      availability: {
+        domain: target, observationHostname: target, state: 'registered', confidence: 'high',
+        http: { source: 'http', status: 'success', finalUrl: `${origin}/page`, response: { bodyInspected: true, capturedBodyBytes } },
+      },
+    }, { generatedAt: '2026-08-06T00:00:00.000Z' });
+    await replay.getByLabel('Choose evidence JSON', { exact: true }).setInputFiles({
+      name: `replay-${capturedBodyBytes}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(evidence)),
+    });
+    await expect(replay.getByRole('status').filter({ hasText: `Loaded replay-${capturedBodyBytes}.json locally` })).toBeVisible();
+    const handoff = replay.getByRole('region', { name: 'Continue this historical review in a Case' });
+    await expect(handoff).toContainText(/DNS, TLS and web request target: alias\.example/u);
+    if (capturedBodyBytes) await expect(handoff).toContainText(`Inspected page origin: ${origin}`);
+    else await expect(handoff).not.toContainText(origin);
+    await expectNoHorizontalOverflow(page);
+  }
+  expect(requests).toBe(0);
+});
+
 test('backwards keyboard focus keeps the replay picker below the fixed header', async ({ page, browserName }) => {
   await page.setViewportSize({ width: 320, height: 480 });
   await page.goto('/lookup');

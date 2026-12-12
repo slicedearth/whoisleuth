@@ -231,7 +231,13 @@
             <div>
               <p class="eyebrow">Saved handoff</p>
               <h3 id="replay-case-title">Continue this historical review in a Case</h3>
-              <p class="note">Registration: {replay.caseDomain}. Submitted target: {replay.target}.{' '}{#if replay.observationHostname}DNS, TLS and web collection scope: {replay.observationHostname}.{' '}{/if}{#if replay.webObservationMode}Web evidence concerns a selected URL, not the homepage.{' '}{/if}Saving retains the export time and imported provenance without contacting a source.</p>
+              <p class="note">
+                Registration: {replay.caseDomain}. Submitted target: {replay.target}.
+                {#if replay.observationHostname}{' '}DNS, TLS and web request target: {replay.observationHostname}.{/if}
+                {#if replay.pageResponseOrigin}{' '}Inspected page origin: {replay.pageResponseOrigin}.{/if}
+                {#if replay.webObservationMode}{' '}The web request used a selected URL rather than a homepage lookup.{/if}
+                {' '}Saving retains the export time and imported provenance without contacting a source.
+              </p>
             </div>
             {#if caseCandidates.length > 1}<CasePicker id="replay-incident-case" records={caseCandidates} selectedId={caseRecord?.id ?? ''} disabled={caseBusy} select={(id) => { caseRecord = caseCandidates.find(record => record.id === id) ?? null; caseStatus = ''; }} />{/if}
             <button class="btn" type="button" disabled={caseBusy || (caseCandidates.length > 0 && !caseRecord)} onclick={() => void saveReplayToCase()}>{caseBusy ? 'Saving…' : caseRecord ? 'Add replay evidence to Case' : 'Create Case'}</button>

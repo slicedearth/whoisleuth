@@ -18,15 +18,16 @@ import { entityDisplayName } from './utils.ts';
 import { explainOpportunityScore, explainRiskScore, formatActivityCell } from './scoring.ts';
 import { relationshipObservation } from './relationship-evidence.ts';
 import { lookupRecord, type CompactLookupHttpResponse } from './lookup-response.ts';
+import { projectBulkDnsQueryStates, type BulkDnsQueryStates } from './bulk-domain-comparison.ts';
 import {
   bulkProfileContextProvenance,
   normalizeBulkComparisonEvidence,
+  normalizeBulkDnsEvidence,
 } from './bulk-session-model.ts';
 import {
   boundedStrings,
   boundedText,
   compactContact,
-  compactDnsEvidence,
   compactSourceCoverage,
   nullableBoolean,
   plainRecord,
@@ -204,6 +205,10 @@ export function normalizeBulkScanResult(
   const hasExternalFormAction = nullableBoolean(availability.hasExternalFormAction);
   const comparisonEvidence = normalizeBulkComparisonEvidence(availability.bulkComparison);
   const relationship = relationshipObservation(availability, officialDomains);
+  let dnsQueryStates: BulkDnsQueryStates | undefined;
+  const dns = normalizeBulkDnsEvidence(availability.dns, retention => {
+    dnsQueryStates = projectBulkDnsQueryStates(availability, domain, retention.incompleteRecords);
+  });
   const saved: SavedScanRecord = {
     domain,
     scanDepth: context.mode,
@@ -288,7 +293,8 @@ export function normalizeBulkScanResult(
         .map((item) => ({ source: item.source, value: item.value, sourceState: item.sourceState, complete: item.complete })),
     ),
     idn,
-    dns: compactDnsEvidence(availability.dns),
+    dns,
+    dnsQueryStates,
     dnssec: boundedText(availability.dnssec, 40),
     comparisonEvidence,
     relationship,

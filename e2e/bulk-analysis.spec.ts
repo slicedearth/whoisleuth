@@ -1,6 +1,7 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { readFile } from 'node:fs/promises';
 import { capturedWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
+import { collectDnsIntelligence } from '../lib/dns-intelligence.mts';
 import { expect, test } from './fixtures';
 import { boundingBox, currentBrowserLocalDocument, expectCentredStatusMarks, expectNoHorizontalOverflow, expectNoHorizontalScrollContainers, failBrowserLocalCollectionReads, failNextBrowserLocalManifestWrite, failBrowserLocalReads, holdBrowserLocalReads, holdBrowserLocalTransaction, lookupDomainIdentity, migrateLegacyBrowserData, openBulkFilters, openBulkWorkspaceTools, pseudoContent, readBrowserLocalCollection, runBulkScan, selectBulkResultView, useTheme } from './helpers';
 import { createCase } from '../packages/cases/case-model.mts';
@@ -1266,17 +1267,38 @@ test('Case presence, incident choice and the coverage filter use the loaded exac
 });
 
 test('the two-domain comparison focuses on differences or unresolved rows without changing totals or the export', async ({ page }, testInfo) => {
-  // bravo differs from alpha in registrar and nameservers; charlie carries the same evidence as alpha.
-  await page.route('**/api/lookup?*', route => {
+  // Bravo has MX; alpha and charlie have a definite negative MX answer despite a failed DMARC query.
+  await page.route('**/api/lookup?*', async route => {
     const domain = new URL(route.request().url()).searchParams.get('q') || '';
     const bravo = domain.startsWith('bravo');
+    const dns = await collectDnsIntelligence(domain, {
+      observedAt: () => '2026-07-20T00:00:00.000Z',
+      resolvers: {
+        resolve4: async () => ['192.0.2.1'],
+        resolve6: async () => ['2001:db8::1'],
+        resolveCname: async () => [],
+        resolveNs: async () => ['ns1.shared.example'],
+        resolveMx: async () => {
+          if (!bravo) throw Object.assign(new Error('No MX answer'), { code: 'ENODATA' });
+          return [{ priority: 10, exchange: 'mail.bravo.example' }];
+        },
+        resolveTxt: async hostname => {
+          if (!bravo && hostname.startsWith('_dmarc.')) {
+            throw Object.assign(new Error('DMARC query failed'), { code: 'ESERVFAIL' });
+          }
+          return [];
+        },
+        resolveCaa: async () => [],
+      },
+    });
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
       availability: { applicable: true, domain, state: 'registered', confidence: 'high',
         registrar: { name: bravo ? 'Second Registrar' : 'First Registrar' }, nameservers: bravo ? ['ns2.separate.example'] : ['ns1.shared.example'],
-        hasMx: true, hasNullMx: false, hasSpf: true, hasDmarc: false },
+        dns, hasMx: dns.hasMx, hasNullMx: dns.hasNullMx, hasSpf: dns.hasSpf, hasDmarc: dns.hasDmarc },
       diagnostics: { version: 7, rdap: { status: 'complete' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
     }) });
   });
+  await page.getByLabel('Scan mode').selectOption('deep');
   await runBulkScan(page, ['alpha-focus.example', 'bravo-focus.example']);
   await selectBulkResultView(page, 'Analysis');
   await page.getByRole('button', { name: /^Domain comparison\b/u }).click();
@@ -1284,6 +1306,12 @@ test('the two-domain comparison focuses on differences or unresolved rows withou
   const show = comparison.getByRole('combobox', { name: 'Show rows' });
   const rows = comparison.locator('tbody tr');
   await expect(comparison.getByRole('table')).toBeVisible();
+  for (const [label, state] of [
+    ['MX observed', 'different'], ['Null MX observed', 'equal'],
+    ['A records', 'equal'], ['AAAA records', 'equal'], ['DMARC observed', 'unavailable'],
+  ] as const) {
+    await expect(rows.filter({ has: page.getByText(label, { exact: true }) })).toHaveAttribute('data-state', state);
+  }
   const total = await rows.count();
   expect(total).toBeGreaterThan(0);
   await expect(show).toHaveValue('all');

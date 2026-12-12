@@ -447,6 +447,8 @@
           toBulkSessionResult(comparisonCandidates[1]!),
           scanStartedAt,
           {
+            leftDnsQueryStates: comparisonCandidates[0]!.dnsQueryStates,
+            rightDnsQueryStates: comparisonCandidates[1]!.dnsQueryStates,
             leftEvidenceHref: `#bulk-result-${results.indexOf(comparisonCandidates[0]!)}`,
             rightEvidenceHref: `#bulk-result-${results.indexOf(comparisonCandidates[1]!)}`,
           },
@@ -577,9 +579,13 @@
     pendingComparisonFocus = comparisonJump.target;
     await focusComparisonTarget();
   }
-  function endComparisonJump() {
-    comparisonJump = null; revealComparisonTarget = false; pendingComparisonFocus = null;
+  function resetComparisonNavigation() {
+    revealComparisonTarget = false; pendingComparisonFocus = null;
     pendingComparisonReturn = null; comparisonReopen = false;
+  }
+  function endComparisonJump() {
+    comparisonJump = null;
+    resetComparisonNavigation();
   }
   async function reportComparisonUnavailable(domains: string) {
     comparisonUnavailable = `The comparison of ${domains} is no longer shown because the compared results or their order changed. Your filters and sort are unchanged.`;
@@ -1395,7 +1401,8 @@
       return false;
     }
     if (!sessionWorkspace.select(session)) return false;
-    endComparisonJump();
+    // Keep the open jump's identity for the replacement notice, but do not focus or reopen it.
+    resetComparisonNavigation();
     comparisonUnavailable = null;
     const origin = document.activeElement;
     mode = session.mode;

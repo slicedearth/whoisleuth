@@ -835,7 +835,10 @@ link domains.
 With exactly two results or two shortlisted results, **Domain comparison** shows
 every compared field. **Show rows** narrows the table to recorded differences or
 to unresolved rows (conflicting, one-sided, not recorded or unavailable
-evidence). The totals and **Export comparison** always cover every row, and a
+evidence). In a live Deep batch, a complete DNS answer can be compared even if
+another query failed. Saved sessions keep the DNS summary, not each query's
+outcome, so reloading a partial result can leave more rows unresolved.
+The totals and **Export comparison** always cover every row, and a
 new pair starts from all rows. An empty Differences view is not equivalence
 while unresolved rows remain. **View result row** opens that exact retained
 result on its page of the current list without changing filters, sort, saved
