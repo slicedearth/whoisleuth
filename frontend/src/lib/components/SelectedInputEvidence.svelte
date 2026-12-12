@@ -84,7 +84,7 @@
   }
   function setRequestPage(next: number) { page = next; jump = null; }
   const LATER: Readonly<Record<HarLaterRequestState, string>> = {
-    later_exact_request: 'started later with the exact declared URL and is the only eligible match in this file. It is a candidate only, not shown to follow from this redirect',
+    later_exact_request: 'started later with the same normalised request URL and is the only eligible match in this file. It is a candidate only, not shown to follow from this redirect',
     not_established: 'A later request with the exact declared URL is not established',
     ambiguous: 'More than one eligible later request has the exact declared URL, so none is identified',
   };

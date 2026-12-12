@@ -427,8 +427,10 @@ submitted or applied automatically. Content digests do not authenticate authors.
 
 STIX imports retain supported whole-object TLP markings and exclude claims whose
 markings cannot be represented. Marked context does not supply retained
-publisher names or observation times. MISP false-positive and expiry sightings
-are preview-only; their free-text sources are not shown or saved.
+publisher names or observation times. MISP false-positive sightings are
+preview-only. An expiration sighting's future time is kept with the imported
+claim as its stated expiry; sighting identifiers, organisations and free-text
+sources are not saved, and free-text sources are not shown.
 Withdrawal review matches the selected file's record identifiers against
 retained assertions and reads selected packet copies locally. It does not save
 the copies, modify Case records, or contact a recipient.
@@ -449,6 +451,10 @@ exclude it. Removing a capture file leaves an explicitly unavailable reference,
 not an invented replacement or proof that its bytes remain available.
 Explicitly selected evidence pins can include their own observation hostname
 in response packets; this remains distinct from the Case's registration domain.
+A selected Lookup checkpoint can also retain a certificate's validity start, but
+only together with that certificate's expiry and SHA-256 from the same Lookup
+TLS observation. The certificate inbox and Case calendar use the three facts
+locally to compute a recheck date; nothing is requested or sent.
 
 A Case can also retain controlled classifications and exact HTTP(S) incident
 links as browser-local Case metadata. Exact links can contain public paths,
@@ -956,8 +962,9 @@ The forwarded-email comparison reads selected EML files locally, returns only
 file-position and digest matches and review coverage, and does not store or
 export the comparison. File names are shown in the current view only.
 
-Top-level domain application review compares exact labels with a selected CSV
-in the browser. The file, its digest and matches are not uploaded or saved.
+Top-level domain application review compares exact labels with a selected CSV,
+or two selected dated CSV editions, in the browser. The files, their digests and
+matches are not uploaded or saved.
 
 Pinning an advertisement library entry deliberately saves the typed creative
 details in the current Case, bound to its already selected incident link.
@@ -1136,6 +1143,10 @@ stay in page memory; only an explicitly selected original or comparison pair is
 read. Panel closure, Brand or Case source refresh, navigation and reload discard
 the review.
 It is excluded from printing and exports and does not change saved evidence.
+
+Lookup's selected-reference page comparison reads one explicitly selected
+exported Lookup evidence file (or raw Lookup response) in the browser and keeps the result, including its SHA-256, in
+page memory only. Nothing is uploaded, saved or added to the Case.
 
 The Brand renewal ledger reads explicitly selected bounded Lookup evidence files
 locally and shows only typed expiry events for declared official domains in

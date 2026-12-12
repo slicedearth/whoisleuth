@@ -258,7 +258,8 @@ function removeXmlMarkup(value: string, boundary = ' '): string {
 }
 
 function cleanText(value: unknown, maximum = 300): string | null {
-  const normalized = neutralizeUnsafeRetainedText(String(value ?? '')).replace(/\s+/g, ' ').trim().slice(0, maximum);
+  if (typeof value !== 'string') return null;
+  const normalized = neutralizeUnsafeRetainedText(value).replace(/\s+/g, ' ').trim().slice(0, maximum);
   return normalized || null;
 }
 
@@ -349,58 +350,83 @@ function canonicalXmlContent(xml: string): string | null {
   return stack.length || rootPrefix === undefined ? null : `[${tokens.join(',')}]`;
 }
 
-function xmlBlocks(xml: string, tag: string, maximum: number, counted?: () => void): string[] {
-  const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  // Quoted attribute values may contain '>', so the tag ends at the first unquoted one.
-  const expression = new RegExp(`<(\\/?)(?:[A-Za-z_][\\w.-]*:)?${escaped}(?=\\s|\\/?>)([^<>"']*(?:(?:"[^"<]*"|'[^'<]*')[^<>"']*)*)>`, 'gi');
-  const values: string[] = [];
-  let openOffset: number | null = null;
-  for (let match = expression.exec(xml); match; match = expression.exec(xml)) {
-    const closing = match[1] === '/';
-    const suffix = match[2] ?? '';
-    if (closing) {
-      if (!/^\s*$/u.test(suffix) || openOffset === null) {
-        throw new TypeError(`DMARC XML ${tag} elements must be balanced and non-nested.`);
-      }
-      counted?.();
-      if (values.length < maximum) values.push(xml.slice(openOffset, match.index));
-      openOffset = null;
-      continue;
-    }
-    if (openOffset !== null) {
-      throw new TypeError(`DMARC XML ${tag} elements must be balanced and non-nested.`);
-    }
-    if (/\/\s*$/u.test(suffix)) {
-      counted?.();
-      if (values.length < maximum) values.push('');
-      continue;
-    }
-    openOffset = expression.lastIndex;
+type XmlBlock = Readonly<{ xml: string; namespace: string | null; bindings: ReadonlyMap<string, string> }>;
+
+/** Direct children only, in the report's namespace. Extension fields cannot stand in for standard evidence. */
+function xmlBlocks(parent: XmlBlock, tag: string, maximum: number, counted?: () => void): XmlBlock[] {
+  const { xml } = parent;
+  const expression = new RegExp(XML_TAG_RE);
+  const values: XmlBlock[] = [], stack: string[] = [];
+  let child: Omit<XmlBlock, 'xml'> & { start: number } | null = null;
+  let roots = 0, offset = 0;
+  const malformed = () => new TypeError('DMARC XML elements must be balanced and use bounded markup.');
+  function retain(value: NonNullable<typeof child>, end: number) {
+    counted?.();
+    if (values.length < maximum) values.push({ xml: xml.slice(value.start, end), namespace: value.namespace, bindings: value.bindings });
   }
-  if (openOffset !== null) throw new TypeError(`DMARC XML ${tag} elements must be balanced and non-nested.`);
+  for (let at = xml.indexOf('<'); at !== -1; at = xml.indexOf('<', expression.lastIndex)) {
+    expression.lastIndex = at;
+    const match = expression.exec(xml);
+    if (!match) throw malformed();
+    if (parent.namespace === null && !stack.length && xml.slice(offset, at).trim()) throw malformed();
+    offset = expression.lastIndex;
+    const [, closing, name = '', attributes = '', selfClosing] = match;
+    if (closing) {
+      if (attributes || selfClosing || stack.pop() !== name) throw malformed();
+      if (!stack.length && child) { retain(child, at); child = null; }
+      continue;
+    }
+    if (stack.length >= MAX_DMARC_COMPARISON_DEPTH) throw malformed();
+    if (parent.namespace === null && !stack.length && ++roots > 1) throw new TypeError('DMARC XML must have one feedback root.');
+    if (!stack.length && name.slice(name.lastIndexOf(':') + 1) === tag) {
+      let bindings = parent.bindings;
+      const declarations = [...attributes.matchAll(XML_ATTRIBUTE_RE)].filter(row => row[1] === 'xmlns' || row[1]?.startsWith('xmlns:'));
+      if (declarations.length) {
+        const next = new Map(bindings), seen = new Set<string>();
+        for (const [, key = '', double, single] of declarations) {
+          if (seen.has(key)) throw malformed();
+          seen.add(key);
+          next.set(key === 'xmlns' ? '' : key.slice(6), decodeXml(double ?? single ?? ''));
+        }
+        bindings = next;
+      }
+      const prefix = name.includes(':') ? name.split(':', 1)[0]! : '';
+      const namespace = bindings.get(prefix) ?? (prefix ? null : '');
+      if (namespace !== null && (parent.namespace === null || namespace === parent.namespace)) {
+        const start = expression.lastIndex;
+        const scoped = { namespace, bindings, start };
+        if (selfClosing) retain(scoped, start); else child = scoped;
+      }
+    }
+    if (!selfClosing) stack.push(name);
+  }
+  if (stack.length || (parent.namespace === null && xml.slice(offset).trim())) throw malformed();
   return values;
 }
 
-function singletonXmlBlock(xml: string, tag: string, label: string): string {
+function singletonXmlBlock(xml: XmlBlock, tag: string, label: string): XmlBlock {
   const blocks = xmlBlocks(xml, tag, 2);
   if (blocks.length > 1) throw new TypeError(`${label} must appear at most once.`);
-  return blocks[0] ?? '';
+  return blocks[0] ?? { ...xml, xml: '' };
 }
 
-function requiredSingletonXmlBlock(xml: string, tag: string, label: string): string {
+function requiredSingletonXmlBlock(xml: XmlBlock, tag: string, label: string): XmlBlock {
   const block = singletonXmlBlock(xml, tag, label);
-  if (!block.trim()) throw new TypeError(`${label} must appear once with content.`);
+  if (!block.xml.trim()) throw new TypeError(`${label} must appear once with content.`);
   return block;
 }
 
-function singletonXmlValue(xml: string, tag: string, label: string, maximum = 300): string | null {
-  return cleanText(decodeXml(removeXmlMarkup(singletonXmlBlock(xml, tag, label))).replace(/[<>]/gu, ' '), maximum);
+function singletonXmlValue(xml: XmlBlock, tag: string, label: string, maximum = 300): string | null {
+  const contents = singletonXmlBlock(xml, tag, label).xml;
+  if (contents.includes('<')) return null;
+  return cleanText(decodeXml(contents).replace(/[<>]/gu, ' '), maximum);
 }
 
 type IdentityLabel = Readonly<{ exact: string | null; label: string | null }>;
 
-function xmlIdentity(xml: string, tag: string, label: string, maximum: number): IdentityLabel {
-  const block = singletonXmlBlock(xml, tag, label).replace(/\r\n?/gu, '\n');
+function xmlIdentity(xml: XmlBlock, tag: string, label: string, maximum: number): IdentityLabel {
+  const block = singletonXmlBlock(xml, tag, label).xml.replace(/\r\n?/gu, '\n');
+  if (tag !== 'org_name' && block.includes('<')) return { exact: null, label: null };
   const exact = decodeXml(removeXmlMarkup(block, ''));
   return { exact: exact.trim() ? exact : null, label: cleanText(exact.replace(/[<>]/gu, ' '), maximum) };
 }
@@ -476,7 +502,7 @@ async function parseDmarcAggregateReport(file: ExpandedFile): Promise<ParsedMail
   const rawXml = new TextDecoder('utf-8', { fatal: true }).decode(file.bytes);
   if (/<!DOCTYPE|<!ENTITY/i.test(rawXml)) throw new TypeError('DMARC XML containing document types or entities is not accepted.');
   const xml = lexicalXmlElements(rawXml);
-  const feedback = requiredSingletonXmlBlock(xml, 'feedback', 'DMARC feedback root');
+  const feedback = requiredSingletonXmlBlock({ xml, namespace: null, bindings: new Map() }, 'feedback', 'DMARC feedback root');
   let suppliedRecords = 0;
   const allBlocks = xmlBlocks(feedback, 'record', MAX_DMARC_RECORDS, () => { suppliedRecords += 1; });
   if (!allBlocks.length) throw new TypeError('DMARC feedback must contain at least one record.');
@@ -552,13 +578,22 @@ async function parseTlsAggregateReport(file: ExpandedFile): Promise<ParsedMailRe
     const item = object(value);
     const published = object(item.policy);
     const summary = object(item.summary);
-    const rawFailures = Array.isArray(item['failure-details']) ? item['failure-details'] : [];
+    const failures = item['failure-details'];
+    const malformedDetails = failures !== undefined && !Array.isArray(failures) ? 1 : 0;
+    const rawFailures = Array.isArray(failures) ? failures : [];
     const inspectedFailures = rawFailures.slice(0, MAX_TLS_FAILURE_DETAILS);
     const counts = new Map<string, number>();
+    let rejected = malformedDetails;
     for (const raw of inspectedFailures) {
       const failure = object(raw);
-      const type = cleanText(failure['result-type'], MAX_TLS_FAILURE_TYPE_LABEL) ?? 'unclassified';
-      counts.set(type, (counts.get(type) ?? 0) + boundedCount(failure['failed-session-count'], 'TLS-RPT failed session count'));
+      const type = cleanText(failure['result-type'], MAX_TLS_FAILURE_TYPE_LABEL);
+      if (!type) { rejected++; continue; }
+      try {
+        counts.set(type, (counts.get(type) ?? 0) + boundedCount(failure['failed-session-count'], 'TLS-RPT failed session count'));
+      } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+        rejected++;
+      }
     }
     const mx = strings(published['mx-host'], MAX_TLS_MX_HOSTS);
     const domain = jsonIdentity(published['policy-domain'], 253);
@@ -571,7 +606,8 @@ async function parseTlsAggregateReport(file: ExpandedFile): Promise<ParsedMailRe
       successfulSessions: boundedCount(summary['total-successful-session-count'], 'TLS-RPT successful session count'),
       failedSessions: boundedCount(summary['total-failure-session-count'], 'TLS-RPT failure session count'),
       failureTypes: Object.freeze([...counts].map(([type, count]) => Object.freeze({ type, count })).sort((left, right) => right.count - left.count || left.type.localeCompare(right.type))),
-      failureDetailCoverage: { supplied: rawFailures.length, inspected: inspectedFailures.length, retained: inspectedFailures.length, rejected: 0 },
+      failureDetailCoverage: { supplied: rawFailures.length + malformedDetails, inspected: inspectedFailures.length + malformedDetails,
+        retained: inspectedFailures.length + malformedDetails - rejected, rejected },
     };
   });
   const dateRange = object(root['date-range']);
@@ -634,9 +670,10 @@ function reportingScopeKey(report: ParsedMailReport): string | null {
   return !domains.length ? null : report.comparisonKeys?.scope ?? JSON.stringify([report.kind, report.organization, domains]);
 }
 
-function incompleteCopy(report: ParsedMailReport): boolean {
+function incompleteCopy(report: ParsedMailReport, checkFailureDetails = true): boolean {
   const coverage = report.kind === 'dmarc' ? report.recordCoverage : report.policyCoverage;
-  return report.truncated || coverage.supplied !== coverage.retained || coverage.rejected > 0;
+  return report.truncated || coverage.supplied !== coverage.retained || coverage.rejected > 0
+    || (checkFailureDetails && report.kind === 'tls-rpt' && report.policies.some(policy => policy.failureDetailCoverage.rejected > 0));
 }
 
 /**
@@ -645,7 +682,7 @@ function incompleteCopy(report: ParsedMailReport): boolean {
  * or a missing period makes the group incomparable; differing digests conflict.
  */
 function copyState(copies: readonly ParsedMailReport[]): MailReportRetransmission['state'] {
-  if (copies.some(incompleteCopy) || copies.some((copy) => !copy.source.contentDigestSha256 || reportPeriod(copy) === null)) return 'incomparable';
+  if (copies.some(copy => incompleteCopy(copy) || !copy.source.contentDigestSha256 || reportPeriod(copy) === null)) return 'incomparable';
   return new Set(copies.map((copy) => copy.source.contentDigestSha256)).size === 1 ? 'equivalent' : 'conflicting';
 }
 
@@ -747,6 +784,8 @@ type MailPeriodTypeCount = Readonly<{ type: string; count: number }>;
 export type MailPeriodFailureTypes = Readonly<{
   earlierDetails: number;
   laterDetails: number;
+  earlierPartial?: true;
+  laterPartial?: true;
   types: readonly Readonly<{ type: string; earlier: number | null; later: number | null }>[];
   shortened: Readonly<{ earlier: readonly MailPeriodTypeCount[]; later: readonly MailPeriodTypeCount[] }>;
 }>;
@@ -771,7 +810,9 @@ function tlsFailureTypes(earlier: TlsAggregatePolicy, later: TlsAggregatePolicy)
   }
   const types = [...byType].map(([type, entry]) => Object.freeze({ type, ...entry }))
     .sort((left, right) => Math.max(right.earlier ?? 0, right.later ?? 0) - Math.max(left.earlier ?? 0, left.later ?? 0) || left.type.localeCompare(right.type));
-  return Object.freeze({ earlierDetails: earlier.failureDetailCoverage.supplied, laterDetails: later.failureDetailCoverage.supplied, types: Object.freeze(types),
+  return Object.freeze({ earlierDetails: earlier.failureDetailCoverage.retained, laterDetails: later.failureDetailCoverage.retained,
+    ...(earlier.failureDetailCoverage.rejected ? { earlierPartial: true as const } : {}),
+    ...(later.failureDetailCoverage.rejected ? { laterPartial: true as const } : {}), types: Object.freeze(types),
     shortened: Object.freeze({ earlier: Object.freeze(shortened.earlier), later: Object.freeze(shortened.later) }) });
 }
 
@@ -842,7 +883,7 @@ export function compareMailReportPeriods(reports: readonly ParsedMailReport[], e
   const right = { start: later.periodStart!, end: later.periodEnd! };
   if (Date.parse(left.start) < Date.parse(right.end) && Date.parse(right.start) < Date.parse(left.end)) return unavailable('overlap');
   if (Date.parse(left.start) >= Date.parse(right.start)) return unavailable('order');
-  if ([earlier, later].some(report => !reportIdentity(report) || incompleteCopy(report) || !report.source.contentDigestSha256)) return unavailable('incomplete');
+  if ([earlier, later].some(report => !reportIdentity(report) || incompleteCopy(report, false) || !report.source.contentDigestSha256)) return unavailable('incomplete');
   const { groups } = classifyRetransmissions(reports);
   if (groups.some(group => group.state !== 'equivalent' && group.sourceDigests.some(digest => digest === earlierDigest || digest === laterDigest))) {
     return unavailable('copies');

@@ -47,6 +47,7 @@
         state: string;
         addressSource: string;
         addresses: readonly string[];
+        attempts?: readonly { address: string; state: string }[];
         nameservers: readonly string[];
         soaPrimary: string;
         soa?: {
@@ -107,6 +108,9 @@
     recursive_and_registry: 'Listed by the recursive delegation and the registry',
     recursive_only: 'Listed by the recursive delegation only',
     registry_only: 'Listed by the registry publication only',
+    recursive_seen: 'Listed by the recursive observation; registry comparison incomplete',
+    registry_seen: 'Listed by the registry publication; recursive comparison incomplete',
+    unconfirmed: 'Listing source not established',
   };
   let verificationOpen = $state(false);
 </script>
@@ -173,9 +177,17 @@
             <summary>Direct nameserver observations</summary>
             <div>
               {#each delegation.authorities as authority}
+                {@const partialSamples = authority.state === 'success' && authority.attempts?.some(attempt => attempt.state !== 'success')}
                 <article>
-                  <div><strong>{authority.nameserver}</strong><span class={`authority-state state-${authority.state}`}>{authority.state}</span></div>
-                  <p>{authority.addresses.join(' · ') || 'No eligible public address'} · {authority.addressSource}</p>
+                  <div><strong>{authority.nameserver}</strong><span class={`authority-state state-${partialSamples ? 'partial' : authority.state}`}>{partialSamples ? 'Partly checked' : authority.state}</span></div>
+                  {#if authority.attempts?.length}
+                    <ul class="address-samples" aria-label="Sampled addresses">
+                      {#each authority.attempts as attempt}<li><span>{attempt.address}</span> · {attempt.state === 'success' ? 'Answered' : attempt.state === 'lame' ? 'Refused or not authoritative' : attempt.state === 'partial' ? 'Partial answer' : 'No answer confirmed'}</li>{/each}
+                    </ul>
+                    <small>{authority.addressSource}</small>
+                  {:else}
+                    <p>{authority.addresses.join(' · ') || 'No eligible public address'} · {authority.addressSource}</p>
+                  {/if}
                   <small>NS answer: {authority.nameservers.join(' · ') || 'Unavailable'} · SOA primary: {authority.soaPrimary || 'Unavailable'}</small>
                   {#if authority.soa}
                     <dl class="soa-detail">
@@ -276,6 +288,8 @@
   .authority-detail>summary{padding:9px 11px;cursor:pointer;font:600 var(--text-xs) var(--font-heading)}
   .authority-detail>div{display:grid;gap:7px;padding:0 8px 8px}
   .authority-detail p{margin:5px 0 0;overflow-wrap:anywhere}
+  .address-samples{display:grid;gap:3px;list-style:none;padding:0;margin:5px 0;font-size:var(--text-2xs);overflow-wrap:anywhere}
+  .address-samples span{font-family:var(--mono)}
   .record-matrix ul{display:grid;gap:5px;margin:8px 0 0;padding:0;list-style:none}
   .record-matrix li{display:grid;grid-template-columns:minmax(100px,.7fr) minmax(0,1.3fr);gap:8px;font-size:var(--text-2xs);line-height:1.5}
   .record-matrix li b{font-family:var(--mono);overflow-wrap:anywhere}

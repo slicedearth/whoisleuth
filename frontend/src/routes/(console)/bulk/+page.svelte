@@ -24,6 +24,7 @@
     type CertificateTransparencyProvenance,
   } from '#lib/candidate-handoff.ts';
   import { BulkShortlistWorkspace, type BulkShortlistState } from '#lib/controllers/bulk-shortlist-workspace.ts';
+  import { comparisonJumpPlacement, sameComparisonPair } from '#lib/controllers/bulk-comparison-jump.ts';
   import type { CaseRecord } from '#lib/cases.ts';
   import { previewWatchlistUpdate, saveReviewedWatchlistUpdate, saveSingleDomainWatchlist } from '#lib/watchlists.ts';
   import type { WatchlistUpdatePreview } from '#lib/analysis/watchlist-store.ts';
@@ -345,6 +346,9 @@
     ),
   );
   const triageRows = $derived(results.map(caseTriageRow));
+  // One canonical projection per result, reused by the filter and grouping instead of projecting each row three times.
+  const triageRowByResult = $derived(new Map(results.map((row, index) => [row, triageRows[index]!])));
+  const triageRowFor = (row: ScanResult) => triageRowByResult.get(row) ?? caseTriageRow(row);
   const advancedFilters = $derived<BulkAdvancedFilters>({
     source: view.sourceFilter,
     lifecycle: view.lifecycleFilter,
@@ -370,7 +374,7 @@
             },
             riskComparison,
           ) &&
-          matchesBulkAdvancedFilters(caseTriageRow(row), advancedFilters) &&
+          matchesBulkAdvancedFilters(triageRowFor(row), advancedFilters) &&
           matchesReviewState(row.domain),
       ),
       view.sortKey,
@@ -388,7 +392,7 @@
     }),
   );
   const advancedFilterOptions = $derived(bulkAdvancedFilterOptions(triageRows));
-  const groupSummary = $derived(buildBulkTriageGroups(filtered.map(caseTriageRow), view.groupBy));
+  const groupSummary = $derived(buildBulkTriageGroups(filtered.map(triageRowFor), view.groupBy));
   const peerOutlierMatrix = $derived(buildBulkPeerOutlierMatrix(filtered));
   const shortlistedDomains = $derived(new Set(shortlist.map((item) => item.domain)));
   const reviewedIndicatorRows = $derived(
@@ -524,14 +528,13 @@
   let comparisonUnavailable = $state<string | null>(null);
   let pendingComparisonFocus: ComparisonResult | null = null;
   let pendingComparisonReturn: Readonly<{ pair: ComparisonJump['pair']; opener: string; domains: string }> | null = null;
-  const comparisonTargetIndex = $derived(comparisonJump ? results.indexOf(comparisonJump.target) : -1);
-  const comparisonTargetPosition = $derived(comparisonTargetIndex === -1 ? -1 : filtered.indexOf(comparisonJump!.target));
-  const comparisonTargetInFilter = $derived(comparisonTargetPosition !== -1);
-  const comparisonTargetPage = $derived(comparisonTargetInFilter ? Math.floor(comparisonTargetPosition / PAGE_SIZE) + 1 : 0);
-  // Shown means actually mounted: on the current page, or explicitly shown on its own while the filters exclude it.
-  const comparisonTargetShown = $derived(comparisonTargetIndex !== -1
-    && (comparisonTargetInFilter ? comparisonTargetPage === currentPage : revealComparisonTarget));
-  const samePair = (pair: ComparisonJump['pair']) => Boolean(domainComparison) && comparisonCandidates[0] === pair[0] && comparisonCandidates[1] === pair[1];
+  const comparisonPlacement = $derived(comparisonJumpPlacement({ target: comparisonJump?.target ?? null, results, filtered,
+    pageSize: PAGE_SIZE, currentPage, revealed: revealComparisonTarget }));
+  const comparisonTargetIndex = $derived(comparisonPlacement.index);
+  const comparisonTargetInFilter = $derived(comparisonPlacement.position !== -1);
+  const comparisonTargetPage = $derived(comparisonPlacement.page);
+  const comparisonTargetShown = $derived(comparisonPlacement.shown);
+  const samePair = (pair: ComparisonJump['pair']) => sameComparisonPair(Boolean(domainComparison), comparisonCandidates, pair);
   const comparisonTargetRows = $derived(comparisonJump && comparisonTargetIndex !== -1 && revealComparisonTarget && !comparisonTargetInFilter
     ? buildBulkResultDisplayRows({ visibleResults: [comparisonJump.target], allResults: results, shortlistedDomains, caseByDomain,
       reviewStateByDomain: bulkReviewStateByDomain, mutationLabels, riskComparison })
@@ -552,14 +555,15 @@
   }
   async function focusComparisonTarget() {
     const target = pendingComparisonFocus;
-    pendingComparisonFocus = null;
     if (!target || comparisonJump?.target !== target) return;
     await tick();
-    if (comparisonJump?.target !== target) return;
+    if (pendingComparisonFocus !== target || comparisonJump?.target !== target) return;
     const index = results.indexOf(target);
     const element = comparisonTargetShown ? document.getElementById(`bulk-result-${index}`) : document.getElementById('bulk-comparison-jump-note');
-    element?.focus({ preventScroll: true });
-    element?.scrollIntoView({ block: 'center' });
+    if (!element) return;
+    pendingComparisonFocus = null;
+    element.focus({ preventScroll: true });
+    element.scrollIntoView({ block: 'center' });
   }
   async function showComparisonTarget() {
     if (!comparisonJump || comparisonTargetIndex === -1) return;
@@ -588,10 +592,11 @@
     const jump = comparisonJump;
     if (!jump) return;
     const domains = `${jump.pair[0].domain} and ${jump.pair[1].domain}`;
-    view.page = jump.previousPage;
+    const comparable = samePair(jump.pair);
+    if (comparable) view.page = jump.previousPage;
     endComparisonJump();
     selectResultView('analysis');
-    if (!samePair(jump.pair)) { await reportComparisonUnavailable(domains); return; }
+    if (!comparable) { await reportComparisonUnavailable(domains); return; }
     pendingComparisonReturn = { pair: jump.pair, opener: jump.opener, domains };
     comparisonReopen = true;
   }
@@ -1390,6 +1395,8 @@
       return false;
     }
     if (!sessionWorkspace.select(session)) return false;
+    endComparisonJump();
+    comparisonUnavailable = null;
     const origin = document.activeElement;
     mode = session.mode;
     setDomainInput(session.domains.join('\n'), false);

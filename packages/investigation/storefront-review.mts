@@ -96,7 +96,6 @@ export function classifyStorefrontCategory(official: readonly string[] | null, c
     : templateShared.length ? 'shared_template' : 'differences_on_example';
   return { outcome, reason: 'classified' as const, shared, differing, templateShared, distinctiveShared, explainedDifferences, unexplainedDifferences };
 }
-export type StorefrontCategoryClassification = ReturnType<typeof classifyStorefrontCategory>;
 
 export function reviewStorefront(raw: unknown, reviewedAt: string, version: number = STOREFRONT_INPUT_VERSION): ContextReview {
   iso(reviewedAt, 'Review time');

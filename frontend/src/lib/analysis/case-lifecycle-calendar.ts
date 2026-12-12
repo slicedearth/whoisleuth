@@ -1,6 +1,7 @@
 import type { CaseRecord } from './case-model.ts';
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { latestObservationCohort } from '../../../../packages/evidence/latest-observations.mts';
+import { CERTIFICATE_EXPIRY_FALLBACK_DAYS, CERTIFICATE_RECHECK_RULE_TEXT, leafLifetimeBinding, pinLeafLifetimeFact, type LeafLifetimeBinding } from './certificate-leaf-lifetime.ts';
 import { caseFollowUpSources } from '../../../../packages/cases/case-follow-ups.mts';
 import { sha256IdentityHex } from '../../../../packages/evidence/record-identity.mts';
 import { caseNumber } from '../../../../packages/cases/case-workflow-metadata.mts';
@@ -112,7 +113,7 @@ const EVENT_LABELS: Readonly<Record<CaseLifecycleCalendarKind, string>> = Object
 
 const PIN_EXPIRIES = [
   {
-    field: 'tls.valid_to', kind: 'certificate_expiry_review', days: -30, label: 'Certificate expiry',
+    field: 'tls.valid_to', kind: 'certificate_expiry_review', days: -CERTIFICATE_EXPIRY_FALLBACK_DAYS, label: 'Certificate expiry',
     summary: 'Review retained certificate expiry',
     sourceLabel: 'Analyst-selected TLS evidence pin',
     description: 'This date came from an analyst-selected TLS evidence pin. Recollect before interpreting current certificate state.',
@@ -258,7 +259,12 @@ export function collectCaseLifecycleEvents(
       for (const [scope, group] of scopedPins) {
         const label = scope ? `${rule.label} (${scope})` : rule.label;
         const expiry = latestDate(group, (pin) => pin.observedAt, (pin) => pin.value, label);
-        const startsAt = reminderDate(expiry, rule.days, label);
+        // The same leaf binding and recheck rule as the certificate inbox; otherwise the labelled fixed window.
+        const binding = rule.field === 'tls.valid_to' && expiry ? calendarLeafBinding(record, group, expiry) : null;
+        const lifetime = binding?.state === 'bound' ? binding.lifetime : null;
+        const commonRecheck = binding?.state === 'common_time' ? binding.recheckAt : null;
+        const fallbackReason = binding?.state === 'ineligible' ? 'there is no single comparable leaf-bound validity window' : 'no validity start was retained with it';
+        const startsAt = lifetime?.basis.recheckAt ?? commonRecheck ?? reminderDate(expiry, rule.days, label);
         if (!expiry || !startsAt) continue;
         appendEvent(scope ? JSON.stringify([scope, expiry]) : expiry, {
           caseId: record.id,
@@ -269,8 +275,18 @@ export function collectCaseLifecycleEvents(
           source: 'evidence_pin',
           sourceLabel: rule.sourceLabel,
           startsAt,
-          summary: scope ? `${rule.summary} for ${scope}` : `${rule.summary} (hostname not retained)`,
-          description: rule.description,
+          summary: commonRecheck && scope ? `Recheck retained certificates for ${scope} at their shared recheck time` : lifetime && scope
+            ? `Recheck retained certificate for ${scope} ${CERTIFICATE_RECHECK_RULE_TEXT[lifetime.basis.rule]}`
+            : scope ? `${rule.summary} for ${scope}${rule.field === 'tls.valid_to' ? ` (fixed ${CERTIFICATE_EXPIRY_FALLBACK_DAYS} days before expiry; ${binding?.state === 'ineligible' ? 'validity start not eligible' : 'no validity start retained'})` : ''}`
+              : `${rule.summary} (hostname not retained)`,
+          // Exports carry the description, so the scheduling basis is stated there as well as in the summary.
+          description: commonRecheck
+            ? `Distinct retained certificates independently give the same recheck time. No one leaf or lifetime is selected for this reminder. ${rule.description}`
+            : lifetime
+            ? `Recheck ${CERTIFICATE_RECHECK_RULE_TEXT[lifetime.basis.rule]}. This date comes from one retained certificate's validity (${lifetime.basis.lifetimeDays} days), saved with its expiry and SHA-256 from the same observation. It follows published renewal guidance as a heuristic, not an issuer deadline. ${rule.description}`
+            : rule.field === 'tls.valid_to'
+              ? `Scheduled a fixed ${CERTIFICATE_EXPIRY_FALLBACK_DAYS} days before expiry because ${fallbackReason}. ${rule.description}`
+              : rule.description,
         });
       }
     }
@@ -283,6 +299,28 @@ export function collectCaseLifecycleEvents(
     sourceActionsOmitted, sourceReviewsOmitted, sourceSnapshotsOmitted, sourcePinsOmitted,
     dateLimitations: Object.freeze(dateLimitations),
   });
+}
+
+/** How the latest retained expiry in one host group binds, by the inbox rule; one recheck time or the fallback. */
+function calendarLeafBinding(record: CaseRecord, group: CaseRecord['evidencePins'], expiry: string): LeafLifetimeBinding | { state: 'common_time'; recheckAt: string } {
+  const latest = latestObservationCohort(group, (pin) => pin.observedAt).latest
+    .filter((pin) => normalizeExplicitIsoTimestamp(pin.value) === expiry);
+  const candidates = record.evidencePins
+    .filter((pin) => pin.field === 'tls.valid_from' || pin.field === 'tls.certificate_sha256')
+    .map((pin) => pinLeafLifetimeFact(record.id, pin));
+  const bindings = latest.map((pin) => leafLifetimeBinding(pinLeafLifetimeFact(record.id, pin), candidates));
+  const ineligible = bindings.find((item) => item.state === 'ineligible');
+  if (ineligible) return ineligible;
+  const recheckTimes = new Set(bindings.map((item) => item.state === 'bound' ? item.lifetime.basis.recheckAt : null));
+  // A common time can be retained without selecting an arbitrary leaf or attributing a rule it may not have used.
+  const first = bindings[0];
+  if (first?.state === 'bound' && recheckTimes.size === 1) {
+    return bindings.every(item => item.state === 'bound' && item.lifetime.digest === first.lifetime.digest
+      && item.lifetime.basis.validFrom === first.lifetime.basis.validFrom)
+      ? first : { state: 'common_time', recheckAt: first.lifetime.basis.recheckAt };
+  }
+  return bindings.some(item => item.state === 'bound')
+    ? { state: 'ineligible', reason: 'The retained observations do not establish a common recheck time.' } : { state: 'no_start' };
 }
 
 function lifecycleEventPredicate(

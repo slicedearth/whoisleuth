@@ -32,8 +32,6 @@ export {
   RULE_FIELD_DEFINITIONS,
 } from './analysis/detection-rule-model.ts';
 
-export const DETECTION_RULES_KEY = LEGACY_DETECTION_RULES_KEY;
-
 export type {
   DetectionRule,
   DetectionRuleEvaluation,
@@ -84,10 +82,6 @@ export async function importDetectionRules(raw: unknown): Promise<{ rules: Detec
 export async function exportDetectionRules(): Promise<void> {
   const blob = new Blob([serialiseWorkspacePortableJson(buildDetectionRuleExport(await loadDetectionRules()))], { type: 'application/json' });
   downloadLocalFile(blob, `whoisleuth-custom-rules-${new Date().toISOString().slice(0, 10)}.json`);
-}
-
-export function evaluateCaseRules(record: CaseRecord, rules: DetectionRule[] = []): DetectionRuleEvaluation {
-  return evaluateDetectionRules(record, rules);
 }
 
 export function evaluateCasesAgainstRules(records: CaseRecord[], rules: DetectionRule[] = []): DetectionRuleEvaluation[] {

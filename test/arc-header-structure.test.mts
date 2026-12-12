@@ -23,13 +23,17 @@ test('ARC headers are grouped by instance within each message part, with incompl
     'ARC-Seal: i=6; a=rsa-sha256; i=6; b=x', 'ARC-Message-Signature: a=rsa-sha256; b=x', aar(51),
     'From: sender@sender.example', 'To: analyst@recipient.example', 'Subject: Forwarded',
     'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="b1"', '',
-    '--b1', 'Content-Type: text/plain', '', 'See attached', '--b1', 'Content-Type: message/rfc822', '', inner, '--b1--', '',
+    '--b1', 'Content-Type: text/plain', '', 'See attached',
+    '--b1', 'Content-Type: text/calendar', '', 'BEGIN:VCALENDAR', 'VERSION:2.0', 'END:VCALENDAR',
+    '--b1', 'Content-Type: message/rfc822', '', inner, '--b1--', '',
   ].join('\r\n');
   const response = await runArcStructureOperation({ kind: 'arc-structure', message: new Blob([outer]), reviewedAt: AT });
   assert.equal(response.kind, 'arc-structure');
   if (response.kind !== 'arc-structure') return;
   const [top, nested] = response.result.parts;
-  assert.deepEqual(response.result.parts.map(part => part.part), [1, 2]);
+  assert.equal(response.result.messageParts, 2);
+  // Numbering still refers to the original message/attachment sequence, not a renumbered list.
+  assert.deepEqual(response.result.parts.map(part => part.part), [1, 3]);
   assert.deepEqual(top!.sets.map(set => [set.instance, set.state]), [[1, 'complete'], [2, 'incomplete'], [3, 'duplicate'], [5, 'complete']]);
   assert.deepEqual(top!.missingInstances, [4]);
   assert.deepEqual(top!.issues.map(item => [item.header, item.issue]), [

@@ -4,7 +4,7 @@ import type { SelectedProofFiles, SelectedProofKind } from '../../../packages/ev
 import type { reviewCtInclusionProof } from '../../../packages/evidence/ct-inclusion-proof.mts';
 import type { reviewTimestampToken } from '../../../packages/evidence/timestamp-token.mts';
 
-export type SelectedProofRequest = { kind: 'proof'; proofKind: SelectedProofKind; files: SelectedProofFiles; fields: { policy?: string; nonce?: string }; evaluatedAt: string };
+export type SelectedProofRequest = { kind: 'proof'; proofKind: SelectedProofKind; files: SelectedProofFiles; fields: { policy?: string; nonce?: string; origin?: string; leafIndex?: string }; evaluatedAt: string };
 export type SelectedProofResult = Awaited<ReturnType<typeof reviewCtInclusionProof>> | Awaited<ReturnType<typeof reviewTimestampToken>>;
 export type SelectedProofResponse = { kind: 'proof'; result: SelectedProofResult } | { kind: 'error'; detail: string };
 
@@ -12,9 +12,17 @@ export async function runSelectedProofOperation(request: SelectedProofRequest): 
   try {
     const { assembleSelectedProofInput } = await import('../../../packages/evidence/selected-proof-input.mts');
     const input = await assembleSelectedProofInput(request.proofKind, request.files, request.fields);
-    const result = request.proofKind === 'ct'
-      ? await (await import('../../../packages/evidence/ct-inclusion-proof.mts')).reviewCtInclusionProof(input, request.evaluatedAt)
-      : await (await import('../../../packages/evidence/timestamp-token.mts')).reviewTimestampToken(input, request.evaluatedAt);
+    let result: SelectedProofResult;
+    if (request.proofKind === 'static_ct') {
+      // The same bounded verifier as the CLI's Static CT input; the review keeps its origin and scope limits.
+      const review = await (await import('../../../packages/evidence/static-ct-proof.mts')).reviewStaticCtInclusionInput(input, request.evaluatedAt);
+      result = { ...review.proof, limitations: [...review.proof.limitations, review.limitation,
+        'Inclusion in one log is not certificate trust, hostname control, current deployment or a safety verdict, and says nothing about other logs.'] };
+    } else {
+      result = request.proofKind === 'ct'
+        ? await (await import('../../../packages/evidence/ct-inclusion-proof.mts')).reviewCtInclusionProof(input, request.evaluatedAt)
+        : await (await import('../../../packages/evidence/timestamp-token.mts')).reviewTimestampToken(input, request.evaluatedAt);
+    }
     return { kind: 'proof', result };
   } catch {
     return { kind: 'error', detail: 'The selected proof could not be reviewed. Check the file formats, required material and trust selections.' };

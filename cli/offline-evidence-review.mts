@@ -40,7 +40,7 @@ import { CASE_CONTAINMENT_INPUT_SCHEMA, readCaseContainmentInput, formatCaseCont
 import { BIMI_CERTIFICATE_INPUT_SCHEMA } from '../packages/contracts/bimi-certificate.mts';
 import { MONITORING_PLAN_INPUT_SCHEMA, MONITORING_PLAN_SUPPORTED_VERSIONS } from '../packages/contracts/monitoring-plan.mts';
 import { buildMonitoringPlan, reviewMonitoringCapacity } from '../packages/monitoring/monitoring-plan.mts';
-import { CT_INCLUSION_INPUT_SCHEMA } from '../packages/contracts/ct-inclusion-proof.mts';
+import { CT_INCLUSION_INPUT_SCHEMA, STATIC_CT_INCLUSION_PROTOCOL } from '../packages/contracts/ct-inclusion-proof.mts';
 import { TIMESTAMP_TOKEN_INPUT_SCHEMA } from '../packages/contracts/timestamp-token.mts';
 import { SELECTED_SERVICE_CONTEXT_INPUT_SCHEMA } from '../packages/contracts/selected-service-context.mts';
 import { reviewSelectedServiceContext } from '../packages/relationships/selected-service-context.mts';
@@ -215,6 +215,17 @@ async function buildOfflineEvidenceReviewWithLocalResources(
     return Object.freeze({ schema: OFFLINE_EVIDENCE_REVIEW_SCHEMA, version: OFFLINE_EVIDENCE_REVIEW_VERSION,
       generatedAt, kind: 'timestamp_token' as const, result: await reviewTimestampToken(input, generatedAt, options.signal),
       limitations: Object.freeze(['Only selected artefact, token, policy, anchors and revocation evidence is checked. No authority request occurs.']) });
+  }
+  if (input.schema === CT_INCLUSION_INPUT_SCHEMA && (input as { protocol?: unknown }).protocol === STATIC_CT_INCLUSION_PROTOCOL) {
+    const { reviewStaticCtInclusionInput } = await import('../packages/evidence/static-ct-proof.mts');
+    const review = await reviewStaticCtInclusionInput(input, generatedAt, options.signal);
+    return Object.freeze({ schema: OFFLINE_EVIDENCE_REVIEW_SCHEMA, version: OFFLINE_EVIDENCE_REVIEW_VERSION,
+      generatedAt, kind: 'ct_inclusion' as const, result: review.proof,
+      limitations: Object.freeze([
+        'Only the supplied leaf, checkpoint, hash tiles or path, and deliberately selected origin, log key and log ID are checked. No log request occurs.',
+        review.limitation,
+        'Inclusion in one log is not certificate trust, hostname control, current deployment or a safety verdict, and says nothing about other logs.',
+      ]) });
   }
   if (input.schema === CT_INCLUSION_INPUT_SCHEMA) {
     const { reviewCtInclusionProof } = await import('../packages/evidence/ct-inclusion-proof.mts');

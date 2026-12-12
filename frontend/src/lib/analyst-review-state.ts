@@ -28,11 +28,3 @@ export async function saveAnalystReviewDecision(
     return { document, result: document };
   });
 }
-
-export function projectAnalystReviewLifecycle(
-  item: AnalystReviewItem,
-  store: AnalystReviewStateStore = emptyAnalystReviewStateStore(),
-  now = new Date().toISOString(),
-): AnalystReviewLifecycle {
-  return analystReviewLifecycle(item, store, now);
-}

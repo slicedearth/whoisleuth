@@ -78,14 +78,13 @@
           type="button"
           class:active={lens === id}
           aria-pressed={lens === id}
-          aria-label={`${label}: ${lensCounts[id]} exact relationship${lensCounts[id] === 1 ? '' : 's'}`}
           onclick={() => { lens = id; page = 1; }}
-        >{label}<span aria-hidden="true">{lensCounts[id]}</span></button>
+        >{label}<span class="sr-only">{': '}</span><span class="count">{lensCounts[id]}</span><span class="sr-only">{` exact relationship${lensCounts[id] === 1 ? '' : 's'}`}</span></button>
       {/each}
     </div>
 
     {#if projection.edges.length}
-      <BoundedRelationshipMap
+      <BoundedRelationshipMap headingLevel={5}
         title={`${labels[lens]} evidence relationships`}
         description="Nodes describe this Lookup’s retained evidence. Dashed edges indicate partial or uncertain collection, not absent relationships."
         nodes={projection.nodes}
@@ -173,7 +172,7 @@
   .partial{color:var(--amber);font:650 var(--text-2xs) var(--mono);text-transform:uppercase}
   .lenses{display:flex;flex-wrap:wrap;gap:6px;margin-top:13px}
   .lenses button{display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:6px 8px 6px 10px;border:1px solid var(--border);border-radius:999px;background:var(--panel-raised);color:var(--muted);font:650 var(--text-2xs) var(--mono);cursor:pointer}
-  .lenses button span{display:grid;min-width:21px;min-height:21px;place-items:center;padding:0 5px;border:1px solid var(--border);border-radius:999px;background:var(--panel);color:var(--text);font-size:var(--text-2xs)}
+  .lenses button .count{display:grid;min-width:21px;min-height:21px;place-items:center;padding:0 5px;border:1px solid var(--border);border-radius:999px;background:var(--panel);color:var(--text);font-size:var(--text-2xs)}
   .lenses button:hover,.lenses button.active{border-color:var(--accent);color:var(--accent)}
   .lenses button.active span{border-color:color-mix(in srgb,var(--accent) 45%,var(--border));color:var(--accent)}
   .lenses button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}

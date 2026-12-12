@@ -147,10 +147,6 @@ function boundedProfiles(profiles: BrandProfile[]): BrandProfile[] {
   return JSON.parse(serializeBrandProfileStore(profiles)).profiles as BrandProfile[];
 }
 
-export async function writeProfiles(profiles: BrandProfile[]): Promise<void> {
-  await updateBrowserLocalData('brand_profiles', () => ({ document: boundedProfiles(profiles), result: undefined }));
-}
-
 export function activeProfileId() {
   try {
     return normalizeBrandProfileId(workspacePreferenceStorage().getItem(ACTIVE_PROFILE_KEY)) || '';
@@ -246,16 +242,6 @@ export async function deleteProfile(profileId: string, expected: BrandProfile): 
   } catch (cause) {
     throw new BrandProfileMutationCommittedError('delete', null, committed, cause);
   }
-}
-
-export async function importProfiles(value: unknown) {
-  return updateBrowserLocalData('brand_profiles', (current) => {
-    const result = mergeBrandProfiles(current, value, { makeId: createBrandProfileId });
-    return {
-      document: result.profiles,
-      result: { added: result.added, updated: result.updated, skipped: result.skipped },
-    };
-  });
 }
 
 export async function importProfileFile(file: Blob, signal?: AbortSignal) {

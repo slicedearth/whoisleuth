@@ -12,6 +12,7 @@ import {
   MAX_CASE_LIFECYCLE_CALENDAR_BYTES,
 } from '../frontend/src/lib/analysis/case-lifecycle-calendar.ts';
 import { normalizeCase } from '../frontend/src/lib/analysis/case-model.ts';
+import { LOOKUP_EVIDENCE_SCHEMA, LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../lib/evidence-export.mts';
 import {
   CASE_SCHEMA_VERSION, MAX_CASE_STORE_BYTES, MAX_CASES, MAX_CASE_ACTIONS,
   MAX_CASE_OBSERVED_EFFECT_REVIEWS, MAX_CASE_EVIDENCE_PINS, MAX_EVIDENCE_SNAPSHOTS_PER_CASE,
@@ -381,4 +382,74 @@ test('independent Case and source identities cannot collide at delimiter boundar
   assert.equal(calendar.match(/BEGIN:VEVENT/gu)?.length, 4);
   assert.equal(new Set(calendar.match(/^UID:.+$/gmu)).size, 4);
   assert.doesNotMatch(calendar, /one-two|two-three/iu);
+});
+
+test('calendar certificate dates use the inbox lifetime rule for a bound leaf and the labelled 30-day window otherwise', () => {
+  const host = 'leaf.calendar.example';
+  const observedAt = '2026-09-12T00:00:00.000Z';
+  // The provenance a Lookup checkpoint records for each TLS fact.
+  const lookupTls = { category: 'tls', sourceSchema: { collection: 'lookup_result', schema: LOOKUP_EVIDENCE_SCHEMA, version: LOOKUP_EVIDENCE_SCHEMA_VERSION } };
+  const tlsPin = (id: string, field: string, value: string, checkpointId = 'checkpoint-leaf', at = observedAt, provenance: Record<string, unknown> = lookupTls) => ({
+    id, field, label: field, source: 'TLS certificate', sourceState: 'success', completeness: 'complete', checkpointId,
+    observationHostname: host, observedAt: at, value, createdAt: at, ...provenance,
+  });
+  const leafCase = (pins: ReturnType<typeof tlsPin>[]) => {
+    const record = normalizeCase({ id: 'leaf-calendar', domain: 'calendar.example', createdAt: CLOCK, updatedAt: CLOCK, evidencePins: pins },
+      undefined, CLOCK, CASE_SCHEMA_VERSION);
+    assert.ok(record);
+    return record;
+  };
+  // Evaluated after the capture, so the latest observation is eligible.
+  const certificateEvents = (record: ReturnType<typeof leafCase>) => collectCaseLifecycleEvents([record], true, '2026-09-13T00:00:00.000Z').events
+    .filter(event => event.kind === 'certificate_expiry_review');
+  // The six-day leaf: halfway through its validity, never before the validity starts.
+  const sixDay = leafCase([
+    tlsPin('expiry', 'tls.valid_to', '2026-09-17T00:00:00.000Z'),
+    tlsPin('start', 'tls.valid_from', '2026-09-11T00:00:00.000Z'),
+    tlsPin('digest', 'tls.certificate_sha256', 'a'.repeat(64)),
+  ]);
+  const [halfway] = certificateEvents(sixDay);
+  assert.equal(halfway?.startsAt, '2026-09-14T00:00:00.000Z');
+  assert.match(halfway?.summary ?? '', /Recheck retained certificate for leaf\.calendar\.example halfway through a validity under ten days/u);
+  assert.match(halfway?.description ?? '', /^Recheck halfway through a validity under ten days/u);
+  // A 47-day leaf: a third of the lifetime left.
+  const longer = leafCase([
+    tlsPin('expiry', 'tls.valid_to', '2026-09-17T00:00:00.000Z'),
+    tlsPin('start', 'tls.valid_from', '2026-08-01T00:00:00.000Z'),
+    tlsPin('digest', 'tls.certificate_sha256', 'b'.repeat(64)),
+  ]);
+  assert.equal(certificateEvents(longer)[0]?.startsAt, new Date(Date.parse('2026-09-17T00:00:00.000Z') - 47 * 86_400_000 / 3).toISOString());
+  // Mixed provenance: a collected expiry with an analyst-supplied start and digest is never one collected leaf.
+  const mixed = leafCase([
+    tlsPin('expiry', 'tls.valid_to', '2026-09-17T00:00:00.000Z'),
+    tlsPin('start', 'tls.valid_from', '2026-09-11T00:00:00.000Z', 'checkpoint-leaf', observedAt, { sourceSchema: null }),
+    tlsPin('digest', 'tls.certificate_sha256', 'a'.repeat(64), 'checkpoint-leaf', observedAt, { sourceSchema: null }),
+  ]);
+  const [mixedEvent] = certificateEvents(mixed);
+  assert.equal(mixedEvent?.startsAt, '2026-08-18T00:00:00.000Z');
+  assert.match(mixedEvent?.summary ?? '', /validity start not eligible/u);
+  assert.match(mixedEvent?.description ?? '', /no single comparable leaf-bound validity window/u);
+  const sharedTime = [
+    tlsPin('expiry-a', 'tls.valid_to', '2026-09-17T00:00:00.000Z', 'eight-days'),
+    tlsPin('start-a', 'tls.valid_from', '2026-09-09T00:00:00.000Z', 'eight-days'),
+    tlsPin('digest-a', 'tls.certificate_sha256', 'a'.repeat(64), 'eight-days'),
+    tlsPin('expiry-b', 'tls.valid_to', '2026-09-17T00:00:00.000Z', 'twelve-days'),
+    tlsPin('start-b', 'tls.valid_from', '2026-09-05T00:00:00.000Z', 'twelve-days'),
+    tlsPin('digest-b', 'tls.certificate_sha256', 'b'.repeat(64), 'twelve-days'),
+  ];
+  const [shared] = certificateEvents(leafCase(sharedTime));
+  assert.equal(shared?.startsAt, '2026-09-13T00:00:00.000Z');
+  assert.doesNotMatch(shared?.summary ?? '', /halfway|third/u);
+  assert.equal(certificateEvents(leafCase([...sharedTime].reverse()))[0]?.description, shared?.description);
+  // Expiry only, or a validity start from another checkpoint: the fixed window, labelled as such.
+  for (const record of [
+    leafCase([tlsPin('expiry', 'tls.valid_to', '2026-09-17T00:00:00.000Z')]),
+    leafCase([tlsPin('expiry', 'tls.valid_to', '2026-09-17T00:00:00.000Z'), tlsPin('start', 'tls.valid_from', '2026-09-11T00:00:00.000Z', 'other-checkpoint'),
+      tlsPin('digest', 'tls.certificate_sha256', 'a'.repeat(64))]),
+  ]) {
+    const [fallback] = certificateEvents(record);
+    assert.equal(fallback?.startsAt, '2026-08-18T00:00:00.000Z');
+    assert.match(fallback?.summary ?? '', /fixed 30 days before expiry; (?:no validity start retained|validity start not eligible)/u);
+    assert.match(fallback?.description ?? '', /^Scheduled a fixed 30 days before expiry because/u);
+  }
 });

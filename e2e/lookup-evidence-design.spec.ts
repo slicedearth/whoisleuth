@@ -353,6 +353,7 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
   const registryEdition = page.getByRole('region', { name: 'Review a selected registry edition' });
   await expect(authoritySummary.locator('..')).toContainText('Fixture Registrar LLC');
   await expect(authoritySummary.locator('..')).toContainText('Registry RDAP · success');
+  await expect(authoritySummary.locator('..')).toContainText('No shared-suffix or alias clue; tenancy is unknown');
   await registryEdition.getByLabel('Choose source edition').setInputFiles({
     name: 'selected-edition.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
       meta: { source: REGISTRY_AUTHORITY_EDITIONS.root.declaredSource, specversion: 1, generated: '2026-08-21T00:00:00Z' },

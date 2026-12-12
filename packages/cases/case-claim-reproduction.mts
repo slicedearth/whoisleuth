@@ -8,7 +8,6 @@ import { MAX_RESPONSE_VALUE_LENGTH } from '../contracts/case-portability.mts';
 
 /** Typed claims whose retained form can be checked against one supplied evidence file. */
 export const CASE_CLAIM_REPRODUCTION_FIELDS = Object.freeze(['dns.mx', 'dns.a', 'dns.aaaa', 'tls.certificate_sha256'] as const);
-export type CaseClaimReproductionField = typeof CASE_CLAIM_REPRODUCTION_FIELDS[number];
 export type CaseClaimReproductionState = 'reproduced' | 'inconsistent' | 'cannot_reproduce';
 export const CASE_CLAIM_REPRODUCTION_LABELS: Readonly<Record<CaseClaimReproductionState, string>> = Object.freeze({
   reproduced: 'Reproduced from this copy',

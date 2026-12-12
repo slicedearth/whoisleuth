@@ -306,7 +306,8 @@ negative resolver outcome is shown as no MX records; a missing, partial,
 stale, conflicting or other-hostname answer stays not verified and is not an
 observed absence. An answer conflicts when retained derived mail fields
 disagree with it, such as a `0 .` answer with `hasNullMx: false`; a file that
-omits those derived fields is compared on the answer it retains. A matching MX
+omits those derived fields is compared on the answer it retains. Null MX
+must be `0 .` on its own, in both the intended and observed sets. A matching MX
 set does not prove that mail is delivered.
 JSON adds a separate top-level `intendedChecks` array; `result` and the
 `--strict-exit` NS and DS outcome are unchanged, and the array is absent when
@@ -350,6 +351,20 @@ evidence section, with cancellation and a digest-only review download.
   `logIdBase64`. Unsigned 64-bit values may be canonical decimal strings.
   Inclusion, key identity, the signed tree-head signature and time ordering are
   separate checks. Input is limited to 512 KiB, a 256 KiB leaf and 64 proof nodes.
+- The same schema with `protocol: "c2sp-static-ct-v1"` reviews a Static CT
+  log: `expectedOrigin` (the scheme-less submission origin you selected),
+  `checkpoint` (the signed note text), `leafInputBase64` (a Merkle tree leaf
+  carrying its leaf-index extension), `leafIndex`, `logKeySpkiBase64`,
+  `logIdBase64`, and either `auditPath` or up to 32 `tiles` of
+  `{ level, index, hashesBase64 }`. The checkpoint origin must equal the selected
+  origin and exactly one note signature must match the selected key; the
+  signature does not cover the origin name. The review output is the same
+  inclusion review. It shows inclusion in that one log at that checkpoint, not
+  certificate trust, hostname control, current deployment, coverage of other
+  logs or safety.
+  The browser proof form offers the same Static CT review; name each hash tile
+  file by its level and index, such as `0-1234`. A full tile at the right edge
+  is usable for an earlier checkpoint; only that checkpoint's prefix is read.
   This supports RFC 6962 v1, not RFC 9162 v2, log qualification or consistency.
 - `whoisleuth.timestamp-token.input`: non-empty `artifactBase64`,
   `tokenDerBase64` (the CMS token, not a timestamp-response envelope),
@@ -1156,7 +1171,9 @@ Lookup does not. A public-key (SPKI), SHA-1, issuer or chain value never stands
 in, and a matching fingerprint does not verify certificate trust. The original must match its Case
 reference by SHA-256 and byte length and must be a supported Lookup evidence
 export. An original whose recorded size exceeds the 5 MiB Lookup evidence limit
-is reported as too large for claim comparison, without reading it for the claim.
+is reported as too large for claim comparison if the original is present in
+the copy, without reading it for the claim. An omitted original is reported as
+omitted, regardless of the size recorded in the Case.
 Package verification still checks that file's digest and size separately, so the
 package result can be `verified` while the claim cannot be reproduced. A retained value shortened
 to the 1,000-character stored limit is incomplete rather than compared, including

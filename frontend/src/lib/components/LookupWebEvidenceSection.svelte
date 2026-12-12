@@ -505,6 +505,16 @@
         /></div
       >
     {/if}
+    {#if surfaces.reference.visible}
+      <div class="evidence-component" id="evidence-reference-comparison"
+        ><DeferredSurface
+          load={surfaces.reference.load}
+          loadingLabel="Loading selected-reference comparison…"
+          unavailableLabel="The selected-reference comparison could not be loaded."
+          props={{ domain: observationHostname, availability }}
+        /></div
+      >
+    {/if}
     {#if surfaces.brand.visible && brandMimicryReview}
       <div class="evidence-component"
         ><DeferredSurface

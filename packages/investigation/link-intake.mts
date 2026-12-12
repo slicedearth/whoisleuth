@@ -1,7 +1,7 @@
 import { canonicalRegistrableDomain } from '../analysis/registrable-domain.mts';
 import { parseCredentialFreeHttpUrl } from '../evidence/lookup-target.mts';
 import { MAX_INTAKE_LINKS, MAX_INTAKE_URL_LENGTH, MAX_EMBEDDED_LINK_DEPTH, MAX_AUTH_SCOPES,
-  type AuthorisationLinkReview, type IntakeLink, type IntakeTarget, type IntakeDestinationProjection } from '../contracts/message-intake.mts';
+  type AuthorisationLinkReview, type IntakeLink, type IntakeTarget, type IntakeDestinationProjection, type SignInInputField } from '../contracts/message-intake.mts';
 export type LinkIntake = Readonly<{
   links: readonly IntakeLink[];
   targets: readonly IntakeTarget[];
@@ -29,10 +29,6 @@ const EMBEDDED_KEYS = new Set(['url', 'u', 'target', 'redirect', 'redirect_uri',
 const safeIdentifier = (value: string | null): string | null => value && /^[a-zA-Z0-9._~:-]{1,160}$/u.test(value) ? value : null;
 const tokens = (value: string | null): string[] => (value ?? '').split(/\s+/u).filter(Boolean);
 
-export function reviewAuthorisationLink(url: URL): AuthorisationLinkReview | null {
-  return readAuthorisationLink(url)?.review ?? null;
-}
-
 /**
  * The retained authorisation review and, separately for the transient comparison path, whether the scope declaration
  * itself is complete: stated once, and every token retained within the token format and count bound. Another omitted
@@ -59,7 +55,8 @@ function readAuthorisationLink(url: URL): Readonly<{ review: AuthorisationLinkRe
         || (params.has('redirect_uri') && !redirect) || tokens(single('response_type')).length !== responseTypes.length
         || tokens(single('prompt')).length !== prompt.length,
     },
-    scopesComplete: !duplicateParameters.includes('scope') && scopes.length > 0 && scopes.length === retainedScopes.length,
+    scopesComplete: !duplicateParameters.includes('scope') && scopes.length > 0 && scopes.length === retainedScopes.length
+      && single('scope') === scopes.join(' '),
   };
 }
 
@@ -71,6 +68,19 @@ export function refangIntakeUrl(raw: string): string {
 }
 
 const HTTP_PREFIX = /^(?:https?|hxxps?)(?::|\[:\])\/\//iu;
+const AUTH_COMPARED_PARAMETERS = ['client_id', 'redirect_uri', 'scope'] as const;
+
+/** Prose cleanup is useful for extraction but must not decide any sign-in field it could have changed. */
+function ambiguousSignInFields(original: string | undefined, parsed: URL): SignInInputField[] {
+  if (original === undefined) return [];
+  const untrimmed = parseCredentialFreeHttpUrl(refangIntakeUrl(original), MAX_INTAKE_URL_LENGTH);
+  if (!untrimmed) return ['origin', 'tenant', ...AUTH_COMPARED_PARAMETERS];
+  return [
+    ...(untrimmed.origin !== parsed.origin ? ['origin' as const] : []),
+    ...(untrimmed.pathname !== parsed.pathname ? ['tenant' as const] : []),
+    ...AUTH_COMPARED_PARAMETERS.filter(key => JSON.stringify(untrimmed.searchParams.getAll(key)) !== JSON.stringify(parsed.searchParams.getAll(key))),
+  ];
+}
 
 function proseUrl(value: string): string {
   // Prose delimiters are not part of a URL; balanced path brackets are. Direct
@@ -135,7 +145,7 @@ export function createLinkIntake() {
     if (isLink) rejected++;
     exclusions.set(reason, (exclusions.get(reason) ?? 0) + 1);
   }
-  function add(raw: string, source: IntakeLink['source'], displayed = '', parentId: string | null = null, depth = 0, location?: IntakeLink['location']): void {
+  function add(raw: string, source: IntakeLink['source'], displayed = '', parentId: string | null = null, depth = 0, location?: IntakeLink['location'], proseSpelling?: string): void {
     if (links.length >= MAX_INTAKE_LINKS) { bounded = true; return; }
     const value = refangIntakeUrl(raw.trim());
     const url = parseCredentialFreeHttpUrl(value, MAX_INTAKE_URL_LENGTH);
@@ -154,19 +164,23 @@ export function createLinkIntake() {
     const registrationDomain = canonicalRegistrableDomain(url.hostname);
     if (!registrationDomain) { exclude('host'); return; }
     const shown = displayedHost(displayed);
-    const key = JSON.stringify([url.href, source, parentId, shown, location ?? null]);
+    const authorisation = readAuthorisationLink(url);
+    const ambiguous = proseSpelling && authorisation?.review.kind === 'authorisation_parameters'
+      ? ambiguousSignInFields(proseSpelling, url) : [];
+    const key = JSON.stringify([url.href, source, parentId, shown, location ?? null, ...ambiguous]);
     if (seen.has(key)) return;
     seen.add(key);
     const id = `link-${links.length + 1}`;
     // Compare the already admitted canonical URL, not its differently bounded raw spelling.
     const compared = compareIntakeDestinations(projectIntakeDestination(displayed, true), admittedDestination(url, registrationDomain));
-    const authorisation = readAuthorisationLink(url);
     links.push({ id, origin: url.origin, hostname: url.hostname, registrationDomain,
       source, ...(location ? { location } : {}), parentId, displayedHostname: shown, displayedDestination: compared === 'insufficient_evidence' ? 'not_a_hostname' : compared,
       hasPrivateLocation: url.pathname !== '/' || Boolean(url.search || url.hash), authorisation: authorisation?.review ?? null });
     // Scope completeness travels only with the transient exact target, not in the retained report.
     targets.push({ id, exactUrl: url.href,
-      ...(authorisation?.review.kind === 'authorisation_parameters' ? { scopesComplete: authorisation.scopesComplete } : {}) });
+      ...(authorisation?.review.kind === 'authorisation_parameters' ? {
+        scopesComplete: authorisation.scopesComplete, ...(ambiguous.length ? { ambiguousSignInFields: ambiguous } : {}),
+      } : {}) });
     for (const [name, value] of url.searchParams) {
       if (!EMBEDDED_KEYS.has(name.toLowerCase()) || !HTTP_PREFIX.test(value)) continue;
       if (depth >= MAX_EMBEDDED_LINK_DEPTH) { bounded = true; continue; }
@@ -174,9 +188,12 @@ export function createLinkIntake() {
     }
   }
   function addText(text: string, source: IntakeLink['source'] = 'text', location?: IntakeLink['location']): void {
+    const whole = text.trim();
+    if (HTTP_PREFIX.test(whole) && !/[\s<>"'`]/u.test(whole)) { add(whole, source, '', null, 0, location); return; }
     // The caller admits bytes before this scan; iteration stops at the work bound.
     for (const match of text.matchAll(/(?:https?|hxxps?)(?::|\[:\])\/\/[^\s<>"'`]+/giu)) {
-      add(match[0].length > MAX_INTAKE_URL_LENGTH ? match[0] : proseUrl(match[0]), source, '', null, 0, location);
+      const extracted = match[0].length > MAX_INTAKE_URL_LENGTH ? match[0] : proseUrl(match[0]);
+      add(extracted, source, '', null, 0, location, extracted === match[0] ? undefined : match[0]);
       if (links.length >= MAX_INTAKE_LINKS) { bounded = true; break; }
     }
   }

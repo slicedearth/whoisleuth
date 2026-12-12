@@ -136,6 +136,28 @@ describe('DNS delegation health', () => {
     }
   });
 
+  test('a failed address keeps the delegation partial and a divergent complete sample is not hidden', async () => {
+    const registryEvidence = { ...REGISTRY, nameserverDetails: [
+      { name: 'ns1.example.test', addresses: ['93.184.216.34', '1.1.1.2'] },
+      REGISTRY.nameserverDetails[1]!,
+    ] };
+    const collect = (unreachable: boolean) => collectDnsDelegationHealth('example.test', { ...PARENT, discarded: 1 }, {
+      registryEvidence,
+      observedAt: () => OBSERVED_AT,
+      queryAuthority: async ({ address }) => address !== '1.1.1.2'
+        ? { nameservers: PARENT.records, soaPrimary: PARENT.records[0]!, errorCode: null, error: null } : unreachable
+          ? { nameservers: [], soaPrimary: null, errorCode: 'ETIMEOUT', error: 'No answer' }
+          : { nameservers: ['other.example.test'], soaPrimary: PARENT.records[0]!, errorCode: null, error: null },
+    });
+    const partial = await collect(true);
+    const finding = (result: typeof partial, id: string) => result.findings.find(item => item.id === id)?.state;
+    assert.deepEqual([partial.complete, partial.truncated], [false, false]);
+    assert.deepEqual(partial.authorities[0]?.attempts.map(item => item.state), ['success', 'unreachable']);
+    assert.equal(finding(partial, 'parent_registry_ns'), 'unknown');
+    assert.equal(finding(partial, 'authority_ns_consistency'), 'unknown');
+    assert.equal(finding(await collect(false), 'authority_ns_consistency'), 'warning');
+  });
+
   test('compares bounded direct authority record sets without merging their provenance', async () => {
     const recordCalls: Array<{ nameserver: string; address: string }> = [];
     const result = await collectDnsDelegationHealth('example.test', PARENT, {

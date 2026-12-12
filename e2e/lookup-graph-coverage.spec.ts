@@ -3,6 +3,7 @@ import { expect, test } from './fixtures';
 import { expectFocusedResultsVisible, expectNoHorizontalOverflow, expandLookupFamilies, useTheme } from './helpers';
 import { lookupGraphCapacityFixture } from '../test/lookup-graph-capacity-fixture.mts';
 import { sectionedLookupFixture } from './lookup-design-fixtures';
+import AxeBuilder from '@axe-core/playwright';
 
 test('selected warning data qualifies existing relationship identifiers locally without changing evidence', async ({ page }, testInfo) => {
   await page.clock.setFixedTime(new Date('2026-11-01T00:00:00.000Z'));
@@ -61,6 +62,10 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 1024, height: 768
       const graph = page.getByRole('region', { name: 'Evidence graph', exact: true });
       await expect(graph).toBeVisible();
       await expect(graph.locator('header > .partial')).toHaveCount(0);
+      // The embedded map keeps the page outline and names each legend button by its visible label and count.
+      expect((await new AxeBuilder({ page }).include('.asset-graph').withRules(['heading-order', 'label-content-name-mismatch']).analyze()).violations).toEqual([]);
+      const legend = graph.getByRole('list', { name: 'Evidence groups' }).getByRole('button');
+      if (await legend.count()) await expect(legend.first()).toHaveAccessibleName(/^.+, \d+ nodes$/u);
       const summary = graph.locator('summary').filter({ hasText: /^Review \d+ exact relationships$/ });
       const count = Number((await summary.innerText()).match(/\d+/)?.[0]);
       expect(count).toBeGreaterThan(400);

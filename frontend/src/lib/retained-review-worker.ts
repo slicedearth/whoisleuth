@@ -13,7 +13,7 @@ export function runSelectedProofWorker(request: SelectedProofRequest, signal?: A
     readResponse(value) {
       const reply = value as SelectedProofResponse | null;
       if (reply?.kind === 'error') throw new Error(reply.detail);
-      const expected = request.proofKind === 'ct' ? CT_INCLUSION_REVIEW_SCHEMA : TIMESTAMP_TOKEN_REVIEW_SCHEMA;
+      const expected = request.proofKind === 'timestamp' ? TIMESTAMP_TOKEN_REVIEW_SCHEMA : CT_INCLUSION_REVIEW_SCHEMA;
       if (reply?.kind !== 'proof' || reply.result.schema !== expected || !Array.isArray(reply.result.checks) || reply.result.networkRequestsMade !== false) throw new Error('Proof review returned an unexpected result.');
       return reply.result;
     },

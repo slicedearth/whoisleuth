@@ -53,10 +53,6 @@ function boundedDetail(cause: unknown): string {
     .slice(0, 240) || 'Browser-local data could not be initialised.';
 }
 
-export function browserLocalDataServiceState(): BrowserLocalDataServiceState {
-  return defaultService.state();
-}
-
 export function createBrowserLocalDataService(
   dependencies: Partial<BrowserLocalDataServiceDependencies> = {},
 ) {

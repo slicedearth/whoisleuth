@@ -228,11 +228,6 @@ async function applySettings(
   return importSummary(section.id, { added: 0, updated: section.updated, skipped: section.skipped });
 }
 
-/** Revalidates the archive, then applies only selected ready sections. */
-export async function mergeLocalWorkspaceArchive(raw: unknown, selectedIds: string[]) {
-  return (await prepareLocalWorkspaceArchive(raw)).merge(selectedIds);
-}
-
 async function mergeWorkspacePreview(
   preview: WorkspacePreview,
   selectedIds: string[],

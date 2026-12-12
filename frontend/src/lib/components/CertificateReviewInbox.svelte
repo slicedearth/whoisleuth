@@ -138,7 +138,11 @@
                 <div><dt>Source</dt><dd>{fact.source} · {formatDate(fact.observedAt)} · {fact.completeness}</dd></div>
                 <div><dt>Observed</dt><dd>{fact.observed.join(' · ') || 'Unavailable'}</dd></div>
                 {#if fact.basis === 'configured'}<div><dt>Configured</dt><dd>{fact.configured.join(' · ')}</dd></div>
-                {:else if fact.basis === 'review_clock'}<div><dt>Compared with</dt><dd>The review clock</dd></div>
+                {:else if fact.basis === 'review_clock'}
+                  {#if fact.lifetime}
+                    <div><dt>Validity</dt><dd>{formatDate(fact.lifetime.validFrom)} to {formatDate(fact.lifetime.validTo)} · {fact.lifetime.lifetimeDays} days</dd></div>
+                    <div><dt>Recheck from</dt><dd>{formatDate(fact.lifetime.recheckAt)} · {fact.lifetime.rule === 'half_lifetime' ? 'halfway through a validity under ten days' : 'with a third of the lifetime left'}</dd></div>
+                  {:else}<div><dt>Compared with</dt><dd>The review clock{fact.field === 'tls.valid_to' ? ' · fixed 30 days before expiry, without a comparable leaf-bound validity window' : ''}</dd></div>{/if}
                 {:else}<div><dt>Comparison</dt><dd>{notCompared(fact)}</dd></div>{/if}
               </dl>
               <a class="btn source-case" href={caseWorkspaceHref(fact.caseId, 'evidence')}>Open source Case evidence<span class="sr-only"> for {finding.label}</span></a>

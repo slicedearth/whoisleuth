@@ -139,7 +139,8 @@ export type IntakeLink = Readonly<{
  * Transient only, never part of the report: the exact admitted URL and, for an authorisation link, whether its own
  * scope declaration was stated once and every token was retained.
  */
-export type IntakeTarget = Readonly<{ id: string; exactUrl: string; scopesComplete?: boolean }>;
+export type SignInInputField = 'origin' | 'tenant' | 'client_id' | 'redirect_uri' | 'scope';
+export type IntakeTarget = Readonly<{ id: string; exactUrl: string; scopesComplete?: boolean; ambiguousSignInFields?: readonly SignInInputField[] }>;
 export const MESSAGE_ACTION_HINTS = ['clipboard_instruction', 'shell_instruction', 'verification_prompt', 'device_code_instruction', 'consent_instruction'] as const;
 export type MessageActionHint = typeof MESSAGE_ACTION_HINTS[number];
 export type MessageIdentity = Readonly<{ part: number; role: 'from' | 'reply_to' | 'return_path' | 'dkim' | 'authentication_service'; domain: string }>;

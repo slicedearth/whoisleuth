@@ -8,8 +8,6 @@ import {
 import { readBrowserLocalData, updateBrowserLocalData } from './browser-local-data-service.ts';
 import { LEGACY_CT_HISTORY_KEY } from './browser-local-data-contract.ts';
 
-export const CT_HISTORY_KEY = LEGACY_CT_HISTORY_KEY;
-
 export type { CtHistoryEvent, CtHistoryEntry, CtHistoryStore } from './analysis/ct-history.ts';
 export type CtHistoryComparison = ReturnType<typeof recordCtHistorySearch>['comparison'];
 

@@ -20,8 +20,7 @@ import {
 } from './analysis/watchlist-store.ts';
 import { normalizeDomain } from '../../../packages/evidence/domain-name.mts';
 import { normalizeExplicitIsoTimestamp } from '../../../packages/evidence/observation.mts';
-import { applyCandidateWatchHandoff, planCandidateWatchHandoff, setWatchDomainContext, setWatchDomainContexts, type CandidateWatchInput, type CandidateWatchPlan, type WatchDomainContextEdit } from '../../../packages/workspace/candidate-watch-handoff.mts';
-import type { WatchDomainContext } from '../../../packages/workspace/brand-candidate-workflow.mts';
+import { applyCandidateWatchHandoff, planCandidateWatchHandoff, setWatchDomainContexts, type CandidateWatchInput, type CandidateWatchPlan, type WatchDomainContextEdit } from '../../../packages/workspace/candidate-watch-handoff.mts';
 import type {
   WatchlistCollection,
   WatchlistEntry,
@@ -59,14 +58,6 @@ export async function addCandidateWatchlist(input: CandidateWatchInput, expected
     if (JSON.stringify(planCandidateWatchHandoff(current, input)) !== JSON.stringify(expectedPlan)) throw new Error('The watchlist destination changed after the preview. Preview it again; nothing was overwritten.');
     const result = applyCandidateWatchHandoff(current, input, now);
     return { document: result.watchlists, result: result.plan };
-  });
-}
-
-export async function updateWatchContext(name: string, domain: string, input: WatchDomainContext, expected: WatchDomainContext | null) {
-  const changedAt = new Date().toISOString();
-  return updateBrowserLocalData('watchlists', current => {
-    const document = setWatchDomainContext(current, name, domain, { ...input, changedAt }, expected);
-    return { document, result: document };
   });
 }
 

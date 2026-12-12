@@ -9,6 +9,8 @@ test('each delegated nameserver gets one condition from already-collected eviden
   const review = delegationNameserverReview({
     parentNameservers: ['ns1.example.test', 'ns2.example.test', 'ns3.example.test'],
     registryNameservers: ['ns1.example.test', 'ns2.example.test', 'ns5.example.test'],
+    parentComplete: true,
+    registryComplete: true,
     authorities: [
       authority('ns1.example.test', 'success', ['ns1.example.test', 'ns2.example.test', 'ns3.example.test'], 7),
       authority('ns2.example.test', 'lame'),
@@ -38,12 +40,34 @@ test('unqueried and unreachable servers are unconfirmed, and an agreeing delegat
   const partial = delegationNameserverReview({
     parentNameservers: ['a.example.test', 'b.example.test', 'c.example.test', 'd.example.test', 'e.example.test'],
     registryNameservers: [],
+    parentComplete: true,
+    registryComplete: false,
     authorities: [authority('a.example.test', 'unreachable'), ...['b', 'c', 'd'].map((label) => authority(`${label}.example.test`, 'success',
       ['a.example.test', 'b.example.test', 'c.example.test', 'd.example.test', 'e.example.test'], 3))],
   });
   assert.deepEqual(partial.rows.map((row) => row.condition), ['unreachable', 'not_queried', 'answered', 'answered', 'answered']);
   assert.match(partial.ownerSteps.join(' '), /unconfirmed, not failed/u);
   assert.doesNotMatch(partial.ownerSteps.join(' '), /remove that nameserver|lists differ/u);
-  const healthy = delegationNameserverReview({ parentNameservers: ['a.example.test'], registryNameservers: ['a.example.test'], authorities: [authority('a.example.test', 'success', ['a.example.test'], 1)] });
+  const healthy = delegationNameserverReview({ parentNameservers: ['a.example.test'], registryNameservers: ['a.example.test'],
+    parentComplete: true, registryComplete: true, authorities: [authority('a.example.test', 'success', ['a.example.test'], 1)] });
   assert.deepEqual([healthy.attention, healthy.rows[0]!.condition], [0, 'answered']);
+});
+
+test('withholds an exclusive listing for incomplete comparison evidence and distinguishes address-sample coverage', () => {
+  const [a, b] = ['a.example.test', 'b.example.test'] as const;
+  const input = {
+    parentNameservers: [a], registryNameservers: [a, b], parentComplete: false, registryComplete: true,
+    authorities: [
+      { ...authority(a, 'success', [a, b], 1), attempts: [{ state: 'success' }, { state: 'unreachable' }] },
+      authority(b, 'partial', [b], 1),
+    ],
+  };
+  const review = delegationNameserverReview(input);
+  assert.deepEqual(review.rows.map(({ nameserver, listedBy, condition }) => [nameserver, listedBy, condition]), [
+    [a, 'recursive_and_registry', 'partial'], [b, 'registry_seen', 'partial'],
+  ]);
+  assert.ok(!review.ownerSteps.some(step => /lists differ/u.test(step)));
+  const recursiveComplete = delegationNameserverReview({ ...input, parentComplete: true });
+  assert.equal(recursiveComplete.rows.find(row => row.nameserver === b)?.condition, 'partial');
+  assert.equal(recursiveComplete.rows.find(row => row.nameserver === a)?.condition, 'disagrees');
 });

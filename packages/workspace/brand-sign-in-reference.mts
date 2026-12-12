@@ -130,6 +130,7 @@ export type AdmittedSignInLink = Readonly<{
    * absent, any omitted authorisation parameter keeps the scopes from being compared.
    */
   scopesComplete?: boolean;
+  ambiguousSignInFields?: readonly string[];
 }>;
 /** Anchored at the end of the origin, so only the first path segment is read and the scan stops within 270 characters. */
 const TENANT_SEGMENT = /\/([^/?#]{1,253})\/oauth2(?:[/?#]|$)/iuy;
@@ -141,11 +142,12 @@ const TENANT_SEGMENT = /\/([^/?#]{1,253})\/oauth2(?:[/?#]|$)/iuy;
  * immediately after it. A multi-tenant routing name is kept as a placeholder, never as a tenant.
  */
 export function readReportedSignIn(link: AdmittedSignInLink, clientId: string | null): ReportedSignIn {
+  const uncertain = (field: string) => link.ambiguousSignInFields?.includes(field) === true;
   // The origin must be the admitted link's own canonical HTTPS origin, the exact prefix of its canonical URL.
-  const origin = typeof link.origin === 'string' && httpsOrigin(link.origin, MAX_ORIGIN_LENGTH) === link.origin
+  const origin = !uncertain('origin') && typeof link.origin === 'string' && httpsOrigin(link.origin, MAX_ORIGIN_LENGTH) === link.origin
     && typeof link.exactUrl === 'string' && link.exactUrl.startsWith(`${link.origin}/`) ? link.origin : null;
   let segment: string | null = null;
-  if (origin) {
+  if (origin && !uncertain('tenant')) {
     TENANT_SEGMENT.lastIndex = origin.length;
     segment = TENANT_SEGMENT.exec(link.exactUrl)?.[1] ?? null;
   }
@@ -153,14 +155,14 @@ export function readReportedSignIn(link: AdmittedSignInLink, clientId: string | 
   const tenantPlaceholder = Boolean(lowered && TENANT_PLACEHOLDERS.has(lowered));
   // The intake already read redirect_uri once and kept only its origin; a repeated parameter states no return origin.
   const returnOriginDuplicated = link.duplicateParameters?.includes('redirect_uri') === true;
-  const reportedReturn = returnOriginDuplicated ? null : returnOrigin(link.redirectOrigin);
+  const reportedReturn = returnOriginDuplicated || uncertain('redirect_uri') ? null : returnOrigin(link.redirectOrigin);
   // Scopes are comparable only when the intake kept a complete, single declaration; anything else is never an empty grant.
   // An omitted unrelated parameter, such as an unsupported prompt value, does not make a complete scope list incomplete.
-  const scopesIncomplete = link.scopesComplete === undefined ? link.omittedParameters !== false : link.scopesComplete !== true;
+  const scopesIncomplete = uncertain('scope') || (link.scopesComplete === undefined ? link.omittedParameters !== false : link.scopesComplete !== true);
   const scopeIssue = link.duplicateParameters?.includes('scope') ? 'repeated' as const
     : !link.scopes?.length ? 'none_retained' as const
       : scopesIncomplete || !link.scopes.every(token => typeof token === 'string' && SCOPE_TOKEN.test(token)) ? 'incomplete' as const : null;
-  return Object.freeze({ origin, tenantId: tenantPlaceholder ? null : tenant(lowered), applicationId: application(clientId), tenantPlaceholder,
+  return Object.freeze({ origin, tenantId: tenantPlaceholder ? null : tenant(lowered), applicationId: uncertain('client_id') ? null : application(clientId), tenantPlaceholder,
     returnOrigin: reportedReturn !== null && reportedReturn === link.redirectOrigin ? reportedReturn : null, returnOriginDuplicated,
     scopes: scopeIssue ? null : Object.freeze([...new Set(link.scopes!)]), scopeIssue });
 }

@@ -317,6 +317,10 @@ test('effective CAA discloses the eight-owner cap without querying closer to the
 });
 
 test('SOA normalization retains one bounded record and rejects malformed timing values', () => {
+  const partial = normalizeSoa({ nsname: 'ns.example', hostmaster: 'unsupported_mailbox.example', serial: 17, refresh: 600,
+    retry: 60, expire: 7200, minttl: 30 });
+  assert.equal(partial.discarded, 1);
+  assert.deepEqual(partial.records, [{ nsname: 'ns.example', hostmaster: '', serial: 17, refresh: 600, retry: 60, expire: 7200, minttl: 30 }]);
   assert.deepEqual(normalizeSoa({
     nsname: 'NS1.EXAMPLE.',
     hostmaster: 'HOSTMASTER.EXAMPLE.',

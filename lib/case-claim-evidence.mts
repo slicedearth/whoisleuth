@@ -50,6 +50,7 @@ const NOT_REFERENCED: CaseClaimEvidence = Object.freeze({ state: 'not_referenced
 export function resolveCaseClaimSelection(
   records: readonly Pick<CaseRecord, 'evidencePins' | 'attachments'>[],
   selection: CaseClaimSelection,
+  isPresent?: (attachment: CaseAttachment) => boolean,
 ): ResolvedCaseClaimSelection {
   const holders = records.flatMap(record => record.evidencePins.filter(pin => pin.id === selection.pinId).map(pin => ({ record, pin })));
   if (holders.length > 1) return Object.freeze({ result: reproduceCaseClaim('ambiguous', NOT_REFERENCED) });
@@ -59,6 +60,7 @@ export function resolveCaseClaimSelection(
   if (pinOnly.reason !== 'evidence_not_referenced') return Object.freeze({ result: pinOnly });
   const attachment = readCaseAttachments(holder.record.attachments)?.find(item => item.id === selection.attachmentId);
   if (!attachment) return Object.freeze({ result: pinOnly });
+  if (isPresent?.(attachment) === false) return Object.freeze({ result: reproduceCaseClaim(holder.pin, { state: 'omitted' }) });
   // A recorded size above the reader limit is known before any claim-specific read or hash.
   if (attachment.byteLength > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES) return Object.freeze({ result: reproduceCaseClaim(holder.pin, Object.freeze({ state: 'oversize' })) });
   return Object.freeze({ pin: holder.pin, attachment });
@@ -69,8 +71,9 @@ export async function reproduceSelectedCaseClaim(
   records: readonly Pick<CaseRecord, 'evidencePins' | 'attachments'>[],
   selection: CaseClaimSelection,
   readOriginal: (attachment: CaseAttachment) => Promise<Uint8Array | null>,
+  isPresent?: (attachment: CaseAttachment) => boolean,
 ) {
-  const resolved = resolveCaseClaimSelection(records, selection);
+  const resolved = resolveCaseClaimSelection(records, selection, isPresent);
   if ('result' in resolved) return resolved.result;
   return reproduceCaseClaim(resolved.pin, await readCaseClaimEvidence(await readOriginal(resolved.attachment), resolved.attachment));
 }

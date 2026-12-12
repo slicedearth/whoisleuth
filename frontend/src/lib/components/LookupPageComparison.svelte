@@ -11,6 +11,10 @@
   let {
     comparison,
     unavailable,
+    eyebrow = 'Active Brand Profile',
+    title = 'Official-site comparison',
+    headingId = 'page-comparison-title',
+    context = '',
   }: {
     comparison: {
       partial: boolean;
@@ -20,16 +24,21 @@
       components: ComparisonItem[];
     } | null;
     unavailable: boolean;
+    eyebrow?: string;
+    title?: string;
+    headingId?: string;
+    /** Replaces the official-baseline sentence when another selected reference is compared. */
+    context?: string;
   } = $props();
 </script>
 
 {#if comparison}
-  <section class="page-comparison evidence-card card" aria-labelledby="page-comparison-title">
+  <section class="page-comparison evidence-card card" aria-labelledby={headingId}>
     <header class="section-head">
-      <div><p class="eyebrow">Active Brand Profile</p><h4 id="page-comparison-title">Official-site comparison</h4></div>
+      <div><p class="eyebrow">{eyebrow}</p><h4 id={headingId}>{title}</h4></div>
       <span class:partial={comparison.partial}>{comparison.partial ? 'Partial evidence' : 'Comparable captures'}</span>
     </header>
-    <p class="comparison-context">Comparing this capture with the bounded baseline for <strong>{comparison.referenceDomain}</strong>, observed <time datetime={comparison.referenceObservedAt}>{comparison.referenceObservedLabel}</time>.</p>
+    {#if context}<p class="comparison-context">{context}</p>{:else}<p class="comparison-context">Comparing this capture with the bounded baseline for <strong>{comparison.referenceDomain}</strong>, observed <time datetime={comparison.referenceObservedAt}>{comparison.referenceObservedLabel}</time>.</p>{/if}
     <div class="page-comparison-grid">
       {#each comparison.components as item}
         <article class={`comparison-${item.status}`}>

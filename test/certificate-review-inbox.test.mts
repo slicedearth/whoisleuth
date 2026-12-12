@@ -276,17 +276,31 @@ describe('central retained certificate review inbox', () => {
     assert.equal(inbox.findings.find((finding) => finding.evidenceClass === 'spki')?.spkiSha256, SPKI_DIGEST);
   });
 
-  test('projects issuer differences and expiry without making an issuance claim', () => {
+  test('projects issuer differences and keeps a publication not-after time as context, never a renewal reminder', () => {
     const issuerInbox = buildCertificateReviewInbox([profile()], [certificateCase('Different issuer')], { now: NOW });
     const issuer = requiredValue(issuerInbox.findings.find((finding) => finding.evidenceClass === 'certificate_transparency'));
     assert.equal(issuer.kind, 'unexpected_issuer');
     assert.equal(issuer.state, 'review');
 
-    const expiredInbox = buildCertificateReviewInbox([profile()], [certificateCase('Fixture issuer', '2026-08-22T00:00:00.000Z')], { now: NOW });
-    const expired = requiredValue(expiredInbox.findings.find((finding) => finding.kind === 'expired_acknowledgement'));
-    assert.equal(expired.state, 'expired');
-    assert.equal(expired.item.dueAt, '2026-08-22T00:00:00.000Z');
-    assert.match(expired.detail, /lifecycle/iu);
+    // Even the newest retained publication, past its not-after time, is evidence context rather than renewal work.
+    for (const notAfter of ['2026-08-22T00:00:00.000Z', '2026-09-01T00:00:00.000Z']) {
+      const inbox = buildCertificateReviewInbox([profile()], [certificateCase('Fixture issuer', notAfter)], { now: NOW });
+      const publication = requiredValue(inbox.findings.find((finding) => finding.evidenceClass === 'certificate_transparency'));
+      assert.deepEqual([publication.kind, publication.state, publication.notAfter, publication.item.dueAt], ['expected_observation', 'expected', notAfter, null]);
+      assert.match(publication.limitations.join(' '), /does not show what is deployed, whether this certificate was replaced, or whether a renewal failed/u);
+      assert.equal(inbox.reviewItems.some((item) => item.subjectKey === publication.item.subjectKey), false);
+    }
+  });
+
+  test('an expiring publication never hides an issuer, name or wildcard difference', () => {
+    const issuer = buildCertificateReviewInbox([profile()], [certificateCase('Different issuer', '2026-08-22T00:00:00.000Z')], { now: NOW })
+      .findings.find((finding) => finding.evidenceClass === 'certificate_transparency')!;
+    assert.deepEqual([issuer.kind, issuer.state, issuer.item.dueAt], ['unexpected_issuer', 'review', null]);
+    assert.match(issuer.limitations.join(' '), /now shows this publication's current question instead of an expiry reminder/u);
+    // Incomplete evidence stays incomplete whatever its not-after time.
+    const partial = certificateCase('Fixture issuer', '2026-08-22T00:00:00.000Z');
+    partial.evidencePins[0]!.completeness = 'partial';
+    assert.equal(buildCertificateReviewInbox([profile()], [partial], { now: NOW }).findings.find((finding) => finding.evidenceClass === 'certificate_transparency')?.kind, 'incomplete_observation');
   });
 
   test('keeps an unconfigured CT publication as historical context without deployment confirmation', () => {
@@ -578,5 +592,250 @@ describe('hostname-scoped retained certificate facts', () => {
     const wrongHostDecision = decide(parentMaterial(withChild));
     assert.equal(ambiguous(withChild).item.materialFingerprint, parentMaterial(tie));
     assert.equal(analystReviewLifecycle(ambiguous(withChild).item, wrongHostDecision, NOW).invalidated, true, 'removing the wrong-host fact invalidates');
+  });
+});
+
+describe('version 2 publication expiry and saved decisions', () => {
+  // Fingerprints the version 1 projection (commit 5c385536) gave these exact fixtures, pinned so earlier decisions are
+  // checked against what was actually saved rather than a reconstruction.
+  const V1 = {
+    retired: 'material:b16bec1ef2ba10c38865f1e1997bb4c2230bc7e2142a33a7c4653168f8c34531',
+    reopened: 'material:7e975ab7bc34a2b24e8973409b0d7f059ad7630fea259ef9f16d48f4532e7b46',
+    unchanged: 'material:1683e06293afe398b4c284e73d076f64748c72c10e4a8c1f49c89ccb2d2783c8',
+  } as const;
+  const publication = (id: string, issuer: string, notAfter: string, event: string, digest: string) => ({
+    ...certificateCase(issuer, notAfter, { eventId: event.repeat(64), digest: digest.repeat(64) }), id,
+  });
+  const fixtures = {
+    retired: publication('case-retired', 'Fixture issuer', '2026-08-22T00:00:00.000Z', '1', '2'),
+    reopened: publication('case-reopened', 'Different issuer', '2026-08-22T00:00:00.000Z', '3', '4'),
+    unchanged: publication('case-unchanged', 'Different issuer', '2026-12-01T00:00:00.000Z', '5', '6'),
+    removed: publication('case-removed', 'Fixture issuer', '2026-12-01T00:00:00.000Z', '7', '8'),
+  };
+  const items = Object.fromEntries(Object.entries(fixtures).map(([name, record]) => [name,
+    buildCertificateReviewInbox([profile()], [record], { now: NOW }).findings.find((entry) => entry.evidenceClass === 'certificate_transparency')!.item]));
+  const decide = (state: ReturnType<typeof emptyAnalystReviewStateStore>, name: keyof typeof fixtures, input: Partial<Parameters<typeof setAnalystReviewDecision>[2]> = {}) =>
+    setAnalystReviewDecision(state, { ...items[name]!, materialFingerprint: V1[name as keyof typeof V1] ?? items[name]!.materialFingerprint }, {
+      disposition: name === 'reopened' ? 'suppressed' : 'expected', rationale: `Fixture decision for ${name}.`,
+      reviewedAt: '2026-08-22T12:00:00.000Z', expiresAt: '2026-10-01T00:00:00.000Z', ...input,
+    });
+
+  test('a retired reminder stays settled, a changed question reopens once, and only a missing source is orphaned', () => {
+    assert.equal(items.unchanged!.materialFingerprint, V1.unchanged, 'unchanged evidence keeps its version 1 fingerprint');
+    const state = (['retired', 'reopened', 'unchanged', 'removed'] as const).reduce((store, name) => decide(store, name), emptyAnalystReviewStateStore());
+    const current = buildCertificateReviewInbox([profile()], [fixtures.retired, fixtures.reopened, fixtures.unchanged], { now: NOW, reviewState: state });
+    const lifecycle = (name: keyof typeof fixtures) => analystReviewLifecycle(items[name]!, state, NOW);
+    const unified = buildAnalystReviewInbox({ reviewState: state, projectedItems: current.reviewItems, projectedAdmissions: [current.reviewAdmission] }, NOW);
+    const orphaned = unified.items.filter((item) => item.kind === 'orphaned_state');
+    const counts = {
+      reopened: (['retired', 'reopened', 'unchanged'] as const).filter((name) => current.reviewItems.some((item) => item.subjectKey === items[name]!.subjectKey) && lifecycle(name).invalidated).length,
+      retired: current.retiredExpirySubjects,
+      unchanged: (['retired', 'reopened', 'unchanged'] as const).filter((name) => !lifecycle(name).invalidated).length,
+      orphaned: orphaned.length,
+    };
+    assert.deepEqual(counts, { reopened: 1, retired: 1, unchanged: 1, orphaned: 1 });
+    // The retired subject is still recognised, so the unified inbox never calls its source unavailable.
+    assert.ok(current.reviewAdmission.currentSubjectKeys?.includes(items.retired!.subjectKey));
+    assert.equal(current.reviewItems.some((item) => item.subjectKey === items.retired!.subjectKey), false);
+    const retiredDetail = current.findings.find((entry) => entry.item.subjectKey === items.retired!.subjectKey);
+    assert.ok(retiredDetail);
+    assert.equal(analystReviewLifecycle(retiredDetail.item, state, NOW).invalidated, false);
+    assert.equal(orphaned[0]!.subjectKey, items.removed!.subjectKey);
+    // The reopened item keeps its earlier decision and rationale in history and explains the new question.
+    assert.deepEqual([lifecycle('reopened').state, lifecycle('reopened').decision?.rationale], ['invalidated', 'Fixture decision for reopened.']);
+    assert.match(current.findings.find((entry) => entry.item.subjectKey === items.reopened!.subjectKey)!.limitations.join(' '), /instead of an expiry reminder/u);
+  });
+
+  test('an explicit follow-up on a retired reminder still returns it, judged against its own decision', () => {
+    const state = decide(emptyAnalystReviewStateStore(), 'retired', { reviewDueAt: '2026-08-22T18:00:00.000Z' });
+    const current = buildCertificateReviewInbox([profile()], [fixtures.retired], { now: NOW, reviewState: state });
+    const returned = current.reviewItems.find((item) => item.subjectKey === items.retired!.subjectKey)!;
+    assert.equal(returned.materialFingerprint, V1.retired);
+    assert.equal(analystReviewLifecycle(returned, state, NOW).state, 'recurred');
+    assert.equal(current.retiredExpirySubjects, 0);
+  });
+});
+
+describe('a version 1 decision saved before not-after', () => {
+  // Pinned from the version 1 builder (commit 5c385536) projected on the decision date, 2026-08-10, when the unchanged
+  // publication was still an expiry reminder; after the 2026-08-22 not-after version 1 would have called it expired.
+  const DECIDED = '2026-08-10T12:00:00.000Z';
+  const V1_AT_DECISION = {
+    crossing: 'material:03ac91f31794da6191358f8670e3c40560d17b81fc11cd756fb24037e4f6d5dd',
+    crossingIssuer: 'material:51bf94757872695420ff9cc88dd58b97bdb37b63922bc051bda9b1a4ca125d23',
+  } as const;
+  const crossing = (id: string, issuer: string, eventId: string, digest: string) => ({
+    ...certificateCase(issuer, '2026-08-22T00:00:00.000Z', { eventId: eventId.repeat(64), digest: digest.repeat(64), observedAt: '2026-08-01T00:00:00.000Z' }), id,
+  });
+  const fixtures = { crossing: crossing('case-crossing', 'Fixture issuer', '9', 'a'), crossingIssuer: crossing('case-crossing-issuer', 'Different issuer', 'b', 'c') };
+  const item = (name: keyof typeof fixtures) => buildCertificateReviewInbox([profile()], [fixtures[name]], { now: NOW })
+    .findings.find((entry) => entry.evidenceClass === 'certificate_transparency')!.item;
+  const suppress = (name: keyof typeof fixtures, input: Partial<Parameters<typeof setAnalystReviewDecision>[2]> = {}) =>
+    setAnalystReviewDecision(emptyAnalystReviewStateStore(), { ...item(name), materialFingerprint: V1_AT_DECISION[name] }, {
+      disposition: 'suppressed', rationale: 'Saved while version 1 showed an expiry reminder.', reviewedAt: DECIDED, expiresAt: '2026-10-01T00:00:00.000Z', ...input,
+    });
+
+  test('crossing not-after keeps the unexpired suppression of unchanged evidence', () => {
+    const state = suppress('crossing');
+    const current = buildCertificateReviewInbox([profile()], [fixtures.crossing], { now: NOW, reviewState: state });
+    assert.equal(current.retiredExpirySubjects, 1);
+    assert.equal(current.reviewItems.some((entry) => entry.subjectKey === item('crossing').subjectKey), false);
+    assert.ok(current.reviewAdmission.currentSubjectKeys?.includes(item('crossing').subjectKey));
+  });
+
+  test('a decision timed after not-after does not match the earlier fingerprint, and a due follow-up still returns', () => {
+    // The same fingerprint claimed at a time when version 1 would have shown "expired" is not this evidence's history.
+    const misdated = buildCertificateReviewInbox([profile()], [fixtures.crossing], { now: NOW, reviewState: suppress('crossing', { reviewedAt: '2026-08-22T12:00:00.000Z' }) });
+    assert.equal(misdated.retiredExpirySubjects, 0);
+    const due = buildCertificateReviewInbox([profile()], [fixtures.crossing], { now: NOW, reviewState: suppress('crossing', { reviewDueAt: '2026-08-20T00:00:00.000Z' }) });
+    assert.equal(due.retiredExpirySubjects, 0);
+    assert.ok(due.reviewItems.some((entry) => entry.subjectKey === item('crossing').subjectKey));
+  });
+
+  test('a material reclassification reopens, and a missing source is orphaned rather than retired', () => {
+    const state = suppress('crossingIssuer');
+    const current = buildCertificateReviewInbox([profile()], [fixtures.crossingIssuer], { now: NOW, reviewState: state });
+    assert.equal(current.retiredExpirySubjects, 0);
+    const reopened = current.reviewItems.find((entry) => entry.subjectKey === item('crossingIssuer').subjectKey)!;
+    assert.equal(analystReviewLifecycle(reopened, state, NOW).state, 'invalidated');
+    const missing = buildCertificateReviewInbox([profile()], [], { now: NOW, reviewState: suppress('crossing') });
+    const unified = buildAnalystReviewInbox({ reviewState: suppress('crossing'), projectedItems: missing.reviewItems, projectedAdmissions: [missing.reviewAdmission] }, NOW);
+    assert.equal(missing.retiredExpirySubjects, 0);
+    assert.ok(unified.items.some((entry) => entry.kind === 'orphaned_state' && entry.subjectKey === item('crossing').subjectKey));
+  });
+});
+
+describe('lifetime-aware live certificate reminders', () => {
+  const LEAF = 'd'.repeat(64);
+  /** Save one complete TLS observation through the Lookup checkpoint producer, optionally with its validity start. */
+  function leafCase(id: string, observedAt: string, validFrom: string, validTo: string, options: Readonly<{ withStart?: boolean; digest?: string; checkpointId?: string }> = {}) {
+    const response = {
+      query: DOMAIN, type: 'domain', inputHostname: DOMAIN, registrableDomain: DOMAIN, isSubdomain: false,
+      rdap: { parsed: {} }, whois: { parsed: {}, chain: [] },
+      availability: { applicable: true, state: 'registered', confidence: 'high', domain: DOMAIN, observationHostname: DOMAIN,
+        tls: { source: 'tls', status: 'success', complete: true, truncated: false, sniHost: DOMAIN, observedAt,
+          certificate: { fingerprintSha256: options.digest ?? LEAF, issuer: { name: 'Fixture issuer' }, publicKey: { fingerprintSha256: SPKI_DIGEST },
+            subjectAltNames: { dnsNames: [DOMAIN] }, validFrom, validTo } } },
+      diagnostics: { version: 8, rdap: { status: 'success' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
+    } as unknown as Parameters<typeof buildLookupCheckpointFacts>[0];
+    const facts = buildLookupCheckpointFacts(response, { collectionDepth: 'deep' });
+    const fields = ['tls.valid_to', 'tls.certificate_sha256', ...(options.withStart === false ? [] : ['tls.valid_from'])];
+    const base = { ...createCase({ domain: DOMAIN, title: `Leaf ${id}` }, NOW), id };
+    return { ...base, evidencePins: appendCaseEvidencePins(base.evidencePins, checkpointPinInputs(facts, fields, { checkpointId: options.checkpointId ?? `checkpoint-${id}` }), NOW) };
+  }
+  const expiry = (records: ReturnType<typeof leafCase>[], now = NOW, reviewState?: ReturnType<typeof emptyAnalystReviewStateStore>) => {
+    const inbox = buildCertificateReviewInbox([profile()], admit(...records), { now, ...(reviewState ? { reviewState } : {}) });
+    return { inbox, finding: inbox.findings.find((entry) => entry.retainedFact?.field === 'tls.valid_to') ?? null };
+  };
+
+  test('the Case calendar schedules a checkpoint-saved leaf on the inbox recheck date', async () => {
+    const { collectCaseLifecycleEvents } = await import('../frontend/src/lib/analysis/case-lifecycle-calendar.ts');
+    for (const [validFrom, validTo, now] of [
+      ['2026-09-11T00:00:00.000Z', '2026-09-17T00:00:00.000Z', '2026-09-14T00:00:00.000Z'],
+      ['2026-08-01T00:00:00.000Z', '2026-09-17T00:00:00.000Z', '2026-09-17T00:00:00.000Z'],
+    ] as const) {
+      const record = leafCase(`calendar-${validFrom.slice(5, 7)}`, '2026-09-12T00:00:00.000Z', validFrom, validTo);
+      const inboxRecheck = expiry([record], now).finding?.retainedFact?.lifetime?.recheckAt;
+      const calendar = collectCaseLifecycleEvents([record], true, '2026-09-13T00:00:00.000Z').events.find((event) => event.kind === 'certificate_expiry_review');
+      assert.ok(inboxRecheck);
+      assert.equal(calendar?.startsAt, inboxRecheck);
+      assert.ok(Date.parse(calendar!.startsAt) >= Date.parse(validFrom), 'A recheck never falls before validity starts.');
+    }
+    // Mixed provenance: the start and digest were supplied outside a Lookup checkpoint, so neither surface binds them.
+    const real = leafCase('calendar-mixed', '2026-09-12T00:00:00.000Z', '2026-09-11T00:00:00.000Z', '2026-09-17T00:00:00.000Z');
+    const mixed = { ...real, evidencePins: real.evidencePins.map((pin) => pin.field === 'tls.valid_to' ? pin : { ...pin, sourceSchema: null }) };
+    const mixedFinding = expiry([mixed], '2026-09-14T00:00:00.000Z').finding;
+    assert.equal(mixedFinding?.retainedFact?.lifetime ?? null, null);
+    assert.match(mixedFinding?.limitations.join(' ') ?? '', /A validity start is retained but not used: The facts were not all recorded by the same Lookup TLS evidence checkpoint/u);
+    const mixedEvent = collectCaseLifecycleEvents([mixed], true, '2026-09-13T00:00:00.000Z').events.find((event) => event.kind === 'certificate_expiry_review');
+    assert.equal(mixedEvent?.startsAt, '2026-08-18T00:00:00.000Z');
+    assert.match(mixedEvent?.summary ?? '', /validity start not eligible/u);
+    // Without the saved validity start, both keep the fixed 30-day window.
+    const expiryOnly = leafCase('calendar-expiry-only', '2026-09-12T00:00:00.000Z', '2026-09-11T00:00:00.000Z', '2026-09-17T00:00:00.000Z', { withStart: false });
+    const fallback = collectCaseLifecycleEvents([expiryOnly], true, '2026-09-13T00:00:00.000Z').events.find((event) => event.kind === 'certificate_expiry_review');
+    assert.equal(fallback?.startsAt, '2026-08-18T00:00:00.000Z');
+    assert.match(fallback?.summary ?? '', /fixed 30 days before expiry/u);
+  });
+
+  test('a bound leaf is rechecked from its own lifetime; an expiry without its start keeps the labelled 30-day window', () => {
+    // A 47-day certificate 25 days from expiry: not yet at a third of its lifetime remaining.
+    const bound = expiry([leafCase('bound-47', '2026-08-20T00:00:00.000Z', '2026-08-01T00:00:00.000Z', '2026-09-17T00:00:00.000Z')]);
+    assert.equal(bound.finding, null);
+    const unbound = expiry([leafCase('unbound-47', '2026-08-20T00:00:00.000Z', '2026-08-01T00:00:00.000Z', '2026-09-17T00:00:00.000Z', { withStart: false })]).finding!;
+    assert.deepEqual([unbound.kind, unbound.retainedFact?.lifetime], ['expiry', null]);
+    assert.match(unbound.limitations.join(' '), /fixed 30-day window before expiry is used/u);
+    // A six-day certificate is rechecked halfway through, never from day one.
+    const short = (now: string) => expiry([leafCase('bound-6', '2026-08-21T06:00:00.000Z', '2026-08-21T00:00:00.000Z', '2026-08-27T00:00:00.000Z')], now).finding;
+    assert.equal(short('2026-08-23T23:00:00.000Z'), null);
+    const due = short('2026-08-24T01:00:00.000Z')!;
+    assert.deepEqual([due.kind, due.label, due.certificateSha256, due.retainedFact?.lifetime?.rule, due.retainedFact?.lifetime?.recheckAt],
+      ['expiry', `Recheck the retained live certificate for ${DOMAIN}`, LEAF, 'half_lifetime', '2026-08-24T00:00:00.000Z']);
+    assert.match(due.detail, /does not show that renewal failed/u);
+    assert.doesNotMatch(due.detail, /should have renewed|failed to renew/u);
+  });
+
+  test('saving the same leaf again keeps the decision; a different leaf or a switch from the fixed window asks again', () => {
+    const now = '2026-08-25T00:00:00.000Z';
+    const first = leafCase('leaf-first', '2026-08-21T06:00:00.000Z', '2026-08-21T00:00:00.000Z', '2026-08-27T00:00:00.000Z');
+    const reviewed = expiry([first], now).finding!;
+    const state = setAnalystReviewDecision(emptyAnalystReviewStateStore(), reviewed.item, {
+      disposition: 'expected', rationale: 'The short-lived leaf is rotated by automation.', reviewedAt: '2026-08-24T12:00:00.000Z', expiresAt: '2026-09-30T00:00:00.000Z',
+    });
+    const again = expiry([first, leafCase('leaf-again', '2026-08-22T06:00:00.000Z', '2026-08-21T00:00:00.000Z', '2026-08-27T00:00:00.000Z')], now, state).finding!;
+    assert.equal(again.item.materialFingerprint, reviewed.item.materialFingerprint);
+    assert.equal(analystReviewLifecycle(again.item, state, now).invalidated, false);
+    const duplicate = leafCase('same-observation', '2026-08-21T06:00:00.000Z', '2026-08-21T00:00:00.000Z', '2026-08-27T00:00:00.000Z');
+    assert.equal(expiry([duplicate, first], now, state).finding?.item.materialFingerprint, reviewed.item.materialFingerprint);
+    const replaced = expiry([first, leafCase('leaf-new', '2026-08-22T06:00:00.000Z', '2026-08-22T00:00:00.000Z', '2026-08-27T00:00:00.000Z', { digest: 'e'.repeat(64) })], now, state).finding!;
+    assert.equal(analystReviewLifecycle(replaced.item, state, now).invalidated, true);
+    // A decision on the fixed-window reminder is not transferred to the leaf-bound one: it asks once, and says why.
+    const legacy = expiry([leafCase('legacy', '2026-08-21T06:00:00.000Z', '2026-08-21T00:00:00.000Z', '2026-08-27T00:00:00.000Z', { withStart: false })], now).finding!;
+    const legacyState = setAnalystReviewDecision(emptyAnalystReviewStateStore(), legacy.item, {
+      disposition: 'expected', rationale: 'Reviewed under the fixed window.', reviewedAt: '2026-08-24T12:00:00.000Z', expiresAt: '2026-09-30T00:00:00.000Z',
+    });
+    // The later save retains the validity start, so the same domain's reminder becomes leaf-bound.
+    const switched = expiry([leafCase('legacy', '2026-08-21T06:00:00.000Z', '2026-08-21T00:00:00.000Z', '2026-08-27T00:00:00.000Z', { withStart: false }),
+      leafCase('bound-later', '2026-08-22T06:00:00.000Z', '2026-08-21T00:00:00.000Z', '2026-08-27T00:00:00.000Z')], now, legacyState).finding!;
+    assert.equal(switched.retainedFact?.lifetime?.rule, 'half_lifetime');
+    assert.equal(analystReviewLifecycle(switched.item, legacyState, now).invalidated, true);
+    assert.match(switched.limitations.join(' '), /needs one reconfirmation/u);
+  });
+
+  test('a bound reminder not yet due stays recognised, and nothing is joined across saves or substituted', () => {
+    const now = '2026-08-25T00:00:00.000Z';
+    const first = leafCase('recognised', '2026-08-21T06:00:00.000Z', '2026-08-21T00:00:00.000Z', '2026-08-27T00:00:00.000Z');
+    const previous = expiry([first], now).finding!.item;
+    const state = setAnalystReviewDecision(emptyAnalystReviewStateStore(), previous, {
+      disposition: 'expected', rationale: 'Reviewed.', reviewedAt: '2026-08-24T12:00:00.000Z', expiresAt: '2026-09-30T00:00:00.000Z',
+    });
+    // A later leaf, not yet due, produces no reminder but keeps the saved decision recognised rather than orphaned.
+    const successor = leafCase('later', '2026-08-24T06:00:00.000Z', '2026-08-24T00:00:00.000Z', '2026-08-30T00:00:00.000Z', { digest: 'f'.repeat(64) });
+    const later = expiry([first, successor], now, state);
+    const subject = previous.subjectKey;
+    assert.equal(later.inbox.reviewItems.some(item => item.subjectKey === subject), false);
+    assert.ok(later.inbox.reviewAdmission.currentSubjectKeys?.includes(subject));
+    const unified = buildAnalystReviewInbox({ reviewState: state, projectedItems: later.inbox.reviewItems, projectedAdmissions: [later.inbox.reviewAdmission] }, now);
+    assert.equal(unified.items.some((item) => item.kind === 'orphaned_state'), false);
+    const followUp = setAnalystReviewDecision(emptyAnalystReviewStateStore(), previous, {
+      disposition: 'expected', rationale: 'Check back.', reviewedAt: '2026-08-24T12:00:00.000Z', reviewDueAt: now,
+      expiresAt: '2026-09-30T00:00:00.000Z',
+    });
+    const returned = expiry([first, successor], now, followUp).inbox.reviewItems.find(item => item.subjectKey === subject)!;
+    assert.equal(analystReviewLifecycle(returned, followUp, now).state, 'recurred');
+    assert.equal(analystReviewLifecycle(expiry([first, successor], '2026-08-27T00:00:00.000Z', followUp).finding!.item,
+      followUp, '2026-08-27T00:00:00.000Z').invalidated, true);
+    // A start saved in a different checkpoint is not joined to the expiry: the fixed window applies.
+    const expirySave = leafCase('split', '2026-08-21T06:00:00.000Z', '2026-08-21T00:00:00.000Z', '2026-08-27T00:00:00.000Z', { withStart: false });
+    const startPins = leafCase('split', '2026-08-21T06:00:00.000Z', '2026-08-21T00:00:00.000Z', '2026-08-27T00:00:00.000Z', { checkpointId: 'other-checkpoint' })
+      .evidencePins.filter((pin) => pin.field === 'tls.valid_from');
+    const split = expiry([{ ...expirySave, evidencePins: [...expirySave.evidencePins, ...startPins] }], now).finding!;
+    assert.equal(split.retainedFact?.lifetime, null);
+    // Without the leaf SHA-256 a validity start is refused at save time, and an SPKI digest is never a substitute.
+    assert.throws(() => checkpointPinInputs(buildLookupCheckpointFacts({
+      query: DOMAIN, type: 'domain', inputHostname: DOMAIN, registrableDomain: DOMAIN, isSubdomain: false, rdap: { parsed: {} }, whois: { parsed: {}, chain: [] },
+      availability: { applicable: true, state: 'registered', confidence: 'high', domain: DOMAIN, observationHostname: DOMAIN,
+        tls: { source: 'tls', status: 'success', complete: true, truncated: false, sniHost: DOMAIN, observedAt: now, certificate: { fingerprintSha256: LEAF, publicKey: { fingerprintSha256: SPKI_DIGEST }, validFrom: '2026-08-21T00:00:00.000Z', validTo: '2026-08-27T00:00:00.000Z' } } },
+      diagnostics: { version: 8 },
+    } as unknown as Parameters<typeof buildLookupCheckpointFacts>[0]), ['tls.valid_from', 'tls.valid_to', 'tls.spki_sha256']), /together with the certificate expiry and SHA-256/u);
   });
 });

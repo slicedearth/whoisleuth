@@ -319,7 +319,7 @@ function dmarcCheck(query: DnsQuery, authorizations: DmarcExternalAuthorization[
     `Subdomain policy: ${parsed.subdomainPolicy}.`,
     `Non-existent subdomain policy: ${parsed.nonexistentSubdomainPolicy}.`,
     parsed.aggregateReporting ? 'Aggregate reporting is configured.' : 'No aggregate reporting destination is configured.',
-    parsed.failureReporting ? 'Failure reporting is configured.' : 'No failure reporting destination is configured.',
+    parsed.failureReporting ? 'Failure reporting is configured; unlike aggregate reports, which carry counts, failure reports can contain message header fields or content, including personal information.' : 'No failure reporting destination is configured.',
     ...parsed.issues,
   ];
   const unresolvedExternal = authorizations.filter((authorization) => !['self', 'authorized'].includes(authorization.state));
@@ -337,8 +337,10 @@ function dmarcCheck(query: DnsQuery, authorizations: DmarcExternalAuthorization[
   if (unresolvedExternal.some(item => item.state === 'unavailable')) {
     details.push('An unknown organisational boundary or unavailable query does not establish a missing authorisation requirement.');
   }
-  if (parsed.testMode) {
-    return check('dmarc', 'DMARC', 'warning', 'Policy is in test mode (t=y)', {
+  if (parsed.testMode && parsed.policy !== 'none') {
+    // t=y applies one level below the published policy and does not change reporting.
+    const applied = parsed.policy === 'reject' ? 'quarantine' : 'none';
+    return check('dmarc', 'DMARC', 'warning', `Policy is in test mode (t=y): p=${parsed.policy} applies as ${applied}`, {
       detail: details.join(' '), records: parsed.records,
       remediation: 'Remove t=y once reports confirm legitimate mail passes alignment.',
     });

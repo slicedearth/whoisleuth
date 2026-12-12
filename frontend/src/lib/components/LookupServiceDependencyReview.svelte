@@ -134,7 +134,7 @@
 <details class="dependency-review card">
   <summary>
     <span class="disclosure-heading">
-      <span class="evidence-summary-title">Service dependency review</span>
+      <span class="evidence-summary-title" role="heading" aria-level="4">Service dependency review</span>
       <span class="review-status" class:attention={review.state === 'review'}>{review.label}</span>
     </span>
   </summary>
@@ -169,6 +169,7 @@
       <small id="dependency-false-positive-help">Exclude only a target you have reviewed. This changes the local review label without deleting or rewriting the observed DNS or HTTP evidence.</small>
     </label>
     <BoundedRelationshipMap
+      headingLevel={5}
       title="Observed services and technology"
       description="The target is connected to observed DNS dependencies and separately derived static technology indicators. Dashed lines identify derived indicators."
       nodes={dependencyMap.nodes}

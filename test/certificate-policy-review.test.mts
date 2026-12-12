@@ -269,3 +269,31 @@ test('certificate policy review keeps a partial or truncated SAN set indetermina
     assert.match(finding?.detail ?? '', /partial or truncated/u);
   }
 });
+
+test('CAA findings trace the queried name, inherited owner and collector, and never infer effect from a parameter', () => {
+  const settled = { source: 'dns', status: 'success', complete: true };
+  const query = (owner: string) => ({ owner, status: 'success', error: null, truncated: false, discarded: 0 });
+  const walk = (overrides: Record<string, unknown>) => ({ ...settled, caaPolicy: { ...settled, policyVersion: 1, queriedOwners: [query('www.example.test'), query('example.test')],
+    effectiveOwner: 'example.test', inherited: true, records: [{ tag: 'issue', value: 'letsencrypt.org; accounturi=https://acme.example/acct/1; policy=ev', critical: 0 }], ...overrides } });
+  const caa = (dnsEvidence: unknown, dnsRecords: unknown = { caa: [] }) => buildCertificatePolicyReview({
+    dnsEvidence, dnsRecords, tlsEvidence: { source: 'tls', status: 'success', complete: true },
+    tlsIssuer: { organization: "Let's Encrypt" }, queriedName: 'www.example.test',
+  }).findings.find(item => item.id === 'caa');
+  const inherited = caa(walk({}));
+  assert.equal(inherited?.state, 'aligned');
+  assert.deepEqual(inherited?.sources, ['DNS', 'TLS certificate']);
+  assert.ok(inherited?.limitations.includes('CAA source: DNS CAA effective-policy walk from www.example.test: inherited from example.test.'));
+  assert.match(inherited?.limitations.join(' ') ?? '', /Retained CAA parameters \(accounturi, policy\) are shown as published; this observation cannot establish their effect/u);
+  // The walk applied the queried name's own records, but the direct query of that name disagrees.
+  const disagreement = caa(walk({ queriedOwners: [query('www.example.test')], effectiveOwner: 'www.example.test', inherited: false }),
+    { caa: [{ tag: 'issue', value: 'pki.goog', critical: 0 }] });
+  assert.equal(disagreement?.state, 'indeterminate');
+  assert.match(disagreement?.detail ?? '', /returned different records for www\.example\.test/u);
+  assert.equal(caa(walk({ queriedOwners: [query('unrelated.example.test')] }))?.state, 'indeterminate');
+  // A direct query alone names its scope; an unsettled walk is not read as absence.
+  const direct = caa(settled, { caa: [{ tag: 'issue', value: 'letsencrypt.org', critical: 0 }] });
+  assert.ok(direct?.limitations.includes('CAA source: DNS CAA query at www.example.test only; parent labels were not walked.'));
+  const missing = caa(walk({ status: 'error', complete: false }));
+  assert.equal(missing?.state, 'indeterminate');
+  assert.ok(missing?.limitations.some(item => /CAA source: DNS CAA effective-policy walk/u.test(item)));
+});

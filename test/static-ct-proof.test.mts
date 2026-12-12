@@ -1,68 +1,7 @@
 import assert from 'node:assert/strict';
-import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { test } from 'node:test';
-import { ctInclusionFixture, PROOF_REVIEW_TIME } from '../fixtures/cryptographic-proofs.mts';
+import { ctInclusionFixture, PROOF_REVIEW_TIME, staticCtProofFixture } from '../fixtures/cryptographic-proofs.mts';
 import { reviewStaticCtInclusion } from '../packages/evidence/static-ct-proof.mts';
-
-const hash = (...parts: Uint8Array[]) => createHash('sha256').update(Buffer.concat(parts)).digest();
-const ec = generateKeyPairSync('ec', { namedCurve: 'P-256' });
-let rsa: ReturnType<typeof generateKeyPairSync> | undefined;
-
-// Build from the bottom up so this fixture does not reproduce the production
-// tile-range algorithm. An unmatched rightmost hash advances to the next level.
-function fixtureTree(leaves: Buffer[], index: number) {
-  const siblings: Buffer[] = [];
-  let row = leaves;
-  while (row.length > 1) {
-    const sibling = row[index ^ 1];
-    if (sibling) siblings.push(sibling);
-    row = row.filter((_, i) => i % 2 === 0).map((node, i) => row[i * 2 + 1]
-      ? hash(Buffer.of(1), node, row[i * 2 + 1]!) : node);
-    index >>= 1;
-  }
-  return { root: row[0]!, siblings };
-}
-
-async function staticCtProofFixture(options: { size?: number; index?: number; precertificate?: boolean; rsa?: boolean } = {}) {
-  const size = options.size ?? 3, leafIndex = options.index ?? 2;
-  const example = await ctInclusionFixture({ size: 1, index: 0, precertificate: options.precertificate === true });
-  const legacy = Buffer.from(example.leafInputBase64, 'base64');
-  const leaves = Array.from({ length: size }, (_, index) => {
-    const extensions = Buffer.alloc(10);
-    extensions.writeUInt16BE(8);
-    extensions.writeUInt16BE(5, 3);
-    extensions.writeUIntBE(index, 5, 5);
-    return Buffer.concat([legacy.subarray(0, -2), extensions]);
-  });
-  const hashes = leaves.map(leaf => hash(Buffer.of(0), leaf));
-  const { root, siblings } = fixtureTree(hashes, leafIndex);
-  const keys = options.rsa ? rsa ??= generateKeyPairSync('rsa', { modulusLength: 2048 }) : ec;
-  const key = keys.publicKey.export({ type: 'spki', format: 'der' }) as Buffer;
-  const id = hash(key), expectedOrigin = 'ct.example.test/edition-01';
-  const signed = Buffer.alloc(50);
-  signed[1] = 1;
-  signed.writeBigUInt64BE(BigInt(Date.parse(PROOF_REVIEW_TIME)), 2);
-  signed.writeBigUInt64BE(BigInt(size), 10);
-  root.copy(signed, 18);
-  const signature = sign('sha256', signed, keys.privateKey);
-  const keyId = hash(Buffer.from(expectedOrigin + '\n'), Buffer.of(5), id).subarray(0, 4);
-  const note = Buffer.concat([keyId, signed.subarray(2, 10), Buffer.of(4, options.rsa ? 1 : 3, signature.length >> 8, signature.length & 255), signature]);
-  const checkpoint = [expectedOrigin, String(size), root.toString('base64'), '',
-    '— ' + expectedOrigin + ' ' + note.toString('base64'), ''].join('\n');
-  const tiles = [];
-  for (let i = 0; i < hashes.length; i += 256) {
-    tiles.push({ level: 0, index: i / 256, hashes: Buffer.concat(hashes.slice(i, i + 256)) });
-  }
-  if (hashes.length >= 256) {
-    tiles.push({ level: 1, index: 0, hashes: Buffer.concat(Array.from({ length: Math.floor(hashes.length / 256) }, (_, i) =>
-      fixtureTree(hashes.slice(i * 256, i * 256 + 256), 0).root)) });
-  }
-  return {
-    selection: { expectedOrigin, checkpoint, leafIndex, leafInputBase64: leaves[leafIndex]!.toString('base64'),
-      logIdBase64: id.toString('base64'), logKeySpkiBase64: key.toString('base64') },
-    auditPath: siblings.map(value => value.toString('base64')), tiles,
-  };
-}
 
 test('validates a selected checkpoint and constructs equivalent paths from full, partial and higher-level tiles', async () => {
   for (const options of [
@@ -114,4 +53,90 @@ test('rejects missing indices, malformed tile framing and wrong checkpoint evide
   assert.equal(report.proof.checks.find(check => check.id === 'tree_signature')?.state, 'matched');
   const cancellation = new AbortController(); cancellation.abort();
   await assert.rejects(reviewStaticCtInclusion({ ...selection, auditPath }, PROOF_REVIEW_TIME, cancellation.signal), { name: 'AbortError' });
+});
+
+test('a full tile can supply a signed older checkpoint prefix but cannot change its committed hashes', async () => {
+  const { selection, tiles } = await staticCtProofFixture({ size: 7, index: 2 });
+  const full = Buffer.concat([Buffer.from(tiles[0]!.hashes), Buffer.alloc(8192 - tiles[0]!.hashes.length, 9)]);
+  const verify = (hashes: Uint8Array) => reviewStaticCtInclusion({ ...selection, tiles: [{ ...tiles[0]!, hashes }] }, PROOF_REVIEW_TIME);
+  assert.equal((await verify(full)).proof.state, 'checks_passed');
+  assert.deepEqual((await verify(full)).proof, (await verify(tiles[0]!.hashes)).proof);
+  await assert.rejects(verify(full.subarray(0, 8191)), /checkpoint width/u);
+  full[0] = full[0]! ^ 1;
+  assert.equal((await verify(full)).proof.checks.find(check => check.id === 'inclusion')?.state, 'mismatch');
+});
+
+test('the Static CT input variant reviews tiles or a path through the canonical verifier and rejects other shapes', async () => {
+  const { reviewStaticCtInclusionInput } = await import('../packages/evidence/static-ct-proof.mts');
+  const { selection, auditPath, tiles } = await staticCtProofFixture({ size: 259, index: 258 });
+  const base = { schema: 'whoisleuth.ct-inclusion-proof.input', version: 1, protocol: 'c2sp-static-ct-v1', ...selection };
+  const viaTiles = await reviewStaticCtInclusionInput({ ...base, tiles: tiles.map(tile => ({ level: tile.level, index: tile.index, hashesBase64: Buffer.from(tile.hashes).toString('base64') })) }, PROOF_REVIEW_TIME);
+  const viaPath = await reviewStaticCtInclusionInput({ ...base, auditPath }, PROOF_REVIEW_TIME);
+  assert.equal(viaTiles.proof.state, 'checks_passed');
+  assert.deepEqual(viaTiles.proof, viaPath.proof);
+  await assert.rejects(reviewStaticCtInclusionInput({ ...base }, PROOF_REVIEW_TIME), /either an inclusion path or/u);
+  await assert.rejects(reviewStaticCtInclusionInput({ ...base, auditPath, tiles: [] }, PROOF_REVIEW_TIME), /either an inclusion path or/u);
+  await assert.rejects(reviewStaticCtInclusionInput({ ...base, auditPath, extra: true }, PROOF_REVIEW_TIME), /Static CT inclusion input/u);
+  await assert.rejects(reviewStaticCtInclusionInput({ ...base, protocol: 'rfc6962-v1', auditPath }, PROOF_REVIEW_TIME), /unsupported/u);
+  await assert.rejects(reviewStaticCtInclusionInput({ ...base, tiles: Array.from({ length: 33 }, () => ({ level: 0, index: 0, hashesBase64: '' })) }, PROOF_REVIEW_TIME), /at most 32/u);
+  await assert.rejects(reviewStaticCtInclusionInput({ ...base, auditPath, checkpoint: 'x'.repeat(600 * 1024) }, PROOF_REVIEW_TIME), /byte budget/u);
+});
+
+test('the production offline CLI reviews a Static CT selection without collecting', async () => {
+  const { runCli } = await import('../cli/runner.mts');
+  const { selection, tiles } = await staticCtProofFixture({ size: 7, index: 2 });
+  const input = { schema: 'whoisleuth.ct-inclusion-proof.input', version: 1, protocol: 'c2sp-static-ct-v1', ...selection,
+    tiles: tiles.map(tile => ({ level: tile.level, index: tile.index, hashesBase64: Buffer.from(tile.hashes).toString('base64') })) };
+  let output = '', calls = 0;
+  const dependencies = { readArtifactInput: () => JSON.stringify(input), now: () => PROOF_REVIEW_TIME,
+    stdout: { write(value: string) { output += value; } }, stderr: { write() {} },
+    runUnifiedLookup: async () => { calls++; throw new Error('No collection permitted'); } };
+  assert.equal(await runCli(['review-evidence', 'static-proof.json', '--json', '--strict-exit'], dependencies), 0);
+  const report = JSON.parse(output);
+  assert.equal(report.kind, 'ct_inclusion');
+  assert.equal(report.result.state, 'checks_passed');
+  assert.equal(report.result.networkRequestsMade, false);
+  assert.ok(report.limitations.some((item: string) => /not certificate trust, hostname control/u.test(item)));
+  assert.equal(calls, 0);
+});
+
+test('the console proof form assembles Static CT tiles or a path into the CLI input and the worker gives the same review', async () => {
+  const { assembleSelectedProofInput } = await import('../packages/evidence/selected-proof-input.mts');
+  const { runSelectedProofOperation } = await import('../frontend/src/lib/retained-review-worker-model.ts');
+  const { reviewStaticCtInclusionInput } = await import('../packages/evidence/static-ct-proof.mts');
+  const { selection, auditPath, tiles } = await staticCtProofFixture({ size: 259, index: 258, precertificate: true });
+  const file = (value: string | Uint8Array, name = 'selected.txt') => {
+    const bytes = typeof value === 'string' ? Buffer.from(value) : Buffer.from(value);
+    return { size: bytes.length, name, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer };
+  };
+  const base = { leaf: [file(selection.leafInputBase64)], checkpoint: [file(selection.checkpoint)], key: [file(selection.logKeySpkiBase64)], logId: [file(selection.logIdBase64)] };
+  const fields = { origin: selection.expectedOrigin, leafIndex: String(selection.leafIndex) };
+  const tileFiles = tiles.map(tile => file(tile.hashes, `${tile.level}-${tile.index}`));
+  const viaTiles = await assembleSelectedProofInput('static_ct', { ...base, tiles: tileFiles }, fields);
+  const viaPath = await assembleSelectedProofInput('static_ct', { ...base, path: [file(JSON.stringify({ audit_path: auditPath }))] }, fields);
+  assert.equal(viaTiles.protocol, 'c2sp-static-ct-v1');
+  const cli = await reviewStaticCtInclusionInput(viaTiles, PROOF_REVIEW_TIME);
+  assert.equal(cli.proof.state, 'checks_passed');
+  assert.equal(cli.proof.leaf.kind, 'precertificate');
+  assert.deepEqual((await reviewStaticCtInclusionInput(viaPath, PROOF_REVIEW_TIME)).proof, cli.proof);
+  const worker = await runSelectedProofOperation({ kind: 'proof', proofKind: 'static_ct', files: { ...base, tiles: tileFiles }, fields, evaluatedAt: PROOF_REVIEW_TIME });
+  assert.equal(worker.kind, 'proof');
+  if (worker.kind === 'proof') {
+    assert.equal(worker.result.state, 'checks_passed');
+    assert.ok(worker.result.limitations.some(item => /signature does not cover/u.test(item)));
+    assert.ok(worker.result.limitations.some(item => /not certificate trust/u.test(item)));
+  }
+  await assert.rejects(assembleSelectedProofInput('static_ct', base, fields), /either an inclusion path or the hash tiles/u);
+  await assert.rejects(assembleSelectedProofInput('static_ct', { ...base, path: [file('[]')], tiles: tileFiles }, fields), /either an inclusion path/u);
+  await assert.rejects(assembleSelectedProofInput('static_ct', { ...base, tiles: [file(tiles[0]!.hashes, 'tile.bin')] }, fields), /level and index/u);
+  await assert.rejects(assembleSelectedProofInput('static_ct', { ...base, tiles: [tileFiles[0]!, tileFiles[0]!] }, fields), /selected twice/u);
+  await assert.rejects(assembleSelectedProofInput('static_ct', { ...base, tiles: tileFiles }, { ...fields, leafIndex: '-1' }), /whole number/u);
+  await assert.rejects(assembleSelectedProofInput('static_ct', { ...base, tiles: tileFiles }, { ...fields, origin: '' }), /origin/u);
+  // The older RFC 6962 form still assembles and reviews unchanged.
+  const legacy = await ctInclusionFixture();
+  const assembled = await assembleSelectedProofInput('ct', {
+    leaf: [file(legacy.leafInputBase64)], proof: [file(JSON.stringify({ leaf_index: legacy.leafIndex, audit_path: legacy.auditPath }))],
+    head: [file(JSON.stringify(legacy.signedTreeHead))], key: [file(legacy.logKeySpkiBase64)], logId: [file(legacy.logIdBase64)],
+  });
+  assert.equal(assembled.protocol, 'rfc6962-v1');
 });

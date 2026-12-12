@@ -39,7 +39,7 @@ export type ExternalIntelligenceItem = Readonly<{
   confidence: number | null;
   labels: readonly string[];
   markings: readonly string[];
-  /** A STIX Indicator's stated validity window; null when the format states none. */
+  /** A STIX Indicator's stated validity window, or a MISP expiration sighting's time; null when the format states none. */
   publisherValidity: CaseAssertionPublisherValidity | null;
 }>;
 
@@ -136,9 +136,9 @@ function optionalIso(value: unknown, label: string): string | null {
 
 function epochIso(value: unknown): string | null {
   const numeric = typeof value === 'number' ? value : typeof value === 'string' && /^\d{1,12}$/u.test(value) ? Number(value) : NaN;
-  if (!Number.isFinite(numeric) || numeric < 0) return null;
+  if (!Number.isSafeInteger(numeric) || numeric < 0) return null;
   const parsed = new Date(numeric * 1_000);
-  return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : null;
+  return Number.isFinite(parsed.getTime()) ? normalizeExplicitIsoTimestamp(parsed.toISOString()) : null;
 }
 
 function confidence(value: unknown): number | null {
@@ -604,8 +604,56 @@ function mispEntity(type: unknown, value: unknown): {
   return null;
 }
 
+/**
+ * The attribute one MISP sighting reports on. Its `attribute_uuid` is the reference; its own `uuid` names only the
+ * sighting. A record nested under an attribute may omit the reference, but one that names something else, or is not a
+ * UUID, conflicts with its position and binds to neither attribute.
+ */
+function mispSightingAttributeId(sighting: Record<string, unknown>, enclosingId: string | null): string | null {
+  const reference = sighting.attribute_uuid;
+  if (reference === undefined || reference === null) return enclosingId;
+  const declaredId = typeof reference === 'string' && UUID_RE.test(reference) ? reference.toLowerCase() : null;
+  return enclosingId === null || declaredId === enclosingId ? declaredId : null;
+}
+
+/** Every sighting bound to an attribute, event-level first, within the document's own structure bounds. */
+function* boundMispSightings(event: Record<string, unknown>): Generator<Readonly<{ attributeId: string; sighting: Record<string, unknown> }>> {
+  const groups: Array<readonly [unknown, string | null]> = [[event.Sighting, null]];
+  for (const raw of event.Attribute as unknown[]) {
+    const attribute = record(raw);
+    if (typeof attribute?.uuid === 'string' && UUID_RE.test(attribute.uuid)) groups.push([attribute.Sighting, attribute.uuid.toLowerCase()]);
+  }
+  for (const [sightings, enclosingId] of groups) {
+    if (!Array.isArray(sightings)) continue;
+    for (const raw of sightings) {
+      const sighting = record(raw);
+      const attributeId = sighting ? mispSightingAttributeId(sighting, enclosingId) : null;
+      if (sighting && attributeId) yield { attributeId, sighting };
+    }
+  }
+}
+
+/**
+ * MISP has no attribute validity field; an expiration sighting (type 2) is its stated expiry. Every expiration sighting
+ * for each attribute is read, within the document's own structure bounds and before any display cap: the earliest
+ * valid time is the attribute's expiry, and one without a usable time makes the expiry unknown.
+ */
+function mispExpiryByAttribute(event: Record<string, unknown>): Map<string, Readonly<{ until: string | null; unknown: boolean }>> {
+  const expiries = new Map<string, { until: string | null; unknown: boolean }>();
+  for (const { attributeId, sighting } of boundMispSightings(event)) {
+    if (sighting.type !== '2' && sighting.type !== 2) continue;
+    const current = expiries.get(attributeId) ?? { until: null, unknown: false };
+    const time = epochIso(sighting.date_sighting);
+    if (!time) current.unknown = true;
+    else if (!current.until || Date.parse(time) < Date.parse(current.until)) current.until = time;
+    expiries.set(attributeId, current);
+  }
+  return expiries;
+}
+
 function parseMisp(
   root: Record<string, unknown>,
+  nowMs: number,
 ): Omit<ExternalIntelligencePreview, 'sourceDigestSha256' | 'items' | 'duplicatesSkipped' | 'conflicts' | 'truncated'> & {
   candidates: Candidate[];
 } {
@@ -625,6 +673,7 @@ function parseMisp(
   const candidates: Candidate[] = [];
   const exclusions: ExternalIntelligenceExclusion[] = [];
   const withdrawnExternalIds = new Set<string>();
+  const expiries = mispExpiryByAttribute(event);
   for (const raw of event.Attribute) {
     const item = record(raw);
     if (!item) {
@@ -652,6 +701,16 @@ function parseMisp(
       exclusions.push(exclusion(externalId, type, 'The supported MISP attribute value is malformed or unsafe.'));
       continue;
     }
+    // As with an ended STIX validity: an elapsed or unknown expiry is excluded, and a future one is revalidated at save.
+    const expiry = expiries.get(externalId.toLowerCase());
+    if (expiry?.unknown) {
+      exclusions.push(exclusion(externalId, type, 'An expiration sighting for this MISP attribute has no valid time, so whether it has expired cannot be established.'));
+      continue;
+    }
+    if (expiry?.until && nowMs >= Date.parse(expiry.until)) {
+      exclusions.push(exclusion(externalId, type, `A MISP expiration sighting marks this attribute expired at ${expiry.until}.`));
+      continue;
+    }
     candidates.push({
       externalId: externalId.toLowerCase(),
       entityType: entity.entityType,
@@ -668,7 +727,7 @@ function parseMisp(
         ...eventMarkings,
         ...mispDistribution(item.distribution, 'attribute-'),
       ].slice(0, 12),
-      publisherValidity: null,
+      publisherValidity: expiry?.until ? { validFrom: null, validUntil: expiry.until } : null,
     });
   }
   return {
@@ -743,33 +802,19 @@ function inspectMispSightings(event: Record<string, unknown>, accepted: Readonly
   let omitted = 0;
   const instanceId = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
     ? String(value) : typeof value === 'string' && /^\d{1,20}$/u.test(value) ? value : null;
-  function inspect(raw: unknown, enclosingId?: string) {
-    if (!Array.isArray(raw)) return;
-    for (const value of raw) {
-      const item = record(value);
-      if (!item) continue;
-      const kind = item.type === '1' || item.type === 1 ? 'false_positive'
-        : item.type === '2' || item.type === 2 ? 'expiry' : null;
-      if (!kind) continue;
-      const declaredId = typeof item.uuid === 'string' && UUID_RE.test(item.uuid) ? item.uuid.toLowerCase() : null;
-      const attributeId = enclosingId ?? declaredId;
-      if (!attributeId || !accepted.has(attributeId) || (enclosingId && item.uuid !== undefined && declaredId !== enclosingId)) continue;
-      const organisation = record(item.Organisation);
-      const organisationId = instanceId(item.org_id);
-      const organisationName = organisationId && organisationId === instanceId(organisation?.id) ? organisation?.name : null;
-      const name = typeof organisationName === 'string' && !hasUnsafeRetainedText(organisationName) ? text(organisationName, 120) : null;
-      const note = { attributeId, kind, time: epochIso(item.date_sighting), organisation: name } as const;
-      const key = JSON.stringify(note);
-      if (notes.has(key)) continue;
-      if (notes.size >= MAX_EXTERNAL_INTELLIGENCE_ITEMS) { omitted++; continue; }
-      notes.set(key, note);
-    }
-  }
-  inspect(event.Sighting);
-  for (const raw of event.Attribute as unknown[]) {
-    const attribute = record(raw);
-    const id = typeof attribute?.uuid === 'string' && UUID_RE.test(attribute.uuid) ? attribute.uuid.toLowerCase() : '';
-    if (attribute && accepted.has(id)) inspect(attribute.Sighting, id);
+  for (const { attributeId, sighting } of boundMispSightings(event)) {
+    const kind = sighting.type === '1' || sighting.type === 1 ? 'false_positive'
+      : sighting.type === '2' || sighting.type === 2 ? 'expiry' : null;
+    if (!kind || !accepted.has(attributeId)) continue;
+    const organisation = record(sighting.Organisation);
+    const organisationId = instanceId(sighting.org_id);
+    const organisationName = organisationId && organisationId === instanceId(organisation?.id) ? organisation?.name : null;
+    const name = typeof organisationName === 'string' && !hasUnsafeRetainedText(organisationName) ? text(organisationName, 120) : null;
+    const note = { attributeId, kind, time: epochIso(sighting.date_sighting), organisation: name } as const;
+    const key = JSON.stringify(note);
+    if (notes.has(key)) continue;
+    if (notes.size >= MAX_EXTERNAL_INTELLIGENCE_ITEMS) { omitted++; continue; }
+    notes.set(key, note);
   }
   return { notes: [...notes.values()], omitted };
 }
@@ -838,7 +883,7 @@ export function parseExternalIntelligenceDocument(
   const root = record(value);
   if (!root) throw new Error('External intelligence must be a JSON object.');
   if (root.type === 'bundle' || record(root.Event)) {
-    const preview = finalizePreview(root.type === 'bundle' ? parseStix(root, Date.parse(evaluatedAt)) : parseMisp(root), sourceDigestSha256);
+    const preview = finalizePreview(root.type === 'bundle' ? parseStix(root, Date.parse(evaluatedAt)) : parseMisp(root, Date.parse(evaluatedAt)), sourceDigestSha256);
     return { ...preview, sourceInspection: inspectSourceStructure(root, preview) };
   }
   throw new Error('The selected file is neither a supported STIX 2.1 bundle nor a MISP event.');

@@ -216,16 +216,6 @@ export type DomainControlReviewObservationField = Readonly<{
   observedAt: string | null;
 }>;
 
-export type DomainControlReviewInput = Readonly<{
-  schema: typeof DOMAIN_CONTROL_REVIEW_INPUT_SCHEMA;
-  version: typeof SUPPORTED_DOMAIN_CONTROL_REVIEW_VERSIONS[number];
-  manifest: unknown;
-  observations: readonly Readonly<{
-    domain: string;
-    fields: Readonly<Partial<Record<Exclude<DomainControlReviewField, 'renewalReviewAt'>, DomainControlReviewObservationField>>>;
-  }>[];
-}>;
-
 export type DomainControlReviewComparison = Readonly<{
   field: DomainControlReviewField;
   state: DomainControlReviewComparisonState;
@@ -235,13 +225,6 @@ export type DomainControlReviewComparison = Readonly<{
   observedAt: string | null;
   explanation: string;
   expectation?: DomainControlRecordMode;
-}>;
-
-export type CliDomainControlReviewInput = Readonly<{
-  schema: typeof CLI_DOMAIN_CONTROL_REVIEW_INPUT_SCHEMA;
-  version: typeof SUPPORTED_CLI_DOMAIN_CONTROL_REVIEW_VERSIONS[number];
-  manifest: unknown;
-  lookups: readonly unknown[];
 }>;
 
 export const DOMAIN_CONTROL_REVIEW_INPUT_COMPATIBILITY = defineSchemaCompatibility({

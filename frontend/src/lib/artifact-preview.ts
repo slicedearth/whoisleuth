@@ -4,7 +4,6 @@ import { MAX_EVIDENCE_IMAGE_DIMENSION, MAX_EVIDENCE_IMAGE_PIXELS, readEvidenceIm
 export const ARTIFACT_TEXT_PAGE_BYTES = 32 * 1024;
 // One decoded RGBA image uses at most 64 MiB, independently of compressed size.
 export const MAX_ARTIFACT_PREVIEW_PIXELS = MAX_EVIDENCE_IMAGE_PIXELS;
-export const MAX_ARTIFACT_PREVIEW_DIMENSION = MAX_EVIDENCE_IMAGE_DIMENSION;
 export const supportsArtifactPreview = (mediaType: string) => mediaType === 'application/json' || mediaType === 'image/png';
 
 let imageDecodeTail: Promise<void> = Promise.resolve();

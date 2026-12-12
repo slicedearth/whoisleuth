@@ -80,6 +80,19 @@ export function parseCredentialFreeHttpUrl(value: unknown, maximumLength: number
   }
 }
 
+/** The origin that supplied the inspected bytes, not the requested or declared canonical hostname. */
+export function lookupInspectedPageOrigin(httpEvidence: unknown): URL | null {
+  if (!httpEvidence || typeof httpEvidence !== 'object' || Array.isArray(httpEvidence)) return null;
+  const http = httpEvidence as Record<string, unknown>;
+  const response = http.response;
+  if (http.source !== 'http' || !response || typeof response !== 'object' || Array.isArray(response)) return null;
+  const captured = response as Record<string, unknown>;
+  if (captured.bodyInspected !== true || typeof captured.capturedBodyBytes !== 'number'
+    || !Number.isSafeInteger(captured.capturedBodyBytes) || captured.capturedBodyBytes <= 0) return null;
+  const final = parseCredentialFreeHttpUrl(http.finalUrl, MAX_OUTBOUND_HTTP_URL_CHARACTERS);
+  return final && isValidAsciiHostname(final.hostname) ? new URL(final.origin) : null;
+}
+
 export function prepareLookupCollectionTarget(value: string): string {
   if (value.length > MAX_LOOKUP_INPUT_CHARACTERS || CONTROL.test(value) || value.includes('\\')) {
     throw new TypeError('Lookup input exceeds its bound or contains control characters.');

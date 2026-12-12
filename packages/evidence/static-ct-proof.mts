@@ -1,7 +1,8 @@
 import { boundedCryptoText, decodeCryptoBase64 } from './bounded-crypto-material.mts';
 import { ctMerkleParent, ctV1LeafExtensions, reviewCtInclusionProof } from './ct-inclusion-proof.mts';
 import { normalizeDomain } from './domain-name.mts';
-import { CT_INCLUSION_INPUT_SCHEMA, CT_INCLUSION_VERSION, MAX_CT_LEAF_BYTES } from '../contracts/ct-inclusion-proof.mts';
+import { CT_INCLUSION_INPUT_SCHEMA, CT_INCLUSION_VERSION, MAX_CT_AUDIT_NODES, MAX_CT_INCLUSION_BYTES, MAX_CT_LEAF_BYTES, STATIC_CT_INCLUSION_PROTOCOL } from '../contracts/ct-inclusion-proof.mts';
+import { exactOptional } from './artifact-structure.mts';
 
 const MAX_CHECKPOINT_BYTES = 32 * 1024;
 const MAX_TREE_SIZE = 1n << 40n;
@@ -103,10 +104,13 @@ async function assemblePath(tiles: readonly StaticCtHashTile[], size: bigint, in
     }
     const available = (size >> BigInt(tile.level * 8)) - BigInt(tile.index) * TILE_WIDTH;
     const key = tile.level + ':' + tile.index;
-    if (available <= 0 || tile.hashes.byteLength !== Number(available > TILE_WIDTH ? TILE_WIDTH : available) * HASH_BYTES || byPosition.has(key)) {
+    const width = Number(available > TILE_WIDTH ? TILE_WIDTH : available) * HASH_BYTES;
+    // Logs can drop a right-edge partial once the full tile exists. The older checkpoint
+    // commits only to the prefix it covered, regardless of the supplied file's width.
+    if (available <= 0 || (tile.hashes.byteLength !== width && tile.hashes.byteLength !== Number(TILE_WIDTH) * HASH_BYTES) || byPosition.has(key)) {
       throw new TypeError('A selected hash tile is duplicated or does not match the checkpoint width.');
     }
-    byPosition.set(key, Uint8Array.from(tile.hashes));
+    byPosition.set(key, Uint8Array.from(tile.hashes.subarray(0, width)));
   }
 
   async function rangeRoot(start: bigint, count: bigint): Promise<Uint8Array> {
@@ -154,7 +158,7 @@ async function assemblePath(tiles: readonly StaticCtHashTile[], size: bigint, in
   return path;
 }
 
-/** Offline Static CT v1.1 compatibility prototype; not a public input schema. */
+/** Offline C2SP Static CT review of one selected leaf against a selected checkpoint, key and origin. */
 export async function reviewStaticCtInclusion(selection: StaticCtSelection, reviewedAt: string, signal?: AbortSignal) {
   signal?.throwIfAborted();
   const origin = canonicalOrigin(selection.expectedOrigin);
@@ -180,4 +184,42 @@ export async function reviewStaticCtInclusion(selection: StaticCtSelection, revi
     origin, proof,
     limitation: 'The origin was matched to the independently selected submission origin; the tree-head signature does not cover that name.',
   };
+}
+
+const STATIC_CT_INPUT_KEYS = ['schema', 'version', 'protocol', 'expectedOrigin', 'checkpoint', 'leafInputBase64', 'leafIndex', 'logKeySpkiBase64', 'logIdBase64'] as const;
+
+/**
+ * Reads the Static CT variant of the certificate-log inclusion input: one leaf, its index, a signed checkpoint, the
+ * independently selected origin, key and log ID, and either an inclusion path or up to 32 hash tiles. Proof of
+ * inclusion is not certificate trust, hostname control, current deployment or a safety verdict.
+ */
+export async function reviewStaticCtInclusionInput(value: unknown, reviewedAt: string, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  const input = exactOptional(value, STATIC_CT_INPUT_KEYS, ['auditPath', 'tiles'], 'Static CT inclusion input');
+  if (input.schema !== CT_INCLUSION_INPUT_SCHEMA || input.version !== CT_INCLUSION_VERSION || input.protocol !== STATIC_CT_INCLUSION_PROTOCOL) {
+    throw new TypeError('Certificate-log proof schema, version or protocol is unsupported.');
+  }
+  if (new TextEncoder().encode(JSON.stringify(input)).length > MAX_CT_INCLUSION_BYTES) throw new TypeError('The certificate-log input exceeds its combined byte budget.');
+  if ((input.auditPath === undefined) === (input.tiles === undefined)) throw new TypeError('Select either an inclusion path or the corresponding hash tiles.');
+  if (typeof input.leafIndex !== 'number') throw new TypeError('The selected leaf index must be a number.');
+  for (const key of ['expectedOrigin', 'checkpoint', 'leafInputBase64', 'logKeySpkiBase64', 'logIdBase64'] as const) {
+    if (typeof input[key] !== 'string') throw new TypeError('Static CT inclusion text fields must be strings.');
+  }
+  const common = {
+    expectedOrigin: input.expectedOrigin as string, checkpoint: input.checkpoint as string, leafInputBase64: input.leafInputBase64 as string,
+    leafIndex: input.leafIndex, logKeySpkiBase64: input.logKeySpkiBase64 as string, logIdBase64: input.logIdBase64 as string,
+  };
+  if (input.auditPath !== undefined) {
+    if (!Array.isArray(input.auditPath) || input.auditPath.length > MAX_CT_AUDIT_NODES || input.auditPath.some(node => typeof node !== 'string')) {
+      throw new TypeError('The certificate-log audit path exceeds its node limit.');
+    }
+    return reviewStaticCtInclusion({ ...common, auditPath: input.auditPath as string[] }, reviewedAt, signal);
+  }
+  if (!Array.isArray(input.tiles) || input.tiles.length > MAX_TILES) throw new TypeError('Select at most 32 Static CT hash tiles.');
+  const tiles = input.tiles.map((tile) => {
+    const entry = exactOptional(tile, ['level', 'index', 'hashesBase64'], [], 'Static CT hash tile');
+    if (typeof entry.level !== 'number' || typeof entry.index !== 'number') throw new TypeError('A selected Static CT hash tile has invalid coordinates or bytes.');
+    return { level: entry.level, index: entry.index, hashes: decodeCryptoBase64(entry.hashesBase64, Number(TILE_WIDTH) * HASH_BYTES, 'Static CT hash tile') };
+  });
+  return reviewStaticCtInclusion({ ...common, tiles }, reviewedAt, signal);
 }

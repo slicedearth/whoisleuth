@@ -4,7 +4,7 @@ import { isValidAsciiHostname } from '../contracts/domain-name.mts';
 import { canonicalIpAddress } from '../contracts/ip-address.mts';
 import { DNS_DELEGATION_SAMPLE_LIMITS } from '../contracts/lookup-evidence.mts';
 import { canonicalDsRecord, canonicalMxRecord } from '../evidence/domain-control-runtime.mts';
-import { compareMxValues, DNS_QUERY_OUTCOMES, lookupMxObservation } from '../evidence/dns-query-outcome.mts';
+import { compareMxValues, DNS_QUERY_OUTCOMES, lookupMxObservation, validNullMxSet } from '../evidence/dns-query-outcome.mts';
 import { lookupObservationHostname } from '../evidence/lookup-target.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { MAX_REHEARSAL_NAMESERVERS, MAX_REHEARSAL_RECORDS } from '../interchange/dns-change-rehearsal.mts';
@@ -69,7 +69,7 @@ export function readDnsChangePlan(raw: string) {
   return { domain, generatedAt, baselineComplete: before.complete, recursiveNs, registryNs, registryDs, plannedNs,
     plannedDs: plannedDs.length || dnssec === 'disable' ? plannedDs : null,
     dsRequested: plannedDs.length > 0 || dnssec !== 'unchanged',
-    intendedMx: intendedMx ? intendedMx.sort(compareMxValues) : null };
+    intendedMx: intendedMx && validNullMxSet(intendedMx) ? intendedMx.sort(compareMxValues) : null };
 }
 
 function observation(values: string[] | null, time: unknown, complete: boolean): Observation {
@@ -85,7 +85,7 @@ export function projectDnsChangeObservation(input: Readonly<{
   const availability = record(input.availability), dns = record(availability.dns);
   const delegation = record(dns.delegation);
   const rdap = record(input.rdap), diagnostic = record(input.rdapDiagnostic), registry = record(rdap.parsed);
-  const rdapInScope = registry.domain === domain && diagnostic.status === 'success' && (rdap.status === undefined || rdap.status === 'success');
+  const rdapInScope = hostname(registry.domain) === domain && diagnostic.status === 'success' && (rdap.status === undefined || rdap.status === 'success');
   const rdapAt = normalizeExplicitIsoTimestamp(rdap.fetchedAt), diagnosticAt = normalizeExplicitIsoTimestamp(diagnostic.fetchedAt);
   const registryAt = rdapAt && diagnosticAt && rdapAt !== diagnosticAt ? null : rdapAt ?? diagnosticAt;
   const registryNs = rdapInScope ? records(registry.nameservers, hostname, 200) : null;

@@ -8,9 +8,9 @@
    * The admitted link's `origin`, `exactUrl` and declared return origin stay in this transient panel; they are read for
    * the reported side only and the return address is never opened.
    */
-  let { origin: reportedOrigin, exactUrl, clientId, redirectOrigin = null, duplicateParameters = [], scopes: reportedScopes = [], omittedParameters = true, scopesComplete = undefined, disabled = false }: {
+  let { origin: reportedOrigin, exactUrl, clientId, redirectOrigin = null, duplicateParameters = [], scopes: reportedScopes = [], omittedParameters = true, scopesComplete = undefined, ambiguousSignInFields = [], disabled = false }: {
     origin: string; exactUrl: string; clientId: string | null; redirectOrigin?: string | null; duplicateParameters?: readonly string[];
-    scopes?: readonly string[]; omittedParameters?: boolean; scopesComplete?: boolean | undefined; disabled?: boolean;
+    scopes?: readonly string[]; omittedParameters?: boolean; scopesComplete?: boolean | undefined; ambiguousSignInFields?: readonly string[] | undefined; disabled?: boolean;
   } = $props();
   // The reference starts empty: no value is copied from the reported request.
   let market = $state(''), origin = $state(''), tenantId = $state(''), applicationId = $state(''), returnOrigin = $state(''), expectedScopes = $state(''), reviewedOn = $state('');
@@ -18,14 +18,14 @@
   let resultHeading = $state<HTMLElement>();
   function changed() { result = null; error = ''; }
   // A different reported request starts a fresh comparison rather than reusing an earlier reference or result.
-  $effect(() => { void reportedOrigin; void exactUrl; void clientId; void redirectOrigin; void duplicateParameters; void reportedScopes; void omittedParameters; void scopesComplete;
+  $effect(() => { void reportedOrigin; void exactUrl; void clientId; void redirectOrigin; void duplicateParameters; void reportedScopes; void omittedParameters; void scopesComplete; void ambiguousSignInFields;
     market = ''; origin = ''; tenantId = ''; applicationId = ''; returnOrigin = ''; expectedScopes = ''; reviewedOn = ''; changed(); });
   async function compare(event: SubmitEvent) {
     event.preventDefault();
     if (disabled) return;
     try {
       const reference = readSignInReference({ market, origin, tenantId, applicationId, returnOrigin, scopes: expectedScopes, reviewedAt: reviewedOn ? `${reviewedOn}T00:00:00Z` : '' }, new Date().toISOString());
-      result = compareSignInReference(reference, readReportedSignIn({ origin: reportedOrigin, exactUrl, redirectOrigin, duplicateParameters, scopes: reportedScopes, omittedParameters,
+      result = compareSignInReference(reference, readReportedSignIn({ origin: reportedOrigin, exactUrl, redirectOrigin, duplicateParameters, scopes: reportedScopes, omittedParameters, ambiguousSignInFields,
         ...(scopesComplete === undefined ? {} : { scopesComplete }) }, clientId));
       error = '';
       await tick(); resultHeading?.focus();
@@ -46,6 +46,7 @@
 
 <section class="sign-in-reference" aria-label="Expected sign-in application comparison">
   <p>Enter the sign-in details for one market from a source you reviewed independently, not from this link. They stay in this panel and are not saved, downloaded or sent.</p>
+  {#if ambiguousSignInFields.length}<p>Punctuation next to the extracted link may be part of the URL. Paste the complete URL on its own to compare the affected fields.</p>{/if}
   <form onsubmit={compare}>
     <fieldset {disabled}>
       <legend class="sr-only">Reviewed sign-in reference</legend>

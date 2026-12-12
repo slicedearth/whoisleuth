@@ -98,6 +98,42 @@ test('review a selected application CSV against the current Brand without changi
   await expect(matches).toHaveCount(0);
 });
 
+test('compare two dated application editions without reading absence as withdrawal', async ({ page }) => {
+  await page.clock.setFixedTime('2026-11-21T00:00:00.000Z');
+  await migrateLegacyBrowserData(page, {
+    [PROFILES_KEY]: currentBrandProfileBrowserStore([profileFixture({ name: 'example' })]), [ACTIVE_KEY]: PROFILE_ID,
+  }, { destination: '/brands?workbench=applications' });
+  const review = page.getByRole('region', { name: 'Compare two dated application editions' });
+  const header = 'Primary String,Application ID,Applicant Name,Application Status,Application Type';
+  const csv = (...rows: string[]) => ({ name: 'applications.csv', mimeType: 'text/csv', buffer: Buffer.from([header, ...rows].join('\n')) });
+  await review.getByLabel('Select earlier Applications CSV').setInputFiles(csv(
+    'example,APP-7,Example Registry,Active,New gTLD', 'example,APP-7,Example Registry,Active,Replacement String', 'example,APP-9,Other Registry,Active,New gTLD'));
+  await review.getByLabel('Date you obtained the earlier CSV').fill('2026-10-07');
+  await review.getByLabel('Select later Applications CSV').setInputFiles(csv(
+    'example,APP-7,Example Registry,Deactivated,New gTLD', 'example,APP-7,Example Registry,Active,Replacement String'));
+  await review.getByLabel('Date you obtained the later CSV').fill('2026-11-20');
+  await review.getByRole('button', { name: 'Compare selected editions' }).click();
+  const records = review.getByRole('list', { name: 'Compared application records' });
+  await expect(records.locator(':scope > li')).toHaveCount(3);
+  await expect(records).toContainText('original string · application APP-7');
+  await expect(records).toContainText('designated replacement string · application APP-7');
+  await expect(records).toContainText('Status Active → Deactivated (a final status in the later file)');
+  await expect(records).toContainText('Not in the later file · this is not a withdrawal');
+  await expect(review.getByText('By application ID and stated role')).toBeVisible();
+  for (const theme of ['dark', 'light'] as const) {
+    await useTheme(page, theme);
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expectNoHorizontalOverflow(page);
+    }
+  }
+  // A reversed date order is refused rather than compared backwards.
+  await review.getByLabel('Date you obtained the earlier CSV').fill('2026-11-21');
+  await review.getByRole('button', { name: 'Compare selected editions' }).click();
+  await expect(review.getByRole('alert')).toContainText('obtained after the later one');
+  await expect(records).toHaveCount(0);
+});
+
 function registerEntries(options: {
   profile?: Record<string, unknown>;
   cases?: unknown[];

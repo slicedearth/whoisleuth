@@ -99,6 +99,7 @@
                 <details class="types">
                   <summary>Failure types<span class="sr-only">{' '}for {row.label}</span> · {types.types.length} listed{shortenedCount ? ` · ${shortenedCount} not compared` : ''}</summary>
                   <p>Counts come from each report's failure details, not its summary totals. They are shown as reported, are not added together as distinct sessions and need not match the failed-session total. The policies are matched by domain and type only; the published policy can differ between periods, and a failure type does not establish a cause.</p>
+                  {#if types.earlierPartial || types.laterPartial}<p>Some failure details in {types.earlierPartial && types.laterPartial ? 'both reports' : types.earlierPartial ? 'the earlier report' : 'the later report'} were not readable. Unlisted types are not counted as zero.</p>{/if}
                   {#if types.types.length}
                     <ul aria-label={`Failure types for ${row.label}`}>
                       {#each types.types.slice(0, MAX_SHOWN_FAILURE_TYPES) as item (item.type)}
@@ -106,7 +107,7 @@
                       {/each}
                     </ul>
                     {#if types.types.length > MAX_SHOWN_FAILURE_TYPES}<p>{number.format(types.types.length - MAX_SHOWN_FAILURE_TYPES)} more failure types are not shown.</p>{/if}
-                  {:else if !shortenedCount}<p>Neither report lists failure details for this policy.</p>{/if}
+                  {:else if !shortenedCount}<p>No readable failure types were retained for this policy.</p>{/if}
                   {#if shortenedCount}
                     <div class="shortened">
                       <p>Some type labels reached the retained length limit and may have been shortened. Different reported types can share a shortened label, so these counts are not compared across periods. They are not absent or zero.</p>

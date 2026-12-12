@@ -158,7 +158,8 @@ test('matched TLS policies keep each period\'s reported failure types beside unc
     { 'result-type': 'starttls-not-supported', 'failed-session-count': 0 },
   ]));
   const later = await from(period('types-2', '2026-08-04T00:00:00Z', '2026-08-05T00:00:00Z', [
-    { 'result-type': 'certificate-host-mismatch', 'failed-session-count': 4 }, { 'failed-session-count': 2 },
+    { 'result-type': 'certificate-host-mismatch', 'failed-session-count': 3 },
+    { 'result-type': 'unclassified', 'failed-session-count': 1 }, { 'failed-session-count': 2 },
   ]));
   const compared = compare(earlier, later);
   assert.equal(compared.state, 'compared');
@@ -166,11 +167,11 @@ test('matched TLS policies keep each period\'s reported failure types beside unc
   // The existing summary row is unchanged.
   assert.deepEqual([compared.rows[0]!.label, compared.rows[0]!.earlier, compared.rows[0]!.later], ['example.test · sts failed sessions', { count: 4, total: 24 }, { count: 4, total: 24 }]);
   assert.deepEqual(compared.rows[0]!.failureTypes, {
-    earlierDetails: 3, laterDetails: 2,
+    earlierDetails: 3, laterDetails: 2, laterPartial: true,
     types: [
       { type: 'certificate-expired', earlier: 4, later: null },
-      { type: 'certificate-host-mismatch', earlier: null, later: 4 },
-      { type: 'unclassified', earlier: null, later: 2 },
+      { type: 'certificate-host-mismatch', earlier: null, later: 3 },
+      { type: 'unclassified', earlier: null, later: 1 },
       { type: 'starttls-not-supported', earlier: 0, later: null },
     ],
     shortened: { earlier: [], later: [] },
@@ -304,7 +305,7 @@ describe('local aggregate mail report parsing', () => {
     const malformed = `<feedback>${'<record>'.repeat(50_000)}</feedback>`;
     await assert.rejects(
       () => parseMailReportFiles('aggregate.xml', encoder.encode(malformed)),
-      /record elements must be balanced and non-nested/u,
+      /elements must be balanced/u,
     );
   });
 
@@ -313,7 +314,7 @@ describe('local aggregate mail report parsing', () => {
       () => parseMailReportFiles('detached-feedback.xml', encoder.encode(
         DMARC_XML.replace('<feedback>', '<feedback/>').replace('</feedback>', ''),
       )),
-      /DMARC feedback root must appear once with content/u,
+      /one feedback root/u,
     );
     await assert.rejects(
       () => parseMailReportFiles('missing-row.xml', encoder.encode(
@@ -382,6 +383,24 @@ describe('local aggregate mail report parsing', () => {
     assert.equal(report.failedSessions, 4);
     assert.equal(report.periodStart, '2026-08-03T00:00:00.000Z');
     assert.deepEqual(report.policies[0]?.failureTypes, [{ type: 'certificate-expired', count: 4 }]);
+  });
+
+  test('a DMARC row uses only its direct source IP declaration in the feedback namespace', async () => {
+    const withExtension = DMARC_XML.replace('<feedback>', '<feedback xmlns="urn:example:dmarc" xmlns:ext="urn:example:extension">')
+      .replace('<source_ip>192.0.2.10</source_ip>',
+        '<ext:source_ip>192.0.2.12</ext:source_ip><ext:context><source_ip>192.0.2.13</source_ip></ext:context>');
+    const [scoped] = await parseMailReportFiles('aggregate.xml', encoder.encode(withExtension));
+    assert.equal(scoped?.kind, 'dmarc');
+    if (scoped?.kind !== 'dmarc') return;
+    assert.deepEqual([scoped.totalMessages, ...scoped.records.map(row => row.sourceIp)], [15, null, '198.51.100.7']);
+    const prefixed = DMARC_XML.replace(/<(\/?)([a-z_]+)(?=[>\s])/gu, '<$1d:$2').replace('<d:feedback>', '<d:feedback xmlns:d="urn:example:dmarc">');
+    const [namespaced] = await parseMailReportFiles('namespaced.xml', encoder.encode(prefixed));
+    assert.equal(namespaced?.kind, 'dmarc');
+    if (namespaced?.kind === 'dmarc') assert.deepEqual(namespaced.records.map(row => row.sourceIp), ['192.0.2.10', '198.51.100.7']);
+    await assert.rejects(() => parseMailReportFiles('nested-count.xml', encoder.encode(
+      DMARC_XML.replace('<count>12</count>', '<count><extra>12</extra></count>'),
+    )), /DMARC message count/u);
+    await assert.rejects(() => parseMailReportFiles('two-roots.xml', encoder.encode(`${DMARC_XML}<extension />`)), /one feedback root/u);
   });
 
   test('requires explicit ordered TLS-RPT timestamps and current review time', async () => {
@@ -460,7 +479,7 @@ describe('local aggregate mail report parsing', () => {
       () => parseMailReportFiles('unmatched-count.xml', encoder.encode(
         DMARC_XML.replace('</count>', '</count></count>'),
       )),
-      /count elements must be balanced and non-nested/u,
+      /elements must be balanced/u,
     );
     await assert.rejects(
       () => parseMailReportFiles('duplicate-id.xml', encoder.encode(

@@ -200,9 +200,6 @@ export function caseTimestampOrNull(value: unknown, sourceVersion?: number | nul
     ? normalizeLegacyIsoTimestamp(value)
     : null;
 }
-export function isoOrNow(value: unknown, fallback: string): string {
-  return isoOrNull(value) || fallback;
-}
 
 /**
  * @param {unknown} value

@@ -1,4 +1,3 @@
-export const RDAP_REVERSE_SEARCH_PREVIEW_VERSION = 1;
 export const MAX_RDAP_REVERSE_SEARCH_PREVIEWS = 8;
 
 export type RdapReverseSearchProperty = 'email' | 'fn' | 'handle' | 'role';

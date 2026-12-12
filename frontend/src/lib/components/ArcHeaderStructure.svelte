@@ -40,7 +40,9 @@
   {#if error}<p role="alert">{error}</p>{/if}
   {#if structure}
     {#if !structure.parts.length}
-      <p role="status">No ARC headers in the {structure.messageParts} message part{structure.messageParts === 1 ? '' : 's'} reviewed.</p>
+      <p role="status">{structure.coverage === 'partial'
+        ? 'No ARC headers retained in this partial review.'
+        : `No ARC headers in the ${structure.messageParts} message part${structure.messageParts === 1 ? '' : 's'} reviewed.`}</p>
     {:else}
       <p role="status">ARC headers in {structure.parts.length} of {structure.messageParts} message part{structure.messageParts === 1 ? '' : 's'}{structure.coverage === 'partial' ? ' · review was partial' : ''}.</p>
       {#each structure.parts as part (part.part)}

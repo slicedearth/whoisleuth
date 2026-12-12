@@ -11,6 +11,18 @@ matching application ID and its reported status, including inactive records.
 It does not compare variants, verify the register's current status, establish
 rights or file an objection. Nothing is uploaded or stored.
 
+To see what changed between two downloads, select an earlier and a later
+Applications CSV with the dates you obtained them. Records pair by application
+ID and, when both files state an application type, by original or designated
+replacement role, so the two records of one application stay separate. The
+review lists string, status, applicant and contention-set changes for the
+chosen labels and counts them across both files. A record missing from one
+file is reported as missing, not as withdrawn, deactivated or delegated:
+filtered downloads and later register changes look the same. Repeated rows,
+conflicting rows, unfamiliar application types, changed columns and a file
+without application types are reported instead of guessed. Neither file is
+treated as the current register.
+
 ## Review selected candidates
 
 In Discover, select exact domains and choose **Retain selected for Brand review**.

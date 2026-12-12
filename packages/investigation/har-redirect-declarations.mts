@@ -1,7 +1,7 @@
 // Transient browser projection of the redirect destinations a HAR archive declares. HAR 1.2 response.redirectURL is the
 // reported Location target, not proof that it was followed. Only recognised redirect statuses qualify, a relative
-// destination is resolved against the exact source request URL, and raw headers are never read as a fallback. A later
-// request with the same exact URL is offered only as a candidate, never as a causal chain. Exact URLs stay inside this
+// destination is resolved against the source request URL, and raw headers are never read as a fallback. A later
+// request with the same normalised URL is offered only as a candidate, never as a causal chain. URLs stay inside this
 // computation: only request numbers, statuses and destination origins leave it, and nothing here is part of the
 // versioned report, its download, a Case or the CLI output.
 
@@ -37,21 +37,23 @@ export type HarRedirectProjection = Readonly<{
   unreadable: number;
 }>;
 
-type Recorded = { sequence: number; href: string; startedMs: number | null; pageref: string | null };
-type Declared = { sequence: number; status: number; destination: URL; startedMs: number | null; pageref: string | null };
+type PageReference = string | null | undefined; // null is absent; undefined was supplied but could not be read.
+type Recorded = { sequence: number; href: string; startedMs: number | null; pageref: PageReference };
+type Declared = { sequence: number; status: number; destination: URL; startedMs: number | null; pageref: PageReference };
 
 const startedMs = (value: unknown): number | null => {
   const normalised = typeof value === 'string' ? normalizeExplicitIsoTimestamp(value) : null;
   return normalised ? Date.parse(normalised) : null;
 };
-const pageref = (value: unknown): string | null => typeof value === 'string' && value && value.length <= 256 ? value : null;
-/** Fragments are not sent with a request, so exact request identity ignores them. */
+const pageref = (value: unknown): PageReference => value === undefined ? null
+  : typeof value === 'string' && value && value.length <= 256 && !UNSAFE.test(value) ? value : undefined;
+/** Fragments are not sent with a request, so normalised request identity ignores them. */
 const requestHref = (url: URL) => { const copy = new URL(url.href); copy.hash = ''; return copy.href; };
 
-function declaredDestination(raw: unknown, source: URL): URL | null {
+function declaredDestination(raw: unknown, source: URL | null): URL | null {
   if (typeof raw !== 'string' || !raw || raw.length > MAX_INTAKE_URL_LENGTH || raw.trim() !== raw || UNSAFE.test(raw)) return null;
   let resolved: URL;
-  try { resolved = new URL(raw, source.href); } catch { return null; }
+  try { resolved = new URL(raw, source?.href); } catch { return null; }
   return parseCredentialFreeHttpUrl(resolved.href, MAX_INTAKE_URL_LENGTH);
 }
 
@@ -63,9 +65,8 @@ export function createHarRedirectCollector() {
   return {
     /** Called for each admitted entry with its parsed request URL, or null when the URL was not admitted. */
     add(sequence: number, url: URL | null, entry: Readonly<Record<string, unknown>>, response: Readonly<Record<string, unknown>>) {
-      if (!url) return;
       const started = startedMs(entry.startedDateTime), page = pageref(entry.pageref);
-      recorded.push({ sequence, href: requestHref(url), startedMs: started, pageref: page });
+      if (url) recorded.push({ sequence, href: requestHref(url), startedMs: started, pageref: page });
       const status = response.status;
       if (typeof status !== 'number' || !HAR_REDIRECT_STATUSES.has(status)) return;
       // An empty redirectURL is how a HAR records that no target was reported.
@@ -80,8 +81,9 @@ export function createHarRedirectCollector() {
       const byHref = new Map<string, Recorded[]>();
       for (const item of recorded) { const list = byHref.get(item.href); if (list) list.push(item); else byHref.set(item.href, [item]); }
       const declarations = previewed.map((item): HarRedirectDeclaration => {
-        const candidates = item.startedMs === null ? [] : (byHref.get(requestHref(item.destination)) ?? []).filter(candidate =>
+        const candidates = item.startedMs === null || item.pageref === undefined ? [] : (byHref.get(requestHref(item.destination)) ?? []).filter(candidate =>
           candidate.sequence !== item.sequence && candidate.startedMs !== null && candidate.startedMs > item.startedMs!
+          && candidate.pageref !== undefined
           && !(item.pageref && candidate.pageref && item.pageref !== candidate.pageref));
         const laterMatch: HarLaterRequestState = candidates.length === 1 ? 'later_exact_request' : candidates.length ? 'ambiguous' : 'not_established';
         return Object.freeze({ sequence: item.sequence, status: item.status, destinationOrigin: item.destination.origin,

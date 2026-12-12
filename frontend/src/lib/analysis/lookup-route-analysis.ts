@@ -283,6 +283,7 @@ export function buildLookupRouteAnalysis(input: LookupRouteAnalysisInput) {
     tlsPublicKey,
     tlsAltNames,
     baseline: desiredCertificateBaseline,
+    queriedName: lookupObservationHostname(availability) ?? caseDomain,
   });
   const lookupAssetGraph = buildLookupAssetGraph({
     target: lookupObservationHostname(availability) ?? caseDomain,

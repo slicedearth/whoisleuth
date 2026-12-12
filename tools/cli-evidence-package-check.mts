@@ -96,6 +96,17 @@ export async function checkInstalledCliEvidence(repositoryRoot: string, temporar
     || record(publication.signature, 'Detached signature checks').state !== 'not_requested') {
     throw new TypeError('Installed root publication review must not confuse listed keys with signed evidence.');
   }
+  // A Static CT checkpoint with hash tiles goes through the installed offline proof review without any request.
+  const { staticCtProofFixture } = await import('../fixtures/cryptographic-proofs.mts');
+  const staticCt = await staticCtProofFixture({ size: 259, index: 258, precertificate: true });
+  const staticPath = path.join(temporaryRoot, 'static-ct-proof.json');
+  await writeFile(staticPath, JSON.stringify({ schema: 'whoisleuth.ct-inclusion-proof.input', version: 1, protocol: 'c2sp-static-ct-v1', ...staticCt.selection,
+    tiles: staticCt.tiles.map(tile => ({ level: tile.level, index: tile.index, hashesBase64: Buffer.from(tile.hashes).toString('base64') })) }), { flag: 'wx', mode: 0o600 });
+  const staticReview = record(JSON.parse(await run(['review-evidence', staticPath, '--json', '--strict-exit'], 'Static CT inclusion proof review')), 'Installed Static CT review');
+  const staticResult = record(staticReview.result, 'Static CT review result');
+  if (staticReview.kind !== 'ct_inclusion' || staticResult.state !== 'checks_passed' || staticResult.networkRequestsMade !== false) {
+    throw new TypeError('Installed Static CT review must check the selected tiles offline.');
+  }
   const preview = (await run(['mcp', '--preview', packageSource], 'offline disclosure preview')).trim().split('\n').map(line => JSON.parse(line));
   if (!preview.some(row => row.tool === 'verify_evidence' && row.result?.state === 'structure_valid')
     || preview.some(row => JSON.stringify(row).includes(packageSource))) throw new TypeError('Installed disclosure preview did not verify the file privately.');

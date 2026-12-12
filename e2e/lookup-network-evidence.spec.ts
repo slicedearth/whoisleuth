@@ -19,6 +19,7 @@ import { createLookupViewModel, parseLookupHttpResponse } from '../lib/lookup-re
 import { buildTlsObservation } from '../lib/tls-intelligence.mts';
 import { MAX_WHOIS_QUERY_HOPS } from '../lib/whois-contracts.mts';
 import { collectResolverComparison } from '../lib/resolver-comparison.mts';
+import { extractHtmlSignals } from '../lib/html-signals.mts';
 
 // Lookup fixtures use injected protocol responses or locally rejected inputs. The shared
 // browser and server guards prevent live collection.
@@ -436,7 +437,11 @@ test('deep DNS evidence distinguishes observed records from partial resolver fai
             parent: { state: 'success', nameservers: ['ns1.example', 'ns2.example'], error: null },
             registry: { nameservers: ['ns1.example', 'ns3.example'], nameserverDetails: [], delegationSigned: true, dsRecordCount: 1, truncated: false },
             authorities: [
-              { nameserver: 'ns1.example', addressSource: 'registry_glue', addresses: ['192.0.2.53'], state: 'success', nameservers: ['ns1.example', 'ns2.example'], soaPrimary: 'ns1.example', attempts: [] },
+              { nameserver: 'ns1.example', addressSource: 'registry_glue', addresses: ['192.0.2.53', '2001:db8::53'], state: 'success',
+                nameservers: ['ns1.example', 'ns2.example'], soaPrimary: 'ns1.example', attempts: [
+                  { address: '192.0.2.53', state: 'success', nameservers: ['ns1.example', 'ns2.example'], soaPrimary: 'ns1.example', errorCode: null, error: null },
+                  { address: '2001:db8::53', state: 'unreachable', nameservers: [], soaPrimary: null, errorCode: null, error: 'No answer' },
+                ] },
               { nameserver: 'ns2.example', addressSource: 'recursive_address', addresses: [], state: 'unreachable', nameservers: [], soaPrimary: null, attempts: [] },
             ],
             recordMatrix: [{
@@ -492,17 +497,20 @@ test('deep DNS evidence distinguishes observed records from partial resolver fai
   // Every listed nameserver gets one maintenance row, with what the owner can verify and no takeover verdict.
   const maintenance = card.locator('details.nameserver-review');
   await expect(maintenance).toHaveAttribute('open', '');
-  await expect(maintenance.locator(':scope > summary')).toHaveText('Nameserver maintenance review · 2 of 3 need attention');
+  await expect(maintenance.locator(':scope > summary')).toContainText('3 of 3 need attention');
   await expect(maintenance.locator('.nameserver-rows > li > div')).toHaveText([
-    /ns2\.exampleNot confirmed/u, /ns3\.exampleNot queried/u, /ns1\.exampleAnswered/u,
+    /ns2\.exampleNot confirmed/u, /ns1\.examplePartly checked/u, /ns3\.exampleNot queried/u,
   ]);
-  await expect(maintenance.locator('.nameserver-rows > li').nth(1)).toContainText('Listed by the registry publication only');
+  await expect(maintenance.locator('.nameserver-rows > li').filter({ hasText: 'ns3.example' })).toContainText('Listed by the registry publication only');
   await expect(maintenance).toContainText('DNS answers cannot show it');
   await expect(maintenance).toContainText('is not a finding');
   await expect(maintenance).not.toContainText(/takeover|claimable|vulnerable/iu);
   const directObservations = card.locator('.authority-detail').filter({ hasText: 'Direct nameserver observations' });
   await directObservations.getByText('Direct nameserver observations', { exact: true }).click();
   await expect(directObservations.getByText('ns2.example', { exact: true })).toBeVisible();
+  await expect(directObservations.getByRole('list', { name: 'Sampled addresses' }).getByRole('listitem')).toHaveText([
+    '192.0.2.53 · Answered', '2001:db8::53 · No answer confirmed',
+  ]);
   await card.getByText('Authoritative record agreement', { exact: true }).click();
   await expect(card.locator('.record-matrix .matrix-partial')).toHaveText('partial');
   await expect(card.getByText('192.0.2.10 · 192.0.2.11', { exact: true })).toBeVisible();
@@ -780,13 +788,19 @@ test('the service catalogue shows a generic title cue with its age and provider 
       await useTheme(page, theme);
       await row.evaluate(element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
       await expectNoHorizontalOverflow(page);
-      // Scoped to the changed rows and steps; the shared relationship map is reviewed separately.
-      expect((await new AxeBuilder({ page }).include('details.dependency-review .dependency-grid').include('details.dependency-review .next-steps').analyze()).violations).toEqual([]);
+      // The whole review, including the embedded relationship map's headings and legend names.
+      expect((await new AxeBuilder({ page }).include('details.dependency-review').analyze()).violations).toEqual([]);
       if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`service-catalogue-${stale ? 'stale' : 'current'}-${width}-${theme}.png`) });
     }
     await page.setViewportSize({ width: 1280, height: 720 });
   }
   expect(requests).toBe(2);
+  // The same alias is only an indirect platform clue beside the registrar, never a chosen recipient.
+  await page.getByRole('navigation', { name: 'Result sections' }).getByRole('link', { name: 'Registration', exact: true }).click();
+  const authority = page.locator('details.authority');
+  await authority.locator(':scope > summary').click();
+  await expect(authority).toContainText('Indirect only · the host aliases tenant.github.io, under the shared suffix github.io');
+  await expect(authority).toContainText('It does not show who controls the page');
 });
 
 test('HTTP evidence presents bounded redirect provenance and response metadata', async ({ page }) => {
@@ -1551,6 +1565,9 @@ test('TLS evidence presents one-connection certificate evidence without narrow-w
   const leafCertificate = card.locator('.tls-detail').nth(0);
   await leafCertificate.locator('summary').click();
   await expect(leafCertificate.getByText('a'.repeat(64), { exact: true })).toBeVisible();
+  // The recheck basis comes from this leaf's own lifetime; revocation is never implied by missing OCSP data.
+  await expect(leafCertificate).toContainText(/31 days valid · recheck from .+ \(a third of the lifetime left\)/u);
+  await expect(leafCertificate).toContainText('Not checked · whether an OCSP location is listed was not retained');
   await card.locator('.tls-detail').nth(1).locator('summary').click();
   await expect(card.getByText('*.example.test', { exact: true })).toBeVisible();
   await card.locator('.tls-detail').last().locator('summary').click();
@@ -1678,4 +1695,68 @@ test('ASN results retain allocation status and lifecycle metadata at narrow widt
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expectNoHorizontalOverflow(page);
+});
+
+test('an analyst compares page evidence with a selected saved Lookup and returns to the page evidence', async ({ page }) => {
+  const observedAt = '2026-12-01T00:00:00.000Z';
+  const template = (text: string, action: string) => `<!doctype html><title>Sign in</title><link rel="stylesheet" href="https://assets.template.example/kit.css"><main><h1>Sign in</h1><p>${text}</p><form method="post" action="${action}"><input name="user"><input type="password" name="pass"><button>Continue</button></form></main>`;
+  const body = async (domain: string, html: string, servedHost = domain) => {
+    const origin = `https://${servedHost}`;
+    const signals = await extractHtmlSignals(html, domain, { baseUrl: origin, documentOrigin: origin, observedAt, includePageIdentity: true });
+    return {
+      query: domain, type: 'domain', mode: 'deep', registrableDomain: domain, fetchedAt: observedAt,
+      rdap: { parsed: {} }, whois: { parsed: {} }, diagnostics: { rdap: { status: 'skipped' }, whois: { status: 'skipped' } },
+      availability: { ...signals, state: 'registered', confidence: 'medium', domain, observationHostname: domain,
+        http: buildHttpObservation({ requestedUrl: `https://${domain}/`, finalUrl: `${origin}/`,
+          response: new Response(html) }, { observedAt, bodyInspected: true, capturedBodyBytes: Buffer.byteLength(html) }) },
+    };
+  };
+  const bodies: Record<string, unknown> = {
+    'reference-page.example': await body('reference-page.example', template('Example Brand account services.', '/session'), 'served-page.example'),
+    'observed-page.example': await body('observed-page.example', template('Example Brand account services.', 'https://collector.example.net/submit')),
+  };
+  await page.route('**/api/lookup?*', route => {
+    const query = new URL(route.request().url()).searchParams.get('q') ?? '';
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(bodies[query]) });
+  });
+  const lookup = async (domain: string) => {
+    await page.goto('/lookup');
+    await page.locator('#query').fill(domain);
+    await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
+    await expect(page.getByRole('heading', { name: domain, exact: true })).toBeVisible();
+  };
+  // The reference comes from the product's own evidence export, not a hand-made response.
+  await lookup('reference-page.example');
+  const downloadPromise = page.waitForEvent('download');
+  await page.locator('.export-menu > summary').click();
+  await page.getByRole('button', { name: 'Export evidence JSON' }).click();
+  const exported = await readFile((await (await downloadPromise).path())!);
+  expect(JSON.parse(exported.toString('utf8')).schema).toBe('whoisleuth.lookup-evidence');
+  await lookup('observed-page.example');
+  await expandLookupFamilies(page);
+  const panel = page.getByRole('region', { name: 'Compare with a saved Lookup' });
+  await panel.getByLabel('Select a saved Lookup JSON').setInputFiles({ name: 'reference-evidence.json', mimeType: 'application/json', buffer: exported });
+  await panel.getByRole('button', { name: 'Compare with selected Lookup' }).click();
+  const result = panel.getByLabel('Selected reference comparison');
+  await expect(result).toBeFocused();
+  await expect(result).toContainText('Reference request: reference-page.example');
+  await expect(result).toContainText(/selected file (?:sha256:)?[0-9a-f]{64}/u);
+  await expect(result.getByText(/Inspected page origins/u)).toContainText('https://served-page.example');
+  await expect(result).toContainText(/Exported Lookup evidence \(schema version \d+\), read through the validated replay projection/u);
+  await expect(result).toContainText(/page collection (?:complete|partial|unknown|not recorded)/u);
+  await expect(result.getByRole('definition').filter({ hasText: 'Reference:' })).toContainText('external form destination');
+  const grid = result.getByRole('region', { name: 'Page comparison with the selected Lookup' });
+  await expect(grid).toContainText('observed 01 Dec 2026, 00:00:00 UTC, from the selected file');
+  await expect(grid.locator('article').filter({ hasText: 'Visible text' })).toContainText('100% bit agreement');
+  await expect(grid.locator('article').filter({ hasText: 'Form structure' })).toContainText('Different');
+  await expect(result).toContainText('not evidence of safety');
+  for (const width of [390, 1280]) for (const theme of ['light', 'dark'] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+  }
+  expect((await new AxeBuilder({ page }).include('#evidence-reference-comparison').analyze()).violations).toEqual([]);
+  await result.getByRole('button', { name: 'Return to page evidence' }).click();
+  await expect(page.locator('#evidence-page')).toBeInViewport();
+  await expect(page.locator('#evidence-page :focus')).toHaveCount(1);
 });

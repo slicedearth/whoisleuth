@@ -40,6 +40,9 @@
       stringList(contact.addresses, 8, 1_000).length ? `Address: ${stringList(contact.addresses, 8, 1_000).join(' · ')}` : null,
       records(contact.publicIds, 20).length ? `IDs: ${records(contact.publicIds, 20).map((item) => `${boundedTechnologyText(item.type, 160)}: ${boundedTechnologyText(item.identifier, 300)}`).join(', ')}` : null,
       records(contact.links, 10).length ? `Links: ${records(contact.links, 10).map((item) => boundedTechnologyText(item.href, 2_048)).filter(Boolean).join(', ')}` : null,
+      contact.contactSource === 'jscontact' ? 'Contact fields from a JSContact card' : null,
+      contact.contactSource === 'conflicting' ? 'Contact fields withheld: this entity published both jCard and JSContact, so neither was read' : null,
+      contact.contactSource === 'mixed_response' ? 'Contact fields withheld: other entities in this response use a different contact format' : null,
     ].filter(Boolean) as string[];
   }
 
@@ -139,9 +142,10 @@
 
 {#if populatedRoles.length}
   <details class="contact-inventory">
-    <summary>Published contacts · {populatedRoles.length} role{populatedRoles.length === 1 ? '' : 's'}{parsed.entitiesTruncated ? ' · capped' : ''}</summary>
+    <summary>Published contacts · {populatedRoles.length} role{populatedRoles.length === 1 ? '' : 's'}{parsed.contactRepresentationsMixed === true ? ' · contact values withheld' : parsed.entitiesTruncated ? ' · capped' : ''}</summary>
     <div>
-      {#if parsed.entitiesTruncated}<p>{source} contact data exceeded local display limits. Review its data in the validated lookup response for the complete accepted upstream payload.</p>{/if}
+      {#if parsed.contactRepresentationsMixed === true}<p role="note">{source} mixed jCard and JSContact contact formats in one response, which the RDAP JSContact specification does not allow. Contact values are withheld; handles, roles and identifiers remain.</p>
+      {:else if parsed.entitiesTruncated}<p>{source} contact data exceeded local display limits. Review its data in the validated lookup response for the complete accepted upstream payload.</p>{/if}
       {#each populatedRoles as role}
         <section>
           <h4>{role}{truncatedEntityRoles.includes(role) ? ' · capped' : ''}</h4>

@@ -129,7 +129,9 @@ filename when completing paths across shells. Options must precede `--`.
 
 Terminal text is the default. JSON, JSONL, CSV, Markdown, HTML and domain-only
 formats are available only where the installed command declares them.
-Redirected and machine output contains no ANSI or progress text. Diagnostics
+Redirected and machine output contains no ANSI or progress text. In an
+interactive terminal, set `WHOISLEUTH_NO_PROGRESS=1` to turn off the progress
+line; results and diagnostics are unchanged. Diagnostics
 and optional target-free `--events` output use standard error.
 `bulk --jsonl --stream` writes records as targets settle, in completion order,
 each with its input `index`; plain `--jsonl` keeps input order.

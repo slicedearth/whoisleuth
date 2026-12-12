@@ -155,7 +155,9 @@ async function reportInspectedInvestigationPackage(
     const listed = caseClaimCandidates(caseRecords, attachment => originalBytes(attachment) !== null);
     selection = await claim(listed.candidates, listed.omitted, listed.withoutOriginal);
   } else selection = claim;
-  const claimReproduction = selection ? redactCaseClaimReproduction(await reproduceSelectedCaseClaim(caseRecords, selection, async attachment => originalBytes(attachment))) : null;
+  const claimReproduction = selection ? redactCaseClaimReproduction(await reproduceSelectedCaseClaim(
+    caseRecords, selection, async attachment => originalBytes(attachment), attachment => originalBytes(attachment) !== null,
+  )) : null;
   return Object.freeze({
     schema: OFFLINE_ARTIFACT_VERIFICATION_SCHEMA, version: OFFLINE_ARTIFACT_VERIFICATION_VERSION,
     artifact: Object.freeze({ kind: 'investigation_package' as const, schema: INVESTIGATION_MANIFEST_SCHEMA, version: inspected.manifest.version }),

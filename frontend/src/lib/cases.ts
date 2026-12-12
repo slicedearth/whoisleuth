@@ -225,11 +225,6 @@ export async function getCase(id: string): Promise<CaseRecord | null> {
   return (await loadCases()).find((item) => item.id === id) || null;
 }
 
-export async function getCaseByDomain(domain: string): Promise<CaseRecord | null> {
-  const matches = await getCasesByDomain(domain);
-  return matches.length === 1 ? matches[0]! : null;
-}
-
 export async function getCasesByDomain(domain: string): Promise<CaseRecord[]> {
   return casesForDomain(await loadCases(), domain);
 }

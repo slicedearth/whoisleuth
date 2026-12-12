@@ -50,10 +50,6 @@ export async function deleteBulkReviewPreset(id: string, expected: BulkReviewPre
   });
 }
 
-export async function saveBulkReviewRowState(domain: string, state: BulkReviewState): Promise<BulkReviewStore> {
-  return (await changeBulkReviewRowState(domain, state)).store;
-}
-
 export async function changeBulkReviewRowState(domain: string, state: BulkReviewState) {
   const target = normalizeDomain(domain);
   return updateBrowserLocalData('bulk_review', (current) => {
@@ -84,8 +80,3 @@ export async function restoreBulkReviewRow(undo: Readonly<{ domain: string; prev
     return { document: store, result: store };
   });
 }
-
-export const BULK_REVIEW_EXPORT_CONTRACT = Object.freeze({
-  schema: BULK_REVIEW_SCHEMA,
-  version: BULK_REVIEW_SCHEMA_VERSION,
-});

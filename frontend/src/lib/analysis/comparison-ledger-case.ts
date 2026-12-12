@@ -118,7 +118,7 @@ function buildCaseRows(
         field: 'Web collection quality', family: 'collection',
         earlier: caseSide(earlier, earlier.webCollectionQuality ?? 'Unknown', 'retained'),
         later: caseSide(later, later.webCollectionQuality ?? 'Unknown', 'incomplete'), completeness: 'partial',
-        limitations: ['Affected page, favicon and score fields require complete collection at both observations.'],
+        limitations: ['Affected fields need complete collection, and page fields cannot establish a change across different response origins.'],
       });
       continue;
     }

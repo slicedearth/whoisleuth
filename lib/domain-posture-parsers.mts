@@ -335,7 +335,8 @@ function parseDmarcRecords(records: unknown) {
   result.subdomainPolicy = allowedPolicies.has(subdomainPolicy) ? subdomainPolicy : null;
   result.nonexistentSubdomainPolicy = allowedPolicies.has(nonexistentPolicy) ? nonexistentPolicy : null;
   result.testMode = /^y$/i.test(parsed.tags.t || 'n');
-  result.enforced = Boolean(result.policy && result.policy !== 'none' && !result.testMode);
+  // RFC 9989 section 4.7: t=y applies one level below the published policy, so reject under test still quarantines.
+  result.enforced = result.policy === 'reject' || (result.policy === 'quarantine' && !result.testMode);
   result.aggregateReporting = Boolean(parsed.tags.rua);
   result.failureReporting = Boolean(parsed.tags.ruf);
   result.aggregateDestinations = (parsed.tags.rua || '').split(',').map((value) => value.trim()).filter(Boolean);

@@ -669,7 +669,7 @@ const COMPARE_FIELDS: CompareFieldSpec[] = [
   { field: 'hasDmarc', scope: 'hostname', label: 'DMARC', type: 'bool', depthGate: 'both-deep' },
   { field: 'activityStatus', scope: 'web', label: 'Website activity', type: 'token', depthGate: 'both-deep' },
   { field: 'websiteProbeDetail', scope: 'web', label: 'Website check detail', type: 'text', depthGate: 'both-deep' },
-  { field: 'pageTitle', scope: 'web', label: 'Page title', type: 'text', depthGate: 'both-deep' },
+  { field: 'pageTitle', scope: 'page', label: 'Page title', type: 'text', depthGate: 'both-deep' },
   { field: 'httpEvidenceStatus', scope: 'web', label: 'HTTP evidence status', type: 'token', depthGate: 'both-deep' },
   { field: 'httpFinalOrigin', scope: 'web', label: 'Final website origin', type: 'text', depthGate: 'both-deep' },
   { field: 'httpResponseStatus', scope: 'web', label: 'HTTP response status', type: 'number', depthGate: 'both-deep' },
@@ -679,13 +679,13 @@ const COMPARE_FIELDS: CompareFieldSpec[] = [
   { field: 'httpHttpsDowngrade', scope: 'web', label: 'HTTPS downgrade', type: 'signal', depthGate: 'both-deep' },
   { field: 'httpContentType', scope: 'web', label: 'Website content type', type: 'token', depthGate: 'both-deep' },
   { field: 'httpSecurityHeaders', scope: 'web', label: 'Observed security headers', type: 'set', depthGate: 'both-deep' },
-  { field: 'faviconMatch', scope: 'web', label: 'Official favicon match', type: 'signal', depthGate: 'both-deep' },
-  { field: 'faviconNearMatch', scope: 'web', label: 'Official favicon near-match', type: 'signal', depthGate: 'both-deep' },
-  { field: 'reusesOfficialAssets', scope: 'web', label: 'Official asset reuse', type: 'signal', depthGate: 'both-deep' },
-  { field: 'hasPasswordField', scope: 'web', label: 'Password form', type: 'signal', depthGate: 'both-deep' },
-  { field: 'hasExternalFormAction', scope: 'web', label: 'External form action', type: 'signal', depthGate: 'both-deep' },
-  { field: 'hasExternalPasswordForm', scope: 'web', label: 'Password form with declared external destination', type: 'signal', depthGate: 'both-deep' },
-  { field: 'phishingLanguageMatch', scope: 'web', label: 'Phishing language', type: 'phishing', depthGate: 'both-deep' },
+  { field: 'faviconMatch', scope: 'page', label: 'Official favicon match', type: 'signal', depthGate: 'both-deep' },
+  { field: 'faviconNearMatch', scope: 'page', label: 'Official favicon near-match', type: 'signal', depthGate: 'both-deep' },
+  { field: 'reusesOfficialAssets', scope: 'page', label: 'Official asset reuse', type: 'signal', depthGate: 'both-deep' },
+  { field: 'hasPasswordField', scope: 'page', label: 'Password form', type: 'signal', depthGate: 'both-deep' },
+  { field: 'hasExternalFormAction', scope: 'page', label: 'External form action', type: 'signal', depthGate: 'both-deep' },
+  { field: 'hasExternalPasswordForm', scope: 'page', label: 'Password form with declared external destination', type: 'signal', depthGate: 'both-deep' },
+  { field: 'phishingLanguageMatch', scope: 'page', label: 'Phishing language', type: 'phishing', depthGate: 'both-deep' },
   { field: 'mutationTypes', scope: 'hostname', label: 'Mutation types', type: 'set' },
 ];
 
@@ -758,6 +758,7 @@ function incomparableReasonsForEvidence(
     && (spec.modelGate !== 'opportunity' || opportunityModelComparable(previous, current))
     && !valuesMateriallyEqual(spec.field, previous, current)
     && (!collectionFieldComparable(spec.field, previous)
+      || (spec.scope === 'page' && previous.httpFinalOrigin !== current.httpFinalOrigin)
       || !collectionFieldComparable(spec.field, current))));
   if (enforceCollectionQuality && (missingRegistrationValue || incompleteWebFields)) reasons.push('collection-quality');
   const hasRiskEvidence = previous.riskScore !== null || current.riskScore !== null
@@ -950,7 +951,10 @@ function compareEvidence(
   const changes: EvidenceChange[] = [];
   for (const spec of COMPARE_FIELDS) {
     if (spec.scope === 'hostname' && !sameHostname) continue;
-    if (spec.scope === 'web' && !sameWebContext) continue;
+    if ((spec.scope === 'web' || spec.scope === 'page') && !sameWebContext) continue;
+    // Compact histories keep the response origin, but not the path. A change of
+    // landing origin is an HTTP change, not proof that a form or title changed on one page.
+    if (enforceCollectionQuality && spec.scope === 'page' && previous.httpFinalOrigin !== current.httpFinalOrigin) continue;
     if (spec.depthGate === 'both-deep' && !bothDeep) continue;
     if (spec.depthGate === 'comparable' && !comparableDepth) continue;
     if (spec.modelGate === 'risk' && !comparableRiskModel) continue;

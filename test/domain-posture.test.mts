@@ -369,3 +369,11 @@ describe('buildPostureReport', () => {
     assert.equal(byId(buildPostureReport('example.test', input), 'dnssec_delegation_consistency').status, 'warning');
   });
 });
+
+test('DMARC posture follows RFC 9989 test mode and keeps failure reports distinct from aggregate reports', async () => {
+  const input = strongInput();
+  input.dmarc = query(['v=DMARC1; p=reject; sp=reject; np=reject; t=y; rua=mailto:dmarc@example.com; ruf=mailto:failures@example.com']);
+  const dmarc = byId(buildPostureReport('example.com', input), 'dmarc');
+  assert.match(dmarc.summary, /test mode \(t=y\): p=reject applies as quarantine/u);
+  assert.match(dmarc.detail ?? '', /failure reports can contain message header fields or content, including personal information/u);
+});

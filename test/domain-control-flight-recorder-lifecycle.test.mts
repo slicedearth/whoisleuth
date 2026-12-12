@@ -27,6 +27,7 @@ import {
   DOMAIN_CONTROL_FLIGHT_RECORDER_SUMMARY_KEYS,
   DOMAIN_CONTROL_FLIGHT_RECORDER_VERSION,
   DOMAIN_CONTROL_FLIGHT_RECORDER_WINDOW_KEYS,
+  SUPPORTED_DOMAIN_CONTROL_FLIGHT_RECORDER_VERSIONS,
   MAX_DOMAIN_CONTROL_FLIGHT_RECORDER_INPUT_BYTES,
   MAX_DOMAIN_CONTROL_FLIGHT_RECORDER_OUTPUT_BYTES,
   MAX_FLIGHT_RECORDER_EVENTS,
@@ -122,6 +123,21 @@ describe('domain-control flight-recorder lifecycle', () => {
       assert.ok(module, hook.module);
       assert.equal(Object.hasOwn(module, hook.exportName), true, hook.exportName);
       assert.equal(typeof module[hook.exportName as keyof typeof module], 'function');
+    }
+  });
+
+  test('keeps every supported historical document readable and every supported input buildable', async () => {
+    for (const version of SUPPORTED_DOMAIN_CONTROL_FLIGHT_RECORDER_VERSIONS.filter((item) => item !== DOMAIN_CONTROL_FLIGHT_RECORDER_VERSION)) {
+      // A retained document of an earlier version is read as that version, not rewritten.
+      const retained = JSON.parse(await fixture(`domain-control-flight-recorder-v${version}.json`));
+      const read = flightRecorderModule.validateDomainControlFlightRecorderDocument(retained);
+      assert.equal(read.version, version);
+      assert.deepEqual(read, retained);
+      assert.equal(recursivelyFrozen(read), true);
+      // An earlier input still builds, and the writer emits only the current version.
+      const built = flightRecorderModule.buildDomainControlFlightRecorder(JSON.parse(await fixture(`domain-control-flight-recorder-input-v${version}.json`)), GENERATED_AT);
+      assert.equal(built.version, DOMAIN_CONTROL_FLIGHT_RECORDER_VERSION);
+      assert.deepEqual(flightRecorderModule.validateDomainControlFlightRecorderDocument(JSON.parse(flightRecorderModule.serializeDomainControlFlightRecorder(built))), built);
     }
   });
 

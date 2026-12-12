@@ -95,18 +95,21 @@ test('MISP object references remain inspection-only and report missing objects r
   assert.equal(invalidTime.sourceInspection!.relationships[0]!.modifiedAt, null);
 });
 
-test('MISP false-positive and expiry sightings qualify the exact attribute in preview only', () => {
+test('MISP false-positive sightings qualify the exact attribute in preview only; an expiration sighting is its stated expiry', () => {
   const input = mispEvent();
   const [first, second] = input.Event.Attribute;
-  const source = { type: '1', uuid: first!.uuid.toUpperCase(), date_sighting: '1785376800', org_id: '7',
+  // As MISP writes them: `uuid` is the sighting's own identity and `attribute_uuid` is what it reports on.
+  const source = { type: '1', uuid: '00000000-0000-4000-8000-0000000000a1', attribute_uuid: first!.uuid.toUpperCase(), date_sighting: '1785376800', org_id: '7',
     Organisation: { id: 7, name: 'Second review team' }, source: 'private-sighting-source' };
-  const withSightings = { Event: { ...input.Event, Sighting: [source, { ...source, uuid: '00000000-0000-4000-8000-000000000090' }],
-    Attribute: [{ ...first!, Sighting: [source, { ...source, type: 0 }, { ...source, uuid: second!.uuid }] },
+  const withSightings = { Event: { ...input.Event, Sighting: [source, { ...source, attribute_uuid: '00000000-0000-4000-8000-000000000090' }],
+    Attribute: [{ ...first!, Sighting: [source, { ...source, type: 0 }, { ...source, attribute_uuid: second!.uuid, date_sighting: '1785376801' }] },
       { ...second!, Sighting: [{ type: 2, date_sighting: '1788048000', Organisation: { id: 7, name: 'Anonymised reporter' } }] },
       ...input.Event.Attribute.slice(2)] } };
   const base = parseExternalIntelligenceDocument(input, DIGEST, { now: NOW });
   const preview = parseExternalIntelligenceDocument(withSightings, DIGEST, { now: NOW });
-  assert.deepEqual(preview.items, base.items);
+  // The future expiration on the second attribute is carried as its stated expiry; everything else is unchanged.
+  assert.deepEqual(preview.items.map((item) => ({ ...item, publisherValidity: null })), base.items);
+  assert.deepEqual(preview.items.map((item) => item.publisherValidity), [null, { validFrom: null, validUntil: '2026-08-30T00:00:00.000Z' }]);
   const notes = preview.sourceInspection?.mispSightings;
   assert.deepEqual(notes?.notes.map(({ attributeId, kind, organisation }) => [attributeId, kind, organisation]), [
     [first!.uuid, 'false_positive', 'Second review team'], [second!.uuid, 'expiry', null],
@@ -115,8 +118,123 @@ test('MISP false-positive and expiry sightings qualify the exact attribute in pr
   assert.equal(notes?.omitted, 0);
   assert.doesNotMatch(JSON.stringify(preview), /private-sighting-source|Anonymised reporter/u);
   const target = createCase({ domain: 'case.example' }, NOW);
-  const merge = (doc: typeof preview) => mergeExternalIntelligenceIntoCase([target], target.id, doc, NOW).record;
-  assert.deepEqual(merge(preview), merge(base));
+  const merge = (doc: typeof preview, at = NOW) => mergeExternalIntelligenceIntoCase([target], target.id, doc, at);
+  assert.equal(merge(preview).assertionsAdded, merge(base).assertionsAdded);
+  // Saved after the expiration, the same preview does not create that claim.
+  const late = merge(preview, '2026-09-01T00:00:00.000Z');
+  assert.deepEqual([late.assertionsAdded, late.expiredSkipped], [merge(base).assertionsAdded - 1, 1]);
+});
+
+test('MISP expiry is decided per attribute before display caps and revalidated at save', () => {
+  const input = mispEvent();
+  const [first, second] = input.Event.Attribute;
+  // One hundred distinct contrary notes fill the display cap before the elapsed expiration for the second attribute.
+  const contrary = Array.from({ length: 100 }, (_, index) => ({ type: '1', uuid: sightingId(index), attribute_uuid: first!.uuid, date_sighting: String(1785376800 + index) }));
+  const elapsed = { Event: { ...input.Event, Sighting: [...contrary, { type: '2', uuid: sightingId(100), attribute_uuid: second!.uuid, date_sighting: '1785200400' }] } };
+  const preview = parseExternalIntelligenceDocument(elapsed, DIGEST, { now: NOW });
+  // The display notes reach their cap on the contrary opinions; the expiry decision does not depend on them.
+  assert.equal(preview.sourceInspection?.mispSightings?.notes.length, 100);
+  assert.equal(preview.items.some((item) => item.externalId === second!.uuid), false);
+  assert.ok(preview.exclusions.some((item) => item.externalId === second!.uuid && /expired at 2026-07-28T01:00:00.000Z/u.test(item.reason)));
+  // A future expiry previewed before its date is skipped when saved after it, and its source time is retained.
+  const future = { Event: { ...input.Event, Attribute: [first, { ...second!, Sighting: [{ type: '2', date_sighting: '1788048000' }] }, ...input.Event.Attribute.slice(2)] } };
+  const early = parseExternalIntelligenceDocument(future, DIGEST, { now: NOW });
+  const target = createCase({ domain: 'case.example' }, NOW);
+  const savedBefore = mergeExternalIntelligenceIntoCase([target], target.id, early, NOW);
+  const assertion = savedBefore.record.assertions.find((item) => item.provenance?.origin === 'external_import' && item.provenance.externalId === second!.uuid);
+  assert.deepEqual(assertion?.provenance?.origin === 'external_import' ? assertion.provenance.publisherValidity : null, { validFrom: null, validUntil: '2026-08-30T00:00:00.000Z' });
+  const savedAfter = mergeExternalIntelligenceIntoCase([target], target.id, early, '2026-09-01T00:00:00.000Z');
+  assert.equal(savedAfter.expiredSkipped, 1);
+  assert.equal(savedAfter.record.assertions.some((item) => item.provenance?.origin === 'external_import' && item.provenance.externalId === second!.uuid), false);
+  // An expiration without a usable time leaves the expiry unknown, so the attribute is excluded rather than imported active.
+  const unknown = { Event: { ...input.Event, Attribute: [first, { ...second!, Sighting: [{ type: '2', date_sighting: 'not-a-time' }] }, ...input.Event.Attribute.slice(2)] } };
+  const unknownPreview = parseExternalIntelligenceDocument(unknown, DIGEST, { now: NOW });
+  assert.equal(unknownPreview.items.some((item) => item.externalId === second!.uuid), false);
+  assert.ok(unknownPreview.exclusions.some((item) => item.externalId === second!.uuid && /cannot be established/u.test(item.reason)));
+});
+
+// Distinct from every attribute UUID, so a sighting's own identity can never be mistaken for its reference.
+function sightingId(index: number) {
+  return `00000000-0000-4000-9000-${String(index).padStart(12, '0')}`;
+}
+
+function withMispSightings(sightings: { event?: unknown[]; first?: unknown[]; second?: unknown[] }) {
+  const input = mispEvent();
+  const [first, second, ...rest] = input.Event.Attribute;
+  return { Event: { ...input.Event, ...(sightings.event ? { Sighting: sightings.event } : {}), Attribute: [
+    { ...first!, ...(sightings.first ? { Sighting: sightings.first } : {}) },
+    { ...second!, ...(sightings.second ? { Sighting: sightings.second } : {}) }, ...rest] } };
+}
+
+function saveMispClaims(preview: ReturnType<typeof parseExternalIntelligenceDocument>, at: string) {
+  const target = createCase({ domain: 'case.example' }, NOW);
+  const result = mergeExternalIntelligenceIntoCase([target], target.id, preview, at);
+  return { added: result.assertionsAdded, expired: result.expiredSkipped, record: result.record,
+    ids: result.record.assertions.flatMap((item) => item.provenance?.origin === 'external_import' ? [item.provenance.externalId] : []) };
+}
+
+test('native MISP sightings bind by attribute reference, never by their own UUID, at event and attribute level', () => {
+  const [first, second] = mispEvent().Event.Attribute;
+  const native = (type: string, date: string, index = 1) => ({ id: String(index), uuid: sightingId(index), attribute_id: '42', attribute_uuid: second!.uuid,
+    event_id: '9', org_id: '7', date_sighting: date, source: 'private-sighting-source', type, Organisation: { id: '7', uuid: sightingId(900), name: 'Second review team' } });
+  const AFTER = '2026-09-01T00:00:00.000Z';
+  for (const place of ['event', 'second'] as const) {
+    // Elapsed: excluded from the preview, so no claim is saved.
+    const elapsed = parseExternalIntelligenceDocument(withMispSightings({ [place]: [native('2', '1785200400')] }), DIGEST, { now: NOW });
+    assert.deepEqual(elapsed.items.map((item) => item.externalId), [first!.uuid], place);
+    assert.ok(elapsed.exclusions.some((item) => item.externalId === second!.uuid && /expired at 2026-07-28T01:00:00.000Z/u.test(item.reason)), place);
+    assert.deepEqual(saveMispClaims(elapsed, NOW).ids, [first!.uuid], place);
+    // Future: the stated expiry, displayed against the same attribute and checked again when saving.
+    const future = parseExternalIntelligenceDocument(withMispSightings({ [place]: [native('2', '1788048000')] }), DIGEST, { now: NOW });
+    assert.deepEqual(future.items.map((item) => item.publisherValidity?.validUntil ?? null), [null, '2026-08-30T00:00:00.000Z'], place);
+    assert.deepEqual(future.sourceInspection?.mispSightings?.notes, [{ attributeId: second!.uuid, kind: 'expiry', time: '2026-08-30T00:00:00.000Z', organisation: 'Second review team' }], place);
+    const before = saveMispClaims(future, NOW), after = saveMispClaims(future, AFTER);
+    assert.deepEqual([before.added, before.expired, before.ids], [2, 0, [first!.uuid, second!.uuid]], place);
+    assert.deepEqual([after.added, after.expired, after.ids], [1, 1, [first!.uuid]], place);
+    // Only the time is kept; the sighting's identity, organisation and source are not.
+    assert.doesNotMatch(JSON.stringify(before.record), /00000000-0000-4000-9000|Second review team|private-sighting-source/u, place);
+  }
+  // Both places together use the earliest expiry, and an opinion binds by the same reference.
+  const both = parseExternalIntelligenceDocument(withMispSightings({ event: [native('2', '1788048000', 1), native('1', '1785376800', 2)], second: [native('2', '1787788800', 3)] }), DIGEST, { now: NOW });
+  assert.equal(both.items[1]?.publisherValidity?.validUntil, '2026-08-27T00:00:00.000Z');
+  assert.deepEqual(both.sourceInspection?.mispSightings?.notes.map((note) => [note.attributeId, note.kind]),
+    [[second!.uuid, 'expiry'], [second!.uuid, 'false_positive'], [second!.uuid, 'expiry']]);
+});
+
+test('a MISP sighting with a missing, unusable or conflicting reference never reaches another attribute', () => {
+  const [first, second] = mispEvent().Event.Attribute;
+  const elapsed = { type: '2', date_sighting: '1785200400' };
+  const bound = (sightings: Parameters<typeof withMispSightings>[0]) => {
+    const preview = parseExternalIntelligenceDocument(withMispSightings(sightings), DIGEST, { now: NOW });
+    return { kept: preview.items.map((item) => item.externalId), notes: preview.sourceInspection?.mispSightings?.notes.map((note) => note.attributeId) };
+  };
+  const all = [first!.uuid, second!.uuid];
+  const unbound = { kept: all, notes: [] };
+  // Event level: the sighting's own UUID is not a reference, even when it equals an attribute's.
+  assert.deepEqual(bound({ event: [{ ...elapsed, uuid: second!.uuid }] }), unbound);
+  assert.deepEqual(bound({ event: [elapsed, { ...elapsed, attribute_uuid: 'not-a-uuid' }, { ...elapsed, attribute_uuid: sightingId(5) }] }), unbound);
+  // Nested: a reference that names another attribute, or nothing usable, binds to neither it nor the enclosing one.
+  for (const attribute_uuid of [second!.uuid, sightingId(5), 'not-a-uuid', '', 7]) {
+    assert.deepEqual(bound({ first: [{ ...elapsed, uuid: sightingId(1), attribute_uuid }] }), unbound, String(attribute_uuid));
+    assert.deepEqual(bound({ first: [{ ...elapsed, type: '1', uuid: first!.uuid, attribute_uuid }] }), unbound, String(attribute_uuid));
+  }
+  // Nested without a reference: the enclosing attribute, whatever the sighting's own UUID says.
+  for (const own of [{}, { uuid: sightingId(1) }, { uuid: second!.uuid }, { uuid: sightingId(1), attribute_uuid: null }, { attribute_uuid: first!.uuid.toUpperCase() }]) {
+    assert.deepEqual(bound({ first: [{ ...elapsed, ...own }] }).kept, [second!.uuid]);
+    assert.deepEqual(bound({ first: [{ ...elapsed, ...own, type: '1' }] }), { kept: all, notes: [first!.uuid] });
+  }
+});
+
+test('an expiration outside the Case timestamp range withholds only its own attribute', () => {
+  const [first, second] = mispEvent().Event.Attribute;
+  const input = withMispSightings({ second: [
+    { type: '2', date_sighting: '253402300800' },
+    { type: '2', date_sighting: '1785200400' },
+  ] });
+  const preview = parseExternalIntelligenceDocument(input, DIGEST, { now: NOW });
+  assert.deepEqual(preview.items.map(item => item.externalId), [first!.uuid]);
+  assert.ok(preview.exclusions.some(item => item.externalId === second!.uuid));
+  assert.doesNotMatch(JSON.stringify(preview), /\+010000/u);
 });
 
 test('current interchange fixtures retain unknown observation times through the browser importer', () => {

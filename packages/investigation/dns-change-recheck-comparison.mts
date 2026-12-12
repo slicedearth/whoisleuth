@@ -106,5 +106,3 @@ export function compareDnsChangeRechecks(plan: ReturnType<typeof readDnsChangePl
     ambiguousSamples: ambiguous.size,
   };
 }
-
-export type DnsChangeRecheckComparison = ReturnType<typeof compareDnsChangeRechecks>;

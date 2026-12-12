@@ -206,6 +206,8 @@ test('a later candidate needs a strictly later dated exact URL, no conflicting p
     ['undated redirect', [redirect(null), harEntry('https://dest.example/landing', 200, 1)], 'not_established'],
     ['earlier request', [harEntry('https://dest.example/landing', 200, 0), redirect(1)], 'not_established'],
     ['conflicting page', [redirect(0, { pageref: 'page_1' }), harEntry('https://dest.example/landing', 200, 1, { pageref: 'page_2' })], 'not_established'],
+    ['unreadable source page', [redirect(0, { pageref: 12 }), harEntry('https://dest.example/landing', 200, 1)], 'not_established'],
+    ['unreadable later page', [redirect(0), harEntry('https://dest.example/landing', 200, 1, { pageref: 'p'.repeat(301) })], 'not_established'],
     ['duplicate', [redirect(0), harEntry('https://dest.example/landing', 200, 1), harEntry('https://dest.example/landing', 200, 2)], 'ambiguous'],
     ['one candidate', [redirect(0), harEntry('https://dest.example/landing', 200, 1, { pageref: 'page_9' })], 'later_exact_request'],
   ];
@@ -214,6 +216,17 @@ test('a later candidate needs a strictly later dated exact URL, no conflicting p
     assert.equal(declaration.laterMatch, expected, name);
     assert.equal(declaration.destinationOrigin, 'https://dest.example', name);
   }
+});
+
+test('an unreadable request URL cannot resolve a relative destination, but does not hide an absolute declaration', async () => {
+  const response = await workerRead([
+    harEntry('not a URL', 302, 0, {}, { redirectURL: 'https://dest.example/landing' }),
+    harEntry('not a URL', 302, 1, {}, { redirectURL: '/another' }),
+    harEntry('https://dest.example/landing', 200, 2),
+  ]);
+  assert.deepEqual(response.harRedirects, { declarations: [{
+    sequence: 1, status: 302, destinationOrigin: 'https://dest.example', laterMatch: 'later_exact_request', laterSequence: 3,
+  }], omitted: 0, unreadable: 1 });
 });
 
 test('the redirect preview is capped before matching and discloses omissions; other inputs and the CLI get no projection', async () => {

@@ -19,6 +19,7 @@ function admitted(text: string) {
   return { link: links[0] ? { origin: links[0].origin, exactUrl: targets[0]!.exactUrl,
     redirectOrigin: authorisation?.redirectOrigin ?? null, duplicateParameters: authorisation?.duplicateParameters ?? [],
     scopes: authorisation?.scopes ?? [], omittedParameters: authorisation?.omittedParameters ?? true,
+    ...(targets[0]!.ambiguousSignInFields ? { ambiguousSignInFields: targets[0]!.ambiguousSignInFields } : {}),
     ...(targets[0]!.scopesComplete === undefined ? {} : { scopesComplete: targets[0]!.scopesComplete }) } : null,
   clientId: authorisation?.clientId ?? null, rejected, authorisation };
 }
@@ -38,6 +39,21 @@ test('an exact origin, tenant and application match is reported only when every 
   assert.equal(result.state, 'matches');
   assert.deepEqual(result.fields, { origin: 'matched', tenant: 'matched', application: 'matched', returnOrigin: 'not_compared' });
   assert.match(result.limitations.join(' '), /not an authentication, consent or safety verdict/u);
+});
+
+test('exact pasted links keep suffix punctuation, while affected prose fields and invalid scope separators do not match', () => {
+  const link = request(TENANT, `response_type=code&client_id=${APPLICATION}.`);
+  const exact = admitted(link);
+  assert.equal(exact.clientId, `${APPLICATION}.`);
+  assert.notEqual(compareSignInReference(reference(), reportedFrom(link)).fields.application, 'matched');
+  const prose = compareSignInReference(reference(), reportedFrom(`Review this request: ${link}`));
+  assert.equal(prose.fields.application, 'not_reported');
+  assert.equal(prose.fields.tenant, 'matched');
+  const displayScopes = reference({ scopes: 'read write' });
+  const malformed = request(TENANT, `client_id=${APPLICATION}&scope=read%09write`);
+  const result = compareSignInReference(displayScopes, reportedFrom(malformed));
+  assert.equal(result.scopes?.state, 'not_comparable');
+  assert.equal(result.fields.application, 'matched');
 });
 
 test('the same origin with another application, or only another tenant, is distinguishable from a match and from each other', () => {

@@ -278,9 +278,8 @@ function normalizeCaa(records: unknown): NormalizedRecords<CaaRecord> {
 }
 
 function dnsUint32(value: unknown): number | null {
-  const number = Number(value);
-  return Number.isSafeInteger(number) && number >= 0 && number <= MAX_DNS_UINT32
-    ? number
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= MAX_DNS_UINT32
+    ? value
     : null;
 }
 
@@ -295,13 +294,13 @@ function normalizeSoa(record: unknown): NormalizedRecords<SoaRecord> {
   const retry = dnsUint32(entry.retry);
   const expire = dnsUint32(entry.expire);
   const minttl = dnsUint32(entry.minttl);
-  if (!nsname || !hostmaster || [serial, refresh, retry, expire, minttl].some((value) => value === null)) {
+  if (!nsname || [serial, refresh, retry, expire, minttl].some((value) => value === null)) {
     return { records: [], truncated: false, discarded: 1 };
   }
   return {
     records: [{
       nsname,
-      hostmaster,
+      hostmaster: hostmaster ?? '',
       serial: serial as number,
       refresh: refresh as number,
       retry: retry as number,
@@ -309,7 +308,9 @@ function normalizeSoa(record: unknown): NormalizedRecords<SoaRecord> {
       minttl: minttl as number,
     }],
     truncated: false,
-    discarded: 0,
+    // The SOA mailbox has different syntax from a host. Do not retain an unsupported mailbox
+    // value or discard the separately readable primary, serial and timers.
+    discarded: hostmaster ? 0 : 1,
   };
 }
 

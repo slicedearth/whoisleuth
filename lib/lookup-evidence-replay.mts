@@ -17,7 +17,7 @@ import {
   projectLookupEvidenceWhoisSourcePublication,
   SUPPORTED_LOOKUP_EVIDENCE_SCHEMA_VERSIONS,
 } from './evidence-export.mts';
-import { lookupObservationHostname, validLookupObservationScope } from '../packages/evidence/lookup-target.mts';
+import { lookupInspectedPageOrigin, lookupObservationHostname, validLookupObservationScope } from '../packages/evidence/lookup-target.mts';
 import {
   registrarStandingObservedBy,
   resolveRegistrarIanaId,
@@ -41,6 +41,7 @@ import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.
 import { lookupTlsLeafObservation, type LookupTlsLeafObservation } from '../packages/evidence/tls-leaf-observation.mts';
 import { dnsAddressFamilyEvidence, lookupAddressObservation, lookupMxObservation, type LookupAddressObservation, type LookupMxObservation } from '../packages/evidence/dns-query-outcome.mts';
 import { CLI_LOOKUP_SCHEMA } from '../packages/contracts/cli-lookup.mts';
+import { compactHttpObservation, type CompactHttpSummary } from '../packages/cases/http-summary.mts';
 import { lookupEvidenceJsonText } from '../packages/contracts/lookup-evidence.mts';
 import { selectRegistrationCreation } from '../packages/evidence/prior-registration.mts';
 import { describeRegistryExpiryEvents } from '../packages/evidence/registry-expiry-events.mts';
@@ -48,6 +49,7 @@ import { normalizeDomain } from '../packages/evidence/domain-name.mts';
 import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts';
 import { normalizeWebCollectionQuality, type WebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import { lookupEvidenceReplayPageFactComparable } from '../packages/evidence/evidence-eligibility.mts';
+import { createPageBaseline } from '../packages/workspace/page-baseline.mts';
 import type { DnsChangeObservation } from '../packages/investigation/dns-change-verification.mts';
 export { LOOKUP_EVIDENCE_REPLAY_PAGE_FACT_FIELDS, lookupEvidenceReplayPageFactComparable } from '../packages/evidence/evidence-eligibility.mts';
 
@@ -82,6 +84,9 @@ export type LookupEvidenceReplay = Readonly<{
   generatorVersion: string | null;
   target: string;
   observationHostname?: string | null;
+  /** Response origin only when the selected export retained evidence that page bytes were inspected there. */
+  pageResponseOrigin?: string;
+  pageResponseSummary?: Readonly<Pick<CompactHttpSummary, 'httpSummaryVersion' | 'httpEvidenceStatus' | 'httpResponseStatus' | 'httpFinalOrigin'>>;
   webObservationMode?: 'selected_url';
   /** Retained web collection quality; absent from exports that predate it. */
   webCollection?: WebCollectionQuality;
@@ -101,6 +106,11 @@ export type LookupEvidenceReplay = Readonly<{
   addressObservations?: Readonly<{ a: LookupAddressObservation; aaaa: LookupAddressObservation }>;
   /** Requested for a selected claim check; the leaf certificate SHA-256 with its hostname and source time. */
   tlsLeafObservation?: LookupTlsLeafObservation;
+  /**
+   * Requested by the selected-reference page comparison: the validated page fingerprints for the observed host and
+   * the external-form cue, which is null when an incomplete page collection cannot establish its absence.
+   */
+  pageComparisonMaterial?: Readonly<{ hostname: string | null; baseline: ReturnType<typeof createPageBaseline>; hasExternalFormAction: boolean | null }>;
   caseDomain: string | null;
   targetType: string;
   availability: string;
@@ -189,6 +199,11 @@ function text(value: unknown, maximum = 320): string {
 
 function timestamp(value: unknown): string | null {
   return normalizeExplicitIsoTimestamp(value);
+}
+
+function claimObservationAtExport<T extends Readonly<{ observedAt: string | null; complete: boolean }>>(observation: T, exportedAt: string): T {
+  return observation.observedAt && Date.parse(observation.observedAt) <= Date.parse(exportedAt)
+    ? observation : { ...observation, complete: false };
 }
 
 function stringList(value: unknown, count = 8, maximum = 300): string[] {
@@ -305,6 +320,7 @@ export function buildLookupReplayCaseEvidence(
     hasExternalFormAction: replayBoolean(value('page.external-form-action')),
     hasExternalPasswordForm: replayBoolean(value('page.external-password-form')),
     phishingLanguageMatch: value('page.phishing-language') ?? null,
+    ...replay.pageResponseSummary,
   };
 }
 
@@ -367,7 +383,7 @@ function validateDocumentShape(value: unknown): void {
 
 export async function parseLookupEvidenceReplay(
   input: string | Uint8Array,
-  options: Readonly<{ expectedSha256?: string; includeRegistrationExpiry?: true; includeDnsChangeObservation?: true; includeMxObservation?: true; includeAddressObservations?: true; includeTlsLeafObservation?: true }> = {},
+  options: Readonly<{ expectedSha256?: string; includeRegistrationExpiry?: true; includeDnsChangeObservation?: true; includeMxObservation?: true; includeAddressObservations?: true; includeTlsLeafObservation?: true; includePageComparison?: true; includeCasePageContext?: true }> = {},
 ): Promise<LookupEvidenceReplay> {
   if (input.length > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES) throw new Error('Lookup evidence replay files are limited to 5 MB.');
   const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : input;
@@ -734,12 +750,26 @@ export async function parseLookupEvidenceReplay(
     : null;
 
   const mxObservation = options.includeMxObservation && query.type === 'domain' && typeof query.registrableDomain === 'string'
-    ? lookupMxObservation(availability, query.registrableDomain) : null;
+    ? claimObservationAtExport(lookupMxObservation(availability, query.registrableDomain), exportedAt) : null;
   const addressObservations = options.includeAddressObservations && query.type === 'domain' && typeof query.registrableDomain === 'string'
-    ? Object.freeze({ a: lookupAddressObservation(availability, query.registrableDomain, 'a'), aaaa: lookupAddressObservation(availability, query.registrableDomain, 'aaaa') })
+    ? Object.freeze({
+        a: claimObservationAtExport(lookupAddressObservation(availability, query.registrableDomain, 'a'), exportedAt),
+        aaaa: claimObservationAtExport(lookupAddressObservation(availability, query.registrableDomain, 'aaaa'), exportedAt),
+      })
     : null;
   const tlsLeafObservation = options.includeTlsLeafObservation && query.type === 'domain' && typeof query.registrableDomain === 'string'
-    ? lookupTlsLeafObservation(availability, query.registrableDomain) : null;
+    ? claimObservationAtExport(lookupTlsLeafObservation(availability, query.registrableDomain), exportedAt) : null;
+  const pageHostname = availability.domain === undefined || availability.domain === query.registrableDomain
+    ? lookupObservationHostname({ ...availability, domain: availability.domain ?? query.registrableDomain }) : null;
+  const pageResponseOrigin = pageHostname && (options.includePageComparison || options.includeCasePageContext)
+    ? lookupInspectedPageOrigin(http)?.origin : undefined;
+  const pageHttp = options.includeCasePageContext && pageResponseOrigin ? compactHttpObservation(http) : null;
+  const pageComparisonMaterial = options.includePageComparison && query.type === 'domain' ? Object.freeze({
+    hostname: pageHostname,
+    baseline: pageHostname ? createPageBaseline(pageHostname, availability) : null,
+    hasExternalFormAction: pageHostname && pageComparable('page.external-form-action') && typeof availability.hasExternalFormAction === 'boolean'
+      ? availability.hasExternalFormAction : null,
+  }) : null;
 
   return {
     version: 1,
@@ -757,6 +787,12 @@ export async function parseLookupEvidenceReplay(
     ...(mxObservation ? { mxObservation } : {}),
     ...(addressObservations ? { addressObservations } : {}),
     ...(tlsLeafObservation ? { tlsLeafObservation } : {}),
+    ...(pageComparisonMaterial ? { pageComparisonMaterial } : {}),
+    ...(pageResponseOrigin ? { pageResponseOrigin } : {}),
+    ...(pageHttp ? { pageResponseSummary: {
+      httpSummaryVersion: pageHttp.httpSummaryVersion, httpEvidenceStatus: pageHttp.httpEvidenceStatus,
+      httpResponseStatus: pageHttp.httpResponseStatus, httpFinalOrigin: pageHttp.httpFinalOrigin,
+    } } : {}),
     observationHostname: lookupObservationHostname({
       ...availability, domain: availability.domain ?? query.registrableDomain,
     }),

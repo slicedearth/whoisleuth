@@ -352,12 +352,12 @@ function tlsRecheck(tls: Record<string, unknown>) {
   for (const key of Object.keys(merged)) if (merged[key] === undefined) delete merged[key];
   return { ...base, tls: merged } as unknown as ReturnType<typeof dnsChangeMxRecheck>;
 }
-async function tlsClaimCase(pinned: ReturnType<typeof dnsChangeMxRecheck>, original: Uint8Array | null) {
+async function tlsClaimCase(pinned: ReturnType<typeof dnsChangeMxRecheck>, original: Uint8Array | null, exportedAt = RECHECK_AT) {
   const facts = buildLookupCheckpointFacts({ ...claimLookupResponse(pinned), availability: { ...claimLookupResponse(pinned).availability, tls: (pinned as unknown as { tls: unknown }).tls } } as unknown as Parameters<typeof buildLookupCheckpointFacts>[0], { collectionDepth: 'fast' });
   const base = createCase({ domain: DOMAIN, title: 'Certificate review' }, CLAIM_CASE_AT);
   const withPin = { ...base, evidencePins: appendCaseEvidencePins(base.evidencePins, checkpointPinInputs(facts, ['tls.certificate_sha256'], { checkpointId: 'tls-checkpoint' }), CLAIM_CASE_AT) };
   const evidenceFor = (value: ReturnType<typeof dnsChangeMxRecheck>, availability: Record<string, unknown> = {}) => encoder.encode(JSON.stringify(buildLookupEvidence(
-    { ...claimLookupResponse(value), availability: { ...claimLookupResponse(value).availability, tls: (value as unknown as { tls: unknown }).tls, ...availability } } as never, { generatedAt: RECHECK_AT })));
+    { ...claimLookupResponse(value), availability: { ...claimLookupResponse(value).availability, tls: (value as unknown as { tls: unknown }).tls, ...availability } } as never, { generatedAt: exportedAt })));
   const bytes = original ?? evidenceFor(pinned);
   const attachment = readCaseAttachment({ id: 'original-lookup', fileName: 'lookup-evidence.json', mediaType: 'application/json', source: 'Saved Lookup evidence',
     observedAt: RECHECK_AT, retainedAt: CLAIM_CASE_AT, byteLength: bytes.byteLength, digestSha256: await sha256ArtifactBytes(bytes) })!;
@@ -391,6 +391,10 @@ test('a TLS leaf certificate SHA-256 claim is reproduced only from the same leaf
   assert.deepEqual(await against({ sniHost: 'www.example.test' }), ['cannot_reproduce', 'different_host']);
   assert.deepEqual(await against({ sniHost: undefined }), ['cannot_reproduce', 'incomplete_evidence']);
   assert.deepEqual(await against({ observedAt: '2026-08-21T01:00:00.000Z' }), ['cannot_reproduce', 'different_time']);
+  const invalidSource = await tlsClaimCase(pinned, matching.evidenceFor(tlsRecheck({ source: 'unknown' })));
+  assert.notEqual((await claimReport(invalidSource, true, secret))[0], 'reproduced');
+  const later = await tlsClaimCase(tlsRecheck({ observedAt: '2026-08-21T01:00:00.000Z' }), null);
+  assert.deepEqual(await claimReport(later, true, secret), ['cannot_reproduce', 'incomplete_evidence']);
 });
 
 test('a TLS sniHost never restores an observation scope that the Lookup envelope does not establish', async () => {
@@ -502,7 +506,7 @@ test('a claim group fails closed for omitted, unverified, oversized and unrelate
 
 test('one read serves DNS and TLS claims with their own clocks, so an exact time mismatch stays separate', async () => {
   const TLS_AT = '2026-08-21T01:00:00.000Z';
-  const tls = await tlsClaimCase(tlsRecheck({ observedAt: TLS_AT }), null);
+  const tls = await tlsClaimCase(tlsRecheck({ observedAt: TLS_AT }), null, TLS_AT);
   assert.equal(tls.pin.observedAt, TLS_AT);
   const mx = withPin(tls.record, {});
   const wrongClock = withPin(mx.record, { field: 'tls.certificate_sha256', label: 'TLS leaf certificate SHA-256', value: 'a'.repeat(64), source: 'TLS handshake', observedAt: RECHECK_AT });

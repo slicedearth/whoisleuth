@@ -183,7 +183,8 @@ function certificateCase() {
         logId: 'fixture-log',
         certificateSha256: CERTIFICATE_SHA256,
         issuer: 'Different retained issuer',
-        notAfter: '2030-12-01T00:00:00.000Z',
+        // Already past: the publication's expiry is context, never a reminder that hides the issuer difference.
+        notAfter: '2026-09-01T00:00:00.000Z',
         dnsNameCount: 1,
         namesComplete: true,
       },
@@ -195,7 +196,10 @@ function certificateCase() {
       sourceSchema: { collection: 'lookup_result', schema: 'whoisleuth.lookup-evidence', version: PUBLISHED_V2_LOOKUP_EVIDENCE_SCHEMA_VERSION } },
     certificatePin('pin-live-digest', 'tls.certificate_sha256', 'TLS certificate SHA-256', CERTIFICATE_SHA256, 'tls', 'Retained Deep TLS observation', 'certificate-operations.example'),
     certificatePin('pin-live-spki', 'tls.spki_sha256', 'TLS public-key SHA-256', EXPECTED_SPKI_SHA256, 'tls', 'Retained Deep TLS observation', 'certificate-operations.example'),
-    certificatePin('pin-live-caa', 'dns.caa', 'CAA records', '0 issue fixture-ca.example', 'dns', 'Retained Deep DNS observation', 'certificate-operations.example')],
+    certificatePin('pin-live-caa', 'dns.caa', 'CAA records', '0 issue fixture-ca.example', 'dns', 'Retained Deep DNS observation', 'certificate-operations.example'),
+    // Saved together with the leaf SHA-256 above: one certificate's lifetime, already past its recheck point and expiry.
+    certificatePin('pin-live-valid-from', 'tls.valid_from', 'TLS certificate validity start', '2026-08-01T00:00:00.000Z', 'tls', 'Retained Deep TLS observation', 'certificate-operations.example'),
+    certificatePin('pin-live-valid-to', 'tls.valid_to', 'TLS certificate expiry', '2026-09-17T00:00:00.000Z', 'tls', 'Retained Deep TLS observation', 'certificate-operations.example')],
     createdAt: OBSERVED_AT,
     updatedAt: OBSERVED_AT,
   });
@@ -263,6 +267,49 @@ test('calendar export includes only selected follow-ups and keeps Case context o
   await page.setViewportSize({ width: 320, height: 700 });
   await expectNoHorizontalOverflow(page);
   expect(collectionRequests.count()).toBe(0);
+});
+
+test('calendar export schedules a bound certificate leaf on the inbox recheck date and labels the 30-day fallback', async ({ page }) => {
+  await page.clock.setFixedTime('2026-09-13T00:00:00.000Z');
+  const capturedAt = '2026-09-12T00:00:00.000Z';
+  const pin = (id: string, field: string, value: string, observationHostname: string) => ({
+    id, checkpointId: `checkpoint-${observationHostname.split('.')[0]}`, field, category: 'tls', label: field, value, source: 'TLS certificate',
+    sourceState: 'success', sourceSchema: { collection: 'lookup_result', schema: 'whoisleuth.lookup-evidence', version: LOOKUP_EVIDENCE_SCHEMA_VERSION },
+    observedAt: capturedAt, collectionDepth: 'deep', completeness: 'complete', truncated: null,
+    transitionExpectation: null, limitations: [], createdAt: capturedAt, observationHostname,
+  });
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-cases-v1': {
+      version: CASE_SCHEMA_VERSION,
+      cases: [{
+        ...caseRecord({ id: 'case-certificate-calendar', domain: 'certificate-calendar.invalid', createdAt: OBSERVED_AT, updatedAt: OBSERVED_AT }),
+        evidencePins: [
+          pin('six-day-expiry', 'tls.valid_to', '2026-09-17T00:00:00.000Z', 'leaf.certificate-calendar.invalid'),
+          pin('six-day-start', 'tls.valid_from', '2026-09-11T00:00:00.000Z', 'leaf.certificate-calendar.invalid'),
+          pin('six-day-digest', 'tls.certificate_sha256', 'a'.repeat(64), 'leaf.certificate-calendar.invalid'),
+          pin('expiry-only', 'tls.valid_to', '2026-10-31T00:00:00.000Z', 'other.certificate-calendar.invalid'),
+        ],
+      }],
+    },
+  }, { destination: '/monitor?view=inbox' });
+  await page.getByText('Case reports and follow-up tools', { exact: true }).click();
+  const lifecycle = page.getByRole('region', { name: 'Contact and lifecycle review' });
+  await lifecycle.getByLabel('Event type').selectOption('certificate_expiry_review');
+  await lifecycle.getByRole('button', { name: 'Select matching (2)' }).click();
+  await lifecycle.locator('details.calendar-privacy > summary').click();
+  await lifecycle.getByLabel('Include investigated domain').check();
+  await lifecycle.getByLabel('Include Case types and event details').check();
+  const download = page.waitForEvent('download');
+  await lifecycle.getByRole('button', { name: 'Export selected (2)' }).click();
+  const calendar = Buffer.concat(await (await (await download).createReadStream()).toArray()).toString('utf8').replaceAll(/\r\n[ \t]/gu, '');
+  const events = calendar.split('BEGIN:VEVENT').slice(1);
+  const bound = events.find(event => event.includes('leaf.certificate-calendar.invalid'));
+  const fallback = events.find(event => event.includes('other.certificate-calendar.invalid'));
+  // Halfway through the six-day validity, as in the inbox; never 24 days before the validity starts.
+  expect(bound).toMatch(/DTSTART:20260914T000000Z/u);
+  expect(bound).toMatch(/Recheck halfway through a validity under ten days/u);
+  expect(fallback).toMatch(/DTSTART:20261001T000000Z/u);
+  expect(fallback).toMatch(/Scheduled a fixed 30 days before expiry because no validity start was retained/u);
 });
 
 test('calendar reaches and exports every matching event beyond the former five-hundred-event cap', async ({ page }, testInfo) => {
@@ -827,6 +874,9 @@ test('the central certificate inbox keeps CT, live TLS, CAA, certificate digest,
   await expect(issuerFinding).toContainText(CERTIFICATE_SHA256);
   await expect(issuerFinding.getByText('Unavailable', { exact: true })).toBeVisible();
   await expect(issuerFinding).toContainText('historical Certificate Transparency or imported publication evidence');
+  await expect(issuerFinding.locator('dl > div').filter({ hasText: 'Not after' })).not.toContainText('Unavailable');
+  await expect(issuerFinding).toContainText('it is not a renewal reminder');
+  await expect(inbox.getByRole('heading', { name: /Acknowledge retained certificate expiry|certificate expiry is approaching/u })).toHaveCount(0);
 
   await inbox.getByLabel('Evidence class').selectOption('spki');
   const spkiFinding = inbox.locator('.findings > li');
@@ -847,6 +897,11 @@ test('the central certificate inbox keeps CT, live TLS, CAA, certificate digest,
   await inbox.getByLabel('Evidence class').selectOption('live_tls');
   await expect(inbox.getByRole('heading', { name: 'Expected live TLS issuer retained for certificate-operations.example' })).toBeVisible();
   await expect(inbox.getByRole('heading', { name: 'Expected live TLS certificate names retained for certificate-operations.example' })).toBeVisible();
+  const reminder = inbox.locator('.findings > li').filter({ has: page.getByRole('heading', { name: 'Acknowledge retained live certificate expiry for certificate-operations.example' }) });
+  await reminder.locator('details.fact-context > summary').click();
+  const lifetime = reminder.locator('details.fact-context dl > div');
+  await expect(lifetime.filter({ hasText: 'Validity' })).toContainText('47 days');
+  await expect(lifetime.filter({ hasText: 'Recheck from' })).toContainText('with a third of the lifetime left');
 
   await inbox.getByLabel('Evidence class').selectOption('certificate_transparency');
   const casesBefore = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });

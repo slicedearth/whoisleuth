@@ -86,6 +86,12 @@ export type RdapEntitySummary = {
   addresses: string[];
   publicIds: NormalizedRdapPublicId[];
   links: NormalizedRdapLink[];
+  /**
+   * Set for a JSContact card; "conflicting" when the entity itself carried both representations; "mixed_response" when
+   * other entities in the same response used the other representation. In both conflicts no contact value is read.
+   * Absent means jCard or none in a single-representation response.
+   */
+  contactSource?: 'jscontact' | 'conflicting' | 'mixed_response';
   truncated: boolean;
 };
 
@@ -137,6 +143,8 @@ export type NormalizedRdapDomainRecord = NormalizedRdapCommonRecord & {
   registrarIanaId: string | null;
   entitiesByRole: Record<string, RdapEntitySummary[]>;
   entitiesTruncated: boolean;
+  /** Entities in this response used both jCard and JSContact, so their contact values are withheld. */
+  contactRepresentationsMixed?: true;
   truncatedEntityRoles: string[];
   registrar: RdapEntitySummary | null;
   registrant: RdapEntitySummary | null;
@@ -157,6 +165,8 @@ export type NormalizedRdapNetworkRecord = NormalizedRdapCommonRecord & {
   networkType: string | null;
   entitiesByRole: Record<string, RdapEntitySummary[]>;
   entitiesTruncated: boolean;
+  /** Entities in this response used both jCard and JSContact, so their contact values are withheld. */
+  contactRepresentationsMixed?: true;
   truncatedEntityRoles: string[];
   org: RdapEntitySummary | null;
   abuse: RdapEntitySummary | null;
@@ -171,6 +181,8 @@ export type NormalizedRdapAutnumRecord = NormalizedRdapCommonRecord & {
   autnumType: string | null;
   entitiesByRole: Record<string, RdapEntitySummary[]>;
   entitiesTruncated: boolean;
+  /** Entities in this response used both jCard and JSContact, so their contact values are withheld. */
+  contactRepresentationsMixed?: true;
   truncatedEntityRoles: string[];
   org: RdapEntitySummary | null;
   abuse: RdapEntitySummary | null;

@@ -639,10 +639,10 @@ function validDnsCaaRecord(value: unknown): boolean {
     && validBoundedString(value.value, 1_024);
 }
 
-function validDnsSoaRecord(value: unknown): boolean {
+function validDnsSoaRecord(value: unknown, partialMailbox: boolean): boolean {
   return isJsonObject(value)
     && validBoundedString(value.nsname, 253)
-    && validBoundedString(value.hostmaster, 253)
+    && validBoundedString(value.hostmaster, 253, partialMailbox)
     && ['serial', 'refresh', 'retry', 'expire', 'minttl']
       .every((key) => validUint(value[key], 0xffff_ffff));
 }
@@ -711,8 +711,14 @@ function validRdapLink(value: unknown): boolean {
     && validOptionalNullableText(value.title, 300);
 }
 
+function carriesRdapContactValues(value: JsonObject): boolean {
+  return ['name', 'org', 'email', 'phone', 'address'].some(key => value[key] != null)
+    || ['names', 'organizations', 'emails', 'phones', 'addresses'].some(key => Array.isArray(value[key]) && (value[key] as JsonValue[]).length > 0);
+}
+
 function validRdapContact(value: unknown): boolean {
   if (!isJsonObject(value)) return false;
+  if ((value.contactSource === 'conflicting' || value.contactSource === 'mixed_response') && carriesRdapContactValues(value)) return false;
   return validOptionalNullableText(value.handle, 200)
     && validOptionalNullableText(value.name, 300)
     && validOptionalNullableText(value.org, 300)
@@ -728,7 +734,8 @@ function validRdapContact(value: unknown): boolean {
     && validOptionalRecordArray(value.publicIds, 20, (item) => isJsonObject(item)
       && validBoundedString(item.type, 160)
       && validBoundedString(item.identifier, 300))
-    && validOptionalRecordArray(value.links, 10, validRdapLink);
+    && validOptionalRecordArray(value.links, 10, validRdapLink)
+    && (value.contactSource === undefined || ['jscontact', 'conflicting', 'mixed_response'].includes(value.contactSource as string));
 }
 
 function validRdapTextBlock(value: unknown): boolean {
@@ -745,6 +752,7 @@ function validRdapParsed(value: unknown): boolean {
     || !validOptionalStringArray(value.conformance, 50, 160)
     || !validOptionalStringArray(value.serverTruncationReasons, 8, 160)
     || !validOptionalStringArray(value.truncatedEntityRoles, 11, 80)
+    || (value.contactRepresentationsMixed !== undefined && value.contactRepresentationsMixed !== true)
     || !validOptionalRecordArray(value.events, 100, (item) => isJsonObject(item)
       && validOptionalNullableText(item.action, 160)
       && validOptionalNullableText(item.date, 64))
@@ -776,8 +784,15 @@ function validRdapParsed(value: unknown): boolean {
       if (!['registrar', 'registrant', 'administrative', 'technical', 'billing', 'abuse', 'noc', 'reseller', 'sponsor', 'proxy', 'notifications'].includes(role)
         || !Array.isArray(contacts)
         || contacts.length > 5
-        || !contacts.every(validRdapContact)) return false;
+        || !contacts.every(contact => validRdapContact(contact)
+          && !(value.contactRepresentationsMixed === true && isJsonObject(contact) && carriesRdapContactValues(contact)))) return false;
     }
+  }
+  for (const key of ['registrar', 'registrant', 'administrative', 'technical', 'billing', 'abuse', 'org']) {
+    const alias = value[key];
+    if (!isJsonObject(alias)) continue;
+    if ((value.contactRepresentationsMixed === true || alias.contactSource === 'mixed_response' || alias.contactSource === 'conflicting')
+      && carriesRdapContactValues(alias)) return false;
   }
   return true;
 }
@@ -942,9 +957,11 @@ function validNormalizedNetworkEvidence(value: LookupHttpResponse): boolean {
       if (dns.records.caa !== undefined && (!Array.isArray(dns.records.caa)
         || dns.records.caa.length > MAX_LOOKUP_DNS_RECORDS_PER_TYPE
         || !dns.records.caa.every(validDnsCaaRecord))) return false;
+      const soaDiscarded = record(record(dns.diagnostics).soa).discarded;
+      const partialSoaMailbox = typeof soaDiscarded === 'number' && Number.isSafeInteger(soaDiscarded) && soaDiscarded > 0;
       if (dns.records.soa !== undefined && (!Array.isArray(dns.records.soa)
         || dns.records.soa.length > 1
-        || !dns.records.soa.every(validDnsSoaRecord))) return false;
+        || !dns.records.soa.every((value) => validDnsSoaRecord(value, partialSoaMailbox)))) return false;
       if (dns.records.https !== undefined && (!Array.isArray(dns.records.https)
         || dns.records.https.length > MAX_LOOKUP_DNS_RECORDS_PER_TYPE
         || !dns.records.https.every(validDnsHttpsRecord))) return false;

@@ -324,6 +324,13 @@ In **Registration → Registration authority and observed object**, the
 registration domain, observation hostname, final web hostname and sponsoring
 registrar are distinct. Registry-reported IDN variants show both names when
 available; they do not establish common control or separate registration.
+A third row, **Platform or tenant hint**, is a source-qualified clue for manual
+reporting. It names a tenant namespace on a privately operated suffix from the
+Public Suffix List (for example `tenant.herokuapp.com`), the shared suffix
+itself, a custom domain that only aliases such a suffix, or no clue at all, and
+notes when a reviewed platform reporting route exists. Registration identity
+still follows the ICANN section. The hint does not show tenancy, control, who
+is responsible or who should receive a report, and nothing is sent.
 
 Choose a permitted copy of the IANA TLD registry JSON, ICANN gTLD agreement
 JSON, ICANN bulk-transfer page HTML or a previously obtained Domain Metrica
@@ -684,6 +691,19 @@ A full Deep domain result can include:
 Passive posture uses **Needs review** for a missing control or potential exposure
 and **Could not assess** when the evidence was unavailable.
 
+**Compare with a saved Lookup** compares this page with a Lookup evidence file
+you exported earlier (**Export evidence JSON**), such as a known page or an
+earlier capture; it is read through the same validated replay as a Lookup
+replay. A raw Lookup response is also accepted and labelled as such. It reports visible
+text, structure, form structure, favicon, resource hosts and tracking
+identifiers separately. External form destinations are compared only when
+both page captures are complete; no form is submitted. The result distinguishes
+the requested host from the origin that supplied the inspected page. The selected
+file stays in the browser and is not saved. There is no overall score: shared
+templates often match, and a missing or matching logo is not evidence of safety.
+In a Case timeline, a changed response origin is an HTTP change; it does not
+establish that the original site's page or form changed.
+
 Raw registration payloads, contacts and provider records are not copied into
 compact browser stores. The raw view and full saved Lookup are more sensitive
 than the normalised reports, so handle them with care.
@@ -856,6 +876,14 @@ Start a profile with its name and official domains; matching, mail, rights,
 official channels and official-site identity are optional sections. **Overview**
 holds the allowlist and review summary, **Assets** lists the profile's domains,
 and **Tools** opens the domain, mail, certificate and account-control reviews.
+Allowlist entries match exact names, but Discover, Bulk and risk scoring compare
+registrable domains. An entry that is the registrable domain of a shared
+platform suffix, such as `herokuapp.com`, therefore covers every unrelated
+tenant under it; the draft list says so before you save and suggests an exact
+host instead. A shared suffix nested below its registrable domain, such as
+`s3.amazonaws.com`, is never matched by those comparisons, and the list says
+that too. Nested suffixes are recognised from the reviewed service catalogue
+only. Saved entries are never rewritten.
 Use the Brand profiles disclosure to switch the active profile.
 
 **BIMI certificate and logo review** checks a certificate PEM, a CA-anchor PEM and
@@ -1648,6 +1676,20 @@ way. Other facts without a recorded hostname are not compared; a row for that
 kind of fact notes how many there are.
 **Retained fact** shows the host, source, time and values a row used, and links
 to the Case that holds that fact.
+A certificate publication's not-after date is shown as context and never
+becomes a renewal reminder, so an expiring publication still shows any issuer
+or name difference. Earlier expiry reminders for publications that now match
+your baseline are retired without reopening, and their decisions are kept.
+When a Lookup checkpoint saves a certificate's validity start, it must also
+save that certificate's expiry and SHA-256 from the same complete observation.
+The inbox then rechecks the certificate when a third of its lifetime remains,
+or halfway through a validity under ten days, following published renewal
+guidance as a heuristic rather than an issuer deadline. Saving the same
+certificate again does not reopen the reminder. An expiry saved without its
+validity start keeps the fixed review 30 days before expiry. The Case calendar
+schedules the same date and labels the fixed window. Lookup shows the
+same recheck basis for a complete certificate observation. Revocation is never
+checked: a certificate without an OCSP location is neither revoked nor good.
 
 Later comparison is explicit. It preserves collection-condition changes,
 unavailable components and incompatible model versions instead of treating

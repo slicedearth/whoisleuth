@@ -33,6 +33,17 @@ test('keeps later registry, sampled authorities, and recursive observations dist
   assert.equal(report.rows[3]!.before, null);
 });
 
+test('registry scope accepts the DNS spelling of the same name but no different domain', () => {
+  const later = recheck();
+  later.dns.records.ns = [NEW_NS];
+  later.rdap.parsed.domain = DOMAIN.toUpperCase();
+  assert.deepEqual(reportFor(later).rows.slice(0, 3).map(row => row.state), ['matches', 'matches', 'matches']);
+  assert.equal(reportFor(later).gate.pass, true);
+  later.rdap.parsed.domain = 'OTHER.TEST';
+  assert.deepEqual(reportFor(later).rows.slice(0, 3).map(row => row.state), ['not_verified', 'not_verified', 'matches']);
+  assert.equal(reportFor(later).gate.pass, false);
+});
+
 test('withholds truncated, contradictory, wrong-scope and non-later observations', () => {
   const later = recheck('child.example.test');
   later.rdapDiagnostic.fetchedAt = PLAN_AT;
@@ -230,6 +241,27 @@ test('missing, partial, stale, conflicting and wrong-host MX evidence is never a
   assert.equal(plan.intendedMx, null);
   assert.equal(verifyDnsChange(plan, projectDnsChangeObservation(mxLater(DOMAIN))!).gate.pass, true);
   assert.match(reviewDnsChangeMx(plan, projectDnsChangeObservation(mxLater(DOMAIN))!).detail, /could not be read/u);
+});
+
+test('contradictory source states, mail mirrors and invalid Null MX sets never verify a required match', () => {
+  const check = (later: ReturnType<typeof mxLater>, intended = INTENDED_MX) =>
+    reviewDnsChangeMx(mxPlan(intended), projectDnsChangeObservation(later)!, { required: true });
+  const skipped = mxLater(DOMAIN);
+  skipped.dns.status = 'skipped';
+  assert.equal(check(skipped).state, 'not_verified');
+  const partialElsewhere = mxLater(DOMAIN);
+  partialElsewhere.dns.status = 'partial';
+  assert.equal(check(partialElsewhere).state, 'matches');
+  const conflicting = mxLater(DOMAIN);
+  Object.assign(conflicting.availability, { hasMx: false, mxHosts: [] });
+  assert.equal(check(conflicting).state, 'not_verified');
+  for (const rrset of [
+    [{ priority: 5, exchange: '.' }],
+    [{ priority: 0, exchange: '.' }, { priority: 10, exchange: 'mx-intended.example' }],
+  ]) {
+    assert.equal(check(mxLater(DOMAIN, rrset), rrset.map(item => `${item.priority} ${item.exchange}`).join('\n')).state, 'not_verified');
+    assert.equal(check(mxLater(DOMAIN, rrset)).state, 'not_verified');
+  }
 });
 
 test('CLI reports a selected MX check separately without changing default output or strict exit', async () => {

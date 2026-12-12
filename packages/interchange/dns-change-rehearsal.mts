@@ -4,6 +4,7 @@ import {
 } from '../contracts/analyst-interchange.mts';
 import { canonicalPublicIpAddress } from '../evidence/public-address-policy.mts';
 import { canonicalCaaRecord, canonicalDsRecord, canonicalMxRecord } from '../evidence/domain-control-runtime.mts';
+import { validNullMxSet } from '../evidence/dns-query-outcome.mts';
 
 export {
   DNS_CHANGE_REHEARSAL_EXPORT_SCHEMA,
@@ -355,7 +356,11 @@ export function buildDnsChangeRehearsal(input: DnsChangeRehearsalInput): DnsChan
     findings.push(finding('dnssec', 'ready', 'No DNSSEC publication change declared', 'This rehearsal assumes the current DNSSEC relationship remains unchanged.'));
   }
   findings.push(recordSetFinding('ds', 'DS publication', currentDs, proposedDs, { intended: proposedDsInput, current: currentDsInput }));
-  findings.push(recordSetFinding('mx', 'MX routing', currentMx, proposedMx, { intended: proposedMxInput, current: currentMxInput }));
+  findings.push(!validNullMxSet(proposedMx)
+    ? finding('mx', 'blocked', 'MX intent contains an invalid Null MX set', 'Enter 0 . by itself, or enter only mail exchangers.')
+    : !validNullMxSet(currentMx)
+      ? finding('mx', 'unknown', 'Current MX routing is inconsistent', 'Null MX cannot be combined with another record or use a non-zero priority.')
+      : recordSetFinding('mx', 'MX routing', currentMx, proposedMx, { intended: proposedMxInput, current: currentMxInput }));
   findings.push(recordSetFinding('caa', 'CAA policy', currentCaa, proposedCaa, { intended: proposedCaaInput, current: currentCaaInput }));
   const observedAddressSet = currentCriticalAddresses.flatMap((row) => row.addresses.map((itemAddress) => `${row.hostname} ${itemAddress}`)).sort();
   const proposedAddressSet = proposedCriticalAddresses.flatMap((row) => row.addresses.map((itemAddress) => `${row.hostname} ${itemAddress}`)).sort();

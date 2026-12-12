@@ -71,11 +71,13 @@ export async function runArcStructureOperation(request: ArcStructureRequest): Pr
     if (!(request?.message instanceof Blob) || request.message.size < 1 || request.message.size > MAX_MESSAGE_INTAKE_BYTES) return { kind: 'error' };
     bytes = new Uint8Array(await request.message.arrayBuffer());
     const parts: ArcPartStructure[] = [];
+    let messageParts = 0;
     const { report } = await reviewMessageInput(bytes, 'email', request.reviewedAt, undefined, undefined, undefined, (part, headers) => {
+      messageParts++;
       const structure = reviewArcPartStructure(part, headers);
       if (structure) parts.push(structure);
     });
-    return { kind: 'arc-structure', result: { parts, messageParts: report.messageParts.length,
+    return { kind: 'arc-structure', result: { parts, messageParts,
       // Headers that could not be grouped, or were beyond the per-part bound, leave the structure incomplete.
       coverage: report.coverage.state === 'reviewed' && !parts.some(part => part.bounded || part.ungrouped) ? 'reviewed' : 'partial' } };
   } catch { return { kind: 'error' }; }

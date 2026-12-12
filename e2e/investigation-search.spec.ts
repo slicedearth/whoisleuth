@@ -12,6 +12,7 @@ import { parseInfrastructureObservation } from '../packages/investigation/infras
 import { convertInfrastructureObservation } from '../packages/interchange/external-findings-converters.mts';
 import { externalFindingCaseProjection } from '../packages/interchange/external-findings-import.mts';
 import { MAX_INVESTIGATION_SEARCH_RESULTS } from '../packages/investigation/investigation-search.mts';
+import AxeBuilder from '@axe-core/playwright';
 
 const NOW = '2026-07-19T00:00:00.000Z';
 
@@ -306,6 +307,7 @@ test('optional retained topology preserves full source list, long identity pivot
   await toggle.focus(); await toggle.press('Enter');
   await expect(toggle).toBeFocused(); await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await expect(relationships.getByRole('region', { name: 'Retained one-hop topology', exact: true })).toBeVisible();
+  expect((await new AxeBuilder({ page }).include('.relationship-map').withRules(['heading-order', 'label-content-name-mismatch']).analyze()).violations).toEqual([]);
   await expect(sourceList.getByRole('listitem')).toHaveCount(3);
   await relationships.getByRole('searchbox', { name: 'Search complete retained topology', exact: true }).fill('no-diagram-match');
   await expect(relationships).toContainText('No admitted relationships match this diagram search');

@@ -17,7 +17,6 @@ export const SSLBL_INTELLIGENCE_VERSION = 1;
 export const SSLBL_SNAPSHOT_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 export const SSLBL_SNAPSHOT_EXPIRED_AGE_MS = 45 * 24 * 60 * 60 * 1000;
 export { MAX_SSLBL_SNAPSHOT_ENTRIES, MAX_SSLBL_FINGERPRINT_CHUNKS };
-export const SSLBL_SOURCE_PAGE = 'https://sslbl.abuse.ch/blacklist/';
 
 type UnknownRecord = Record<string, unknown>;
 export type SslblSnapshot = Readonly<{

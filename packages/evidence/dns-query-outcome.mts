@@ -102,8 +102,10 @@ export function dnsMxEvidence(dnsValue: unknown) {
     || typeof diagnostic.discarded === 'number' && diagnostic.discarded > 0
     || Array.isArray(raw) && raw.length > candidates.length;
   const outcome = readDnsQueryOutcome(diagnostic);
-  const inconsistent = outcome === 'records' && !records.length
-    || outcome !== null && outcome !== 'records' && records.length > 0;
+  const values = [...new Set(records)].sort(compareMxValues);
+  const inconsistent = outcome === 'records' && !values.length
+    || outcome !== null && outcome !== 'records' && values.length > 0
+    || !validNullMxSet(values);
   const complete = !malformed && !truncated && !inconsistent && Array.isArray(raw)
     && outcome !== null && DNS_QUERY_OUTCOMES[outcome].status !== 'error' && outcome !== 'skipped';
   const state = malformed || inconsistent ? 'error'
@@ -111,8 +113,13 @@ export function dnsMxEvidence(dnsValue: unknown) {
       : outcome ? DNS_QUERY_OUTCOMES[outcome].status
         : diagnostic.status === 'error' ? 'error'
           : diagnostic.status === 'skipped' || dns.status === 'skipped' ? 'skipped' : 'unknown';
-  const values = [...new Set(records)].sort(compareMxValues);
   return { outcome, state, complete, truncated, records: malformed || inconsistent ? null : values } as const;
+}
+
+/** RFC 7505: a root exchange is meaningful only as the one record, with preference zero. */
+export function validNullMxSet(values: readonly string[]): boolean {
+  return !values.some(value => value === '.' || value.endsWith(' .'))
+    || values.length === 1 && values[0] === '0 .';
 }
 
 /** Order canonical MX values by preference, then exchange; unspecified preferences sort last. */
@@ -128,6 +135,10 @@ export function compareMxValues(left: string, right: string): number {
 
 const MAX_MX_HOSTS = 32;
 
+function eligibleDnsContainer(dns: Record<string, unknown>): boolean {
+  return dns.source === 'dns' && (dns.status === 'success' || dns.status === 'partial');
+}
+
 /**
  * The exact observed hostname's resolver MX answer, with its derived mail fields cross-checked. The hostname is
  * withheld when the availability scope names a different registration domain.
@@ -141,21 +152,24 @@ export function lookupMxObservation(availabilityValue: unknown, domain: string) 
   const availability = record(availabilityValue);
   const dns = record(availability.dns);
   const hostname = scopedObservationHostname(availability, domain);
-  const evidence = dns.source === 'dns' ? dnsMxEvidence(dns) : null;
+  const evidence = eligibleDnsContainer(dns) ? dnsMxEvidence(dns) : null;
   const values = evidence?.records ?? null;
   const exchanges = values ? values.map(value => value.slice(value.indexOf(' ') + 1)) : null;
   const real = exchanges?.filter(value => value !== '.') ?? null;
-  const derivedHosts = Array.isArray(dns.mxHosts) && dns.mxHosts.length <= MAX_MX_HOSTS
-    ? dns.mxHosts.map(value => typeof value === 'string' ? value.toLowerCase().replace(/\.$/u, '') : '') : null;
-  const conflicting = Boolean(real && (
-    Array.isArray(dns.mxHosts) && (!derivedHosts || [...new Set(derivedHosts)].sort().join(' ') !== [...new Set(real)].sort().join(' '))
-    || dns.hasMx === false && real.length > 0 || dns.hasMx === true && real.length === 0
-    // An absent derived flag is not false: portable files may omit it and stay comparable on the answer they retain.
-    || dns.hasNullMx === true && !(values?.length === 1 && values[0] === '0 .')
-    || dns.hasNullMx === false && values?.length === 1 && values[0] === '0 .'));
+  const hasNullMx = values?.length === 1 && values[0] === '0 .';
+  const expectedHosts = real && [...new Set(real)].sort().join(' ');
+  // Optional mirrors may be omitted or unknown. A supplied, contradictory mirror is not evidence.
+  const conflicting = Boolean(real && [dns, availability].some((mirror) => {
+    const hosts = mirror.mxHosts;
+    const derivedHosts = Array.isArray(hosts) && hosts.length <= MAX_MX_HOSTS
+      ? hosts.map(value => typeof value === 'string' ? value.toLowerCase().replace(/\.$/u, '') : '') : null;
+    return Array.isArray(hosts) && (!derivedHosts || [...new Set(derivedHosts)].sort().join(' ') !== expectedHosts)
+      || typeof mirror.hasMx === 'boolean' && mirror.hasMx !== (real.length > 0)
+      || typeof mirror.hasNullMx === 'boolean' && mirror.hasNullMx !== hasNullMx;
+  }));
   return {
-    hostname, source: evidence ? 'dns' as const : null, observedAt: normalizeExplicitIsoTimestamp(dns.observedAt),
-    outcome: evidence?.outcome ?? null, state: evidence?.state ?? 'unknown',
+    hostname, source: dns.source === 'dns' ? 'dns' as const : null, observedAt: normalizeExplicitIsoTimestamp(dns.observedAt),
+    outcome: evidence?.outcome ?? null, state: evidence?.state ?? (dns.status === 'skipped' ? 'skipped' : 'unknown'),
     complete: Boolean(evidence?.complete) && !conflicting, conflicting, values,
   };
 }
@@ -170,7 +184,7 @@ export type LookupMxObservation = ReturnType<typeof lookupMxObservation>;
 export function lookupAddressObservation(availabilityValue: unknown, domain: string, family: 'a' | 'aaaa') {
   const availability = record(availabilityValue);
   const dns = record(availability.dns);
-  const evidence = dns.source === 'dns' ? dnsAddressFamilyEvidence(dns, family) : null;
+  const evidence = eligibleDnsContainer(dns) ? dnsAddressFamilyEvidence(dns, family) : null;
   const values = evidence?.complete ? [...new Set(familyAddresses(dns, family).addresses)].sort() : null;
   return {
     family, hostname: scopedObservationHostname(availability, domain), source: evidence ? 'dns' as const : null,

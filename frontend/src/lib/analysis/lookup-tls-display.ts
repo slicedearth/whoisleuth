@@ -17,6 +17,7 @@ import {
 } from '../../../../lib/lookup-network-evidence-bounds.mts';
 import type { LookupViewModel } from './lookup-response.ts';
 import { MAX_OBSERVATION_LIMITATIONS, MAX_OBSERVATION_LIMITATION_LENGTH, normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
+import { certificateRecheckBasis, lookupTlsLeafObservation } from '../../../../packages/evidence/tls-leaf-observation.mts';
 
 function tlsName(value: JsonRecord): string {
   const common = stringList(value.commonNames, MAX_LOOKUP_TLS_NAME_VALUES, 256);
@@ -38,8 +39,21 @@ function tlsCountSummary(value: unknown, labels: Array<[string, string]>): strin
     .join(' · ');
 }
 
+const RECHECK_RULE = { third_remaining: 'a third of the lifetime left', half_lifetime: 'halfway through a validity under ten days' } as const;
+
+/** Shown only for one complete leaf observed for the scoped host, using the shared recheck rule. */
+function recheckBasisRow(availability: unknown, certificate: Record<string, unknown>) {
+  const scope = availability && typeof availability === 'object' ? availability as Record<string, unknown> : {};
+  if (!lookupTlsLeafObservation(scope, typeof scope.domain === 'string' ? scope.domain : '').complete) return [];
+  const basis = certificateRecheckBasis(certificate.validFrom, certificate.validTo);
+  return basis ? [{
+    label: 'Recheck basis',
+    value: `${basis.lifetimeDays} days valid · recheck from ${formatDate(basis.recheckAt)} (${RECHECK_RULE[basis.rule]}) · a heuristic from published renewal guidance, not an issuer deadline`,
+  }] : [];
+}
+
 export function buildLookupTlsDisplay(input: Pick<LookupViewModel,
-  'tlsEvidence' | 'tlsCertificate' | 'tlsSubject' | 'tlsIssuer' | 'tlsAltNames'
+  'availability' | 'tlsEvidence' | 'tlsCertificate' | 'tlsSubject' | 'tlsIssuer' | 'tlsAltNames'
   | 'tlsPublicKey' | 'tlsCipher' | 'tlsAuthorization' | 'tlsHostname' | 'tlsValidity' | 'tlsDiagnostics'>) {
   const {
     tlsEvidence,
@@ -62,6 +76,7 @@ export function buildLookupTlsDisplay(input: Pick<LookupViewModel,
       { label: 'Serial number', value: show(tlsCertificate.serialNumber), hash: true },
       { label: 'Valid from', value: formatDate(tlsCertificate.validFrom) },
       { label: 'Valid to', value: formatDate(tlsCertificate.validTo) },
+      ...recheckBasisRow(input.availability, tlsCertificate),
       {
         label: 'Certificate SHA-256',
         value: show(tlsCertificate.fingerprintSha256),
@@ -122,6 +137,18 @@ export function buildLookupTlsDisplay(input: Pick<LookupViewModel,
       });
     }
     const aia = rec(tlsCertificate.authorityInformationAccess);
+    const ocspCount = rec(aia.ocsp).total;
+    // No responder is ever asked: a listed location, a missing one and an unretained extension are kept apart.
+    leafCertificate.push({
+      label: 'Revocation',
+      value: tlsCertificate.authorityInformationAccess === undefined
+        ? 'Not checked · whether an OCSP location is listed was not retained'
+        : tlsMetadataCount(ocspCount)
+          ? 'Not checked · an OCSP location is listed, but no OCSP or CRL request is made'
+          : aia.truncated !== false || ocspCount !== 0
+            ? 'Not checked · incomplete access information cannot establish whether OCSP is listed'
+            : 'Not checked · no OCSP location is listed, which is neither revoked nor good',
+    });
     if (aia.ocsp !== undefined || aia.caIssuers !== undefined || aia.unknownMethods !== undefined || aia.truncated === true) {
       const ocsp = rec(aia.ocsp);
       const issuers = rec(aia.caIssuers);

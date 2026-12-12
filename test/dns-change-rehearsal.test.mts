@@ -7,6 +7,7 @@ import {
   buildDnsChangeRehearsal,
   buildDnsChangeRehearsalExport,
 } from '../frontend/src/lib/analysis/dns-change-rehearsal.ts';
+import { readDnsChangePlan } from '../packages/investigation/dns-change-verification.mts';
 
 const BASE = {
   domain: 'example.test',
@@ -46,6 +47,16 @@ describe('DNS change rehearsal', () => {
     assert.equal(result.findings.find((item) => item.id === 'mx')?.state, 'ready');
     assert.equal(result.findings.find((item) => item.id === 'caa')?.state, 'ready');
     assert.deepEqual(buildDnsChangeRehearsalExport(result, { domain: BASE.domain }).analystProposed.caa, ['0 iodef https://reports.example/Case']);
+  });
+
+  test('an inconsistent Null MX set is not projected as a valid mail-routing change or a nameserver blocker', () => {
+    const result = buildDnsChangeRehearsal({ ...BASE, proposedMx: '0 .\n10 mail.example.net' });
+    assert.equal(result.findings.find(item => item.id === 'mx')?.state, 'blocked');
+    const plan = readDnsChangePlan(JSON.stringify(buildDnsChangeRehearsalExport(result, {
+      domain: BASE.domain, generatedAt: '2026-07-29T01:00:00.000Z',
+    })));
+    assert.deepEqual(plan.plannedNs, ['ns3.example.net', 'ns4.example.net']);
+    assert.equal(plan.intendedMx, null);
   });
 
   test('withholds each record-family equivalence when intended values are invalid or omitted', () => {

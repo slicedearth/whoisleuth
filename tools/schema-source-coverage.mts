@@ -820,11 +820,3 @@ export async function validateSchemaSourceCoverage(
     digestSha256: discovery.digestSha256,
   });
 }
-
-export async function reconcileSchemaSourceCoverage(
-  entries: readonly SchemaCompatibilityEntry[],
-  repositoryRoot?: string,
-): Promise<SchemaSourceCoverage> {
-  const discovery = await discoverSchemaSources(repositoryRoot);
-  return validateSchemaSourceCoverage(entries, discovery);
-}

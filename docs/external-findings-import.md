@@ -355,7 +355,13 @@ Repeated merges from the same normalised source claim are idempotent.
 
 The MISP preview can also show declared false-positive and expiry sightings for
 supported attributes, with the source organisation and time when available.
-These reports are not imported or used to change a claim's status or score.
+A report belongs to the attribute its `attribute_uuid` names, or to the
+attribute it is nested under when it names none; a nested report that names
+something else belongs to neither. The report's own `uuid` is never used as a
+reference. Reports are not imported or used to change a claim's status or
+score, except that an expiration time is the claim's stated expiry: an
+attribute that has expired, or whose expiration has no usable time, is not
+imported, and a future time is kept with the claim and checked again on save.
 
 Imported claims use the `unknown` assertion class because the file is an
 external assertion, not a WHOISleuth observation or an analyst-verified fact.

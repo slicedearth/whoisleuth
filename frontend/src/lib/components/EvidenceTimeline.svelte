@@ -41,7 +41,7 @@
 
   function incomparableNote(reasons: string[]) {
     const notes = [];
-    if (reasons.includes('collection-quality')) notes.push('Some registration, page or favicon fields were unobserved or incomplete. Affected fields and scores are not treated as additions or removals.');
+    if (reasons.includes('collection-quality')) notes.push('Some fields were unobserved, incomplete or came from different page origins. Incomparable fields are not treated as additions or removals.');
     if (reasons.includes('observation-context')) notes.push('The submitted hostname differs. This is observation context and is not evidence that domain or infrastructure state changed.');
     if (reasons.includes('risk-model')) notes.push('Risk scores and factors use different or unversioned models, so their numeric difference is not treated as a domain change.');
     if (reasons.includes('opportunity-model')) notes.push('Opportunity scores and factors use different or unversioned models, so their numeric difference is not treated as a domain change.');

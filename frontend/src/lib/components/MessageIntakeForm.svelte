@@ -164,7 +164,8 @@
                   {#if target?.exactUrl}<details class="sign-in-compare"><summary>Compare with the expected sign-in application</summary>
                     <SignInReferenceComparison origin={link.origin} exactUrl={target.exactUrl} clientId={link.authorisation.clientId}
                       redirectOrigin={link.authorisation.redirectOrigin} duplicateParameters={link.authorisation.duplicateParameters}
-                      scopes={link.authorisation.scopes} omittedParameters={link.authorisation.omittedParameters} scopesComplete={target.scopesComplete} disabled={disabled || saving} /></details>{/if}
+                      scopes={link.authorisation.scopes} omittedParameters={link.authorisation.omittedParameters} scopesComplete={target.scopesComplete}
+                      ambiguousSignInFields={target.ambiguousSignInFields} disabled={disabled || saving} /></details>{/if}
                 {/if}
                 {#if linkClientId}
                   <details name={identityReviewGroup} open={identityLink === link.id} ontoggle={event => {

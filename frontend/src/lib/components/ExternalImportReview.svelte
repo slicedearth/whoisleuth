@@ -107,7 +107,7 @@
   {#if mispSightings?.notes.length}
     <details>
       <summary>MISP false-positive and expiry reports ({mispSightings.notes.length})</summary>
-      <p>These are source reports about the listed attributes, not a safety verdict or a withdrawal. They are not retained on import.</p>
+      <p>These are source reports about the listed attributes, not a safety verdict or a withdrawal. The reports are not saved; a future expiry time is kept with the claim.</p>
       <ul class="diagnostic-list">
         {#each mispSightings.notes.slice((sightingPage - 1) * PAGE_SIZE, sightingPage * PAGE_SIZE) as note}
           <li><strong>{note.kind === 'false_positive' ? 'Reported false positive' : 'Declared expiry'}</strong>

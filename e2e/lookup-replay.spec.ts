@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import {
   buildLookupEvidence,
 } from '../frontend/src/lib/analysis/evidence-export';
-import { ctInclusionFixture, timestampTokenFixture } from '../fixtures/cryptographic-proofs.mts';
+import { ctInclusionFixture, staticCtProofFixture, timestampTokenFixture } from '../fixtures/cryptographic-proofs.mts';
 import { boundingBox, expectNoHorizontalOverflow, useTheme } from './helpers';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { sectionedLookupFixture } from './lookup-design-fixtures';
@@ -61,6 +61,41 @@ test('selected proof files are reviewed locally with separate cryptographic resu
   expect(report).not.toContain(timestamp.artifactBase64); expect(report).not.toContain('BEGIN CERTIFICATE');
   await proof.getByRole('button', { name: 'Clear proof files', exact: true }).click();
   await expect(proof.getByRole('heading')).toHaveCount(0);
+  expect(requests).toBe(0);
+});
+
+test('a Static CT checkpoint and hash tiles are reviewed in the console with the CLI verifier and no collection', async ({ page }) => {
+  let requests = 0;
+  await page.route('**/api/lookup**', route => { requests++; return route.abort(); });
+  await page.goto('/lookup');
+  const replay = page.locator('details.replay');
+  await replay.locator(':scope > summary').press('Enter');
+  const proof = replay.locator('details.proof-review');
+  await proof.locator(':scope > summary').click();
+  await proof.getByRole('combobox', { name: 'Proof family', exact: true }).selectOption('static_ct');
+  const { selection, auditPath, tiles } = await staticCtProofFixture({ size: 259, index: 258, precertificate: true });
+  for (const [label, value] of [
+    ['Merkle tree leaf', selection.leafInputBase64], ['Signed checkpoint note', selection.checkpoint],
+    ['Selected log public key', selection.logKeySpkiBase64], ['Independently selected log ID', selection.logIdBase64],
+  ] as const) await proof.getByLabel(new RegExp(`^${label}`, 'u')).setInputFiles({ name: 'selected.txt', mimeType: 'text/plain', buffer: Buffer.from(value) });
+  await proof.getByLabel('Log submission origin you selected').fill(selection.expectedOrigin);
+  await proof.getByLabel('Leaf index').fill(String(selection.leafIndex));
+  const review = proof.getByRole('button', { name: 'Review selected proof', exact: true });
+  await expect(review).toBeDisabled();
+  await proof.getByLabel(/^Hash tiles named level-index/u).setInputFiles(tiles.map(tile => ({ name: `${tile.level}-${tile.index}`, mimeType: 'application/octet-stream', buffer: Buffer.from(tile.hashes) })));
+  // A path and tiles together are refused before review.
+  await proof.getByLabel(/^Inclusion path JSON/u).setInputFiles({ name: 'path.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ audit_path: auditPath })) });
+  await expect(review).toBeDisabled();
+  await proof.getByLabel(/^Inclusion path JSON/u).setInputFiles([]);
+  await review.click();
+  await expect(proof.getByRole('heading', { name: 'Supported proof checks passed', exact: true })).toBeVisible();
+  await proof.getByText('Trust scope and file digests', { exact: true }).click();
+  await expect(proof).toContainText('signature does not cover');
+  await expect(proof).toContainText('not certificate trust');
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectNoHorizontalOverflow(page);
+  }
   expect(requests).toBe(0);
 });
 
