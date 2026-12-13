@@ -341,6 +341,12 @@ copying their command lists. `test/ci-workflow.test.mts` checks group coverage,
 failure propagation and build handoff. Job setup and artefact transfer remain
 explicit workflow responsibilities.
 
+The Windows job runs the native filesystem, subprocess, mutation and installed
+package checks on the pinned runtime. It consumes the verified frontend build.
+To reproduce the group locally, run `npm run build` followed by
+`npm run verification:ci -- --group=native` on Windows. Running it elsewhere
+exercises the host platform, not Windows file locks or process handling.
+
 For shard balancing, review the `browser-timing-health` artefact from a complete
 passing run. Compare observed weights, not just the plan's projected balance.
 Review the generated timing candidate before adopting it for a matching inventory.

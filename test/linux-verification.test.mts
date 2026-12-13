@@ -175,7 +175,7 @@ describe('isolated Linux verification', () => {
         const selected = invoke([`--group=${group}`]);
         assert.equal(selected.result.status, 0, selected.result.stderr);
         assert.deepEqual(selected.calls, [...checkout, install,
-          ...(group === 'cli-runtime' ? [['npm', 'run', 'verification:ci', '--', '--group=browser-build']] : []),
+          ...(group === 'cli-runtime' || group === 'native' ? [['npm', 'run', 'verification:ci', '--', '--group=browser-build']] : []),
           ['npm', 'run', 'verification:ci', '--', `--group=${group}`],
         ]);
       }

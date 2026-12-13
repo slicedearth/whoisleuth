@@ -311,6 +311,39 @@ jobs:
           WHOISLEUTH_CLI_RUNTIME_NODE: ${{ steps.compatibility-runtime.outputs.executable }}
         run: npm run verification:ci -- --group=cli-runtime
 
+  windows:
+    needs: browser-build
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        # Resolve npm.cmd and pass the argument separator through to npm.
+        shell: cmd
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          # Keep source bytes identical to the producer of the verified build.
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --include=optional --ignore-scripts --audit=false
+      - name: Download verified frontend build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: frontend-build-${{ github.sha }}-${{ github.run_attempt }}
+          path: frontend
+      - name: Check native file handling, subprocesses and installed packages
+        run: npm run verification:ci -- --group=native
+
   verify:
     if: ${{ always() }}
     needs:
@@ -321,6 +354,7 @@ jobs:
       - browser-health
       - critical-browser
       - cli-runtime
+      - windows
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

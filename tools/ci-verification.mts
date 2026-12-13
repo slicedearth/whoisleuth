@@ -81,12 +81,18 @@ export const CI_CLI_RUNTIME_SCRIPTS = Object.freeze([
   'capture:package:check',
   'local:package:check',
 ] as const);
+export const CI_NATIVE_SCRIPTS = Object.freeze([
+  'test:native',
+  'test:mutation',
+  ...CI_CLI_RUNTIME_SCRIPTS,
+] as const);
 export const CI_COMMAND_GROUPS = Object.freeze([
   'preflight',
   'quality',
   'unit',
   'browser-build',
   'cli-runtime',
+  'native',
 ] as const);
 export type CiCommandGroup = typeof CI_COMMAND_GROUPS[number];
 
@@ -98,6 +104,7 @@ export type HostedCiScriptPlan = Readonly<{
   browserHealth: readonly string[];
   criticalBrowser: readonly string[];
   cliRuntime: readonly string[];
+  windows: readonly string[];
 }>;
 
 export function assertLocalCiRuntime(
@@ -201,6 +208,7 @@ export function ciCommandGroupScripts(group: CiCommandGroup): readonly string[] 
   if (group === 'quality') return CI_QUALITY_SCRIPTS;
   if (group === 'unit') return CI_UNIT_SCRIPTS;
   if (group === 'browser-build') return CI_BROWSER_BUILD_SCRIPTS;
+  if (group === 'native') return CI_NATIVE_SCRIPTS;
   return CI_CLI_RUNTIME_SCRIPTS;
 }
 
@@ -297,6 +305,7 @@ type WorkflowStep = {
   env?: Record<string, unknown>;
 };
 type WorkflowJob = {
+  'runs-on'?: string;
   steps: WorkflowStep[];
   needs?: string | string[];
   if?: string | boolean;
@@ -362,6 +371,7 @@ function scriptPlan(workflow: Workflow): HostedCiScriptPlan {
     browserHealth: npmScripts(workflowJob(workflow, 'browser-health')),
     criticalBrowser: npmScripts(workflowJob(workflow, 'critical-browser')),
     cliRuntime: npmScripts(workflowJob(workflow, 'cli-runtime')),
+    windows: npmScripts(workflowJob(workflow, 'windows')),
   });
 }
 
@@ -382,7 +392,7 @@ function assertFrontendBuildArtifactFlow(workflow: Workflow): void {
   if (buildVerification < 0 || buildVerification >= build.steps.indexOf(upload)) {
     throw new Error('The frontend build must be verified before publication.');
   }
-  for (const name of ['browser', 'cli-runtime', 'critical-browser']) {
+  for (const name of ['browser', 'cli-runtime', 'critical-browser', 'windows']) {
     const consumer = workflowJob(workflow, name);
     const download = consumer.steps.find((step) => step.uses?.startsWith('actions/download-artifact@')
       && step.with?.name === CI_FRONTEND_BUILD_ARTIFACT_NAME);
@@ -441,6 +451,7 @@ export function expectedHostedCiScriptPlan(): HostedCiScriptPlan {
     browserHealth: CI_BROWSER_HEALTH_SCRIPTS,
     criticalBrowser: CI_CRITICAL_BROWSER_SCRIPTS,
     cliRuntime: CI_CLI_RUNTIME_SCRIPTS,
+    windows: CI_NATIVE_SCRIPTS,
   });
 }
 
@@ -449,6 +460,9 @@ export function assertHostedCiParity(
 ): void {
   const parsed = parseWorkflow(workflow);
   const actual = scriptPlan(parsed);
+  if (!workflowJob(parsed, 'windows')['runs-on']?.startsWith('windows-')) {
+    throw new Error('Native Windows checks require a Windows runner.');
+  }
   const expected = expectedHostedCiScriptPlan();
   for (const lane of Object.keys(expected) as Array<keyof HostedCiScriptPlan>) {
     if (JSON.stringify([...actual[lane]].sort()) !== JSON.stringify([...expected[lane]].sort())) {

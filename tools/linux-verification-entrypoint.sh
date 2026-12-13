@@ -28,7 +28,7 @@ fi
 
 # Package lanes consume a verified frontend build. In an isolated checkout it
 # must be prepared here, using the same build group as hosted verification.
-if [ "$1" = --group=cli-runtime ]; then
+if [ "$1" = --group=cli-runtime ] || [ "$1" = --group=native ]; then
   npm run verification:ci -- --group=browser-build
 fi
 exec npm run verification:ci -- "$@"

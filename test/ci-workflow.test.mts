@@ -96,6 +96,7 @@ type WorkflowFixture = {
   permissions: Record<string, string>;
   concurrency?: { 'cancel-in-progress'?: boolean };
   jobs: Record<string, {
+    'runs-on'?: string;
     if?: string;
     needs?: string[];
     permissions?: Record<string, string>;
@@ -295,6 +296,9 @@ describe('continuous integration workflow', () => {
       (workflow) => { fixtureJob(workflow, 'browser').steps.push({ run: 'npm run build' }); },
       (workflow) => { fixtureJob(workflow, 'cli-runtime').steps = fixtureJob(workflow, 'cli-runtime').steps.filter(step => !step.uses?.startsWith('actions/download-artifact@')); },
       (workflow) => { fixtureJob(workflow, 'cli-runtime').needs = []; },
+      (workflow) => { fixtureJob(workflow, 'windows')['runs-on'] = 'ubuntu-24.04'; },
+      (workflow) => { fixtureJob(workflow, 'windows').steps.pop(); },
+      (workflow) => { fixtureJob(workflow, 'windows').needs = []; },
       (workflow) => { delete workflow.jobs['critical-browser']; },
       (workflow) => { fixtureJob(workflow, 'critical-browser').steps = fixtureJob(workflow, 'critical-browser').steps.filter(step => step.run !== 'npm run test:e2e:critical'); },
       (workflow) => { fixtureJob(workflow, 'critical-browser').steps = fixtureJob(workflow, 'critical-browser').steps.filter(step => step.run !== 'npm run frontend:build:integrity'); },
@@ -412,7 +416,7 @@ describe('continuous integration workflow', () => {
     assert.equal(new Set(assigned).size, assigned.length);
     assert.deepEqual(assigned.sort(), readVerificationTestInventory().filter(isPlaywrightFunctionalSpec).sort());
     assert.equal(PACKAGE_MANIFEST.scripts?.['verification:ci'], 'node tools/ci-verification.mts');
-    assert.deepEqual(CI_COMMAND_GROUPS, ['preflight', 'quality', 'unit', 'browser-build', 'cli-runtime']);
+    assert.deepEqual(CI_COMMAND_GROUPS, ['preflight', 'quality', 'unit', 'browser-build', 'cli-runtime', 'native']);
     assert.deepEqual(parseCiVerificationArguments([]), { mode: 'full' });
     assert.deepEqual(parseCiVerificationArguments([`--base=${'a'.repeat(40)}`]), { mode: 'full', base: 'a'.repeat(40) });
     for (const args of [['--base=HEAD'], ['--base=abc'], [`--base=${'A'.repeat(40)}`],
