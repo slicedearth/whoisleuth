@@ -125,6 +125,7 @@ export async function resolveCliProfileArguments(
     environment?: Readonly<Record<string, string | undefined>>;
     homeDirectory?: string;
     readConfig?: (path: string) => Promise<string>;
+    onConfigRead?: (path: string) => void;
   }> = {},
 ): Promise<string[]> {
   if (cliMetaActionForInvocation(argv)) return [...argv];
@@ -166,6 +167,7 @@ export async function resolveCliProfileArguments(
     throw new CliUsageError('CLI configuration could not be read as a bounded regular file.');
   }
   const document = parseProfileDocument(input);
+  options.onConfigRead?.(selectedPath);
   const selectedName = profileName || document.defaultProfile;
   if (!selectedName) throw new CliUsageError('CLI configuration requires --profile or a defaultProfile.');
   const selected = document.profiles[selectedName];

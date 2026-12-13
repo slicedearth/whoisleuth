@@ -156,6 +156,9 @@ test('the real command previews without requests and executes resumable priority
   const h = await localHarness(t, selection({ One: entry(['alpha.example', 'beta.example', 'gamma.example']) }, { purpose: 'configuration',
     targetPolicies: [{ domain: 'gamma.example', purpose: 'configuration', intervalHours: 24, priority: 'p1' }] }));
   assert.equal((await h.run()).code, 0);
+  const planBytes = await readFile(h.plan);
+  assert.equal((await h.run(['--output', h.plan, '--force'])).code, 2);
+  assert.deepEqual(await readFile(h.plan), planBytes);
   assert.deepEqual(await readdir(h.root), ['plan.json']);
   assert.equal(h.calls.length, 0);
   assert.equal(cliInvocationNetworkEffect('monitor-tick', [h.plan]), 'offline');

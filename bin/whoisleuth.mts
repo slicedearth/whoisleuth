@@ -33,9 +33,12 @@ if (argv.length === 1 && metaActionDefinition('version').aliases.includes(argv[0
     import('../cli/runner.mts'),
   ]);
   let resolvedArgv: string[];
+  let configurationInput: string | undefined;
   let profileResolutionFailed = false;
   try {
-    resolvedArgv = await configModule.resolveCliProfileArguments(argv);
+    resolvedArgv = await configModule.resolveCliProfileArguments(argv, {
+      onConfigRead: path => { configurationInput = path; },
+    });
   } catch (error) {
     process.stderr.write(`Usage error: ${errorsModule.boundedCliErrorMessage(error, 'Invalid CLI profile')}\n`);
     process.exitCode = EXIT_CODES.USAGE;
@@ -63,7 +66,9 @@ if (argv.length === 1 && metaActionDefinition('version').aliases.includes(argv[0
 
   const execution = profileResolutionFailed
     ? Promise.resolve(process.exitCode || EXIT_CODES.USAGE)
-    : runnerModule.runCli(resolvedArgv, { signal: cancellation.signal });
+    : runnerModule.runCli(resolvedArgv, {
+      signal: cancellation.signal, ...(configurationInput ? { configurationInput } : {}),
+    });
   execution.then((code) => {
     if (code === 130) {
       process.removeListener('SIGINT', onSigint);

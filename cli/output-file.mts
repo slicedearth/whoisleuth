@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { unlinkSync } from 'node:fs';
-import { link, lstat, open, rename, unlink } from 'node:fs/promises';
+import type { BigIntStats } from 'node:fs';
+import { link, lstat, open, rename, stat, unlink } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import { dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 
 import { CliUsageError } from './errors.mts';
 import type { WritableTerminal } from './terminal-presentation.mts';
@@ -14,7 +15,7 @@ const MAX_CLI_OUTPUT_PATH_LENGTH = 4096;
 type OutputOptions = Readonly<{
   force?: boolean;
   existingFileMessage?: string;
-  beforePublish?: () => Promise<void>;
+  beforePublish?: (destination: string) => Promise<void>;
   recover?: (message: string, canRetry: boolean) => Promise<'retry' | { saveAs: string }>;
 }>;
 
@@ -97,10 +98,13 @@ const OUTPUT_FILE_OPERATIONS: OutputFileOperations = Object.freeze({
 // A transient sharing conflict can surface as EPERM during a Windows
 // replacement. Only retry the same two regular files, never unlink to force it.
 const REPLACEMENT_WAITS_MS = [25, 50, 100, 200, 400] as const;
+function replacementStamp(file: BigIntStats | null): string | null {
+  return file?.isFile() && file.nlink === 1n && file.ino
+    ? [file.dev, file.ino, file.size, file.mtimeNs, file.ctimeNs].join(':') : null;
+}
+
 async function replacementIdentity(path: string) {
-  const file = await lstat(path, { bigint: true }).catch(() => null);
-  if (!file?.isFile() || file.nlink !== 1n || !file.ino) return null;
-  return [file.dev, file.ino, file.size, file.mtimeNs, file.ctimeNs].join(':');
+  return replacementStamp(await lstat(path, { bigint: true }).catch(() => null));
 }
 
 async function requireSameOutput(target: string, expected: string): Promise<void> {
@@ -116,7 +120,36 @@ function safeOutputPath(value: unknown): string {
   if (/[\x00-\x1f\x7f]/u.test(value)) {
     throw new CliUsageError('Output paths cannot contain control characters.');
   }
-  return resolve(value);
+  const target = resolve(value);
+  const leaf = basename(target).toLowerCase();
+  if ((process.platform === 'win32' ? leaf.replace(/[ .]+$/u, '') : leaf).endsWith('.workflow.lock')) {
+    throw new CliUsageError('The .workflow.lock suffix is reserved for local file ownership.');
+  }
+  return target;
+}
+
+/** Check observable constraints without creating a file or promising write access. */
+export async function preflightPrivateOutput(path: string, force: boolean) {
+  const target = safeOutputPath(path);
+  try {
+    if (!(await stat(dirname(target))).isDirectory()) throw outputFailure({ code: 'ENOTDIR' });
+  } catch (error) { throw error instanceof OutputWriteError ? error : outputFailure(error); }
+  let existing;
+  try { existing = await lstat(target, { bigint: true }); } catch (error) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') {
+      return { force: false, async beforePublish() {} };
+    }
+    throw outputFailure(error);
+  }
+  if (!force) throw new OutputExistsError('Output file already exists. Use --force to replace it or choose another path.');
+  const identity = replacementStamp(existing);
+  if (!identity) throw new CliUsageError('An output replacement requires a regular file without links.');
+  return {
+    force,
+    async beforePublish(destination: string) {
+      if (destination === target) await requireSameOutput(target, identity);
+    },
+  };
 }
 
 function createBufferedOutput(): BufferedOutput;
@@ -224,7 +257,7 @@ async function publishOutput(
         ?? (operations.waitForRename || options.recover ? await replacementIdentity(target) : null);
       const source = destination && await replacementIdentity(temporary);
       for (let attempt = 0; ; attempt++) {
-        await options.beforePublish?.();
+        await options.beforePublish?.(target);
         if (attempt === 0 && expectedDestination) await requireSameOutput(target, expectedDestination);
         try {
           await operations.rename(temporary, target);
@@ -246,7 +279,7 @@ async function publishOutput(
         }
       }
     } else {
-      await options.beforePublish?.();
+      await options.beforePublish?.(target);
       try {
         await operations.link(temporary, target);
       } catch (error) {

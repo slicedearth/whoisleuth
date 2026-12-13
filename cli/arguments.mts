@@ -2,7 +2,8 @@ import { parseCommandArguments, type ParsedCommandArguments } from './command-ar
 import { CliUsageError, hasUnsafeCliText } from './errors.mts';
 import { isDirectLookupTarget } from '../lib/classify.mts';
 import { MAX_CLI_ARGUMENTS, MAX_CLI_ARGUMENT_LENGTH } from '../packages/contracts/cli-grammar.mts';
-import { CLI_COMMANDS, cliMetaActionForInvocation, isCliCommand, type CliCommand, type CompletionShell } from './command-reference.mts';
+import { CLI_COMMANDS, cliMetaActionForInvocation, commandDefinition, isCliCommand, type CliCommand, type CompletionShell } from './command-reference.mts';
+import type { SelectedCliFile } from './invocation-files.mts';
 import type { FileOutputOptions, CliPalette, LookupDetail } from './argument-values.mts';
 import { commandHasOwner, type CliCommandFor } from './command-reference.mts';
 import type { CliExecutionOwner } from './command-definition.mts';
@@ -45,14 +46,14 @@ function boundedArgument(value: unknown): string {
   return value;
 }
 
-function parseCliArguments(rawArgv: unknown): CliArguments {
+function parseCliArguments(rawArgv: unknown, selectedFiles?: SelectedCliFile[]): CliArguments {
   if (!Array.isArray(rawArgv) || rawArgv.length > MAX_CLI_ARGUMENTS) {
     throw new CliUsageError(`At most ${MAX_CLI_ARGUMENTS} command arguments are supported.`);
   }
-  return parseCliArgumentsCore(rawArgv.map(boundedArgument));
+  return parseCliArgumentsCore(rawArgv.map(boundedArgument), selectedFiles);
 }
 
-function parseCliArgumentsCore(argv: string[]): CliArguments {
+function parseCliArgumentsCore(argv: string[], selectedFiles?: SelectedCliFile[]): CliArguments {
   if (!argv.length) return { action: 'help' };
   const firstArgument = argv[0] ?? '';
   const metaAction = cliMetaActionForInvocation(argv);
@@ -81,6 +82,23 @@ function parseCliArgumentsCore(argv: string[]): CliArguments {
   const parsedGrammar = parseCommandArguments(command, directLookup ? argv : argv.slice(1));
   const parsed = CLI_PARSERS[command](parsedGrammar);
   if (parsed.action !== command) throw new Error(`CLI parser contract mismatch for ${command}.`);
+  if (selectedFiles) {
+    const { grammar } = commandDefinition(command);
+    for (const spec of grammar.positionals) {
+      if (spec.valueKind !== 'file') continue;
+      for (const path of parsedGrammar.positionalValues(spec.name)) {
+        if (path !== '-') selectedFiles.push({ path, role: spec.name });
+      }
+    }
+    for (const spec of grammar.options) {
+      if (spec.valueKind !== 'file') continue;
+      for (const path of parsedGrammar.optionValues(spec.option as Parameters<ParsedCommandArguments['optionValues']>[0])) {
+        if (path !== '-' || spec.option === '--output' || spec.option === '--save-lookup') {
+          selectedFiles.push({ path, role: spec.option });
+        }
+      }
+    }
+  }
   const destination = parsedGrammar.optionValue('--output');
   const palette = parsedGrammar.optionValue('--palette') as CliPalette | null;
   return {

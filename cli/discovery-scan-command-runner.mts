@@ -22,6 +22,7 @@ import { createCliProgressEvents } from './progress-events.mts';
 import { buildCollectionPreflight, formatCollectionPreflight } from './collection-preflight.mts';
 import { evaluateCliFailPolicies, reportCliFailPolicies } from './fail-policy.mts';
 import { readCliRiskProfile } from './risk-policy.mts';
+import { preflightPrivateOutput } from './output-file.mts';
 import type { CliCommandContext, LookupDependency } from './runner-types.mts';
 import type { DiscoveryDependencies } from './discovery-workflow.mts';
 
@@ -94,6 +95,7 @@ async function runDiscoveryScanCommand(
   const riskProfile = await readCliRiskProfile(args.brandProfileSource, context.readInput, args.brandProfileId);
   const classify = dependencies.classifyQuery || classifyQuery;
   const allowlist = await readAllowlist(args.allowlistSource, dependencies, context, classify);
+  if (args.observationSnapshot) await preflightPrivateOutput(args.observationSnapshot, true);
   const checkpointWriter = dependencies.createBulkCheckpointWriter || createBulkCheckpointWriter;
   const collectionContext: BulkCollectionContext = resolverServers.length
     ? { dnsResolver: 'analyst_selected', resolverServers: [...resolverServers] }
@@ -116,9 +118,11 @@ async function runDiscoveryScanCommand(
         && retainedContext.resolverServers.every((server, index) => server === collectionContext.resolverServers[index])
       : collectionContext.dnsResolver === 'system_default';
     if (!contextMatches) {
+      await checkpoint?.flush();
       throw new CliUsageError('Bulk checkpoint collection context does not match the current DNS resolver selection.');
     }
     if (item.observedAt === null || item.observedAt === undefined) {
+      await checkpoint?.flush();
       throw new CliUsageError('Discovery resume requires an observation time for every retained checkpoint result.', 'missing_input');
     }
   }

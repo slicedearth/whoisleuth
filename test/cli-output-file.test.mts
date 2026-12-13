@@ -124,6 +124,43 @@ test('publication preconditions run after the temporary file is closed and failu
   assert.deepEqual(calls, ['open', 'write', 'sync', 'close', 'validate', 'unlink']);
 });
 
+test('storage failure at each save boundary preserves the last file and permits a fresh save', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'cli-output-faults-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  for (const phase of ['open', 'write', 'sync', 'close', 'rename', 'link'] as const) {
+    const destination = join(root, 'report.bin');
+    const replace = phase !== 'link';
+    if (replace) await writeFile(destination, 'last good output');
+    const reject = (step: typeof phase) => {
+      if (step === phase) throw Object.assign(new Error(`Storage failure at ${root}`), { code: 'ENOSPC' });
+    };
+    await assert.rejects(writePrivateFile(destination, 'next output', { force: replace }, {
+      randomUUID, unlink,
+      async open(path, flags, mode) {
+        reject('open');
+        const handle = await open(path, flags, mode);
+        return {
+          async writeFile(...args) { reject('write'); await handle.writeFile(...args); },
+          async sync() { reject('sync'); await handle.sync(); },
+          async close() { await handle.close(); reject('close'); },
+        };
+      },
+      async rename(from, to) { reject('rename'); await rename(from, to); },
+      async link(from, to) { reject('link'); await link(from, to); },
+    }), error => {
+      assert.ok(error instanceof Error && 'code' in error);
+      assert.equal(error.code, 'ENOSPC');
+      assert.ok(!error.message.includes(root));
+      return true;
+    });
+    assert.deepEqual(await readdir(root), replace ? ['report.bin'] : []);
+    if (replace) assert.equal(await readFile(destination, 'utf8'), 'last good output');
+    await writePrivateFile(destination, 'fresh output', { force: replace });
+    assert.equal(await readFile(destination, 'utf8'), 'fresh output');
+    await unlink(destination);
+  }
+});
+
 test('a busy replacement only retries unchanged files with fresh publication checks', async t => {
   const root = await mkdtemp(join(tmpdir(), 'cli-replacement-'));
   t.after(() => rm(root, { recursive: true, force: true }));

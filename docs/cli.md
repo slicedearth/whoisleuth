@@ -86,8 +86,9 @@ For a terminal session, add `--recover-output` before you start. For example:
 whoisleuth.cmd lookup example.test --json --output "Review.json" --force --recover-output
 ```
 
-If saving fails, choose **r** to retry when offered, **s** to enter a new
-file path without shell quotes, or **Enter** to cancel (exit 130). You get
+If saving fails, choose **r** or **retry** when offered, **s** or **save** to
+enter a new file path without shell quotes, or **Enter** to cancel (exit 130).
+Unrecognised choices can be corrected, up to three answers in total. You get
 one more save from the completed result, with no repeat collection. A retry
 cannot replace a file that changed while you decided. A new path never
 inherits `--force`. The original evidence policy exit still applies after a
@@ -1520,7 +1521,19 @@ and machine output contains no ANSI or transient progress text.
   timing metadata. Nested diagnostic failures remain failures; target-bearing
   diagnostic paths are not copied into the XML. This is not a truth verdict.
 - `--output` writes a private local file atomically and refuses an existing path
-  unless `--force` is also selected.
+  unless `--force` is also selected. Use separate paths for reports, selected
+  file inputs and retained state, including when replacing a report. Commands
+  that explicitly update their source still use their own checks.
+- Ordinary report destinations are checked before collection. A missing
+  parent directory or a known existing file without `--force` stops the run
+  without a lookup. This does not guarantee write access. A new report never
+  replaces a file that appeared during collection; a replacement refuses a
+  detected change to the selected file.
+- Bulk and Discover scan use exclusive local file leases for their checkpoint
+  and snapshot writes. A competing run cannot replace a checkpoint it did not
+  open, and a detected external edit is kept. After an interrupted process,
+  inspect any remaining adjacent `.workflow.lock` file and remove it only
+  after confirming that its owner is no longer using it.
 - `--recover-output` works with `--output` on `lookup`, `bulk`, `discover-scan`
   and `manual`, and with `lookup --browse --save-lookup`. It only affects the
   final file, never a checkpoint. It requires terminal input, output and

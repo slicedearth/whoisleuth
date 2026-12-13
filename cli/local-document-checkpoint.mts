@@ -21,20 +21,13 @@ async function canonicalPath(value: string, allowMissing: boolean, label: string
   try {
     const metadata = await lstat(absolute, { bigint: true });
     if (!metadata.isFile() || metadata.nlink !== 1n) {
-      throw new CliUsageError(`${label} files must be regular files without symbolic or additional hard links.`);
+      throw new CliUsageError(`${label} files must be regular files without symbolic or additional hard links.`, 'input_unavailable');
     }
     return await realpath(absolute);
   } catch (error) {
     if (!allowMissing || !missing(error)) throw error;
     return join(await realpath(dirname(absolute)), basename(absolute));
   }
-}
-
-/** Compare selected document paths through the same link-safe file boundary. */
-export async function localDocumentPathsCoincide(destination: string, sources: readonly string[]): Promise<boolean> {
-  const selected = await canonicalPath(destination, true, 'Local document');
-  for (const source of sources) if (selected === await canonicalPath(source, true, 'Local document')) return true;
-  return false;
 }
 
 async function snapshot(path: string, maximumBytes: number, label: string, signal?: AbortSignal): Promise<Snapshot | null> {
@@ -89,9 +82,11 @@ export async function prepareLocalDocumentWrite(options: Readonly<{
   force: boolean;
   maximumInputBytes: number;
   maximumOutputBytes: number;
-  label: 'Workflow state' | 'Case' | 'Indicator revision' | 'Monitor state' | 'Source edition';
+  label: 'Workflow state' | 'Case' | 'Indicator revision' | 'Monitor state' | 'Source edition'
+    | 'Bulk checkpoint' | 'Discovery observation snapshot';
   allowSourceReplacement?: boolean;
   signal?: AbortSignal;
+  writeFile?: typeof writePrivateFile;
 }>) {
   if (![options.maximumInputBytes, options.maximumOutputBytes].every(value => Number.isSafeInteger(value) && value > 0)) {
     throw new TypeError('Local document byte limits must be positive safe integers.');
@@ -167,7 +162,9 @@ export async function prepareLocalDocumentWrite(options: Readonly<{
     async function write(content: string, settle: boolean): Promise<void> {
       if (published || released) throw new CliUsageError(`${label} file publication has already settled.`);
       if (Buffer.byteLength(content, 'utf8') > options.maximumOutputBytes) throw new CliUsageError(`${label} output is limited to ${options.maximumOutputBytes} bytes.`);
-      await writePrivateFile(destination, content, { force: options.force, beforePublish: assertUnchanged });
+      await (options.writeFile ?? writePrivateFile)(destination, content, {
+        force: options.force && snapshots.get(destination) !== null, beforePublish: assertUnchanged,
+      });
       if (settle) { published = true; return; }
       // A checkpoint is an owned, durable write. Subsequent updates compare
       // against these exact bytes, never the originally opened file.

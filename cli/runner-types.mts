@@ -55,6 +55,7 @@ type CliDependencies = LookupCommandDependencies &
     stdout?: WritableLike;
     stderr?: WritableLike;
     stdin?: BoundedTextStream;
+    configurationInput?: string;
     readStdin?: () => string | Promise<string>;
     nowMs?: () => number;
     canLaunchInteractiveCli?: typeof canLaunchInteractiveCli;
