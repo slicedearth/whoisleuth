@@ -7,6 +7,7 @@ import { constants } from 'node:fs';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { checkWindowsLaunchers } from './installed-cli-check.mts';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { parseBoundedJson } from '../packages/analysis/bounded-json.mts';
@@ -106,6 +107,8 @@ async function verifyInstalledCapture(archive: string, input: CaptureInstalledIn
       if (args[0] === '--version') assert.equal(output.stdout, `${String(manifest.version)}\n`);
       else assert.match(output.stdout, /Compare verifies selected local artefacts and makes no network requests/u);
       checks.push(args.join(' ') || 'zero-argument help');
+      if (args[0] === '--help') checks.push(...await checkWindowsLaunchers(installed, environment,
+        String(manifest.version), { kind: 'capture', help: output.stdout }));
     }
     const smoke = await run(process.execPath, [...offlineGuard, path.join(root, 'tools/capture-package-smoke.mts'), packageRoot, ...(browserSmoke ? ['--browser'] : [])], home);
     assert.equal(smoke.stderr, '');

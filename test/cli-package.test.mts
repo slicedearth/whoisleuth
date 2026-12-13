@@ -16,7 +16,9 @@ import {
   MAX_CLI_PACKAGE_PROCESSING_ITEMS,
   buildCliPackageManifest,
   checkCliArchiveHandoff,
+  checkReviewedCliInstallation,
   formatCliPackageReport,
+  sourceBreakdown,
   parseArguments,
   selectPackageSources,
   selectMaterializedPackageSources,
@@ -388,7 +390,7 @@ describe('scoped CLI package contract', () => {
     });
   });
 
-  test('accepts the actual current package writer pins in the publication contract without a second inventory', async () => {
+  test('checks the reviewed archive against the exact source pins and producer digest before installation', async (t) => {
     const readJson = async (filename: string) => JSON.parse(await readFile(new URL(filename, import.meta.url), 'utf8'));
     const [root, template, lock] = await Promise.all([
       readJson('../package.json'), readJson('../packages/cli/package.template.json'), readJson('../package-lock.json'),
@@ -399,9 +401,26 @@ describe('scoped CLI package contract', () => {
       packageName: manifest.name, packageVersion: root.version,
       sourceModuleCount: 1, packedEntryCount: 1, packedBytes: 1, unpackedBytes: 1,
       runtimeDependencies: manifest.dependencies, installedChecks: ['help'], publicationEnabled: true,
-      archiveFilename: `whoisleuth-cli-${root.version}.tgz`, archiveSha256: '0'.repeat(64),
+      archiveFilename: `whoisleuth-cli-${root.version}.tgz`, archiveSha256: createHash('sha256').update('a').digest('hex'),
     };
     assert.deepEqual(validateCandidateReport(candidate, root.version).runtimeDependencies, manifest.dependencies);
+    const directory = await mkdtemp(path.join(tmpdir(), 'reviewed-cli-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const original = path.join(directory, candidate.archiveFilename);
+    await writeFile(original, 'a');
+    await writeFile(path.join(directory, 'cli-package-report.json'), JSON.stringify(candidate));
+    const args = [REPOSITORY_ROOT, directory, root.version] as const;
+    const unexpected = async () => assert.fail('Unverified archive reached installation');
+    await assert.rejects(checkReviewedCliInstallation(...args, '0'.repeat(64), unexpected), /digest/u);
+    await assert.rejects(checkReviewedCliInstallation(...args, candidate.archiveSha256,
+      async () => ({ installedChecks: ['version'] })), /installed commands/u);
+    assert.equal(await checkReviewedCliInstallation(...args, candidate.archiveSha256, async (file, input) => {
+      await writeFile(original, 'b');
+      assert.equal(await readFile(file, 'utf8'), 'a');
+      assert.deepEqual(input.manifest, manifest);
+      return { installedChecks: ['help', 'native'] };
+    }), 2);
+    await assert.rejects(checkReviewedCliInstallation(...args, candidate.archiveSha256, unexpected), /archive bytes/u);
   });
 
   test('refuses an unscoped or publication-enabled template', () => {
@@ -437,6 +456,8 @@ describe('scoped CLI package contract', () => {
   });
 
   test('keeps arguments and the human report explicit', () => {
+    assert.equal(parseArguments(['--compare-report', 'prior.json']).compareReport, 'prior.json');
+    assert.throws(() => parseArguments(['--compare-report', 'prior.json', '--json']));
     assert.deepEqual(parseArguments([]), { json: false, publicationEnabled: false });
     assert.deepEqual(parseArguments(['--json']), { json: true, publicationEnabled: false });
     assert.deepEqual(parseArguments(['--release-candidate', '/tmp/release', '--tag', 'v1.26.0', '--json']), {
@@ -469,6 +490,7 @@ describe('scoped CLI package contract', () => {
       archiveFilename: null,
       archiveSha256: null,
     } as const;
+    const files = (name: string, size: number) => new Map([[name, { bytes: Buffer.alloc(size), digestSha256: '' }]]);
     const output = formatCliPackageReport(report, {
       runtimeGraphModuleCount: 166,
       packageGraphModuleCount: 168,
@@ -477,7 +499,11 @@ describe('scoped CLI package contract', () => {
       sourceAdmissionBytes: 8_249_020,
       archiveSha256: 'a'.repeat(64),
       sourceAdmissionLimit: 8_388_608,
-    });
+      sourceBreakdown: sourceBreakdown(files('example.mts', 42), files('guide.md', 19), files('manifest.json', 56)),
+    }, { ...report, packedBytes: report.packedBytes - 50, unpackedBytes: report.unpackedBytes + 81 });
+    assert.match(output, /42 module bytes, 19 support bytes, 56 metadata bytes/u);
+    assert.match(output, /manifest\.json \(56\).*example\.mts \(42\).*guide\.md \(19\)/u);
+    assert.match(output, /\+50 packed bytes, -81 unpacked bytes, 0 entries/u);
     assert.match(output, /Publication: disabled/u);
     assert.match(output, /Source admission bytes: 8249020 used \/ 8388608 limit \/ 139588 remaining/u);
     assert.match(output, new RegExp(`Archive headroom: ${MAX_CLI_PACKAGE_PACKED_BYTES - 700_000} of ${MAX_CLI_PACKAGE_PACKED_BYTES} packed`, 'u'));

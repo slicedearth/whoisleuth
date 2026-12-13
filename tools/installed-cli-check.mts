@@ -10,12 +10,21 @@ export type RunInstalledCli = (args: readonly string[], label: string, expectedE
 
 const egressGuard = new URL('./browser-server-egress-guard.mts', import.meta.url).href;
 
-/** Exercise the actual npm batch launcher. Only fixed fixture text enters
- * either shell; the installation path is the working directory, not script. */
-export async function checkWindowsCliLaunchers(cwd: string, environment: NodeJS.ProcessEnv, version: string): Promise<string[]> {
+const launchers = {
+  cli: '.\\node_modules\\.bin\\whoisleuth.cmd',
+  local: '.\\node_modules\\.bin\\whoisleuth-local.cmd',
+  capture: '.\\node_modules\\.bin\\whoisleuth-capture.cmd',
+} as const;
+
+/** Only fixed fixture text enters these shells; neither the installation
+ * directory nor an archive's manifest is interpolated into a command. */
+export async function checkWindowsLaunchers(
+  cwd: string, environment: NodeJS.ProcessEnv, version: string,
+  companion?: { kind: 'local' | 'capture'; help: string },
+): Promise<string[]> {
   if (process.platform !== 'win32') return [];
   const checks: string[] = [];
-  const launcher = '.\\node_modules\\.bin\\whoisleuth.cmd';
+  const launcher = launchers[companion?.kind ?? 'cli'];
   const title = 'Café review';
   for (const shell of ['cmd', 'powershell', 'pwsh']) {
     const file = `Analyst's café ${shell}.json`;
@@ -35,6 +44,11 @@ export async function checkWindowsCliLaunchers(cwd: string, environment: NodeJS.
     };
     if (await invoke('--version') !== version) throw new Error(`Unexpected CLI launcher version in ${shell}.`);
     checks.push(`${shell} launcher version`);
+    if (companion) {
+      if (await invoke('--help') !== companion.help.trim()) throw new Error(`Unexpected ${companion.kind} help in ${shell}.`);
+      checks.push(`${shell} launcher help`);
+      continue;
+    }
     const output = shell === 'cmd' ? '"%FIXTURE_FILE%"' : '$env:FIXTURE_FILE';
     const label = shell === 'cmd' ? '"%FIXTURE_TITLE%"' : '$env:FIXTURE_TITLE';
     if (await invoke(`case open --domain example.test --title ${label} --output ${output}`)) {

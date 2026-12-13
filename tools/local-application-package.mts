@@ -7,6 +7,7 @@ import { constants } from 'node:fs';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { checkWindowsLaunchers } from './installed-cli-check.mts';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { parseBoundedJson } from '../packages/analysis/bounded-json.mts';
@@ -92,6 +93,8 @@ async function verifyInstalledLocal(archive: string, input: LocalInstalledInput)
       assert.equal(result.stderr, '');
       if (args[0] === '--version') assert.equal(result.stdout, `${manifest.version}\n`); else assert.match(result.stdout, /Saved records, drafts and retained files live in the selected folder/u);
       checks.push(args.join(' ') || 'zero-argument help');
+      if (args[0] === '--help') checks.push(...await checkWindowsLaunchers(installed, environment,
+        manifest.version, { kind: 'local', help: result.stdout }));
     }
     const smoke = await run(process.execPath, [path.join(root, LOCAL_APPLICATION_PACKAGE_SMOKE), packageRoot, path.join(root, 'tools/browser-server-egress-guard.mts')], home);
     assert.equal(smoke.stderr, '');

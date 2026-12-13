@@ -35,14 +35,14 @@ import { buildThirdPartyNotices } from './third-party-notices.mts';
 import { checkInstalledSigningTrust } from './cli-signing-package-check.mts';
 import { checkInstalledCaseFiles } from './cli-case-package-check.mts';
 import { checkInstalledDecisionChecks } from './cli-decision-check-package-check.mts';
-import { checkWindowsCliLaunchers, createInstalledCliRunner } from './installed-cli-check.mts';
+import { checkWindowsLaunchers, createInstalledCliRunner } from './installed-cli-check.mts';
 import { verifyPackageRuntimes, readPackageRuntimeRequest, withPackageInstallation } from './package-runtime-check.mts';
 import { checkInstalledCliDiscovery } from './cli-discovery-package-check.mts';
 import { checkInstalledCliEvidence, checkInstalledReadOnlyMcp } from './cli-evidence-package-check.mts';
 import { checkInstalledCliWorkflows } from './cli-workflow-package-check.mts';
 import { checkInstalledCliIncidents } from './cli-incident-package-check.mts';
 import { installedDependencyEvidence } from './installed-dependency-evidence.mts';
-import { validateCandidateReport } from './published-cli-check.mts';
+import { readReviewedCandidate, validateCandidateReport } from './published-cli-check.mts';
 import {
   CLI_PACKAGE_REPORT_SCHEMA,
   CLI_PACKAGE_REPORT_VERSION,
@@ -102,6 +102,7 @@ export type CliPackageInventory = Readonly<{
   /** Bytes the shared source-admission counter accepted, and its unchanged limit; maintainer output only. */
   sourceAdmissionBytes: number;
   sourceAdmissionLimit: number;
+  sourceBreakdown: Readonly<{ modules: number; support: number; metadata: number; largest: readonly string[] }>;
 }>;
 
 type CliPackageOptions = Readonly<{
@@ -112,6 +113,7 @@ type CliPackageOptions = Readonly<{
 }>;
 
 type ParsedArguments = Readonly<{
+  compareReport?: string;
   json: boolean;
   publicationEnabled: boolean;
   artifactDirectory?: string;
@@ -458,6 +460,15 @@ function snapshotBytes(snapshot: PackageSourceSnapshot, source: string): Buffer 
   return identity.bytes;
 }
 
+export function sourceBreakdown(modules: PackageSourceSnapshot, support: PackageSourceSnapshot, metadata: PackageSourceSnapshot) {
+  const size = (snapshot: PackageSourceSnapshot) =>
+    [...snapshot.values()].reduce((sum, file) => sum + file.bytes.length, 0);
+  const largest = [...modules, ...support, ...metadata]
+    .sort((a, b) => b[1].bytes.length - a[1].bytes.length || a[0].localeCompare(b[0], 'en'))
+    .slice(0, 5).map(([name, file]) => `${name} (${file.bytes.length})`);
+  return { modules: size(modules), support: size(support), metadata: size(metadata), largest };
+}
+
 export function selectMaterializedPackageSources(
   runtimeSources: readonly string[],
   materializedSources: readonly string[],
@@ -583,7 +594,7 @@ async function verifyInstalledCli(tarball: string, input: CliInstalledInput) {
       'domain-control-deep-imports',
       'installed-read-only-mcp-exchange',
       ...installedHandlerChecks,
-      ...await checkWindowsCliLaunchers(installRoot, commonEnvironment, packageVersion),
+      ...await checkWindowsLaunchers(installRoot, commonEnvironment, packageVersion),
       ...installed.completed(),
     ]);
     if (installedChecks.length === 0 || installedChecks.length > MAX_CLI_PACKAGE_PROCESSING_ITEMS) {
@@ -633,6 +644,39 @@ export async function checkCliArchiveHandoff(
   }
   await appendFile(output, `cli_sha256=${digest}\n`);
   return digest;
+}
+
+/** Install the producer's exact bytes, not an archive rebuilt on the second host. */
+export async function checkReviewedCliInstallation(
+  repositoryRoot: string, directory: string, version: string, expectedDigest: string,
+  install: (archive: string, input: CliInstalledInput) => Promise<{ installedChecks: readonly string[] }> = verifyInstalledCli,
+): Promise<number> {
+  if (!/^[a-f0-9]{64}$/u.test(expectedDigest)) throw new TypeError('Missing reviewed archive SHA-256.');
+  const { candidate, archiveBytes } = await readReviewedCandidate(normalizeSemanticVersion(version),
+    path.join(directory, 'cli-package-report.json'), path.join(directory, `whoisleuth-cli-${version}.tgz`));
+  if (candidate.archiveSha256 !== expectedDigest) throw new TypeError('Archive differs from the release job digest.');
+  const manifest = buildCliPackageManifest(
+    await readBoundedJson(path.join(repositoryRoot, 'package.json')),
+    await readBoundedJson(path.join(repositoryRoot, 'packages/cli/package.template.json')),
+    await readBoundedJson(path.join(repositoryRoot, 'package-lock.json')),
+    { publicationEnabled: true },
+  );
+  if (manifest.version !== version || !isDeepStrictEqual(manifest.dependencies, candidate.runtimeDependencies)) {
+    throw new TypeError('Reviewed archive does not match the selected source version and dependency pins.');
+  }
+  const temporary = await mkdtemp(path.join(tmpdir(), 'whoisleuth-reviewed-'));
+  try {
+    const snapshot = path.join(temporary, candidate.archiveFilename);
+    await writeFile(snapshot, archiveBytes, { flag: 'wx', mode: 0o600 });
+    const result = await install(snapshot, { repositoryRoot, manifest, publicationEnabled: true });
+    const passed = new Set(result.installedChecks);
+    if (!candidate.installedChecks.every(check => passed.has(check))) {
+      throw new Error('Not all reviewed installed commands completed on the second platform.');
+    }
+    return result.installedChecks.length;
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
 }
 
 export async function checkCliPackage(repositoryRoot: string, options: CliPackageOptions = {}): Promise<CliPackageReport> {
@@ -848,6 +892,7 @@ export async function checkCliPackage(repositoryRoot: string, options: CliPackag
       archiveSha256: candidateDigest,
       sourceAdmissionBytes: copyState.totalBytes,
       sourceAdmissionLimit: copyState.maximumBytes!,
+      sourceBreakdown: sourceBreakdown(sourceSnapshot, supportSnapshot, manifestSnapshot),
     });
     options.observeInventory?.(inventory);
     const report = Object.freeze({
@@ -880,7 +925,9 @@ export async function checkCliPackage(repositoryRoot: string, options: CliPackag
 export function formatCliPackageReport(
   report: CliPackageReport,
   inventory?: CliPackageInventory,
+  baseline?: CliPackageReport,
 ): string {
+  const delta = (now: number, then: number) => `${now > then ? '+' : ''}${now - then}`;
   return [
     'WHOISleuth scoped CLI package check',
     `Package: ${report.packageName}@${report.packageVersion}`,
@@ -895,9 +942,14 @@ export function formatCliPackageReport(
     `Packed entries: ${report.packedEntryCount}`,
     `Archive bytes: ${report.packedBytes} packed / ${report.unpackedBytes} unpacked`,
     `Archive headroom: ${MAX_CLI_PACKAGE_PACKED_BYTES - report.packedBytes} of ${MAX_CLI_PACKAGE_PACKED_BYTES} packed / ${MAX_CLI_PACKAGE_UNPACKED_BYTES - report.unpackedBytes} of ${MAX_CLI_PACKAGE_UNPACKED_BYTES} unpacked bytes remaining`,
-    ...(inventory
-      ? [`Source admission bytes: ${inventory.sourceAdmissionBytes} used / ${inventory.sourceAdmissionLimit} limit / ${inventory.sourceAdmissionLimit - inventory.sourceAdmissionBytes} remaining`]
-      : []),
+    ...(baseline ? [
+      `Against supplied candidate report ${baseline.packageVersion}: ${delta(report.packedBytes, baseline.packedBytes)} packed bytes, ${delta(report.unpackedBytes, baseline.unpackedBytes)} unpacked bytes, ${delta(report.packedEntryCount, baseline.packedEntryCount)} entries`,
+    ] : []),
+    ...(inventory ? [
+      `Source admission bytes: ${inventory.sourceAdmissionBytes} used / ${inventory.sourceAdmissionLimit} limit / ${inventory.sourceAdmissionLimit - inventory.sourceAdmissionBytes} remaining`,
+      `Inputs: ${inventory.sourceBreakdown.modules} module bytes, ${inventory.sourceBreakdown.support} support bytes, ${inventory.sourceBreakdown.metadata} metadata bytes`,
+      `Largest inputs (bytes): ${inventory.sourceBreakdown.largest.join(', ')}`,
+    ] : []),
     `Runtime dependencies: ${Object.entries(report.runtimeDependencies).map(([name, version]) => `${name}@${version}`).join(', ')}`,
     `Installed checks: ${report.installedChecks.join(', ')}`,
     ...(report.publicationEnabled
@@ -914,6 +966,9 @@ export function formatCliPackageReport(
 export function parseArguments(args: readonly string[]): ParsedArguments {
   if (args.length === 0) return { json: false, publicationEnabled: false };
   if (args.length === 1 && args[0] === '--json') return { json: true, publicationEnabled: false };
+  if (args.length === 2 && args[0] === '--compare-report' && args[1] && args[1].length <= 1_024 && !args[1].startsWith('-')) {
+    return { json: false, publicationEnabled: false, compareReport: args[1] };
+  }
 
   let json = false;
   let artifactDirectory: string | undefined;
@@ -951,8 +1006,17 @@ export async function main(args = process.argv.slice(2), options: MainOptions = 
       stdout.write(JSON.stringify(await verifyInstalledCli(archive, input)) + '\n');
       return 0;
     }
-    const parsed = parseArguments(args);
     const repositoryRoot = path.resolve(options.repositoryRoot || process.cwd());
+    if (args.length === 4 && args[0] === '--verify-reviewed') {
+      const checks = await checkReviewedCliInstallation(repositoryRoot, args[1]!, args[2]!, args[3]!);
+      stdout.write(`Reviewed archive: ${checks} installed checks passed; SHA-256 ${args[3]}.\n`);
+      return 0;
+    }
+    const parsed = parseArguments(args);
+    const prior = parsed.compareReport
+      ? record(await readBoundedJson(parsed.compareReport, 64 * 1024), 'Earlier candidate report')
+      : undefined;
+    const baseline = prior ? validateCandidateReport(prior, prior.packageVersion) : undefined;
     let inventory: CliPackageInventory | undefined;
     const report = await checkCliPackage(repositoryRoot, {
       publicationEnabled: parsed.publicationEnabled,
@@ -960,7 +1024,7 @@ export async function main(args = process.argv.slice(2), options: MainOptions = 
       ...(parsed.expectedTag ? { expectedTag: parsed.expectedTag } : {}),
       observeInventory: (measured) => { inventory = measured; },
     });
-    stdout.write(`${parsed.json ? JSON.stringify(report, null, 2) : formatCliPackageReport(report, inventory)}\n`);
+    stdout.write(`${parsed.json ? JSON.stringify(report, null, 2) : formatCliPackageReport(report, inventory, baseline)}\n`);
     return 0;
   } catch (error) {
     stderr.write(`${error instanceof Error ? error.message : 'CLI package check failed.'}\n`);
