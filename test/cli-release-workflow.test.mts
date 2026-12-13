@@ -5,14 +5,15 @@ import { describe, test } from 'node:test';
 import { parse } from 'yaml';
 
 const WORKFLOW = readFileSync(new URL('../.github/workflows/cli-release.yml', import.meta.url), 'utf8');
-type Step = { run?: string; uses?: string; env?: Record<string, string>; if?: string; 'continue-on-error'?: boolean; with?: Record<string, unknown> };
+type Step = { id?: string; run?: string; uses?: string; env?: Record<string, string>; if?: string; 'continue-on-error'?: boolean; with?: Record<string, unknown> };
 const DOCUMENT = parse(WORKFLOW) as {
   on: Record<string, unknown>;
   permissions: Record<string, string>;
-  jobs: Record<'prepare' | 'publish', { permissions?: Record<string, string>; environment?: string; needs?: string; if?: string; steps: Step[] }>;
+  jobs: Record<'prepare' | 'windows' | 'publish', { outputs?: Record<string, string>; 'runs-on': string; permissions?: Record<string, string>; environment?: string; needs?: string | string[]; if?: string; steps: Step[] }>;
 };
 const prepare = DOCUMENT.jobs.prepare.steps;
 const publish = DOCUMENT.jobs.publish.steps;
+const windows = DOCUMENT.jobs.windows.steps;
 function commandIndex(steps: Step[], command: string): number {
   const matches = steps.flatMap((step, index) => step.run?.includes(command) ? [index] : []);
   assert.equal(matches.length, 1, `Expected one ${command} execution`);
@@ -36,11 +37,11 @@ describe('scoped CLI release workflow', () => {
     assert.deepEqual(DOCUMENT.permissions, { contents: 'read', actions: 'read' });
     assert.equal(DOCUMENT.jobs.prepare.permissions, undefined);
     assert.equal(DOCUMENT.jobs.publish.environment, 'npm-release');
-    assert.equal(DOCUMENT.jobs.publish.needs, 'prepare');
+    assert.deepEqual(new Set(DOCUMENT.jobs.publish.needs), new Set(['prepare', 'windows']));
     assert.deepEqual(DOCUMENT.jobs.publish.permissions, { contents: 'read', 'id-token': 'write' });
     assert.equal(Object.values(DOCUMENT.jobs).filter(job => job.permissions?.['id-token'] === 'write').length, 1);
     assert.doesNotMatch(WORKFLOW, /\b(?:contents|issues|pull-requests|actions|packages): write\b/u);
-    const actions = [...prepare, ...publish].flatMap(step => step.uses
+    const actions = [...prepare, ...windows, ...publish].flatMap(step => step.uses
       ? [{ action: step.uses.split('@')[0], revision: step.uses.split('@')[1] }] : []);
     // Required capabilities and immutable pins are the contract, not the full
     // action inventory or the order of unrelated preparation steps.
@@ -50,10 +51,45 @@ describe('scoped CLI release workflow', () => {
     for (const action of ['actions/setup-node', 'actions/download-artifact']) {
       assert.ok(publish.some(step => step.uses?.startsWith(`${action}@`)), `Publication requires ${action}`);
     }
-    for (const step of [...prepare, ...publish].filter(step => step.uses?.startsWith('actions/checkout@'))) {
+    for (const step of [...prepare, ...windows, ...publish].filter(step => step.uses?.startsWith('actions/checkout@'))) {
       assert.equal(step.with?.['persist-credentials'], false);
     }
     for (const { revision } of actions) assert.match(requiredValue(revision), /^[a-f0-9]{40}$/u);
+  });
+
+  test('requires native installation of the same producer archive before protected staging', () => {
+    const job = DOCUMENT.jobs.windows;
+    assert.equal(job.needs, 'prepare');
+    assert.match(job['runs-on'], /^windows-/u);
+    assert.deepEqual(job.permissions, { contents: 'read' });
+    assert.equal(job.environment, undefined);
+    assert.equal(job.if, undefined);
+    const upload = requiredValue(prepare.find(step => step.uses?.startsWith('actions/upload-artifact@')));
+    const digest = requiredValue(prepare[commandIndex(prepare, 'sha256sum --check')]);
+    const outputs = DOCUMENT.jobs.prepare.outputs;
+    assert.equal(outputs?.['candidate-id'], `\${{ steps.${upload.id}.outputs.artifact-id }}`);
+    assert.equal(outputs?.['archive-sha'], `\${{ steps.${digest.id}.outputs.sha256 }}`);
+    for (const steps of [windows, publish]) {
+      const download = requiredValue(steps.find(step => step.uses?.startsWith('actions/download-artifact@')));
+      assert.equal(download.with?.['artifact-ids'], "${{ needs.prepare.outputs.candidate-id || 'rerun-prepare' }}");
+      const check = requiredValue(steps[commandIndex(steps, steps === windows ? '--verify-reviewed' : 'sha256sum --check')]);
+      assert.ok(steps.indexOf(check) > steps.indexOf(download));
+      assert.equal(check.env?.EXPECTED_SHA256, '${{ needs.prepare.outputs.archive-sha }}');
+      assert.match(requiredValue(check.run), /EXPECTED_SHA256/u);
+      assert.equal(check.if, undefined);
+      assert.equal(check['continue-on-error'], undefined);
+    }
+  });
+
+  test('can select the reviewed preparation attempt for published read-back', () => {
+    const workflow = parse(readFileSync(new URL('../.github/workflows/cli-published-check.yml', import.meta.url), 'utf8'));
+    const steps: Step[] = workflow.jobs.verify.steps;
+    const download = requiredValue(steps.find(step => step.uses?.startsWith('actions/download-artifact@')));
+    const upload = requiredValue(prepare.find(step => step.uses?.startsWith('actions/upload-artifact@')));
+    const prefix = 'whoisleuth-cli-release-candidate';
+    assert.equal(upload.with?.name, prefix + '-${{ github.run_attempt }}');
+    assert.equal(workflow.on.workflow_dispatch.inputs.prepare_attempt.default, 0);
+    assert.equal(download.with?.name, prefix + "${{ inputs.prepare_attempt && format('-{0}', inputs.prepare_attempt) || '' }}");
   });
 
   test('reviews one digest-bound archive before the stage-only registry action', () => {

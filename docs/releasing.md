@@ -90,6 +90,12 @@ generated manifest remains private. Its terminal summary reports remaining
 packed and unpacked archive bytes and the source-admission bytes used, the
 unchanged limit and what remains, so headroom is visible before a change reaches
 a limit. The `--json` report and release-candidate report are unchanged.
+The breakdown and five largest inputs come from the same frozen files as
+the admission counter. To compare archive bytes and entry counts against a
+previous release, pass `-- --compare-report path/to/cli-package-report.json`
+to the private check. This reads a local candidate report, not a registry;
+it validates the report format but does not prove publication or recover
+the previous source sizes.
 
 An explicitly approved release candidate can be assembled outside the working
 tree without performing a registry action:
@@ -116,7 +122,11 @@ Registry publication is deliberately separate from candidate assembly. The
 CLI package is declared as [dual-use security
 software](https://docs.npmjs.com/policies/dual-use/). The tagged release workflow
 may submit only the exact reviewed archive through trusted publishing to npm
-staging. Before assembly it requires a successful completed push run of the
+staging. A read-only Windows job installs the prepared archive and exercises the
+installed commands and native launchers before the publication approval. Both
+jobs use the preparation job’s upload ID and independently check its SHA-256.
+If an upload expires, rerun preparation and its dependent jobs together.
+Before assembly the workflow requires a successful completed push run of the
 full `ci.yml` workflow for the exact tagged commit; an ancestor commit's result
 does not satisfy that release-provenance gate. `tools/release-provenance.mts`
 owns the tag, manifest, ancestry and CI-run checks; its tests use injected responses
@@ -148,8 +158,10 @@ inventory; later inventory changes do not alter the expected pins. Registry sign
 and SLSA provenance records are reported as observed metadata; this check does not
 independently verify their cryptography. It never installs or executes the
 published package and does not inherit npm credentials. The manual workflow
-requires both the version and the release-workflow run ID so it downloads the
-reviewed candidate artefact rather than reconstructing one. Run it only after
+requires the version and release-workflow run ID. For `prepare_attempt`, enter
+the number at the end of the reviewed candidate artefact name. A later staging
+rerun can use an earlier preparation attempt. Leave it at zero only for older
+artefacts with no number. The check never guesses the latest attempt. Run it only after
 registry publication; an unavailable, still-staged, or non-identical tar
 payload fails.
 The workflow retains the reviewed candidate for 90 days, subject to the hosting
