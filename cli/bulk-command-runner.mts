@@ -80,21 +80,26 @@ async function runBulkCommand(
   const streaming = args.stream === true && args.output === 'jsonl' && !args.quiet;
   const streamMetadata = { deep: args.deep, duplicates: parsed.duplicates, collectedTotal: parsed.queries.length, filter: args.filter };
   const streamed = new Set<number>();
+  let streamFailure: Error | null = null;
   const streamItem = (item: BulkLookupResult) => {
-    if (!streaming || streamed.has(item.index)) return;
+    if (!streaming || streamFailure || streamed.has(item.index)) return;
     streamed.add(item.index);
     if (!selectBulkItems([item], args.filter).length) return;
-    context.writeStdout(formatJsonLines([item], { ...streamMetadata, generatedAt: context.now() }));
+    try { context.writeStdout(formatJsonLines([item], { ...streamMetadata, generatedAt: context.now() })); }
+    catch {
+      streamFailure = new Error('Bulk result output could not be written.');
+      throw streamFailure;
+    }
   };
-  for (const item of checkpoint?.initialResults ?? []) streamItem(item);
-  const indicator = context.beginProgress(`Collecting 0 of ${parsed.queries.length} targets`);
   let completed = checkpoint?.initialResults.length || 0;
   const resumedItems = new Map((checkpoint?.initialResults ?? []).map((item) => [item.index, item]));
   const settledItems = new Map<number, BulkLookupResult>();
-  if (completed) indicator.update(`Resumed ${completed} of ${parsed.queries.length} targets`);
   let items: Awaited<ReturnType<typeof runBulkLookups>>;
   let checkpointFailure: unknown = null;
   try {
+    for (const item of checkpoint?.initialResults ?? []) streamItem(item);
+    const indicator = context.beginProgress(`Collecting 0 of ${parsed.queries.length} targets`);
+    if (completed) indicator.update(`Resumed ${completed} of ${parsed.queries.length} targets`);
     items = await runBulkLookups(parsed.queries, {
       deep: args.deep,
       concurrency: args.concurrency,
@@ -109,10 +114,10 @@ async function runBulkCommand(
           collectionOrigin: 'current_run' as const,
         };
         settledItems.set(item.index, observed);
+        checkpoint?.record(observed);
         completed += 1;
         indicator.update(`Collected ${completed} of ${parsed.queries.length} targets`);
         eventProgress.emit({ event: 'item_settled', index: item.index, ok: item.ok });
-        checkpoint?.record(observed);
         streamItem(observed);
       },
     });
@@ -123,15 +128,17 @@ async function runBulkCommand(
     });
     // Records that never reached the settle callback, such as cancelled rows, still close the stream.
     for (const item of items) streamItem(item);
+    if (streamFailure) throw streamFailure;
   } finally {
-    context.endProgress();
     try {
-      await checkpoint?.flush();
-    } catch (error) {
-      checkpointFailure = error;
+      context.endProgress();
+    } finally {
+      try { await checkpoint?.flush(); } catch (error) { checkpointFailure = error; }
+    }
+    if (checkpointFailure) {
       eventProgress.emit({ event: 'warning', state: 'checkpoint_unavailable' });
       if (!eventProgress.enabled) {
-        context.writeStderr(`Checkpoint warning: ${boundedCliErrorMessage(error, 'Checkpoint could not be written')}. The latest progress may not be saved.\n`);
+        context.writeStderr(`Checkpoint warning: ${boundedCliErrorMessage(checkpointFailure, 'Checkpoint could not be written')}. The latest progress may not be saved.\n`);
       }
     }
   }

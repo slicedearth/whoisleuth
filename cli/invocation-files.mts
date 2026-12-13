@@ -25,6 +25,20 @@ function reportRole(role: string): boolean {
   return role === '--output' || role === '--save-lookup';
 }
 
+function aliases(left: Awaited<ReturnType<typeof identity>>, right: Awaited<ReturnType<typeof identity>>) {
+  return left.name === right.name || (left.inode !== null && left.inode === right.inode);
+}
+
+export async function refuseWorkflowInputReplacement(output: string, inputs: readonly SelectedCliFile[]) {
+  if (!inputs.length) return;
+  const selected = await identity(output);
+  for (const input of inputs) {
+    if (aliases(selected, await identity(input.path))) {
+      throw new CliUsageError('The workflow output must use a different file from its selected step inputs.', 'conflicting_options');
+    }
+  }
+}
+
 export function invocationFileChecks(args: CliArguments, files: readonly SelectedCliFile[]) {
   // These commands explicitly own and verify their same-document updates.
   const ownedSource = args.action === 'case' && args.operation !== 'show' ? 'source'
@@ -33,8 +47,6 @@ export function invocationFileChecks(args: CliArguments, files: readonly Selecte
   const writes = files.filter(file => reportRole(file.role) || RETAINED_WRITES.has(file.role));
   if (!writes.length) return null;
 
-  const aliases = (left: Awaited<ReturnType<typeof identity>>, right: Awaited<ReturnType<typeof identity>>) =>
-    left.name === right.name || (left.inode !== null && left.inode === right.inode);
   const conflict = () => new CliUsageError(
     'Output, retained state and input files must use different paths unless the command explicitly updates its source.', 'conflicting_options',
   );

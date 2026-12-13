@@ -84,6 +84,8 @@ function sourceCoverage(document: SavedLookupDocument, availability: UnknownReco
 
 export function projectLookupComparison(document: SavedLookupDocument) {
   const availability = recordOrEmpty(document.availability);
+  const registrationAssessmentSource = availability.source === 'rdap' || availability.source === 'whois' || availability.source === 'dns'
+    ? availability.source : null;
   const rdapParsed = recordOrEmpty(recordOrEmpty(document.rdap).parsed);
   const whoisParsed = recordOrEmpty(recordOrEmpty(document.whois).parsed);
   const registrySource = Object.keys(rdapParsed).length
@@ -150,6 +152,7 @@ export function projectLookupComparison(document: SavedLookupDocument) {
     },
   }, {
     registrySource,
+    registrationAssessmentSource,
     nameserversTruncated: preferredRegistry.nameserversTruncated === true
       || registrySource === 'whois' && preferredRegistry.fieldsTruncated === true
       || Array.isArray(publishedNameservers) && publishedNameservers.length > MAX_COMPARISON_NAMESERVERS,

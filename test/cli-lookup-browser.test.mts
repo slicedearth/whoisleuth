@@ -1076,13 +1076,16 @@ describe('saved Lookup diff review focus', () => {
     const differences = buildLookupDiffBrowserPanels(same, 'differences');
     assert.deepEqual(differences.map(panel => panel.id), ['overview']);
     const overview = differences[0]!.lines.join('\n');
-    for (const line of ['equal: 5', 'unavailable: 24', 'Rows: 29 · different: 0 · unresolved: 24', 'Showing: Differences (0 of 29 rows)']) assert.ok(overview.includes(line), line);
-    assert.match(overview, /not equivalence: 24 rows are unresolved/u);
+    for (const line of ['equal: 4', 'unavailable: 25', 'Rows: 29 · different: 0 · unresolved: 25', 'Showing: Differences (0 of 29 rows)']) assert.ok(overview.includes(line), line);
+    assert.match(overview, /not equivalence: 25 rows are unresolved/u);
     const unresolved = rows(buildLookupDiffBrowserPanels(same, 'unresolved'));
-    assert.equal(unresolved.length, 24);
+    assert.equal(unresolved.length, 25);
     assert.ok(unresolved.every(line => /\[(?:unavailable|not recorded|conflicting|missing)\]$/u.test(line)));
+    // Identical historical registration values do not establish equality without their assessment source.
+    const registration = same.comparison.rows.find(row => row.id === 'registration');
+    assert.deepEqual([registration?.state, registration?.left, registration?.right], ['unavailable', 'registered', 'registered']);
     // The comparison itself is untouched by any focus.
-    assert.deepEqual(same.comparison.counts, { conflicting: 0, different: 0, equal: 5, missing: 0, not_recorded: 0, unavailable: 24 });
+    assert.deepEqual(same.comparison.counts, { conflicting: 0, different: 0, equal: 4, missing: 0, not_recorded: 0, unavailable: 25 });
   });
 
   test('the f control reaches a real difference, returns to unchanged rows and clears stale matches, without new reads', async () => {
@@ -1159,11 +1162,11 @@ describe('saved Lookup diff review focus', () => {
     assert.equal(code, EXIT_CODES.SUCCESS, stderr.value());
     const text = frames.map(frame => frame.replace(/\u001b\[[0-?]*[ -/]*[@-~]/gu, '')).filter(frame => frame.includes('Overview:'));
     // The initial rendered frame, at 40 columns by the minimum height, keeps the totals above the fold.
-    assert.match(text[0]!, /Rows: 29 · different: 0 · unresolved:\s*24/u);
+    assert.match(text[0]!, /Rows: 29 · different: 0 · unresolved:\s*25/u);
     assert.match(text[0]!, /All rows/u);
     // The first Differences frame states that no recorded difference is not equivalence.
     const differences = text.find(frame => frame.includes('· Differences'))!;
-    assert.match(differences, /No row is recorded as different\. That is\s+not equivalence: 24 rows are\s+unresolved\./u);
+    assert.match(differences, /No row is recorded as different\. That is\s+not equivalence: 25 rows are\s+unresolved\./u);
     for (const frame of text) assert.ok(frame.split('\n').length <= output.rows, 'each frame fits the minimum height');
   });
 

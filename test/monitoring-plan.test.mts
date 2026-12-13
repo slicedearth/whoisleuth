@@ -131,17 +131,18 @@ test('per-domain purpose, cadence and priority remain independent and version-1 
   assert.throws(() => buildMonitoringPlan({ ...selection(source), version: 1, targetPolicies: [] }, AT));
 });
 
-async function localHarness(t: TestContext, input: unknown) {
+async function localHarness(t: TestContext, input: unknown, initialTime = AT) {
   const root = await mkdtemp(join(tmpdir(), 'whoisleuth-local-monitor-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const plan = join(root, 'plan.json'), state = join(root, 'state.json');
   await writeFile(plan, JSON.stringify(input), { mode: 0o600 });
-  let now = AT, stdout = '', stderr = '';
+  let now = initialTime, stdout = '', stderr = '';
   const calls: Array<{ domain: string; fast: boolean | undefined }> = [];
-  let collect = async () => ({ availability: { state: 'registered', nameservers: ['ns.example'], hasMx: true, hasSpf: false, hasDmarc: true,
+  const healthy = async () => ({ availability: { state: 'registered', nameservers: ['ns.example'], hasMx: true, hasSpf: false, hasDmarc: true,
     activityStatus: 'active', pageTitle: 'Selected website', hasPasswordField: true, hasExternalPasswordForm: false,
     webCollectionQuality: capturedWebCollectionQuality('complete', 'complete'), ignoredPrivateField: 'not retained' }, diagnostics: { rdap: { status: 'success' } } });
-  return { plan, state, root, calls, stderr: () => stderr, advance: (hours: number) => { now = new Date(Date.parse(now) + hours * 3_600_000).toISOString(); },
+  let collect = healthy;
+  return { plan, state, root, calls, healthy, stderr: () => stderr, advance: (hours: number) => { now = new Date(Date.parse(now) + hours * 3_600_000).toISOString(); },
     setCollect: (callback: typeof collect) => { collect = callback; },
     async run(extra: string[] = [], signal?: AbortSignal) {
       stdout = ''; stderr = '';
@@ -306,6 +307,43 @@ test('daily attempts, cancellation and exact configuration binding survive real 
   await writeFile(h.plan, JSON.stringify(selection({ One: entry(['alpha.example']) }, { purpose: 'configuration' })));
   assert.notEqual((await h.run(['--approve-network'])).code, 0);
   assert.equal(h.calls.length, 2);
+});
+
+test('a tick bills each lookup to its own UTC day without refreshing the invocation limit', async t => {
+  const h = await localHarness(t, selection({ One: entry(['alpha.example', 'beta.example']) }, { intervalHours: 6, maxLookupsPerDay: 2 }),
+    '2026-11-01T23:59:59.000Z');
+  h.setCollect(async () => {
+    if (h.calls.length === 1) h.advance(2 / 3600);
+    return h.healthy();
+  });
+  assert.equal((await h.run(['--approve-network'])).code, 0);
+  assert.equal(h.calls.length, 2);
+  assert.deepEqual((await h.readState()).quota, { day: '2026-11-02', attempts: 1 });
+  h.advance(6);
+  assert.equal((await h.run(['--approve-network'])).code, 0);
+  assert.equal(h.calls.length, 3);
+  assert.deepEqual((await h.readState()).quota, { day: '2026-11-02', attempts: 2 });
+});
+
+test('a successful monitor group cannot hide another group’s partial result in either order', async t => {
+  for (const failedAttempt of [1, 2]) {
+    const h = await localHarness(t, selection({ One: entry(['alpha.example', 'beta.example']) }, {
+      targetPolicies: [{ domain: 'alpha.example', purpose: 'configuration', intervalHours: 6, priority: 'p1' }],
+    }));
+    h.setCollect(async () => {
+      if (h.calls.length === failedAttempt) throw new Error('Fixture source did not complete');
+      return h.healthy();
+    });
+    const run = await h.run(['--approve-network', '--events']);
+    assert.equal(run.code, 4);
+    assert.equal(h.calls.length, 2);
+    const events = run.stderr.trim().split('\n').map(line => JSON.parse(line));
+    assert.deepEqual(events.filter(event => event.event === 'item_settled').map(event => event.ok), failedAttempt === 1 ? [false, true] : [true, false]);
+    assert.equal(events.at(-1).exitCode, 4);
+    assert.equal(events.at(-1).state, 'partial');
+    assert.deepEqual((await h.readState()).scheduler.watchlists.map((group: { status: string }) => group.status).sort(), ['complete', 'partial']);
+    assert.ok(JSON.parse(run.stdout).watchlists);
+  }
 });
 
 test('unsupported exact hosts and incomplete web collection never become retargeting or conclusive drift', async t => {

@@ -32,7 +32,7 @@ function createLookupHandler(dependencies: LookupHandlerDependencies = {
       body = read.body;
     }
     const operation = prepareLookupHttpOperation({
-      params: Object.fromEntries(new URL(request.url).searchParams), method: request.method,
+      params: new URL(request.url).searchParams, method: request.method,
       contentType: request.headers.get('content-type'), accept: request.headers.get('accept'),
       ...(body === undefined ? {} : { body }), featurePolicy: guard.featurePolicy,
     });

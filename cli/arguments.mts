@@ -1,8 +1,8 @@
-import { parseCommandArguments, type ParsedCommandArguments } from './command-argument-grammar.mts';
+import { parseCommandArguments, selectedCliFiles, type ParsedCommandArguments } from './command-argument-grammar.mts';
 import { CliUsageError, hasUnsafeCliText } from './errors.mts';
 import { isDirectLookupTarget } from '../lib/classify.mts';
 import { MAX_CLI_ARGUMENTS, MAX_CLI_ARGUMENT_LENGTH } from '../packages/contracts/cli-grammar.mts';
-import { CLI_COMMANDS, cliMetaActionForInvocation, commandDefinition, isCliCommand, type CliCommand, type CompletionShell } from './command-reference.mts';
+import { CLI_COMMANDS, cliMetaActionForInvocation, isCliCommand, type CliCommand, type CompletionShell } from './command-reference.mts';
 import type { SelectedCliFile } from './invocation-files.mts';
 import type { FileOutputOptions, CliPalette, LookupDetail } from './argument-values.mts';
 import { commandHasOwner, type CliCommandFor } from './command-reference.mts';
@@ -82,23 +82,7 @@ function parseCliArgumentsCore(argv: string[], selectedFiles?: SelectedCliFile[]
   const parsedGrammar = parseCommandArguments(command, directLookup ? argv : argv.slice(1));
   const parsed = CLI_PARSERS[command](parsedGrammar);
   if (parsed.action !== command) throw new Error(`CLI parser contract mismatch for ${command}.`);
-  if (selectedFiles) {
-    const { grammar } = commandDefinition(command);
-    for (const spec of grammar.positionals) {
-      if (spec.valueKind !== 'file') continue;
-      for (const path of parsedGrammar.positionalValues(spec.name)) {
-        if (path !== '-') selectedFiles.push({ path, role: spec.name });
-      }
-    }
-    for (const spec of grammar.options) {
-      if (spec.valueKind !== 'file') continue;
-      for (const path of parsedGrammar.optionValues(spec.option as Parameters<ParsedCommandArguments['optionValues']>[0])) {
-        if (path !== '-' || spec.option === '--output' || spec.option === '--save-lookup') {
-          selectedFiles.push({ path, role: spec.option });
-        }
-      }
-    }
-  }
+  if (selectedFiles) selectedFiles.push(...selectedCliFiles(parsedGrammar));
   const destination = parsedGrammar.optionValue('--output');
   const palette = parsedGrammar.optionValue('--palette') as CliPalette | null;
   return {

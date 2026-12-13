@@ -18,7 +18,7 @@ import { invocationFileChecks, type SelectedCliFile } from './invocation-files.m
 import { cleanupPendingOutputFiles, createBufferedOutput, preflightPrivateOutput, writePrivateFile, MAX_CLI_OUTPUT_BYTES } from './output-file.mts';
 import { createTerminalProgress, type TerminalProgress } from './progress.mts';
 import { boundedInteractiveAnswer, canReadInteractiveLine, readBoundedInteractiveLine } from './terminal-input.mts';
-import type { CliProgressEvents } from './progress-events.mts';
+import { createCliProgressEvents, type CliProgressEvents } from './progress-events.mts';
 import type { CliWorkflowContext, CliDependencies, WritableLike } from './runner-types.mts';
 import {
   neutralizeTerminalText,
@@ -310,7 +310,19 @@ async function runCliCommand(argv: unknown, dependencies: CliDependencies = {}):
       throw new CliUsageError('--recover-output needs an interactive terminal. Omit it for unattended commands.');
     }
     const fileChecks = invocationFileChecks(args, files);
-    await fileChecks?.beforeExecution();
+    try {
+      await fileChecks?.beforeExecution();
+    } catch (error) {
+      if (error instanceof CliUsageError && 'events' in args && args.events) {
+        const events = createCliProgressEvents(stderr, {
+          command: args.action, enabled: true, ...(dependencies.now ? { now: dependencies.now } : {}),
+        });
+        events.emit({ event: 'started' });
+        events.emit({ event: 'failed', state: 'usage', reason: error.reason, exitCode: EXIT_CODES.USAGE });
+        return EXIT_CODES.USAGE;
+      }
+      throw error;
+    }
     const selectedReport = args.destination ?? (args.action === 'lookup' ? args.saveLookup : undefined);
     if (selectedReport && args.action !== 'case' && args.action !== 'workflow-run' && args.action !== 'indicator-set') {
       const admission = await preflightPrivateOutput(selectedReport, args.force === true);

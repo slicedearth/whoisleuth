@@ -264,6 +264,7 @@ async function runWorkflowRecipeCommand(
   }
   const document = await runInvestigationRecipe(args.recipe, args.subject, {
     approveNetwork: args.approveNetwork,
+    ...(args.destination ? { outputPath: args.destination } : {}),
     selections: args.selections,
     artifactBindings: args.artifactBindings,
     confirmedReviews: args.confirmedReviews,

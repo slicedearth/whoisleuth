@@ -41,8 +41,10 @@ export function createRetainedLookupSourceReader(openStore: (signal: AbortSignal
         }
         // Brief provider outages can use a previously verified edition.
         // A successful read of missing/invalid state is not an outage.
-        entry.expires = time + ERROR_BACKOFF_MS;
-        if (time - entry.readAt > TRANSPORT_FALLBACK_MS) entry.cached = undefined;
+        const failedAt = now();
+        const fallbackUntil = entry.readAt + TRANSPORT_FALLBACK_MS;
+        if (failedAt >= fallbackUntil) entry.cached = undefined;
+        entry.expires = entry.cached ? Math.min(failedAt + ERROR_BACKOFF_MS, fallbackUntil) : failedAt + ERROR_BACKOFF_MS;
         return entry.cached?.edition;
       }
       entry.expires = time + CACHE_TTL_MS;

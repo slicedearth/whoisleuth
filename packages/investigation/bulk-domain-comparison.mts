@@ -95,6 +95,7 @@ type ComparisonOptions = Readonly<{
 }>;
 type ProjectionDetails = Readonly<{
   registrySource?: 'rdap' | 'whois';
+  registrationAssessmentSource?: 'rdap' | 'whois' | 'dns' | null;
   nameserversTruncated?: boolean;
   savedLookupDns?: Readonly<Record<string, unknown>>;
   savedMx?: ReturnType<typeof lookupMxObservation>;
@@ -228,13 +229,14 @@ function row(
     : left.scope !== 'hostname' || options.scope.sameHostname);
   const withholdProfile = left.id === 'official-assets' && !profileContextsComparable;
   const differentPublication = options.allowSameDomain && left.scope === 'registration' && left.source !== right.source;
+  const comparedState = state(left, right, scoped);
   return {
     id: left.id,
     category: left.category,
     label: left.label,
     left: withholdProfile ? 'Not observed' : left.display,
     right: withholdProfile ? 'Not observed' : right.display,
-    state: (withholdProfile || differentPublication) && scoped ? 'unavailable' : state(left, right, scoped),
+    state: (withholdProfile || (differentPublication && comparedState !== 'conflicting')) && scoped ? 'unavailable' : comparedState,
     method: page && options.scope?.selectedPage ? 'Bounded website observation; one or both captures concern a selected URL rather than the homepage' : left.method,
     source: left.source === right.source ? left.source : `${left.source} / ${right.source}`,
     leftSourceState: withholdProfile ? 'unavailable' : left.sourceState,
@@ -429,10 +431,16 @@ export function projectBulkDomainComparison(raw: unknown, details: ProjectionDet
     options.collection ?? http, options.limitations,
     !options.truncated && webCollectionAllowsComparison(qualityField, result.webCollectionQuality, result.scanDepth)
       ? undefined : 'Incomplete or unknown web collection; retained values are not comparable.');
+  const assessmentSource = details.registrationAssessmentSource;
+  const assessmentLabel = assessmentSource === 'dns' ? 'DNS delegation assessment'
+    : assessmentSource ? `${assessmentSource.toUpperCase()} registration assessment` : 'Availability assessment';
   const fields = [
     field('registration', 'registration', 'registration', 'Registration', result.availability === 'for_sale' ? 'registered' : result.availability,
-      'Authority-aware registration assessment, excluding website sale signals', 'Availability assessment', sourceState(result, ['availability']), [],
-      result.availability === 'unknown' || result.availability === 'error' ? 'Registration was not determined in this observation.' : undefined),
+      'Authority-aware registration assessment, excluding website sale signals', assessmentLabel, sourceState(result, ['availability']), [],
+      result.availability === 'unknown' || result.availability === 'error' ? 'Registration was not determined in this observation.'
+        : assessmentSource === null ? 'The registration assessment source was not retained.'
+        : assessmentSource === 'dns' && !['registered', 'for_sale'].includes(result.availability)
+          ? 'DNS delegation alone cannot establish an authoritative registration status.' : undefined),
     registration('registrar', 'Registrar', result.registrar, 'Normalised registrar display identity'),
     registration('created', 'Created', result.createdDate, 'Source-reported lifecycle date', 'lifecycle'),
     registration('expires', 'Expires', result.expiryDate, 'Source-reported lifecycle date', 'lifecycle'),

@@ -2,6 +2,7 @@ import { CliUsageError } from './errors.mts';
 import { commandDefinition, type CliCommand } from './command-reference.mts';
 import type { COMMON_OPTIONS } from './command-definition.mts';
 import type { COMMAND_SEEDS } from './command-seeds.mts';
+import type { SelectedCliFile } from './invocation-files.mts';
 import { CliGrammarError, parseCliGrammar, type ParsedCommandArguments as ParsedGrammarArguments } from '../packages/analysis/cli-argument-grammar.mts';
 
 /** Command parsers read their declared options plus common output controls.
@@ -17,4 +18,20 @@ export function parseCommandArguments<Command extends CliCommand>(command: Comma
     if (cause instanceof CliGrammarError) throw new CliUsageError(cause.message);
     throw cause;
   }
+}
+
+export function selectedCliFiles(parsed: ParsedCommandArguments): SelectedCliFile[] {
+  const { grammar } = commandDefinition(parsed.command);
+  const files: SelectedCliFile[] = [];
+  for (const spec of grammar.positionals) {
+    if (spec.valueKind !== 'file') continue;
+    for (const path of parsed.positionalValues(spec.name)) if (path !== '-') files.push({ path, role: spec.name });
+  }
+  for (const spec of grammar.options) {
+    if (spec.valueKind !== 'file') continue;
+    for (const path of parsed.optionValues(spec.option as Parameters<ParsedCommandArguments['optionValues']>[0])) {
+      files.push({ path, role: spec.option });
+    }
+  }
+  return files;
 }

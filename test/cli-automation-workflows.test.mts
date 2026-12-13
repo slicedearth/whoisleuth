@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { link, lstat, open, rename, unlink, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { CliUsageError, parseCliArguments } from '../cli/arguments.mts';
 import { createBulkCheckpointWriter, parseBulkCheckpoint } from '../cli/bulk-checkpoint.mts';
@@ -221,6 +223,7 @@ function savedLookup(
 function scopedLookup(
   hostname: string, timestamp: string, address: string,
   options: { dnssec?: string; nameserver?: string; nameserversTruncated?: boolean; publisher?: 'whois'; registration?: string;
+    assessment?: 'rdap' | 'whois' | 'dns' | null;
     dns?: Record<string, unknown>; technology?: { status: string; ids: string[] } } = {},
 ) {
   const domain = 'example.test';
@@ -234,6 +237,7 @@ function scopedLookup(
     } } : { rdap: { parsed: publication } }),
     availability: {
       ...source.availability, observationHostname: hostname,
+      ...(options.assessment === null ? {} : { source: options.assessment ?? options.publisher ?? 'rdap' }),
       state: options.registration ?? 'registered',
       dns: options.dns ?? { status: 'success', records: { a: [address], ns: ['resolver.example'] },
         diagnostics: { a: { status: 'success', detail: 'records' } } },
@@ -381,6 +385,23 @@ test('registration publication changes and partial nameserver sets do not establ
   const limited = scopedLookup('example.test', last, '192.0.2.1', { nameserver: 'retained.example', nameserversTruncated: true });
   assert.equal(buildCliLookupDiff(first, limited, last, { domainMode: 'same' }).comparison.rows
     .find(row => row.id === 'nameservers')?.state, 'unavailable');
+});
+
+test('joins only comparable registration assessments across intervening fallback evidence', () => {
+  const between = '2026-08-02T00:00:00.000Z', last = '2026-08-03T00:00:00.000Z';
+  const first = scopedLookup('example.test', NOW, '192.0.2.1', { registration: 'available' });
+  const fallback = scopedLookup('example.test', between, '192.0.2.1', { assessment: 'dns' });
+  const after = scopedLookup('example.test', last, '192.0.2.1');
+  const timeline = buildCliLookupTimeline([after, fallback, first], last);
+  const state = (rows: typeof timeline.transitions[number]['comparison']['rows']) => rows.find(row => row.id === 'registration')?.state;
+  assert.deepEqual(timeline.transitions.map(item => [item.fromObservation, item.toObservation, state(item.comparison.rows)]), [
+    [0, 1, 'unavailable'], [1, 2, 'unavailable'], [0, 2, 'different'],
+  ]);
+  const field = buildCliLookupReconciliation([first, fallback, after], last).fields.find(row => row.id === 'registration');
+  assert.equal(field?.state, 'disagreement');
+  assert.deepEqual(field?.values.map(value => value.comparable), [true, false, true]);
+  const historical = scopedLookup('example.test', NOW, '192.0.2.1', { assessment: null });
+  assert.equal(state(buildCliLookupDiff(historical, after, last, { domainMode: 'same' }).comparison.rows), 'unavailable');
 });
 
 describe('CLI automation arguments', () => {
@@ -720,12 +741,19 @@ describe('safe local output', () => {
       [...discovery, '--checkpoint', checkpoint, '--observation-snapshot', checkpoint],
       ['diff', queries, alias, '--json', '--output', alias, '--force'],
     ]) {
+      const offset = stderr.value().length;
       assert.equal(await runCli(argv, deps), EXIT_CODES.USAGE);
-      assert.match(stderr.value(), /must use different paths/u);
+      assert.match(stderr.value().slice(offset), /must use different paths/u);
       assert.equal(requests, 0);
       assert.deepEqual((await readdir(root)).sort(), ['alias.txt', 'targets.txt']);
       assert.equal(await readFile(queries, 'utf8'), 'example.test\n');
     }
+    const machine = capture();
+    assert.equal(await runCli([...input, '--checkpoint', alias, '--events'], { ...deps, stderr: machine.stream }), EXIT_CODES.USAGE);
+    const events = machine.value().trim().split('\n').map(line => JSON.parse(line));
+    assert.deepEqual(events.map(event => event.event), ['started', 'failed']);
+    assert.equal(events.at(-1).reason, 'conflicting_options');
+    assert.equal(requests, 0);
     const output = join(root, 'report.json');
     assert.equal(await runCli([...input, '--checkpoint', checkpoint, '--output', output], deps), EXIT_CODES.SUCCESS);
     const saved = await readFile(checkpoint, 'utf8');
@@ -735,6 +763,12 @@ describe('safe local output', () => {
     assert.equal(await readFile(checkpoint, 'utf8'), saved);
     assert.equal(await runCli([...input, '--checkpoint', checkpoint, '--resume'], deps), EXIT_CODES.SUCCESS);
     assert.equal(requests, 1);
+    assert.equal(await runCli(['bulk', queries, '--checkpoint', checkpoint, '--resume', '--jsonl', '--stream'], {
+      ...deps, stdout: { write() { throw new Error('Fixture consumer stopped reading'); } },
+    }), EXIT_CODES.LOOKUP_FAILED);
+    assert.equal(await readFile(checkpoint, 'utf8'), saved);
+    assert.equal(await runCli([...input, '--checkpoint', checkpoint, '--resume'], deps), EXIT_CODES.SUCCESS);
+    assert.deepEqual((await readdir(root)).sort(), ['alias.txt', 'report.json', 'scan.json', 'targets.txt']);
   });
 
   test('rejects a blocked output before work and does not replace bytes changed during collection', async t => {
@@ -754,6 +788,34 @@ describe('safe local output', () => {
     assert.equal(requests, 1);
     assert.equal(await readFile(report, 'utf8'), 'updated by another writer');
     assert.deepEqual(await readdir(root), ['report.json']);
+  });
+
+  test('a closed CLI output pipe leaves a completed Bulk checkpoint immediately resumable', async t => {
+    const root = await mkdtemp(join(tmpdir(), 'cli-output-pipe-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const input = join(root, 'targets.txt'), checkpoint = join(root, 'scan.json');
+    await writeFile(input, 'example.test\n');
+    const argv = ['bulk', input, '--checkpoint', checkpoint, '--jsonl', '--stream'];
+    const { availability, diagnostics } = lookupResult('example.test');
+    const deps = { now: () => NOW, stdout: capture().stream, stderr: capture().stream,
+      runUnifiedLookup: async () => ({ availability, diagnostics }) };
+    assert.equal(await runCli(argv, deps), EXIT_CODES.SUCCESS);
+    const original = await readFile(checkpoint, 'utf8');
+
+    const guard = new URL('../tools/browser-server-egress-guard.mts', import.meta.url).href;
+    const executable = fileURLToPath(new URL('../bin/whoisleuth.mts', import.meta.url));
+    const child = spawn(process.execPath, ['--import', guard, executable, ...argv, '--resume'], {
+      cwd: root, env: { ...process.env, XDG_CONFIG_HOME: root, NODE_V8_COVERAGE: '' },
+      stdio: ['ignore', 'pipe', 'pipe'], timeout: 20_000,
+    });
+    child.stderr.resume();
+    child.stdout.destroy();
+    assert.deepEqual(await once(child, 'close'), [0, null]);
+    assert.equal(await readFile(checkpoint, 'utf8'), original);
+    assert.deepEqual((await readdir(root)).sort(), ['scan.json', 'targets.txt']);
+    assert.equal(await runCli([...argv, '--resume'], {
+      ...deps, runUnifiedLookup: async () => assert.fail('A completed resume must not collect'),
+    }), EXIT_CODES.SUCCESS);
   });
 
   test('only an opted-in terminal recovers the completed Lookup without recollection or a changed policy exit', async t => {

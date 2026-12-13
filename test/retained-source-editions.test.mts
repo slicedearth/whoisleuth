@@ -198,7 +198,9 @@ test('coalesces source reads and distinguishes a short provider outage from a su
   time += 10 * 60_000;
   down = true;
   assert.equal((await read()).sslbl?.entryCount, 2);
-  time += 60 * 60_000;
+  time = NOW.getTime() + 60 * 60_000 - 1;
+  assert.equal((await read()).sslbl?.entryCount, 2);
+  time += 1;
   assert.equal((await read()).sslbl, undefined);
   down = false;
   time += 60_000;

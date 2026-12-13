@@ -1372,6 +1372,8 @@ technology lists do not establish a change. Registry-published nameservers and
 DNSSEC stay separate from service-host observations; DNSSEC publication is not
 a validation result. A same-domain comparison does not treat a change of
 publication source or an inconclusive registration result as a registry change.
+Registration assessments require the same identified evidence source for a
+conclusive comparison.
 Source-health changes and persistent registration conflicts
 remain visible, but a conflict alone is not a changed transition. Candidate and
 domain-control intent inputs remain analyst selections. No external file is inferred

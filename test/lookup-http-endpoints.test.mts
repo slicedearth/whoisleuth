@@ -92,9 +92,10 @@ test('portable monitoring routes keep request admission and share only configure
 const RESULT = { query: 'example.test', type: 'domain', registrableDomain: 'example.test', rdap: {}, whois: {},
   availability: { applicable: true, state: 'unknown' }, diagnostics: { version: 8, rdap: { status: 'unsupported' }, whois: { status: 'partial' }, availability: { status: 'complete' } } };
 
-async function fixture(kind: 'express' | 'native', run: LookupHandlerDependencies['runUnifiedLookup']) {
+async function fixture(kind: 'express' | 'native', run: LookupHandlerDependencies['runUnifiedLookup'],
+  readSourceEditions?: LookupHandlerDependencies['readSourceEditions']) {
   const cookie = buildSessionCookie(createSessionToken(), { secure: true }).split(';')[0]!;
-  const dependencies: LookupHandlerDependencies = { runUnifiedLookup: run,
+  const dependencies: LookupHandlerDependencies = { runUnifiedLookup: run, readSourceEditions, sourceEditionsEnabled: '1',
     createLookupHttpResponse: (() => RESULT) as LookupHandlerDependencies['createLookupHttpResponse'] };
   const pending: Promise<unknown>[] = [];
   const releases: Promise<void>[] = [];
@@ -124,7 +125,9 @@ async function fixture(kind: 'express' | 'native', run: LookupHandlerDependencie
       new Headers(init.headers).forEach((value, key) => headers.set(key, value));
       const url = `${origin}/api/lookup?q=example.test${search}`;
       return kind === 'express' ? fetch(url, { ...init, headers })
-        : handler(new Request(url, { ...init, headers }), lifecycle ? { waitUntil: promise => { pending.push(promise); } } : undefined);
+        : handler(new Request(url, { ...init, headers }), lifecycle ? {
+          deploy: { context: 'production' }, waitUntil: promise => { pending.push(promise); },
+        } : undefined);
     },
     async close() {
       await Promise.all(pending);
@@ -188,8 +191,9 @@ for (const kind of ['express', 'native'] as const) {
   });
 
   test(`${kind} preserves buffered modes and rejects unauthorised, cross-site and over-bound requests before collection`, async () => {
-    let calls = 0;
-    const server = await fixture(kind, async () => { calls++; return {} as Awaited<ReturnType<LookupHandlerDependencies['runUnifiedLookup']>>; });
+    let calls = 0, reads = 0;
+    const server = await fixture(kind, async () => { calls++; return {} as Awaited<ReturnType<LookupHandlerDependencies['runUnifiedLookup']>>; },
+      async () => { reads++; return {}; });
     try {
       for (const mode of ['&fast=1', '&compact=true']) {
         const response = await server.response(mode);
@@ -201,6 +205,13 @@ for (const kind of ['express', 'native'] as const) {
         assert.match(response.headers.get('content-type') ?? '', /application\/json/u); await response.arrayBuffer();
       }
       assert.equal(calls, 4);
+      assert.equal(reads, 2);
+      for (const duplicate of ['&q=other.test', '&fast=1&fast=1', '&compact=0&%63ompact=true', '&intelligence=0&intelligence=1']) {
+        const response = await server.response(duplicate);
+        assert.equal(response.status, 400);
+        assert.doesNotMatch(await response.text(), /example\.test|other\.test/u);
+      }
+      assert.equal(reads, 2);
       const cases: readonly [RequestInit, number][] = [
         [{ headers: { cookie: '' } }, 401],
         [{ headers: { 'sec-fetch-site': 'cross-site' } }, 403],

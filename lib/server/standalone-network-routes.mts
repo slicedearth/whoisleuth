@@ -149,7 +149,8 @@ export function registerNetworkApiRoutes(
       res.setHeader('Allow', 'GET, POST');
       return res.status(405).json({ error: 'Method not allowed.' });
     }
-    const operation = prepareLookupHttpOperation({ params: req.query, method: req.method,
+    const queryAt = req.url.indexOf('?');
+    const operation = prepareLookupHttpOperation({ params: new URLSearchParams(queryAt < 0 ? '' : req.url.slice(queryAt + 1)), method: req.method,
       contentType: req.headers['content-type'], accept: req.headers.accept, body: req.body,
       featurePolicy: req.networkFeaturePolicy ?? networkFeaturePolicy() });
     if (!operation.ok) return res.status(operation.status).json(operation.body);
