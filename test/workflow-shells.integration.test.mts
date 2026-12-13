@@ -266,7 +266,7 @@ test('executes the final gate against every result, including newly added lanes'
   const gate = requiredValue(verify.steps.find((step) => step.env?.NEEDS_RESULTS));
   assert.equal(gate.env?.NEEDS_RESULTS, '${{ toJSON(needs) }}');
   const successes = Object.fromEntries(
-    requiredValue(verify.needs).map((name) => [name, { result: 'success' }]),
+    requiredValue(verify.needs).map((name) => [name, { result: 'success', outputs: { cli_sha256: 'a'.repeat(64) } }]),
   );
   const execute = (results: unknown) =>
     spawnSync(
@@ -279,6 +279,13 @@ test('executes the final gate against every result, including newly added lanes'
       },
     );
   assert.equal(execute(successes).status, 0);
+  for (const digest of [undefined, '', 'not a digest', 'b'.repeat(64)]) {
+    const mismatched = execute({ ...successes, windows: { result: 'success', outputs: { cli_sha256: digest } } });
+    assert.notEqual(mismatched.status, 0);
+    assert.match(mismatched.stdout, /archive digests/u);
+  }
+  const missing = { result: 'success' };
+  assert.notEqual(execute({ ...successes, windows: missing, 'cli-runtime': missing }).status, 0);
   assert.notEqual(execute({}).status, 0);
   for (const name of [...Object.keys(successes), 'future-verification']) {
     for (const result of ['failure', 'cancelled', 'skipped', null]) {

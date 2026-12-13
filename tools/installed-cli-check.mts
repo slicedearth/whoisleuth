@@ -1,6 +1,7 @@
 import { execFile as execFileCallback } from 'node:child_process';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { readBoundedRegularTextFile } from '../lib/bounded-file.mts';
 import assertNoFixtureEgress from './browser-server-egress-report.mts';
 
 const execFile = promisify(execFileCallback);
@@ -8,6 +9,47 @@ export const CLI_PACKAGE_INSTALLED_CHECK_TIMEOUT_MS = 15_000;
 export type RunInstalledCli = (args: readonly string[], label: string, expectedExitCode?: number, expectedDiagnostics?: RegExp) => Promise<string>;
 
 const egressGuard = new URL('./browser-server-egress-guard.mts', import.meta.url).href;
+
+/** Exercise the actual npm batch launcher. Only fixed fixture text enters
+ * either shell; the installation path is the working directory, not script. */
+export async function checkWindowsCliLaunchers(cwd: string, environment: NodeJS.ProcessEnv, version: string): Promise<string[]> {
+  if (process.platform !== 'win32') return [];
+  const checks: string[] = [];
+  const launcher = '.\\node_modules\\.bin\\whoisleuth.cmd';
+  const title = 'Café review';
+  for (const shell of ['cmd', 'powershell', 'pwsh']) {
+    const file = `Analyst's café ${shell}.json`;
+    const env = { ...environment, NODE_OPTIONS: `--import=${egressGuard}`, NO_COLOR: '1', FIXTURE_FILE: file, FIXTURE_TITLE: title };
+    const invoke = async (command: string) => {
+      const cmd = shell === 'cmd';
+      const args = cmd
+        ? ['/d', '/s', '/c', `${launcher} ${command}`]
+        : ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', `& ${launcher} ${command}; exit $LASTEXITCODE`];
+      const { stdout, stderr } = await execFile(`${shell}.exe`, args, {
+        cwd, env, encoding: 'utf8', timeout: CLI_PACKAGE_INSTALLED_CHECK_TIMEOUT_MS,
+        windowsVerbatimArguments: cmd, maxBuffer: 256 * 1024,
+      });
+      await assertNoFixtureEgress({ webServer: { cwd } });
+      if (stderr) throw new Error(`Installed CLI launcher emitted diagnostics in ${shell}.`);
+      return stdout.trim();
+    };
+    if (await invoke('--version') !== version) throw new Error(`Unexpected CLI launcher version in ${shell}.`);
+    checks.push(`${shell} launcher version`);
+    const output = shell === 'cmd' ? '"%FIXTURE_FILE%"' : '$env:FIXTURE_FILE';
+    const label = shell === 'cmd' ? '"%FIXTURE_TITLE%"' : '$env:FIXTURE_TITLE';
+    if (await invoke(`case open --domain example.test --title ${label} --output ${output}`)) {
+      throw new Error(`Installed CLI launcher repeated file output in ${shell}.`);
+    }
+    const text = await readBoundedRegularTextFile(path.join(cwd, file), { maximumBytes: 256 * 1024, label: 'Fixture Case' });
+    const saved = JSON.parse(text);
+    if (saved.cases?.length !== 1 || saved.cases[0]?.title !== title
+      || !(await invoke(`case show ${output}`)).includes('example.test')) {
+      throw new Error(`Installed CLI launcher did not round-trip the UTF-8 Case in ${shell}.`);
+    }
+    checks.push(`${shell} launcher UTF-8 handoff`);
+  }
+  return checks;
+}
 
 export function offlineInstalledCliProcess(executable: string, cwd: string, environment: NodeJS.ProcessEnv) {
   const env: NodeJS.ProcessEnv = { ...environment, FORCE_COLOR: '0', NO_COLOR: '1' };

@@ -1009,6 +1009,14 @@ describe('continuous integration workflow', () => {
       assert.equal(upload.with?.['retention-days'], 14);
     }
     assert.ok(workflowSteps(workflow).some(step => step.run === 'npm run test:mutation'));
+    const edge = requiredValue(Object.values(workflow.jobs).find(job =>
+      job.steps.some(step => step.run === 'npm run test:e2e:edge')));
+    assert.match(String(edge['runs-on']), /^windows-/u);
+    assert.equal(edge.env?.WHOISLEUTH_E2E_USE_BUILD, '1');
+    const edgeSteps = edge.steps.map(step => step.run);
+    const verified = edgeSteps.indexOf('npm run frontend:build:integrity');
+    assert.ok(verified > edgeSteps.indexOf('npm run build') && edgeSteps.includes('npm run build')
+      && verified < edgeSteps.indexOf('npm run test:e2e:edge'));
     const browserJob = requiredValue(Object.values(workflow.jobs).find(job =>
       job.steps.some(step => step.run?.startsWith('npm run test:e2e:cross-browser'))));
     assert.equal(browserJob.env?.WHOISLEUTH_E2E_USE_BUILD, '1');

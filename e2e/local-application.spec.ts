@@ -123,7 +123,7 @@ test('a filesystem Case tag batch commits once and blocks replay after an unknow
   await expect(list.getByText('Review later', { exact: true })).toHaveCount(2); expect(commits).toBe(1);
 });
 
-test('filesystem records, original files and recovery drafts survive restart and browser-data removal', async ({ page, context, localApplication }) => {
+test('filesystem records, original files and recovery drafts survive restart and browser-data removal', { tag: '@native-edge' }, async ({ page, context, localApplication }) => {
   test.slow();
   await openLocalApplication(page, localApplication);
   await openCasesView(page); await createCase(page, 'filesystem.example');
@@ -158,7 +158,7 @@ test('filesystem records, original files and recovery drafts survive restart and
 });
 
 test('filesystem recovery restores encrypted backup metadata and verifies separate originals after restart', {
-  tag: LOCAL_APPLICATION_RECOVERY_TAG,
+  tag: [LOCAL_APPLICATION_RECOVERY_TAG, '@native-edge'],
 }, async ({ page, context, localApplication }) => {
   test.slow();
   await openLocalApplication(page, localApplication);

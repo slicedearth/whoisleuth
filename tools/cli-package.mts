@@ -14,11 +14,11 @@ import {
 import { execFile as execFileCallback } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants as fsConstants } from 'node:fs';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { appendFile, chmod, copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { promisify } from 'node:util';
+import { isDeepStrictEqual, promisify } from 'node:util';
 
 import {
   WHOISLEUTH_SITE_ORIGIN,
@@ -35,7 +35,7 @@ import { buildThirdPartyNotices } from './third-party-notices.mts';
 import { checkInstalledSigningTrust } from './cli-signing-package-check.mts';
 import { checkInstalledCaseFiles } from './cli-case-package-check.mts';
 import { checkInstalledDecisionChecks } from './cli-decision-check-package-check.mts';
-import { createInstalledCliRunner } from './installed-cli-check.mts';
+import { checkWindowsCliLaunchers, createInstalledCliRunner } from './installed-cli-check.mts';
 import { verifyPackageRuntimes, readPackageRuntimeRequest, withPackageInstallation } from './package-runtime-check.mts';
 import { checkInstalledCliDiscovery } from './cli-discovery-package-check.mts';
 import { checkInstalledCliEvidence, checkInstalledReadOnlyMcp } from './cli-evidence-package-check.mts';
@@ -98,6 +98,7 @@ export type CliPackageInventory = Readonly<{
   packageGraphModuleCount: number;
   compilerSourceCount: number;
   packedEntryCount: number;
+  archiveSha256: string;
   /** Bytes the shared source-admission counter accepted, and its unchanged limit; maintainer output only. */
   sourceAdmissionBytes: number;
   sourceAdmissionLimit: number;
@@ -582,6 +583,7 @@ async function verifyInstalledCli(tarball: string, input: CliInstalledInput) {
       'domain-control-deep-imports',
       'installed-read-only-mcp-exchange',
       ...installedHandlerChecks,
+      ...await checkWindowsCliLaunchers(installRoot, commonEnvironment, packageVersion),
       ...installed.completed(),
     ]);
     if (installedChecks.length === 0 || installedChecks.length > MAX_CLI_PACKAGE_PROCESSING_ITEMS) {
@@ -592,6 +594,45 @@ async function verifyInstalledCli(tarball: string, input: CliInstalledInput) {
     const dependencies = await installedDependencyEvidence(installRoot, packageName, digest);
     return { installedChecks, runtimeDependencies, dependencies };
   });
+}
+
+// Native packers need not encode the same executable mode. Test both the
+// native build and the producer's exact bytes, without rewriting either tar.
+export async function checkCliArchiveHandoff(
+  nativeArchive: string,
+  nativeDigest: string,
+  verify: (archive: string) => Promise<void>,
+  environment: NodeJS.ProcessEnv,
+): Promise<string | undefined> {
+  const { WHOISLEUTH_CLI_HANDOFF: role, RUNNER_TEMP: root, GITHUB_OUTPUT: output } = environment;
+  if (!role) return;
+  if (environment.GITHUB_ACTIONS !== 'true' || !output || !root || !path.isAbsolute(root)
+    || (role !== 'produce' && role !== 'verify')) {
+    throw new Error('Private CLI archive handoff requires a configured workflow job.');
+  }
+  const directory = path.join(root, 'cli-handoff');
+  const filename = 'checked-cli.tgz';
+  const digest = role === 'produce' ? nativeDigest : environment.WHOISLEUTH_CLI_SHA256;
+  if (!digest || !/^[0-9a-f]{64}$/u.test(digest)) throw new Error('Missing or invalid checked CLI archive digest.');
+  const bytes = await readBoundedRegularFileWithin(
+    role === 'produce' ? path.dirname(nativeArchive) : root,
+    role === 'produce' ? path.basename(nativeArchive) : `cli-handoff/${filename}`,
+    { minimumBytes: 1, maximumBytes: MAX_CLI_PACKAGE_PACKED_BYTES, label: 'Checked CLI archive' },
+  );
+  if (createHash('sha256').update(bytes).digest('hex') !== digest) {
+    throw new Error('Checked CLI archive does not match its expected SHA-256.');
+  }
+  if (role === 'produce') {
+    await mkdir(directory, { mode: 0o700 });
+    await writeFile(path.join(directory, filename), bytes, { flag: 'wx', mode: 0o600 });
+  } else if (nativeDigest !== digest) {
+    // Install from a private snapshot, never reopen the downloaded path.
+    const snapshot = path.join(path.dirname(nativeArchive), filename);
+    await writeFile(snapshot, bytes, { flag: 'wx', mode: 0o600 });
+    await verify(snapshot);
+  }
+  await appendFile(output, `cli_sha256=${digest}\n`);
+  return digest;
 }
 
 export async function checkCliPackage(repositoryRoot: string, options: CliPackageOptions = {}): Promise<CliPackageReport> {
@@ -769,10 +810,11 @@ export async function checkCliPackage(repositoryRoot: string, options: CliPackag
     const packageName = boundedString(manifest.name, 'Generated package name', 128);
     const packageVersion = boundedString(manifest.version, 'Generated package version', 128);
     if (publicationEnabled && options.expectedTag !== `v${packageVersion}`) throw new TypeError(`Release-candidate tag must equal v${packageVersion}.`);
-    const { installedChecks, runtimeDependencies, dependencies } = await verifyPackageRuntimes(
-      fileURLToPath(import.meta.url), tarball, MAX_CLI_PACKAGE_PACKED_BYTES,
+    const checkArchive = (archive: string) => verifyPackageRuntimes(
+      fileURLToPath(import.meta.url), archive, MAX_CLI_PACKAGE_PACKED_BYTES,
       { repositoryRoot, manifest, publicationEnabled }, verifyInstalledCli,
     );
+    const { installedChecks, runtimeDependencies, dependencies } = await checkArchive(tarball);
 
     let archiveFilename: string | null = null;
     let archiveSha256: string | null = null;
@@ -789,11 +831,21 @@ export async function checkCliPackage(repositoryRoot: string, options: CliPackag
       archiveSha256 = candidateDigest;
       await writeFile(path.join(artifactDirectory, `${archiveFilename}.sha256`), `${archiveSha256}  ${archiveFilename}\n`, { encoding: 'utf8', flag: 'wx', mode: 0o644 });
     }
+    if (!publicationEnabled) {
+      const shared = await checkCliArchiveHandoff(tarball, candidateDigest, async (snapshot) => {
+        const checked = await checkArchive(snapshot);
+        if (!isDeepStrictEqual(checked.installedChecks, installedChecks)) {
+          throw new Error('Shared and native CLI archives did not complete the same installed checks.');
+        }
+      }, process.env);
+      if (shared) process.stderr.write(`Shared CLI archive: ${installedChecks.length} checks passed; SHA-256 ${shared}.\n`);
+    }
     const inventory = Object.freeze({
       runtimeGraphModuleCount,
       packageGraphModuleCount,
       compilerSourceCount: sources.length,
       packedEntryCount: entries.length,
+      archiveSha256: candidateDigest,
       sourceAdmissionBytes: copyState.totalBytes,
       sourceAdmissionLimit: copyState.maximumBytes!,
     });
@@ -836,6 +888,7 @@ export function formatCliPackageReport(
       ? [
           `Runtime dependency graph: ${inventory.runtimeGraphModuleCount} modules`,
           `Package dependency graph: ${inventory.packageGraphModuleCount} modules`,
+          ...(!report.publicationEnabled ? [`Checked archive SHA-256: ${inventory.archiveSha256}`] : []),
         ]
       : []),
     `Compiler source closure: ${report.sourceModuleCount} sources`,

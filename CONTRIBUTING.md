@@ -346,6 +346,16 @@ package checks on the pinned runtime. It consumes the verified frontend build.
 To reproduce the group locally, run `npm run build` followed by
 `npm run verification:ci -- --group=native` on Windows. Running it elsewhere
 exercises the host platform, not Windows file locks or process handling.
+The installed CLI check also runs the generated batch launcher in Command
+Prompt and both Windows PowerShell and PowerShell 7. The runtime job retains
+its checked private CLI archive for one day. Windows checks its SHA-256 before
+installation and also tests its own native package, whose executable mode
+can differ. Both jobs must confirm the same shared archive digest.
+
+Weekly Test Health runs the browser guards, filesystem recovery and forced
+colours at three display scales in installed Edge. On Windows with Edge
+installed, run `npm run test:e2e:edge` to reproduce it with one worker and
+no retries.
 
 For shard balancing, review the `browser-timing-health` artefact from a complete
 passing run. Compare observed weights, not just the plan's projected balance.

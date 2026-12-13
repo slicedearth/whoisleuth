@@ -1,4 +1,5 @@
 import { describe, test } from 'node:test';
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { withPackageInstallation } from '../tools/package-runtime-check.mts';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
@@ -14,6 +15,7 @@ import {
   MAX_CLI_PACKAGE_PACKED_BYTES,
   MAX_CLI_PACKAGE_PROCESSING_ITEMS,
   buildCliPackageManifest,
+  checkCliArchiveHandoff,
   formatCliPackageReport,
   parseArguments,
   selectPackageSources,
@@ -70,6 +72,42 @@ const lockfile = {
 };
 
 describe('scoped CLI package contract', () => {
+  test('checks the exact shared CLI archive before installing or attesting to it', async (t) => {
+    const root = await mkdtemp(path.join(tmpdir(), 'cli-handoff-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const output = path.join(root, 'job-output');
+    const producer = path.join(root, 'producer.tgz');
+    const payload = Buffer.from('checked package');
+    const digest = createHash('sha256').update(payload).digest('hex');
+    const common = { RUNNER_TEMP: root, GITHUB_ACTIONS: 'true', GITHUB_OUTPUT: output };
+    const unexpected = async () => assert.fail('Must not install unchecked or already verified bytes.');
+    await writeFile(producer, payload);
+    await checkCliArchiveHandoff(producer, digest, unexpected, { ...common, WHOISLEUTH_CLI_HANDOFF: 'produce' });
+    const consumer = { ...common, WHOISLEUTH_CLI_HANDOFF: 'verify', WHOISLEUTH_CLI_SHA256: digest };
+    const download = path.join(root, 'cli-handoff', 'checked-cli.tgz');
+    const native = path.join(root, 'native.tgz');
+    const otherDigest = 'b'.repeat(64);
+    await assert.rejects(checkCliArchiveHandoff(native, otherDigest, unexpected, {
+      ...consumer, WHOISLEUTH_CLI_SHA256: '',
+    }), /digest/u);
+    await rm(download);
+    await assert.rejects(checkCliArchiveHandoff(native, otherDigest, unexpected, consumer), { code: 'ENOENT' });
+    await writeFile(download, Buffer.alloc(MAX_CLI_PACKAGE_PACKED_BYTES + 1));
+    await assert.rejects(checkCliArchiveHandoff(native, otherDigest, unexpected, consumer), /maximum/u);
+    await writeFile(download, 'changed');
+    await assert.rejects(checkCliArchiveHandoff(native, otherDigest, unexpected, consumer), /SHA-256/u);
+    await writeFile(download, payload);
+    assert.equal(await readFile(output, 'utf8'), `cli_sha256=${digest}\n`);
+    let installed = false;
+    await checkCliArchiveHandoff(native, otherDigest, async (snapshot) => {
+      await writeFile(download, 'changed again');
+      assert.deepEqual(await readFile(snapshot), payload);
+      installed = true;
+    }, consumer);
+    assert.ok(installed);
+    assert.equal(await readFile(output, 'utf8'), `cli_sha256=${digest}\n`.repeat(2));
+  });
+
   test('passes npm arguments literally through the same Windows Node runtime', () => {
     const node = "C:\\Program Files\\O'Brien\\node.exe";
     const args = ['pack', '--pack-destination', "D:\\資料\\O'Brien & 100% (test)"];
@@ -437,6 +475,7 @@ describe('scoped CLI package contract', () => {
       compilerSourceCount: 156,
       packedEntryCount: 165,
       sourceAdmissionBytes: 8_249_020,
+      archiveSha256: 'a'.repeat(64),
       sourceAdmissionLimit: 8_388_608,
     });
     assert.match(output, /Publication: disabled/u);
