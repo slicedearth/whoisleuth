@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { unlinkSync } from 'node:fs';
 import { link, lstat, open, rename, unlink } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 
 import { CliUsageError } from './errors.mts';
 import type { WritableTerminal } from './terminal-presentation.mts';
@@ -10,6 +10,44 @@ import { MAX_ENCRYPTED_INVESTIGATION_PACKAGE_BYTES } from '../packages/contracts
 
 export const MAX_CLI_OUTPUT_BYTES = 32 * 1024 * 1024;
 const MAX_CLI_OUTPUT_PATH_LENGTH = 4096;
+
+type OutputOptions = Readonly<{
+  force?: boolean;
+  existingFileMessage?: string;
+  beforePublish?: () => Promise<void>;
+  recover?: (message: string, canRetry: boolean) => Promise<'retry' | { saveAs: string }>;
+}>;
+
+class OutputExistsError extends CliUsageError {}
+
+class OutputWriteError extends Error {
+  readonly code: string;
+  readonly destination: string | null;
+
+  constructor(code: string, message: string, destination: string | null = null) {
+    super(message);
+    this.code = code;
+    this.destination = destination;
+  }
+}
+
+// A system error can include both the private path and the temporary filename.
+// In particular EPERM alone cannot identify a conflicting process or a lock.
+function outputFailure(error: unknown, attempts = 0, destination: string | null = null): Error {
+  const code = error && typeof error === 'object' && 'code' in error ? error.code : null;
+  const operation = attempts ? 'replace the output' : 'write the output';
+  const count = attempts > 1 ? ` after ${attempts} attempts` : '';
+  const reason = code === 'EPERM' ? 'Access was denied. Close any application using the file and check file and folder permissions.'
+    : code === 'EACCES' ? 'Access was denied. Check write and replacement permissions for the file and folder.'
+    : code === 'EBUSY' ? 'The file or device is busy. Close any application using it.'
+    : code === 'EROFS' ? 'The file system is read-only. Choose a writable folder.'
+    : code === 'ENOSPC' ? 'There is not enough space on the destination device.'
+    : code === 'ENOENT' || code === 'ENOTDIR' ? 'Check that the output folder exists.'
+    : 'Check the destination and available space.';
+  const label = typeof code === 'string' && /^E[A-Z0-9_]{1,24}$/u.test(code) ? code : 'UNKNOWN';
+  return new OutputWriteError(label, `Could not ${operation}${count} (${label}). ${reason}`, destination);
+}
+
 type PendingOutputFile = {
   remove(): Promise<void>;
   published: boolean;
@@ -65,6 +103,12 @@ async function replacementIdentity(path: string) {
   return [file.dev, file.ino, file.size, file.mtimeNs, file.ctimeNs].join(':');
 }
 
+async function requireSameOutput(target: string, expected: string): Promise<void> {
+  const current = await replacementIdentity(target);
+  if (!current) throw new CliUsageError('Cannot verify the original output file. Review it before trying again.');
+  if (current !== expected) throw new CliUsageError('Output changed during replacement. Review it before trying again.');
+}
+
 function safeOutputPath(value: unknown): string {
   if (typeof value !== 'string' || !value || value.length > MAX_CLI_OUTPUT_PATH_LENGTH) {
     throw new CliUsageError(`Output paths are limited to ${MAX_CLI_OUTPUT_PATH_LENGTH} characters.`);
@@ -116,7 +160,7 @@ function createBufferedOutput(options: { binary: boolean } = { binary: false }):
 async function writePrivateFile(
   pathValue: unknown,
   content: string | Uint8Array,
-  options: { force?: boolean; existingFileMessage?: string; beforePublish?: () => Promise<void> } = {},
+  options: OutputOptions = {},
   operations: OutputFileOperations = OUTPUT_FILE_OPERATIONS,
 ): Promise<string> {
   const target = safeOutputPath(pathValue);
@@ -125,45 +169,80 @@ async function writePrivateFile(
     throw new CliUsageError(`Generated output is limited to ${maximumBytes} bytes.`);
   }
   const captured = typeof content === 'string' ? content : new Uint8Array(content);
+  try {
+    return await publishOutput(target, captured, options, operations);
+  } catch (error) {
+    if (!options.recover || !(error instanceof OutputWriteError || error instanceof OutputExistsError)) throw error;
+    // The failed attempt finishes its cleanup before we wait for input.
+    // Never carry overwrite permission across to an analyst-selected new path.
+    const destination = error instanceof OutputWriteError ? error.destination : null;
+    const canRetry = error instanceof OutputWriteError && (!options.force || destination !== null);
+    const choice = await options.recover(error.message, canRetry);
+    if (choice === 'retry') {
+      if (!canRetry) throw error;
+      return publishOutput(target, captured, options, operations, destination);
+    }
+    const alternate = safeOutputPath(choice.saveAs);
+    if (!relative(target, alternate)) throw new CliUsageError('Choose a different output file.');
+    return publishOutput(alternate, captured, {
+      ...(options.beforePublish ? { beforePublish: options.beforePublish } : {}),
+      existingFileMessage: 'The new output file already exists. Nothing was replaced.',
+    }, operations);
+  }
+}
+
+async function publishOutput(
+  target: string,
+  captured: string | Uint8Array,
+  options: OutputOptions,
+  operations: OutputFileOperations,
+  expectedDestination: string | null = null,
+): Promise<string> {
   const directory = dirname(target);
   const temporary = join(directory, `.output.${process.pid}.${operations.randomUUID()}.tmp`);
   let temporaryCreated = false;
   try {
-    const handle = await operations.open(temporary, 'wx', 0o600);
-    temporaryCreated = true;
-    pendingOutputFiles.set(temporary, {
-      remove: () => operations.unlink(temporary),
-      published: false,
-      settled: false,
-    });
     try {
-      await handle.writeFile(captured, { encoding: 'utf8' });
-      await handle.sync();
-    } finally {
-      await handle.close();
+      const handle = await operations.open(temporary, 'wx', 0o600);
+      temporaryCreated = true;
+      pendingOutputFiles.set(temporary, {
+        remove: () => operations.unlink(temporary),
+        published: false,
+        settled: false,
+      });
+      try {
+        await handle.writeFile(captured, { encoding: 'utf8' });
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+    } catch (error) {
+      throw outputFailure(error);
     }
     if (options.force) {
-      const destination = operations.waitForRename && await replacementIdentity(target);
+      const destination = expectedDestination
+        ?? (operations.waitForRename || options.recover ? await replacementIdentity(target) : null);
       const source = destination && await replacementIdentity(temporary);
       for (let attempt = 0; ; attempt++) {
         await options.beforePublish?.();
+        if (attempt === 0 && expectedDestination) await requireSameOutput(target, expectedDestination);
         try {
           await operations.rename(temporary, target);
           temporaryCreated = false;
           break;
         } catch (error) {
           const ms = REPLACEMENT_WAITS_MS[attempt];
-          if (!source || !operations.waitForRename || ms === undefined
-            || !(error instanceof Error && 'code' in error && error.code === 'EPERM')) throw error;
+          if (!source || !destination || !operations.waitForRename || ms === undefined
+            || !(error instanceof Error && 'code' in error && error.code === 'EPERM')) {
+            throw outputFailure(error, attempt + 1, source ? destination : null);
+          }
           await operations.waitForRename(ms);
           if (await replacementIdentity(temporary) !== source) {
             // Do not clean up another writer's file.
             temporaryCreated = false;
-            throw new Error('Temporary output changed during replacement.');
+            throw new Error('Temporary output changed or could not be verified. Inspect the output folder before trying again.');
           }
-          if (await replacementIdentity(target) !== destination) {
-            throw new CliUsageError('Output changed during replacement. Review it before trying again.');
-          }
+          await requireSameOutput(target, destination);
         }
       }
     } else {
@@ -173,9 +252,9 @@ async function writePrivateFile(
       } catch (error) {
         const code = error && typeof error === 'object' && 'code' in error ? error.code : null;
         if (code === 'EEXIST') {
-          throw new CliUsageError(options.existingFileMessage || `Output file already exists: ${target}. Use --force to replace it.`);
+          throw new OutputExistsError(options.existingFileMessage || 'Output file already exists. Use --force to replace it.');
         }
-        throw error;
+        throw outputFailure(error);
       }
       const pending = pendingOutputFiles.get(temporary);
       if (pending) pending.published = true;

@@ -121,7 +121,10 @@ them.
 File inputs are bounded before parsing; directories, devices and named pipes are
 refused. Output goes to the terminal unless a command supports `--output`.
 Private output is written atomically and an existing path is refused unless
-replacement is explicit.
+replacement is explicit. For `lookup`, `bulk`, `discover-scan` and `manual`,
+`--recover-output` offers one interactive save after a file error without
+running the command again. An alternative filename must be new, even with
+`--force`. See [terminal recovery](cli.md#recover-a-failed-save).
 
 `--` ends option processing. All later arguments are literal positional inputs,
 including names such as `--help`. Use `./-evidence.json` for a hyphen-prefixed

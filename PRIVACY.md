@@ -760,7 +760,9 @@ boundary in focused help and can be rate-limited or logged by those sources.
 Local input is bounded before parsing. Output goes to stdout unless the operator
 deliberately selects a local file. Existing files are refused unless replacement
 is explicit. CLI files are not uploaded to WHOISleuth and remain under the
-operator's retention and deletion control.
+operator's retention and deletion control. With `--recover-output`, a failed
+save can reuse the completed result in memory. A new file is written only
+at the path you enter in the terminal, without repeating collection.
 
 The optional `mcp --stdio --allow-model-disclosure` adapter exposes only
 explicitly selected, immutable local file snapshots to a compatible connected

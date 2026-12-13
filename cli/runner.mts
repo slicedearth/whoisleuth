@@ -16,6 +16,7 @@ import { INLINE_CLI_COMMANDS, runInlineCommand } from './inline-command-runner.m
 import type { InteractiveLauncherInput, InteractiveLauncherOutput } from './interactive-launcher.mts';
 import { cleanupPendingOutputFiles, createBufferedOutput, writePrivateFile, MAX_CLI_OUTPUT_BYTES } from './output-file.mts';
 import { createTerminalProgress, type TerminalProgress } from './progress.mts';
+import { boundedInteractiveAnswer, canReadInteractiveLine, readBoundedInteractiveLine } from './terminal-input.mts';
 import type { CliProgressEvents } from './progress-events.mts';
 import type { CliWorkflowContext, CliDependencies, WritableLike } from './runner-types.mts';
 import {
@@ -299,6 +300,34 @@ async function runCliCommand(argv: unknown, dependencies: CliDependencies = {}):
     write(stderr, `CLI startup failed: ${boundedCliErrorMessage(error, 'Unexpected command failure')}\n`);
     return EXIT_CODES.INTERNAL_ERROR;
   }
+  const save = dependencies.writePrivateFile ?? writePrivateFile;
+  if (args.recoverOutput) {
+    const input = dependencies.stdin ?? process.stdin;
+    if (!stdout.isTTY || !canReadInteractiveLine(input, stderr, environment)) {
+      write(stderr, 'Usage error: --recover-output needs an interactive terminal. Omit it for unattended commands.\n');
+      return EXIT_CODES.USAGE;
+    }
+    const { signal } = dependencies;
+    const ask = async (prompt: string) => boundedInteractiveAnswer(
+      await readBoundedInteractiveLine(prompt, { input, output: stderr, ...(signal ? { signal } : {}) }),
+    );
+    dependencies = {
+      ...dependencies,
+      writePrivateFile: (path, content, options) => save(path, content, {
+        ...options,
+        async recover(message, canRetry) {
+          write(stderr, `${message}\n`);
+          const action = await ask(`${canRetry ? '[r] Retry, ' : ''}[s] Save as a new file, or [Enter] Cancel: `);
+          if (canRetry && action.toLowerCase() === 'r') return 'retry';
+          if (action.toLowerCase() === 's') {
+            const saveAs = await ask('New file path (without quotes, Enter to cancel): ');
+            if (saveAs) return { saveAs };
+          }
+          throw new DOMException('Save cancelled', 'AbortError');
+        },
+      }),
+    };
+  }
   if (!args.destination) return runParsedCli(args, dependencies);
   const buffered = createBufferedOutput({ binary: args.action === 'manifest' && args.package === true });
   let checkpoint: Readonly<{ publish(content: string): Promise<void>; release(): Promise<number> }> | null = null;
@@ -349,7 +378,7 @@ async function runCliCommand(argv: unknown, dependencies: CliDependencies = {}):
     if (checkpoint) {
       if (typeof content !== 'string') throw new TypeError('Local document output must be text.');
       await checkpoint.publish(content);
-    } else await writePrivateFile(args.destination, content, {
+    } else await (dependencies.writePrivateFile ?? writePrivateFile)(args.destination, content, {
       force: args.force === true,
       beforePublish: async () => { dependencies.signal?.throwIfAborted(); },
     });

@@ -73,9 +73,27 @@ Use `--output` where supported to write UTF-8 directly. Windows PowerShell
 5.1 can write UTF-16 with `>`. If you have an original, keep it unchanged
 and save a separate UTF-8 copy; changing the encoding changes the digest.
 
-On Windows, `--force` briefly retries an atomic replacement if access is
-denied and both files remain unchanged. If the destination stays locked,
-close the application holding it or choose a different output path.
+### Recover a failed save
+
+On Windows, `--force` briefly retries a denied replacement while both files
+remain unchanged (up to six attempts, 775 ms of scheduled waits). A denial
+can mean that the file is in use or that access is restricted. Check the
+folder permissions and close applications using the file.
+
+For a terminal session, add `--recover-output` before you start. For example:
+
+```powershell
+whoisleuth.cmd lookup example.test --json --output "Review.json" --force --recover-output
+```
+
+If saving fails, choose **r** to retry when offered, **s** to enter a new
+file path without shell quotes, or **Enter** to cancel (exit 130). You get
+one more save from the completed result, with no repeat collection. A retry
+cannot replace a file that changed while you decided. A new path never
+inherits `--force`. The original evidence policy exit still applies after a
+successful save. Omit `--recover-output` in scripts.
+
+### Rendered pages
 
 Rendered-page collection uses the separate [optional capture companion](https://github.com/slicedearth/whoisleuth/tree/main/packages/web-capture#install-a-local-candidate),
 not the main CLI. It can be installed from a verified local archive; browser
@@ -1503,6 +1521,10 @@ and machine output contains no ANSI or transient progress text.
   diagnostic paths are not copied into the XML. This is not a truth verdict.
 - `--output` writes a private local file atomically and refuses an existing path
   unless `--force` is also selected.
+- `--recover-output` works with `--output` on `lookup`, `bulk`, `discover-scan`
+  and `manual`, and with `lookup --browse --save-lookup`. It only affects the
+  final file, never a checkpoint. It requires terminal input, output and
+  stderr outside CI. Omit it in scripts; saving never prompts by default.
 
 Lookup, Bulk and Discover scan evaluate `--fail-on` against every collected or
 restored result, before output filters. A fulfilled lookup can still match

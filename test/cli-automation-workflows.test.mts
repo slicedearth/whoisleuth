@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import { link, lstat, open, rename, unlink, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -437,6 +438,11 @@ describe('CLI automation arguments', () => {
     });
     assert.throws(() => parseCliArguments(['lookup', 'example.test', '--events', '--output', 'result.json']), CliUsageError);
     assert.throws(() => parseCliArguments(['lookup', 'example.test', '--force']), CliUsageError);
+    assert.throws(() => parseCliArguments(['lookup', 'example.test', '--recover-output']), CliUsageError);
+    assert.throws(() => parseCliArguments(['case', 'open', '--domain', 'example.test', '--output', 'case.json', '--recover-output']), CliUsageError);
+    for (const command of ['bulk', 'discover-scan', 'manual']) {
+      assert.equal(parseCliArguments([command, '--output', 'report', '--recover-output']).recoverOutput, true);
+    }
     assert.throws(() => parseCliArguments(['bulk', '--resume']), CliUsageError);
     assert.throws(() => parseCliArguments(['diff', 'same.json', 'same.json']), CliUsageError);
     assert.throws(() => parseCliArguments(['timeline', 'one.json']), CliUsageError);
@@ -686,6 +692,58 @@ async function assertPublishedFile(path: string) {
 }
 
 describe('safe local output', () => {
+  test('only an opted-in terminal recovers the completed Lookup without recollection or a changed policy exit', async t => {
+    const directory = await mkdtemp(join(tmpdir(), 'cli-recovery-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const original = join(directory, 'original');
+    await writeFile(original, 'keep');
+    for (const scenario of ['ci', 'pipe', 'default', 'cancel', 'retry', 'alternate', 'browse']) {
+      let requests = 0, attempts = 0;
+      const alternate = join(directory, scenario + ' copy');
+      const saveAs = scenario === 'alternate' || scenario === 'browse';
+      const answers = saveAs ? ['s', alternate] : scenario === 'retry' ? ['r'] : [''];
+      const stdin = Object.assign(new EventEmitter(), {
+        isTTY: true, setRawMode() {}, pause() {},
+        resume() { queueMicrotask(() => stdin.emit('data', (answers.shift() ?? '') + '\r')); },
+      });
+      const stdout = capture(), stderr = capture();
+      const output = scenario === 'browse' ? ['--browse', '--save-lookup', original] : ['--json', '--output', original, '--force'];
+      const code = await runCli(['lookup', 'example.test', '--strict-exit', ...output,
+        ...(scenario === 'default' ? [] : ['--recover-output'])], {
+        stdin, stdout: Object.assign(stdout.stream, { isTTY: scenario !== 'pipe' }),
+        stderr: Object.assign(stderr.stream, { isTTY: true }),
+        environment: scenario === 'ci' ? { CI: '1' } : {}, now: () => NOW,
+        runUnifiedLookup: async () => { requests++; return lookupResult('example.test', 'partial'); },
+        browseLookupOperation: async options => options.collect!({
+          signal: new AbortController().signal, onSourceSettled() {},
+        }),
+        writePrivateFile: (path, content, options) => writePrivateFile(path, content, options, {
+          randomUUID, open, link, unlink,
+          async rename(from, to) {
+            if (++attempts === 1) throw Object.assign(new Error('private detail'), { code: 'EPERM' });
+            await rename(from, to);
+          },
+        }),
+      });
+      const unattended = scenario === 'ci' || scenario === 'pipe';
+      assert.equal(requests, unattended ? 0 : 1);
+      assert.equal(code, unattended ? EXIT_CODES.USAGE : scenario === 'default' ? EXIT_CODES.LOOKUP_FAILED
+        : scenario === 'cancel' ? EXIT_CODES.CANCELLED : EXIT_CODES.PARTIAL_FAILURE);
+      assert.equal(stdout.value(), '');
+      assert.doesNotMatch(stderr.value(), /private detail|\.tmp/u);
+      assert.equal(stdin.listenerCount('data'), 0);
+      if (unattended || scenario === 'default') assert.deepEqual(answers, ['']);
+      if (scenario === 'retry' || saveAs) {
+        const saved = await readFile(scenario === 'retry' ? original : alternate, 'utf8');
+        assert.equal(JSON.parse(saved).query, 'example.test');
+        assert.equal(JSON.parse(saved).diagnostics.rdap.status, 'partial');
+      }
+      if (scenario === 'retry') await writeFile(original, 'keep');
+      assert.equal(await readFile(original, 'utf8'), 'keep');
+    }
+    assert.deepEqual((await readdir(directory)).sort(), ['alternate copy', 'browse copy', 'original']);
+  });
+
   test('writes privately, refuses replacement by default, and replaces only with --force', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'whoisleuth-cli-output-'));
     const destination = join(directory, 'manual.1');

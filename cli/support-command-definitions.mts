@@ -73,7 +73,7 @@ export const SUPPORT_COMMAND_DEFINITIONS = Object.freeze({
     },
     collection: { scope: 'Builds documentation from the embedded command catalogue.' },
     summary: 'Print the generated manual page',
-    options: [],
+    options: ['--recover-output'],
     positionals: NO_POSITIONALS,
     constraints: EMPTY_CONSTRAINTS,
     handlerOwner: 'support',

@@ -121,7 +121,9 @@ npm exec --yes --ignore-scripts --package=@slicedearth/whoisleuth-cli -- whoisle
 
 `--plan` describes a Lookup without collecting. Use
 [Getting started](docs/getting-started.md) for local development and browser
-tests, or the [CLI guide](docs/cli.md) for installed commands.
+tests, or the [CLI guide](docs/cli.md) for installed commands. Add
+`--recover-output` to a Lookup with `--output` to retry a failed save or
+choose a new file in the terminal without repeating collection.
 
 Saved Lookups can be browsed in the terminal, and saved Lookups and evidence
 exports can be read and compared offline. A private Deep Lookup can be rechecked

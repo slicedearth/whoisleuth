@@ -87,6 +87,7 @@ function parseCliArgumentsCore(argv: string[]): CliArguments {
     ...parsed,
     ...(destination !== null ? { destination } : {}),
     ...(parsedGrammar.hasOption('--force') ? { force: true as const } : {}),
+    ...(parsedGrammar.hasOption('--recover-output') ? { recoverOutput: true as const } : {}),
     ...(palette !== null ? { palette } : {}),
   };
 }

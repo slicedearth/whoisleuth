@@ -7,7 +7,8 @@ param(
         'resize', 'interrupt', 'minimum', 'launcher-plan', 'launcher-quit', 'launcher-cancel', 'launcher-eof',
         'launcher-unicode', 'launcher-combining', 'launcher-wide', 'claim-select', 'claim-cancel', 'claim-eof',
         'ct-proof', 'ct-proof-cancel', 'ct-proof-eof', 'timestamp-proof', 'timestamp-proof-cancel', 'timestamp-proof-eof',
-        'capture-interrupt', 'capture-emergency'
+        'capture-interrupt', 'capture-emergency',
+        'save-retry', 'save-persistent', 'save-cancel', 'save-changed', 'save-as'
     )
 )
 $ErrorActionPreference = 'Stop'
@@ -127,6 +128,7 @@ public static class BrowseConsole {
         bool minimum = scenario == "minimum", interrupt = scenario == "interrupt";
         bool browser = minimum || interrupt || scenario == "resize";
         bool capture = scenario == "capture-interrupt" || scenario == "capture-emergency";
+        bool saving = scenario.StartsWith("save-");
         using var input = new AnonymousPipeServerStream(PipeDirection.Out);
         using var output = new AnonymousPipeServerStream(PipeDirection.In);
         var size = minimum ? new Size { Width = 40, Height = 12 } : new Size { Width = 120, Height = 18 };
@@ -146,6 +148,8 @@ public static class BrowseConsole {
         try {
             input.DisposeLocalCopyOfClientHandle();
             output.DisposeLocalCopyOfClientHandle();
+            string report = Path.Combine(fixtures, Guid.NewGuid().ToString("N") + ".1");
+            if (saving) Environment.SetEnvironmentVariable("VERIFY_OUTPUT", report);
             shell = StartShell(console, cwd, shellKind);
             _ = shell.SafeHandle; // Retain access to the exit code after cmd has closed.
             FreeConsole();
@@ -186,11 +190,49 @@ public static class BrowseConsole {
                 (number == 1 || size.Height == 18 || rows[^1].EndsWith("q quit")));
 
             Expect("initial prompt", rows => rows.Contains("VERIFY>"));
-            Send((capture ? "node.exe --import=./tools/browser-server-egress-guard.mts \"" + Material("capture-child.mts") + "\""
+            if (!saving) Send((capture ? "node.exe --import=./tools/browser-server-egress-guard.mts \"" + Material("capture-child.mts") + "\""
                 + (scenario == "capture-emergency" ? " emergency" : "")
                 : Command + (browser ? " view test/fixtures/cli-lookup-v3.json --browse" : "")) + "\r");
             int expectedExit = 0;
-            if (capture) {
+            if (saving) {
+                File.WriteAllText(report, "original");
+                // Deny delete sharing until the real CLI has finished its automatic waits.
+                // The terminal prompt is the barrier, not an estimate of process startup.
+                using var holder = File.Open(report, FileMode.Open, FileAccess.Read, FileShare.Read);
+                string path = shellKind == "cmd" ? "%VERIFY_OUTPUT%" : "$env:VERIFY_OUTPUT";
+                Send(Command + " manual --output \"" + path + "\" --force"
+                    + (scenario == "save-persistent" ? "" : " --recover-output") + "\r");
+                Text("EPERM");
+                if (scenario == "save-persistent") {
+                    expectedExit = 3;
+                    Expect("non-interactive failure", rows => rows.Contains("VERIFY>"));
+                } else {
+                    Prompt("Cancel:");
+                    if (File.ReadAllText(report) != "original" || Directory.GetFiles(fixtures, ".output.*.tmp").Any())
+                        throw new Exception("A failed replacement altered a file or left a temporary copy");
+                    if (scenario == "save-as") {
+                        Send("s\r");
+                        Answer("Enter to cancel):", Material("new report.1"));
+                    } else if (scenario == "save-cancel") {
+                        Send("\r");
+                        expectedExit = 130;
+                    } else {
+                        holder.Dispose();
+                        if (scenario == "save-changed") {
+                            File.WriteAllText(report, "concurrent edit");
+                            expectedExit = 2;
+                        } else if (scenario != "save-retry") throw new Exception("Unknown save scenario");
+                        Send("r\r");
+                    }
+                    Expect("return from save", rows => rows.Contains("VERIFY>"));
+                }
+                if (Captured().Contains(".output.") || Directory.GetFiles(fixtures, ".output.*.tmp").Any())
+                    throw new Exception("A temporary filename leaked or a file remained");
+                if (scenario != "save-retry" && File.ReadAllText(report) != (scenario == "save-changed" ? "concurrent edit" : "original"))
+                    throw new Exception("The protected destination was changed");
+                if (expectedExit == 0 && !File.ReadAllText(scenario == "save-as" ? Material("new report.1") : report).Contains(".TH WHOISLEUTH 1"))
+                    throw new Exception("The completed report was not saved");
+            } else if (capture) {
                 Text("CAPTURE-READY");
                 // The child leaves processed console input enabled: ConPTY delivers a real Ctrl+C signal.
                 Send("\x03");

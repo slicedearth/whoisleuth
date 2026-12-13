@@ -243,6 +243,7 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--help': optionDefinition('flag', 'Show command usage, options and an example without executing it.', { metaAction: 'help' }),
   '--output': file('Write output atomically to this local file.'),
   '--force': flag('Allow replacement of the selected output file.'),
+  '--recover-output': flag('On a failed save, offer one interactive retry or a new file without repeating the command.'),
   '--config': file('Load explicit versioned CLI configuration from this file.'),
   '--profile': text('Select a named profile from the supplied configuration.', true),
   '--palette': enumeration('Choose the terminal colour palette; redirected output and no-colour settings still take precedence.', ['auto', 'light', 'dark']),
@@ -460,6 +461,10 @@ function grammarConstraints(
   const machineOutputOptions = commandOptions.filter((option) => MACHINE_OUTPUT_OPTIONS.includes(option));
   return Object.freeze([
     ...(commonOptions.includes('--output') ? FILE_OUTPUT_CONSTRAINTS : []),
+    ...(commandOptions.includes('--recover-output') ? [constraint({
+      kind: 'requires_any', option: '--recover-output',
+      requiredOptions: commandOptions.includes('--save-lookup') ? ['--output', '--save-lookup'] : ['--output'],
+    })] : []),
     ...(commandOptions.includes('--quiet') && commonOptions.includes('--output') ? [QUIET_OUTPUT_CONSTRAINT] : []),
     ...(commandOptions.includes('--quiet') && machineOutputOptions.length > 0
       ? [constraint({ kind: 'excludes_all', option: '--quiet', excludedOptions: machineOutputOptions })]
