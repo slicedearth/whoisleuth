@@ -60,9 +60,25 @@ dependency lifecycle scripts. From a repository checkout, replace `whoisleuth`
 with `node bin/whoisleuth.mts`; maintainers can verify the exact package closure
 with `npm run cli:package:check`.
 
+On Windows, if PowerShell blocks a script launcher, use `npm.cmd` or
+`whoisleuth.cmd` without changing execution policy. For example, create
+and reopen a fictional Case offline in PowerShell or Command Prompt:
+
+```powershell
+whoisleuth.cmd case open --domain example.test --output "Review copy.json"
+whoisleuth.cmd case show "Review copy.json"
+```
+
+Use `--output` where supported to write UTF-8 directly. Windows PowerShell
+5.1 can write UTF-16 with `>`. If you have an original, keep it unchanged
+and save a separate UTF-8 copy; changing the encoding changes the digest.
+
 Rendered-page collection uses the separate [optional capture companion](https://github.com/slicedearth/whoisleuth/tree/main/packages/web-capture#install-a-local-candidate),
 not the main CLI. It can be installed from a verified local archive; browser
 installation and each authorised capture remain explicit actions.
+In the Case, choose the shell you will use before copying the command.
+The PowerShell version invokes the installed companion through Node so
+the URL does not pass through a batch file.
 An optional local navigation plan selects up to four subsequent URLs within the
 same total collection limits. The companion records each step separately and
 supports explicit capture selection for offline comparison.
@@ -636,10 +652,6 @@ keep unfiltered JSON output and pass the previous file on the next run:
 whoisleuth ct-search "example brand" --json --output ct-earlier.json
 whoisleuth ct-search "example brand" --previous ct-earlier.json --json --output ct-current.json
 ```
-
-`--output` writes UTF-8 directly. Windows PowerShell 5.1 can write UTF-16
-with `>`, which `--previous` rejects. If PowerShell blocks the script launcher,
-use `whoisleuth.cmd`.
 
 `--previous` reads only an earlier ct-search output for the same keyword and
 adds a `previous` section: registrable domains absent from it are not

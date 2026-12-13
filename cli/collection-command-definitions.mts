@@ -128,7 +128,7 @@ export const COLLECTION_COMMAND_DEFINITIONS = Object.freeze({
   bulk: commandSeed({
     reference: {
       description: 'Triage newline-delimited domains, IPs, or ASNs with bounded concurrency.',
-      example: 'cat domains.txt | whoisleuth bulk --jsonl',
+      example: 'whoisleuth bulk domains.txt --jsonl',
       boundary:
         'Fast and deep jobs use separate concurrency ceilings. Filters affect output only; --jsonl --stream writes each selected record as its target settles, in completion order, so consumers reorder by index; collection failures and inconclusive authority states remain explicit in JSON, JSONL, and CSV. --csv-with-metadata adds source versions, separate observation and report times, collection origin and diagnostic states; --csv retains the compact columns. ' + FAILURE_POLICY_BOUNDARY,
     },

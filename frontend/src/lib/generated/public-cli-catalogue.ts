@@ -2018,7 +2018,7 @@ export const PUBLIC_CLI_CATALOGUE = {
       "group": "utilities",
       "common": false,
       "usage": "whoisleuth completion \u003cbash|zsh|fish|powershell>",
-      "example": "whoisleuth completion zsh > ~/.zfunc/_whoisleuth",
+      "example": "whoisleuth completion powershell",
       "boundary": "Generation is offline and writes only the script to stdout. The command never modifies shell configuration.",
       "collection": {
         "mode": "offline",
@@ -2228,7 +2228,7 @@ export const PUBLIC_CLI_CATALOGUE = {
       "group": "utilities",
       "common": false,
       "usage": "whoisleuth manual",
-      "example": "whoisleuth manual | man -l -",
+      "example": "whoisleuth manual",
       "boundary": "Generation is offline and derives from the same command catalogue as focused help.",
       "collection": {
         "mode": "offline",
@@ -2744,7 +2744,7 @@ export const PUBLIC_CLI_CATALOGUE = {
       "group": "investigate",
       "common": true,
       "usage": "whoisleuth bulk [\u003csource>] [--json|--jsonl|--junit|--csv|--csv-with-metadata|--domains|--queries] [--registered-only|--inconclusive-only|--errors-only] [--fast|--deep] [--stream] [--concurrency \u003cinteger>] [--checkpoint \u003cfile>] [--resume] [--events] [--plan] [--fail-on \u003cpolicy[,policy...]>] [--brand-profile \u003cfile>] [--brand-id \u003cvalue>] [--quiet] [--no-color]",
-      "example": "cat domains.txt | whoisleuth bulk --jsonl",
+      "example": "whoisleuth bulk domains.txt --jsonl",
       "boundary": "Fast and deep jobs use separate concurrency ceilings. Filters affect output only; --jsonl --stream writes each selected record as its target settles, in completion order, so consumers reorder by index; collection failures and inconclusive authority states remain explicit in JSON, JSONL, and CSV. --csv-with-metadata adds source versions, separate observation and report times, collection origin and diagnostic states; --csv retains the compact columns. Failure policies evaluate all collected and restored results before output filtering. For danger review, explicitly select --deep and --brand-profile; use --brand-id to select one profile from a multi-profile export. The current canonical Risk model compares collected evidence with that local reference; Fast, missing or ineligible evidence cannot establish a threshold match. The heuristic review threshold is not a maliciousness or safety verdict. The profile is not sent to collectors, retained in checkpoints or copied into output.",
       "collection": {
         "mode": "network",
@@ -5605,7 +5605,7 @@ export const PUBLIC_CLI_CATALOGUE = {
       "group": "respond",
       "common": true,
       "usage": "whoisleuth case \u003cshow|compare|open|note|pin|link|withdraw-link|assess|recheck|incident-link|action|action-event|recheck-question|close-object> [\u003csource>] [--text \u003cvalue>|--note-file \u003cfile>] [--case-id \u003cvalue>] [--domain \u003cvalue>] [--title \u003cvalue>] [--new-incident] [--input \u003cfile>] [--expect-file-digest \u003cvalue>] [--receipt-digest \u003cvalue>] [--manifest-entry \u003cmanifest-entry>] [--passphrase-file \u003cfile>] [--comparison-receipt-digest \u003cvalue>] [--comparison-manifest-entry \u003ccomparison-manifest-entry>] [--comparison-passphrase-file \u003cfile>] [--show-values] [--browse] [--json] [--no-color]",
-      "example": "whoisleuth case open --domain example.test --output cases.json\n  whoisleuth case show cases.json\n  whoisleuth case note cases.json --text \"Review the retained observation\" --output cases.json --force\n  whoisleuth case compare sent-packet.json --input current-packet.json --receipt-digest \u003c64-hex receipt digest> --browse",
+      "example": "whoisleuth case show cases.json\n  whoisleuth case compare sent-packet.json --input current-packet.json --browse",
       "boundary": "No database, web browser, request or external report is created. Select --case-id when a file contains multiple cases. Existing files require --force; --expect-file-digest sha256:\u003cdigest> additionally checks the exact file reviewed earlier. Source and output leases reject concurrent changes. Interrupted .workflow.lock files require deliberate inspection. Recheck records supplied observations; it does not collect them. Not reproduced requires an existing saved question, a complete observation and comparable conditions. Working exports include private analyst content and file references, not attached file bytes. Compare is read-only. --browse requires an interactive terminal and cannot be combined with --json. Values are included only with --show-values; a matching receipt digest identifies the packet, not its receipt by the recipient.",
       "collection": {
         "mode": "offline",

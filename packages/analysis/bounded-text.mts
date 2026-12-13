@@ -9,7 +9,10 @@ export function decodeBoundedUtf8(bytes: Uint8Array, label = 'Input'): string {
   try {
     return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
-    throw new TypeError(`${label.trim().slice(0, 120) || 'Input'} must contain valid UTF-8 text.`);
+    const utf16 = (bytes[0] === 0xff && bytes[1] === 0xfe && !(bytes[2] === 0 && bytes[3] === 0))
+      || (bytes[0] === 0xfe && bytes[1] === 0xff);
+    const hint = utf16 ? ' The byte-order mark suggests UTF-16. Save a separate UTF-8 copy. For CLI exports, use --output where supported instead of shell redirection.' : '';
+    throw new TypeError(`${label.trim().slice(0, 120) || 'Input'} must contain valid UTF-8 text.${hint}`);
   }
 }
 

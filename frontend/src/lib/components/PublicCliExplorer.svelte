@@ -357,8 +357,15 @@
       <div class="command-detail" id={`command-detail-${command.id}`}>
         <p class="command-description">{detail.description}</p>
         <div class="command-examples" id={`command-${command.id}--example`} tabindex="-1">
-          <section><h3>Example</h3><CopyableCommand command={detail.example} label={`${command.id} example`} compact /></section>
-          <details class="compact-disclosure usage"><summary>Full command syntax</summary><CopyableCommand command={detail.usage} label={`${command.id} usage`} compact /></details>
+          <section><h3>Example</h3>
+            {#if detail.example.includes('$PUBLIC_RESOLVER_IP')}
+              <p>Replace <code>$PUBLIC_RESOLVER_IP</code> with your chosen public resolver address. In PowerShell, a saved environment variable uses <code>$env:PUBLIC_RESOLVER_IP</code>.</p>
+            {/if}
+            {#each detail.example.split('\n') as line, index}
+              <CopyableCommand command={line.trim()} label={`${command.id} example ${index + 1}`} compact />
+            {/each}
+          </section>
+          <details class="compact-disclosure usage"><summary>Full command syntax</summary><CopyableCommand command={detail.usage} showCopy={false} compact /></details>
         </div>
         <p class="network-summary"><strong>{detail.networkEffect === 'offline' ? 'Runs locally.' : detail.networkEffect === 'conditional_network' ? 'Network use depends on the selected options.' : 'Makes network requests.'}</strong> {detail.collection.scope}{#if detail.explicitAuthorisationRequired}{' '}Explicit authorisation is required.{/if}</p>
         <details class="compact-disclosure" bind:open={builderOpen}><summary>Build this command</summary>

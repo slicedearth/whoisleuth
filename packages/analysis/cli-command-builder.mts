@@ -1,17 +1,11 @@
-import { MAX_CLI_ARGUMENTS, MAX_CLI_ARGUMENT_LENGTH, hasUnsafeCliText, type CliCommandGrammar, type CliOptionSpec } from '../contracts/cli-grammar.mts';
+import { MAX_CLI_ARGUMENTS, type CliCommandGrammar, type CliOptionSpec } from '../contracts/cli-grammar.mts';
 import { parseCliGrammar } from './cli-argument-grammar.mts';
+import { quoteCommandArgument, type CommandShell } from './command-argument.mts';
 
-export type CommandShell = 'posix' | 'powershell';
+export { quoteCommandArgument, type CommandShell };
 
 export function isBuildableCliOption(option: CliOptionSpec): boolean {
   return !option.metaAction && !(option.scope === 'common' && ['--config', '--profile'].includes(option.option));
-}
-
-/** Literal arguments only. Never interpolate into a command or evaluate a shell. */
-export function quoteCommandArgument(value: string, shell: CommandShell): string {
-  if (!value || value.length > MAX_CLI_ARGUMENT_LENGTH || hasUnsafeCliText(value)) throw new Error('Each argument must contain bounded, visible text without line breaks.');
-  // PowerShell recognises typographic apostrophes as single-quote delimiters too.
-  return `'${shell === 'powershell' ? value.replace(/['\u2018-\u201b]/gu, quote => quote + quote) : value.replaceAll("'", "'\"'\"'")}'`;
 }
 
 export function buildCliCommand(command: string, grammar: CliCommandGrammar, input: Readonly<{

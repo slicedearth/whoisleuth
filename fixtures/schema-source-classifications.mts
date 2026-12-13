@@ -8,6 +8,12 @@ export const SCHEMA_SOURCE_CLASSIFICATIONS = Object.freeze([
     note: 'The iCalendar output carries a schema marker on events but no application-version marker or local import contract.',
   }),
   Object.freeze({
+    identifier: 'whoisleuth.cmd',
+    kind: 'non_schema',
+    reason: 'packaged_executable_filename',
+    note: 'Installed CLI batch launcher filename.',
+  }),
+  Object.freeze({
     identifier: 'whoisleuth.desired-posture-baseline',
     kind: 'exempt',
     reason: 'legacy_unsupported',

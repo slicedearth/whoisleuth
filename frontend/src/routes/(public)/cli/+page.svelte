@@ -145,7 +145,7 @@
 </section>
 
 <section class="cli-section" id="start" aria-labelledby="start-title">
-  <div class="section-intro"><h2 id="start-title">Run the CLI locally</h2><p>Node.js 24 or later.</p></div>
+  <div class="section-intro"><h2 id="start-title">Run the CLI locally</h2><p>Node.js 24 or later. If Windows blocks a script launcher, use <code>npm.cmd</code> or <code>whoisleuth.cmd</code> for these examples. Save UTF-8 files with <code>--output</code> where supported, not PowerShell redirection.</p></div>
   <ol class="start-steps">
     <li>
       <span>1</span><div><h3>Run help without a global install</h3><CopyableCommand command={PUBLIC_CLI_GUIDANCE.runOnce[0]} label="run-once help command" /></div>
