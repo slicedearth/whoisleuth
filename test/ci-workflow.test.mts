@@ -50,6 +50,7 @@ import {
 import {
   buildToolchainCompatibilityReport,
   nodeTestFiles,
+  nodePropertyTestFiles,
   main as toolchainCompatibilityMain,
   resolveUnitTestExecutables,
   satisfiesCaretAlternatives,
@@ -108,6 +109,7 @@ type WorkflowFixture = {
       name?: string;
       uses?: string;
       run?: string;
+      shell?: string;
       if?: string | boolean;
       env?: Record<string, string>;
       with?: Record<string, unknown>;
@@ -204,6 +206,17 @@ describe('continuous integration workflow', () => {
     assert.deepEqual([...nodeTestFiles('unit', root), ...nodeTestFiles('integration', root)].sort(), nodeTestFiles('all', root));
     assert.ok(CI_UNIT_SCRIPTS.includes('test:integration'));
   });
+  test('new property files join the expanded lane by runtime import rather than name', async t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'whoisleuth-property-lane-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    fs.mkdirSync(path.join(root, 'test'));
+    for (const [name, source] of [
+      ['ordinary.test.mts', "import fc, {\n property\n} from 'fast-check';"],
+      ['unrelated.test.mts', "// import fc from 'fast-check';\nimport type { Arbitrary } from 'fast-check';"],
+      ['expensive.integration.test.mts', "import fc from 'fast-check';"],
+    ]) fs.writeFileSync(path.join(root, 'test', name!), source!);
+    assert.deepEqual(await nodePropertyTestFiles(root), ['test/ordinary.test.mts']);
+  });
   test('audits the full locked dependency set through the shared quality group', () => {
     assert.ok(CI_QUALITY_SCRIPTS.includes('dependencies:review'));
     const args = PACKAGE_MANIFEST.scripts?.['dependencies:review']?.split(/\s+/u) ?? [];
@@ -273,6 +286,21 @@ describe('continuous integration workflow', () => {
     browser.steps.splice(downloadIndex, 0, requiredValue(install));
     assert.doesNotThrow(() => assertHostedCiParity(stringify(workflow, { indent: 4 })));
   });
+
+  for (const shell of ['powershell', 'pwsh'] as const) {
+    test(`requires the complete save selection in the ${shell} terminal lane`, () => {
+      for (const change of ['remove', 'skip', 'host-shell', 'selection'] as const) {
+        const workflow = workflowFixture();
+        const native = fixtureJob(workflow, 'windows');
+        const step = requiredValue(native.steps.find(candidate => candidate.run?.includes(` -Shell ${shell} `)));
+        if (change === 'remove') native.steps = native.steps.filter(candidate => candidate !== step);
+        else if (change === 'skip') step.if = false;
+        else if (change === 'host-shell') step.shell = 'powershell';
+        else step.run = step.run!.replace('-SaveScenarios', '-Scenario save-retry');
+        assert.throws(() => assertHostedCiParity(stringify(workflow)), /Native Windows checks must exercise/u);
+      }
+    });
+  }
 
   test('rejects missing checks, ignored errors, mutable actions and an unverified build', () => {
     const candidates: Array<(workflow: WorkflowFixture) => void> = [

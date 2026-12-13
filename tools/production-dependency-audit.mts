@@ -182,6 +182,11 @@ export function main(options: Readonly<{
   const assessment = assessProductionDependencyAudit({
     auditJson: result.stdout,
   });
+  if (assessment.status === 'accepted' && (result.status !== 0 || !assessment.auditedDependencies)) {
+    stderr.write('Production dependency audit could not confirm a successful audit of a non-empty dependency tree.\n');
+    options.writeSummary?.('## Production dependency audit: not completed\n\nThe clean response did not establish a successful run over the installed or locked dependencies.');
+    return 2;
+  }
   const formatted = formatProductionDependencyAuditAssessment(assessment);
   (assessment.status === 'accepted' ? stdout : stderr).write(formatted);
   const findings = assessment.findings.filter(item => item.code === 'production_vulnerability');

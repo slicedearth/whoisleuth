@@ -300,6 +300,7 @@ type WorkflowStep = {
   id?: string;
   uses?: string;
   run?: string;
+  shell?: string;
   if?: string | boolean;
   'continue-on-error'?: boolean | string;
   with?: Record<string, unknown>;
@@ -481,8 +482,14 @@ export function assertHostedCiParity(
   if (!native['runs-on']?.startsWith('windows-')) {
     throw new Error('Native Windows checks require a Windows runner.');
   }
-  if (!native.steps.some(step => step.run === './test/windows-terminal.ps1' && !condition(step.if))) {
-    throw new Error('Native Windows checks must exercise an interactive terminal.');
+  for (const [label, command] of [
+    ['Command Prompt', './test/windows-terminal.ps1'],
+    ['Windows PowerShell 5.1', './test/windows-terminal.ps1 -Shell powershell -SaveScenarios'],
+    ['PowerShell 7', './test/windows-terminal.ps1 -Shell pwsh -SaveScenarios'],
+  ] as const) {
+    if (!native.steps.some(step => step.run === command && step.shell === 'pwsh' && !condition(step.if))) {
+      throw new Error(`Native Windows checks must exercise ${label} unconditionally through PowerShell 7.`);
+    }
   }
   const expected = expectedHostedCiScriptPlan();
   for (const lane of Object.keys(expected) as Array<keyof HostedCiScriptPlan>) {

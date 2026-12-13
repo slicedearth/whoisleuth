@@ -130,6 +130,33 @@ describe('verification architecture contracts', () => {
     }
   });
 
+  test('resolves nested artefacts with native separators and confines cleanup to the selected repository', async () => {
+    const workspace = mkdtempSync(path.join(tmpdir(), 'verification-native-paths-'));
+    const repositoryRoot = path.join(workspace, 'selected repository');
+    const build = path.join(repositoryRoot, 'frontend', 'build');
+    const unlisted = path.join(repositoryRoot, 'frontend', 'retained.txt');
+    const sibling = path.join(workspace, 'selected repository-neighbour', 'frontend', 'build', 'retained.txt');
+    try {
+      mkdirSync(build, { recursive: true });
+      mkdirSync(path.dirname(sibling), { recursive: true });
+      writeFileSync(path.join(build, 'generated.txt'), 'generated');
+      writeFileSync(unlisted, 'unlisted');
+      writeFileSync(sibling, 'outside');
+
+      const existing = await inspectVerificationArtifacts('none', false, { repositoryRoot });
+      assert.deepEqual(existing.remaining, ['frontend/build']);
+      const cleaned = await inspectVerificationArtifacts('browser', false, { repositoryRoot });
+      assert.deepEqual(cleaned.removed, ['frontend/build']);
+      assert.deepEqual(cleaned.remaining, []);
+      assert.equal(existsSync(build), false);
+      assert.equal(existsSync(repositoryRoot), true);
+      assert.equal(readFileSync(unlisted, 'utf8'), 'unlisted');
+      assert.equal(readFileSync(sibling, 'utf8'), 'outside');
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  });
+
   test('explains dependency fallback without exposing arbitrary failure details', () => {
     const failure = Object.assign(new Error('private transport detail'), { code: 'ENOENT' });
     assert.equal(dependencyAnalysisFailure('reading dependency configuration', failure),
@@ -1376,6 +1403,14 @@ describe('verification architecture contracts', () => {
       rmSync(path.join(directory, 'deleted.ts'));
       assert.deepEqual(discoverFocusedVerificationChanges(base, directory).paths, ['committed.ts', 'deleted.ts', 'new.ts', 'staged.ts', 'working.ts']);
       assert.deepEqual(discoverFocusedVerificationChanges('HEAD', directory).paths, ['deleted.ts', 'new.ts', 'staged.ts', 'working.ts']);
+      const selected = buildVerificationOwnershipPlan(['README.md']);
+      const whitespace = buildFocusedVerificationExecution(selected, {}, base).commands.find(command => command.id === 'diff-whitespace')!;
+      assert.equal(spawnSync(whitespace.executable, whitespace.args, { cwd: directory }).status, 0);
+      writeFileSync(path.join(directory, 'committed.ts'), 'export const value = 3; \n');
+      git('add', 'committed.ts');
+      assert.notEqual(spawnSync(whitespace.executable, whitespace.args, { cwd: directory }).status, 0);
+      git('-c', 'commit.gpgsign=false', 'commit', '--quiet', '--only', '-m', 'Commit invalid whitespace fixture', '--', 'committed.ts');
+      assert.notEqual(spawnSync(whitespace.executable, whitespace.args, { cwd: directory }).status, 0);
       // Git normally collapses this into one rename destination. Both owners
       // must be checked even when moving unchanged bytes to another subsystem.
       git('mv', 'committed.ts', 'renamed.ts');
@@ -1396,6 +1431,16 @@ describe('verification architecture contracts', () => {
       git('-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'Move fixture');
       assert.deepEqual(discoverFocusedVerificationChanges(beforeRename, directory).removedBrowserSpecs, [retired]);
     } finally { rmSync(directory, { recursive: true, force: true }); }
+  });
+
+  test('terminal paths expose native evidence still needed without running it on this host', () => {
+    for (const path of ['cli/output-file.mts', 'cli/terminal-input.mts', 'test/windows-terminal.ps1']) {
+      const plan = buildVerificationOwnershipPlan([path]);
+      const execution = buildFocusedVerificationExecution(plan);
+      assert.ok(execution.deferredSpecialisedChecks.includes('native-terminal'));
+      assert.match(renderExecutionPlan(plan, execution), /requires the Windows job/u);
+    }
+    assert.ok(!buildVerificationOwnershipPlan(['cli/doctor.mts']).mandatorySpecialisedChecks.includes('native-terminal'));
   });
 
   test('binds every declared analyst journey to enabled tests without claiming rendered outcomes', () => {

@@ -25,6 +25,7 @@ import {
   readPlaywrightResultData,
   renderPlaywrightResultSummary,
   summarizePlaywrightResults,
+  isCleanPlaywrightRun,
   type PlaywrightResultSummary,
 } from './playwright-results-summary.mts';
 import { writeCiSummary } from './ci-summary.mts';
@@ -241,7 +242,7 @@ async function criticalBrowserSummary(workspace: HostedBrowserWorkspace, port: n
   writeFileSync(path.join(reportDirectory, 'critical-browser.json'), `${JSON.stringify(report)}\n`, { mode: 0o600 });
   writeCiSummary(renderPlaywrightResultSummary(summary));
   if (code !== 0) throw new Error(`Critical cross-browser checks failed with exit ${code}.`);
-  if (!summary.total || summary.failed || summary.flaky || summary.retried || summary.skipped || summary.truncated) {
+  if (!isCleanPlaywrightRun(summary)) {
     throw new Error('Critical cross-browser evidence is empty, incomplete, skipped, retried or failed.');
   }
   return summary;
@@ -277,7 +278,10 @@ async function runSuite(workspace: HostedBrowserWorkspace, criticalOnly: boolean
     );
     if (interruption.signal.aborted) return 130;
     if (performanceExit !== 0) return performanceExit;
-    const performanceResult = resultData(executionRoot, performanceEnvironment);
+    const performanceSummary = resultSummary(performanceEnvironment, resultData(executionRoot, performanceEnvironment));
+    if (!isCleanPlaywrightRun(performanceSummary)) {
+      throw new Error('Isolated performance evidence is empty, incomplete, skipped, retried or failed.');
+    }
 
     const functionalRuns = plan.shards.map((shard, index) => {
       const identity = `${shard.shard}/${plan.shardCount}`;
@@ -304,7 +308,7 @@ async function runSuite(workspace: HostedBrowserWorkspace, criticalOnly: boolean
     process.stdout.write(verifyHostedBrowserHealth(functionalResults));
     const criticalSummary = await criticalBrowserSummary(workspace, ports[0]!);
     const summaries = [
-      resultSummary(performanceEnvironment, performanceResult),
+      performanceSummary,
       ...functionalRuns.map((run, index) => resultSummary(run.environment, functionalResults[index])),
       criticalSummary,
     ];

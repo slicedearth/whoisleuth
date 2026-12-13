@@ -45,7 +45,7 @@ jobs:
         run: npm run verification:timing:check
       - name: Report offline retained source health
         run: npm run sources:health -- --github-annotations
-      - name: Profile the complete unit suite three times
+      - name: Profile the unit and integration inventory three times
         run: |
           set -o pipefail
           for run in 1 2 3; do
@@ -76,7 +76,7 @@ jobs:
             --report="$RUNNER_TEMP/test-duration-report-3.txt" \
             --provenance-id="$PROFILE_PROVENANCE" \
             --environment=linux-x64-node24-ci \
-            --sample-basis=median-of-three-complete-unit-runs \
+            --sample-basis=median-of-three-complete-node-test-runs \
             > "$RUNNER_TEMP/verification-timing-unit-candidate.json"
       - name: Upload duration evidence
         if: always()

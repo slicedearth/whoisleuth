@@ -3,6 +3,7 @@ import {
   closeSync,
   constants,
   fstatSync,
+  lstatSync,
   openSync,
   readSync,
 } from 'node:fs';
@@ -191,9 +192,17 @@ export function readBoundedStableRegularFileSync(
     throw new TypeError(`${label} byte limits are invalid.`);
   }
   const noFollow = typeof constants.O_NOFOLLOW === 'number' ? constants.O_NOFOLLOW : 0;
+  // Where no-follow open is unavailable, admit a regular final component
+  // and bind it to the opened descriptor before reading any bytes.
+  const admitted = noFollow ? null : lstatSync(filename, { bigint: true });
+  if (admitted?.isSymbolicLink()) throw new TypeError(`${label} must not be a symbolic link.`);
+  if (admitted && !admitted.isFile()) throw new TypeError(`${label} must be a regular file.`);
   const descriptor = openSync(filename, constants.O_RDONLY | constants.O_NONBLOCK | noFollow);
   try {
     const before = fstatSync(descriptor, { bigint: true });
+    if (admitted && (admitted.dev !== before.dev || admitted.ino !== before.ino)) {
+      throw new TypeError(`${label} changed before it could be read.`);
+    }
     if (!before.isFile() || before.size < minimumBytes || before.size > maximumBytes) {
       throw new TypeError(`${label} must be a regular file within its byte limits.`);
     }

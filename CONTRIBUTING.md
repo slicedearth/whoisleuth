@@ -118,6 +118,14 @@ boundary, preview and run the selection without `--iteration`. The runner
 builds once when needed and reports the selected checks and deferrals. Report
 local-only results as focused verification, not merge or release readiness.
 
+For assurance work, start with the outcome a user relies on: for example,
+that a refused write leaves saved data untouched. Check the real producer,
+reader and consumer together at that boundary. Use deterministic fixtures to
+exercise an interruption, stale revision or incomplete source, and keep a
+successful control so a blanket refusal cannot pass. Check the resulting data
+and exit status or visible state, not just the error message. Record the exact
+snapshot, commands and platform, separating failures, skips and checks not run.
+
 For repeated compiler-only checks, use `npm run typecheck -- --incremental`.
 It checks the same five projects and regenerates Svelte's types before checking.
 The first run prepares a separate disposable compiler cache for each project
@@ -346,14 +354,19 @@ package checks on the pinned runtime. It consumes the verified frontend build.
 To reproduce the group locally, run `npm run build` followed by
 `npm run verification:ci -- --group=native` on Windows. Running it elsewhere
 exercises the host platform, not Windows file locks or process handling.
+For linked-file tests, first confirm the non-elevated runtime can create a
+file symlink in its per-user temporary directory. A refused probe is a missing
+test prerequisite, not evidence that the reader rejects links. On Windows,
+retained browser diagnostics inherit the temporary directory's access policy.
 The installed CLI, standalone and capture checks also run the generated batch
 launchers in Command Prompt, Windows PowerShell and PowerShell 7. On Windows,
 run `./test/windows-terminal.ps1` in PowerShell 7 from the project root to
 check a saved Lookup in an isolated pseudo console. It exercises resize, quit
-and interruption, then runs a command in the original shell. The runtime job retains
-its checked private CLI archive for one day. Windows checks its SHA-256 before
-installation and also tests its own native package, whose executable mode
-can differ. Both jobs must confirm the same shared archive digest.
+and interruption, then runs a command in the original shell. To repeat the save
+cases, use `-Shell powershell -SaveScenarios` or `-Shell pwsh -SaveScenarios`.
+The runtime job retains its checked private CLI archive for one day. Windows
+checks its SHA-256 before installation and also tests its own native package,
+whose executable mode can differ. Both jobs must confirm the same shared archive digest.
 Consumers select the producer’s upload ID even on partial reruns. If a build
 or CLI archive has expired, rerun its producer and dependent jobs.
 

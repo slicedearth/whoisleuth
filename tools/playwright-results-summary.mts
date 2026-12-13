@@ -96,10 +96,11 @@ function resultStatus(test: RecordValue, results: readonly RecordValue[]): Playw
   if (test.status === 'flaky') return 'flaky';
   if (test.status === 'unexpected') return 'failed';
   if (test.status === 'skipped') return 'skipped';
-  if (test.status === 'expected') return 'passed';
   const finalStatus = results.at(-1)?.status;
   if (finalStatus === 'skipped') return 'skipped';
-  if (finalStatus === 'passed') return results.length > 1 ? 'flaky' : 'passed';
+  if (finalStatus === 'passed' && (test.expectedStatus === undefined || test.expectedStatus === 'passed')) {
+    return results.length > 1 ? 'flaky' : 'passed';
+  }
   return 'failed';
 }
 
@@ -141,7 +142,7 @@ function testResult(
       : 0
   ));
   const extraAttempts = Math.max(results.length - 1, ...retryValues, 0);
-  const status = resultStatus(test, results);
+  const status = Array.isArray(test.results) && results.length !== test.results.length ? 'failed' : resultStatus(test, results);
   let failedAttempt: RecordValue | undefined;
   for (let index = results.length - 1; index >= 0; index--) {
     const attempt = results[index]!;
@@ -167,6 +168,12 @@ function testResult(
     project: boundedText(test.projectName),
     reason: status === 'failed' || status === 'flaky' ? failureReason(error, failedAttempt?.status) : null,
   });
+}
+
+export function isCleanPlaywrightRun(summary: PlaywrightResultSummary): boolean {
+  return summary.total > 0 && summary.passed === summary.total
+    && !summary.failed && !summary.flaky && !summary.retried && !summary.skipped
+    && !summary.truncated && !summary.runErrors.length;
 }
 
 function collectSuites(

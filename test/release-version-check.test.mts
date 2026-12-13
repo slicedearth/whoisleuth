@@ -409,10 +409,12 @@ describe('release source identity', () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'whoisleuth-release-identity-'));
     try {
       await mkdir(path.join(directory, 'cli'), { recursive: true });
+      await mkdir(path.join(directory, 'docs'));
       const { packageManifest, lockfile } = manifests('2.1.0');
       await writeFile(path.join(directory, 'package.json'), JSON.stringify(packageManifest), 'utf8');
       await writeFile(path.join(directory, 'package-lock.json'), JSON.stringify(lockfile), 'utf8');
       await writeFile(path.join(directory, 'cli', 'runtime.mts'), 'export const value = 1;\n', 'utf8');
+      await writeFile(path.join(directory, 'docs', 'offline-intake-context.md'), '# Packaged guide\n', 'utf8');
       git(directory, 'init', '--quiet');
       git(directory, 'config', 'user.name', 'Release identity fixture');
       git(directory, 'config', 'user.email', 'release-identity@example.test');
@@ -420,16 +422,16 @@ describe('release source identity', () => {
       git(directory, 'commit', '--quiet', '-m', 'Create fixture release');
       git(directory, 'tag', 'v2.1.0');
 
-      await writeFile(path.join(directory, 'cli', 'runtime.mts'), 'export const value = 2;\n', 'utf8');
+      await writeFile(path.join(directory, 'docs', 'offline-intake-context.md'), '# Changed package bytes\n', 'utf8');
       assert.throws(() => inspectReleaseVersionIdentity(directory, 'v2.1.0'), /already identifies different release inputs/u);
-      git(directory, 'add', 'cli/runtime.mts');
+      git(directory, 'add', 'docs/offline-intake-context.md');
       assert.throws(() => inspectReleaseVersionIdentity(directory, 'v2.1.0'), /already identifies different release inputs/u);
       git(directory, 'commit', '--quiet', '-m', 'Change fixture runtime');
       assert.throws(() => inspectReleaseVersionIdentity(directory, 'v2.1.0'), /already identifies different release inputs/u);
 
       git(directory, 'tag', '--force', 'v2.1.0');
       assert.equal(inspectReleaseVersionIdentity(directory, 'v2.1.0').state, 'tagged_current_sources');
-      await writeFile(path.join(directory, 'cli', 'untracked.mts'), 'export {};\n', 'utf8');
+      await writeFile(path.join(directory, 'docs', 'infrastructure-observations.md'), '# New packaged guide\n', 'utf8');
       assert.throws(() => inspectReleaseVersionIdentity(directory, 'v2.1.0'), /already identifies different release inputs/u);
     } finally {
       await rm(directory, { recursive: true, force: true });

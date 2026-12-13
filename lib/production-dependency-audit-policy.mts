@@ -27,6 +27,7 @@ export type ProductionDependencyAuditAssessment = Readonly<{
   status: 'accepted' | 'blocked';
   auditReportVersion: number | null;
   vulnerablePackageEntries: number;
+  auditedDependencies: number | null;
   findings: readonly ProductionDependencyAuditFinding[];
 }>;
 
@@ -46,11 +47,13 @@ function assessment(
   findings: readonly ProductionDependencyAuditFinding[],
   reportVersion: number | null = null,
   packageEntries = 0,
+  auditedDependencies: number | null = null,
 ): ProductionDependencyAuditAssessment {
   return Object.freeze({
     status,
     auditReportVersion: reportVersion,
     vulnerablePackageEntries: packageEntries,
+    auditedDependencies,
     findings: Object.freeze([...findings]),
   });
 }
@@ -200,5 +203,6 @@ export function assessProductionDependencyAudit(options: Readonly<{
     )), reportVersion, packageNames.length);
   }
 
-  return assessment('accepted', [], reportVersion, 0);
+  const metadata = audit.metadata as { dependencies: { total: number } };
+  return assessment('accepted', [], reportVersion, 0, metadata.dependencies.total);
 }

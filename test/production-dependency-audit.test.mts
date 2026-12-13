@@ -265,6 +265,17 @@ describe('production dependency audit policy', () => {
     assert.doesNotMatch(stdout.value(), /auditReportVersion|metadata|fixture/u);
     assert.equal(stderr.value(), '');
 
+    const empty = auditReport();
+    empty.metadata.dependencies = { prod: 1, dev: 0, optional: 0, peer: 0, peerOptional: 0, total: 0 };
+    for (const [status, report] of [[1, rawAudit], [0, JSON.stringify(empty)]] as const) {
+      const out = outputBuffer(), error = outputBuffer();
+      assert.equal(main({ stdout: out, stderr: error,
+        runAudit: () => ({ status, signal: null, stdout: report, stderr: '' }),
+      }), 2);
+      assert.equal(out.value(), '');
+      assert.match(error.value(), /could not confirm/u);
+    }
+
     const blockedStdout = outputBuffer();
     const blockedStderr = outputBuffer();
     const blocked = main({

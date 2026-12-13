@@ -24,7 +24,8 @@ export type CriticalMutant = Readonly<{
     | 'client_deadline_bound'
     | 'retained_fixture_freshness'
     | 'retired_contract_refusal'
-    | 'verification_inventory_identity';
+    | 'verification_inventory_identity'
+    | 'verification_run_integrity';
   search: string;
   replacement: string;
   focusedTests: readonly string[];
@@ -78,6 +79,11 @@ export const CRITICAL_MUTATION_MANIFEST: readonly CriticalMutant[] = Object.free
     id: 'timing-profile-rejects-unknown-tests', area: 'verification_inventory_identity',
     search: 'if (missing.length || unknown.length)', replacement: 'if (missing.length)',
     focusedTests: Object.freeze(['test/verification-timing-profile.test.mts']), timeoutMs: 20_000,
+  }),
+  Object.freeze({
+    id: 'browser-run-requires-no-setup-errors', area: 'verification_run_integrity',
+    search: '    && !summary.truncated && !summary.runErrors.length;', replacement: '    && !summary.truncated;',
+    focusedTests: Object.freeze(['test/playwright-results-summary.test.mts']), timeoutMs: 20_000,
   }),
   Object.freeze({
     id: 'authority-dns-delegation-required',

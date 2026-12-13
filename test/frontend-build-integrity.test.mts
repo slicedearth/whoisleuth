@@ -141,6 +141,14 @@ function writeDiagnosticFixture(root: string, environment: NodeJS.ProcessEnv) {
   return { artifacts, files };
 }
 
+function assertRetainedDiagnosticPath(filename: string, type: 'file' | 'directory'): void {
+  const metadata = lstatSync(filename);
+  assert.equal(type === 'file' ? metadata.isFile() : metadata.isDirectory(), true);
+  // Windows inherits the temporary directory's ACL; its mode bits cannot
+  // attest that access policy. File identity and pruning assertions still run.
+  if (process.platform !== 'win32') assert.equal(metadata.mode & 0o777, type === 'file' ? 0o600 : 0o700);
+}
+
 describe('hosted browser workspace diagnostics', () => {
   test('ignores Finder metadata next to compiled sources but still fingerprints static inputs', (context) => {
     const repository = fixtureRepository(context);
@@ -204,11 +212,11 @@ describe('hosted browser workspace diagnostics', () => {
       const retained = workspace.retainDiagnostics(outcome);
       context.after(() => rmSync(retained.directory, { recursive: true, force: true }));
       assert.notEqual(retained.directory, repository);
-      assert.equal(lstatSync(retained.directory).mode & 0o777, 0o700);
+      assertRetainedDiagnosticPath(retained.directory, 'directory');
       for (const [relative, expected] of files) {
         assert.equal(readFileSync(path.join(root, relative), 'utf8'), expected);
         assert.equal(readFileSync(path.join(retained.directory, relative), 'utf8'), expected);
-        assert.equal(lstatSync(path.join(retained.directory, relative)).mode & 0o777, 0o600);
+        assertRetainedDiagnosticPath(path.join(retained.directory, relative), 'file');
       }
       assert.deepEqual(readFileSync(path.join(repository, 'package.json')), before);
       assert.equal(existsSync(path.join(repository, 'node_modules')), true);
@@ -236,7 +244,7 @@ describe('hosted browser workspace diagnostics', () => {
       for (const [relative, source] of [...performance.files, ...functional.files]) {
         const filename = path.join(workspace.root, relative);
         assert.equal(readFileSync(filename, 'utf8'), source);
-        assert.equal(lstatSync(filename).mode & 0o777, 0o600);
+        assertRetainedDiagnosticPath(filename, 'file');
       }
       for (const relative of [
         ...SOURCE_DIRECTORIES, 'node_modules', 'package.json', FRONTEND_BUILD_INTEGRITY_MARKER,
@@ -244,7 +252,7 @@ describe('hosted browser workspace diagnostics', () => {
       ]) assert.equal(existsSync(path.join(workspace.root, relative)), false, relative);
       assert.equal(existsSync(path.join(repository, 'node_modules')), true);
       assert.equal(existsSync(path.join(repository, 'frontend/build/index.html')), true);
-      assert.equal(lstatSync(workspace.root).mode & 0o777, 0o700);
+      assertRetainedDiagnosticPath(workspace.root, 'directory');
       const summary = JSON.parse(readFileSync(path.join(workspace.root, 'diagnostics.json'), 'utf8'));
       assert.equal(summary.revision, REVISION);
       assert.equal(summary.outcome, exit === 130 ? 'interrupted' : 'failed');

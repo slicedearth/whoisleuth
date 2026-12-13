@@ -129,7 +129,7 @@ for (const failure of [null, ...expectedHealthCommands.map((_, index) => index)]
       assert.equal(candidate.lane, 'unit');
       assert.equal(candidate.provenance, 'unit-ci-fixture-1');
       assert.equal(candidate.environment, 'linux-x64-node24-ci');
-      assert.equal(candidate.sampleBasis, 'median-of-three-complete-unit-runs');
+      assert.equal(candidate.sampleBasis, 'median-of-three-complete-node-test-runs');
       assert.deepEqual(candidate.samples, [1, 2, 3].map(sample => ({ kind: 'complete-unit-run', sample })));
       const uploads = healthSteps.filter(step => step.uses?.startsWith('actions/upload-artifact@'));
       const uploaded = new Set(uploads.flatMap(step => String(step.with?.path).trim().split(/\r?\n/u)
@@ -247,8 +247,9 @@ test('stress and property scripts keep independent repetition, retry and seed ex
     config: 'e2e/cross-browser.config.ts', workers: '1', retries: '0',
   }));
   const properties = run('test:properties');
-  assert.deepEqual(properties.argv.slice(0, 2), ['node', '--test']);
-  assert.ok(properties.argv.includes('test/verification-state-machines.test.mts'));
+  assert.deepEqual(properties.argv.slice(0, 3), ['node', 'tools/toolchain-compatibility.mts', '--unit-tests']);
+  assert.ok(properties.argv.includes('--lane=properties'));
+  assert.ok(properties.argv.includes('--test'));
   const expanded = run('test:properties:stress');
   assert.deepEqual(expanded.argv, ['npm', 'run', 'test:properties']);
   assert.equal(expanded.multiplier, '10');

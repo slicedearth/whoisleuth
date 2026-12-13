@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, test } from 'node:test';
 
 import fc from 'fast-check';
@@ -66,6 +69,49 @@ function profile(index: number) {
 }
 
 describe('bounded verification state machines', () => {
+  test('preserves exactly the settled Bulk records across interruptions, resume and refused output', async () => {
+    const targets = ['one.example', 'two.example', 'three.example', 'four.example'];
+    await fc.assert(fc.asyncProperty(
+      fc.array(fc.integer({ min: 0, max: targets.length }), { minLength: 1, maxLength: 5 }),
+      async limits => {
+        const directory = await mkdtemp(join(tmpdir(), 'bulk-resume-model-'));
+        const file = join(directory, 'retained.json');
+        const retained = new Map<string, string>();
+        try {
+          for (const [index, limit] of [...limits, targets.length].entries()) {
+            const clock = new Date(Date.parse(NOW) + index * 1000).toISOString();
+            const pending = targets.filter(target => !retained.has(target));
+            const abort = new AbortController();
+            const called: string[] = [];
+            const args = ['bulk', '--json', '--concurrency', '1', '--checkpoint', file, ...(index ? ['--resume'] : [])];
+            const dependencies = {
+              now: () => clock, signal: abort.signal, readBulkInput: async () => targets.join('\n'),
+              stdout: { write() {} }, stderr: { write() {} },
+              runUnifiedLookup: async (query: { value: string }) => {
+                called.push(query.value);
+                if (called.length > limit) abort.abort();
+                return {
+                  availability: { applicable: true, domain: query.value, state: 'registered', confidence: 'high' },
+                  diagnostics: { version: 8, rdap: { status: 'success' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
+                };
+              },
+            };
+            assert.equal(await runCli([...args, '--output', file, '--force'], dependencies), 2);
+            assert.deepEqual(called, []);
+            const code = await runCli(args, dependencies);
+            assert.equal(code, pending.length > limit ? 130 : 0);
+            assert.deepEqual(called, pending.slice(0, limit + 1));
+            for (const target of pending.slice(0, limit)) retained.set(target, clock);
+            const saved = JSON.parse(await readFile(file, 'utf8'));
+            assert.deepEqual(saved.results.map((row: { query: string; observedAt: string }) => [row.query, row.observedAt]), [...retained]);
+            assert.deepEqual(await readdir(directory), ['retained.json']);
+          }
+          assert.equal(retained.size, targets.length);
+        } finally { await rm(directory, { recursive: true, force: true }); }
+      },
+    ), fastCheckParameters(16, 0x7887));
+  });
+
   test('migrates browser-local profiles while refusing every future import without mutation', () => {
     fc.assert(fc.property(
       fc.array(fc.constantFrom('load_legacy', 'merge_current', 'reject_future'), { minLength: 1, maxLength: 24 }),

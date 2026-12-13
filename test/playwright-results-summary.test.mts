@@ -7,6 +7,7 @@ import path from 'node:path';
 import {
   renderPlaywrightResultSummary,
   summarizePlaywrightResults,
+  isCleanPlaywrightRun,
   readPlaywrightResultData,
   MAX_PLAYWRIGHT_RESULTS_BYTES,
 } from '../tools/playwright-results-summary.mts';
@@ -52,6 +53,18 @@ function fixture(attachmentBody?: string) {
 }
 
 describe('Playwright result summary', () => {
+  test('accepts one executed success, not expected failures, absent attempts or run errors', () => {
+    function report(attempts: unknown[], expectedStatus = 'passed', errors: unknown[] = []) {
+      return { errors, suites: [{ specs: [{ title: 'fixture', tests: [{ status: 'expected', expectedStatus, results: attempts }] }] }] };
+    }
+    const passing = [{ status: 'passed', retry: 0 }];
+    assert.equal(isCleanPlaywrightRun(summarizePlaywrightResults(report(passing))), true);
+    for (const incomplete of [
+      report([]), report([{ status: 'failed' }], 'failed'), report([null, ...passing]),
+      report(passing, 'passed', [{ message: 'Fixture teardown failed' }]),
+    ]) assert.equal(isCleanPlaywrightRun(summarizePlaywrightResults(incomplete)), false);
+  });
+
   test('admits attachment-rich raw reports without relaxing failure or byte admission', () => {
     const directory = mkdtempSync(path.join(tmpdir(), 'browser-report-admission-'));
     const filename = path.join(directory, 'report.json');
@@ -209,6 +222,8 @@ describe('Playwright result summary', () => {
     retryTest.status = 'flaky';
     retryTest.results.push({ status: 'passed', duration: 1, retry: 1 });
     assert.throws(() => aggregatePlaywrightShardTimings(retried, profile, inventory), /complete passing/u);
+    const teardownError = [{ ...accepted[0], errors: [{ message: 'Fixture teardown failed' }] }, ...accepted.slice(1)];
+    assert.throws(() => aggregatePlaywrightShardTimings(teardownError, profile, inventory), /complete passing/u);
     assert.throws(() => aggregatePlaywrightShardTimings(accepted, profile, [...inventory, 'e2e/new.spec.ts']),
       /uniquely match/u, 'an unmeasured new specification must not be omitted from execution');
   });

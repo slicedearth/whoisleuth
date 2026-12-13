@@ -18,6 +18,7 @@ import {
 import { buildCaseSupportedContractBaseline, type CaseSupportedContractBaseline } from '../packages/contracts/case-supported-contract-baseline.mts';
 import { assertCaseSupportedContractTransition, CASE_SUPPORTED_CONTRACT_BASELINE_PATH } from './case-supported-contract-baseline.mts';
 import { requireJsonRecord as record } from './maintainer-tool-helpers.mts';
+import { CLI_PACKAGE_SUPPORT_FILES } from './cli-package-contract.mts';
 
 type JsonRecord = Record<string, unknown>;
 type WritableLike = { write(value: string): unknown };
@@ -49,16 +50,9 @@ export const MAX_RELEASE_DERIVED_REPORTS = 1_000;
 export const MAX_RELEASE_TAGS = 1_000;
 export const RELEASE_IDENTITY_PATHS = Object.freeze([
   '.nvmrc',
-  'DISCLOSURE',
-  'LICENSE',
-  'LICENSES/Retire.js-Apache-2.0.txt',
-  'NOTICE',
-  'SECURITY.md',
-  'TRADEMARKS.md',
+  ...CLI_PACKAGE_SUPPORT_FILES.map(([source]) => source),
   'bin',
   'cli',
-  'docs/cli-reference.md',
-  'docs/cli.md',
   'frontend/package.json',
   'frontend/src',
   'frontend/static',

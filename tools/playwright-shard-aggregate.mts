@@ -4,7 +4,7 @@ import path from 'node:path';
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { readPlaywrightResultData, summarizePlaywrightResults } from './playwright-results-summary.mts';
+import { isCleanPlaywrightRun, readPlaywrightResultData, summarizePlaywrightResults } from './playwright-results-summary.mts';
 import { playwrightRunArtifacts } from './playwright-run-artifacts.mts';
 import {
   buildBalancedBrowserShardPlan,
@@ -74,8 +74,8 @@ export function aggregatePlaywrightShardTimings(
 
   for (const raw of reports) {
     const summary = summarizePlaywrightResults(raw);
-    if (summary.truncated || summary.failed || summary.flaky || summary.skipped || summary.retried || summary.extraAttempts) {
-      throw new TypeError('Browser timing aggregation requires complete passing runs with no retries, flakes, skips, or truncation.');
+    if (!isCleanPlaywrightRun(summary)) {
+      throw new TypeError('Browser timing aggregation requires complete passing runs with no retries, flakes, skips, truncation or run errors.');
     }
     const timings = parsePlaywrightTimingData(raw);
     const setupFiles = [...timings.keys()].filter((file) => file.endsWith('.setup.ts')).sort();

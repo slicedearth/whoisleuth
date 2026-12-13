@@ -8,6 +8,7 @@ import { parseLookupEvidenceReplay } from '../lib/lookup-evidence-replay.mts';
 import { projectDnsChangeObservation, readDnsChangePlan, reviewDnsChange, reviewDnsChangeMx, verifyDnsChange } from '../packages/investigation/dns-change-verification.mts';
 import { compareDnsChangeRechecks, compareRecheckMx } from '../packages/investigation/dns-change-recheck-comparison.mts';
 import { dnsChangeGaps, dnsChangeMxRecheck, dnsChangePlan, dnsChangeRecheck, INTENDED_MX, NEW_NS, OLD_NS, PLAN_AT, RECHECK_AT } from './dns-change-verification-fixture.mts';
+import { fastCheckParameters } from './helpers/fast-check-config.mts';
 
 const DOMAIN = 'example.test';
 function recheck(scope = DOMAIN) {
@@ -439,7 +440,7 @@ test('equal, missing or reversed observation times are unordered context, never 
     const result = compareDnsChangeRechecks(gapsPlan(), blocked(new Date(base + a).toISOString()), clear(new Date(base + b).toISOString()));
     // Progress is reported exactly when the earlier row is strictly older.
     return (result.resolvedBlockers.length === 1) === (a < b) && result.resolvedBlockers.length + result.unordered.length === 1;
-  }), { numRuns: 60, seed: 4242 });
+  }), fastCheckParameters(60, 4242));
 });
 
 test('a newer saved Lookup read through the evidence reader never makes an older live recheck look like progress', async () => {
@@ -482,5 +483,5 @@ test('a blocker whose complete answer changes is reported as changed evidence, a
     const result = compareDnsChangeRechecks(gapsPlan(), recursive(EARLY, set), recursive(LATE, later));
     // Never a change for the same set in another order; always one for a different complete set. Planned values never appear.
     return result.changedEvidence.length === (alter ? 1 : 0) && !set.includes(NEW_NS) && !later.includes(unsampled);
-  }), { numRuns: 60, seed: 2121 });
+  }), fastCheckParameters(60, 2121));
 });

@@ -9,11 +9,17 @@ param(
         'ct-proof', 'ct-proof-cancel', 'ct-proof-eof', 'timestamp-proof', 'timestamp-proof-cancel', 'timestamp-proof-eof',
         'capture-interrupt', 'capture-emergency',
         'save-retry', 'save-persistent', 'save-cancel', 'save-changed', 'save-as'
-    )
+    ),
+    [switch]$SaveScenarios
 )
 $ErrorActionPreference = 'Stop'
 if (!$IsWindows) { throw 'This check requires Windows ConPTY.' }
 if ((node.exe --version) -ne ('v' + (Get-Content -Raw .nvmrc).Trim())) { throw 'Use the pinned Node.js runtime.' }
+if ($SaveScenarios) {
+    # Select every labelled save case from the same inventory as the full suite.
+    $Scenario = @($Scenario | Where-Object { $_.StartsWith('save-', [StringComparison]::Ordinal) })
+    if (!$Scenario.Count) { throw 'No labelled save scenarios were selected.' }
+}
 
 $source = @'
 using System;

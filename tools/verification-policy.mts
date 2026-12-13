@@ -20,6 +20,7 @@ export type SpecialisedCheck =
   | 'staged-security'
   | 'documentation'
   | 'workflow-closure'
+  | 'native-terminal'
   | 'browser-build'
   | 'browser-loading-report'
   | 'browser-timing-plan'
@@ -302,6 +303,20 @@ export function createVerificationRules(
         'release-contract',
         'staged-security',
       ),
+      browserRequired: false,
+    }),
+    Object.freeze({
+      id: 'native-terminal-impact',
+      area: 'native terminal behaviour',
+      priority: 0,
+      impactOnly: true,
+      matches: (value: string) => [
+        'bin/whoisleuth.mts', 'cli/runner.mts', 'cli/output-file.mts', 'cli/terminal-input.mts',
+        'cli/interactive-launcher.mts', 'cli/lookup-browser.mts', 'test/windows-terminal.ps1',
+      ].includes(value),
+      focusedUnit: unit('test/cli-output-file.test.mts', 'test/cli-process.test.mts', 'test/cli-interactive-launcher.test.mts'),
+      focusedBrowser: browser(),
+      specialised: specialised('native-terminal'),
       browserRequired: false,
     }),
     Object.freeze({
