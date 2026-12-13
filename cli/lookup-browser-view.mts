@@ -12,7 +12,8 @@ import {
   type TerminalPalette,
 } from './terminal-presentation.mts';
 
-const MIN_LOOKUP_BROWSER_HEIGHT = 12;
+import { MIN_LOOKUP_BROWSER_HEIGHT, MIN_LOOKUP_BROWSER_WIDTH } from './terminal-input.mts';
+
 const MAX_LOOKUP_BROWSER_HEIGHT = 80;
 const MAX_LOOKUP_BROWSER_PANELS = 16;
 const MAX_LOOKUP_BROWSER_SEARCH_BYTES = 256;
@@ -206,7 +207,7 @@ function boundedBrowserDimensions(options: Readonly<{ width?: number; height?: n
   height: number;
 } {
   return {
-    width: Math.max(40, Math.min(160, Number.isSafeInteger(options.width) ? Number(options.width) : 100)),
+    width: Math.max(MIN_LOOKUP_BROWSER_WIDTH, Math.min(160, Number.isSafeInteger(options.width) ? Number(options.width) : 100)),
     height: boundedHeight(options.height),
   };
 }

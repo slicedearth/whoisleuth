@@ -31,6 +31,29 @@ export function canReadInteractiveLine(input: TerminalInput | null | undefined, 
     && !environment.CI;
 }
 
+export const MIN_LOOKUP_BROWSER_WIDTH = 40;
+export const MIN_LOOKUP_BROWSER_HEIGHT = 12;
+
+export function browserTooSmall(output: WritableTerminal): boolean {
+  return (output.columns ?? MIN_LOOKUP_BROWSER_WIDTH) < MIN_LOOKUP_BROWSER_WIDTH
+    || (output.rows ?? MIN_LOOKUP_BROWSER_HEIGHT) < MIN_LOOKUP_BROWSER_HEIGHT;
+}
+
+export function browseRestriction(
+  input: TerminalInput | null | undefined,
+  output: WritableTerminal | null | undefined,
+  environment: TerminalEnvironment = process.env,
+): string | null {
+  if (!output || !canReadInteractiveLine(input, output, environment)) {
+    if (input?.isTTY && output?.isTTY && environment.CI) return '--browse is unavailable in CI.';
+    return '--browse requires interactive terminal input and output. Omit it when redirecting.';
+  }
+  if (environment.TERM === 'dumb') return '--browse needs cursor controls (TERM=dumb).';
+  return browserTooSmall(output)
+    ? `--browse needs at least ${MIN_LOOKUP_BROWSER_WIDTH} columns by ${MIN_LOOKUP_BROWSER_HEIGHT} rows.`
+    : null;
+}
+
 const MAX_INTERACTIVE_ANSWER_SCALARS = 1_024;
 const MAX_INTERACTIVE_ANSWER_BYTES = 4_096;
 
@@ -73,8 +96,8 @@ function readBoundedInteractiveLine(
       attempt(() => input.off?.('data', onData));
       attempt(() => input.off?.('end', onEnd));
       attempt(() => signal?.removeEventListener('abort', onAbort));
-      attempt(() => input.setRawMode?.(previousRaw));
       if (wasIdle) attempt(() => input.pause?.());
+      attempt(() => input.setRawMode?.(previousRaw));
       return failure;
     };
     const finish = (value?: string, error?: Error) => {

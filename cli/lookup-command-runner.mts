@@ -8,6 +8,7 @@ import { createCliProgressEvents } from './progress-events.mts';
 import type { CliCommandContext, LookupDependency } from './runner-types.mts';
 import type { BoundedTextStream } from './bulk.mts';
 import type { TerminalEnvironment } from './terminal-presentation.mts';
+import { browseRestriction } from './terminal-input.mts';
 import type { browseLookupOperation, canBrowseLookup } from './lookup-browser.mts';
 import type { writePrivateFile } from './output-file.mts';
 import { prepareLookupCollectionTarget, prepareSelectedLookupUrl } from '../packages/evidence/lookup-target.mts';
@@ -34,10 +35,11 @@ async function runLookupCommand(
 ): Promise<number> {
   if (args.browse === true) {
     if (!args.query) throw new CliUsageError('--browse requires a positional target because interactive stdin is reserved for navigation.');
-    const supportsBrowser = dependencies.canBrowseLookup ?? (await import('./lookup-browser.mts')).canBrowseLookup;
-    if (!supportsBrowser(dependencies.stdin || process.stdin, context.stdout, dependencies.environment || process.env)) {
-      throw new CliUsageError('--browse requires interactive terminal input and output. Use ordinary terminal output or --json when redirecting.');
-    }
+    const input = dependencies.stdin ?? process.stdin;
+    const environment = dependencies.environment ?? process.env;
+    const supported = dependencies.canBrowseLookup?.(input, context.stdout, environment);
+    const restriction = browseRestriction(input, context.stdout, environment);
+    if (!(supported ?? !restriction)) throw new CliUsageError(restriction ?? '--browse requires interactive terminal input and output.');
   }
   const eventProgress = createCliProgressEvents(context.stderr, {
     command: 'lookup',

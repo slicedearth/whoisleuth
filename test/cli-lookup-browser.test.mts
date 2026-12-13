@@ -382,7 +382,27 @@ describe('lookup terminal evidence browser', () => {
     assert.ok(finalFrame.split('\n').every((line) => terminalDisplayWidth(line) <= 40));
   });
 
-  test('ignores complete unsupported CSI sequences and rejects a too-small resize cleanly', async () => {
+  test('lets a pending console read stop before restoring the shell', async () => {
+    const input = new BrowserInput();
+    const output = new BrowserOutput();
+    let reading = true;
+    input.pause = () => {
+      process.nextTick(() => { reading = false; });
+    };
+    input.setRawMode = (raw) => {
+      if (!raw) assert.equal(reading, false, 'restored input while still reading');
+      input.isRaw = raw;
+    };
+    const browsing = browseLookupDocument(lookupDocument(), {
+      input, output, environment: { TERM: 'xterm' },
+    });
+    input.emit('data', 'q');
+    await browsing;
+    assert.equal(input.isRaw, false);
+    assert.match(output.value, /\u001b\[\?1049l/u);
+  });
+
+  test('ignores unsupported CSI sequences and keeps the selected panel across an undersized viewport', async () => {
     const input = new BrowserInput();
     const output = new BrowserOutput();
     const browsing = browseLookupDocument(lookupDocument(), {
@@ -392,10 +412,24 @@ describe('lookup terminal evidence browser', () => {
     });
     input.emit('data', '\u001b[>0c');
     assert.equal(input.isRaw, true);
+    input.emit('data', '4');
+    const frame = () => output.value.split('\u001b[2J\u001b[H').at(-1)!;
+    assert.match(frame(), /DNS:/u);
+    const original = frame();
+    const { columns, rows } = output;
     output.columns = 20;
     output.rows = 8;
     output.emit('resize');
-    await assert.rejects(browsing, /at least 40 columns by 12 rows/u);
+    assert.match(frame(), /40x12/u);
+    assert.ok(terminalDisplayWidth(frame()) < output.columns);
+    input.emit('data', '\u001b[C1');
+    Object.assign(output, { columns, rows });
+    output.emit('resize');
+    assert.equal(frame(), original);
+    output.rows = 5;
+    output.emit('resize');
+    input.emit('data', 'q');
+    await browsing;
     assert.equal(input.isRaw, false);
     assert.equal(input.listenerCount('data'), 0);
   });
@@ -487,8 +521,13 @@ describe('lookup terminal evidence browser', () => {
     await new Promise<void>((resolve) => setImmediate(resolve));
     assert.equal(collectionCalls, 1);
     assert.match(output.value, /rdap\s+success · complete · Fixture source settled\./u);
+    output.rows = 8;
+    output.emit('resize');
     releaseCollection();
     await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.doesNotMatch(output.value, /View 1\/10/u);
+    output.rows = 12;
+    output.emit('resize');
     assert.match(output.value, /View 1\/10/u);
     input.emit('data', 'q');
     assert.equal((await browsing).schema, 'whoisleuth.cli.lookup');
@@ -907,6 +946,17 @@ describe('lookup browse CLI contract', () => {
     assert.equal(unsupported, EXIT_CODES.USAGE);
     assert.equal(collected, 0);
     assert.match(stderr.value(), /interactive terminal input and output/u);
+
+    const stdout = new BrowserOutput();
+    stdout.rows = 8;
+    const streams = { stdout, stdin: new BrowserInput(), stderr: stderr.stream, environment: { TERM: 'xterm' } };
+    assert.equal(await runCli(['lookup', 'example.test', '--browse'], {
+      ...streams, runUnifiedLookup: async () => { collected += 1; return lookupDocument(); },
+    }), EXIT_CODES.USAGE);
+    assert.equal(collected, 0);
+    assert.match(stderr.value(), /40 columns.*12 rows/u);
+    assert.equal(await runCli(['doctor', '--json'], streams), EXIT_CODES.SUCCESS);
+    assert.match(stdout.value, /92x8.*--browse.*40 columns.*12 rows/u);
 
     const missing = await runCli(['lookup', '--browse'], {
       stdout: capture().stream,

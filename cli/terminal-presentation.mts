@@ -2,6 +2,7 @@ type WritableTerminal = {
   write(value: string): unknown;
   isTTY?: boolean;
   columns?: number;
+  rows?: number;
 };
 
 type TerminalEnvironment = Readonly<Record<string, string | undefined>>;
