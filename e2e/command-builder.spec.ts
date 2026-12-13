@@ -57,6 +57,30 @@ test('command builder uses literal arguments, shared constraints and accessible 
   await page.reload();
   await page.getByText('Build this command', { exact: true }).click();
   await expect(page.getByRole('region', { name: 'Build lookup command' }).getByRole('textbox').first()).toHaveValue('');
+  await expect(builder.getByLabel('Shell', { exact: true })).toHaveValue('posix');
+});
+
+test('long commands warn about the batch launcher without losing arguments', async ({ page }) => {
+  await page.goto('/cli/commands#command-timeline');
+  await page.getByText('Build this command', { exact: true }).click();
+  const builder = page.getByRole('region', { name: 'Build timeline command' });
+  const files = Array.from({ length: 10 }, (_, i) => `${'a/'.repeat(420)}${i}.json`);
+  const input = builder.getByRole('textbox').first();
+  await input.fill(files.join('\n'));
+  const warning = builder.getByRole('status').filter({ hasText: '8,191' });
+  await expect(builder.locator('code').last()).toContainText('9.json');
+  await expect(warning).toHaveCount(0);
+  await builder.getByLabel('Shell', { exact: true }).selectOption('powershell');
+  await expect(warning).toBeVisible();
+  await expect(builder.locator('.copyable-command code')).toContainText('9.json');
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 800 });
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+  }
+  await input.fill('one.json\ntwo.json');
+  await expect(warning).toHaveCount(0);
+  await expect(builder.locator('.copyable-command code')).toContainText('two.json');
 });
 
 test('Lookup CLI bridge omits unselected URL details and cannot submit a browser collection', async ({ page }) => {
@@ -78,5 +102,10 @@ test('Lookup CLI bridge omits unselected URL details and cannot submit a browser
   await expect(builder.locator('.copyable-command code')).toContainText("'edited.example.test'");
   await expect(page.locator('#query')).toHaveValue('https://portal.example.test/private-path?private-query=yes#private-fragment');
   await expect(page.getByRole('button', { name: 'Run lookup' })).toBeEnabled();
+  await builder.getByLabel('Shell', { exact: true }).selectOption('powershell');
+  await page.locator('#query').fill('next.example.test');
+  await expect(builder.locator('.copyable-command code')).toContainText("& whoisleuth 'lookup'");
+  await expect(builder.locator('.copyable-command code')).toContainText('next.example.test');
+  await expect(builder.locator('.copyable-command code')).not.toContainText('edited.example.test');
   expect(requests).toEqual([]);
 });

@@ -30,7 +30,10 @@ search for this visit. Its **Documentation** scope searches the public guides an
 command reference, not your saved Cases.
 
 The command reference's **Build this command** editor checks arguments against
-the CLI's grammar and quotes them for Bash, zsh, sh or PowerShell. Lookup's
+the CLI's grammar and quotes them for Bash, zsh, sh or PowerShell. The editor
+and Case capture share your shell choice until the page reloads. Long
+PowerShell commands warn when they may exceed the Windows batch launcher’s
+limit. Keep paths short and check the complete command before running it. Lookup's
 **Continue in the CLI** starts with an offline plan for the current target and
 depth; optional browser source selections do not carry over to the CLI.
 
