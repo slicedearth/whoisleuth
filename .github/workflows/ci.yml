@@ -76,6 +76,7 @@ jobs:
   browser-build:
     outputs:
       browser-matrix: ${{ steps.browser-plan.outputs.matrix }}
+      build-id: ${{ steps.frontend.outputs.artifact-id }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -98,6 +99,7 @@ jobs:
           matrix=$(node tools/playwright-balanced-shard.mts --matrix)
           printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
       - name: Upload verified frontend build
+        id: frontend
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: frontend-build-${{ github.sha }}-${{ github.run_attempt }}
@@ -133,7 +135,9 @@ jobs:
       - name: Download verified frontend build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: frontend-build-${{ github.sha }}-${{ github.run_attempt }}
+          # A rerun may reuse a producer from an earlier attempt. A blank
+          # selector would download everything, so fail on a missing output.
+          artifact-ids: ${{ needs.browser-build.outputs.build-id || 'rerun-browser-build' }}
           path: frontend
       - name: Verify frontend build identity
         run: npm run frontend:build:integrity
@@ -250,7 +254,7 @@ jobs:
       - name: Download verified frontend build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: frontend-build-${{ github.sha }}-${{ github.run_attempt }}
+          artifact-ids: ${{ needs.browser-build.outputs.build-id || 'rerun-browser-build' }}
           path: frontend
       - name: Verify frontend build identity
         run: npm run frontend:build:integrity
@@ -281,6 +285,7 @@ jobs:
     needs: browser-build
     outputs:
       cli_sha256: ${{ steps.packages.outputs.cli_sha256 }}
+      archive-id: ${{ steps.archive.outputs.artifact-id }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -306,7 +311,7 @@ jobs:
       - name: Download verified frontend build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: frontend-build-${{ github.sha }}-${{ github.run_attempt }}
+          artifact-ids: ${{ needs.browser-build.outputs.build-id || 'rerun-browser-build' }}
           path: frontend
       - name: Run maintained CLI compatibility group
         id: packages
@@ -315,6 +320,7 @@ jobs:
           WHOISLEUTH_CLI_RUNTIME_NODE: ${{ steps.compatibility-runtime.outputs.executable }}
         run: npm run verification:ci -- --group=cli-runtime
       - name: Retain only the checked private CLI archive for the native job
+        id: archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: checked-cli-${{ github.sha }}-${{ github.run_attempt }}
@@ -352,12 +358,12 @@ jobs:
       - name: Download verified frontend build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: frontend-build-${{ github.sha }}-${{ github.run_attempt }}
+          artifact-ids: ${{ needs.browser-build.outputs.build-id || 'rerun-browser-build' }}
           path: frontend
       - name: Download the checked private CLI archive
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: checked-cli-${{ github.sha }}-${{ github.run_attempt }}
+          artifact-ids: ${{ needs.cli-runtime.outputs.archive-id || 'rerun-cli-runtime' }}
           path: ${{ runner.temp }}/cli-handoff
       - name: Check native file handling, subprocesses and installed packages
         id: packages
@@ -365,6 +371,9 @@ jobs:
           WHOISLEUTH_CLI_HANDOFF: verify
           WHOISLEUTH_CLI_SHA256: ${{ needs.cli-runtime.outputs.cli_sha256 }}
         run: npm run verification:ci -- --group=native
+      - name: Check terminal resizing, cancellation and return to a working shell
+        shell: pwsh
+        run: ./test/windows-terminal.ps1
 
   verify:
     if: ${{ always() }}

@@ -296,8 +296,24 @@ describe('continuous integration workflow', () => {
       (workflow) => { fixtureJob(workflow, 'browser').steps.push({ run: 'npm run build' }); },
       (workflow) => { fixtureJob(workflow, 'cli-runtime').steps = fixtureJob(workflow, 'cli-runtime').steps.filter(step => !step.uses?.startsWith('actions/download-artifact@')); },
       (workflow) => { fixtureJob(workflow, 'cli-runtime').needs = []; },
+      (workflow) => {
+        const download = fixtureJob(workflow, 'windows').steps.find(step => step.with?.['artifact-ids'] && step.with.path !== 'frontend')!;
+        delete download.with!['artifact-ids'];
+        download.with!.name = 'checked-cli-${{ github.sha }}-${{ github.run_attempt }}';
+      },
+      (workflow) => {
+        const download = fixtureJob(workflow, 'browser').steps.find(step => step.with?.['artifact-ids'])!;
+        download.with!['artifact-ids'] = '${{ needs.browser-build.outputs.build-id }}';
+      },
       (workflow) => { fixtureJob(workflow, 'windows')['runs-on'] = 'ubuntu-24.04'; },
-      (workflow) => { fixtureJob(workflow, 'windows').steps.pop(); },
+      (workflow) => {
+        const native = fixtureJob(workflow, 'windows');
+        native.steps = native.steps.filter(step => step.run !== './test/windows-terminal.ps1');
+      },
+      (workflow) => {
+        const native = fixtureJob(workflow, 'windows');
+        native.steps = native.steps.filter(step => !step.run?.includes('--group=native'));
+      },
       (workflow) => { fixtureJob(workflow, 'windows').needs = []; },
       (workflow) => { delete workflow.jobs['critical-browser']; },
       (workflow) => { fixtureJob(workflow, 'critical-browser').steps = fixtureJob(workflow, 'critical-browser').steps.filter(step => step.run !== 'npm run test:e2e:critical'); },
@@ -471,7 +487,7 @@ describe('continuous integration workflow', () => {
       selectNodeRuntimeExecutable(26, ['/fixture/node-24', '/fixture/node-26'], (candidate) => (
         candidate.endsWith('node-26') ? '26' : '24'
       )),
-      '/fixture/node-26',
+      path.resolve('/fixture/node-26'),
     );
     assert.throws(
       () => selectNodeRuntimeExecutable(26, ['/fixture/node-24'], () => '24'),
@@ -487,7 +503,7 @@ describe('continuous integration workflow', () => {
 
     assert.equal(
       playwrightBrowserCacheDirectory({}, 'darwin', '/fixture/home', '/fixture/repository'),
-      '/fixture/home/Library/Caches/ms-playwright',
+      path.join('/fixture/home', 'Library', 'Caches', 'ms-playwright'),
     );
     assert.equal(
       playwrightBrowserCacheDirectory(
@@ -496,7 +512,11 @@ describe('continuous integration workflow', () => {
         '/fixture/home',
         '/fixture/repository',
       ),
-      '/fixture/cache/ms-playwright',
+      path.join('/fixture/cache', 'ms-playwright'),
+    );
+    assert.equal(
+      playwrightBrowserCacheDirectory({ LOCALAPPDATA: temporaryRoot }, 'win32'),
+      path.join(temporaryRoot, 'ms-playwright'),
     );
     assert.equal(
       playwrightBrowserCacheDirectory(
@@ -505,7 +525,7 @@ describe('continuous integration workflow', () => {
         '/fixture/home',
         '/fixture/repository',
       ),
-      '/fixture/project/browser-cache',
+      path.resolve('/fixture/project', 'browser-cache'),
     );
     assert.equal(
       playwrightBrowserCacheDirectory(
@@ -514,7 +534,7 @@ describe('continuous integration workflow', () => {
         '/fixture/home',
         '/fixture/repository',
       ),
-      '/fixture/repository/node_modules/playwright-core/.local-browsers',
+      path.join('/fixture/repository', 'node_modules', 'playwright-core', '.local-browsers'),
     );
 
     const writableCache = path.join(temporaryRoot, 'cache');
@@ -543,9 +563,18 @@ describe('continuous integration workflow', () => {
       && error.message.includes('fish: not found')
       && error.message.includes('pwsh: not found'));
 
-    const failing = path.join(executableDirectory, 'zsh');
-    fs.writeFileSync(failing, '#!/bin/sh\necho fixture-failure >&2\nexit 7\n', { mode: 0o755 });
+    const windows = process.platform === 'win32';
+    const fixture = (name: string) => path.join(executableDirectory, windows ? name + '.exe' : name);
+    // Windows discovers .exe names but cannot execute a shebang fixture.
+    // Use the current runtime as its interpreter and keep real child exits.
+    const interpreter: Parameters<typeof resolveUnitTestExecutables>[1] = windows
+      ? { probe: (file, _args, options) => spawnSync(process.execPath, [file], options) }
+      : {};
+    fs.writeFileSync(fixture('zsh'), windows
+      ? "console.error('fixture-failure'); process.exitCode = 7;"
+      : '#!/bin/sh\necho fixture-failure >&2\nexit 7\n', { mode: 0o755 });
     assert.throws(() => resolveUnitTestExecutables(['zsh'], {
+      ...interpreter,
       environment: { PATH: executableDirectory },
       cwd: temporaryRoot,
     }), /zsh: probe exited 7 \(fixture-failure\)/u);
@@ -562,26 +591,27 @@ describe('continuous integration workflow', () => {
     }), /zsh: failed to launch \(fixture launch failure\)/u);
 
     for (const executable of ['bash', 'zsh', 'fish', 'pwsh']) {
-      fs.writeFileSync(path.join(executableDirectory, executable), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+      fs.writeFileSync(fixture(executable), windows ? 'process.exitCode = 0;' : '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     }
     const sourceEnvironment = { PATH: executableDirectory, PRESERVED_VALUE: 'yes' };
     const resolved = resolveUnitTestExecutables(undefined, {
+      ...interpreter,
       environment: sourceEnvironment,
       cwd: temporaryRoot,
     });
     assert.deepEqual([...resolved], [
-      ['bash', path.join(executableDirectory, 'bash')],
-      ['zsh', path.join(executableDirectory, 'zsh')],
-      ['fish', path.join(executableDirectory, 'fish')],
-      ['pwsh', path.join(executableDirectory, 'pwsh')],
+      ['bash', fixture('bash')],
+      ['zsh', fixture('zsh')],
+      ['fish', fixture('fish')],
+      ['pwsh', fixture('pwsh')],
     ]);
     const executionEnvironment = unitTestExecutableEnvironment(resolved, sourceEnvironment);
     assert.equal(executionEnvironment.PATH, executableDirectory);
     assert.equal(executionEnvironment.PRESERVED_VALUE, 'yes');
-    assert.equal(executionEnvironment.WHOISLEUTH_VERIFICATION_BASH, path.join(executableDirectory, 'bash'));
-    assert.equal(executionEnvironment.WHOISLEUTH_VERIFICATION_ZSH, path.join(executableDirectory, 'zsh'));
-    assert.equal(executionEnvironment.WHOISLEUTH_VERIFICATION_FISH, path.join(executableDirectory, 'fish'));
-    assert.equal(executionEnvironment.WHOISLEUTH_VERIFICATION_PWSH, path.join(executableDirectory, 'pwsh'));
+    assert.equal(executionEnvironment.WHOISLEUTH_VERIFICATION_BASH, fixture('bash'));
+    assert.equal(executionEnvironment.WHOISLEUTH_VERIFICATION_ZSH, fixture('zsh'));
+    assert.equal(executionEnvironment.WHOISLEUTH_VERIFICATION_FISH, fixture('fish'));
+    assert.equal(executionEnvironment.WHOISLEUTH_VERIFICATION_PWSH, fixture('pwsh'));
   });
 
   test('keeps the live production audit outside required per-push verification', () => {
@@ -695,7 +725,7 @@ describe('continuous integration workflow', () => {
     }
   });
 
-  test('discovers critical storage and native navigation behaviours in both secondary engines', () => {
+  function browserInventory(...selection: string[]) {
     const root = path.join(__dirname, '..');
     const environment = environmentWithoutV8Coverage();
     // Listing never starts a browser or server. Keep this pre-build inspection
@@ -706,7 +736,7 @@ describe('continuous integration workflow', () => {
     }
     const child = spawnSync(process.execPath, [
       path.join(root, 'node_modules/@playwright/test/cli.js'), 'test',
-      '--config=e2e/cross-browser.config.ts', '--grep=@cross-browser-critical', '--list', '--reporter=json',
+      ...selection, '--list', '--reporter=json',
     ], {
       // This loads the complete critical-specification import graph. Bound a
       // stalled inventory process without making cold discovery speed a gate.
@@ -715,13 +745,32 @@ describe('continuous integration workflow', () => {
     });
     assert.ifError(child.error);
     assert.equal(child.status, 0, child.stderr);
-    type Suite = { suites?: Suite[]; specs?: { title: string; tests: { projectName: string; expectedStatus: string }[] }[] };
+    type Suite = { suites?: Suite[]; specs?: { title: string; tags: string[]; tests: { projectName: string; expectedStatus: string }[] }[] };
     const report = JSON.parse(child.stdout) as { suites: Suite[]; errors: unknown[] };
     assert.deepEqual(report.errors, []);
     const specifications = (suites: Suite[]): NonNullable<Suite['specs']> => suites.flatMap(suite => [
       ...(suite.specs ?? []), ...specifications(suite.suites ?? []),
     ]);
-    const specs = specifications(report.suites);
+    return specifications(report.suites);
+  }
+
+  test('discovers native recovery and both forced colour behaviours at every scheduled scale', () => {
+    const specs = browserInventory('--config=e2e/windows-edge.config.ts');
+    function selected(project: string) {
+      return specs.filter(spec => spec.tests.some(test => test.projectName === project && test.expectedStatus === 'passed'));
+    }
+    assert.ok(selected('edge-guards').length, 'Missing origin checks');
+    function requireScenarios(project: string, scenarios: string[]) {
+      for (const scenario of scenarios) {
+        assert.ok(selected(project).some(spec => spec.tags.includes(`native-edge-${scenario}`)), `${project} missing ${scenario}`);
+      }
+    }
+    requireScenarios('edge-recovery', ['persistence', 'restore']);
+    for (const scale of [100, 125, 150]) requireScenarios(`edge-colours-${scale}`, ['focus', 'navigation']);
+  });
+
+  test('discovers critical storage and native navigation behaviours in both secondary engines', () => {
+    const specs = browserInventory('--config=e2e/cross-browser.config.ts', '--grep=@cross-browser-critical');
     for (const engine of ['firefox', 'webkit']) {
       for (const behaviour of [
         /drafts recover.*clear atomically/u,

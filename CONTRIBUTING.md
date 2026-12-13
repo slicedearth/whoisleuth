@@ -346,11 +346,16 @@ package checks on the pinned runtime. It consumes the verified frontend build.
 To reproduce the group locally, run `npm run build` followed by
 `npm run verification:ci -- --group=native` on Windows. Running it elsewhere
 exercises the host platform, not Windows file locks or process handling.
-The installed CLI check also runs the generated batch launcher in Command
-Prompt and both Windows PowerShell and PowerShell 7. The runtime job retains
+The installed CLI, standalone and capture checks also run the generated batch
+launchers in Command Prompt, Windows PowerShell and PowerShell 7. On Windows,
+run `./test/windows-terminal.ps1` in PowerShell 7 from the project root to
+check a saved Lookup in an isolated pseudo console. It exercises resize, quit
+and interruption, then runs a command in the original shell. The runtime job retains
 its checked private CLI archive for one day. Windows checks its SHA-256 before
 installation and also tests its own native package, whose executable mode
 can differ. Both jobs must confirm the same shared archive digest.
+Consumers select the producer’s upload ID even on partial reruns. If a build
+or CLI archive has expired, rerun its producer and dependent jobs.
 
 Weekly Test Health runs the browser guards, filesystem recovery and forced
 colours at three display scales in installed Edge. On Windows with Edge

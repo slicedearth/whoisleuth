@@ -297,6 +297,7 @@ export function criticalBrowserInstallArguments(systemDependencies = process.env
 }
 
 type WorkflowStep = {
+  id?: string;
   uses?: string;
   run?: string;
   if?: string | boolean;
@@ -305,6 +306,7 @@ type WorkflowStep = {
   env?: Record<string, unknown>;
 };
 type WorkflowJob = {
+  outputs?: Record<string, string>;
   'runs-on'?: string;
   steps: WorkflowStep[];
   needs?: string | string[];
@@ -379,6 +381,20 @@ export function readHostedCiScriptPlan(workflow: string): HostedCiScriptPlan {
   return scriptPlan(parseWorkflow(workflow));
 }
 
+function verifiedDownload(producer: WorkflowJob, upload: WorkflowStep, consumer: WorkflowJob,
+  job: string, output: string, destination: string): WorkflowStep {
+  const id = `\${{ needs.${job}.outputs.${output} || 'rerun-${job}' }}`;
+  const download = consumer.steps.find(step => step.uses?.startsWith('actions/download-artifact@')
+    && step.with?.['artifact-ids'] === id);
+  if (!upload.id || producer.outputs?.[output] !== `\${{ steps.${upload.id}.outputs.artifact-id }}`
+    || !download || condition(download.if) || download.with?.path !== destination
+    || Object.keys(download.with).some(key => !['artifact-ids', 'path'].includes(key))
+    || !dependencies(consumer).includes(job)) {
+    throw new Error(`Hosted job must download the exact verified ${job} artefact by producer ID.`);
+  }
+  return download;
+}
+
 function assertFrontendBuildArtifactFlow(workflow: Workflow): void {
   const build = workflowJob(workflow, 'browser-build');
   const upload = build.steps.find((step) => step.uses?.startsWith('actions/upload-artifact@')
@@ -394,13 +410,7 @@ function assertFrontendBuildArtifactFlow(workflow: Workflow): void {
   }
   for (const name of ['browser', 'cli-runtime', 'critical-browser', 'windows']) {
     const consumer = workflowJob(workflow, name);
-    const download = consumer.steps.find((step) => step.uses?.startsWith('actions/download-artifact@')
-      && step.with?.name === CI_FRONTEND_BUILD_ARTIFACT_NAME);
-    if (!download || condition(download.if) || download.with?.path !== 'frontend'
-      || download.with?.pattern !== undefined || download.with?.['merge-multiple'] !== undefined
-      || !dependencies(consumer).includes('browser-build')) {
-      throw new Error('Hosted browser build download must use the exact verified build artefact.');
-    }
+    const download = verifiedDownload(build, upload, consumer, 'browser-build', 'build-id', 'frontend');
     const execution = consumer.steps.flatMap((step, index) => stepScripts(step).map(script => ({ script, index })));
     const integrity = execution.findIndex(({ script }) => script === 'frontend:build:integrity');
     const users = execution.flatMap(({ script }, index) =>
@@ -410,6 +420,13 @@ function assertFrontendBuildArtifactFlow(workflow: Workflow): void {
       throw new Error('Browser and local package checks must consume the downloaded, verified build without rebuilding it.');
     }
   }
+  const cli = workflowJob(workflow, 'cli-runtime');
+  const archive = cli.steps.find(step => step.uses?.startsWith('actions/upload-artifact@')
+    && step.with?.path === '${{ runner.temp }}/cli-handoff/checked-cli.tgz');
+  if (!archive || condition(archive.if) || archive.with?.['if-no-files-found'] !== 'error') {
+    throw new Error('CLI package handoff requires the checked archive only.');
+  }
+  verifiedDownload(cli, archive, workflowJob(workflow, 'windows'), 'cli-runtime', 'archive-id', '${{ runner.temp }}/cli-handoff');
 }
 
 function assertReadOnlyPermissions(value: unknown): void {
@@ -460,8 +477,12 @@ export function assertHostedCiParity(
 ): void {
   const parsed = parseWorkflow(workflow);
   const actual = scriptPlan(parsed);
-  if (!workflowJob(parsed, 'windows')['runs-on']?.startsWith('windows-')) {
+  const native = workflowJob(parsed, 'windows');
+  if (!native['runs-on']?.startsWith('windows-')) {
     throw new Error('Native Windows checks require a Windows runner.');
+  }
+  if (!native.steps.some(step => step.run === './test/windows-terminal.ps1' && !condition(step.if))) {
+    throw new Error('Native Windows checks must exercise an interactive terminal.');
   }
   const expected = expectedHostedCiScriptPlan();
   for (const lane of Object.keys(expected) as Array<keyof HostedCiScriptPlan>) {
