@@ -199,6 +199,31 @@ describe('Lookup case controller', () => {
     ]);
   });
 
+  test('an undated Lookup or replay can open a Case but cannot create or refresh a snapshot', async () => {
+    let records: ReturnType<typeof createCase>[] = [];
+    let edits = 0;
+    const controller = new LookupCaseController(fixtureApi({
+      open: async (input, selection) => {
+        const result = openOrCreateCase(records, input, '2026-08-20T00:00:00.000Z', selection);
+        records = result.cases;
+        return { ...result, pruned: 0 };
+      },
+      edit: async () => { edits += 1; return unused(); },
+    }));
+    for (const open of [
+      () => controller.open('live.example.test', { capturedAt: null, availability: 'registered' }, 'deep'),
+      () => controller.openReplay('replay.example.test', null),
+    ]) {
+      const created = await open();
+      assert.equal(created.mutationOutcome, 'committed');
+      assert.deepEqual(created.record?.evidenceHistory, []);
+      const repeated = await open();
+      assert.equal(repeated.mutationOutcome, 'rejected');
+      assert.equal(repeated.record?.id, created.record?.id);
+    }
+    assert.equal(edits, 0);
+  });
+
   test('persists one explicit checkpoint batch through the existing case boundary', async () => {
     const record = createCase({ domain: 'case-context.example' }, '2026-07-29T01:00:00.000Z');
     let stored = [record];
@@ -214,6 +239,11 @@ describe('Lookup case controller', () => {
     };
     const controller = new LookupCaseController(api);
     const receipt = parseLookupCollectionReceipt(JSON.parse(readFileSync(new URL('./fixtures/cli-lookup-v3.json', import.meta.url), 'utf8')).collectionReceipt)!;
+    const facts = [fixtureFact(), { ...fixtureFact('dns.ns'), observedAt: null }];
+    const incomplete = await controller.recordCheckpoint(record, facts, ['dns.mx', 'dns.ns'], {}, receipt);
+    assert.equal(incomplete.mutationOutcome, 'rejected');
+    assert.deepEqual(stored, [record]);
+
     const result = await controller.recordCheckpoint(record, [fixtureFact(), fixtureFact('dns.ns')], ['dns.mx'], {}, receipt);
 
     assert.match(result.status, /Saved 1 analyst-selected checkpoint fact/u);

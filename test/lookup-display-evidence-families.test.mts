@@ -281,6 +281,31 @@ test('projects complete bounded DNS families and delegation evidence', () => {
   assert.equal(display.dnsQueryFailures, '');
 });
 
+test('a nameserver response does not hide an incomplete address sample in the Lookup review', () => {
+  const nameserver = 'ns1.example.test';
+  const { dnsDelegation } = buildLookupNetworkDisplay({
+    ...emptyNetworkInput(),
+    dnsEvidence: {
+      delegation: {
+        delegationHealthVersion: 1,
+        parent: { nameservers: [nameserver] },
+        authorities: [{
+          nameserver, state: 'success',
+          attempts: [
+            { address: '192.0.2.53', state: 'success' },
+            { address: '2001:0db8:0:0:0:0:0:53', state: 'unreachable' },
+          ],
+        }],
+      },
+    },
+  });
+  assert.deepEqual(dnsDelegation?.authorities[0]?.attempts, [
+    { address: '192.0.2.53', state: 'success' },
+    { address: '2001:db8::53', state: 'unreachable' },
+  ]);
+  assert.equal(dnsDelegation?.nameserverReview.rows[0]?.condition, 'partial');
+});
+
 test('projects bounded HTTP and certificate metadata without retaining raw material', () => {
   const display = buildLookupNetworkDisplay({
     ...emptyNetworkInput(),
