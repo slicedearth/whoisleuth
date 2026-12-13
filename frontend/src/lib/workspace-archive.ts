@@ -52,7 +52,10 @@ export type WorkspaceImportSummary = {
 };
 
 export class WorkspaceCaseReviewChangedError extends Error {
-  constructor() { super('Saved Cases changed after this review. Refresh the Case change preview before adding the selected data.'); }
+  constructor(pruning = false) {
+    super(pruning ? 'This merge would prune Case evidence. Review the exact Case changes before adding the selected data.'
+      : 'Saved Cases changed after this review. Refresh the Case change preview before adding the selected data.');
+  }
 }
 
 export class WorkspaceRecordReviewChangedError extends Error {
@@ -213,19 +216,22 @@ async function applySettings(
   const settings = section.normalizedSettings;
   const theme = normalizeThemePreference(settings?.theme);
   const requestedProfileId = settings?.activeProfileId ?? '';
-  const profiles = requestedProfileId ? await loadProfiles() : [];
+  // A retained value explains the preview. It is not permission to write
+  // that value back when the imported preference was skipped.
+  const importActiveProfile = section.skipped === 0;
+  const profiles = importActiveProfile && requestedProfileId ? await loadProfiles() : [];
   const activeProfileAvailable = Boolean(requestedProfileId && profiles.some((profile) => profile.id === requestedProfileId));
+  const clearProfile = importActiveProfile && !requestedProfileId;
   const applied = new Map<string, string | null>([[THEME_STORAGE_KEY, theme]]);
   if (activeProfileAvailable) applied.set(ACTIVE_PROFILE_KEY, requestedProfileId);
-  else if (!requestedProfileId) applied.set(ACTIVE_PROFILE_KEY, null);
+  else if (clearProfile) applied.set(ACTIVE_PROFILE_KEY, null);
   beforeWrite(applied);
   if (!setThemePreference(theme)) throw new Error('Could not save the imported theme preference. Browser storage may be full or unavailable.');
-  if (activeProfileAvailable) {
-    setActiveProfile(requestedProfileId);
-    return importSummary(section.id, { added: 0, updated: section.updated, skipped: section.skipped });
-  }
-  if (!requestedProfileId) setActiveProfile('');
-  return importSummary(section.id, { added: 0, updated: section.updated, skipped: section.skipped });
+  if (activeProfileAvailable || clearProfile) setActiveProfile(requestedProfileId);
+  return importSummary(section.id, {
+    added: 0, updated: section.updated,
+    skipped: importActiveProfile && !activeProfileAvailable && !clearProfile ? 1 : section.skipped,
+  });
 }
 
 async function mergeWorkspacePreview(
@@ -237,6 +243,9 @@ async function mergeWorkspacePreview(
   const selected = new Set(selectedIds);
   const sections = preview.sections.filter((section) => section.status === 'ready' && selected.has(section.id));
   if (!sections.length) throw new Error('Select at least one supported archive section to merge.');
+  if (sections.length !== selected.size) {
+    throw new Error('A selected section is no longer ready. Review the backup again before merging.');
+  }
   const settingsSnapshot = snapshotSettings();
   const dataSections = sections.filter((section) => section.id !== 'settings');
   if (reviewedCases && !dataSections.some(section => section.id === 'cases')) throw new WorkspaceCaseReviewChangedError();
@@ -271,6 +280,7 @@ async function mergeWorkspacePreview(
           throw new WorkspaceRecordReviewChangedError();
         }
         for (const result of mergeReadyWorkspaceArchiveData(input, dataSections, preview.generatedAt)) {
+          if (result.id === 'cases' && result.pruned && !reviewedCases) throw new WorkspaceCaseReviewChangedError(true);
           const definition = definitionBySection.get(result.id);
           if (!definition) throw new Error('The selected workspace section has no storage owner.');
           next.set(definition.id, result.document);

@@ -1,6 +1,7 @@
 import { expect, test } from './fixtures';
 import { TEST_SITE_PASSWORD } from './constants.ts';
 import { protectedDestinations } from '../frontend/src/lib/workspaces';
+import { playwrightRunArtifacts } from '../tools/playwright-run-artifacts.mts';
 import { boundingBox, expectVersionedSourceLink } from './helpers';
 
 // This spec starts with no session, overriding the project's default
@@ -9,6 +10,67 @@ import { boundingBox, expectVersionedSourceLink } from './helpers';
 // already created via the API. fixtures.ts's automatic guard covers request
 // origin and console errors/warnings for every test in this file already.
 test.use({ storageState: { cookies: [], origins: [] } });
+
+test.describe('session reconciliation', () => {
+  test.use({ storageState: playwrightRunArtifacts().authFile });
+
+  for (const destination of ['/lookup', '/privacy']) {
+    test(`recovers a committed sign-out after losing the acknowledgement on ${destination}`, async ({ page }) => {
+      await page.goto(destination);
+      const signOut = page.getByRole('button', { name: 'Sign out', exact: true });
+      await expect(signOut).toBeVisible();
+      let logoutRequests = 0, sessionChecksBeforeLeaving = 0;
+      await page.route('**/api/session', route => {
+        if (new URL(page.url()).pathname === destination) sessionChecksBeforeLeaving++;
+        return route.fallback();
+      });
+      await page.route('**/api/logout', async route => {
+        logoutRequests++;
+        const response = await route.fetch({ maxRedirects: 0 });
+        expect(response.ok()).toBe(true);
+        await route.fulfill({ response, json: {} });
+      });
+      await signOut.click();
+      await expect(page).toHaveURL('/login');
+      expect(sessionChecksBeforeLeaving).toBe(1);
+      expect(logoutRequests).toBe(1);
+      expect(await (await page.request.get('/api/session')).json()).toMatchObject({ authenticated: false });
+    });
+  }
+
+  test('an uncertain session does not redirect or discard transient work, and can be checked without another sign-out', async ({ page }) => {
+    let sessionUnavailable = true, logoutRequests = 0;
+    await page.route('**/api/session', async route => {
+      if (sessionUnavailable) await route.fulfill({ status: 200, json: {} });
+      else await route.fallback();
+    });
+    await page.goto('/lookup');
+    await expect(page.getByRole('heading', { name: 'Session service unavailable' })).toBeVisible();
+    await expect(page).toHaveURL('/lookup');
+    sessionUnavailable = false;
+    await page.getByRole('button', { name: 'Retry', exact: true }).click();
+    const query = page.locator('#query');
+    await query.fill('review.example.test');
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.route('**/api/logout', async route => {
+      logoutRequests++;
+      await route.fulfill({ status: 200, json: {} });
+    });
+    sessionUnavailable = true;
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    const alert = page.getByRole('banner').getByRole('alert');
+    await expect(alert).toBeVisible();
+    const bounds = await boundingBox(alert);
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(320);
+    await expect(query).toHaveValue('review.example.test');
+    sessionUnavailable = false;
+    await page.getByRole('button', { name: 'Check session', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeEnabled();
+    await expect(query).toHaveValue('review.example.test');
+    expect(logoutRequests).toBe(1);
+  });
+});
 
 test('sign-in retains a direct Case response link without creating the missing Case', async ({ page }) => {
   const destination = '/cases?case=case-not-in-this-browser#case-response-case-not-in-this-browser';

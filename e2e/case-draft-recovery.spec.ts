@@ -84,6 +84,37 @@ test('sign-out resolves unsaved Case edits before ending the session', { tag: '@
   expect(prompts).toBe(1);
 });
 
+test('checking an uncertain sign-out protects edits made since the first attempt', async ({ page }) => {
+  await openCasesView(page); await createCase(page, 'signout-draft.example');
+  const form = await pinForm(page);
+  let logoutRequests = 0, statusChecks = 0;
+  await page.route('**/api/logout', async route => {
+    logoutRequests++;
+    const response = await route.fetch({ maxRedirects: 0 });
+    expect(response.ok()).toBe(true);
+    await route.fulfill({ response, json: {} });
+  });
+  await page.route('**/api/session', async route => {
+    if (++statusChecks === 1) await route.fulfill({ status: 200, json: {} });
+    else await route.fallback();
+  });
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  const check = page.getByRole('button', { name: 'Check session', exact: true });
+  await expect(check).toBeEnabled();
+  await failNextBrowserLocalManifestWrite(page, 'case_drafts');
+  const label = form.getByLabel('Label', { exact: true });
+  await label.fill('Unprotected edit after uncertain sign-out');
+  await expect(form.getByRole('status')).toContainText('could not be saved for recovery');
+  const prompt = page.waitForEvent('dialog').then(dialog => dialog.dismiss());
+  await check.click(); await prompt;
+  expect(statusChecks).toBe(1);
+  await expect(label).toHaveValue('Unprotected edit after uncertain sign-out');
+  page.once('dialog', dialog => dialog.accept());
+  await check.click();
+  await expect(page).toHaveURL('/login');
+  expect(logoutRequests).toBe(1);
+});
+
 test('Case drafts recover after reload, stay out of backups and clear atomically on submission', { tag: '@cross-browser-critical' }, async ({ page }, testInfo) => {
   await page.addInitScript(() => {
     const observations = { deliveries: 0, writesDuringDelivery: 0 };
@@ -284,7 +315,7 @@ test('storage estimates are independent of explicit retention requests and backu
   await page.setViewportSize({ width: 320, height: 700 }); await expectNoHorizontalOverflow(page);
 });
 
-test('deleting a Case also removes its unsubmitted recovery copies', async ({ page }) => {
+test('deleting a reviewed Case removes recovery copies but cannot delete a peer revision', async ({ page }) => {
   await openCasesView(page); await createCase(page, 'delete-draft.example');
   const form = await pinForm(page);
   await form.getByLabel('Label', { exact: true }).fill('Delete this recovery copy with its Case');
@@ -293,6 +324,28 @@ test('deleting a Case also removes its unsubmitted recovery copies', async ({ pa
   const inventory = page.getByRole('region', { name: 'Draft inventory', exact: true });
   await inventory.getByRole('button', { name: 'Read saved drafts', exact: true }).click();
   await expect(inventory.getByRole('status')).toContainText('1 saved draft');
+  const draft = (await readBrowserLocalCollection(page, 'case_drafts', { minimumRecords: 1 })).records[0]!;
+  const peer = await page.context().newPage();
+  try {
+    await peer.goto(page.url());
+    await openCaseSection(peer, 'History');
+    await peer.getByRole('textbox', { name: 'Add note', exact: true }).fill('Keep a newer note from another tab');
+    await peer.getByRole('button', { name: 'Add note', exact: true }).click();
+    await expect(peer.locator('.notes')).toContainText('Keep a newer note from another tab');
+    const stored = await readBrowserLocalCollection(peer, 'cases', { minimumRecords: 1 });
+    await page.locator('.case-more > summary').click();
+    page.once('dialog', dialog => { void dialog.accept(); });
+    await page.getByRole('button', { name: 'Delete case', exact: true }).click();
+    await expect(page.getByRole('status', { name: 'Case workspace action status' })).toContainText('Reopen it to review');
+    expect((await readBrowserLocalCollection(page, 'cases')).records).toEqual(stored.records);
+    expect((await readBrowserLocalCollection(page, 'case_drafts')).records).toEqual([draft]);
+  } finally {
+    await peer.close();
+  }
+  await page.reload();
+  await expect(page.locator('.case-more > summary')).toBeVisible();
+  await page.locator('summary').filter({ hasText: /^Draft inventory$/u }).click();
+  await inventory.getByRole('button', { name: 'Read saved drafts', exact: true }).click();
   await page.locator('.case-more > summary').click();
   page.once('dialog', dialog => { void dialog.accept(); });
   await page.getByRole('button', { name: 'Delete case', exact: true }).click();

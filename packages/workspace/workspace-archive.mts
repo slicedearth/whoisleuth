@@ -37,6 +37,7 @@ import {
 import {
   buildRelationshipObservationExport,
   mergeRelationshipObservations,
+  normalizeRelationshipObservationStore,
 } from './relationship-observation-model.mts';
 import {
   buildBulkSessionExport,
@@ -427,6 +428,12 @@ const SECTION_DEFINITIONS: readonly WorkspaceSectionDefinition[] = [
     count: (data) => arrayCount(data, 'observations'),
     merge: (local, data) => {
       const result = mergeRelationshipObservations(local.relationshipObservations, data);
+      if (result.pruned) {
+        const retained = new Set(result.observations.map(observation => observation.id));
+        if (normalizeRelationshipObservationStore(local.relationshipObservations).observations.some(observation => !retained.has(observation.id))) {
+          throw new Error('This merge would remove saved relationship groups. Export and free space or deselect this section.');
+        }
+      }
       return { ...result, document: result.observations };
     },
   },

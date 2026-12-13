@@ -290,6 +290,34 @@ test('leaving a packet phase, Case section or route cancels pending output witho
   }
 });
 
+test('a packet cannot be copied or downloaded from a stale saved Case', async ({ page }) => {
+  const packet = await openPacket(page);
+  const exportJson = packet.getByRole('button', { name: 'Export JSON draft or authorised packet', exact: true });
+  const outputs = () => page.evaluate(() => (window as PacketProbe).packetOutputs);
+  await exportJson.click();
+  await expect.poll(outputs).toEqual(['download']);
+
+  const peer = await page.context().newPage();
+  try {
+    await peer.goto(page.url());
+    await openCaseSection(peer, 'History');
+    await peer.getByRole('textbox', { name: 'Add note', exact: true }).fill('A newer saved Case revision');
+    await peer.getByRole('button', { name: 'Add note', exact: true }).click();
+    await expect(peer.locator('.notes')).toContainText('A newer saved Case revision');
+  } finally {
+    await peer.close();
+  }
+
+  await exportJson.click();
+  await expect(caseWorkspaceActionStatus(page)).toContainText('The saved Case changed');
+  await packet.getByText('Other export formats', { exact: true }).click();
+  const copy = packet.getByRole('button', { name: 'Copy email draft', exact: true });
+  await copy.click();
+  await expect(copy).toBeEnabled();
+  expect(await outputs()).toEqual(['download']);
+  await expect(packet.getByRole('button', { name: 'Continue to record delivery' })).toHaveCount(0);
+});
+
 for (const fail of [false, true]) test(`an abandoned packet ${fail ? 'error' : 'success'} cannot replace a newer preparation or clear its busy state`, { tag: '@timing-sensitive' }, async ({ page }) => {
   const packet = await openPacket(page), preview = packet.getByRole('button', { name: 'Preview manual complaint', exact: true });
   const old = await holdPreparation(page, fail);

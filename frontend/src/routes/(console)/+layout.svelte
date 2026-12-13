@@ -11,7 +11,7 @@
   } from '#lib/workspaces.ts';
   import { preloadBestEffort, preloadOnIdle } from '#lib/idle-preload.ts';
   import { CAPABILITY_CONTEXT, fetchCapabilities, type CapabilityReport } from '#lib/capabilities.ts';
-  import { requestJsonCapped, SMALL_JSON_RESPONSE_BYTES } from '#lib/bounded-json-response.ts';
+  import { endSession, readSessionStatus } from '#lib/public-session.ts';
   import BrandWordmark from '#lib/components/BrandWordmark.svelte';
   import CommandPalette from '#lib/components/CommandPalette.svelte';
   import ConsoleLoading from '#lib/components/ConsoleLoading.svelte';
@@ -43,6 +43,7 @@
   let commandKeyboardHints = $state(false);
   let signingOut = $state(false);
   let logoutError = $state('');
+  let logoutUnknown = $state(false);
   let capabilities = $state<CapabilityReport|null>(null);
   let capabilitiesChecked = $state(false);
   let localData = $state<BrowserLocalDataServiceState>({ state: 'idle' });
@@ -129,17 +130,15 @@
   async function checkSession(){
     session='checking';
     try{
-      const { response, body }=await requestJsonCapped('/api/session',{cache:'no-store'},{maximumBytes:SMALL_JSON_RESPONSE_BYTES,timeoutMs:10_000});
-      if(!response.ok)throw new Error();
-      const record=body&&typeof body==='object'&&!Array.isArray(body)?body as Record<string,unknown>:{};
-      const authenticated=record.authenticated===true;
-      if(!authenticated){
+      const current = await readSessionStatus();
+      if(current==='anonymous'){
         clearConsoleWorkflowState();
         if (localApplication) { window.location.replace('/login'); return; }
         try{await goto(signInTarget(),{replace: true});}
         finally{clearConsoleWorkflowState();}
         return;
       }
+      if(current!=='authenticated'){session='unavailable';return;}
       localData={state:'initializing'};
       const [storageState]=await Promise.all([initializeBrowserLocalData(),loadCapabilityReport()]);
       localData=storageState;
@@ -174,15 +173,16 @@
 
   async function logout(){
     if(signingOut)return;
-    if(hasUnprotectedCaseDrafts()&&!window.confirm('Some case edits are not saved. Sign out and lose those edits?'))return;
+    if(hasUnprotectedCaseDrafts()&&!window.confirm(logoutUnknown
+      ? 'Some case edits are not saved. Checking the session may close the console and lose those edits. Check anyway?'
+      : 'Some case edits are not saved. Sign out and lose those edits?'))return;
     signingOut=true;
     logoutError='';
-    try{
-      const {response}=await requestJsonCapped('/api/logout',{method:'POST'},{maximumBytes:SMALL_JSON_RESPONSE_BYTES,timeoutMs:10_000});
-      if(!response.ok)throw new Error('The protected session could not be ended.');
-    }
-    catch{
-      logoutError='Sign out could not be confirmed. Check the session before continuing.';
+    const current = await (logoutUnknown ? readSessionStatus() : endSession());
+    if(current!=='anonymous'){
+      logoutUnknown = current!=='authenticated';
+      logoutError = logoutUnknown ? 'Sign out could not be confirmed. Check the session before continuing.'
+        : 'You are still signed in. Try signing out again.';
       signingOut=false;
       return;
     }
@@ -338,7 +338,7 @@
           <kbd class="shortcut-wide" aria-hidden="true">Ctrl/⌘ K</kbd>
         </div>
         <span class="sign-out-control">
-          <button class="console-sign-out" type="button" disabled={signingOut} onclick={logout}>{signingOut?'Signing out…':'Sign out'}</button>
+          <button class="console-sign-out" type="button" disabled={signingOut} onclick={logout}>{signingOut?(logoutUnknown?'Checking…':'Signing out…'):(logoutUnknown?'Check session':'Sign out')}</button>
           {#if logoutError}<span class="sign-out-error" role="alert">{logoutError}</span>{/if}
         </span>
         <button class="navigation-toggle" type="button" aria-label={navOpen ? 'Close navigation' : 'Toggle navigation'} aria-expanded={navOpen} aria-controls="console-navigation" bind:this={navigationToggle} onclick={toggleNavigation}><IntelligenceIcon name={navOpen ? 'close' : 'menu'} size={18} /></button>
@@ -492,6 +492,7 @@
   .sidebar-favourites>summary{min-height:44px;display:list-item;list-style-position:inside;align-content:center;cursor:pointer;overflow-wrap:anywhere;color:var(--text);font:600 var(--text-sm)/1.5 var(--font-sans)}
   .sign-out-control{position:relative;display:inline-flex}
   .sign-out-error{position:absolute;z-index:20;top:calc(100% + 8px);right:0;width:min(300px,calc(100vw - 32px));padding:9px 11px;border:1px solid var(--danger);border-radius:var(--radius-sm);background:var(--panel);box-shadow:0 8px 24px rgb(var(--shadow-rgb) / .28);color:var(--danger);font-size:var(--text-2xs);line-height:1.4}
+  @media(max-width:900px){.sign-out-control{position:static}.sign-out-error{right:12px}}
   .console-nav-group+.console-nav-group{margin-top:14px;padding-top:0}
   /* The button spans both tracks; the decorative shortcut reserves its own width without changing the accessible name. */
   .command-control{display:grid;grid-template-columns:auto auto;align-items:center}

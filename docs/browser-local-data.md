@@ -276,10 +276,12 @@ base64 encoding and authenticated-envelope metadata to the file size.
 Import validates the complete envelope and section checksums into a page-local
 snapshot. Selection previews reuse that snapshot and reread local records;
 application merges with current records inside the storage transaction.
-The preview reports additions, conflicts, skips,
-unavailable sections and unsupported versions. Omission does not delete local
-data. Settings are resolved after section selection so a deselected or rejected
-Brand Profile cannot supply an active-profile preference.
+The preview reports additions, conflicts, skips, unavailable sections and
+unsupported versions. A merge that would prune Case evidence requires an exact
+Case change review against the current saved records. A relationship section is
+blocked if adding it would remove saved groups. Omission does not delete local
+data. A skipped active-profile preference is left unwritten, even when another
+settings value is imported.
 
 The recommended portable backup wraps the ordinary archive with
 PBKDF2-HMAC-SHA-256 and AES-256-GCM in the browser. The passphrase and derived

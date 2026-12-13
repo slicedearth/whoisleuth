@@ -1,6 +1,7 @@
 <script lang="ts">
   import CaseRouteGuidance from './CaseRouteGuidance.svelte';
   import { downloadLocalFile } from '#lib/download-local-file.ts';
+  import { assertCasePacketCurrent } from '#lib/case-review-package.ts';
   import { horizontalKeyboardScroll } from '#lib/horizontal-keyboard-scroll.ts';
   import { onDestroy, onMount, tick } from 'svelte';
   import { beforeNavigate } from '$app/navigation';
@@ -342,11 +343,16 @@
         previewFreshnessChanged = true;
         throw new Error('Evidence or route freshness changed after the preview. Refresh it and review its current authorisation before copying or exporting.');
       }
+      await assertCasePacketCurrent(record);
+      if (!operationIsCurrent(operation)) return null;
+      if (signature !== packetHandoffSignature()) throw new Error('The packet inputs changed while the handoff was being prepared. Nothing was downloaded or copied.');
       return preview;
     }
     const action = record.actions.find((item) => item.id === packetActionId);
     const context = { caseId: record.id, domain: record.domain, actionId: action?.id ?? null, actionSignature: JSON.stringify(action) ?? '', responseContext: JSON.stringify(record) };
     const built = await buildCaseResponsePacket(record, packetInput(), generatedAt);
+    if (!operationIsCurrent(operation)) return null;
+    if (usePreview) await assertCasePacketCurrent(record);
     if (!operationIsCurrent(operation)) return null;
     if (signature !== packetHandoffSignature()) throw new Error('The packet inputs changed while the handoff was being prepared. Nothing was downloaded or copied.');
     return { built, signature, generatedAt, ...context };

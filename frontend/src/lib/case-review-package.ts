@@ -77,6 +77,11 @@ export async function assertCaseReviewHandoffCurrent(expectedCase: string, id: s
     'This Case changed after the handoff check. Check its current contents again; no package was downloaded.');
 }
 
+export async function assertCasePacketCurrent(record: CaseRecord): Promise<void> {
+  await assertCaseCurrent(canonicalArtifactJsonV2(record), record.id, () => readBrowserLocalData('cases'),
+    'The saved Case changed. Reopen it before preparing this packet for handoff.');
+}
+
 async function assertCaseCurrent(expectedCase: string, id: string, readCases: () => Promise<CaseRecord[]>, changedMessage: string) {
   const current = (await readCases()).find(record => record.id === id);
   if (!current || canonicalArtifactJsonV2(current) !== expectedCase) throw new Error(changedMessage);

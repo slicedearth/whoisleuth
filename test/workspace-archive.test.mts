@@ -13,7 +13,7 @@ import {
   previewWorkspaceArchive,
   readWorkspaceArchive,
 } from '../frontend/src/lib/analysis/workspace-archive.ts';
-import { MAX_BULK_REVIEW_PRESETS, MAX_WEBSITE_SNAPSHOTS_PER_DOMAIN } from '../packages/contracts/workspace-portability.mts';
+import { MAX_BULK_REVIEW_PRESETS, MAX_RELATIONSHIP_OBSERVATIONS, MAX_WEBSITE_SNAPSHOTS_PER_DOMAIN } from '../packages/contracts/workspace-portability.mts';
 import { createRelationshipObservation } from '../frontend/src/lib/analysis/relationship-observation-model.ts';
 import { sha256ArtifactDigest } from '../frontend/src/lib/analysis/artifact-integrity.ts';
 import { CASE_SCHEMA_VERSION, MAX_EVIDENCE_SNAPSHOTS_PER_CASE, MAX_NOTES_PER_CASE, createCase, mergeCases, normalizeCaseStore, updateCase, type CaseRecord } from '../frontend/src/lib/analysis/case-model.ts';
@@ -385,6 +385,24 @@ function removeSections(archive: Awaited<ReturnType<typeof buildWorkspaceArchive
 }
 
 describe('portable workspace archive', () => {
+  test('blocks merging relationship groups that would displace current saved groups', async () => {
+    const example = relationshipObservation();
+    const groups = Array.from({ length: MAX_RELATIONSHIP_OBSERVATIONS }, (_, i) => ({
+      ...example, domains: [`member-${i}.example`, 'peer.example'],
+    }));
+    const incoming = { ...example, domains: ['new.example', 'peer.example'], retainedAt: '2026-07-19T03:00:00.000Z' };
+    const backup = await buildWorkspaceArchive({ relationshipObservations: [incoming] }, { generatedAt: NOW });
+    const selection = { selectedSectionIds: ['relationshipObservations'] };
+    const review = await prepareWorkspaceArchive(backup);
+    const initial = { relationshipObservations: groups.slice(1) };
+    const approved = review.preview(initial, selection).sections.find(section => section.id === 'relationshipObservations')!;
+    assert.equal(approved.status, 'ready');
+    assert.equal(mergeReadyWorkspaceArchiveData(initial, [approved], NOW)[0]?.added, 1);
+    const current = { relationshipObservations: groups };
+    assert.equal(review.preview(current, selection).sections.find(section => section.id === approved.id)?.status, 'blocked');
+    assert.throws(() => mergeReadyWorkspaceArchiveData(current, [approved], NOW), /remove saved relationship groups/u);
+  });
+
   test('Case preview and merge agree on omitted imports while retaining local notes and evidence', async () => {
     const record = createCase({ domain: 'preserved.example' }, NOW);
     const localCases = normalizeCaseStore([{ ...record,

@@ -45,6 +45,7 @@ import type { CaseDraftReceipt } from '../../../packages/contracts/case-drafts.m
 import { applyCaseReviewReturn, type CaseReviewReturn } from '../../../packages/cases/case-review-return.mts';
 import { LEGACY_CASES_KEY } from './browser-local-data-contract.ts';
 import { assertAnalystUndoCurrent } from './analysis/analyst-undo.ts';
+import { assertLocalRecordCurrent } from './local-mutation-outcome.ts';
 import {
   mergeExternalFindingsIntoCase,
   mergeExternalFindingsIntoCases,
@@ -396,9 +397,11 @@ export async function addCaseNote(id: string, body: string): Promise<{ record: C
   return editCase(id, { note: body });
 }
 
-export async function deleteCase(id: string): Promise<{ cases: CaseRecord[]; deleted: boolean }> {
+export async function deleteCase(expected: Readonly<CaseRecord>): Promise<{ cases: CaseRecord[]; deleted: boolean }> {
   return updateBrowserLocalDataCollections(['cases', 'case_drafts'], documents => {
     const current = documents.cases;
+    const { id } = expected;
+    assertLocalRecordCurrent(current.find(item => item.id === id), expected, 'Case');
     const cases = current.filter((item) => item.id !== id);
     const drafts = documents.case_drafts;
     return {
