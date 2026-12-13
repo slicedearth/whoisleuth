@@ -145,24 +145,32 @@ test('single-row Monitor saves preserve another domain and its baseline when a n
   expect(requests).toEqual(['first-review.example', 'second-review.example']);
 });
 
-test('creating selected Cases appends current Bulk evidence to the existing incident', async ({ page }) => {
+test('refreshing selected Cases appends dated Bulk evidence to the existing incident and leaves undated evidence out', async ({ page }) => {
   const record = createCase({ domain: 'existing-incident.example' }, '2026-08-01T00:00:00.000Z');
-  await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [record] }) });
-  await page.route('**/api/lookup?*', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
-    availability: { applicable: true, domain: record.domain, state: 'registered', confidence: 'high', registrarName: 'Current fixture registrar' },
-    diagnostics: { version: 7, rdap: { status: 'complete' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
-  }) }));
-  await runBulkScan(page, [record.domain]);
-  await page.getByRole('button', { name: `Add ${record.domain} to shortlist`, exact: true }).click();
+  const undated = createCase({ domain: 'undated-incident.example' }, '2026-08-01T00:00:00.000Z');
+  const observedAt = '2026-08-02T00:00:00.000Z';
+  await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [record, undated] }) });
+  await page.route('**/api/lookup?*', route => {
+    const domain = new URL(route.request().url()).searchParams.get('q');
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      availability: { applicable: true, domain, state: 'registered', confidence: 'high', registrarName: 'Current fixture registrar' },
+      diagnostics: { version: 7, rdap: { status: 'success', ...(domain === record.domain ? { fetchedAt: observedAt } : {}) },
+        whois: { status: 'skipped' }, availability: { status: 'complete' } },
+    }) });
+  });
+  const domains = [record.domain, undated.domain];
+  await runBulkScan(page, domains);
+  for (const domain of domains) await page.getByRole('button', { name: `Add ${domain} to shortlist`, exact: true }).click();
   await openBulkFilters(page);
   page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'Create cases', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: '1 committed, 0 rejected' })).toBeVisible();
-  const saved = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
-  expect(saved.records).toHaveLength(1);
-  expect(saved.records[0]?.value.id).toBe(record.id);
-  expect(saved.records[0]?.value.evidenceHistory).toHaveLength(1);
-  expect(saved.records[0]?.value.evidenceHistory[0]).toMatchObject({ source: 'bulk', availability: 'registered' });
+  await expect(page.getByRole('status').filter({ hasText: '1 committed, 0 rejected, 1 unchanged' })).toBeVisible();
+  const saved = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 2 });
+  expect(saved.records).toHaveLength(2);
+  const refreshed = saved.records.find(item => item.value.id === record.id)?.value;
+  expect(refreshed?.evidenceHistory).toHaveLength(1);
+  expect(refreshed?.evidenceHistory[0]).toMatchObject({ source: 'bulk', availability: 'registered', capturedAt: observedAt });
+  expect(saved.records.find(item => item.value.id === undated.id)?.value.evidenceHistory).toEqual([]);
 });
 test('the scan action is available only when the queue contains a target', async ({ page }) => {
   const scanButton = page.getByRole('button', { name: /^Scan(?: \d+)? domains?$/u });

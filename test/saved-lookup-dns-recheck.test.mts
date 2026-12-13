@@ -128,7 +128,7 @@ test('malformed, duplicate, oversized, future and contradictory files are reject
   const rejected: [string, Uint8Array<ArrayBuffer>, RegExp][] = [
     ['invalid UTF-8', new Uint8Array([0x7b, 0x22, 0xff, 0x22, 0x7d]), /must contain valid UTF-8 text\.$/u],
     ['not JSON', encode('{"schema":'), /^<file> must be valid JSON\.$/u],
-    ['duplicate key', encode(current.replace('{', '{"mode":"fast",')), /^<file> .*duplicate/iu],
+    ['duplicate key', encode(`{"mode":"fast",${current.slice(1)}`), /^<file> .*duplicate/iu],
     ['over the byte limit', encode(current.replace(/\}\s*$/u, `${' '.repeat(MAX_CLI_LOOKUP_BYTES)}}`)), new RegExp(`^<file> is limited to ${MAX_CLI_LOOKUP_BYTES} bytes\\.$`, 'u')],
     ['too deeply nested', encode(withDocument(current, document => { document.extra = JSON.parse(`${'['.repeat(60)}${']'.repeat(60)}`); })), /nesting limit|depth/iu],
     ['future version', encode(withDocument(current, document => { document.version = 4; })), /^<file> must use whoisleuth\.cli\.lookup version 1 or 2 or 3\.$/u],

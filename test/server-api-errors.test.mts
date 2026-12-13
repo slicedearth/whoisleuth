@@ -431,6 +431,20 @@ describe('fixture-injected Express network routes', () => {
     return { status: standalone.status, body, calls: serviceCalls.slice(before) };
   }
 
+  test('metadata-only requests do not run collection GET handlers', async () => {
+    const before = serviceCalls.length;
+    const headers = { Cookie: sessionCookie(), Origin: fixtureOrigin, 'Sec-Fetch-Site': 'same-origin' };
+    for (const route of ['lookup', 'rdap', 'rdap-nameserver-search', 'whois', 'availability',
+      'ct-search', 'domain-posture', 'web-archive-history', 'resolver-compare']) {
+      const reply = await fetch(`${fixtureOrigin}/api/${route}`, { method: 'HEAD', headers });
+      assert.equal(reply.status, 405, route);
+      assert.equal(await reply.text(), '', route);
+    }
+    assert.equal(serviceCalls.length, before);
+    const fixture = await fetch(`${fixtureOrigin}/static-fixture/cli-lookup-v2.json`, { method: 'HEAD' });
+    assert.equal(fixture.status, 200, 'static HEAD retains its ordinary metadata response');
+  });
+
   test('resolver comparison stays off until the operator opts in, before validation or collection', async () => {
     serviceCalls.length = 0;
     delete process.env.WHOISLEUTH_RESOLVER_COMPARISON_ENABLED;

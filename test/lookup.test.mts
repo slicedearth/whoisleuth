@@ -9,7 +9,7 @@ import { buildLookupEvidenceReport } from '../lib/evidence-report.mts';
 import { formatTerminalLookup } from '../cli/formatters/terminal-lookup.mts';
 import { REGISTRAR_STANDING_CATALOGUE } from '../lib/generated/registrar-standing-catalogue.mts';
 import { REGISTRAR_STANDING_MAX_AGE_DAYS } from '../lib/registrar-standing-catalogue-contract.mts';
-import { createLookupHttpResponse, parseLookupHttpResponse } from '../lib/lookup-response-contract.mts';
+import { createLookupHttpResponse, createLookupViewModel, parseCompactLookupHttpResponse, parseLookupHttpResponse } from '../lib/lookup-response-contract.mts';
 import type { ClassifiedQuery, IpQuery } from '../lib/classify.mts';
 import { recordValue, requiredValue } from './value-assertions.mts';
 import { deferred } from './deferred.mts';
@@ -19,6 +19,10 @@ import { parseLookupEvidenceReplay } from '../frontend/src/lib/analysis/lookup-e
 import { verifyOfflineArtifact } from '../cli/artifact-verify.mts';
 import { lookupStrictExitFindings } from '../cli/strict-exit.mts';
 import type { LookupCollectionReceipt } from '../packages/evidence/lookup-collection-receipt.mts';
+import { buildLookupRouteAnalysis } from '../frontend/src/lib/analysis/lookup-route-analysis.ts';
+import { normalizeBulkScanResult } from '../frontend/src/lib/analysis/bulk-scan-normalizer.ts';
+import { bulkCaseInput } from '../frontend/src/lib/controllers/bulk-case-actions.ts';
+import { createCase } from '../packages/cases/case-model.mts';
 import {
   httpDeliveryMetadataFixture,
   pagePublicationMetadataFixture,
@@ -654,6 +658,44 @@ describe('runUnifiedLookup', () => {
     assert.equal(result.availability.state, 'unknown');
     assert.equal(result.diagnostics.availability.status, 'error');
     assert.equal(result.diagnostics.availability.errorCode, 'AVAILABILITY_CHECK_FAILED');
+  });
+
+  test('full and compact HTTP captures supply usable Case dates through their source evidence', async () => {
+    const observedAt = '2026-07-15T00:00:00.000Z';
+    const savedAt = '2026-07-21T00:00:00.000Z';
+    const domain = classifiedDomain.value;
+    const collectors = {
+      fast: true,
+      fetchRdapRecord: async () => ({
+        rdapServer: 'https://rdap.example/domain/example.com',
+        upstreamStatus: 200, fetchedAt: observedAt,
+        data: { ldhName: domain.toUpperCase() },
+        parsed: { domain, registrar: { name: 'Fixture registrar' } },
+      }),
+      checkDomainAvailability: async () => ({
+        applicable: true, domain, state: 'registered', confidence: 'high',
+        registrar: { name: 'Fixture registrar' },
+      }),
+    };
+    const target = classifiedDomain.inputHostname!;
+    const full = parseLookupHttpResponse(createLookupHttpResponse(
+      target, classifiedDomain, await runFullLookup(classifiedDomain, collectors),
+    ));
+    assert.ok(full.ok);
+    const analysed = buildLookupRouteAnalysis({
+      now: savedAt, result: full.value, lookupView: createLookupViewModel(full.value),
+      profile: null, task: 'general', completedLookupDepth: 'fast',
+    });
+    assert.equal(analysed.caseEvidence.capturedAt, observedAt);
+
+    const compact = parseCompactLookupHttpResponse(createLookupHttpResponse(
+      target, classifiedDomain, await runCompactLookup(classifiedDomain, { ...collectors, compact: true }),
+    ), target);
+    assert.ok(compact.ok);
+    const row = normalizeBulkScanResult(compact.value, { targetDomain: domain, mode: 'fast', profile: null, candidate: null });
+    const snapshot = createCase(bulkCaseInput(row), savedAt).evidenceHistory[0];
+    assert.equal(snapshot?.capturedAt, observedAt);
+    assert.equal(snapshot?.registrar, 'Fixture registrar');
   });
 
   test('returns an availability-only payload for compact bulk lookups', async () => {

@@ -306,15 +306,19 @@ navigation. Run that same isolated packet against a verified build with
 The targeted cross-browser packet reuses complete functional specifications in
 Firefox and WebKit: authentication, workspace isolation and encryption, Case
 recovery and returns, offline evidence, source progress and public navigation.
-It runs weekly in Test health and keeps the same production server, fixture
-guards and zero-retry policy. Run it locally with:
+It runs weekly in Test health and uses the production routes with a
+loopback-only fixture server, fixture guards and no retries. Run it locally
+with:
 
 ```bash
 npx playwright install firefox webkit
-npm run test:e2e:cross-browser
+npm run test:e2e:cross-browser -- --project=firefox
+npm run test:e2e:cross-browser -- --project=webkit
 ```
 
-Use `-- --project=firefox` or `-- --project=webkit` to diagnose one engine.
+Run the engines separately, as in Test health. Combining them against one
+fixture server shares its sign-in rate limit and can make the second engine
+fail authentication.
 With an already verified production build, set `WHOISLEUTH_E2E_USE_BUILD=1`.
 These desktop engines with narrow viewports do not certify real mobile devices
 or every released browser version. The complete Chromium suite remains required

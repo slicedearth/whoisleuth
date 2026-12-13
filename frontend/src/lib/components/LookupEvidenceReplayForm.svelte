@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import {
-    buildLookupReplayCaseEvidence,
     type LookupEvidenceReplay,
   } from '#lib/analysis/lookup-evidence-replay.ts';
   import { runLookupEvidenceReplayWorker, type LookupEvidenceReplayComparison } from '#lib/lookup-evidence-replay-worker.ts';
@@ -115,7 +114,7 @@
     caseBusy = true;
     const result = await caseController.openReplay(
       caseDomain,
-      buildLookupReplayCaseEvidence(current),
+      current.caseEvidence ?? null,
       caseRecord ? { caseId: caseRecord.id } : {},
     );
     if (generation === replayGeneration && replay === current) {
@@ -236,11 +235,15 @@
                 {#if replay.observationHostname}{' '}DNS, TLS and web request target: {replay.observationHostname}.{/if}
                 {#if replay.pageResponseOrigin}{' '}Inspected page origin: {replay.pageResponseOrigin}.{/if}
                 {#if replay.webObservationMode}{' '}The web request used a selected URL rather than a homepage lookup.{/if}
-                {' '}Saving retains the export time and imported provenance without contacting a source.
+                {' '}{replay.caseEvidence
+                  ? 'The Case snapshot keeps the retained source observation time. Facts from other times remain available to review or pin separately.'
+                  : 'There is no dated observation to add to the Case timeline. You can still review the export and pin individually dated facts.'}
               </p>
             </div>
             {#if caseCandidates.length > 1}<CasePicker id="replay-incident-case" records={caseCandidates} selectedId={caseRecord?.id ?? ''} disabled={caseBusy} select={(id) => { caseRecord = caseCandidates.find(record => record.id === id) ?? null; caseStatus = ''; }} />{/if}
-            <button class="btn" type="button" disabled={caseBusy || (caseCandidates.length > 0 && !caseRecord)} onclick={() => void saveReplayToCase()}>{caseBusy ? 'Saving…' : caseRecord ? 'Add replay evidence to Case' : 'Create Case'}</button>
+            {#if replay.caseEvidence || caseCandidates.length === 0}
+              <button class="btn" type="button" disabled={caseBusy || (caseCandidates.length > 0 && !caseRecord)} onclick={() => void saveReplayToCase()}>{caseBusy ? 'Saving…' : caseRecord ? 'Add replay evidence to Case' : 'Create Case'}</button>
+            {/if}
             <p class="case-status" role="status" aria-live="polite" aria-atomic="true">{caseStatus}</p>
             {#if caseRecord}<a class="case-link" href={`/monitor?case=${encodeURIComponent(caseRecord.id)}`}>Open Case in Respond <IntelligenceIcon name="arrow-right" size={16} /></a>{/if}
           </section>

@@ -7,10 +7,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { runCli } from '../cli/runner.mts';
 import EXIT_CODES from '../cli/exit-codes.mts';
-import {
-  buildLookupReplayCaseEvidence,
-  parseLookupEvidenceReplay,
-} from '../frontend/src/lib/analysis/lookup-evidence-replay.ts';
+import { parseLookupEvidenceReplay } from '../frontend/src/lib/analysis/lookup-evidence-replay.ts';
 import { createCase } from '../packages/cases/case-record-operations.mts';
 import { mergeCases } from '../packages/cases/case-migration-model.mts';
 import { MONITORING_PLAN_INPUT_SCHEMA, MONITORING_PLAN_VERSION } from '../packages/contracts/monitoring-plan.mts';
@@ -64,13 +61,16 @@ async function cli(args: string[], dependencies: Record<string, unknown> = {}) {
 
 test('a CLI Lookup export replays in the browser and becomes Case evidence that the CLI verifies again', async t => {
   const file = await scratch(t);
-  const saved = readFileSync(new URL('./fixtures/cli-lookup-v1.json', import.meta.url), 'utf8');
-  const exported = await cli(['export', await file('lookup.json', saved)]);
+  const saved = JSON.parse(readFileSync(new URL('./fixtures/cli-lookup-v1.json', import.meta.url), 'utf8'));
+  const observedAt = '2026-07-31T00:00:00.000Z';
+  saved.rdap.fetchedAt = observedAt;
+  const exported = await cli(['export', await file('lookup.json', JSON.stringify(saved))]);
   assert.equal(exported.code, EXIT_CODES.SUCCESS, exported.stderr);
 
   const document = JSON.parse(exported.stdout);
   const replay = await parseLookupEvidenceReplay(exported.stdout, {
     expectedSha256: createHash('sha256').update(exported.stdout).digest('hex'),
+    includeCasePageContext: true,
   });
   assert.equal(replay.digestVerified, true);
   assert.equal(replay.schemaVersion, document.schemaVersion);
@@ -79,10 +79,11 @@ test('a CLI Lookup export replays in the browser and becomes Case evidence that 
   assert.equal(replay.exportedAt, document.generatedAt);
   assert.ok(replay.sources.length > 0);
 
-  const evidence = buildLookupReplayCaseEvidence(replay);
+  const evidence = replay.caseEvidence;
+  assert.ok(evidence);
   const record = createCase({ domain: replay.caseDomain!, source: 'import', evidence }, NOW);
   assert.equal(record.evidenceHistory.length, 1);
-  assert.equal(record.evidenceHistory[0]?.capturedAt, replay.exportedAt);
+  assert.equal(record.evidenceHistory[0]?.capturedAt, observedAt);
 
   const archive = JSON.stringify(await buildWorkspaceArchive({ cases: [record] }, { generatedAt: NOW }));
   // Unsigned workspace archives are integrity-checked, not authenticated, so

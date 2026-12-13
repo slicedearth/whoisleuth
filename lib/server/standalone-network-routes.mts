@@ -51,6 +51,14 @@ function queryText(value: unknown): string {
   return value ? String(value).trim() : '';
 }
 
+// Express also dispatches HEAD to GET handlers. It must not start collection.
+function rejectNonGetCollection(req: RequestLike, res: Response): boolean {
+  if (req.method === 'GET') return false;
+  res.setHeader('Allow', 'GET');
+  res.status(405).json({ error: 'Method not allowed.' });
+  return true;
+}
+
 const operationDirectory = portableOperationDirectory();
 const DEFAULT_NETWORK_ROUTE_SERVICES: NetworkRouteServices = Object.freeze({
   runUnifiedLookup,
@@ -74,6 +82,7 @@ export function registerNetworkApiRoutes(
   services: NetworkRouteServices = DEFAULT_NETWORK_ROUTE_SERVICES,
 ): void {
   target.get('/api/resolver-compare', apiRateLimit, requireAuth, requireNetworkRequestAdmission, requireFeature('resolver_comparison'), async (req: RequestLike, res: Response) => {
+    if (rejectNonGetCollection(req, res)) return;
     let request;
     try { request = normaliseResolverComparisonRequest(req.query.q, req.query.resolvers); }
     catch { return res.status(400).json({ error: 'Select one hostname and two supported resolvers.' }); }
@@ -85,6 +94,7 @@ export function registerNetworkApiRoutes(
     });
   });
   target.get('/api/web-archive-history', apiRateLimit, requireAuth, requireNetworkRequestAdmission, requireFeature('web_archive_history'), async (req: RequestLike, res: Response) => {
+    if (rejectNonGetCollection(req, res)) return;
     let request;
     try { request = normaliseWebArchiveRequest(req.query.q); }
     catch { return res.status(400).json({ error: 'Select one domain name.' }); }
@@ -135,6 +145,10 @@ export function registerNetworkApiRoutes(
     res.status(405).json({ error: 'Method not allowed.' });
   });
   const handleLookup = async (req: Request & { networkFeaturePolicy?: NetworkFeaturePolicy }, res: Response) => {
+    if (req.method !== 'GET' && req.method !== 'POST') {
+      res.setHeader('Allow', 'GET, POST');
+      return res.status(405).json({ error: 'Method not allowed.' });
+    }
     const operation = prepareLookupHttpOperation({ params: req.query, method: req.method,
       contentType: req.headers['content-type'], accept: req.headers.accept, body: req.body,
       featurePolicy: req.networkFeaturePolicy ?? networkFeaturePolicy() });
@@ -189,6 +203,7 @@ export function registerNetworkApiRoutes(
   }, handleLookup);
 
   target.get('/api/rdap', apiRateLimit, requireAuth, requireNetworkRequestAdmission, requireFeature('rdap'), async (req: RequestLike, res: Response) => {
+    if (rejectNonGetCollection(req, res)) return;
     const prepared = prepareRdapHttpOperation(queryText(req.query.q));
     if (!prepared.ok) return res.status(prepared.status).json(prepared.body);
     return withExpressOperationBudget(req, res, operationBudgetTargetFor('rdap'), async (signal) => {
@@ -204,6 +219,7 @@ export function registerNetworkApiRoutes(
   });
 
   target.get('/api/rdap-nameserver-search', apiRateLimit, requireAuth, requireNetworkRequestAdmission, requireFeature('rdap_nameserver_search'), async (req: RequestLike, res: Response) => {
+    if (rejectNonGetCollection(req, res)) return;
     return withExpressOperationBudget(req, res, operationBudgetTargetFor('rdap_nameserver_search'), async (signal) => {
       try {
         const result = await services.searchRdapNameserver(
@@ -224,6 +240,7 @@ export function registerNetworkApiRoutes(
   });
 
   target.get('/api/whois', apiRateLimit, requireAuth, requireNetworkRequestAdmission, requireFeature('whois'), async (req: RequestLike, res: Response) => {
+    if (rejectNonGetCollection(req, res)) return;
     const prepared = prepareWhoisHttpOperation(queryText(req.query.q));
     if (!prepared.ok) return res.status(prepared.status).json(prepared.body);
     return withExpressOperationBudget(req, res, operationBudgetTargetFor('whois'), async (signal) => {
@@ -238,6 +255,7 @@ export function registerNetworkApiRoutes(
   });
 
   target.get('/api/availability', apiRateLimit, requireAuth, requireNetworkRequestAdmission, requireFeature('availability'), async (req: RequestLike, res: Response) => {
+    if (rejectNonGetCollection(req, res)) return;
     const prepared = prepareAvailabilityHttpOperation({ q: queryText(req.query.q), fast: req.query.fast });
     if (!prepared.collect) return res.status(prepared.status).json(prepared.body);
     return withExpressOperationBudget(req, res, operationBudgetTargetFor('availability', { fast: prepared.fast }), async (signal) => {
@@ -254,6 +272,7 @@ export function registerNetworkApiRoutes(
   });
 
   target.get('/api/ct-search', apiRateLimit, requireAuth, requireNetworkRequestAdmission, requireFeature('certificate_transparency'), async (req: RequestLike, res: Response) => {
+    if (rejectNonGetCollection(req, res)) return;
     let q: string;
     try {
       q = normalizeCtQuery(req.query.q);
@@ -278,6 +297,7 @@ export function registerNetworkApiRoutes(
   });
 
   target.get('/api/domain-posture', apiRateLimit, requireAuth, requireNetworkRequestAdmission, requireFeature('domain_posture'), async (req: RequestLike, res: Response) => {
+    if (rejectNonGetCollection(req, res)) return;
     const prepared = prepareDomainPostureHttpOperation({
       ...req.query, q: queryText(req.query.q), mailProfile: queryText(req.query.mailProfile),
     });

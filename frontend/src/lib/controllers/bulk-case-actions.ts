@@ -1,6 +1,7 @@
 import type { CaseInput, CaseRecord } from '../cases.ts';
 import type { ScanResult } from '../analysis/bulk-result-model.ts';
 import { normalizeHttpSummary } from '../analysis/http-summary.ts';
+import { caseCaptureTime } from '../../../../packages/cases/case-evidence-quality.mts';
 import { casePruningNotice } from '../analysis/case-mutation-feedback.ts';
 import { failedLocalMutationOutcome, summarizeLocalMutationOutcomes, type LocalMutationOutcome } from '../local-mutation-outcome.ts';
 
@@ -17,17 +18,22 @@ type Dependencies = Readonly<{
 
 // Case creation is a sequence of individually committed writes, not one transaction.
 const MAX_CASE_CREATIONS = 50;
+const CASE_OBSERVATION_SOURCES = new Set(['rdap', 'whois', 'availability', 'dns', 'http', 'tls']);
 const REFRESH_WARNING = ' The change was saved, but cases could not be reread. The complete committed case snapshot is shown locally; reload to retry the workspace read.';
 
 /** The explicit Bulk-to-Case projection excludes contacts and unreviewed response fields. */
 export function bulkCaseInput(row: ScanResult) {
   const saved = row.saved;
-  return { domain: row.domain, source: 'bulk', evidence: {
+  const capturedAt = caseCaptureTime(saved.observedAt, row.sourceCoverage.filter(item => CASE_OBSERVATION_SOURCES.has(item.source)));
+  const evidence = capturedAt ? {
+    capturedAt,
     scanDepth: saved.scanDepth, availability: saved.availability, confidence: row.confidence,
     riskModelVersion: saved.riskModelVersion, riskScore: row.risk, riskFactors: saved.riskFactors,
     opportunityModelVersion: saved.opportunityModelVersion, opportunityScore: row.opportunity,
     registrar: row.registrar && row.registrar !== '—' ? row.registrar : null,
-    createdDate: saved.createdDate, expiryDate: saved.expiryDate, nameservers: saved.nameservers,
+    // Compact rows only retain a reported aggregate, not the full registry
+    // publication and its qualification. The value stays visible in Bulk.
+    createdDate: saved.createdDate, expiryDate: saved.expiryDate,
     hasMx: saved.hasMx, hasSpf: saved.hasSpf, hasDmarc: saved.hasDmarc,
     activityStatus: saved.activityStatus, pageTitle: saved.pageTitle,
     ...(saved.webCollectionQuality ? { webCollectionQuality: saved.webCollectionQuality } : {}),
@@ -39,7 +45,8 @@ export function bulkCaseInput(row: ScanResult) {
     pageBaselineMatch: saved.pageBaselineMatch, hasActiveBrandProfile: saved.hasActiveBrandProfile,
     profileContextState: saved.profileContext.sourceState === 'ready' ? 'ready' : 'unavailable',
     profileContextLimitation: saved.profileContext.limitation || null, mutationTypes: saved.mutationTypes,
-  },
+  } : undefined;
+  return { domain: row.domain, source: 'bulk', ...(evidence ? { evidence } : {}),
   // A rank from the list selected in Discover is analyst context, kept beside the evidence.
   ...(row.popularity ? { popularityRank: { rank: row.popularity.rank, listSha256: row.popularity.listSha256 } } : {}),
   } satisfies CaseInput;
@@ -85,21 +92,25 @@ export class BulkCaseActions {
     this.dependencies.publish(records);
   }
 
-  async #open(context: BulkCaseContext, row: ScanResult): Promise<LocalMutationOutcome> {
+  async #open(context: BulkCaseContext, row: ScanResult): Promise<LocalMutationOutcome | 'unchanged'> {
     try {
       const selected = context.selected.get(row.domain);
       const input = bulkCaseInput(row);
       const opened = await context.api.openCase(input, selected ? { caseId: selected.id } : {});
       const rank = input.popularityRank;
-      const committed = opened.created ? opened : await context.api.editCase(opened.record.id, {
-        source: 'bulk', evidence: input.evidence, ...(rank ? { popularityRank: rank, omitPopularityRankAtCapacity: true } : {}),
+      const changed = opened.created || Boolean(input.evidence || rank);
+      const committed = opened.created || !changed ? opened : await context.api.editCase(opened.record.id, {
+        ...(input.evidence ? { source: 'bulk', evidence: input.evidence } : {}),
+        ...(rank ? { popularityRank: rank, omitPopularityRankAtCapacity: true } : {}),
       });
       // Inspect the committed record, not a preflight read that could be stale by the time the transaction runs.
       if (rank && !committed.record.analystContext?.some(item => item.listSha256 === rank.listSha256)) this.#omittedRanks += 1;
       this.#pruned += committed.pruned;
       await this.#reconcile(context.api, committed);
-      this.#set(opened.created ? `Opened a case for ${committed.record.domain}.` : `Refreshed the retained case evidence for ${committed.record.domain}.`);
-      return 'committed';
+      this.#set((opened.created || !input.evidence ? `Opened a case for ${committed.record.domain}.`
+        : `Refreshed the retained case evidence for ${committed.record.domain}.`)
+        + (!input.evidence ? ' No dated snapshot was added.' : ''));
+      return changed ? 'committed' : 'unchanged';
     } catch (cause) {
       this.#set(cause instanceof Error ? cause.message : 'Could not open the case.');
       return failedLocalMutationOutcome(cause);
@@ -124,14 +135,17 @@ export class BulkCaseActions {
     return this.#run(async context => {
       if (!rows.length || !this.dependencies.confirm(`Create or refresh cases for ${rows.length} selected domain${rows.length === 1 ? '' : 's'}?`)) return;
       const outcomes: LocalMutationOutcome[] = [];
+      let unchanged = 0;
       for (const row of rows) {
         const outcome = await this.#open(context, row);
-        outcomes.push(outcome);
+        if (outcome === 'unchanged') unchanged += 1;
+        else outcomes.push(outcome);
         if (outcome === 'unknown') break;
       }
       const summary = summarizeLocalMutationOutcomes(outcomes);
-      const unattempted = rows.length - outcomes.length;
-      this.#set(`Reviewed ${outcomes.length} selected domain${outcomes.length === 1 ? '' : 's'} for case creation: ${summary.committed} committed, ${summary.rejected} rejected${summary.unknown ? `, ${summary.unknown} with unknown commit state; reload before retrying` : ''}${unattempted ? `; ${unattempted} not attempted` : ''}${selection.length > rows.length ? `; the action was capped at ${MAX_CASE_CREATIONS}` : ''}.`);
+      const attempted = outcomes.length + unchanged;
+      const unattempted = rows.length - attempted;
+      this.#set(`Reviewed ${attempted} selected domain${attempted === 1 ? '' : 's'} for case creation: ${summary.committed} committed, ${summary.rejected} rejected${unchanged ? `, ${unchanged} unchanged (no dated evidence to add)` : ''}${summary.unknown ? `, ${summary.unknown} with unknown commit state; reload before retrying` : ''}${unattempted ? `; ${unattempted} not attempted` : ''}${selection.length > rows.length ? `; the action was capped at ${MAX_CASE_CREATIONS}` : ''}.`);
     });
   }
 

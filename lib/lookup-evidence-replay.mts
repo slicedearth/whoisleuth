@@ -48,7 +48,9 @@ import { describeRegistryExpiryEvents } from '../packages/evidence/registry-expi
 import { normalizeDomain } from '../packages/evidence/domain-name.mts';
 import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts';
 import { normalizeWebCollectionQuality, type WebCollectionQuality } from '../packages/evidence/collection-quality.mts';
-import { lookupEvidenceReplayPageFactComparable } from '../packages/evidence/evidence-eligibility.mts';
+import { lookupEvidenceReplayPageFactComparable, sourceEligibility } from '../packages/evidence/evidence-eligibility.mts';
+import { completePublishedNameservers, registrationPublicationMatchesDomain } from '../packages/evidence/registration-nameservers.mts';
+import { caseNameserverSet } from '../packages/cases/case-evidence-quality.mts';
 import { createPageBaseline } from '../packages/workspace/page-baseline.mts';
 import type { DnsChangeObservation } from '../packages/investigation/dns-change-verification.mts';
 export { LOOKUP_EVIDENCE_REPLAY_PAGE_FACT_FIELDS, lookupEvidenceReplayPageFactComparable } from '../packages/evidence/evidence-eligibility.mts';
@@ -115,6 +117,10 @@ export type LookupEvidenceReplay = Readonly<{
   targetType: string;
   availability: string;
   confidence: string;
+  /** Complete registry publication from the source selected for the nameserver fact; not a display value. */
+  publishedNameservers?: readonly string[];
+  /** Requested by the browser Case handoff; contains only facts with the snapshot's source time. */
+  caseEvidence?: Readonly<Record<string, unknown>>;
   sources: readonly LookupEvidenceReplaySource[];
   facts: readonly LookupEvidenceReplayFact[];
   contradictions: readonly string[];
@@ -295,33 +301,62 @@ function replayOrigin(value: string | undefined): string | null {
   }
 }
 
-export function buildLookupReplayCaseEvidence(
+function buildLookupReplayCaseEvidence(
   replay: LookupEvidenceReplay,
-): Record<string, unknown> {
-  const value = (id: string) => replayFact(replay, id)?.value;
-  return {
+  registrationNames: Readonly<Record<string, unknown>>,
+  availabilitySource: unknown,
+): Record<string, unknown> | null {
+  const observedAt = (id: string) => {
+    const source = replay.sources.find(item => item.id === id);
+    if (!source?.observedAt || source.observedAt > replay.exportedAt || !sourceEligibility(source).eligible) return null;
+    if (id === 'rdap' || id === 'whois') {
+      if (!registrationPublicationMatchesDomain(registrationNames[id], replay.caseDomain)) return null;
+    }
+    return source.observedAt;
+  };
+  // One Case snapshot has one observation clock. Prefer the registry observation,
+  // then use a dated web observation when no registry observation can be retained.
+  // Other times are still available in replay and on independently dated pins.
+  const capturedAt = observedAt('rdap') ?? observedAt('whois')
+    ?? (replayFact(replay, 'website.final-url') || replayFact(replay, 'website.activity') ? observedAt('http') : null)
+    ?? (replay.pageResponseOrigin ? observedAt('page-identity') : null);
+  if (!capturedAt) return null;
+  const value = (id: string) => {
+    const fact = replayFact(replay, id);
+    return fact && observedAt(fact.sourceId) === capturedAt ? fact.value : undefined;
+  };
+  const pageValue = (id: string) => replay.pageResponseOrigin ? value(id) : undefined;
+  const availabilityAt = (availabilitySource === 'rdap' || availabilitySource === 'whois') && observedAt(availabilitySource) === capturedAt;
+  const snapshot = {
     source: 'import',
-    capturedAt: replay.exportedAt,
+    capturedAt,
     inputHostname: replay.target,
     ...(replay.schemaVersion >= HOSTNAME_SCOPED_LOOKUP_EVIDENCE_SCHEMA_VERSION && replay.observationHostname
       ? { observationHostname: replay.observationHostname } : {}),
     ...(replay.webObservationMode ? { webObservationMode: replay.webObservationMode } : {}),
     scanDepth: 'unknown',
-    availability: replay.availability,
-    confidence: replay.confidence,
+    availability: availabilityAt ? replay.availability : null,
+    confidence: availabilityAt ? replay.confidence : null,
     registrar: value('registration.registrar') ?? null,
     createdDate: value('registration.created') ?? null,
     expiryDate: value('registration.expires') ?? null,
-    nameservers: value('registration.nameservers')?.split(', ').filter(Boolean) ?? [],
+    nameservers: caseNameserverSet(value('registration.nameservers') === undefined ? null : replay.publishedNameservers),
     activityStatus: value('website.activity') ?? null,
     httpFinalOrigin: replayOrigin(value('website.final-url')),
-    pageTitle: value('page.title') ?? null,
-    hasPasswordField: replayBoolean(value('page.password-field')),
-    hasExternalFormAction: replayBoolean(value('page.external-form-action')),
-    hasExternalPasswordForm: replayBoolean(value('page.external-password-form')),
-    phishingLanguageMatch: value('page.phishing-language') ?? null,
-    ...replay.pageResponseSummary,
+    pageTitle: pageValue('page.title') ?? null,
+    hasPasswordField: replayBoolean(pageValue('page.password-field')),
+    hasExternalFormAction: replayBoolean(pageValue('page.external-form-action')),
+    hasExternalPasswordForm: replayBoolean(pageValue('page.external-password-form')),
+    phishingLanguageMatch: pageValue('page.phishing-language') ?? null,
+    ...(observedAt('http') === capturedAt ? replay.pageResponseSummary : {}),
   };
+  // A timestamp and a target alone do not constitute a dated assessment.
+  return snapshot.availability && snapshot.availability !== 'unknown'
+    || snapshot.registrar || snapshot.createdDate || snapshot.expiryDate || snapshot.nameservers.length
+    || snapshot.activityStatus || snapshot.httpFinalOrigin || snapshot.pageTitle
+    || snapshot.hasPasswordField !== null || snapshot.hasExternalFormAction !== null
+    || snapshot.hasExternalPasswordForm !== null || snapshot.phishingLanguageMatch
+    || snapshot.httpEvidenceStatus ? snapshot : null;
 }
 
 function addFact(
@@ -383,7 +418,7 @@ function validateDocumentShape(value: unknown): void {
 
 export async function parseLookupEvidenceReplay(
   input: string | Uint8Array,
-  options: Readonly<{ expectedSha256?: string; includeRegistrationExpiry?: true; includeDnsChangeObservation?: true; includeMxObservation?: true; includeAddressObservations?: true; includeTlsLeafObservation?: true; includePageComparison?: true; includeCasePageContext?: true }> = {},
+  options: Readonly<{ expectedSha256?: string; includeRegistrationExpiry?: true; includeDnsChangeObservation?: true; includeMxObservation?: true; includeAddressObservations?: true; includeTlsLeafObservation?: true; includePageComparison?: true; includeCasePageContext?: true; includePublishedNameservers?: true }> = {},
 ): Promise<LookupEvidenceReplay> {
   if (input.length > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES) throw new Error('Lookup evidence replay files are limited to 5 MB.');
   const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : input;
@@ -601,8 +636,18 @@ export async function parseLookupEvidenceReplay(
       },
     }] : []),
   ];
+  const registryNames = { rdap: rdapParsed.domain, whois: whoisParsed.domainName };
   const replaySources = sourceDescriptors
-    .map((item) => source(item))
+    .map(source)
+    .map((item) => {
+      if (query.type !== 'domain' || (item.id !== 'rdap' && item.id !== 'whois')
+        || !['success', 'complete', 'partial'].includes(item.state)
+        || registrationPublicationMatchesDomain(registryNames[item.id], query.registrableDomain)) return item;
+      return { ...item, complete: false, limitations: [
+        'The retained publication does not identify the Lookup registration domain.',
+        ...item.limitations,
+      ].slice(0, 8) };
+    })
     .slice(0, MAX_SOURCES);
   if (schemaVersion >= PRIVACY_MINIMIZED_LOOKUP_EVIDENCE_SCHEMA_VERSION) {
     validateCurrentPrivacyBoundary(
@@ -656,6 +701,14 @@ export async function parseLookupEvidenceReplay(
     { value: whoisParsed.nameservers, sourceId: 'whois' },
     { value: availability.nameservers, sourceId: 'dns' },
   ], replaySourcesById);
+  const nameserverFact = facts.find(fact => fact.id === 'registration.nameservers');
+  const nameserverSource = nameserverFact?.sourceId;
+  const nameserverPublication = nameserverSource === 'rdap' ? rdapParsed : nameserverSource === 'whois' ? whoisParsed : null;
+  const nameserverHealth = nameserverSource ? replaySourcesById.get(nameserverSource) : undefined;
+  const publishedNameservers = (options.includePublishedNameservers || options.includeCasePageContext)
+    && query.type === 'domain' && nameserverPublication && nameserverHealth
+    ? completePublishedNameservers(nameserverPublication, nameserverHealth, query.registrableDomain,
+        nameserverSource === 'rdap' ? rdapParsed.domain : whoisParsed.domainName) : null;
   if (registrarStanding && registrarAccreditation && registrarCompliance) {
     addFact(facts, 'registration.registrar-accreditation', 'Registrar accreditation', [{
       value: registrarAccreditation.state,
@@ -736,12 +789,12 @@ export async function parseLookupEvidenceReplay(
   ], MAX_LIMITATIONS);
 
   const expiryDomain = options.includeRegistrationExpiry && query.type === 'domain' ? normalizeDomain(query.registrableDomain) : null;
-  const publicationDomain = expiryDomain ? normalizeDomain(rdapParsed.domain) : null;
+  const matchingExpiryPublication = expiryDomain && registrationPublicationMatchesDomain(rdapParsed.domain, expiryDomain);
   const registrationExpiry = expiryDomain ? {
     domain: expiryDomain, sourceState: rdapSourceState,
-    observedAt: publicationDomain === expiryDomain ? timestamp(rdap.fetchedAt) ?? timestamp(record(diagnostics.rdap).fetchedAt) : null,
-    events: describeRegistryExpiryEvents(publicationDomain === expiryDomain ? rdapParsed : null,
-      rdapSourceState === 'success' && publicationDomain === expiryDomain),
+    observedAt: matchingExpiryPublication ? timestamp(rdap.fetchedAt) ?? timestamp(record(diagnostics.rdap).fetchedAt) : null,
+    events: describeRegistryExpiryEvents(matchingExpiryPublication ? rdapParsed : null,
+      rdapSourceState === 'success' && Boolean(matchingExpiryPublication)),
   } : null;
   const dnsChangeObservation = options.includeDnsChangeObservation && query.type === 'domain'
     ? (await import('../packages/investigation/dns-change-verification.mts')).projectDnsChangeObservation({
@@ -771,7 +824,7 @@ export async function parseLookupEvidenceReplay(
       ? availability.hasExternalFormAction : null,
   }) : null;
 
-  return {
+  const replay: LookupEvidenceReplay = {
     version: 1,
     schemaVersion,
     digestSha256,
@@ -802,6 +855,7 @@ export async function parseLookupEvidenceReplay(
     targetType: text(query.type, 40) || 'unknown',
     availability: text(availability.state, 64).replaceAll('_', ' ') || 'unknown',
     confidence: text(availability.confidence, 64).replaceAll('_', ' ') || 'not reported',
+    ...(publishedNameservers ? { publishedNameservers } : {}),
     sources: replaySources,
     facts,
     contradictions,
@@ -812,4 +866,7 @@ export async function parseLookupEvidenceReplay(
     graph,
     limitations,
   };
+  const caseEvidence = options.includeCasePageContext && replay.caseDomain
+    ? buildLookupReplayCaseEvidence(replay, registryNames, availability.source) : null;
+  return caseEvidence ? { ...replay, caseEvidence } : replay;
 }

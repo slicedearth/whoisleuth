@@ -10,7 +10,6 @@ import {
   type LookupEvidenceReplayRequest, type LookupEvidenceReplayResponse,
 } from '../frontend/src/lib/lookup-evidence-replay-worker-model.ts';
 import {
-  buildLookupReplayCaseEvidence,
   LOOKUP_EVIDENCE_REPLAY_MAX_BYTES,
   LOOKUP_EVIDENCE_REPLAY_MAX_ENTRIES,
   parseLookupEvidenceReplay,
@@ -28,6 +27,8 @@ import {
   projectLookupEvidenceWhoisSourcePublication,
 } from '../frontend/src/lib/analysis/evidence-export.ts';
 import { compareRegistrySources } from '../lib/registry-comparison.mts';
+import { buildLookupEvidenceReplayDiff } from '../lib/lookup-evidence-replay-diff.mts';
+import { caseEvidenceTimeline, currentCaseEvidence, normalizeEvidenceHistory } from '../packages/cases/case-evidence-model.mts';
 import { buildRegistryInsights } from '../lib/registry-insights.mts';
 import { loadLookupEvidenceV26Fixture } from './lookup-evidence-v26-fixture.mts';
 import { loadLookupEvidenceV27Fixture } from './lookup-evidence-v27-fixture.mts';
@@ -246,7 +247,7 @@ test('Case pins retain registry nameservers at the apex and omit an unscoped fal
         dns: { status: 'success', complete: true, observedAt: at, records: { ns: ['ns.service.example'] } },
       },
     }, { generatedAt: at });
-    const replay = await parseLookupEvidenceReplay(JSON.stringify(document));
+    const replay = await parseLookupEvidenceReplay(JSON.stringify(document), { includeCasePageContext: true });
     const retained = replay.facts.find(fact => fact.id === 'registration.nameservers');
     const pin = buildLookupReplayCheckpointFacts(replay).find(fact => fact.field.endsWith('.nameservers'));
     if (published) {
@@ -332,8 +333,9 @@ test('replay preserves the submitted hostname and uses explicit observation scop
   )), false);
 });
 
-test('replay builds historical Case evidence without promoting it to a fresh scan', async () => {
+test('replay retains only fields dated to its Case snapshot and keeps complete page negatives', async () => {
   const document = evidence();
+  document.generatedAt = '2026-08-05T00:00:00.000Z';
   document.query = {
     submitted: 'portal.example.test',
     inputHostname: 'portal.example.test',
@@ -341,16 +343,22 @@ test('replay builds historical Case evidence without promoting it to a fresh sca
     type: 'domain',
   };
   const availability = (document.analysis as Record<string, Record<string, unknown>>).availability!;
+  availability.source = 'rdap';
   availability.activityStatus = 'active';
   availability.hasPasswordField = true;
   availability.hasExternalFormAction = false;
   availability.phishingLanguageMatch = 'Account access language observed';
   (availability.pageIdentity as Record<string, unknown>).observedAt = '2026-07-31T00:00:00.000Z';
-  const replay = await parseLookupEvidenceReplay(JSON.stringify(document));
-  const caseEvidence = buildLookupReplayCaseEvidence(replay);
+  const http = availability.http as Record<string, unknown>;
+  Object.assign(http, { source: 'http', observedAt: '2026-07-31T00:00:00.000Z',
+    response: { bodyInspected: true, capturedBodyBytes: 72 } });
+  const read = () => parseLookupEvidenceReplay(JSON.stringify(document), { includeCasePageContext: true });
+  const replay = await read();
+  const caseEvidence = replay.caseEvidence;
 
+  assert.ok(caseEvidence);
   assert.equal(caseEvidence.source, 'import');
-  assert.equal(caseEvidence.capturedAt, replay.exportedAt);
+  assert.equal(caseEvidence.capturedAt, '2026-07-31T00:00:00.000Z');
   assert.equal(caseEvidence.inputHostname, 'portal.example.test');
   assert.equal(caseEvidence.scanDepth, 'unknown');
   assert.equal(caseEvidence.registrar, 'Example Registrar');
@@ -361,8 +369,85 @@ test('replay builds historical Case evidence without promoting it to a fresh sca
   assert.equal(caseEvidence.hasExternalFormAction, null);
   assert.equal(caseEvidence.phishingLanguageMatch, 'Account access language observed');
   (availability.pageIdentity as Record<string, unknown>).complete = true;
-  const complete = buildLookupReplayCaseEvidence(await parseLookupEvidenceReplay(JSON.stringify(document)));
-  assert.equal(complete.hasExternalFormAction, false);
+  assert.equal((await read()).caseEvidence?.hasExternalFormAction, false);
+  http.observedAt = '2026-08-01T00:00:00.000Z';
+  (availability.pageIdentity as Record<string, unknown>).observedAt = http.observedAt;
+  const mixed = await read();
+  assert.equal(mixed.caseEvidence?.capturedAt, caseEvidence.capturedAt);
+  assert.equal(mixed.caseEvidence?.activityStatus, null);
+  assert.equal(mixed.caseEvidence?.hasPasswordField, null);
+  assert.ok(buildLookupReplayCheckpointFacts(mixed).some(fact => fact.field === 'page.password_field'
+    && fact.observedAt === '2026-08-01T00:00:00.000Z'));
+});
+
+test('a later export does not reorder Case observations or create a repeated observation', async () => {
+  async function retained(observedAt: string | null, exportedAt: string, nameserver: string) {
+    const document = buildLookupEvidence({
+      type: 'domain', query: 'example.test', registrableDomain: 'example.test',
+      rdap: { fetchedAt: observedAt, parsed: { domain: 'example.test', nameservers: [nameserver] } },
+      diagnostics: { rdap: { status: 'success' }, whois: { status: 'skipped' } },
+    }, { generatedAt: exportedAt });
+    return (await parseLookupEvidenceReplay(JSON.stringify(document), { includeCasePageContext: true })).caseEvidence;
+  }
+  const oldAt = '2026-08-01T00:00:00.000Z', newAt = '2026-08-02T00:00:00.000Z';
+  const saved = '2026-08-03T00:00:00.000Z', resaved = '2026-08-04T00:00:00.000Z';
+  const recent = await retained(newAt, saved, 'ns.new.example');
+  const earlier = await retained(oldAt, resaved, 'ns.old.example');
+  const sameObservation = await retained(newAt, resaved, 'ns.new.example');
+  const history = normalizeEvidenceHistory([recent, earlier, sameObservation], { caseDomain: 'example.test' });
+  assert.deepEqual(history.map(snapshot => snapshot.capturedAt), [oldAt, newAt]);
+  assert.deepEqual(currentCaseEvidence({ evidenceHistory: history }).snapshot?.nameservers, ['ns.new.example']);
+  assert.deepEqual(caseEvidenceTimeline(history).map(entry => entry.hasRepeatedObservation), [false, false]);
+  assert.equal(await retained(null, resaved, 'ns.old.example'), undefined);
+  assert.equal(await retained(resaved, saved, 'ns.old.example'), undefined);
+});
+
+test('a publication for another domain stays visible without creating target relationships or Case evidence', async () => {
+  const at = '2026-08-01T00:00:00.000Z';
+  async function capture(domain: string, registrar: string) {
+    const document = buildLookupEvidence({
+      type: 'domain', query: 'example.test', registrableDomain: 'example.test',
+      rdap: { fetchedAt: at, parsed: { domain, registrar: { name: registrar } } },
+      diagnostics: { rdap: { status: 'success' }, whois: { status: 'skipped' } },
+    }, { generatedAt: at });
+    return parseLookupEvidenceReplay(JSON.stringify(document), { includeCasePageContext: true });
+  }
+  const current = await capture('example.test', 'Example Registrar');
+  const foreign = await capture('other.test', 'Other Registrar');
+  assert.ok(current.graph.edges.some(edge => edge.kind === 'registered-via'));
+  assert.equal(foreign.graph.edges.some(edge => edge.kind === 'registered-via'), false);
+  assert.equal(foreign.facts.find(fact => fact.id === 'registration.registrar')?.value, 'Other Registrar');
+  assert.equal(buildLookupEvidenceReplayDiff(current, foreign).rows
+    .find(row => row.id === 'fact:registration.registrar')?.kind, 'collection_quality_difference');
+  assert.equal(foreign.caseEvidence, undefined);
+  assert.equal(buildLookupReplayCheckpointFacts(foreign).some(fact => fact.category === 'registration'), false);
+});
+
+test('replay retains incomplete, fallback and oversized nameserver sets only where their qualification is explicit', async () => {
+  const observedAt = '2026-08-01T00:00:00.000Z';
+  const nameservers = Array.from({ length: 13 }, (_, i) => `ns${i}.example`);
+  for (const [state, names, snapshotCount] of [
+    ['success', ['ns.example'], 1],
+    ['success', nameservers, 0],
+    ['partial', ['ns.example'], 0],
+    ['error', undefined, 0],
+  ] as const) {
+    const document = buildLookupEvidence({
+      type: 'domain', query: 'example.test', registrableDomain: 'example.test',
+      rdap: { fetchedAt: observedAt, parsed: { domain: 'example.test', registrar: { name: 'Example Registrar' }, ...(names ? { nameservers: names } : {}) } },
+      diagnostics: { rdap: { status: state, fetchedAt: observedAt }, whois: { status: 'skipped' } },
+      availability: {
+        domain: 'example.test', nameservers: ['ns.fallback.example'],
+        dns: { status: 'success', complete: true, observedAt, records: { ns: ['ns.fallback.example'] } },
+      },
+    }, { generatedAt: observedAt });
+    const replay = await parseLookupEvidenceReplay(JSON.stringify(document), { includeCasePageContext: true });
+    assert.ok(replay.facts.find(fact => fact.id === 'registration.nameservers')?.value);
+    assert.equal((replay.caseEvidence?.nameservers as unknown[] | undefined)?.length ?? 0, snapshotCount);
+    const pin = buildLookupReplayCheckpointFacts(replay).find(fact => fact.field === 'registration.nameservers');
+    if (state === 'success') assert.ok(names?.every(name => pin?.value?.includes(name)));
+    else assert.equal(pin, undefined);
+  }
 });
 
 test('replay requires explicit timestamps in supported documents', async () => {

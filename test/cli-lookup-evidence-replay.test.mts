@@ -60,7 +60,10 @@ test('diff compares a browser evidence download with a CLI export exactly as bro
   assert.equal(document.left.exportedAt, EARLIER);
   assert.equal(document.right.exportedAt, LATER);
 
-  const browser = buildLookupEvidenceReplayDiff(await parseLookupEvidenceReplay(browserDownload), await parseLookupEvidenceReplay(cliEvidence));
+  const browser = buildLookupEvidenceReplayDiff(
+    await parseLookupEvidenceReplay(browserDownload, { includePublishedNameservers: true }),
+    await parseLookupEvidenceReplay(cliEvidence, { includePublishedNameservers: true }),
+  );
   assert.deepEqual(document.comparison.rows, JSON.parse(JSON.stringify(browser.rows)));
   assert.deepEqual(document.comparison.counts, browser.counts);
   assert.ok(document.comparison.counts.observedChanges >= 1);
@@ -89,6 +92,38 @@ test('evidence diff keeps the given order instead of inferring observation order
   assert.match(terminal.stdout, new RegExp(`^Left export {6}exported ${LATER}`, 'mu'));
   assert.match(terminal.stdout, /^ {2}Left: {2}ns2\.example\.test\n {2}Right: ns1\.example\.test$/mu);
   assert.doesNotMatch(terminal.stdout, /Earlier|Later/u);
+});
+
+test('portable diff qualifies the complete published nameserver set before comparing it', async t => {
+  const file = await files(t);
+  const common = Array.from({ length: 12 }, (_, index) => `ns${index}.example.test`);
+  const baseline = [...common, 'ns.old.example.test'];
+  function capture(nameservers: string[], status = 'success', truncated = false, domain = 'example.test') {
+    const lookup = structuredClone(saved);
+    Object.assign(lookup.rdap.parsed, { domain, nameservers, nameserversTruncated: truncated });
+    lookup.diagnostics.rdap.status = status;
+    return JSON.stringify(buildLookupEvidence(lookup, { generatedAt: EARLIER }));
+  }
+  const original = await file('original.json', capture(baseline));
+  for (const [description, right, kind] of [
+    ['permuted', capture([...baseline].reverse().map(name => `${name.toUpperCase()}.`)), 'unchanged'],
+    ['new tail', capture([...common, 'ns.new.example.test']), 'observed_change'],
+    ['partial', capture(common, 'partial'), 'collection_quality_difference'],
+    ['truncated', capture(common, 'success', true), 'collection_quality_difference'],
+    ['wrong publication', capture(common, 'success', false, 'other.test'), 'collection_quality_difference'],
+  ] as const) {
+    const result = await cli(['diff', original, await file(`${description}.json`, right), '--json']);
+    assert.equal(result.code, EXIT_CODES.SUCCESS, result.stderr);
+    const row = JSON.parse(result.stdout).comparison.rows.find((candidate: { id: string }) => candidate.id === 'fact:registration.nameservers');
+    assert.equal(row?.kind, kind, description);
+    if (description === 'new tail') {
+      assert.match(row.left, /ns\.old\.example\.test/u);
+      assert.match(row.right, /ns\.new\.example\.test/u);
+    }
+  }
+  const view = await cli(['view', original, '--json']);
+  assert.equal(view.code, EXIT_CODES.SUCCESS, view.stderr);
+  assert.equal(JSON.parse(view.stdout).replay.publishedNameservers, undefined, 'the comparison set is not part of the view contract');
 });
 
 test('evidence diff does not report an uncollected page result as an observed change', async t => {

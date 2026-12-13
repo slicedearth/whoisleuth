@@ -78,6 +78,21 @@ function response(overrides: Partial<LookupHttpResponse> = {}): LookupHttpRespon
 }
 
 describe('Lookup route analysis', () => {
+  test('Case handoff uses the capture time and only nameservers from a complete registry publication', () => {
+    const result = response();
+    const analyse = () => buildLookupRouteAnalysis({
+      now: '2026-08-01T00:00:00.000Z', result, lookupView: createLookupViewModel(result), profile: null,
+      task: 'general', completedLookupDepth: 'deep',
+    }).caseEvidence;
+    Object.assign(result.availability, { nameservers: ['ns.fallback.example'] });
+    assert.deepEqual(analyse().nameservers, []);
+    Object.assign(result.rdap?.parsed ?? {}, { nameservers: ['ns.published.example'] });
+    assert.deepEqual(analyse().nameservers, ['ns.published.example']);
+    assert.equal(analyse().capturedAt, result.observedAt);
+    Object.assign(result.rdap?.parsed ?? {}, { nameserversTruncated: true });
+    assert.deepEqual(analyse().nameservers, []);
+  });
+
   test('freshness is evaluated against the supplied review clock', () => {
     const result = response();
     const analyse = (now: string) => buildLookupRouteAnalysis({

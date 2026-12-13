@@ -355,6 +355,11 @@ test('a replay Case handoff separates the requested host from the inspected page
     else await expect(handoff).not.toContainText(origin);
     await expectNoHorizontalOverflow(page);
   }
+  const handoff = replay.getByRole('region', { name: 'Continue this historical review in a Case' });
+  await handoff.getByRole('button', { name: 'Create Case', exact: true }).click();
+  await expect(handoff.getByRole('status')).toContainText('No dated snapshot was added');
+  await expect(handoff.getByRole('link', { name: /Open Case in Respond/u })).toBeVisible();
+  await expect(handoff.getByRole('button', { name: 'Add replay evidence to Case' })).toHaveCount(0);
   expect(requests).toBe(0);
 });
 

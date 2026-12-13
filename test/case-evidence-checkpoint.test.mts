@@ -17,7 +17,6 @@ import { buildLookupEvidence, LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../lib/evid
 import { buildHttpObservation } from '../lib/http-intelligence.mts';
 import { extractHtmlSignals } from '../lib/html-signals.mts';
 import { runLookupEvidenceReplayOperation } from '../frontend/src/lib/lookup-evidence-replay-worker-model.ts';
-import { buildLookupReplayCaseEvidence } from '../lib/lookup-evidence-replay.mts';
 import { normalizeSnapshot } from '../packages/cases/case-evidence-model.mts';
 import { capturedWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import type { LookupHttpResponse } from '../lib/lookup-response-contract.mts';
@@ -42,7 +41,7 @@ test('redirected page pins use the inspected host in live and portable Lookups, 
   const replay = await runLookupEvidenceReplayOperation({ kind: 'read', file: new Blob([bytes]), expectedSha256: digest.slice('sha256:'.length) });
   assert.equal(replay.kind, 'read', replay.kind === 'error' ? replay.detail : undefined);
   if (replay.kind !== 'read') throw new Error('Saved Lookup did not replay.');
-  const snapshot = normalizeSnapshot(buildLookupReplayCaseEvidence(replay.result), { caseDomain: 'checkpoint.example', fallback: OBSERVED_AT });
+  const snapshot = normalizeSnapshot(replay.result.caseEvidence, { caseDomain: 'checkpoint.example' });
   assert.ok(snapshot);
   assert.deepEqual([snapshot.httpFinalOrigin, snapshot.observationHostname, snapshot.scanDepth], ['https://page.example', 'checkpoint.example', 'unknown']);
   const live = buildLookupCheckpointFacts(result, { collectionDepth: 'deep' });

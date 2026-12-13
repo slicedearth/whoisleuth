@@ -15,7 +15,7 @@ function row(domain = 'candidate.example'): ScanResult {
   return {
     domain, status: 'complete', availability: 'registered', confidence: 'high', registrar: 'Example registrar',
     activity: 'Active site', risk: null, opportunity: null, mutationTypes: [], trusted: null, error: '',
-    saved: { domain, scanDepth: 'fast', availability: 'registered', registrarName: 'Example registrar',
+    saved: { domain, scanDepth: 'fast', observedAt: '2026-01-01T00:00:00.000Z', availability: 'registered', registrarName: 'Example registrar',
       nameservers: [], faviconHash: null, faviconPHash: null, riskFactors: [], mutationTypes: [],
       profileContext: { sourceState: 'ready', activeProfileId: null, profileUpdatedAt: null, limitation: '' } },
     nameservers: [], faviconHash: null, faviconPHash: null, faviconMatch: false, faviconNearMatch: false,
@@ -55,6 +55,22 @@ test('Bulk Case projection retains unknown evidence and excludes contacts', () =
   const ranked = bulkCaseInput({ ...row(), popularity: { rank: 42, listSha256: 'd'.repeat(64) } });
   assert.deepEqual(ranked.popularityRank, { rank: 42, listSha256: 'd'.repeat(64) });
   assert.doesNotMatch(JSON.stringify(ranked.evidence), /listSha256|popularity/u);
+});
+
+test('a restored Bulk row does not get a fresh timestamp or promote reported DNS to a registry set', () => {
+  const input = row();
+  input.saved.nameservers = ['ns.fallback.example'];
+  input.saved.observedAt = '2026-01-02T00:00:00.000Z';
+  const record = createCase(bulkCaseInput(input), '2026-02-01T00:00:00.000Z');
+  assert.equal(record.evidenceHistory[0]?.capturedAt, input.saved.observedAt);
+  assert.deepEqual(record.evidenceHistory[0]?.nameservers, []);
+  input.saved.observedAt = null;
+  input.sourceCoverage = [
+    { source: 'rdap', state: 'unsupported', observedAt: '2026-01-20T00:00:00.000Z' },
+    { source: 'http', state: 'error', observedAt: '2026-01-21T00:00:00.000Z' },
+    { source: 'retained-intelligence', state: 'complete', observedAt: '2026-01-22T00:00:00.000Z' },
+  ];
+  assert.deepEqual(createCase(bulkCaseInput(input), '2026-02-01T00:00:00.000Z').evidenceHistory, []);
 });
 
 test('committed pruning receipts survive aggregate summaries, later rejection and refresh failure', async () => {

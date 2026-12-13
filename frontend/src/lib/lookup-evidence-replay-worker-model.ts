@@ -88,7 +88,7 @@ export async function runLookupEvidenceReplayOperation(request: LookupEvidenceRe
     }
     if (request.kind !== 'read' && request.kind !== 'compare') throw new TypeError('The evidence replay operation is unsupported.');
     const replay = await readEvidenceFile(request.file, request.kind === 'read'
-      ? { expectedSha256: request.expectedSha256, includeCasePageContext: true } : undefined);
+      ? { expectedSha256: request.expectedSha256, includeCasePageContext: true } : { includePublishedNameservers: true });
     return request.kind === 'read' ? { kind: 'read', result: replay }
       : { kind: 'compare', result: buildLookupEvidenceReplayDiff(request.left, replay) };
   } catch (error) {

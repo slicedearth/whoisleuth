@@ -48,7 +48,7 @@ function fixture() {
     observedNetworkEndpoint: { address: '192.0.2.10', selectedFrom: 'tls_connection' },
     observedNetwork: { name: 'Example network', cidrs: ['192.0.2.0/24'] },
     rdapEvidence: { status: 'success', complete: true, fetchedAt: '2026-07-31T00:00:00.000Z' },
-    rdapParsed: { registrar: { name: 'Example Registrar' } },
+    rdapParsed: { domain: 'example.test', registrar: { name: 'Example Registrar' } },
     httpEvidence: {
       status: 'success',
       complete: true,
@@ -281,7 +281,7 @@ test('high-degree visual branches retain representative evidence families', () =
       ns: ['ns1.example.test'],
     },
     rdapEvidence: { status: 'success', complete: true },
-    rdapParsed: { registrar: { name: 'Example Registrar' } },
+    rdapParsed: { domain: 'example.test', registrar: { name: 'Example Registrar' } },
     httpEvidence: {
       status: 'success',
       complete: true,

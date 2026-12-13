@@ -23,7 +23,7 @@ import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/obs
 import { lookupInspectedPageOrigin, lookupObservationHostname } from '../../../../packages/evidence/lookup-target.mts';
 import { lookupTlsLeafObservation } from '../../../../packages/evidence/tls-leaf-observation.mts';
 import { dnsAddressFamilyEvidence } from '../../../../packages/evidence/dns-query-outcome.mts';
-import { MAX_CASE_CHECKPOINT_FACTS } from '../../../../packages/contracts/case-portability.mts';
+import { MAX_CASE_CHECKPOINT_FACTS, MAX_RESPONSE_VALUE_LENGTH } from '../../../../packages/contracts/case-portability.mts';
 // This bounded selection accommodates separately attributed registration and
 // DNS fields; it is not a baseline count of the current projection.
 export const MAX_CHECKPOINT_FACTS = 32;
@@ -140,7 +140,7 @@ function factValue(value: unknown): string | null {
     const values = normalizedStrings(value);
     return values.length ? values.join(' · ') : null;
   }
-  return text(value, 1_000) || null;
+  return text(value, MAX_RESPONSE_VALUE_LENGTH) || null;
 }
 
 function sourceState(value: unknown): string {
@@ -387,13 +387,16 @@ export function buildLookupReplayCheckpointFacts(
   return replay.facts.flatMap((fact) => {
     const specification = REPLAY_CHECKPOINT_FIELDS[fact.id as keyof typeof REPLAY_CHECKPOINT_FIELDS];
     const source = sources.get(fact.sourceId);
-    if (!specification || !source?.observedAt) return [];
+    if (!specification || !source?.observedAt || source.observedAt > replay.exportedAt) return [];
+    if (specification.category === 'registration' && source.complete === false) return [];
     // The historical DNS fallback is the aggregate nameserver list, not a
     // separately scoped resolver observation. Leave it in replay, not in a pin.
-    if (fact.id === 'registration.nameservers'
-      && (!replay.caseDomain || !['rdap', 'whois'].includes(fact.sourceId))) return [];
+    const nameservers = fact.id === 'registration.nameservers' ? replay.publishedNameservers : undefined;
+    if (fact.id === 'registration.nameservers' && !nameservers) return [];
     const normalizedState = sourceState(fact.sourceState);
-    const value = fact.id === 'website.final-url' ? origin(fact.value) : factValue(fact.value);
+    const fullNameserverValue = nameservers?.join(', ');
+    const nameserverValueClipped = (fullNameserverValue?.length ?? 0) > MAX_RESPONSE_VALUE_LENGTH;
+    const value = fact.id === 'website.final-url' ? origin(fact.value) : factValue(fullNameserverValue ?? fact.value);
     if (value === null) return [];
     const pageOrigin = replay.pageResponseOrigin ? new URL(replay.pageResponseOrigin) : null;
     const observationHostname = specification.category === 'registration' ? replay.caseDomain
@@ -411,10 +414,11 @@ export function buildLookupReplayCheckpointFacts(
       ...(replay.webObservationMode === 'selected_url' && ['http', 'page_identity'].includes(specification.category)
         ? { webObservationMode: 'selected_url' as const } : {}),
       collectionDepth: 'unknown' as const,
-      completeness: replayCompleteness(normalizedState, lookupEvidenceReplayPageFactComparable(replay, fact.id)
-        ? fact.sourceComplete : false),
-      truncated: null,
+      completeness: replayCompleteness(normalizedState, !nameserverValueClipped
+        && lookupEvidenceReplayPageFactComparable(replay, fact.id) ? fact.sourceComplete : false),
+      truncated: nameserverValueClipped ? true : null,
       limitations: sourceLimitations([
+        ...(nameserverValueClipped ? ['The complete publication does not fit in one pin; this value is a preview.'] : []),
         ...(specification.category === 'page_identity' && pageOrigin && pageOrigin.hostname !== replay.observationHostname
           ? [`Page bytes were supplied by ${pageOrigin.origin} after the request for ${replay.observationHostname ?? 'a host not retained in this capture'}.`] : []),
         ...source.limitations,

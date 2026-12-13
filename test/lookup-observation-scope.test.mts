@@ -176,7 +176,7 @@ test('Case snapshots preserve scope without changing historical fingerprints or 
 test('the evidence graph connects registration to the parent and DNS evidence to the actual host', () => {
   const graph = buildLookupAssetGraph({ target: HOST, registrationDomain: ROOT,
     dnsRecords: { a: ['192.0.2.10'] }, dnsEvidence: { source: 'dns', complete: true, observedAt: NOW },
-    rdapParsed: { registrar: { name: 'Example Registrar' } }, rdapEvidence: { complete: true, fetchedAt: NOW },
+    rdapParsed: { domain: ROOT, registrar: { name: 'Example Registrar' } }, rdapEvidence: { complete: true, fetchedAt: NOW },
   });
   const name = (id: string) => graph.nodes.find((node) => node.id === id)?.label;
   assert.equal(name(graph.edges.find((edge) => edge.kind === 'resolves-to')!.source), HOST);

@@ -1381,6 +1381,7 @@ for (const unsupported of ['provider', 'envelope'] as const) {
 }
 
 test('a Lookup case stores the registrar name rather than stringifying its entity', async ({ page }) => {
+  const observedAt = '2026-08-01T00:00:00.000Z';
   await page.route('**/api/lookup?*', async (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
@@ -1390,7 +1391,7 @@ test('a Lookup case stores the registrar name rather than stringifying its entit
         state: 'registered', confidence: 'high', domain: 'example.com', deepScanComplete: true,
         registrar: { handle: 'REG-1', name: 'Example Registrar LLC', org: 'Example Registrar Group' },
       },
-      rdap: { parsed: { registrar: { name: 'RDAP Fallback Registrar' } } },
+      rdap: { fetchedAt: observedAt, parsed: { registrar: { name: 'RDAP Fallback Registrar' } } },
       whois: { parsed: { registrar: 'WHOIS Fallback Registrar' }, chain: [] },
       diagnostics: {
         rdap: { status: 'success' }, whois: { status: 'success' }, availability: { status: 'complete' },
@@ -1403,11 +1404,16 @@ test('a Lookup case stores the registrar name rather than stringifying its entit
   await expandLookupFamilies(page);
   await page.getByRole('button', { name: 'Create case' }).click();
 
-  const registrar = (await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records[0]?.value?.evidenceHistory?.[0]?.registrar;
-  expect(registrar).toBe('Example Registrar LLC');
+  const snapshot = (await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records[0]?.value?.evidenceHistory?.[0];
+  expect(snapshot).toMatchObject({ registrar: 'Example Registrar LLC', capturedAt: observedAt });
 });
 
 test('only deliberate Case creation and refresh retain the exact submitted hostname', async ({ page }) => {
+  const observedAt = new Map([
+    ['login.scope.test', '2026-08-01T00:00:00.000Z'],
+    ['account.scope.test', '2026-08-02T00:00:00.000Z'],
+    ['transient.scope.test', '2026-08-03T00:00:00.000Z'],
+  ]);
   await page.route('**/api/lookup?*', async (route) => {
     const query = new URL(route.request().url()).searchParams.get('q') ?? '';
     const identity = lookupDomainIdentity(query);
@@ -1423,7 +1429,7 @@ test('only deliberate Case creation and refresh retain the exact submitted hostn
           domain: identity.registrableDomain,
           deepScanComplete: true,
         },
-        rdap: { parsed: { domain: identity.registrableDomain } },
+        rdap: { fetchedAt: observedAt.get(query), parsed: { domain: identity.registrableDomain } },
         whois: { parsed: {}, chain: [] },
         diagnostics: {
           rdap: { status: 'success' },
@@ -1448,7 +1454,7 @@ test('only deliberate Case creation and refresh retain the exact submitted hostn
     });
     const record = collection.records[0]?.value as {
       domain?: unknown;
-      evidenceHistory?: Array<{ inputHostname?: unknown }>;
+      evidenceHistory?: Array<{ inputHostname?: unknown; capturedAt?: unknown }>;
     } | undefined;
     expect(collection.records).toHaveLength(1);
     expect(record?.domain).toBe('scope.test');
@@ -1458,8 +1464,8 @@ test('only deliberate Case creation and refresh retain the exact submitted hostn
   await runLookup('login.scope.test');
   await page.getByRole('button', { name: 'Create case' }).click();
   const created = await retainedCase();
-  expect(created.record?.evidenceHistory?.map((snapshot) => snapshot.inputHostname)).toEqual([
-    'login.scope.test',
+  expect(created.record?.evidenceHistory?.map(({ inputHostname, capturedAt }) => [inputHostname, capturedAt])).toEqual([
+    ['login.scope.test', observedAt.get('login.scope.test')],
   ]);
 
   await runLookup('account.scope.test');
@@ -1473,9 +1479,9 @@ test('only deliberate Case creation and refresh retain the exact submitted hostn
 
   await refresh.click();
   const refreshed = await retainedCase(beforeRefresh.collection.manifest.revision + 1);
-  expect(refreshed.record?.evidenceHistory?.map((snapshot) => snapshot.inputHostname).sort()).toEqual([
-    'account.scope.test',
-    'login.scope.test',
+  expect(refreshed.record?.evidenceHistory?.map(({ inputHostname, capturedAt }) => [inputHostname, capturedAt]).sort()).toEqual([
+    ['account.scope.test', observedAt.get('account.scope.test')],
+    ['login.scope.test', observedAt.get('login.scope.test')],
   ]);
 
   await runLookup('transient.scope.test');

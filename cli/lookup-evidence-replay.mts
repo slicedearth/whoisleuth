@@ -18,9 +18,11 @@ export type CliLookupEvidenceViewDocument = Readonly<{
   replay: LookupEvidenceReplay;
 }>;
 
-export async function readCliLookupEvidenceReplay(raw: string, label: string): Promise<LookupEvidenceReplay> {
+export async function readCliLookupEvidenceReplay(
+  raw: string, label: string, options?: Readonly<{ includePublishedNameservers?: true }>,
+): Promise<LookupEvidenceReplay> {
   try {
-    return await parseLookupEvidenceReplay(raw);
+    return await parseLookupEvidenceReplay(raw, options);
   } catch (error) {
     throw new CliUsageError(`${label}: ${error instanceof Error ? error.message : 'the evidence export is invalid.'}`);
   }

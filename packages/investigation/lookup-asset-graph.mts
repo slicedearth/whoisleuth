@@ -21,6 +21,7 @@ import {
 } from '../contracts/investigation-portability.mts';
 import { MAX_PROFILE_VALUES } from '../contracts/workspace-portability.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
+import { registrationPublicationMatchesDomain } from '../evidence/registration-nameservers.mts';
 import { canonicalRegistrableDomain } from '../analysis/registrable-domain.mts';
 import { createGraphInputReader, graphInputIsIncomplete, type LookupAssetInputCoverage } from './lookup-asset-graph-inputs.mts';
 
@@ -453,7 +454,7 @@ export function buildLookupAssetGraph(input: Readonly<{
       ?? (typeof rdapParsed.registrar === 'string' ? rdapParsed.registrar : ''),
     180,
   );
-  if (registrar) {
+  if (registrar && registrationPublicationMatchesDomain(rdapParsed.domain, registrationDomain)) {
     connect(
       'registrar',
       registrar,

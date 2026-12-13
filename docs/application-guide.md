@@ -718,8 +718,21 @@ a new Lookup clears it.
 Only a complete page inspection can establish that a page cue was not observed.
 A partial page can retain a positive observation, but cannot confirm absence or
 change. Replayed registry nameservers stay with the registrable domain, separate
-from exact-host DNS; an unscoped nameserver summary remains visible in replay
-without becoming a checkpoint.
+from exact-host DNS. Replay compares complete sets from the same registration
+source. Incomplete publications and unscoped DNS fallbacks remain visible but
+do not become Case registration evidence.
+
+A Case snapshot from replay uses an observation time retained in the file, not
+the time the file was exported. Only facts from that observation time are
+included. Review other facts in replay, or pin them separately when they have
+their own observation times. If the file has no usable observation time, you
+can still create a Case without adding a dated snapshot.
+Lookup and Bulk keep the recorded capture time, or the latest usable time from
+the core sources in a result, when adding a snapshot to a Case. This is the
+snapshot time, not a separate timestamp for every fact. An undated Bulk row
+cannot refresh the timeline; the batch summary distinguishes an unchanged Case
+from a rejected write. Reported nameservers stay in Bulk and are not treated as
+a confirmed registry publication.
 
 When opening or comparing saved Lookup evidence, SHA-256 identifies the exact
 file bytes, even when two files decode to the same JSON. An optional trusted

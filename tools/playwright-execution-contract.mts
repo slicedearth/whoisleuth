@@ -219,7 +219,7 @@ type Environment = Readonly<Record<string, string | undefined>>;
 export function resolvePlaywrightExecutionContract(environment: Environment = process.env, repositoryRoot = process.cwd()) {
   const hosted = Boolean(environment.CI);
   const useExistingBuild = hosted || environment.WHOISLEUTH_E2E_USE_BUILD === '1';
-  const guardedServer = 'node --import ./tools/browser-server-egress-guard.mts server.mts';
+  const guardedServer = 'node --import ./tools/browser-server-egress-guard.mts ./tools/browser-fixture-server.mts';
   return Object.freeze({
     hosted,
     useExistingBuild,

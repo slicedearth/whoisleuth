@@ -190,7 +190,9 @@ browser replay; `diff` keeps observed changes separate from collection and
 interpretation differences. An optional leading UTF-8 byte order mark does not
 alter the evidence, but remains part of the file checksum. The two exports are
 compared as left and right in the order given, because an export time does not
-show when each source was observed:
+show when each source was observed. Published nameservers are compared as
+complete sets from the same registration source, not as ordered display text.
+Partial publications and DNS fallbacks are not comparable as registry changes:
 
 ```bash
 whoisleuth view evidence.json

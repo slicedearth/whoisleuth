@@ -22,7 +22,7 @@ function replay(overrides: Partial<LookupEvidenceReplay> = {}): LookupEvidenceRe
     exportedAt: '2026-08-01T00:00:00.000Z', generatorVersion: '1.40.0', target: 'example.test', caseDomain: 'example.test', targetType: 'domain',
     availability: 'registered', confidence: 'high',
     sources: [{ id: 'dns', label: 'DNS', state: 'success', complete: true, observedAt: '2026-08-01T00:00:00.000Z', limitations: [] }],
-    facts: [{ id: 'registration.nameservers', label: 'Nameservers', value: 'ns1.example.test', sourceId: 'dns', source: 'DNS', sourceState: 'success', sourceComplete: true }],
+    facts: [{ id: 'registration.domain', label: 'Domain', value: 'ns1.example.test', sourceId: 'dns', source: 'DNS', sourceState: 'success', sourceComplete: true }],
     contradictions: [], unknowns: [], recommendedSteps: [],
     pagePublicationMetadata: null,
     httpDeliveryMetadata: null,
@@ -62,15 +62,15 @@ describe('offline Lookup evidence replay diff', () => {
       assert.ok(result.rows.every(row => !/takedown|mitigated/iu.test(row.explanation)));
     }
   });
-  test('separates observed, collection-quality, and interpretation differences', () => {
+  test('separates incomplete publications from interpretation differences even when a value is present', () => {
     const report = buildLookupEvidenceReplayDiff(replay(), replay({
       generatorVersion: '1.41.0',
       sources: [{ id: 'dns', label: 'DNS', state: 'partial', complete: false, observedAt: null, limitations: [] }],
-      facts: [{ id: 'registration.nameservers', label: 'Nameservers', value: 'ns2.example.test', sourceId: 'dns', source: 'DNS', sourceState: 'partial', sourceComplete: false }],
+      facts: [{ id: 'registration.domain', label: 'Domain', value: 'ns2.example.test', sourceId: 'dns', source: 'DNS', sourceState: 'partial', sourceComplete: false }],
     }));
 
-    assert.equal(report.counts.observedChanges, 1);
-    assert.equal(report.counts.collectionDifferences, 1);
+    assert.equal(report.counts.observedChanges, 0);
+    assert.equal(report.counts.collectionDifferences, 2);
     assert.equal(report.counts.interpretationDifferences, 1);
   });
 
@@ -79,7 +79,7 @@ describe('offline Lookup evidence replay diff', () => {
       sources: [{ id: 'dns', label: 'DNS', state: 'unavailable', complete: false, observedAt: null, limitations: [] }],
       facts: [],
     }));
-    assert.equal(report.rows.find((item) => item.label === 'Nameservers')?.kind, 'collection_quality_difference');
+    assert.equal(report.rows.find((item) => item.label === 'Domain')?.kind, 'collection_quality_difference');
   });
 
   test('recognises the displayed not-found source token as incomplete for a missing fact', () => {
@@ -87,7 +87,7 @@ describe('offline Lookup evidence replay diff', () => {
       sources: [{ id: 'dns', label: 'DNS', state: 'not found', complete: null, observedAt: null, limitations: [] }],
       facts: [],
     }));
-    assert.equal(report.rows.find((item) => item.label === 'Nameservers')?.kind, 'collection_quality_difference');
+    assert.equal(report.rows.find((item) => item.label === 'Domain')?.kind, 'collection_quality_difference');
   });
 
   const nonPositiveSourceStates = [
@@ -112,7 +112,7 @@ describe('offline Lookup evidence replay diff', () => {
         sources: [{ id: 'dns', label: 'DNS', state, complete, observedAt: null, limitations: [] }],
         facts: [],
       }));
-      assert.equal(report.rows.find((item) => item.id === 'fact:registration.nameservers')?.kind, 'collection_quality_difference');
+      assert.equal(report.rows.find((item) => item.id === 'fact:registration.domain')?.kind, 'collection_quality_difference');
       assert.equal(report.counts.observedChanges, 0);
     });
   }
@@ -123,7 +123,7 @@ describe('offline Lookup evidence replay diff', () => {
         sources: [{ id: 'dns', label: 'DNS', state, complete: true, observedAt: OBSERVED_AT, limitations: [] }],
         facts: [],
       }));
-      assert.equal(report.rows.find((item) => item.id === 'fact:registration.nameservers')?.kind, 'observed_change');
+      assert.equal(report.rows.find((item) => item.id === 'fact:registration.domain')?.kind, 'observed_change');
     }
   });
 
@@ -133,7 +133,7 @@ describe('offline Lookup evidence replay diff', () => {
         sources: [{ id: 'dns', label: 'DNS', state, complete: true, observedAt: OBSERVED_AT, limitations: [] }],
         facts: [],
       }));
-      assert.equal(report.rows.find((item) => item.id === 'fact:registration.nameservers')?.kind, 'collection_quality_difference', state);
+      assert.equal(report.rows.find((item) => item.id === 'fact:registration.domain')?.kind, 'collection_quality_difference', state);
       assert.equal(report.counts.observedChanges, 0, state);
     }
   });
@@ -151,13 +151,13 @@ describe('offline Lookup evidence replay diff', () => {
       ],
       facts: [],
     }));
-    assert.equal(report.rows.find((item) => item.id === 'fact:registration.nameservers')?.kind, 'observed_change');
+    assert.equal(report.rows.find((item) => item.id === 'fact:registration.domain')?.kind, 'observed_change');
   });
 
   test('treats a retained fact source switch as collection provenance rather than target change', () => {
     const registrarFact = {
-      id: 'registration.nameservers',
-      label: 'Nameservers',
+      id: 'registration.domain',
+      label: 'Domain',
       value: 'ns1.example.test',
       sourceId: 'registrar',
       source: 'Registrar publication',
@@ -169,13 +169,13 @@ describe('offline Lookup evidence replay diff', () => {
       { id: 'registrar', label: 'Registrar publication', state: 'success', complete: true, observedAt: OBSERVED_AT, limitations: [] },
     ];
     const sameValue = buildLookupEvidenceReplayDiff(replay({ sources }), replay({ sources, facts: [registrarFact] }));
-    assert.equal(sameValue.rows.find((item) => item.id === 'fact:registration.nameservers')?.kind, 'collection_quality_difference');
+    assert.equal(sameValue.rows.find((item) => item.id === 'fact:registration.domain')?.kind, 'collection_quality_difference');
 
     const changedValue = buildLookupEvidenceReplayDiff(replay({ sources }), replay({
       sources,
       facts: [{ ...registrarFact, value: 'ns2.example.test' }],
     }));
-    const fact = changedValue.rows.find((item) => item.id === 'fact:registration.nameservers');
+    const fact = changedValue.rows.find((item) => item.id === 'fact:registration.domain');
     assert.equal(fact?.kind, 'collection_quality_difference');
     assert.match(fact?.explanation ?? '', /source attribution changed/iu);
     assert.equal(changedValue.counts.observedChanges, 0);
