@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { createServer } from 'node:net';
 import { BASE_URL } from './constants.ts';
 import { ALLOWED_ORIGIN, installNetworkGuard, installBrowserGuards, isAllowedRequestOrigin, isLookupEndpointUrl, test as guardedTest } from './fixtures';
+import { blockLocalBrowserDatabase } from './local-application-fixtures';
 import { holdFixtureResponse } from './held-response';
 
 guardedTest('the default context receives the service-worker block before guard installation', async ({ serviceWorkers }) => {
@@ -53,6 +54,42 @@ guardedTest('released response fixtures fall through without removing in-flight 
 // weakens or removes the origin check gets caught here even in a run where
 // no test happens to make an off-origin request.
 test.describe('network origin guard', () => {
+  test('filesystem database checks cover the app and its popups without hiding lookalike diagnostics', async ({ browser, browserName }) => {
+    const context = await browser.newContext();
+    const guard = await installBrowserGuards(browser, { browserName, networkGuardOrigin: ALLOWED_ORIGIN,
+      allowExpectedBulkLookup400Noise: false, allowExpectedLookup429Noise: false,
+      allowExpectedLookup504Noise: false, allowExpectedLogout500Noise: false });
+    const warning = "The resource edge://downloads-hub/mai-link.css was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally.";
+    const failure = 'Cannot redefine property: __unexpectedBrowserDatabaseCalls';
+    try {
+      await context.addInitScript(blockLocalBrowserDatabase, ALLOWED_ORIGIN);
+      const page = await context.newPage();
+      expect(await page.evaluate(() => Object.hasOwn(window, '__unexpectedBrowserDatabaseCalls'))).toBe(false);
+      const url = ALLOWED_ORIGIN + '/database-fixture';
+      await context.route(url, route => route.fulfill({ contentType: 'text/html', body: '<a href="/database-fixture" target="_blank">Open</a>' }));
+      await page.goto(url);
+      const opened = page.waitForEvent('popup');
+      await page.getByRole('link').click();
+      const popup = await opened;
+      await popup.waitForLoadState();
+      for (const target of [page, popup]) {
+        await expect(target.evaluate(() => { indexedDB.open('fixture'); })).rejects.toThrow('Filesystem mode must not open a browser database.');
+        await target.evaluate(blockLocalBrowserDatabase, ALLOWED_ORIGIN);
+        expect(await target.evaluate(() => Reflect.get(window, '__unexpectedBrowserDatabaseCalls'))).toBe(1);
+        const error = target.waitForEvent('pageerror');
+        await target.evaluate(({ warning, failure }) => {
+          console.warn(warning);
+          queueMicrotask(() => { throw new TypeError(failure); });
+        }, { warning, failure });
+        await error;
+      }
+    } finally { await guard.dispose(); await context.close(); }
+    expect(guard.offOriginRequests).toEqual([]);
+    expect(guard.consoleIssues).toEqual([
+      `console.warning: ${warning}`, `console.warning: ${warning}`, `pageerror: ${failure}`, `pageerror: ${failure}`,
+    ]);
+  });
+
   test('failed build assets retain bounded path-only first-failure diagnostics', async ({ browser, browserName }) => {
     const context = await browser.newContext();
     const guard = await installBrowserGuards(browser, { browserName, networkGuardOrigin: ALLOWED_ORIGIN,

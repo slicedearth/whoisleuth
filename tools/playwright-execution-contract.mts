@@ -49,6 +49,17 @@ export function isPolicyFixtureDiagnostic(browser: string, type: string, text: s
     || /^Ignoring duplicate Content-Security-Policy directive '[a-z-]+'\.$/u.test(text);
 }
 
+/** Edge opens a browser-owned downloads panel alongside the application. */
+export function isEdgeDownloadsPreloadDiagnostic(
+  browserName: string, type: string, text: string,
+  location: Readonly<{ url: string; lineNumber: number; columnNumber: number }>, pageUrl: string,
+): boolean {
+  const panel = 'edge://downloads-hub/';
+  return browserName === 'chromium' && type === 'warning' && pageUrl === panel && location.url === panel
+    && location.lineNumber === 0 && location.columnNumber === 0
+    && /^The resource edge:\/\/downloads-hub\/mai-(?:link|message-bar|menu-item|menu-list)\.css was preloaded using link preload but not used within a few seconds from the window's load event\. Please make sure it has an appropriate `as` value and it is preloaded intentionally\.$/u.test(text);
+}
+
 /** Firefox can report layout reads made by the injected automation script. */
 export function isInjectedBrowserLayoutDiagnostic(browserName: string, type: string, text: string, url: string): boolean {
   return browserName === 'firefox' && type === 'warning' && url === 'debugger eval code'

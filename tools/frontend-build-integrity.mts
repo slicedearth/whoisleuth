@@ -791,7 +791,11 @@ export function assertFrontendBuildIntegrity(
 
 export function cleanFrontendBuildArtifacts(
   repositoryRoot = DEFAULT_REPOSITORY_ROOT,
+  environment: NodeJS.ProcessEnv = process.env,
 ): void {
+  if (environment.npm_lifecycle_event === 'prebuild' && realpathSync(path.join(repositoryRoot, 'frontend')).includes('#')) {
+    throw new Error('Vite cannot reliably build from a path containing "#". Move the checkout to a path without "#" and run npm run build again.');
+  }
   for (const relative of [
     'frontend/build',
     'frontend/.svelte-kit/output',

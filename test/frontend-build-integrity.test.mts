@@ -629,6 +629,23 @@ describe('frontend build integrity', () => {
     }
   });
 
+  test('prebuild rejects a hash in the physical frontend path before cleanup', (context) => {
+    const parent = fixtureRepository(context);
+    const outputs = ['frontend/build/index.html', 'frontend/.svelte-kit/output/client/app.js', FRONTEND_BUILD_INTEGRITY_MARKER];
+    const prebuild = { npm_lifecycle_event: 'prebuild' };
+    for (const name of ["O'Brien café #1", "O'Brien café"]) {
+      const root = path.join(parent, name);
+      for (const file of outputs) write(root, file, 'previous');
+      if (name.includes('#')) {
+        assert.throws(() => cleanFrontendBuildArtifacts(root, prebuild),
+          error => error instanceof Error && error.message.includes('#') && !error.message.includes(name));
+        for (const file of outputs) assert.equal(readFileSync(path.join(root, file), 'utf8'), 'previous');
+        cleanFrontendBuildArtifacts(root, {});
+      } else cleanFrontendBuildArtifacts(root, prebuild);
+      for (const file of outputs) assert.equal(existsSync(path.join(root, file)), false);
+    }
+  });
+
   test('removes all reusable build state as one cleanup boundary', (context) => {
     const root = fixtureRepository(context);
     recordFrontendBuildIntegrity(root, ENVIRONMENT);
