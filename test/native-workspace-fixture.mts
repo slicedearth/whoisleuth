@@ -8,7 +8,7 @@ import { prepareCaseReviewHandoff, readPackagedCaseReview } from '../frontend/sr
 import { runInvestigationPackageOperation } from '../frontend/src/lib/investigation-package-worker-model.ts';
 
 const generatedAt = '2026-09-01T00:00:00.000Z';
-const passphrase = 'synthetic workspace handoff only';
+export const passphrase = 'synthetic workspace handoff only';
 const suffix = `afé-${'x'.repeat(190)}.bin`;
 const originals = ['C', 'c'].map((prefix, i) => {
   const body = Uint8Array.of(0, 13, 10, 128, 255, i);
@@ -34,10 +34,16 @@ export async function makeWorkspaceFixture() {
     files: handoff.files, workflow: 'Case review', generatedAt, applicationVersion: '2.12.0',
   } });
   assert.equal(built.kind, 'build');
-  return { backup: JSON.stringify(backup), bundle: Buffer.from(await built.result.file.arrayBuffer()).toString('base64') };
+  const filesOnly = await runInvestigationPackageOperation({ kind: 'build', input: {
+    files: originals.map(({ file }) => ({ file, mediaType: 'application/octet-stream', source: { identity: null, observedAt: null } })),
+    workflow: 'Workspace originals', generatedAt, applicationVersion: '2.12.0',
+  } });
+  assert.equal(filesOnly.kind, 'build');
+  return { backup: JSON.stringify(backup), bundle: Buffer.from(await built.result.file.arrayBuffer()).toString('base64'),
+    filesOnly: Buffer.from(await filesOnly.result.file.arrayBuffer()).toString('base64') };
 }
 
-export async function checkWorkspaceFixture({ backup, bundle }: Awaited<ReturnType<typeof makeWorkspaceFixture>>) {
+export async function checkWorkspaceFixture({ backup, bundle, filesOnly }: Awaited<ReturnType<typeof makeWorkspaceFixture>>) {
   const restored = await readWorkspaceArchive(await decryptWorkspaceArchive(JSON.parse(backup), passphrase));
   const groups = workspaceAttachmentGroups(restored);
   const review = await runInvestigationPackageOperation({ kind: 'inspect', input: {
@@ -48,7 +54,14 @@ export async function checkWorkspaceFixture({ backup, bundle }: Awaited<ReturnTy
   assert.equal(packaged.record.title, 'Café review');
   assert.equal(packaged.missing.length, 0);
   assert.deepEqual(packaged.record.attachments, originals.map(item => item.attachment));
-  const files = [...packaged.files].filter(([id]) => id !== packaged.entryId).map(([, file]) => file);
+  // Restore admits the complete selection, not the subset left after extracting a Case.
+  await assert.rejects(matchRecoveryFiles(groups, [...review.result.contents.values()]), /does not match/u);
+  const selection = await runInvestigationPackageOperation({ kind: 'inspect', input: {
+    file: new Blob([Buffer.from(filesOnly, 'base64')]),
+  } });
+  assert.equal(selection.kind, 'inspect');
+  assert.equal(selection.result.identityVerified, true);
+  const files = [...selection.result.contents.values()];
   const matched = await matchRecoveryFiles(groups, files.reverse());
   assert.deepEqual(matched.map(item => item.reference.digestSha256).sort(),
     originals.map(item => item.attachment.digestSha256).sort());

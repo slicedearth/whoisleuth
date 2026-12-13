@@ -1,4 +1,6 @@
 import { describe, test } from 'node:test';
+import { gzipSync } from 'node:zlib';
+import { cliArchiveDifference } from '../tools/cli-archive-difference.mts';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { withPackageInstallation } from '../tools/package-runtime-check.mts';
@@ -74,6 +76,32 @@ const lockfile = {
 };
 
 describe('scoped CLI package contract', () => {
+  test('native archive diagnostics distinguish packaging from content without listing entries', () => {
+    function item(name: string, body: string, mode = '0644', time = '0') {
+      const data = Buffer.alloc(1024);
+      data.write(name); data.write(mode, 100);
+      data.write(body.length.toString(8), 124); data.write(time, 136);
+      data.fill(32, 148, 156); data.write('0', 156);
+      const checksum = data.reduce((total, byte) => total + byte, 0);
+      data.write(checksum.toString(8).padStart(6, '0') + '\0 ', 148);
+      data.write(body, 512);
+      return data;
+    }
+    const a = item('private-path', 'first'), b = item('second', 'second');
+    const archive = (...files: Buffer[]) => Buffer.concat([...files, Buffer.alloc(1024)]);
+    const tar = archive(a, b);
+    const original = gzipSync(tar);
+    const compare = (...files: Buffer[]) => cliArchiveDifference(original, gzipSync(archive(...files)));
+    assert.match(cliArchiveDifference(original, gzipSync(tar, { level: 0 })), /gzip envelope/u);
+    assert.match(compare(b, item('private-path', 'first', '0755')), /content: 0, permissions: 1, other headers: 0, reordered: true/u);
+    assert.match(compare(item('private-path', 'change', '0644', '1'), b), /content: 1, permissions: 0, other headers: 1/u);
+    const renamed = compare(b, item('renamed', 'first'));
+    assert.match(renamed, /native only: 1, producer only: 1/u);
+    assert.doesNotMatch(renamed, /private-path|renamed|first/u);
+    assert.match(cliArchiveDifference(original, gzipSync(tar.subarray(0, 900))), /unavailable/u);
+    assert.match(compare(a, a), /unavailable/u);
+  });
+
   test('checks the exact shared CLI archive before installing or attesting to it', async (t) => {
     const root = await mkdtemp(path.join(tmpdir(), 'cli-handoff-'));
     t.after(() => rm(root, { recursive: true, force: true }));
@@ -88,7 +116,9 @@ describe('scoped CLI package contract', () => {
     const consumer = { ...common, WHOISLEUTH_CLI_HANDOFF: 'verify', WHOISLEUTH_CLI_SHA256: digest };
     const download = path.join(root, 'cli-handoff', 'checked-cli.tgz');
     const native = path.join(root, 'native.tgz');
-    const otherDigest = 'b'.repeat(64);
+    const nativeBytes = Buffer.from('native package');
+    const otherDigest = createHash('sha256').update(nativeBytes).digest('hex');
+    await writeFile(native, nativeBytes);
     await assert.rejects(checkCliArchiveHandoff(native, otherDigest, unexpected, {
       ...consumer, WHOISLEUTH_CLI_SHA256: '',
     }), /digest/u);
@@ -100,6 +130,7 @@ describe('scoped CLI package contract', () => {
     await assert.rejects(checkCliArchiveHandoff(native, otherDigest, unexpected, consumer), /SHA-256/u);
     await writeFile(download, payload);
     assert.equal(await readFile(output, 'utf8'), `cli_sha256=${digest}\n`);
+    await assert.rejects(checkCliArchiveHandoff(native, 'b'.repeat(64), unexpected, consumer), /Native CLI archive changed/u);
     let installed = false;
     await checkCliArchiveHandoff(native, otherDigest, async (snapshot) => {
       await writeFile(download, 'changed again');

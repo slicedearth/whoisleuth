@@ -125,7 +125,7 @@ export async function readCliHeaderInput(
     let handle;
     try {
       handle = await open(source, constants.O_RDONLY | constants.O_NONBLOCK);
-      const before = await handle.stat();
+      const before = await handle.stat({ bigint: true });
       if (!before.isFile()) throw new CliUsageError(`${options.label} must be a regular file.`);
       let offset = 0;
       let complete = false;
@@ -137,8 +137,9 @@ export async function readCliHeaderInput(
         ({ offset, complete } = appendUntilHeaderEnd(storage, offset, chunk.subarray(0, result.bytesRead)));
       }
       chunk.fill(0);
-      const after = await handle.stat();
-      if (before.size !== after.size || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs) {
+      const after = await handle.stat({ bigint: true });
+      if (before.dev !== after.dev || before.ino !== after.ino || before.size !== after.size
+        || before.mtimeNs !== after.mtimeNs || before.ctimeNs !== after.ctimeNs) {
         throw new CliUsageError(`${options.label} changed while it was being read.`);
       }
       return decodeHeaderStorage(storage, offset, options.maximumBytes, options.label);

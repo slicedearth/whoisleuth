@@ -189,9 +189,9 @@ test('current policy/version/clock failures are rejected before file access', as
 
 test('stable-file checks reject changed identity, length, clocks, non-files and oversize before decoding', async () => {
   const bytes = await readFile(FIXTURE);
-  for (const changes of [{ dev: 2 }, { ino: 2 }, { size: bytes.length + 1 }, { mtimeMs: 2 }, { ctimeMs: 2 }]) {
+  for (const changes of [{ dev: 2n }, { ino: 2n }, { size: BigInt(bytes.length + 1) }, { mtimeNs: 2n }, { ctimeNs: 2n }]) {
     let calls = 0, closed = 0, workers = 0;
-    const baseline = { dev: 1, ino: 1, size: bytes.length, mtimeMs: 1, ctimeMs: 1, isFile: () => true };
+    const baseline = { dev: 1n, ino: 1n, size: BigInt(bytes.length), mtimeNs: 1n, ctimeNs: 1n, isFile: () => true };
     const handle = { stat: async () => calls++ ? { ...baseline, ...changes } : baseline,
       read: async (storage: Buffer) => { bytes.copy(storage); return { bytesRead: bytes.length }; }, close: async () => { closed++; } } as unknown as FileHandle;
     await assert.rejects(reviewLocalMmdb(QUERY, FIXTURE, NOW, { openFile: async () => handle,

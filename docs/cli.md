@@ -73,6 +73,10 @@ Use `--output` where supported to write UTF-8 directly. Windows PowerShell
 5.1 can write UTF-16 with `>`. If you have an original, keep it unchanged
 and save a separate UTF-8 copy; changing the encoding changes the digest.
 
+On Windows, `--force` briefly retries an atomic replacement if access is
+denied and both files remain unchanged. If the destination stays locked,
+close the application holding it or choose a different output path.
+
 Rendered-page collection uses the separate [optional capture companion](https://github.com/slicedearth/whoisleuth/tree/main/packages/web-capture#install-a-local-candidate),
 not the main CLI. It can be installed from a verified local archive; browser
 installation and each authorised capture remain explicit actions.
@@ -1165,6 +1169,12 @@ same redacted result as an explicit selection. `--pick-claim` requires a
 terminal and cannot be combined with `--json`, `--quiet`, the explicit flags,
 folders, BagIt or encrypted packages.
 
+Repeat `--claim-pin` to check up to five distinct pins from one Case against
+the same original. The original is interpreted once. A group returns
+`claimReproductions` in selection order, with no combined verdict; one pin
+keeps the existing `claimReproduction` result. Use `--claim-pin=-pin` or
+`--claim-file=-original` for an identifier beginning with a hyphen.
+
 Both flags take Case identifiers, not file paths. They are in the Case review
 file carried by the package or folder, which is an ordinary Case export: the pin
 is `cases[0].evidencePins[].id` for the MX observation, and the original is
@@ -1333,7 +1343,10 @@ orders observations of one domain. Timeline v2 keeps adjacent comparisons and
 adds a `scope_continuation` for fields whose previous matching hostname, homepage
 or registration publication was further back. The observation indices identify both
 endpoints; a difference describes that interval, not the intervening capture. DNS answer sets
-must be complete for the relevant type. Web-derived fields require complete collection
+must be complete for the relevant type. The MX configuration row compares
+exchange names and priorities, ignoring order and duplicates. An explicit
+negative answer is distinct from Null MX, a missing query or an inconsistent
+mail summary. Web-derived fields require complete collection
 for the relevant page or favicon; failed, partial and historical unknown collection
 keep their values visible without establishing equality or change. Truncated
 technology lists do not establish a change. Registry-published nameservers and
@@ -1388,7 +1401,9 @@ the selected resume and output paths until publication. Another writer is
 refused; changes to either file during execution prevent replacement. State
 files must be regular files without symbolic or additional hard links.
 
-Locks contain only a local process ID and are removed after the run. Following
+For long filenames the adjacent lock may use a digest of the name so it
+fits the same directory. Locks contain only a local process ID and are
+removed after the run. Following
 an interrupted process, confirm that its owner has stopped before removing its
 abandoned lock. Locks have no automatic expiry. Shell redirection and external
 editors do not participate in this cooperative file-ownership protocol.

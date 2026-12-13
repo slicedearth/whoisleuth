@@ -283,23 +283,29 @@ test('rejects IPC send failures, cancellation-send failures, and subsequent oper
   }
 });
 
-test('enforces the unchanged operation deadline against an unresponsive writer child', {
-  skip: process.platform === 'win32',
-}, async () => {
+test('enforces the unchanged operation deadline against an unresponsive writer child', async () => {
   const value = await fixture();
   try {
     const { writer, child } = await startWithChild(value);
     const pid = child.pid;
     assert.ok(pid);
-    process.kill(pid, 'SIGSTOP');
+    // A timeout rejects before the operating system releases the child's working directory.
+    const closed = once(child, 'close');
+    // Windows cannot suspend a process with SIGSTOP. Hold the request
+    // at the IPC boundary instead, leaving the real child alive and silent.
+    if (process.platform === 'win32') child.send = () => true;
+    else process.kill(pid, 'SIGSTOP');
     try {
       await assert.rejects(
         writer.write('manifest.json', '{}', signal(), () => {}),
         /timed out/u,
       );
     } finally {
-      try { process.kill(pid, 'SIGCONT'); } catch {}
-      try { process.kill(pid, 'SIGKILL'); } catch {}
+      if (process.platform !== 'win32') {
+        try { process.kill(pid, 'SIGCONT'); } catch {}
+      }
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      await closed;
     }
   } finally {
     await removeFixture(value);

@@ -1,5 +1,5 @@
 import { MAX_INVESTIGATION_MANIFEST_ARTIFACT_BYTES } from '../../../packages/investigation/investigation-manifest.mts';
-import { MAX_EVIDENCE_IMAGE_DIMENSION, MAX_EVIDENCE_IMAGE_PIXELS, readEvidenceImageDimensions } from '../../../packages/evidence/image-regions.mts';
+import { MAX_EVIDENCE_IMAGE_PIXELS, readEvidenceImageDimensions } from '../../../packages/evidence/image-regions.mts';
 
 export const ARTIFACT_TEXT_PAGE_BYTES = 32 * 1024;
 // One decoded RGBA image uses at most 64 MiB, independently of compressed size.

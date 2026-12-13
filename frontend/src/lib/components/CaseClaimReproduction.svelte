@@ -3,8 +3,8 @@
   import type { CaseRecord } from '#lib/cases.ts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import { readCaseAttachments, type CaseAttachment } from '../../../../packages/cases/case-attachment-model.mts';
-  import { CASE_CLAIM_REPRODUCTION_FIELDS, CASE_CLAIM_REPRODUCTION_LABELS, type CaseClaimReproduction, type CaseClaimReproductionState } from '../../../../packages/cases/case-claim-reproduction.mts';
-  import { MAX_CASE_CLAIM_GROUP, reproduceCaseClaimGroup } from '#lib/case-claim-group.ts';
+  import { MAX_CASE_CLAIM_GROUP, CASE_CLAIM_REPRODUCTION_FIELDS, CASE_CLAIM_REPRODUCTION_LABELS, type CaseClaimReproduction, type CaseClaimReproductionState } from '../../../../packages/cases/case-claim-reproduction.mts';
+  import { reproduceCaseClaimGroup } from '../../../../lib/case-claim-evidence.mts';
 
   let { record, readOriginal, absentLabel }: {
     record: CaseRecord;
@@ -17,6 +17,8 @@
   const supported = new Set<string | null>(CASE_CLAIM_REPRODUCTION_FIELDS);
   const pins = $derived(record.evidencePins.filter(pin => supported.has(pin.field)));
   const attachments = $derived(readCaseAttachments(record.attachments) ?? []);
+  const originalLabel = (attachment: CaseAttachment) =>
+    `${attachment.fileName} · ${attachment.byteLength.toLocaleString('en-AU')} bytes · SHA-256 ${attachment.digestSha256.slice(7, 19)}…`;
   // Nothing is preselected: the analyst ticks each observation and chooses the original.
   let pinIds = $state<string[]>([]), attachmentId = $state(''), checking = $state(false), error = $state('');
   // Each result keeps its selected pin's observation number, as numbered in the list above, so identity never depends
@@ -39,7 +41,8 @@
     if (!pinIds.length || !attachmentId || checking) return;
     const current = ++run;
     const selected = [...pinIds];
-    const fileName = attachments.find(attachment => attachment.id === attachmentId)?.fileName ?? '';
+    const original = attachments.find(attachment => attachment.id === attachmentId);
+    if (!original) return;
     checking = true; results = null; error = '';
     try {
       const checked = await reproduceCaseClaimGroup(record, selected, attachmentId, readOriginal);
@@ -47,7 +50,7 @@
       const numbers = new Map(pins.map((pin, index) => [pin.id, index + 1]));
       results = selected.map((pinId, index) => Object.freeze({ number: numbers.get(pinId)!, result: checked[index]! }))
         .sort((left, right) => left.number - right.number);
-      checkedFile = fileName;
+      checkedFile = originalLabel(original);
       await tick(); if (current === run) resultHeading?.focus();
     } catch {
       if (current === run) error = 'The selected file could not be read from this copy. Nothing was changed.';
@@ -98,7 +101,7 @@
       <label for={`${id}-file`}>Original to check against</label>
       <select id={`${id}-file`} bind:value={attachmentId} onchange={reset} disabled={checking}>
         <option value="">Choose an original</option>
-        {#each attachments as attachment (attachment.id)}{@const absent = absentLabel(attachment)}<option value={attachment.id}>{attachment.fileName} · {attachment.byteLength.toLocaleString('en-AU')} bytes{absent ? ` · ${absent}` : ''}</option>{/each}
+        {#each attachments as attachment, position (attachment.id)}{@const absent = absentLabel(attachment)}<option value={attachment.id}>{position + 1}. {originalLabel(attachment)}{absent ? ` · ${absent}` : ''}</option>{/each}
       </select>
     </div>
     <button class="btn" type="button" disabled={!pinIds.length || !attachmentId || checking} onclick={() => void check()}>{checking ? 'Checking…' : pinIds.length > 1 ? `Check ${pinIds.length} claims` : 'Check claim'}</button>
@@ -108,6 +111,7 @@
     {@const result = results[0]!.result}
     <div class="claim-result" data-state={result.state}>
       <h5 bind:this={resultHeading} tabindex="-1">{CASE_CLAIM_REPRODUCTION_LABELS[result.state]}</h5>
+      <p>Selected original: {checkedFile}</p>
       <p>{result.detail}</p>
       {@render comparison(result)}
     </div>

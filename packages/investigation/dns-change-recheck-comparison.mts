@@ -1,12 +1,21 @@
 // Browser-side comparison of two rechecks of one DNS change rehearsal. It reuses the shared single-recheck verifier
 // unchanged and is kept out of the module the CLI imports, so the installed command does not carry it.
 
-import { reviewDnsChange, type DnsChangeRecheck, type DnsChangeRecheckObservation, type DnsChangeRowState, type readDnsChangePlan } from './dns-change-verification.mts';
+import { reviewDnsChange, reviewDnsChangeMx, type DnsChangeObservation, type DnsChangeRecheck, type DnsChangeRecheckObservation, type DnsChangeRowState, type readDnsChangePlan } from './dns-change-verification.mts';
 
-/** Keep only the fields the two-recheck comparison reads from an earlier file; its MX observation is never compared. */
+/** Delegation comparison alone does not need an earlier MX observation. */
 export function earlierRecheckObservation(observation: DnsChangeRecheckObservation): DnsChangeRecheckObservation {
   const { domain, exportedAt, registryNs, registryDs, recursiveNs, authorities } = observation;
   return { domain, exportedAt, registryNs, registryDs, recursiveNs, authorities };
+}
+
+/** Compare the two resolver answers without affecting either delegation gate. */
+export function compareRecheckMx(plan: ReturnType<typeof readDnsChangePlan>, earlier: DnsChangeObservation, current: ReturnType<typeof reviewDnsChangeMx>) {
+  const previous = reviewDnsChangeMx(plan, earlier);
+  const state = !previous.observed || !current.observed ? 'not_comparable'
+    : !observedInOrder(previous.observedAt, current.observedAt) ? 'unordered'
+      : sameRecordSet(previous.observed, current.observed) && previous.observedOutcome === current.observedOutcome ? 'same' : 'changed';
+  return { previous, state };
 }
 
 /**

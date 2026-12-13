@@ -1,6 +1,6 @@
 import { StringDecoder } from 'node:string_decoder';
 import { CliUsageError, hasUnsafeCliText } from './errors.mts';
-import type { TerminalEnvironment, WritableTerminal } from './terminal-presentation.mts';
+import { terminalCharacterWidth, type TerminalEnvironment, type WritableTerminal } from './terminal-presentation.mts';
 
 export type TerminalInput = {
   isTTY?: boolean;
@@ -83,6 +83,7 @@ function readBoundedInteractiveLine(
   let receivedScalars = 0;
   let settled = false;
   let characters: string[] = [];
+  const graphemes = new Intl.Segmenter('und', { granularity: 'grapheme' });
   const decoder = new StringDecoder('utf8');
 
   return new Promise<string>((resolve, reject) => {
@@ -158,8 +159,15 @@ function readBoundedInteractiveLine(
         }
         if (character === '\u0008' || character === '\u007f') {
           if (characters.length) {
-            characters.pop();
-            try { output.write('\b \b'); } catch (error) {
+            // Segment across input chunks. A combining mark belongs to its
+            // base; a single wide glyph occupies two terminal cells.
+            const line = characters.join('');
+            const last = graphemes.segment(line).containing(line.length - 1)!;
+            const removed = Array.from(last.segment);
+            characters.length -= removed.length;
+            const cells = Math.max(...removed.map(terminalCharacterWidth));
+            const back = '\b'.repeat(cells);
+            try { output.write(back + ' '.repeat(cells) + back); } catch (error) {
               finish(undefined, error instanceof Error ? error : new Error('Interactive terminal output failed.'));
               return;
             }

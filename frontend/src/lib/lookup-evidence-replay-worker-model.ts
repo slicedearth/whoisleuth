@@ -2,7 +2,7 @@ import { LOOKUP_EVIDENCE_REPLAY_MAX_BYTES, parseLookupEvidenceReplay, type Looku
 import { buildLookupEvidenceReplayDiff } from './analysis/lookup-evidence-replay-diff.ts';
 import { lookupEvidenceRenewalSelectionFits } from './lookup-evidence-renewal-selection.ts';
 import { MAX_ZEEK_DNS_BYTES, previewZeekDns, type ZeekDnsPreview, type ZeekDnsSelection } from '../../../packages/interchange/zeek-dns-preview.mts';
-import { projectSavedLookupDnsChangeObservation, type DnsChangeRecheckObservation } from '../../../packages/investigation/dns-change-verification.mts';
+import { projectSavedLookupDnsChangeObservation, type DnsChangeObservation, type DnsChangeRecheckObservation } from '../../../packages/investigation/dns-change-verification.mts';
 import { earlierRecheckObservation } from '../../../packages/investigation/dns-change-recheck-comparison.mts';
 import { decodeBoundedUtf8 } from '../../../packages/analysis/bounded-text.mts';
 import { MAX_CLI_LOOKUP_BYTES } from '../../../packages/contracts/cli-lookup.mts';
@@ -16,9 +16,9 @@ export type LookupEvidenceReplayRequest =
   | Readonly<{ kind: 'compare'; file: Blob; left: LookupEvidenceReplay }>
   | Readonly<{ kind: 'zeek'; file: Blob; selection: ZeekDnsSelection }>
   | Readonly<{ kind: 'renewal'; files: readonly Blob[] }>
-  | Readonly<{ kind: 'dns_change'; file: Blob }>;
+  | Readonly<{ kind: 'dns_change'; file: Blob; includeMx?: boolean }>;
 /** Only the NS and DS fields an earlier recheck is compared on leave the worker; the rest of the selected file stays there. */
-export type LookupEvidenceDnsChangeRead = Readonly<{ observation: DnsChangeRecheckObservation | null }>;
+export type LookupEvidenceDnsChangeRead = Readonly<{ observation: DnsChangeRecheckObservation | DnsChangeObservation | null }>;
 export type LookupEvidenceReplayResponse =
   | { kind: 'read'; result: LookupEvidenceReplay }
   | { kind: 'compare'; result: LookupEvidenceReplayComparison }
@@ -45,7 +45,7 @@ const DNS_CHANGE_FILE_LABEL = 'Selected Lookup file';
  * its own byte and structure limits, and a saved Lookup that fails admission
  * is rejected rather than read another way.
  */
-async function readDnsChangeFile(file: Blob): Promise<LookupEvidenceDnsChangeRead> {
+async function readDnsChangeFile(file: Blob, includeMx = false): Promise<LookupEvidenceDnsChangeRead> {
   if (!file.size) throw new TypeError('The selected Lookup file is empty.');
   if (file.size > MAX_CLI_LOOKUP_BYTES) throw new TypeError(`${DNS_CHANGE_FILE_LABEL} is limited to ${MAX_CLI_LOOKUP_BYTES} bytes.`);
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -54,7 +54,7 @@ async function readDnsChangeFile(file: Blob): Promise<LookupEvidenceDnsChangeRea
     const observation = selection.kind === 'saved_lookup'
       ? projectSavedLookupDnsChangeObservation(selection.document)
       : (await parseLookupEvidenceReplay(bytes, { includeDnsChangeObservation: true })).dnsChangeObservation;
-    return { observation: observation ? earlierRecheckObservation(observation) : null };
+    return { observation: observation ? (includeMx ? observation : earlierRecheckObservation(observation)) : null };
   } finally {
     bytes.fill(0);
   }
@@ -79,7 +79,7 @@ async function reviewRenewalBatch(files: readonly Blob[]): Promise<LookupEvidenc
 export async function runLookupEvidenceReplayOperation(request: LookupEvidenceReplayRequest): Promise<LookupEvidenceReplayResponse> {
   try {
     if (request.kind === 'renewal') return { kind: 'renewal', result: await reviewRenewalBatch(request.files) };
-    if (request.kind === 'dns_change') return { kind: 'dns_change', result: await readDnsChangeFile(request.file) };
+    if (request.kind === 'dns_change') return { kind: 'dns_change', result: await readDnsChangeFile(request.file, request.includeMx === true) };
     if (request.kind === 'zeek') {
       if (request.file.size === 0 || request.file.size > MAX_ZEEK_DNS_BYTES) throw new TypeError('Choose a non-empty Zeek DNS JSONL excerpt of at most 384 KiB.');
       const bytes = new Uint8Array(await request.file.arrayBuffer());

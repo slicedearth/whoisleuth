@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { constants as fsConstants, type Stats } from 'node:fs';
+import { constants as fsConstants, type BigIntStats } from 'node:fs';
 import { access, lstat, mkdir, open, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { constants as sqlConstants, DatabaseSync } from 'node:sqlite';
@@ -30,7 +30,7 @@ const TABLE_DEFINITIONS = [
 ] as const;
 const TABLES = ['metadata', 'collections', 'records', 'files', 'receipts'];
 
-type FileIdentity = Readonly<{ dev: number; ino: number }>;
+type FileIdentity = Readonly<{ dev: bigint; ino: bigint }>;
 
 function caseFileReferences(capture: LocalDataCapture): Map<string, number> {
   const maximumBytes = localApplicationCollection('cases').maximumBytes;
@@ -55,17 +55,17 @@ function caseFileReferences(capture: LocalDataCapture): Map<string, number> {
   return references;
 }
 
-function requirePrivateFile(stat: Stats, directory: boolean): void {
-  if (directory ? !stat.isDirectory() : !stat.isFile() || stat.nlink !== 1 || stat.size > MAX_DATABASE_BYTES) {
+function requirePrivateFile(stat: BigIntStats, directory: boolean): void {
+  if (directory ? !stat.isDirectory() : !stat.isFile() || stat.nlink !== 1n || stat.size > MAX_DATABASE_BYTES) {
     throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'The workspace must contain private regular files, not symbolic links or special files.');
   }
-  if (process.platform !== 'win32' && ((stat.mode & 0o077) !== 0 || process.getuid && stat.uid !== process.getuid())) {
+  if (process.platform !== 'win32' && ((stat.mode & 0o077n) !== 0n || process.getuid && stat.uid !== BigInt(process.getuid()))) {
     throw new LocalWorkspaceError('LOCAL_DATA_PERMISSIONS', 'The workspace folder and files must be private to the current operating-system user. No permissions were changed.');
   }
 }
 
 async function inspectWorkspaceFiles(directory: string, expected?: Readonly<{ directory: FileIdentity; file: FileIdentity }>) {
-  const folder = await lstat(directory), file = await lstat(path.join(directory, LOCAL_WORKSPACE_FILE));
+  const folder = await lstat(directory, { bigint: true }), file = await lstat(path.join(directory, LOCAL_WORKSPACE_FILE), { bigint: true });
   requirePrivateFile(folder, true); requirePrivateFile(file, false);
   if (expected && (folder.dev !== expected.directory.dev || folder.ino !== expected.directory.ino || file.dev !== expected.file.dev || file.ino !== expected.file.ino)) {
     throw new LocalWorkspaceError('LOCAL_DATA_COMMIT_UNKNOWN', 'The workspace file or directory was replaced while open. Stop this instance and inspect the selected folder before continuing.');
@@ -73,7 +73,7 @@ async function inspectWorkspaceFiles(directory: string, expected?: Readonly<{ di
   let hasJournal = false;
   for (const suffix of ['-journal', '-wal', '-shm']) {
     try {
-      const stat = await lstat(path.join(directory, `${LOCAL_WORKSPACE_FILE}${suffix}`));
+      const stat = await lstat(path.join(directory, `${LOCAL_WORKSPACE_FILE}${suffix}`), { bigint: true });
       requirePrivateFile(stat, false);
       if (suffix !== '-journal') throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'Unexpected workspace journal mode. Use the application version that created this workspace.');
       hasJournal = true;
@@ -85,7 +85,7 @@ async function inspectWorkspaceFiles(directory: string, expected?: Readonly<{ di
 async function inspectWorkspaceHeader(file: string, expected?: FileIdentity): Promise<void> {
   const handle = await open(file, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK);
   try {
-    const stat = await handle.stat();
+    const stat = await handle.stat({ bigint: true });
     requirePrivateFile(stat, false);
     if (expected && (stat.dev !== expected.dev || stat.ino !== expected.ino)) {
       throw new LocalWorkspaceError('LOCAL_DATA_COMMIT_UNKNOWN', 'The workspace changed during inspection. Recheck the selected folder before continuing.');
@@ -148,7 +148,7 @@ export class LocalApplicationStore {
       try { await mkdir(directory, { mode: 0o700 }); }
       catch (cause) { if (!(cause instanceof Error && 'code' in cause && cause.code === 'EEXIST')) throw cause; }
     }
-    requirePrivateFile(await lstat(directory), true);
+    requirePrivateFile(await lstat(directory, { bigint: true }), true);
     const filename = path.join(directory, LOCAL_WORKSPACE_FILE);
     if (options.create) {
       // Exclusive creation never replaces an existing workspace, including a

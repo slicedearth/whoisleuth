@@ -183,6 +183,7 @@ export type OfflineArtifactVerificationReport = Readonly<{
   package?: OfflineInvestigationPackageDetails;
   bagit?: BagItReview;
   claimReproduction?: RedactedCaseClaimReproduction;
+  claimReproductions?: readonly RedactedCaseClaimReproduction[];
 }>;
 
 type JsonOfflineArtifactVerificationReport = OfflineArtifactVerificationReport & Readonly<{
@@ -903,9 +904,10 @@ export function formatOfflineArtifactVerification(
       if (comparison.unreferencedIds.length) lines.push(`  Files with no declared digest: ${comparison.unreferencedIds.join(', ')}`);
     }
   }
-  if (report.claimReproduction) {
-    const claim = report.claimReproduction;
-    lines.push(`Claim check: ${CASE_CLAIM_REPRODUCTION_LABELS[claim.state]}`,
+  const claims = report.claimReproductions ?? (report.claimReproduction ? [report.claimReproduction] : []);
+  for (const [index, claim] of claims.entries()) {
+    const label = claims.length > 1 ? `Claim ${index + 1} of ${claims.length}` : 'Claim check';
+    lines.push(`${label}: ${CASE_CLAIM_REPRODUCTION_LABELS[claim.state]}`,
       `  ${claim.detail}`, '  Reported separately; it does not change the package result or exit status.');
     for (const limitation of claim.limitations) lines.push(`  Claim limitation: ${limitation}`);
   }

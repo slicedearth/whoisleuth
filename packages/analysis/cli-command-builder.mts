@@ -21,7 +21,8 @@ export function buildCliCommand(command: string, grammar: CliCommandGrammar, inp
     if (!Array.isArray(values) || values.length > MAX_CLI_ARGUMENTS) throw new Error('Too many option values.');
     for (const value of values) {
       if (definition.arity === 0 && value !== '') throw new Error('Flags do not accept a value.');
-      args.push(option, ...(definition.arity ? [value] : []));
+      if ((option === '--claim-pin' || option === '--claim-file') && value.startsWith('-')) args.push(`${option}=${value}`);
+      else args.push(option, ...(definition.arity ? [value] : []));
     }
   }
   if (input.positionals.some(value => value.startsWith('-'))) args.push('--');

@@ -58,26 +58,29 @@ function parseTokens(grammar: CliCommandGrammar, argv: readonly string[]): Mutab
       positionals.push(argument);
       continue;
     }
-    const specification = specificationByOption.get(argument);
+    // An attached identifier is literal even when it looks like another option.
+    const literal = /^(--claim-pin|--claim-file)=(.*)$/u.exec(argument);
+    const key = literal?.[1] ?? argument;
+    const specification = specificationByOption.get(key);
     if (!specification || specification.metaAction !== null) {
-      throw new CliGrammarError(`Unknown option "${argument}".`);
+      throw new CliGrammarError(`Unknown option "${key}".`);
     }
-    const existing = options.get(argument);
+    const existing = options.get(key);
     if (existing && specification.occurrence === 'once') {
-      throw new CliGrammarError(`${argument} may be supplied only once.`);
+      throw new CliGrammarError(`${key} may be supplied only once.`);
     }
     if (existing && specification.occurrence === 'idempotent') continue;
     let value = '';
     if (specification.arity === 1) {
-      const candidate = argv[++index];
+      const candidate = literal ? literal[2] : argv[++index];
       if (candidate === undefined || candidate === ''
-        || (!specification.acceptsOptionLikeValue && candidate.startsWith('-'))) {
+        || (!literal && !specification.acceptsOptionLikeValue && candidate.startsWith('-'))) {
         throw valueError(specification);
       }
       value = candidate;
     }
     if (existing) existing.push(value);
-    else options.set(argument, [value]);
+    else options.set(key, [value]);
   }
   return { options, positionals };
 }

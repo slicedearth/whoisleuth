@@ -113,9 +113,12 @@ test('the recipient review reports a comparable contradiction from the packaged 
     evidencePins = appendCaseEvidencePin(evidencePins, { field: 'dns.mx', label: 'MX hosts', value, source: 'Recursive resolver',
       observationHostname: fixture.record.domain, observedAt: RECHECK_AT, collectionDepth: 'fast', completeness, truncated: false }, CLAIM_CASE_AT);
   }
-  const record = { ...fixture.record, evidencePins };
+  const other = await claimCaseFixture({ original: Buffer.from('{"unrelated":true}') });
+  const record = { ...fixture.record, evidencePins,
+    attachments: [fixture.attachment, { ...other.attachment, id: 'same-file-name' }] };
   const built = await buildInvestigationPackage({ workflow: 'Case review', configurationDigestSha256: null, artifacts: [
     { content: caseReviewDocument(record, CLAIM_CASE_AT) }, { content: fixture.original, mediaType: 'application/octet-stream' },
+    { content: other.original, mediaType: 'application/octet-stream' },
   ] }, CLAIM_CASE_AT, '2.4.0');
   await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [createCase({ domain: 'existing.example' }, CLAIM_CASE_AT)] }) }, { clearStorage: true, destination: '/dashboard' });
   await openDashboardSecondaryWorkspaces(page);
@@ -126,12 +129,26 @@ test('the recipient review reports a comparable contradiction from the packaged 
   await completeness.getByRole('button', { name: 'Open temporary Case review', exact: true }).click();
   const temporary = page.getByRole('dialog', { name: 'Temporary Case review', exact: true });
   const claim = temporary.getByRole('region', { name: 'Check claims against one original', exact: true });
-  await expect(claim.getByLabel('Original to check against', { exact: true }).locator('option').nth(1)).not.toHaveText(/not in this package/u);
+  const original = claim.getByLabel('Original to check against', { exact: true });
+  const choices = original.locator('option');
+  await expect(choices).toHaveCount(3);
+  for (const [index, item] of [fixture, other].entries()) {
+    await expect(choices.nth(index + 1)).toContainText(item.attachment.fileName);
+    await expect(choices.nth(index + 1)).toContainText(item.attachment.digestSha256.slice(7, 19));
+    await expect(choices.nth(index + 1)).not.toHaveText(/not in this package/u);
+  }
   const result = await checkClaim(claim, page);
   await expect(result).toHaveText('Inconsistent');
   await expect(claim.locator('.claim-result')).toContainText('different MX hosts for the same hostname and time');
   await expect(claim.locator('.claim-result')).toContainText('mx-other.example');
   await expect(claim.locator('.claim-result')).toContainText('mx-intended.example');
+
+  await original.selectOption({ index: 2 });
+  await expect(claim.locator('.claim-result')).toHaveCount(0);
+  await claim.getByRole('button', { name: 'Check claim', exact: true }).click();
+  await expect(claim.locator('.claim-result')).toContainText(other.attachment.digestSha256.slice(7, 19));
+  await expect(result).toHaveText(/Cannot reproduce/u);
+  await original.selectOption({ index: 1 });
 
   // A group from the same Case: the limit is stated and enforced, and every claim keeps its own outcome.
   const observations = claim.getByRole('group', { name: 'Retained observations (up to 5)', exact: true });

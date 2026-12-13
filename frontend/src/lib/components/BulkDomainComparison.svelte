@@ -5,12 +5,14 @@
 
   let {
     comparison,
+    observationTimes,
     exportComparison,
     openSettledRow,
     focus,
     setFocus,
   }: {
     comparison: BulkDomainComparison | null;
+    observationTimes: readonly (string | null)[];
     exportComparison: () => void | Promise<void>;
     /** Opens the exact compared result for one side; the link keeps its retained href. */
     openSettledRow: (event: MouseEvent, rowId: string, side: 'left' | 'right') => void;
@@ -52,7 +54,11 @@
             · observed <time datetime={comparison.observedAt}>{comparison.observedAt.slice(0, 10)}</time>
             {#if comparison.freshness.ageDays !== null} · {comparison.freshness.ageDays} day{comparison.freshness.ageDays === 1 ? '' : 's'} ago{/if}
           {:else}
-            · no reliable observation time recorded
+            · no shared observation time
+            {#each observationTimes as at, index}
+              <br />{index === 0 ? comparison.leftDomain : comparison.rightDomain}:
+              {#if at}<time datetime={at}>{at}</time>{:else}not recorded{/if}
+            {/each}
           {/if}
         </p>
       </div>

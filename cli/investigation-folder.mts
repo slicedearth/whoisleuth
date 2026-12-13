@@ -17,9 +17,9 @@ export function selectedEvidenceDirectory(value: string): string {
 }
 
 export async function evidenceDirectoryIdentity(path: string) {
-  const value = await lstat(path);
+  const value = await lstat(path, { bigint: true });
   if (!value.isDirectory() || value.isSymbolicLink()) throw new TypeError('Evidence folders must be ordinary directories, not symbolic links.');
-  return { device: value.dev, inode: value.ino, modified: value.mtimeMs, changed: value.ctimeMs };
+  return { device: value.dev, inode: value.ino, modified: value.mtimeNs, changed: value.ctimeNs };
 }
 
 /** Enumerate only the two declared levels; never walk an arbitrary source tree. */

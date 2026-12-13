@@ -193,25 +193,25 @@ export function readBoundedStableRegularFileSync(
   const noFollow = typeof constants.O_NOFOLLOW === 'number' ? constants.O_NOFOLLOW : 0;
   const descriptor = openSync(filename, constants.O_RDONLY | constants.O_NONBLOCK | noFollow);
   try {
-    const before = fstatSync(descriptor);
+    const before = fstatSync(descriptor, { bigint: true });
     if (!before.isFile() || before.size < minimumBytes || before.size > maximumBytes) {
       throw new TypeError(`${label} must be a regular file within its byte limits.`);
     }
-    const bytes = Buffer.allocUnsafe(Math.min(maximumBytes + 1, before.size + 1));
+    const bytes = Buffer.allocUnsafe(Number(before.size) + 1);
     let offset = 0;
     while (offset < bytes.length) {
       const count = readSync(descriptor, bytes, offset, bytes.length - offset, null);
       if (count === 0) break;
       offset += count;
     }
-    const after = fstatSync(descriptor);
+    const after = fstatSync(descriptor, { bigint: true });
     if (offset > maximumBytes
-      || offset !== before.size
+      || BigInt(offset) !== before.size
       || after.size !== before.size
       || after.dev !== before.dev
       || after.ino !== before.ino
-      || after.mtimeMs !== before.mtimeMs
-      || after.ctimeMs !== before.ctimeMs) {
+      || after.mtimeNs !== before.mtimeNs
+      || after.ctimeNs !== before.ctimeNs) {
       throw new TypeError(`${label} changed while it was being read.`);
     }
     return Buffer.from(bytes.subarray(0, offset));

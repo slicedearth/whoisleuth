@@ -12,7 +12,7 @@ export default defineConfig({
   projects: [
     ...base.projects!.filter(project => functional.dependencies?.includes(project.name ?? '')),
     { ...functional, name: 'edge-guards', testMatch: 'origin-guard.spec.ts', use: edge },
-    { ...functional, name: 'edge-recovery', testMatch: 'local-application.spec.ts', grep: /@native-edge/, use: edge },
+    { ...functional, name: 'edge-recovery', testMatch: ['local-application.spec.ts', 'workspace-recovery.spec.ts'], grep: /@native-edge/, use: edge },
     ...[1, 1.25, 1.5].map(deviceScaleFactor => ({
       ...functional,
       name: `edge-colours-${deviceScaleFactor * 100}`,

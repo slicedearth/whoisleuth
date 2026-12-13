@@ -523,18 +523,32 @@ describe('Bulk evidence review workflow', () => {
   test('previews source-attributed and stale retries before collection', () => {
     const plan = buildBulkRetryPlan([
       result('limited.example', {
+        observedAt: OBSERVED_AT,
         sourceCoverage: [
           { source: 'rdap', state: 'partial' },
           { source: 'whois', state: 'unavailable' },
         ],
       }),
-      result('complete.example'),
-    ], 'deep', OBSERVED_AT, Date.parse(GENERATED_AT));
-    assert.equal(plan.freshness.state, 'stale');
+      result('complete.example', { observedAt: OBSERVED_AT }),
+      result('refreshed.example', { observedAt: GENERATED_AT }),
+      result('future.example', { observedAt: '2030-01-01T00:00:00Z' }),
+      result('undated.example'),
+    ], 'deep', Date.parse(GENERATED_AT));
+    assert.deepEqual(plan.freshness, { current: 1, stale: 2, unknown: 2 });
     assert.equal(plan.lookupRequests, 2);
     assert.deepEqual(plan.rows[0]?.reasons, ['limited_source', 'stale']);
     assert.deepEqual(plan.rows[1]?.reasons, ['stale']);
     assert.match(plan.destinations.join(' '), /target HTTP\(S\)/u);
+  });
+
+  test('a retry plan never exceeds the selected collection profile', () => {
+    const failed = Array.from({ length: 201 }, (_, i) => result(`error${i}.example`, { status: 'error' }));
+    for (const [mode, count] of [['fast', 200], ['deep', 50]] as const) {
+      const plan = buildBulkRetryPlan(failed, mode, Date.parse(GENERATED_AT));
+      assert.equal(plan.capped, true);
+      assert.equal(plan.lookupRequests, count);
+      assert.deepEqual(plan.rows.map(row => row.domain), failed.slice(0, count).map(row => row.domain));
+    }
   });
 
   test('does not retry a registry protocol that is authoritatively not published', () => {
@@ -551,7 +565,7 @@ describe('Bulk evidence review workflow', () => {
           { source: 'whois', state: 'unsupported' },
         ],
       }),
-    ], 'deep', GENERATED_AT, Date.parse(GENERATED_AT));
+    ], 'deep', Date.parse(GENERATED_AT));
     assert.equal(plan.lookupRequests, 1);
     assert.equal(plan.rows[0]?.domain, 'example.com');
     assert.deepEqual(plan.rows[0]?.limitedSources, ['whois']);
@@ -566,7 +580,7 @@ describe('Bulk evidence review workflow', () => {
           { source: 'whois', state: 'skipped' },
         ],
       }),
-    ], 'fast', GENERATED_AT, Date.parse(GENERATED_AT));
+    ], 'fast', Date.parse(GENERATED_AT));
     assert.equal(plan.lookupRequests, 0);
     assert.deepEqual(plan.rows, []);
     assert.match(plan.limitations.join(' '), /deliberately skipped/i);

@@ -1160,7 +1160,7 @@ const SHARED_OPTIONS = [
     "valueKind": "text",
     "values": [],
     "integerRanges": [],
-    "occurrence": "once",
+    "occurrence": "repeatable",
     "acceptsOptionLikeValue": false,
     "metaAction": null
   },

@@ -42,6 +42,7 @@ import { checkInstalledCliEvidence, checkInstalledReadOnlyMcp } from './cli-evid
 import { checkInstalledCliWorkflows } from './cli-workflow-package-check.mts';
 import { checkInstalledCliIncidents } from './cli-incident-package-check.mts';
 import { installedDependencyEvidence } from './installed-dependency-evidence.mts';
+import { cliArchiveDifference } from './cli-archive-difference.mts';
 import { readReviewedCandidate, validateCandidateReport } from './published-cli-check.mts';
 import {
   CLI_PACKAGE_REPORT_SCHEMA,
@@ -637,6 +638,12 @@ export async function checkCliArchiveHandoff(
     await mkdir(directory, { mode: 0o700 });
     await writeFile(path.join(directory, filename), bytes, { flag: 'wx', mode: 0o600 });
   } else if (nativeDigest !== digest) {
+    const nativeBytes = await readBoundedRegularFileWithin(path.dirname(nativeArchive), path.basename(nativeArchive),
+      { minimumBytes: 1, maximumBytes: MAX_CLI_PACKAGE_PACKED_BYTES, label: 'Native CLI archive' });
+    if (createHash('sha256').update(nativeBytes).digest('hex') !== nativeDigest) {
+      throw new Error('Native CLI archive changed after verification.');
+    }
+    process.stderr.write(`CLI archive differences: ${cliArchiveDifference(bytes, nativeBytes)}.\n`);
     // Install from a private snapshot, never reopen the downloaded path.
     const snapshot = path.join(path.dirname(nativeArchive), filename);
     await writeFile(snapshot, bytes, { flag: 'wx', mode: 0o600 });

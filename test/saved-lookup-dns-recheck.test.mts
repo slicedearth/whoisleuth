@@ -255,7 +255,7 @@ test('saved direct samples pair only at the same nameserver and address, and nev
   assert.ok(![...portable.resolvedBlockers, ...portable.changedBlockers, ...portable.newlySampled].some(row => row.source.startsWith('Direct nameserver')));
 });
 
-test('an earlier file leaves the worker with only the compared NS and DS fields, never its MX observation', async () => {
+test('an earlier file passes MX to the panel only when it is explicitly selected', async () => {
   const mxName = 'mx-earlier-only.example';
   const compared = ['authorities', 'domain', 'exportedAt', 'recursiveNs', 'registryDs', 'registryNs'];
   for (const [name, raw] of [
@@ -271,6 +271,9 @@ test('an earlier file leaves the worker with only the compared NS and DS fields,
     const posted = serialize(response);
     assert.equal(posted.includes(mxName), false, name);
     assert.equal(posted.includes('mx-'), false, name);
+    const selected = await runLookupEvidenceReplayOperation({ kind: 'dns_change', file: new Blob([encode(raw)]), includeMx: true });
+    assert.equal(selected.kind, 'dns_change');
+    assert.deepEqual(selected.result.observation, cli.observation);
     const observation = (response as Extract<typeof response, { kind: 'dns_change' }>).result.observation!;
     assert.deepEqual(Object.keys(observation).sort(), compared, name);
   }

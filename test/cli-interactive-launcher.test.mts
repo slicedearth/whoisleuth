@@ -171,6 +171,17 @@ describe('interactive CLI launcher', () => {
     assert.equal(output.value, 'Target: example.tesx\b \bt\n');
   });
 
+  test('backspace removes one grapheme and clears its terminal cells across chunks', async () => {
+    for (const [glyph, erase] of [['e\u0301', '\b \b'], ['界', '\b\b  \b\b'], ['😀', '\b\b  \b\b']] as const) {
+      const { input, output } = launcherFixture();
+      const reading = readBoundedInteractiveLine('Target: ', { input, output });
+      for (const byte of Buffer.from('a' + glyph)) input.emit('data', Buffer.from([byte]));
+      input.emit('data', '\u007fb\r');
+      assert.equal(await reading, 'ab');
+      assert.equal(output.value, 'Target: a' + glyph + erase + 'b\n');
+    }
+  });
+
   test('decodes UTF-8 scalars split across terminal chunks and rejects malformed sequences', async () => {
     for (const character of ['é', '界', '😀']) {
       const { input, output } = launcherFixture();

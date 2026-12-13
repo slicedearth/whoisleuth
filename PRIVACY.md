@@ -845,7 +845,9 @@ does not disclose local input paths. Neither refreshes, uploads or edits the
 selected inputs. An earlier private saved CLI Lookup or portable Lookup
 evidence file chosen for recheck changes is read in a local worker; only its
 NS and DS values and times, including any direct nameserver sample addresses
-the saved file retained, reach the page. The rest of the file, including
+the saved file retained, reach the page by default. Selecting intended MX
+also passes the earlier resolver MX observation to the panel. Changing this
+option clears the earlier selection. The rest of the file, including
 registration contacts and diagnostics, stays in the worker and is discarded.
 The file is not uploaded, kept or rewritten, and nothing is collected.
 
@@ -1062,7 +1064,8 @@ timestamp assurance and factual accuracy remain separate results. A claim check
 reads one selected original from the handoff or package in page memory and
 compares it with one or up to five selected pins from that Case; nothing is
 saved, sent or collected. In
-the CLI, `--pick-claim` lists that package's eligible observation hostnames and
+the CLI, up to five explicit pins can be checked against one original without
+printing their values or identifiers. `--pick-claim` lists that package's eligible observation hostnames and
 times, each with its Case's position in the package, Case domain, a shortened
 Case title and counts of referenced and carried originals, and then the
 referenced original filenames, on the terminal (stderr) only so you can choose.

@@ -1300,6 +1300,7 @@ test('the two-domain comparison focuses on differences or unresolved rows withou
       },
     });
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      observedAt: bravo ? '2026-07-21T01:02:03.000Z' : '2026-07-20T00:00:00.000Z',
       availability: { applicable: true, domain, state: 'registered', confidence: 'high',
         registrar: { name: bravo ? 'Second Registrar' : 'First Registrar' }, nameservers: bravo ? ['ns2.separate.example'] : ['ns1.shared.example'],
         dns, hasMx: dns.hasMx, hasNullMx: dns.hasNullMx, hasSpf: dns.hasSpf, hasDmarc: dns.hasDmarc },
@@ -1314,6 +1315,7 @@ test('the two-domain comparison focuses on differences or unresolved rows withou
   const show = comparison.getByRole('combobox', { name: 'Show rows' });
   const rows = comparison.locator('tbody tr');
   await expect(comparison.getByRole('table')).toBeVisible();
+  await expect(comparison.locator('time')).toHaveText(['2026-07-20T00:00:00.000Z', '2026-07-21T01:02:03.000Z']);
   for (const [label, state] of [
     ['MX observed', 'different'], ['Null MX observed', 'equal'],
     ['A records', 'equal'], ['AAAA records', 'equal'], ['DMARC observed', 'unavailable'],
@@ -1343,6 +1345,8 @@ test('the two-domain comparison focuses on differences or unresolved rows withou
   await comparison.getByRole('button', { name: 'Export comparison' }).click();
   const exported = JSON.parse(await readFile((await (await download).path())!, 'utf8'));
   expect(exported.comparison.rows).toHaveLength(total);
+  expect(exported.comparison.observedAt).toBeNull();
+  expect(exported.comparison.freshness.state).toBe('unknown');
   expect(exported.integrity.digestSha256).toMatch(/^sha256:[a-f0-9]{64}$/u);
 
   // Unresolved keeps each subtype with its source states, limitations and evidence links.

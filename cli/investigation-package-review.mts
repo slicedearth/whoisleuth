@@ -10,7 +10,8 @@ import { compareCaseDeliveryOriginals } from '../packages/cases/case-delivery-co
 import type { CaseRecord } from '../packages/cases/case-record-contracts.mts';
 import type { CaseAttachment } from '../packages/cases/case-attachment-model.mts';
 import { redactCaseClaimReproduction } from '../packages/cases/case-claim-reproduction.mts';
-import { caseClaimCandidates, reproduceSelectedCaseClaim, type CaseClaimChooser, type CaseClaimSelection } from '../lib/case-claim-evidence.mts';
+import { CliUsageError } from './errors.mts';
+import { caseClaimCandidates, reproduceCaseClaimGroup, reproduceSelectedCaseClaim, type CaseClaimGroupSelection, type CaseClaimChooser, type CaseClaimSelection } from '../lib/case-claim-evidence.mts';
 import {
   OFFLINE_ARTIFACT_VERIFICATION_SCHEMA, OFFLINE_ARTIFACT_VERIFICATION_VERSION,
   UnsupportedOfflineArtifactError, isCompleteOfflineArtifactVerification, verifyOfflineArtifact,
@@ -27,7 +28,7 @@ type PacketFileReview = Readonly<{
   }> | null;
 }>;
 
-export async function verifyOfflineInvestigationFolder(files: ReadonlyMap<string, Uint8Array>, claim?: CaseClaimSelection): Promise<OfflineArtifactVerificationReport> {
+export async function verifyOfflineInvestigationFolder(files: ReadonlyMap<string, Uint8Array>, claim?: CaseClaimSelection | CaseClaimGroupSelection): Promise<OfflineArtifactVerificationReport> {
   const report = await verifyOfflineInvestigationPackage(encodeInvestigationPackageEntries(files), undefined, claim);
   return Object.freeze({ ...report, limitations: Object.freeze([
     'Folder input was converted in memory to the canonical stored-ZIP representation. Package digest and input byte count identify that representation, not filesystem metadata. No ZIP was written.',
@@ -62,7 +63,7 @@ export type OfflineInvestigationPackageDetails = Readonly<{
  * referenced originals of this same inspected copy and returns one explicit selection, or null when there is nothing to
  * select, in which case the package report is returned without a claim result.
  */
-export async function verifyOfflineInvestigationPackage(input: Uint8Array, passphrase?: string, claim?: CaseClaimSelection | CaseClaimChooser): Promise<OfflineArtifactVerificationReport> {
+export async function verifyOfflineInvestigationPackage(input: Uint8Array, passphrase?: string, claim?: CaseClaimSelection | CaseClaimGroupSelection | CaseClaimChooser): Promise<OfflineArtifactVerificationReport> {
   if (!(input instanceof Uint8Array) || input.byteLength > MAX_ENCRYPTED_INVESTIGATION_PACKAGE_BYTES) throw new TypeError('Investigation package exceeds its input limit.');
   if (hasEncryptedInvestigationPackagePrefix(input)) {
     if (typeof claim === 'function') throw new TypeError('Interactive claim selection supports ordinary ZIP packages only. Use --claim-pin and --claim-file with an encrypted package.');
@@ -86,7 +87,7 @@ export async function verifyOfflineInvestigationPackage(input: Uint8Array, passp
 async function reportInspectedInvestigationPackage(
   bytes: Uint8Array,
   inspected: Awaited<ReturnType<typeof inspectInvestigationPackage>>,
-  claim?: CaseClaimSelection | CaseClaimChooser,
+  claim?: CaseClaimSelection | CaseClaimGroupSelection | CaseClaimChooser,
 ): Promise<OfflineArtifactVerificationReport> {
   const entries: Array<OfflineInvestigationPackageDetails['entries'][number]> = [];
   const caseFiles: Array<OfflineInvestigationPackageDetails['caseFiles'][number]> = [];
@@ -150,14 +151,27 @@ async function reportInspectedInvestigationPackage(
     return entry ? inspected.contents.get(entry.id) ?? null : null;
   };
   // An interactive chooser sees only this inspected copy, so the selection and the comparison use the same bytes.
-  let selection: CaseClaimSelection | null | undefined;
+  let selection: CaseClaimSelection | CaseClaimGroupSelection | null | undefined;
   if (typeof claim === 'function') {
     const listed = caseClaimCandidates(caseRecords, attachment => originalBytes(attachment) !== null);
     selection = await claim(listed.candidates, listed.omitted, listed.withoutOriginal);
   } else selection = claim;
-  const claimReproduction = selection ? redactCaseClaimReproduction(await reproduceSelectedCaseClaim(
-    caseRecords, selection, async attachment => originalBytes(attachment), attachment => originalBytes(attachment) !== null,
-  )) : null;
+  const readOriginal = async (attachment: CaseAttachment) => originalBytes(attachment);
+  const present = (attachment: CaseAttachment) => originalBytes(attachment) !== null;
+  let claimResults: Pick<OfflineArtifactVerificationReport, 'claimReproduction' | 'claimReproductions'> = {};
+  if (selection && 'pinIds' in selection) {
+    const { pinIds, attachmentId } = selection;
+    const owners = caseRecords.filter(record => record.evidencePins.some(pin => pinIds.includes(pin.id)));
+    const owner = owners[0];
+    if (owners.length !== 1 || !owner || !pinIds.every(id => owner.evidencePins.some(pin => pin.id === id)))
+      throw new CliUsageError('The selected pins must all identify observations in one unambiguous Case.');
+    const results = await reproduceCaseClaimGroup(owner, pinIds, attachmentId, readOriginal, present);
+    claimResults = { claimReproductions: results.map(redactCaseClaimReproduction) };
+  } else if (selection) {
+    claimResults = { claimReproduction: redactCaseClaimReproduction(
+      await reproduceSelectedCaseClaim(caseRecords, selection, readOriginal, present),
+    ) };
+  }
   return Object.freeze({
     schema: OFFLINE_ARTIFACT_VERIFICATION_SCHEMA, version: OFFLINE_ARTIFACT_VERIFICATION_VERSION,
     artifact: Object.freeze({ kind: 'investigation_package' as const, schema: INVESTIGATION_MANIFEST_SCHEMA, version: inspected.manifest.version }),
@@ -170,7 +184,7 @@ async function reportInspectedInvestigationPackage(
       signatureTrust: 'not_checked', timestampAssurance: 'not_checked', factualAccuracy: 'not_established',
       entries: Object.freeze(entries), links: inspected.links, captureManifests: inspected.captureManifests, caseFiles: Object.freeze(caseFiles),
       ...(packetFiles.length ? { packetFiles: Object.freeze(packetFiles) } : {}) }),
-    ...(claimReproduction ? { claimReproduction } : {}),
+    ...claimResults,
     limitations: Object.freeze([
       'The manifest and selected file bytes are checked independently. Re-compressing the ZIP can change its archive digest without changing its verified file content.',
       'Opaque files are retained byte-for-byte, not rendered, executed or validated as images or documents. Unsupported JSON remains separate from admitted source formats.',

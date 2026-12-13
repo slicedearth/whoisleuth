@@ -97,6 +97,7 @@ type ProjectionDetails = Readonly<{
   registrySource?: 'rdap' | 'whois';
   nameserversTruncated?: boolean;
   savedLookupDns?: Readonly<Record<string, unknown>>;
+  savedMx?: ReturnType<typeof lookupMxObservation>;
   dnsQueryStates?: BulkDnsQueryStates | undefined;
 }>;
 
@@ -183,7 +184,10 @@ function hasValue({ value }: Field): boolean {
 }
 
 export function bulkComparisonFieldCanReconcile(field: Field): boolean {
-  return !field.limitation && hasValue(field) && field.sourceState === 'complete'
+  // A saved MX row carries an explicit negative query outcome, never
+  // a default empty list. It can disagree with a complete positive set.
+  const qualified = field.sourceState === 'complete' || (field.id === 'dns-mx' && field.sourceState === 'not_found');
+  return !field.limitation && hasValue(field) && qualified
     && !(field.id === 'registration' && ['conflict', 'conflicting'].includes(String(field.value)));
 }
 
@@ -264,8 +268,8 @@ function dnsValues(value: BulkSessionResult, type: keyof BulkSessionDnsEvidence[
     : records as string[];
 }
 
-function dnsFamilyState(diagnostic: unknown, aggregate: BulkDomainComparisonSourceState): BulkDomainComparisonSourceState {
-  if (!diagnostic || typeof diagnostic !== 'object') return aggregate === 'not_found' ? 'unavailable' : aggregate;
+function dnsFamilyState(diagnostic: unknown): BulkDomainComparisonSourceState {
+  if (!diagnostic || typeof diagnostic !== 'object') return 'unavailable';
   const { status, truncated, discarded } = diagnostic as Record<string, unknown>;
   if (truncated === true || (typeof discarded === 'number' && discarded > 0)) return 'partial';
   if (status === 'success') return 'complete';
@@ -288,12 +292,13 @@ export function projectBulkDnsQueryStates(
   availability: Readonly<Record<string, unknown>>,
   domain: string,
   incompleteRecords: ReadonlySet<BulkSessionDnsRecordFamily>,
+  hostname: string | null = domain,
+  mx = lookupMxObservation(availability, domain),
 ): BulkDnsQueryStates | undefined {
   const dns = dnsRecord(availability.dns);
   const diagnostics = dnsRecord(dns?.diagnostics);
   if (!diagnostics || dns?.source !== 'dns' || (dns.status !== 'success' && dns.status !== 'partial')) return undefined;
-  const mx = lookupMxObservation(availability, domain);
-  if (mx.hostname !== domain) return undefined;
+  if (!hostname || mx.hostname !== hostname) return undefined;
   const records = dnsRecord(dns.records);
   const qualified = (answer: ReturnType<typeof dnsAddressFamilyEvidence> | ReturnType<typeof lookupMxObservation>) => {
     const state = answer.state === 'success' ? 'complete' : answer.state === 'unknown' ? 'unavailable' : answer.state;
@@ -303,7 +308,7 @@ export function projectBulkDnsQueryStates(
     ? 'partial' : qualified(dnsAddressFamilyEvidence(dns, family));
   const other = (family: 'cname' | 'caa' | 'spf' | 'dmarc', mirror?: unknown): BulkDomainComparisonSourceState => {
     const diagnostic = diagnostics[family];
-    const state = dnsFamilyState(diagnostic, 'unavailable');
+    const state = dnsFamilyState(diagnostic);
     const values = records?.[family];
     const outcome = readDnsQueryOutcome(diagnostic);
     // A clipped policy answer still supports presence only if it retained a record.
@@ -326,7 +331,7 @@ function freshness(
   observedAt: string | null,
   now: number,
 ): BulkDomainComparison['freshness'] {
-  if (!observedAt) return { state: 'unknown', ageDays: null };
+  if (!observedAt || Date.parse(observedAt) > now) return { state: 'unknown', ageDays: null };
   const ageDays = Math.max(0, Math.floor((now - Date.parse(observedAt)) / 86_400_000));
   return {
     state: ageDays >= BULK_REVIEW_STALE_AFTER_DAYS ? 'stale' : 'current',
@@ -336,10 +341,8 @@ function freshness(
 
 /** One bounded field projection for comparison and multi-observation review. */
 export function projectBulkDomainComparison(raw: unknown, details: ProjectionDetails = {}) {
-  let sourceDnsStatus: string | null = null;
   let incompleteDnsRecords: ReadonlySet<BulkSessionDnsRecordFamily> = new Set();
   const result = normalizeBulkSessionResult(raw, undefined, retention => {
-    sourceDnsStatus = retention.sourceStatus;
     incompleteDnsRecords = retention.incompleteRecords;
   });
   if (!result) return null;
@@ -349,9 +352,6 @@ export function projectBulkDomainComparison(raw: unknown, details: ProjectionDet
     : registrySource === 'whois' ? 'WHOIS publication' : 'Registry and registrar evidence';
   const registryState = sourceState(result, registrySource ? [registrySource] : ['rdap', 'whois', 'availability']);
   const dns = retainedBulkDnsSourceState(result);
-  // A saved Lookup can qualify independently retained families before compaction.
-  const preciseDns = savedLookupDns && result.dns
-    ? retainedBulkDnsSourceState({ ...result, dns: { ...result.dns, status: sourceDnsStatus } }) : dns;
   const http = sourceState(result, ['http']);
   const tls = sourceState(result, ['tls']);
   const profile = result.profileContext;
@@ -369,8 +369,12 @@ export function projectBulkDomainComparison(raw: unknown, details: ProjectionDet
   });
   const registration = (id: string, label: string, value: ComparableValue, method: string, category: BulkDomainComparisonCategory = 'registration') =>
     field(id, category, 'registration', label, value, method, registry, registryState);
-  const queryStates = dns === 'complete' || dns === 'partial' ? details.dnsQueryStates : undefined;
-  const familyState = (family: keyof BulkDnsQueryStates) => queryStates?.[family] ?? dnsFamilyState(dnsDiagnostics?.[family], preciseDns);
+  const collected = dns === 'complete' || dns === 'partial';
+  const queryStates = collected ? details.dnsQueryStates : undefined;
+  // A full Lookup must establish each query; aggregate success is only a
+  // fallback for compact Bulk rows that never carried per-query diagnostics.
+  const familyState = (family: keyof BulkDnsQueryStates) =>
+    queryStates?.[family] ?? (savedLookupDns && collected ? 'unavailable' : dns);
   const incompleteDns = 'Incomplete or unknown DNS collection; retained values cannot establish a complete set or an absence.';
   const dnsSetField = (family: keyof BulkSessionDnsEvidence['records'], label: string) => {
     const values = dnsValues(result, family);
@@ -394,9 +398,23 @@ export function projectBulkDomainComparison(raw: unknown, details: ProjectionDet
     const coverage = familyState(family);
     // A positive mail signal can survive clipping. Absence and Null MX require the whole answer.
     const complete = completeDnsFamily(coverage) && (coverage !== 'not_found' || value !== true);
-    const present = value === true && coverage === 'partial' && !(queryStates && id === 'null-mx');
+    const present = value === true && coverage === 'partial' && id !== 'null-mx'
+      && (!savedLookupDns || family !== 'mx' || details.savedMx?.values?.some(value => value !== '0 .'));
     return field(id, 'mail', 'hostname', label, value, 'Compact Deep DNS observation', 'DNS evidence', coverage, [],
       complete || present ? undefined : incompleteDns);
+  };
+  // Only full Lookup documents carry the preferences. Never infer them from a compact host list.
+  const mx = details.savedMx;
+  const mxField = () => {
+    const coverage = queryStates?.mx ?? 'unavailable';
+    const complete = mx?.complete && completeDnsFamily(coverage);
+    const values = mx?.values;
+    const answer = values?.length ? values : complete ? mx?.outcome ?? null : null;
+    const projected = field('dns-mx', 'mail', 'hostname', 'MX priorities and exchanges', answer,
+      'Exact canonical preference and exchange set or explicit negative answer', 'DNS evidence', coverage, [],
+      complete ? undefined : mx?.conflicting ? 'MX records and their retained summaries disagree.' : incompleteDns);
+    // A full exchange plus its priority may exceed the display limit for a bare hostname.
+    return values?.length ? { ...projected, value: values, display: values.join(', ') } : projected;
   };
   const a = dnsSetField('a', 'A records');
   const aaaa = dnsSetField('aaaa', 'AAAA records');
@@ -439,6 +457,7 @@ export function projectBulkDomainComparison(raw: unknown, details: ProjectionDet
     field('tls-spki', 'certificate', 'hostname', 'TLS public-key fingerprint', compactTls?.spkiSha256 ?? null, 'Exact SPKI SHA-256 comparison', 'TLS evidence', compactState(compactTls?.state), ['Public-key reuse can be an investigative lead but does not establish ownership, intent, safety, or maliciousness.']),
     mailField('mail', 'mx', 'MX observed', result.hasMx),
     mailField('null-mx', 'mx', 'Null MX observed', result.hasNullMx),
+    ...(mx ? [mxField()] : []),
     mailField('spf', 'spf', 'SPF observed', result.hasSpf),
     mailField('dmarc', 'dmarc', 'DMARC observed', result.hasDmarc),
     pageField('website', 'web', 'Website activity', result.activityStatus, 'Bounded homepage observation', 'activityStatus'),

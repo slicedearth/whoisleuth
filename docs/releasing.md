@@ -118,6 +118,12 @@ identities in `installed-dependencies.json`. The release workflow audits that
 graph before approval, in addition to the repository lockfile; see the
 [dependency audit policy](dependency-maintenance.md#production-audit-policy).
 
+In private cross-platform package checks, a different native archive digest
+triggers a comparison of the gzip envelope and tar entries. The summary counts
+file, content, permission, header and ordering differences without printing
+paths. It is diagnostic only. Both installations must still pass and the
+shared archive must match the producer's SHA-256.
+
 Registry publication is deliberately separate from candidate assembly. The
 CLI package is declared as [dual-use security
 software](https://docs.npmjs.com/policies/dual-use/). The tagged release workflow

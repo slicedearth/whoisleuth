@@ -129,7 +129,7 @@ function reviewedAuthor(value: unknown): boolean {
   return Object.keys(author).length === 1 && author.name === PACKAGE_AUTHOR;
 }
 
-function boundedTarPayload(value: Uint8Array, label: string): Buffer {
+export function boundedTarPayload(value: Uint8Array, label: string): Buffer {
   try {
     return gunzipSync(value, { maxOutputLength: MAX_CLI_PACKAGE_TAR_BYTES });
   } catch {

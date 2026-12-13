@@ -1,6 +1,6 @@
 import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts';
 import type { RetainedFileReference } from '../packages/evidence/retained-file.mts';
-import { reproduceCaseClaim, type CaseClaimEvidence, type CaseClaimReproduction } from '../packages/cases/case-claim-reproduction.mts';
+import { MAX_CASE_CLAIM_GROUP, reproduceCaseClaim, type CaseClaimEvidence, type CaseClaimReproduction } from '../packages/cases/case-claim-reproduction.mts';
 import { readCaseAttachments, type CaseAttachment } from '../packages/cases/case-attachment-model.mts';
 import type { CaseRecord } from '../packages/cases/case-record-contracts.mts';
 import { LOOKUP_EVIDENCE_REPLAY_MAX_BYTES, parseLookupEvidenceReplay } from './lookup-evidence-replay.mts';
@@ -29,6 +29,33 @@ export async function readCaseClaimEvidence(bytes: Uint8Array | null, reference:
   }
 }
 
+/**
+ * Check several deliberately selected pins from one Case against one selected original of that Case. Each pin is
+ * resolved without reading first; only if at least one pin can be compared is the original read once and passed once
+ * through the verified Lookup evidence reader, and every comparable pin is then judged from that one projection.
+ * Results keep the selection order and are independent: no combined verdict is formed.
+ */
+export async function reproduceCaseClaimGroup(
+  record: Pick<CaseRecord, 'evidencePins' | 'attachments'>,
+  pinIds: readonly string[],
+  attachmentId: string,
+  readOriginal: (attachment: CaseAttachment) => Promise<Uint8Array | null>,
+  isPresent?: (attachment: CaseAttachment) => boolean,
+): Promise<readonly CaseClaimReproduction[]> {
+  if (!pinIds.length || pinIds.length > MAX_CASE_CLAIM_GROUP || new Set(pinIds).size !== pinIds.length) {
+    throw new RangeError(`Select between 1 and ${MAX_CASE_CLAIM_GROUP} different observations.`);
+  }
+  const resolved = pinIds.map(pinId => resolveCaseClaimSelection([record], { pinId, attachmentId }, isPresent));
+  let evidence: CaseClaimEvidence | null = null;
+  for (const item of resolved) {
+    if ('result' in item) continue;
+    // Every comparable pin of this one Case resolves the same referenced original, so one read serves them all.
+    evidence ??= await readCaseClaimEvidence(await readOriginal(item.attachment), item.attachment);
+  }
+  return Object.freeze(resolved.map(item => 'result' in item ? item.result : reproduceCaseClaim(item.pin, evidence!)));
+}
+
+export type CaseClaimGroupSelection = Readonly<{ pinIds: readonly string[]; attachmentId: string }>;
 export type CaseClaimSelection = Readonly<{ pinId: string; attachmentId: string }>;
 type SelectedPin = CaseRecord['evidencePins'][number];
 /**

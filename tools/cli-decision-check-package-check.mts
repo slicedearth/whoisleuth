@@ -58,7 +58,7 @@ function rehearsal(proposedNameservers: string, proposedMx = INTENDED_MX) {
   }), { domain: DOMAIN, generatedAt: PLAN_AT });
 }
 
-/** A review package carrying one Case with one retained MX pin and the Lookup evidence original it is checked against. */
+/** A review package carrying one Case with two retained MX pins and the Lookup evidence original it is checked against. */
 async function claimPackage(pinValue: string) {
   const original = new TextEncoder().encode(JSON.stringify(laterLookupEvidence()));
   const base = createCase({ domain: DOMAIN, title: 'Mail cutover review' }, CASE_AT);
@@ -66,13 +66,18 @@ async function claimPackage(pinValue: string) {
     field: 'dns.mx', label: 'MX hosts', value: pinValue, source: 'Recursive resolver', observationHostname: DOMAIN,
     observedAt: RECHECK_AT, collectionDepth: 'fast', completeness: 'complete', truncated: false,
   }, CASE_AT) };
-  const attachment = readCaseAttachment({ id: 'original-lookup', fileName: 'lookup-evidence.json', mediaType: 'application/json', source: 'Saved Lookup evidence',
+  const pinId = pinned.evidencePins.at(-1)!.id;
+  pinned.evidencePins = appendCaseEvidencePin(pinned.evidencePins, {
+    field: 'dns.mx', label: 'Second observation', value: 'different.example', source: 'Recursive resolver', observationHostname: DOMAIN,
+    observedAt: RECHECK_AT, collectionDepth: 'fast', completeness: 'complete', truncated: false,
+  }, CASE_AT);
+  const attachment = readCaseAttachment({ id: '--original-lookup', fileName: 'lookup-evidence.json', mediaType: 'application/json', source: 'Saved Lookup evidence',
     observedAt: RECHECK_AT, retainedAt: CASE_AT, byteLength: original.byteLength, digestSha256: await sha256ArtifactBytes(original) })!;
   const record = addCaseAttachments(pinned, [attachment], CASE_AT);
   const built = await buildInvestigationPackage({ workflow: 'Case review', configurationDigestSha256: null, artifacts: [
     { content: caseReviewDocument(record, CASE_AT) }, { content: original, mediaType: 'application/octet-stream' },
   ] }, CASE_AT, '0.0.0');
-  return { bytes: built.bytes, pinId: record.evidencePins.at(-1)!.id, attachmentId: attachment.id };
+  return { bytes: built.bytes, pinId, otherId: record.evidencePins.at(-1)!.id, attachmentId: attachment.id };
 }
 
 function json(output: string, label: string): Record<string, unknown> {
@@ -81,7 +86,7 @@ function json(output: string, label: string): Record<string, unknown> {
 
 /**
  * Exercise the two analyst decision-check options through the installed command: the separate intended-MX result
- * and the redacted single-claim check. Neither may change the default result or the --strict-exit status.
+ * and the redacted claim checks. Neither may change the default result or the --strict-exit status.
  */
 export async function checkInstalledDecisionChecks(temporaryRoot: string, run: RunInstalledCli): Promise<void> {
   const later = join(temporaryRoot, 'decision-later-lookup.json');
@@ -126,7 +131,7 @@ export async function checkInstalledDecisionChecks(temporaryRoot: string, run: R
     const archive = join(temporaryRoot, `decision-${name}-review.zip`);
     await writeFile(archive, fixture.bytes, { flag: 'wx', mode: 0o600 });
     const baselineOutput = await run(['verify-artifact', archive, '--package', '--json', '--strict-exit'], `offline ${name} package verification`);
-    const output = await run(['verify-artifact', archive, '--package', '--claim-pin', fixture.pinId, '--claim-file', fixture.attachmentId, '--json', '--strict-exit'],
+    const output = await run(['verify-artifact', archive, '--package', '--claim-pin', fixture.pinId, `--claim-file=${fixture.attachmentId}`, '--json', '--strict-exit'],
       `offline ${name} claim check`);
     const baseline = json(baselineOutput, 'package verification'), checked = json(output, 'claim check');
     const claim = checked.claimReproduction as Record<string, unknown> | undefined;
@@ -135,6 +140,17 @@ export async function checkInstalledDecisionChecks(temporaryRoot: string, run: R
       || Object.hasOwn(claim, 'pinId') || Object.hasOwn(claim, 'attachmentId') || output.includes(fixture.pinId) || output.includes(fixture.attachmentId)
       || PRIVATE_VALUES.test(output)) {
       throw new TypeError(`Installed claim check changed the ${name} package result or printed retained evidence values or selectors.`);
+    }
+    if (name === 'matching') {
+      const groupOutput = await run(['verify-artifact', archive, '--package', '--claim-pin', fixture.otherId,
+        '--claim-pin', fixture.pinId, `--claim-file=${fixture.attachmentId}`, '--json', '--strict-exit'], 'offline grouped claim check');
+      const group = json(groupOutput, 'grouped claim check');
+      const claims = group.claimReproductions;
+      if (group.state !== baseline.state || !Array.isArray(claims) || claims.length !== 2 || claims[0]?.state !== 'inconsistent'
+        || claims[1]?.state !== 'reproduced' || PRIVATE_VALUES.test(groupOutput) || groupOutput.includes('different.example')
+        || [fixture.pinId, fixture.otherId, fixture.attachmentId].some(id => groupOutput.includes(id))) {
+        throw new TypeError('Installed grouped claim check disclosed retained values or changed the ordered outcomes.');
+      }
     }
   }
 }

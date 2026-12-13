@@ -433,12 +433,12 @@ test('owned cleanup accepts missing output but refuses replaced inode and symlin
   const replacement = await createOwnedFeedFile(filename);
   assert.notEqual(replacement.ino, original.ino);
   await removeOwnedFeedFile(filename, original);
-  assert.equal((await stat(filename)).ino, replacement.ino);
+  assert.equal((await stat(filename, { bigint: true })).ino, replacement.ino);
   await rm(filename);
   await symlink(path.join(directory, 'retained.sqlite'), filename);
   await removeOwnedFeedFile(filename, original);
   assert.equal((await readFile(filename)).length, 0);
-  assert.equal((await stat(path.join(directory, 'retained.sqlite'))).ino, original.ino);
+  assert.equal((await stat(path.join(directory, 'retained.sqlite'), { bigint: true })).ino, original.ino);
 }));
 
 test('automatic cleanup faults are observed under the default subprocess rejection policy', async () => temporary(async directory => {

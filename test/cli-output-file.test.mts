@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { link, mkdtemp, open, readFile, readdir, rename, rm, unlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
@@ -117,6 +120,56 @@ test('publication preconditions run after the temporary file is closed and failu
     async beforePublish() { calls.push('validate'); throw new Error('fixture state changed'); },
   }, operations), /fixture state changed/u);
   assert.deepEqual(calls, ['open', 'write', 'sync', 'close', 'validate', 'unlink']);
+});
+
+test('a busy replacement only retries unchanged files with fresh publication checks', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'cli-replacement-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  for (const scenario of ['transient', 'locked', 'destination', 'temporary', 'cancel', 'other']) {
+    const target = join(root, 'output');
+    await writeFile(target, 'original');
+    let temporary = '', attempts = 0, checks = 0, waited = 0;
+    const blocked = Object.assign(new Error('blocked'), { code: scenario === 'other' ? 'EIO' : 'EPERM' });
+    const publish = writePrivateFile(target, 'new', {
+      force: true,
+      beforePublish: async () => {
+        checks++;
+        if (scenario === 'cancel' && waited) throw new Error('cancelled');
+      },
+    }, {
+      randomUUID, open, link, unlink,
+      async rename(from, to) {
+        temporary = from;
+        attempts++;
+        if (waited < 250 || scenario !== 'transient') throw blocked;
+        await rename(from, to);
+      },
+      async waitForRename(ms) {
+        waited += ms;
+        if (scenario === 'destination') await writeFile(target, 'concurrent edit');
+        if (scenario === 'temporary') {
+          await unlink(temporary);
+          await writeFile(temporary, 'unrelated');
+        }
+      },
+    });
+    if (scenario === 'transient') await publish;
+    else if (scenario === 'cancel') await assert.rejects(publish, /cancelled/u);
+    else if (scenario === 'destination' || scenario === 'temporary') await assert.rejects(publish, /changed/u);
+    else await assert.rejects(publish, error => error === blocked);
+    if (scenario === 'locked' || scenario === 'transient') assert.ok(attempts > 1 && attempts <= 6);
+    else assert.equal(attempts, 1);
+    assert.equal(checks, scenario === 'cancel' ? 2 : attempts);
+    assert.ok(waited < 1_000);
+    if (scenario === 'other') assert.equal(waited, 0);
+    assert.equal(await readFile(target, 'utf8'), scenario === 'transient' ? 'new'
+      : scenario === 'destination' ? 'concurrent edit' : 'original');
+    if (scenario === 'temporary') {
+      assert.equal(await readFile(temporary, 'utf8'), 'unrelated');
+      await unlink(temporary);
+    }
+    assert.deepEqual(await readdir(root), ['output']);
+  }
 });
 
 test('persistent temporary-file cleanup failure is reported and remains retryable', async () => {

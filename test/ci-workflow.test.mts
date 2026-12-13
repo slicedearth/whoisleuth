@@ -765,7 +765,7 @@ describe('continuous integration workflow', () => {
         assert.ok(selected(project).some(spec => spec.tags.includes(`native-edge-${scenario}`)), `${project} missing ${scenario}`);
       }
     }
-    requireScenarios('edge-recovery', ['persistence', 'restore']);
+    requireScenarios('edge-recovery', ['persistence', 'restore', 'encrypted']);
     for (const scale of [100, 125, 150]) requireScenarios(`edge-colours-${scale}`, ['focus', 'navigation']);
   });
 

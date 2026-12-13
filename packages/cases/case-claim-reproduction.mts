@@ -6,6 +6,9 @@ import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { isValidAsciiHostname } from '../contracts/domain-name.mts';
 import { MAX_RESPONSE_VALUE_LENGTH } from '../contracts/case-portability.mts';
 
+/** At most this many retained observations are checked together against one original. */
+export const MAX_CASE_CLAIM_GROUP = 5;
+
 /** Typed claims whose retained form can be checked against one supplied evidence file. */
 export const CASE_CLAIM_REPRODUCTION_FIELDS = Object.freeze(['dns.mx', 'dns.a', 'dns.aaaa', 'tls.certificate_sha256'] as const);
 export type CaseClaimReproductionState = 'reproduced' | 'inconsistent' | 'cannot_reproduce';

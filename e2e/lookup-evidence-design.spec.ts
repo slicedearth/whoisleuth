@@ -203,6 +203,17 @@ test('compares a selected intended MX set separately from a matching delegation'
 
   await review.getByLabel(`Also compare the intended MX set for ${domain}`).check();
   await expect(mx).toContainText('Differs from intended MX');
+  const previous = dnsChangeMxRecheck(domain);
+  previous.dns.observedAt = '2026-08-20T12:00:00.000Z';
+  const prior = buildLookupEvidence({ query: domain, type: 'domain', inputHostname: domain, registrableDomain: domain,
+    diagnostics: previous.diagnostics, rdap: previous.rdap,
+    availability: { domain, observationHostname: domain, dns: previous.dns, applicable: true, state: 'registered', confidence: 'high' },
+  } as unknown as Parameters<typeof buildLookupEvidence>[0], { generatedAt: RECHECK_AT });
+  await review.getByLabel('Choose an earlier saved Lookup').setInputFiles({
+    name: 'earlier.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(prior)),
+  });
+  await expect(mx).toContainText('MX answer changed');
+  await expect(mx).toContainText('Earlier MX · Matches intended MX');
   const [intendedValues, observedValues] = [mx.locator('dl.pair').first().locator('dd').nth(0), mx.locator('dl.pair').first().locator('dd').nth(1)];
   await expect(intendedValues.getByRole('listitem')).toHaveText(['10 mx-intended.example', '20 mx-backup.example']);
   await expect(observedValues.getByRole('listitem')).toHaveText(['10 mx-intended.example', '30 mx-before.example']);

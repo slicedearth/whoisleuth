@@ -22,7 +22,7 @@ type BulkCollectionContext = Readonly<{
 type BulkCollectionEffects = Readonly<{
   context(): BulkCollectionContext;
   active(): boolean;
-  prepareView(replace: boolean): void;
+  prepareView(replace: boolean, mode: ScanMode): void;
   status(message: string): void;
   provenance(domain: string): Candidate | undefined;
   fetchLookup?: typeof fetchCompactBulkLookup;
@@ -48,6 +48,7 @@ export class BulkCollectionWorkflow {
     domains: readonly string[],
     replace = true,
     preservePrior = false,
+    requestedMode?: ScanMode,
   ): Promise<string[] | null> {
     if (this.scan.state.running) return null;
     if (this.workspace.state.busy) {
@@ -55,20 +56,21 @@ export class BulkCollectionWorkflow {
       return null;
     }
     const context = this.effects.context();
+    const mode = requestedMode ?? context.mode;
     if (context.profileSourceState === 'loading') {
       this.effects.status(
         'Wait for saved Brand Profile context to finish loading before scanning.',
       );
       return null;
     }
-    const limit = bulkQueryLimit(context.mode);
+    const limit = bulkQueryLimit(mode);
     if (!domains.length) {
       this.effects.status('Enter at least one domain.');
       return null;
     }
     if (domains.length > limit) {
       this.effects.status(
-        `${context.mode === 'fast' ? 'Fast' : 'Deep'} scans are limited to ${limit} domains.`,
+        `${mode === 'fast' ? 'Fast' : 'Deep'} scans are limited to ${limit} domains.`,
       );
       return null;
     }
@@ -76,13 +78,13 @@ export class BulkCollectionWorkflow {
     const profile =
       sourceState === 'ready' && context.profile ? normalizeProfile(context.profile) : null;
     const snapshot: BulkScanProfileSnapshot = Object.freeze({
-      mode: context.mode,
+      mode,
       sourceState,
       profile,
       provenance: bulkProfileContextProvenance(sourceState, profile),
     });
     if (!this.workspace.beginScan(replace, { mode: snapshot.mode, domains })) return null;
-    this.effects.prepareView(replace);
+    this.effects.prepareView(replace, mode);
     this.effects.status(
       `Scanning ${domains.length} domain${domains.length === 1 ? '' : 's'}…${sourceState === 'unavailable' ? ' Brand Profile-derived trust, allowlist, match, and contextual Risk evidence will remain inconclusive.' : ''}`,
     );

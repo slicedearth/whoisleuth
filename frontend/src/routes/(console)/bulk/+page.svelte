@@ -440,12 +440,16 @@
   const comparisonCandidates = $derived(
     selectedRows.length === 2 ? selectedRows : results.length === 2 ? results : [],
   );
+  // A retry can leave two results from different times in one session.
+  // The portable comparison has only one clock: do not invent a shared one.
+  const comparisonResults = $derived(comparisonCandidates.map(toBulkSessionResult));
+  const comparisonTimes = $derived(comparisonResults.map(row => row.observedAt ?? null));
   const domainComparison = $derived(
     comparisonCandidates.length === 2
       ? buildBulkDomainComparison(
-          toBulkSessionResult(comparisonCandidates[0]!),
-          toBulkSessionResult(comparisonCandidates[1]!),
-          scanStartedAt,
+          comparisonResults[0]!,
+          comparisonResults[1]!,
+          comparisonTimes[0] === comparisonTimes[1] ? comparisonTimes[0] : null,
           {
             leftDnsQueryStates: comparisonCandidates[0]!.dnsQueryStates,
             rightDnsQueryStates: comparisonCandidates[1]!.dnsQueryStates,
@@ -457,7 +461,7 @@
   );
   const retryCandidates = $derived(selectedRows.length ? selectedRows : filtered);
   const retryPlan = $derived(
-    buildBulkRetryPlan(retryCandidates.map(toBulkSessionResult), mode, scanStartedAt),
+    buildBulkRetryPlan(retryCandidates.map(toBulkSessionResult), mode),
   );
   const resultIndexByRow = $derived(new Map(results.map((row, index) => [row, index])));
   const cockpitRows = $derived<BulkReviewCockpitRow[]>(
@@ -1513,7 +1517,8 @@
   const collection = new BulkCollectionWorkflow(scanController, sessionWorkspace, {
     context: () => ({ mode, pacing, profile, profileSourceState }),
     active: () => !moduleController.signal.aborted,
-    prepareView: (replace) => {
+    prepareView: (replace, admittedMode) => {
+      mode = admittedMode;
       domainImport.changed(); monitorActions.cancel(); void ensurePrimaryResultContext(); view.page = 1;
       if (replace) listDisclosures = closedDisclosures;
     },
@@ -1537,8 +1542,8 @@
     }
     await run(parseDomains(), true);
   }
-  async function runReviewed(domains: string[], label: string) {
-    const preserved = await run(domains, false, true);
+  async function runReviewed(domains: string[], label: string, requestedMode = mode) {
+    const preserved = await collection.run(domains, false, true, requestedMode);
     retryStatus =
       preserved === null
         ? ''
@@ -1551,17 +1556,20 @@
     }
     const failed = results.filter((row) => row.status === 'error');
     if (!failed.length || scan.running) return;
-    const plan = buildBulkRetryPlan(failed.map(toBulkSessionResult), mode, scanStartedAt);
+    const plan = buildBulkRetryPlan(failed.map(toBulkSessionResult), mode);
+    if (!plan.rows.length) return;
+    const scope = plan.capped ? ` (first ${plan.lookupRequests} of ${failed.length})` : '';
     if (
       !confirm(
-        `Retry ${plan.lookupRequests} failed lookup${plan.lookupRequests === 1 ? '' : 's'} using the ${mode} profile? Destinations: ${plan.destinations.join(', ')}.`,
+        `Retry ${plan.lookupRequests} failed lookup${plan.lookupRequests === 1 ? '' : 's'} using the ${plan.mode} profile${scope}? Destinations: ${plan.destinations.join(', ')}.`,
       )
     )
       return;
-    retryStatus = `Running ${plan.lookupRequests} reviewed retry${plan.lookupRequests === 1 ? '' : 'ies'}.`;
+    retryStatus = `Running ${plan.lookupRequests} reviewed retr${plan.lookupRequests === 1 ? 'y' : 'ies'}.`;
     await runReviewed(
-      failed.map((row) => row.domain),
+      plan.rows.map((row) => row.domain),
       'Retry',
+      plan.mode,
     );
   }
   function exportRowsCsv(selected: ScanResult[], scope = 'bulk') {
@@ -1608,13 +1616,17 @@
       retryStatus = 'Wait for saved Brand Profile context to finish loading before rescanning.';
       return;
     }
-    const domains = selectedRows.slice(0, 200).map((row) => row.domain);
+    const domains = selectedRows.map((row) => row.domain);
+    const limit = bulkQueryLimit('deep');
+    if (domains.length > limit) {
+      status = `Select at most ${limit} domains for a Deep rescan. No lookups started.`;
+      return;
+    }
     if (!domains.length || scan.running) return;
     const nextMode = 'deep';
     const destinations = buildBulkRetryPlan(
       selectedRows.map(toBulkSessionResult),
       nextMode,
-      scanStartedAt,
     ).destinations;
     if (
       !confirm(
@@ -1622,9 +1634,8 @@
       )
     )
       return;
-    mode = nextMode;
     retryStatus = `Running a reviewed Deep rescan of ${domains.length} selected domain${domains.length === 1 ? '' : 's'}.`;
-    await runReviewed(domains, 'Deep rescan');
+    await runReviewed(domains, 'Deep rescan', nextMode);
   }
   async function executeReviewedRetry() {
     if (profileSourceState === 'loading') {
@@ -1634,7 +1645,7 @@
     if (!retryPlan.rows.length || scan.running) return;
     const domains = retryPlan.rows.map((row) => row.domain);
     retryStatus = `Running ${domains.length} reviewed ${retryPlan.mode} retr${domains.length === 1 ? 'y' : 'ies'}.`;
-    await runReviewed(domains, 'Reviewed retry');
+    await runReviewed(domains, 'Reviewed retry', retryPlan.mode);
   }
   async function exportDomainComparison() {
     if (!domainComparison) return;
@@ -1931,7 +1942,7 @@
       </BulkMobileDisclosure>
       {#if domainComparison}
         <BulkMobileDisclosure title="Domain comparison" description="Compare two selected or settled domains." initiallyExpanded={comparisonReopen} onpreload={()=>preloadModule(()=>import('#lib/components/BulkDomainComparison.svelte'))}>
-          <DeferredSurface load={()=>import('#lib/components/BulkDomainComparison.svelte')} onready={focusComparisonOpener} props={{comparison:domainComparison,exportComparison:exportDomainComparison,openSettledRow:openComparisonEvidence,focus:comparisonFocus,setFocus:(value:BulkDomainComparisonFocus)=>comparisonFocus=value}} loadingLabel="Loading the domain comparison." unavailableLabel="The domain comparison could not be loaded." />
+          <DeferredSurface load={()=>import('#lib/components/BulkDomainComparison.svelte')} onready={focusComparisonOpener} props={{comparison:domainComparison,observationTimes:comparisonTimes,exportComparison:exportDomainComparison,openSettledRow:openComparisonEvidence,focus:comparisonFocus,setFocus:(value:BulkDomainComparisonFocus)=>comparisonFocus=value}} loadingLabel="Loading the domain comparison." unavailableLabel="The domain comparison could not be loaded." />
         </BulkMobileDisclosure>
       {/if}
       {#if view.groupBy}

@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { unlinkSync } from 'node:fs';
-import { link, open, rename, unlink } from 'node:fs/promises';
-import { basename, dirname, join, resolve } from 'node:path';
+import { link, lstat, open, rename, unlink } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
+import { dirname, join, resolve } from 'node:path';
 
 import { CliUsageError } from './errors.mts';
 import type { WritableTerminal } from './terminal-presentation.mts';
@@ -35,6 +36,7 @@ export type OutputFileOperations = Readonly<{
   link(existingPath: string, newPath: string): Promise<void>;
   rename(oldPath: string, newPath: string): Promise<void>;
   unlink(path: string): Promise<void>;
+  waitForRename?(ms: number): Promise<void>;
 }>;
 
 export type OutputCleanupReport = Readonly<{
@@ -51,7 +53,17 @@ const OUTPUT_FILE_OPERATIONS: OutputFileOperations = Object.freeze({
   link,
   rename,
   unlink,
+  ...(process.platform === 'win32' ? { waitForRename: (ms: number) => delay(ms) } : {}),
 });
+
+// A transient sharing conflict can surface as EPERM during a Windows
+// replacement. Only retry the same two regular files, never unlink to force it.
+const REPLACEMENT_WAITS_MS = [25, 50, 100, 200, 400] as const;
+async function replacementIdentity(path: string) {
+  const file = await lstat(path, { bigint: true }).catch(() => null);
+  if (!file?.isFile() || file.nlink !== 1n || !file.ino) return null;
+  return [file.dev, file.ino, file.size, file.mtimeNs, file.ctimeNs].join(':');
+}
 
 function safeOutputPath(value: unknown): string {
   if (typeof value !== 'string' || !value || value.length > MAX_CLI_OUTPUT_PATH_LENGTH) {
@@ -114,7 +126,7 @@ async function writePrivateFile(
   }
   const captured = typeof content === 'string' ? content : new Uint8Array(content);
   const directory = dirname(target);
-  const temporary = join(directory, `.${basename(target)}.${process.pid}.${operations.randomUUID()}.tmp`);
+  const temporary = join(directory, `.output.${process.pid}.${operations.randomUUID()}.tmp`);
   let temporaryCreated = false;
   try {
     const handle = await operations.open(temporary, 'wx', 0o600);
@@ -130,11 +142,32 @@ async function writePrivateFile(
     } finally {
       await handle.close();
     }
-    await options.beforePublish?.();
     if (options.force) {
-      await operations.rename(temporary, target);
-      temporaryCreated = false;
+      const destination = operations.waitForRename && await replacementIdentity(target);
+      const source = destination && await replacementIdentity(temporary);
+      for (let attempt = 0; ; attempt++) {
+        await options.beforePublish?.();
+        try {
+          await operations.rename(temporary, target);
+          temporaryCreated = false;
+          break;
+        } catch (error) {
+          const ms = REPLACEMENT_WAITS_MS[attempt];
+          if (!source || !operations.waitForRename || ms === undefined
+            || !(error instanceof Error && 'code' in error && error.code === 'EPERM')) throw error;
+          await operations.waitForRename(ms);
+          if (await replacementIdentity(temporary) !== source) {
+            // Do not clean up another writer's file.
+            temporaryCreated = false;
+            throw new Error('Temporary output changed during replacement.');
+          }
+          if (await replacementIdentity(target) !== destination) {
+            throw new CliUsageError('Output changed during replacement. Review it before trying again.');
+          }
+        }
+      }
     } else {
+      await options.beforePublish?.();
       try {
         await operations.link(temporary, target);
       } catch (error) {

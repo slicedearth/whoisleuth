@@ -588,6 +588,9 @@ Lookups are accepted here. Both rechecks are
 reviewed separately against the same rehearsal, and each keeps its own strict
 result. Rows are paired only by the same source, record and sampled address, so
 different resolver or authoritative samples are never treated as the same row.
+Select **Also compare the intended MX set** before choosing the earlier file to
+compare both complete MX answers, including priorities, separately from the
+delegation gate. Changing this option clears the earlier selection.
 Direction comes from each paired row's own observation time, not from when a
 file was saved. **Changed blockers** lists required rows that block now with a
 new or different reason, and **Resolved blockers** lists required rows that now
@@ -872,7 +875,11 @@ sessions contain your targets, so treat them as investigation data.
 - A named session on Dashboard opens its recorded results directly. If the tab already has Bulk work, choose whether to replace that working view. Saved records are not changed. **Edit inputs** opens the queue for a new scan.
 - **Resume unstarted** keeps those results and collects only the domains that
   have none.
-- **Retry failed** collects failed rows again.
+- **Retry errors** repeats only the confirmed batch of failed rows (up to
+  200 Fast or 50 Deep). **Deep rescan selected** requires at most 50 rows.
+- **Review retry plan** lists the reason for each target. Staleness uses
+  each row’s observation time, not the session start. Missing or future
+  times are unknown and do not trigger a retry by themselves.
 
 Selected rows can continue to Cases, exports or response preparation; selecting
 them does not contact any provider.
@@ -1646,11 +1653,13 @@ packages or original files; your active workspace is not changed.
 **Backup contents and recovery limits** lists what the backup contains, including
 sections, record counts and the original files it needs. Saved review positions,
 unfinished Case forms, certificate search history and temporary comparisons are
-not backed up. Recovery is reported as verified only when every section and
-referenced file matches. **Recovery set index** identifies the backup and its
+not backed up. A match locates the bytes, even inside a selection with unrelated files.
+The separate recovery count includes only selections that satisfy file and
+size checks as a whole. Neither count verifies a destination. Rehearsal checks
+the restored data sections and referenced files, excluding settings. **Recovery set index** identifies the backup and its
 evidence packages by digest and size; **Download recovery set inventory** saves an
-unencrypted plain-text copy of that list, which contains digests only, so review
-it before sharing. Keep the files themselves, not just their digests. **Verify
+plain-text inventory of digests, sizes, format and encryption versions and
+file counts. It is unencrypted; review it before sharing. Keep the files themselves, not just their digests. **Verify
 restored data** checks the destination again without repeating the restore. The
 **Original-file recovery checklist** lists each missing or unverified file by
 digest and size; file names are only a guide, since a renamed file with the same

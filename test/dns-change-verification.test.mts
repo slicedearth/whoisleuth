@@ -6,7 +6,7 @@ import { buildCliLookupDocument, serializeCliLookupDocument } from '../cli/saved
 import { buildLookupEvidence } from '../lib/evidence-export.mts';
 import { parseLookupEvidenceReplay } from '../lib/lookup-evidence-replay.mts';
 import { projectDnsChangeObservation, readDnsChangePlan, reviewDnsChange, reviewDnsChangeMx, verifyDnsChange } from '../packages/investigation/dns-change-verification.mts';
-import { compareDnsChangeRechecks } from '../packages/investigation/dns-change-recheck-comparison.mts';
+import { compareDnsChangeRechecks, compareRecheckMx } from '../packages/investigation/dns-change-recheck-comparison.mts';
 import { dnsChangeGaps, dnsChangeMxRecheck, dnsChangePlan, dnsChangeRecheck, INTENDED_MX, NEW_NS, OLD_NS, PLAN_AT, RECHECK_AT } from './dns-change-verification-fixture.mts';
 
 const DOMAIN = 'example.test';
@@ -161,6 +161,18 @@ function mxLater(...args: Parameters<typeof dnsChangeMxRecheck>) {
   return { ...later, domain: DOMAIN, rdapDiagnostic: later.diagnostics.rdap,
     availability: { domain: DOMAIN, observationHostname: DOMAIN as string, dns: later.dns } };
 }
+test('MX recheck direction needs complete answers and strictly ordered resolver clocks', () => {
+  const plan = mxPlan();
+  const current = reviewDnsChangeMx(plan, projectDnsChangeObservation(mxLater(DOMAIN))!);
+  const earlier = mxLater(DOMAIN, [{ priority: 30, exchange: 'mx-before.example' }]);
+  const compare = () => compareRecheckMx(plan, projectDnsChangeObservation(earlier)!, current).state;
+  assert.equal(compare(), 'unordered');
+  earlier.dns.observedAt = '2026-08-20T12:00:00.000Z';
+  assert.equal(compare(), 'changed');
+  earlier.dns.diagnostics.mx.truncated = true;
+  assert.equal(compare(), 'not_comparable');
+});
+
 const mxPlan = (proposedMx = INTENDED_MX) => readDnsChangePlan(JSON.stringify(dnsChangePlan(DOMAIN, { proposedMx })));
 
 test('a cutover can pass delegation while the separately selected MX set differs', () => {

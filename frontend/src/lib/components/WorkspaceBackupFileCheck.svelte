@@ -11,6 +11,7 @@
   let { readArchive, disabled }: { readArchive: () => ReviewedWorkspaceArchive; disabled: boolean } = $props();
   let open = $state(false), busy = $state(false), error = $state('');
   let matched = $state.raw<ReadonlySet<string>>(new Set());
+  let usable = $state.raw<ReadonlySet<string>>(new Set());
   let latest = $state<{ unrelated: number; package?: { limitIssue: string | null } } | null>(null);
   let request: AbortController | null = null;
   const expected = $derived.by(() => {
@@ -22,7 +23,7 @@
     .filter(item => !matched.has(item.digestSha256)).map(item => ({ ...item, state: 'missing' })));
 
   function clear() {
-    request?.abort(); request = null; matched = new Set(); latest = null; error = ''; busy = false;
+    request?.abort(); request = null; matched = new Set(); usable = new Set(); latest = null; error = ''; busy = false;
   }
   onDestroy(clear);
 
@@ -41,8 +42,9 @@
         else extras++;
       }
       matched = next;
-      latest = { unrelated: extras,
-        ...(kind === 'package' ? { package: { limitIssue: recoverySelectionLimitIssue(selected, item => item.byteLength) } } : {}) };
+      const limitIssue = recoverySelectionLimitIssue(selected, item => item.byteLength);
+      if (!extras && !limitIssue) usable = new Set([...usable, ...selected.map(ref => ref.digestSha256)]);
+      latest = { unrelated: extras, ...(kind === 'package' ? { package: { limitIssue } } : {}) };
       return true;
     } catch {
       if (!current.signal.aborted) error = 'The selected files could not be checked. Previous matches are unchanged.';
@@ -92,6 +94,8 @@
         {#if busy}<p>Checking selected bytes…</p>{:else}
           <p>{matched.size} of {expected.size} required originals matched · {remaining.length} not matched.
             {#if latest?.unrelated} Latest selection also contained {latest.unrelated} unrelated {latest.unrelated === 1 ? 'file' : 'files'}.{/if}</p>
+          <p>{usable.size} of {expected.size} covered by selections usable for recovery. No destination verified.</p>
+          {#if latest?.unrelated && !latest.package}<p>Choose the matching originals without the unrelated files to restore them.</p>{/if}
           {#if latest?.package}<p>
             {#if latest.unrelated}This package cannot be used for recovery as selected. Choose only files referenced by this backup.
             {:else if latest.package.limitIssue}This package cannot be used for recovery as selected. {latest.package.limitIssue} Select smaller groups of originals.

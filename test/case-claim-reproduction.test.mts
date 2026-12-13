@@ -7,7 +7,8 @@ import { prepareCaseReviewHandoff } from '../frontend/src/lib/case-review-packag
 import { runInvestigationPackageOperation } from '../frontend/src/lib/investigation-package-worker-model.ts';
 import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts';
 import { reproduceCaseClaim, redactCaseClaimReproduction } from '../packages/cases/case-claim-reproduction.mts';
-import { MAX_CASE_CLAIM_GROUP, reproduceCaseClaimGroup } from '../frontend/src/lib/case-claim-group.ts';
+import { MAX_CASE_CLAIM_GROUP } from '../packages/cases/case-claim-reproduction.mts';
+import { reproduceCaseClaimGroup } from '../lib/case-claim-evidence.mts';
 import { appendCaseEvidencePin } from '../packages/cases/case-response-model.mts';
 import { dnsChangeMxRecheck, RECHECK_AT } from './dns-change-verification-fixture.mts';
 import { CLAIM_CASE_AT, CLAIM_DOMAIN, claimCaseFixture, claimLookupEvidence, claimLookupResponse, claimPin } from './case-claim-reproduction-fixture.mts';
@@ -451,6 +452,36 @@ test('a claim that cannot be compared on its own is answered without reading the
   failing.reads = 0;
   await assert.rejects(reproduceSelectedCaseClaim([fixture.record], { pinId: fixture.pin.id, attachmentId: fixture.attachment.id }, failingReader()), /read failed/u);
   assert.equal(failing.reads, 1);
+});
+
+test('explicit literal IDs and grouped checks use one package without echoing selectors or changing its exit', async () => {
+  const fixture = await claimCaseFixture();
+  const attachment = { ...fixture.attachment, id: '--config' };
+  const pin = { ...fixture.pin, id: '--help' };
+  const other = withPin({ ...fixture.record, attachments: [attachment], evidencePins: [pin] }, { value: 'other.example' });
+  const bytes = await claimPackage({ ...fixture, attachment, pin, record: other.record,
+    read: async () => [{ attachment, file: new Blob([new Uint8Array(fixture.original)]) }] });
+  const one = ['--claim-pin=--help', '--claim-file=--config'];
+  const baseline = await verifyCommand(bytes, ['--strict-exit', '--json']);
+  const single = await verifyCommand(bytes, [...one, '--strict-exit', '--json']);
+  assert.equal(single.code, baseline.code);
+  assert.equal(JSON.parse(single.stdout).claimReproduction.state, 'reproduced');
+  const args = ['--claim-pin', other.pin.id, ...one, '--strict-exit'];
+  for (const output of [[], ['--json']]) {
+    const result = await verifyCommand(bytes, [...args, ...output]);
+    assert.equal(result.code, baseline.code);
+    for (const id of [other.pin.id, '--config', '--help', 'other.example']) assert.ok(!result.stdout.includes(id));
+    if (output.length) {
+      const report = JSON.parse(result.stdout);
+      assert.equal(report.state, JSON.parse(baseline.stdout).state);
+      assert.equal(report.claimReproduction, undefined);
+      assert.deepEqual(report.claimReproductions.map((item: { state: string }) => item.state), ['inconsistent', 'reproduced']);
+    } else assert.match(result.stdout, /Claim 1 of 2[\s\S]*Claim 2 of 2/u);
+  }
+  for (const invalid of [[...one, '--claim-pin=--help'], ['--claim-pin', '--claim-file', 'missing'],
+    [...one, ...Array.from({ length: 5 }, (_, i) => `--claim-pin=${i}`)]]) {
+    assert.equal((await verifyCommand(bytes, invalid)).code, 2);
+  }
 });
 
 test('a group of claims from one Case reads its one original at most once and keeps every outcome separate', async () => {

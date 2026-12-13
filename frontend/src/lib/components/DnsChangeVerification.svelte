@@ -3,7 +3,7 @@
   import { DNS_CHANGE_MX_LABELS, DNS_CHANGE_MX_PAIR_LABELS, DNS_CHANGE_ROW_LABELS, MAX_DNS_CHANGE_PLAN_BYTES,
     readDnsChangePlan, reviewDnsChange, reviewDnsChangeMx,
     type DnsChangeObservation, type DnsChangeRecheckObservation } from '../../../../packages/investigation/dns-change-verification.mts';
-  import { compareDnsChangeRechecks, type DnsChangeRecheckChange } from '../../../../packages/investigation/dns-change-recheck-comparison.mts';
+  import { compareDnsChangeRechecks, compareRecheckMx, type DnsChangeRecheckChange } from '../../../../packages/investigation/dns-change-recheck-comparison.mts';
   import { MAX_CLI_LOOKUP_BYTES } from '../../../../packages/contracts/cli-lookup.mts';
   import { runLookupEvidenceReplayWorker } from '#lib/lookup-evidence-replay-worker.ts';
 
@@ -27,9 +27,9 @@
   let returnLabel = $state('Back to what still needs checking');
   let generation = 0;
   let picker: HTMLInputElement;
-  // An earlier private saved Lookup or portable evidence file is read in the replay worker; only the NS and DS fields
-  // the comparison reads are kept, in this panel.
-  let earlierObservation = $state.raw<DnsChangeRecheckObservation | null>(null);
+  let earlierObservation = $state.raw<DnsChangeRecheckObservation | DnsChangeObservation | null>(null);
+  const mxChange = $derived(plan && mx && earlierObservation && 'mx' in earlierObservation
+    ? compareRecheckMx(plan, earlierObservation, mx) : null);
   let earlierStatus = $state('');
   let earlierReading = $state(false);
   let earlierPicker = $state<HTMLInputElement>();
@@ -105,7 +105,7 @@
     earlierStatus = 'Reading the earlier saved Lookup locally…';
     try {
       if (!file.size || file.size > MAX_CLI_LOOKUP_BYTES) throw new RangeError('Choose a non-empty saved Lookup or Lookup evidence file of up to 8 MiB.');
-      const { observation: earlier } = await runLookupEvidenceReplayWorker({ kind: 'dns_change', file: file.slice() }, controller.signal);
+      const { observation: earlier } = await runLookupEvidenceReplayWorker({ kind: 'dns_change', file: file.slice(), includeMx: compareMx }, controller.signal);
       if (controller.signal.aborted || !plan) return;
       if (!earlier) throw new TypeError('Select evidence from an earlier domain Lookup.');
       compareDnsChangeRechecks(plan, earlier, observation);
@@ -166,7 +166,7 @@
 
 <section class="verification" aria-label="DNS change verification">
   <p>Compare a saved rehearsal with this Lookup for <strong>{observation.domain}</strong>. NS and DS are always reviewed. No source is refreshed.</p>
-  <label class="check"><input type="checkbox" bind:checked={compareMx} /> Also compare the intended MX set for {observation.domain}</label>
+  <label class="check"><input type="checkbox" bind:checked={compareMx} onchange={resetEarlier} /> Also compare the intended MX set for {observation.domain}</label>
   <label class="picker">Choose a saved DNS change rehearsal <input bind:this={picker} type="file" accept=".json,application/json" onchange={read} /></label>
   <p role="status">{status}</p>
   {#if review}
@@ -221,6 +221,16 @@
           <div><dt>Intended</dt><dd>{#if mx.intended?.length}<ul class="values">{#each mx.intended as value (value)}<li>{value}</li>{/each}</ul>{:else}{mx.intended === null ? 'Not readable' : 'Not specified'}{/if}</dd></div>
           <div><dt>Observed</dt><dd>{#if mx.observed?.length}<ul class="values">{#each mx.observed as value (value)}<li>{value}</li>{/each}</ul>{:else}{mx.observed === null ? 'Not comparable' : mx.observedOutcome || 'No MX records returned'}{/if}</dd></div>
         </dl>
+        {#if mxChange}
+          {@const previous = mxChange.previous}
+          <div class="values-line">
+            <strong>Earlier MX · {DNS_CHANGE_MX_LABELS[previous.state]}</strong>
+            {#if previous.observedAt}<time datetime={previous.observedAt}>{previous.observedAt}</time>{/if}
+            <p>{previous.observed?.length ? previous.observed.join(' · ') : previous.observedOutcome || 'No comparable MX evidence'}</p>
+            <p>{mxChange.state === 'changed' ? 'MX answer changed.' : mxChange.state === 'same' ? 'Same MX answer.'
+              : mxChange.state === 'unordered' ? 'Observation times do not establish an order.' : 'The two MX answers cannot be compared.'}</p>
+          </div>
+        {/if}
         {#if mx.pairs.length}
           <ul class="pairs" aria-label="MX exchanges compared">
             {#each mx.pairs as pair (pair.exchange)}
@@ -274,7 +284,7 @@
     </ul>
     <section class="since" aria-labelledby={sinceHeading}>
       <h4 id={sinceHeading} tabindex="-1">Changes since an earlier recheck</h4>
-      <p>Choose an earlier private saved domain Lookup from the CLI, or a portable Lookup evidence file, for {observation.domain}. It is read only on this device and only its DNS change rows are kept. A saved Deep Lookup keeps its direct nameserver samples; a portable file omits them. Each recheck is reviewed separately against this rehearsal; rows are paired only by the same source, record and sampled address. Nothing is uploaded, saved or refreshed.</p>
+      <p>Choose an earlier private saved domain Lookup from the CLI, or a portable Lookup evidence file, for {observation.domain}. It is read only on this device and only its DNS change rows are kept. Changing the MX option clears the earlier file. A saved Deep Lookup keeps its direct nameserver samples; a portable file omits them. Each recheck is reviewed separately against this rehearsal; rows are paired only by the same source, record and sampled address. Nothing is uploaded, saved or refreshed.</p>
       <label class="picker">Choose an earlier saved Lookup <input bind:this={earlierPicker} type="file" accept=".json,application/json" onchange={readEarlier} /></label>
       <p role="status">{earlierStatus}</p>
       {#if earlierReading}<button type="button" class="btn small" onclick={cancelEarlier}>Cancel reading</button>{/if}
