@@ -22,7 +22,7 @@ import {
 import { assertPackageSourceSnapshot, capturePackageSourceSnapshot, compilePackageSources, emittedPackageFiles, isPackageCompilerInputPath, materializePackageSourceSnapshot, validateCompiledPackageFiles } from '../tools/package-source.mts';
 import { MAX_PACKAGE_FILE_BYTES, PACKAGE_PROCESS_TIMEOUT_MS } from '../tools/package-resource-bounds.mts';
 import { validateCandidateReport } from '../tools/published-cli-check.mts';
-import { npmExecutableName } from '../tools/maintainer-tool-helpers.mts';
+import { npmInvocation } from '../tools/maintainer-tool-helpers.mts';
 
 const REPOSITORY_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
@@ -70,6 +70,16 @@ const lockfile = {
 };
 
 describe('scoped CLI package contract', () => {
+  test('passes npm arguments literally through the same Windows Node runtime', () => {
+    const node = "C:\\Program Files\\O'Brien\\node.exe";
+    const args = ['pack', '--pack-destination', "D:\\資料\\O'Brien & 100% (test)"];
+    assert.deepEqual(npmInvocation(args, 'win32', node), [
+      node, ["C:\\Program Files\\O'Brien\\node_modules\\npm\\bin\\npm-cli.js", ...args],
+    ]);
+    assert.deepEqual(npmInvocation(args, 'darwin'), ['npm', args]);
+    assert.deepEqual(npmInvocation(args, 'linux'), ['npm', args]);
+  });
+
   test('bounds both long-running package assembly and installed command processes', () => {
     assert.equal(PACKAGE_PROCESS_TIMEOUT_MS, 120_000);
     assert.equal(CLI_PACKAGE_INSTALLED_CHECK_TIMEOUT_MS, 15_000);
@@ -124,7 +134,7 @@ describe('scoped CLI package contract', () => {
       await writeFile(path.join(staging, 'bin/whoisleuth.mjs'), 'import "../packages/new-domain/helper.mjs";\n');
       await writeFile(path.join(staging, 'packages/new-domain/helper.mjs'), 'export { default as value } from "../relationships/common-infrastructure-snapshot.json" with { type: "json" };\n');
       await writeFile(path.join(staging, asset), '{"value":1}\n');
-      const packed = spawnSync(npmExecutableName(), ['pack', '--dry-run', '--json', '--ignore-scripts', '--offline'], {
+      const packed = spawnSync(...npmInvocation(['pack', '--dry-run', '--json', '--ignore-scripts', '--offline']), {
         cwd: staging, env: environment, encoding: 'utf8', timeout: 30_000, maxBuffer: 1024 * 1024,
       });
       assert.equal(packed.status, 0, packed.stderr);
@@ -289,12 +299,14 @@ describe('scoped CLI package contract', () => {
       );
 
       await writeFile(path.join(outside, 'outside.mts'), 'export const outside = true;\n', 'utf8');
-      await symlink(path.join(outside, 'outside.mts'), path.join(repository, 'final-link.mts'));
+      const finalLink = path.join(repository, 'final-link.mts');
+      if (process.platform === 'win32') await symlink(outside, finalLink, 'junction');
+      else await symlink(path.join(outside, 'outside.mts'), finalLink);
       await assert.rejects(
         capturePackageSourceSnapshot(repository, ['final-link.mts']),
         /symbolic link/iu,
       );
-      await symlink(outside, path.join(repository, 'linked-directory'));
+      await symlink(outside, path.join(repository, 'linked-directory'), process.platform === 'win32' ? 'junction' : 'dir');
       await assert.rejects(
         capturePackageSourceSnapshot(repository, ['linked-directory/outside.mts']),
         /symbolic link/iu,

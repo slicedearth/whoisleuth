@@ -71,7 +71,7 @@ try {
   checks.push('process restart preserves Case identity and content', 'clean termination leaves a readable workspace');
   await instance.close(); instance = undefined;
   const entries = (await readdir(workspace)).sort();
-  const probe = spawnSync(process.execPath, ['--import', guard, executable, '--workspace', workspace, '--check-workspace'],
+  const probe = spawnSync(process.execPath, ['--import', pathToFileURL(guard).href, executable, '--workspace', workspace, '--check-workspace'],
     { cwd: temporary, encoding: 'utf8', timeout: 10_000, maxBuffer: 16_384 });
   assert.equal(probe.error, undefined);
   assert.equal(probe.status, 0);

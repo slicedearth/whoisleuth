@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FRONTEND_BROWSER_ARTIFACT_PATHS } from './frontend-build-integrity.mts';
-import { npmExecutableName } from './maintainer-tool-helpers.mts';
+import { npmInvocation } from './maintainer-tool-helpers.mts';
 import { codeqlRamMegabytes } from './local-codeql.mts';
 import { resolveUnitTestExecutables, unitTestExecutableEnvironment } from './toolchain-compatibility.mts';
 import { renderCiStageSummary, writeCiSummary } from './ci-summary.mts';
@@ -193,7 +193,7 @@ function npmRun(
   extra: readonly string[] = [],
   environment: NodeJS.ProcessEnv = process.env,
 ): void {
-  run(npmExecutableName(), ['run', script, ...extra], environment);
+  run(...npmInvocation(['run', script, ...extra]), environment);
 }
 
 export function ciCommandGroupScripts(group: CiCommandGroup): readonly string[] {
@@ -558,7 +558,7 @@ export function main(args = process.argv.slice(2)): number {
     process.stdout.write(`Changed-line secret scan: ${range}\n`);
     npmRun('security:staged', ['--', '--range', range]);
     runCiCommandGroup('preflight');
-    run(npmExecutableName(), ['ci', '--include=optional', '--ignore-scripts', '--audit=false']);
+    run(...npmInvocation(['ci', '--include=optional', '--ignore-scripts', '--audit=false']));
     assertHostedCiParity();
     runCiCommandGroup('quality');
     npmRun('security:codeql');

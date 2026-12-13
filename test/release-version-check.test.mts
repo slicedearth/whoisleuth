@@ -28,7 +28,7 @@ import { WHOISLEUTH_APPLICATION_VERSION } from '../lib/application-version.mts';
 import { buildCaseSupportedContractBaseline } from '../packages/contracts/case-supported-contract-baseline.mts';
 import { CASE_SUPPORTED_CONTRACT_BASELINE_PATH } from '../tools/case-supported-contract-baseline.mts';
 import { releasePreparationCommands, runReleasePreparation } from '../tools/prepare-release.mts';
-import { npmExecutableName } from '../tools/maintainer-tool-helpers.mts';
+import { npmInvocation } from '../tools/maintainer-tool-helpers.mts';
 import { checkCliPackage } from '../tools/cli-package.mts';
 
 function capture() {
@@ -72,7 +72,8 @@ describe('release semantic-version validation', () => {
   });
   test('prepares approved versions through existing writers without tags or dependency scripts', () => {
     const commands = releasePreparationCommands('4.1.1', '4.1.0');
-    assert.deepEqual(commands[0], [npmExecutableName(), 'version', '4.1.1', '--no-git-tag-version', '--ignore-scripts']);
+    const [npm, prefix] = npmInvocation([]);
+    assert.deepEqual(commands[0], [npm, ...prefix, 'version', '4.1.1', '--no-git-tag-version', '--ignore-scripts']);
     assert.deepEqual(commands.slice(1), [
       [process.execPath, 'tools/public-product-catalogue.mts', '--write'],
       [process.execPath, 'tools/evidence-storage-measurement.mts', '--write'],
@@ -95,7 +96,7 @@ describe('release semantic-version validation', () => {
       assert.equal(runReleasePreparation('4.1.1', current, (command, args) => {
         executed.push([command, ...args]);
         if (executed.length - 1 === failedPhase) return { status: 1 };
-        if (args[0] === 'version') current = args[1]!;
+        if (args.includes('version')) current = args[args.indexOf('version') + 1]!;
         return { status: 0 };
       }, stderr.stream), 2);
       assert.equal(executed.length, failedPhase + 1);
@@ -107,7 +108,7 @@ describe('release semantic-version validation', () => {
         resumed.push([command, ...args]);
         return { status: 0 };
       }, stderr.stream), 0);
-      assert.equal(resumed.filter(command => command[1] === 'version').length, failedPhase === 0 ? 1 : 0);
+      assert.equal(resumed.filter(command => command.includes('version')).length, failedPhase === 0 ? 1 : 0);
       assert.deepEqual(resumed.slice(-3).map(command => command.slice(1)), [
         ['tools/public-product-catalogue.mts', '--write'], ['tools/evidence-storage-measurement.mts', '--write'], ['tools/release-version-check.mts'],
       ]);

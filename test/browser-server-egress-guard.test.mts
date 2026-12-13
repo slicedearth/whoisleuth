@@ -129,7 +129,10 @@ test('an unwritable diagnostic fails the owned server closed, including violatio
       cwd: root, encoding: 'utf8', timeout: 10_000, maxBuffer: 64 * 1024,
     });
     assert.ifError(child.error);
-    if (worker) assert.equal(child.signal, 'SIGTERM', child.stderr);
+    if (worker && process.platform === 'win32') {
+      assert.equal(child.signal, null, child.stderr);
+      assert.equal(child.status, 1, child.stderr);
+    } else if (worker) assert.equal(child.signal, 'SIGTERM', child.stderr);
     else assert.equal(child.status, 86, child.stderr);
     assert.match(child.stderr, /diagnostic could not be retained/u);
   }

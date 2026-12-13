@@ -318,7 +318,7 @@ describe('production dependency audit policy', () => {
       'server.mts',
       ...['cli', 'frontend/src', 'lib', 'netlify', 'packages'].flatMap((directory) =>
         fs.readdirSync(path.join(REPOSITORY_ROOT, directory), { recursive: true, encoding: 'utf8' })
-          .map((entry) => path.join(directory, entry))
+          .map((entry) => path.join(directory, entry).split(path.sep).join('/'))
           .filter((entry) => /\.(?:[cm]?[jt]s|svelte)$/u.test(entry)),
       ),
     ];

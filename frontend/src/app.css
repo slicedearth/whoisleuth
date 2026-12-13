@@ -1020,7 +1020,8 @@ main { grid-area: main; width: min(1280px,100%); margin: auto; padding: 30px cla
 
 @media (forced-colors: active) {
   .card, .compact-disclosure, .stat-grid > *, .shell > aside, .site-header { background: Canvas; box-shadow: none; }
-  .shell > aside nav a.active, .local-nav a.active, nav a[aria-current]:not([aria-current='false']) { outline: 2px solid Highlight; outline-offset: -2px; }
+  input:focus, select:focus, textarea:focus, summary:focus-visible { outline-width: 3px; }
+  .shell > aside nav a.active, .local-nav a.active, nav a[aria-current]:not([aria-current='false']) { outline: 3px solid Highlight; outline-offset: -3px; }
   .evidence-status, .chip, .badge { border: 1px solid ButtonText; background: Canvas; color: CanvasText; }
   .evidence-status.success, .evidence-status.partial, .evidence-status.error { border-style: solid; }
   summary::marker { color: LinkText; }

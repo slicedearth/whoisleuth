@@ -3,7 +3,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { dirname, extname, join, relative, resolve } from 'node:path';
+import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -88,7 +88,7 @@ function localMarkdownLinks(file: string): Array<{ lineNumber: number; target: s
 
 describe('documentation links', () => {
   test('keeps the operator and application guides in the documentation set', () => {
-    const documented = new Set(DOCUMENTATION_FILES.map((file) => relative(ROOT, file)));
+    const documented = new Set(DOCUMENTATION_FILES.map((file) => relative(ROOT, file).split(sep).join('/')));
     for (const guide of REQUIRED_GUIDES) assert.equal(documented.has(guide), true, `${guide} is not covered`);
     for (const document of ['README.md', 'PRIVACY.md', 'SECURITY.md']) assert.equal(documented.has(document), true, `${document} is not covered`);
     assert.equal([...documented].some((file) => /^packages\/[^/]+\/README\.md$/u.test(file)), true);

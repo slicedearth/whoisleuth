@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeSemanticVersion } from './release-version-check.mts';
-import { npmExecutableName } from './maintainer-tool-helpers.mts';
+import { npmInvocation } from './maintainer-tool-helpers.mts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -13,8 +13,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export function releasePreparationCommands(version: string, current: string): readonly (readonly string[])[] {
   normalizeSemanticVersion(version);
   normalizeSemanticVersion(current);
+  const [npm, args] = npmInvocation(['version', version, '--no-git-tag-version', '--ignore-scripts']);
   return [
-    ...(version === current ? [] : [[npmExecutableName(), 'version', version, '--no-git-tag-version', '--ignore-scripts']]),
+    ...(version === current ? [] : [[npm, ...args]]),
     [process.execPath, 'tools/public-product-catalogue.mts', '--write'],
     [process.execPath, 'tools/evidence-storage-measurement.mts', '--write'],
     [process.execPath, 'tools/release-version-check.mts'],

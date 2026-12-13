@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { chmod, lstat, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, link, lstat, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -88,7 +88,10 @@ test('filesystem workspace initialisation, complete collection capture and resta
       assert.equal(restored.workspaceId, identity);
       await next.initialize(FILESYSTEM_COLLECTIONS);
       assert.deepEqual(await next.read(CASES_COLLECTION), [fixture]);
-      assert.equal((await lstat(path.join(directory, LOCAL_WORKSPACE_FILE))).mode & 0o077, 0);
+      const file = await lstat(path.join(directory, LOCAL_WORKSPACE_FILE));
+      assert.ok(file.isFile());
+      assert.equal(file.nlink, 1);
+      if (process.platform !== 'win32') assert.equal(file.mode & 0o077, 0);
     } finally { await next.close(); }
   } finally { store.close(); }
 }));
@@ -128,15 +131,25 @@ test('workspace identity cannot hide trailing bytes behind a NUL', async () => w
 
 test('the database and parent folder reject symbolic links and broad filesystem access', async () => withWorkspace(async directory => {
   const selected = path.join(directory, 'selected');
-  await symlink(directory, selected);
+  await symlink(directory, selected, process.platform === 'win32' ? 'junction' : 'dir');
   await assert.rejects(LocalApplicationStore.open(selected, { create: true }), { code: 'LOCAL_DATA_INTEGRITY' });
   const store = await LocalApplicationStore.open(directory, { create: true }); store.close();
   const file = path.join(directory, LOCAL_WORKSPACE_FILE);
-  await chmod(file, 0o644);
-  await assert.rejects(LocalApplicationStore.open(directory), { code: 'LOCAL_DATA_PERMISSIONS' });
-  await assert.rejects(checkLocalApplicationWorkspace(directory), { code: 'LOCAL_DATA_PERMISSIONS' });
-  await chmod(file, 0o600);
-  await symlink(file, `${file}-journal`);
+  if (process.platform === 'win32') {
+    // NTFS permissions are not represented by POSIX mode bits.
+    const alias = path.join(directory, 'alias');
+    await link(file, alias);
+    await assert.rejects(LocalApplicationStore.open(directory), { code: 'LOCAL_DATA_INTEGRITY' });
+    await assert.rejects(checkLocalApplicationWorkspace(directory), { code: 'LOCAL_DATA_INTEGRITY' });
+    await rm(alias);
+    await symlink(directory, `${file}-journal`, 'junction');
+  } else {
+    await chmod(file, 0o644);
+    await assert.rejects(LocalApplicationStore.open(directory), { code: 'LOCAL_DATA_PERMISSIONS' });
+    await assert.rejects(checkLocalApplicationWorkspace(directory), { code: 'LOCAL_DATA_PERMISSIONS' });
+    await chmod(file, 0o600);
+    await symlink(file, `${file}-journal`);
+  }
   await assert.rejects(LocalApplicationStore.open(directory), { code: 'LOCAL_DATA_INTEGRITY' });
   await assert.rejects(checkLocalApplicationWorkspace(directory), { code: 'LOCAL_DATA_INTEGRITY' });
 }));
@@ -325,11 +338,17 @@ test('missing collection metadata does not overwrite orphaned records', async ()
   finally { await replacement.close(); }
 }));
 
-test('a replaced database path is detected before a later write', async () => withWorkspace(async directory => {
+test('an open database cannot be silently replaced before a later write', async () => withWorkspace(async directory => {
   const store = await LocalApplicationStore.open(directory, { create: true }), provider = providerFor(store);
   try {
     await provider.initialize(FILESYSTEM_COLLECTIONS);
     const filename = path.join(directory, LOCAL_WORKSPACE_FILE), retained = await readFile(filename);
+    if (process.platform === 'win32') {
+      await assert.rejects(rm(filename), { code: 'EBUSY' });
+      assert.deepEqual(await readFile(filename), retained);
+      assert.deepEqual(await provider.read(CASES_COLLECTION), []);
+      return;
+    }
     await rm(filename); await writeFile(filename, retained, { mode: 0o600 });
     await assert.rejects(provider.update(CASES_COLLECTION, () => ({ document: [currentCaseFixture()], result: null })), { code: 'LOCAL_DATA_COMMIT_UNKNOWN' });
   } finally { await provider.close(); }

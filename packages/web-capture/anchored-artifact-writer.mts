@@ -11,7 +11,7 @@ import {
 import { MAX_CAPTURE_NAVIGATION_STEPS } from '../contracts/capture-navigation.mts';
 import { captureArtifactName } from '../investigation/capture-navigation.mts';
 
-export type AnchoredArtifactIdentity = Readonly<{ dev: number; ino: number }>;
+export type AnchoredArtifactIdentity = Readonly<{ dev: bigint; ino: bigint }>;
 
 export type AnchoredArtifactWriter = Readonly<{
   write(
@@ -59,7 +59,7 @@ function boundedChildMessage(error: unknown): string {
 async function removeOwnedArtifacts(owned: ReadonlyMap<string, AnchoredArtifactIdentity>): Promise<void> {
   for (const [fileName, identity] of owned) {
     try {
-      const current = await lstat(fileName);
+      const current = await lstat(fileName, { bigint: true });
       if (sameIdentity(current, identity)) await unlink(fileName);
     } catch {
       // An absent or replaced relative entry is not owned cleanup work.
@@ -68,17 +68,17 @@ async function removeOwnedArtifacts(owned: ReadonlyMap<string, AnchoredArtifactI
 }
 
 async function runWriterChild(expected: AnchoredArtifactIdentity, expectedUid: number | null): Promise<void> {
-  const current = await lstat('.');
+  const current = await lstat('.', { bigint: true });
   if (!current.isDirectory() || !sameIdentity(current, expected)) {
     throw new Error('Capture output directory identity changed before the anchored writer started.');
   }
-  if (expectedUid !== null && current.uid !== expectedUid) {
+  if (expectedUid !== null && current.uid !== BigInt(expectedUid)) {
     throw new Error('Capture output directory is not owned by the current user.');
   }
   await chmod('.', 0o700);
-  const secured = await lstat('.');
+  const secured = await lstat('.', { bigint: true });
   if (!secured.isDirectory() || !sameIdentity(secured, expected)
-    || (process.platform !== 'win32' && (secured.mode & 0o077) !== 0)) {
+    || (process.platform !== 'win32' && (secured.mode & 0o077n) !== 0n)) {
     throw new Error('Capture output directory could not be secured without changing identity.');
   }
 
@@ -113,7 +113,7 @@ async function runWriterChild(expected: AnchoredArtifactIdentity, expectedUid: n
         const file = await open(message.fileName, 'wx', 0o600);
         let created: AnchoredArtifactIdentity;
         try {
-          const identity = await file.stat();
+          const identity = await file.stat({ bigint: true });
           if (!identity.isFile()) throw new Error('Capture artefact destination is not a regular file.');
           created = { dev: identity.dev, ino: identity.ino };
           owned.set(message.fileName, created);
@@ -185,6 +185,8 @@ export async function startAnchoredArtifactWriter(
     serialization: 'advanced',
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
   });
+  // Windows keeps the working directory locked until the writer process exits.
+  const closed = new Promise<boolean>(resolve => child.once('close', code => resolve(code === 0)));
   let nextId = 1;
   let readySettled = false;
   let finished = false;
@@ -219,10 +221,11 @@ export async function startAnchoredArtifactWriter(
       pending.clear();
     });
   });
-  await operationDeadline(ready, child).catch((error) => {
+  await operationDeadline(ready.catch(async error => {
     child.kill();
+    await closed;
     throw error;
-  });
+  }), child);
 
   const request = (message:
     | Readonly<{ type: 'write'; fileName: string; value: Buffer }>
@@ -242,7 +245,7 @@ export async function startAnchoredArtifactWriter(
         reject(error instanceof Error ? error : new Error('Anchored capture artefact writer IPC failed.'));
       }
     });
-    return operationDeadline(result, child);
+    return result;
   };
 
   return Object.freeze({
@@ -262,7 +265,7 @@ export async function startAnchoredArtifactWriter(
       if (signal.aborted) throw signal.reason;
       signal.addEventListener('abort', cancel, { once: true });
       try {
-        const response = await request({ type: 'write', fileName, value: buffer });
+        const response = await operationDeadline(request({ type: 'write', fileName, value: buffer }), child);
         if (!response.identity) throw new Error('Anchored capture artefact writer omitted the created-file identity.');
         onCreated(response.identity);
       } finally {
@@ -270,8 +273,11 @@ export async function startAnchoredArtifactWriter(
       }
     },
     async finish(cleanup) {
-      const response = await request({ type: 'finish', cleanup });
+      const [response, cleanExit] = await operationDeadline(Promise.all([
+        request({ type: 'finish', cleanup }), closed,
+      ]), child);
       finished = true;
+      if (!cleanExit) throw new Error('Anchored capture artefact writer did not exit cleanly.');
       if (response.identity) throw new Error('Anchored capture artefact writer returned an unexpected file identity.');
     },
     terminate() {
@@ -284,15 +290,16 @@ export async function startAnchoredArtifactWriter(
 const invokedAsScript = process.argv[1] !== undefined
   && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (invokedAsScript && process.argv[2] === '--writer-child') {
-  const dev = Number(process.argv[3]);
-  const ino = Number(process.argv[4]);
+  const dev = process.argv[3], ino = process.argv[4];
   const uid = process.argv[5] === 'none' ? null : Number(process.argv[5]);
   try {
-    if (!Number.isSafeInteger(dev) || !Number.isSafeInteger(ino)
-      || (uid !== null && !Number.isSafeInteger(uid))) {
+    // NTFS file IDs can exceed the exact integer range of a JavaScript number.
+    const validId = (value: string | undefined): value is string =>
+      value !== undefined && /^(?:0|[1-9][0-9]{0,19})$/u.test(value) && BigInt(value) <= 0xffff_ffff_ffff_ffffn;
+    if (!validId(dev) || !validId(ino) || (uid !== null && !Number.isSafeInteger(uid))) {
       throw new Error('Anchored artefact writer identity arguments are malformed.');
     }
-    await runWriterChild({ dev, ino }, uid);
+    await runWriterChild({ dev: BigInt(dev), ino: BigInt(ino) }, uid);
   } catch (error) {
     if (process.send) {
       process.send(

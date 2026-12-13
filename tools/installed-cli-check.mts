@@ -1,6 +1,5 @@
 import { execFile as execFileCallback } from 'node:child_process';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import assertNoFixtureEgress from './browser-server-egress-report.mts';
 
@@ -8,7 +7,7 @@ const execFile = promisify(execFileCallback);
 export const CLI_PACKAGE_INSTALLED_CHECK_TIMEOUT_MS = 15_000;
 export type RunInstalledCli = (args: readonly string[], label: string, expectedExitCode?: number, expectedDiagnostics?: RegExp) => Promise<string>;
 
-const egressGuard = fileURLToPath(new URL('./browser-server-egress-guard.mts', import.meta.url));
+const egressGuard = new URL('./browser-server-egress-guard.mts', import.meta.url).href;
 
 export function offlineInstalledCliProcess(executable: string, cwd: string, environment: NodeJS.ProcessEnv) {
   const env: NodeJS.ProcessEnv = { ...environment, FORCE_COLOR: '0', NO_COLOR: '1' };

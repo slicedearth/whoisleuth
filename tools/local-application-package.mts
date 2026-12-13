@@ -21,7 +21,7 @@ import {
 } from './package-source.mts';
 import { MAX_PACKAGE_COMPILER_CONTEXT_BYTES, MAX_PACKAGE_COMPILER_CONTEXT_FILE_BYTES, MAX_PACKAGE_GRAPH_BYTES, PACKAGE_PROCESS_TIMEOUT_MS } from './package-resource-bounds.mts';
 import { optionalPackageInputs, assertInstalledPackageDependencies, optionalPackageLock, captureOptionalPackageFiles, assertInstalledOptionalPackage, validateOptionalPackageFiles, buildOptionalPackageNotices, bundledPackageDependencyNames } from './optional-package.mts';
-import { pathIsWithin, requireJsonRecord as object, dependencyCruiserExecutable } from './maintainer-tool-helpers.mts';
+import { pathIsWithin, requireJsonRecord as object, dependencyCruiserExecutable, npmInvocation } from './maintainer-tool-helpers.mts';
 import { LOCAL_APPLICATION_SOURCE_EXECUTABLE as ENTRY, LOCAL_APPLICATION_INSTALLED_EXECUTABLE, LOCAL_APPLICATION_PACKAGE_SMOKE,
   LOCAL_APPLICATION_RECOVERY_ENTRY_ENV, LOCAL_APPLICATION_RECOVERY_SPEC } from './local-application-process.mts';
 import { playwrightBrowserCacheDirectory } from './ci-verification.mts';
@@ -80,12 +80,12 @@ async function verifyInstalledLocal(archive: string, input: LocalInstalledInput)
   const { root, manifest, lockfile, dependencies, fileIdentity } = input;
   return withPackageInstallation(async ({ temporary, installed, home, environment, run }) => {
     await writeFile(path.join(installed, 'package.json'), '{"private":true}\n');
-    await run('npm', ['install', '--offline', '--ignore-scripts', '--omit=optional', '--no-audit', '--no-fund', archive], installed);
+    await run(...npmInvocation(['install', '--offline', '--ignore-scripts', '--omit=optional', '--no-audit', '--no-fund', archive]), installed);
     const packageRoot = path.join(installed, 'node_modules', ...manifest.name.split('/'));
     const dependencyCount = await assertInstalledOptionalPackage(packageRoot, new Map(fileIdentity), parse(await readFile(path.join(installed, 'package-lock.json'))), lockfile, dependencies, manifest.name);
     assert.deepEqual(parse(await readFile(path.join(packageRoot, 'package.json'))), manifest);
     const executable = path.join(packageRoot, LOCAL_APPLICATION_INSTALLED_EXECUTABLE);
-    const guard = ['--import', path.join(root, 'tools/browser-server-egress-guard.mts')];
+    const guard = ['--import', new URL('./browser-server-egress-guard.mts', import.meta.url).href];
     const checks: string[] = ['exact installed package and dependency integrity'];
     for (const args of [[], ['--help'], ['-h'], ['--version']]) {
       const result = await run(process.execPath, [...guard, executable, ...args], home);
@@ -156,13 +156,13 @@ export async function checkLocalApplicationPackage(repositoryRoot = ROOT, candid
     await writeFile(path.join(staged, 'third-party-notices.txt'), notices);
     await writeFile(path.join(staged, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
     await writeFile(path.join(staged, 'package-lock.json'), JSON.stringify(optionalPackageLock(manifest, lockfile), null, 2) + '\n');
-    await run('npm', ['ci', '--ignore-scripts', '--omit=optional', '--no-audit', '--no-fund'], staged);
+    await run(...npmInvocation(['ci', '--ignore-scripts', '--omit=optional', '--no-audit', '--no-fund']), staged);
     assertInstalledPackageDependencies(parse(await readFile(path.join(staged, 'package-lock.json'))), lockfile, inputs.dependencies, manifest.name);
     await chmod(path.join(runtime, ENTRY.replace(/\.mts$/u, '.mjs')), 0o755);
     const expected = await emittedPackageFiles(staged);
     const fileIdentity = await captureOptionalPackageFiles(staged, expected);
     assert.ok(expected.includes(`runtime/${WORKER.replace(/\.mts$/u, '.mjs')}`), 'The storage worker must be in the package.');
-    const results: unknown = JSON.parse((await run('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', packed], staged)).stdout);
+    const results: unknown = JSON.parse((await run(...npmInvocation(['pack', '--json', '--ignore-scripts', '--pack-destination', packed]), staged)).stdout);
     if (!Array.isArray(results) || results.length !== 1) throw new Error('Expected one local application archive.');
     const pack = object(results[0], 'Packed local application'), files = validateOptionalPackageFiles(pack, expected);
     assert.deepEqual([...files].sort(), expected, 'The archive must contain only the reviewed runtime, assets and support files.');

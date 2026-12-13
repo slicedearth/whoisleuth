@@ -134,8 +134,13 @@ export function pathIsWithin(root: string, candidate: string): boolean {
     && !path.isAbsolute(relative);
 }
 
-export function npmExecutableName(platform = process.platform): string {
-  return platform === 'win32' ? 'npm.cmd' : 'npm';
+/** Windows batch launchers need a shell. Run the bundled npm CLI with the same Node instead. */
+export function npmInvocation(
+  args: readonly string[], platform = process.platform, node = process.execPath,
+): [executable: string, args: string[]] {
+  if (platform !== 'win32') return ['npm', [...args]];
+  const cli = path.win32.join(path.win32.dirname(node), 'node_modules', 'npm', 'bin', 'npm-cli.js');
+  return [node, [cli, ...args]];
 }
 
 /** Resolve the published command, not the dependency's internal file layout. */

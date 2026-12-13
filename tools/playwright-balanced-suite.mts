@@ -15,7 +15,7 @@ import {
 } from './hosted-browser-workspace.mts';
 import {
   localPortIsFree,
-  npmExecutableName,
+  npmInvocation,
 } from './maintainer-tool-helpers.mts';
 import {
   aggregatePlaywrightShardTimings,
@@ -103,7 +103,7 @@ async function requirePortRangeFree(ports: readonly number[]): Promise<void> {
 }
 
 function runBuild(): void {
-  const child = spawnSync(npmExecutableName(), ['run', 'build'], {
+  const child = spawnSync(...npmInvocation(['run', 'build']), {
     cwd: REPOSITORY_ROOT,
     env: process.env,
     stdio: 'inherit',

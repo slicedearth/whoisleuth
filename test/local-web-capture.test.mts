@@ -573,6 +573,14 @@ describe('optional local rendered capture package', () => {
       await assert.rejects(() => captureFixturePage({
         targetUrl: 'https://example.test/', outputDirectory: destination, timeoutMs: 5000,
       }, {
+        // Windows locks the directory once it becomes the child process's cwd.
+        ...(process.platform === 'win32' ? {
+          startArtifactWriter: async (directory, identity, uid) => {
+            await rename(destination, reserved);
+            await symlink(substitute, destination, 'junction');
+            return startAnchoredArtifactWriter(directory, identity, uid);
+          },
+        } : {}),
         launchBrowser: async () => {
           await rename(destination, reserved);
           await symlink(substitute, destination, 'dir');
@@ -594,21 +602,28 @@ describe('optional local rendered capture package', () => {
     const destination = path.join(parent, 'capture');
     const moved = path.join(parent, 'moved-capture');
     await mkdir(destination, { mode: 0o700 });
-    const identity = await stat(destination);
+    const identity = await stat(destination, { bigint: true });
     let writer: Awaited<ReturnType<typeof startAnchoredArtifactWriter>> | null = await startAnchoredArtifactWriter(
       destination,
       { dev: identity.dev, ino: identity.ino },
       typeof process.getuid === 'function' ? process.getuid() : null,
     );
     try {
-      await rename(destination, moved);
-      await mkdir(destination, { mode: 0o700 });
+      const locked = process.platform === 'win32';
+      if (locked) await assert.rejects(rename(destination, moved), { code: 'EBUSY' });
+      else {
+        await rename(destination, moved);
+        await mkdir(destination, { mode: 0o700 });
+      }
+      const anchored = locked ? destination : moved;
+      const other = locked ? moved : destination;
       await writer.write('dom-digest.json', Buffer.from('{}\n'), new AbortController().signal, () => {});
-      assert.equal(await readFile(path.join(moved, 'dom-digest.json'), 'utf8'), '{}\n');
-      await assert.rejects(() => stat(path.join(destination, 'dom-digest.json')), /ENOENT/u);
+      assert.equal(await readFile(path.join(anchored, 'dom-digest.json'), 'utf8'), '{}\n');
+      await assert.rejects(() => stat(path.join(other, 'dom-digest.json')), /ENOENT/u);
       await writer.finish(true);
       writer = null;
-      await assert.rejects(() => stat(path.join(moved, 'dom-digest.json')), /ENOENT/u);
+      await assert.rejects(() => stat(path.join(anchored, 'dom-digest.json')), /ENOENT/u);
+      if (locked) await rename(destination, moved);
     } finally {
       writer?.terminate();
       await rm(parent, { recursive: true, force: true });
@@ -652,7 +667,7 @@ describe('optional local rendered capture package', () => {
         writeArtifact: async (filePath, _value, signal, onCreated) => {
           const handle = await open(filePath, 'wx', 0o600);
           try {
-            const identity = await handle.stat();
+            const identity = await handle.stat({ bigint: true });
             onCreated({ dev: identity.dev, ino: identity.ino });
             writeStarted();
             await new Promise<void>((_resolve, reject) => {
@@ -869,7 +884,12 @@ describe('optional local rendered capture package', () => {
 
   test('preserves exact selected paths and separately attributed source caveats', async () => {
     const parent = await mkdtemp(path.join(tmpdir(), 'whoisleuth-capture-selection-test-'));
-    const directories = [path.join(parent, ' left  input '), path.join(parent, 'left input'), path.join(parent, 'right')];
+    if (process.platform === 'win32') {
+      assert.throws(() => parseCaptureArguments(['https://example.test', '--output-dir', path.join(parent, ' left  input '),
+        '--authorize-rendered-capture']), /ending in a space or full stop/u);
+    }
+    const selected = process.platform === 'win32' ? " left  input's café" : ' left  input ';
+    const directories = [path.join(parent, selected), path.join(parent, 'left input'), path.join(parent, 'right')];
     try {
       for (const [index, directory] of directories.entries()) {
         await captureFixturePage({ targetUrl: `https://capture-${index}.example.test/`, outputDirectory: directory, timeoutMs: 5000 }, {

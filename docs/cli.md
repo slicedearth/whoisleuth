@@ -633,9 +633,13 @@ To watch a brand keyword for certificates naming domains you have not seen,
 keep unfiltered JSON output and pass the previous file on the next run:
 
 ```sh
-whoisleuth ct-search "example brand" --json > ct-earlier.json
-whoisleuth ct-search "example brand" --previous ct-earlier.json --json > ct-current.json
+whoisleuth ct-search "example brand" --json --output ct-earlier.json
+whoisleuth ct-search "example brand" --previous ct-earlier.json --json --output ct-current.json
 ```
+
+`--output` writes UTF-8 directly. Windows PowerShell 5.1 can write UTF-16
+with `>`, which `--previous` rejects. If PowerShell blocks the script launcher,
+use `whoisleuth.cmd`.
 
 `--previous` reads only an earlier ct-search output for the same keyword and
 adds a `previous` section: registrable domains absent from it are not

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { npmInvocation } from '../tools/maintainer-tool-helpers.mts';
 import { environmentWithoutV8Coverage } from './helpers/subprocess-environment.mts';
 
 import { buildAnalystJourneyAssurance, parseAnalystJourneySource } from '../tools/analyst-journey-assurance.mts';
@@ -335,7 +336,6 @@ describe('verification architecture contracts', () => {
         }));
         return report;
       });
-      const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
       assert.deepEqual([...reportPaths([`--reports-directory=${directory}`]).paths].sort(), [...reports].sort());
       assert.throws(() => reportPaths([`--reports-directory=${directory}`, `--report=${reports[0]}`]), /Usage/u);
       assert.throws(() => reportPaths([`--reports-directory=${directory}`, '--summary', '--summary']), /Usage/u);
@@ -343,10 +343,10 @@ describe('verification architecture contracts', () => {
       writeFileSync(unexpected, '{}');
       assert.throws(() => reportPaths([`--reports-directory=${directory}`]), /exactly/u);
       rmSync(unexpected);
-      const aggregateRun = spawnSync(npm, [
+      const aggregateRun = spawnSync(...npmInvocation([
         'run', '--silent', 'test:e2e:aggregate', '--',
         `--reports-directory=${directory}`,
-      ], {
+      ]), {
         cwd: REPOSITORY_ROOT,
         env: cleanEnvironment,
         encoding: 'utf8',
@@ -358,14 +358,14 @@ describe('verification architecture contracts', () => {
       const aggregatePath = path.join(directory, 'aggregate.json');
       writeFileSync(aggregatePath, aggregateRun.stdout);
 
-      const candidateRun = spawnSync(npm, [
+      const candidateRun = spawnSync(...npmInvocation([
         'run', '--silent', 'verification:timing:update-candidate', '--',
         '--lane=browser',
         `--report=${aggregatePath}`,
         '--provenance-id=browser-hosted-command-regression-test',
         '--environment=local-test-environment',
         '--sample-basis=exact-hosted-command-regression',
-      ], {
+      ]), {
         cwd: REPOSITORY_ROOT,
         env: cleanEnvironment,
         encoding: 'utf8',
@@ -948,8 +948,8 @@ describe('verification architecture contracts', () => {
       integration.commands.find(command => command.id === 'focused-unit')?.args);
     assert.deepEqual(iteration.commands.find(command => command.id === 'check')?.selectedBy, [paths[1]]);
     assert.deepEqual(iteration.commands.find(command => command.id === 'typecheck')?.selectedBy, [paths[0]]);
-    assert.deepEqual(iteration.commands.find(command => command.id === 'typecheck')?.args, ['run', 'typecheck', '--', '--incremental']);
-    assert.deepEqual(integration.commands.find(command => command.id === 'typecheck')?.args, ['run', 'typecheck']);
+    assert.deepEqual(iteration.commands.find(command => command.id === 'typecheck')?.args, npmInvocation(['run', 'typecheck', '--', '--incremental'])[1]);
+    assert.deepEqual(integration.commands.find(command => command.id === 'typecheck')?.args, npmInvocation(['run', 'typecheck'])[1]);
     assert.ok(integration.commands.some(command => command.id === 'schema:inventory'));
     for (const command of integration.commands) {
       assert.ok(command.selectedBy.length, command.id);

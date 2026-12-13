@@ -295,7 +295,11 @@ function outputDirectory(value: unknown): string {
   if (typeof value !== 'string' || !value || value.length > 2048 || hasTerminalUnsafeCharacters(value)) {
     throw new Error('Output directory must be one bounded local path.');
   }
-  return path.resolve(value);
+  const resolved = path.resolve(value);
+  if (process.platform === 'win32' && resolved.split(path.sep).some(part => /[ .]$/u.test(part))) {
+    throw new Error('Choose a Windows path without names ending in a space or full stop.');
+  }
+  return resolved;
 }
 
 export function parseCaptureArguments(argv: readonly string[]): CaptureArguments {
@@ -389,9 +393,9 @@ async function assertPublishedDirectoryIdentity(
   targetDirectory: string,
   reservation: OwnedArtifactIdentity,
 ): Promise<void> {
-  let current: Awaited<ReturnType<typeof lstat>>;
+  let current: import('node:fs').BigIntStats;
   try {
-    current = await lstat(targetDirectory);
+    current = await lstat(targetDirectory, { bigint: true });
   } catch {
     throw new Error('Capture output directory identity changed before artefact publication completed.');
   }
@@ -408,7 +412,7 @@ async function privateWrite(
 ): Promise<void> {
   const handle = await open(filePath, 'wx', 0o600);
   try {
-    const identity = await handle.stat();
+    const identity = await handle.stat({ bigint: true });
     onCreated({ dev: identity.dev, ino: identity.ino });
     await handle.writeFile(value, { signal });
   } finally {
@@ -907,7 +911,7 @@ export async function captureRenderedPage(
     if (code === 'EEXIST') throw new Error('Capture output directory already exists.');
     throw error;
   }
-  const reservationStats = await lstat(targetDirectory);
+  const reservationStats = await lstat(targetDirectory, { bigint: true });
   const captureStartedAt = Date.now();
   const expectedUid = typeof process.getuid === 'function' ? process.getuid() : null;
   assertPrivateDirectoryReservation(reservationStats, expectedUid);
@@ -1146,12 +1150,12 @@ export async function captureRenderedPage(
       anchoredWriter = null;
     }
     try {
-      const current = await lstat(targetDirectory);
+      const current = await lstat(targetDirectory, { bigint: true });
       if (sameArtifactIdentity(current, reservation)) {
         for (const [fileName, identity] of ownedArtifacts) {
           const filePath = path.join(targetDirectory, fileName);
           try {
-            const currentFile = await lstat(filePath);
+            const currentFile = await lstat(filePath, { bigint: true });
             if (currentFile.dev === identity.dev && currentFile.ino === identity.ino) await unlink(filePath);
           } catch {
             // An absent or replaced path is not owned cleanup work.

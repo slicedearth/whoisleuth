@@ -21,7 +21,7 @@ import {
   summarizePlaywrightResults,
 } from './playwright-results-summary.mts';
 import { inspectVerificationArtifacts } from './verification-artifact-status.mts';
-import { localPortIsFree, npmExecutableName } from './maintainer-tool-helpers.mts';
+import { localPortIsFree, npmInvocation } from './maintainer-tool-helpers.mts';
 import { isNodeIntegrationTest } from './toolchain-compatibility.mts';
 import {
   createVerificationOwnershipPlan,
@@ -93,9 +93,9 @@ const SPECIALISED_EXECUTION: Readonly<Record<SpecialisedCheck, SpecialisedExecut
 });
 
 function npmCommand(script: string, selectedBy: readonly string[], scriptArgs: readonly string[] = []): FocusedCommand {
+  const [executable, args] = npmInvocation(['run', script, ...(scriptArgs.length ? ['--', ...scriptArgs] : [])]);
   return Object.freeze({
-    id: script, selectedBy: Object.freeze([...selectedBy]), executable: npmExecutableName(),
-    args: Object.freeze(['run', script, ...(scriptArgs.length ? ['--', ...scriptArgs] : [])]),
+    id: script, selectedBy: Object.freeze([...selectedBy]), executable, args: Object.freeze(args),
   });
 }
 

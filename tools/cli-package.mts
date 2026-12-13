@@ -68,6 +68,7 @@ import {
   boundedSafeRelativePath as safeRelativePath,
   requireJsonRecord as record,
   dependencyCruiserExecutable,
+  npmInvocation,
 } from './maintainer-tool-helpers.mts';
 import {
   CLI_COMMAND_REGISTRY,
@@ -480,7 +481,7 @@ async function verifyInstalledCli(tarball: string, input: CliInstalledInput) {
   const { repositoryRoot, manifest, publicationEnabled } = input;
   return withPackageInstallation(async ({ temporary: temporaryRoot, installed: installRoot, environment: commonEnvironment }) => {
     await writeFile(path.join(installRoot, 'package.json'), '{"private":true}\n', 'utf8');
-    await execFile('npm', ['install', '--package-lock=true', '--ignore-scripts', '--no-audit', '--no-fund', tarball], {
+    await execFile(...npmInvocation(['install', '--package-lock=true', '--ignore-scripts', '--no-audit', '--no-fund', tarball]), {
       cwd: installRoot,
       encoding: 'utf8',
       timeout: PACKAGE_PROCESS_TIMEOUT_MS,
@@ -737,7 +738,7 @@ export async function checkCliPackage(repositoryRoot: string, options: CliPackag
       npm_config_fund: 'false',
       npm_config_ignore_scripts: 'true',
     });
-    const { stdout: packOutput } = await execFile('npm', ['pack', '--json', '--pack-destination', artifactsRoot], {
+    const { stdout: packOutput } = await execFile(...npmInvocation(['pack', '--json', '--pack-destination', artifactsRoot]), {
       cwd: stagingRoot,
       encoding: 'utf8',
       timeout: PACKAGE_PROCESS_TIMEOUT_MS,
