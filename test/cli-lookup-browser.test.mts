@@ -306,7 +306,7 @@ describe('lookup terminal evidence browser', () => {
     assert.match(rendered, /Target\s+example\.test.*…/u);
     assert.match(rendered, /Mode\s+deep/u);
     assert.doesNotMatch(rendered, /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u);
-    assert.ok(rendered.trimEnd().split('\n').length <= 12);
+    assert.ok(rendered.split('\n').length <= 12);
     assert.ok(rendered.trimEnd().split('\n').every((line) => terminalDisplayWidth(line) <= 54));
   });
 
@@ -378,6 +378,7 @@ describe('lookup terminal evidence browser', () => {
     assert.equal(input.paused, true);
     assert.equal(input.listenerCount('data'), 0);
     const finalFrame = output.value.split('\u001b[2J\u001b[H').at(-1) || '';
+    assert.ok(finalFrame.split('\n').length <= output.rows, 'resize must not scroll the header off screen');
     assert.ok(finalFrame.split('\n').every((line) => terminalDisplayWidth(line) <= 40));
   });
 
@@ -618,7 +619,7 @@ describe('lookup terminal evidence browser', () => {
     assert.match(help, /evidence browser help/u);
     assert.match(search, /Search\s+dns/u);
     for (const frame of [help, search]) {
-      assert.ok(frame.trimEnd().split('\n').length <= 12);
+      assert.ok(frame.split('\n').length <= 12);
       assert.ok(frame.trimEnd().split('\n').every((line) => terminalDisplayWidth(line) <= 40));
     }
 
@@ -1113,7 +1114,7 @@ describe('saved Lookup diff review focus', () => {
     // The first Differences frame states that no recorded difference is not equivalence.
     const differences = text.find(frame => frame.includes('· Differences'))!;
     assert.match(differences, /No row is recorded as different\. That is\s+not equivalence: 23 rows are\s+unresolved\./u);
-    for (const frame of text) assert.ok(frame.split('\n').length <= 13, 'each frame fits the minimum height');
+    for (const frame of text) assert.ok(frame.split('\n').length <= output.rows, 'each frame fits the minimum height');
   });
 
   test('ordinary Lookup browsing has no focus control', () => {

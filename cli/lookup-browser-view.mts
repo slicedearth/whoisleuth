@@ -257,7 +257,9 @@ function renderStandaloneBrowserFrame(
 ): string {
   const { width, height } = boundedBrowserDimensions(options);
   const clipped = lines.slice(0, height).map((line) => clipTerminalLine(line, width));
-  return presentTerminalOutput(`${clipped.join('\n')}\n`, {
+  // The alternate screen owns the full viewport. A line feed on its last
+  // row scrolls the title away before the next redraw.
+  return presentTerminalOutput(clipped.join('\n'), {
     color: options.color === true,
     interactive: true,
     palette: options.palette || 'auto',
@@ -379,7 +381,7 @@ function buildLookupBrowserFrame(
   const panels = options.panels ?? buildLookupBrowserPanels(document);
   const { width, height } = boundedBrowserDimensions(options);
   if (!panels.length) return Object.freeze({
-    value: `${clipTerminalLine('WHOISleuth evidence browser', width)}\n${clipTerminalLine('No bounded terminal panels were available.', width)}\n`,
+    value: `${clipTerminalLine('WHOISleuth evidence browser', width)}\n${clipTerminalLine('No bounded terminal panels were available.', width)}`,
     scrollOffset: 0,
     maximumScrollOffset: 0,
     pageSize: 0,
@@ -410,14 +412,8 @@ function buildLookupBrowserFrame(
     options.searchStatus || `View ${activeIndex + 1}/${panels.length} · lines ${firstVisibleLine}-${lastVisibleLine}/${body.length}${focus}`,
     options.diffFocus ? '←→ panels ↑↓ / find f focus ? help q' : '←→ panels ↑↓ scroll / find ? help q quit',
   ].map((line) => clipTerminalLine(line, width));
-  const value = [...header, ...visibleBody, ...footer].slice(0, height).join('\n');
   return Object.freeze({
-    value: presentTerminalOutput(`${value}\n`, {
-      color: options.color === true,
-      interactive: true,
-      palette: options.palette || 'auto',
-      width: null,
-    }),
+    value: renderStandaloneBrowserFrame([...header, ...visibleBody, ...footer], options),
     scrollOffset,
     maximumScrollOffset,
     pageSize: bodyCapacity,
