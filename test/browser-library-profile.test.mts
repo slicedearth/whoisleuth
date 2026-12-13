@@ -223,8 +223,7 @@ describe('bounded browser-library profile', () => {
     assert.ok(finding);
     // Use the upstream comparator as an independent oracle; a catalogue
     // refresh must not require a hand-maintained advisory-count baseline.
-    const matches = RETIRE_BROWSER_CATALOG.components.nextjs.vulnerabilities.filter((advisory) => {
-      const range: { below: string; atOrAbove?: string; excludes?: string[] } = advisory;
+    const matches = requiredValue(RETIRE_BROWSER_CATALOG.components.nextjs).vulnerabilities.filter((range) => {
       return !isAtOrAbove('15.0.0', range.below)
         && (range.atOrAbove === undefined || isAtOrAbove('15.0.0', range.atOrAbove))
         && !range.excludes?.includes('15.0.0');
