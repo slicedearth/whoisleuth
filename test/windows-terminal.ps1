@@ -30,6 +30,7 @@ using System.IO.Pipes;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.Win32.SafeHandles;
 
@@ -130,6 +131,10 @@ public static class BrowseConsole {
         return new Size { Width = info[2], Height = info[3] };
     }
 
+    // ConPTY can insert style changes inside a heading. Keep the raw transcript for diagnostics.
+    static bool TranscriptContains(string captured, string expected) =>
+        Regex.Replace(captured, @"\x1b\[[0-9;:]*m", string.Empty).Contains(expected, StringComparison.Ordinal);
+
     public static void Run(string cwd, string fixtures, string scenario, string shellKind) {
         bool minimum = scenario == "minimum", interrupt = scenario == "interrupt";
         bool browser = minimum || interrupt || scenario == "resize";
@@ -181,7 +186,7 @@ public static class BrowseConsole {
                     + "\nConPTY output tail:\n" + captured.Substring(Math.Max(0, captured.Length - 4096)));
             }
             string Captured() { lock (transcript) return Encoding.UTF8.GetString(transcript.ToArray()); }
-            void Text(string value) => Expect(value, _ => Captured().Contains(value));
+            void Text(string value) => Expect(value, _ => TranscriptContains(Captured(), value));
             void Prompt(string value) => Expect(value, rows => rows.LastOrDefault(row => row.Length > 0)?.EndsWith(value.TrimEnd()) == true);
             void Answer(string prompt, string value) { Prompt(prompt); Send(value + "\r"); }
             string Material(string name) => Path.Combine(fixtures, name);
