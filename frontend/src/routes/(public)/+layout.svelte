@@ -10,10 +10,10 @@
     publicReferenceSection,
   } from '#lib/workspaces.ts';
   import { clearConsoleWorkflowState } from '#lib/console-workflow-state.ts';
-  import { requestJsonCapped, SMALL_JSON_RESPONSE_BYTES } from '#lib/bounded-json-response.ts';
   import {
     PUBLIC_SESSION_CONTEXT,
-    classifyPublicSessionResponse,
+    endSession,
+    readSessionStatus,
     type PublicSessionState,
   } from '#lib/public-session.ts';
 
@@ -21,6 +21,7 @@
   let session = $state<PublicSessionState>('checking');
   let signingOut = $state(false);
   let logoutError = $state('');
+  let logoutUnknown = $state(false);
   let siteMenu = $state<HTMLDetailsElement>();
   const referenceSection = $derived(publicReferenceSection(page.url.pathname));
   const referenceSectionActive = $derived(referenceSection !== null);
@@ -43,13 +44,8 @@
   }
 
   async function checkSession(){
-    try{
-      const { response, body }=await requestJsonCapped('/api/session',{cache:'no-store'},{maximumBytes:SMALL_JSON_RESPONSE_BYTES,timeoutMs:10_000});
-      session=classifyPublicSessionResponse(response.ok,body);
-      if(session==='anonymous')clearConsoleWorkflowState();
-    }catch{
-      session='unavailable';
-    }
+    session = await readSessionStatus();
+    if(session==='anonymous')clearConsoleWorkflowState();
   }
 
   async function logout(){
@@ -57,14 +53,19 @@
     signingOut=true;
     logoutError='';
     try{
-      const {response}=await requestJsonCapped('/api/logout',{method:'POST'},{maximumBytes:SMALL_JSON_RESPONSE_BYTES,timeoutMs:10_000});
-      if(!response.ok)throw new Error();
+      const current = await (logoutUnknown ? readSessionStatus() : endSession());
+      if(current!=='anonymous'){
+        logoutUnknown=current!=='authenticated';
+        logoutError=logoutUnknown?'Sign out could not be confirmed. Check the session before continuing.':'You are still signed in. Try signing out again.';
+        return;
+      }
+      logoutUnknown=false;
       session='anonymous';
       clearConsoleWorkflowState();
       await goto('/login',{replace: true});
       clearConsoleWorkflowState();
     }catch{
-      logoutError='Sign out failed. Try again.';
+      window.location.replace('/login');
     }finally{
       signingOut=false;
     }
@@ -85,7 +86,7 @@
       {/each}
       <a class="console-link" class:active={page.url.pathname==='/login'} aria-current={page.url.pathname==='/login'?'page':undefined} aria-label="Open console" href={session==='anonymous'?'/login':'/dashboard'}><span class="console-label-full" aria-hidden="true">Open console</span><span class="console-label-short" aria-hidden="true">Console</span></a>
       <ThemeSelector />
-      {#if session==='authenticated'}<button class="sign-out" type="button" disabled={signingOut} onclick={logout}>{signingOut?'Signing out…':'Sign out'}</button>{/if}
+      {#if session==='authenticated'}<button class="sign-out" type="button" disabled={signingOut} onclick={logout}>{signingOut?(logoutUnknown?'Checking session…':'Signing out…'):(logoutUnknown?'Check session':'Sign out')}</button>{/if}
     </nav>
     <div class="public-navigation-mobile">
       <details class="site-menu" bind:this={siteMenu}>
@@ -95,7 +96,7 @@
             {@const current = publicItemCurrent(item.href)}
             <a class:active={Boolean(current)} aria-current={current} href={item.href} onclick={closeSiteMenu}>{item.label}</a>
           {/each}
-          {#if session==='authenticated'}<button class="sign-out" type="button" disabled={signingOut} onclick={logout}>{signingOut?'Signing out…':'Sign out'}</button>{/if}
+          {#if session==='authenticated'}<button class="sign-out" type="button" disabled={signingOut} onclick={logout}>{signingOut?(logoutUnknown?'Checking session…':'Signing out…'):(logoutUnknown?'Check session':'Sign out')}</button>{/if}
         </nav>
       </details>
       <a class="console-link" class:active={page.url.pathname==='/login'} aria-current={page.url.pathname==='/login'?'page':undefined} aria-label="Open console" href={session==='anonymous'?'/login':'/dashboard'}>Console</a>

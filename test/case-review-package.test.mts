@@ -190,3 +190,50 @@ test('offline CLI verification distinguishes exact Case structure from package i
   const invalid = JSON.parse(raw); invalid.cases[0].notes[0].body += 'x'.repeat(2_001);
   await assert.rejects(verifyOfflineArtifact(JSON.stringify(invalid)), /repair|truncate/u);
 });
+
+test('matching keeps reference order, every exact entry in candidate order and separate lists for equal bytes', async () => {
+  const attachment = async (id: string, bytes: Uint8Array, source: string) => readCaseAttachment({ id, fileName: `${id}.bin`, mediaType: 'application/octet-stream',
+    source, observedAt: null, retainedAt: NOW, byteLength: bytes.length, digestSha256: await sha256ArtifactBytes(bytes) })!;
+  const [one, two, three] = [new Uint8Array([1]), new Uint8Array([2, 2]), new Uint8Array([3, 3, 3])];
+  // Two references to equal bytes with different declared sources, one other reference and one whose bytes are absent.
+  const references = [await attachment('first', one, 'Declared source A'), await attachment('same-bytes', one, 'Declared source B'),
+    await attachment('second', two, 'Declared source C'), await attachment('absent', three, 'Declared source D')];
+  const record = addCaseAttachments(fresh(), references, NOW);
+  const candidates = [
+    { id: 'entry-two', digestSha256: references[2]!.digestSha256, byteLength: 2 },
+    { id: 'entry-one', digestSha256: references[0]!.digestSha256, byteLength: 1 },
+    // The same digest with another length is not the same bytes and never matches.
+    { id: 'entry-wrong-length', digestSha256: references[0]!.digestSha256, byteLength: 9 },
+    { id: 'entry-one-copy', digestSha256: references[0]!.digestSha256, byteLength: 1 },
+  ];
+  const matched = matchCaseReviewFiles(record, candidates);
+  assert.deepEqual(matched.map(item => [item.attachment.id, item.attachment.source, item.entries]), [
+    ['first', 'Declared source A', ['entry-one', 'entry-one-copy']], ['same-bytes', 'Declared source B', ['entry-one', 'entry-one-copy']],
+    ['second', 'Declared source C', ['entry-two']], ['absent', 'Declared source D', []],
+  ]);
+  // Each reference owns its list: changing one never changes another reference's result.
+  matched[0]!.entries.push('changed');
+  assert.deepEqual(matched[1]!.entries, ['entry-one', 'entry-one-copy']);
+  // Same result as a direct comparison of every reference with every candidate.
+  const direct = (readCaseAttachmentsOf(record)).map(reference => candidates.filter(file => file.digestSha256 === reference.digestSha256 && file.byteLength === reference.byteLength).map(file => file.id));
+  assert.deepEqual(matchCaseReviewFiles(record, candidates).map(item => item.entries), direct);
+  assert.deepEqual(matchCaseReviewFiles(fresh(), candidates), []);
+
+  // Through the real package writer, verifier and readers: equal bytes are packaged once, both references keep their
+  // own source and match that one verified entry, and the absent reference stays missing.
+  const files = [{ attachment: references[0]!, file: new Blob([one]) }, { attachment: references[1]!, file: new Blob([one]) }, { attachment: references[2]!, file: new Blob([two]) }];
+  const ready = await prepareCaseReviewHandoff(record, ['first', 'same-bytes', 'second'], new AbortController().signal, async () => files);
+  const built = await build(ready.files);
+  const reviewed = await readPackagedCaseReview(await inspect(built.file));
+  assert.deepEqual(reviewed.attachments.map(item => [item.attachment.id, item.attachment.source, item.entries.length]), [
+    ['first', 'Declared source A', 1], ['same-bytes', 'Declared source B', 1], ['second', 'Declared source C', 1], ['absent', 'Declared source D', 0],
+  ]);
+  assert.equal(reviewed.attachments[0]!.entries[0], reviewed.attachments[1]!.entries[0]);
+  assert.deepEqual(reviewed.missing.map(item => item.attachment.id), ['absent']);
+  const cli = await verifyOfflineInvestigationPackage(new Uint8Array(await built.file.arrayBuffer()));
+  assert.deepEqual(cli.package!.caseFiles, [{ entryId: 'artifact-1', caseCount: 1, references: 4, matched: 3, missing: 1 }]);
+});
+
+function readCaseAttachmentsOf(record: ReturnType<typeof fresh>) {
+  return (record.attachments ?? []) as readonly { digestSha256: string; byteLength: number }[];
+}

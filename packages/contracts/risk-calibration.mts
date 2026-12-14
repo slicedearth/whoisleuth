@@ -71,9 +71,6 @@ export const RISK_CALIBRATION_MUTATION_TYPES = Object.freeze([
 export const RISK_CALIBRATION_DATASET_ROOT_KEYS = Object.freeze([
   'schema', 'version', 'records',
 ] as const);
-export const RISK_CALIBRATION_DATASET_OPTIONAL_ROOT_KEYS = Object.freeze([
-  'export', 'limitations',
-] as const);
 export const RISK_CALIBRATION_DATASET_RECORD_KEYS = Object.freeze([
   'id', 'domain', 'analystDisposition', 'evidence',
 ] as const);
@@ -101,12 +98,6 @@ export const RISK_CALIBRATION_OBSERVATION_OPTIONAL_KEYS = Object.freeze(['observ
 export const RISK_CALIBRATION_FINDING_KEYS = Object.freeze(['category'] as const);
 export const RISK_CALIBRATION_FINDING_OPTIONAL_KEYS = Object.freeze([
   'firstObservedAt', 'lastObservedAt',
-] as const);
-export const RISK_CALIBRATION_EXPORT_KEYS = Object.freeze([
-  'selected', 'included', 'excluded', 'exclusions',
-] as const);
-export const RISK_CALIBRATION_EXPORT_EXCLUSION_KEYS = Object.freeze([
-  'caseId', 'domain', 'reason',
 ] as const);
 export const RISK_CALIBRATION_EXPORT_LIMITATIONS = Object.freeze([
   'This file contains analyst-selected case domains, reviewed dispositions, and a bounded subset of normalised scoring inputs.',

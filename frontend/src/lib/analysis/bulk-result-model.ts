@@ -3,13 +3,13 @@ import type { WatchlistComparableRecord } from './watchlist-history.ts';
 import { analyzeDomainIdn } from './idn-confusables.ts';
 import type { CompactLookupHttpResponse } from './lookup-response.ts';
 import type { RelationshipObservation } from './relationship-evidence.ts';
+import type { BulkDnsQueryStates } from './bulk-domain-comparison.ts';
 import { recordOrNull } from '../../../../lib/json-record.mts';
 import { normalizeExplicitIsoTimestamp, OBSERVATION_VERSION } from '../../../../packages/evidence/observation.mts';
 import {
   BULK_PROFILE_CONTEXT_MISMATCH_LIMITATION,
   bulkProfileContextsMatch,
   normalizeBulkProfileContext,
-  normalizeBulkDnsEvidence,
   type BulkSessionDnsEvidence,
   type BulkSessionComparisonEvidence,
   type BulkSessionMode,
@@ -100,6 +100,8 @@ export interface ScanResult {
   registrationCreation?: Readonly<{ createdAt: string; source: string }> | null;
   idn: IdnAnalysis | null;
   dns: BulkDnsEvidence | null;
+  /** Per-query qualifications from the live Lookup. Not written to saved sessions. */
+  dnsQueryStates?: BulkDnsQueryStates | undefined;
   dnssec: string | null;
   comparisonEvidence?: BulkSessionComparisonEvidence | null;
   relationship: RelationshipObservation;
@@ -143,10 +145,6 @@ export function compactContact(value: unknown): BulkContact | null {
     org: boundedText(item.org),
     email: boundedText(item.email, 320),
   };
-}
-
-export function compactDnsEvidence(value: unknown): BulkDnsEvidence | null {
-  return normalizeBulkDnsEvidence(value);
 }
 
 function sourceState(value: unknown): BulkSessionSourceState | null {

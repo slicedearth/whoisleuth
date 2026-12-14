@@ -58,14 +58,6 @@ export type ResponsePacketProfile = Readonly<{
   followUpFields: readonly string[];
 }>;
 
-export type ResponseContactInput = {
-  kind?: unknown;
-  contact?: unknown;
-  source?: unknown;
-  observedAt?: unknown;
-  limitations?: unknown;
-};
-
 export type CaseResponsePacketInput = {
   profile?: unknown;
   category?: unknown;

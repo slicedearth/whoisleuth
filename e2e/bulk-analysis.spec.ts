@@ -1,6 +1,7 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { readFile } from 'node:fs/promises';
 import { capturedWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
+import { collectDnsIntelligence } from '../lib/dns-intelligence.mts';
 import { expect, test } from './fixtures';
 import { boundingBox, currentBrowserLocalDocument, expectCentredStatusMarks, expectNoHorizontalOverflow, expectNoHorizontalScrollContainers, failBrowserLocalCollectionReads, failNextBrowserLocalManifestWrite, failBrowserLocalReads, holdBrowserLocalReads, holdBrowserLocalTransaction, lookupDomainIdentity, migrateLegacyBrowserData, openBulkFilters, openBulkWorkspaceTools, pseudoContent, readBrowserLocalCollection, runBulkScan, selectBulkResultView, useTheme } from './helpers';
 import { createCase } from '../packages/cases/case-model.mts';
@@ -144,24 +145,32 @@ test('single-row Monitor saves preserve another domain and its baseline when a n
   expect(requests).toEqual(['first-review.example', 'second-review.example']);
 });
 
-test('creating selected Cases appends current Bulk evidence to the existing incident', async ({ page }) => {
+test('refreshing selected Cases appends dated Bulk evidence to the existing incident and leaves undated evidence out', async ({ page }) => {
   const record = createCase({ domain: 'existing-incident.example' }, '2026-08-01T00:00:00.000Z');
-  await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [record] }) });
-  await page.route('**/api/lookup?*', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
-    availability: { applicable: true, domain: record.domain, state: 'registered', confidence: 'high', registrarName: 'Current fixture registrar' },
-    diagnostics: { version: 7, rdap: { status: 'complete' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
-  }) }));
-  await runBulkScan(page, [record.domain]);
-  await page.getByRole('button', { name: `Add ${record.domain} to shortlist`, exact: true }).click();
+  const undated = createCase({ domain: 'undated-incident.example' }, '2026-08-01T00:00:00.000Z');
+  const observedAt = '2026-08-02T00:00:00.000Z';
+  await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [record, undated] }) });
+  await page.route('**/api/lookup?*', route => {
+    const domain = new URL(route.request().url()).searchParams.get('q');
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      availability: { applicable: true, domain, state: 'registered', confidence: 'high', registrarName: 'Current fixture registrar' },
+      diagnostics: { version: 7, rdap: { status: 'success', ...(domain === record.domain ? { fetchedAt: observedAt } : {}) },
+        whois: { status: 'skipped' }, availability: { status: 'complete' } },
+    }) });
+  });
+  const domains = [record.domain, undated.domain];
+  await runBulkScan(page, domains);
+  for (const domain of domains) await page.getByRole('button', { name: `Add ${domain} to shortlist`, exact: true }).click();
   await openBulkFilters(page);
   page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'Create cases', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: '1 committed, 0 rejected' })).toBeVisible();
-  const saved = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
-  expect(saved.records).toHaveLength(1);
-  expect(saved.records[0]?.value.id).toBe(record.id);
-  expect(saved.records[0]?.value.evidenceHistory).toHaveLength(1);
-  expect(saved.records[0]?.value.evidenceHistory[0]).toMatchObject({ source: 'bulk', availability: 'registered' });
+  await expect(page.getByRole('status').filter({ hasText: '1 committed, 0 rejected, 1 unchanged' })).toBeVisible();
+  const saved = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 2 });
+  expect(saved.records).toHaveLength(2);
+  const refreshed = saved.records.find(item => item.value.id === record.id)?.value;
+  expect(refreshed?.evidenceHistory).toHaveLength(1);
+  expect(refreshed?.evidenceHistory[0]).toMatchObject({ source: 'bulk', availability: 'registered', capturedAt: observedAt });
+  expect(saved.records.find(item => item.value.id === undated.id)?.value.evidenceHistory).toEqual([]);
 });
 test('the scan action is available only when the queue contains a target', async ({ page }) => {
   const scanButton = page.getByRole('button', { name: /^Scan(?: \d+)? domains?$/u });
@@ -952,8 +961,10 @@ test('supports focused review and an evidence-qualified two-domain comparison', 
   await mobileEvidenceLink.focus();
   await expect(mobileEvidenceLink).toBeFocused();
   await mobileEvidenceLink.click();
-  await expect(page).toHaveURL(/#bulk-result-0$/u);
-  await expect(page.locator('#bulk-result-0')).toHaveCount(1);
+  // The link keeps its retained href, but opening it focuses that exact result instead of navigating by index.
+  await expect(page.locator('#bulk-result-0')).toBeFocused();
+  await expect(page.locator('#bulk-result-0')).toContainText('left-review.example');
+  await expect(page).not.toHaveURL(/#bulk-result-/u);
   await expectNoHorizontalOverflow(page);
   await expectNoHorizontalScrollContainers(page.locator('#results'));
 });
@@ -1215,4 +1226,160 @@ test('keeps the current queue, results, filters, sort, and page during console n
   // bounded session check when the default assertion deadline expires.
   await expect(page.locator('#domains')).toHaveValue('', { timeout: 15_000 });
   await expect(page.locator('.results-table')).toHaveCount(0);
+});
+
+test('Case presence, incident choice and the coverage filter use the loaded exact-domain grouping', async ({ page }, testInfo) => {
+  const at = '2026-08-01T00:00:00.000Z';
+  const single = createCase({ domain: 'one-case.example' }, at);
+  const first = { ...createCase({ domain: 'two-cases.example' }, at), id: 'two-cases-first', title: 'First incident' };
+  const second = { ...createCase({ domain: 'two-cases.example' }, at), id: 'two-cases-second', title: 'Second incident' };
+  await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [single, first, second] }) });
+  await page.route('**/api/lookup?*', route => {
+    const domain = new URL(route.request().url()).searchParams.get('q') || '';
+    // Only skipped sources are recorded for this row: no completed outcome.
+    const skipped = domain === 'skipped-only.example';
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      // Without a completed source, no registration state is claimed for the skipped-only row.
+      availability: { applicable: true, domain, state: skipped ? 'unknown' : 'registered', confidence: skipped ? 'low' : 'high' },
+      diagnostics: { version: 7, rdap: { status: skipped ? 'skipped' : 'complete' }, whois: { status: 'skipped' }, availability: { status: skipped ? 'disabled' : 'complete' } },
+    }) });
+  });
+  await runBulkScan(page, ['none.example', 'one-case.example', 'two-cases.example', 'skipped-only.example']);
+  const row = (domain: string) => page.locator('tr').filter({ has: page.getByText(domain, { exact: true }) });
+  await expect(page.getByRole('button', { name: 'Create case for none.example', exact: true })).toBeVisible();
+  await expect(row('one-case.example').getByRole('combobox', { name: 'Disposition for one-case.example' })).toBeVisible();
+  await expect(row('one-case.example').getByLabel('Incident Case')).toHaveCount(0);
+  // Two independent incidents need an explicit choice before a disposition is shown.
+  const picker = row('two-cases.example').getByLabel('Incident Case');
+  await expect(picker).toBeVisible();
+  await expect(row('two-cases.example').getByRole('combobox', { name: 'Disposition for two-cases.example' })).toHaveCount(0);
+  await picker.selectOption('two-cases-second');
+  await expect(row('two-cases.example').getByRole('combobox', { name: 'Disposition for two-cases.example' })).toBeVisible();
+  // A row with only skipped sources is not in the completed coverage group.
+  await openBulkFilters(page);
+  const coverage = page.getByRole('combobox', { name: 'Source coverage', exact: true });
+  await expect(coverage.locator('option')).toHaveText(['Any coverage', 'A completed source, none limited', 'At least one limited source', 'No usable source outcome recorded']);
+  await coverage.selectOption('complete');
+  await expect(row('skipped-only.example')).toHaveCount(0);
+  await expect(row('one-case.example')).toHaveCount(1);
+  await coverage.selectOption('unrecorded');
+  await expect(row('skipped-only.example')).toHaveCount(1);
+  await expect(row('one-case.example')).toHaveCount(0);
+  await coverage.selectOption('');
+  for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1280, 'light'], [1280, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`bulk-case-grouping-${width}-${theme}.png`) });
+  }
+});
+
+test('the two-domain comparison focuses on differences or unresolved rows without changing totals or the export', async ({ page }, testInfo) => {
+  // Bravo has MX; alpha and charlie have a definite negative MX answer despite a failed DMARC query.
+  await page.route('**/api/lookup?*', async route => {
+    const domain = new URL(route.request().url()).searchParams.get('q') || '';
+    const bravo = domain.startsWith('bravo');
+    const dns = await collectDnsIntelligence(domain, {
+      observedAt: () => '2026-07-20T00:00:00.000Z',
+      resolvers: {
+        resolve4: async () => ['192.0.2.1'],
+        resolve6: async () => ['2001:db8::1'],
+        resolveCname: async () => [],
+        resolveNs: async () => ['ns1.shared.example'],
+        resolveMx: async () => {
+          if (!bravo) throw Object.assign(new Error('No MX answer'), { code: 'ENODATA' });
+          return [{ priority: 10, exchange: 'mail.bravo.example' }];
+        },
+        resolveTxt: async hostname => {
+          if (!bravo && hostname.startsWith('_dmarc.')) {
+            throw Object.assign(new Error('DMARC query failed'), { code: 'ESERVFAIL' });
+          }
+          return [];
+        },
+        resolveCaa: async () => [],
+      },
+    });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      observedAt: bravo ? '2026-07-21T01:02:03.000Z' : '2026-07-20T00:00:00.000Z',
+      availability: { applicable: true, domain, state: 'registered', confidence: 'high',
+        registrar: { name: bravo ? 'Second Registrar' : 'First Registrar' }, nameservers: bravo ? ['ns2.separate.example'] : ['ns1.shared.example'],
+        dns, hasMx: dns.hasMx, hasNullMx: dns.hasNullMx, hasSpf: dns.hasSpf, hasDmarc: dns.hasDmarc },
+      diagnostics: { version: 7, rdap: { status: 'complete' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
+    }) });
+  });
+  await page.getByLabel('Scan mode').selectOption('deep');
+  await runBulkScan(page, ['alpha-focus.example', 'bravo-focus.example']);
+  await selectBulkResultView(page, 'Analysis');
+  await page.getByRole('button', { name: /^Domain comparison\b/u }).click();
+  const comparison = page.getByRole('region', { name: 'Two-domain comparison' });
+  const show = comparison.getByRole('combobox', { name: 'Show rows' });
+  const rows = comparison.locator('tbody tr');
+  await expect(comparison.getByRole('table')).toBeVisible();
+  await expect(comparison.locator('time')).toHaveText(['2026-07-20T00:00:00.000Z', '2026-07-21T01:02:03.000Z']);
+  for (const [label, state] of [
+    ['MX observed', 'different'], ['Null MX observed', 'equal'],
+    ['A records', 'equal'], ['AAAA records', 'equal'], ['DMARC observed', 'unavailable'],
+  ] as const) {
+    await expect(rows.filter({ has: page.getByText(label, { exact: true }) })).toHaveAttribute('data-state', state);
+  }
+  const total = await rows.count();
+  expect(total).toBeGreaterThan(0);
+  await expect(show).toHaveValue('all');
+  const summary = comparison.getByRole('group', { name: 'Comparison summary' });
+  const summaryText = await summary.textContent();
+  const states = await rows.evaluateAll(items => items.map(item => item.getAttribute('data-state')));
+  expect(states).toContain('equal');
+  expect(states).toContain('different');
+  expect(states.some(state => ['conflicting', 'missing', 'not_recorded', 'unavailable'].includes(state ?? ''))).toBe(true);
+
+  // Differences shows only recorded differences; totals stay, and the export still holds every row.
+  await show.focus();
+  await show.selectOption('differences');
+  await expect(show).toBeFocused();
+  const different = states.filter(state => state === 'different').length;
+  await expect(rows).toHaveCount(different);
+  expect(await rows.evaluateAll(items => items.every(item => item.getAttribute('data-state') === 'different'))).toBe(true);
+  await expect(comparison.getByRole('status')).toHaveText(`Showing ${different} of ${total} rows. The export still contains every row.`);
+  await expect(summary).toHaveText(summaryText!);
+  const download = page.waitForEvent('download');
+  await comparison.getByRole('button', { name: 'Export comparison' }).click();
+  const exported = JSON.parse(await readFile((await (await download).path())!, 'utf8'));
+  expect(exported.comparison.rows).toHaveLength(total);
+  expect(exported.comparison.observedAt).toBeNull();
+  expect(exported.comparison.freshness.state).toBe('unknown');
+  expect(exported.integrity.digestSha256).toMatch(/^sha256:[a-f0-9]{64}$/u);
+
+  // Unresolved keeps each subtype with its source states, limitations and evidence links.
+  await show.selectOption('unresolved');
+  const unresolved = states.filter(state => ['conflicting', 'missing', 'not_recorded', 'unavailable'].includes(state ?? '')).length;
+  await expect(rows).toHaveCount(unresolved);
+  expect(await rows.evaluateAll(items => items.every(item => ['conflicting', 'missing', 'not_recorded', 'unavailable'].includes(item.getAttribute('data-state') ?? '')))).toBe(true);
+  await expect(rows.first()).toContainText('Exact source state');
+  await expect(rows.first()).toContainText('Comparison state');
+  await expect(comparison.getByRole('link', { name: 'View result row' })).toHaveCount(unresolved * 2);
+  for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1280, 'light'], [1280, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await show.scrollIntoViewIfNeeded();
+    await expectNoHorizontalOverflow(page);
+    // The shell clips overflow, so also prove that no comparison content extends past the section edge.
+    expect(await comparison.evaluate(section => {
+      const edge = section.getBoundingClientRect().right;
+      const cells = section.querySelectorAll('tbody td');
+      return cells.length > 0 ? [...section.querySelectorAll('*')].filter(element => element.getBoundingClientRect().right > edge + 0.5).length : -1;
+    })).toBe(0);
+    if (captureVisualEvidenceEnabled()) await comparison.screenshot({ path: testInfo.outputPath(`bulk-comparison-focus-${width}-${theme}.png`) });
+  }
+
+  // A new pair starts again from All. With no recorded difference, Differences says that is not equivalence.
+  await runBulkScan(page, ['alpha-focus.example', 'charlie-focus.example']);
+  await selectBulkResultView(page, 'Analysis');
+  const domainComparison = page.getByRole('button', { name: /^Domain comparison\b/u });
+  if (await domainComparison.getAttribute('aria-expanded') === 'false') await domainComparison.click();
+  await expect(comparison).toContainText('charlie-focus.example');
+  await expect(show).toHaveValue('all');
+  await show.selectOption('differences');
+  await expect(rows).toHaveCount(0);
+  await expect(comparison.getByRole('status')).toHaveText(/^No row is recorded as different\. That is not equivalence: \d+ rows? (?:is|are) unresolved\.$/u);
+  await expectNoHorizontalOverflow(page);
 });

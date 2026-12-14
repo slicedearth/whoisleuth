@@ -439,6 +439,19 @@ describe('additive import retention', () => {
     const after = normalizedSnapshot({ ...before, registrar: 'Different registrar', expiryDate: '2027-07-01T00:00:00.000Z', capturedAt: LATER });
     assert.deepEqual(model.compareCaseEvidence(before, after).map(change => change.field), ['registrar', 'expiryDate']);
   });
+
+  test('a new landing origin remains an HTTP change without calling its different page a change to the old page', () => {
+    const http = { httpSummaryVersion: 1, httpEvidenceStatus: 'success', httpResponseStatus: 200 };
+    const before = normalizedSnapshot(deepEvidence({ ...http, httpFinalOrigin: 'https://first.example', pageTitle: 'Old title', hasPasswordField: true }), { fallback: ISO });
+    const after = (origin: string) => normalizedSnapshot(deepEvidence({
+      ...http, httpFinalOrigin: origin, pageTitle: 'New title', hasPasswordField: false,
+    }), { fallback: LATER });
+    const redirected = after('https://second.example');
+    assert.deepEqual(model.compareCaseEvidence(before, redirected).map(change => change.field), ['httpFinalOrigin']);
+    assert.ok(model.caseEvidenceIncomparableReasons(before, redirected).includes('collection-quality'));
+    assert.deepEqual(model.compareCaseEvidence(before, after('https://first.example')).map(change => change.field),
+      ['pageTitle', 'hasPasswordField']);
+  });
 });
 
 describe('current Case Brand Profile references', () => {

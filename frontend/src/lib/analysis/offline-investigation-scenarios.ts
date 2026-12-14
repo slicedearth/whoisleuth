@@ -1,7 +1,5 @@
 import type { InvestigationRecipeId } from './investigation-guide.ts';
 import { SYNTHETIC_BRAND } from '../synthetic-brand.ts';
-
-export const OFFLINE_INVESTIGATION_SCENARIO_VERSION = 1;
 export const MAX_OFFLINE_SCENARIO_STEPS = 4;
 export const MAX_OFFLINE_SCENARIO_CHOICES = 4;
 

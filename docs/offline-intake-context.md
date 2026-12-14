@@ -39,6 +39,33 @@ with an intake report or Case. A key that cannot be obtained independently
 does not become a failed signature. A verified signature does not approve
 the sender's request or establish the key's current publication.
 
+## Preview ARC header structure
+
+After reviewing a selected EML, open **Preview ARC header structure**. Its
+ARC-Seal, ARC-Message-Signature and ARC-Authentication-Results headers are
+grouped by instance within each message part, using the same local parser and
+limits as the review. Each instance shows whether it has one of each header, an
+incomplete set or duplicates, and missing instances in the sequence are listed.
+Headers without a readable instance, with an instance outside 1–50, with
+unreadable tags or with an algorithm other than `rsa-sha256` are listed
+separately as structure that could not be grouped or is unsupported. What the
+headers report, such as a seal's `cv=` value and stated method results, sits
+behind its own disclosure and is labelled as not verified. Results are read with
+the same Authentication-Results reader as the review: only a method and result
+at the start of a top-level clause count, so text inside comments or quoted
+reasons is never a result, and a malformed or clipped clause is listed as a
+structure issue instead of being read. A results header whose complete `i=`
+first segment can be read, including one with a balanced comment, still counts
+towards that instance even when the rest cannot, so a
+second, malformed header makes the set a duplicate and neither header's results
+are shown; a header whose instance cannot be read stays ungrouped and the
+review is marked partial. When an instance's results include a method, method
+version or result outside the preview, or more than the 16 listed, the listed
+results are marked partial and the omitted values are not shown. No key is looked up,
+no signature is verified, no sealer is trusted and forwarding is not inferred.
+The preview keeps no header text and is not part of the intake report, its
+download or a saved Case.
+
 ## Source-linked indicator review
 
 Version 2 of `whoisleuth.message-intake` adds literal IPv4/IPv6 observations and

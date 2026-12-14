@@ -32,7 +32,6 @@ export const CERTIFICATE_TRANSPARENCY_MUTATION = 'certificate_transparency';
 // never impose unbounded work or storage.
 export const MAX_CT_CANDIDATES = MAX_CT_RESPONSE_RESULTS;
 export const MAX_CT_HOSTNAMES = MAX_CT_RESPONSE_HOSTNAMES_PER_MATCH;
-export const MAX_CT_HOSTNAME_LENGTH = 253; // a DNS name can never exceed this
 export const MAX_CT_TIMESTAMP_LENGTH = MAX_CT_RESPONSE_TIMESTAMP_LENGTH;
 export const MAX_CT_CERTIFICATE_COUNT = 1_000_000; // clamp for the deduped count
 export const MAX_CT_SOURCE_LENGTH = MAX_CANDIDATE_SOURCE_LENGTH;

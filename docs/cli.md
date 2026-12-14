@@ -60,9 +60,48 @@ dependency lifecycle scripts. From a repository checkout, replace `whoisleuth`
 with `node bin/whoisleuth.mts`; maintainers can verify the exact package closure
 with `npm run cli:package:check`.
 
+On Windows, if PowerShell blocks a script launcher, use `npm.cmd` or
+`whoisleuth.cmd` without changing execution policy. For example, create
+and reopen a fictional Case offline in PowerShell or Command Prompt:
+
+```powershell
+whoisleuth.cmd case open --domain example.test --output "Review copy.json"
+whoisleuth.cmd case show "Review copy.json"
+```
+
+Use `--output` where supported to write UTF-8 directly. Windows PowerShell
+5.1 can write UTF-16 with `>`. If you have an original, keep it unchanged
+and save a separate UTF-8 copy; changing the encoding changes the digest.
+
+### Recover a failed save
+
+On Windows, `--force` briefly retries a denied replacement while both files
+remain unchanged (up to six attempts, 775 ms of scheduled waits). A denial
+can mean that the file is in use or that access is restricted. Check the
+folder permissions and close applications using the file.
+
+For a terminal session, add `--recover-output` before you start. For example:
+
+```powershell
+whoisleuth.cmd lookup example.test --json --output "Review.json" --force --recover-output
+```
+
+If saving fails, choose **r** or **retry** when offered, **s** or **save** to
+enter a new file path without shell quotes, or **Enter** to cancel (exit 130).
+Unrecognised choices can be corrected, up to three answers in total. You get
+one more save from the completed result, with no repeat collection. A retry
+cannot replace a file that changed while you decided. A new path never
+inherits `--force`. The original evidence policy exit still applies after a
+successful save. Omit `--recover-output` in scripts.
+
+### Rendered pages
+
 Rendered-page collection uses the separate [optional capture companion](https://github.com/slicedearth/whoisleuth/tree/main/packages/web-capture#install-a-local-candidate),
 not the main CLI. It can be installed from a verified local archive; browser
 installation and each authorised capture remain explicit actions.
+In the Case, choose the shell you will use before copying the command.
+The PowerShell version invokes the installed companion through Node so
+the URL does not pass through a batch file.
 An optional local navigation plan selects up to four subsequent URLs within the
 same total collection limits. The companion records each step separately and
 supports explicit capture selection for offline comparison.
@@ -96,10 +135,17 @@ whoisleuth view lookup.json --browse
 whoisleuth diff earlier.json later.json --browse
 ```
 
-The launcher offers both offline actions. In the terminal browser, use the arrow
+The launcher offers both offline actions, and an offline claim check for a local
+evidence ZIP (see [portable evidence files](#portable-evidence-files)). In the terminal browser, use the arrow
 keys to change panels, `/` to search, `?` for help and `q` to close. Omit
 `--browse` for ordinary output or add `--json` for scripts. Comparison panels
 retain source uncertainty; an unavailable value is not an observed absence.
+Start with at least 40 columns and 12 rows. If the window shrinks, enlarge it
+to resume the same view or press `q` to leave. Collection continues while the
+view is hidden. Run `whoisleuth doctor` in that terminal to check browsing support.
+In a `diff --browse` review, `f` cycles All, Differences and Unresolved rows.
+The Overview keeps every total in each view, and an empty Differences view says
+how many rows are unresolved rather than implying the files are equivalent.
 For two saved Lookups of the same domain, comparison freshness is relative to
 the right-hand observation, not today's network state. Text and browser output
 show the state and age as of that capture beside the observation dates. JSON includes
@@ -186,7 +232,9 @@ browser replay; `diff` keeps observed changes separate from collection and
 interpretation differences. An optional leading UTF-8 byte order mark does not
 alter the evidence, but remains part of the file checksum. The two exports are
 compared as left and right in the order given, because an export time does not
-show when each source was observed:
+show when each source was observed. Published nameservers are compared as
+complete sets from the same registration source, not as ordered display text.
+Partial publications and DNS fallbacks are not comparable as registry changes:
 
 ```bash
 whoisleuth view evidence.json
@@ -284,7 +332,45 @@ no retained direct sample and an unreachable address from a complete answer
 that differs from the plan. An unreachable address remains unverified even
 if another address matches. Direct parent evidence and recursive DS are not
 required. The inputs are read locally,
-never rewritten, submitted or refreshed. Review output before sharing.
+never rewritten, submitted or refreshed. Review output before sharing. In the
+console, **Changes since an earlier recheck** admits the same private saved
+domain Lookup with the same reader rules, locally.
+
+To also compare the rehearsal's intended MX set, add `--check-intended mx`:
+
+```bash
+whoisleuth review-evidence rehearsal.json --against-lookup later.json --check-intended mx
+```
+
+The MX check uses only the later Lookup's resolver MX answer for the exact
+rehearsal hostname. It shows the intended and observed records, source and
+observation time, and reports matches, differs or not verified. Priorities are
+compared where the rehearsal specifies them. Only a complete, explicit
+negative resolver outcome is shown as no MX records; a missing, partial,
+stale, conflicting or other-hostname answer stays not verified and is not an
+observed absence. An answer conflicts when retained derived mail fields
+disagree with it, such as a `0 .` answer with `hasNullMx: false`; a file that
+omits those derived fields is compared on the answer it retains. Null MX
+must be `0 .` on its own, in both the intended and observed sets. A matching MX
+set does not prove that mail is delivered.
+JSON adds a separate top-level `intendedChecks` array; `result` and the
+`--strict-exit` NS and DS outcome are unchanged, and the array is absent when
+the option is not used. The browser Lookup offers the same comparison under
+Web and DNS evidence → Verify a planned DNS change.
+
+A cutover script can make the MX comparison an exit gate with
+`--require-intended mx`, which needs `--check-intended mx`:
+
+```bash
+whoisleuth review-evidence rehearsal.json --against-lookup later.json \
+  --check-intended mx --require-intended mx --strict-exit --json
+```
+
+The command then returns 4 unless the MX check is `matches`. A difference and a
+not-verified result both fail, and the report keeps their separate state and
+reason; the check also carries `"required": true`. `--require-intended` does not
+change the NS and DS result. Without `--strict-exit`, an NS or DS failure still
+does not change the exit status; with both options, both gates must pass.
 
 ### Offline certificate-log and timestamp proofs
 
@@ -309,6 +395,20 @@ evidence section, with cancellation and a digest-only review download.
   `logIdBase64`. Unsigned 64-bit values may be canonical decimal strings.
   Inclusion, key identity, the signed tree-head signature and time ordering are
   separate checks. Input is limited to 512 KiB, a 256 KiB leaf and 64 proof nodes.
+- The same schema with `protocol: "c2sp-static-ct-v1"` reviews a Static CT
+  log: `expectedOrigin` (the scheme-less submission origin you selected),
+  `checkpoint` (the signed note text), `leafInputBase64` (a Merkle tree leaf
+  carrying its leaf-index extension), `leafIndex`, `logKeySpkiBase64`,
+  `logIdBase64`, and either `auditPath` or up to 32 `tiles` of
+  `{ level, index, hashesBase64 }`. The checkpoint origin must equal the selected
+  origin and exactly one note signature must match the selected key; the
+  signature does not cover the origin name. The review output is the same
+  inclusion review. It shows inclusion in that one log at that checkpoint, not
+  certificate trust, hostname control, current deployment, coverage of other
+  logs or safety.
+  The browser proof form offers the same Static CT review; name each hash tile
+  file by its level and index, such as `0-1234`. A full tile at the right edge
+  is usable for an earlier checkpoint; only that checkpoint's prefix is read.
   This supports RFC 6962 v1, not RFC 9162 v2, log qualification or consistency.
 - `whoisleuth.timestamp-token.input`: non-empty `artifactBase64`,
   `tokenDerBase64` (the CMS token, not a timestamp-response envelope),
@@ -575,8 +675,8 @@ To watch a brand keyword for certificates naming domains you have not seen,
 keep unfiltered JSON output and pass the previous file on the next run:
 
 ```sh
-whoisleuth ct-search "example brand" --json > ct-earlier.json
-whoisleuth ct-search "example brand" --previous ct-earlier.json --json > ct-current.json
+whoisleuth ct-search "example brand" --json --output ct-earlier.json
+whoisleuth ct-search "example brand" --previous ct-earlier.json --json --output ct-current.json
 ```
 
 `--previous` reads only an earlier ct-search output for the same keyword and
@@ -1047,6 +1147,97 @@ trusted timestamp. Unsupported or rejected entries produce a partial report;
 `--strict-exit` returns 4. Without `--package` or `--folder`, `manifest` produces a
 standalone JSON manifest; exact version-2 and version-3 manifests remain readable.
 
+To check whether one retained claim can be reproduced from the copy you received,
+select one Case evidence pin and the Case original you expect to support it:
+
+```sh
+PIN_ID='replace-with-pin-id'
+ORIGINAL_ID='replace-with-original-id'
+whoisleuth verify-artifact review.zip --package \
+  --claim-pin "$PIN_ID" --claim-file "$ORIGINAL_ID" --json
+```
+
+At a terminal, `--pick-claim` lets you choose both from an ordinary local ZIP
+instead of copying identifiers:
+
+```sh
+whoisleuth verify-artifact review.zip --package --pick-claim
+```
+
+To try it, download **Evidence package with one claim to check** from the
+public examples. It is a small synthetic package for a reserved domain; choosing
+1 and then 1 reproduces its one MX claim, and the browser's temporary Case review
+reaches the same result from the same file.
+
+It reads the package once and lists, on stderr, the Case observations a claim
+check can compare (supported field, observed hostname and time). Under each,
+a line names its Case in this package (its position, domain and a shortened
+title) and how many originals that Case references and the package carries, so
+identical observations in different Cases can be told apart. Observations whose
+Case references no original are counted rather than listed, and at most 100 of
+the rest are listed. After you choose one, the originals its Case references are
+listed, each marked as in the package and within the size limit, too large, or
+not in the package; `b` goes back to the observations. Being present is not
+being supported: an original is read as Lookup evidence only after you choose
+it. Nothing is paired for you, even when only one choice exists; `q` or an empty
+answer cancels with exit 130 and no report. If the package has no eligible
+observation, or the eligible observations' Cases reference no original, no claim
+check runs: stderr says so, and the ordinary package report and exit status
+follow. Otherwise the check uses the same package bytes, and its report is the
+same redacted result as an explicit selection. `--pick-claim` requires a
+terminal and cannot be combined with `--json`, `--quiet`, the explicit flags,
+folders, BagIt or encrypted packages.
+
+Repeat `--claim-pin` to check up to five distinct pins from one Case against
+the same original. The original is interpreted once. A group returns
+`claimReproductions` in selection order, with no combined verdict; one pin
+keeps the existing `claimReproduction` result. Use `--claim-pin=-pin` or
+`--claim-file=-original` for an identifier beginning with a hyphen.
+
+Both flags take Case identifiers, not file paths. They are in the Case review
+file carried by the package or folder, which is an ordinary Case export: the pin
+is `cases[0].evidencePins[].id` for the MX observation, and the original is
+`cases[0].attachments[].id` for the saved Lookup evidence export. `--claim-file`
+is compared exactly with those Case attachment IDs and never opens a path. A
+stored ID may itself contain a slash; a value that matches no ID selects no
+original, and the result is `evidence_not_referenced`. The report does not repeat
+either identifier, in JSON or terminal output, and does not print values from
+the evidence. Its `field` is a supported claim identifier, or `null` for an
+unsupported pin.
+
+Supported observations are MX hosts (`dns.mx`) and the separate A (`dns.a`) and
+AAAA (`dns.aaaa`) address results that Case checkpoints record. An address claim
+must be a complete, non-empty set of canonical addresses of its own family, and
+is compared only with a complete later answer with addresses for that family at
+the exact hostname and time; addresses are normalised, so `2001:DB8:0::1` equals
+`2001:db8::1`. A negative, failed, partial or missing answer is not an observed
+absence and cannot contradict a claim, one family never stands in for the other,
+and older free-text address pins are not compared. A TLS leaf certificate claim
+(`tls.certificate_sha256`) compares only the leaf certificate SHA-256 from a
+TLS observation that succeeded and states it is complete and untruncated, at the
+exact hostname and source time. The handshake's server name (SNI) must agree
+with the Lookup's own observation scope; it never establishes a scope that the
+Lookup does not. A public-key (SPKI), SHA-1, issuer or chain value never stands
+in, and a matching fingerprint does not verify certificate trust. The original must match its Case
+reference by SHA-256 and byte length and must be a supported Lookup evidence
+export. An original whose recorded size exceeds the 5 MiB Lookup evidence limit
+is reported as too large for claim comparison if the original is present in
+the copy, without reading it for the claim. An omitted original is reported as
+omitted, regardless of the size recorded in the Case.
+Package verification still checks that file's digest and size separately, so the
+package result can be `verified` while the claim cannot be reproduced. A retained value shortened
+to the 1,000-character stored limit is incomplete rather than compared, including
+an older value at that limit that did not record the shortening. The check compares only the exact observed hostname and source observation
+time. The result, under `claimReproduction`, is `reproduced`, `inconsistent` (a
+complete answer for the same hostname and time lists different values) or
+`cannot_reproduce`, with a reason. A Case does not record which file a pin came
+from, so your selection is the only association. No file is chosen by name or
+order, and a pin identifier held by more than one Case in the copy is reported as
+ambiguous. An original omitted or redacted from the copy is not a contradiction.
+The redacted report omits hostnames, times and values. The result does not change
+the package state or `--strict-exit`, and a reproduced value does not establish
+accuracy, currentness, delivery or safe sharing.
+
 For [BagIt 1.0](https://www.rfc-editor.org/rfc/rfc8493.html) interchange, use
 `--bagit` with `--package` or `--folder` on both commands:
 
@@ -1171,13 +1362,18 @@ orders observations of one domain. Timeline v2 keeps adjacent comparisons and
 adds a `scope_continuation` for fields whose previous matching hostname, homepage
 or registration publication was further back. The observation indices identify both
 endpoints; a difference describes that interval, not the intervening capture. DNS answer sets
-must be complete for the relevant type. Web-derived fields require complete collection
+must be complete for the relevant type. The MX configuration row compares
+exchange names and priorities, ignoring order and duplicates. An explicit
+negative answer is distinct from Null MX, a missing query or an inconsistent
+mail summary. Web-derived fields require complete collection
 for the relevant page or favicon; failed, partial and historical unknown collection
 keep their values visible without establishing equality or change. Truncated
 technology lists do not establish a change. Registry-published nameservers and
 DNSSEC stay separate from service-host observations; DNSSEC publication is not
 a validation result. A same-domain comparison does not treat a change of
 publication source or an inconclusive registration result as a registry change.
+Registration assessments require the same identified evidence source for a
+conclusive comparison.
 Source-health changes and persistent registration conflicts
 remain visible, but a conflict alone is not a changed transition. Candidate and
 domain-control intent inputs remain analyst selections. No external file is inferred
@@ -1226,7 +1422,9 @@ the selected resume and output paths until publication. Another writer is
 refused; changes to either file during execution prevent replacement. State
 files must be regular files without symbolic or additional hard links.
 
-Locks contain only a local process ID and are removed after the run. Following
+For long filenames the adjacent lock may use a digest of the name so it
+fits the same directory. Locks contain only a local process ID and are
+removed after the run. Following
 an interrupted process, confirm that its owner has stopped before removing its
 abandoned lock. Locks have no automatic expiry. Shell redirection and external
 editors do not participate in this cooperative file-ownership protocol.
@@ -1325,7 +1523,23 @@ and machine output contains no ANSI or transient progress text.
   timing metadata. Nested diagnostic failures remain failures; target-bearing
   diagnostic paths are not copied into the XML. This is not a truth verdict.
 - `--output` writes a private local file atomically and refuses an existing path
-  unless `--force` is also selected.
+  unless `--force` is also selected. Use separate paths for reports, selected
+  file inputs and retained state, including when replacing a report. Commands
+  that explicitly update their source still use their own checks.
+- Ordinary report destinations are checked before collection. A missing
+  parent directory or a known existing file without `--force` stops the run
+  without a lookup. This does not guarantee write access. A new report never
+  replaces a file that appeared during collection; a replacement refuses a
+  detected change to the selected file.
+- Bulk and Discover scan use exclusive local file leases for their checkpoint
+  and snapshot writes. A competing run cannot replace a checkpoint it did not
+  open, and a detected external edit is kept. After an interrupted process,
+  inspect any remaining adjacent `.workflow.lock` file and remove it only
+  after confirming that its owner is no longer using it.
+- `--recover-output` works with `--output` on `lookup`, `bulk`, `discover-scan`
+  and `manual`, and with `lookup --browse --save-lookup`. It only affects the
+  final file, never a checkpoint. It requires terminal input, output and
+  stderr outside CI. Omit it in scripts; saving never prompts by default.
 
 Lookup, Bulk and Discover scan evaluate `--fail-on` against every collected or
 restored result, before output filters. A fulfilled lookup can still match

@@ -7,6 +7,7 @@ import { constants } from 'node:fs';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { checkWindowsLaunchers } from './installed-cli-check.mts';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { parseBoundedJson } from '../packages/analysis/bounded-json.mts';
@@ -19,7 +20,7 @@ import {
 } from './package-source.mts';
 import { MAX_PACKAGE_COMPILER_CONTEXT_BYTES, MAX_PACKAGE_COMPILER_CONTEXT_FILE_BYTES, MAX_PACKAGE_GRAPH_BYTES, PACKAGE_PROCESS_TIMEOUT_MS } from './package-resource-bounds.mts';
 import { playwrightBrowserCacheDirectory } from './ci-verification.mts';
-import { dependencyCruiserExecutable } from './maintainer-tool-helpers.mts';
+import { dependencyCruiserExecutable, npmInvocation } from './maintainer-tool-helpers.mts';
 import { optionalPackageInputs, assertInstalledPackageDependencies, optionalPackageLock, captureOptionalPackageFiles, assertInstalledOptionalPackage, validateOptionalPackageFiles, buildOptionalPackageNotices, bundledPackageDependencyNames } from './optional-package.mts';
 
 const execFile = promisify(execFileCallback);
@@ -93,12 +94,12 @@ async function verifyInstalledCapture(archive: string, input: CaptureInstalledIn
   return withPackageInstallation(async ({ installed, home, environment, run }) => {
     if (browserSmoke) environment.PLAYWRIGHT_BROWSERS_PATH = playwrightBrowserCacheDirectory();
     await writeFile(path.join(installed, 'package.json'), '{"private":true}\n');
-    await run('npm', ['install', '--offline', '--package-lock=true', '--ignore-scripts', '--omit=optional', '--no-audit', '--no-fund', archive], installed);
+    await run(...npmInvocation(['install', '--offline', '--package-lock=true', '--ignore-scripts', '--omit=optional', '--no-audit', '--no-fund', archive]), installed);
     const packageRoot = path.join(installed, 'node_modules', ...String(manifest.name).split('/'));
     const dependencyCount = await assertInstalledOptionalPackage(packageRoot, new Map(fileIdentity), parse(await readFile(path.join(installed, 'package-lock.json'))), lockfile, dependencies, String(manifest.name));
     assert.deepEqual(parse(await readFile(path.join(packageRoot, 'package.json'))), manifest);
     const executable = path.join(packageRoot, 'runtime', ENTRY_OUTPUT);
-    const offlineGuard = ['--import', path.join(root, 'tools/browser-server-egress-guard.mts')];
+    const offlineGuard = ['--import', new URL('./browser-server-egress-guard.mts', import.meta.url).href];
     const checks: string[] = ['installed dependency identities and integrity'];
     for (const args of [[], ['--help'], ['-h'], ['compare', '--help'], ['--version']]) {
       const output = await run(process.execPath, [...offlineGuard, executable, ...args], home);
@@ -106,6 +107,8 @@ async function verifyInstalledCapture(archive: string, input: CaptureInstalledIn
       if (args[0] === '--version') assert.equal(output.stdout, `${String(manifest.version)}\n`);
       else assert.match(output.stdout, /Compare verifies selected local artefacts and makes no network requests/u);
       checks.push(args.join(' ') || 'zero-argument help');
+      if (args[0] === '--help') checks.push(...await checkWindowsLaunchers(installed, environment,
+        String(manifest.version), { kind: 'capture', help: output.stdout }));
     }
     const smoke = await run(process.execPath, [...offlineGuard, path.join(root, 'tools/capture-package-smoke.mts'), packageRoot, ...(browserSmoke ? ['--browser'] : [])], home);
     assert.equal(smoke.stderr, '');
@@ -157,13 +160,13 @@ export async function checkCapturePackage(repositoryRoot = ROOT, candidateDirect
     await writeFile(path.join(runtime, 'package.json'), JSON.stringify({ name: 'whoisleuth', version: applicationVersion, type: 'module' }) + '\n');
     await writeFile(path.join(staged, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
     await writeFile(path.join(staged, 'package-lock.json'), JSON.stringify(optionalPackageLock(manifest, parse(metadata.get('package-lock.json')!.bytes)), null, 2) + '\n');
-    await run('npm', ['ci', '--ignore-scripts', '--omit=optional', '--no-audit', '--no-fund'], staged);
+    await run(...npmInvocation(['ci', '--ignore-scripts', '--omit=optional', '--no-audit', '--no-fund']), staged);
     assertCaptureInstalledDependencies(parse(await readFile(path.join(staged, 'package-lock.json'))), parse(metadata.get('package-lock.json')!.bytes), inputs.dependencies);
     await writeFile(path.join(staged, 'third-party-notices.txt'), notices);
     await chmod(path.join(runtime, ENTRY_OUTPUT), 0o755);
     const expected = await emittedPackageFiles(staged);
     const fileIdentity = await captureOptionalPackageFiles(staged, expected);
-    const result = JSON.parse((await run('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', packed], staged)).stdout) as unknown;
+    const result = JSON.parse((await run(...npmInvocation(['pack', '--json', '--ignore-scripts', '--pack-destination', packed]), staged)).stdout) as unknown;
     if (!Array.isArray(result) || result.length !== 1) throw new Error('Expected exactly one capture archive.');
     const pack = object(result[0], 'Packed capture');
     const entries = validateOptionalPackageFiles(pack, expected);

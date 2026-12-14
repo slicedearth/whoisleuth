@@ -27,7 +27,10 @@ import { formatTerminalLookup } from '../cli/formatters/terminal.mts';
 import { runCli } from '../cli/runner.mts';
 import EXIT_CODES from '../cli/exit-codes.mts';
 import { classifyQuery } from '../lib/classify.mts';
-import { buildCliLookupDocument, serializeCliLookupDocument } from '../cli/saved-lookup.mts';
+import { buildCliLookupDocument, parseSavedLookupDocument, serializeCliLookupDocument } from '../cli/saved-lookup.mts';
+import { buildLookupDiffBrowserPanels } from '../cli/lookup-browser-view.mts';
+import { compareSavedLookupDocuments } from '../cli/lookup-diff.mts';
+import { readFileSync } from 'node:fs';
 
 function lookupDocument() {
   return {
@@ -303,7 +306,7 @@ describe('lookup terminal evidence browser', () => {
     assert.match(rendered, /Target\s+example\.test.*…/u);
     assert.match(rendered, /Mode\s+deep/u);
     assert.doesNotMatch(rendered, /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u);
-    assert.ok(rendered.trimEnd().split('\n').length <= 12);
+    assert.ok(rendered.split('\n').length <= 12);
     assert.ok(rendered.trimEnd().split('\n').every((line) => terminalDisplayWidth(line) <= 54));
   });
 
@@ -375,10 +378,31 @@ describe('lookup terminal evidence browser', () => {
     assert.equal(input.paused, true);
     assert.equal(input.listenerCount('data'), 0);
     const finalFrame = output.value.split('\u001b[2J\u001b[H').at(-1) || '';
+    assert.ok(finalFrame.split('\n').length <= output.rows, 'resize must not scroll the header off screen');
     assert.ok(finalFrame.split('\n').every((line) => terminalDisplayWidth(line) <= 40));
   });
 
-  test('ignores complete unsupported CSI sequences and rejects a too-small resize cleanly', async () => {
+  test('lets a pending console read stop before restoring the shell', async () => {
+    const input = new BrowserInput();
+    const output = new BrowserOutput();
+    let reading = true;
+    input.pause = () => {
+      process.nextTick(() => { reading = false; });
+    };
+    input.setRawMode = (raw) => {
+      if (!raw) assert.equal(reading, false, 'restored input while still reading');
+      input.isRaw = raw;
+    };
+    const browsing = browseLookupDocument(lookupDocument(), {
+      input, output, environment: { TERM: 'xterm' },
+    });
+    input.emit('data', 'q');
+    await browsing;
+    assert.equal(input.isRaw, false);
+    assert.match(output.value, /\u001b\[\?1049l/u);
+  });
+
+  test('ignores unsupported CSI sequences and keeps the selected panel across an undersized viewport', async () => {
     const input = new BrowserInput();
     const output = new BrowserOutput();
     const browsing = browseLookupDocument(lookupDocument(), {
@@ -388,10 +412,24 @@ describe('lookup terminal evidence browser', () => {
     });
     input.emit('data', '\u001b[>0c');
     assert.equal(input.isRaw, true);
+    input.emit('data', '4');
+    const frame = () => output.value.split('\u001b[2J\u001b[H').at(-1)!;
+    assert.match(frame(), /DNS:/u);
+    const original = frame();
+    const { columns, rows } = output;
     output.columns = 20;
     output.rows = 8;
     output.emit('resize');
-    await assert.rejects(browsing, /at least 40 columns by 12 rows/u);
+    assert.match(frame(), /40x12/u);
+    assert.ok(terminalDisplayWidth(frame()) < output.columns);
+    input.emit('data', '\u001b[C1');
+    Object.assign(output, { columns, rows });
+    output.emit('resize');
+    assert.equal(frame(), original);
+    output.rows = 5;
+    output.emit('resize');
+    input.emit('data', 'q');
+    await browsing;
     assert.equal(input.isRaw, false);
     assert.equal(input.listenerCount('data'), 0);
   });
@@ -483,8 +521,13 @@ describe('lookup terminal evidence browser', () => {
     await new Promise<void>((resolve) => setImmediate(resolve));
     assert.equal(collectionCalls, 1);
     assert.match(output.value, /rdap\s+success · complete · Fixture source settled\./u);
+    output.rows = 8;
+    output.emit('resize');
     releaseCollection();
     await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.doesNotMatch(output.value, /View 1\/10/u);
+    output.rows = 12;
+    output.emit('resize');
     assert.match(output.value, /View 1\/10/u);
     input.emit('data', 'q');
     assert.equal((await browsing).schema, 'whoisleuth.cli.lookup');
@@ -615,7 +658,7 @@ describe('lookup terminal evidence browser', () => {
     assert.match(help, /evidence browser help/u);
     assert.match(search, /Search\s+dns/u);
     for (const frame of [help, search]) {
-      assert.ok(frame.trimEnd().split('\n').length <= 12);
+      assert.ok(frame.split('\n').length <= 12);
       assert.ok(frame.trimEnd().split('\n').every((line) => terminalDisplayWidth(line) <= 40));
     }
 
@@ -904,6 +947,17 @@ describe('lookup browse CLI contract', () => {
     assert.equal(collected, 0);
     assert.match(stderr.value(), /interactive terminal input and output/u);
 
+    const stdout = new BrowserOutput();
+    stdout.rows = 8;
+    const streams = { stdout, stdin: new BrowserInput(), stderr: stderr.stream, environment: { TERM: 'xterm' } };
+    assert.equal(await runCli(['lookup', 'example.test', '--browse'], {
+      ...streams, runUnifiedLookup: async () => { collected += 1; return lookupDocument(); },
+    }), EXIT_CODES.USAGE);
+    assert.equal(collected, 0);
+    assert.match(stderr.value(), /40 columns.*12 rows/u);
+    assert.equal(await runCli(['doctor', '--json'], streams), EXIT_CODES.SUCCESS);
+    assert.match(stdout.value, /92x8.*--browse.*40 columns.*12 rows/u);
+
     const missing = await runCli(['lookup', '--browse'], {
       stdout: capture().stream,
       stderr: capture().stream,
@@ -1004,5 +1058,121 @@ describe('lookup browse CLI contract', () => {
     assert.equal(saved.mode, 'deep');
     assert.match(stderr.value(), /Saved the completed private Lookup JSON/u);
     assert.match(stderr.value(), /raw public registry and WHOIS responses.*review it before sharing/u);
+  });
+});
+
+describe('saved Lookup diff review focus', () => {
+  const fixture = readFileSync(new URL('./fixtures/cli-lookup-v3.json', import.meta.url), 'utf8');
+  const AT = '2026-08-15T00:00:00.000Z';
+
+  test('focus views filter existing rows and always keep the full counts', () => {
+    const document = parseSavedLookupDocument(fixture);
+    const same = compareSavedLookupDocuments(document, document, AT, { domainMode: 'same' });
+    const all = buildLookupDiffBrowserPanels(same);
+    assert.deepEqual(buildLookupDiffBrowserPanels(same, 'all'), all);
+    const rows = (panels: ReturnType<typeof buildLookupDiffBrowserPanels>) => panels.slice(1).flatMap(panel => panel.lines.filter(line => /\[[a-z ]+\]$/u.test(line)));
+    assert.equal(rows(all).length, 29);
+    // No difference was recorded: Differences shows only the overview, which keeps every count and says this is not equivalence.
+    const differences = buildLookupDiffBrowserPanels(same, 'differences');
+    assert.deepEqual(differences.map(panel => panel.id), ['overview']);
+    const overview = differences[0]!.lines.join('\n');
+    for (const line of ['equal: 4', 'unavailable: 25', 'Rows: 29 · different: 0 · unresolved: 25', 'Showing: Differences (0 of 29 rows)']) assert.ok(overview.includes(line), line);
+    assert.match(overview, /not equivalence: 25 rows are unresolved/u);
+    const unresolved = rows(buildLookupDiffBrowserPanels(same, 'unresolved'));
+    assert.equal(unresolved.length, 25);
+    assert.ok(unresolved.every(line => /\[(?:unavailable|not recorded|conflicting|missing)\]$/u.test(line)));
+    // Identical historical registration values do not establish equality without their assessment source.
+    const registration = same.comparison.rows.find(row => row.id === 'registration');
+    assert.deepEqual([registration?.state, registration?.left, registration?.right], ['unavailable', 'registered', 'registered']);
+    // The comparison itself is untouched by any focus.
+    assert.deepEqual(same.comparison.counts, { conflicting: 0, different: 0, equal: 4, missing: 0, not_recorded: 0, unavailable: 25 });
+  });
+
+  test('the f control reaches a real difference, returns to unchanged rows and clears stale matches, without new reads', async () => {
+    // The real v3 saved Lookup and the same file with another registrar: one recorded difference beside unresolved rows.
+    const changed = JSON.parse(fixture);
+    changed.generatedAt = '2026-08-21T00:00:00.000Z';
+    changed.rdap.parsed.registrar.name = 'Other Registrar';
+    changed.whois.parsed.registrar = 'Other Registrar';
+    const later = JSON.stringify(changed);
+    const input = new BrowserInput();
+    const output = new BrowserOutput();
+    output.columns = 40;
+    const stderr = capture();
+    const frames: string[] = [];
+    const write = output.write.bind(output);
+    output.write = (chunk: string) => { frames.push(chunk); return write(chunk); };
+    let reads = 0;
+    const keys = ['/Example Registrar\r', 'f', 'l', 'f', 'f', '?', '?', 'q'];
+    input.resume = () => {
+      input.paused = false;
+      for (const key of keys) queueMicrotask(() => input.emit('data', key));
+    };
+    const code = await runCli(['diff', 'earlier.json', 'later.json', '--browse', '--no-color'], {
+      stdin: input, stdout: output, stderr: stderr.stream, environment: { TERM: 'xterm' }, now: () => AT,
+      readDiffInput: (source) => { reads += 1; return source === 'earlier.json' ? fixture : later; },
+      runUnifiedLookup: () => assert.fail('Offline viewing must not collect'),
+    });
+    assert.equal(code, EXIT_CODES.SUCCESS, stderr.value());
+    assert.equal(reads, 2, 'focus changes never reread the inputs');
+    const text = frames.map(frame => frame.replace(/\u001b\[[0-?]*[ -/]*[@-~]/gu, '')).filter(Boolean);
+    const at = (needle: string, from = 0) => text.findIndex((frame, index) => index >= from && frame.includes(needle));
+    // The search matched before the focus changed; afterwards the stale match status is gone.
+    const matched = at('Match 1/');
+    const differences = at('· Differences', matched);
+    assert.ok(matched !== -1 && differences > matched);
+    assert.ok(!text[differences]!.includes('Match 1/'));
+    // The current Registration panel still has a row in this focus, so it stays: the recorded difference is shown.
+    assert.match(text[differences]!, /Registrar \[different\][\s\S]*Other Registrar/u);
+    assert.match(text[differences]!, /View 2\/2/u);
+    // l moves on to the overview, which keeps every count.
+    const overview = at('different: 1', differences);
+    assert.ok(overview > differences);
+    const unresolved = at('· Unresolved', overview);
+    assert.ok(unresolved > overview);
+    // A third f returns to every row, including the unchanged ones, on the same panel.
+    const all = at('· All rows', unresolved);
+    assert.ok(all > unresolved);
+    assert.match(text[all]!, /Showing: All rows|\[equal\]/u);
+    assert.ok(text.some(frame => frame.includes('f  cycle All, Differences and Unresol')), 'help names the control');
+    // Narrow and without colour: every rendered line fits 40 columns and carries no colour sequence.
+    for (const frame of frames) assert.equal(/\u001b\[[0-9;]*m/u.test(frame), false);
+    for (const line of text.join('\n').split('\n')) assert.ok(terminalDisplayWidth(line) <= 40, line);
+    assert.equal(input.isRaw, false);
+    assert.equal(input.listenerCount('data'), 0);
+  });
+
+  test('at the minimum terminal size the first frame shows the totals, and an empty Differences view says it is not equivalence', async () => {
+    const input = new BrowserInput();
+    const output = new BrowserOutput();
+    output.columns = 40;
+    output.rows = 12;
+    const frames: string[] = [];
+    const write = output.write.bind(output);
+    output.write = (chunk: string) => { frames.push(chunk); return write(chunk); };
+    input.resume = () => {
+      input.paused = false;
+      for (const key of ['f', 'q']) queueMicrotask(() => input.emit('data', key));
+    };
+    const stderr = capture();
+    const code = await runCli(['diff', 'earlier.json', 'later.json', '--browse', '--no-color'], {
+      stdin: input, stdout: output, stderr: stderr.stream, environment: { TERM: 'xterm' }, now: () => AT,
+      readDiffInput: () => fixture, runUnifiedLookup: () => assert.fail('Offline viewing must not collect'),
+    });
+    assert.equal(code, EXIT_CODES.SUCCESS, stderr.value());
+    const text = frames.map(frame => frame.replace(/\u001b\[[0-?]*[ -/]*[@-~]/gu, '')).filter(frame => frame.includes('Overview:'));
+    // The initial rendered frame, at 40 columns by the minimum height, keeps the totals above the fold.
+    assert.match(text[0]!, /Rows: 29 · different: 0 · unresolved:\s*25/u);
+    assert.match(text[0]!, /All rows/u);
+    // The first Differences frame states that no recorded difference is not equivalence.
+    const differences = text.find(frame => frame.includes('· Differences'))!;
+    assert.match(differences, /No row is recorded as different\. That is\s+not equivalence: 25 rows are\s+unresolved\./u);
+    for (const frame of text) assert.ok(frame.split('\n').length <= output.rows, 'each frame fits the minimum height');
+  });
+
+  test('ordinary Lookup browsing has no focus control', () => {
+    const frame = renderLookupBrowser(lookupDocument(), { width: 60, height: 20 });
+    assert.equal(frame.includes('f focus'), false);
+    assert.equal(buildLookupBrowserHelpFrame(lookupDocument(), { width: 60, height: 20 }).includes('cycle All'), false);
   });
 });

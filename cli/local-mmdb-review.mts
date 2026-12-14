@@ -68,14 +68,14 @@ async function readStableMmdb(databasePath: string, openFile = open, signal?: Ab
       fsConstants.O_RDONLY | fsConstants.O_NONBLOCK | fsConstants.O_NOFOLLOW,
     );
     signal?.throwIfAborted();
-    const before = await handle.stat();
+    const before = await handle.stat({ bigint: true });
     signal?.throwIfAborted();
     if (!before.isFile() || before.size <= 0 || before.size > MAX_LOCAL_MMDB_BYTES) {
       throw new CliUsageError(`The supplied MMDB must be a file no larger than ${MAX_LOCAL_MMDB_BYTES} bytes.`);
     }
     // Dedicated backing storage can be transferred without copying a pooled
     // buffer or exposing bytes outside the stable file's exact length.
-    database = Buffer.allocUnsafeSlow(before.size);
+    database = Buffer.allocUnsafeSlow(Number(before.size));
     let offset = 0;
     while (offset < database.length) {
       const { bytesRead } = await handle.read(database, offset, database.length - offset, offset);
@@ -83,14 +83,14 @@ async function readStableMmdb(databasePath: string, openFile = open, signal?: Ab
       if (bytesRead === 0) break;
       offset += bytesRead;
     }
-    const after = await handle.stat();
+    const after = await handle.stat({ bigint: true });
     signal?.throwIfAborted();
     if (offset !== database.length
       || before.dev !== after.dev
       || before.ino !== after.ino
       || before.size !== after.size
-      || before.mtimeMs !== after.mtimeMs
-      || before.ctimeMs !== after.ctimeMs) {
+      || before.mtimeNs !== after.mtimeNs
+      || before.ctimeNs !== after.ctimeNs) {
       throw new CliUsageError('The supplied MMDB changed while it was being read.');
     }
     return database;

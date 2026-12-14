@@ -1,9 +1,13 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, setContext } from 'svelte';
+  import { COMMAND_SHELL, type ShellPreference } from '#lib/command-shell.ts';
   import { observeThemePreference } from '#lib/theme.ts';
   import '../app.css';
 
   let { children } = $props();
+  // Shared within this page session only. A new document gets fresh state.
+  const shell = $state<ShellPreference>({ value: 'posix' });
+  setContext(COMMAND_SHELL, shell);
   onMount(() => observeThemePreference(() => {}));
 </script>
 

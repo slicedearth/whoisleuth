@@ -830,7 +830,7 @@ test('preserves transient Lookup state after failed sign-out and clears it after
   await page.getByRole('button', { name: 'Sign out' }).click();
 
   await expect(page).toHaveURL('/lookup');
-  await expect(page.getByRole('alert')).toHaveText('Sign out could not be confirmed. Check the session before continuing.');
+  await expect(page.getByRole('alert')).toContainText('still signed in');
   await expect(page.locator('#query')).toHaveValue('failed-signout-state.example.test');
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeEnabled();
   await expect.poll(() => logoutRequests).toBe(1);

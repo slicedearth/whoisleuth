@@ -1,4 +1,9 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { link, mkdtemp, open, readFile, readdir, rename, rm, unlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
@@ -117,6 +122,177 @@ test('publication preconditions run after the temporary file is closed and failu
     async beforePublish() { calls.push('validate'); throw new Error('fixture state changed'); },
   }, operations), /fixture state changed/u);
   assert.deepEqual(calls, ['open', 'write', 'sync', 'close', 'validate', 'unlink']);
+});
+
+test('storage failure at each save boundary preserves the last file and permits a fresh save', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'cli-output-faults-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  for (const phase of ['open', 'write', 'sync', 'close', 'rename', 'link'] as const) {
+    const destination = join(root, 'report.bin');
+    const replace = phase !== 'link';
+    if (replace) await writeFile(destination, 'last good output');
+    const reject = (step: typeof phase) => {
+      if (step === phase) throw Object.assign(new Error(`Storage failure at ${root}`), { code: 'ENOSPC' });
+    };
+    await assert.rejects(writePrivateFile(destination, 'next output', { force: replace }, {
+      randomUUID, unlink,
+      async open(path, flags, mode) {
+        reject('open');
+        const handle = await open(path, flags, mode);
+        return {
+          async writeFile(...args) { reject('write'); await handle.writeFile(...args); },
+          async sync() { reject('sync'); await handle.sync(); },
+          async close() { await handle.close(); reject('close'); },
+        };
+      },
+      async rename(from, to) { reject('rename'); await rename(from, to); },
+      async link(from, to) { reject('link'); await link(from, to); },
+    }), error => {
+      assert.ok(error instanceof Error && 'code' in error);
+      assert.equal(error.code, 'ENOSPC');
+      assert.ok(!error.message.includes(root));
+      return true;
+    });
+    assert.deepEqual(await readdir(root), replace ? ['report.bin'] : []);
+    if (replace) assert.equal(await readFile(destination, 'utf8'), 'last good output');
+    await writePrivateFile(destination, 'fresh output', { force: replace });
+    assert.equal(await readFile(destination, 'utf8'), 'fresh output');
+    await unlink(destination);
+  }
+});
+
+test('a busy replacement only retries unchanged files with fresh publication checks', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'cli-replacement-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  for (const scenario of ['transient', 'locked', 'destination', 'temporary', 'cancel', 'denied', 'other']) {
+    const target = join(root, 'output');
+    await writeFile(target, 'original');
+    let temporary = '', attempts = 0, checks = 0, waited = 0;
+    const blocked = Object.assign(new Error(`Cannot rename .output.private.tmp to ${target}`), {
+      code: scenario === 'other' ? 'EIO' : scenario === 'denied' ? 'EACCES' : 'EPERM',
+    });
+    const publish = writePrivateFile(target, 'new', {
+      force: true,
+      beforePublish: async () => {
+        checks++;
+        if (scenario === 'cancel' && waited) throw new Error('cancelled');
+      },
+    }, {
+      randomUUID, open, link, unlink,
+      async rename(from, to) {
+        temporary = from;
+        attempts++;
+        if (waited < 250 || scenario !== 'transient') throw blocked;
+        await rename(from, to);
+      },
+      async waitForRename(ms) {
+        waited += ms;
+        if (scenario === 'destination') await writeFile(target, 'concurrent edit');
+        if (scenario === 'temporary') {
+          await unlink(temporary);
+          await writeFile(temporary, 'unrelated');
+        }
+      },
+    });
+    if (scenario === 'transient') await publish;
+    else if (scenario === 'cancel') await assert.rejects(publish, /cancelled/u);
+    else if (scenario === 'destination' || scenario === 'temporary') await assert.rejects(publish, /changed/u);
+    else await assert.rejects(publish, error => {
+      assert.ok(error instanceof Error && 'code' in error);
+      assert.equal(error.code, blocked.code);
+      assert.ok(!error.message.includes(target) && !error.message.includes('.tmp'));
+      if (scenario === 'locked') assert.match(error.message, /6 attempts/u);
+      if (scenario === 'denied') assert.match(error.message, /permission/iu);
+      return true;
+    });
+    if (scenario === 'locked' || scenario === 'transient') assert.ok(attempts > 1 && attempts <= 6);
+    else assert.equal(attempts, 1);
+    assert.equal(checks, scenario === 'cancel' ? 2 : attempts);
+    assert.ok(waited < 1_000);
+    if (scenario === 'other' || scenario === 'denied') assert.equal(waited, 0);
+    assert.equal(await readFile(target, 'utf8'), scenario === 'transient' ? 'new'
+      : scenario === 'destination' ? 'concurrent edit' : 'original');
+    if (scenario === 'temporary') {
+      assert.equal(await readFile(temporary, 'utf8'), 'unrelated');
+      await unlink(temporary);
+    }
+    assert.deepEqual(await readdir(root), ['output']);
+  }
+});
+
+if (process.platform === 'win32') {
+  test('a real sharing denial recovers automatically when the holder releases the destination', async t => {
+    const root = await mkdtemp(join(tmpdir(), 'cli-sharing-'));
+    const target = join(root, 'report');
+    await writeFile(target, 'original');
+    const shell = join(process.env.SystemRoot!, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const holder = spawn(shell, ['-NoProfile', '-NonInteractive', '-Command', `
+      $ErrorActionPreference = 'Stop'
+      $file = [IO.File]::Open($env:VERIFY_OUTPUT, 'Open', 'Read', 'Read')
+      try { [Console]::Write('!'); [void][Console]::ReadLine() }
+      finally { $file.Dispose() }
+    `], { env: { ...process.env, VERIFY_OUTPUT: target }, timeout: 15_000, windowsHide: true });
+    const closed = once(holder, 'close');
+    t.after(async () => {
+      if (!holder.stdin.writableEnded) holder.stdin.end();
+      await closed;
+      await rm(root, { recursive: true, force: true });
+    });
+    const [ready] = await Promise.race([once(holder.stdout, 'data'), closed]);
+    assert.equal(String(ready), '!');
+    let waits = 0;
+    await writePrivateFile(target, 'updated', { force: true }, {
+      randomUUID, open, link, unlink, rename,
+      async waitForRename() {
+        // Release only after the operating system has denied a real rename.
+        if (++waits !== 1) return;
+        assert.equal(await readFile(target, 'utf8'), 'original');
+        holder.stdin.end('\n');
+        assert.equal((await closed)[0], 0);
+      },
+    });
+    assert.ok(waits > 0);
+    assert.equal(await readFile(target, 'utf8'), 'updated');
+    assert.deepEqual(await readdir(root), ['report']);
+  });
+}
+
+test('the extra save attempt cannot overwrite a concurrent edit or a different existing file', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'cli-save-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const target = join(root, 'report');
+  const other = join(root, 'other');
+  await writeFile(other, 'keep');
+  for (const scenario of ['retry', 'changed', 'removed', 'existing', 'still denied']) {
+    await writeFile(target, 'original');
+    let prompts = 0;
+    const saving = writePrivateFile(target, 'report bytes', {
+      force: true,
+      async recover(_message, canRetry) {
+        assert.equal(++prompts, 1);
+        assert.equal(canRetry, true);
+        assert.deepEqual((await readdir(root)).sort(), ['other', 'report']);
+        if (scenario === 'changed') await writeFile(target, 'concurrent edit');
+        if (scenario === 'removed') await unlink(target);
+        return scenario === 'existing' ? { saveAs: other } : 'retry';
+      },
+    }, {
+      randomUUID, open, link, unlink,
+      async rename(from, to) {
+        if (!prompts || scenario === 'still denied') throw Object.assign(new Error(), { code: 'EPERM' });
+        await rename(from, to);
+      },
+    });
+    if (scenario === 'retry') assert.equal(await saving, target);
+    else if (scenario === 'removed') await assert.rejects(saving, /verify/u);
+    else await assert.rejects(saving, scenario === 'existing' ? /exists/u : scenario === 'changed' ? /changed/u : /EPERM/u);
+    assert.equal(prompts, 1);
+    if (scenario === 'removed') assert.deepEqual(await readdir(root), ['other']);
+    else assert.equal(await readFile(target, 'utf8'), scenario === 'retry' ? 'report bytes'
+      : scenario === 'changed' ? 'concurrent edit' : 'original');
+    assert.equal(await readFile(other, 'utf8'), 'keep');
+    if (scenario !== 'removed') assert.deepEqual((await readdir(root)).sort(), ['other', 'report']);
+  }
 });
 
 test('persistent temporary-file cleanup failure is reported and remains retryable', async () => {

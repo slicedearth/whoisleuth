@@ -168,9 +168,13 @@ export async function runLocalMonitorTick(options: Readonly<{ plan: MonitorPlan;
     ...(options.signal ? { signal: options.signal } : {}),
     lookup: async (domain, request) => {
       request.signal?.throwIfAborted();
+      current.quota = quotaAt(current, options.now());
       current.quota.attempts += 1;
       await persist(); // Charge the durable attempt before handing control to any collector.
       request.signal?.throwIfAborted();
+      if (quotaAt(current, options.now()).day !== current.quota.day) {
+        throw new Error('The UTC day changed while saving the lookup debit. No collector was started for this attempt.');
+      }
       return options.lookup(classifyQuery(domain), request);
     },
   }); } finally {

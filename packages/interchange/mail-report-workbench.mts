@@ -6,6 +6,7 @@ import { MAX_PROFILE_VALUES, MAX_PROFILE_VALUE_INPUTS } from '../contracts/works
 import { extractBoundedZipEntries } from './bounded-zip-extraction.mts';
 import { decompressBoundedGzip } from './bounded-gzip.mts';
 import { neutralizeUnsafeRetainedText } from './retained-text.mts';
+import { canonicalIpAddress } from '../contracts/ip-address.mts';
 
 export { MAIL_REPORT_SCHEMA, MAIL_REPORT_VERSION } from '../contracts/analyst-interchange.mts';
 
@@ -20,6 +21,8 @@ export const MAX_DMARC_RECORDS = 50_000;
 export const MAX_TLS_POLICIES = 10_000;
 export const MAX_TLS_FAILURE_DETAILS = 10_000;
 export const MAX_TLS_MX_HOSTS = 10_000;
+/** Retained TLS-RPT result-type labels are cut to this many characters, so a label of this length may be shortened. */
+const MAX_TLS_FAILURE_TYPE_LABEL = 100;
 const MAX_MAIL_REPORT_JSON_CONTAINER_ITEMS = 100_000;
 
 export type MailInputCoverage = Readonly<{ supplied: number; inspected: number; retained: number; rejected: number }>;
@@ -255,7 +258,8 @@ function removeXmlMarkup(value: string, boundary = ' '): string {
 }
 
 function cleanText(value: unknown, maximum = 300): string | null {
-  const normalized = neutralizeUnsafeRetainedText(String(value ?? '')).replace(/\s+/g, ' ').trim().slice(0, maximum);
+  if (typeof value !== 'string') return null;
+  const normalized = neutralizeUnsafeRetainedText(value).replace(/\s+/g, ' ').trim().slice(0, maximum);
   return normalized || null;
 }
 
@@ -346,58 +350,83 @@ function canonicalXmlContent(xml: string): string | null {
   return stack.length || rootPrefix === undefined ? null : `[${tokens.join(',')}]`;
 }
 
-function xmlBlocks(xml: string, tag: string, maximum: number, counted?: () => void): string[] {
-  const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  // Quoted attribute values may contain '>', so the tag ends at the first unquoted one.
-  const expression = new RegExp(`<(\\/?)(?:[A-Za-z_][\\w.-]*:)?${escaped}(?=\\s|\\/?>)([^<>"']*(?:(?:"[^"<]*"|'[^'<]*')[^<>"']*)*)>`, 'gi');
-  const values: string[] = [];
-  let openOffset: number | null = null;
-  for (let match = expression.exec(xml); match; match = expression.exec(xml)) {
-    const closing = match[1] === '/';
-    const suffix = match[2] ?? '';
-    if (closing) {
-      if (!/^\s*$/u.test(suffix) || openOffset === null) {
-        throw new TypeError(`DMARC XML ${tag} elements must be balanced and non-nested.`);
-      }
-      counted?.();
-      if (values.length < maximum) values.push(xml.slice(openOffset, match.index));
-      openOffset = null;
-      continue;
-    }
-    if (openOffset !== null) {
-      throw new TypeError(`DMARC XML ${tag} elements must be balanced and non-nested.`);
-    }
-    if (/\/\s*$/u.test(suffix)) {
-      counted?.();
-      if (values.length < maximum) values.push('');
-      continue;
-    }
-    openOffset = expression.lastIndex;
+type XmlBlock = Readonly<{ xml: string; namespace: string | null; bindings: ReadonlyMap<string, string> }>;
+
+/** Direct children only, in the report's namespace. Extension fields cannot stand in for standard evidence. */
+function xmlBlocks(parent: XmlBlock, tag: string, maximum: number, counted?: () => void): XmlBlock[] {
+  const { xml } = parent;
+  const expression = new RegExp(XML_TAG_RE);
+  const values: XmlBlock[] = [], stack: string[] = [];
+  let child: Omit<XmlBlock, 'xml'> & { start: number } | null = null;
+  let roots = 0, offset = 0;
+  const malformed = () => new TypeError('DMARC XML elements must be balanced and use bounded markup.');
+  function retain(value: NonNullable<typeof child>, end: number) {
+    counted?.();
+    if (values.length < maximum) values.push({ xml: xml.slice(value.start, end), namespace: value.namespace, bindings: value.bindings });
   }
-  if (openOffset !== null) throw new TypeError(`DMARC XML ${tag} elements must be balanced and non-nested.`);
+  for (let at = xml.indexOf('<'); at !== -1; at = xml.indexOf('<', expression.lastIndex)) {
+    expression.lastIndex = at;
+    const match = expression.exec(xml);
+    if (!match) throw malformed();
+    if (parent.namespace === null && !stack.length && xml.slice(offset, at).trim()) throw malformed();
+    offset = expression.lastIndex;
+    const [, closing, name = '', attributes = '', selfClosing] = match;
+    if (closing) {
+      if (attributes || selfClosing || stack.pop() !== name) throw malformed();
+      if (!stack.length && child) { retain(child, at); child = null; }
+      continue;
+    }
+    if (stack.length >= MAX_DMARC_COMPARISON_DEPTH) throw malformed();
+    if (parent.namespace === null && !stack.length && ++roots > 1) throw new TypeError('DMARC XML must have one feedback root.');
+    if (!stack.length && name.slice(name.lastIndexOf(':') + 1) === tag) {
+      let bindings = parent.bindings;
+      const declarations = [...attributes.matchAll(XML_ATTRIBUTE_RE)].filter(row => row[1] === 'xmlns' || row[1]?.startsWith('xmlns:'));
+      if (declarations.length) {
+        const next = new Map(bindings), seen = new Set<string>();
+        for (const [, key = '', double, single] of declarations) {
+          if (seen.has(key)) throw malformed();
+          seen.add(key);
+          next.set(key === 'xmlns' ? '' : key.slice(6), decodeXml(double ?? single ?? ''));
+        }
+        bindings = next;
+      }
+      const prefix = name.includes(':') ? name.split(':', 1)[0]! : '';
+      const namespace = bindings.get(prefix) ?? (prefix ? null : '');
+      if (namespace !== null && (parent.namespace === null || namespace === parent.namespace)) {
+        const start = expression.lastIndex;
+        const scoped = { namespace, bindings, start };
+        if (selfClosing) retain(scoped, start); else child = scoped;
+      }
+    }
+    if (!selfClosing) stack.push(name);
+  }
+  if (stack.length || (parent.namespace === null && xml.slice(offset).trim())) throw malformed();
   return values;
 }
 
-function singletonXmlBlock(xml: string, tag: string, label: string): string {
+function singletonXmlBlock(xml: XmlBlock, tag: string, label: string): XmlBlock {
   const blocks = xmlBlocks(xml, tag, 2);
   if (blocks.length > 1) throw new TypeError(`${label} must appear at most once.`);
-  return blocks[0] ?? '';
+  return blocks[0] ?? { ...xml, xml: '' };
 }
 
-function requiredSingletonXmlBlock(xml: string, tag: string, label: string): string {
+function requiredSingletonXmlBlock(xml: XmlBlock, tag: string, label: string): XmlBlock {
   const block = singletonXmlBlock(xml, tag, label);
-  if (!block.trim()) throw new TypeError(`${label} must appear once with content.`);
+  if (!block.xml.trim()) throw new TypeError(`${label} must appear once with content.`);
   return block;
 }
 
-function singletonXmlValue(xml: string, tag: string, label: string, maximum = 300): string | null {
-  return cleanText(decodeXml(removeXmlMarkup(singletonXmlBlock(xml, tag, label))).replace(/[<>]/gu, ' '), maximum);
+function singletonXmlValue(xml: XmlBlock, tag: string, label: string, maximum = 300): string | null {
+  const contents = singletonXmlBlock(xml, tag, label).xml;
+  if (contents.includes('<')) return null;
+  return cleanText(decodeXml(contents).replace(/[<>]/gu, ' '), maximum);
 }
 
 type IdentityLabel = Readonly<{ exact: string | null; label: string | null }>;
 
-function xmlIdentity(xml: string, tag: string, label: string, maximum: number): IdentityLabel {
-  const block = singletonXmlBlock(xml, tag, label).replace(/\r\n?/gu, '\n');
+function xmlIdentity(xml: XmlBlock, tag: string, label: string, maximum: number): IdentityLabel {
+  const block = singletonXmlBlock(xml, tag, label).xml.replace(/\r\n?/gu, '\n');
+  if (tag !== 'org_name' && block.includes('<')) return { exact: null, label: null };
   const exact = decodeXml(removeXmlMarkup(block, ''));
   return { exact: exact.trim() ? exact : null, label: cleanText(exact.replace(/[<>]/gu, ' '), maximum) };
 }
@@ -473,7 +502,7 @@ async function parseDmarcAggregateReport(file: ExpandedFile): Promise<ParsedMail
   const rawXml = new TextDecoder('utf-8', { fatal: true }).decode(file.bytes);
   if (/<!DOCTYPE|<!ENTITY/i.test(rawXml)) throw new TypeError('DMARC XML containing document types or entities is not accepted.');
   const xml = lexicalXmlElements(rawXml);
-  const feedback = requiredSingletonXmlBlock(xml, 'feedback', 'DMARC feedback root');
+  const feedback = requiredSingletonXmlBlock({ xml, namespace: null, bindings: new Map() }, 'feedback', 'DMARC feedback root');
   let suppliedRecords = 0;
   const allBlocks = xmlBlocks(feedback, 'record', MAX_DMARC_RECORDS, () => { suppliedRecords += 1; });
   if (!allBlocks.length) throw new TypeError('DMARC feedback must contain at least one record.');
@@ -549,13 +578,22 @@ async function parseTlsAggregateReport(file: ExpandedFile): Promise<ParsedMailRe
     const item = object(value);
     const published = object(item.policy);
     const summary = object(item.summary);
-    const rawFailures = Array.isArray(item['failure-details']) ? item['failure-details'] : [];
+    const failures = item['failure-details'];
+    const malformedDetails = failures !== undefined && !Array.isArray(failures) ? 1 : 0;
+    const rawFailures = Array.isArray(failures) ? failures : [];
     const inspectedFailures = rawFailures.slice(0, MAX_TLS_FAILURE_DETAILS);
     const counts = new Map<string, number>();
+    let rejected = malformedDetails;
     for (const raw of inspectedFailures) {
       const failure = object(raw);
-      const type = cleanText(failure['result-type'], 100) ?? 'unclassified';
-      counts.set(type, (counts.get(type) ?? 0) + boundedCount(failure['failed-session-count'], 'TLS-RPT failed session count'));
+      const type = cleanText(failure['result-type'], MAX_TLS_FAILURE_TYPE_LABEL);
+      if (!type) { rejected++; continue; }
+      try {
+        counts.set(type, (counts.get(type) ?? 0) + boundedCount(failure['failed-session-count'], 'TLS-RPT failed session count'));
+      } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+        rejected++;
+      }
     }
     const mx = strings(published['mx-host'], MAX_TLS_MX_HOSTS);
     const domain = jsonIdentity(published['policy-domain'], 253);
@@ -568,7 +606,8 @@ async function parseTlsAggregateReport(file: ExpandedFile): Promise<ParsedMailRe
       successfulSessions: boundedCount(summary['total-successful-session-count'], 'TLS-RPT successful session count'),
       failedSessions: boundedCount(summary['total-failure-session-count'], 'TLS-RPT failure session count'),
       failureTypes: Object.freeze([...counts].map(([type, count]) => Object.freeze({ type, count })).sort((left, right) => right.count - left.count || left.type.localeCompare(right.type))),
-      failureDetailCoverage: { supplied: rawFailures.length, inspected: inspectedFailures.length, retained: inspectedFailures.length, rejected: 0 },
+      failureDetailCoverage: { supplied: rawFailures.length + malformedDetails, inspected: inspectedFailures.length + malformedDetails,
+        retained: inspectedFailures.length + malformedDetails - rejected, rejected },
     };
   });
   const dateRange = object(root['date-range']);
@@ -631,9 +670,10 @@ function reportingScopeKey(report: ParsedMailReport): string | null {
   return !domains.length ? null : report.comparisonKeys?.scope ?? JSON.stringify([report.kind, report.organization, domains]);
 }
 
-function incompleteCopy(report: ParsedMailReport): boolean {
+function incompleteCopy(report: ParsedMailReport, checkFailureDetails = true): boolean {
   const coverage = report.kind === 'dmarc' ? report.recordCoverage : report.policyCoverage;
-  return report.truncated || coverage.supplied !== coverage.retained || coverage.rejected > 0;
+  return report.truncated || coverage.supplied !== coverage.retained || coverage.rejected > 0
+    || (checkFailureDetails && report.kind === 'tls-rpt' && report.policies.some(policy => policy.failureDetailCoverage.rejected > 0));
 }
 
 /**
@@ -642,7 +682,7 @@ function incompleteCopy(report: ParsedMailReport): boolean {
  * or a missing period makes the group incomparable; differing digests conflict.
  */
 function copyState(copies: readonly ParsedMailReport[]): MailReportRetransmission['state'] {
-  if (copies.some(incompleteCopy) || copies.some((copy) => !copy.source.contentDigestSha256 || reportPeriod(copy) === null)) return 'incomparable';
+  if (copies.some(copy => incompleteCopy(copy) || !copy.source.contentDigestSha256 || reportPeriod(copy) === null)) return 'incomparable';
   return new Set(copies.map((copy) => copy.source.contentDigestSha256)).size === 1 ? 'equivalent' : 'conflicting';
 }
 
@@ -733,15 +773,104 @@ function dmarcOutcomeCounts(report: DmarcAggregateReport) {
 }
 
 type MailPeriodOutcome = Readonly<{ count: number; total: number }>;
+/**
+ * One matched TLS policy's reported failure-detail types. A null count means that report lists no detail of that
+ * type, which is not a reported zero. details is how many failure-detail entries each report supplied; with none, the
+ * types are unavailable for that period rather than absent. Type counts are not distinct sessions and are never summed.
+ * A label at the retained length bound may have been shortened, and different reported types can share it, so such
+ * labels are listed per period in shortened and never paired across periods.
+ */
+type MailPeriodTypeCount = Readonly<{ type: string; count: number }>;
+export type MailPeriodFailureTypes = Readonly<{
+  earlierDetails: number;
+  laterDetails: number;
+  earlierPartial?: true;
+  laterPartial?: true;
+  types: readonly Readonly<{ type: string; earlier: number | null; later: number | null }>[];
+  shortened: Readonly<{ earlier: readonly MailPeriodTypeCount[]; later: readonly MailPeriodTypeCount[] }>;
+}>;
 type MailPeriodRow = Readonly<{
   id: string;
   label: string;
   earlier: MailPeriodOutcome;
   later: MailPeriodOutcome;
+  failureTypes?: MailPeriodFailureTypes;
 }>;
 
-/** Compare two deliberately selected files. Do not combine other reporters or write a review artefact. */
-export function compareMailReportPeriods(reports: readonly ParsedMailReport[], earlierDigest: string, laterDigest: string) {
+function tlsFailureTypes(earlier: TlsAggregatePolicy, later: TlsAggregatePolicy): MailPeriodFailureTypes {
+  const byType = new Map<string, { earlier: number | null; later: number | null }>();
+  const shortened: { earlier: MailPeriodTypeCount[]; later: MailPeriodTypeCount[] } = { earlier: [], later: [] };
+  for (const [side, policy] of [['earlier', earlier], ['later', later]] as const) {
+    for (const { type, count } of policy.failureTypes) {
+      if (type.length >= MAX_TLS_FAILURE_TYPE_LABEL) { shortened[side].push(Object.freeze({ type, count })); continue; }
+      const entry = byType.get(type) ?? { earlier: null, later: null };
+      entry[side] = count;
+      byType.set(type, entry);
+    }
+  }
+  const types = [...byType].map(([type, entry]) => Object.freeze({ type, ...entry }))
+    .sort((left, right) => Math.max(right.earlier ?? 0, right.later ?? 0) - Math.max(left.earlier ?? 0, left.later ?? 0) || left.type.localeCompare(right.type));
+  return Object.freeze({ earlierDetails: earlier.failureDetailCoverage.retained, laterDetails: later.failureDetailCoverage.retained,
+    ...(earlier.failureDetailCoverage.rejected ? { earlierPartial: true as const } : {}),
+    ...(later.failureDetailCoverage.rejected ? { laterPartial: true as const } : {}), types: Object.freeze(types),
+    shortened: Object.freeze({ earlier: Object.freeze(shortened.earlier), later: Object.freeze(shortened.later) }) });
+}
+
+/** One report's rows for one canonical connecting IP: reported messages and those where both alignment checks failed. */
+type MailSourceCounts = Readonly<{ rows: number; messages: number; bothFailed: number }>;
+/** null means the IP is not listed in that report, which is not the same as a listed zero. */
+export type MailPeriodSource = Readonly<{ ip: string; earlier: MailSourceCounts | null; later: MailSourceCounts | null }>;
+export type MailPeriodSources = Readonly<{
+  rows: readonly MailPeriodSource[];
+  /** Rows whose source IP is missing or not a readable address; they stay counted here rather than attributed. */
+  unattributed: Readonly<{ earlier: MailSourceCounts; later: MailSourceCounts }>;
+}>;
+
+/**
+ * Group each selected report's retained, validated rows by canonical connecting IP, so equivalent spellings join.
+ * The DMARC dkim and spf values are the policy-evaluated alignment results, not raw authentication results. This
+ * describes what each report lists; it does not identify a sender, a cause, or activity outside the reports.
+ */
+// Identical source-IP strings repeat across rows; this pass reuses their canonical form up to a small bound and then
+// canonicalises the rest directly. The reuse map lives only for one breakdown and is keyed by the exact retained string.
+const MAX_REUSED_IP_SPELLINGS = 1024;
+
+function dmarcSourcesByIp(earlier: DmarcAggregateReport, later: DmarcAggregateReport): MailPeriodSources {
+  const empty = (): { rows: number; messages: number; bothFailed: number } => ({ rows: 0, messages: 0, bothFailed: 0 });
+  const unattributed = { earlier: empty(), later: empty() };
+  const byIp = new Map<string, { earlier: ReturnType<typeof empty> | null; later: ReturnType<typeof empty> | null }>();
+  const canonical = new Map<string, string | null>();
+  const canonicalOf = (value: string | null) => {
+    if (typeof value !== 'string') return canonicalIpAddress(value);
+    const known = canonical.get(value);
+    if (known !== undefined) return known;
+    const ip = canonicalIpAddress(value);
+    if (canonical.size < MAX_REUSED_IP_SPELLINGS) canonical.set(value, ip);
+    return ip;
+  };
+  for (const side of ['earlier', 'later'] as const) {
+    for (const row of (side === 'earlier' ? earlier : later).records) {
+      const ip = canonicalOf(row.sourceIp);
+      const entry = byIp.get(ip ?? '') ?? { earlier: null, later: null };
+      const counts = ip === null ? unattributed[side] : entry[side] ?? empty();
+      counts.rows += 1;
+      counts.messages += row.count;
+      if (row.dkim === 'fail' && row.spf === 'fail') counts.bothFailed += row.count;
+      if (ip !== null) { entry[side] = counts; byIp.set(ip, entry); }
+    }
+  }
+  const rows = [...byIp].map(([ip, entry]) => Object.freeze({ ip, earlier: entry.earlier && Object.freeze({ ...entry.earlier }), later: entry.later && Object.freeze({ ...entry.later }) }))
+    .sort((left, right) => ((right.earlier?.messages ?? 0) + (right.later?.messages ?? 0)) - ((left.earlier?.messages ?? 0) + (left.later?.messages ?? 0))
+      || left.ip.localeCompare(right.ip));
+  return Object.freeze({ rows: Object.freeze(rows), unattributed: Object.freeze({ earlier: Object.freeze(unattributed.earlier), later: Object.freeze(unattributed.later) }) });
+}
+
+/**
+ * Compare two deliberately selected files. Do not combine other reporters or write a review artefact. The DMARC
+ * connecting-IP breakdown is built only when requested, because it canonicalises every retained row of both reports.
+ */
+export function compareMailReportPeriods(reports: readonly ParsedMailReport[], earlierDigest: string, laterDigest: string,
+  options: Readonly<{ connectingIps?: boolean }> = {}) {
   assertMailReviewCapacity(reports);
   const unavailable = (reason: 'selection' | 'scope' | 'period' | 'overlap' | 'order' | 'incomplete' | 'copies' | 'policies') => ({ state: 'incomparable' as const, reason });
   const earlier = reports.find(report => report.source.digestSha256 === earlierDigest);
@@ -754,28 +883,32 @@ export function compareMailReportPeriods(reports: readonly ParsedMailReport[], e
   const right = { start: later.periodStart!, end: later.periodEnd! };
   if (Date.parse(left.start) < Date.parse(right.end) && Date.parse(right.start) < Date.parse(left.end)) return unavailable('overlap');
   if (Date.parse(left.start) >= Date.parse(right.start)) return unavailable('order');
-  if ([earlier, later].some(report => !reportIdentity(report) || incompleteCopy(report) || !report.source.contentDigestSha256)) return unavailable('incomplete');
+  if ([earlier, later].some(report => !reportIdentity(report) || incompleteCopy(report, false) || !report.source.contentDigestSha256)) return unavailable('incomplete');
   const { groups } = classifyRetransmissions(reports);
   if (groups.some(group => group.state !== 'equivalent' && group.sourceDigests.some(digest => digest === earlierDigest || digest === laterDigest))) {
     return unavailable('copies');
   }
 
   const rows: MailPeriodRow[] = [];
+  let sources: MailPeriodSources | null = null;
   if (earlier.kind === 'dmarc' && later.kind === 'dmarc') {
     const before = dmarcOutcomeCounts(earlier), after = dmarcOutcomeCounts(later);
-    for (const [id, label] of [['dkimPass', 'DKIM passed'], ['spfPass', 'SPF passed'], ['bothFailed', 'Both checks failed']] as const) {
+    // policy_evaluated reports DMARC alignment results, which are not the raw DKIM and SPF authentication results.
+    for (const [id, label] of [['dkimPass', 'DKIM alignment passed'], ['spfPass', 'SPF alignment passed'], ['bothFailed', 'Both DMARC alignment checks failed']] as const) {
       rows.push({ id, label, earlier: { count: before[id], total: earlier.totalMessages }, later: { count: after[id], total: later.totalMessages } });
     }
+    if (options.connectingIps) sources = dmarcSourcesByIp(earlier, later);
   } else if (earlier.kind === 'tls-rpt' && later.kind === 'tls-rpt') {
     const before = policiesByScope(earlier), after = policiesByScope(later);
     if (!before || !after || before.size !== after.size || [...before.keys()].some(key => !after.has(key))) return unavailable('policies');
     for (const [id, policy] of before) {
       const next = after.get(id)!;
       const sessions = (entry: TlsAggregatePolicy) => ({ count: entry.failedSessions, total: entry.successfulSessions + entry.failedSessions });
-      rows.push({ id, label: `${policy.policyDomain} · ${policy.policyType} failed sessions`, earlier: sessions(policy), later: sessions(next) });
+      rows.push({ id, label: `${policy.policyDomain} · ${policy.policyType} failed sessions`, earlier: sessions(policy), later: sessions(next),
+        failureTypes: tlsFailureTypes(policy, next) });
     }
   }
-  return { state: 'compared' as const, organization: earlier.organization!, scope: reportScope(earlier), earlier: left, later: right, rows };
+  return { state: 'compared' as const, kind: earlier.kind, organization: earlier.organization!, scope: reportScope(earlier), earlier: left, later: right, rows, sources };
 }
 
 export async function buildMailReportReview(

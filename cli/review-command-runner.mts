@@ -64,11 +64,14 @@ import type { IndicatorSetCommandDependencies } from './indicator-set-command.mt
 import { MAX_SAVED_LOOKUP_INPUT_BYTES } from './saved-lookup.mts';
 import { REVIEW_INLINE_COMMANDS } from './inline-command-families.mts';
 import { readAssistedProofInput } from './selected-proof-input.mts';
+import { assertClaimPickerAvailable, createClaimPicker } from './claim-picker.mts';
 
 import { runDiscriminatedCommandHandler, type DiscriminatedCommandHandlerMap } from './discriminated-command-handlers.mts';
 
 export type ReviewCommandDependencies = CaseCommandDependencies & IntakeCommandDependencies & IndicatorSetCommandDependencies & {
   proofQuestion?: (prompt: string) => Promise<string>;
+  /** Test seam for --pick-claim answers; the terminal is used otherwise. */
+  claimQuestion?: (prompt: string) => Promise<string>;
   readArtifactInput?: (source?: string | null) => string | Promise<string>;
   readBinaryArtifactInput?: (source: string) => Uint8Array | Promise<Uint8Array>;
   readSourceReliabilityInput?: (source?: string | null) => string | Promise<string>;
@@ -124,13 +127,16 @@ async function runVerifyArtifactCommand(
       const reason = cause instanceof TypeError ? boundedCliErrorMessage(cause) : 'The selected folder is unavailable or could not be read.';
       throw new CliUsageError(`Could not read evidence folder: ${reason}`);
     }
-    const report = await (args.bagit ? verifyOfflineBagIt : verifyOfflineInvestigationFolder)(files);
+    const report = args.bagit ? await verifyOfflineBagIt(files) : await verifyOfflineInvestigationFolder(files, args.claim);
     dependencies.signal?.throwIfAborted();
     writeReviewReport(context, args, report, formatOfflineArtifactVerification);
     return args.strictExit && !isCompleteOfflineArtifactVerification(report) ? EXIT_CODES.PARTIAL_FAILURE : EXIT_CODES.SUCCESS;
   }
   if (args.package) {
     if (!args.source || args.source === '-') throw new CliUsageError('--package requires a selected ZIP file; binary stdin is not accepted.');
+    const pickerOptions = { output: context.stderr, ...(dependencies.signal ? { signal: dependencies.signal } : {}),
+      ...(dependencies.claimQuestion ? { question: dependencies.claimQuestion } : {}) };
+    if (args.pickClaim) assertClaimPickerAvailable(pickerOptions);
     let bytes: Uint8Array;
     try {
       bytes = dependencies.readBinaryArtifactInput ? await dependencies.readBinaryArtifactInput(args.source)
@@ -140,7 +146,8 @@ async function runVerifyArtifactCommand(
       throw new CliUsageError(`Could not read package input: ${boundedCliErrorMessage(error, 'Input could not be read')}`);
     }
     const passphrase = args.passphraseSource ? await context.readPassphraseSource(args.passphraseSource) : undefined;
-    const report = args.bagit ? await verifyOfflineBagIt(bytes) : await verifyOfflineInvestigationPackage(bytes, passphrase);
+    const report = args.bagit ? await verifyOfflineBagIt(bytes)
+      : await verifyOfflineInvestigationPackage(bytes, passphrase, args.pickClaim ? createClaimPicker(pickerOptions) : args.claim);
     dependencies.signal?.throwIfAborted();
     writeReviewReport(context, args, report, formatOfflineArtifactVerification);
     return args.strictExit && !isCompleteOfflineArtifactVerification(report) ? EXIT_CODES.PARTIAL_FAILURE : EXIT_CODES.SUCCESS;
@@ -312,8 +319,8 @@ async function runOfflineEvidenceReviewCommand(
     if (args.assistProof || args.mmdbSource || args.againstLookupSource === '-' || args.againstLookupSource === args.source) {
       throw new CliUsageError('Select a separate named Lookup evidence file without assisted proof review or a database.');
     }
-    const { readDnsChangePlan, MAX_DNS_CHANGE_PLAN_BYTES, projectDnsChangeObservation, verifyDnsChange, DNS_CHANGE_ROW_LABELS } =
-      await import('../packages/investigation/dns-change-verification.mts');
+    const { readDnsChangePlan, MAX_DNS_CHANGE_PLAN_BYTES, projectSavedLookupDnsChangeObservation, verifyDnsChange, DNS_CHANGE_ROW_LABELS,
+      reviewDnsChangeMx, formatDnsChangeMxLines } = await import('../packages/investigation/dns-change-verification.mts');
     const { readCliLookupReviewInput } = await import('./lookup-evidence-format.mts');
     const read = (path: string | null, maximum: number, label: string) => readReviewInput(
       async () => dependencies.readArtifactInput ? await dependencies.readArtifactInput(path) : await context.readInput(path, maximum, label), label,
@@ -321,32 +328,36 @@ async function runOfflineEvidenceReviewCommand(
     const raw = await read(args.source, MAX_DNS_CHANGE_PLAN_BYTES, 'DNS change rehearsal');
     const later = await read(args.againstLookupSource, MAX_SAVED_LOOKUP_INPUT_BYTES, 'Later Lookup evidence');
     let result: ReturnType<typeof verifyDnsChange>;
+    let intendedChecks: ReturnType<typeof reviewDnsChangeMx>[] = [];
     try {
       const plan = readDnsChangePlan(raw);
       const selection = readCliLookupReviewInput(later);
       let observation;
       if (selection.kind === 'saved_lookup') {
-        const lookup = selection.document;
-        observation = lookup.type === 'domain' ? projectDnsChangeObservation({
-          domain: lookup.registrableDomain, availability: lookup.availability, rdap: lookup.rdap,
-          rdapDiagnostic: lookup.diagnostics.rdap, exportedAt: lookup.generatedAt,
-        }) : null;
+        observation = projectSavedLookupDnsChangeObservation(selection.document);
       } else {
         const { parseLookupEvidenceReplay } = await import('../lib/lookup-evidence-replay.mts');
         observation = (await parseLookupEvidenceReplay(later, { includeDnsChangeObservation: true })).dnsChangeObservation;
       }
       if (!observation) throw new TypeError('Select evidence from a later domain Lookup.');
       result = verifyDnsChange(plan, observation);
+      if (args.requiredIntendedChecks?.some(check => !args.intendedChecks?.includes(check))) {
+        throw new CliUsageError('--require-intended must name a record set also selected with --check-intended.');
+      }
+      intendedChecks = args.intendedChecks?.includes('mx')
+        ? [reviewDnsChangeMx(plan, observation, { required: args.requiredIntendedChecks?.includes('mx') === true })] : [];
     } catch (error) {
       throw new CliUsageError(boundedCliErrorMessage(error, 'Could not compare the selected files.'));
     }
     dependencies.signal?.throwIfAborted();
     writeReviewReport(context, args, {
       schema: 'whoisleuth.cli.offline-evidence-review', version: 1, generatedAt: context.now(), kind: 'dns_change_verification', result,
+      ...(intendedChecks.length ? { intendedChecks } : {}),
     }, ({ result: review }) => [
       `DNS change verification · ${review.domain}`,
       `Plan prepared: ${review.planGeneratedAt}`,
       ...(review.baselineComplete ? [] : ['The rehearsal records an incomplete baseline.']),
+      ...intendedChecks.flatMap(check => formatDnsChangeMxLines(check)),
       ...review.rows.map(row => [
         `  ${row.source} · ${row.record}: ${DNS_CHANGE_ROW_LABELS[row.state]}`,
         `    Before: ${row.before?.join(' · ') || 'Not retained'}`,
@@ -356,7 +367,10 @@ async function runOfflineEvidenceReviewCommand(
       ].join('\n')),
       ...review.limitations, '',
     ].join('\n'));
-    return args.strictExit && !result.gate.pass ? EXIT_CODES.PARTIAL_FAILURE : EXIT_CODES.SUCCESS;
+    // Each requested gate is independent; when both are requested, both must pass.
+    const strictFailed = args.strictExit && !result.gate.pass;
+    const requiredFailed = intendedChecks.some(check => 'required' in check && check.required && check.state !== 'matches');
+    return strictFailed || requiredFailed ? EXIT_CODES.PARTIAL_FAILURE : EXIT_CODES.SUCCESS;
   }
   if (args.assistProof && (args.source || args.mmdbSource)) throw new CliUsageError('Assisted proof review cannot be combined with a JSON input or MMDB file.');
   const input = args.assistProof ? JSON.stringify(await readAssistedProofInput(args.assistProof, {

@@ -1,6 +1,9 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Writable } from 'node:stream';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { CliUsageError, parseCliArguments } from '../cli/arguments.mts';
 import EXIT_CODES from '../cli/exit-codes.mts';
@@ -223,6 +226,34 @@ describe('ct-search previous-output comparison', () => {
     });
     return { code, stdout: stdout.value(), searches };
   }
+
+  test('rejects redirected UTF-16 baselines before collection and distinguishes other invalid bytes', async t => {
+    const directory = await mkdtemp(join(tmpdir(), 'previous-search-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const filename = join(directory, 'earlier.json');
+    const previous = Buffer.from('\uFEFF' + previousOutput(), 'utf16le');
+    let searches = 0;
+    for (const [bytes, isUtf16] of [
+      [previous, true],
+      [Buffer.from(previous).swap16(), true],
+      [Buffer.from([0xff, 0x80]), false],
+      [Buffer.from([0xff, 0xfe, 0, 0]), false],
+    ] as const) {
+      await writeFile(filename, bytes);
+      const stdout = capture(), stderr = capture();
+      const code = await runCli(['ct-search', 'example brand', '--previous', filename, '--json'], {
+        stdout: stdout.stream, stderr: stderr.stream,
+        searchCertificateTransparency: async () => { searches++; return current; },
+      });
+      assert.equal(code, EXIT_CODES.USAGE);
+      assert.equal(searches, 0);
+      assert.equal(stdout.value(), '');
+      assert.match(stderr.value(), /UTF-8/u);
+      assert.equal(stderr.value().includes('UTF-16'), isUtf16);
+      assert.equal(stderr.value().includes('--output'), isUtf16);
+      assert.ok(!stderr.value().includes(filename));
+    }
+  });
 
   test('marks registrable domains absent from the earlier output without writing state', async () => {
     const { code, stdout } = await run(['--json'], previousOutput());

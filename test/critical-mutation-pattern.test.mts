@@ -5,6 +5,7 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 
 test('a mutation remains located by its unique statement after unrelated lines are inserted', () => {
   const statement = 'if (!complete) return "unknown";';
@@ -39,7 +40,7 @@ test('the real mutation loader follows an extracted helper and rejects absent or
     ] as const) {
       const entry = path.join(root, `${name}.mts`);
       writeFileSync(entry, imports);
-      const result = spawnSync(process.execPath, ['--import', path.join(root, 'tools', 'critical-mutation-loader.mts'), entry], {
+      const result = spawnSync(process.execPath, ['--import', pathToFileURL(path.join(root, 'tools', 'critical-mutation-loader.mts')).href, entry], {
         encoding: 'utf8', timeout: 10_000, maxBuffer: 64 * 1024,
         env: { ...process.env, WHOISLEUTH_CRITICAL_MUTANT_ID: 'authority-dns-delegation-required' },
       });

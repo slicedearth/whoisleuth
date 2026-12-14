@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FRONTEND_BROWSER_ARTIFACT_PATHS } from './frontend-build-integrity.mts';
-import { npmExecutableName } from './maintainer-tool-helpers.mts';
+import { npmInvocation } from './maintainer-tool-helpers.mts';
 import { codeqlRamMegabytes } from './local-codeql.mts';
 import { resolveUnitTestExecutables, unitTestExecutableEnvironment } from './toolchain-compatibility.mts';
 import { renderCiStageSummary, writeCiSummary } from './ci-summary.mts';
@@ -81,12 +81,18 @@ export const CI_CLI_RUNTIME_SCRIPTS = Object.freeze([
   'capture:package:check',
   'local:package:check',
 ] as const);
+export const CI_NATIVE_SCRIPTS = Object.freeze([
+  'test:native',
+  'test:mutation',
+  ...CI_CLI_RUNTIME_SCRIPTS,
+] as const);
 export const CI_COMMAND_GROUPS = Object.freeze([
   'preflight',
   'quality',
   'unit',
   'browser-build',
   'cli-runtime',
+  'native',
 ] as const);
 export type CiCommandGroup = typeof CI_COMMAND_GROUPS[number];
 
@@ -98,6 +104,7 @@ export type HostedCiScriptPlan = Readonly<{
   browserHealth: readonly string[];
   criticalBrowser: readonly string[];
   cliRuntime: readonly string[];
+  windows: readonly string[];
 }>;
 
 export function assertLocalCiRuntime(
@@ -193,7 +200,7 @@ function npmRun(
   extra: readonly string[] = [],
   environment: NodeJS.ProcessEnv = process.env,
 ): void {
-  run(npmExecutableName(), ['run', script, ...extra], environment);
+  run(...npmInvocation(['run', script, ...extra]), environment);
 }
 
 export function ciCommandGroupScripts(group: CiCommandGroup): readonly string[] {
@@ -201,6 +208,7 @@ export function ciCommandGroupScripts(group: CiCommandGroup): readonly string[] 
   if (group === 'quality') return CI_QUALITY_SCRIPTS;
   if (group === 'unit') return CI_UNIT_SCRIPTS;
   if (group === 'browser-build') return CI_BROWSER_BUILD_SCRIPTS;
+  if (group === 'native') return CI_NATIVE_SCRIPTS;
   return CI_CLI_RUNTIME_SCRIPTS;
 }
 
@@ -289,14 +297,18 @@ export function criticalBrowserInstallArguments(systemDependencies = process.env
 }
 
 type WorkflowStep = {
+  id?: string;
   uses?: string;
   run?: string;
+  shell?: string;
   if?: string | boolean;
   'continue-on-error'?: boolean | string;
   with?: Record<string, unknown>;
   env?: Record<string, unknown>;
 };
 type WorkflowJob = {
+  outputs?: Record<string, string>;
+  'runs-on'?: string;
   steps: WorkflowStep[];
   needs?: string | string[];
   if?: string | boolean;
@@ -362,11 +374,26 @@ function scriptPlan(workflow: Workflow): HostedCiScriptPlan {
     browserHealth: npmScripts(workflowJob(workflow, 'browser-health')),
     criticalBrowser: npmScripts(workflowJob(workflow, 'critical-browser')),
     cliRuntime: npmScripts(workflowJob(workflow, 'cli-runtime')),
+    windows: npmScripts(workflowJob(workflow, 'windows')),
   });
 }
 
 export function readHostedCiScriptPlan(workflow: string): HostedCiScriptPlan {
   return scriptPlan(parseWorkflow(workflow));
+}
+
+function verifiedDownload(producer: WorkflowJob, upload: WorkflowStep, consumer: WorkflowJob,
+  job: string, output: string, destination: string): WorkflowStep {
+  const id = `\${{ needs.${job}.outputs.${output} || 'rerun-${job}' }}`;
+  const download = consumer.steps.find(step => step.uses?.startsWith('actions/download-artifact@')
+    && step.with?.['artifact-ids'] === id);
+  if (!upload.id || producer.outputs?.[output] !== `\${{ steps.${upload.id}.outputs.artifact-id }}`
+    || !download || condition(download.if) || download.with?.path !== destination
+    || Object.keys(download.with).some(key => !['artifact-ids', 'path'].includes(key))
+    || !dependencies(consumer).includes(job)) {
+    throw new Error(`Hosted job must download the exact verified ${job} artefact by producer ID.`);
+  }
+  return download;
 }
 
 function assertFrontendBuildArtifactFlow(workflow: Workflow): void {
@@ -382,15 +409,9 @@ function assertFrontendBuildArtifactFlow(workflow: Workflow): void {
   if (buildVerification < 0 || buildVerification >= build.steps.indexOf(upload)) {
     throw new Error('The frontend build must be verified before publication.');
   }
-  for (const name of ['browser', 'cli-runtime', 'critical-browser']) {
+  for (const name of ['browser', 'cli-runtime', 'critical-browser', 'windows']) {
     const consumer = workflowJob(workflow, name);
-    const download = consumer.steps.find((step) => step.uses?.startsWith('actions/download-artifact@')
-      && step.with?.name === CI_FRONTEND_BUILD_ARTIFACT_NAME);
-    if (!download || condition(download.if) || download.with?.path !== 'frontend'
-      || download.with?.pattern !== undefined || download.with?.['merge-multiple'] !== undefined
-      || !dependencies(consumer).includes('browser-build')) {
-      throw new Error('Hosted browser build download must use the exact verified build artefact.');
-    }
+    const download = verifiedDownload(build, upload, consumer, 'browser-build', 'build-id', 'frontend');
     const execution = consumer.steps.flatMap((step, index) => stepScripts(step).map(script => ({ script, index })));
     const integrity = execution.findIndex(({ script }) => script === 'frontend:build:integrity');
     const users = execution.flatMap(({ script }, index) =>
@@ -400,6 +421,13 @@ function assertFrontendBuildArtifactFlow(workflow: Workflow): void {
       throw new Error('Browser and local package checks must consume the downloaded, verified build without rebuilding it.');
     }
   }
+  const cli = workflowJob(workflow, 'cli-runtime');
+  const archive = cli.steps.find(step => step.uses?.startsWith('actions/upload-artifact@')
+    && step.with?.path === '${{ runner.temp }}/cli-handoff/checked-cli.tgz');
+  if (!archive || condition(archive.if) || archive.with?.['if-no-files-found'] !== 'error') {
+    throw new Error('CLI package handoff requires the checked archive only.');
+  }
+  verifiedDownload(cli, archive, workflowJob(workflow, 'windows'), 'cli-runtime', 'archive-id', '${{ runner.temp }}/cli-handoff');
 }
 
 function assertReadOnlyPermissions(value: unknown): void {
@@ -441,6 +469,7 @@ export function expectedHostedCiScriptPlan(): HostedCiScriptPlan {
     browserHealth: CI_BROWSER_HEALTH_SCRIPTS,
     criticalBrowser: CI_CRITICAL_BROWSER_SCRIPTS,
     cliRuntime: CI_CLI_RUNTIME_SCRIPTS,
+    windows: CI_NATIVE_SCRIPTS,
   });
 }
 
@@ -449,6 +478,19 @@ export function assertHostedCiParity(
 ): void {
   const parsed = parseWorkflow(workflow);
   const actual = scriptPlan(parsed);
+  const native = workflowJob(parsed, 'windows');
+  if (!native['runs-on']?.startsWith('windows-')) {
+    throw new Error('Native Windows checks require a Windows runner.');
+  }
+  for (const [label, command] of [
+    ['Command Prompt', './test/windows-terminal.ps1'],
+    ['Windows PowerShell 5.1', './test/windows-terminal.ps1 -Shell powershell -SaveScenarios'],
+    ['PowerShell 7', './test/windows-terminal.ps1 -Shell pwsh -SaveScenarios'],
+  ] as const) {
+    if (!native.steps.some(step => step.run === command && step.shell === 'pwsh' && !condition(step.if))) {
+      throw new Error(`Native Windows checks must exercise ${label} unconditionally through PowerShell 7.`);
+    }
+  }
   const expected = expectedHostedCiScriptPlan();
   for (const lane of Object.keys(expected) as Array<keyof HostedCiScriptPlan>) {
     if (JSON.stringify([...actual[lane]].sort()) !== JSON.stringify([...expected[lane]].sort())) {
@@ -558,7 +600,7 @@ export function main(args = process.argv.slice(2)): number {
     process.stdout.write(`Changed-line secret scan: ${range}\n`);
     npmRun('security:staged', ['--', '--range', range]);
     runCiCommandGroup('preflight');
-    run(npmExecutableName(), ['ci', '--include=optional', '--ignore-scripts', '--audit=false']);
+    run(...npmInvocation(['ci', '--include=optional', '--ignore-scripts', '--audit=false']));
     assertHostedCiParity();
     runCiCommandGroup('quality');
     npmRun('security:codeql');

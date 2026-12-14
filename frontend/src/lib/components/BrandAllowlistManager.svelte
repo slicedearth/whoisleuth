@@ -6,6 +6,7 @@
   import { MAX_BRAND_PREVIEW_DOMAINS, previewBrandDomainExclusions, type BrandMatchSourceState } from '#lib/analysis/brand-profile-signals.ts';
   import Pagination from './Pagination.svelte';
   import { MAX_CASES } from '../../../../packages/contracts/case-portability.mts';
+  import { allowanceBreadth, type AllowanceBreadth } from '../../../../packages/investigation/hosted-tenant-scope.mts';
 
   let {
     profile,
@@ -48,6 +49,10 @@
     profile.allowlistedDomains,
     profile.allowlistedRegistrars,
   ]));
+  // Results are compared by ICANN registrable domain, so breadth follows that rule rather than suffix equality.
+  const breadth = $derived(domains.map(allowanceBreadth).filter((item): item is AllowanceBreadth => item !== null));
+  const broadDomains = $derived(breadth.filter(item => item.kind === 'covers_tenants'));
+  const unmatchedDomains = $derived(breadth.filter(item => item.kind === 'nested_suffix_unmatched'));
   const overlapDomains = $derived(domains.filter((domain) => (
     profile.officialDomains.includes(domain) || profile.approvedPartnerDomains.includes(domain)
   )));
@@ -167,6 +172,20 @@
       {#if domains.length}
         <ul>{#each domains as domain}<li><code>{domain}</code><button class="btn small" type="button" disabled={busy} aria-label={`Remove ${domain} from the domain allowlist`} onclick={() => removeDomain(domain)}>Remove</button></li>{/each}</ul>
       {:else}<p class="empty">No domains are allowlisted.</p>{/if}
+      {#if broadDomains.length}
+        <div class="breadth" role="status">
+          <p><strong>{broadDomains.length === 1 ? 'This entry covers' : 'These entries cover'} every tenant of a shared platform suffix:</strong> {broadDomains.map(item => item.entry).join(', ')}.</p>
+          <p>Discover, Bulk and risk scoring compare registrable domains, and each entry is the registrable domain for tenants of {broadDomains.flatMap(item => item.suffixes).join(', ')}, so it also covers unrelated tenants such as <code>other-tenant.{broadDomains[0]!.suffixes[0]}</code>. A matching suffix is not ownership.</p>
+          <p>For a narrower allowance, remove the entry and add the exact host instead, such as <code>your-tenant.{broadDomains[0]!.suffixes[0]}</code>. An exact host only matches where that host itself is evaluated; results compared by registrable domain stay in review. Saved entries are kept as you chose them.</p>
+        </div>
+      {/if}
+      {#if unmatchedDomains.length}
+        <div class="breadth" role="status">
+          <p><strong>{unmatchedDomains.length === 1 ? 'This entry is' : 'These entries are'} a shared suffix below a registrable domain:</strong> {unmatchedDomains.map(item => `${item.entry} (registrable domain ${item.registrableDomain})`).join(', ')}.</p>
+          <p>Registrable-domain comparisons never match it, so it does not allow its tenants there; an exact host entry is still matched only where that host itself is evaluated.</p>
+        </div>
+      {/if}
+      {#if breadth.length}<p class="empty">Shared suffixes are checked for each entry and for the suffixes in the reviewed service catalogue; others below an entry are not listed.</p>{/if}
     </section>
 
   <details class="impact-preview">
@@ -239,7 +258,7 @@
   .section-heading{align-items:baseline}.section-heading h3{margin:0;font:700 var(--text-sm) var(--font-heading)}
   form{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px}textarea{width:100%;margin-top:5px;resize:vertical}.field small{color:var(--muted)}
   ul{display:grid;gap:5px;margin:0;padding:0;list-style:none}li{display:flex;min-width:0;align-items:center;justify-content:space-between;gap:8px;padding:7px 8px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}li code,li span{min-width:0;font-size:var(--text-2xs);overflow-wrap:anywhere}
-  .empty{margin:0;color:var(--muted);font-size:var(--text-xs)}.overlap{margin:0;padding:9px 10px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .06);color:var(--muted);font-size:var(--text-xs)}
+  .empty{margin:0;color:var(--muted);font-size:var(--text-xs)}.breadth{display:grid;gap:6px;min-width:0;padding:9px 10px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .06);font-size:var(--text-xs);line-height:1.55;overflow-wrap:anywhere}.breadth p{margin:0}.overlap{margin:0;padding:9px 10px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .06);color:var(--muted);font-size:var(--text-xs)}
   .allowlist>footer{align-items:center;padding-top:3px}.allowlist>footer>div{display:flex;gap:7px}
   @media(max-width:560px){.allowlist>header,.allowlist>footer{align-items:stretch;flex-direction:column}form{grid-template-columns:1fr}form button,.allowlist>footer>div,.allowlist>footer button{width:100%}.allowlist>footer>div{display:grid;grid-template-columns:1fr 1fr}}
 </style>

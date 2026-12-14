@@ -20,6 +20,7 @@
   import type { createLookupViewModel, LookupHttpResponse } from '#lib/analysis/lookup-response.ts';
   import type { buildLookupRouteAnalysis } from '#lib/analysis/lookup-route-analysis.ts';
   import type { ServiceDependencyReview } from '#lib/analysis/service-dependency-review.ts';
+  import { buildHttpsSettingsView } from '#lib/analysis/lookup-https-settings.ts';
   import { lookupTlsProps } from '#lib/analysis/lookup-tls-display.ts';
   import {
     MAX_OBSERVATION_LIMITATIONS,
@@ -77,6 +78,9 @@
   const observedNetworkEndpoint = $derived(view.observedNetworkEndpoint);
   const observedNetworkRdap = $derived(view.observedNetworkRdap);
   const dnsEvidence = $derived(view.dnsEvidence);
+  // Advertised HTTPS settings beside the one retained TLS sample, read from evidence already in this Lookup.
+  const httpsSettings = $derived(buildHttpsSettingsView({ dnsEvidence, dnsRecords: view.dnsRecords, tlsEvidence: view.tlsEvidence,
+    observationHostname: lookupObservationHostname(availability) ?? null }));
   const httpEvidence = $derived(view.httpEvidence);
   const sslbl = $derived(view.sslbl);
   const sslblSnapshot = $derived(rec(sslbl.snapshot));
@@ -227,6 +231,7 @@
               falsePositiveTargets: serviceDependencyFalsePositives,
               setAuthorizedScope: setServiceDependencyScope,
               setFalsePositiveTargets: setServiceDependencyFalsePositives,
+              httpsSettings,
             }}
           /></div
         >
@@ -497,6 +502,16 @@
             comparison: pageDisplay.pageComparison,
             unavailable: analysis.pageComparisonState === 'unavailable',
           }}
+        /></div
+      >
+    {/if}
+    {#if surfaces.reference.visible}
+      <div class="evidence-component" id="evidence-reference-comparison"
+        ><DeferredSurface
+          load={surfaces.reference.load}
+          loadingLabel="Loading selected-reference comparison…"
+          unavailableLabel="The selected-reference comparison could not be loaded."
+          props={{ domain: observationHostname, availability }}
         /></div
       >
     {/if}

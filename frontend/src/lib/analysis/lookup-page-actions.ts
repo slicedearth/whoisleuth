@@ -43,6 +43,7 @@ const WEB_EVIDENCE_TARGETS = new Set([
   '#evidence-http',
   '#evidence-tls',
   '#evidence-page',
+  '#evidence-reference-comparison',
   '#evidence-structured-identity',
   '#evidence-security-txt',
   '#evidence-technology',

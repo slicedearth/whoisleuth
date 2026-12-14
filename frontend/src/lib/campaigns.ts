@@ -18,8 +18,6 @@ import { serialiseWorkspacePortableJson } from '../../../packages/contracts/work
 
 export { MAX_CAMPAIGN_IMPORT_BYTES } from './analysis/campaign-model.ts';
 
-export const CAMPAIGNS_KEY = LEGACY_CAMPAIGNS_KEY;
-
 export interface CampaignRecord {
   id: string;
   name: string;

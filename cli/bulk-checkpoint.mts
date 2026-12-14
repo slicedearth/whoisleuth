@@ -1,8 +1,6 @@
 import { createHash } from 'node:crypto';
-import { lstat } from 'node:fs/promises';
 
 import { recordOrNull } from '../lib/bounded-contract-normalizers.mts';
-import { readBoundedRegularTextFile } from '../lib/bounded-file.mts';
 import { LOOKUP_DIAGNOSTICS_VERSION, LOOKUP_LEGACY_DIAGNOSTICS_VERSION } from '../lib/lookup-diagnostics.mts';
 import { validCompactLookupAvailability } from '../lib/lookup-response-contract.mts';
 import { scanBoundedJson } from '../packages/analysis/bounded-json.mts';
@@ -10,7 +8,8 @@ import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.
 import type { ClassifiedQuery } from '../lib/classify.mts';
 import type { BulkCollectionContext, BulkLookupResult } from './bulk.mts';
 import { boundedCliInputError, CliUsageError } from './errors.mts';
-import { writePrivateFile } from './output-file.mts';
+import { prepareLocalDocumentWrite } from './local-document-checkpoint.mts';
+import type { writePrivateFile } from './output-file.mts';
 
 export const CLI_BULK_CHECKPOINT_SCHEMA = 'whoisleuth.cli.bulk-checkpoint';
 export const CLI_BULK_CHECKPOINT_VERSION = 2;
@@ -188,29 +187,6 @@ function parseBulkCheckpoint(
   };
 }
 
-async function readCheckpointFile(path: string): Promise<string> {
-  try {
-    return await readBoundedRegularTextFile(path, {
-      maximumBytes: MAX_BULK_CHECKPOINT_BYTES,
-      label: 'Bulk checkpoint input',
-      allowSymbolicLink: true,
-    });
-  } catch (error) {
-    throw boundedCliInputError(error, 'Bulk checkpoint input');
-  }
-}
-
-async function checkpointFileExists(path: string): Promise<boolean> {
-  try {
-    await lstat(path);
-    return true;
-  } catch (error) {
-    const code = error && typeof error === 'object' && 'code' in error ? error.code : null;
-    if (code === 'ENOENT') return false;
-    throw boundedCliInputError(error, 'Bulk checkpoint input');
-  }
-}
-
 async function createBulkCheckpointWriter(options: Readonly<{
   path: string;
   queries: readonly string[];
@@ -221,24 +197,33 @@ async function createBulkCheckpointWriter(options: Readonly<{
   writeFile?: typeof writePrivateFile;
 }>): Promise<BulkCheckpointWriter> {
   const now = options.now || (() => new Date().toISOString());
-  const writeCheckpoint = options.writeFile ?? writePrivateFile;
-  const exists = await checkpointFileExists(options.path);
-  if (options.resume && !exists) throw new CliUsageError('Bulk checkpoint does not exist; remove --resume to start a new checkpoint.');
-  if (!options.resume && exists) throw new CliUsageError('Bulk checkpoint already exists; use --resume or choose another path.');
-  const resumed = options.resume
-    ? parseBulkCheckpoint(await readCheckpointFile(options.path), options)
-    : null;
   const currentTimestamp = (): string => {
     const timestamp = normalizedTimestamp(now());
     if (!timestamp) throw new CliUsageError('Bulk checkpoint collection time is invalid.');
     return timestamp;
   };
-  const startedAt = resumed?.startedAt || currentTimestamp();
+  const owned = await prepareLocalDocumentWrite({
+    destination: options.path, source: null, force: true, label: 'Bulk checkpoint',
+    maximumInputBytes: MAX_BULK_CHECKPOINT_BYTES, maximumOutputBytes: MAX_BULK_CHECKPOINT_BYTES,
+    ...(options.writeFile ? { writeFile: options.writeFile } : {}),
+  }).catch(error => { throw boundedCliInputError(error, 'Bulk checkpoint input'); });
+  let resumed: BulkCheckpointDocument | null = null;
+  let startedAt: string;
+  try {
+    const current = owned.destinationInput;
+    if (options.resume && current === null) throw new CliUsageError('Bulk checkpoint does not exist; remove --resume to start a new checkpoint.');
+    if (!options.resume && current !== null) throw new CliUsageError('Bulk checkpoint already exists; use --resume or choose another path.');
+    resumed = current === null ? null : parseBulkCheckpoint(current, options);
+    startedAt = resumed?.startedAt || currentTimestamp();
+  } catch (error) {
+    if (await owned.release()) throw new CliUsageError('Bulk checkpoint could not be opened and its lease cleanup could not be verified.');
+    throw error;
+  }
   const results = new Map<number, BulkLookupResult>((resumed?.results || []).map((item) => [item.index, item]));
   let activeWrite: Promise<void> | null = null;
   let dirty = false;
   let writeFailure: unknown = null;
-  let created = resumed !== null;
+  let finishing: Promise<void> | undefined;
 
   function document(): BulkCheckpointDocument {
     const updatedAt = currentTimestamp();
@@ -264,11 +249,7 @@ async function createBulkCheckpointWriter(options: Readonly<{
         if (Buffer.byteLength(content, 'utf8') > MAX_BULK_CHECKPOINT_BYTES) {
           throw new CliUsageError(`Bulk checkpoints are limited to ${MAX_BULK_CHECKPOINT_BYTES} bytes.`);
         }
-        await writeCheckpoint(options.path, content, {
-          force: created,
-          existingFileMessage: 'Bulk checkpoint already exists; use --resume or choose another path.',
-        });
-        created = true;
+        await owned.checkpoint(content);
       } catch (error) {
         writeFailure = error;
       }
@@ -297,6 +278,7 @@ async function createBulkCheckpointWriter(options: Readonly<{
   return Object.freeze({
     initialResults: Object.freeze([...results.values()].sort((left, right) => left.index - right.index)),
     record(result: BulkLookupResult): void {
+      if (finishing) return;
       const observedAt = normalizedTimestamp(result.observedAt) ?? normalizedTimestamp(now());
       if (!observedAt) {
         writeFailure ||= new CliUsageError('Bulk checkpoint collection time is invalid.');
@@ -314,13 +296,23 @@ async function createBulkCheckpointWriter(options: Readonly<{
       results.set(normalized.index, { ...normalized, collectionOrigin: 'current_run' });
       scheduleWrite();
     },
-    async flush(): Promise<void> {
-      while (activeWrite || dirty) {
-        if (writeFailure && !activeWrite) break;
-        if (!activeWrite) scheduleWrite();
-        if (activeWrite) await activeWrite;
-      }
-      if (writeFailure) throw writeFailure;
+    flush(): Promise<void> {
+      // Finalise once, even after cancellation. The last completed observations
+      // are useful, so the command's abort signal does not cancel this drain.
+      return finishing ??= (async () => {
+        try {
+          while (activeWrite || dirty) {
+            if (writeFailure && !activeWrite) break;
+            if (!activeWrite) scheduleWrite();
+            if (activeWrite) await activeWrite;
+          }
+        } finally {
+          if (await owned.release()) {
+            throw new CliUsageError('Bulk checkpoint lease cleanup could not be verified. Inspect its directory before resuming.');
+          }
+        }
+        if (writeFailure) throw writeFailure;
+      })();
     },
   });
 }

@@ -2,6 +2,8 @@ import { constants } from 'node:fs';
 import { lstat, open, realpath } from 'node:fs/promises';
 import path from 'node:path';
 
+import { decodeBoundedUtf8 } from '../packages/analysis/bounded-text.mts';
+
 // Caller-specific payload limits remain authoritative. The emergency ceiling
 // also admits a 64-MiB evidence package plus its bounded manifest/ZIP headers.
 const MAX_BOUNDED_FILE_BYTES = 128 * 1024 * 1024;
@@ -20,9 +22,19 @@ type BoundedFileDependencies = Readonly<{
 }>;
 type BoundedFileIdentity = Readonly<{
   bytes: Buffer;
-  device: number;
-  inode: number;
+  device: bigint;
+  inode: bigint;
 }>;
+
+/** Stable, path-free diagnostics; never include the before/after metadata. */
+export class BoundedFileChangedError extends TypeError {
+  readonly reason: 'identity_changed' | 'size_changed' | 'short_read' | 'metadata_changed';
+
+  constructor(label: string, reason: BoundedFileChangedError['reason']) {
+    super(`${label} changed while it was being read.`);
+    this.reason = reason;
+  }
+}
 
 function boundedSize(value: unknown, fallback: number): number {
   return Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= MAX_BOUNDED_FILE_BYTES
@@ -63,22 +75,31 @@ async function readBoundedRegularFileIdentity(
   const flags = constants.O_RDONLY
     | constants.O_NONBLOCK
     | (options.allowSymbolicLink ? 0 : constants.O_NOFOLLOW);
+  // Windows has no O_NOFOLLOW. Bind a non-symlink final component to
+  // the opened descriptor before allocating or reading its bytes.
+  const admitted = process.platform === 'win32' && !options.allowSymbolicLink
+    ? await lstat(filePath, { bigint: true }) : null;
+  if (admitted?.isSymbolicLink()) throw new TypeError(`${label} must not be a symbolic link.`);
+  if (admitted && !admitted.isFile()) throw new TypeError(`${label} must be a regular file.`);
   const handle = await (dependencies.openFile ?? open)(filePath, flags);
   try {
     throwIfAborted(options.signal);
-    const before = await handle.stat();
+    const before = await handle.stat({ bigint: true });
     throwIfAborted(options.signal);
+    if (admitted && (admitted.dev !== before.dev || admitted.ino !== before.ino)) {
+      throw new BoundedFileChangedError(label, 'identity_changed');
+    }
     if (!before.isFile()) throw new TypeError(`${label} must be a regular file.`);
     if (before.size < minimumBytes) throw new TypeError(`${label} is smaller than its ${minimumBytes}-byte minimum.`);
     if (before.size > maximumBytes) throw new TypeError(`${label} exceeds its ${maximumBytes}-byte maximum.`);
-    if (expectedBytes !== null && before.size !== expectedBytes) {
+    if (expectedBytes !== null && before.size !== BigInt(expectedBytes)) {
       throw new TypeError(`${label} size does not match its declared size.`);
     }
 
     // Read from the already-opened descriptor and reserve only one sentinel
     // byte beyond the admitted size. A concurrent append is detected without
     // allocating from an attacker-controlled post-stat file length.
-    const storage = Buffer.allocUnsafe(Math.min(maximumBytes + 1, before.size + 1));
+    const storage = Buffer.allocUnsafe(Number(before.size) + 1);
     let offset = 0;
     while (offset < storage.length) {
       throwIfAborted(options.signal);
@@ -87,16 +108,13 @@ async function readBoundedRegularFileIdentity(
       offset += bytesRead;
     }
     throwIfAborted(options.signal);
-    const after = await handle.stat();
+    const after = await handle.stat({ bigint: true });
     throwIfAborted(options.signal);
-    if (
-      offset > maximumBytes
-      || after.size !== before.size
-      || offset !== after.size
-      || after.mtimeMs !== before.mtimeMs
-      || after.ctimeMs !== before.ctimeMs
-    ) {
-      throw new TypeError(`${label} changed while it was being read.`);
+    if (before.dev !== after.dev || before.ino !== after.ino) throw new BoundedFileChangedError(label, 'identity_changed');
+    if (before.size !== after.size || offset > before.size) throw new BoundedFileChangedError(label, 'size_changed');
+    if (offset < before.size) throw new BoundedFileChangedError(label, 'short_read');
+    if (after.mtimeNs !== before.mtimeNs || after.ctimeNs !== before.ctimeNs) {
+      throw new BoundedFileChangedError(label, 'metadata_changed');
     }
     return {
       bytes: Buffer.from(storage.subarray(0, offset)),
@@ -121,14 +139,6 @@ export async function readBoundedRegularFile(
  * is deliberately retained so re-encoding the returned string preserves the
  * exact bytes used by artefact identity and manifest checks.
  */
-export function decodeBoundedUtf8(bytes: Uint8Array, label = 'Input'): string {
-  try {
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-  } catch {
-    throw new TypeError(`${label.trim().slice(0, 120) || 'Input'} must contain valid UTF-8 text.`);
-  }
-}
-
 export async function readBoundedRegularTextFile(
   filePath: string,
   options: BoundedFileOptions,
@@ -169,11 +179,11 @@ export async function readBoundedRegularFileWithin(
   }
   let cursor = canonicalRoot;
   const components = relativePath.split('/');
-  let admittedDevice = -1;
-  let admittedInode = -1;
+  let admittedDevice = -1n;
+  let admittedInode = -1n;
   for (const [index, component] of components.entries()) {
     cursor = path.join(cursor, component);
-    const metadata = await lstat(cursor);
+    const metadata = await lstat(cursor, { bigint: true });
     if (metadata.isSymbolicLink()) throw new TypeError(`${label} must not traverse a symbolic link.`);
     if (index === components.length - 1) {
       admittedDevice = metadata.dev;
@@ -186,17 +196,17 @@ export async function readBoundedRegularFileWithin(
     ...options,
     allowSymbolicLink: false,
   }, dependencies);
-  const finalMetadata = await lstat(targetPath);
+  const finalMetadata = await lstat(targetPath, { bigint: true });
   if (finalMetadata.isSymbolicLink()
     || identity.device !== admittedDevice
     || identity.inode !== admittedInode
     || identity.device !== finalMetadata.dev
     || identity.inode !== finalMetadata.ino
     || await realpath(targetPath) !== canonicalTarget) {
-    throw new TypeError(`${label} changed while it was being read.`);
+    throw new BoundedFileChangedError(label, 'identity_changed');
   }
   return identity.bytes;
 }
 
-export { MAX_BOUNDED_FILE_BYTES };
+export { decodeBoundedUtf8, MAX_BOUNDED_FILE_BYTES };
 export type { BoundedFileDependencies, BoundedFileOptions };

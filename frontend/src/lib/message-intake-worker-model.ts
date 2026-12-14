@@ -1,16 +1,21 @@
 import { MESSAGE_INTAKE_KINDS, MAX_MESSAGE_INTAKE_BYTES, MAX_MESSAGE_BATCH_FILES, MAX_MESSAGE_BATCH_GROUPS,
   type MessageIntakeKind, type MessageIntakeResult } from '../../../packages/contracts/message-intake.mts';
 import { reviewSelectedInput } from '../../../packages/investigation/selected-input-review.mts';
+import { createHarRedirectCollector, type HarRedirectProjection } from '../../../packages/investigation/har-redirect-declarations.mts';
 import type { PDFWorker } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { compareSelectedPaymentInputs, PAYMENT_INPUT_FORMATS, type PaymentChangeReview, type PaymentInputFormat } from '../../../packages/investigation/payment-change-review.mts';
 import { MAX_DKIM_KEY_BYTES, MAX_DKIM_MESSAGE_BYTES, type DkimVerification } from '../../../packages/contracts/dkim-verification.mts';
 import { reviewMessageInput } from '../../../packages/investigation/message-intake.mts';
+import { reviewArcPartStructure, type ArcHeaderStructure, type ArcPartStructure } from '../../../packages/investigation/arc-header-structure.mts';
 
 export type MessageIntakeRequest = Readonly<{ kind: MessageIntakeKind; file: Blob; reviewedAt: string }>;
-export type MessageIntakeResponse = Readonly<{ kind: 'review'; result: MessageIntakeResult }> | Readonly<{ kind: 'error' }>;
+/** harRedirects is a transient browser projection beside the result, never part of the report, its download or a Case. */
+export type MessageIntakeResponse = Readonly<{ kind: 'review'; result: MessageIntakeResult; harRedirects?: HarRedirectProjection }> | Readonly<{ kind: 'error' }>;
 type PaymentFile = Readonly<{ kind: PaymentInputFormat; file: Blob }>;
 export type PaymentReviewRequest = Readonly<{ kind: 'payment-change'; earlier: PaymentFile; incoming: PaymentFile; reviewedAt: string }>;
 export type PaymentReviewResponse = Readonly<{ kind: 'payment-change'; result: PaymentChangeReview }> | Readonly<{ kind: 'error' }>;
+export type ArcStructureRequest = Readonly<{ kind: 'arc-structure'; message: Blob; reviewedAt: string }>;
+export type ArcStructureResponse = Readonly<{ kind: 'arc-structure'; result: ArcHeaderStructure }> | Readonly<{ kind: 'error' }>;
 export type DkimReviewRequest = Readonly<{ kind: 'dkim'; message: Blob; key: Blob; signatureIndex?: number }>;
 export type DkimReviewResponse = Readonly<{ kind: 'dkim'; result: DkimVerification }> | Readonly<{ kind: 'error' }>;
 
@@ -59,13 +64,35 @@ export async function runMessageBatchOperation(request: MessageBatchRequest): Pr
   } };
 }
 
+/** Reuses the email parser and its limits; only the derived ARC structure leaves the worker. */
+export async function runArcStructureOperation(request: ArcStructureRequest): Promise<ArcStructureResponse> {
+  let bytes: Uint8Array | null = null;
+  try {
+    if (!(request?.message instanceof Blob) || request.message.size < 1 || request.message.size > MAX_MESSAGE_INTAKE_BYTES) return { kind: 'error' };
+    bytes = new Uint8Array(await request.message.arrayBuffer());
+    const parts: ArcPartStructure[] = [];
+    let messageParts = 0;
+    const { report } = await reviewMessageInput(bytes, 'email', request.reviewedAt, undefined, undefined, undefined, (part, headers) => {
+      messageParts++;
+      const structure = reviewArcPartStructure(part, headers);
+      if (structure) parts.push(structure);
+    });
+    return { kind: 'arc-structure', result: { parts, messageParts,
+      // Headers that could not be grouped, or were beyond the per-part bound, leave the structure incomplete.
+      coverage: report.coverage.state === 'reviewed' && !parts.some(part => part.bounded || part.ungrouped) ? 'reviewed' : 'partial' } };
+  } catch { return { kind: 'error' }; }
+  finally { bytes?.fill(0); }
+}
+
 export async function runMessageIntakeOperation(request: MessageIntakeRequest, pdfWorker?: PDFWorker): Promise<MessageIntakeResponse> {
   let bytes: Uint8Array | null = null;
   try {
     if (!request || !MESSAGE_INTAKE_KINDS.includes(request.kind) || !(request.file instanceof Blob) || request.file.size < 1 || request.file.size > MAX_MESSAGE_INTAKE_BYTES) return { kind: 'error' };
     bytes = new Uint8Array(await request.file.arrayBuffer());
-    const result = await reviewSelectedInput(bytes, request.kind, request.reviewedAt, pdfWorker);
-    return { kind: 'review', result };
+    // A HAR's declared redirect destinations are collected during the same single read; only origins leave the worker.
+    const redirects = request.kind === 'har' ? createHarRedirectCollector() : null;
+    const result = await reviewSelectedInput(bytes, request.kind, request.reviewedAt, pdfWorker, redirects ? { harObserver: redirects.add } : {});
+    return { kind: 'review', result, ...(redirects ? { harRedirects: redirects.result() } : {}) };
   } catch { return { kind: 'error' }; }
   finally { bytes?.fill(0); }
 }

@@ -14,6 +14,7 @@
   import { registrationObjectScope, observedDestinationHostname } from '../../../../packages/evidence/registration-object-scope.mts';
   import { lookupObservationHostname, parseCredentialFreeHttpUrl } from '../../../../packages/evidence/lookup-target.mts';
   import { registryAuthorityRegistrarId } from '../../../../packages/investigation/registry-authority-edition.mts';
+  import { hostedTenantScope } from '../../../../packages/investigation/hosted-tenant-scope.mts';
   import { lookupKeyFactProvenance, type LookupKeyFact } from '../../../../lib/lookup-key-facts.mts';
 
   type Analysis = ReturnType<typeof buildLookupRouteAnalysis>;
@@ -49,6 +50,7 @@
     availability,
     httpEvidence,
     diagnostics,
+    dnsRecords,
   } = $derived(view);
   const {
     comparison,
@@ -64,6 +66,12 @@
   const registryOrigin = $derived((parseCredentialFreeHttpUrl(rdap.endpoint, 2_048)
     ?? parseCredentialFreeHttpUrl(rec(diagnostics.rdap).endpoint, 2_048))?.origin);
   const destination = $derived(observedDestinationHostname(httpEvidence.finalUrl));
+  // Alias targets are read only from DNS evidence collected for the observed hostname itself.
+  const tenant = $derived(scope?.observedHostname ? hostedTenantScope({
+    registrableDomain: scope.registrableDomain, observedHostname: scope.observedHostname,
+    aliasTargets: availability.observationHostname === scope.observedHostname ? stringList(rec(dnsRecords).cname, 16, 253) : [],
+  }) : null);
+  const TENANT_SOURCE = { public_suffix_private_section: 'Public Suffix List private section', reviewed_platform_route: 'reviewed platform reporting routes', observed_alias_target: 'observed DNS alias' } as const;
   const registrarId = $derived(registryAuthorityRegistrarId(rdapParsed.registrarIanaId) ?? '');
   let authorityOpen = $state(false);
 
@@ -115,7 +123,9 @@
           {#if registryOrigin}<div><dt>Registry RDAP service in this result</dt><dd>{registryOrigin}</dd></div>{/if}
           {#if registrarFact?.value}<div><dt>Reported registrar</dt><dd>{registrarFact.value} <small>· {lookupKeyFactProvenance(registrarFact)}</small></dd></div>{/if}
           {#if registrarId}<div><dt>Sponsoring registrar ID reported by registry RDAP</dt><dd>{registrarId}</dd></div>{/if}
+          {#if tenant}<div><dt>Platform or tenant hint</dt><dd>{#if tenant.state === 'tenant_namespace'}Tenant namespace {tenant.tenantNamespace} on the shared suffix {tenant.platformSuffix}{:else if tenant.state === 'platform_suffix'}The shared platform suffix {tenant.platformSuffix} itself, not a tenant{:else if tenant.state === 'custom_domain_indirect'}Indirect only · the host aliases {tenant.aliasTarget}, under the shared suffix {tenant.platformSuffix}{:else if tenant.state === 'indirect_conflicting'}Indirect clues disagree · aliases point under {tenant.aliasSuffixes.join(', ')}, so no single platform is indicated{:else}No shared-suffix or alias clue; tenancy is unknown{/if}{#if tenant.reportingPlatform}{' · '}{tenant.reportingPlatform} has reviewed reporting routes in a Case response{/if}{#if tenant.sources.length}{' '}<small>· {tenant.sources.map(source => TENANT_SOURCE[source]).join(', ')}</small>{/if}</dd></div>{/if}
         </dl>
+        {#if tenant && tenant.state !== 'unknown'}<p>A platform or tenant hint is a clue for choosing where to report manually. It does not show who controls the page, which tenant this is or who should receive a report, and nothing is sent.</p>{/if}
         {#if scope.relation === 'child'}<p>Registration evidence concerns the parent. A page or tenant under its child hostname may have a separate content-reporting route.</p>{/if}
         <p>None of these roles establishes who controls the page. Review the exact object and recipient in the Case before sharing evidence.</p>
         <p><a href={`https://www.iana.org/domains/root/db/${encodeURIComponent(scope.tld)}.html`} target="_blank" rel="noopener noreferrer">Check the .{scope.tld} delegation (external)</a> · Shares the TLD only.</p>

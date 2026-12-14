@@ -22,7 +22,9 @@ export async function exportManagedIndicators(input: unknown, format: 'manifest'
   } else if (format === 'misp') {
     const attributes = manifest.entries.map(entry => {
       const attribute = mispIndicatorAttribute(entry.domain, entry.observation.availability, entry.observation, entry.id, entry.modifiedAt);
+      // MISP's native expiry marker: an expiration sighting at the review expiry, so a re-import can tell it ended.
       return { ...attribute, deleted: entry.withdrawal !== null,
+        Sighting: [{ type: '2', date_sighting: String(Math.floor(Date.parse(entry.expiresAt) / 1000)) }],
         comment: `${attribute.comment}; review-expires=${entry.expiresAt}; expiry requires recipient review, not automatic deletion; original-basis=${entry.basis}; latest-review=${entry.reviewBasis}${entry.withdrawal ? `; withdrawn=${entry.withdrawal.reason}` : ''}` };
     });
     document = { Event: { ...mispIndicatorEvent(manifest.id, manifest.createdAt, attributes),

@@ -12,6 +12,13 @@ type LocalFixture = {
   restart(fresh?: boolean): Promise<void>;
 };
 
+export function blockLocalBrowserDatabase(origin: string): void {
+  if (window.origin !== origin || Object.hasOwn(window, '__unexpectedBrowserDatabaseCalls')) return;
+  let calls = 0;
+  Object.defineProperty(indexedDB, 'open', { value: () => { calls++; throw new Error('Filesystem mode must not open a browser database.'); } });
+  Object.defineProperty(window, '__unexpectedBrowserDatabaseCalls', { get: () => calls });
+}
+
 export const test = base.extend<{ localApplication: LocalFixture }>({
   localApplication: async ({}, use) => {
     const installedEntry = installedLocalRecoveryEntry();
@@ -37,11 +44,7 @@ export const test = base.extend<{ localApplication: LocalFixture }>({
   networkGuardOrigin: async ({ localApplication }, use) => use(localApplication.instance.origin),
   context: async ({ browser, localApplication }, use) => {
     const context = await browser.newContext({ baseURL: localApplication.instance.origin, storageState: { cookies: [], origins: [] }, serviceWorkers: 'block' });
-    await context.addInitScript(() => {
-      let calls = 0;
-      Object.defineProperty(window, '__unexpectedBrowserDatabaseCalls', { get: () => calls });
-      Object.defineProperty(indexedDB, 'open', { value: () => { calls++; throw new Error('Filesystem mode must not open a browser database.'); } });
-    });
+    await context.addInitScript(blockLocalBrowserDatabase, localApplication.instance.origin);
     try { await use(context); } finally { await context.close(); }
   },
 });

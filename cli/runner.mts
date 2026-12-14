@@ -14,9 +14,11 @@ import EXIT_CODES from './exit-codes.mts';
 import { readCliHeaderInput, readCliTextInput } from './input.mts';
 import { INLINE_CLI_COMMANDS, runInlineCommand } from './inline-command-runner.mts';
 import type { InteractiveLauncherInput, InteractiveLauncherOutput } from './interactive-launcher.mts';
-import { cleanupPendingOutputFiles, createBufferedOutput, writePrivateFile, MAX_CLI_OUTPUT_BYTES } from './output-file.mts';
+import { invocationFileChecks, type SelectedCliFile } from './invocation-files.mts';
+import { cleanupPendingOutputFiles, createBufferedOutput, preflightPrivateOutput, writePrivateFile, MAX_CLI_OUTPUT_BYTES } from './output-file.mts';
 import { createTerminalProgress, type TerminalProgress } from './progress.mts';
-import type { CliProgressEvents } from './progress-events.mts';
+import { boundedInteractiveAnswer, canReadInteractiveLine, readBoundedInteractiveLine } from './terminal-input.mts';
+import { createCliProgressEvents, type CliProgressEvents } from './progress-events.mts';
 import type { CliWorkflowContext, CliDependencies, WritableLike } from './runner-types.mts';
 import {
   neutralizeTerminalText,
@@ -289,8 +291,9 @@ async function runCliCommand(argv: unknown, dependencies: CliDependencies = {}):
     }
   }
   let args: CliArguments;
+  const files: SelectedCliFile[] = dependencies.configurationInput ? [{ path: dependencies.configurationInput, role: '--config' }] : [];
   try {
-    args = parseCliArguments(argv);
+    args = parseCliArguments(argv, files);
   } catch (error) {
     if (error instanceof CliUsageError) {
       write(stderr, `Usage error: ${boundedCliErrorMessage(error, 'Invalid command')}\n`);
@@ -299,11 +302,68 @@ async function runCliCommand(argv: unknown, dependencies: CliDependencies = {}):
     write(stderr, `CLI startup failed: ${boundedCliErrorMessage(error, 'Unexpected command failure')}\n`);
     return EXIT_CODES.INTERNAL_ERROR;
   }
-  if (!args.destination) return runParsedCli(args, dependencies);
-  const buffered = createBufferedOutput({ binary: args.action === 'manifest' && args.package === true });
   let checkpoint: Readonly<{ publish(content: string): Promise<void>; release(): Promise<number> }> | null = null;
   let capturedSource: string | null = null;
   try {
+    const input = dependencies.stdin ?? process.stdin;
+    if (args.recoverOutput && (!stdout.isTTY || !canReadInteractiveLine(input, stderr, environment))) {
+      throw new CliUsageError('--recover-output needs an interactive terminal. Omit it for unattended commands.');
+    }
+    const fileChecks = invocationFileChecks(args, files);
+    try {
+      await fileChecks?.beforeExecution();
+    } catch (error) {
+      if (error instanceof CliUsageError && 'events' in args && args.events) {
+        const events = createCliProgressEvents(stderr, {
+          command: args.action, enabled: true, ...(dependencies.now ? { now: dependencies.now } : {}),
+        });
+        events.emit({ event: 'started' });
+        events.emit({ event: 'failed', state: 'usage', reason: error.reason, exitCode: EXIT_CODES.USAGE });
+        return EXIT_CODES.USAGE;
+      }
+      throw error;
+    }
+    const selectedReport = args.destination ?? (args.action === 'lookup' ? args.saveLookup : undefined);
+    if (selectedReport && args.action !== 'case' && args.action !== 'workflow-run' && args.action !== 'indicator-set') {
+      const admission = await preflightPrivateOutput(selectedReport, args.force === true);
+      const save = dependencies.writePrivateFile ?? writePrivateFile;
+      const { signal } = dependencies;
+      const ask = async (prompt: string) => boundedInteractiveAnswer(
+        await readBoundedInteractiveLine(prompt, { input, output: stderr, ...(signal ? { signal } : {}) }),
+      );
+      dependencies = {
+        ...dependencies,
+        writePrivateFile: (path, content, options) => save(path, content, {
+          ...options,
+          force: admission.force,
+          async beforePublish(target) {
+            await options?.beforePublish?.(target);
+            await fileChecks?.beforeReport(target);
+            await admission.beforePublish(target);
+            signal?.throwIfAborted();
+          },
+          ...(args.recoverOutput ? { async recover(message: string, canRetry: boolean) {
+            write(stderr, `${message}\n`);
+            const prompt = `${canRetry ? '[r] Retry, ' : ''}[s] Save as a new file, or [Enter] Cancel: `;
+            for (let answer = 0; answer < 3; answer += 1) {
+              const action = (await ask(prompt)).toLowerCase();
+              if (canRetry && (action === 'r' || action === 'retry')) return 'retry';
+              if (action === 's' || action === 'save' || action === 'save as') {
+                const saveAs = await ask('New file path (without quotes, Enter to cancel): ');
+                if (saveAs) return { saveAs };
+                break;
+              }
+              if (!action || action === 'cancel') break;
+              if (answer === 2) throw new CliUsageError('No valid save choice was entered. Output was not saved.');
+              write(stderr, 'Choose one of the available save actions.\n');
+            }
+            throw new DOMException('Save cancelled', 'AbortError');
+          } } : {}),
+        }),
+      };
+    }
+    if (!args.destination) return await runParsedCli(args, dependencies);
+    const buffered = createBufferedOutput({ binary: args.action === 'manifest' && args.package === true });
     if (args.action === 'workflow-run') {
       const { prepareInvestigationCheckpoint } = await import('./investigation-checkpoint.mts');
       const workflowCheckpoint = await prepareInvestigationCheckpoint({
@@ -349,7 +409,7 @@ async function runCliCommand(argv: unknown, dependencies: CliDependencies = {}):
     if (checkpoint) {
       if (typeof content !== 'string') throw new TypeError('Local document output must be text.');
       await checkpoint.publish(content);
-    } else await writePrivateFile(args.destination, content, {
+    } else await (dependencies.writePrivateFile ?? writePrivateFile)(args.destination, content, {
       force: args.force === true,
       beforePublish: async () => { dependencies.signal?.throwIfAborted(); },
     });

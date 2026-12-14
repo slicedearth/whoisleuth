@@ -1,17 +1,11 @@
-import { MAX_CLI_ARGUMENTS, MAX_CLI_ARGUMENT_LENGTH, hasUnsafeCliText, type CliCommandGrammar, type CliOptionSpec } from '../contracts/cli-grammar.mts';
+import { MAX_CLI_ARGUMENTS, type CliCommandGrammar, type CliOptionSpec } from '../contracts/cli-grammar.mts';
 import { parseCliGrammar } from './cli-argument-grammar.mts';
+import { quoteCommandArgument, type CommandShell } from './command-argument.mts';
 
-export type CommandShell = 'posix' | 'powershell';
+export { quoteCommandArgument, type CommandShell };
 
 export function isBuildableCliOption(option: CliOptionSpec): boolean {
   return !option.metaAction && !(option.scope === 'common' && ['--config', '--profile'].includes(option.option));
-}
-
-/** Literal arguments only. Never interpolate into a command or evaluate a shell. */
-export function quoteCommandArgument(value: string, shell: CommandShell): string {
-  if (!value || value.length > MAX_CLI_ARGUMENT_LENGTH || hasUnsafeCliText(value)) throw new Error('Each argument must contain bounded, visible text without line breaks.');
-  // PowerShell recognises typographic apostrophes as single-quote delimiters too.
-  return `'${shell === 'powershell' ? value.replace(/['\u2018-\u201b]/gu, quote => quote + quote) : value.replaceAll("'", "'\"'\"'")}'`;
 }
 
 export function buildCliCommand(command: string, grammar: CliCommandGrammar, input: Readonly<{
@@ -27,7 +21,8 @@ export function buildCliCommand(command: string, grammar: CliCommandGrammar, inp
     if (!Array.isArray(values) || values.length > MAX_CLI_ARGUMENTS) throw new Error('Too many option values.');
     for (const value of values) {
       if (definition.arity === 0 && value !== '') throw new Error('Flags do not accept a value.');
-      args.push(option, ...(definition.arity ? [value] : []));
+      if ((option === '--claim-pin' || option === '--claim-file') && value.startsWith('-')) args.push(`${option}=${value}`);
+      else args.push(option, ...(definition.arity ? [value] : []));
     }
   }
   if (input.positionals.some(value => value.startsWith('-'))) args.push('--');

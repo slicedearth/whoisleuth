@@ -2,6 +2,7 @@
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { SSLBL_CERTIFICATE_SNAPSHOT } from './sslbl-certificates.generated.mts';
+import { sslblFingerprintChunks } from './sslbl-fingerprint-packing.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
 import { SSLBL_SOURCE_URL, SSLBL_SNAPSHOT_SCHEMA, SSLBL_SNAPSHOT_VERSION, MAX_SSLBL_SNAPSHOT_ENTRIES, MAX_SSLBL_FINGERPRINT_CHUNKS } from '../packages/contracts/sslbl-snapshot.mts';
 
@@ -161,10 +162,7 @@ export function assessSslblSnapshotUpdate(
 
 export function buildSslblSnapshotData(snapshot: SslblSnapshotBuild, generatedAt: string) {
   const generated = isoTimestamp(generatedAt, 'Generated time');
-  const fingerprintChunks: string[] = [];
-  for (let index = 0; index < snapshot.fingerprints.length; index += 80) {
-    fingerprintChunks.push(snapshot.fingerprints.slice(index, index + 80).join('\n') + '\n');
-  }
+  const fingerprintChunks = sslblFingerprintChunks(snapshot.fingerprints);
   return Object.freeze({
     schema: SSLBL_SNAPSHOT_SCHEMA,
     version: SSLBL_SNAPSHOT_VERSION,
@@ -174,6 +172,6 @@ export function buildSslblSnapshotData(snapshot: SslblSnapshotBuild, generatedAt
     sourceDigestSha256: snapshot.sourceDigestSha256,
     entriesDigestSha256: snapshot.entriesDigestSha256,
     entryCount: snapshot.fingerprints.length,
-    fingerprintChunks: Object.freeze(fingerprintChunks),
+    fingerprintChunks,
   });
 }

@@ -1,3 +1,27 @@
+import { zipSync } from 'fflate';
+
+/** A single-entry ZIP32 fixture with a signed data descriptor for the same payload. */
+export function zipWithDataDescriptor(name: string, bytes: Uint8Array): Uint8Array {
+  const complete = zipSync({ [name]: bytes }, { mtime: new Date(1980, 0, 1) });
+  const original = new DataView(complete.buffer, complete.byteOffset, complete.byteLength);
+  const endOffset = complete.byteLength - 22;
+  const directoryOffset = original.getUint32(endOffset + 16, true);
+  const descriptorBytes = 16;
+  const streamedDirectoryOffset = directoryOffset + descriptorBytes;
+  const streamed = new Uint8Array(complete.byteLength + descriptorBytes);
+  streamed.set(complete.subarray(0, directoryOffset));
+  streamed.set(complete.subarray(directoryOffset), streamedDirectoryOffset);
+  const view = new DataView(streamed.buffer);
+
+  view.setUint32(directoryOffset, 0x08074b50, true);
+  streamed.set(complete.subarray(14, 26), directoryOffset + 4);
+  streamed.fill(0, 14, 26);
+  view.setUint16(6, original.getUint16(6, true) | 8, true);
+  view.setUint16(streamedDirectoryOffset + 8, original.getUint16(directoryOffset + 8, true) | 8, true);
+  view.setUint32(endOffset + descriptorBytes + 16, streamedDirectoryOffset, true);
+  return streamed;
+}
+
 export function patchZipDeclaredUncompressedSize(
   input: Uint8Array,
   entryName: string,
@@ -81,4 +105,5 @@ export function patchZipDataDescriptorUncompressedSize(
 export default Object.freeze({
   patchZipDataDescriptorUncompressedSize,
   patchZipDeclaredUncompressedSize,
+  zipWithDataDescriptor,
 });

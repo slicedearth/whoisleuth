@@ -206,3 +206,266 @@ test('HAR intake without a document request lets the analyst select the page ori
   await expect(hosts).toContainText('No document request identifies the page');
   expect(collectionCount()).toBe(0);
 });
+
+test('HAR review shows declared redirect origins and filters request rows by host group without exposing private URL parts', async ({ page }, testInfo) => {
+  // Record exactly what the intake worker posts back to the page.
+  await page.addInitScript(() => {
+    const NativeWorker = window.Worker, posted: string[] = [];
+    Object.defineProperty(window, '__intakeWorkerMessages', { value: posted });
+    window.Worker = class extends NativeWorker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        if (options?.name === 'message-intake') this.addEventListener('message', event => posted.push(JSON.stringify(event.data)));
+      }
+    };
+  });
+  const { intake, collectionCount } = await openOfflineIntake(page);
+  const at = (seconds: number) => new Date(Date.parse('2026-09-20T00:00:00Z') + seconds * 1000).toISOString();
+  const entry = (url: string, status: number, seconds: number, redirectURL = '', resource = 'document') => ({ startedDateTime: at(seconds), time: 5,
+    request: { method: 'GET', url, headers: [] }, response: { status, headers: [], content: { mimeType: 'text/html' }, redirectURL }, timings: {}, _resourceType: resource });
+  const entries = [
+    entry('https://start.request.example/sign-in?session=PRIVATE-QUERY', 302, 0, '/landing/PRIVATE-PATH?token=PRIVATE-TOKEN'),
+    entry('https://start.request.example/landing/PRIVATE-PATH?token=PRIVATE-TOKEN', 200, 1),
+    entry('https://start.request.example/out', 301, 2, 'https://elsewhere.example/PRIVATE-ELSEWHERE'),
+    // Twenty-five requests to another host group, so the filtered view still pages.
+    ...Array.from({ length: 25 }, (_, index) => entry(`https://cdn.other.example/asset-${index}.js`, 200, 3 + index, '', 'script')),
+  ];
+  await intake.getByLabel('Input type').selectOption('har');
+  await intake.getByLabel('Select a file', { exact: true }).setInputFiles({ name: 'redirects.har', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ log: { version: '1.2', entries } })) });
+  await intake.getByRole('button', { name: 'Review locally', exact: true }).click();
+  const redirects = intake.getByRole('region', { name: 'Declared redirect destinations' });
+  const declarations = redirects.getByRole('listitem');
+  await expect(declarations).toHaveCount(2);
+  await expect(declarations.locator('code')).toHaveText([
+    'https://start.request.example',
+    'https://elsewhere.example',
+  ]);
+  await expect(declarations.first()).toContainText('#1 · status 302');
+  await expect(declarations.first()).toContainText('not shown to follow');
+  await expect(declarations.first().getByRole('button', { name: 'Show candidate request #2 for redirect #1', exact: true })).toBeVisible();
+  await expect(declarations.last()).toContainText('#3 · status 301');
+  await expect(declarations.last()).toContainText('not established');
+  await expect(redirects.getByRole('button', { name: /^Show candidate request/u })).toHaveCount(1);
+  await expect(redirects.getByRole('link')).toHaveCount(0);
+  const sequence = intake.getByRole('region', { name: 'Recorded HTTP sequence' });
+  const records = sequence.getByRole('list', { name: 'HTTP request records' }).getByRole('listitem');
+  await expect(records).toHaveCount(20);
+  // Show one host group's rows from the keyboard; the filter applies before paging and keeps the order.
+  const show = intake.getByRole('button', { name: 'Show request records for request.example' });
+  await show.focus(); await page.keyboard.press('Enter');
+  const status = sequence.getByRole('status').filter({ hasText: 'Showing' });
+  await expect(status).toHaveText('Showing 3 of 28 request records for request.example.');
+  await expect(status).toBeFocused();
+  await expect(show).toHaveAttribute('aria-pressed', 'true');
+  await expect(records.locator('strong')).toHaveText(['#1 · GET · https://start.request.example', '#2 · GET · https://start.request.example', '#3 · GET · https://start.request.example']);
+  await expect(sequence.getByRole('navigation', { name: 'HTTP sequence pages' })).toHaveCount(0);
+  await expect(sequence).toContainText('28 request records');
+  const other = intake.getByRole('button', { name: 'Show request records for other.example' });
+  await other.focus(); await page.keyboard.press('Enter');
+  await expect(status).toHaveText('Showing 25 of 28 request records for other.example.');
+  await expect(records).toHaveCount(20);
+  await expect(sequence.getByRole('navigation', { name: 'HTTP sequence pages' })).toBeVisible();
+  for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1280, 'light'], [1280, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await redirects.scrollIntoViewIfNeeded();
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await sequence.screenshot({ path: testInfo.outputPath(`har-redirects-${width}-${theme}.png`) });
+  }
+  await sequence.getByRole('button', { name: 'Show all hosts' }).press('Enter');
+  await expect(status).toHaveCount(0);
+  await expect(other).toBeFocused();
+  await expect(other).toHaveAttribute('aria-pressed', 'false');
+  // Neither the posted worker result, the page nor the download carries private URL parts.
+  const posted = await page.evaluate(() => (window as unknown as { __intakeWorkerMessages: string[] }).__intakeWorkerMessages);
+  expect(posted.length).toBeGreaterThan(0);
+  for (const value of ['PRIVATE-PATH', 'PRIVATE-TOKEN', 'PRIVATE-QUERY', 'PRIVATE-ELSEWHERE']) {
+    expect(posted.join('\n')).not.toContain(value);
+    await expect(intake).not.toContainText(value);
+  }
+  const download = page.waitForEvent('download');
+  await intake.getByRole('button', { name: 'Download review', exact: true }).first().click();
+  const chunks: Buffer[] = [];
+  for await (const chunk of (await (await download).createReadStream())!) chunks.push(Buffer.from(chunk));
+  const saved = Buffer.concat(chunks).toString('utf8');
+  expect(saved).not.toMatch(/PRIVATE-|redirectURL|declared destination|elsewhere\.example/u);
+  expect(collectionCount()).toBe(0);
+});
+
+test('a declared redirect jumps to its retained request records across host filter and page boundaries and returns', async ({ page }, testInfo) => {
+  const { intake, collectionCount } = await openOfflineIntake(page);
+  const at = (seconds: number) => new Date(Date.parse('2026-09-20T00:00:00Z') + seconds * 1000).toISOString();
+  const entry = (url: string, status: number, seconds: number, redirectURL = '', resource = 'document') => ({ startedDateTime: at(seconds), time: 5,
+    request: { method: 'GET', url, headers: [] }, response: { status, headers: [], content: { mimeType: 'text/html' }, redirectURL }, timings: {}, _resourceType: resource });
+  const entries = [
+    entry('https://start.request.example/sign-in?session=PRIVATE-QUERY', 302, 0, '/landing/PRIVATE-PATH'),
+    // Twenty-five requests to another host group put the candidate on the second page in archive order.
+    ...Array.from({ length: 25 }, (_, index) => entry(`https://cdn.other.example/asset-${index}.js`, 200, 1 + index, '', 'script')),
+    entry('https://start.request.example/landing/PRIVATE-PATH', 200, 30),
+    entry('https://start.request.example/out', 301, 31, 'https://elsewhere.example/PRIVATE-ELSEWHERE'),
+    entry('https://start.request.example/twice', 302, 32, 'https://dup.example/x'),
+    entry('https://dup.example/x', 200, 33),
+    entry('https://dup.example/x', 200, 34),
+  ];
+  await intake.getByLabel('Input type').selectOption('har');
+  await intake.getByLabel('Select a file', { exact: true }).setInputFiles({ name: 'jump.har', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ log: { version: '1.2', entries } })) });
+  await intake.getByRole('button', { name: 'Review locally', exact: true }).click();
+  const redirects = intake.getByRole('region', { name: 'Declared redirect destinations' });
+  const sequence = intake.getByRole('region', { name: 'Recorded HTTP sequence' });
+  const records = sequence.getByRole('list', { name: 'HTTP request records' }).getByRole('listitem');
+  const status = (text: string) => sequence.getByRole('status').filter({ hasText: text });
+  // A candidate is offered only when it is the single eligible later request; no jump for none or an ambiguous match.
+  await expect(redirects.getByRole('button')).toHaveText(['Show request #1', 'Show candidate #27', 'Show request #28', 'Show request #29']);
+  await expect(redirects.getByRole('link')).toHaveCount(0);
+
+  // Filter to the other host group on page 1, then jump to the candidate, which that filter hides.
+  const other = intake.getByRole('button', { name: 'Show request records for other.example' });
+  await other.focus(); await page.keyboard.press('Enter');
+  await expect(status('Showing 25 of 31 request records for other.example.')).toBeVisible();
+  const candidate = redirects.getByRole('button', { name: 'Show candidate request #27 for redirect #1', exact: true });
+  await candidate.focus(); await page.keyboard.press('Enter');
+  const target = records.filter({ hasText: '#27 · GET · https://start.request.example' });
+  await expect(target).toBeFocused();
+  const returnControl = sequence.getByRole('button', { name: 'Return to previous view' });
+  await expect(returnControl).toHaveCount(1);
+  await expect(target.getByRole('status')).toHaveText('Showing request #27 from the declared redirect list. The host filter for other.example is paused so the record can be shown.');
+  await expect(sequence.getByRole('navigation', { name: 'HTTP sequence pages' })).toContainText('Page 2 of 2');
+  await expect(other).toHaveAttribute('aria-pressed', 'false');
+  // From the focused record, the next Tab stop is the return control inside it. Return restores the paused filter,
+  // its page and focus on the control that started the jump.
+  const targetReturn = target.getByRole('button', { name: 'Return to previous view' });
+  await expect(target).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(targetReturn).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(candidate).toBeFocused();
+  await expect(status('Showing 25 of 31 request records for other.example.')).toBeVisible();
+  await expect(other).toHaveAttribute('aria-pressed', 'true');
+  await expect(sequence.getByRole('navigation', { name: 'HTTP sequence pages' })).toContainText('Page 1 of 2');
+  await expect(status('Showing request #')).toHaveCount(0);
+  // The same jumped state stays within the page at each supported width and theme.
+  await candidate.focus(); await page.keyboard.press('Enter');
+  await expect(target.getByRole('status')).toContainText('is paused');
+  for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1280, 'light'], [1280, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await sequence.screenshot({ path: testInfo.outputPath(`har-jump-${width}-${theme}.png`) });
+  }
+  await targetReturn.click();
+  await expect(candidate).toBeFocused();
+  await expect(other).toHaveAttribute('aria-pressed', 'true');
+  await expect(status('Showing request #')).toHaveCount(0);
+
+  // Without a filter, the source request on page 1 is shown from page 2 in the current order, and return restores page 2.
+  await sequence.getByRole('button', { name: 'Show all hosts' }).press('Enter');
+  await sequence.getByRole('navigation', { name: 'HTTP sequence pages' }).getByRole('button', { name: 'Next' }).click();
+  const source = redirects.getByRole('button', { name: 'Show request #1, the redirect response', exact: true });
+  await source.focus(); await page.keyboard.press('Enter');
+  const first = records.filter({ hasText: '#1 · GET · https://start.request.example' });
+  await expect(first).toBeFocused();
+  await expect(first.getByRole('status')).toHaveText('Showing request #1 from the declared redirect list.');
+  await expect(sequence.getByRole('navigation', { name: 'HTTP sequence pages' })).toContainText('Page 1 of 2');
+  await page.keyboard.press('Tab');
+  await expect(first.getByRole('button', { name: 'Return to previous view' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(source).toBeFocused();
+  await expect(sequence.getByRole('navigation', { name: 'HTTP sequence pages' })).toContainText('Page 2 of 2');
+
+  // Reviewing another archive clears an active jump.
+  await source.focus(); await page.keyboard.press('Enter');
+  await expect(status('Showing request #1')).toBeVisible();
+  await intake.getByLabel('Select a file', { exact: true }).setInputFiles({ name: 'other.har', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ log: { version: '1.2', entries: entries.slice(0, 3) } })) });
+  await intake.getByRole('button', { name: 'Review locally', exact: true }).click();
+  await expect(sequence).toContainText('3 request records');
+  await expect(status('Showing request #')).toHaveCount(0);
+  for (const value of ['PRIVATE-PATH', 'PRIVATE-QUERY', 'PRIVATE-ELSEWHERE']) await expect(intake).not.toContainText(value);
+  expect(collectionCount()).toBe(0);
+});
+
+test('a HAR record focus composes with the host filter, and a redirect jump pauses both and returns from the keyboard', async ({ page }, testInfo) => {
+  const { intake, collectionCount } = await openOfflineIntake(page);
+  const at = (seconds: number) => new Date(Date.parse('2026-09-21T00:00:00Z') + seconds * 1000).toISOString();
+  const entry = (url: string, method: string, status: number, seconds: number, extra: Record<string, unknown> = {}, redirectURL = '') => ({ startedDateTime: at(seconds), time: 5,
+    request: { method, url, headers: [] }, response: { status, headers: [], content: { mimeType: 'text/html' }, redirectURL }, timings: {}, _resourceType: 'document', ...extra });
+  const entries = [
+    entry('https://start.request.example/sign-in', 'GET', 302, 0, {}, '/landing'),
+    ...Array.from({ length: 22 }, (_, index) => entry(`https://cdn.other.example/asset-${index}.js`, 'GET', 200, 1 + index, { _resourceType: 'script' })),
+    // A reported failure with no HTTP status, and a write method; then a request with no status and no reported failure.
+    entry('https://api.request.example/submit', 'POST', 0, 24, { _error: 'net::ERR_CONNECTION_RESET' }),
+    entry('https://start.request.example/pending', 'GET', 0, 25),
+    entry('https://api.other.example/update', 'PUT', 500, 26),
+    entry('https://start.request.example/landing', 'GET', 200, 27),
+    entry('https://img.static.example/logo.png', 'GET', 200, 28),
+    // An unreadable entry is omitted by the reader, not checked by any view.
+    {},
+  ];
+  await intake.getByLabel('Input type').selectOption('har');
+  await intake.getByLabel('Select a file', { exact: true }).setInputFiles({ name: 'focus.har', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ log: { version: '1.2', entries } })) });
+  await intake.getByRole('button', { name: 'Review locally', exact: true }).click();
+  const redirects = intake.getByRole('region', { name: 'Declared redirect destinations' });
+  const sequence = intake.getByRole('region', { name: 'Recorded HTTP sequence' });
+  const records = sequence.getByRole('list', { name: 'HTTP request records' }).getByRole('listitem');
+  const shown = records.locator('strong:first-child');
+  const focus = sequence.getByRole('combobox', { name: 'Show records' });
+  const filterStatus = sequence.locator('.host-filter').getByRole('status');
+  await expect(sequence).toContainText('28 request records · 1 invalid entries omitted');
+  await expect(focus.locator('option')).toHaveText(['All (28)', 'Recorded failures (2)', 'Write-method requests (2)']);
+
+  // Host and focus intersect: the failure without a status counts, the request with no status and no failure does not.
+  const request = intake.getByRole('button', { name: 'Show request records for request.example' });
+  await request.focus(); await page.keyboard.press('Enter');
+  await expect(focus.locator('option')).toHaveText(['All (4)', 'Recorded failures (1)', 'Write-method requests (1)']);
+  await focus.selectOption('failures');
+  await expect(shown).toHaveText(['#24 · POST · https://api.request.example']);
+  await expect(filterStatus).toHaveText('Showing 1 of 28 request records for request.example, recorded failures only.');
+  await expect(sequence).toContainText('A missing status alone is neither a failure nor a successful collection.');
+  await focus.selectOption('writes');
+  await expect(shown).toHaveText(['#24 · POST · https://api.request.example']);
+  await expect(sequence).toContainText('The method alone does not show what a request sent or changed.');
+  await focus.selectOption('all');
+  await expect(shown).toHaveText(['#1 · GET · https://start.request.example', '#24 · POST · https://api.request.example', '#25 · GET · https://start.request.example', '#27 · GET · https://start.request.example']);
+
+  // No match is not the same as unreadable input.
+  await intake.getByRole('button', { name: 'Show request records for static.example' }).click();
+  await focus.selectOption('failures');
+  await expect(records).toHaveCount(0);
+  await expect(sequence).toContainText('No retained request record matches this view. 1 invalid entry was omitted from the archive and cannot be checked.');
+
+  // With another host and the failure focus, the candidate is hidden twice; the jump pauses both and names them.
+  const other = intake.getByRole('button', { name: 'Show request records for other.example' });
+  await other.click();
+  await expect(shown).toHaveText(['#26 · PUT · https://api.other.example']);
+  const candidate = redirects.getByRole('button', { name: 'Show candidate request #27 for redirect #1', exact: true });
+  await candidate.focus(); await page.keyboard.press('Enter');
+  const target = records.filter({ hasText: '#27 · GET · https://start.request.example' });
+  await expect(target).toBeFocused();
+  await expect(target.getByRole('status')).toHaveText('Showing request #27 from the declared redirect list. The host filter for other.example and the Recorded failures view are paused so the record can be shown.');
+  await expect(sequence.getByRole('navigation', { name: 'HTTP sequence pages' })).toContainText('Page 2 of 2');
+  await expect(focus).toHaveValue('all');
+  await page.keyboard.press('Tab');
+  await expect(target.getByRole('button', { name: 'Return to previous view' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(candidate).toBeFocused();
+  await expect(focus).toHaveValue('failures');
+  await expect(other).toHaveAttribute('aria-pressed', 'true');
+  await expect(shown).toHaveText(['#26 · PUT · https://api.other.example']);
+  await expect(filterStatus).toHaveText('Showing 1 of 28 request records for other.example, recorded failures only.');
+
+  // Showing all hosts removes only the host constraint; the chosen record focus stays in effect and is stated.
+  const allHosts = sequence.getByRole('button', { name: 'Show all hosts' });
+  await allHosts.focus(); await page.keyboard.press('Enter');
+  await expect(other).toBeFocused();
+  await expect(focus).toHaveValue('failures');
+  await expect(shown).toHaveText(['#24 · POST · https://api.request.example', '#26 · PUT · https://api.other.example']);
+  await expect(filterStatus).toHaveText('Showing 2 of 28 request records, recorded failures only.');
+  await expect(allHosts).toHaveCount(0);
+
+  for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1280, 'light'], [1280, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await sequence.screenshot({ path: testInfo.outputPath(`har-focus-${width}-${theme}.png`) });
+  }
+  expect(collectionCount()).toBe(0);
+});

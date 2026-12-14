@@ -8,6 +8,7 @@ import {
   SERVICE_DEPENDENCY_SIGNATURES,
   SERVICE_DEPENDENCY_SIGNATURE_CATALOG_DIGEST_SHA256,
   SERVICE_DEPENDENCY_SIGNATURE_MAX_AGE_DAYS,
+  serviceDependencyCatalogueFreshness,
   type ServiceDependencySignature,
 } from '../packages/investigation/service-dependency-review.mts';
 
@@ -41,6 +42,9 @@ function canonical(signatures: readonly ServiceDependencySignature[]): string {
     reviewedAt: signature.reviewedAt ?? null,
     provenance: signature.provenance ?? null,
     deprovisionPageTitles: [...(signature.deprovisionPageTitles ?? [])],
+    // Later optional fields join the digest only when present, so earlier catalogues keep their digests.
+    ...(signature.pageTitleScope ? { pageTitleScope: signature.pageTitleScope } : {}),
+    ...(signature.guidanceUrls ? { guidanceUrls: [...signature.guidanceUrls] } : {}),
   })));
 }
 
@@ -73,16 +77,18 @@ export function auditServiceDependencySignatures(options: AuditOptions = {}) {
     if (!signature.evidenceTypes?.includes('dns_target_suffix')) issues.push('DNS target-suffix evidence type is not declared.');
     if (!signature.source?.trim()) issues.push('Source is not declared.');
     if (!signature.license?.trim()) issues.push('Licence treatment is not declared.');
-    const sourceDate = typeof signature.sourceDate === 'string' && Number.isFinite(Date.parse(signature.sourceDate))
-      ? Date.parse(signature.sourceDate)
-      : Number.NaN;
-    if (!Number.isFinite(sourceDate)) issues.push('Source date is invalid or missing.');
-    const ageDays = Number.isFinite(sourceDate)
-      ? Math.max(0, Math.floor((now.getTime() - sourceDate) / 86_400_000))
-      : null;
+    if (signature.pageTitleScope !== undefined && !['generic', 'provider'].includes(signature.pageTitleScope)) issues.push('Page-title scope is invalid.');
+    for (const url of signature.guidanceUrls ?? []) {
+      let valid = false;
+      try { const parsed = new URL(url); valid = parsed.protocol === 'https:' && !parsed.search && !parsed.hash && !parsed.username; } catch { valid = false; }
+      if (!valid) issues.push('Guidance URL must be a plain HTTPS address.');
+    }
+    // The runtime review uses this same rule, so the audit and Lookup agree on the boundary day.
+    const { freshness, ageDays } = serviceDependencyCatalogueFreshness(signature.sourceDate, now.getTime());
+    if (freshness === 'unknown') issues.push('Source date is invalid or missing.');
     findings.push(Object.freeze({
       id: id || 'invalid',
-      state: issues.length ? 'invalid' : (ageDays ?? 0) > SERVICE_DEPENDENCY_SIGNATURE_MAX_AGE_DAYS ? 'stale' : 'current',
+      state: issues.length ? 'invalid' : freshness === 'stale' ? 'stale' : 'current',
       ageDays,
       issues: Object.freeze(issues),
     }));

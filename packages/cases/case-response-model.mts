@@ -235,6 +235,8 @@ function normalizePin(
   const label = text(item.label, MAX_RESPONSE_LABEL_LENGTH);
   const value = text(item.value, MAX_RESPONSE_VALUE_LENGTH);
   if (!label || !value) return null;
+  // A value shortened to the stored limit is no longer the complete observed value, whatever the producer declared.
+  const clipped = text(item.value, MAX_RESPONSE_VALUE_LENGTH + 1).length > MAX_RESPONSE_VALUE_LENGTH;
   const createdAt = iso(item.createdAt, fallback, options);
   const normalizedSourceSchema = sourceSchema(item.sourceSchema);
   const normalizedField = text(item.field, 120) || null;
@@ -257,7 +259,7 @@ function normalizePin(
     completeness: typeof item.completeness === 'string' && COMPLETENESS.has(item.completeness)
       ? item.completeness as CasePinCompleteness
       : 'unknown',
-    truncated: typeof item.truncated === 'boolean' ? item.truncated : null,
+    truncated: clipped ? true : typeof item.truncated === 'boolean' ? item.truncated : null,
     transitionExpectation: typeof item.transitionExpectation === 'string'
       && TRANSITION_EXPECTATIONS.has(item.transitionExpectation)
       ? item.transitionExpectation as CaseTransitionExpectation

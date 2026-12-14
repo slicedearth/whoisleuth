@@ -59,6 +59,8 @@ import {
 } from './scoring.ts';
 import { entityDisplayName } from './utils.ts';
 import { lookupObservationHostname } from '../../../../packages/evidence/lookup-target.mts';
+import { completePublishedNameservers } from '../../../../packages/evidence/registration-nameservers.mts';
+import { caseCaptureTime, caseNameserverSet } from '../../../../packages/cases/case-evidence-quality.mts';
 
 export { latestLookupTimestamp } from './lookup-route-projections.ts';
 
@@ -283,6 +285,7 @@ export function buildLookupRouteAnalysis(input: LookupRouteAnalysisInput) {
     tlsPublicKey,
     tlsAltNames,
     baseline: desiredCertificateBaseline,
+    queriedName: lookupObservationHostname(availability) ?? caseDomain,
   });
   const lookupAssetGraph = buildLookupAssetGraph({
     target: lookupObservationHostname(availability) ?? caseDomain,
@@ -503,8 +506,23 @@ export function buildLookupRouteAnalysis(input: LookupRouteAnalysisInput) {
     status: show(availability.state),
   };
   const collectionReceipt = parseLookupCollectionReceipt(result?.collectionReceipt);
+  const caseNameservers = completePublishedNameservers(rdapParsed, {
+    state: rdapDiagnostic.status, complete: rdapDiagnostic.complete === false ? false : null,
+  }, result?.registrableDomain, rdapParsed.domain) ?? (
+    !Array.isArray(rdapParsed.nameservers) || !rdapParsed.nameservers.length
+      ? completePublishedNameservers(whoisParsed, {
+          state: whoisDiagnostic.status, complete: whoisDiagnostic.complete === false ? false : null,
+        }, result?.registrableDomain, whoisParsed.domainName)
+      : null
+  );
   const caseEvidence = {
     ...(collectionReceipt ? { collectionReceipt } : {}),
+    capturedAt: caseCaptureTime(result?.observedAt, [
+      { state: rdapDiagnostic.status, observedAt: evidenceObservedAtById.rdap },
+      { state: whoisDiagnostic.status, observedAt: evidenceObservedAtById.whois },
+      { state: rec(diagnostics.availability).status, observedAt: availability.observedAt },
+      ...[dnsEvidence, httpEvidence, tlsEvidence, pageIdentity].map(({ status, observedAt }) => ({ state: status, observedAt })),
+    ]),
     inputHostname: typeof result?.inputHostname === 'string' ? result.inputHostname : null,
     ...(typeof availability.observationHostname === 'string' ? { observationHostname: availability.observationHostname } : {}),
     ...(availability.webObservationMode === 'selected_url' ? { webObservationMode: 'selected_url' as const } : {}),
@@ -521,7 +539,7 @@ export function buildLookupRouteAnalysis(input: LookupRouteAnalysisInput) {
       || entityDisplayName(whoisParsed.registrar),
     createdDate: lifecycleDates.created,
     expiryDate: lifecycleDates.expires,
-    nameservers: Array.isArray(availability.nameservers) ? availability.nameservers : [],
+    nameservers: caseNameserverSet(caseNameservers),
     hasMx: availability.hasMx ?? null,
     hasNullMx: availability.hasNullMx ?? null,
     hasSpf: availability.hasSpf ?? null,

@@ -191,7 +191,7 @@ test('cancelled final delivery cannot produce a completed receipt even after an 
 
 test('HTTP final response owns the receipt, validates its target and excludes it from Compact', async () => {
   for (const compact of [false, true]) {
-    const prepared = prepareLookupHttpOperation({ params: { q: '192.0.2.8', fast: '1', ...(compact ? { compact: '1' } : {}) },
+    const prepared = prepareLookupHttpOperation({ params: new URLSearchParams({ q: '192.0.2.8', fast: '1', ...(compact ? { compact: '1' } : {}) }),
       method: 'GET', featurePolicy: networkFeaturePolicy({}) });
     assert.ok(prepared.ok);
     let calls = 0;

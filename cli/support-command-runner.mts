@@ -20,8 +20,10 @@ import { SUPPORT_INLINE_COMMANDS } from './inline-command-families.mts';
 
 import { runDiscriminatedCommandHandler, type DiscriminatedCommandHandlerMap } from './discriminated-command-handlers.mts';
 import type { SourceSyncDependencies } from './source-sync-command.mts';
+import type { OfflineBrowserDependencies } from './lookup-browser.mts';
+import { browseRestriction } from './terminal-input.mts';
 
-export type SupportCommandDependencies = SourceSyncDependencies & {
+export type SupportCommandDependencies = SourceSyncDependencies & Pick<OfflineBrowserDependencies, 'stdin' | 'environment'> & {
   resolvePublicAddresses?: typeof resolvePublicAddresses;
   safeFetch?: typeof safeFetch;
   whoisQuery?: typeof whoisQuery;
@@ -95,11 +97,17 @@ async function runDoctorCommand(
 ): Promise<number> {
   context.setFailureLabel('CLI diagnostics');
   const { buildDoctorReport, buildDoctorSummary, formatDoctorReport } = await import('./doctor.mts');
+  const { columns, rows } = context.stdout;
+  const restriction = browseRestriction(dependencies.stdin ?? process.stdin, context.stdout, dependencies.environment);
   const buildReport = () => buildDoctorReport({
     version: context.packageVersion,
     generatedAt: context.now(),
     network: args.network,
     presentation: context.presentation(args.color),
+    browseStatus: [
+      columns && rows ? `${columns}x${rows}.` : '',
+      restriction ?? '--browse available.',
+    ].filter(Boolean).join(' '),
     ...(dependencies.resolvePublicAddresses ? { resolveAddresses: dependencies.resolvePublicAddresses } : {}),
     ...(dependencies.safeFetch ? { fetchHttps: dependencies.safeFetch } : {}),
     ...(dependencies.whoisQuery ? { queryWhois: dependencies.whoisQuery } : {}),

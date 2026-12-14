@@ -6,6 +6,7 @@ import {
   buildLookupPageDisplay,
 } from '../frontend/src/lib/analysis/lookup-display-model.ts';
 import { lookupTlsProps } from '../frontend/src/lib/analysis/lookup-tls-display.ts';
+import type { JsonObject } from '../frontend/src/lib/analysis/lookup-response.ts';
 
 test('DNS presentation retains null MX and withheld family evidence without claiming absence', () => {
   const display = buildLookupNetworkDisplay({
@@ -28,6 +29,34 @@ test('DNS presentation retains null MX and withheld family evidence without clai
   });
   assert.equal(positive.dnsRows.find((row) => row.label === 'MX')?.value,
     '10 mail.example.test · additional malformed or excess values withheld');
+});
+
+test('TLS presentation shows a recheck basis only for one complete leaf and never implies a revocation status', () => {
+  const leaf = (tls: JsonObject, certificate: JsonObject) => buildLookupNetworkDisplay({
+    ...emptyNetworkInput(),
+    availability: { domain: 'example.test', observationHostname: 'example.test', tls: { ...tls, certificate } },
+    tlsEvidence: tls,
+    tlsCertificate: certificate,
+  }).leafCertificate;
+  const complete = { source: 'tls', status: 'success', complete: true, truncated: false, sniHost: 'example.test', observedAt: '2026-08-22T00:00:00.000Z' };
+  const certificate = { fingerprintSha256: 'a'.repeat(64), validFrom: '2026-08-01T00:00:00.000Z', validTo: '2026-09-17T00:00:00.000Z' };
+  const row = (rows: ReturnType<typeof leaf>, label: string) => rows.find((item) => item.label === label)?.value;
+  assert.match(row(leaf(complete, certificate), 'Recheck basis') ?? '', /^47 days valid · recheck from .+ \(a third of the lifetime left\) · a heuristic from published renewal guidance, not an issuer deadline$/u);
+  assert.match(row(leaf(complete, { ...certificate, validFrom: '2026-09-11T00:00:00.000Z' }), 'Recheck basis') ?? '', /6 days valid · .*halfway through a validity under ten days/u);
+  // A partial observation or a handshake host other than the observed host offers no recheck basis.
+  assert.equal(row(leaf({ ...complete, complete: false }, certificate), 'Recheck basis'), undefined);
+  assert.equal(row(leaf({ ...complete, sniHost: 'other.example.test' }, certificate), 'Recheck basis'), undefined);
+  // Revocation: a listed OCSP location, none listed, and an unretained extension are different, and none is a verdict.
+  assert.equal(row(leaf(complete, { ...certificate, authorityInformationAccess: { ocsp: { total: 1, https: 0, http: 1, other: 0 } } }), 'Revocation'),
+    'Not checked · an OCSP location is listed, but no OCSP or CRL request is made');
+  assert.equal(row(leaf(complete, { ...certificate, authorityInformationAccess: {
+    ocsp: { total: 0, https: 0, http: 0, other: 0 }, caIssuers: { total: 1, https: 0, http: 1, other: 0 }, truncated: false,
+  } }), 'Revocation'),
+    'Not checked · no OCSP location is listed, which is neither revoked nor good');
+  assert.equal(row(leaf(complete, certificate), 'Revocation'), 'Not checked · whether an OCSP location is listed was not retained');
+  assert.match(row(leaf(complete, { ...certificate, authorityInformationAccess: { truncated: true } }), 'Revocation') ?? '',
+    /not retained|incomplete/u);
+  for (const rows of [leaf(complete, certificate)]) assert.doesNotMatch(JSON.stringify(rows), /\b(?:revoked|good)\b(?! nor)/u);
 });
 
 function emptyNetworkInput() {
@@ -250,6 +279,31 @@ test('projects complete bounded DNS families and delegation evidence', () => {
   assert.equal(display.dnsDelegation?.authorities[0]?.addressSource, 'Registry glue');
   assert.equal(display.dnsDelegation?.authorities[0]?.soa?.minttl, 5);
   assert.equal(display.dnsQueryFailures, '');
+});
+
+test('a nameserver response does not hide an incomplete address sample in the Lookup review', () => {
+  const nameserver = 'ns1.example.test';
+  const { dnsDelegation } = buildLookupNetworkDisplay({
+    ...emptyNetworkInput(),
+    dnsEvidence: {
+      delegation: {
+        delegationHealthVersion: 1,
+        parent: { nameservers: [nameserver] },
+        authorities: [{
+          nameserver, state: 'success',
+          attempts: [
+            { address: '192.0.2.53', state: 'success' },
+            { address: '2001:0db8:0:0:0:0:0:53', state: 'unreachable' },
+          ],
+        }],
+      },
+    },
+  });
+  assert.deepEqual(dnsDelegation?.authorities[0]?.attempts, [
+    { address: '192.0.2.53', state: 'success' },
+    { address: '2001:db8::53', state: 'unreachable' },
+  ]);
+  assert.equal(dnsDelegation?.nameserverReview.rows[0]?.condition, 'partial');
 });
 
 test('projects bounded HTTP and certificate metadata without retaining raw material', () => {

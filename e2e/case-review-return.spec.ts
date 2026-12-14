@@ -19,6 +19,9 @@ import { openDashboardSecondaryWorkspaces } from './helpers';
 import { decryptInvestigationPackage, encryptInvestigationPackage } from '../packages/investigation/investigation-package-crypto.mts';
 import { buildInvestigationPackage } from '../packages/investigation/investigation-package.mts';
 import AxeBuilder from '@axe-core/playwright';
+import { caseReviewDocument } from '../packages/cases/case-review-package.mts';
+import { addCaseAttachments, readCaseAttachment } from '../packages/cases/case-attachment-model.mts';
+import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts';
 
 const BEFORE = '2026-08-20T00:00:00.000Z';
 const AFTER = '2026-08-22T00:00:00.000Z';
@@ -570,3 +573,126 @@ for (const width of [320, 390, 1024, 1280, 2560]) for (const theme of ['light', 
     if (captureVisualEvidenceEnabled()) { await page.screenshot({ path: testInfo.outputPath(`review-return-entry-${width}-${theme}.png`) }); }
   });
 }
+
+test('the temporary Case review finds, isolates and opens original references without changing the Case or workspace', async ({ page }, testInfo) => {
+  test.slow();
+  let lookupRequests = 0;
+  await page.route('**/api/lookup**', async route => { lookupRequests++; await route.abort(); });
+  const alpha = new TextEncoder().encode('{"capture":"alpha"}'), gamma = new TextEncoder().encode('{"notes":"gamma"}'), delta = new Uint8Array([4, 4, 4, 4]);
+  const reference = async (id: string, fileName: string, bytes: Uint8Array, source: string) => readCaseAttachment({ id, fileName, mediaType: 'application/json',
+    source, observedAt: null, retainedAt: BEFORE, byteLength: bytes.length, digestSha256: await sha256ArtifactBytes(bytes) })!;
+  // Two references with the same file name and equal bytes but different declared sources, one other present original and one absent from the package.
+  const references = [await reference('ref-alpha', 'capture-alpha.json', alpha, 'Declared source alpha'), await reference('ref-alpha-copy', 'capture-alpha.json', alpha, 'Declared source beta'),
+    await reference('ref-gamma', 'notes-gamma.json', gamma, 'Declared source gamma'), await reference('ref-delta', 'missing-delta.json', delta, 'Declared source delta')];
+  const record = addCaseAttachments({ ...createCase({ domain: 'inventory.example', title: 'Inventory review' }, BEFORE), id: 'inventory-case' }, references, BEFORE);
+  const built = await buildInvestigationPackage({ workflow: 'Case review', configurationDigestSha256: null, artifacts: [
+    { content: caseReviewDocument(record, BEFORE) }, { content: alpha, mediaType: 'application/octet-stream' }, { content: gamma, mediaType: 'application/octet-stream' },
+  ] }, BEFORE, '2.4.0');
+  await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [createCase({ domain: 'existing.example' }, BEFORE)] }) }, { clearStorage: true, destination: '/dashboard' });
+  await openDashboardSecondaryWorkspaces(page);
+  const before = await readBrowserLocalCollection(page, 'cases');
+  const packages = page.getByRole('region', { name: 'Package and review evidence files', exact: true });
+  await packages.getByLabel('Review evidence package', { exact: true }).setInputFiles({ name: 'inventory.zip', mimeType: 'application/zip', buffer: Buffer.from(built.bytes) });
+  const completeness = packages.getByRole('region', { name: 'Case handoff completeness', exact: true });
+  await expect(completeness).toContainText('3 of 4 original file references have matching bytes');
+  const openTemporary = completeness.getByRole('button', { name: 'Open temporary Case review', exact: true });
+  await openTemporary.focus(); await page.keyboard.press('Enter');
+  const temporary = page.getByRole('dialog', { name: 'Temporary Case review', exact: true });
+  await expect(temporary.getByRole('heading', { name: 'Temporary Case review', exact: true })).toBeFocused();
+
+  // The inventory is two Tab stops from the dialog heading, and the jump lands on its heading.
+  await page.keyboard.press('Tab'); await page.keyboard.press('Tab');
+  const jump = temporary.getByRole('button', { name: 'Go to original files · 4 references, 1 without matching bytes', exact: true });
+  await expect(jump).toBeFocused();
+  await page.keyboard.press('Enter');
+  const inventory = temporary.getByRole('region', { name: 'Packaged original files' });
+  await expect(inventory.getByRole('heading', { name: 'Original files · 4', exact: true })).toBeFocused();
+  const status = inventory.getByRole('status');
+  await expect(status).toHaveText('4 references: 3 with matching bytes in this copy, 1 without.');
+  await expect(status).toHaveAttribute('aria-live', 'polite');
+  const rows = inventory.locator('ul > li');
+  await expect(rows.locator('h4')).toHaveText(['capture-alpha.json', 'capture-alpha.json', 'notes-gamma.json', 'missing-delta.json']);
+
+  // Isolate the reference this copy does not carry.
+  await page.keyboard.press('Tab');
+  const show = inventory.getByLabel('Show', { exact: true });
+  await expect(show).toBeFocused();
+  await show.selectOption('absent');
+  await expect(status).toHaveText('Showing 1 of 4 references.');
+  await expect(rows.locator('h4')).toHaveText(['missing-delta.json']);
+  await expect(rows).toContainText('Matching bytes are not in this package.');
+  await expect(show).toBeFocused();
+  const reset = inventory.getByRole('button', { name: 'Show all references', exact: true });
+  await reset.focus(); await page.keyboard.press('Enter');
+  const find = inventory.getByLabel('Find by file name or full SHA-256', { exact: true });
+  await expect(find).toBeFocused();
+  await expect(rows).toHaveCount(4);
+
+  // A case-insensitive name finds both references to the same bytes, each with its own declared source.
+  await find.fill('ALPHA');
+  await expect(rows.locator('h4')).toHaveText(['capture-alpha.json', 'capture-alpha.json']);
+  await expect(rows.nth(0)).toContainText('Declared source alpha');
+  await expect(rows.nth(1)).toContainText('Declared source beta');
+  // Each action names its own Case reference, so a controls-only list still tells the equal-byte references apart.
+  for (const action of ['Download', 'View']) {
+    await expect(inventory.getByRole('button', { name: `${action} original artifact-2`, exact: true })).toHaveCount(0);
+    for (const [index, name] of [[0, `${action} original artifact-2 for reference 1, capture-alpha.json`], [1, `${action} original artifact-2 for reference 2, capture-alpha.json`]] as const) {
+      await expect(inventory.getByRole('button', { name, exact: true })).toHaveCount(1);
+      await expect(rows.nth(index).getByRole('button', { name, exact: true })).toBeVisible();
+    }
+  }
+  const download = page.waitForEvent('download');
+  await inventory.getByRole('button', { name: 'Download original artifact-2 for reference 2, capture-alpha.json', exact: true }).click();
+  const saved = await download;
+  expect(saved.suggestedFilename()).toBe('artifact-2.bin');
+  expect(new Uint8Array(await readFile((await saved.path())!))).toEqual(alpha);
+
+  // The exact displayed digest finds one reference; its explicit preview closes when a filter hides that row.
+  const gammaDigest = references[2]!.digestSha256;
+  await find.fill(gammaDigest);
+  await expect(status).toHaveText('Showing 1 of 4 references.');
+  await expect(rows.locator('h4')).toHaveText(['notes-gamma.json']);
+  await expect(rows.locator('code')).toHaveText(gammaDigest);
+  const view = rows.getByRole('button', { name: 'View original artifact-3 for reference 3, notes-gamma.json', exact: true });
+  await view.click();
+  await expect(view).toHaveAttribute('aria-expanded', 'true');
+  const preview = inventory.getByRole('region', { name: 'Inline review of notes-gamma.json', exact: true });
+  await expect(preview.getByRole('region', { name: 'notes-gamma.json text', exact: true })).toHaveText('{"notes":"gamma"}');
+  await find.fill('alpha');
+  await expect(rows.locator('h4')).toHaveText(['capture-alpha.json', 'capture-alpha.json']);
+  await expect(preview).toHaveCount(0);
+  await find.fill('zz-no-such-file');
+  await expect(rows).toHaveCount(0);
+  await expect(status).toHaveText('No reference matches this view. Clearing it shows all 4.');
+  await reset.click();
+  await expect(rows).toHaveCount(4);
+  await expect(view).toHaveAttribute('aria-expanded', 'false');
+  await expect(preview).toHaveCount(0);
+
+  // Returning to the package and reopening starts with every reference and no filter; nothing is written.
+  for (const [width, height] of [[320, 700], [1280, 720]] as const) for (const theme of ['light', 'dark'] as const) {
+    await temporary.getByRole('button', { name: 'Return to package', exact: true }).click();
+    await expect(openTemporary).toBeFocused();
+    await page.setViewportSize({ width, height }); await useTheme(page, theme);
+    await openTemporary.click();
+    await expect(inventory.getByLabel('Show', { exact: true })).toHaveValue('all');
+    await expect(inventory.getByLabel('Find by file name or full SHA-256', { exact: true })).toHaveValue('');
+    await inventory.getByLabel('Show', { exact: true }).selectOption('present');
+    await expect(rows).toHaveCount(3);
+    // Return to the top of the inventory so the evidence shows its controls, then check the page and the scrollable dialog both fit.
+    await temporary.getByRole('button', { name: 'Go to original files · 4 references, 1 without matching bytes', exact: true }).click();
+    await expect(inventory.getByRole('heading', { name: 'Original files · 4', exact: true })).toBeFocused();
+    await expect(inventory.getByLabel('Find by file name or full SHA-256', { exact: true })).toBeInViewport();
+    await expectNoHorizontalOverflow(page);
+    expect(await temporary.evaluate(dialog => dialog.scrollWidth - dialog.clientWidth)).toBeLessThanOrEqual(0);
+    const dialogBox = (await temporary.boundingBox())!, controlsBox = (await inventory.locator('.inventory-controls').boundingBox())!;
+    expect(controlsBox.x).toBeGreaterThanOrEqual(dialogBox.x);
+    expect(controlsBox.x + controlsBox.width).toBeLessThanOrEqual(dialogBox.x + dialogBox.width);
+    expect((await new AxeBuilder({ page }).include('dialog[open]').analyze()).violations).toEqual([]);
+    if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`temporary-inventory-${theme}-${width}.png`) });
+  }
+  await temporary.getByRole('button', { name: 'Return to package', exact: true }).click();
+  await expect(openTemporary).toBeFocused();
+  expect(await readBrowserLocalCollection(page, 'cases')).toEqual(before);
+  expect(lookupRequests).toBe(0);
+});

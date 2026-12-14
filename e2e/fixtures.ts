@@ -3,6 +3,7 @@ import type { Browser, BrowserContext, ConsoleMessage, Page, Route } from '@play
 import {
   PLAYWRIGHT_AUTOMATIC_GUARD_OPTIONS,
   PLAYWRIGHT_NETWORK_GUARD_ROUTE_PATTERN,
+  isEdgeDownloadsPreloadDiagnostic,
   isInjectedBrowserLayoutDiagnostic,
   isNativePromiseResolutionDiagnostic,
   isCancelledSessionPageDiagnostic,
@@ -199,6 +200,7 @@ export async function installBrowserGuards(browser: Browser, options: GuardOptio
           const type = message.type();
           if (type !== 'error' && type !== 'warning') return;
           const text = message.text(), location = message.location(), url = location.url;
+          if (message.page() === page && isEdgeDownloadsPreloadDiagnostic(browserName, type, text, location, page.url())) { diagnostic(text); return; }
           if (isInjectedBrowserLayoutDiagnostic(browserName, type, text, url)) { diagnostic(text); return; }
           if (isNativePromiseResolutionDiagnostic(browserName, type, text, url, location.lineNumber, page.url(), networkGuardOrigin)) { diagnostic('Firefox deferred native promise resolution.'); return; }
           if (browserName === 'webkit' && type === 'warning') { pendingNativeWarnings.push({ text, url }); return; }

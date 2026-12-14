@@ -22,7 +22,8 @@
   let name = $state(`Recovery rehearsal ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`);
   let encrypted = $state(true), passphrase = $state(''), confirmation = $state('');
   let recovery = $state.raw<WorkspaceRecovery | null>(null), report = $state.raw<WorkspaceRecoveryReport | null>(null);
-  let busy = $state(false), message = $state(''), error = $state(''), confirmDelete = $state(false);
+  let busy = $state(false), message = $state(''), error = $state(''), deleteTarget = $state.raw<WorkspaceRecovery | null>(null);
+  const confirmDelete = $derived(recovery !== null && deleteTarget === recovery);
   let laterOperation = $state(false);
   const brief = $derived(report ? recoveryResultBrief(report) : null);
   let status = $state<HTMLParagraphElement>();
@@ -36,7 +37,7 @@
   const sourcePages = $derived(Math.max(1, Math.ceil(sourceIndex.packages.length / SOURCE_PAGE_SIZE)));
   const coverage = $derived(workspaceBackupCoverage(readArchive()));
   onMount(() => {
-    const close = () => { inventoryClosed = true; void recovery?.close(); };
+    const close = () => { inventoryClosed = true; deleteTarget = null; void recovery?.close(); };
     window.addEventListener('pagehide', close);
     return () => window.removeEventListener('pagehide', close);
   });
@@ -177,10 +178,10 @@
     <EvidencePackageInput label="Restore evidence package" disabled={busy} onreview={(file, secret) => operation(async () => { showReport(await recovery!.addFiles([file], 'package', secret)); })} />
     <p>Up to {MAX_SELECTED_FILES} files and {MAX_SELECTED_FILE_TOTAL_BYTES / 1024 / 1024} MiB per operation, plus package metadata and encryption overhead. Add further groups as needed; matches use content, not filenames.</p>
     <div class="actions">
-      <button class="btn" type="button" disabled={busy} onclick={() => void operation(async () => { const saved = recovery!; await saved.close(); recovery = null; report = null; message = `Kept ${saved.workspace.name}. Open it from Browser workspaces when needed.`; })}>Keep rehearsal workspace</button>
-      <button class="btn" type="button" disabled={busy} aria-expanded={confirmDelete} onclick={() => { confirmDelete = !confirmDelete; }}>Delete rehearsal workspace</button>
+      <button class="btn" type="button" disabled={busy} onclick={() => void operation(async () => { const saved = recovery!; await saved.close(); deleteTarget = null; recovery = null; report = null; message = `Kept ${saved.workspace.name}. Open it from Browser workspaces when needed.`; })}>Keep rehearsal workspace</button>
+      <button class="btn" type="button" disabled={busy} aria-expanded={confirmDelete} onclick={() => { deleteTarget = confirmDelete ? null : recovery; }}>Delete rehearsal workspace</button>
     </div>
-    {#if confirmDelete}<div class="delete-confirmation"><p>Delete <strong>{recovery.workspace.name}</strong> and all data restored into it? The downloaded backup and active workspace remain unchanged.</p><button class="btn" type="button" disabled={busy} onclick={() => void operation(async () => { await recovery!.remove(); recovery = null; report = null; confirmDelete = false; message = 'Rehearsal workspace deleted. The active workspace is unchanged.'; })}>Confirm rehearsal deletion</button></div>{/if}
+    {#if confirmDelete}<div class="delete-confirmation"><p>Delete <strong>{recovery.workspace.name}</strong> and all data restored into it? The downloaded backup and active workspace remain unchanged.</p><button class="btn" type="button" disabled={busy} onclick={() => void operation(async () => { if (!deleteTarget || deleteTarget !== recovery) return; await deleteTarget.remove(); recovery = null; report = null; deleteTarget = null; message = 'Rehearsal workspace deleted. The active workspace is unchanged.'; })}>Confirm rehearsal deletion</button></div>{/if}
   {/if}
   {#if error}<p bind:this={errorStatus} role="alert" tabindex="-1">{error}</p>{/if}
   <p bind:this={status} class="status" role="status" tabindex="-1">{message}</p>

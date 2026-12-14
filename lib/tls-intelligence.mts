@@ -18,6 +18,8 @@ import {
   MAX_LOOKUP_TLS_CHAIN_CERTIFICATES,
   MAX_LOOKUP_TLS_FINDINGS,
   MAX_LOOKUP_TLS_NAME_VALUES,
+  LOOKUP_TLS_OFFERED_ALPN,
+  LOOKUP_TLS_PORT,
   TLS_PROFILE_VERSION,
 } from './lookup-network-evidence-bounds.mts';
 import { isPrivateAddress, resolvePublicAddresses } from './safe-fetch.mts';
@@ -126,7 +128,7 @@ type TlsCollectOptions = {
   clearTimer?: ClearTimer;
 };
 
-const TLS_PORT = 443;
+const TLS_PORT = LOOKUP_TLS_PORT;
 const TLS_TIMEOUT_MS = 5000;
 const MAX_RESOLVED_ADDRESSES = 64;
 const MAX_CHAIN_CERTIFICATES = MAX_LOOKUP_TLS_CHAIN_CERTIFICATES;
@@ -856,7 +858,7 @@ async function collectTlsIntelligence(hostname: string, options: TlsCollectOptio
         // Keep runtime CA-path authorization independent from the separately
         // recorded endpoint-identity comparison below.
         checkServerIdentity: () => undefined,
-        ALPNProtocols: ['h2', 'http/1.1'],
+        ALPNProtocols: [...LOOKUP_TLS_OFFERED_ALPN],
       }, () => {
         if (settled) return;
         try {

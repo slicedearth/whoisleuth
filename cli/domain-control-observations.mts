@@ -381,15 +381,6 @@ export function buildCliDomainControlReview(inputText: string, generatedAt = new
   });
 }
 
-export function buildControlReviewInput(manifest: DomainControlManifest, lookupDocuments: readonly SavedLookupDocument[]) {
-  return Object.freeze({
-    schema: CLI_DOMAIN_CONTROL_REVIEW_INPUT_SCHEMA,
-    version: CLI_DOMAIN_CONTROL_REVIEW_VERSION,
-    manifest,
-    lookups: Object.freeze(lookupDocuments),
-  });
-}
-
 export function formatCliDomainControlReview(document: ReturnType<typeof buildCliDomainControlReview>): string {
   const review = document.review;
   return [

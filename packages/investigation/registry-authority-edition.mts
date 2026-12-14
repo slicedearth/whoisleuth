@@ -184,8 +184,6 @@ export async function inspectRegistryAuthorityEdition(input: Readonly<{
     removedOn: isoDay(row?.removalDate), terminated: typeof row?.contractTerminated === 'boolean' ? row.contractTerminated : null,
   } as const;
 }
-
-export type RegistryAuthorityEdition = Awaited<ReturnType<typeof inspectRegistryAuthorityEdition>>;
 export type RegistryAuthoritySelection = Omit<Parameters<typeof inspectRegistryAuthorityEdition>[0], 'bytes'>;
 
 export async function reviewSelectedRegistryEdition(selection: RegistryAuthoritySelection, bytes: Uint8Array) {

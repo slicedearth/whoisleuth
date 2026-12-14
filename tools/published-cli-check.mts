@@ -129,7 +129,7 @@ function reviewedAuthor(value: unknown): boolean {
   return Object.keys(author).length === 1 && author.name === PACKAGE_AUTHOR;
 }
 
-function boundedTarPayload(value: Uint8Array, label: string): Buffer {
+export function boundedTarPayload(value: Uint8Array, label: string): Buffer {
   try {
     return gunzipSync(value, { maxOutputLength: MAX_CLI_PACKAGE_TAR_BYTES });
   } catch {
@@ -326,7 +326,7 @@ export function validatePublishedManifest(value: unknown, expectedVersionValue: 
   return Object.freeze({ integrity, shasum, tarball, fileCount, unpackedBytes, runtimeDependencies: dependencies, registrySignatureCount: dist.signatures.length });
 }
 
-async function readReviewedCandidate(expectedVersion: string, candidateReportPath: string, candidateArchivePath: string) {
+export async function readReviewedCandidate(expectedVersion: string, candidateReportPath: string, candidateArchivePath: string) {
   const [reportBytes, archiveBytes] = await Promise.all([
     readBoundedRegularFile(candidateReportPath, { maximumBytes: MAX_CANDIDATE_REPORT_BYTES, minimumBytes: 1, label: 'Reviewed candidate report' }),
     readBoundedRegularFile(candidateArchivePath, { maximumBytes: MAX_CLI_PACKAGE_PACKED_BYTES, minimumBytes: 1, label: 'Reviewed candidate archive' }),

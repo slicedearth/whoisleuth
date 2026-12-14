@@ -7,7 +7,6 @@ import {
   boundedStrings,
   bulkSessionInputDigest,
   compactContact,
-  compactDnsEvidence,
   compactSourceCoverage,
   createBulkSessionId,
   fromBulkSessionResult,
@@ -15,6 +14,7 @@ import {
 } from '../frontend/src/lib/analysis/bulk-result-model.ts';
 import {
   BULK_PROFILE_CONTEXT_MISMATCH_LIMITATION,
+  normalizeBulkDnsEvidence,
   normalizeBulkSessionResult,
   type BulkProfileContextProvenance,
   type BulkSessionResult,
@@ -98,7 +98,7 @@ describe('Bulk result model', () => {
       org: 'Example Org',
       email: 'contact@example.test',
     });
-    assert.deepEqual(compactDnsEvidence({
+    assert.deepEqual(normalizeBulkDnsEvidence({
       status: 'success',
       records: {
         a: ['192.0.2.10'],
@@ -118,7 +118,7 @@ describe('Bulk result model', () => {
   });
 
   it('normalizes legacy CAA critical strings and drops malformed flags', () => {
-    assert.deepEqual(compactDnsEvidence({
+    assert.deepEqual(normalizeBulkDnsEvidence({
       status: 'success',
       records: {
         caa: [
@@ -131,7 +131,7 @@ describe('Bulk result model', () => {
   });
 
   it('holds back completeness when compact DNS drops invalid or omitted families', () => {
-    const compact = compactDnsEvidence({ status: 'success', records: {
+    const compact = normalizeBulkDnsEvidence({ status: 'success', records: {
       a: ['192.0.2.10', 'not an address'], cname: ['edge.example'], caa: [],
     } });
     const restored = normalizeBulkSessionResult(sessionResult({ dns: compact, sourceCoverage: [{ source: 'dns', state: 'complete' }] }));

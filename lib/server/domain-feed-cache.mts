@@ -16,17 +16,17 @@ type FeedFetch = (url: string, init: RequestInit) => Promise<Response>;
 type FeedCacheStatus = Readonly<{ feedId: string; cached: boolean; metadata: DomainFeedSnapshotMetadata | null; checkedAt: string | null;
   stale: boolean; error: string | null }>;
 type CacheMetadata = { snapshot: DomainFeedSnapshotMetadata; checkedAt: string; etag: string | null; modified: string | null };
-type FeedFileIdentity = Readonly<{ dev: number; ino: number }>;
+type FeedFileIdentity = Readonly<{ dev: bigint; ino: bigint }>;
 
 async function createOwnedFeedFile(filename: string): Promise<FeedFileIdentity> {
   const file = await open(filename, 'wx', 0o600);
-  try { const identity = await file.stat(); return { dev: identity.dev, ino: identity.ino }; }
+  try { const identity = await file.stat({ bigint: true }); return { dev: identity.dev, ino: identity.ino }; }
   finally { await file.close(); }
 }
 
 async function removeOwnedFeedFile(filename: string, identity: FeedFileIdentity) {
   let current;
-  try { current = await lstat(filename); } catch (error) {
+  try { current = await lstat(filename, { bigint: true }); } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
     throw error;
   }
@@ -227,8 +227,8 @@ async function refreshDomainFeedCache(options: { directory: string; feedId: stri
     const pageLimit = Math.floor(Math.min(DOMAIN_FEED_DATABASE_BYTES, DOMAIN_FEED_CACHE_BYTES - existingBytes) / 4096);
     if (pageLimit < 4) throw new Error('Cache disk budget exhausted.');
     if (options.stagingIdentity) {
-      const info = await lstat(options.stagingFilename);
-      if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1 || info.size !== 0
+      const info = await lstat(options.stagingFilename, { bigint: true });
+      if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1n || info.size !== 0n
         || info.dev !== options.stagingIdentity.dev || info.ino !== options.stagingIdentity.ino) throw new Error('Staging ownership changed.');
       owned = options.stagingIdentity;
     } else owned = await createOwnedFeedFile(options.stagingFilename);

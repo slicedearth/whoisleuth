@@ -18,6 +18,7 @@
     directed = false,
     observedLabel = 'Observed',
     limitation = 'Lines show observed or explicitly derived relationships in the current bounded dataset. They do not establish common ownership or intent.',
+    headingLevel = 3,
   }: {
     title: string;
     description: string;
@@ -28,6 +29,8 @@
     directed?: boolean;
     observedLabel?: string;
     limitation?: string;
+    /** The title's level in the host's outline, so the map never skips a heading level. */
+    headingLevel?: 2 | 3 | 4 | 5 | 6;
   } = $props();
 
   const graph = $derived(projectBoundedForceGraph(nodes, links, { focusNodeId, layout }));
@@ -112,7 +115,7 @@
 {#if graph.nodes.length > 1 && graph.links.length}
   <section class="relationship-map" aria-label={title}>
     <header>
-      <div><p class="eyebrow">Bounded relationship map</p><h3>{title}</h3></div>
+      <div><p class="eyebrow">Bounded relationship map</p><svelte:element this={`h${headingLevel}`} class="map-title">{title}</svelte:element></div>
       <div class="map-summary" role="group" aria-label="Map summary">
         <span>{graph.nodes.length} nodes</span>
         <span>{graph.links.length} links</span>
@@ -128,9 +131,8 @@
             <button
               type="button"
               aria-pressed={selectedGroup === cluster.id}
-              aria-label={`${selectedGroup === cluster.id ? 'Show all groups instead of' : 'Focus'} ${cluster.label}, ${cluster.count} nodes`}
               onclick={() => activeGroup = selectedGroup === cluster.id ? '' : cluster.id}
-            ><i aria-hidden="true"></i>{cluster.label}<span>{cluster.count}</span></button>
+            ><i aria-hidden="true"></i>{cluster.label}<span class="sr-only">{', '}</span><span>{cluster.count}</span><span class="sr-only">{' nodes'}</span></button>
           </li>
         {/each}
       </ul>
@@ -267,7 +269,7 @@
   .relationship-map{container-type:inline-size;min-width:0;margin:13px 0;padding:13px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel)}
   .direction-marker{fill:var(--muted)}
   header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
-  h3{margin:2px 0 0;font:700 var(--text-sm) var(--font-heading)}
+  .map-title{margin:2px 0 0;font:700 var(--text-sm) var(--font-heading)}
   .map-summary{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:5px}
   .map-summary span,.map-summary strong{padding:3px 7px;border:1px solid var(--border);border-radius:999px;color:var(--muted);font:650 var(--text-2xs) var(--mono);white-space:nowrap}
   .map-summary strong{color:var(--amber)}

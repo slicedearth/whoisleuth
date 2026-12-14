@@ -49,8 +49,8 @@ export async function buildCliLookupEvidenceDiff(
   generatedAt = new Date().toISOString(),
 ): Promise<CliLookupEvidenceDiffDocument> {
   const [left, right] = await Promise.all([
-    readCliLookupEvidenceReplay(leftRaw, 'Left evidence export'),
-    readCliLookupEvidenceReplay(rightRaw, 'Right evidence export'),
+    readCliLookupEvidenceReplay(leftRaw, 'Left evidence export', { includePublishedNameservers: true }),
+    readCliLookupEvidenceReplay(rightRaw, 'Right evidence export', { includePublishedNameservers: true }),
   ]);
   let comparison: ReturnType<typeof buildLookupEvidenceReplayDiff>;
   try {

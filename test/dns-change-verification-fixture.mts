@@ -47,3 +47,20 @@ export function dnsChangeGaps(domain: string) {
   };
   return { later, plan: dnsChangePlan(domain, { proposedNameservers: planned.join('\n') }), unsampled, unreachableAddress };
 }
+
+export const INTENDED_MX = '10 mx-intended.example\n20 mx-backup.example';
+
+/** A later Lookup whose resolver retained one complete MX answer for the observed hostname. */
+export function dnsChangeMxRecheck(domain: string, mx: readonly Readonly<{ priority: number; exchange: string }>[] = [
+  { priority: 10, exchange: 'mx-intended.example' }, { priority: 20, exchange: 'mx-backup.example' },
+], diagnostic: Record<string, unknown> = mx.length
+  ? { status: 'success', detail: 'records', truncated: false, discarded: 0 }
+  : { status: 'not_found', detail: 'no_data', truncated: false, discarded: 0 }) {
+  const base = dnsChangeRecheck(domain);
+  const real = mx.filter(item => item.exchange && item.exchange !== '.');
+  return { ...base, dns: { ...base.dns,
+    diagnostics: { ...base.dns.diagnostics, mx: diagnostic },
+    records: { ...base.dns.records, mx: mx.map(item => ({ ...item })) },
+    hasMx: real.length > 0, mxHosts: real.map(item => item.exchange),
+  } };
+}

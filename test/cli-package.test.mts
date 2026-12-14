@@ -1,4 +1,7 @@
 import { describe, test } from 'node:test';
+import { gzipSync } from 'node:zlib';
+import { cliArchiveDifference } from '../tools/cli-archive-difference.mts';
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { withPackageInstallation } from '../tools/package-runtime-check.mts';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
@@ -11,9 +14,13 @@ import {
   CLI_PACKAGE_INSTALLED_CHECK_TIMEOUT_MS,
   CLI_PACKAGE_SUPPORT_FILES,
   CLI_RUNTIME_DEPENDENCIES,
+  MAX_CLI_PACKAGE_PACKED_BYTES,
   MAX_CLI_PACKAGE_PROCESSING_ITEMS,
   buildCliPackageManifest,
+  checkCliArchiveHandoff,
+  checkReviewedCliInstallation,
   formatCliPackageReport,
+  sourceBreakdown,
   parseArguments,
   selectPackageSources,
   selectMaterializedPackageSources,
@@ -21,7 +28,7 @@ import {
 import { assertPackageSourceSnapshot, capturePackageSourceSnapshot, compilePackageSources, emittedPackageFiles, isPackageCompilerInputPath, materializePackageSourceSnapshot, validateCompiledPackageFiles } from '../tools/package-source.mts';
 import { MAX_PACKAGE_FILE_BYTES, PACKAGE_PROCESS_TIMEOUT_MS } from '../tools/package-resource-bounds.mts';
 import { validateCandidateReport } from '../tools/published-cli-check.mts';
-import { npmExecutableName } from '../tools/maintainer-tool-helpers.mts';
+import { npmInvocation } from '../tools/maintainer-tool-helpers.mts';
 
 const REPOSITORY_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
@@ -69,6 +76,81 @@ const lockfile = {
 };
 
 describe('scoped CLI package contract', () => {
+  test('native archive diagnostics distinguish packaging from content without listing entries', () => {
+    function item(name: string, body: string, mode = '0644', time = '0') {
+      const data = Buffer.alloc(1024);
+      data.write(name); data.write(mode, 100);
+      data.write(body.length.toString(8), 124); data.write(time, 136);
+      data.fill(32, 148, 156); data.write('0', 156);
+      const checksum = data.reduce((total, byte) => total + byte, 0);
+      data.write(checksum.toString(8).padStart(6, '0') + '\0 ', 148);
+      data.write(body, 512);
+      return data;
+    }
+    const a = item('private-path', 'first'), b = item('second', 'second');
+    const archive = (...files: Buffer[]) => Buffer.concat([...files, Buffer.alloc(1024)]);
+    const tar = archive(a, b);
+    const original = gzipSync(tar);
+    const compare = (...files: Buffer[]) => cliArchiveDifference(original, gzipSync(archive(...files)));
+    assert.match(cliArchiveDifference(original, gzipSync(tar, { level: 0 })), /gzip envelope/u);
+    assert.match(compare(b, item('private-path', 'first', '0755')), /content: 0, permissions: 1, other headers: 0, reordered: true/u);
+    assert.match(compare(item('private-path', 'change', '0644', '1'), b), /content: 1, permissions: 0, other headers: 1/u);
+    const renamed = compare(b, item('renamed', 'first'));
+    assert.match(renamed, /native only: 1, producer only: 1/u);
+    assert.doesNotMatch(renamed, /private-path|renamed|first/u);
+    assert.match(cliArchiveDifference(original, gzipSync(tar.subarray(0, 900))), /unavailable/u);
+    assert.match(compare(a, a), /unavailable/u);
+  });
+
+  test('checks the exact shared CLI archive before installing or attesting to it', async (t) => {
+    const root = await mkdtemp(path.join(tmpdir(), 'cli-handoff-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const output = path.join(root, 'job-output');
+    const producer = path.join(root, 'producer.tgz');
+    const payload = Buffer.from('checked package');
+    const digest = createHash('sha256').update(payload).digest('hex');
+    const common = { RUNNER_TEMP: root, GITHUB_ACTIONS: 'true', GITHUB_OUTPUT: output };
+    const unexpected = async () => assert.fail('Must not install unchecked or already verified bytes.');
+    await writeFile(producer, payload);
+    await checkCliArchiveHandoff(producer, digest, unexpected, { ...common, WHOISLEUTH_CLI_HANDOFF: 'produce' });
+    const consumer = { ...common, WHOISLEUTH_CLI_HANDOFF: 'verify', WHOISLEUTH_CLI_SHA256: digest };
+    const download = path.join(root, 'cli-handoff', 'checked-cli.tgz');
+    const native = path.join(root, 'native.tgz');
+    const nativeBytes = Buffer.from('native package');
+    const otherDigest = createHash('sha256').update(nativeBytes).digest('hex');
+    await writeFile(native, nativeBytes);
+    await assert.rejects(checkCliArchiveHandoff(native, otherDigest, unexpected, {
+      ...consumer, WHOISLEUTH_CLI_SHA256: '',
+    }), /digest/u);
+    await rm(download);
+    await assert.rejects(checkCliArchiveHandoff(native, otherDigest, unexpected, consumer), { code: 'ENOENT' });
+    await writeFile(download, Buffer.alloc(MAX_CLI_PACKAGE_PACKED_BYTES + 1));
+    await assert.rejects(checkCliArchiveHandoff(native, otherDigest, unexpected, consumer), /maximum/u);
+    await writeFile(download, 'changed');
+    await assert.rejects(checkCliArchiveHandoff(native, otherDigest, unexpected, consumer), /SHA-256/u);
+    await writeFile(download, payload);
+    assert.equal(await readFile(output, 'utf8'), `cli_sha256=${digest}\n`);
+    await assert.rejects(checkCliArchiveHandoff(native, 'b'.repeat(64), unexpected, consumer), /Native CLI archive changed/u);
+    let installed = false;
+    await checkCliArchiveHandoff(native, otherDigest, async (snapshot) => {
+      await writeFile(download, 'changed again');
+      assert.deepEqual(await readFile(snapshot), payload);
+      installed = true;
+    }, consumer);
+    assert.ok(installed);
+    assert.equal(await readFile(output, 'utf8'), `cli_sha256=${digest}\n`.repeat(2));
+  });
+
+  test('passes npm arguments literally through the same Windows Node runtime', () => {
+    const node = "C:\\Program Files\\O'Brien\\node.exe";
+    const args = ['pack', '--pack-destination', "D:\\資料\\O'Brien & 100% (test)"];
+    assert.deepEqual(npmInvocation(args, 'win32', node), [
+      node, ["C:\\Program Files\\O'Brien\\node_modules\\npm\\bin\\npm-cli.js", ...args],
+    ]);
+    assert.deepEqual(npmInvocation(args, 'darwin'), ['npm', args]);
+    assert.deepEqual(npmInvocation(args, 'linux'), ['npm', args]);
+  });
+
   test('bounds both long-running package assembly and installed command processes', () => {
     assert.equal(PACKAGE_PROCESS_TIMEOUT_MS, 120_000);
     assert.equal(CLI_PACKAGE_INSTALLED_CHECK_TIMEOUT_MS, 15_000);
@@ -123,7 +205,7 @@ describe('scoped CLI package contract', () => {
       await writeFile(path.join(staging, 'bin/whoisleuth.mjs'), 'import "../packages/new-domain/helper.mjs";\n');
       await writeFile(path.join(staging, 'packages/new-domain/helper.mjs'), 'export { default as value } from "../relationships/common-infrastructure-snapshot.json" with { type: "json" };\n');
       await writeFile(path.join(staging, asset), '{"value":1}\n');
-      const packed = spawnSync(npmExecutableName(), ['pack', '--dry-run', '--json', '--ignore-scripts', '--offline'], {
+      const packed = spawnSync(...npmInvocation(['pack', '--dry-run', '--json', '--ignore-scripts', '--offline']), {
         cwd: staging, env: environment, encoding: 'utf8', timeout: 30_000, maxBuffer: 1024 * 1024,
       });
       assert.equal(packed.status, 0, packed.stderr);
@@ -288,12 +370,14 @@ describe('scoped CLI package contract', () => {
       );
 
       await writeFile(path.join(outside, 'outside.mts'), 'export const outside = true;\n', 'utf8');
-      await symlink(path.join(outside, 'outside.mts'), path.join(repository, 'final-link.mts'));
+      const finalLink = path.join(repository, 'final-link.mts');
+      if (process.platform === 'win32') await symlink(outside, finalLink, 'junction');
+      else await symlink(path.join(outside, 'outside.mts'), finalLink);
       await assert.rejects(
         capturePackageSourceSnapshot(repository, ['final-link.mts']),
         /symbolic link/iu,
       );
-      await symlink(outside, path.join(repository, 'linked-directory'));
+      await symlink(outside, path.join(repository, 'linked-directory'), process.platform === 'win32' ? 'junction' : 'dir');
       await assert.rejects(
         capturePackageSourceSnapshot(repository, ['linked-directory/outside.mts']),
         /symbolic link/iu,
@@ -337,7 +421,7 @@ describe('scoped CLI package contract', () => {
     });
   });
 
-  test('accepts the actual current package writer pins in the publication contract without a second inventory', async () => {
+  test('checks the reviewed archive against the exact source pins and producer digest before installation', async (t) => {
     const readJson = async (filename: string) => JSON.parse(await readFile(new URL(filename, import.meta.url), 'utf8'));
     const [root, template, lock] = await Promise.all([
       readJson('../package.json'), readJson('../packages/cli/package.template.json'), readJson('../package-lock.json'),
@@ -348,9 +432,26 @@ describe('scoped CLI package contract', () => {
       packageName: manifest.name, packageVersion: root.version,
       sourceModuleCount: 1, packedEntryCount: 1, packedBytes: 1, unpackedBytes: 1,
       runtimeDependencies: manifest.dependencies, installedChecks: ['help'], publicationEnabled: true,
-      archiveFilename: `whoisleuth-cli-${root.version}.tgz`, archiveSha256: '0'.repeat(64),
+      archiveFilename: `whoisleuth-cli-${root.version}.tgz`, archiveSha256: createHash('sha256').update('a').digest('hex'),
     };
     assert.deepEqual(validateCandidateReport(candidate, root.version).runtimeDependencies, manifest.dependencies);
+    const directory = await mkdtemp(path.join(tmpdir(), 'reviewed-cli-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const original = path.join(directory, candidate.archiveFilename);
+    await writeFile(original, 'a');
+    await writeFile(path.join(directory, 'cli-package-report.json'), JSON.stringify(candidate));
+    const args = [REPOSITORY_ROOT, directory, root.version] as const;
+    const unexpected = async () => assert.fail('Unverified archive reached installation');
+    await assert.rejects(checkReviewedCliInstallation(...args, '0'.repeat(64), unexpected), /digest/u);
+    await assert.rejects(checkReviewedCliInstallation(...args, candidate.archiveSha256,
+      async () => ({ installedChecks: ['version'] })), /installed commands/u);
+    assert.equal(await checkReviewedCliInstallation(...args, candidate.archiveSha256, async (file, input) => {
+      await writeFile(original, 'b');
+      assert.equal(await readFile(file, 'utf8'), 'a');
+      assert.deepEqual(input.manifest, manifest);
+      return { installedChecks: ['help', 'native'] };
+    }), 2);
+    await assert.rejects(checkReviewedCliInstallation(...args, candidate.archiveSha256, unexpected), /archive bytes/u);
   });
 
   test('refuses an unscoped or publication-enabled template', () => {
@@ -386,6 +487,8 @@ describe('scoped CLI package contract', () => {
   });
 
   test('keeps arguments and the human report explicit', () => {
+    assert.equal(parseArguments(['--compare-report', 'prior.json']).compareReport, 'prior.json');
+    assert.throws(() => parseArguments(['--compare-report', 'prior.json', '--json']));
     assert.deepEqual(parseArguments([]), { json: false, publicationEnabled: false });
     assert.deepEqual(parseArguments(['--json']), { json: true, publicationEnabled: false });
     assert.deepEqual(parseArguments(['--release-candidate', '/tmp/release', '--tag', 'v1.26.0', '--json']), {
@@ -396,7 +499,7 @@ describe('scoped CLI package contract', () => {
     });
     assert.throws(() => parseArguments(['--publish']), /Usage/u);
     assert.throws(() => parseArguments(['--release-candidate', '/tmp/release']), /Usage/u);
-    const output = formatCliPackageReport({
+    const report = {
       schema: 'whoisleuth.cli-package-check',
       version: 3,
       packageName: '@slicedearth/whoisleuth-cli',
@@ -417,13 +520,26 @@ describe('scoped CLI package contract', () => {
       publicationEnabled: false,
       archiveFilename: null,
       archiveSha256: null,
-    }, {
+    } as const;
+    const files = (name: string, size: number) => new Map([[name, { bytes: Buffer.alloc(size), digestSha256: '' }]]);
+    const output = formatCliPackageReport(report, {
       runtimeGraphModuleCount: 166,
       packageGraphModuleCount: 168,
       compilerSourceCount: 156,
       packedEntryCount: 165,
-    });
+      sourceAdmissionBytes: 8_249_020,
+      archiveSha256: 'a'.repeat(64),
+      sourceAdmissionLimit: 8_388_608,
+      sourceBreakdown: sourceBreakdown(files('example.mts', 42), files('guide.md', 19), files('manifest.json', 56)),
+    }, { ...report, packedBytes: report.packedBytes - 50, unpackedBytes: report.unpackedBytes + 81 });
+    assert.match(output, /42 module bytes, 19 support bytes, 56 metadata bytes/u);
+    assert.match(output, /manifest\.json \(56\).*example\.mts \(42\).*guide\.md \(19\)/u);
+    assert.match(output, /\+50 packed bytes, -81 unpacked bytes, 0 entries/u);
     assert.match(output, /Publication: disabled/u);
+    assert.match(output, /Source admission bytes: 8249020 used \/ 8388608 limit \/ 139588 remaining/u);
+    assert.match(output, new RegExp(`Archive headroom: ${MAX_CLI_PACKAGE_PACKED_BYTES - 700_000} of ${MAX_CLI_PACKAGE_PACKED_BYTES} packed`, 'u'));
+    // Without the maintainer inventory, the report alone cannot claim source headroom.
+    assert.doesNotMatch(formatCliPackageReport(report), /Source admission/u);
     assert.match(output, /Runtime dependency graph: 166 modules/u);
     assert.match(output, /Package dependency graph: 168 modules/u);
     assert.match(output, /Compiler source closure: 156 sources/u);

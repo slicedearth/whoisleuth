@@ -38,7 +38,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "utilities",
       "common": false,
       "networkEffect": "offline",
-      "options": "--help --output --force --config --profile --palette"
+      "options": "--help --output --force --config --profile --palette --recover-output"
     },
     {
       "id": "sources",
@@ -78,7 +78,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": true,
       "networkEffect": "conditional_network",
-      "options": "--help --output --force --config --profile --palette --json --junit --markdown --html --no-attribution --fast --deep --exact-url --observer --vantage --plan --summary --verbose --browse --save-lookup --strict-exit --fail-on --brand-profile --brand-id --source-edition --source-digest --source-cache --events --quiet --no-color"
+      "options": "--help --output --force --config --profile --palette --json --junit --markdown --html --no-attribution --fast --deep --exact-url --observer --vantage --plan --summary --verbose --browse --save-lookup --recover-output --strict-exit --fail-on --brand-profile --brand-id --source-edition --source-digest --source-cache --events --quiet --no-color"
     },
     {
       "id": "bulk",
@@ -86,7 +86,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": true,
       "networkEffect": "conditional_network",
-      "options": "--help --output --force --config --profile --palette --json --jsonl --stream --junit --csv --csv-with-metadata --domains --queries --registered-only --inconclusive-only --errors-only --fast --deep --concurrency --checkpoint --resume --events --plan --fail-on --brand-profile --brand-id --quiet --no-color"
+      "options": "--help --output --force --config --profile --palette --json --jsonl --stream --junit --csv --csv-with-metadata --domains --queries --registered-only --inconclusive-only --errors-only --fast --deep --concurrency --checkpoint --resume --recover-output --events --plan --fail-on --brand-profile --brand-id --quiet --no-color"
     },
     {
       "id": "ct-search",
@@ -118,7 +118,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": true,
       "networkEffect": "conditional_network",
-      "options": "--help --output --force --config --profile --palette --tlds --preset --families --keyboard --dictionary --fast --deep --scan-limit --chunk-size --concurrency --resolver --allowlist --checkpoint --resume --observation-snapshot --registered-only --inconclusive-only --acquisition-only --suppressed-only --events --plan --fail-on --brand-profile --brand-id --json --jsonl --csv --csv-with-metadata --domains --quiet --no-color"
+      "options": "--help --output --force --config --profile --palette --tlds --preset --families --keyboard --dictionary --fast --deep --scan-limit --chunk-size --concurrency --resolver --allowlist --checkpoint --resume --observation-snapshot --recover-output --registered-only --inconclusive-only --acquisition-only --suppressed-only --events --plan --fail-on --brand-profile --brand-id --json --jsonl --csv --csv-with-metadata --domains --quiet --no-color"
     },
     {
       "id": "posture",
@@ -246,7 +246,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "assure",
       "common": true,
       "networkEffect": "offline",
-      "options": "--help --output --force --config --profile --palette --passphrase-file --manifest --manifest-entry --package --bagit --folder --json --strict-exit --quiet --no-color"
+      "options": "--help --output --force --config --profile --palette --passphrase-file --manifest --manifest-entry --package --bagit --folder --claim-pin --claim-file --pick-claim --json --strict-exit --quiet --no-color"
     },
     {
       "id": "interchange-report",
@@ -342,7 +342,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": true,
       "networkEffect": "offline",
-      "options": "--help --output --force --config --profile --palette --assist-proof --mmdb --against-lookup --anchor-at --anchor-signature --anchor-ca --anchor-ca-sha256 --json --strict-exit --quiet --no-color"
+      "options": "--help --output --force --config --profile --palette --assist-proof --mmdb --against-lookup --check-intended --require-intended --anchor-at --anchor-signature --anchor-ca --anchor-ca-sha256 --json --strict-exit --quiet --no-color"
     },
     {
       "id": "brief",

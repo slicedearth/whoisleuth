@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer';
 import { MANAGED_INDICATOR_SET_SCHEMA, MANAGED_INDICATOR_SET_VERSION, MAX_MANAGED_INDICATOR_SET_BYTES } from '../packages/contracts/analyst-interchange.mts';
 import { createHash } from 'node:crypto';
 import type { OfflineInvestigationPackageDetails } from './investigation-package-review.mts';
+import { CASE_CLAIM_REPRODUCTION_LABELS, type RedactedCaseClaimReproduction } from '../packages/cases/case-claim-reproduction.mts';
 import type { BagItReview } from '../packages/interchange/bagit.mts';
 import { readEditableCaseExport } from '../packages/cases/case-export-input.mts';
 import { lookupEvidenceJsonText } from '../packages/contracts/lookup-evidence.mts';
@@ -181,6 +182,8 @@ export type OfflineArtifactVerificationReport = Readonly<{
   limitations: readonly string[];
   package?: OfflineInvestigationPackageDetails;
   bagit?: BagItReview;
+  claimReproduction?: RedactedCaseClaimReproduction;
+  claimReproductions?: readonly RedactedCaseClaimReproduction[];
 }>;
 
 type JsonOfflineArtifactVerificationReport = OfflineArtifactVerificationReport & Readonly<{
@@ -900,6 +903,13 @@ export function formatOfflineArtifactVerification(
       }
       if (comparison.unreferencedIds.length) lines.push(`  Files with no declared digest: ${comparison.unreferencedIds.join(', ')}`);
     }
+  }
+  const claims = report.claimReproductions ?? (report.claimReproduction ? [report.claimReproduction] : []);
+  for (const [index, claim] of claims.entries()) {
+    const label = claims.length > 1 ? `Claim ${index + 1} of ${claims.length}` : 'Claim check';
+    lines.push(`${label}: ${CASE_CLAIM_REPRODUCTION_LABELS[claim.state]}`,
+      `  ${claim.detail}`, '  Reported separately; it does not change the package result or exit status.');
+    for (const limitation of claim.limitations) lines.push(`  Claim limitation: ${limitation}`);
   }
   for (const limitation of report.limitations) lines.push(`Limitation: ${limitation}`);
   const nextSteps = offlineArtifactNextSteps(report);

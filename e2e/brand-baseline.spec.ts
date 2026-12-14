@@ -217,6 +217,34 @@ test('Brand refresh preserves separate profile, allowlist and account-control dr
   expect(stored.protectionAttestations[0]?.note).toBe('A separate unsaved review');
 });
 
+test('a shared platform suffix allowance shows its tenant breadth before saving and is kept as chosen', async ({ page }) => {
+  await page.goto('/brands');
+  await migrateLegacyBrowserData(page, { [PROFILES_KEY]: currentBrandProfileBrowserStore([profileFixture()]), [ACTIVE_KEY]: 'profile-1' });
+  const allowlist = page.getByRole('region', { name: 'Allowlist', exact: true });
+  const domains = allowlist.getByRole('region', { name: 'Domains', exact: true });
+  await allowlist.getByLabel('Add domains').fill('reviewed.example\nherokuapp.com\ns3.amazonaws.com');
+  await domains.getByRole('button', { name: 'Add', exact: true }).click();
+  const breadth = domains.getByRole('status').filter({ hasText: 'shared platform suffix' });
+  await expect(breadth).toContainText('herokuapp.com');
+  await expect(breadth).toContainText('also covers unrelated tenants');
+  await expect(breadth).toContainText('add the exact host instead');
+  await expect(breadth).not.toContainText('reviewed.example');
+  // A nested shared suffix is explained as never matching registrable-domain comparisons, not as a broad allowance.
+  const nested = domains.getByRole('status').filter({ hasText: 'below a registrable domain' });
+  await expect(nested).toContainText('s3.amazonaws.com (registrable domain amazonaws.com)');
+  await expect(breadth).not.toContainText('s3.amazonaws.com');
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectNoHorizontalOverflow(page);
+  }
+  await allowlist.getByRole('button', { name: 'Save allowlist', exact: true }).click();
+  await expect(page.getByRole('status', { name: 'Brand Profile action status' })).toContainText('Saved the allowlist');
+  const stored = requiredValue((await readBrowserLocalCollection(page, 'brand_profiles', { minimumRecords: 1 })).records[0], 'The saved profile is missing.').value;
+  expect(stored.allowlistedDomains).toEqual(['reviewed.example', 'herokuapp.com', 's3.amazonaws.com']);
+  await domains.getByRole('button', { name: 'Remove herokuapp.com from the domain allowlist' }).click();
+  await expect(breadth).toHaveCount(0);
+});
+
 test('Brand tool and Assets navigation preserves each open draft without saving it', async ({ page }) => {
   await page.goto('/brands');
   await migrateLegacyBrowserData(page, { [PROFILES_KEY]: currentBrandProfileBrowserStore([profileFixture()]), [ACTIVE_KEY]: 'profile-1' });

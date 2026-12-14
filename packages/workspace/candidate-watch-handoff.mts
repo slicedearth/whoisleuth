@@ -231,17 +231,6 @@ export function applyCandidateWatchHandoff(
   return { watchlists: assertWatchlistStoreBudget(local).watchlists, plan };
 }
 
-/** Field-scoped optimistic edits preserve unrelated domains and contexts. */
-export function setWatchDomainContext(
-  localRaw: unknown,
-  name: string,
-  domainRaw: string,
-  input: WatchDomainContext,
-  expected: WatchDomainContext | null,
-): WatchlistCollection {
-  return setWatchDomainContexts(localRaw, name, [{ domain: domainRaw, input, expected }]);
-}
-
 export type WatchDomainContextEdit = Readonly<{
   domain: string;
   input: WatchDomainContext;

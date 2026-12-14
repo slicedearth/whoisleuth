@@ -265,6 +265,17 @@ describe('production dependency audit policy', () => {
     assert.doesNotMatch(stdout.value(), /auditReportVersion|metadata|fixture/u);
     assert.equal(stderr.value(), '');
 
+    const empty = auditReport();
+    empty.metadata.dependencies = { prod: 1, dev: 0, optional: 0, peer: 0, peerOptional: 0, total: 0 };
+    for (const [status, report] of [[1, rawAudit], [0, JSON.stringify(empty)]] as const) {
+      const out = outputBuffer(), error = outputBuffer();
+      assert.equal(main({ stdout: out, stderr: error,
+        runAudit: () => ({ status, signal: null, stdout: report, stderr: '' }),
+      }), 2);
+      assert.equal(out.value(), '');
+      assert.match(error.value(), /could not confirm/u);
+    }
+
     const blockedStdout = outputBuffer();
     const blockedStderr = outputBuffer();
     const blocked = main({
@@ -318,7 +329,7 @@ describe('production dependency audit policy', () => {
       'server.mts',
       ...['cli', 'frontend/src', 'lib', 'netlify', 'packages'].flatMap((directory) =>
         fs.readdirSync(path.join(REPOSITORY_ROOT, directory), { recursive: true, encoding: 'utf8' })
-          .map((entry) => path.join(directory, entry))
+          .map((entry) => path.join(directory, entry).split(path.sep).join('/'))
           .filter((entry) => /\.(?:[cm]?[jt]s|svelte)$/u.test(entry)),
       ),
     ];

@@ -167,25 +167,48 @@ function buildReview(group: EventGroup, baseline: DesiredPostureBaseline | null)
   };
 }
 
+type CertificateEventPin = Readonly<{ pin: CaseRecord['evidencePins'][number]; key: string }>;
+
+/** The admitted Cases' certificate-event pins, read once so several Brand Profile replays in one build can share them. */
+export type PreparedCertificateEventPins = Readonly<{
+  records: readonly CaseRecord[];
+  entries: readonly Readonly<{ record: CaseRecord; pins: readonly CertificateEventPin[] }>[];
+}>;
+
+/**
+ * Keeps the replay's existing bounds and order: the first 500 Cases, each Case's first 40 pins, and only pins with
+ * a certificate event. Cases without one are left out because neither replay pass can use them.
+ */
+export function prepareCertificateEventPins(records: readonly CaseRecord[]): PreparedCertificateEventPins {
+  const entries = records.slice(0, 500).flatMap((record) => {
+    const pins = record.evidencePins.slice(0, 40).flatMap((pin) => {
+      const key = eventKey(pin);
+      return key ? [{ pin, key }] : [];
+    });
+    return pins.length ? [{ record, pins }] : [];
+  });
+  return { records, entries };
+}
+
 export function buildBrandCertificateEventReplay(
   profile: BrandProfile,
   records: readonly CaseRecord[],
+  prepared?: PreparedCertificateEventPins,
 ): BrandCertificateEventReplay {
   const officialDomains = new Set(profile.officialDomains.slice(0, MAX_PROFILE_VALUES));
-  const relevantKeys = [...records]
-    .slice(0, 500)
-    .filter((record) => officialDomains.has(record.domain))
-    .flatMap((record) => record.evidencePins.slice(0, 40).map((pin) => ({ key: eventKey(pin), observedAt: pin.observedAt })))
-    .filter((item) => item.key)
+  // A prepared list is reused only for the same Case list; anything else is read afresh.
+  const entries = (prepared?.records === records ? prepared : prepareCertificateEventPins(records)).entries;
+  const relevantKeys = entries
+    .filter(({ record }) => officialDomains.has(record.domain))
+    .flatMap(({ pins }) => pins.map(({ pin, key }) => ({ key, observedAt: pin.observedAt })))
     .sort((left, right) => Number(left.observedAt === null) - Number(right.observedAt === null)
       || (left.observedAt ?? '').localeCompare(right.observedAt ?? '') || left.key.localeCompare(right.key));
   const uniqueRelevant = [...new Map(relevantKeys.map((item) => [item.key, item])).values()];
   const selectedKeys = new Set(uniqueRelevant.slice(-MAX_REPLAY_EVENTS).map((item) => item.key));
   const groups = new Map<string, EventGroup>();
-  for (const record of records.slice(0, 500)) {
-    for (const pin of record.evidencePins.slice(0, 40)) {
+  for (const { record, pins } of entries) {
+    for (const { pin, key } of pins) {
       const event = pin.certificateObservation;
-      const key = eventKey(pin);
       if (!event || !selectedKeys.has(key)) continue;
       const existing = groups.get(key) ?? {
         eventId: event.eventId,

@@ -6,9 +6,52 @@ import {
   failedBulkScanResult,
   normalizeBulkScanResult,
 } from '../frontend/src/lib/analysis/bulk-scan-normalizer.ts';
-import { toBulkSessionResult } from '../frontend/src/lib/analysis/bulk-result-model.ts';
+import { fromBulkSessionResult, toBulkSessionResult } from '../frontend/src/lib/analysis/bulk-result-model.ts';
+import { buildBulkDomainComparison } from '../frontend/src/lib/analysis/bulk-domain-comparison.ts';
 import { normalizeBulkSessionResult } from '../frontend/src/lib/analysis/bulk-session-model.ts';
 import type { CompactLookupHttpResponse } from '../frontend/src/lib/analysis/lookup-response.ts';
+
+test('DNS comparison uses qualified live queries without upgrading lost or contradictory evidence after compaction', () => {
+  const observedAt = '2026-07-20T00:00:00.000Z';
+  const row = (domain: string, hasMx: boolean, mxPresent: boolean) => {
+    const body = {
+      observedAt,
+      availability: {
+        applicable: true, domain, state: 'registered', confidence: 'high', hasMx, hasNullMx: false,
+        dns: {
+          status: 'partial', source: 'dns', observedAt, complete: false,
+          records: {
+            a: ['192.0.2.1'], aaaa: [], cname: [], caa: [],
+            mx: mxPresent ? [{ priority: 10, exchange: 'mail.example' }] : [],
+          },
+          diagnostics: {
+            a: { status: 'success', detail: 'records' },
+            mx: mxPresent ? { status: 'success', detail: 'records' } : { status: 'not_found', detail: 'no_data' },
+            dmarc: { status: 'error', detail: 'server_failure' },
+          },
+        },
+      },
+      diagnostics: { version: 7, rdap: { status: 'complete' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
+    } as const satisfies CompactLookupHttpResponse;
+    return normalizeBulkScanResult(body, { targetDomain: domain, mode: 'deep', profile: null, candidate: null });
+  };
+  const left = row('left.example', false, false), right = row('right.example', true, true);
+  const compare = (leftRow: typeof left, rightRow: typeof right) => buildBulkDomainComparison(
+    toBulkSessionResult(leftRow), toBulkSessionResult(rightRow), observedAt,
+    { now: Date.parse(observedAt), leftDnsQueryStates: leftRow.dnsQueryStates, rightDnsQueryStates: rightRow.dnsQueryStates },
+  )!;
+  const live = compare(left, right);
+  assert.equal(live.rows.find(field => field.id === 'dns-a')?.state, 'equal');
+  assert.equal(live.rows.find(field => field.id === 'dns-aaaa')?.state, 'unavailable');
+  assert.equal(live.rows.find(field => field.id === 'mail')?.state, 'different');
+  const contradictory = compare(row('left.example', false, true), right);
+  assert.equal(contradictory.rows.find(field => field.id === 'mail')?.state, 'unavailable');
+
+  const saved = toBulkSessionResult(left);
+  assert.equal(Object.hasOwn(saved, 'dnsQueryStates'), false);
+  const restored = fromBulkSessionResult(normalizeBulkSessionResult(JSON.parse(JSON.stringify(saved)))!);
+  assert.equal(compare(restored, right).rows.find(field => field.id === 'mail')?.state, 'unavailable');
+});
 
 describe('Bulk scan normalizer', () => {
   test('failed rows retain error provenance and unknown profile conclusions through the same projection owner', () => {

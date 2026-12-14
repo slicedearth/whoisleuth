@@ -243,6 +243,7 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--help': optionDefinition('flag', 'Show command usage, options and an example without executing it.', { metaAction: 'help' }),
   '--output': file('Write output atomically to this local file.'),
   '--force': flag('Allow replacement of the selected output file.'),
+  '--recover-output': flag('On a failed save, offer one interactive retry or a new file without repeating the command.'),
   '--config': file('Load explicit versioned CLI configuration from this file.'),
   '--profile': text('Select a named profile from the supplied configuration.', true),
   '--palette': enumeration('Choose the terminal colour palette; redirected output and no-colour settings still take precedence.', ['auto', 'light', 'dark']),
@@ -352,6 +353,8 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--trust-store-file': file('Read the analyst-selected signer trust store.'),
   '--mmdb': file('Read one selected local MMDB (up to 512 MiB); version-2 queries require a justified freshness policy.'),
   '--against-lookup': file('Compare a saved DNS change rehearsal with one later saved domain Lookup or evidence export.'),
+  '--check-intended': enumeration('Also compare one intended rehearsal record set with the later Lookup; reported separately from the strict NS/DS result.', ['mx']),
+  '--require-intended': enumeration('Return exit 4 unless the requested intended record comparison matches; a mismatch and an unverified result both fail, with their reasons kept in the report.', ['mx']),
   '--anchor-at': text('Review a selected root trust-anchor XML at this explicit date and time, including timezone.'),
   '--anchor-signature': file('Verify a selected detached CMS signature over the unchanged root trust-anchor XML.'),
   '--anchor-ca': file('Read the certificate-only PEM containing the deliberately selected signing CA.'),
@@ -384,6 +387,9 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--right-session': text('Select the right-hand retained capture session.', true),
   '--compact': flag('Write a compact report presentation.'),
   '--case-id': text('Select the retained case identifier.'),
+  '--claim-pin': optionDefinition('text', 'Select a Case pin by ID. Repeat for up to five pins in one Case. For a leading hyphen use --claim-pin=ID. Reports omit IDs.', { occurrence: 'repeatable' }),
+  '--claim-file': text('Select the Case original by attachment ID, not a path. For a leading hyphen use --claim-file=ID. Reports omit IDs.'),
+  '--pick-claim': flag('Choose one eligible Case observation and one original it references from a local ZIP package at a terminal prompt on stderr.'),
   '--domain': text('Supply the case domain.'),
   '--title': text('Supply the case title.'),
   '--new-incident': flag('Create a separate incident instead of updating a matching case.'),
@@ -455,6 +461,10 @@ function grammarConstraints(
   const machineOutputOptions = commandOptions.filter((option) => MACHINE_OUTPUT_OPTIONS.includes(option));
   return Object.freeze([
     ...(commonOptions.includes('--output') ? FILE_OUTPUT_CONSTRAINTS : []),
+    ...(commandOptions.includes('--recover-output') ? [constraint({
+      kind: 'requires_any', option: '--recover-output',
+      requiredOptions: commandOptions.includes('--save-lookup') ? ['--output', '--save-lookup'] : ['--output'],
+    })] : []),
     ...(commandOptions.includes('--quiet') && commonOptions.includes('--output') ? [QUIET_OUTPUT_CONSTRAINT] : []),
     ...(commandOptions.includes('--quiet') && machineOutputOptions.length > 0
       ? [constraint({ kind: 'excludes_all', option: '--quiet', excludedOptions: machineOutputOptions })]

@@ -46,6 +46,7 @@ describe('interactive CLI launcher', () => {
       [['6', 'left.json', 'right.json'], ['diff', '--browse', '--', 'left.json', 'right.json']],
       [['7'], ['review-evidence', '--assist-proof', 'ct']],
       [['8'], ['review-evidence', '--assist-proof', 'timestamp']],
+      [['9', '-review.zip'], ['verify-artifact', '--package', '--pick-claim', '--', '-review.zip']],
     ]) {
       assert.deepEqual(await launchInteractiveCli({ ...launcherFixture(), question: questionAnswers(answers!), environment: { TERM: 'xterm' } }), expected);
     }
@@ -168,6 +169,17 @@ describe('interactive CLI launcher', () => {
     assert.equal(input.listenerCount('data'), 0);
     assert.equal(input.listenerCount('end'), 0);
     assert.equal(output.value, 'Target: example.tesx\b \bt\n');
+  });
+
+  test('backspace removes one grapheme and clears its terminal cells across chunks', async () => {
+    for (const [glyph, erase] of [['e\u0301', '\b \b'], ['界', '\b\b  \b\b'], ['😀', '\b\b  \b\b']] as const) {
+      const { input, output } = launcherFixture();
+      const reading = readBoundedInteractiveLine('Target: ', { input, output });
+      for (const byte of Buffer.from('a' + glyph)) input.emit('data', Buffer.from([byte]));
+      input.emit('data', '\u007fb\r');
+      assert.equal(await reading, 'ab');
+      assert.equal(output.value, 'Target: a' + glyph + erase + 'b\n');
+    }
   });
 
   test('decodes UTF-8 scalars split across terminal chunks and rejects malformed sequences', async () => {

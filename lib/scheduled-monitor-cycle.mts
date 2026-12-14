@@ -145,7 +145,7 @@ async function runScheduledMonitorCycle(options: ScheduledMonitorCycleOptions) {
       const deliveryStatus = await abortable(() => dispatcher.process(next.delivery), controller.signal);
       checkDeadline();
       pending.shift();
-      if (deliveryStatus === 'complete' || deliveryStatus === 'partial') {
+      if (deliveryStatus === 'partial' || (deliveryStatus === 'complete' && cycleStatus !== 'partial')) {
         cycleStatus = deliveryStatus;
       } else if (cycleStatus === 'idle' && deliveryStatus !== 'idle') {
         cycleStatus = deliveryStatus;

@@ -46,6 +46,4 @@ export function createLookupWatchlistState(draft?: Readonly<{ name: string; targ
     busy: false,
   };
 }
-
-export type LookupResultState = ReturnType<typeof createLookupResultState>;
 export type LookupWatchlistState = ReturnType<typeof createLookupWatchlistState>;

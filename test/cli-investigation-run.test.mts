@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, test } from 'node:test';
 
 import { CliUsageError, parseCliArguments } from '../cli/arguments.mts';
@@ -16,6 +19,26 @@ import { OFFLINE_ARTIFACT_VERIFICATION_VERSION } from '../cli/artifact-verify.mt
 import * as evidence from '../lib/evidence-export.mts';
 
 const NOW = '2026-08-05T05:00:00.000Z';
+
+test('a workflow checkpoint never replaces a selected original, including before review approval', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'cli-workflow-input-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, 'selected.json');
+  const original = readFileSync(new URL('./fixtures/cli-lookup-v3.json', import.meta.url), 'utf8');
+  await writeFile(file, original);
+  const args = ['workflow-run', 'evidence-handoff', 'Fixture review', '--select', `verify=${file}`, '--json', '--output'];
+  let diagnostic = '';
+  const deps = { now: () => NOW, stdout: { write() {} }, stderr: { write(text: string) { diagnostic += text; } } };
+  const distinct = join(root, 'checkpoint.json');
+  assert.equal(await runCli([...args, distinct], deps), EXIT_CODES.SUCCESS);
+  const result = JSON.parse(await readFile(distinct, 'utf8'));
+  assert.equal(result.completedSteps[0]?.id, 'verify');
+  assert.equal(result.state, 'awaiting_analyst_selection');
+  assert.equal(await runCli([...args, file, '--force'], deps), EXIT_CODES.USAGE);
+  assert.match(diagnostic, /different file from its selected step inputs/u);
+  assert.equal(await readFile(file, 'utf8'), original);
+  assert.deepEqual((await readdir(root)).sort(), ['checkpoint.json', 'selected.json']);
+});
 
 function commandOutput(recipe: Parameters<typeof buildInvestigationPlan>[0], subject: string, command: string) {
   const step = buildInvestigationPlan(recipe, subject, NOW).steps.find((item) => item.command === command);

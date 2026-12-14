@@ -8,5 +8,3 @@ const EXIT_CODES = Object.freeze({
 } as const);
 
 export default EXIT_CODES;
-export type ExitCodeName = keyof typeof EXIT_CODES;
-export type ExitCode = (typeof EXIT_CODES)[ExitCodeName];

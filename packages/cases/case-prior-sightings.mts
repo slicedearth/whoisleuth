@@ -117,13 +117,41 @@ export function casePriorHostnameSightings(
   });
 }
 
+const NO_SIGHTINGS: CasePriorSightings = Object.freeze({ cases: Object.freeze([]), omittedCases: 0 });
+/** The one canonical file-digest key. Only selected keys are format-checked: an invalid retained key can never equal one. */
+const fileDigestKey = (value: unknown) => typeof value === 'string' ? value.toLowerCase().replace(/^sha256:/u, '') : '';
+const selectedFileDigestKey = (value: unknown) => { const key = fileDigestKey(value); return /^[a-f0-9]{64}$/u.test(key) ? key : null; };
+
 /** Saved Cases that retained a file with exactly this SHA-256 digest. */
 export function casePriorFileSightings(records: readonly CaseRecord[], digestSha256: unknown): CasePriorSightings {
-  const digest = typeof digestSha256 === 'string' ? digestSha256.toLowerCase().replace(/^sha256:/u, '') : '';
-  if (!/^[a-f0-9]{64}$/u.test(digest)) return Object.freeze({ cases: Object.freeze([]), omittedCases: 0 });
-  return summarise(records, (record) => (record.attachments ?? [])
-    .filter((attachment) => attachment.digestSha256.toLowerCase().replace(/^sha256:/u, '') === digest)
-    .map((attachment) => ({ source: 'attachment' as const, observedAt: attachment.observedAt })));
+  return typeof digestSha256 === 'string' ? casePriorFileSightingsForDigests(records, [digestSha256]).get(digestSha256) ?? NO_SIGHTINGS : NO_SIGHTINGS;
+}
+
+/**
+ * Exact earlier sightings for several selected files, keyed by each selected digest as given. Retained attachment
+ * metadata is visited once for the whole selection, with the same canonical match and ranking as one digest; an
+ * unreadable digest has no sightings. A match is not a relationship between Cases.
+ */
+export function casePriorFileSightingsForDigests(records: readonly CaseRecord[], digests: readonly string[]): ReadonlyMap<string, CasePriorSightings> {
+  const selected = new Map<string, Map<CaseRecord, Match[]>>();
+  for (const digest of digests) { const key = selectedFileDigestKey(digest); if (key && !selected.has(key)) selected.set(key, new Map()); }
+  // One selected key is compared directly; several use the map. Both apply the same canonical key.
+  const [onlyKey, onlyFound] = selected.size === 1 ? [...selected][0]! : [null, undefined];
+  for (const record of selected.size ? records : []) {
+    for (const attachment of record.attachments ?? []) {
+      const key = fileDigestKey(attachment.digestSha256);
+      const found = onlyKey === null ? selected.get(key) : key === onlyKey ? onlyFound : undefined;
+      if (!found) continue;
+      const matches = found.get(record);
+      const match: Match = { source: 'attachment', observedAt: attachment.observedAt };
+      if (matches) matches.push(match); else found.set(record, [match]);
+    }
+  }
+  return new Map(digests.map(digest => {
+    const key = selectedFileDigestKey(digest);
+    const found = key ? selected.get(key) : undefined;
+    return [digest, found ? rankedSightings([...found].map(([record, matches]) => summariseCase(record, matches))) : NO_SIGHTINGS] as const;
+  }));
 }
 
 type SelectedClaim = Readonly<{ entityType: string; entityValue: string; externalId: string | null }>;

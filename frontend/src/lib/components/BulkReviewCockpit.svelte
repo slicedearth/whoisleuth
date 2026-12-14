@@ -7,7 +7,7 @@
   import AnalystWorkbench from './AnalystWorkbench.svelte';
   import { activateRetainedControl, openRetainedPeek } from '#lib/controllers/retained-peek-key.ts';
   import Pagination from './Pagination.svelte';
-  import { casesForDomain } from '../../../../packages/cases/case-selection.mts';
+  import { casesInGroup } from '../../../../packages/cases/case-selection.mts';
   import CasePriorSightings from './CasePriorSightings.svelte';
   import type { CaseRecord } from '#lib/analysis/case-model.ts';
   import {
@@ -19,6 +19,7 @@
   let {
     rows,
     caseRecords = [],
+    caseGroups,
     selectIncident,
     retryPlan,
     retryStatus,
@@ -40,6 +41,8 @@
   }: {
     rows: BulkReviewCockpitRow[];
     caseRecords?: CaseRecord[];
+    /** The page's one exact-domain grouping of the same Case snapshot. */
+    caseGroups: ReadonlyMap<string, readonly CaseRecord[]>;
     selectIncident: (domain: string, id: string) => boolean;
     retryPlan: BulkRetryPlan;
     retryStatus: string;
@@ -69,7 +72,7 @@
   const queueRows = $derived(rows.slice((currentQueuePage - 1) * 25, currentQueuePage * 25));
   const current = $derived(rows.find(row => row.domain === focusedDomain) ?? null);
   const cursor = $derived(current ? rows.indexOf(current) : -1);
-  const currentCases = $derived(current ? casesForDomain(caseRecords, current.domain) : []);
+  const currentCases = $derived(current ? casesInGroup(caseGroups, current.domain) : []);
   const officialLookupUrl = $derived(current ? officialRegistryLookupFor(current.domain) : null);
   const unresolved = $derived(reviewAvailable?rows.filter((row) => row.reviewState !== 'reviewed' && row.reviewState !== 'deferred').length:0);
   const canMove = $derived(rows.length > 1 && nextBulkReviewIndex(rows, cursor, 1) !== cursor);
@@ -169,7 +172,7 @@
       </div>
       {#if caseAvailable}<CasePriorSightings records={caseRecords} hostname={current.domain} />{/if}
       <div class="handoffs">
-        {#if caseAvailable && currentCases.length > 1}<CasePicker id="bulk-review-incident" records={currentCases} selectedId={current.caseRecord?.id ?? ''} select={(id) => selectIncident(current!.domain, id)} />{/if}
+        {#if caseAvailable && (currentCases.length > 1 || (currentCases.length === 1 && !current.caseRecord))}<CasePicker id="bulk-review-incident" records={currentCases} selectedId={current.caseRecord?.id ?? ''} select={(id) => selectIncident(current!.domain, id)} />{/if}
         <label>
           <span>Case disposition</span>
           <select
@@ -208,21 +211,22 @@
     {/snippet}
   </AnalystWorkbench>
 
-  <div class="freshness" data-state={retryPlan.freshness.state}>
+  <div class="freshness" data-state={retryPlan.freshness.stale ? 'stale' : undefined}>
     <span>Evidence freshness</span>
-    <strong>{retryPlan.freshness.state}</strong>
-    <small>{retryPlan.freshness.observedAt
-      ? `Observed ${retryPlan.freshness.ageDays} day${retryPlan.freshness.ageDays === 1 ? '' : 's'} ago`
-      : 'No reliable observation timestamp is recorded'}</small>
+    <strong>{retryPlan.freshness.current} current · {retryPlan.freshness.stale} stale · {retryPlan.freshness.unknown} unknown</strong>
   </div>
 
   {#if retryPlan.rows.length}
     <details class="retry-plan">
       <summary>Review retry plan · {retryPlan.lookupRequests} lookup{retryPlan.lookupRequests === 1 ? '' : 's'}</summary>
-      <p>This repeats the <strong>{retryPlan.mode}</strong> profile for the incomplete or failed rows in the current explicit selection, or the filtered view when nothing is selected.</p>
+      <p>This repeats the <strong>{retryPlan.mode}</strong> profile for stale, incomplete or failed rows in the current explicit selection, or the filtered view when nothing is selected.</p>
       <dl>
         <div><dt>Upstream destinations</dt><dd>{retryPlan.destinations.join(', ')}</dd></div>
-        <div><dt>Targets</dt><dd>{retryPlan.rows.map((row) => row.domain).join(', ')}</dd></div>
+        <div><dt>Targets</dt><dd><ul>
+          {#each retryPlan.rows as row}
+            <li>{row.domain} · {row.reasons.map(reason => reason === 'limited_source' ? `limited: ${row.limitedSources.join(', ')}` : reason).join(' · ')}</li>
+          {/each}
+        </ul></dd></div>
       </dl>
       <ul>{#each retryPlan.limitations as limitation}<li>{limitation}</li>{/each}</ul>
       {#if retryPlan.capped}<p class="warning">The plan is capped at the first {retryPlan.rows.length} eligible rows.</p>{/if}
@@ -274,10 +278,9 @@
   .action-status{color:var(--accent)}
   .shortcut-note{margin-top:10px}
   .freshness{display:flex;align-items:center;gap:8px;margin-top:12px;padding:9px;border:1px solid var(--border);border-radius:var(--radius-sm);font:var(--text-2xs) var(--mono)}
-  .freshness span,.freshness small{color:var(--muted)}
+  .freshness span{color:var(--muted)}
   .freshness strong{color:var(--text);text-transform:capitalize}
   .freshness[data-state="stale"] strong{color:var(--amber)}
-  .freshness small{margin-left:auto;text-align:right}
   .retry-plan{margin-top:12px;border-top:1px solid var(--border)}
   .retry-plan>summary{padding:11px 0;color:var(--accent);font:700 var(--text-xs) var(--font-heading);cursor:pointer}
   .retry-plan>summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
@@ -293,6 +296,5 @@
     .handoffs{grid-template-columns:1fr}
     .handoffs>.btn{width:100%}
     .freshness{align-items:flex-start;flex-wrap:wrap}
-    .freshness small{width:100%;margin-left:0;text-align:left}
   }
 </style>

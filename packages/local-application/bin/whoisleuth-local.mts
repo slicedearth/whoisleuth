@@ -43,11 +43,16 @@ try {
       const stop = () => {
         if (closing) return;
         closing = true;
+        if (process.connected) process.disconnect();
         void instance.close().then(() => { process.off('SIGINT', stop); process.off('SIGTERM', stop); })
           .catch(() => { process.stderr.write('The local application could not confirm a clean shutdown. Inspect the workspace before restarting.\n'); process.exitCode = 2; });
       };
       process.on('SIGINT', stop);
       process.on('SIGTERM', stop);
+      if (process.connected) {
+        process.once('disconnect', stop);
+        process.on('message', message => { if (message === 'stop') stop(); });
+      }
       process.stdout.write(`Filesystem workspace: ${instance.directory}\n${options.offline ? 'Offline collection mode.' : 'Network collection remains explicit.'}\nOpen this private launch link:\n${instance.launchUrl}\nStop with Ctrl+C before moving the workspace.\n`);
     }
   }

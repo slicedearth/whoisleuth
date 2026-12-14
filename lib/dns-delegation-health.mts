@@ -430,6 +430,9 @@ async function collectDnsDelegationHealth(
     ? parentQuery.status
     : 'error';
   const parentNameservers = hostnames(parentQuery.records);
+  const parentCapped = parentQuery.truncated === true || (Array.isArray(parentQuery.records) && parentQuery.records.length > MAX_NAMESERVERS);
+  const parentDiscarded = typeof parentQuery.discarded === 'number' && parentQuery.discarded > 0;
+  const parentIncomplete = parentStatus !== 'success' || parentCapped || parentDiscarded;
   const eligibleAuthorities = [...new Set([...parentNameservers, ...registry.nameservers])].sort();
   const candidates = eligibleAuthorities.slice(0, MAX_AUTHORITIES);
   const omittedAuthorityCount = eligibleAuthorities.length - candidates.length;
@@ -562,11 +565,13 @@ async function collectDnsDelegationHealth(
   const partialAuthorities = authorities.filter((authority) => authority.state === 'partial');
   const lameAuthorities = authorities.filter((authority) => authority.state === 'lame');
   const unreachableAuthorities = authorities.filter((authority) => authority.state === 'unreachable');
-  const authoritySets = successfulAuthorities.map((authority) => authority.nameservers);
-  const inconsistentAuthoritySets = authoritySets.some((set) => (
-    !sameSet(set, authoritySets[0] ?? [])
-    || (parentNameservers.length > 0 && !sameSet(set, parentNameservers))
-  ));
+  const incompleteAddressSamples = authorities.some(authority => authority.attempts.some(attempt => attempt.state !== 'success'));
+  const authoritySets = authorities.flatMap(authority => authority.attempts
+    .filter(attempt => attempt.state === 'success' && attempt.nameservers.length > 0 && attempt.nameservers.length < MAX_NAMESERVERS)
+    .map(attempt => ({ nameserver: authority.nameserver, address: attempt.address, nameservers: attempt.nameservers })));
+  const recursiveComparable = !parentIncomplete && parentNameservers.length > 0;
+  const inconsistentAuthoritySets = authoritySets.some(({ nameservers }) => !sameSet(nameservers, authoritySets[0]!.nameservers)
+    || (recursiveComparable && !sameSet(nameservers, parentNameservers)));
   const retainedSoa = authorities
     .filter((authority) => authority.state === 'success' || authority.state === 'partial')
     .map((authority) => ({ nameserver: authority.nameserver, soa: authority.soa }))
@@ -579,7 +584,7 @@ async function collectDnsDelegationHealth(
     .filter((primary): primary is string => primary !== null))];
   const soaSerialConflict = soaSerials.length > 1;
   const soaPrimaryConflict = soaPrimaries.length > 1;
-  const glueInventoryComplete = (parentStatus === 'success' && parentNameservers.length > 0 && parentQuery.truncated !== true)
+  const glueInventoryComplete = recursiveComparable
     || (registry.nameservers.length > 0 && !registry.truncated);
   const inBailiwick = eligibleAuthorities.filter((nameserver) => (
     nameserver === domain || nameserver.endsWith(`.${domain}`)
@@ -602,10 +607,10 @@ async function collectDnsDelegationHealth(
     finding(
       'parent_registry_ns',
       'Recursive and registry nameservers',
-      !parentNameservers.length || !registry.nameservers.length
+      parentIncomplete || registry.truncated || !parentNameservers.length || !registry.nameservers.length
         ? 'unknown'
         : sameSet(parentNameservers, registry.nameservers) ? 'healthy' : 'warning',
-      !parentNameservers.length || !registry.nameservers.length
+      parentIncomplete || registry.truncated || !parentNameservers.length || !registry.nameservers.length
         ? 'Comparison is incomplete'
         : sameSet(parentNameservers, registry.nameservers)
           ? 'Recursive observation and registry publication agree'
@@ -634,14 +639,15 @@ async function collectDnsDelegationHealth(
     finding(
       'authority_ns_consistency',
       'Authoritative nameserver agreement',
-      !successfulAuthorities.length ? 'unknown'
-        : inconsistentAuthoritySets ? 'warning' : 'healthy',
-      !successfulAuthorities.length
-        ? 'No direct authority answer was available'
+      !authoritySets.length ? 'unknown'
+        : inconsistentAuthoritySets ? 'warning' : recursiveComparable ? 'healthy' : 'unknown',
+      !authoritySets.length
+        ? 'No complete direct nameserver set was available'
         : inconsistentAuthoritySets
           ? 'Direct nameserver answers are inconsistent'
-          : 'Direct nameserver answers agree with the recursive observation',
-      successfulAuthorities.map((authority) => `${authority.nameserver}: ${authority.nameservers.join(', ') || 'no NS answer'}`).join(' | ') || 'No direct answers.',
+          : recursiveComparable ? 'Complete direct samples agree with the recursive observation'
+            : 'The recursive comparison is incomplete',
+      authoritySets.map(({ nameserver, address, nameservers }) => `${nameserver} (${address}): ${nameservers.join(', ')}`).join(' | ') || 'No complete direct NS set.',
       'Align the NS set served by every authority with the intended parent delegation before cutover.',
     ),
     finding(
@@ -707,10 +713,10 @@ async function collectDnsDelegationHealth(
         'Review propagation timing and the intended zone values before relying on a DNS change.',
       )] : []),
   ];
-  const collectionIncomplete = parentStatus !== 'success'
+  const collectionIncomplete = parentIncomplete
     || candidates.length === 0
     || omittedAuthorityCount > 0
-    || parentQuery.truncated === true
+    || incompleteAddressSamples
     || registry.truncated
     || authorities.some((authority) => authority.state !== 'success')
     || (recordCollectionAttempted && (recordPartial.length > 0 || recordInsufficient.length > 0));
@@ -728,12 +734,13 @@ async function collectDnsDelegationHealth(
       source: 'dns_delegation',
       durationMs: Math.max(0, now() - started),
       complete: !collectionIncomplete,
-      truncated: parentQuery.truncated === true
+      truncated: parentCapped
         || registry.truncated
         || omittedAuthorityCount > 0
         || (recordCollectionAttempted && recordMatrix.some((row) => row.observations.some((item) => item.truncated))),
       limitations: [
         'The initial nameserver set comes from a recursive resolver, not a direct parent-server query; registry nameservers and glue come from the separately attributed RDAP publication.',
+        ...(parentDiscarded ? ['The recursive nameserver set had unreadable entries; comparisons requiring the complete set are withheld.'] : []),
         ...(omittedAuthorityCount > 0
           ? [`${candidates.length} of ${eligibleAuthorities.length} eligible nameservers were selected; ${omittedAuthorityCount} were not queried.`]
           : []),

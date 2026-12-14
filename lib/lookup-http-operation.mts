@@ -14,21 +14,34 @@ export type LookupHttpDependencies = Readonly<{
   readSourceEditions?: ((signal?: AbortSignal) => Promise<LookupSourceEditions>) | undefined;
 }>;
 
+const LOOKUP_PARAMETERS = new Set(['q', 'fast', 'compact', 'intelligence', 'malware', 'ioc', 'security_txt']);
+
 /** Shared request decisions; authentication, body admission and leases remain transport-owned. */
 export function prepareLookupHttpOperation(request: Readonly<{
-  params: Readonly<Record<string, unknown>>;
+  params: URLSearchParams;
   method: string;
   contentType?: unknown;
   accept?: unknown;
   body?: unknown;
   featurePolicy: NetworkFeaturePolicy;
 }>) {
-  const q = typeof request.params.q === 'string' ? request.params.q.trim() : '';
+  const parameters = new Map<string, string>();
+  for (const [key, value] of request.params) {
+    if (!LOOKUP_PARAMETERS.has(key)) continue;
+    // Do not allow a transport's duplicate handling to change which subject
+    // or mode (and hence collectors) an analyst requested.
+    if (parameters.has(key)) return {
+      ok: false as const, status: 400,
+      body: { error: 'Lookup parameters may be supplied only once.', errorCode: LOOKUP_ERROR_CODES.INVALID_QUERY },
+    };
+    parameters.set(key, value);
+  }
+  const q = parameters.get('q')?.trim() ?? '';
   if (!q) return { ok: false as const, status: 400, body: { error: 'Missing query parameter "q"', errorCode: LOOKUP_ERROR_CODES.MISSING_QUERY } };
   let classified;
   try { classified = classifyQuery(q); }
   catch { return { ok: false as const, status: 400, body: { error: LOOKUP_INVALID_QUERY_MESSAGE, errorCode: LOOKUP_ERROR_CODES.INVALID_QUERY } }; }
-  const enabled = (key: string) => request.params[key] === '1' || request.params[key] === 'true';
+  const enabled = (key: string) => parameters.get(key) === '1' || parameters.get(key) === 'true';
   const options = {
     fast: enabled('fast'), compact: enabled('compact'), externalIntelligence: enabled('intelligence'),
     malwareHostIntelligence: enabled('malware'), malwareIocIntelligence: enabled('ioc'), securityTxt: enabled('security_txt'),

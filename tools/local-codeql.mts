@@ -156,25 +156,25 @@ const KNOWN_CODEQL_FINDINGS: readonly KnownCodeqlFinding[] = Object.freeze([
   // admission middleware as authorization but does not recognize the earlier
   // project-local limiter. Exact fingerprints plus runtime admission regressions
   // keep this review narrow and make any route edit require re-review.
-  Object.freeze({ ruleId: 'js/missing-rate-limiting', file: 'server.mts', primaryLocationLineHash: 'f9955890d8802dc7:1', primaryLocationStartColumnFingerprint: '51', reason: 'false_positive' as const }),
-  Object.freeze({ ruleId: 'js/missing-rate-limiting', file: 'server.mts', primaryLocationLineHash: 'd958752a942a1329:1', primaryLocationStartColumnFingerprint: '69', reason: 'false_positive' as const }),
-  Object.freeze({ ruleId: 'js/missing-rate-limiting', file: 'server.mts', primaryLocationLineHash: 'bee55061202d551f:1', primaryLocationStartColumnFingerprint: '52', reason: 'false_positive' as const }),
-  Object.freeze({ ruleId: 'js/missing-rate-limiting', file: 'server.mts', primaryLocationLineHash: '3580829fea761be5:1', primaryLocationStartColumnFingerprint: '59', reason: 'false_positive' as const }),
-  Object.freeze({ ruleId: 'js/missing-rate-limiting', file: 'server.mts', primaryLocationLineHash: 'b269a7c62be7cb18:1', primaryLocationStartColumnFingerprint: '56', reason: 'false_positive' as const }),
-  Object.freeze({ ruleId: 'js/missing-rate-limiting', file: 'server.mts', primaryLocationLineHash: 'e8481cbf82455fde:1', primaryLocationStartColumnFingerprint: '61', reason: 'false_positive' as const }),
+  Object.freeze({ ruleId: 'js/missing-rate-limiting', file: 'lib/server/standalone-network-routes.mts', primaryLocationLineHash: 'f9955890d8802dc7:1', primaryLocationStartColumnFingerprint: '51', reason: 'false_positive' as const }),
+  Object.freeze({ ruleId: 'js/missing-rate-limiting', file: 'lib/server/standalone-network-routes.mts', primaryLocationLineHash: 'd958752a942a1329:1', primaryLocationStartColumnFingerprint: '69', reason: 'false_positive' as const }),
+  Object.freeze({ ruleId: 'js/missing-rate-limiting', file: 'lib/server/standalone-network-routes.mts', primaryLocationLineHash: 'bee55061202d551f:1', primaryLocationStartColumnFingerprint: '52', reason: 'false_positive' as const }),
+  Object.freeze({ ruleId: 'js/missing-rate-limiting', file: 'lib/server/standalone-network-routes.mts', primaryLocationLineHash: '3580829fea761be5:1', primaryLocationStartColumnFingerprint: '59', reason: 'false_positive' as const }),
+  Object.freeze({ ruleId: 'js/missing-rate-limiting', file: 'lib/server/standalone-network-routes.mts', primaryLocationLineHash: 'b269a7c62be7cb18:1', primaryLocationStartColumnFingerprint: '56', reason: 'false_positive' as const }),
+  Object.freeze({ ruleId: 'js/missing-rate-limiting', file: 'lib/server/standalone-network-routes.mts', primaryLocationLineHash: 'e8481cbf82455fde:1', primaryLocationStartColumnFingerprint: '61', reason: 'false_positive' as const }),
   // The separate resolver action uses the same first middleware. The shared
   // API HTTP regression also proves saturation returns 429 before collection.
-  Object.freeze({ ruleId: 'js/missing-rate-limiting', file: 'server.mts', primaryLocationLineHash: 'da29dc07c5796660:1', primaryLocationStartColumnFingerprint: '63', reason: 'false_positive' as const }),
+  Object.freeze({ ruleId: 'js/missing-rate-limiting', file: 'lib/server/standalone-network-routes.mts', primaryLocationLineHash: 'da29dc07c5796660:1', primaryLocationStartColumnFingerprint: '63', reason: 'false_positive' as const }),
   // Archive history also runs the shared API limiter before authentication
   // and a separate operation budget before collection. The shared API HTTP
   // regression exercises this exact route and checks 429 and Retry-After.
-  Object.freeze({ ruleId: 'js/missing-rate-limiting', file: 'server.mts', primaryLocationLineHash: 'dcdef644c612b6ae:1', primaryLocationStartColumnFingerprint: '66', reason: 'false_positive' as const }),
+  Object.freeze({ ruleId: 'js/missing-rate-limiting', file: 'lib/server/standalone-network-routes.mts', primaryLocationLineHash: 'dcdef644c612b6ae:1', primaryLocationStartColumnFingerprint: '66', reason: 'false_positive' as const }),
   // Both optional-feed routes run apiRateLimit before authentication,
   // request parsing and service admission. The real HTTP regression in
   // domain-feed-api.test.mts verifies POST and method-fallback saturation,
   // Retry-After and zero service calls after the shared client budget is spent.
-  Object.freeze({ ruleId: 'js/missing-rate-limiting', file: 'server.mts', primaryLocationLineHash: 'd86df17038d5a808:1', primaryLocationStartColumnFingerprint: '59', reason: 'false_positive' as const }),
-  Object.freeze({ ruleId: 'js/missing-rate-limiting', file: 'server.mts', primaryLocationLineHash: '98495f541523ba:1', primaryLocationStartColumnFingerprint: '58', reason: 'false_positive' as const }),
+  Object.freeze({ ruleId: 'js/missing-rate-limiting', file: 'lib/server/standalone-network-routes.mts', primaryLocationLineHash: 'd86df17038d5a808:1', primaryLocationStartColumnFingerprint: '59', reason: 'false_positive' as const }),
+  Object.freeze({ ruleId: 'js/missing-rate-limiting', file: 'lib/server/standalone-network-routes.mts', primaryLocationLineHash: '98495f541523ba:1', primaryLocationStartColumnFingerprint: '58', reason: 'false_positive' as const }),
   // Launch admission precedes body parsing. Bounded session validation selects
   // separate anonymous/session API buckets; authenticated requests also consume
   // an aggregate bucket before downstream actions. Real HTTP regressions prove

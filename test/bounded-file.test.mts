@@ -13,6 +13,10 @@ import {
   readBoundedRegularTextFile,
 } from '../lib/bounded-file.mts';
 
+// Junctions do not require Windows developer mode or elevation.
+const directoryLink = (target: string, link: string) =>
+  symlink(target, link, process.platform === 'win32' ? 'junction' : 'dir');
+
 const execFileAsync = promisify(execFile);
 
 test('rejects malformed UTF-8 without rejecting valid replacement characters or stripping a BOM', () => {
@@ -60,12 +64,13 @@ test('confines reads to a canonical root and rejects final or intermediate symbo
       label: 'Confined fixture',
     })).toString('utf8'), 'inside');
 
-    await symlink(path.join(outside, 'outside.txt'), path.join(directory, 'final-link'));
+    if (process.platform === 'win32') await directoryLink(outside, path.join(directory, 'final-link'));
+    else await symlink(path.join(outside, 'outside.txt'), path.join(directory, 'final-link'));
     await assert.rejects(
       readBoundedRegularFileWithin(directory, 'final-link', { maximumBytes: 64, label: 'Final link' }),
       /symbolic link/iu,
     );
-    await symlink(outside, path.join(directory, 'directory-link'));
+    await directoryLink(outside, path.join(directory, 'directory-link'));
     await assert.rejects(
       readBoundedRegularFileWithin(directory, 'directory-link/outside.txt', { maximumBytes: 64, label: 'Directory link' }),
       /symbolic link/iu,
@@ -96,7 +101,7 @@ test('binds the opened descriptor to the admitted target across an intermediate 
       }, {
         openFile: async (filename, flags, mode) => {
           await rename(nested, parked);
-          await symlink(outside, nested);
+          await directoryLink(outside, nested);
           try {
             return await open(filename, flags, mode);
           } finally {
@@ -122,16 +127,21 @@ test('rejects oversized, empty, mismatched, and non-regular inputs with explicit
     const childDirectory = path.join(directory, 'directory');
     await writeFile(empty, '');
     await writeFile(oversized, '12345');
-    await symlink(oversized, link);
     await mkdir(childDirectory);
+    let fileLink = true;
+    try { await symlink(oversized, link, 'file'); }
+    catch (error) {
+      if (process.platform !== 'win32' || !(error instanceof Error && 'code' in error && error.code === 'EPERM')) throw error;
+      fileLink = false;
+      await directoryLink(childDirectory, link);
+    }
     await assert.rejects(readBoundedRegularFile(empty, { maximumBytes: 8, minimumBytes: 1 }), /smaller than its 1-byte minimum/iu);
     await assert.rejects(readBoundedRegularFile(oversized, { maximumBytes: 4 }), /exceeds its 4-byte maximum/iu);
     await assert.rejects(readBoundedRegularFile(oversized, { maximumBytes: 8, expectedBytes: 4 }), /declared size/iu);
     await assert.rejects(readBoundedRegularFile(link, { maximumBytes: 8 }), /ELOOP|symbolic link/iu);
-    assert.equal((await readBoundedRegularFile(link, {
-      maximumBytes: 8,
-      allowSymbolicLink: true,
-    })).toString('utf8'), '12345');
+    const optedIn = readBoundedRegularFile(link, { maximumBytes: 8, allowSymbolicLink: true });
+    if (fileLink) assert.equal((await optedIn).toString('utf8'), '12345');
+    else await assert.rejects(optedIn, /regular file|EISDIR|EPERM/iu);
     await assert.rejects(readBoundedRegularFile(childDirectory, { maximumBytes: 8 }), /regular file/iu);
   } finally {
     await rm(directory, { recursive: true, force: true });
@@ -144,12 +154,12 @@ test('rejects deterministic descriptor changes between the two metadata checks',
     const filename = path.join(directory, 'input.json');
     await writeFile(filename, 'stable', 'utf8');
     const realHandle = await open(filename, 'r');
-    const initial = await realHandle.stat();
+    const initial = await realHandle.stat({ bigint: true });
     let statCalls = 0;
     const handle = {
       stat: async () => {
         statCalls += 1;
-        return statCalls === 1 ? initial : { ...initial, size: initial.size + 1 };
+        return statCalls === 1 ? initial : { ...initial, size: initial.size + 1n };
       },
       read: realHandle.read.bind(realHandle),
       close: realHandle.close.bind(realHandle),

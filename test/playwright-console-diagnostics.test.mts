@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isInjectedBrowserLayoutDiagnostic, isNativePromiseResolutionDiagnostic, isCancelledSessionPageDiagnostic, isNativePreloadTimingDiagnostic, isPolicyFixtureDiagnostic } from '../tools/playwright-execution-contract.mts';
+import { isEdgeDownloadsPreloadDiagnostic, isInjectedBrowserLayoutDiagnostic, isNativePromiseResolutionDiagnostic, isCancelledSessionPageDiagnostic, isNativePreloadTimingDiagnostic, isPolicyFixtureDiagnostic } from '../tools/playwright-execution-contract.mts';
 
 test('native policy diagnostics cannot suppress application errors or errors from another document', () => {
   const origin = 'http://127.0.0.1:4173', fixture = `${origin}/__policy-fixture`;
@@ -12,6 +12,26 @@ test('native policy diagnostics cannot suppress application errors or errors fro
     ['chromium', 'error', text, fixture, `${fixture}?other`], ['chromium', 'error', 'TypeError: application failed', fixture, fixture],
     ['chromium', 'error', text + ' unexpected failure', fixture, fixture],
   ]) assert.equal(isPolicyFixtureDiagnostic(browser!, type!, diagnostic!, source!, page!, origin), false);
+});
+
+test('Edge downloads warnings require the exact panel, source and stylesheet notice', () => {
+  const panel = 'edge://downloads-hub/', app = 'http://127.0.0.1:4173/dashboard';
+  const location = { url: panel, lineNumber: 0, columnNumber: 0 };
+  const text = "The resource edge://downloads-hub/mai-link.css was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally.";
+  for (const name of ['link', 'message-bar', 'menu-item', 'menu-list']) {
+    assert.equal(isEdgeDownloadsPreloadDiagnostic('chromium', 'warning', text.replace('mai-link', 'mai-' + name), location, panel), true);
+  }
+  for (const [browser, type, message, source, page] of [
+    ['webkit', 'warning', text, location, panel], ['chromium', 'error', text, location, panel],
+    ['chromium', 'warning', text, location, app], ['chromium', 'warning', text, location, panel + '?other'],
+    ['chromium', 'warning', text, { ...location, url: app }, panel],
+    ['chromium', 'warning', text, { ...location, url: '' }, panel],
+    ['chromium', 'warning', text, { ...location, lineNumber: 1 }, panel],
+    ['chromium', 'warning', text, { ...location, columnNumber: 1 }, panel],
+    ['chromium', 'warning', text.replace('mai-link', 'mai-other'), location, panel],
+    ['chromium', 'warning', text + ' Application warning', location, panel],
+    ['chromium', 'warning', 'Cannot redefine property: __unexpectedBrowserDatabaseCalls', location, panel],
+  ] as const) assert.equal(isEdgeDownloadsPreloadDiagnostic(browser, type, message, source, page), false);
 });
 
 test('only the exact injected Firefox layout warning is a retained tool diagnostic', () => {

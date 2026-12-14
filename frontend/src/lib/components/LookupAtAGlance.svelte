@@ -352,6 +352,9 @@
     .metric-label{grid-area:label}
     .metric-action{grid-area:action}
   }
+  @container(max-width:280px){
+    .metric-trigger{padding-inline:5px}
+  }
   @container(max-width:240px){
     .metrics{grid-template-columns:minmax(0,1fr)}
   }

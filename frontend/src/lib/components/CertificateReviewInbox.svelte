@@ -3,7 +3,7 @@
   import { caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
   import Pagination from './Pagination.svelte';
   import ReviewLifecycleControls from './ReviewLifecycleControls.svelte';
-  import { buildCertificateReviewInbox, type CertificateEvidenceClass, type CertificateReviewFindingState } from '../analysis/certificate-review-inbox.ts';
+  import { buildCertificateReviewInbox, type CertificateEvidenceClass, type CertificateReviewFindingState, type CertificateRetainedFactContext } from '../analysis/certificate-review-inbox.ts';
   import { prepareAnalystReviewLifecycle, type AnalystReviewDisposition, type AnalystReviewItem, type AnalystReviewStateStore } from '../analysis/analyst-review-state.ts';
   import type { BrandProfile } from '../analysis/brand-profile-model.ts';
   import type { CaseRecord } from '../analysis/case-model.ts';
@@ -54,6 +54,21 @@
 
   function formatDate(value: string | null): string {
     return formatEvidenceDate(value, 'Unavailable');
+  }
+  const FACT_LABELS: Record<string, string> = {
+    'tls.issuer': 'Live TLS issuer',
+    'tls.san_dns_names': 'Live TLS certificate names',
+    'tls.certificate_sha256': 'Live TLS certificate SHA-256',
+    'tls.spki_sha256': 'Live TLS public-key SHA-256',
+    'tls.spkisha256': 'Live TLS public-key SHA-256',
+    'tls.public_key_sha256': 'Live TLS public-key SHA-256',
+    'tls.valid_to': 'Live TLS not-after time',
+    'dns.caa': 'CAA records at this exact name',
+  };
+  function notCompared(fact: CertificateRetainedFactContext): string {
+    return fact.completeness !== 'complete'
+      ? `Not made: the retained fact is ${fact.completeness}.`
+      : 'Not made: no configured value applies to this evidence.';
   }
 </script>
 
@@ -113,6 +128,26 @@
           {#if finding.kind === 'ambiguous_observation'}
             <a class="btn source-case" href={finding.item.caseId ? caseWorkspaceHref(finding.item.caseId, 'evidence') : '/cases'}>Review source {finding.item.caseId ? 'Case' : 'Cases'}</a>
           {/if}
+          {#if finding.retainedFact}
+            {@const fact = finding.retainedFact}
+            <details class="fact-context">
+              <summary>Retained fact</summary>
+              <dl>
+                <div><dt>Host</dt><dd>{fact.hostname}<span class="scope-note">{fact.scope === 'recorded_hostname' ? 'Recorded collection host' : 'Registrable domain · collected before hostnames were recorded'}</span></dd></div>
+                <div><dt>Fact</dt><dd>{FACT_LABELS[fact.field] ?? fact.field}</dd></div>
+                <div><dt>Source</dt><dd>{fact.source} · {formatDate(fact.observedAt)} · {fact.completeness}</dd></div>
+                <div><dt>Observed</dt><dd>{fact.observed.join(' · ') || 'Unavailable'}</dd></div>
+                {#if fact.basis === 'configured'}<div><dt>Configured</dt><dd>{fact.configured.join(' · ')}</dd></div>
+                {:else if fact.basis === 'review_clock'}
+                  {#if fact.lifetime}
+                    <div><dt>Validity</dt><dd>{formatDate(fact.lifetime.validFrom)} to {formatDate(fact.lifetime.validTo)} · {fact.lifetime.lifetimeDays} days</dd></div>
+                    <div><dt>Recheck from</dt><dd>{formatDate(fact.lifetime.recheckAt)} · {fact.lifetime.rule === 'half_lifetime' ? 'halfway through a validity under ten days' : 'with a third of the lifetime left'}</dd></div>
+                  {:else}<div><dt>Compared with</dt><dd>The review clock{fact.field === 'tls.valid_to' ? ' · fixed 30 days before expiry, without a comparable leaf-bound validity window' : ''}</dd></div>{/if}
+                {:else}<div><dt>Comparison</dt><dd>{notCompared(fact)}</dd></div>{/if}
+              </dl>
+              <a class="btn source-case" href={caseWorkspaceHref(fact.caseId, 'evidence')}>Open source Case evidence<span class="sr-only"> for {finding.label}</span></a>
+            </details>
+          {/if}
           <dl>
             <div><dt>Domain</dt><dd>{finding.domain}</dd></div>
             <div><dt>Observed</dt><dd>{formatDate(finding.observedAt)}</dd></div>
@@ -143,7 +178,7 @@
   .findings{display:grid;gap:9px;margin:14px 0 0;padding:0;list-style:none}.findings>li{min-width:0;padding:14px;border-left:3px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}.findings>li.review{border-left-color:var(--amber)}
   .meta{display:flex;flex-wrap:wrap;gap:6px}.meta span{min-width:0;padding:2px 6px;border:1px solid var(--border);border-radius:99px;color:var(--muted);font:650 var(--text-2xs) var(--mono);text-transform:uppercase;overflow-wrap:anywhere}
   h3{margin:8px 0 3px;font:700 var(--text-sm) var(--font-heading);overflow-wrap:anywhere}.findings p{margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.45;overflow-wrap:anywhere}
-  .source-case{margin-top:8px}
+  .source-case{margin-top:8px}.fact-context{margin-top:9px;font-size:var(--text-xs)}.scope-note{display:block;color:var(--muted)}
   dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:10px 0 0}dl div{min-width:0;padding:7px;border-radius:var(--radius-sm);background:var(--panel)}dt{color:var(--muted);font:650 var(--text-2xs) var(--mono);text-transform:uppercase}dd{margin:3px 0 0;font-size:var(--text-xs);overflow-wrap:anywhere}
   details summary{cursor:pointer;color:var(--text);font-weight:650}.limitations{margin-top:9px}.limitations ul,.global-limits ul{padding-left:20px}.warning{color:var(--amber)}
   select:focus-visible,summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}

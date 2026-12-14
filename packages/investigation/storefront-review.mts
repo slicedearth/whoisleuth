@@ -61,6 +61,42 @@ export function storefrontReferenceSplit(official: readonly string[] | null, can
   return { sharedWithReference: shared.filter(value => reference.includes(value)), officialAndCandidateOnly: shared.filter(value => !reference.includes(value)) };
 }
 
+export const STOREFRONT_CATEGORY_OUTCOMES = Object.freeze({
+  could_not_compare: 'Could not compare',
+  meaningful_difference: 'Meaningful observed difference',
+  distinctive_overlap: 'Shared, not on the selected example',
+  shared_template: 'Shared, also on the selected example',
+  differences_on_example: 'Differences also seen on the selected example',
+  template_not_checked: 'Not checked against an example',
+} as const);
+export type StorefrontCategoryOutcome = keyof typeof STOREFRONT_CATEGORY_OUTCOMES;
+
+/**
+ * Classifies one category for display without changing the retained report. `reference` is undefined when no
+ * same-platform store was supplied and null when it was not inspected for this category. The outcome describes what
+ * the one selected example shows, not the whole platform. Overlap the example also shows stays separate from values
+ * that merely differ, whether one side or both recorded them, and appear on the example; with nothing shared, the
+ * latter is never called shared. Missing observations never classify.
+ */
+export function classifyStorefrontCategory(official: readonly string[] | null, candidate: readonly string[] | null, reference?: readonly string[] | null) {
+  const none = { shared: [] as string[], differing: [] as string[], templateShared: null, distinctiveShared: null, explainedDifferences: null, unexplainedDifferences: null };
+  if (official === null || candidate === null) {
+    return { outcome: 'could_not_compare' as StorefrontCategoryOutcome, reason: official === null && candidate === null ? 'neither_reviewed' as const : official === null ? 'official_not_reviewed' as const : 'candidate_not_reviewed' as const, ...none };
+  }
+  if (!official.length && !candidate.length) return { outcome: 'could_not_compare' as StorefrontCategoryOutcome, reason: 'no_values' as const, ...none };
+  const shared = candidate.filter(value => official.includes(value));
+  const differing = [...candidate.filter(value => !official.includes(value)), ...official.filter(value => !candidate.includes(value))];
+  if (reference === undefined || reference === null) {
+    return { outcome: 'template_not_checked' as StorefrontCategoryOutcome, reason: reference === undefined ? 'no_reference' as const : 'reference_not_inspected' as const,
+      ...none, shared, differing };
+  }
+  const templateShared = shared.filter(value => reference.includes(value)), distinctiveShared = shared.filter(value => !reference.includes(value));
+  const explainedDifferences = differing.filter(value => reference.includes(value)), unexplainedDifferences = differing.filter(value => !reference.includes(value));
+  const outcome: StorefrontCategoryOutcome = unexplainedDifferences.length ? 'meaningful_difference' : distinctiveShared.length ? 'distinctive_overlap'
+    : templateShared.length ? 'shared_template' : 'differences_on_example';
+  return { outcome, reason: 'classified' as const, shared, differing, templateShared, distinctiveShared, explainedDifferences, unexplainedDifferences };
+}
+
 export function reviewStorefront(raw: unknown, reviewedAt: string, version: number = STOREFRONT_INPUT_VERSION): ContextReview {
   iso(reviewedAt, 'Review time');
   const input = exact(raw, storefrontInputKeys(version), 'Storefront comparison');

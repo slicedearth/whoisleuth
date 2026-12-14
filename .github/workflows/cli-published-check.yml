@@ -11,6 +11,10 @@ on:
         description: Workflow run ID containing the reviewed CLI release candidate
         required: true
         type: string
+      prepare_attempt:
+        description: Number at the end of the reviewed candidate name (0 for older unsuffixed uploads)
+        type: number
+        default: 0
 
 permissions:
   actions: read
@@ -37,7 +41,7 @@ jobs:
         id: candidate-download
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: whoisleuth-cli-release-candidate
+          name: whoisleuth-cli-release-candidate${{ inputs.prepare_attempt && format('-{0}', inputs.prepare_attempt) || '' }}
           path: ${{ runner.temp }}/whoisleuth-cli-release
           github-token: ${{ github.token }}
           run-id: ${{ inputs.release_run_id }}
@@ -54,5 +58,5 @@ jobs:
           VERIFY_RESULT: ${{ steps.registry-readback.outcome }}
         run: >-
           node tools/ci-summary.mts 'Published CLI verification'
-          "$DOWNLOAD_RESULT|Reviewed candidate|Check the release run ID and whether its candidate artefact is still available."
+          "$DOWNLOAD_RESULT|Reviewed candidate|Check the release run ID, preparation attempt and whether the candidate artefact is still available."
           "$VERIFY_RESULT|Registry read-back and byte comparison|Check whether the exact version has been approved and is public, then check the reported metadata or archive mismatch."

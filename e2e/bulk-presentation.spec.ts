@@ -14,6 +14,33 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/bulk');
 });
 
+test('retries only the confirmed Fast rows and rejects an oversized Deep selection before confirmation', async ({ page }) => {
+  const targets = Array.from({ length: 201 }, (_, i) => `retry${i}.example`);
+  const requested: string[] = [];
+  await page.route('**/api/lookup?*', route => {
+    requested.push(new URL(route.request().url()).searchParams.get('q')!);
+    return route.fulfill({ status: 400, json: { error: 'Invalid query' } });
+  });
+  await runBulkScan(page, targets, { failed: targets.length });
+  await openBulkFilters(page);
+  requested.length = 0;
+  const prompts: string[] = [];
+  page.on('dialog', async dialog => { prompts.push(dialog.message()); await dialog.accept(); });
+  await page.getByRole('button', { name: 'Retry errors' }).click();
+  await expect(page.locator('.status')).toContainText('Attempted 200 of 200', { timeout: 20_000 });
+  expect(prompts).toHaveLength(1);
+  expect(prompts[0]).toContain('200');
+  expect(requested).toHaveLength(200);
+  expect(new Set(requested)).toEqual(new Set(targets.slice(0, 200)));
+  await page.getByRole('button', { name: 'Select matched' }).click();
+  await page.getByRole('button', { name: 'Deep rescan selected' }).click();
+  await expect(page.locator('.status')).toContainText('50');
+  expect(prompts).toHaveLength(1);
+  expect(requested).toHaveLength(200);
+  await page.getByRole('button', { name: 'Edit inputs' }).click();
+  await expect(page.getByRole('combobox', { name: 'Scan mode', exact: true })).toHaveValue('fast');
+});
+
 test('non-public DNS matches stay disclosed when no public relationship group exists', async ({ page }, testInfo) => {
   let requests = 0;
   await page.route('**/api/lookup?*', route => {

@@ -230,6 +230,95 @@ function malformedVcardEvidence(vcardArray: unknown): boolean {
   ));
 }
 
+// JSContact (draft-ietf-regext-rdap-jscontact): an entity's "jscontact_card" member carries one Card. Only the
+// properties the RDAP profile defines are read, with the same bounds as jCard; other properties and localizations
+// are not retained. A card that is not a version 2.0 Card is malformed, not empty.
+const MAX_JSCONTACT_MAP_ENTRIES = 32;
+type ContactValues = { names: string[]; organizations: string[]; emails: string[]; phones: string[]; addresses: string[]; truncated: boolean };
+
+function jscontactEntries(value: unknown, state: { truncated: boolean }): LooseRecord[] {
+  if (value === undefined) return [];
+  if (!value || typeof value !== 'object' || Array.isArray(value)) { state.truncated = true; return []; }
+  const entries = Object.values(value as LooseRecord);
+  if (entries.length > MAX_JSCONTACT_MAP_ENTRIES) state.truncated = true;
+  return entries.slice(0, MAX_JSCONTACT_MAP_ENTRIES).filter((entry): entry is LooseRecord => {
+    const valid = Boolean(entry) && typeof entry === 'object' && !Array.isArray(entry);
+    if (!valid) state.truncated = true;
+    return valid;
+  });
+}
+
+function collectContactValues(raw: readonly unknown[], maxLength: number, state: { truncated: boolean }, lower = false): string[] {
+  const values: string[] = [];
+  const seen = new Set<string>();
+  for (const value of raw) {
+    if (value === undefined) continue;
+    if (typeof value === 'string' && blankContactValue(value, maxLength)) continue;
+    const normalized = boundedString(value, maxLength, { lower });
+    if (!normalized) { state.truncated = true; continue; }
+    if (seen.has(normalized.toLowerCase())) continue;
+    if (values.length >= MAX_CONTACT_VALUES) { state.truncated = true; continue; }
+    seen.add(normalized.toLowerCase());
+    values.push(normalized);
+  }
+  return values;
+}
+
+function jscontactComponentText(components: unknown, state: { truncated: boolean }): string | undefined {
+  if (components === undefined) return undefined;
+  if (!Array.isArray(components)) { state.truncated = true; return undefined; }
+  if (components.length > MAX_CONTACT_SCALARS_PER_PROPERTY) state.truncated = true;
+  const parts: string[] = [];
+  for (const component of components.slice(0, MAX_CONTACT_SCALARS_PER_PROPERTY)) {
+    const value = component && typeof component === 'object' && !Array.isArray(component) ? (component as LooseRecord).value : undefined;
+    const part = boundedString(value, 300);
+    if (part) parts.push(part);
+    else if (typeof value !== 'string' || value.trim()) state.truncated = true;
+  }
+  return parts.length ? parts.join(' ') : undefined;
+}
+
+function jscontactValues(card: unknown): ContactValues & { malformed: boolean } {
+  const empty = { names: [], organizations: [], emails: [], phones: [], addresses: [], truncated: true, malformed: true };
+  if (!card || typeof card !== 'object' || Array.isArray(card)) return empty;
+  const record = card as LooseRecord;
+  if (record.version !== '2.0' || (record['@type'] !== undefined && record['@type'] !== 'Card')) return empty;
+  const state = { truncated: false };
+  const name = record.name;
+  let nameValue: unknown;
+  if (name !== undefined) {
+    if (!name || typeof name !== 'object' || Array.isArray(name)) state.truncated = true;
+    else nameValue = (name as LooseRecord).full ?? jscontactComponentText((name as LooseRecord).components, state);
+  }
+  const addressValues = jscontactEntries(record.addresses, state).map((address) => {
+    if (address.full !== undefined) return address.full;
+    const text = jscontactComponentText(address.components, state);
+    const country = boundedString(address.countryCode, 8);
+    return [text, country].filter(Boolean).join(', ') || undefined;
+  });
+  return {
+    names: collectContactValues([nameValue], 300, state),
+    organizations: collectContactValues(jscontactEntries(record.organizations, state).map((entry) => entry.name), 300, state),
+    emails: collectContactValues(jscontactEntries(record.emails, state).map((entry) => entry.address), 320, state, true),
+    phones: collectContactValues(jscontactEntries(record.phones, state).map((entry) => entry.number), 100, state),
+    addresses: collectContactValues(addressValues, 1000, state),
+    truncated: state.truncated,
+    malformed: false,
+  };
+}
+
+function jcardValues(vcardArray: unknown): ContactValues {
+  return {
+    names: normalizeContactValues(vcardArray, 'fn', 300),
+    organizations: normalizeContactValues(vcardArray, 'org', 300),
+    emails: normalizeContactValues(vcardArray, 'email', 320, { lower: true }),
+    phones: normalizeContactValues(vcardArray, 'tel', 100),
+    addresses: normalizeAddresses(vcardArray),
+    truncated: (Array.isArray(vcardArray) && Array.isArray(vcardArray[1]) && vcardArray[1].length > MAX_VCARD_ENTRIES)
+      || malformedVcardEvidence(vcardArray) || contactValuesTruncated(vcardArray),
+  };
+}
+
 function normalizeLinks(links: unknown, maxLinks = MAX_RDAP_LINKS) {
   const normalized: Array<{ rel: string | null; href: string; type: string | null; title: string | null }> = [];
   if (links === undefined) return { items: normalized, truncated: false };
@@ -614,14 +703,15 @@ function summarizeEntity(entity: unknown): EntitySummary | null {
   }
   const handle = boundedString(record.handle, 200);
   const handleTruncated = record.handle !== undefined && handle === null;
-  const names = normalizeContactValues(record.vcardArray, 'fn', 300);
-  const organizations = normalizeContactValues(record.vcardArray, 'org', 300);
-  const emails = normalizeContactValues(record.vcardArray, 'email', 320, { lower: true });
-  const phones = normalizeContactValues(record.vcardArray, 'tel', 100);
-  const addresses = normalizeAddresses(record.vcardArray);
-  const vcardEntries = Array.isArray(record.vcardArray) && Array.isArray(record.vcardArray[1])
-    ? record.vcardArray[1]
-    : [];
+  const hasJcard = record.vcardArray !== undefined;
+  const hasJscontact = record.jscontact_card !== undefined;
+  // One entity must not carry both representations; neither is chosen and nothing is merged.
+  const contactSource: 'jcard' | 'jscontact' | 'conflicting' | undefined = hasJcard && hasJscontact ? 'conflicting'
+    : hasJscontact ? 'jscontact' : hasJcard ? 'jcard' : undefined;
+  const contact: ContactValues = contactSource === 'conflicting'
+    ? { names: [], organizations: [], emails: [], phones: [], addresses: [], truncated: true }
+    : contactSource === 'jscontact' ? jscontactValues(record.jscontact_card) : jcardValues(record.vcardArray);
+  const { names, organizations, emails, phones, addresses } = contact;
   const publicIds = normalizePublicIds(record.publicIds);
   const links = normalizeLinks(record.links, MAX_ENTITY_LINKS);
   const summary = {
@@ -639,12 +729,12 @@ function summarizeEntity(entity: unknown): EntitySummary | null {
     addresses,
     publicIds: publicIds.items,
     links: links.items,
+    // jCard remains the unmarked default, so existing results and fixtures are unchanged.
+    ...(contactSource === 'jscontact' || contactSource === 'conflicting' ? { contactSource } : {}),
     truncated: Boolean(
       rolesTruncated
       || handleTruncated
-      || vcardEntries.length > MAX_VCARD_ENTRIES
-      || malformedVcardEvidence(record.vcardArray)
-      || contactValuesTruncated(record.vcardArray)
+      || contact.truncated
       || publicIds.truncated
       || links.truncated
     ),
@@ -656,6 +746,8 @@ function summarizeEntity(entity: unknown): EntitySummary | null {
 
 function summarizeEntities(entities: unknown) {
   const summaries: EntitySummary[] = [];
+  const representations = new Set<'jcard' | 'jscontact'>();
+  const contactBearing = new Set<EntitySummary>();
   const source = Array.isArray(entities) ? entities : [];
   let truncated = entities !== undefined && !Array.isArray(entities)
     || source.length > MAX_RDAP_ENTITIES;
@@ -676,9 +768,12 @@ function summarizeEntities(entities: unknown) {
     seen.add(entity);
     visited += 1;
     const summary = summarizeEntity(entity);
+    const record = entity as LooseRecord;
+    if (record.vcardArray !== undefined) representations.add('jcard');
+    if (record.jscontact_card !== undefined) representations.add('jscontact');
+    if (summary && (record.vcardArray !== undefined || record.jscontact_card !== undefined)) contactBearing.add(summary);
     if (summary) summaries.push(summary);
     else truncated = true;
-    const record = entity as LooseRecord;
     if (depth >= MAX_RDAP_ENTITY_DEPTH) {
       if (Array.isArray(record.entities) && record.entities.length) truncated = true;
       continue;
@@ -691,8 +786,25 @@ function summarizeEntities(entities: unknown) {
     for (let i = nested.length - 1; i >= 0; i -= 1) stack.push({ entity: nested[i], depth: depth + 1 });
   }
   if (stack.length) truncated = true;
-  return { summaries, truncated };
+  // Draft 27 section 3.1.1: one response uses one contact representation for every entity. When entities in the same
+  // response use both, no contact value is presented as usable; handles, roles, identifiers and links remain.
+  const mixed = representations.has('jcard') && representations.has('jscontact');
+  if (mixed) {
+    for (const [index, summary] of summaries.entries()) {
+      if (!contactBearing.has(summary)) continue;
+      summaries[index] = {
+        ...summary, ...withheldContact,
+        contactSource: summary.contactSource === 'conflicting' ? 'conflicting' : 'mixed_response',
+        truncated: true,
+      };
+    }
+  }
+  return { summaries, truncated, contactRepresentationsMixed: mixed };
 }
+
+const withheldContact = Object.freeze({
+  name: null, names: [], org: null, organizations: [], email: null, emails: [], phone: null, phones: [], address: null, addresses: [],
+});
 
 function groupEntitiesByRole(entities: EntitySummary[]) {
   const grouped: Record<string, EntitySummary[]> = {};
@@ -715,6 +827,8 @@ function entityInventory(entities: unknown) {
     ...grouped,
     entitiesTruncated: collected.truncated || grouped.truncatedEntityRoles.length > 0
       || collected.summaries.some((entity) => entity.truncated),
+    // Present only when set, so responses with one representation keep their established shape.
+    ...(collected.contactRepresentationsMixed ? { contactRepresentationsMixed: true as const } : {}),
   };
 }
 
@@ -763,7 +877,7 @@ function parseRdapObject(type: string, data: LooseRecord): NormalizedRdapRecord 
   };
 
   if (type === 'domain') {
-    const { entitiesByRole, entitiesTruncated, truncatedEntityRoles } = entityInventory(data.entities);
+    const { entitiesByRole, entitiesTruncated, truncatedEntityRoles, ...contactRepresentation } = entityInventory(data.entities);
     const registrarEntity = entitiesByRole.registrar && entitiesByRole.registrar[0];
     let nameserverAddressesTruncated = false;
     let invalidNameservers = 0;
@@ -872,6 +986,7 @@ function parseRdapObject(type: string, data: LooseRecord): NormalizedRdapRecord 
       registrarIanaId: publicId(registrarEntity, /iana registrar id/i),
       entitiesByRole,
       entitiesTruncated,
+      ...contactRepresentation,
       truncatedEntityRoles,
       registrar: registrarEntity || null,
       registrant: entitiesByRole.registrant?.[0] || null,
@@ -883,7 +998,7 @@ function parseRdapObject(type: string, data: LooseRecord): NormalizedRdapRecord 
   }
 
   if (type === 'ipv4' || type === 'ipv6') {
-    const { entitiesByRole, entitiesTruncated, truncatedEntityRoles } = entityInventory(data.entities);
+    const { entitiesByRole, entitiesTruncated, truncatedEntityRoles, ...contactRepresentation } = entityInventory(data.entities);
     let invalidCidrs = 0;
     const cidrs: string[] = Array.isArray(data.cidr0_cidrs)
       ? data.cidr0_cidrs.slice(0, 200)
@@ -921,6 +1036,7 @@ function parseRdapObject(type: string, data: LooseRecord): NormalizedRdapRecord 
       networkType: boundedString(data.type, 160),
       entitiesByRole,
       entitiesTruncated,
+      ...contactRepresentation,
       truncatedEntityRoles,
       org: entitiesByRole.registrant?.[0] || entitiesByRole.administrative?.[0] || null,
       abuse: entitiesByRole.abuse?.[0] || null,
@@ -928,7 +1044,7 @@ function parseRdapObject(type: string, data: LooseRecord): NormalizedRdapRecord 
   }
 
   if (type === 'asn') {
-    const { entitiesByRole, entitiesTruncated, truncatedEntityRoles } = entityInventory(data.entities);
+    const { entitiesByRole, entitiesTruncated, truncatedEntityRoles, ...contactRepresentation } = entityInventory(data.entities);
     return {
       ...common,
       handle: boundedString(data.handle, 300),
@@ -939,6 +1055,7 @@ function parseRdapObject(type: string, data: LooseRecord): NormalizedRdapRecord 
       autnumType: boundedString(data.type, 160),
       entitiesByRole,
       entitiesTruncated,
+      ...contactRepresentation,
       truncatedEntityRoles,
       org: entitiesByRole.registrant?.[0] || null,
       abuse: entitiesByRole.abuse?.[0] || null,

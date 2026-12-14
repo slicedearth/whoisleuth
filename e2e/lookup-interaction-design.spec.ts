@@ -433,13 +433,17 @@ test('Lookup analyst question and disclosure controls change presentation withou
     const metricGeometry = await glanceMetrics.evaluateAll((metrics) => metrics.map((metric) => {
       const box = metric.getBoundingClientRect();
       return {
+        id: metric.getAttribute('data-metric-id'),
         top: Math.round(box.top),
         contained: metric.scrollWidth <= metric.clientWidth + 1,
         height: box.height,
       };
     }));
     if (surface.width <= 390) expect(new Set(metricGeometry.map((metric) => metric.top)).size).toBe(2);
-    expect(metricGeometry.every((metric) => metric.contained && metric.height <= 48)).toBe(true);
+    expect(
+      metricGeometry.every((metric) => metric.contained && metric.height <= 48),
+      `${surface.width}px, ${surface.theme}: ${JSON.stringify(metricGeometry)}`,
+    ).toBe(true);
   }
 
   await page.reload();

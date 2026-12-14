@@ -3,13 +3,18 @@ import type { CliLookupDiffDocument } from './lookup-diff.mts';
 import { formatTerminalLookup, safeTerminalValue } from './formatters/terminal.mts';
 import { formatSavedLookupFreshness } from './formatters/terminal-shared.mts';
 import {
+  BULK_DOMAIN_COMPARISON_FOCUSES, bulkComparisonStateInFocus, unresolvedBulkComparisonCount, type BulkDomainComparisonFocus,
+} from '../packages/investigation/bulk-domain-comparison.mts';
+import {
   presentTerminalOutput,
+  terminalCharacterWidth,
   wrapTerminalOutput,
   type TerminalEnvironment,
   type TerminalPalette,
 } from './terminal-presentation.mts';
 
-const MIN_LOOKUP_BROWSER_HEIGHT = 12;
+import { MIN_LOOKUP_BROWSER_HEIGHT, MIN_LOOKUP_BROWSER_WIDTH } from './terminal-input.mts';
+
 const MAX_LOOKUP_BROWSER_HEIGHT = 80;
 const MAX_LOOKUP_BROWSER_PANELS = 16;
 const MAX_LOOKUP_BROWSER_SEARCH_BYTES = 256;
@@ -53,28 +58,6 @@ function boundedHeight(value: unknown): number {
 function panelId(value: string, index: number): string {
   const normalized = value.toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-|-$/gu, '');
   return normalized || `panel-${index + 1}`;
-}
-
-function terminalCharacterWidth(character: string): number {
-  const codePoint = character.codePointAt(0) || 0;
-  if (/\p{Mark}/u.test(character)
-    || codePoint === 0x200d
-    || codePoint >= 0xfe00 && codePoint <= 0xfe0f
-    || codePoint >= 0xe0100 && codePoint <= 0xe01ef) return 0;
-  return codePoint >= 0x1100 && (
-    codePoint <= 0x115f
-    || codePoint === 0x2329
-    || codePoint === 0x232a
-    || codePoint >= 0x2e80 && codePoint <= 0xa4cf && codePoint !== 0x303f
-    || codePoint >= 0xac00 && codePoint <= 0xd7a3
-    || codePoint >= 0xf900 && codePoint <= 0xfaff
-    || codePoint >= 0xfe10 && codePoint <= 0xfe19
-    || codePoint >= 0xfe30 && codePoint <= 0xfe6f
-    || codePoint >= 0xff00 && codePoint <= 0xff60
-    || codePoint >= 0xffe0 && codePoint <= 0xffe6
-    || codePoint >= 0x1f300 && codePoint <= 0x1faff
-    || codePoint >= 0x20000 && codePoint <= 0x3fffd
-  ) ? 2 : 1;
 }
 
 function terminalDisplayWidth(value: string): number {
@@ -137,9 +120,28 @@ function buildLookupBrowserPanels(document: UnknownRecord): LookupBrowserPanel[]
   });
 }
 
-function buildLookupDiffBrowserPanels(document: CliLookupDiffDocument): LookupBrowserPanel[] {
+/** Saved Lookup diff review focus: every row, only recorded differences, or only unresolved rows. */
+type LookupDiffFocus = BulkDomainComparisonFocus;
+const LOOKUP_DIFF_FOCUS_ORDER = BULK_DOMAIN_COMPARISON_FOCUSES;
+const LOOKUP_DIFF_FOCUS_LABELS: Readonly<Record<LookupDiffFocus, string>> = Object.freeze({
+  all: 'All rows', differences: 'Differences', unresolved: 'Unresolved',
+});
+
+/**
+ * Panels for one saved Lookup diff in a review focus. The comparison is never recalculated: rows keep their existing
+ * states, and the overview always keeps every count, so an empty Differences view does not read as equivalence.
+ */
+function buildLookupDiffBrowserPanels(document: CliLookupDiffDocument, focus: LookupDiffFocus = 'all'): LookupBrowserPanel[] {
+  const rows = document.comparison.rows.filter((row) => bulkComparisonStateInFocus(row.state, focus));
+  const unresolved = unresolvedBulkComparisonCount(document.comparison.counts);
   const panels: LookupBrowserPanel[] = [{
+    // The totals and any empty-view note come first, so they fit the smallest supported terminal.
     id: 'overview', label: 'Overview', lines: [
+      `Rows: ${document.comparison.rows.length} · different: ${document.comparison.counts.different} · unresolved: ${unresolved}`,
+      ...(focus === 'differences' && !rows.length
+        ? [`No row is recorded as different. That is not equivalence: ${unresolved} row${unresolved === 1 ? ' is' : 's are'} unresolved.`] : []),
+      `Showing: ${LOOKUP_DIFF_FOCUS_LABELS[focus]}${focus === 'all' ? '' : ` (${rows.length} of ${document.comparison.rows.length} rows)`} · f changes focus`,
+      '',
       `Left: ${safeTerminalValue(document.left.domain)} · ${safeTerminalValue(document.left.generatedAt)}`,
       `Right: ${safeTerminalValue(document.right.domain)} · ${safeTerminalValue(document.right.generatedAt)}`,
       ...(document.freshnessReference ? [`Freshness clock: ${formatSavedLookupFreshness(document.comparison.freshness)}`] : []),
@@ -147,10 +149,10 @@ function buildLookupDiffBrowserPanels(document: CliLookupDiffDocument): LookupBr
       '', ...document.limitations.map((value) => safeTerminalValue(value)),
     ],
   }];
-  for (const category of new Set(document.comparison.rows.map((row) => row.category))) {
+  for (const category of new Set(rows.map((row) => row.category))) {
     panels.push({
       id: category, label: `${category[0]!.toUpperCase()}${category.slice(1)}`,
-      lines: document.comparison.rows.filter((row) => row.category === category).flatMap((row) => [
+      lines: rows.filter((row) => row.category === category).flatMap((row) => [
         `${safeTerminalValue(row.label)} [${row.state.replaceAll('_', ' ')}]`,
         `  Left: ${safeTerminalValue(row.left)}`,
         `  Right: ${safeTerminalValue(row.right)}`,
@@ -184,7 +186,7 @@ function boundedBrowserDimensions(options: Readonly<{ width?: number; height?: n
   height: number;
 } {
   return {
-    width: Math.max(40, Math.min(160, Number.isSafeInteger(options.width) ? Number(options.width) : 100)),
+    width: Math.max(MIN_LOOKUP_BROWSER_WIDTH, Math.min(160, Number.isSafeInteger(options.width) ? Number(options.width) : 100)),
     height: boundedHeight(options.height),
   };
 }
@@ -235,7 +237,9 @@ function renderStandaloneBrowserFrame(
 ): string {
   const { width, height } = boundedBrowserDimensions(options);
   const clipped = lines.slice(0, height).map((line) => clipTerminalLine(line, width));
-  return presentTerminalOutput(`${clipped.join('\n')}\n`, {
+  // The alternate screen owns the full viewport. A line feed on its last
+  // row scrolls the title away before the next redraw.
+  return presentTerminalOutput(clipped.join('\n'), {
     color: options.color === true,
     interactive: true,
     palette: options.palette || 'auto',
@@ -249,6 +253,8 @@ function buildLookupBrowserHelpFrame(
     query?: string;
     mode?: string;
     collecting?: boolean;
+    /** The saved Lookup diff review, which offers the f focus control. */
+    diffFocus?: boolean;
     width?: number;
     height?: number;
     color?: boolean;
@@ -270,6 +276,7 @@ function buildLookupBrowserHelpFrame(
       ? '  progress is transient and is never retained'
       : '  ↑/↓ j/k PgUp/PgDn Home/End  scroll',
     options.collecting ? '  ? / Esc  return to collection progress' : '  /  search rendered panels · n/N matches',
+    ...(options.diffFocus ? ['  f  cycle All, Differences and Unresolved rows'] : []),
     '  ? / Esc  return · q  close',
   ], options);
 }
@@ -347,12 +354,14 @@ function buildLookupBrowserFrame(
     palette?: TerminalPalette;
     environment?: TerminalEnvironment;
     searchStatus?: string;
+    /** The saved Lookup diff review focus, shown in the status line and footer controls. */
+    diffFocus?: LookupDiffFocus;
   }> = {},
 ): LookupBrowserFrame {
   const panels = options.panels ?? buildLookupBrowserPanels(document);
   const { width, height } = boundedBrowserDimensions(options);
   if (!panels.length) return Object.freeze({
-    value: `${clipTerminalLine('WHOISleuth evidence browser', width)}\n${clipTerminalLine('No bounded terminal panels were available.', width)}\n`,
+    value: `${clipTerminalLine('WHOISleuth evidence browser', width)}\n${clipTerminalLine('No bounded terminal panels were available.', width)}`,
     scrollOffset: 0,
     maximumScrollOffset: 0,
     pageSize: 0,
@@ -378,18 +387,13 @@ function buildLookupBrowserFrame(
   const visibleBody = body.slice(scrollOffset, scrollOffset + bodyCapacity);
   const firstVisibleLine = body.length ? scrollOffset + 1 : 0;
   const lastVisibleLine = body.length ? scrollOffset + visibleBody.length : 0;
+  const focus = options.diffFocus ? ` · ${LOOKUP_DIFF_FOCUS_LABELS[options.diffFocus]}` : '';
   const footer = [
-    options.searchStatus || `View ${activeIndex + 1}/${panels.length} · lines ${firstVisibleLine}-${lastVisibleLine}/${body.length}`,
-    '←→ panels ↑↓ scroll / find ? help q quit',
+    options.searchStatus || `View ${activeIndex + 1}/${panels.length} · lines ${firstVisibleLine}-${lastVisibleLine}/${body.length}${focus}`,
+    options.diffFocus ? '←→ panels ↑↓ / find f focus ? help q' : '←→ panels ↑↓ scroll / find ? help q quit',
   ].map((line) => clipTerminalLine(line, width));
-  const value = [...header, ...visibleBody, ...footer].slice(0, height).join('\n');
   return Object.freeze({
-    value: presentTerminalOutput(`${value}\n`, {
-      color: options.color === true,
-      interactive: true,
-      palette: options.palette || 'auto',
-      width: null,
-    }),
+    value: renderStandaloneBrowserFrame([...header, ...visibleBody, ...footer], options),
     scrollOffset,
     maximumScrollOffset,
     pageSize: bodyCapacity,
@@ -413,6 +417,7 @@ function renderLookupBrowser(
 }
 
 export {
+  LOOKUP_DIFF_FOCUS_ORDER,
   MIN_LOOKUP_BROWSER_HEIGHT,
   MAX_LOOKUP_BROWSER_PANELS,
   MAX_LOOKUP_BROWSER_SEARCH_BYTES,
@@ -432,6 +437,7 @@ export {
   terminalDisplayWidth,
 };
 export type {
+  LookupDiffFocus,
   LookupBrowserCollectionSource,
   LookupBrowserFrame,
   LookupBrowserPanel,

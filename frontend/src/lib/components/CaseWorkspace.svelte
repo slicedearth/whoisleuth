@@ -440,13 +440,14 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   const reviewCalibrationDataset = () => calibrationWorkspace.review(calibrationCaseIds);
   const downloadCalibrationDataset = () => calibrationWorkspace.confirm();
   async function removeCase(record: CaseRecord) {
+    const expected = $state.snapshot(record);
     if (!confirm(`Delete the case for ${record.domain}? Its saved records and unsaved temporary work will be removed. Export anything you need first.`))
       return;
     const previousIndex = pagedCases.findIndex(item => item.id === record.id);
     const previousPage = currentCasePage;
     let committed: Awaited<ReturnType<typeof deleteCase>>;
     try {
-      committed = await deleteCase(record.id);
+      committed = await deleteCase(expected);
     }
     catch (cause) {
       caseMessage = cause instanceof Error ? cause.message : 'Could not delete the case.';

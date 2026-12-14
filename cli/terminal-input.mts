@@ -1,6 +1,6 @@
 import { StringDecoder } from 'node:string_decoder';
 import { CliUsageError, hasUnsafeCliText } from './errors.mts';
-import type { TerminalEnvironment, WritableTerminal } from './terminal-presentation.mts';
+import { terminalCharacterWidth, type TerminalEnvironment, type WritableTerminal } from './terminal-presentation.mts';
 
 export type TerminalInput = {
   isTTY?: boolean;
@@ -29,6 +29,29 @@ export function canReadInteractiveLine(input: TerminalInput | null | undefined, 
     && typeof input.pause === 'function' && typeof input.on === 'function'
     && typeof input.off === 'function' && typeof output.write === 'function'
     && !environment.CI;
+}
+
+export const MIN_LOOKUP_BROWSER_WIDTH = 40;
+export const MIN_LOOKUP_BROWSER_HEIGHT = 12;
+
+export function browserTooSmall(output: WritableTerminal): boolean {
+  return (output.columns ?? MIN_LOOKUP_BROWSER_WIDTH) < MIN_LOOKUP_BROWSER_WIDTH
+    || (output.rows ?? MIN_LOOKUP_BROWSER_HEIGHT) < MIN_LOOKUP_BROWSER_HEIGHT;
+}
+
+export function browseRestriction(
+  input: TerminalInput | null | undefined,
+  output: WritableTerminal | null | undefined,
+  environment: TerminalEnvironment = process.env,
+): string | null {
+  if (!output || !canReadInteractiveLine(input, output, environment)) {
+    if (input?.isTTY && output?.isTTY && environment.CI) return '--browse is unavailable in CI.';
+    return '--browse requires interactive terminal input and output. Omit it when redirecting.';
+  }
+  if (environment.TERM === 'dumb') return '--browse needs cursor controls (TERM=dumb).';
+  return browserTooSmall(output)
+    ? `--browse needs at least ${MIN_LOOKUP_BROWSER_WIDTH} columns by ${MIN_LOOKUP_BROWSER_HEIGHT} rows.`
+    : null;
 }
 
 const MAX_INTERACTIVE_ANSWER_SCALARS = 1_024;
@@ -60,6 +83,7 @@ function readBoundedInteractiveLine(
   let receivedScalars = 0;
   let settled = false;
   let characters: string[] = [];
+  const graphemes = new Intl.Segmenter('und', { granularity: 'grapheme' });
   const decoder = new StringDecoder('utf8');
 
   return new Promise<string>((resolve, reject) => {
@@ -73,8 +97,8 @@ function readBoundedInteractiveLine(
       attempt(() => input.off?.('data', onData));
       attempt(() => input.off?.('end', onEnd));
       attempt(() => signal?.removeEventListener('abort', onAbort));
-      attempt(() => input.setRawMode?.(previousRaw));
       if (wasIdle) attempt(() => input.pause?.());
+      attempt(() => input.setRawMode?.(previousRaw));
       return failure;
     };
     const finish = (value?: string, error?: Error) => {
@@ -135,8 +159,15 @@ function readBoundedInteractiveLine(
         }
         if (character === '\u0008' || character === '\u007f') {
           if (characters.length) {
-            characters.pop();
-            try { output.write('\b \b'); } catch (error) {
+            // Segment across input chunks. A combining mark belongs to its
+            // base; a single wide glyph occupies two terminal cells.
+            const line = characters.join('');
+            const last = graphemes.segment(line).containing(line.length - 1)!;
+            const removed = Array.from(last.segment);
+            characters.length -= removed.length;
+            const cells = Math.max(...removed.map(terminalCharacterWidth));
+            const back = '\b'.repeat(cells);
+            try { output.write(back + ' '.repeat(cells) + back); } catch (error) {
               finish(undefined, error instanceof Error ? error : new Error('Interactive terminal output failed.'));
               return;
             }

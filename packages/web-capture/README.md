@@ -32,6 +32,13 @@ node ./node_modules/@slicedearth/whoisleuth-web-capture/node_modules/playwright/
 ./node_modules/.bin/whoisleuth-capture compare ./official/manifest.json ./candidate/manifest.json --json
 ```
 
+In PowerShell, choose **PowerShell** in the Case before copying a capture
+command. From the installation directory, check the same entry point offline:
+
+```powershell
+node ./node_modules/@slicedearth/whoisleuth-web-capture/runtime/packages/web-capture/bin/whoisleuth-capture.mjs --help
+```
+
 The archive bundles its reviewed runtime dependencies. Optional file-watching
 dependencies are omitted; capture and comparison do not use them. Installation
 can stay offline without selecting newer transitive versions.

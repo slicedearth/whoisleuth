@@ -30,7 +30,10 @@ search for this visit. Its **Documentation** scope searches the public guides an
 command reference, not your saved Cases.
 
 The command reference's **Build this command** editor checks arguments against
-the CLI's grammar and quotes them for Bash, zsh, sh or PowerShell. Lookup's
+the CLI's grammar and quotes them for Bash, zsh, sh or PowerShell. The editor
+and Case capture share your shell choice until the page reloads. Long
+PowerShell commands warn when they may exceed the Windows batch launcher’s
+limit. Keep paths short and check the complete command before running it. Lookup's
 **Continue in the CLI** starts with an offline plan for the current target and
 depth; optional browser source selections do not carry over to the CLI.
 
@@ -324,6 +327,13 @@ In **Registration → Registration authority and observed object**, the
 registration domain, observation hostname, final web hostname and sponsoring
 registrar are distinct. Registry-reported IDN variants show both names when
 available; they do not establish common control or separate registration.
+A third row, **Platform or tenant hint**, is a source-qualified clue for manual
+reporting. It names a tenant namespace on a privately operated suffix from the
+Public Suffix List (for example `tenant.herokuapp.com`), the shared suffix
+itself, a custom domain that only aliases such a suffix, or no clue at all, and
+notes when a reviewed platform reporting route exists. Registration identity
+still follows the ICANN section. The hint does not show tenancy, control, who
+is responsible or who should receive a report, and nothing is sent.
 
 Choose a permitted copy of the IANA TLD registry JSON, ICANN gTLD agreement
 JSON, ICANN bulk-transfer page HTML or a previously obtained Domain Metrica
@@ -385,7 +395,29 @@ origin was the page; the summary labels it as your choice, and it is not added t
 the report or its download. IP addresses have no registrable domain and are not
 compared.
 The summary counts POST, PUT, PATCH and DELETE requests to other domains; the
-method alone does not show what those requests sent or changed.
+method alone does not show what those requests sent or changed. **Show** on a
+host group lists only that group's request records, in the current order and
+before paging; **Show all hosts** clears only that host filter, and a new archive
+starts unfiltered. The archive-wide counts do not change. **Show records** narrows the
+same list to recorded failures (a reported failure or an HTTP status of 400 or
+above; a missing status alone counts as neither a failure nor a success) or to
+write-method requests (POST, PUT, PATCH or DELETE), using the same rules as the
+host counts. It combines with the host filter and order, stays in effect when
+**Show all hosts** is used, and an empty view is kept separate from entries the
+archive could not provide.
+**Declared redirect destinations** lists, for redirect responses (301, 302, 303,
+307 and 308), the request number, status and the origin of the destination the
+archive reports. A HAR records that destination; it does not show that it was
+followed. When exactly one eligible request in the same file started later
+with the exact declared URL (both times known, without a conflicting page
+reference), its number is named as a candidate only, not a chain; otherwise a
+later match is not established. Paths and queries are not shown,
+nothing is opened, and the list is not saved, downloaded or part of the CLI
+output. **Show request** and **Show candidate** open a retained request record
+by its request number in the current order and page; no control is offered for
+an ambiguous or unestablished match. If the host filter or **Show records** would
+hide the record, it is paused and the view says so. **Return to previous view**,
+the next control after the shown record, restores them with the page and focus.
 
 Plain-text review can also pick out phone numbers for you to select, keeping the
 original spelling, source time and whether the text was transcribed or read by
@@ -406,6 +438,53 @@ the time window independently. Matches, records outside that scope and
 incomplete records stay separate. Other pages are not requested. Close the
 panel to discard the comparison and return to the link. Neither the second
 file nor the comparison becomes part of a download or saved Case.
+
+To check a reported sign-in link against the application you expect, open
+**Compare with the expected sign-in application** on that link. Enter the market
+and the HTTPS sign-in origin from a source you reviewed independently, plus the
+tenant and application ID if that source states them, and the date you reviewed
+it. Nothing is filled in from the link. The exact origin is compared, and tenant
+and application are compared where both sides state them. A tenant is read from
+the link only when its path names one; routing names such as `common` do not
+count. Any link the review admitted, up to 8,192 characters as pasted, keeps its
+origin and tenant for this comparison, even when encoding special characters makes
+its exact URL longer. The result is:
+
+- **Matches the reviewed reference** only when both sides state the same
+  application ID, with the same tenant or no tenant on either side.
+- **Same sign-in origin, different application** when the application IDs
+  differ.
+- **Same sign-in origin, different tenant** when only the tenant differs.
+- **Same sign-in origin; application not established** when the origin matches
+  but either side leaves the application ID out.
+- **Different sign-in origin**, or **Not established** when the link states no
+  usable HTTPS origin or the application matches but only one side states a
+  tenant.
+
+You can also enter an **Expected return origin**, such as `https://app.example`,
+from the same independent source. It is compared with the origin the review
+already read from the link's `redirect_uri`; the return address is never opened,
+and its path and query are not compared, so this is not redirect-URI validation.
+A **Return origin** row then shows a match, a difference or not established. A
+missing or repeated `redirect_uri` never matches. When the application otherwise
+matches, the headline becomes **Same sign-in application, different return
+origin** or **Same sign-in application; return origin not established** unless
+the return origin matches. Without an expected return origin, nothing changes.
+
+**Expected scopes** takes the scope tokens your source lists, separated by
+spaces. They are compared with the link's declared scopes as exact,
+case-sensitive tokens, and the result lists **Additional requested scopes** and
+**Expected scopes not stated** beside the headline, which they never change.
+Provider shorthand is not expanded, and a requested scope does not show what was
+granted. A missing, repeated, clipped or partly unreadable scope declaration is
+shown as not comparable, never as an empty request; when no readable token was
+retained, the review says so without claiming that the request stated no scope. Another parameter the
+review could not read, such as an unsupported `prompt` value, does not stop a
+complete scope declaration from being compared.
+
+Reference and reported values are shown side by side. The comparison
+does not start a sign-in or contact a provider, and it is not an authentication
+or safety verdict. Neither side is saved or downloaded.
 
 The same review is available in a Case's **Evidence** section, where you can save
 the minimised report and source hash and, separately, the private original. In
@@ -444,6 +523,29 @@ are marked incomplete rather than counted as agreement.
 In **Service dependency review**, a page-title match after a redirect applies
 only to the final hostname, not to a different DNS alias at the same provider.
 A match is a cue for manual review, not a finding that the service is unassigned.
+The catalogue's titles are generic error wording, so a match never identifies
+the provider. Each matched row shows its catalogue source date and the
+provider's own custom-domain guidance. The catalogue is current for 180 days
+from its source date; after that, rows keep the observed target, mark the
+family label overdue and withhold the title cue, and a fresh Lookup does not
+renew it. When
+retiring a service, change the DNS record before deleting the provider
+resource.
+When a Deep Lookup retained HTTPS service records or a TLS sample,
+**Advertised HTTPS settings beside the TLS sample** shows what DNS advertised
+for the record's name (priority, target, ALPN, port, address hints and whether
+an ECH configuration was published) next to what the one TCP connection to port
+443 negotiated, each with its own name and observation time. The sample does
+not read or use HTTPS records. An advertised protocol is related to the sample
+only when its record name, effective target and port are the sample's own;
+otherwise it is shown as advertised for another endpoint and not tested. The
+sample offers only h2 and http/1.1, so an advertised h3 option is shown as not
+tested, never as a mismatch, and other targets, ports, address hints and ECH
+are listed as not tested. An alias record with no target is shown as DNS's own
+statement that the service is unavailable, not as a reachability finding. An
+empty answer is described as what the resolver returned at that time, and an
+incomplete or discarding answer does not show that no record exists. Nothing
+new is collected, scored or kept.
 
 ### Reading the result
 
@@ -459,12 +561,59 @@ Lookup samples at most four nameservers and two addresses per server. A larger
 plan cannot pass with one Lookup. Verification distinguishes a missing direct
 sample, an unreachable sampled address and a complete answer that differs from
 the plan. **What still needs checking** lists the required gaps and mismatches
-before the full comparison. It does not run another query. To pass, every
+before the full comparison, after a summary of the subject, plan time and each
+source's observation time. **Show row** selects and focuses the matching row;
+its **Supporting evidence** disclosure shows the source, time and detail, and
+**Back to what still needs checking** returns focus to the list. Select **Also
+compare the intended MX set** to compare the rehearsal's intended MX records
+with the later resolver answer for the exact rehearsal hostname. Intended and
+observed records stay side by side with their priorities; a missing, partial,
+stale, conflicting or other-hostname answer stays **Not verified**. The MX
+result is separate from the NS and DS result, and a matching MX set does not
+prove mail delivery. It does not run another query. To pass, every
 intended nameserver needs a sample and every retained
 sample for those servers must match. A match describes the selected
 observations, not global propagation or a validated DNSSEC chain. The
 comparison stays in this tab until you clear
 or close the review; nothing is added to the Lookup or Case.
+
+To see what changed since an earlier recheck, choose an earlier private saved
+domain Lookup from the CLI (for example from `whoisleuth lookup example.test
+--deep --json --output lookup.json`; any supported saved Lookup version, up to
+8 MiB) or a portable Lookup evidence file (up to 5 MB) under
+**Changes since an earlier recheck**. The browser reads a saved Lookup with the
+same rules as the CLI, and a file that is malformed, from a newer version or
+for a different target is rejected rather than read another way. Only domain
+Lookups are accepted here. Both rechecks are
+reviewed separately against the same rehearsal, and each keeps its own strict
+result. Rows are paired only by the same source, record and sampled address, so
+different resolver or authoritative samples are never treated as the same row.
+Select **Also compare the intended MX set** before choosing the earlier file to
+compare both complete MX answers, including priorities, separately from the
+delegation gate. Changing this option clears the earlier selection.
+Direction comes from each paired row's own observation time, not from when a
+file was saved. **Changed blockers** lists required rows that block now with a
+new or different reason, and **Resolved blockers** lists required rows that now
+match; both need the earlier row to be strictly older. **Blocker evidence
+changed** lists rows that still differ from the plan but whose complete answer
+changed, with both answers; this is not progress, and the same records in
+another order are not a change. A source the earlier file
+did not sample appears under **Newly sampled in this Lookup**, not as resolved.
+When the times are equal, missing or reversed, the difference is shown under
+**Differences without an established order** as context, never as progress.
+Each item shows the exact source, sampled address where there is one, and both
+observation times. A saved Deep Lookup keeps its direct nameserver samples, and
+a sample is compared only with the sample at the same nameserver and address.
+When either observation has no usable direct sample, because a portable
+evidence file keeps none or repeated rows for one nameserver are withheld,
+direct samples are not compared and the review says so. When one file holds the same nameserver and address more than
+once, that sample has no single identity and is not compared. This Lookup
+decides every current result: an earlier match never offsets a later blocker.
+**Show row** focuses the current row, and **Back to changes since the earlier
+recheck** returns to the item. **Cancel reading** stops a read in progress, and
+choosing another file replaces the previous one. The earlier file is read in a
+local worker that returns only its NS and DS values and times; it is not
+uploaded, kept or rewritten, and nothing is collected.
 
 The result header shows the completed target, collection depth and observation
 time, even after you edit the form. **Open saved Case** opens the matching Case,
@@ -548,6 +697,19 @@ A full Deep domain result can include:
 Passive posture uses **Needs review** for a missing control or potential exposure
 and **Could not assess** when the evidence was unavailable.
 
+**Compare with a saved Lookup** compares this page with a Lookup evidence file
+you exported earlier (**Export evidence JSON**), such as a known page or an
+earlier capture; it is read through the same validated replay as a Lookup
+replay. A raw Lookup response is also accepted and labelled as such. It reports visible
+text, structure, form structure, favicon, resource hosts and tracking
+identifiers separately. External form destinations are compared only when
+both page captures are complete; no form is submitted. The result distinguishes
+the requested host from the origin that supplied the inspected page. The selected
+file stays in the browser and is not saved. There is no overall score: shared
+templates often match, and a missing or matching logo is not evidence of safety.
+In a Case timeline, a changed response origin is an HTTP change; it does not
+establish that the original site's page or form changed.
+
 Raw registration payloads, contacts and provider records are not copied into
 compact browser stores. The raw view and full saved Lookup are more sensitive
 than the normalised reports, so handle them with care.
@@ -562,8 +724,21 @@ a new Lookup clears it.
 Only a complete page inspection can establish that a page cue was not observed.
 A partial page can retain a positive observation, but cannot confirm absence or
 change. Replayed registry nameservers stay with the registrable domain, separate
-from exact-host DNS; an unscoped nameserver summary remains visible in replay
-without becoming a checkpoint.
+from exact-host DNS. Replay compares complete sets from the same registration
+source. Incomplete publications and unscoped DNS fallbacks remain visible but
+do not become Case registration evidence.
+
+A Case snapshot from replay uses an observation time retained in the file, not
+the time the file was exported. Only facts from that observation time are
+included. Review other facts in replay, or pin them separately when they have
+their own observation times. If the file has no usable observation time, you
+can still create a Case without adding a dated snapshot.
+Lookup and Bulk keep the recorded capture time, or the latest usable time from
+the core sources in a result, when adding a snapshot to a Case. This is the
+snapshot time, not a separate timestamp for every fact. An undated Bulk row
+cannot refresh the timeline; the batch summary distinguishes an unchanged Case
+from a rejected write. Reported nameservers stay in Bulk and are not treated as
+a confirmed registry publication.
 
 When opening or comparing saved Lookup evidence, SHA-256 identifies the exact
 file bytes, even when two files decode to the same JSON. An optional trusted
@@ -676,6 +851,23 @@ Relationship summaries name the exact field behind a shared address, nameserver,
 mail server or certificate; shared infrastructure is common and does not by itself
 link domains.
 
+With exactly two results or two shortlisted results, **Domain comparison** shows
+every compared field. **Show rows** narrows the table to recorded differences or
+to unresolved rows (conflicting, one-sided, not recorded or unavailable
+evidence). In a live Deep batch, a complete DNS answer can be compared even if
+another query failed. Saved sessions keep the DNS summary, not each query's
+outcome, so reloading a partial result can leave more rows unresolved.
+The totals and **Export comparison** always cover every row, and a
+new pair starts from all rows. An empty Differences view is not equivalence
+while unresolved rows remain. **View result row** opens that exact retained
+result on its page of the current list without changing filters, sort, saved
+views or the shortlist. If the current filters exclude it, Bulk says so and
+offers **Show only this result**. If your own sort or filter changes move it to
+another page, the list says which page and offers to show it there. **Return to
+comparison** goes back to the same comparison choice and link while the same two
+results are still compared in the same order; otherwise it says the comparison is
+no longer shown. If the results have since been replaced, nothing is opened.
+
 You can save Bulk sessions, named views and per-domain review state. Saved
 sessions contain your targets, so treat them as investigation data.
 
@@ -683,7 +875,11 @@ sessions contain your targets, so treat them as investigation data.
 - A named session on Dashboard opens its recorded results directly. If the tab already has Bulk work, choose whether to replace that working view. Saved records are not changed. **Edit inputs** opens the queue for a new scan.
 - **Resume unstarted** keeps those results and collects only the domains that
   have none.
-- **Retry failed** collects failed rows again.
+- **Retry errors** repeats only the confirmed batch of failed rows (up to
+  200 Fast or 50 Deep). **Deep rescan selected** requires at most 50 rows.
+- **Review retry plan** lists the reason for each target. Staleness uses
+  each row’s observation time, not the session start. Missing or future
+  times are unknown and do not trigger a retry by themselves.
 
 Selected rows can continue to Cases, exports or response preparation; selecting
 them does not contact any provider.
@@ -706,6 +902,14 @@ Start a profile with its name and official domains; matching, mail, rights,
 official channels and official-site identity are optional sections. **Overview**
 holds the allowlist and review summary, **Assets** lists the profile's domains,
 and **Tools** opens the domain, mail, certificate and account-control reviews.
+Allowlist entries match exact names, but Discover, Bulk and risk scoring compare
+registrable domains. An entry that is the registrable domain of a shared
+platform suffix, such as `herokuapp.com`, therefore covers every unrelated
+tenant under it; the draft list says so before you save and suggests an exact
+host instead. A shared suffix nested below its registrable domain, such as
+`s3.amazonaws.com`, is never matched by those comparisons, and the list says
+that too. Nested suffixes are recognised from the reviewed service catalogue
+only. Saved entries are never rewritten.
 Use the Brand profiles disclosure to switch the active profile.
 
 **BIMI certificate and logo review** checks a certificate PEM, a CA-anchor PEM and
@@ -802,7 +1006,28 @@ or TLS-RPT reports side by side. The files must have the same reporting
 organisation and policy scope, with complete, non-overlapping periods. The
 view shows counts and rates on each report's own totals; TLS policies are not
 pooled. Conflicting copies and ambiguous policies remain incomparable. The
-comparison stays in the tab and does not change the report export.
+comparison stays in the tab and does not change the report export. For a
+comparable DMARC pair, **Reported messages by connecting IP** lists each
+report's own message count and the count where both DMARC alignment checks
+failed for every connecting IP, joining equivalent spellings of the same
+address. An IP a report does not list is shown as not listed rather than zero,
+and rows without a readable IP are counted separately. It does not identify a
+sender, show when a source started or stopped, or explain a change. Because
+the breakdown reads every row of both reports, it is built only after you
+choose **Show connecting IP breakdown**. You can then search for an exact IPv4
+or IPv6 address, where equivalent spellings match, or list IPs that appear
+only in the earlier or only in the later report. A search distinguishes an
+incomplete address, an address neither report lists and a listed count of zero.
+For each matched TLS policy, **Failure types** shows the count each report's
+failure details give for each result type, or that a type is not listed or that
+the report has no failure details. These counts are separate from the summary
+totals and are not added up as distinct sessions. A type label at the 100-character
+retention limit may be shortened, so it is listed for each period without being
+compared. Policies are matched by domain
+and type only, so the published policy may differ between periods, and a failure
+type does not establish a cause. DMARC
+reports' DKIM and SPF columns are the policy-evaluated alignment results, not
+raw authentication results, and are labelled as alignment.
 
 ## Review inbox and monitoring
 
@@ -1002,7 +1227,32 @@ should check. Send the passphrase separately.
 
 The reviewer unlocks the package in Dashboard's saved-work tools.
 **Open temporary Case review** shows the Case and its originals without touching
-their saved work, and closing the package clears it from the page. To make
+their saved work, and closing the package clears it from the page. **Go to
+original files**, near the top, reaches the file list, which can show every
+reference, only those with matching bytes in this copy, or only those without.
+**Find by file name or full SHA-256** narrows it by part of a file name or by
+the exact digest as shown. Each reference is counted and listed separately,
+even when several share the same bytes, and nothing is opened, downloaded or
+changed until you choose it. Both the
+sender's checked handoff and the temporary review offer **Check claims against
+one original**: tick up to five retained MX, A, AAAA or TLS leaf certificate
+observations from the Case and choose the one original you expect to support
+them. Nothing is preselected. Each observation is checked on its own against a
+single read of that original; with more than one, a summary counts the results
+and each claim's values open separately, with no combined result. Each result is
+**Reproduced from this copy**, **Inconsistent**
+(the original lists different MX hosts or addresses for the same hostname and
+time) or **Cannot reproduce from this copy**, with both values shown together. A
+and AAAA are checked separately with canonical addresses, and only a complete
+later answer with addresses is compared, so a missing or failed answer is never
+treated as an absence. A TLS claim compares only the leaf certificate SHA-256 for
+the same hostname and time; no other certificate value stands in, and a match
+does not show the certificate is trusted. An observation
+shortened to the 1,000-character saved value limit, or an original larger than
+5 MiB, cannot be reproduced rather than counting as different. The Case does not
+record which file a pin came from, so only your selection links them. A file left
+out of the handoff is not a contradiction, and a reproduced value does not
+establish accuracy, currentness or delivery. Nothing is saved. To make
 changes, the reviewer imports the Case JSON into a separate workspace, then returns
 a Case export or encrypted package. Back in the original Case, select the return
 and review each addition before saving. New pins must be selected together with
@@ -1403,11 +1653,13 @@ packages or original files; your active workspace is not changed.
 **Backup contents and recovery limits** lists what the backup contains, including
 sections, record counts and the original files it needs. Saved review positions,
 unfinished Case forms, certificate search history and temporary comparisons are
-not backed up. Recovery is reported as verified only when every section and
-referenced file matches. **Recovery set index** identifies the backup and its
+not backed up. A match locates the bytes, even inside a selection with unrelated files.
+The separate recovery count includes only selections that satisfy file and
+size checks as a whole. Neither count verifies a destination. Rehearsal checks
+the restored data sections and referenced files, excluding settings. **Recovery set index** identifies the backup and its
 evidence packages by digest and size; **Download recovery set inventory** saves an
-unencrypted plain-text copy of that list, which contains digests only, so review
-it before sharing. Keep the files themselves, not just their digests. **Verify
+plain-text inventory of digests, sizes, format and encryption versions and
+file counts. It is unencrypted; review it before sharing. Keep the files themselves, not just their digests. **Verify
 restored data** checks the destination again without repeating the restore. The
 **Original-file recovery checklist** lists each missing or unverified file by
 digest and size; file names are only a guide, since a renamed file with the same
@@ -1443,6 +1695,29 @@ Review Items derive from retained or imported records. The absence of a retained
 source record remains different from an explicit skipped collection. Expiry,
 review-due state or a material fingerprint change can return an item to review;
 viewing it does not resolve it.
+
+In the certificate review inbox, a retained live TLS or CAA fact counts only for
+the hostname it was collected on, so a check of a subdomain never decides an
+official domain's comparison. Lookup facts saved before hostnames were recorded
+count for the registrable domain those Lookups checked and are labelled that
+way. Other facts without a recorded hostname are not compared; a row for that
+kind of fact notes how many there are.
+**Retained fact** shows the host, source, time and values a row used, and links
+to the Case that holds that fact.
+A certificate publication's not-after date is shown as context and never
+becomes a renewal reminder, so an expiring publication still shows any issuer
+or name difference. Earlier expiry reminders for publications that now match
+your baseline are retired without reopening, and their decisions are kept.
+When a Lookup checkpoint saves a certificate's validity start, it must also
+save that certificate's expiry and SHA-256 from the same complete observation.
+The inbox then rechecks the certificate when a third of its lifetime remains,
+or halfway through a validity under ten days, following published renewal
+guidance as a heuristic rather than an issuer deadline. Saving the same
+certificate again does not reopen the reminder. An expiry saved without its
+validity start keeps the fixed review 30 days before expiry. The Case calendar
+schedules the same date and labels the fixed window. Lookup shows the
+same recheck basis for a complete certificate observation. Revocation is never
+checked: a certificate without an OCSP location is neither revoked nor good.
 
 Later comparison is explicit. It preserves collection-condition changes,
 unavailable components and incompatible model versions instead of treating

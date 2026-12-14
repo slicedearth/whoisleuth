@@ -1,4 +1,5 @@
 import type { DesiredPostureBaseline } from './brand-profile-model.ts';
+import { isValidAsciiHostname } from '../../../../packages/contracts/domain-name.mts';
 
 export type CertificatePolicyState =
   | 'aligned'
@@ -76,6 +77,11 @@ function timestamp(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const parsed = Date.parse(value);
   return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null;
+}
+
+function caaOwner(value: unknown): string {
+  const name = typeof value === 'string' && value.length <= 254 ? value.toLowerCase().replace(/\.$/u, '') : '';
+  return isValidAsciiHostname(name) ? name : '';
 }
 
 function caaParameterValue(value: string): string {
@@ -162,11 +168,44 @@ function caaFinding(input: Readonly<{
   wildcard: boolean;
   effectivePolicy: boolean;
   effectiveOwner: string;
+  queriedName: string;
+  inherited: boolean | null;
+  /** The direct query at the queried name, when it settled, for comparison with the walk. */
+  directRecords: CaaAuthorization[] | null;
 }>): CertificatePolicyFinding {
+  // Which name was queried, where the applied records were published, and which collector supplied them.
+  const trace = input.effectivePolicy
+    ? `DNS CAA effective-policy walk from ${input.queriedName || 'the queried name'}: ${input.inherited === true && input.effectiveOwner
+      ? `inherited from ${input.effectiveOwner}` : input.inherited === false && input.effectiveOwner
+        ? `published at ${input.effectiveOwner}` : 'effective owner not established'}`
+    : `DNS CAA query at ${input.queriedName || 'the queried name'} only; parent labels were not walked`;
+  const parameters = [...new Set(input.records.flatMap(item => [
+    ...item.accountUris.map(() => 'accounturi'), ...item.validationMethods.map(() => 'validationmethods'),
+    ...item.unrecognizedParameters.map(value => value.split('=')[0]!),
+  ]))];
   const fixedLimitations = [
     'The comparison uses current point-in-time CAA and certificate evidence and cannot establish which policy applied when the certificate was issued.',
     'WHOISleuth does not cryptographically verify issuance authorisation or infer improper issuance, compromise, or maliciousness.',
+    // The trace stays with the finding; sources keep their canonical labels for source-state mapping.
+    `CAA source: ${trace}.`,
+    ...(parameters.length ? [`Retained CAA parameters (${parameters.join(', ')}) are shown as published; this observation cannot establish their effect on issuance.`] : []),
   ];
+  const sources = ['DNS', 'TLS certificate'];
+  // A walk that applied the queried name's own records must agree with the direct query of that name.
+  const comparableRecords = (records: readonly CaaAuthorization[]) => records.map(item => JSON.stringify([
+    item.tag, item.issuer, item.critical, [...item.accountUris].sort(), [...item.validationMethods].sort(), [...item.unrecognizedParameters].sort(),
+  ])).sort().join('\n');
+  const directDisagrees = input.effectivePolicy && input.inherited === false && input.directRecords !== null
+    && input.effectiveOwner === input.queriedName
+    && comparableRecords(input.directRecords) !== comparableRecords(input.records);
+  if (directDisagrees) {
+    return {
+      id: 'caa', label: 'Current CAA and observed issuer', state: 'indeterminate',
+      observed: input.issuer ? [input.issuer] : [], expected: [],
+      detail: `The direct CAA query and the effective-policy walk returned different records for ${input.queriedName}, so neither is used for a comparison.`,
+      sources, limitations: fixedLimitations,
+    };
+  }
   if (!dnsSettled(input.dnsEvidence)) {
     return {
       id: 'caa',
@@ -175,7 +214,7 @@ function caaFinding(input: Readonly<{
       observed: input.issuer ? [input.issuer] : [],
       expected: [],
       detail: 'CAA collection was incomplete, unavailable, or truncated, so no current-policy comparison is available.',
-      sources: ['DNS', 'TLS certificate'],
+      sources,
       limitations: fixedLimitations,
     };
   }
@@ -192,7 +231,7 @@ function caaFinding(input: Readonly<{
       detail: input.effectivePolicy
         ? 'No applicable CAA issue authorisation was observed in the completed effective-policy walk.'
         : 'No applicable CAA issue authorisation was observed at the queried domain. Parent-label inheritance was not collected, so this is not a conclusion that no effective CAA policy exists.',
-      sources: ['DNS', 'TLS certificate'],
+      sources,
       limitations: input.effectivePolicy
         ? fixedLimitations
         : [
@@ -213,7 +252,7 @@ function caaFinding(input: Readonly<{
       detail: input.issuer
         ? 'The applicable current CAA issue policy explicitly authorises no issuer, while a certificate issuer was observed.'
         : 'The applicable current CAA issue policy explicitly authorises no issuer, but no comparable certificate issuer was retained.',
-      sources: ['DNS', 'TLS certificate'],
+      sources,
       limitations: fixedLimitations,
     };
   }
@@ -226,7 +265,7 @@ function caaFinding(input: Readonly<{
       observed: input.issuer ? [input.issuer] : [],
       expected,
       detail: 'Current CAA authorisations were observed, but the certificate issuer could not be mapped conservatively to a recognised CAA identifier.',
-      sources: ['DNS', 'TLS certificate'],
+      sources,
       limitations: fixedLimitations,
     };
   }
@@ -243,7 +282,7 @@ function caaFinding(input: Readonly<{
       : unknownAuthorization
         ? 'Current CAA includes an identifier outside the reviewed issuer mappings. Its relationship to the observed issuer is unknown.'
         : `The observed certificate issuer did not map to an authorisation identifier in the current CAA evidence${input.effectiveOwner ? ` at ${input.effectiveOwner}` : ''}.`,
-    sources: ['DNS', 'TLS certificate'],
+    sources,
     limitations: fixedLimitations,
   };
 }
@@ -376,6 +415,8 @@ export function buildCertificatePolicyReview(input: Readonly<{
   tlsPublicKey?: unknown;
   tlsAltNames?: unknown;
   baseline?: DesiredPostureBaseline | null;
+  /** The observation hostname the DNS evidence was collected for, used when the walk did not record it. */
+  queriedName?: unknown;
 }>): CertificatePolicyReview {
   const dnsEvidence = record(input.dnsEvidence);
   const dnsRecords = record(input.dnsRecords);
@@ -406,7 +447,16 @@ export function buildCertificatePolicyReview(input: Readonly<{
   const caaPolicy = record(dnsEvidence.caaPolicy);
   const effectivePolicy = caaPolicy.policyVersion === 1;
   const records = parseCaaAuthorizations(effectivePolicy ? caaPolicy.records : dnsRecords.caa);
-  const policyEvidence = effectivePolicy ? caaPolicy : dnsEvidence;
+  const requestedName = caaOwner(input.queriedName);
+  const firstOwner = Array.isArray(caaPolicy.queriedOwners) ? caaPolicy.queriedOwners[0] : null;
+  const walkingName = caaOwner(record(firstOwner).owner ?? firstOwner);
+  const mismatchedScope = Boolean(requestedName && walkingName && requestedName !== walkingName);
+  const policyEvidence = effectivePolicy && mismatchedScope ? { ...caaPolicy, complete: false }
+    : effectivePolicy ? caaPolicy : dnsEvidence;
+  const directDiagnostic = record(record(dnsEvidence.diagnostics).caa);
+  const directlySettled = Object.keys(directDiagnostic).length
+    ? ['success', 'not_found'].includes(String(directDiagnostic.status)) && directDiagnostic.truncated === false && directDiagnostic.discarded === 0
+    : dnsSettled(dnsEvidence);
   const findings: CertificatePolicyFinding[] = [
     caaFinding({
       dnsEvidence: policyEvidence,
@@ -414,7 +464,10 @@ export function buildCertificatePolicyReview(input: Readonly<{
       issuer,
       wildcard,
       effectivePolicy,
-      effectiveOwner: text(caaPolicy.effectiveOwner, 253),
+      effectiveOwner: caaOwner(caaPolicy.effectiveOwner),
+      queriedName: walkingName || requestedName,
+      inherited: typeof caaPolicy.inherited === 'boolean' ? caaPolicy.inherited : null,
+      directRecords: !mismatchedScope && directlySettled && Array.isArray(dnsRecords.caa) ? parseCaaAuthorizations(dnsRecords.caa) : null,
     }),
   ];
   if (input.baseline) {

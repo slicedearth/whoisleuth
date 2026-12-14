@@ -6,7 +6,7 @@ import { expect, test } from './fixtures';
 import { createCase, openCasesView } from './case-test-fixtures';
 import { openCaseMetadata, openCaseSection } from './console-navigation';
 import { caseWorkspaceActionStatus } from './case-response-fixtures';
-import { readBrowserLocalCollection, failNextBrowserLocalManifestWrite, failNextBrowserLocalCollectionReadAfterWrite, expectNoHorizontalOverflow, useTheme } from './helpers';
+import { readBrowserLocalCollection, failNextBrowserLocalManifestWrite, failNextBrowserLocalCollectionRead, failNextBrowserLocalCollectionReadAfterWrite, expectNoHorizontalOverflow, useTheme } from './helpers';
 import { FILE_BYTES, FILE_NAME, openRetainedFiles, selectOriginal, storedFiles, failNextFileWrite } from './case-attachment-fixtures';
 
 test('retained text comparison preserves original bytes, source locations and saved records', async ({ page }, testInfo) => {
@@ -327,7 +327,21 @@ test('selecting a file that a Case already retains shows the earlier sighting be
   const seen = files.locator('.seen-before');
   await expect(seen).toContainText('Identical file already retained in');
   await expect(seen.getByRole('link', { name: 'this Case', exact: true })).toBeVisible();
+  await expect(files.getByText('Could not check saved Cases for identical files.')).toHaveCount(0);
   await files.getByRole('button', { name: `Remove ${FILE_NAME} from selection`, exact: true }).click();
   files = await selectOriginal(page, 'different.json', Buffer.from('{"observation":"A different original."}\n'));
   await expect(files.locator('.seen-before')).toHaveCount(0);
+  await files.getByRole('button', { name: 'Remove different.json from selection', exact: true }).click();
+  // A failed read of saved Cases is reported, is not a negative match and does not block the selection.
+  await failNextBrowserLocalCollectionRead(page, 'cases');
+  files = await selectOriginal(page);
+  await expect(files.getByRole('status').filter({ hasText: 'Could not check saved Cases for identical files.' })).toBeVisible();
+  await expect(files.getByText('Identical file already retained in')).toHaveCount(0);
+  await expect(files.getByRole('button', { name: 'Retain selected files', exact: true })).toBeEnabled();
+  for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1280, 'light'], [1280, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await files.getByText('Could not check saved Cases for identical files.').scrollIntoViewIfNeeded();
+    await expectNoHorizontalOverflow(page);
+  }
 });

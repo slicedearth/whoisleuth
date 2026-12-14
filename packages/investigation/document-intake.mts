@@ -59,4 +59,3 @@ export async function createDocumentIntake(bytes: Uint8Array, kind: 'pdf' | 'doc
     },
   };
 }
-export type DocumentIntake = Awaited<ReturnType<typeof createDocumentIntake>>;

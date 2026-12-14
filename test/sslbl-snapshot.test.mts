@@ -10,6 +10,14 @@ import {
   parseSslblCertificateCsv,
   parseSslblSnapshotArguments,
 } from '../tools/sslbl-snapshot.mts';
+import { readFile } from 'node:fs/promises';
+import { SSLBL_CERTIFICATE_SNAPSHOT } from '../lib/sslbl-certificates.generated.mts';
+import { buildSslblSnapshotData } from '../lib/sslbl-source.mts';
+import { admitSslblSnapshot } from '../lib/sslbl-intelligence.mts';
+import { MAX_SSLBL_SNAPSHOT_ENTRIES } from '../packages/contracts/sslbl-snapshot.mts';
+import {
+  packSslblFingerprints, packedSslblFingerprintLength, readPackedSslblFingerprintChunks, sslblFingerprintChunks, unpackSslblFingerprintChunks,
+} from '../lib/sslbl-fingerprint-packing.mts';
 
 const HEADER = `################################################################
 # abuse.ch SSLBL SSL Certificate Blacklist (SHA1 Fingerprints) #
@@ -154,5 +162,53 @@ describe('SSLBL snapshot generator', () => {
       }).largeShrink,
       true,
     );
+  });
+});
+
+describe('packed SSLBL snapshot storage', () => {
+  const fingerprintsOf = (chunks: readonly string[]) => chunks.join('').split('\n').filter(Boolean);
+
+  test('the checked-in module is exactly the generator packing of its own entries and keeps the snapshot shape', async () => {
+    const text = await readFile(new URL('../lib/sslbl-certificates.generated.mts', import.meta.url), 'utf8');
+    const fingerprints = fingerprintsOf(SSLBL_CERTIFICATE_SNAPSHOT.fingerprintChunks);
+    assert.equal(fingerprints.length, SSLBL_CERTIFICATE_SNAPSHOT.entryCount);
+    assert.deepEqual(fingerprints, [...new Set(fingerprints)].sort());
+    assert.equal(createHash('sha256').update(fingerprints.join('\n'), 'utf8').digest('hex'), SSLBL_CERTIFICATE_SNAPSHOT.entriesDigestSha256);
+    const { sourceUpdatedAt, sourceDigestSha256, entriesDigestSha256, generatedAt } = SSLBL_CERTIFICATE_SNAPSHOT;
+    assert.equal(buildSslblSnapshotModule({ sourceUpdatedAt, sourceDigestSha256, entriesDigestSha256, fingerprints }, generatedAt), text);
+    const data = buildSslblSnapshotData({ sourceUpdatedAt, sourceDigestSha256, entriesDigestSha256, fingerprints }, generatedAt);
+    assert.deepEqual({ ...SSLBL_CERTIFICATE_SNAPSHOT }, { ...data });
+    assert.ok(Object.isFrozen(SSLBL_CERTIFICATE_SNAPSHOT) && Object.isFrozen(SSLBL_CERTIFICATE_SNAPSHOT.fingerprintChunks));
+    assert.equal(admitSslblSnapshot(SSLBL_CERTIFICATE_SNAPSHOT).entryCount, fingerprints.length);
+    assert.doesNotMatch(text, /[a-f0-9]{40}\\n/u, 'no hex fingerprint list remains in storage');
+  });
+
+  test('packing round-trips any bounded sorted fingerprint set, including every padding length', () => {
+    for (const count of [1, 2, 3, 80, 81, 150, 151]) {
+      const fingerprints = Array.from({ length: count }, (_, index) => createHash('sha1').update(`fixture-${index}`).digest('hex')).sort();
+      const packed = packSslblFingerprints(fingerprints);
+      assert.equal(packed.length, packedSslblFingerprintLength(count));
+      assert.deepEqual(unpackSslblFingerprintChunks(packed, count), sslblFingerprintChunks(fingerprints), String(count));
+    }
+  });
+
+  test('decoding validates the declared count, length, alphabet and canonical form before expanding entries', () => {
+    const fingerprints = ['0'.repeat(40), 'f'.repeat(40)];
+    const packed = packSslblFingerprints(fingerprints);
+    assert.ok(packed.endsWith('/w=='));
+    const rejected: Array<[unknown, unknown, RegExp]> = [
+      [packed, 0, /between 1 and/u], [packed, MAX_SSLBL_SNAPSHOT_ENTRIES + 1, /between 1 and/u], [packed, 1.5, /between 1 and/u],
+      [packed, 3, /declared entry count/u], [packed.slice(1), 2, /declared entry count/u], [42, 2, /declared entry count/u],
+      [`${packed.slice(0, -2)}A=`, 2, /non-canonical padding/u], [`*${packed.slice(1)}`, 2, /alphabet/u],
+      // The final ff byte encodes as /w==; x sets trailing bits that a canonical encoder leaves at zero.
+      [`${packed.slice(0, -3)}x==`, 2, /not canonical base64/u],
+    ];
+    for (const [value, count, pattern] of rejected) {
+      assert.throws(() => unpackSslblFingerprintChunks(value, count), pattern, `${String(count)} ${String(value).slice(0, 12)}`);
+      assert.deepEqual(readPackedSslblFingerprintChunks(value, count), [], 'the module-load form yields no entries');
+    }
+    // An empty chunk list fails snapshot admission rather than matching nothing as a complete miss.
+    assert.throws(() => admitSslblSnapshot({ ...SSLBL_CERTIFICATE_SNAPSHOT, fingerprintChunks: readPackedSslblFingerprintChunks('', 2) }), /Invalid/u);
+    assert.throws(() => packSslblFingerprints(['A'.repeat(40)]), /lowercase/u);
   });
 });

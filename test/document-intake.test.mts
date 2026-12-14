@@ -108,7 +108,12 @@ test('selected inputs share worker and CLI results, cancellation and binary inpu
     const direct = await reviewSelectedInput(bytes, kind, NOW);
     const worker = await reviewSelectedInputInWorker(Buffer.from(bytes), kind, NOW);
     assert.deepEqual(worker, direct);
-    if (kind !== 'pdf') assert.deepEqual(await runMessageIntakeOperation({ kind, file: new Blob([bytes]), reviewedAt: NOW }), { kind: 'review', result: direct });
+    if (kind !== 'pdf') {
+      // A HAR also carries the browser's transient redirect projection beside, never inside, the shared result.
+      const { harRedirects, ...response } = await runMessageIntakeOperation({ kind, file: new Blob([bytes]), reviewedAt: NOW }) as { harRedirects?: unknown };
+      assert.deepEqual(response, { kind: 'review', result: direct });
+      assert.equal(harRedirects !== undefined, kind === 'har');
+    }
     let output = '', errors = '';
     assert.equal(await runCli(['intake', kind, 'selected.input', '--json'], { readBinaryArtifactInput: async () => Buffer.from(bytes), now: () => NOW,
       stdout: { write(value) { output += value; } }, stderr: { write(value) { errors += value; } }, runUnifiedLookup: async () => { throw new Error('No collection'); } }), 0);

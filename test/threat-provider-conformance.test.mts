@@ -80,7 +80,7 @@ function urlscanRecord(index = 1) {
   const prefix = String(index).padStart(8, '0');
   return {
     _id: `${prefix}-1111-4111-8111-111111111111`,
-    task: { url: 'https://example.com/', time: '2026-07-14T01:02:03.000Z' },
+    task: { url: 'https://example.com/', time: '2026-07-14T01:02:03.000Z', visibility: 'public' },
     page: { title: 'Fixture page' },
     verdicts: { malicious: true, categories: ['phishing'] },
   };

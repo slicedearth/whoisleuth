@@ -1,5 +1,8 @@
 import { MAX_LOOKUP_DNS_RECORDS_PER_TYPE } from '../analysis/lookup-network-evidence-bounds.mts';
 import { addressValue, canonicalIpAddress } from '../contracts/ip-address.mts';
+import { normalizeResolverMxRecord } from './domain-control-runtime.mts';
+import { lookupObservationHostname } from './lookup-target.mts';
+import { normalizeExplicitIsoTimestamp } from './observation.mts';
 
 /** Fixed values retained in Observation v1's existing diagnostic detail slot. */
 export const DNS_QUERY_OUTCOMES = Object.freeze({
@@ -42,16 +45,22 @@ export function dnsQueryFailureOutcome(code: unknown): DnsQueryOutcome {
   }
 }
 
-/** One family, one source state. Unrelated mail/delegation failures cannot erase it. */
-export function dnsAddressFamilyEvidence(dnsValue: unknown, family: 'a' | 'aaaa') {
-  const dns = record(dnsValue);
-  const diagnostic = record(record(dns.diagnostics)[family]);
+/** Canonical addresses of one family, bounded before parsing; anything of the other family or unparseable is dropped. */
+function familyAddresses(dns: Record<string, unknown>, family: 'a' | 'aaaa') {
   const raw = record(dns.records)[family];
   const candidates = Array.isArray(raw) ? raw.slice(0, MAX_LOOKUP_DNS_RECORDS_PER_TYPE) : [];
   const addresses = candidates.flatMap(value => {
     const address = canonicalIpAddress(value);
     return address && addressValue(address)?.family === (family === 'a' ? 4 : 6) ? [address] : [];
   });
+  return { raw, candidates, addresses };
+}
+
+/** One family, one source state. Unrelated mail/delegation failures cannot erase it. */
+export function dnsAddressFamilyEvidence(dnsValue: unknown, family: 'a' | 'aaaa') {
+  const dns = record(dnsValue);
+  const diagnostic = record(record(dns.diagnostics)[family]);
+  const { raw, candidates, addresses } = familyAddresses(dns, family);
   const malformed = raw !== undefined && !Array.isArray(raw)
     || candidates.length !== addresses.length;
   const truncated = diagnostic.truncated === true
@@ -76,3 +85,112 @@ export function dnsAddressFamilyEvidence(dnsValue: unknown, family: 'a' | 'aaaa'
               : diagnostic.status === 'not_found' ? 'Negative DNS outcome not recorded' : null;
   return { outcome, value, state, complete, truncated } as const;
 }
+
+/**
+ * One MX query, one source state. Values keep the resolver preference and use
+ * '.' for the RFC 7505 root target; the negative outcome must be explicit.
+ */
+export function dnsMxEvidence(dnsValue: unknown) {
+  const dns = record(dnsValue);
+  const diagnostic = record(record(dns.diagnostics).mx);
+  const raw = record(dns.records).mx;
+  const candidates = Array.isArray(raw) ? raw.slice(0, MAX_LOOKUP_DNS_RECORDS_PER_TYPE) : [];
+  const parsed = candidates.map(value => normalizeResolverMxRecord(value));
+  const records = parsed.flatMap(value => value ? [`${value.priority} ${value.exchange}`] : []);
+  const malformed = raw !== undefined && !Array.isArray(raw) || parsed.some(value => value === null);
+  const truncated = diagnostic.truncated === true
+    || typeof diagnostic.discarded === 'number' && diagnostic.discarded > 0
+    || Array.isArray(raw) && raw.length > candidates.length;
+  const outcome = readDnsQueryOutcome(diagnostic);
+  const values = [...new Set(records)].sort(compareMxValues);
+  const inconsistent = outcome === 'records' && !values.length
+    || outcome !== null && outcome !== 'records' && values.length > 0
+    || !validNullMxSet(values);
+  const complete = !malformed && !truncated && !inconsistent && Array.isArray(raw)
+    && outcome !== null && DNS_QUERY_OUTCOMES[outcome].status !== 'error' && outcome !== 'skipped';
+  const state = malformed || inconsistent ? 'error'
+    : truncated ? 'partial'
+      : outcome ? DNS_QUERY_OUTCOMES[outcome].status
+        : diagnostic.status === 'error' ? 'error'
+          : diagnostic.status === 'skipped' || dns.status === 'skipped' ? 'skipped' : 'unknown';
+  return { outcome, state, complete, truncated, records: malformed || inconsistent ? null : values } as const;
+}
+
+/** RFC 7505: a root exchange is meaningful only as the one record, with preference zero. */
+export function validNullMxSet(values: readonly string[]): boolean {
+  return !values.some(value => value === '.' || value.endsWith(' .'))
+    || values.length === 1 && values[0] === '0 .';
+}
+
+/** Order canonical MX values by preference, then exchange; unspecified preferences sort last. */
+export function compareMxValues(left: string, right: string): number {
+  const parts = (value: string) => {
+    const match = /^(\d{1,5}) (.+)$/u.exec(value);
+    return match ? { priority: Number(match[1]), exchange: match[2]! } : { priority: Number.POSITIVE_INFINITY, exchange: value };
+  };
+  const a = parts(left), b = parts(right);
+  if (a.priority !== b.priority) return a.priority < b.priority ? -1 : 1;
+  return a.exchange < b.exchange ? -1 : a.exchange > b.exchange ? 1 : 0;
+}
+
+const MAX_MX_HOSTS = 32;
+
+function eligibleDnsContainer(dns: Record<string, unknown>): boolean {
+  return dns.source === 'dns' && (dns.status === 'success' || dns.status === 'partial');
+}
+
+/**
+ * The exact observed hostname's resolver MX answer, with its derived mail fields cross-checked. The hostname is
+ * withheld when the availability scope names a different registration domain.
+ */
+function scopedObservationHostname(availability: Record<string, unknown>, domain: string): string | null {
+  return (availability.domain === undefined || availability.domain === domain)
+    ? lookupObservationHostname({ domain: availability.domain ?? domain, observationHostname: availability.observationHostname }) : null;
+}
+
+export function lookupMxObservation(availabilityValue: unknown, domain: string) {
+  const availability = record(availabilityValue);
+  const dns = record(availability.dns);
+  const hostname = scopedObservationHostname(availability, domain);
+  const evidence = eligibleDnsContainer(dns) ? dnsMxEvidence(dns) : null;
+  const values = evidence?.records ?? null;
+  const exchanges = values ? values.map(value => value.slice(value.indexOf(' ') + 1)) : null;
+  const real = exchanges?.filter(value => value !== '.') ?? null;
+  const hasNullMx = values?.length === 1 && values[0] === '0 .';
+  const expectedHosts = real && [...new Set(real)].sort().join(' ');
+  // Optional mirrors may be omitted or unknown. A supplied, contradictory mirror is not evidence.
+  const conflicting = Boolean(real && [dns, availability].some((mirror) => {
+    const hosts = mirror.mxHosts;
+    const derivedHosts = Array.isArray(hosts) && hosts.length <= MAX_MX_HOSTS
+      ? hosts.map(value => typeof value === 'string' ? value.toLowerCase().replace(/\.$/u, '') : '') : null;
+    return Array.isArray(hosts) && (!derivedHosts || [...new Set(derivedHosts)].sort().join(' ') !== expectedHosts)
+      || typeof mirror.hasMx === 'boolean' && mirror.hasMx !== (real.length > 0)
+      || typeof mirror.hasNullMx === 'boolean' && mirror.hasNullMx !== hasNullMx;
+  }));
+  return {
+    hostname, source: dns.source === 'dns' ? 'dns' as const : null, observedAt: normalizeExplicitIsoTimestamp(dns.observedAt),
+    outcome: evidence?.outcome ?? null, state: evidence?.state ?? (dns.status === 'skipped' ? 'skipped' : 'unknown'),
+    complete: Boolean(evidence?.complete) && !conflicting, conflicting, values,
+  };
+}
+
+export type LookupMxObservation = ReturnType<typeof lookupMxObservation>;
+
+/**
+ * The exact observed hostname's resolver answer for one address family, kept separate from the other family. Values
+ * are canonical addresses and are present only for a complete answer; a negative, failed, partial or missing answer
+ * carries no values, so it can never stand for an observed absence in a claim comparison.
+ */
+export function lookupAddressObservation(availabilityValue: unknown, domain: string, family: 'a' | 'aaaa') {
+  const availability = record(availabilityValue);
+  const dns = record(availability.dns);
+  const evidence = eligibleDnsContainer(dns) ? dnsAddressFamilyEvidence(dns, family) : null;
+  const values = evidence?.complete ? [...new Set(familyAddresses(dns, family).addresses)].sort() : null;
+  return {
+    family, hostname: scopedObservationHostname(availability, domain), source: evidence ? 'dns' as const : null,
+    observedAt: normalizeExplicitIsoTimestamp(dns.observedAt), outcome: evidence?.outcome ?? null, state: evidence?.state ?? 'unknown',
+    complete: Boolean(evidence?.complete), values,
+  };
+}
+
+export type LookupAddressObservation = ReturnType<typeof lookupAddressObservation>;

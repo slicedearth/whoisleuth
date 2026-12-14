@@ -5,9 +5,14 @@ import EXIT_CODES from '../cli/exit-codes.mts';
 import { metaActionDefinition, staticCliHelp } from '../cli/command-reference.mts';
 import { presentTerminalOutput, terminalPresentation } from '../cli/terminal-presentation.mts';
 
+let closeActiveOutput: (() => void) | undefined;
 for (const stream of [process.stdout, process.stderr]) {
   stream.on('error', (error: NodeJS.ErrnoException) => {
-    if (error.code === 'EPIPE') process.exit(0);
+    if (error.code === 'EPIPE') {
+      if (closeActiveOutput) closeActiveOutput();
+      else process.exit(0);
+      return;
+    }
     throw error;
   });
 }
@@ -33,9 +38,12 @@ if (argv.length === 1 && metaActionDefinition('version').aliases.includes(argv[0
     import('../cli/runner.mts'),
   ]);
   let resolvedArgv: string[];
+  let configurationInput: string | undefined;
   let profileResolutionFailed = false;
   try {
-    resolvedArgv = await configModule.resolveCliProfileArguments(argv);
+    resolvedArgv = await configModule.resolveCliProfileArguments(argv, {
+      onConfigRead: path => { configurationInput = path; },
+    });
   } catch (error) {
     process.stderr.write(`Usage error: ${errorsModule.boundedCliErrorMessage(error, 'Invalid CLI profile')}\n`);
     process.exitCode = EXIT_CODES.USAGE;
@@ -45,6 +53,11 @@ if (argv.length === 1 && metaActionDefinition('version').aliases.includes(argv[0
   const cancellation = new AbortController();
   let interruptionCount = 0;
   let requestedExitCode = 130;
+  let pipeClosed = false;
+  closeActiveOutput = () => {
+    pipeClosed = true;
+    cancellation.abort(new DOMException('Output closed', 'AbortError'));
+  };
   const interrupt = (signal: 'SIGINT' | 'SIGTERM') => {
     interruptionCount += 1;
     if (interruptionCount === 1) {
@@ -63,8 +76,11 @@ if (argv.length === 1 && metaActionDefinition('version').aliases.includes(argv[0
 
   const execution = profileResolutionFailed
     ? Promise.resolve(process.exitCode || EXIT_CODES.USAGE)
-    : runnerModule.runCli(resolvedArgv, { signal: cancellation.signal });
+    : runnerModule.runCli(resolvedArgv, {
+      signal: cancellation.signal, ...(configurationInput ? { configurationInput } : {}),
+    });
   execution.then((code) => {
+    if (pipeClosed && interruptionCount === 0) code = 0;
     if (code === 130) {
       process.removeListener('SIGINT', onSigint);
       process.removeListener('SIGTERM', onSigterm);
@@ -75,6 +91,7 @@ if (argv.length === 1 && metaActionDefinition('version').aliases.includes(argv[0
     process.stderr.write(`Internal CLI error: ${errorsModule.boundedCliErrorMessage(error)}\n`);
     process.exitCode = 70;
   }).finally(() => {
+    closeActiveOutput = undefined;
     process.removeListener('SIGINT', onSigint);
     process.removeListener('SIGTERM', onSigterm);
   });

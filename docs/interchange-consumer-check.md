@@ -96,8 +96,14 @@ not a first-use or contributor session with human participants.
   does not retain full descriptions, note bodies, comments, complete relationship
   history, operational validity/revocation state, IDS/correlation flags, or the
   managed review-expiry basis. Deleted MISP attributes are excluded, not treated
-  as evidence removal. Keep the original documents for these semantics and
-  restrictions; a successful claim projection is not a lossless interchange
+  as evidence removal. Managed MISP exports declare each attribute's review
+  expiry as a MISP expiration sighting (type 2); on import, an attribute whose
+  expiration has passed is excluded with that time, as an ended STIX validity
+  period is. The decision uses every expiration sighting for that attribute, not
+  the capped preview notes. A future expiration is kept as the claim's stated
+  expiry and checked again when the claim is saved; one without a usable time
+  leaves the expiry unknown, so the attribute is excluded. Keep the original
+  documents for these semantics and restrictions; a successful claim projection is not a lossless interchange
   round trip or permission to distribute the source.
 
 ## Measured official-schema experiment

@@ -8,7 +8,7 @@ export const SUPPORT_COMMAND_DEFINITIONS = Object.freeze({
   completion: commandSeed({
     reference: {
       description: 'Print a static shell-completion script for the installed CLI.',
-      example: 'whoisleuth completion zsh > ~/.zfunc/_whoisleuth',
+      example: 'whoisleuth completion powershell',
       boundary: 'Generation is offline and writes only the script to stdout. The command never modifies shell configuration.',
     },
     collection: { scope: 'Prints one static script and changes no shell configuration.' },
@@ -68,12 +68,12 @@ export const SUPPORT_COMMAND_DEFINITIONS = Object.freeze({
   manual: commandSeed({
     reference: {
       description: 'Print a generated roff manual page for local installation.',
-      example: 'whoisleuth manual | man -l -',
+      example: 'whoisleuth manual',
       boundary: 'Generation is offline and derives from the same command catalogue as focused help.',
     },
     collection: { scope: 'Builds documentation from the embedded command catalogue.' },
     summary: 'Print the generated manual page',
-    options: [],
+    options: ['--recover-output'],
     positionals: NO_POSITIONALS,
     constraints: EMPTY_CONSTRAINTS,
     handlerOwner: 'support',

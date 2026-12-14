@@ -3,11 +3,13 @@ import { recordOrEmpty } from '../lib/bounded-contract-normalizers.mts';
 import {
   compareProjectedBulkDomains,
   projectBulkDomainComparison,
+  projectBulkDnsQueryStates,
   type BulkDomainComparison,
 } from '../packages/investigation/bulk-domain-comparison.mts';
 import { relationshipObservation } from '../packages/comparison/relationship-evidence.mts';
 import { CliUsageError } from './errors.mts';
 import { parseSavedLookupDocument, type SavedLookupDocument, type UnknownRecord } from './saved-lookup.mts';
+import { lookupMxObservation } from '../packages/evidence/dns-query-outcome.mts';
 import { lookupObservationHostname } from '../packages/evidence/lookup-target.mts';
 import { formatSavedLookupFreshness, safeTerminalValue } from './formatters/terminal-shared.mts';
 
@@ -82,6 +84,8 @@ function sourceCoverage(document: SavedLookupDocument, availability: UnknownReco
 
 export function projectLookupComparison(document: SavedLookupDocument) {
   const availability = recordOrEmpty(document.availability);
+  const registrationAssessmentSource = availability.source === 'rdap' || availability.source === 'whois' || availability.source === 'dns'
+    ? availability.source : null;
   const rdapParsed = recordOrEmpty(recordOrEmpty(document.rdap).parsed);
   const whoisParsed = recordOrEmpty(recordOrEmpty(document.whois).parsed);
   const registrySource = Object.keys(rdapParsed).length
@@ -91,6 +95,8 @@ export function projectLookupComparison(document: SavedLookupDocument) {
   const publishedNameservers = preferredRegistry.nameservers ?? attributedAvailability.nameservers;
   const relationship = relationshipObservation(availability);
   const dns = recordOrEmpty(availability.dns);
+  const hostname = lookupObservationHostname(availability);
+  const mx = lookupMxObservation(availability, document.registrableDomain);
   const comparisonEvidence = buildBulkComparisonEvidence(availability);
   const credentialInputs = recordOrEmpty(recordOrEmpty(availability.credentialSurfaceProfile).inputs);
   const passwordCount = recordOrEmpty(credentialInputs.categories).password;
@@ -146,17 +152,20 @@ export function projectLookupComparison(document: SavedLookupDocument) {
     },
   }, {
     registrySource,
+    registrationAssessmentSource,
     nameserversTruncated: preferredRegistry.nameserversTruncated === true
       || registrySource === 'whois' && preferredRegistry.fieldsTruncated === true
       || Array.isArray(publishedNameservers) && publishedNameservers.length > MAX_COMPARISON_NAMESERVERS,
     savedLookupDns: dns,
+    savedMx: mx,
+    dnsQueryStates: projectBulkDnsQueryStates(availability, document.registrableDomain, new Set(), hostname, mx),
   });
   if (!comparison) throw new CliUsageError('Lookup documents could not be compared.');
   return {
     domain: document.registrableDomain,
     generatedAt: document.generatedAt,
     mode: document.mode,
-    hostname: lookupObservationHostname(availability),
+    hostname,
     selectedPage: availability.webObservationMode === 'selected_url',
     comparison,
   };

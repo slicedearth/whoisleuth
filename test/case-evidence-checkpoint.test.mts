@@ -13,12 +13,51 @@ import {
 import { buildLookupAssetGraph } from '../packages/investigation/lookup-asset-graph.mts';
 import type { LookupEvidenceReplay } from '../frontend/src/lib/analysis/lookup-evidence-replay.ts';
 import { normalizeCaseEvidencePins } from '../frontend/src/lib/analysis/case-response-model.ts';
-import { LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../lib/evidence-export.mts';
+import { buildLookupEvidence, LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../lib/evidence-export.mts';
+import { buildHttpObservation } from '../lib/http-intelligence.mts';
+import { extractHtmlSignals } from '../lib/html-signals.mts';
+import { runLookupEvidenceReplayOperation } from '../frontend/src/lib/lookup-evidence-replay-worker-model.ts';
+import { normalizeSnapshot } from '../packages/cases/case-evidence-model.mts';
 import { capturedWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import type { LookupHttpResponse } from '../lib/lookup-response-contract.mts';
 import { MAX_CASE_CHECKPOINT_FACTS } from '../packages/contracts/case-portability.mts';
 
 const OBSERVED_AT = '2026-07-29T01:00:00.000Z';
+
+test('redirected page pins use the inspected host in live and portable Lookups, separately from the HTTP request', async () => {
+  const original = response();
+  const html = '<title>Checkpoint page</title><main>Example account page</main>';
+  const signals = await extractHtmlSignals(html, 'page.example', { baseUrl: 'https://page.example/',
+    documentOrigin: 'https://page.example', observedAt: OBSERVED_AT, includePageIdentity: true });
+  const result = response({ availability: {
+    ...original.availability, ...signals, domain: 'checkpoint.example', observationHostname: 'checkpoint.example', websiteProbeStatus: 'fetched',
+    http: { ...buildHttpObservation({ requestedUrl: 'https://checkpoint.example/', finalUrl: 'https://page.example/landing?discard=yes',
+      response: new Response(html) }, { observedAt: OBSERVED_AT, bodyInspected: true, capturedBodyBytes: html.length }), transportSecurity: 'https' },
+  } });
+  const serialised = JSON.stringify(buildLookupEvidence(result, { generatedAt: OBSERVED_AT }));
+  const bytes = new TextEncoder().encode(serialised);
+  const { sha256ArtifactBytes } = await import('../packages/evidence/artifact-integrity.mts');
+  const digest = await sha256ArtifactBytes(bytes);
+  const replay = await runLookupEvidenceReplayOperation({ kind: 'read', file: new Blob([bytes]), expectedSha256: digest.slice('sha256:'.length) });
+  assert.equal(replay.kind, 'read', replay.kind === 'error' ? replay.detail : undefined);
+  if (replay.kind !== 'read') throw new Error('Saved Lookup did not replay.');
+  const snapshot = normalizeSnapshot(replay.result.caseEvidence, { caseDomain: 'checkpoint.example' });
+  assert.ok(snapshot);
+  assert.deepEqual([snapshot.httpFinalOrigin, snapshot.observationHostname, snapshot.scanDepth], ['https://page.example', 'checkpoint.example', 'unknown']);
+  const live = buildLookupCheckpointFacts(result, { collectionDepth: 'deep' });
+  for (const facts of [live, buildLookupReplayCheckpointFacts(replay.result)]) {
+    const page = facts.find(item => item.field === 'page.title');
+    const http = facts.find(item => item.field === 'http.final_origin');
+    assert.ok(page && http, 'Both the page evidence and the HTTP outcome are retained.');
+    assert.deepEqual([page.observationHostname, page.value], ['page.example', 'Checkpoint page']);
+    assert.match(page.limitations.join(' '), /https:\/\/page\.example.*checkpoint\.example/u);
+    assert.deepEqual([http.observationHostname, http.value], ['checkpoint.example', 'https://page.example']);
+    assert.doesNotMatch(JSON.stringify(facts), /landing|discard=yes/u);
+  }
+  const pins = normalizeCaseEvidencePins(checkpointPinInputs(live, ['page.title'], { checkpointId: 'redirect' }), OBSERVED_AT);
+  const unscoped = buildLookupCheckpointFacts(original, { collectionDepth: 'deep' });
+  assert.equal(compareCheckpointPins(pins, unscoped)[0]?.state, 'incomparable');
+});
 
 test('per-family DNS checkpoints preserve negative outcomes and IPv6 independently of unrelated failures', () => {
   const result = response({ availability: { ...response().availability, dns: { status: 'partial', complete: false, observedAt: OBSERVED_AT,
@@ -150,8 +189,10 @@ describe('case evidence checkpoints', () => {
         ...base.availability, domain: 'checkpoint.example', hasPasswordField: password,
         websiteProbeStatus: quality === 'unavailable' ? 'responded' : 'fetched',
         webCollectionQuality: capturedWebCollectionQuality(quality, 'unknown'),
-        http: { status: 'success', observedAt: at, response: { status: quality === 'unavailable' ? 403 : 200,
-          bodyInspected: quality !== 'unavailable' } },
+        http: { ...buildHttpObservation({ requestedUrl: 'https://checkpoint.example/', finalUrl: 'https://checkpoint.example/',
+          response: new Response(null, { status: quality === 'unavailable' ? 403 : 200 }) }, {
+          observedAt: at, bodyInspected: quality !== 'unavailable', capturedBodyBytes: quality === 'unavailable' ? 0 : 24,
+        }), transportSecurity: 'https' },
       } }), { collectionDepth: 'deep' });
     }
     const before = facts('complete', true, OBSERVED_AT);

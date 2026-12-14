@@ -26,7 +26,8 @@ const GROUPS = Object.freeze({
 
 function resolveArtifact(relative: string, repositoryRoot: string): string {
   const absolute = path.resolve(repositoryRoot, relative);
-  if (!absolute.startsWith(`${repositoryRoot}${path.sep}`) || path.relative(repositoryRoot, absolute) !== relative) {
+  const canonicalRelative = path.relative(repositoryRoot, absolute).split(path.sep).join('/');
+  if (!absolute.startsWith(`${repositoryRoot}${path.sep}`) || canonicalRelative !== relative) {
     throw new TypeError('Verification artefact target escaped the repository root.');
   }
   return absolute;

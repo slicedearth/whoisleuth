@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { describe, test } from 'node:test';
 
 import { RETIRE_BROWSER_CATALOG } from '../lib/generated/retire-browser-catalog.mts';
+import { brotliCompressSync } from 'node:zlib';
+import { MAX_CATALOGUE_BYTES, readCatalogueComponents } from '../lib/browser-catalogue-data.mts';
 import { isCveIdentifier } from '../packages/contracts/vulnerability-identifiers.mts';
 import {
   SOURCE_REVISION,
@@ -37,6 +39,18 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 describe('pinned browser-library catalogue projection', () => {
+  test('checks decoded UTF-8 bytes, digest and both expansion limits', () => {
+    const value = { example: { extractors: { uri: ['café'] }, vulnerabilities: [] } };
+    const json = JSON.stringify(value);
+    const size = Buffer.byteLength(json);
+    const data = brotliCompressSync(json).toString('base64');
+    const digest = moduleDigest(json);
+    assert.deepEqual(readCatalogueComponents(data, size, digest), value);
+    assert.throws(() => readCatalogueComponents(data, size - 1, digest), RangeError);
+    assert.throws(() => readCatalogueComponents(data, MAX_CATALOGUE_BYTES + 1, digest), RangeError);
+    assert.throws(() => readCatalogueComponents(data, size, '0'.repeat(64)), TypeError);
+  });
+
   test('accepts identifier grammar without asserting that an advisory exists', () => {
     for (const value of ['CVE-1999-0001', 'CVE-2026-12345', 'CVE-2026-1234567']) assert.equal(isCveIdentifier(value), true);
     for (const value of ['CVE-2007-01-09', 'CVE-XXXX-XXXX', 'CVE-2026-123', 'CVE-26-1234', 'CVE-2026-1234extra', 'cve-2026-1234', 'CVE-2026-1234\n', null, 2026]) assert.equal(isCveIdentifier(value), false);

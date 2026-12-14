@@ -39,7 +39,7 @@ async function fixture(mode = 0o755): Promise<WriterFixture> {
   const directory = path.join(parent, 'capture');
   await mkdir(directory, { mode });
   await chmod(directory, mode);
-  const current = await lstat(directory);
+  const current = await lstat(directory, { bigint: true });
   return {
     parent,
     directory,
@@ -84,7 +84,9 @@ test('secures the anchored directory and exclusively writes each bounded public 
   let writer: AnchoredArtifactWriter | null = null;
   try {
     writer = await startAnchoredArtifactWriter(value.directory, value.identity, value.uid);
-    assert.equal((await stat(value.directory)).mode & 0o077, 0);
+    const directory = await lstat(value.directory, { bigint: true });
+    assert.deepEqual({ dev: directory.dev, ino: directory.ino }, value.identity);
+    if (process.platform !== 'win32') assert.equal(directory.mode & 0o077n, 0n);
 
     const created = new Map<string, AnchoredArtifactIdentity>();
     for (const [fileName, content] of [
@@ -93,9 +95,9 @@ test('secures the anchored directory and exclusively writes each bounded public 
       ['manifest.json', '{"manifest":"fixture"}'],
     ] as const) {
       await writer.write(fileName, content, signal(), (identity) => created.set(fileName, identity));
-      const status = await lstat(path.join(value.directory, fileName));
+      const status = await lstat(path.join(value.directory, fileName), { bigint: true });
       assert.deepEqual(created.get(fileName), { dev: status.dev, ino: status.ino });
-      if (process.platform !== 'win32') assert.equal(status.mode & 0o077, 0);
+      if (process.platform !== 'win32') assert.equal(status.mode & 0o077n, 0n);
     }
     await writer.finish(false);
     writer = null;
@@ -204,10 +206,18 @@ test('rejects changed directory identity, ownership, malformed identity, and chi
     await assert.rejects(
       startAnchoredArtifactWriter(
         value.directory,
-        { dev: value.identity.dev, ino: value.identity.ino + 1 },
+        { dev: value.identity.dev, ino: value.identity.ino + 1n },
         value.uid,
       ),
       /identity changed/u,
+    );
+    await assert.rejects(
+      startAnchoredArtifactWriter(value.directory, { ...value.identity, ino: 0xffff_ffff_ffff_ffffn }, value.uid),
+      /identity changed/u,
+    );
+    await assert.rejects(
+      startAnchoredArtifactWriter(value.directory, { ...value.identity, ino: 1n << 64n }, value.uid),
+      /identity arguments are malformed/u,
     );
     if (value.uid !== null) {
       await assert.rejects(
@@ -218,7 +228,7 @@ test('rejects changed directory identity, ownership, malformed identity, and chi
     await assert.rejects(
       startAnchoredArtifactWriter(
         value.directory,
-        { dev: Number.NaN, ino: value.identity.ino },
+        { dev: Number.NaN as unknown as bigint, ino: value.identity.ino },
         value.uid,
       ),
       /identity arguments are malformed/u,
@@ -273,23 +283,29 @@ test('rejects IPC send failures, cancellation-send failures, and subsequent oper
   }
 });
 
-test('enforces the unchanged operation deadline against an unresponsive writer child', {
-  skip: process.platform === 'win32',
-}, async () => {
+test('enforces the unchanged operation deadline against an unresponsive writer child', async () => {
   const value = await fixture();
   try {
     const { writer, child } = await startWithChild(value);
     const pid = child.pid;
     assert.ok(pid);
-    process.kill(pid, 'SIGSTOP');
+    // A timeout rejects before the operating system releases the child's working directory.
+    const closed = once(child, 'close');
+    // Windows cannot suspend a process with SIGSTOP. Hold the request
+    // at the IPC boundary instead, leaving the real child alive and silent.
+    if (process.platform === 'win32') child.send = () => true;
+    else process.kill(pid, 'SIGSTOP');
     try {
       await assert.rejects(
         writer.write('manifest.json', '{}', signal(), () => {}),
         /timed out/u,
       );
     } finally {
-      try { process.kill(pid, 'SIGCONT'); } catch {}
-      try { process.kill(pid, 'SIGKILL'); } catch {}
+      if (process.platform !== 'win32') {
+        try { process.kill(pid, 'SIGCONT'); } catch {}
+      }
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      await closed;
     }
   } finally {
     await removeFixture(value);

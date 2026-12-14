@@ -77,6 +77,10 @@ export async function checkInstalledCliDiscovery(temporaryRoot: string, packageV
     || !manual.includes('--palette')) {
     throw new TypeError('Installed CLI manual command returned the wrong document.');
   }
+  const report = path.join(temporaryRoot, 'manual.1');
+  await writeFile(report, 'keep', { flag: 'wx', mode: 0o600 });
+  if (await run(['manual', '--output', report, '--force', '--recover-output'], 'unattended save recovery', 2, /--recover-output.*terminal/u)
+    || await readFile(report, 'utf8') !== 'keep') throw new TypeError('Unattended save recovery must refuse before writing.');
   const registrySupport = await run(['registry-support', 'example.test', '--json'], 'registry-support');
   const registryDocument = record(JSON.parse(registrySupport), 'Installed registry-support output');
   if (registryDocument.schema !== 'whoisleuth.cli.registry-support') throw new TypeError('Installed offline registry-support command returned the wrong schema.');

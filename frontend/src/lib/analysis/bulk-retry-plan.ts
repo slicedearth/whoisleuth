@@ -4,6 +4,8 @@ import {
 } from './bulk-session-model.ts';
 import { limitedBulkSources } from './bulk-source-coverage.ts';
 
+import { bulkQueryLimit } from './bulk-limits.ts';
+
 export const MAX_BULK_RETRY_ROWS = 200;
 export { BULK_REVIEW_STALE_AFTER_DAYS } from '../../../../packages/investigation/bulk-review-policy.mts';
 import { BULK_REVIEW_STALE_AFTER_DAYS } from '../../../../packages/investigation/bulk-review-policy.mts';
@@ -15,11 +17,7 @@ export type BulkRetryPlanRow = Readonly<{
   limitedSources: readonly string[];
 }>;
 
-export type BulkRetryFreshness = Readonly<{
-  observedAt: string | null;
-  ageDays: number | null;
-  state: 'current' | 'stale' | 'unknown';
-}>;
+type BulkRetryFreshness = 'current' | 'stale' | 'unknown';
 
 export type BulkRetryPlan = Readonly<{
   mode: 'deep' | 'fast';
@@ -27,21 +25,14 @@ export type BulkRetryPlan = Readonly<{
   rows: readonly BulkRetryPlanRow[];
   destinations: readonly string[];
   capped: boolean;
-  freshness: BulkRetryFreshness;
+  freshness: Readonly<Record<BulkRetryFreshness, number>>;
   limitations: readonly string[];
 }>;
 
-function freshness(value: unknown, now = Date.now()): BulkRetryFreshness {
-  if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) {
-    return { observedAt: null, ageDays: null, state: 'unknown' };
-  }
-  const observedAt = new Date(value).toISOString();
-  const ageDays = Math.max(0, Math.floor((now - Date.parse(observedAt)) / 86_400_000));
-  return {
-    observedAt,
-    ageDays,
-    state: ageDays >= BULK_REVIEW_STALE_AFTER_DAYS ? 'stale' : 'current',
-  };
+function freshness(value: BulkSessionResult, now: number): BulkRetryFreshness {
+  const age = now - Date.parse(value.observedAt ?? '');
+  if (!Number.isFinite(age) || age < 0) return 'unknown';
+  return age >= BULK_REVIEW_STALE_AFTER_DAYS * 86_400_000 ? 'stale' : 'current';
 }
 
 function retryRow(value: BulkSessionResult, isStale: boolean): BulkRetryPlanRow | null {
@@ -58,16 +49,19 @@ function retryRow(value: BulkSessionResult, isStale: boolean): BulkRetryPlanRow 
 export function buildBulkRetryPlan(
   values: readonly unknown[],
   mode: 'deep' | 'fast',
-  observedAtRaw: unknown = null,
   now = Date.now(),
 ): BulkRetryPlan {
-  const observationFreshness = freshness(observedAtRaw, now);
-  const candidates = values
-    .map((row) => normalizeBulkSessionResult(row))
-    .filter((value): value is BulkSessionResult => Boolean(value))
-    .map((value) => retryRow(value, observationFreshness.state === 'stale'))
-    .filter((value): value is BulkRetryPlanRow => Boolean(value));
-  const rows = candidates.slice(0, MAX_BULK_RETRY_ROWS);
+  const counts = { current: 0, stale: 0, unknown: 0 };
+  const candidates: BulkRetryPlanRow[] = [];
+  for (const raw of values) {
+    const value = normalizeBulkSessionResult(raw);
+    if (!value) continue;
+    const state = freshness(value, now);
+    counts[state]++;
+    const candidate = retryRow(value, state === 'stale');
+    if (candidate) candidates.push(candidate);
+  }
+  const rows = candidates.slice(0, Math.min(MAX_BULK_RETRY_ROWS, bulkQueryLimit(mode)));
   return {
     mode,
     lookupRequests: rows.length,
@@ -76,7 +70,7 @@ export function buildBulkRetryPlan(
       ? ['registry RDAP', 'registrar RDAP when advertised', 'WHOIS', 'DNS resolvers', 'target HTTP(S)', 'target TLS']
       : ['registry RDAP', 'authoritative DNS delegation when registration sources are inconclusive'],
     capped: candidates.length > rows.length,
-    freshness: observationFreshness,
+    freshness: counts,
     limitations: [
       'This repeats the selected lookup profile; the current API does not request only one upstream source.',
       `Evidence is marked stale after ${BULK_REVIEW_STALE_AFTER_DAYS} days for review purposes; this is a local observation age, not an upstream record age.`,

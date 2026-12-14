@@ -1,14 +1,18 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { link, open, rename, unlink, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { EventEmitter, once } from 'node:events';
+import { link, lstat, open, rename, unlink, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { CliUsageError, parseCliArguments } from '../cli/arguments.mts';
 import { createBulkCheckpointWriter, parseBulkCheckpoint } from '../cli/bulk-checkpoint.mts';
 import EXIT_CODES from '../cli/exit-codes.mts';
+import { dnsChangeMxRecheck } from './dns-change-verification-fixture.mts';
 import { buildCliLookupDocument } from '../cli/formatters/json.mts';
 import { buildCliLookupDiff, formatCliLookupDiff } from '../cli/lookup-diff.mts';
 import { buildLookupDiffBrowserPanels } from '../cli/lookup-browser-view.mts';
@@ -85,6 +89,82 @@ function capture() {
   };
 }
 
+test('saved Lookup comparisons qualify mail per query and compare complete MX priorities and exchanges', () => {
+  const domain = 'mail.example';
+  const mx = { priority: 10, exchange: 'mx.example' };
+  const save = (records: typeof mx[], at: string, variant = '') => {
+    const base = lookupResult(domain);
+    const { dns } = dnsChangeMxRecheck(domain, records);
+    const hasNullMx = records.some(item => item.exchange === '.');
+    if (variant === 'omitted') {
+      Reflect.deleteProperty(dns.diagnostics, 'mx');
+      Reflect.deleteProperty(dns.records, 'mx');
+    }
+    if (variant === 'clipped') dns.diagnostics.mx.truncated = true;
+    Object.assign(dns.diagnostics, {
+      spf: { status: 'success', detail: 'records', truncated: false, discarded: 0 },
+      dmarc: { status: variant === 'failed-policy' ? 'error' : 'success', detail: 'records', truncated: false, discarded: 0 },
+    });
+    Object.assign(dns.records, { spf: ['v=spf1 -all'], dmarc: ['v=DMARC1; p=none'] });
+    return JSON.stringify(buildCliLookupDocument(domain, classifiedDomain(domain), {
+      ...base, availability: { ...base.availability, dns, hasSpf: true, hasDmarc: true, hasMx: variant === 'conflict' ? false : dns.hasMx, hasNullMx },
+    }, at, 'deep'));
+  };
+  const later = '2026-08-21T00:00:00.000Z';
+  const left = save([mx], NOW);
+  for (const right of [save([], later, 'omitted'), save([mx], later, 'conflict'),
+    save([{ priority: 0, exchange: '.' }], later, 'clipped')]) {
+    const diff = buildCliLookupDiff(left, right, later, { domainMode: 'same' });
+    const comparison = buildCliLookupTimeline([left, right], later).transitions[0]!.comparison;
+    const reconciliation = buildCliLookupReconciliation([left, right], later);
+    for (const id of ['mail', 'null-mx', 'dns-mx']) {
+      for (const view of [diff.comparison, comparison]) assert.equal(view.rows.find(row => row.id === id)?.state, 'unavailable');
+      assert.equal(reconciliation.fields.find(row => row.id === id)?.state, 'non_comparable');
+    }
+  }
+  for (const records of [[{ ...mx, priority: 20 }], [{ ...mx, exchange: 'backup.example' }], []]) {
+    const right = save(records, later);
+    const rows = buildCliLookupTimeline([left, right], later).transitions[0]!.comparison.rows;
+    assert.equal(rows.find(row => row.id === 'dns-mx')?.state, 'different');
+    assert.equal(rows.find(row => row.id === 'mail')?.state, records.length ? 'equal' : 'different');
+    assert.equal(buildCliLookupReconciliation([left, right], later).fields.find(row => row.id === 'dns-mx')?.state, 'disagreement');
+  }
+  const policies = buildCliLookupDiff(left, save([mx], later, 'failed-policy'), later, { domainMode: 'same' }).comparison.rows;
+  assert.equal(policies.find(row => row.id === 'spf')?.state, 'equal');
+  assert.equal(policies.find(row => row.id === 'dmarc')?.state, 'unavailable');
+  assert.equal(policies.find(row => row.id === 'dns-mx')?.state, 'equal');
+  const same = save([mx, { ...mx, exchange: 'MX.EXAMPLE.' }], later);
+  assert.equal(buildCliLookupDiff(left, same, later, { domainMode: 'same' }).comparison.rows.find(row => row.id === 'dns-mx')?.state, 'equal');
+});
+
+test('aggregate DNS success alone never establishes a CNAME or CAA change', () => {
+  const domain = 'alias.example';
+  const save = (name: string, at: string, diagnostics: boolean) => {
+    const base = lookupResult(domain);
+    const { dns } = base.availability;
+    Object.assign(dns, { source: 'dns', observedAt: at });
+    Object.assign(dns.records, { cname: [name], caa: [{ critical: 0, tag: 'issue', value: name }] });
+    if (diagnostics) {
+      const outcome = { status: 'success', detail: 'records', truncated: false, discarded: 0 };
+      Object.assign(dns.diagnostics, { cname: outcome, caa: outcome });
+    } else Reflect.deleteProperty(dns, 'diagnostics');
+    return JSON.stringify(buildCliLookupDocument(domain, classifiedDomain(domain), base, at, 'deep'));
+  };
+  const later = '2026-08-21T00:00:00.000Z';
+  for (const complete of [false, true]) {
+    const inputs = [save('before.example', NOW, complete), save('after.example', later, complete)] as const;
+    const diff = buildCliLookupDiff(...inputs, later, { domainMode: 'same' });
+    const timeline = buildCliLookupTimeline([...inputs], later);
+    const reconciliation = buildCliLookupReconciliation([...inputs], later);
+    for (const id of ['dns-cname', 'dns-caa']) {
+      for (const view of [diff.comparison, timeline.transitions[0]!.comparison]) {
+        assert.equal(view.rows.find(row => row.id === id)?.state, complete ? 'different' : 'unavailable');
+      }
+      assert.equal(reconciliation.fields.find(row => row.id === id)?.state, complete ? 'disagreement' : 'non_comparable');
+    }
+  }
+});
+
 function classifiedDomain(domain: string): ClassifiedQuery {
   return {
     type: 'domain',
@@ -143,6 +223,7 @@ function savedLookup(
 function scopedLookup(
   hostname: string, timestamp: string, address: string,
   options: { dnssec?: string; nameserver?: string; nameserversTruncated?: boolean; publisher?: 'whois'; registration?: string;
+    assessment?: 'rdap' | 'whois' | 'dns' | null;
     dns?: Record<string, unknown>; technology?: { status: string; ids: string[] } } = {},
 ) {
   const domain = 'example.test';
@@ -156,6 +237,7 @@ function scopedLookup(
     } } : { rdap: { parsed: publication } }),
     availability: {
       ...source.availability, observationHostname: hostname,
+      ...(options.assessment === null ? {} : { source: options.assessment ?? options.publisher ?? 'rdap' }),
       state: options.registration ?? 'registered',
       dns: options.dns ?? { status: 'success', records: { a: [address], ns: ['resolver.example'] },
         diagnostics: { a: { status: 'success', detail: 'records' } } },
@@ -305,6 +387,23 @@ test('registration publication changes and partial nameserver sets do not establ
     .find(row => row.id === 'nameservers')?.state, 'unavailable');
 });
 
+test('joins only comparable registration assessments across intervening fallback evidence', () => {
+  const between = '2026-08-02T00:00:00.000Z', last = '2026-08-03T00:00:00.000Z';
+  const first = scopedLookup('example.test', NOW, '192.0.2.1', { registration: 'available' });
+  const fallback = scopedLookup('example.test', between, '192.0.2.1', { assessment: 'dns' });
+  const after = scopedLookup('example.test', last, '192.0.2.1');
+  const timeline = buildCliLookupTimeline([after, fallback, first], last);
+  const state = (rows: typeof timeline.transitions[number]['comparison']['rows']) => rows.find(row => row.id === 'registration')?.state;
+  assert.deepEqual(timeline.transitions.map(item => [item.fromObservation, item.toObservation, state(item.comparison.rows)]), [
+    [0, 1, 'unavailable'], [1, 2, 'unavailable'], [0, 2, 'different'],
+  ]);
+  const field = buildCliLookupReconciliation([first, fallback, after], last).fields.find(row => row.id === 'registration');
+  assert.equal(field?.state, 'disagreement');
+  assert.deepEqual(field?.values.map(value => value.comparable), [true, false, true]);
+  const historical = scopedLookup('example.test', NOW, '192.0.2.1', { assessment: null });
+  assert.equal(state(buildCliLookupDiff(historical, after, last, { domainMode: 'same' }).comparison.rows), 'unavailable');
+});
+
 describe('CLI automation arguments', () => {
   test('parses opt-in output, strict-exit, event, diff, manual, and checkpoint controls', () => {
     assert.deepEqual(parseCliArguments(['manual']), { action: 'manual' });
@@ -360,6 +459,11 @@ describe('CLI automation arguments', () => {
     });
     assert.throws(() => parseCliArguments(['lookup', 'example.test', '--events', '--output', 'result.json']), CliUsageError);
     assert.throws(() => parseCliArguments(['lookup', 'example.test', '--force']), CliUsageError);
+    assert.throws(() => parseCliArguments(['lookup', 'example.test', '--recover-output']), CliUsageError);
+    assert.throws(() => parseCliArguments(['case', 'open', '--domain', 'example.test', '--output', 'case.json', '--recover-output']), CliUsageError);
+    for (const command of ['bulk', 'discover-scan', 'manual']) {
+      assert.equal(parseCliArguments([command, '--output', 'report', '--recover-output']).recoverOutput, true);
+    }
     assert.throws(() => parseCliArguments(['bulk', '--resume']), CliUsageError);
     assert.throws(() => parseCliArguments(['diff', 'same.json', 'same.json']), CliUsageError);
     assert.throws(() => parseCliArguments(['timeline', 'one.json']), CliUsageError);
@@ -595,7 +699,182 @@ describe('reproducible investigation manifest', () => {
   });
 });
 
+async function assertPublishedFile(path: string) {
+  const file = await lstat(path);
+  assert.ok(file.isFile());
+  assert.equal(file.nlink, 1);
+  if (process.platform === 'win32') {
+    // Mode bits do not describe Windows ACLs. Check real access without truncating the file.
+    const handle = await open(path, 'r+');
+    await handle.close();
+  } else {
+    assert.equal(file.mode & 0o777, 0o600);
+  }
+}
+
 describe('safe local output', () => {
+  test('rejects report, input and retained-state aliases without collecting or changing files', async t => {
+    const root = await mkdtemp(join(tmpdir(), 'cli-file-roles-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const queries = join(root, 'targets.txt');
+    const checkpoint = join(root, 'scan.json');
+    const alias = join(root, 'alias.txt');
+    await writeFile(queries, 'example.test\n');
+    await link(queries, alias);
+    const discovery = ['discover-scan', 'example.test', '--scan-limit', '1', '--json'];
+    let requests = 0;
+    const stderr = capture();
+    const deps = { now: () => NOW, stdout: capture().stream, stderr: stderr.stream,
+      async runUnifiedLookup(classified: ClassifiedQuery) {
+        requests++;
+        const { availability, diagnostics } = lookupResult(classified.value);
+        return { availability, diagnostics };
+      },
+    };
+    const input = ['bulk', queries, '--json'];
+    for (const argv of [
+      [...input, '--output', alias, '--force'],
+      [...input, '--checkpoint', alias],
+      [...input, '--checkpoint', checkpoint, '--output', checkpoint, '--force'],
+      [...discovery, '--checkpoint', checkpoint, '--output', checkpoint, '--force'],
+      [...discovery, '--observation-snapshot', checkpoint, '--output', checkpoint, '--force'],
+      [...discovery, '--checkpoint', checkpoint, '--observation-snapshot', checkpoint],
+      ['diff', queries, alias, '--json', '--output', alias, '--force'],
+    ]) {
+      const offset = stderr.value().length;
+      assert.equal(await runCli(argv, deps), EXIT_CODES.USAGE);
+      assert.match(stderr.value().slice(offset), /must use different paths/u);
+      assert.equal(requests, 0);
+      assert.deepEqual((await readdir(root)).sort(), ['alias.txt', 'targets.txt']);
+      assert.equal(await readFile(queries, 'utf8'), 'example.test\n');
+    }
+    const machine = capture();
+    assert.equal(await runCli([...input, '--checkpoint', alias, '--events'], { ...deps, stderr: machine.stream }), EXIT_CODES.USAGE);
+    const events = machine.value().trim().split('\n').map(line => JSON.parse(line));
+    assert.deepEqual(events.map(event => event.event), ['started', 'failed']);
+    assert.equal(events.at(-1).reason, 'conflicting_options');
+    assert.equal(requests, 0);
+    const output = join(root, 'report.json');
+    assert.equal(await runCli([...input, '--checkpoint', checkpoint, '--output', output], deps), EXIT_CODES.SUCCESS);
+    const saved = await readFile(checkpoint, 'utf8');
+    assert.equal(JSON.parse(saved).schema, 'whoisleuth.cli.bulk-checkpoint');
+    assert.equal(JSON.parse(await readFile(output, 'utf8')).schema, 'whoisleuth.cli.bulk');
+    assert.equal(await runCli([...input, '--checkpoint', checkpoint, '--resume', '--output', checkpoint, '--force'], deps), EXIT_CODES.USAGE);
+    assert.equal(await readFile(checkpoint, 'utf8'), saved);
+    assert.equal(await runCli([...input, '--checkpoint', checkpoint, '--resume'], deps), EXIT_CODES.SUCCESS);
+    assert.equal(requests, 1);
+    assert.equal(await runCli(['bulk', queries, '--checkpoint', checkpoint, '--resume', '--jsonl', '--stream'], {
+      ...deps, stdout: { write() { throw new Error('Fixture consumer stopped reading'); } },
+    }), EXIT_CODES.LOOKUP_FAILED);
+    assert.equal(await readFile(checkpoint, 'utf8'), saved);
+    assert.equal(await runCli([...input, '--checkpoint', checkpoint, '--resume'], deps), EXIT_CODES.SUCCESS);
+    assert.deepEqual((await readdir(root)).sort(), ['alias.txt', 'report.json', 'scan.json', 'targets.txt']);
+  });
+
+  test('rejects a blocked output before work and does not replace bytes changed during collection', async t => {
+    const root = await mkdtemp(join(tmpdir(), 'cli-output-preflight-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const report = join(root, 'report.json');
+    await writeFile(report, 'prior');
+    const argv = ['lookup', 'example.test', '--json', '--output'];
+    let requests = 0;
+    const deps = { stdout: capture().stream, stderr: capture().stream, now: () => NOW,
+      async runUnifiedLookup() { requests++; await writeFile(report, 'updated by another writer'); return lookupResult('example.test'); },
+    };
+    assert.equal(await runCli([...argv, report], deps), EXIT_CODES.USAGE);
+    assert.equal(await runCli([...argv, join(root, 'missing', 'report.json')], deps), EXIT_CODES.LOOKUP_FAILED);
+    assert.equal(requests, 0);
+    assert.equal(await runCli([...argv, report, '--force'], deps), EXIT_CODES.USAGE);
+    assert.equal(requests, 1);
+    assert.equal(await readFile(report, 'utf8'), 'updated by another writer');
+    assert.deepEqual(await readdir(root), ['report.json']);
+  });
+
+  test('a closed CLI output pipe leaves a completed Bulk checkpoint immediately resumable', async t => {
+    const root = await mkdtemp(join(tmpdir(), 'cli-output-pipe-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const input = join(root, 'targets.txt'), checkpoint = join(root, 'scan.json');
+    await writeFile(input, 'example.test\n');
+    const argv = ['bulk', input, '--checkpoint', checkpoint, '--jsonl', '--stream'];
+    const { availability, diagnostics } = lookupResult('example.test');
+    const deps = { now: () => NOW, stdout: capture().stream, stderr: capture().stream,
+      runUnifiedLookup: async () => ({ availability, diagnostics }) };
+    assert.equal(await runCli(argv, deps), EXIT_CODES.SUCCESS);
+    const original = await readFile(checkpoint, 'utf8');
+
+    const guard = new URL('../tools/browser-server-egress-guard.mts', import.meta.url).href;
+    const executable = fileURLToPath(new URL('../bin/whoisleuth.mts', import.meta.url));
+    const child = spawn(process.execPath, ['--import', guard, executable, ...argv, '--resume'], {
+      cwd: root, env: { ...process.env, XDG_CONFIG_HOME: root, NODE_V8_COVERAGE: '' },
+      stdio: ['ignore', 'pipe', 'pipe'], timeout: 20_000,
+    });
+    child.stderr.resume();
+    child.stdout.destroy();
+    assert.deepEqual(await once(child, 'close'), [0, null]);
+    assert.equal(await readFile(checkpoint, 'utf8'), original);
+    assert.deepEqual((await readdir(root)).sort(), ['scan.json', 'targets.txt']);
+    assert.equal(await runCli([...argv, '--resume'], {
+      ...deps, runUnifiedLookup: async () => assert.fail('A completed resume must not collect'),
+    }), EXIT_CODES.SUCCESS);
+  });
+
+  test('only an opted-in terminal recovers the completed Lookup without recollection or a changed policy exit', async t => {
+    const directory = await mkdtemp(join(tmpdir(), 'cli-recovery-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const original = join(directory, 'original');
+    await writeFile(original, 'keep');
+    for (const scenario of ['ci', 'pipe', 'default', 'cancel', 'retry', 'alternate', 'browse', 'invalid']) {
+      let requests = 0, attempts = 0;
+      const alternate = join(directory, scenario + ' copy');
+      const saveAs = scenario === 'alternate' || scenario === 'browse';
+      const answers = saveAs ? ['not an action', 'save', alternate]
+        : scenario === 'retry' ? ['retry'] : scenario === 'invalid' ? ['x', 'x', 'x'] : [''];
+      const stdin = Object.assign(new EventEmitter(), {
+        isTTY: true, setRawMode() {}, pause() {},
+        resume() { queueMicrotask(() => stdin.emit('data', (answers.shift() ?? '') + '\r')); },
+      });
+      const stdout = capture(), stderr = capture();
+      const browseTarget = join(directory, 'browse target');
+      const output = scenario === 'browse' ? ['--browse', '--save-lookup', browseTarget] : ['--json', '--output', original, '--force'];
+      const code = await runCli(['lookup', 'example.test', '--strict-exit', ...output,
+        ...(scenario === 'default' ? [] : ['--recover-output'])], {
+        stdin, stdout: Object.assign(stdout.stream, { isTTY: scenario !== 'pipe' }),
+        stderr: Object.assign(stderr.stream, { isTTY: true }),
+        environment: scenario === 'ci' ? { CI: '1' } : {}, now: () => NOW,
+        runUnifiedLookup: async () => { requests++; return lookupResult('example.test', 'partial'); },
+        browseLookupOperation: async options => {
+          const result = await options.collect!({ signal: new AbortController().signal, onSourceSettled() {} });
+          await writeFile(browseTarget, 'concurrent file');
+          return result;
+        },
+        writePrivateFile: (path, content, options) => writePrivateFile(path, content, options, {
+          randomUUID, open, link, unlink,
+          async rename(from, to) {
+            if (++attempts === 1) throw Object.assign(new Error('private detail'), { code: 'EPERM' });
+            await rename(from, to);
+          },
+        }),
+      });
+      const unattended = scenario === 'ci' || scenario === 'pipe';
+      assert.equal(requests, unattended ? 0 : 1);
+      assert.equal(code, unattended ? EXIT_CODES.USAGE : scenario === 'default' ? EXIT_CODES.LOOKUP_FAILED
+        : scenario === 'cancel' ? EXIT_CODES.CANCELLED : scenario === 'invalid' ? EXIT_CODES.USAGE : EXIT_CODES.PARTIAL_FAILURE);
+      assert.equal(stdout.value(), '');
+      assert.doesNotMatch(stderr.value(), /private detail|\.tmp/u);
+      assert.equal(stdin.listenerCount('data'), 0);
+      if (unattended || scenario === 'default') assert.deepEqual(answers, ['']);
+      if (scenario === 'retry' || saveAs) {
+        const saved = await readFile(scenario === 'retry' ? original : alternate, 'utf8');
+        assert.equal(JSON.parse(saved).query, 'example.test');
+        assert.equal(JSON.parse(saved).diagnostics.rdap.status, 'partial');
+      }
+      if (scenario === 'retry') await writeFile(original, 'keep');
+      assert.equal(await readFile(original, 'utf8'), 'keep');
+    }
+    assert.equal(await readFile(join(directory, 'browse target'), 'utf8'), 'concurrent file');
+    assert.deepEqual((await readdir(directory)).sort(), ['alternate copy', 'browse copy', 'browse target', 'original']);
+  });
+
   test('writes privately, refuses replacement by default, and replaces only with --force', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'whoisleuth-cli-output-'));
     const destination = join(directory, 'manual.1');
@@ -604,16 +883,18 @@ describe('safe local output', () => {
       assert.equal(await runCli(['manual', '--output', destination], { stdout: firstStdout.stream, stderr: capture().stream }), EXIT_CODES.SUCCESS);
       assert.equal(firstStdout.value(), '');
       assert.match(await readFile(destination, 'utf8'), /^\.TH WHOISLEUTH 1/mu);
-      assert.equal((await stat(destination)).mode & 0o777, 0o600);
+      await assertPublishedFile(destination);
 
       const refused = capture();
       assert.equal(await runCli(['manual', '--output', destination], { stderr: refused.stream }), EXIT_CODES.USAGE);
       assert.match(refused.value(), /already exists/u);
 
       await writeFile(destination, 'stale\n', { mode: 0o600 });
-      assert.equal(await runCli(['manual', '--output', destination, '--force'], { stderr: capture().stream }), EXIT_CODES.SUCCESS);
+      const replacement = capture();
+      const code = await runCli(['manual', '--output', destination, '--force'], { stderr: replacement.stream });
+      assert.equal(code, EXIT_CODES.SUCCESS, replacement.value().replaceAll(directory, '<fixture>'));
       assert.match(await readFile(destination, 'utf8'), /^\.TH WHOISLEUTH 1/mu);
-      assert.equal((await stat(destination)).mode & 0o777, 0o600);
+      await assertPublishedFile(destination);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
@@ -656,7 +937,7 @@ describe('safe local output', () => {
       const saved = JSON.parse(await readFile(destination, 'utf8'));
       assert.equal(saved.schema, 'whoisleuth.cli.lookup');
       assert.equal(saved.query, 'example.test');
-      assert.equal((await stat(destination)).mode & 0o777, 0o600);
+      await assertPublishedFile(destination);
 
       const refused = capture();
       assert.equal(await runCli(['lookup', 'example.test', '--browse', '--save-lookup', destination], {
@@ -765,7 +1046,10 @@ describe('safe local output', () => {
         assert.equal(publications, phase === 'before-publication' ? 0 : 1);
         assert.deepEqual(await readdir(directory), phase === 'before-publication' ? [] : ['lookup.json']);
         if (phase === 'before-publication') assert.equal(stderr.value(), 'Cancelled by analyst.\n');
-        else { assert.match(stderr.value(), /Saved the completed private Lookup JSON/u); assert.equal((await stat(destination)).mode & 0o777, 0o600); }
+        else {
+          assert.match(stderr.value(), /Saved the completed private Lookup JSON/u);
+          await assertPublishedFile(destination);
+        }
       } finally { release.resolve(); await rm(directory, { recursive: true, force: true }); }
     });
   }
@@ -1217,6 +1501,49 @@ describe('direct reports and saved Lookup diff', () => {
 });
 
 describe('resumable Bulk checkpoints', () => {
+  test('an overlapping resume cannot start collection and an external edit is preserved after settlement', async t => {
+    const root = await mkdtemp(join(tmpdir(), 'cli-checkpoint-ownership-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const path = join(root, 'state.json');
+    const argv = ['bulk', '--checkpoint', path, '--resume', '--json'];
+    const queries = ['one.example'];
+    const create = await createBulkCheckpointWriter({ path, queries, deep: false, resume: false, classifyQuery: classifiedDomain, now: () => NOW });
+    await create.flush();
+    const started = deferred<void>(), finish = deferred<void>();
+    const collect = async () => {
+      const { availability, diagnostics } = lookupResult('one.example');
+      return { availability, diagnostics };
+    };
+    const deps = {
+      now: () => NOW, readBulkInput: async () => queries.join('\n'),
+      stdout: capture().stream, stderr: capture().stream, classifyQuery: classifiedDomain,
+    };
+    const first = runCli(argv, { ...deps, async runUnifiedLookup() {
+      started.resolve();
+      await finish.promise;
+      return collect();
+    } });
+    try {
+      assert.equal(await Promise.race([started.promise.then(() => 'started'), first]), 'started');
+      let secondRequests = 0;
+      assert.equal(await runCli(argv, { ...deps, async runUnifiedLookup() {
+        secondRequests++;
+        return collect();
+      } }), EXIT_CODES.USAGE);
+      assert.equal(secondRequests, 0);
+      const edited = JSON.parse(await readFile(path, 'utf8'));
+      edited.updatedAt = '2026-09-09T11:23:03.000Z';
+      const current = JSON.stringify(edited);
+      await writeFile(path, current);
+      finish.resolve();
+      assert.equal(await first, EXIT_CODES.PARTIAL_FAILURE);
+      assert.equal(await readFile(path, 'utf8'), current);
+      assert.deepEqual(await readdir(root), ['state.json']);
+      assert.equal(await runCli(argv, { ...deps, runUnifiedLookup: collect }), EXIT_CODES.SUCCESS);
+      assert.equal(JSON.parse(await readFile(path, 'utf8')).results[0]?.query, 'one.example');
+    } finally { finish.resolve(); await first; }
+  });
+
   test('creates a private compact checkpoint and validates matching resume input', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'whoisleuth-cli-checkpoint-'));
     const path = join(directory, 'bulk.json');
@@ -1236,7 +1563,7 @@ describe('resumable Bulk checkpoints', () => {
       const writer = await createBulkCheckpointWriter({ path, queries, deep: false, resume: false, classifyQuery: classifiedDomain, now: () => NOW });
       writer.record(first);
       await writer.flush();
-      assert.equal((await stat(path)).mode & 0o777, 0o600);
+      await assertPublishedFile(path);
       const checkpointText = await readFile(path, 'utf8');
       const checkpoint = parseBulkCheckpoint(checkpointText, { queries, deep: false, classifyQuery: classifiedDomain });
       assert.deepEqual(checkpoint.results.map((item) => item.query), ['one.example']);
@@ -1304,6 +1631,7 @@ describe('resumable Bulk checkpoints', () => {
       assert.deepEqual(resumed.initialResults.map((item) => item.query), ['one.example']);
       assert.equal(resumed.initialResults[0]?.collectionOrigin, 'resumed_checkpoint');
       assert.deepEqual(resumed.initialResults[0]?.collectionContext, first.collectionContext);
+      await resumed.flush();
       await assert.rejects(
         createBulkCheckpointWriter({ path, queries: ['changed.example'], deep: false, resume: true, classifyQuery: classifiedDomain }),
         /does not match/u,
@@ -1375,10 +1703,10 @@ describe('resumable Bulk checkpoints', () => {
         resume: false,
         classifyQuery: classifiedDomain,
         now: () => NOW,
-        writeFile: async () => {
+        writeFile: async (destination, content, options) => {
           writes += 1;
           if (writes === 1) await new Promise<void>((resolve) => { releaseFirstWrite = resolve; });
-          return path;
+          return writePrivateFile(destination, content, options);
         },
       });
       await new Promise<void>((resolve) => { setImmediate(resolve); });
@@ -1457,9 +1785,9 @@ describe('resumable Bulk checkpoints', () => {
         resume: false,
         classifyQuery: classifiedDomain,
         now: () => NOW,
-        writeFile: async () => {
+        writeFile: async (destination, content, options) => {
           await new Promise<void>((resolve) => { releaseWrite = resolve; });
-          return path;
+          return writePrivateFile(destination, content, options);
         },
       });
       await new Promise<void>((resolve) => { setImmediate(resolve); });
@@ -1520,9 +1848,14 @@ describe('resumable Bulk checkpoints', () => {
         resume: false,
         classifyQuery: classifiedDomain,
         now: () => NOW,
+        async writeFile(destination, content, options) {
+          await writeFile(path, 'racing writer\n', { mode: 0o600 });
+          return writePrivateFile(destination, content, options);
+        },
       });
-      await writeFile(path, 'racing writer\n', { mode: 0o600 });
-      await assert.rejects(writer.flush(), /use --resume or choose another path/u);
+      await assert.rejects(writer.flush(), /changed during execution/u);
+      assert.equal(await readFile(path, 'utf8'), 'racing writer\n');
+      assert.deepEqual(await readdir(directory), ['bulk.json']);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

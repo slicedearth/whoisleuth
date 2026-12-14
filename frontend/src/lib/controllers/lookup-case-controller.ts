@@ -126,9 +126,12 @@ export class LookupCaseController {
         domain,
         source: 'lookup',
         ...(selection.newIncident ? { title } : {}),
-        evidence: { ...evidence, scanDepth },
+        ...(evidence.capturedAt === null ? {} : { evidence: { ...evidence, scanDepth } }),
       }, selection);
       if (!created) {
+        if (evidence.capturedAt === null) return {
+          record, status: 'No dated snapshot was added because the Lookup did not retain a capture time.', mutationOutcome: 'rejected',
+        };
         const refreshed = await this.#api.edit(record.id, {
           source: 'lookup',
           evidence: { ...evidence, scanDepth },
@@ -141,7 +144,7 @@ export class LookupCaseController {
       }
       return {
         record,
-        status: `Opened a new case for ${record.domain}.${pruneSuffix(pruned)}`,
+        status: `Opened a new case for ${record.domain}.${evidence.capturedAt === null ? ' No dated snapshot was added.' : ''}${pruneSuffix(pruned)}`,
         mutationOutcome: 'committed',
       };
     } catch (cause) {
@@ -157,22 +160,25 @@ export class LookupCaseController {
 
   async openReplay(
     domain: string,
-    evidence: CaseEvidenceInput,
+    evidence: CaseEvidenceInput | null,
     selection: CaseOpenSelection = {},
   ): Promise<LookupCaseActionResult> {
     if (!domain) return { record: null, status: '', mutationOutcome: 'rejected' };
-    const importedEvidence = {
+    const importedEvidence = evidence ? {
       ...evidence,
       source: 'import',
       scanDepth: 'unknown',
-    };
+    } : null;
     try {
       const { record, created, pruned } = await this.#api.open({
         domain,
         source: 'manual',
-        evidence: importedEvidence,
+        ...(importedEvidence ? { evidence: importedEvidence } : {}),
       }, selection);
       if (!created) {
+        if (!importedEvidence) return {
+          record, status: 'No dated snapshot was added. You can still pin evidence with its own observation time.', mutationOutcome: 'rejected',
+        };
         const refreshed = await this.#api.edit(record.id, { evidence: importedEvidence });
         return {
           record: refreshed.record,
@@ -182,7 +188,7 @@ export class LookupCaseController {
       }
       return {
         record,
-        status: `Created a Case for ${record.domain} from historical replay evidence.${pruneSuffix(pruned)}`,
+        status: `Created a Case for ${record.domain}.${importedEvidence ? ' Historical replay evidence was added.' : ' No dated snapshot was added.'}${pruneSuffix(pruned)}`,
         mutationOutcome: 'committed',
       };
     } catch (cause) {

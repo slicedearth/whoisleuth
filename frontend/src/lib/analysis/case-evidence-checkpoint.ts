@@ -20,11 +20,10 @@ import type { LookupEvidenceReplay } from './lookup-evidence-replay.ts';
 import { isWebCollectionQuality } from '../../../../packages/evidence/collection-quality.mts';
 import { lookupEvidenceReplayPageFactComparable, retainedPageFieldEligibility } from '../../../../packages/evidence/evidence-eligibility.mts';
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
-import { lookupObservationHostname } from '../../../../packages/evidence/lookup-target.mts';
+import { lookupInspectedPageOrigin, lookupObservationHostname } from '../../../../packages/evidence/lookup-target.mts';
+import { lookupTlsLeafObservation } from '../../../../packages/evidence/tls-leaf-observation.mts';
 import { dnsAddressFamilyEvidence } from '../../../../packages/evidence/dns-query-outcome.mts';
-import { MAX_CASE_CHECKPOINT_FACTS } from '../../../../packages/contracts/case-portability.mts';
-
-export const CASE_EVIDENCE_CHECKPOINT_VERSION = 1;
+import { MAX_CASE_CHECKPOINT_FACTS, MAX_RESPONSE_VALUE_LENGTH } from '../../../../packages/contracts/case-portability.mts';
 // This bounded selection accommodates separately attributed registration and
 // DNS fields; it is not a baseline count of the current projection.
 export const MAX_CHECKPOINT_FACTS = 32;
@@ -141,7 +140,7 @@ function factValue(value: unknown): string | null {
     const values = normalizedStrings(value);
     return values.length ? values.join(' · ') : null;
   }
-  return text(value, 1_000) || null;
+  return text(value, MAX_RESPONSE_VALUE_LENGTH) || null;
 }
 
 function sourceState(value: unknown): string {
@@ -241,6 +240,10 @@ export function buildLookupCheckpointFacts(
   const httpState = sourceState(http.status);
   const httpObservedAt = normalizeExplicitIsoTimestamp(http.observedAt);
   const availability = view.availability;
+  const pageOrigin = lookupInspectedPageOrigin(http);
+  const requestedHost = lookupObservationHostname(availability);
+  // The canonical leaf rules decide whether this observation describes one complete leaf for the scoped host.
+  const tlsLeaf = lookupTlsLeafObservation(availability, String(availability.domain ?? response.registrableDomain ?? ''));
   const pageQuality = isWebCollectionQuality(availability.webCollectionQuality)
     ? availability.webCollectionQuality.page : undefined;
   const pageTruncated = http.truncated === true || httpResponse.bodyTruncated === true;
@@ -298,6 +301,7 @@ export function buildLookupCheckpointFacts(
     { field: 'tls.issuer', category: 'tls', label: 'TLS issuer', value: entityName(tlsIssuer), source: 'TLS certificate', sourceState: tlsState, observedAt: tlsObservedAt, collectionDepth: depth, completeness: completeness(tlsState), truncated: tls.truncated === true ? true : null, limitations: sourceLimitations(tls.limitations) },
     { field: 'tls.san_dns_names', category: 'tls', label: 'TLS certificate DNS names', value: factValue(tlsAltNames.dnsNames), source: 'TLS certificate', sourceState: tlsState, observedAt: tlsObservedAt, collectionDepth: depth, completeness: completeness(tlsState), truncated: tls.truncated === true || tlsAltNames.truncated === true || (Array.isArray(tlsAltNames.dnsNames) && tlsAltNames.dnsNames.length > 20) ? true : null, limitations: ['Certificate names are bounded and may be incomplete when the source is truncated.', ...sourceLimitations(tls.limitations)].slice(0, MAX_CHECKPOINT_LIMITATIONS) },
     { field: 'tls.valid_to', category: 'tls', label: 'TLS certificate expiry', value: factValue(tlsCertificate.validTo), source: 'TLS certificate', sourceState: tlsState, observedAt: tlsObservedAt, collectionDepth: depth, completeness: completeness(tlsState), truncated: tls.truncated === true ? true : null, limitations: sourceLimitations(tls.limitations) },
+    { field: 'tls.valid_from', category: 'tls', label: 'TLS certificate validity start', value: tlsLeaf.complete ? factValue(tlsCertificate.validFrom) : null, source: 'TLS certificate', sourceState: tlsState, observedAt: tlsObservedAt, collectionDepth: depth, completeness: completeness(tlsState), truncated: tls.truncated === true ? true : null, limitations: ['Saved only with the expiry and leaf SHA-256 from the same complete observation, so the certificate lifetime can be read.', ...sourceLimitations(tls.limitations)].slice(0, MAX_CHECKPOINT_LIMITATIONS) },
     { field: 'network.selected_address', category: 'network', label: 'Observed network address', value: factValue(networkEndpoint.address), source: 'IP RDAP context', sourceState: networkState, observedAt: networkObservedAt, collectionDepth: depth, completeness: completeness(networkState), truncated: network.truncated === true ? true : null, limitations: sourceLimitations(network.limitations) },
     { field: 'network.registration', category: 'network', label: 'Observed network registration', value: factValue(networkRegistration.name ?? networkRegistration.handle), source: 'IP RDAP context', sourceState: networkState, observedAt: networkObservedAt, collectionDepth: depth, completeness: completeness(networkState), truncated: network.truncated === true ? true : null, limitations: sourceLimitations(network.limitations) },
     { field: 'network.cidrs', category: 'network', label: 'Observed network CIDRs', value: factValue(networkRegistration.cidrs), source: 'IP RDAP context', sourceState: networkState, observedAt: networkObservedAt, collectionDepth: depth, completeness: completeness(networkState), truncated: network.truncated === true ? true : null, limitations: sourceLimitations(network.limitations) },
@@ -324,7 +328,7 @@ export function buildLookupCheckpointFacts(
       || fact.category === 'page_identity' && httpResponse.bodyTruncated === true;
     const observationHostname = lookupObservationHostname({ domain: fact.category === 'registration'
       ? response.registrableDomain
-      : fact.category === 'disclosure' ? response.inputHostname : lookupObservationHostname(availability) });
+      : fact.category === 'disclosure' ? response.inputHostname : fact.category === 'page_identity' ? pageOrigin?.hostname : requestedHost });
     return {
       version: 1,
       ...fact,
@@ -335,6 +339,8 @@ export function buildLookupCheckpointFacts(
       truncated: truncated ? true : fact.truncated,
       limitations: sourceLimitations([
         ...(!fact.observedAt ? ['The source observation time is unavailable; this value cannot form a dated checkpoint.'] : []),
+        ...(fact.category === 'page_identity' && pageOrigin && pageOrigin.hostname !== requestedHost
+          ? [`Page bytes were supplied by ${pageOrigin.origin} after the request for ${requestedHost ?? 'a host not retained in this capture'}.`] : []),
         ...fact.limitations,
       ]),
       sourceSchema: {
@@ -381,14 +387,20 @@ export function buildLookupReplayCheckpointFacts(
   return replay.facts.flatMap((fact) => {
     const specification = REPLAY_CHECKPOINT_FIELDS[fact.id as keyof typeof REPLAY_CHECKPOINT_FIELDS];
     const source = sources.get(fact.sourceId);
-    if (!specification || !source?.observedAt) return [];
+    if (!specification || !source?.observedAt || source.observedAt > replay.exportedAt) return [];
+    if (specification.category === 'registration' && source.complete === false) return [];
     // The historical DNS fallback is the aggregate nameserver list, not a
     // separately scoped resolver observation. Leave it in replay, not in a pin.
-    if (fact.id === 'registration.nameservers'
-      && (!replay.caseDomain || !['rdap', 'whois'].includes(fact.sourceId))) return [];
+    const nameservers = fact.id === 'registration.nameservers' ? replay.publishedNameservers : undefined;
+    if (fact.id === 'registration.nameservers' && !nameservers) return [];
     const normalizedState = sourceState(fact.sourceState);
-    const value = fact.id === 'website.final-url' ? origin(fact.value) : factValue(fact.value);
+    const fullNameserverValue = nameservers?.join(', ');
+    const nameserverValueClipped = (fullNameserverValue?.length ?? 0) > MAX_RESPONSE_VALUE_LENGTH;
+    const value = fact.id === 'website.final-url' ? origin(fact.value) : factValue(fullNameserverValue ?? fact.value);
     if (value === null) return [];
+    const pageOrigin = replay.pageResponseOrigin ? new URL(replay.pageResponseOrigin) : null;
+    const observationHostname = specification.category === 'registration' ? replay.caseDomain
+      : specification.category === 'page_identity' ? pageOrigin?.hostname : replay.observationHostname;
     return [{
       version: 1 as const,
       field: specification.field,
@@ -397,16 +409,18 @@ export function buildLookupReplayCheckpointFacts(
       value,
       source: fact.source,
       sourceState: normalizedState,
-      ...((specification.category === 'registration' ? replay.caseDomain : replay.observationHostname)
-        ? { observationHostname: (specification.category === 'registration' ? replay.caseDomain : replay.observationHostname)! } : {}),
+      ...(observationHostname ? { observationHostname } : {}),
       observedAt: source.observedAt,
       ...(replay.webObservationMode === 'selected_url' && ['http', 'page_identity'].includes(specification.category)
         ? { webObservationMode: 'selected_url' as const } : {}),
       collectionDepth: 'unknown' as const,
-      completeness: replayCompleteness(normalizedState, lookupEvidenceReplayPageFactComparable(replay, fact.id)
-        ? fact.sourceComplete : false),
-      truncated: null,
+      completeness: replayCompleteness(normalizedState, !nameserverValueClipped
+        && lookupEvidenceReplayPageFactComparable(replay, fact.id) ? fact.sourceComplete : false),
+      truncated: nameserverValueClipped ? true : null,
       limitations: sourceLimitations([
+        ...(nameserverValueClipped ? ['The complete publication does not fit in one pin; this value is a preview.'] : []),
+        ...(specification.category === 'page_identity' && pageOrigin && pageOrigin.hostname !== replay.observationHostname
+          ? [`Page bytes were supplied by ${pageOrigin.origin} after the request for ${replay.observationHostname ?? 'a host not retained in this capture'}.`] : []),
         ...source.limitations,
         'This fact came from a validated historical evidence export and was not refreshed during replay.',
       ]),
@@ -424,6 +438,27 @@ function checkpointId(): string {
   return `checkpoint-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+/** The fields a retained validity start is bound to: one leaf's expiry and SHA-256 from the same observation. */
+export const TLS_VALIDITY_START_BOUND_FIELDS = Object.freeze(['tls.valid_to', 'tls.certificate_sha256'] as const);
+
+/**
+ * A validity start is retained only as part of one certificate's lifetime: with that leaf's expiry and SHA-256, from
+ * the same complete observation of the same host at the same time. Anything less is refused rather than saved alone.
+ */
+function assertBoundValidityStart(facts: readonly CheckpointFact[], selected: ReadonlySet<string>): void {
+  const tuple = ['tls.valid_from', ...TLS_VALIDITY_START_BOUND_FIELDS].map((field) => facts.find((fact) => fact.field === field));
+  const [start] = tuple;
+  // An undated or unavailable start is dropped like any other fact; only a start that would be saved needs its leaf.
+  if (!selected.has('tls.valid_from') || !start || start.value === null || normalizeExplicitIsoTimestamp(start.observedAt) === null) return;
+  const bound = TLS_VALIDITY_START_BOUND_FIELDS.every((field) => selected.has(field))
+    && tuple.every((fact) => fact && fact.value !== null && fact.completeness === 'complete' && fact.truncated !== true
+      && fact.observationHostname !== undefined && fact.observationHostname === start?.observationHostname
+      && normalizeExplicitIsoTimestamp(fact.observedAt) !== null && fact.observedAt === start?.observedAt);
+  if (!bound) {
+    throw new Error('Save the TLS validity start together with the certificate expiry and SHA-256 from the same complete observation. No selection was saved.');
+  }
+}
+
 export function checkpointPinInputs(
   facts: readonly CheckpointFact[],
   selectedFields: readonly string[],
@@ -436,6 +471,7 @@ export function checkpointPinInputs(
     throw new Error(`Select at most ${MAX_CASE_CHECKPOINT_FACTS} checkpoint facts. No selection was saved.`);
   }
   const selected = new Set(selectedFields);
+  assertBoundValidityStart(facts, selected);
   const id = options.checkpointId && /^[A-Za-z0-9_-]{1,64}$/u.test(options.checkpointId)
     ? options.checkpointId
     : checkpointId();
@@ -508,7 +544,8 @@ function compareCheckpointValue(pin: ComparableCheckpoint, current: CheckpointFa
   let state: CheckpointComparisonState = 'not_recorded';
   let qualificationLimitation = '';
   if (current) {
-    if ((pin.observationHostname ?? null) !== (current.observationHostname ?? null)) {
+    if ((pin.observationHostname ?? null) !== (current.observationHostname ?? null)
+      || pin.category === 'page_identity' && (!pin.observationHostname || !current.observationHostname)) {
       state = 'incomparable';
       qualificationLimitation = 'The observations concern different or unknown hostnames; absence or change cannot be inferred across them.';
     }

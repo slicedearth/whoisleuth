@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { createHash, sign, KeyObject } from 'node:crypto';
+import { createHash, generateKeyPairSync, sign, KeyObject } from 'node:crypto';
 import { X509CertificateGenerator, BasicConstraintsExtension, KeyUsagesExtension, KeyUsageFlags, ExtendedKeyUsageExtension } from '@peculiar/x509';
 import { fromBER, Integer, ObjectIdentifier, OctetString, Sequence } from 'asn1js';
 import { Certificate, CertificateRevocationList, CryptoEngine, ContentInfo, EncapsulatedContentInfo, TSTInfo, MessageImprint, AlgorithmIdentifier,
@@ -105,4 +105,65 @@ export async function timestampTokenFixture(options: Readonly<{ revoked?: boolea
   return { schema: TIMESTAMP_TOKEN_INPUT_SCHEMA, version: TIMESTAMP_TOKEN_VERSION, artifactBase64: artifact.toString('base64'), tokenDerBase64: Buffer.from(token).toString('base64'),
     trustAnchorsPem: root.toString('pem'), expectedPolicyOid: TIMESTAMP_EXAMPLE_POLICY, expectedNonceHex: '17',
     crlsDerBase64: [Buffer.from(crl.toSchema(true).toBER(false)).toString('base64')] };
+}
+
+const staticHash = (...parts: Uint8Array[]) => createHash('sha256').update(Buffer.concat(parts)).digest();
+const staticEc = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+let staticRsa: ReturnType<typeof generateKeyPairSync> | undefined;
+
+// Build from the bottom up so this fixture does not reproduce the production
+// tile-range algorithm. An unmatched rightmost hash advances to the next level.
+function fixtureTree(leaves: Buffer[], index: number) {
+  const siblings: Buffer[] = [];
+  let row = leaves;
+  while (row.length > 1) {
+    const sibling = row[index ^ 1];
+    if (sibling) siblings.push(sibling);
+    row = row.filter((_, i) => i % 2 === 0).map((node, i) => row[i * 2 + 1]
+      ? staticHash(Buffer.of(1), node, row[i * 2 + 1]!) : node);
+    index >>= 1;
+  }
+  return { root: row[0]!, siblings };
+}
+
+/** Synthetic C2SP Static CT material: a signed checkpoint, a leaf with its index extension, its path and hash tiles. */
+export async function staticCtProofFixture(options: { size?: number; index?: number; precertificate?: boolean; rsa?: boolean } = {}) {
+  const size = options.size ?? 3, leafIndex = options.index ?? 2;
+  const example = await ctInclusionFixture({ size: 1, index: 0, precertificate: options.precertificate === true });
+  const legacy = Buffer.from(example.leafInputBase64, 'base64');
+  const leaves = Array.from({ length: size }, (_, index) => {
+    const extensions = Buffer.alloc(10);
+    extensions.writeUInt16BE(8);
+    extensions.writeUInt16BE(5, 3);
+    extensions.writeUIntBE(index, 5, 5);
+    return Buffer.concat([legacy.subarray(0, -2), extensions]);
+  });
+  const hashes = leaves.map(leaf => staticHash(Buffer.of(0), leaf));
+  const { root, siblings } = fixtureTree(hashes, leafIndex);
+  const keys = options.rsa ? staticRsa ??= generateKeyPairSync('rsa', { modulusLength: 2048 }) : staticEc;
+  const key = keys.publicKey.export({ type: 'spki', format: 'der' }) as Buffer;
+  const id = staticHash(key), expectedOrigin = 'ct.example.test/edition-01';
+  const signed = Buffer.alloc(50);
+  signed[1] = 1;
+  signed.writeBigUInt64BE(BigInt(Date.parse(PROOF_REVIEW_TIME)), 2);
+  signed.writeBigUInt64BE(BigInt(size), 10);
+  root.copy(signed, 18);
+  const signature = sign('sha256', signed, keys.privateKey);
+  const keyId = staticHash(Buffer.from(expectedOrigin + '\n'), Buffer.of(5), id).subarray(0, 4);
+  const note = Buffer.concat([keyId, signed.subarray(2, 10), Buffer.of(4, options.rsa ? 1 : 3, signature.length >> 8, signature.length & 255), signature]);
+  const checkpoint = [expectedOrigin, String(size), root.toString('base64'), '',
+    '— ' + expectedOrigin + ' ' + note.toString('base64'), ''].join('\n');
+  const tiles = [];
+  for (let i = 0; i < hashes.length; i += 256) {
+    tiles.push({ level: 0, index: i / 256, hashes: Buffer.concat(hashes.slice(i, i + 256)) });
+  }
+  if (hashes.length >= 256) {
+    tiles.push({ level: 1, index: 0, hashes: Buffer.concat(Array.from({ length: Math.floor(hashes.length / 256) }, (_, i) =>
+      fixtureTree(hashes.slice(i * 256, i * 256 + 256), 0).root)) });
+  }
+  return {
+    selection: { expectedOrigin, checkpoint, leafIndex, leafInputBase64: leaves[leafIndex]!.toString('base64'),
+      logIdBase64: id.toString('base64'), logKeySpkiBase64: key.toString('base64') },
+    auditPath: siblings.map(value => value.toString('base64')), tiles,
+  };
 }

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 import { lstat, open, realpath, unlink } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -6,9 +7,9 @@ import { decodeBoundedUtf8, readBoundedRegularFile } from '../lib/bounded-file.m
 import { CliUsageError } from './errors.mts';
 import { writePrivateFile } from './output-file.mts';
 
-type FileIdentity = Readonly<{ device: number; inode: number; modified: number; changed: number; bytes: number; sha256: string }>;
+type FileIdentity = Readonly<{ device: bigint; inode: bigint; modified: bigint; changed: bigint; bytes: number; sha256: string }>;
 type Snapshot = Readonly<{ identity: FileIdentity; text: string }>;
-type Lease = Readonly<{ path: string; device: number; inode: number }>;
+type Lease = Readonly<{ path: string; device: bigint; inode: bigint }>;
 
 function missing(error: unknown): boolean {
   return Boolean(error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT');
@@ -18,9 +19,9 @@ async function canonicalPath(value: string, allowMissing: boolean, label: string
   const absolute = resolve(value);
   if (basename(absolute).endsWith('.workflow.lock')) throw new CliUsageError('The .workflow.lock suffix is reserved for workflow file ownership.');
   try {
-    const metadata = await lstat(absolute);
-    if (!metadata.isFile() || metadata.nlink !== 1) {
-      throw new CliUsageError(`${label} files must be regular files without symbolic or additional hard links.`);
+    const metadata = await lstat(absolute, { bigint: true });
+    if (!metadata.isFile() || metadata.nlink !== 1n) {
+      throw new CliUsageError(`${label} files must be regular files without symbolic or additional hard links.`, 'input_unavailable');
     }
     return await realpath(absolute);
   } catch (error) {
@@ -29,27 +30,20 @@ async function canonicalPath(value: string, allowMissing: boolean, label: string
   }
 }
 
-/** Compare selected document paths through the same link-safe file boundary. */
-export async function localDocumentPathsCoincide(destination: string, sources: readonly string[]): Promise<boolean> {
-  const selected = await canonicalPath(destination, true, 'Local document');
-  for (const source of sources) if (selected === await canonicalPath(source, true, 'Local document')) return true;
-  return false;
-}
-
 async function snapshot(path: string, maximumBytes: number, label: string, signal?: AbortSignal): Promise<Snapshot | null> {
   let before;
-  try { before = await lstat(path); } catch (error) { if (missing(error)) return null; throw error; }
-  if (!before.isFile() || before.nlink !== 1) throw new CliUsageError(`${label} files must be regular files without links.`);
+  try { before = await lstat(path, { bigint: true }); } catch (error) { if (missing(error)) return null; throw error; }
+  if (!before.isFile() || before.nlink !== 1n) throw new CliUsageError(`${label} files must be regular files without links.`);
   const bytes = await readBoundedRegularFile(path, {
     maximumBytes, label: `${label} file`, ...(signal ? { signal } : {}),
   });
-  const after = await lstat(path);
-  if (!after.isFile() || after.nlink !== 1 || before.dev !== after.dev || before.ino !== after.ino
-    || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs || before.size !== after.size) {
+  const after = await lstat(path, { bigint: true });
+  if (!after.isFile() || after.nlink !== 1n || before.dev !== after.dev || before.ino !== after.ino
+    || before.mtimeNs !== after.mtimeNs || before.ctimeNs !== after.ctimeNs || before.size !== after.size) {
     throw new CliUsageError(`${label} file changed while it was being read.`);
   }
   return {
-    identity: { device: after.dev, inode: after.ino, modified: after.mtimeMs, changed: after.ctimeMs,
+    identity: { device: after.dev, inode: after.ino, modified: after.mtimeNs, changed: after.ctimeNs,
       bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') },
     text: decodeBoundedUtf8(bytes, `${label} file`),
   };
@@ -57,9 +51,28 @@ async function snapshot(path: string, maximumBytes: number, label: string, signa
 
 async function ownsLease(lease: Lease): Promise<boolean> {
   try {
-    const current = await lstat(lease.path);
-    return current.isFile() && current.nlink === 1 && current.dev === lease.device && current.ino === lease.inode;
+    const current = await lstat(lease.path, { bigint: true });
+    return current.isFile() && current.nlink === 1n && current.dev === lease.device && current.ino === lease.inode;
   } catch (error) { if (missing(error)) return false; throw error; }
+}
+
+// Keep the established sidecar wherever it fits so other versions contend
+// on the same lock. Only shorten names the file system cannot represent.
+async function openLease(path: string) {
+  const name = basename(path);
+  const sidecar = `.${name}.workflow.lock`;
+  const create = async (file: string) => {
+    const leasePath = join(dirname(path), file);
+    return { leasePath, handle: await open(leasePath, 'wx', 0o600) };
+  };
+  if (process.platform !== 'win32' || sidecar.length <= 255) {
+    try { return await create(sidecar); }
+    catch (error) {
+      if (!(error instanceof Error && 'code' in error && error.code === 'ENAMETOOLONG')) throw error;
+    }
+  }
+  const key = createHash('sha256').update(name.normalize('NFC').toUpperCase()).digest('hex');
+  return create(`.long-${key}.workflow.lock`);
 }
 
 /** One selected document write, holding source and destination ownership until publication. */
@@ -69,9 +82,11 @@ export async function prepareLocalDocumentWrite(options: Readonly<{
   force: boolean;
   maximumInputBytes: number;
   maximumOutputBytes: number;
-  label: 'Workflow state' | 'Case' | 'Indicator revision' | 'Monitor state' | 'Source edition';
+  label: 'Workflow state' | 'Case' | 'Indicator revision' | 'Monitor state' | 'Source edition'
+    | 'Bulk checkpoint' | 'Discovery observation snapshot';
   allowSourceReplacement?: boolean;
   signal?: AbortSignal;
+  writeFile?: typeof writePrivateFile;
 }>) {
   if (![options.maximumInputBytes, options.maximumOutputBytes].every(value => Number.isSafeInteger(value) && value > 0)) {
     throw new TypeError('Local document byte limits must be positive safe integers.');
@@ -101,16 +116,16 @@ export async function prepareLocalDocumentWrite(options: Readonly<{
     const paths = [...new Set([destination, ...(source ? [source] : [])])].sort();
     for (const path of paths) {
       options.signal?.throwIfAborted();
-      const leasePath = join(dirname(path), `.${basename(path)}.workflow.lock`);
-      let handle;
-      try { handle = await open(leasePath, 'wx', 0o600); } catch (error) {
+      let lease;
+      try { lease = await openLease(path); } catch (error) {
         if (error && typeof error === 'object' && 'code' in error && error.code === 'EEXIST') {
           throw new CliUsageError(`${label} is already locked. Wait for its owner; after an interrupted process, inspect and remove only its abandoned .workflow.lock file.`);
         }
         throw error;
       }
+      const { handle, leasePath } = lease;
       try {
-        const identity = await handle.stat();
+        const identity = await handle.stat({ bigint: true });
         leases.push({ path: leasePath, device: identity.dev, inode: identity.ino });
         await handle.writeFile(`${JSON.stringify({ pid: process.pid })}\n`, 'utf8');
         await handle.sync();
@@ -139,7 +154,7 @@ export async function prepareLocalDocumentWrite(options: Readonly<{
       }
       for (const [path, expected] of snapshots) {
         const actual = (await snapshot(path, options.maximumInputBytes, label, options.signal))?.identity ?? null;
-        if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+        if (!isDeepStrictEqual(actual, expected)) {
           throw new CliUsageError(`${label} changed during execution; output was not published. Review the current files before resuming.`);
         }
       }
@@ -147,7 +162,9 @@ export async function prepareLocalDocumentWrite(options: Readonly<{
     async function write(content: string, settle: boolean): Promise<void> {
       if (published || released) throw new CliUsageError(`${label} file publication has already settled.`);
       if (Buffer.byteLength(content, 'utf8') > options.maximumOutputBytes) throw new CliUsageError(`${label} output is limited to ${options.maximumOutputBytes} bytes.`);
-      await writePrivateFile(destination, content, { force: options.force, beforePublish: assertUnchanged });
+      await (options.writeFile ?? writePrivateFile)(destination, content, {
+        force: options.force && snapshots.get(destination) !== null, beforePublish: assertUnchanged,
+      });
       if (settle) { published = true; return; }
       // A checkpoint is an owned, durable write. Subsequent updates compare
       // against these exact bytes, never the originally opened file.

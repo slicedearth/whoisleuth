@@ -822,12 +822,17 @@ test('MISP sightings qualify a claim in the preview without creating a retained 
   const importer = page.locator('details').filter({ has: page.getByText('Import external observations and claims', { exact: true }) });
   await importer.locator(':scope > summary').click();
   const uuid = '00000000-0000-4000-8000-000000000091';
+  // Documented MISP shape: each sighting has its own UUID and names the attribute separately.
+  const expiry = Math.floor(Date.now() / 1000) + 30 * 86_400;
   await importer.getByLabel('Choose an evidence file').setInputFiles({ name: 'sightings.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ Event: {
     info: 'Example evidence', Attribute: [{ uuid, type: 'domain', value: 'intake.example' }],
-    Sighting: [{ uuid, type: '1', date_sighting: '1785376800', org_id: '7', Organisation: { id: '7', name: 'Example review team' }, source: 'private-reporter-note' }],
+    Sighting: [{ uuid: '00000000-0000-4000-8000-0000000000a1', attribute_uuid: uuid, type: '1', date_sighting: '1785376800', org_id: '7', Organisation: { id: '7', name: 'Example review team' }, source: 'private-reporter-note' },
+      { uuid: '00000000-0000-4000-8000-0000000000a2', attribute_uuid: uuid, type: '2', date_sighting: String(expiry) }],
   } })) });
-  await importer.getByText('MISP false-positive and expiry reports (1)', { exact: true }).click();
+  await importer.getByText('MISP false-positive and expiry reports (2)', { exact: true }).click();
   await expect(importer.getByText('Reported false positive', { exact: true })).toBeVisible();
+  await expect(importer.getByText('Declared expiry', { exact: true })).toBeVisible();
+  await expect(importer).toContainText('a future expiry time is kept with the claim');
   await expect(importer).toContainText('Example review team');
   await expect(importer).not.toContainText('private-reporter-note');
   const before = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
@@ -835,8 +840,9 @@ test('MISP sightings qualify a claim in the preview without creating a retained 
   await importer.getByRole('button', { name: 'Merge assertions into case' }).click();
   await expect(caseWorkspaceActionStatus(page)).toContainText('Merged 1 external assertion');
   const after = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
-  expect(after.records[0]!.value.assertions[0]).toMatchObject({ kind: 'unknown', state: 'open' });
-  expect(JSON.stringify(after)).not.toMatch(/Example review team|private-reporter-note/u);
+  expect(after.records[0]!.value.assertions[0]).toMatchObject({ kind: 'unknown', state: 'open',
+    provenance: { externalId: uuid, publisherValidity: { validFrom: null, validUntil: new Date(expiry * 1000).toISOString() } } });
+  expect(JSON.stringify(after)).not.toMatch(/Example review team|private-reporter-note|0000000000a[12]/u);
 });
 
 test('deleting a case removes it after confirmation', async ({ page }) => {

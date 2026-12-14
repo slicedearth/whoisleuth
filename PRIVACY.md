@@ -427,8 +427,10 @@ submitted or applied automatically. Content digests do not authenticate authors.
 
 STIX imports retain supported whole-object TLP markings and exclude claims whose
 markings cannot be represented. Marked context does not supply retained
-publisher names or observation times. MISP false-positive and expiry sightings
-are preview-only; their free-text sources are not shown or saved.
+publisher names or observation times. MISP false-positive sightings are
+preview-only. An expiration sighting's future time is kept with the imported
+claim as its stated expiry; sighting identifiers, organisations and free-text
+sources are not saved, and free-text sources are not shown.
 Withdrawal review matches the selected file's record identifiers against
 retained assertions and reads selected packet copies locally. It does not save
 the copies, modify Case records, or contact a recipient.
@@ -449,6 +451,10 @@ exclude it. Removing a capture file leaves an explicitly unavailable reference,
 not an invented replacement or proof that its bytes remain available.
 Explicitly selected evidence pins can include their own observation hostname
 in response packets; this remains distinct from the Case's registration domain.
+A selected Lookup checkpoint can also retain a certificate's validity start, but
+only together with that certificate's expiry and SHA-256 from the same Lookup
+TLS observation. The certificate inbox and Case calendar use the three facts
+locally to compute a recheck date; nothing is requested or sent.
 
 A Case can also retain controlled classifications and exact HTTP(S) incident
 links as browser-local Case metadata. Exact links can contain public paths,
@@ -602,8 +608,11 @@ ownership, control, safety, activity, intent or maliciousness.
 Optional external intelligence adapters are disabled unless configured and
 explicitly selected. Depending on that selection, the canonical registrable
 domain can be sent to the configured search-only URLscan, URLhaus or ThreatFox
-adapter. These integrations do not submit a URL, sample, scan or report. A
-provider miss, failure or quota response is not evidence of safety.
+adapter. These integrations do not submit a URL, sample, scan or report. URLscan
+results are limited to scans marked public. The bounded response is parsed, but
+the finding fields of unlisted, private or unmarked scans the configured account
+can see are not used, displayed, logged or retained. A provider miss, failure or quota response is not
+evidence of safety.
 
 Optional domain-feed search is disabled until an operator configures the
 separate feed service. An explicit search sends only selected feed identifiers,
@@ -751,7 +760,9 @@ boundary in focused help and can be rate-limited or logged by those sources.
 Local input is bounded before parsing. Output goes to stdout unless the operator
 deliberately selects a local file. Existing files are refused unless replacement
 is explicit. CLI files are not uploaded to WHOISleuth and remain under the
-operator's retention and deletion control.
+operator's retention and deletion control. With `--recover-output`, a failed
+save can reuse the completed result in memory. A new file is written only
+at the path you enter in the terminal, without repeating collection.
 
 The optional `mcp --stdio --allow-model-disclosure` adapter exposes only
 explicitly selected, immutable local file snapshots to a compatible connected
@@ -829,9 +840,18 @@ The summary does not enable network checks or automatically save or upload anyth
 
 DNS change verification compares a selected rehearsal with an admitted later
 Lookup locally. It shows only the domain, NS/DS values, comparison states and
-their times. The browser does not retain the plan, and CLI comparison output
+their times. When the intended MX check is selected, it also shows the
+intended and observed MX values for the exact rehearsal hostname. The browser
+does not retain the plan or the selection, and CLI comparison output
 does not disclose local input paths. Neither refreshes, uploads or edits the
-selected inputs.
+selected inputs. An earlier private saved CLI Lookup or portable Lookup
+evidence file chosen for recheck changes is read in a local worker; only its
+NS and DS values and times, including any direct nameserver sample addresses
+the saved file retained, reach the page by default. Selecting intended MX
+also passes the earlier resolver MX observation to the panel. Changing this
+option clears the earlier selection. The rest of the file, including
+registration contacts and diagnostics, stays in the worker and is discarded.
+The file is not uploaded, kept or rewritten, and nothing is collected.
 
 Offline root trust-anchor review reads the selected public XML and optional
 detached signature and independently pinned CA file. The report contains
@@ -888,7 +908,12 @@ Document review retains source and part digests, page references, supported link
 and extraction coverage. Passwords are not requested or retained. HAR review
 retains request sequence, origins, method and MIME categories, status and reported
 timings; it excludes headers, cookies, bodies, usernames and private URL
-components. It does not replay requests.
+components. It does not replay requests. In the browser, the review also shows
+declared redirect destinations: the source request number, its redirect status
+and only the origin of the destination the archive reports, with the number of
+a single later request to the exact same URL when one exists. Exact URLs are
+compared only inside the local worker; the list is not saved, downloaded, added
+to a Case or included in CLI output.
 
 Identity-event review reads selected JSON exports locally. It retains provider,
 application and resource-tenant identifiers, protocol category, reported time and
@@ -902,6 +927,16 @@ the supplied application ID and the analyst's resource-tenant and time scope
 are compared. No actors are matched across inputs. The second file and the
 comparison are used in page memory, not uploaded, downloaded or saved to a Case.
 Closing the comparison or replacing the reviewed input discards them.
+
+Comparing a reported sign-in link with an expected application uses the market,
+sign-in origin, tenant, application ID, optional expected return origin,
+optional expected scopes and review date you enter, and only the origin,
+tenant, client ID, declared return origin (the origin of `redirect_uri`) and
+declared scope tokens already read from that link. Both
+stay in page memory; they are not uploaded, downloaded, saved to a Case or added
+to a Brand Profile. Neither the expected nor the declared return address is
+opened, and the comparison adds no storage, download or transmission. No sign-in
+is started and no provider is contacted.
 
 A popularity list selected in Discover, or passed to `discover --popularity-list`,
 is read locally to mark ranked candidates. The browser keeps it in page memory
@@ -931,8 +966,9 @@ The forwarded-email comparison reads selected EML files locally, returns only
 file-position and digest matches and review coverage, and does not store or
 export the comparison. File names are shown in the current view only.
 
-Top-level domain application review compares exact labels with a selected CSV
-in the browser. The file, its digest and matches are not uploaded or saved.
+Top-level domain application review compares exact labels with a selected CSV,
+or two selected dated CSV editions, in the browser. The files, their digests and
+matches are not uploaded or saved.
 
 Pinning an advertisement library entry deliberately saves the typed creative
 details in the current Case, bound to its already selected incident link.
@@ -947,7 +983,11 @@ supplied public key declaration. Its result includes the message digest,
 signing domain and selector, covered field names and positions, and check
 states. It transmits nothing, does not retain original bytes, field values or
 key material, and is not included in browser downloads or saved Case reviews.
-CLI output can be saved by the operator.
+CLI output can be saved by the operator. The ARC header structure preview reads
+the same selected message in the local worker and returns only instance
+numbers, header counts, structure issues and enumerated reported result
+tokens. It makes no request, keeps no header text and is not included in
+downloads or saved Case reviews.
 
 The public Link Inspector processes one supplied HTTP(S) link or bounded pasted
 plain text in page memory, without sign-in, uploads, target requests or saved
@@ -1022,8 +1062,17 @@ identities, source times and local packaging events can be included. Unknown
 source times remain unknown. Package review uploads nothing, executes no file
 and changes no saved records. A workspace file requires its separate import
 preview and confirmation. Checksum identity, supported format, signature trust,
-timestamp assurance and factual accuracy remain separate results. Downloaded
-packages remain until the operator deletes them.
+timestamp assurance and factual accuracy remain separate results. A claim check
+reads one selected original from the handoff or package in page memory and
+compares it with one or up to five selected pins from that Case; nothing is
+saved, sent or collected. In
+the CLI, up to five explicit pins can be checked against one original without
+printing their values or identifiers. `--pick-claim` lists that package's eligible observation hostnames and
+times, each with its Case's position in the package, Case domain, a shortened
+Case title and counts of referenced and carried originals, and then the
+referenced original filenames, on the terminal (stderr) only so you can choose.
+The redacted report never includes them.
+Downloaded packages remain until the operator deletes them.
 
 A response handoff can include the exact prepared packet and only the original
 files deliberately selected and verified for that download. Originals keep their
@@ -1099,6 +1148,10 @@ stay in page memory; only an explicitly selected original or comparison pair is
 read. Panel closure, Brand or Case source refresh, navigation and reload discard
 the review.
 It is excluded from printing and exports and does not change saved evidence.
+
+Lookup's selected-reference page comparison reads one explicitly selected
+exported Lookup evidence file (or raw Lookup response) in the browser and keeps the result, including its SHA-256, in
+page memory only. Nothing is uploaded, saved or added to the Case.
 
 The Brand renewal ledger reads explicitly selected bounded Lookup evidence files
 locally and shows only typed expiry events for declared official domains in

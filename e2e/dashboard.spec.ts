@@ -18,6 +18,7 @@ import { richSourceQualifiedBulkSessionStore } from '../test/bulk-session-fixtur
 import { BULK_SESSIONS_COLLECTION } from '../frontend/src/lib/browser-local-data-definitions';
 import { downloadWorkspaceArchive, downloadEncryptedWorkspaceArchive, reviewWorkspaceBackup, workspaceArchivePreview, workspaceArchiveRegion, workspaceArchiveSections, workspaceArchiveStatus } from './workspace-backup';
 import { caseRecord, DASHBOARD_FIXTURE_TIME as NOW, seedArchiveWorkspace, UNRELATED_STORAGE_FIXTURE } from './dashboard-fixtures';
+import { caseStoreAtCapacity } from '../test/workspace-backup-capacity-fixture.mts';
 
 test('Dashboard reviews selected saved formats locally before opening their dedicated previews', async ({ page }, testInfo) => {
   const retained = createCase({ domain: 'already-saved.example' }, NOW);
@@ -1134,13 +1135,15 @@ test('workspace Settings preview and application preserve the active profile whe
   expect(storedProfiles.records.map((record) => record.value.name)).toEqual(['Local retained profile']);
 });
 
-test('workspace Settings application preserves malformed active-profile values and honors an exact clear', async ({ page }) => {
+test('workspace Settings application leaves a skipped preference unwritten and honours an exact clear', async ({ page }) => {
   await page.goto('/dashboard');
   await seedArchiveWorkspace(page);
   const { content } = await downloadWorkspaceArchive(page);
   const sourceArchive = JSON.parse(content) as WorkspaceArchiveDocument;
   await migrateLegacyBrowserData(page, {
-    'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore([profile('local-profile', 'Local retained profile')]),
+    'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore([
+      profile('local-profile', 'Local retained profile'), profile('peer-profile', 'Peer selected profile'),
+    ]),
     'whois-rdap-active-brand-profile-v1': 'local-profile',
     'whoisleuth:theme:v1': 'dark',
   }, { clearStorage: true });
@@ -1173,9 +1176,20 @@ test('workspace Settings application preserves malformed active-profile values a
   const malformedPreview = await importOnlySettings(malformed, 'workspace-settings-malformed.json');
   await expect(malformedPreview.settings).toContainText('1 skipped');
   await expect(malformedPreview.settings).toContainText('missing or malformed');
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'whoisleuth:theme:v1') {
+        Storage.prototype.setItem = write;
+        // A second writer changes a different preference as the merge saves theme.
+        write.call(this, 'whois-rdap-active-brand-profile-v1', 'peer-profile');
+      }
+      return write.call(this, key, value);
+    };
+  });
   await malformedPreview.preview.getByRole('button', { name: 'Add selected data' }).click();
   await expect(workspaceArchiveStatus(page)).toContainText('1 skipped');
-  expect(await page.evaluate(() => localStorage.getItem('whois-rdap-active-brand-profile-v1'))).toBe('local-profile');
+  expect(await page.evaluate(() => localStorage.getItem('whois-rdap-active-brand-profile-v1'))).toBe('peer-profile');
   expect(await page.evaluate(() => localStorage.getItem('whoisleuth:theme:v1'))).toBe('light');
 
   const clear = structuredClone(sourceArchive);
@@ -1190,7 +1204,43 @@ test('workspace Settings application preserves malformed active-profile values a
   await expect(workspaceArchiveStatus(page)).toContainText(/Added backup data from 1 sections:.*0 skipped/u);
   expect(await page.evaluate(() => localStorage.getItem('whois-rdap-active-brand-profile-v1'))).toBeNull();
   const storedProfiles = await readBrowserLocalCollection(page, 'brand_profiles', { minimumRecords: 1 });
-  expect(storedProfiles.records.map((record) => record.value.id)).toEqual(['local-profile']);
+  expect(storedProfiles.records.map((record) => record.value.id).sort()).toEqual(['local-profile', 'peer-profile']);
+});
+
+test('a backup that would prune saved Case evidence requires exact review before it can write', async ({ page }) => {
+  test.slow();
+  const stored = caseStoreAtCapacity(cases => {
+    const last = cases.at(-1)!;
+    const record = createCase({ domain: last.domain, evidence: {
+      scanDepth: 'fast', capturedAt: NOW, availability: 'registered',
+    } }, NOW);
+    last.evidenceHistory = record.evidenceHistory;
+  });
+  const withEvidence = stored.cases.find(record => record.evidenceHistory.length > 0)!;
+  expect(withEvidence.evidenceHistory).toHaveLength(1);
+  const note = 'Keep this imported note only after reviewing the proposed removal';
+  const incoming = updateCase([withEvidence], withEvidence.id, { note }, NOW).record;
+  const backup = await buildWorkspaceArchive({ cases: [incoming] }, { generatedAt: NOW });
+  await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': stored }, { destination: '/dashboard' });
+  const original = await readBrowserLocalCollection(page, 'cases', { minimumRecords: stored.cases.length });
+  const saved = original.records.find(item => item.value.id === withEvidence.id);
+  expect(saved?.value.evidenceHistory).toHaveLength(1);
+  await reviewWorkspaceBackup(page, { name: 'bounded-case-archive.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) });
+  const preview = workspaceArchivePreview(page);
+  const add = preview.getByRole('button', { name: 'Add selected data' });
+  await add.click();
+  await expect(workspaceArchiveStatus(page)).toContainText('This merge would prune Case evidence');
+  await expect(add).toBeDisabled();
+  const unchanged = await readBrowserLocalCollection(page, 'cases');
+  expect(unchanged.manifest.digest).toBe(original.manifest.digest);
+  await preview.getByRole('button', { name: 'Refresh Case change preview' }).click();
+  await expect(preview.getByRole('region', { name: 'Proposed Case changes' })).toContainText('snapshot would be pruned');
+  await add.click();
+  await expect(workspaceArchiveStatus(page)).toContainText('1 evidence snapshot pruned');
+  const updated = await readBrowserLocalCollection(page, 'cases', { minimumRevision: original.manifest.revision + 1 });
+  const checked = updated.records.find(item => item.value.id === withEvidence.id)?.value;
+  expect(checked?.notes.some(entry => entry.body === note)).toBe(true);
+  expect(checked?.evidenceHistory).toHaveLength(0);
 });
 
 test('workspace identifier collisions cannot rebind Cases or the active-profile setting', async ({ page }) => {

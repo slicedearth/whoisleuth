@@ -95,20 +95,117 @@ test('reviews aggregate mail reports locally, exports them deliberately, and cle
   await comparison.getByLabel('Earlier report').selectOption({ index: 1 });
   await comparison.getByLabel('Later report').selectOption({ index: 3 });
   await expect(comparison.getByRole('status')).toContainText('Two non-overlapping periods');
-  const failed = comparison.getByRole('listitem').filter({ hasText: 'Both checks failed' });
+  const failed = comparison.getByRole('list', { name: 'Reported outcome comparison' }).getByRole('listitem').filter({ hasText: 'Both DMARC alignment checks failed' });
   await expect(failed).toContainText('3 of 15 · 20%');
   await expect(failed).toContainText('1 of 13 · 7.7%');
+  // Per connecting IP, each period keeps its own reported counts; an unlisted IP is not a zero. The breakdown is built on request.
+  await expect(comparison.getByRole('list', { name: 'Connecting IP comparison' })).toHaveCount(0);
+  await comparison.getByRole('button', { name: 'Show connecting IP breakdown' }).click();
+  const byIp = comparison.getByRole('list', { name: 'Connecting IP comparison' }).getByRole('listitem');
+  const sides = byIp.filter({ hasText: '198.51.100.7' }).getByRole('definition');
+  await expect(sides).toHaveText(['3 messages · 3 with both alignment checks failed', '1 message · 1 with both alignment checks failed']);
+  await expect(comparison).toContainText('not raw authentication results');
   for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
     await page.setViewportSize({ width, height: 844 }); await useTheme(page, theme);
     await expectNoHorizontalOverflow(page);
   }
   await comparison.getByLabel('Later report').selectOption({ index: 4 });
-  await expect(comparison.getByRole('status')).toContainText('These periods overlap');
+  await expect(comparison.getByRole('status').first()).toContainText('These periods overlap');
   await expect(comparison.getByRole('listitem')).toHaveCount(0);
 
   await page.reload();
   await openBrandWorkbench(page, 'mail');
   await expect(page.getByRole('region', { name: 'DMARC and SMTP TLS reports' }).getByText('Choose one or more aggregate report files to begin a transient review.')).toBeVisible();
+});
+
+test('finds an exact connecting IP and compares reported SMTP TLS failure types per matched policy', async ({ page }, testInfo) => {
+  await page.goto('/brands');
+  await migrateLegacyBrowserData(page, { [PROFILES_KEY]: null, [ACTIVE_KEY]: null });
+  await page.getByRole('button', { name: 'New profile' }).click();
+  await page.getByLabel('Brand name').fill('Example Brand');
+  await page.getByLabel('Official domains').fill('example.test');
+  await page.getByRole('button', { name: 'Save profile' }).click();
+  await openBrandWorkbench(page, 'mail');
+  const workbench = page.getByRole('region', { name: 'DMARC and SMTP TLS reports' });
+  const row = (ip: string, count: number, failed: boolean) => `<record><row><source_ip>${ip}</source_ip><count>${count}</count><policy_evaluated><disposition>none</disposition><dkim>${failed ? 'fail' : 'pass'}</dkim><spf>${failed ? 'fail' : 'pass'}</spf></policy_evaluated></row><identifiers><header_from>example.test</header_from></identifiers></record>`;
+  const dmarc = (id: string, begin: number, rows: string) => `<?xml version="1.0"?><feedback><report_metadata><org_name>Example Reporter</org_name><report_id>${id}</report_id><date_range><begin>${begin}</begin><end>${begin + 86400}</end></date_range></report_metadata><policy_published><domain>example.test</domain></policy_published>${rows}</feedback>`;
+  const tls = (id: string, start: string, end: string, details: readonly Record<string, unknown>[]) => JSON.stringify({ ...JSON.parse(TLS_REPORT), 'report-id': id,
+    'date-range': { 'start-datetime': start, 'end-datetime': end }, policies: [{ ...JSON.parse(TLS_REPORT).policies[0], 'failure-details': details }] });
+  await workbench.getByLabel('Choose reports').setInputFiles([
+    { name: 'earlier.xml', mimeType: 'application/xml', buffer: Buffer.from(dmarc('ip-1', 1785801600, row('192.0.2.10', 12, false) + row('2001:db8::1', 5, true) + row('198.51.100.7', 3, true) + row('not-an-address', 2, false))) },
+    { name: 'later.xml', mimeType: 'application/xml', buffer: Buffer.from(dmarc('ip-2', 1785888000, row('2001:DB8:0:0::1', 4, true) + row('203.0.113.5', 0, false) + row('192.0.2.10', 6, false))) },
+    // Equal summary totals in both TLS periods, with different reported failure types and a listed zero.
+    { name: 'tls-earlier.json', mimeType: 'application/json', buffer: Buffer.from(tls('tls-a', '2026-08-03T00:00:00Z', '2026-08-04T00:00:00Z', [{ 'result-type': 'certificate-expired', 'failed-session-count': 4 }, { 'result-type': 'starttls-not-supported', 'failed-session-count': 0 }, { 'result-type': `${'x'.repeat(100)}A`, 'failed-session-count': 2 }])) },
+    { name: 'tls-later.json', mimeType: 'application/json', buffer: Buffer.from(tls('tls-b', '2026-08-04T00:00:00Z', '2026-08-05T00:00:00Z', [{ 'result-type': 'certificate-host-mismatch', 'failed-session-count': 4 }, { 'result-type': `${'x'.repeat(100)}B`, 'failed-session-count': 2 }])) },
+  ]);
+  await expect(workbench.getByRole('status').filter({ hasText: 'Loaded 4 reports locally' })).toBeVisible();
+  await workbench.getByText('Compare two reporting periods', { exact: true }).press('Enter');
+  const comparison = workbench.getByRole('region', { name: 'Mail reporting periods' });
+  const option = (name: string) => comparison.getByLabel('Earlier report').locator('option').filter({ hasText: name }).getAttribute('value');
+  await comparison.getByLabel('Earlier report').selectOption((await option('earlier.xml'))!);
+  await comparison.getByLabel('Later report').selectOption((await option('later.xml'))!);
+  await expect(comparison.getByRole('status').first()).toContainText('Two non-overlapping periods');
+  const request = comparison.getByRole('button', { name: 'Show connecting IP breakdown' });
+  await request.focus(); await page.keyboard.press('Enter');
+  await expect(comparison.getByRole('heading', { name: 'Reported messages by connecting IP' })).toBeFocused();
+  const status = comparison.getByRole('status').filter({ hasText: /listed connecting IPs|not listed in either|complete IPv4/u });
+  await expect(status).toHaveText('Showing 4 of 4 listed connecting IPs.');
+  const list = comparison.getByRole('list', { name: 'Connecting IP comparison' });
+  const unattributed = comparison.getByText(/Rows without a readable connecting IP/u);
+  await expect(unattributed).toContainText('earlier 2 messages');
+  // An equivalent IPv6 spelling finds the same address; a listed zero is a zero, and an unlisted side is not.
+  const search = comparison.getByLabel('Find an exact IPv4 or IPv6 address');
+  await search.fill('2001:DB8:0:0::1');
+  await expect(status).toHaveText('Showing 2001:db8::1 from 4 listed connecting IPs.');
+  await expect(list.getByRole('definition')).toHaveText(['5 messages · 5 with both alignment checks failed', '4 messages · 4 with both alignment checks failed']);
+  await search.fill('203.0.113.5');
+  await expect(list.getByRole('definition')).toHaveText(['Not listed in this report', '0 messages · 0 with both alignment checks failed']);
+  await search.fill('203.0.113.99');
+  await expect(status).toHaveText('203.0.113.99 is not listed in either report.');
+  await expect(list).toHaveCount(0);
+  await search.fill('203.0.113');
+  await expect(status).toHaveText('Enter a complete IPv4 or IPv6 address to search.');
+  await expect(list).toHaveCount(0);
+  await expect(unattributed).toBeVisible();
+  await search.fill('');
+  const view = comparison.getByRole('combobox', { name: 'Connecting IPs' });
+  await view.selectOption('earlier_only');
+  await expect(list.getByRole('listitem').locator('code')).toHaveText(['198.51.100.7']);
+  await expect(status).toHaveText('Showing 1 of 4 listed connecting IPs.');
+  await view.selectOption('later_only');
+  await expect(list.getByRole('listitem').locator('code')).toHaveText(['203.0.113.5']);
+  for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1280, 'light'], [1280, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 900 }); await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await comparison.screenshot({ path: testInfo.outputPath(`mail-ip-search-${width}-${theme}.png`) });
+  }
+
+  // TLS: the summary is unchanged; the type breakdown shows both periods' reported types.
+  await comparison.getByLabel('Earlier report').selectOption((await option('tls-earlier.json'))!);
+  await comparison.getByLabel('Later report').selectOption((await option('tls-later.json'))!);
+  await expect(comparison.getByRole('button', { name: 'Show connecting IP breakdown' })).toHaveCount(0);
+  const policy = comparison.getByRole('list', { name: 'Reported outcome comparison' }).getByRole('listitem').filter({ hasText: 'example.test · sts failed sessions' }).first();
+  await expect(policy.getByRole('definition').first()).toHaveText('4 of 24 · 16.7%');
+  const types = policy.locator('details');
+  await types.locator('summary').focus(); await page.keyboard.press('Enter');
+  await expect(types.locator('summary')).toHaveText('Failure types for example.test · sts failed sessions · 3 listed · 2 not compared');
+  const typeRows = types.getByRole('list', { name: 'Failure types for example.test · sts failed sessions' }).getByRole('listitem');
+  await expect(typeRows.locator('code')).toHaveText(['certificate-expired', 'certificate-host-mismatch', 'starttls-not-supported']);
+  await expect(typeRows.nth(0).getByRole('definition')).toHaveText(['4 failed sessions reported', 'Not listed in this report']);
+  await expect(typeRows.nth(1).getByRole('definition')).toHaveText(['Not listed in this report', '4 failed sessions reported']);
+  await expect(typeRows.nth(2).getByRole('definition')).toHaveText(['0 failed sessions reported', 'Not listed in this report']);
+  await expect(types).toContainText('are not added together as distinct sessions');
+  // Two different reported types share a shortened 100-character label; they are listed per period, never paired.
+  await expect(types).toContainText('not compared across periods. They are not absent or zero.');
+  for (const side of ['Earlier', 'Later']) {
+    await expect(types.getByRole('list', { name: `${side} shortened failure type labels for example.test · sts failed sessions` }).getByRole('listitem'))
+      .toHaveText([`${'x'.repeat(100)}… · 2 failed sessions reported`]);
+  }
+  for (const [width, theme] of [[320, 'dark'], [320, 'light'], [1280, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 900 }); await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await comparison.screenshot({ path: testInfo.outputPath(`mail-tls-types-${width}-${theme}.png`) });
+  }
 });
 
 test('does not publish an in-flight mail review under a different active profile', async ({ page }) => {

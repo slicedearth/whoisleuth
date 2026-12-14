@@ -129,7 +129,12 @@ describe('DMARC', () => {
     assert.equal(parseDmarcRecords(['v=DMARC1; rua=mailto:dmarc@example.com']).policy, 'none');
     const testing = parseDmarcRecords(['v=DMARC1; p=reject; t=y']);
     assert.equal(testing.testMode, true);
-    assert.equal(testing.enforced, false);
+    // RFC 9989: t=y applies one level below, so reject under test still quarantines failing mail.
+    assert.equal(testing.enforced, true);
+    assert.equal(parseDmarcRecords(['v=DMARC1; p=quarantine; t=y']).enforced, false);
+    assert.equal(parseDmarcRecords(['v=DMARC1; p=none; t=y']).enforced, false);
+    // Historic rf and ri tags are ignored rather than rejecting the record.
+    assert.equal(parseDmarcRecords(['v=DMARC1; p=reject; rf=afrf; ri=86400']).valid, true);
   });
 
   test('recognizes legacy pct without treating it as current enforcement', () => {

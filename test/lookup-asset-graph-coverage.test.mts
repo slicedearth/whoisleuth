@@ -69,7 +69,7 @@ test('profile membership reaches the canonical final value and incomplete scope 
 test('graph timestamps never borrow a global lookup or export time', () => {
   const graph = buildLookupAssetGraph({ target: 'example.test', observedAt: '2026-09-05T00:00:00Z',
     dnsEvidence: { observedAt: '2026-09-01T10:30:00' }, dnsRecords: { a: ['192.0.2.1'] },
-    rdapEvidence: { fetchedAt: '2026-09-02T11:00:00+10:00' }, rdapParsed: { registrar: 'Example Registrar' },
+    rdapEvidence: { fetchedAt: '2026-09-02T11:00:00+10:00' }, rdapParsed: { domain: 'example.test', registrar: 'Example Registrar' },
     pageIdentity: { observedAt: '2026-02-30T00:00:00Z' }, pageResources: { externalOrigins: ['https://resource.example/path?private=value'] },
     tlsEvidence: {}, tlsCertificate: { fingerprintSha256: 'a'.repeat(64) },
   });

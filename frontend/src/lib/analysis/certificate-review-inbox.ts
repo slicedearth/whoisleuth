@@ -1,10 +1,14 @@
-import { buildBrandCertificateEventReplay } from './brand-certificate-event-replay.ts';
+import { buildBrandCertificateEventReplay, prepareCertificateEventPins } from './brand-certificate-event-replay.ts';
 import type { BrandProfile, DesiredPostureBaseline } from './brand-profile-model.ts';
 import type { CaseRecord } from './case-model.ts';
 import { certificateSanPatternMatches } from './certificate-policy-review.ts';
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { latestObservationCohort } from '../../../../packages/evidence/latest-observations.mts';
 import { canonicalPostureRecords } from '../../../../packages/evidence/domain-control-runtime.mts';
+import { HOSTNAME_SCOPED_LOOKUP_EVIDENCE_SCHEMA_VERSION, LOOKUP_EVIDENCE_SCHEMA } from '../../../../packages/contracts/lookup-evidence.mts';
+import { canonicalRegistrableDomain } from '../../../../packages/analysis/registrable-domain.mts';
+import type { CertificateRecheckBasis } from '../../../../packages/evidence/tls-leaf-observation.mts';
+import { CERTIFICATE_RECHECK_RULE_TEXT, leafLifetimeBinding, retainedPinCompleteness, type LeafLifetimeFact } from './certificate-leaf-lifetime.ts';
 import {
   MAX_ANALYST_REVIEW_ITEMS,
   analystReviewLifecycle,
@@ -24,7 +28,9 @@ import {
 } from './analyst-review-inbox.ts';
 import { analystReviewNeedsAttention } from './analyst-review-attention.ts';
 
-export const CERTIFICATE_REVIEW_INBOX_VERSION = 1;
+// Version 2: a certificate publication never becomes a renewal reminder, and its expiry never hides an issuer,
+// name or wildcard difference.
+export const CERTIFICATE_REVIEW_INBOX_VERSION = 2;
 export const MAX_CERTIFICATE_REVIEW_FINDINGS = MAX_ANALYST_REVIEW_ITEMS;
 export const CERTIFICATE_EXPIRY_REVIEW_DAYS = 30;
 
@@ -47,6 +53,30 @@ export type CertificateReviewFindingKind =
   | 'historical_ct_no_deployment';
 export type CertificateReviewFindingState = 'expected' | 'review' | 'partial' | 'unavailable' | 'expired';
 
+/**
+ * Where a retained live TLS or exact-owner CAA fact applies. A recorded hostname is the host the evidence was
+ * collected for. A Lookup fact from before hostname-scoped evidence was collected at its registrable domain. Any
+ * other fact without a recorded hostname has no established scope and is never compared.
+ */
+export type CertificateRetainedFactScope = 'recorded_hostname' | 'historical_registrable_domain';
+
+/** The one retained fact a finding compared, for display only; it is not part of the Review Item's material. */
+export type CertificateRetainedFactContext = Readonly<{
+  pinId: string;
+  field: string;
+  hostname: string;
+  scope: CertificateRetainedFactScope;
+  source: string;
+  observedAt: string;
+  completeness: AnalystReviewCompleteness;
+  caseId: string;
+  observed: readonly string[];
+  configured: readonly string[];
+  basis: 'configured' | 'review_clock' | 'not_compared';
+  /** For an expiry reminder: the bound leaf's own validity window and recheck point, or null for the fixed window. */
+  lifetime?: CertificateRecheckBasis | null;
+}>;
+
 export type CertificateReviewFinding = Readonly<{
   id: string;
   profileId: string;
@@ -63,12 +93,15 @@ export type CertificateReviewFinding = Readonly<{
   spkiSha256: string | null;
   sources: readonly string[];
   limitations: readonly string[];
+  retainedFact: CertificateRetainedFactContext | null;
   item: AnalystReviewItem;
 }>;
 
 export type CertificateReviewInbox = Readonly<{
   version: typeof CERTIFICATE_REVIEW_INBOX_VERSION;
   findings: readonly CertificateReviewFinding[];
+  /** Subjects whose earlier expiry reminder retired without reopening, counted for disclosure only. */
+  retiredExpirySubjects: number;
   reviewItems: readonly AnalystReviewItem[];
   reviewAdmission: AnalystReviewProjectionAdmission;
   profileCount: number;
@@ -79,34 +112,25 @@ export type CertificateReviewInbox = Readonly<{
 
 type RetainedFact = Readonly<{
   pinId: string;
+  checkpointId: string | null;
   field: string;
+  hostname: string;
+  scope: CertificateRetainedFactScope;
   value: string;
   observedAt: string | null;
   source: string;
   completeness: AnalystReviewCompleteness;
   caseId: string;
   limitations: readonly string[];
+  provenance: LeafLifetimeFact['provenance'];
 }>;
-type RetainedFactIndex = ReadonlyMap<string, readonly RetainedFact[]>;
+type RetainedFactIndex = Readonly<{
+  scoped: ReadonlyMap<string, readonly RetainedFact[]>;
+  // Facts whose collection host cannot be established, counted by Case domain and field for disclosure only.
+  unscoped: ReadonlyMap<string, number>;
+}>;
 
 const SHA256_RE = /^[a-f0-9]{64}$/iu;
-const INCOMPLETE_SOURCE_STATES = new Set([
-  'blocked',
-  'conflict',
-  'conflicting',
-  'error',
-  'failed',
-  'inconclusive',
-  'partial',
-  'rate_limited',
-  'skipped',
-  'stale',
-  'timeout',
-  'truncated',
-  'unavailable',
-  'unsupported',
-]);
-
 function baseline(profile: BrandProfile, domain: string): DesiredPostureBaseline | null {
   return profile.desiredPostureBaselines.find((candidate) => candidate.domain === domain) ?? null;
 }
@@ -124,6 +148,31 @@ function fieldValueIsUsable(field: string, value: string): boolean {
   return value.trim().length > 0;
 }
 
+/**
+ * The first Lookup evidence version each pre-hostname checkpoint producer stamped on a certificate fact. From the
+ * repository history before hostname-scoped evidence (schema 29): the live checkpoint emitted the TLS issuer and
+ * certificate digest from v21, the not-after time from v23, and CAA, certificate names and SPKI from v27; the replay
+ * checkpoint added only the certificate digest, for replayed v26 to v28 exports. No other field or version came from
+ * those producers.
+ */
+const PRE_HOSTNAME_CHECKPOINT_FIRST_VERSION: ReadonlyMap<string, number> = new Map([
+  ['tls.issuer', 21], ['tls.certificate_sha256', 21], ['tls.valid_to', 23],
+  ['dns.caa', 27], ['tls.san_dns_names', 27], ['tls.spki_sha256', 27],
+]);
+
+/**
+ * Those producers collected Deep DNS and TLS at the registrable domain and recorded no hostname (see
+ * lookupObservationHostname). Only their exact field and version provenance, on a Case whose domain is itself
+ * registrable, establishes the scope of a fact without a recorded hostname. The provenance is self-declared.
+ */
+function historicalRegistrableDomain(pin: CaseRecord['evidencePins'][number], field: string, record: CaseRecord): string | null {
+  const schema = pin.sourceSchema;
+  const first = PRE_HOSTNAME_CHECKPOINT_FIRST_VERSION.get(field);
+  if (!schema || first === undefined || schema.collection !== 'lookup_result' || schema.schema !== LOOKUP_EVIDENCE_SCHEMA
+    || schema.version < first || schema.version >= HOSTNAME_SCOPED_LOOKUP_EVIDENCE_SCHEMA_VERSION) return null;
+  return canonicalRegistrableDomain(record.domain) === record.domain ? record.domain : null;
+}
+
 function buildRetainedFactIndex(records: readonly CaseRecord[]): RetainedFactIndex {
   const fields = new Set([
     'dns.caa',
@@ -134,37 +183,44 @@ function buildRetainedFactIndex(records: readonly CaseRecord[]): RetainedFactInd
     'tls.spki_sha256',
     'tls.spkisha256',
     'tls.valid_to',
+    'tls.valid_from',
   ]);
   const output = new Map<string, RetainedFact[]>();
+  const unscoped = new Map<string, number>();
   for (const record of records) {
     for (const pin of record.evidencePins) {
       const field = pin.field?.toLowerCase() ?? '';
       if (!fields.has(field)) continue;
-      const sourceState = pin.sourceState?.toLowerCase().replace(/[\s-]+/gu, '_') ?? '';
-      const completeness: AnalystReviewCompleteness = pin.truncated === true
-        || pin.completeness === 'partial'
-        || sourceState === 'partial'
-        ? 'partial'
-        : pin.completeness === 'complete' && !INCOMPLETE_SOURCE_STATES.has(sourceState)
-          ? 'complete'
-          : 'inconclusive';
+      const completeness = retainedPinCompleteness(pin);
+      // Scope comes only from the recorded collection hostname or the historical producer contract, before any
+      // recency choice. A query, SAN, wildcard, source label or parent registration never supplies it.
+      const hostname = pin.observationHostname ?? historicalRegistrableDomain(pin, field, record);
+      if (!hostname) {
+        const key = retainedFactKey(record.domain, field);
+        unscoped.set(key, (unscoped.get(key) ?? 0) + 1);
+        continue;
+      }
       const candidate: RetainedFact = {
         pinId: pin.id,
+        checkpointId: pin.checkpointId,
         field,
+        hostname,
+        scope: pin.observationHostname ? 'recorded_hostname' : 'historical_registrable_domain',
         value: pin.value,
         observedAt: pin.observedAt,
         source: pin.source,
         completeness,
         caseId: record.id,
         limitations: pin.limitations,
+        provenance: pin.sourceSchema ? { ...pin.sourceSchema, category: pin.category ?? null } : null,
       };
-      const key = retainedFactKey(record.domain, field);
+      const key = retainedFactKey(hostname, field);
       const existing = output.get(key) ?? [];
       existing.push(candidate);
       output.set(key, existing);
     }
   }
-  return output;
+  return { scoped: output, unscoped };
 }
 
 function currentRetainedFact(
@@ -173,12 +229,15 @@ function currentRetainedFact(
   fields: readonly string[],
   now: string,
 ) {
-  const cohort = latestObservationCohort(fields.flatMap((field) => index.get(retainedFactKey(domain, field)) ?? []), (candidate) => candidate.observedAt);
+  const cohort = latestObservationCohort(fields.flatMap((field) => index.scoped.get(retainedFactKey(domain, field)) ?? []), (candidate) => candidate.observedAt);
+  const unscoped = fields.reduce((total, field) => total + (index.unscoped.get(retainedFactKey(domain, field)) ?? 0), 0);
   const candidates = [...cohort.latest, ...cohort.undated];
-  const fact = cohort.undated.length === 0 && cohort.latest.length === 1 ? cohort.latest[0]! : null;
+  const sameExpiry = fields.length === 1 && fields[0] === 'tls.valid_to' && cohort.observedAt && cohort.latest.length > 1
+    ? repeatedBoundExpiry(index, cohort.latest, cohort.observedAt) : null;
+  const fact = cohort.undated.length === 0 ? (cohort.latest.length === 1 ? cohort.latest[0]! : sameExpiry) : null;
   const limitation = cohort.undated.length
     ? 'Retained facts include an unknown observation time. No single latest fact is selected.'
-    : cohort.latest.length > 1
+    : cohort.latest.length > 1 && !sameExpiry
       ? 'Distinct retained facts share the latest observation time. No single latest fact is selected.'
       : fact && !fieldValueIsUsable(fact.field, fact.value)
         ? 'The latest retained fact has an unusable value. An older observation is not substituted.'
@@ -190,6 +249,9 @@ function currentRetainedFact(
     candidates,
     observedAt: cohort.undated.length ? '' : cohort.observedAt ?? '',
     limitation,
+    unscopedLimitations: unscoped
+      ? [`${unscoped} retained fact${unscoped === 1 ? '' : 's'} of this kind in Cases for this domain do${unscoped === 1 ? 'es' : ''} not record where ${unscoped === 1 ? 'it was' : 'they were'} observed, so ${unscoped === 1 ? 'it is' : 'they are'} not compared.`]
+      : [],
   };
 }
 
@@ -199,6 +261,81 @@ function retainedValues(value: string): string[] {
     .map((item) => item.trim().toLowerCase())
     .filter(Boolean))]
     .sort();
+}
+
+const HISTORICAL_SCOPE_LIMITATION = 'This retained Lookup fact predates recorded hostnames. Lookups of that version collected DNS and TLS at the registrable domain, so it is compared for that domain.';
+
+function factContext(
+  fact: RetainedFact & Readonly<{ observedAt: string }>,
+  observed: readonly string[],
+  configured: readonly string[] | null,
+  clock = false,
+): CertificateRetainedFactContext {
+  return {
+    pinId: fact.pinId,
+    field: fact.field,
+    hostname: fact.hostname,
+    scope: fact.scope,
+    source: fact.source,
+    observedAt: fact.observedAt,
+    completeness: fact.completeness,
+    caseId: fact.caseId,
+    observed,
+    configured: configured ?? [],
+    basis: fact.completeness !== 'complete' ? 'not_compared' : clock ? 'review_clock' : configured ? 'configured' : 'not_compared',
+  };
+}
+
+/**
+ * One leaf's lifetime from facts saved together: the selected expiry with exactly one validity start and one leaf
+ * SHA-256 from the same Case checkpoint, recorded host and source time, all complete. Nothing is joined across
+ * checkpoints, hosts, times or Cases, and no SPKI, SAN, issuer or other date stands in for a missing part.
+ */
+function leafCandidates(index: RetainedFactIndex, hostname: string): RetainedFact[] {
+  return ['tls.valid_from', 'tls.certificate_sha256'].flatMap(field => index.scoped.get(retainedFactKey(hostname, field)) ?? []);
+}
+
+function boundLeafLifetime(index: RetainedFactIndex, expiry: RetainedFact & Readonly<{ observedAt: string }>) {
+  if (expiry.scope !== 'recorded_hostname') return { state: 'no_start' as const };
+  return leafLifetimeBinding(expiry, leafCandidates(index, expiry.hostname));
+}
+
+/** Repeated saves of exactly the same bound leaf and source time are one observation, not a contradictory cohort. */
+function repeatedBoundExpiry(index: RetainedFactIndex, cohort: readonly RetainedFact[], observedAt: string): RetainedFact | null {
+  const hostname = cohort[0]?.hostname;
+  if (!hostname) return null;
+  const checkpointKey = (fact: RetainedFact) => JSON.stringify([fact.caseId, fact.checkpointId]);
+  const checkpoints = new Map<string, RetainedFact[]>();
+  for (const fact of leafCandidates(index, hostname)) {
+    if (fact.observedAt !== observedAt) continue;
+    const key = checkpointKey(fact);
+    const group = checkpoints.get(key);
+    if (group) group.push(fact); else checkpoints.set(key, [fact]);
+  }
+  let signature: string | null = null;
+  let selected: RetainedFact | null = null;
+  for (const expiry of cohort) {
+    if (expiry.scope !== 'recorded_hostname') return null;
+    const binding = leafLifetimeBinding(expiry, checkpoints.get(checkpointKey(expiry)) ?? []);
+    if (binding.state !== 'bound') return null;
+    const candidate = JSON.stringify([expiry.hostname, expiry.source, binding.lifetime]);
+    if (signature !== null && candidate !== signature) return null;
+    signature = candidate;
+    if (!selected || expiry.caseId < selected.caseId || (expiry.caseId === selected.caseId && expiry.pinId < selected.pinId)) selected = expiry;
+  }
+  return selected;
+}
+
+const RECHECK_RULE_TEXT = CERTIFICATE_RECHECK_RULE_TEXT;
+
+function scopeLimitations(fact: RetainedFact | null): string[] {
+  return fact?.scope === 'historical_registrable_domain' ? [HISTORICAL_SCOPE_LIMITATION] : [];
+}
+
+/** The ambiguity material uses the evidence projection retained before scope was displayed, so unchanged ties keep their decisions. */
+function ambiguityMaterial(candidate: RetainedFact): string {
+  const { pinId, field, value, observedAt, source, completeness, caseId, limitations } = candidate;
+  return analystReviewMaterialFingerprint([{ pinId, field, value, observedAt, source, completeness, caseId, limitations }]);
 }
 
 function changeWindowAt(desired: DesiredPostureBaseline, observedAt: string | null) {
@@ -211,7 +348,8 @@ function changeWindowAt(desired: DesiredPostureBaseline, observedAt: string | nu
 }
 
 function finding(
-  input: Omit<CertificateReviewFinding, 'id' | 'item'> & Readonly<{
+  input: Omit<CertificateReviewFinding, 'id' | 'item' | 'retainedFact'> & Readonly<{
+    retainedFact?: CertificateRetainedFactContext | null;
     stableIdentity: readonly unknown[];
     materialIdentity: readonly unknown[];
     completeness: AnalystReviewCompleteness;
@@ -261,8 +399,10 @@ function finding(
     campaignIds: [],
     dismissalTarget: null,
   };
-  return { ...input, id, item };
+  return { ...input, retainedFact: input.retainedFact ?? null, id, item };
 }
+
+type PriorDecision = (subjectKey: string) => string | null;
 
 function availabilityFinding(
   profile: BrandProfile,
@@ -270,6 +410,7 @@ function availabilityFinding(
   desired: DesiredPostureBaseline,
   retainedFacts: RetainedFactIndex,
   now: string,
+  priorDecision: PriorDecision = () => null,
 ): CertificateReviewFinding[] {
   const output: CertificateReviewFinding[] = [];
   function select(fields: readonly string[], label: string, evidenceClass: CertificateEvidenceClass, identity: string) {
@@ -280,7 +421,7 @@ function availabilityFinding(
       const byCase = new Map<string, string[]>();
       for (const candidate of selected.candidates) {
         const values = byCase.get(candidate.caseId) ?? [];
-        values.push(analystReviewMaterialFingerprint([candidate]));
+        values.push(ambiguityMaterial(candidate));
         byCase.set(candidate.caseId, values);
       }
       const material = [...byCase].map(([id, values]) => analystReviewMaterialFingerprint([id, values.sort()])).sort();
@@ -290,7 +431,7 @@ function availabilityFinding(
         label: `Review retained ${label} context for ${domain}`,
         detail: `${selected.limitation} ${selected.candidates.length} retained fact${selected.candidates.length === 1 ? '' : 's'} in ${byCase.size} Case${byCase.size === 1 ? '' : 's'} require source review.`,
         observedAt: selected.observedAt, notAfter: null, certificateSha256: null, spkiSha256: null,
-        sources: ['Retained Case evidence'], limitations: [selected.limitation],
+        sources: ['Retained Case evidence'], limitations: [selected.limitation, ...selected.unscopedLimitations],
         stableIdentity: [profile.id, domain, identity], materialIdentity: [fields, material],
         completeness: 'inconclusive', caseId: byCase.size === 1 ? [...byCase.keys()][0]! : null, now,
       }));
@@ -323,8 +464,11 @@ function availabilityFinding(
       sources: liveIssuer ? [liveIssuer.source] : ['Brand Profile baseline'],
       limitations: [
         ...(liveIssuer?.limitations ?? []),
+        ...scopeLimitations(liveIssuer),
+        ...issuerSelection.unscopedLimitations,
         'A retained live TLS observation describes what was served at its observation time; it does not establish current deployment, ownership, control, legitimacy, or safety.',
       ],
+      retainedFact: liveIssuer ? factContext(liveIssuer, [liveIssuer.value], [desired.tlsIssuer]) : null,
       stableIdentity: [profile.id, domain, 'live-tls-issuer'],
       materialIdentity: [desired.tlsIssuer, liveIssuer?.value, liveIssuer?.observedAt, liveIssuer?.completeness, liveIssuer?.source, liveIssuer?.limitations],
       completeness: liveIssuer?.completeness ?? 'inconclusive',
@@ -365,8 +509,11 @@ function availabilityFinding(
       sources: liveNames ? [liveNames.source] : ['Brand Profile baseline'],
       limitations: [
         ...(liveNames?.limitations ?? []),
+        ...scopeLimitations(liveNames),
+        ...namesSelection.unscopedLimitations,
         'Certificate names are compared only when the retained source is complete and untruncated; matching names do not establish ownership, control, legitimacy, or safety.',
       ],
+      retainedFact: liveNames ? factContext(liveNames, observedNames, desired.tlsSanPatterns) : null,
       stableIdentity: [profile.id, domain, 'live-tls-san'],
       materialIdentity: [desired.tlsSanPatterns, observedNames, liveNames?.observedAt, liveNames?.completeness, liveNames?.source, liveNames?.limitations],
       completeness: liveNames?.completeness ?? 'inconclusive',
@@ -375,7 +522,8 @@ function availabilityFinding(
     }));
   }
 
-  const liveDigest = select(['tls.certificate_sha256'], 'certificate digest', 'certificate_digest', 'live-certificate-digest').fact;
+  const digestSelection = select(['tls.certificate_sha256'], 'certificate digest', 'certificate_digest', 'live-certificate-digest');
+  const liveDigest = digestSelection.fact;
   if (liveDigest) {
     output.push(finding({
       profileId: profile.id,
@@ -395,8 +543,11 @@ function availabilityFinding(
       sources: [liveDigest.source],
       limitations: [
         ...liveDigest.limitations,
+        ...scopeLimitations(liveDigest),
+        ...digestSelection.unscopedLimitations,
         'A certificate SHA-256 digest is not an SPKI digest and does not by itself establish current deployment, ownership, control, legitimacy, or safety.',
       ],
+      retainedFact: factContext(liveDigest, [liveDigest.value.toLowerCase()], null),
       stableIdentity: [profile.id, domain, 'live-certificate-digest'],
       materialIdentity: [liveDigest.value.toLowerCase(), liveDigest.observedAt, liveDigest.completeness, liveDigest.source, liveDigest.limitations],
       completeness: liveDigest.completeness,
@@ -405,36 +556,66 @@ function availabilityFinding(
     }));
   }
 
-  const liveExpiry = select(['tls.valid_to'], 'certificate expiry', 'live_tls', 'live-certificate-expiry').fact;
+  const expirySelection = select(['tls.valid_to'], 'certificate expiry', 'live_tls', 'live-certificate-expiry');
+  const liveExpiry = expirySelection.fact;
   if (liveExpiry) {
     const notAfter = new Date(liveExpiry.value).toISOString();
     const expiryDays = (Date.parse(notAfter) - Date.parse(now)) / 86_400_000;
-    if (expiryDays <= CERTIFICATE_EXPIRY_REVIEW_DAYS) {
+    const expiryStable = [profile.id, domain, 'live-certificate-expiry'];
+    const expirySubject = analystReviewSubjectKey('live_tls', expiryStable);
+    const legacyMaterial = [notAfter, liveExpiry.observedAt, liveExpiry.completeness, liveExpiry.source, liveExpiry.limitations];
+    const binding = boundLeafLifetime(retainedFacts, liveExpiry);
+    const lifetime = binding.state === 'bound' ? binding.lifetime : null;
+    const boundMaterial = lifetime
+      ? ['leaf-lifetime-v1', lifetime.digest, lifetime.basis.validFrom, notAfter, liveExpiry.hostname, liveExpiry.completeness, liveExpiry.source]
+      : null;
+    // A bound leaf is rechecked from its own lifetime; an expiry without its validity start keeps the fixed window.
+    const due = lifetime ? Date.parse(now) >= Date.parse(lifetime.basis.recheckAt) : expiryDays <= CERTIFICATE_EXPIRY_REVIEW_DAYS;
+    const prior = priorDecision(expirySubject);
+    if (due || prior !== null) {
       const expired = expiryDays <= 0;
-      output.push(finding({
+      const reconfirm = due && boundMaterial !== null && prior !== null && prior !== analystReviewMaterialFingerprint(boundMaterial);
+      const current = finding({
         profileId: profile.id,
         profileName: profile.name,
         domain,
-        kind: expired ? 'expired_acknowledgement' : 'expiry',
-        state: liveExpiry.completeness !== 'complete' ? 'partial' : expired ? 'expired' : 'review',
+        kind: !due ? 'expected_observation' : expired ? 'expired_acknowledgement' : 'expiry',
+        state: !due ? 'expected' : liveExpiry.completeness !== 'complete' ? 'partial' : expired ? 'expired' : 'review',
         evidenceClass: 'live_tls',
-        label: expired ? `Acknowledge retained live certificate expiry for ${domain}` : `Retained live certificate expiry is approaching for ${domain}`,
-        detail: `The separately retained live TLS not-after time is ${notAfter}. Acknowledgement changes only the Review Item lifecycle.`,
+        label: !due ? `Earlier expiry review for ${domain}` : expired ? `Acknowledge retained live certificate expiry for ${domain}`
+          : lifetime ? `Recheck the retained live certificate for ${domain}` : `Retained live certificate expiry is approaching for ${domain}`,
+        detail: !due
+          ? 'The current retained expiry does not trigger a reminder yet. This context keeps the earlier review and any explicitly scheduled follow-up; it does not carry that decision to a different leaf.'
+          : lifetime
+          ? `The retained leaf ${lifetime.digest.slice(0, 16)}… was valid from ${lifetime.basis.validFrom} to ${notAfter}, ${lifetime.basis.lifetimeDays} days. Rechecking ${RECHECK_RULE_TEXT[lifetime.basis.rule]} suggests ${lifetime.basis.recheckAt}. A later certificate not being retained here does not show that renewal failed. Acknowledgement changes only the Review Item lifecycle.`
+          : `The separately retained live TLS not-after time is ${notAfter}. Acknowledgement changes only the Review Item lifecycle.`,
         observedAt: liveExpiry.observedAt,
         notAfter,
-        certificateSha256: null,
+        certificateSha256: lifetime?.digest ?? null,
         spkiSha256: null,
         sources: [liveExpiry.source],
         limitations: [
           ...liveExpiry.limitations,
+          ...scopeLimitations(liveExpiry),
+          ...expirySelection.unscopedLimitations,
           'This point-in-time live TLS fact does not establish whether the same certificate remains deployed.',
+          ...(lifetime
+            ? ['The recheck point follows Let\'s Encrypt\'s published fallback renewal guidance as a heuristic; it is not an issuer deadline.']
+            : binding.state === 'ineligible'
+              ? [`A validity start is retained but not used: ${binding.reason} The fixed 30-day window before expiry is used.`]
+              : ['No validity start from the same certificate is retained, so the fixed 30-day window before expiry is used.']),
+          ...(reconfirm ? ['An earlier decision on this reminder was made on a different leaf or on the fixed 30-day window, so it needs one reconfirmation.'] : []),
         ],
-        stableIdentity: [profile.id, domain, 'live-certificate-expiry'],
-        materialIdentity: [notAfter, liveExpiry.observedAt, liveExpiry.completeness, liveExpiry.source, liveExpiry.limitations],
+        retainedFact: { ...factContext(liveExpiry, [notAfter], null, true), lifetime: lifetime?.basis ?? null },
+        stableIdentity: expiryStable,
+        // A bound reminder is identified by its leaf, so saving the same leaf again does not reopen it.
+        materialIdentity: boundMaterial ?? legacyMaterial,
         completeness: liveExpiry.completeness,
         caseId: liveExpiry.caseId,
         now,
-      }));
+      });
+      // Evaluate the earlier decision's own clock without assigning it to the successor's evidence.
+      output.push(!due && prior ? { ...current, item: { ...current.item, materialFingerprint: prior } } : current);
     }
   }
 
@@ -464,8 +645,11 @@ function availabilityFinding(
       sources: spki ? [spki.source] : ['Brand Profile baseline'],
       limitations: [
         ...(spki?.limitations ?? []),
+        ...scopeLimitations(spki),
+        ...keySelection.unscopedLimitations,
         'A certificate digest and an SPKI digest identify different material and are never treated as interchangeable.',
       ],
+      retainedFact: spki ? factContext(spki, [spki.value], [desired.tlsSpkiSha256]) : null,
       stableIdentity: [profile.id, domain, 'spki'],
       materialIdentity: [desired.tlsSpkiSha256, spki?.value, spki?.observedAt, spki?.completeness, spki?.source, spki?.limitations],
       completeness: spki?.completeness ?? 'inconclusive',
@@ -502,8 +686,11 @@ function availabilityFinding(
       sources: caa ? [caa.source] : ['Brand Profile baseline'],
       limitations: [
         ...(caa?.limitations ?? []),
+        ...scopeLimitations(caa),
+        ...caaSelection.unscopedLimitations,
         'CAA is a point-in-time DNS policy observation and is not historical proof of certificate issuance or deployment.',
       ],
+      retainedFact: caa ? factContext(caa, caa.value.split(' · '), desired.caa) : null,
       stableIdentity: [profile.id, domain, 'caa'],
       materialIdentity: [desired.caa, caa?.value, caa?.observedAt, caa?.completeness, caa?.source, caa?.limitations],
       completeness: caa?.completeness ?? 'inconclusive',
@@ -527,14 +714,6 @@ function findingNeedsReview(finding: CertificateReviewFinding, evaluate?: (item:
   return !!lifecycle?.decision && analystReviewNeedsAttention(lifecycle);
 }
 
-export function certificateFindingEntersReview(
-  finding: CertificateReviewFinding,
-  reviewState: AnalystReviewStateStore | undefined,
-  now: string,
-): boolean {
-  return findingNeedsReview(finding, reviewState ? item => analystReviewLifecycle(item, reviewState, now) : undefined);
-}
-
 export function buildCertificateReviewInbox(
   profilesValue: readonly BrandProfile[],
   recordsValue: readonly CaseRecord[],
@@ -544,24 +723,45 @@ export function buildCertificateReviewInbox(
   const profiles = profilesValue.slice(0, 100).filter((profile) => !options.profileId || profile.id === options.profileId);
   const records = recordsValue.slice(0, 500);
   const retainedFacts = buildRetainedFactIndex(records);
+  const certificateEvents = prepareCertificateEventPins(records);
   const findings: CertificateReviewFinding[] = [];
   const reviewCandidates: AnalystReviewItem[] = [];
   const reviewCandidateCounts: Partial<Record<AnalystReviewEvidenceFamily, number>> = {};
   const review = options.reviewState ? prepareAnalystReviewLifecycle(options.reviewState, now) : null;
   const reviewStateSubjects = new Set(review?.records.map((record) => record.subjectKey) ?? []);
+  const reviewedFingerprints = new Map(review?.records.map((record) => [record.subjectKey, record.reviewedFingerprint] as const) ?? []);
   const informationalSubjectKeys = new Set<string>();
   const domains = new Set<string>();
   let inputCount = 0;
-  const addFindings = (candidates: readonly CertificateReviewFinding[]) => {
+  let retiredExpirySubjects = 0;
+  /**
+   * A publication that version 1 showed as an expiry reminder and now shows as expected keeps a decision made on
+   * that same evidence: the decision is evaluated against its own fingerprint, so only an explicit follow-up time
+   * or decision expiry returns it. A changed question, such as an issuer difference, is not retired.
+   */
+  /** Rebuilds the version 1 expiry fingerprint this exact evidence had at a given decision time, or null. */
+  type LegacyFingerprintAt = (decidedAt: string) => string | null;
+  const retiredDecision = (candidate: CertificateReviewFinding, legacyFingerprintAt: LegacyFingerprintAt | null) => {
+    if (candidate.state !== 'expected' || !review || !legacyFingerprintAt) return null;
+    const lifecycle = review.evaluate(candidate.item);
+    const reviewed = lifecycle.decision?.reviewedFingerprint;
+    // Version 1's expiry kind depended on its clock, so the fingerprint is rebuilt as it stood when the decision was saved.
+    if (!lifecycle.invalidated || !reviewed || !lifecycle.decision || legacyFingerprintAt(lifecycle.decision.reviewedAt) !== reviewed) return null;
+    const settled = { ...candidate.item, materialFingerprint: reviewed };
+    return { item: settled, needsReview: analystReviewNeedsAttention(review.evaluate(settled)) };
+  };
+  const addFindings = (candidates: readonly CertificateReviewFinding[], legacyFingerprintAt: LegacyFingerprintAt | null = null) => {
     inputCount += candidates.length;
-    findings.push(...candidates);
     for (const candidate of candidates) {
-      if (findingNeedsReview(candidate, review?.evaluate)) {
-        reviewCandidates.push(candidate.item);
+      const retired = retiredDecision(candidate, legacyFingerprintAt);
+      findings.push(retired ? { ...candidate, item: retired.item } : candidate);
+      if (retired ? retired.needsReview : findingNeedsReview(candidate, review?.evaluate)) {
+        reviewCandidates.push(retired?.item ?? candidate.item);
         reviewCandidateCounts[candidate.item.evidenceFamily] = (reviewCandidateCounts[candidate.item.evidenceFamily] ?? 0) + 1;
       } else if (candidate.state === 'expected' && reviewStateSubjects.has(candidate.item.subjectKey)) {
         informationalSubjectKeys.add(candidate.item.subjectKey);
       }
+      if (retired && !retired.needsReview) retiredExpirySubjects += 1;
     }
     if (findings.length > MAX_CERTIFICATE_REVIEW_FINDINGS * 2) {
       findings.sort(compareFindings).splice(MAX_CERTIFICATE_REVIEW_FINDINGS);
@@ -575,11 +775,14 @@ export function buildCertificateReviewInbox(
     }
   };
   for (const profile of profiles) {
-    const replay = buildBrandCertificateEventReplay(profile, records);
+    const replay = buildBrandCertificateEventReplay(profile, records, certificateEvents);
     for (const domainReview of replay.domains) {
       domains.add(domainReview.domain);
       const desired = baseline(profile, domainReview.domain);
-      if (desired) addFindings(availabilityFinding(profile, domainReview.domain, desired, retainedFacts, now));
+      if (desired) {
+        addFindings(availabilityFinding(profile, domainReview.domain, desired, retainedFacts, now,
+          (subjectKey) => reviewedFingerprints.get(subjectKey) ?? null));
+      }
       const events = domainReview.events.map((event) => ({ event, time: normalizeExplicitIsoTimestamp(event.observedAt) }))
         .sort((left, right) => (left.time === right.time ? 0 : left.time === null ? 1 : right.time === null ? -1 : left.time.localeCompare(right.time))
           || left.event.eventId.localeCompare(right.event.eventId));
@@ -604,25 +807,30 @@ export function buildCertificateReviewInbox(
         const caseId = event.caseReferences[0]?.id ?? null;
         const notAfter = event.notAfter;
         const expiryDays = notAfter ? (Date.parse(notAfter) - Date.parse(now)) / 86_400_000 : Number.POSITIVE_INFINITY;
-        const expiryKind = expiryDays <= 0 ? 'expired_acknowledgement' : expiryDays <= CERTIFICATE_EXPIRY_REVIEW_DAYS ? 'expiry' : null;
+        // Version 1 let a publication's not-after time decide its kind; it now stays context only.
+        const legacyExpiryKind = expiryDays <= 0 ? 'expired_acknowledgement' : expiryDays <= CERTIFICATE_EXPIRY_REVIEW_DAYS ? 'expiry' : null;
         const reviewedWindow = desired ? changeWindowAt(desired, event.observedAt) : null;
         const changedDigest = Boolean(orderKnown && previous && previous.event.certificateSha256 !== event.certificateSha256);
         const postureDifference = clauseReview === 'unexpected_issuer'
           || clauseReview === 'unexpected_san'
           || clauseReview === 'unexpected_wildcard';
-        const kind = incomplete ? 'incomplete_observation' : expiryKind
-          ?? (postureDifference
+        const kind = incomplete ? 'incomplete_observation'
+          : postureDifference
             ? clauseReview
             : changedDigest
               ? reviewedWindow ? 'expected_renewal' : 'renewal'
-              : clauseReview);
+              : clauseReview;
         const state: CertificateReviewFindingState = incomplete ? 'partial'
-          : expiryDays <= 0 ? 'expired'
-            : kind === 'expected_observation' || kind === 'expected_renewal' ? 'expected'
-              : 'review';
+          : kind === 'expected_observation' || kind === 'expected_renewal' ? 'expected'
+            : 'review';
+        const expiryContext = !legacyExpiryKind ? []
+          : [
+            `The retained not-after time is ${notAfter}. A publication record does not show what is deployed, whether this certificate was replaced, or whether a renewal failed, so it is not a renewal reminder.`,
+            ...(!incomplete && kind !== 'expected_observation' && kind !== 'expected_renewal'
+              ? ['The review rule now shows this publication\'s current question instead of an expiry reminder.'] : []),
+          ];
+        const materialEvidence = [event.eventId, event.certificateSha256, event.issuer, event.names, event.namesComplete, event.notAfter, event.observedAt, event.completeness, event.sources, event.limitations, event.caseReferences.map((reference) => reference.id), issuer?.expected, san?.expected, reviewedWindow];
         const label = kind === 'incomplete_observation' ? `Review incomplete certificate publication for ${domainReview.domain}`
-          : kind === 'expired_acknowledgement' ? `Acknowledge retained certificate expiry for ${domainReview.domain}`
-          : kind === 'expiry' ? `Retained certificate expiry is approaching for ${domainReview.domain}`
             : kind === 'renewal' ? `Review retained certificate renewal for ${domainReview.domain}`
               : kind === 'expected_renewal' ? `Expected certificate renewal retained for ${domainReview.domain}`
               : kind === 'unexpected_issuer' ? `Unexpected retained issuer for ${domainReview.domain}`
@@ -647,8 +855,6 @@ export function buildCertificateReviewInbox(
                   ? `A different retained certificate digest was observed during the reviewed change window: ${reviewedWindow?.summary ?? 'Reviewed change'}. This records analyst intent, not live deployment or operator control.`
                   : kind === 'historical_ct_no_deployment'
                     ? 'This retained Certificate Transparency or imported publication event has no configured issuer or SAN expectation. It remains historical review context without live deployment confirmation.'
-                : kind === 'expiry' || kind === 'expired_acknowledgement'
-                  ? `The retained not-after time is ${notAfter}. Acknowledgement changes only the Review Item lifecycle.`
                   : 'The retained publication event differs from the reviewed posture and needs analyst review.',
           observedAt: event.observedAt ?? '',
           notAfter,
@@ -660,13 +866,20 @@ export function buildCertificateReviewInbox(
             ...(orderingLimitation ? [orderingLimitation] : []),
             'This is historical Certificate Transparency or imported publication evidence; it is not proof of live deployment.',
             ...(reviewedWindow ? ['An approved change window records reviewed analyst intent only and does not prove that a certificate change was authorised or completed.'] : []),
+            ...expiryContext,
           ],
           stableIdentity: [profile.id, domainReview.domain, 'retained-certificate-event', event.eventId],
-          materialIdentity: [kind, state, event.eventId, event.certificateSha256, event.issuer, event.names, event.namesComplete, event.notAfter, event.observedAt, event.completeness, event.sources, event.limitations, event.caseReferences.map((reference) => reference.id), issuer?.expected, san?.expected, reviewedWindow],
+          materialIdentity: [kind, state, ...materialEvidence],
           completeness: incomplete ? 'partial' : 'complete',
           caseId,
           now,
-        })]);
+        })], incomplete || !notAfter ? null : (decidedAt) => {
+          // The fingerprint version 1 gave this same evidence at the decision time, so a decision made on it can retire.
+          const days = (Date.parse(notAfter) - Date.parse(decidedAt)) / 86_400_000;
+          if (!Number.isFinite(days)) return null;
+          const kindAt = days <= 0 ? 'expired_acknowledgement' : days <= CERTIFICATE_EXPIRY_REVIEW_DAYS ? 'expiry' : null;
+          return kindAt ? analystReviewMaterialFingerprint([kindAt, kindAt === 'expired_acknowledgement' ? 'expired' : 'review', ...materialEvidence]) : null;
+        });
       }
     }
   }
@@ -687,6 +900,7 @@ export function buildCertificateReviewInbox(
   return {
     version: CERTIFICATE_REVIEW_INBOX_VERSION,
     findings: sorted.slice(0, MAX_CERTIFICATE_REVIEW_FINDINGS),
+    retiredExpirySubjects,
     reviewItems: retainedReview.items,
     reviewAdmission: {
       omittedAtLeast,
@@ -701,6 +915,8 @@ export function buildCertificateReviewInbox(
       'Certificate Transparency publication, live TLS, CAA, certificate digest, and SPKI evidence remain separately labelled and are never substituted for one another.',
       'Expected, unexpected, renewed, expiring, and expired are review states against analyst-authored posture. They do not prove ownership, control, legitimacy, compromise, safety, or maliciousness.',
       'Missing or partial evidence remains unavailable or partial and cannot resolve a Review Item.',
+      'A certificate publication\'s not-after time is shown as context; it is never a renewal reminder.',
+      ...(retiredExpirySubjects ? [`${retiredExpirySubjects} earlier publication expiry reminder${retiredExpirySubjects === 1 ? ' was' : 's were'} retired without reopening; ${retiredExpirySubjects === 1 ? 'its decision and history are' : 'their decisions and history are'} kept.`] : []),
     ],
   };
 }

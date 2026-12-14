@@ -24,6 +24,7 @@ import {
 } from '../packages/contracts/lookup-evidence.mts';
 export * from '../packages/contracts/lookup-evidence.mts';
 import { isValidAsciiHostname } from '../packages/contracts/domain-name.mts';
+import { PORTABLE_REGISTRATION_NAMESERVER_LIMIT } from '../packages/evidence/registration-nameservers.mts';
 import { validLookupObservationScope } from '../packages/evidence/lookup-target.mts';
 import {
   REGISTRAR_STANDING_SCHEMA,
@@ -674,7 +675,7 @@ const LOOKUP_RDAP_PORTABLE_STRING_LISTS: Readonly<Record<string, readonly [numbe
   conformance: [50, 160],
   serverTruncationReasons: [8, 160],
   statuses: [100, 160],
-  nameservers: [200, 253],
+  nameservers: [PORTABLE_REGISTRATION_NAMESERVER_LIMIT, 253],
   truncatedEntityRoles: [11, 80],
   cidrs: [200, 160],
 });
@@ -881,7 +882,7 @@ export function projectLookupEvidenceWhoisPublication(value: unknown, schemaVers
   }
   for (const [key, count, length] of [
     ['statuses', 100, 160],
-    ['nameservers', 200, 253],
+    ['nameservers', PORTABLE_REGISTRATION_NAMESERVER_LIMIT, 253],
     ['fieldsTruncated', 64, 80],
   ] as const) {
     if (Object.hasOwn(input, key)) output[key] = boundedStringList(input[key], count, length);

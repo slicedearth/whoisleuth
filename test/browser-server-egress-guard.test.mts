@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import assertNoBrowserServerEgress from '../tools/browser-server-egress-report.mts';
+import { startBrowserFixtureServer } from '../tools/browser-fixture-server.mts';
 import { resolvePlaywrightExecutionContract } from '../tools/playwright-execution-contract.mts';
 import { playwrightRunArtifacts } from '../tools/playwright-run-artifacts.mts';
 
@@ -89,11 +91,20 @@ test('worker processes inherit server denial and cannot hide violations from fin
 test('all browser launch modes retain the independent server guard and teardown', () => {
   for (const environment of [{}, { CI: '1' }, { WHOISLEUTH_E2E_USE_BUILD: '1' }]) {
     const contract = resolvePlaywrightExecutionContract(environment);
-    assert.match(contract.serverCommand, /node --import \.\/tools\/browser-server-egress-guard\.mts server\.mts$/u);
+    assert.match(contract.serverCommand, /node --import \.\/tools\/browser-server-egress-guard\.mts \.\/tools\/browser-fixture-server\.mts$/u);
     assert.equal(path.basename(contract.serverEgressTeardown), 'browser-server-egress-teardown.cts');
     assert.equal(path.resolve(contract.serverWorkingDirectory, 'tools', 'browser-server-egress-teardown.cts'), contract.serverEgressTeardown);
     assert.equal(contract.serverCommand.startsWith('npm run build && '), !contract.useExistingBuild);
   }
+});
+
+test('the browser fixture only listens on loopback', async context => {
+  const server = startBrowserFixtureServer(0);
+  context.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  assert.equal(address.address, '127.0.0.1');
 });
 
 test('an unwritable diagnostic fails the owned server closed, including violations in a worker', async (context) => {
@@ -118,7 +129,10 @@ test('an unwritable diagnostic fails the owned server closed, including violatio
       cwd: root, encoding: 'utf8', timeout: 10_000, maxBuffer: 64 * 1024,
     });
     assert.ifError(child.error);
-    if (worker) assert.equal(child.signal, 'SIGTERM', child.stderr);
+    if (worker && process.platform === 'win32') {
+      assert.equal(child.signal, null, child.stderr);
+      assert.equal(child.status, 1, child.stderr);
+    } else if (worker) assert.equal(child.signal, 'SIGTERM', child.stderr);
     else assert.equal(child.status, 86, child.stderr);
     assert.match(child.stderr, /diagnostic could not be retained/u);
   }

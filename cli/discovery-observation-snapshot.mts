@@ -3,9 +3,8 @@ import { createHash } from 'node:crypto';
 import type { BulkLookupResult } from './bulk.mts';
 import { availabilityState, bulkDnsSummary } from './bulk-output.mts';
 import { boundedCliInputError, CliUsageError } from './errors.mts';
-import { writePrivateFile } from './output-file.mts';
+import { prepareLocalDocumentWrite } from './local-document-checkpoint.mts';
 import { isValidAsciiDomainName } from '../packages/contracts/domain-name.mts';
-import { readBoundedRegularTextFile } from '../lib/bounded-file.mts';
 import { scanBoundedJson } from '../packages/analysis/bounded-json.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
 
@@ -186,19 +185,6 @@ function parseObservationSnapshot(text: string, expectedDigest: string): Snapsho
   };
 }
 
-async function readExisting(path: string): Promise<string | null> {
-  try {
-    return await readBoundedRegularTextFile(path, {
-      maximumBytes: MAX_DISCOVERY_OBSERVATION_BYTES,
-      label: 'Discovery observation snapshot',
-      allowSymbolicLink: true,
-    });
-  } catch (error) {
-    if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') return null;
-    throw boundedCliInputError(error, 'Discovery observation snapshot');
-  }
-}
-
 type CurrentAttempt = Readonly<{
   observation: Observation;
   registrationObserved: boolean;
@@ -333,7 +319,28 @@ async function updateDiscoveryObservationSnapshot(
   const currentGeneratedAt = normalizedTimestamp(generatedAt, 'Discovery observation generation time') ?? '';
   const domains = candidates.map((candidate) => domainValue(candidate.domain));
   const digest = snapshotConfigurationDigest({ domains, ...configuration });
-  const priorText = await readExisting(path);
+  const owned = await prepareLocalDocumentWrite({
+    destination: path, source: null, force: true, label: 'Discovery observation snapshot',
+    maximumInputBytes: MAX_DISCOVERY_OBSERVATION_BYTES, maximumOutputBytes: MAX_DISCOVERY_OBSERVATION_BYTES,
+  }).catch(error => { throw boundedCliInputError(error, 'Discovery observation snapshot'); });
+  let report: Awaited<ReturnType<typeof publishObservationSnapshot>> | undefined;
+  try {
+    report = await publishObservationSnapshot(owned, domains, items, configuration.deep, currentGeneratedAt, digest);
+  } finally {
+    if (await owned.release()) {
+      if (!report) throw new CliUsageError('Discovery observation snapshot lease cleanup could not be verified.');
+      report.limitations.push('Snapshot saved, but its file lease cleanup could not be verified. Inspect the selected directory.');
+    }
+  }
+  return report;
+}
+
+async function publishObservationSnapshot(
+  owned: Awaited<ReturnType<typeof prepareLocalDocumentWrite>>,
+  domains: readonly string[], items: readonly BulkLookupResult[], deep: boolean,
+  currentGeneratedAt: string, digest: string,
+) {
+  const priorText = owned.destinationInput;
   const prior = priorText === null ? null : parseObservationSnapshot(priorText, digest);
   const priorByDomain = new Map((prior?.observations || []).map((item) => [item.domain, item]));
   const observations: Observation[] = [];
@@ -346,7 +353,7 @@ async function updateDiscoveryObservationSnapshot(
     const item = items[index];
     if (!domain || !item) throw new CliUsageError('Discovery observation snapshot alignment failed.');
     const previous = priorByDomain.get(domain);
-    const attempt = currentAttempt(domain, item, previous, currentGeneratedAt, configuration.deep);
+    const attempt = currentAttempt(domain, item, previous, currentGeneratedAt, deep);
     const current = attempt.observation;
     for (const reason of attempt.withheld) withheld.set(reason, (withheld.get(reason) ?? 0) + 1);
     if (attempt.unavailableComponents.length) {
@@ -371,10 +378,7 @@ async function updateDiscoveryObservationSnapshot(
   if (Buffer.byteLength(content, 'utf8') > MAX_DISCOVERY_OBSERVATION_BYTES) {
     throw new CliUsageError(`Discovery observation snapshots are limited to ${MAX_DISCOVERY_OBSERVATION_BYTES} bytes.`);
   }
-  await writePrivateFile(path, content, {
-    force: prior !== null,
-    existingFileMessage: 'Discovery observation snapshot already exists and could not be replaced.',
-  });
+  await owned.publish(content);
   return {
     baselineCreated: prior === null,
     previousGeneratedAt: prior?.generatedAt ?? null,

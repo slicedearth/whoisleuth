@@ -81,7 +81,7 @@
             {#if topology.focusEntity.id !== entityId}<button class="btn small" type="button" onclick={() => onselect(topology!.focusEntity!.id, topology!.focusEntity!.label)}>Inspect retained evidence for {topology.focusEntity.canonical}</button>{/if}
           </div>
           {#key query}
-            <BoundedRelationshipMap title="Retained one-hop topology" description="Groups organise identity types; arrows follow From → To. Diagram references distinguish abbreviated labels." nodes={topology.nodes} links={topology.links} focusNodeId={topology.focusNodeId} layout="grouped" directed observedLabel="Retained direct or normalised" limitation="One diagram link represents one admitted relationship; independent supporting sources remain separate in the paginated source list. Paths across different dates do not establish a contemporaneous alias chain." />
+            <BoundedRelationshipMap headingLevel={5} title="Retained one-hop topology" description="Groups organise identity types; arrows follow From → To. Diagram references distinguish abbreviated labels." nodes={topology.nodes} links={topology.links} focusNodeId={topology.focusNodeId} layout="grouped" directed observedLabel="Retained direct or normalised" limitation="One diagram link represents one admitted relationship; independent supporting sources remain separate in the paginated source list. Paths across different dates do not establish a contemporaneous alias chain." />
           {/key}
         {:else}<p>No admitted relationships match this diagram search. Use the unchanged source list or clear the search.</p>{/if}
       </section>

@@ -2,6 +2,7 @@ type WritableTerminal = {
   write(value: string): unknown;
   isTTY?: boolean;
   columns?: number;
+  rows?: number;
 };
 
 type TerminalEnvironment = Readonly<Record<string, string | undefined>>;
@@ -66,6 +67,28 @@ const SECTION_LABELS = new Set([
   'TLS and certificate',
   'Website and security',
 ]);
+
+export function terminalCharacterWidth(character: string): number {
+  const codePoint = character.codePointAt(0) || 0;
+  if (/\p{Mark}/u.test(character)
+    || codePoint === 0x200d
+    || codePoint >= 0xfe00 && codePoint <= 0xfe0f
+    || codePoint >= 0xe0100 && codePoint <= 0xe01ef) return 0;
+  return codePoint >= 0x1100 && (
+    codePoint <= 0x115f
+    || codePoint === 0x2329
+    || codePoint === 0x232a
+    || codePoint >= 0x2e80 && codePoint <= 0xa4cf && codePoint !== 0x303f
+    || codePoint >= 0xac00 && codePoint <= 0xd7a3
+    || codePoint >= 0xf900 && codePoint <= 0xfaff
+    || codePoint >= 0xfe10 && codePoint <= 0xfe19
+    || codePoint >= 0xfe30 && codePoint <= 0xfe6f
+    || codePoint >= 0xff00 && codePoint <= 0xff60
+    || codePoint >= 0xffe0 && codePoint <= 0xffe6
+    || codePoint >= 0x1f300 && codePoint <= 0x1faff
+    || codePoint >= 0x20000 && codePoint <= 0x3fffd
+  ) ? 2 : 1;
+}
 
 function boundedTerminalWidth(value: unknown): number {
   const width = Number(value);

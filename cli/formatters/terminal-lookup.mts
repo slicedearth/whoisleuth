@@ -57,7 +57,15 @@ function formatLookupDnsRecord(value: unknown): string | null {
     const alpn = alpnVisible.length
       ? boundedTerminalList(alpnVisible, Math.max(0, alpnValues.length - alpnVisible.length))
       : '';
-    const suffix = [parameters.port ? `port ${safeTerminalValue(parameters.port)}` : '', alpn ? `ALPN ${alpn}` : ''].filter(Boolean).join(' · ');
+    // Advertised settings only, in the console's terms: the TLS sample never uses an HTTPS record, ECH or hints.
+    const hints = [parameters.ipv4hint, parameters.ipv6hint].some(value => Array.isArray(value) && value.length > 0);
+    const ech = Array.isArray(parameters.opaque) && parameters.opaque.some(item => terminalRecord(item).key === 5);
+    const suffix = [
+      record.mode === 'alias' ? record.serviceUnavailable === true ? 'service unavailable advisory' : 'alias' : '',
+      record.mode === 'service' && record.targetIsOwner === true ? 'same name' : '',
+      parameters.port ? `port ${safeTerminalValue(parameters.port)}` : '', alpn ? `ALPN ${alpn}` : '',
+      hints ? 'address hints advertised, not tested' : '', ech ? 'ECH configuration advertised, not tested' : '',
+    ].filter(Boolean).join(' · ');
     const target = `${safeTerminalValue(record.priority, '0')} ${safeTerminalValue(record.target, '.')}`;
     return boundedTerminalWithSuffix(target, suffix ? ` · ${suffix}` : '');
   }
@@ -273,6 +281,10 @@ function formatTerminalLookup(
   }
   if (detail !== 'summary' && rdapDiagnostics.endpoint) {
     registrationLines.splice(1, 0, `RDAP source    ${safeTerminalValue(rdapDiagnostics.endpoint)}`);
+  }
+  // Same rule as the console: a response mixing jCard and JSContact has no usable contact values.
+  if (terminalRecord(terminalRecord(document.rdap).parsed).contactRepresentationsMixed === true) {
+    registrationLines.push('RDAP contacts  Withheld · the response mixes jCard and JSContact; handles, roles and IDs remain');
   }
   const registrarRdap = terminalRecord(rdapDiagnostics.registrar);
   if (Object.keys(registrarRdap).length) {

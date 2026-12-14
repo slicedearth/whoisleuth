@@ -1,5 +1,8 @@
 import { StringDecoder } from 'node:string_decoder';
-import { canReadInteractiveLine, terminalInputWasIdle, type TerminalInput as LookupBrowserInput } from './terminal-input.mts';
+import {
+  MIN_LOOKUP_BROWSER_HEIGHT, MIN_LOOKUP_BROWSER_WIDTH, browserTooSmall, browseRestriction,
+  terminalInputWasIdle, type TerminalInput as LookupBrowserInput,
+} from './terminal-input.mts';
 
 import type { LookupSourceSettlement } from '../lib/lookup.mts';
 import type { UnknownRecord } from './saved-lookup.mts';
@@ -14,7 +17,6 @@ import {
   type WritableTerminal,
 } from './terminal-presentation.mts';
 import {
-  MIN_LOOKUP_BROWSER_HEIGHT,
   MAX_LOOKUP_BROWSER_PANELS,
   MAX_LOOKUP_BROWSER_SEARCH_BYTES,
   MAX_LOOKUP_BROWSER_SEARCH_MATCHES,
@@ -25,6 +27,8 @@ import {
   buildLookupBrowserFrame,
   buildLookupBrowserPanels,
   buildLookupDiffBrowserPanels,
+  LOOKUP_DIFF_FOCUS_ORDER,
+  type LookupDiffFocus,
   buildLookupBrowserSearchFrame,
   buildLookupCollectionFrame,
   findLookupBrowserMatches,
@@ -45,7 +49,6 @@ const MAX_LOOKUP_BROWSER_INPUT_CHUNK_BYTES = 2_048;
 const COMPLETE_CSI_RE = /^\u001b\[[0-?]*[ -/]*[@-~]/u;
 
 type LookupBrowserOutput = WritableTerminal & {
-  rows?: number;
   on?(event: 'resize', listener: () => void): unknown;
   off?(event: 'resize', listener: () => void): unknown;
 };
@@ -76,10 +79,7 @@ function canBrowseLookup(
   output: LookupBrowserOutput | null | undefined,
   environment: TerminalEnvironment = process.env,
 ): boolean {
-  return canReadInteractiveLine(input, output, environment)
-    && !(Number.isFinite(output?.columns) && Number(output?.columns) < 40)
-    && !(Number.isFinite(output?.rows) && Number(output?.rows) < MIN_LOOKUP_BROWSER_HEIGHT)
-    && environment.TERM !== 'dumb';
+  return browseRestriction(input, output, environment) === null;
 }
 
 export type OfflineBrowserDependencies = Readonly<{
@@ -96,9 +96,8 @@ export function offlineBrowserOptions(
   }
   const input = dependencies.stdin || process.stdin;
   const environment = dependencies.environment || process.env;
-  if (!canBrowseLookup(input, context.stdout, environment)) {
-    throw new CliUsageError('--browse requires interactive terminal input and output. Omit it when redirecting.');
-  }
+  const restriction = browseRestriction(input, context.stdout, environment);
+  if (restriction) throw new CliUsageError(restriction);
   return { input, output: context.stdout, environment, color, palette: context.presentation(color).palette,
     ...(dependencies.signal ? { signal: dependencies.signal } : {}) };
 }
@@ -106,6 +105,8 @@ export function offlineBrowserOptions(
 type InternalLookupBrowserOptions = LookupBrowserOptions & Readonly<{
   document?: UnknownRecord;
   panels?: readonly LookupBrowserPanel[];
+  /** Only the saved Lookup diff review supplies this; it rebuilds panels from the same comparison for each focus. */
+  diffPanels?: (focus: LookupDiffFocus) => readonly LookupBrowserPanel[];
   query?: string;
   mode?: 'fast' | 'deep';
   plannedSources?: readonly string[];
@@ -114,9 +115,8 @@ type InternalLookupBrowserOptions = LookupBrowserOptions & Readonly<{
 
 function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise<UnknownRecord> {
   const environment = options.environment || process.env;
-  if (!canBrowseLookup(options.input, options.output, environment)) {
-    throw new TypeError('Lookup browsing requires interactive terminal input and output.');
-  }
+  const restriction = browseRestriction(options.input, options.output, environment);
+  if (restriction) throw new TypeError(restriction);
   if (options.signal?.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
   if (!options.document && (!options.collect || !options.query || !options.mode)) {
     throw new TypeError('Lookup browser collection requires a target, mode, and collection operation.');
@@ -147,6 +147,7 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
   let collecting = document === null;
   let panels = document ? [...(options.panels || buildLookupBrowserPanels(document))] : [];
   let activeIndex = 0;
+  let diffFocus: LookupDiffFocus = 'all';
   let scrollOffset = 0;
   let maximumScrollOffset = 0;
   let pageSize = 1;
@@ -165,9 +166,10 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
 
   return new Promise<UnknownRecord>((resolve, reject) => {
     const render = () => {
-      if (Number.isFinite(output.columns) && Number(output.columns) < 40
-        || Number.isFinite(output.rows) && Number(output.rows) < MIN_LOOKUP_BROWSER_HEIGHT) {
-        throw new RangeError(`Lookup browsing requires a terminal of at least 40 columns by ${MIN_LOOKUP_BROWSER_HEIGHT} rows.`);
+      if (browserTooSmall(output)) {
+        const hint = `Resize ${MIN_LOOKUP_BROWSER_WIDTH}x${MIN_LOOKUP_BROWSER_HEIGHT} q quit`;
+        output.write(CLEAR_SCREEN + hint.slice(0, Math.max(0, (output.columns ?? hint.length + 1) - 1)));
+        return;
       }
       const presentation = terminalPresentation(output, options.color !== false, environment, options.palette);
       const geometry = {
@@ -184,6 +186,7 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
           ...(options.query ? { query: options.query } : {}),
           ...(options.mode ? { mode: options.mode } : {}),
           collecting,
+          ...(options.diffPanels ? { diffFocus: true } : {}),
         });
       } else if (view === 'search' && document) {
         value = buildLookupBrowserSearchFrame(document, searchDraft, searchNotice, geometry);
@@ -207,6 +210,7 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
           ...geometry,
           environment,
           ...(searchStatus ? { searchStatus } : {}),
+          ...(options.diffPanels ? { diffFocus } : {}),
         });
         scrollOffset = frame.scrollOffset;
         maximumScrollOffset = frame.maximumScrollOffset;
@@ -224,7 +228,7 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
         finish(error instanceof Error ? error : new Error('Lookup browser could not redraw.'));
       }
     };
-    const cleanup = (): Error | null => {
+    const cleanup = async (): Promise<Error | null> => {
       let failure: Error | null = null;
       const attempt = (operation: () => unknown) => {
         try { operation(); } catch (error) {
@@ -237,15 +241,20 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
       attempt(() => input.off?.('end', onEnd));
       attempt(() => output.off?.('resize', onResize));
       attempt(() => options.signal?.removeEventListener('abort', onAbort));
+      if (wasIdle) {
+        attempt(() => input.pause?.());
+        // Standard input stops the underlying read on a later tick. Restoring
+        // the console while it is still pending can disconnect the shell.
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
       attempt(() => input.setRawMode?.(previousRaw));
-      if (wasIdle) attempt(() => input.pause?.());
       attempt(() => output.write(LEAVE_ALTERNATE_SCREEN));
       return failure;
     };
-    const finish = (error?: Error) => {
+    const finish = async (error?: Error) => {
       if (settled) return;
       settled = true;
-      const cleanupFailure = cleanup();
+      const cleanupFailure = await cleanup();
       if (error && cleanupFailure) {
         reject(new AggregateError(
           [error, cleanupFailure],
@@ -314,7 +323,7 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
       redraw();
     };
     const onResize = () => {
-      if (searchMatches.length) {
+      if (!browserTooSmall(output) && searchMatches.length) {
         const match = searchMatches[searchMatchIndex];
         const panel = match ? panels[match.panelIndex] : null;
         const width = boundedBrowserDimensions(output.columns === undefined ? {} : { width: output.columns }).width;
@@ -384,7 +393,7 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
               return;
             }
             pendingInput = pendingInput.slice(sequence.length);
-            if (!collecting && view === 'normal') {
+            if (!browserTooSmall(output) && !collecting && view === 'normal') {
               if (sequence === '\u001b[D' || sequence === '\u001b[Z') movePanel(-1);
               else if (sequence === '\u001b[C') movePanel(1);
               else if (sequence === '\u001b[A') scrollBy(-1);
@@ -411,13 +420,14 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
           cancelCollection();
           return;
         }
-        if (processSearchCharacter(character)) continue;
+        const quit = character === 'q' || character === 'Q';
+        if (browserTooSmall(output) ? !quit : processSearchCharacter(character)) continue;
         if (character === '?') {
           view = view === 'help' ? 'normal' : 'help';
           redraw();
           continue;
         }
-        if (character === 'q' || character === 'Q') {
+        if (quit) {
           if (collecting) cancelCollection();
           else finish();
           return;
@@ -428,6 +438,16 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
           view = 'search';
           searchDraft = '';
           searchNotice = '';
+          redraw();
+        } else if ((character === 'f' || character === 'F') && options.diffPanels) {
+          // Keep the current panel when the new focus still has it; otherwise return to the overview. Search matches
+          // belonged to the previous panels, so they are cleared rather than remapped.
+          const currentId = panels[activeIndex]?.id;
+          diffFocus = LOOKUP_DIFF_FOCUS_ORDER[(LOOKUP_DIFF_FOCUS_ORDER.indexOf(diffFocus) + 1) % LOOKUP_DIFF_FOCUS_ORDER.length]!;
+          panels = [...options.diffPanels(diffFocus)];
+          activeIndex = Math.max(0, panels.findIndex((panel) => panel.id === currentId));
+          scrollOffset = 0;
+          clearSearch();
           redraw();
         } else if (character === 'n') moveSearchMatch(1);
         else if (character === 'N') moveSearchMatch(-1);
@@ -589,7 +609,8 @@ export function browseOfflinePanels(
 }
 
 function browseLookupComparison(document: CliLookupDiffDocument, options: LookupBrowserOptions): Promise<void> {
-  return browseOfflinePanels(`${document.left.domain} ↔ ${document.right.domain}`, 'offline comparison', buildLookupDiffBrowserPanels(document), options);
+  return runLookupBrowserSession({ ...options, document: { query: `${document.left.domain} ↔ ${document.right.domain}`, mode: 'offline comparison' },
+    panels: buildLookupDiffBrowserPanels(document), diffPanels: (focus) => buildLookupDiffBrowserPanels(document, focus) }).then(() => undefined);
 }
 
 function browseLookupOperation(options: LookupBrowserOperationOptions): Promise<UnknownRecord> {

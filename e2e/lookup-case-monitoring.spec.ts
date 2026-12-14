@@ -221,6 +221,15 @@ test('an Incident URL sends only its hostname and retains exact Case context onl
   const capture = page.locator('.capture-workspace');
   await capture.locator(':scope > summary').click();
   await expect(capture).toContainText(`./node_modules/.bin/whoisleuth-capture '${incidentUrl}'`);
+  const shell = capture.getByRole('combobox', { name: 'Shell' });
+  const manifest = capture.locator('.manifest-path code');
+  const originalPath = await manifest.innerText();
+  // Native menus handle End differently across platforms. Use type-ahead.
+  await shell.press('p');
+  await expect(shell).toHaveValue('powershell');
+  await expect(shell).toBeFocused();
+  await expect(capture).toContainText(`whoisleuth-capture.mjs '${incidentUrl}' --output-dir "$HOME/`);
+  await expect(manifest).toHaveText(originalPath);
   await expect(capture.getByRole('link', { name: 'optional capture companion' })).toHaveAttribute('href', '/cli#capture-companion');
   for (const [width, height] of [[1280, 720], [1024, 768], [390, 844], [320, 700]]) {
     await page.setViewportSize({ width: width!, height: height! });

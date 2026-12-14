@@ -11,6 +11,8 @@ import {
 import { CliUsageError } from './errors.mts';
 import { hasUnsafeCliText } from './errors.mts';
 import EXIT_CODES from './exit-codes.mts';
+import { parseCommandArguments, selectedCliFiles } from './command-argument-grammar.mts';
+import { refuseWorkflowInputReplacement } from './invocation-files.mts';
 import { scanBoundedJson } from '../packages/analysis/bounded-json.mts';
 import type { CliCommand } from './command-reference.mts';
 import {
@@ -432,6 +434,7 @@ export async function runInvestigationRecipe(
   options: Readonly<{
     approveNetwork: boolean;
     resumeInput: string | null;
+    outputPath?: string;
     selections?: readonly WorkflowSelection[];
     artifactBindings?: readonly WorkflowArtifactBinding[];
     confirmedReviews?: readonly string[];
@@ -452,6 +455,17 @@ export async function runInvestigationRecipe(
   }
   const selectionsByStep = new Map(selections.map((item) => [item.stepId, item.values]));
   const completed = [...prior.completed];
+  const requireDistinctInputs = async () => {
+    if (!options.outputPath) return;
+    const files = plan.steps.flatMap(step => {
+      const values = selectionsByStep.get(step.id);
+      if (!values?.length) return [];
+      const selected = selectedArguments(step, values, bindings, completed);
+      return selectedCliFiles(parseCommandArguments(step.command, selected)).filter(file => values.includes(file.path));
+    });
+    await refuseWorkflowInputReplacement(options.outputPath, files);
+  };
+  await requireDistinctInputs();
   let state: InvestigationRunState = completed.some((step) => step.exitCode === EXIT_CODES.PARTIAL_FAILURE) ? 'partial' : 'complete';
   let currentStep: typeof plan.steps[number] | null = null;
 
@@ -470,6 +484,7 @@ export async function runInvestigationRecipe(
         selections = mergeSelections(plan, selections, added, completed, bindings);
         validateSelectedInputs(plan, selections, bindings, completed);
         selectionsByStep.set(step.id, values);
+        await requireDistinctInputs();
         step = selectedStep(baseStep, values, bindings, completed);
       }
     }
@@ -516,6 +531,7 @@ export async function runInvestigationRecipe(
     currentStep = null;
   }
 
+  await requireDistinctInputs();
   return Object.freeze({
     schema: CLI_INVESTIGATION_RUN_SCHEMA,
     version: CLI_INVESTIGATION_RUN_VERSION,

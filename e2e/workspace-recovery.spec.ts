@@ -5,10 +5,12 @@ import type { Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
 import { currentBrowserLocalDocument, migrateLegacyBrowserData, readBrowserLocalCollection, expectNoHorizontalOverflow, useTheme } from './helpers';
-import { directoryRows, namedDatabase, SELECTION } from './browser-workspace-fixtures';
+import { directoryRows, namedDatabase, openManager, SELECTION } from './browser-workspace-fixtures';
 import { downloadWorkspaceArchive, reviewWorkspaceBackup, workspaceArchiveRegion } from './workspace-backup';
 import { openImageReview } from './case-image-fixtures';
-import { storedFiles } from './case-attachment-fixtures';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { openRetainedFiles, storedFiles } from './case-attachment-fixtures';
 import { buildWorkspaceArchive } from '../packages/workspace/workspace-archive.mts';
 import { encryptWorkspaceArchive } from '../packages/workspace/workspace-archive-crypto.mts';
 import { createCase } from '../packages/cases/case-record-operations.mts';
@@ -45,6 +47,65 @@ async function deleteRehearsal(page: Page) {
 async function simpleBackup(attachments: CaseAttachment[] = []) {
   return JSON.stringify(await buildWorkspaceArchive({ cases: [{ ...createCase({ domain: 'recovery.example' }, NOW), id: 'recovery-case', ...(attachments.length ? { attachments } : {}) }] }, { generatedAt: NOW }));
 }
+
+test('a deletion confirmation never carries over to another rehearsal', async ({ page }) => {
+  await page.goto('/dashboard');
+  await review(page, await simpleBackup());
+  const recovery = await start(page, 'First rehearsal');
+  const remove = recovery.getByRole('button', { name: 'Delete rehearsal workspace', exact: true });
+  const confirm = recovery.getByRole('button', { name: 'Confirm rehearsal deletion', exact: true });
+  await remove.click();
+  await expect(confirm).toBeVisible();
+  await recovery.getByRole('button', { name: 'Keep rehearsal workspace' }).click();
+  await expect(recovery.getByRole('status')).toContainText('Kept First rehearsal');
+  await start(page, 'Second rehearsal');
+  await expect(remove).toHaveAttribute('aria-expanded', 'false');
+  await expect(confirm).toHaveCount(0);
+  expect((await directoryRows(page)).map(row => row.name).sort()).toEqual(['First rehearsal', 'Second rehearsal']);
+});
+
+test('encrypted recovery reopens both case-distinct originals byte for byte', { tag: '@native-edge-encrypted' }, async ({ page }) => {
+  // Use Node's native ESM loader for the real worker-backed package writers.
+  const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '--eval', `
+    import { makeWorkspaceFixture, passphrase } from './test/native-workspace-fixture.mts';
+    process.stdout.write(JSON.stringify({ ...await makeWorkspaceFixture(), passphrase }));
+  `], { timeout: 15_000, maxBuffer: 128 * 1024 });
+  const { backup, bundle, filesOnly, passphrase } = JSON.parse(stdout);
+  await page.goto('/dashboard');
+  await reviewWorkspaceBackup(page, { name: 'protected.json', mimeType: 'application/json', buffer: Buffer.from(backup) });
+  const archive = workspaceArchiveRegion(page);
+  await archive.getByLabel('Backup passphrase', { exact: true }).fill(passphrase);
+  await archive.getByRole('button', { name: 'Unlock and review', exact: true }).click();
+  await panel(page).locator(':scope > summary').click();
+  const name = 'Reopened recovery';
+  const recovery = await start(page, name, true);
+  const select = (zip: string) => recovery.getByLabel('Restore evidence package', { exact: true }).setInputFiles({
+    name: 'evidence.zip', mimeType: 'application/zip', buffer: Buffer.from(zip, 'base64'),
+  });
+  await select(bundle);
+  await expect(recovery.getByRole('alert')).toContainText('No files from this operation were added');
+  await select(filesOnly);
+  await expect(recovery.getByRole('status')).toContainText('Recovery verified');
+  await recovery.getByRole('button', { name: 'Keep rehearsal workspace' }).click();
+  await expect(recovery.getByRole('status')).toContainText(`Kept ${name}`);
+  await page.reload();
+  const manager = await openManager(page);
+  await manager.getByRole('button', { name: `Open workspace ${name}`, exact: true }).click();
+  await Promise.all([page.waitForEvent('load'), manager.getByRole('button', { name: 'Switch workspace', exact: true }).click()]);
+  await expect(page.getByRole('heading', { name: `Unlock ${name}`, exact: true })).toBeVisible();
+  await page.getByLabel('Workspace passphrase', { exact: true }).fill(PASSWORD);
+  await page.getByRole('button', { name: 'Unlock workspace', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Console', exact: true }).getByRole('link', { name: 'Cases', exact: true }).click();
+  await page.getByRole('link', { name: /Café review handoff\.example/u }).click();
+  const files = await openRetainedFiles(page);
+  for (const [prefix, expected] of [['Café', '000d0a80ff00'], ['café', '000d0a80ff01']] as const) {
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      files.getByRole('button', { name: new RegExp('^Download original ' + prefix, 'u') }).click(),
+    ]);
+    expect((await readFile(await download.path())).toString('hex')).toBe(expected);
+  }
+});
 
 test('downloaded backup and file packages rehearse independently without switching or changing the active workspace', async ({ page }, testInfo) => {
   test.slow(); // One behavioural journey includes the complete rendering matrix.
@@ -98,6 +159,7 @@ test('downloaded backup and file packages rehearse independently without switchi
   await check.getByLabel('Choose originals to check').setInputFiles({ name: 'same-name.png', mimeType: 'image/png', buffer: Buffer.alloc(bytes.length, 1) });
   await expect(check.getByRole('status')).toContainText('0 of 1 required originals matched · 1 not matched');
   await expect(check.getByRole('status')).toContainText('1 unrelated file');
+  await expect(check).toContainText('0 of 1 covered by selections usable for recovery');
   const mixed = await buildInvestigationPackage({ workflow: 'Recovery fixture', configurationDigestSha256: null,
     artifacts: [{ content: bytes, mediaType: 'image/png' }, { content: '{"note":"Supplemental report"}' }] }, NOW, '2.6.0');
   const mixedFile = { name: 'mixed.zip', mimeType: 'application/zip', buffer: Buffer.from(mixed.bytes) };
@@ -119,6 +181,7 @@ test('downloaded backup and file packages rehearse independently without switchi
   await expect(check.getByRole('status')).not.toContainText('meets the recovery file requirements');
   await checkPassphrase.fill(packagePassphrase); await checkPassphrase.press('Enter');
   await expect(check.getByRole('status')).toContainText('meets the recovery file requirements');
+  await expect(check).toContainText('1 of 1 covered by selections usable for recovery');
   await expect(check.getByText('See which originals still need a match', { exact: true })).toHaveCount(0);
   expect(await databases()).toEqual(observedDatabases);
   expect((await readBrowserLocalCollection(page, 'cases')).records).toEqual(before.records);

@@ -19,9 +19,10 @@ import {
   playwrightReportedSpecFiles,
   renderPlaywrightResultSummary,
   summarizePlaywrightResults,
+  isCleanPlaywrightRun,
 } from './playwright-results-summary.mts';
 import { inspectVerificationArtifacts } from './verification-artifact-status.mts';
-import { localPortIsFree, npmExecutableName } from './maintainer-tool-helpers.mts';
+import { localPortIsFree, npmInvocation } from './maintainer-tool-helpers.mts';
 import { isNodeIntegrationTest } from './toolchain-compatibility.mts';
 import {
   createVerificationOwnershipPlan,
@@ -86,6 +87,7 @@ const SPECIALISED_EXECUTION: Readonly<Record<SpecialisedCheck, SpecialisedExecut
   'critical-mutation': { script: 'test:mutation' },
   'critical-io-coverage': { script: 'test:coverage' },
   'workflow-closure': { script: 'workflow:check' },
+  'native-terminal': 'delivery-only',
   documentation: 'focused-tests',
   // The staged scanner deliberately reads only staged or committed additions.
   // A dirty-tree iteration cannot honestly claim this delivery gate.
@@ -93,9 +95,9 @@ const SPECIALISED_EXECUTION: Readonly<Record<SpecialisedCheck, SpecialisedExecut
 });
 
 function npmCommand(script: string, selectedBy: readonly string[], scriptArgs: readonly string[] = []): FocusedCommand {
+  const [executable, args] = npmInvocation(['run', script, ...(scriptArgs.length ? ['--', ...scriptArgs] : [])]);
   return Object.freeze({
-    id: script, selectedBy: Object.freeze([...selectedBy]), executable: npmExecutableName(),
-    args: Object.freeze(['run', script, ...(scriptArgs.length ? ['--', ...scriptArgs] : [])]),
+    id: script, selectedBy: Object.freeze([...selectedBy]), executable, args: Object.freeze(args),
   });
 }
 
@@ -224,6 +226,7 @@ function confirmFocusedReview(): Promise<boolean> {
 export function buildFocusedVerificationExecution(
   plan: VerificationOwnershipPlan,
   options: Pick<FocusedVerificationOptions, 'iteration' | 'browserSpecs' | 'reuseBuild'> = {},
+  baseCommit = 'HEAD',
 ): FocusedVerificationExecution {
   const requested = options.browserSpecs;
   if (requested) {
@@ -329,7 +332,8 @@ export function buildFocusedVerificationExecution(
   if (!reuseBuild && browserSpecs.length && !commands.some((command) => command.id === 'build')) {
     commands.push(npmCommand('build', browserPaths));
   }
-  commands.push(Object.freeze({ id: 'diff-whitespace', selectedBy: plan.changedPaths, executable: 'git', args: Object.freeze(['diff', '--check']) }));
+  if (baseCommit !== 'HEAD' && !/^[a-f0-9]{40}$/u.test(baseCommit)) throw new TypeError('Use a resolved whitespace baseline.');
+  commands.push(Object.freeze({ id: 'diff-whitespace', selectedBy: plan.changedPaths, executable: 'git', args: Object.freeze(['diff', '--check', baseCommit, '--']) }));
 
   const producesBrowserArtifacts = frontendChanged
     || browserSpecs.length > 0
@@ -398,6 +402,8 @@ export function renderExecutionPlan(
     ...(execution.deferredSpecialisedChecks.length
       ? [`Checks deferred: ${execution.deferredSpecialisedChecks.join(', ')}.`]
       : []),
+    ...(execution.deferredSpecialisedChecks.includes('native-terminal')
+      ? ['Native terminal behaviour requires the Windows job or the ConPTY checks in the contributor guide.'] : []),
     ...(execution.deferredBrowserSpecs.length ? [`Browser execution deferred: ${execution.scope === 'iteration'
       ? `${execution.deferredBrowserSpecs.length} planned specs (reasons below)` : execution.deferredBrowserSpecs.join(', ')}.`] : []),
     ...renderBrowserReasons(plan, execution.scope === 'iteration' ? execution.deferredBrowserSpecs : execution.browserSpecs),
@@ -497,9 +503,9 @@ export async function runFocusedBrowserSpecs(specs: readonly string[]): Promise<
         assertFocusedBrowserCoverage(lane.specs, report);
         const summary = summarizePlaywrightResults(report, `focused ${lane.kind}`);
         process.stdout.write(renderPlaywrightResultSummary(summary));
-        if (exitCode !== 0 || summary.failed || summary.flaky || summary.retried || summary.skipped || summary.truncated) {
+        if (exitCode !== 0 || !isCleanPlaywrightRun(summary)) {
           throw new Error(
-            `Focused browser verification was not clean: ${summary.failed} failed, ${summary.flaky} flaky, ${summary.retried} retried, ${summary.skipped} skipped; truncated: ${summary.truncated}.`,
+            `Focused browser verification was not clean: ${summary.passed}/${summary.total} passed, ${summary.failed} failed, ${summary.flaky} flaky, ${summary.retried} retried, ${summary.skipped} skipped, ${summary.runErrors.length} run error classes; truncated: ${summary.truncated}.`,
           );
         }
         if (!(await localPortIsFree(port))) throw new Error(`Focused Playwright left port ${port} occupied.`);
@@ -527,7 +533,7 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
     const reviewFingerprint = options.review ? focusedReviewFingerprint(options.since) : null;
     const changes = options.changed ? discoverFocusedVerificationChanges(options.since) : null;
     const plan = await createVerificationOwnershipPlan(changes?.paths ?? options.paths, changes?.removedBrowserSpecs, changes ?? undefined);
-    const execution = buildFocusedVerificationExecution(plan, options);
+    const execution = buildFocusedVerificationExecution(plan, options, changes?.base);
     process.stdout.write(renderExecutionPlan(plan, execution));
     if (options.list) return 0;
     if (reviewFingerprint !== null) {

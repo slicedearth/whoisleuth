@@ -34,8 +34,6 @@ const RECIPES = Object.freeze(
   ),
 ) as Readonly<Record<InvestigationPlanRecipe, Recipe>>;
 
-export const INVESTIGATION_RECIPE_REGISTRY = RECIPES;
-
 export function workflowStandardInputs(
   recipe: InvestigationPlanRecipe,
 ): readonly WorkflowArtifactBinding[] {

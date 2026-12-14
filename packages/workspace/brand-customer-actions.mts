@@ -21,7 +21,7 @@ export type CustomerActionReference = Readonly<{
 const scenarios = Object.keys(CUSTOMER_ACTION_SCENARIOS) as CustomerActionReference['scenario'][];
 const actions = Object.keys(CUSTOMER_ACTIONS) as CustomerActionReference['action'][];
 const referenceFields = ['scenario', 'market', 'action', 'sourceUrl', 'reviewedAt'] as const;
-function marketCode(value: unknown): string {
+export function marketCode(value: unknown): string {
   const market = text(value, 'Market (two-letter country code or GLOBAL)', 20).trim();
   if (!/^(?:[Gg][Ll][Oo][Bb][Aa][Ll]|[A-Za-z]{2}(?:-[A-Za-z0-9]{2,10})?)$/u.test(market))
     throw new TypeError('Enter a market such as AU, AU-VIC or GLOBAL.');

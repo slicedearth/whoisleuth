@@ -35,9 +35,19 @@ export function caseReviewFileSelection(record: CaseRecord, ids: readonly string
   return { references, selected, files, bytes, omitted: references.filter(item => !unique.has(item.digestSha256)) };
 }
 
-/** Match bytes, not filenames or source claims. Duplicated byte identities are not source identities. */
+/**
+ * Match bytes, not filenames or source claims. Duplicated byte identities are not source identities. The candidates
+ * are indexed once by exact digest and byte length, so a same-digest entry with another length never matches; each
+ * reference gets its own list of entry IDs in candidate order.
+ */
 export function matchCaseReviewFiles(record: CaseRecord, files: readonly { id: string; digestSha256: string; byteLength: number }[]) {
+  const byIdentity = new Map<string, string[]>();
+  for (const file of files) {
+    const key = `${file.digestSha256}\u0000${file.byteLength}`;
+    const ids = byIdentity.get(key);
+    if (ids) ids.push(file.id); else byIdentity.set(key, [file.id]);
+  }
   return (readCaseAttachments(record.attachments) ?? []).map(attachment => ({ attachment,
-    entries: files.filter(file => file.digestSha256 === attachment.digestSha256 && file.byteLength === attachment.byteLength).map(file => file.id),
+    entries: [...(byIdentity.get(`${attachment.digestSha256}\u0000${attachment.byteLength}`) ?? [])],
   }));
 }

@@ -101,7 +101,6 @@ export const CASE_SOURCES = Object.freeze([
 export type CaseSource = typeof CASE_SOURCES[number]['value'];
 
 export const EVIDENCE_SOURCES = Object.freeze(['lookup', 'bulk', 'monitor', 'import', 'unknown'] as const);
-export type CaseEvidenceSource = typeof EVIDENCE_SOURCES[number];
 export const DEFAULT_SOURCE = 'unknown' satisfies CaseSource;
 
 export type CaseNote = { id: string; body: string; createdAt: string };
@@ -290,7 +289,7 @@ export type SnapshotOptions = {
 export type EvidenceChange = { field: string; label: string; before: unknown; after: unknown; tone: string };
 export type CompareFieldSpec = {
   field: keyof CaseEvidenceMaterial;
-  scope: 'registration' | 'hostname' | 'web';
+  scope: 'registration' | 'hostname' | 'web' | 'page';
   label: string;
   type: string;
   depthGate?: 'both-deep' | 'comparable';

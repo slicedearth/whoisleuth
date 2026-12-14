@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { relationshipObservation } from '../packages/comparison/relationship-evidence.mts';
 import {
+  BULK_DOMAIN_COMPARISON_FOCUSES,
+  bulkComparisonStateInFocus,
+  unresolvedBulkComparisonCount,
   buildBulkDomainComparison,
   buildBulkDomainComparisonExport,
 } from '../frontend/src/lib/analysis/bulk-domain-comparison.ts';
@@ -295,6 +298,42 @@ describe('Bulk evidence review workflow', () => {
     assert.equal(verification.state, 'verified');
   });
 
+  test('the display focus selects rows by canonical state and leaves rows, counts and the export complete', async () => {
+    const comparison = buildBulkDomainComparison(
+      result('left.example', { hasDmarc: null, pageTitle: null }),
+      result('right.example', { registrar: 'Other Registrar', hasDmarc: true, pageTitle: null }),
+      OBSERVED_AT, { now: Date.parse(GENERATED_AT) },
+    );
+    assert.ok(comparison);
+    const before = await buildBulkDomainComparisonExport(comparison, GENERATED_AT);
+    const shown = (focus: (typeof BULK_DOMAIN_COMPARISON_FOCUSES)[number]) => comparison.rows.filter(row => bulkComparisonStateInFocus(row.state, focus));
+    assert.deepEqual(BULK_DOMAIN_COMPARISON_FOCUSES, ['all', 'differences', 'unresolved']);
+    assert.equal(shown('all').length, comparison.rows.length);
+    assert.ok(shown('differences').some(row => row.id === 'registrar'));
+    assert.ok(shown('differences').every(row => row.state === 'different'));
+    // Unresolved keeps each subtype with its own source states, limitations and evidence links.
+    const unresolved = shown('unresolved');
+    assert.deepEqual(new Set(unresolved.map(row => row.state)), new Set(comparison.rows.map(row => row.state).filter(state => !['equal', 'different'].includes(state))));
+    assert.ok(unresolved.some(row => row.id === 'dmarc' && row.state === 'not_recorded'));
+    assert.ok(unresolved.some(row => row.id === 'page-title' && row.state === 'unavailable'));
+    assert.equal(unresolved.length, unresolvedBulkComparisonCount(comparison.counts));
+    // Equal rows appear only under All; every row is in exactly one of equal, Differences or Unresolved.
+    assert.ok(comparison.counts.equal > 0);
+    assert.equal(comparison.counts.equal + shown('differences').length + unresolved.length, comparison.rows.length);
+    // Focus is display-only: the comparison and its export digest are unchanged.
+    const after = await buildBulkDomainComparisonExport(comparison, GENERATED_AT);
+    assert.equal(after.content, before.content);
+    assert.equal(after.document.comparison.rows.length, comparison.rows.length);
+
+    // With no recorded difference, Differences is empty while unresolved rows remain, which is not equivalence.
+    const same = buildBulkDomainComparison(result('left.example', { pageTitle: null }), result('right.example', { pageTitle: null }), OBSERVED_AT,
+      { now: Date.parse(GENERATED_AT) });
+    assert.ok(same);
+    assert.equal(same.counts.different, 0);
+    assert.equal(same.rows.filter(row => bulkComparisonStateInFocus(row.state, 'differences')).length, 0);
+    assert.ok(unresolvedBulkComparisonCount(same.counts) > 0);
+  });
+
   test('retains incomplete compact DNS sets and keeps source-health changes separate', () => {
     const compact = (domain: string, status: 'success' | 'partial', a: string[]) => result(domain, {
       sourceCoverage: [{ source: 'dns', state: status === 'success' ? 'complete' : 'partial', observedAt: OBSERVED_AT }],
@@ -484,18 +523,32 @@ describe('Bulk evidence review workflow', () => {
   test('previews source-attributed and stale retries before collection', () => {
     const plan = buildBulkRetryPlan([
       result('limited.example', {
+        observedAt: OBSERVED_AT,
         sourceCoverage: [
           { source: 'rdap', state: 'partial' },
           { source: 'whois', state: 'unavailable' },
         ],
       }),
-      result('complete.example'),
-    ], 'deep', OBSERVED_AT, Date.parse(GENERATED_AT));
-    assert.equal(plan.freshness.state, 'stale');
+      result('complete.example', { observedAt: OBSERVED_AT }),
+      result('refreshed.example', { observedAt: GENERATED_AT }),
+      result('future.example', { observedAt: '2030-01-01T00:00:00Z' }),
+      result('undated.example'),
+    ], 'deep', Date.parse(GENERATED_AT));
+    assert.deepEqual(plan.freshness, { current: 1, stale: 2, unknown: 2 });
     assert.equal(plan.lookupRequests, 2);
     assert.deepEqual(plan.rows[0]?.reasons, ['limited_source', 'stale']);
     assert.deepEqual(plan.rows[1]?.reasons, ['stale']);
     assert.match(plan.destinations.join(' '), /target HTTP\(S\)/u);
+  });
+
+  test('a retry plan never exceeds the selected collection profile', () => {
+    const failed = Array.from({ length: 201 }, (_, i) => result(`error${i}.example`, { status: 'error' }));
+    for (const [mode, count] of [['fast', 200], ['deep', 50]] as const) {
+      const plan = buildBulkRetryPlan(failed, mode, Date.parse(GENERATED_AT));
+      assert.equal(plan.capped, true);
+      assert.equal(plan.lookupRequests, count);
+      assert.deepEqual(plan.rows.map(row => row.domain), failed.slice(0, count).map(row => row.domain));
+    }
   });
 
   test('does not retry a registry protocol that is authoritatively not published', () => {
@@ -512,7 +565,7 @@ describe('Bulk evidence review workflow', () => {
           { source: 'whois', state: 'unsupported' },
         ],
       }),
-    ], 'deep', GENERATED_AT, Date.parse(GENERATED_AT));
+    ], 'deep', Date.parse(GENERATED_AT));
     assert.equal(plan.lookupRequests, 1);
     assert.equal(plan.rows[0]?.domain, 'example.com');
     assert.deepEqual(plan.rows[0]?.limitedSources, ['whois']);
@@ -527,7 +580,7 @@ describe('Bulk evidence review workflow', () => {
           { source: 'whois', state: 'skipped' },
         ],
       }),
-    ], 'fast', GENERATED_AT, Date.parse(GENERATED_AT));
+    ], 'fast', Date.parse(GENERATED_AT));
     assert.equal(plan.lookupRequests, 0);
     assert.deepEqual(plan.rows, []);
     assert.match(plan.limitations.join(' '), /deliberately skipped/i);

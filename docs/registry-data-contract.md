@@ -572,6 +572,21 @@ Domain parsing additionally exposes:
   `administrative`, `technical`, `billing`, and `abuse`) plus the complete
   bounded role inventory.
 
+Entity contact fields come from either jCard (`vcardArray`) or a JSContact card
+(`jscontact_card`, as defined by the RDAP JSContact Internet-Draft, revision 27).
+A JSContact card must be a version 2.0 `Card`; only the profile's name,
+organisation, email, phone and address properties are read, with the jCard
+bounds, and localizations are not retained. Such an entity is marked
+`contactSource: "jscontact"`. An entity that publishes both representations is
+marked `"conflicting"`: neither is read or merged, while its handle, roles,
+identifiers and links remain. jCard entities stay unmarked. One response must
+use one representation for every entity, so when entities in the same response
+(including nested ones) use both, the record is marked
+`contactRepresentationsMixed: true` and each contact-bearing entity is marked
+`"mixed_response"` with its contact values withheld. `jscontact` and `noJcard` are
+listed with the other conformance values as published; a missing `noJcard` on
+one resource is not a statement about server support.
+
 Glue values must match their published IPv4/IPv6 family. DS entries are retained
 only when key tag, algorithm, digest type, and an even-length hexadecimal digest
 are all valid; malformed neighbours do not remove valid records.
@@ -620,6 +635,7 @@ The principal collection limits are:
 | Nested entity depth | 6 |
 | Entities retained per recognised role | 5 |
 | vCard entries per entity | 100 |
+| JSContact entries per card map | 32 |
 | Repeated values per contact field | 8 |
 | Entity links | 10 |
 | Redaction entries | 100 |

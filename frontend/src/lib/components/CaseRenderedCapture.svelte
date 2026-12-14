@@ -8,6 +8,8 @@
   import { externalFindingsCaseTargets } from '#lib/analysis/external-findings-import.ts';
   import { buildLocalRenderedCaptureHandoff } from '#lib/analysis/local-rendered-capture-handoff.ts';
   import CopyableCommand from '#lib/components/CopyableCommand.svelte';
+  import CommandShellSelect from './CommandShellSelect.svelte';
+  import { commandShell } from '#lib/command-shell.ts';
   import ArtifactPreview from './ArtifactPreview.svelte';
   import { runInvestigationPackageWorker } from '#lib/investigation-package-worker.ts';
   import type { BrowserCaptureAttachmentReview } from '#lib/investigation-package-worker-model.ts';
@@ -62,10 +64,12 @@
     preview = null; previewTargets = []; manifestFile = null; attachments = null; activeArtifact = ''; checking = false; parsing = false; retainMatching = false;
   });
   onDestroy(() => { selectionGeneration++; attachmentController?.abort(); });
+  const shell = commandShell();
+  const preparedAt = $derived(exactIncidentUrl ? new Date() : null);
   const handoff = $derived.by(() => {
-    if (!exactIncidentUrl) return null;
+    if (!exactIncidentUrl || !preparedAt) return null;
     try {
-      return buildLocalRenderedCaptureHandoff(exactIncidentUrl);
+      return buildLocalRenderedCaptureHandoff(exactIncidentUrl, preparedAt, shell.value);
     } catch {
       return null;
     }
@@ -189,6 +193,7 @@
   <div class="capture-body">
     {#if handoff}
       <p>From the directory where you installed the <a href="/cli#capture-companion">optional capture companion</a>, this command opens the retained URL in a disposable local browser and writes a new private output directory. The browser app does not run it.</p>
+      <CommandShellSelect />
       <CopyableCommand command={handoff.command} label="Rendered-capture command" />
       <p class="manifest-path">Then select <code>{handoff.manifestPath}</code>. Review the URL first: its path and query are sent to the target and may contain sensitive values.</p>
     {:else if exactIncidentUrl}

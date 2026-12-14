@@ -49,7 +49,6 @@ function sameExactText(left: unknown, right: unknown): boolean {
 
 const CASE_INSENSITIVE_FACTS = new Set([
   'registration.domain',
-  'registration.nameservers',
   'website.activity',
   'tls.connected-address',
   'tls.certificate-fingerprint',
@@ -79,6 +78,13 @@ function sameFactValue(id: string, left: unknown, right: unknown): boolean {
   return CASE_INSENSITIVE_FACTS.has(id)
     ? sameCanonicalText(left, right)
     : sameExactText(left, right);
+}
+
+function nameserverComparisonValue(values: readonly string[], other: ReadonlySet<string>): string {
+  // Show the different names first even when a common prefix fills the preview.
+  const ordered = [...values.filter(value => !other.has(value)), ...values.filter(value => other.has(value))];
+  const shown = ordered.slice(0, 12).join(', ');
+  return ordered.length > 12 ? `${shown} (+${ordered.length - 12} more)` : shown;
 }
 
 function explicitlyCompleteSourceState(state: string, complete: boolean | null): boolean {
@@ -200,6 +206,23 @@ export function buildLookupEvidenceReplayDiff(
     const before = left.facts.find((item) => item.id === id);
     const after = right.facts.find((item) => item.id === id);
     const label = before?.label ?? after?.label ?? id;
+    if (id === 'registration.nameservers') {
+      const previous = left.publishedNameservers;
+      const current = right.publishedNameservers;
+      const comparable = previous && current && before?.sourceId === after?.sourceId;
+      const unchanged = comparable && previous.length === current.length
+        && previous.every((value, index) => value === current[index]);
+      rows.push({
+        id: `fact:${id}`, label,
+        kind: !comparable ? 'collection_quality_difference' : unchanged ? 'unchanged' : 'observed_change',
+        left: comparable ? nameserverComparisonValue(previous, new Set(current)) : before?.value ?? 'not recorded',
+        right: comparable ? nameserverComparisonValue(current, new Set(previous)) : after?.value ?? 'not recorded',
+        explanation: !comparable ? 'A complete nameserver publication from the same registration source was not retained on both sides. A DNS fallback is not a registry publication.'
+          : unchanged ? 'The published nameserver set is unchanged.'
+          : 'The published nameserver set differs between the retained observations.',
+      });
+      continue;
+    }
     const sourcesExplicitlyComplete = factSourceExplicitlyComplete(before, after, left)
       && factSourceExplicitlyComplete(after, before, right);
     const unchanged = before && after && sameFactValue(id, before.value, after.value);
@@ -209,8 +232,9 @@ export function buildLookupEvidenceReplayDiff(
       || selectedPageContext(left, right) && WEB_SCOPED_SOURCES.has(source)));
     const incompleteDnsFamily = (id === 'dns.a' || id === 'dns.aaaa') && !sourcesExplicitlyComplete;
     const incompletePage = !lookupEvidenceReplayPageFactComparable(left, id) || !lookupEvidenceReplayPageFactComparable(right, id);
-    // Page facts are qualified on both sides before their values are compared.
-    const kind = sourceChanged || scopeChanged || incompleteDnsFamily || incompletePage
+    const incompletePublication = id.startsWith('registration.') && [before, after].some(fact => fact
+      && !sourceEligibility({ state: fact.sourceState, complete: fact.sourceComplete }).eligible);
+    const kind = sourceChanged || scopeChanged || incompleteDnsFamily || incompletePage || incompletePublication
       ? 'collection_quality_difference'
       : unchanged
       ? 'unchanged'
@@ -234,6 +258,8 @@ export function buildLookupEvidenceReplayDiff(
               ? 'The DNS family outcome is unknown or incomplete on at least one side; this is not evidence of address removal.'
               : incompletePage
                 ? 'Page collection was incomplete or unavailable on at least one side, so this page result is not represented as a target change.'
+              : incompletePublication
+                ? 'At least one registration publication did not establish this fact conclusively.'
               : 'One observation lacks this fact without explicitly complete positive source evidence on both sides; this is a collection or provenance difference, not observed removal.'
           : 'The bounded normalised value is unchanged.',
     });

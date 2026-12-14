@@ -210,6 +210,22 @@ export function nodeTestFiles(lane: 'unit' | 'integration' | 'all', cwd = proces
   return Object.freeze(files);
 }
 
+/** Discover the expanded property lane from real runtime imports, not filenames. */
+export async function nodePropertyTestFiles(cwd = process.cwd()): Promise<readonly string[]> {
+  const { default: ts } = await import('typescript');
+  const properties: string[] = [];
+  for (const file of nodeTestFiles('unit', cwd)) {
+    const source = await readBounded(path.join(cwd, file));
+    if (!source.includes('fast-check')) continue;
+    const parsed = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS);
+    if (parsed.statements.some(statement => ts.isImportDeclaration(statement)
+      && !statement.importClause?.isTypeOnly && ts.isStringLiteral(statement.moduleSpecifier)
+      && statement.moduleSpecifier.text === 'fast-check')) properties.push(file);
+  }
+  if (!properties.length) throw new Error('No property tests were discovered.');
+  return Object.freeze(properties);
+}
+
 function parseVersion(value: unknown, label: string): Version {
   if (typeof value !== 'string') throw new TypeError(`${label} must be a semantic version.`);
   const match = /^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?$/u.exec(value);
@@ -355,6 +371,9 @@ export async function main(args = process.argv.slice(2), options: MainOptions = 
     if (args[0] === '--unit-tests') {
       if (args[1]?.startsWith('--lane=')) {
         const lane = args[1].slice('--lane='.length);
+        if (lane === 'properties') return runUnitTests([...args.slice(2), ...await nodePropertyTestFiles(options.repositoryRoot)], {
+          cwd: options.repositoryRoot ?? process.cwd(), probeShells: false,
+        });
         if (lane !== 'unit' && lane !== 'integration' && lane !== 'all') throw new TypeError('Test lane must be unit, integration or all.');
         return runUnitTests([...args.slice(2), ...nodeTestFiles(lane, options.repositoryRoot)], {
           cwd: options.repositoryRoot ?? process.cwd(),

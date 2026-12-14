@@ -18,8 +18,8 @@ import {
 } from './critical-mutation-manifest.mts';
 
 const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const LOADER = path.join(REPOSITORY_ROOT, 'tools', 'critical-mutation-loader.mts');
-const REPORTER = path.join(REPOSITORY_ROOT, 'tools', 'mutation-test-reporter.mts');
+const LOADER = new URL('./critical-mutation-loader.mts', import.meta.url).href;
+const REPORTER = new URL('./mutation-test-reporter.mts', import.meta.url).href;
 
 type MutationOutcome = Readonly<{
   id: string;

@@ -25,7 +25,7 @@ export async function* readDomainFeedFile(source: string, signal?: AbortSignal):
   const abort = () => stream?.destroy(new DOMException('Feed reading was cancelled.', 'AbortError'));
   try {
     if (signal?.aborted) throw new DOMException('Feed reading was cancelled.', 'AbortError');
-    const before = await handle.stat();
+    const before = await handle.stat({ bigint: true });
     if (!before.isFile()) throw new CliUsageError('The domain feed must be a regular file.');
     if (before.size > DOMAIN_FEED_LIMITS.bytes) throw new CliUsageError('The domain feed exceeds its 256 MiB raw-byte ceiling.');
     stream = handle.createReadStream({ autoClose: false, highWaterMark: 64 * 1024 });
@@ -38,8 +38,9 @@ export async function* readDomainFeedFile(source: string, signal?: AbortSignal):
         throw new CliUsageError('The domain feed exceeds its raw-byte ceiling.');
       bytes += chunk.byteLength; yield chunk;
     }
-    const after = await handle.stat();
-    if (bytes !== before.size || after.size !== before.size || after.mtimeMs !== before.mtimeMs || after.ctimeMs !== before.ctimeMs)
+    const after = await handle.stat({ bigint: true });
+    if (BigInt(bytes) !== before.size || after.size !== before.size || before.dev !== after.dev || before.ino !== after.ino
+      || after.mtimeNs !== before.mtimeNs || after.ctimeNs !== before.ctimeNs)
       throw new CliUsageError('The domain feed changed while it was being read; no review was produced.');
   } finally {
     signal?.removeEventListener('abort', abort);

@@ -2,6 +2,11 @@ import { LOOKUP_EVIDENCE_REPLAY_MAX_BYTES, parseLookupEvidenceReplay, type Looku
 import { buildLookupEvidenceReplayDiff } from './analysis/lookup-evidence-replay-diff.ts';
 import { lookupEvidenceRenewalSelectionFits } from './lookup-evidence-renewal-selection.ts';
 import { MAX_ZEEK_DNS_BYTES, previewZeekDns, type ZeekDnsPreview, type ZeekDnsSelection } from '../../../packages/interchange/zeek-dns-preview.mts';
+import { projectSavedLookupDnsChangeObservation, type DnsChangeObservation, type DnsChangeRecheckObservation } from '../../../packages/investigation/dns-change-verification.mts';
+import { earlierRecheckObservation } from '../../../packages/investigation/dns-change-recheck-comparison.mts';
+import { decodeBoundedUtf8 } from '../../../packages/analysis/bounded-text.mts';
+import { MAX_CLI_LOOKUP_BYTES } from '../../../packages/contracts/cli-lookup.mts';
+import { DOMAIN_SAVED_LOOKUP_ADMISSION, selectSavedLookupReviewInput } from '../../../lib/saved-lookup-document.mts';
 
 export type LookupEvidenceReplayComparison = ReturnType<typeof buildLookupEvidenceReplayDiff>;
 export type LookupEvidenceRenewalRow = NonNullable<LookupEvidenceReplay['registrationExpiry']> & Readonly<{ digest: string; exportedAt: string }>;
@@ -10,12 +15,16 @@ export type LookupEvidenceReplayRequest =
   | Readonly<{ kind: 'read'; file: Blob; expectedSha256: string }>
   | Readonly<{ kind: 'compare'; file: Blob; left: LookupEvidenceReplay }>
   | Readonly<{ kind: 'zeek'; file: Blob; selection: ZeekDnsSelection }>
-  | Readonly<{ kind: 'renewal'; files: readonly Blob[] }>;
+  | Readonly<{ kind: 'renewal'; files: readonly Blob[] }>
+  | Readonly<{ kind: 'dns_change'; file: Blob; includeMx?: boolean }>;
+/** Only the NS and DS fields an earlier recheck is compared on leave the worker; the rest of the selected file stays there. */
+export type LookupEvidenceDnsChangeRead = Readonly<{ observation: DnsChangeRecheckObservation | DnsChangeObservation | null }>;
 export type LookupEvidenceReplayResponse =
   | { kind: 'read'; result: LookupEvidenceReplay }
   | { kind: 'compare'; result: LookupEvidenceReplayComparison }
   | { kind: 'zeek'; result: ZeekDnsPreview }
   | { kind: 'renewal'; result: LookupEvidenceRenewalBatch }
+  | { kind: 'dns_change'; result: LookupEvidenceDnsChangeRead }
   | { kind: 'error'; detail: string };
 
 async function readEvidenceFile(file: Blob, options?: Parameters<typeof parseLookupEvidenceReplay>[1]) {
@@ -23,6 +32,29 @@ async function readEvidenceFile(file: Blob, options?: Parameters<typeof parseLoo
   const bytes = new Uint8Array(await file.arrayBuffer());
   try {
     return await parseLookupEvidenceReplay(bytes, options);
+  } finally {
+    bytes.fill(0);
+  }
+}
+
+const DNS_CHANGE_FILE_LABEL = 'Selected Lookup file';
+
+/**
+ * Read one explicitly selected private saved domain Lookup or portable Lookup
+ * evidence file with the same strict selection as the CLI. Each format keeps
+ * its own byte and structure limits, and a saved Lookup that fails admission
+ * is rejected rather than read another way.
+ */
+async function readDnsChangeFile(file: Blob, includeMx = false): Promise<LookupEvidenceDnsChangeRead> {
+  if (!file.size) throw new TypeError('The selected Lookup file is empty.');
+  if (file.size > MAX_CLI_LOOKUP_BYTES) throw new TypeError(`${DNS_CHANGE_FILE_LABEL} is limited to ${MAX_CLI_LOOKUP_BYTES} bytes.`);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  try {
+    const selection = selectSavedLookupReviewInput(decodeBoundedUtf8(bytes, DNS_CHANGE_FILE_LABEL), DOMAIN_SAVED_LOOKUP_ADMISSION, DNS_CHANGE_FILE_LABEL);
+    const observation = selection.kind === 'saved_lookup'
+      ? projectSavedLookupDnsChangeObservation(selection.document)
+      : (await parseLookupEvidenceReplay(bytes, { includeDnsChangeObservation: true })).dnsChangeObservation;
+    return { observation: observation ? (includeMx ? observation : earlierRecheckObservation(observation)) : null };
   } finally {
     bytes.fill(0);
   }
@@ -47,6 +79,7 @@ async function reviewRenewalBatch(files: readonly Blob[]): Promise<LookupEvidenc
 export async function runLookupEvidenceReplayOperation(request: LookupEvidenceReplayRequest): Promise<LookupEvidenceReplayResponse> {
   try {
     if (request.kind === 'renewal') return { kind: 'renewal', result: await reviewRenewalBatch(request.files) };
+    if (request.kind === 'dns_change') return { kind: 'dns_change', result: await readDnsChangeFile(request.file, request.includeMx === true) };
     if (request.kind === 'zeek') {
       if (request.file.size === 0 || request.file.size > MAX_ZEEK_DNS_BYTES) throw new TypeError('Choose a non-empty Zeek DNS JSONL excerpt of at most 384 KiB.');
       const bytes = new Uint8Array(await request.file.arrayBuffer());
@@ -54,7 +87,8 @@ export async function runLookupEvidenceReplayOperation(request: LookupEvidenceRe
       finally { bytes.fill(0); }
     }
     if (request.kind !== 'read' && request.kind !== 'compare') throw new TypeError('The evidence replay operation is unsupported.');
-    const replay = await readEvidenceFile(request.file, request.kind === 'read' ? { expectedSha256: request.expectedSha256 } : undefined);
+    const replay = await readEvidenceFile(request.file, request.kind === 'read'
+      ? { expectedSha256: request.expectedSha256, includeCasePageContext: true } : { includePublishedNameservers: true });
     return request.kind === 'read' ? { kind: 'read', result: replay }
       : { kind: 'compare', result: buildLookupEvidenceReplayDiff(request.left, replay) };
   } catch (error) {

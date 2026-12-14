@@ -121,7 +121,10 @@ them.
 File inputs are bounded before parsing; directories, devices and named pipes are
 refused. Output goes to the terminal unless a command supports `--output`.
 Private output is written atomically and an existing path is refused unless
-replacement is explicit.
+replacement is explicit. For `lookup`, `bulk`, `discover-scan` and `manual`,
+`--recover-output` offers one interactive save after a file error without
+running the command again. An alternative filename must be new, even with
+`--force`. See [terminal recovery](cli.md#recover-a-failed-save).
 
 `--` ends option processing. All later arguments are literal positional inputs,
 including names such as `--help`. Use `./-evidence.json` for a hyphen-prefixed
@@ -129,7 +132,9 @@ filename when completing paths across shells. Options must precede `--`.
 
 Terminal text is the default. JSON, JSONL, CSV, Markdown, HTML and domain-only
 formats are available only where the installed command declares them.
-Redirected and machine output contains no ANSI or progress text. Diagnostics
+Redirected and machine output contains no ANSI or progress text. In an
+interactive terminal, set `WHOISLEUTH_NO_PROGRESS=1` to turn off the progress
+line; results and diagnostics are unchanged. Diagnostics
 and optional target-free `--events` output use standard error.
 `bulk --jsonl --stream` writes records as targets settle, in completion order,
 each with its input `index`; plain `--jsonl` keeps input order.

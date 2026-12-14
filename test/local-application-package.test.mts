@@ -29,7 +29,7 @@ describe('local application package', () => {
   });
   test('native help and argument failures need neither a workspace nor a server', () => {
     for (const args of [[], ['--help'], ['-h'], ['--version'], ['--offline'], ['--host', '0.0.0.0']]) {
-      const result = spawnSync(process.execPath, ['--import', path.resolve('tools/browser-server-egress-guard.mts'), path.resolve(entry), ...args], {
+      const result = spawnSync(process.execPath, ['--import', new URL('../tools/browser-server-egress-guard.mts', import.meta.url).href, path.resolve(entry), ...args], {
         encoding: 'utf8', timeout: 10_000, maxBuffer: 16_384,
       });
       assert.equal(result.error, undefined); assert.equal(result.signal, null);

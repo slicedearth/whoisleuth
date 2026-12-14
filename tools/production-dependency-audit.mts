@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { parseBoundedJsonObject } from '../packages/analysis/bounded-json.mts';
-import { requireJsonRecord } from './maintainer-tool-helpers.mts';
+import { npmInvocation, requireJsonRecord } from './maintainer-tool-helpers.mts';
 import { productionDependencyInstallPaths } from './third-party-notices.mts';
 import { candidateDependencyAuditInput } from './installed-dependency-evidence.mts';
 import { summaryText, writeCiSummary } from './ci-summary.mts';
@@ -102,7 +102,7 @@ function runNpmAudit(installedLockfile?: Record<string, unknown>): AuditCommandR
       mkdirSync(path.join(directory, 'frontend'));
       writeFileSync(path.join(directory, 'frontend/package.json'), JSON.stringify(packages.frontend), { mode: 0o600 });
     }
-    const result = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', productionDependencyAuditArguments(), {
+    const result = spawnSync(...npmInvocation(productionDependencyAuditArguments()), {
       cwd: directory,
       encoding: 'utf8',
       maxBuffer: PRODUCTION_DEPENDENCY_AUDIT_MAX_BYTES,
@@ -182,6 +182,11 @@ export function main(options: Readonly<{
   const assessment = assessProductionDependencyAudit({
     auditJson: result.stdout,
   });
+  if (assessment.status === 'accepted' && (result.status !== 0 || !assessment.auditedDependencies)) {
+    stderr.write('Production dependency audit could not confirm a successful audit of a non-empty dependency tree.\n');
+    options.writeSummary?.('## Production dependency audit: not completed\n\nThe clean response did not establish a successful run over the installed or locked dependencies.');
+    return 2;
+  }
   const formatted = formatProductionDependencyAuditAssessment(assessment);
   (assessment.status === 'accepted' ? stdout : stderr).write(formatted);
   const findings = assessment.findings.filter(item => item.code === 'production_vulnerability');

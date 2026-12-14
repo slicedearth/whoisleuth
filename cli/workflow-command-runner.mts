@@ -74,8 +74,7 @@ async function runMonitorTickCommand(args: Extract<WorkflowCommandArguments, { a
     return EXIT_CODES.SUCCESS;
   }
   if (!args.stateSource) throw new CliUsageError('Explicit monitoring execution requires one private --state file.');
-  const { prepareLocalDocumentWrite, localDocumentPathsCoincide } = await import('./local-document-checkpoint.mts');
-  if (args.destination && await localDocumentPathsCoincide(args.destination, [args.source, args.stateSource])) throw new CliUsageError('Monitoring export must use a different file from its plan and private state.');
+  const { prepareLocalDocumentWrite } = await import('./local-document-checkpoint.mts');
   const checkpoint = await prepareLocalDocumentWrite({ destination: args.stateSource, source: args.source, force: true,
     allowSourceReplacement: false, maximumInputBytes: MAX_WATCHLIST_IMPORT_BYTES,
     maximumOutputBytes: MAX_LOCAL_MONITOR_STATE_BYTES, label: 'Monitor state', ...(dependencies.signal ? { signal: dependencies.signal } : {}) });
@@ -265,6 +264,7 @@ async function runWorkflowRecipeCommand(
   }
   const document = await runInvestigationRecipe(args.recipe, args.subject, {
     approveNetwork: args.approveNetwork,
+    ...(args.destination ? { outputPath: args.destination } : {}),
     selections: args.selections,
     artifactBindings: args.artifactBindings,
     confirmedReviews: args.confirmedReviews,

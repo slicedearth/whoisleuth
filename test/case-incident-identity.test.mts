@@ -5,6 +5,7 @@ import {
   openOrCreateCase, selectedCasesByDomain, updateCase,
 } from '../packages/cases/case-model.mts';
 import { projectCaseForAudience } from '../packages/cases/case-record-projection.mts';
+import { casesForDomain, casesInGroup, groupCasesByDomain, selectedCasesFromGroups } from '../packages/cases/case-selection.mts';
 import { buildCampaignReviewSummary } from '../frontend/src/lib/analysis/campaign-review-summary.ts';
 import { buildCampaignTemporalReview } from '../packages/investigation/campaign-temporal-review.mts';
 
@@ -43,6 +44,16 @@ test('domain-only writes cannot choose an incident and explicit selection cannot
   assert.equal(selectedCasesByDomain(records).size, 0);
   assert.equal(selectedCasesByDomain(records, new Map([[first.domain, second.id]])).get(first.domain)?.id, second.id);
   assert.equal(selectedCasesByDomain([first]).get(first.domain)?.id, first.id);
+  // One grouping gives the same presence, choices and selection as per-domain lookups, with no parent or suffix match.
+  const groups = groupCasesByDomain(records);
+  for (const domain of [first.domain, first.domain.toUpperCase(), `sub.${first.domain}`, 'other.example', 'not a domain']) {
+    assert.deepEqual(casesInGroup(groups, domain), casesForDomain(records, domain), domain);
+  }
+  for (const selections of [new Map(), new Map([[first.domain, second.id]]), new Map([[first.domain, 'case-that-disappeared']])]) {
+    assert.deepEqual(selectedCasesFromGroups(groups, selections), selectedCasesByDomain(records, selections));
+  }
+  // A selection whose Case is gone fails closed rather than choosing another incident.
+  assert.equal(selectedCasesFromGroups(groups, new Map([[first.domain, 'case-that-disappeared']])).size, 0);
 });
 
 test('title edits reject a stale baseline without overwriting another incident or newer title', () => {

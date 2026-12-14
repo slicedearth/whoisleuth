@@ -4,6 +4,7 @@
   import type { Snippet } from 'svelte';
   import { MAX_MESSAGE_INTAKE_BYTES, MESSAGE_INTAKE_KINDS, MESSAGE_INTAKE_INPUTS, type MessageIntakeKind, type MessageIntakeResult } from '../../../../packages/contracts/message-intake.mts';
   import { runMessageIntakeWorker } from '#lib/message-intake-worker.ts';
+  import type { HarRedirectProjection } from '../../../../packages/investigation/har-redirect-declarations.mts';
   import { downloadLocalFile } from '#lib/download-local-file.ts';
   import Pagination from './Pagination.svelte';
   import LocalFileInput from './LocalFileInput.svelte';
@@ -12,12 +13,14 @@
   import { defangedIndicator } from '#lib/analysis/evidence-copy.ts';
   import MailAuthenticationReview from './MailAuthenticationReview.svelte';
   import DkimVerification from './DkimVerification.svelte';
+  import ArcHeaderStructure from './ArcHeaderStructure.svelte';
   import AuthorisationLinkFacts from './AuthorisationLinkFacts.svelte';
   import SelectedInputEvidence from './SelectedInputEvidence.svelte';
   import IdentityEventEvidence from './IdentityEventEvidence.svelte';
   import LinkIdentityComparison from './LinkIdentityComparison.svelte';
   import IntakeContextEvidence from './IntakeContextEvidence.svelte';
   import BrandCustomerActionReview from './BrandCustomerActionReview.svelte';
+  import SignInReferenceComparison from './SignInReferenceComparison.svelte';
   import MessageCaseSightings from './MessageCaseSightings.svelte';
   import { locateIntakePhoneOccurrences, withIntakeDistributionContext } from '../../../../packages/investigation/intake-context.mts';
   import { normalizeIdentityApplicationId } from '../../../../packages/investigation/identity-event-intake.mts';
@@ -33,6 +36,8 @@
   let kind = $state<MessageIntakeKind>('text'), pasted = $state('');
   let file = $state.raw<File | null>(null), reviewedFile = $state.raw<File | null>(null);
   let result = $state.raw<MessageIntakeResult | null>(null);
+  // A HAR's declared redirect destinations: shown here only, never in the result passed to a Case or the download.
+  let harRedirects = $state.raw<HarRedirectProjection | null>(null);
   let busy = $state(false), saving = $state(false), error = $state(''), message = $state(''), retainOriginal = $state(false), page = $state(1);
   let heading = $state<HTMLElement>();
   let contextPending = $state(false);
@@ -49,7 +54,7 @@
   const links = $derived(result?.report.links.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE) ?? []);
   const linksById = $derived(new Map(result?.report.links.map(link => [link.id, link])));
   function clearExcerpts() { excerptRevision++; excerpts = null; locating = false; excerptError = ''; }
-  function clearReview() { controller?.abort(); controller = null; busy = false; result = null; reviewedFile = null; error = ''; message = ''; retainOriginal = false; page = 1; contextPending = false; identityLink = null; clearExcerpts(); }
+  function clearReview() { controller?.abort(); controller = null; busy = false; result = null; harRedirects = null; reviewedFile = null; error = ''; message = ''; retainOriginal = false; page = 1; contextPending = false; identityLink = null; clearExcerpts(); }
   function closeIdentityReview(linkId: string) {
     identityLink = null;
     document.getElementById(`${identityReviewGroup}-${linkId}`)?.focus();
@@ -82,7 +87,8 @@
     try {
       const reviewed = await runMessageIntakeWorker({ kind, file: selected, reviewedAt: new Date().toISOString() }, current.signal);
       if (current.signal.aborted) return;
-      result = reviewed; reviewedFile = selected;
+      const { harRedirects: redirects, ...reviewedResult } = reviewed;
+      result = reviewedResult; harRedirects = redirects ?? null; reviewedFile = selected;
       message = 'Local review ready. Nothing was opened or saved.';
       await tick(); if (!current.signal.aborted) heading?.focus();
     } catch (cause) { if (!current.signal.aborted) error = cause instanceof Error ? cause.message : 'The selected input could not be reviewed.'; }
@@ -153,6 +159,14 @@
             {#if link.authorisation}
               <div class="auth"><svelte:element this={subheadingTag} class="subheading">{link.authorisation.kind === 'device_code_reference' ? 'Device-code page reference' : 'Authorisation request parameters'}</svelte:element>
                 <AuthorisationLinkFacts review={link.authorisation} />
+                {#if link.authorisation.kind === 'authorisation_parameters'}
+                  {@const target = result.targets.find(target => target.id === link.id)}
+                  {#if target?.exactUrl}<details class="sign-in-compare"><summary>Compare with the expected sign-in application</summary>
+                    <SignInReferenceComparison origin={link.origin} exactUrl={target.exactUrl} clientId={link.authorisation.clientId}
+                      redirectOrigin={link.authorisation.redirectOrigin} duplicateParameters={link.authorisation.duplicateParameters}
+                      scopes={link.authorisation.scopes} omittedParameters={link.authorisation.omittedParameters} scopesComplete={target.scopesComplete}
+                      ambiguousSignInFields={target.ambiguousSignInFields} disabled={disabled || saving} /></details>{/if}
+                {/if}
                 {#if linkClientId}
                   <details name={identityReviewGroup} open={identityLink === link.id} ontoggle={event => {
                     if (!intakeOpen || !event.currentTarget.isConnected) return;
@@ -192,7 +206,7 @@
           {/if}
         </div>
       {/if}
-      {#key report.source.digestSha256}<SelectedInputEvidence {report} headingTag={subheadingTag} />{/key}
+      {#key report.source.digestSha256}<SelectedInputEvidence {report} {harRedirects} headingTag={subheadingTag} />{/key}
       {#key report.source.digestSha256}<BrandCustomerActionReview disabled={disabled || saving} />{/key}
       {#if report.identityEventReview}{#key report.source.digestSha256}<IdentityEventEvidence review={report.identityEventReview} headingTag={subheadingTag} disabled={disabled || saving} onchange={identityEventReview => { if (result && !saving && !disabled) result = { ...result, report: { ...result.report, identityEventReview } }; }} />{/key}{/if}
       {#if report.identities.length || report.authenticationClaims.length || report.actionHints.length}
@@ -205,7 +219,7 @@
         <details><summary>Review reported authentication sources</summary>
           {#key report.source.digestSha256}<MailAuthenticationReview headingTag={subheadingTag} review={report.authenticationReview} disabled={disabled || saving} onchange={authenticationReview => { if (result && !saving && !disabled) result = { ...result, report: { ...result.report, authenticationReview } }; }} />{/key}
         </details>
-        {#if reviewedFile}{#key report.source.digestSha256}<DkimVerification message={reviewedFile} disabled={disabled || saving} />{/key}{/if}
+        {#if reviewedFile}{#key report.source.digestSha256}<DkimVerification message={reviewedFile} disabled={disabled || saving} /><ArcHeaderStructure message={reviewedFile} disabled={disabled || saving} />{/key}{/if}
       {/if}
       <div class="actions">{#if onsave}<button type="button" class="btn primary" disabled={saving || disabled || contextPending} onclick={() => void save()}>{saving ? 'Saving…' : 'Save review in Case'}</button>{/if}
         {#if !phoneOnly || !selectedCount}<button type="button" class="btn" disabled={contextPending || disabled || saving} onclick={downloadReview}>Download review</button>{/if}

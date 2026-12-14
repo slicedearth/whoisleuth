@@ -68,6 +68,10 @@ export function lookupWebSurfaces(
       visible: context.pageComparison,
       load: () => import('./LookupPageComparison.svelte'),
     },
+    reference: {
+      visible: sources.page,
+      load: () => import('./LookupReferenceComparison.svelte'),
+    },
     brand: {
       visible: context.brandMimicry,
       load: () => import('./LookupBrandMimicryReview.svelte'),

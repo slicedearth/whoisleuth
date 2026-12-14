@@ -37,6 +37,7 @@ type DoctorOptions = Readonly<{
   generatedAt: string;
   network: boolean;
   presentation: TerminalPresentation;
+  browseStatus?: string;
   nodeVersion?: string;
   platform?: string;
   architecture?: string;
@@ -81,9 +82,12 @@ async function buildDoctorReport(options: DoctorOptions): Promise<DoctorReport> 
       id: 'terminal',
       label: 'Terminal presentation',
       state: 'pass',
-      detail: options.presentation.interactive
-        ? `Interactive terminal detected at ${options.presentation.width || 'unknown'} columns; semantic colour ${options.presentation.color ? 'enabled' : 'disabled'}.`
-        : 'Non-interactive output detected; colour, wrapping, and transient progress are disabled.',
+      detail: [
+        options.presentation.interactive
+          ? `Interactive output; semantic colour ${options.presentation.color ? 'enabled' : 'disabled'}.`
+          : 'Non-interactive output; colour, wrapping and transient progress disabled.',
+        options.browseStatus,
+      ].filter(Boolean).join(' '),
     }),
     Object.freeze({
       id: 'offline_features',

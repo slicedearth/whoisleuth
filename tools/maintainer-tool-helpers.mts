@@ -3,6 +3,7 @@ import {
   closeSync,
   constants,
   fstatSync,
+  lstatSync,
   openSync,
   readSync,
 } from 'node:fs';
@@ -134,8 +135,13 @@ export function pathIsWithin(root: string, candidate: string): boolean {
     && !path.isAbsolute(relative);
 }
 
-export function npmExecutableName(platform = process.platform): string {
-  return platform === 'win32' ? 'npm.cmd' : 'npm';
+/** Windows batch launchers need a shell. Run the bundled npm CLI with the same Node instead. */
+export function npmInvocation(
+  args: readonly string[], platform = process.platform, node = process.execPath,
+): [executable: string, args: string[]] {
+  if (platform !== 'win32') return ['npm', [...args]];
+  const cli = path.win32.join(path.win32.dirname(node), 'node_modules', 'npm', 'bin', 'npm-cli.js');
+  return [node, [cli, ...args]];
 }
 
 /** Resolve the published command, not the dependency's internal file layout. */
@@ -186,27 +192,35 @@ export function readBoundedStableRegularFileSync(
     throw new TypeError(`${label} byte limits are invalid.`);
   }
   const noFollow = typeof constants.O_NOFOLLOW === 'number' ? constants.O_NOFOLLOW : 0;
+  // Where no-follow open is unavailable, admit a regular final component
+  // and bind it to the opened descriptor before reading any bytes.
+  const admitted = noFollow ? null : lstatSync(filename, { bigint: true });
+  if (admitted?.isSymbolicLink()) throw new TypeError(`${label} must not be a symbolic link.`);
+  if (admitted && !admitted.isFile()) throw new TypeError(`${label} must be a regular file.`);
   const descriptor = openSync(filename, constants.O_RDONLY | constants.O_NONBLOCK | noFollow);
   try {
-    const before = fstatSync(descriptor);
+    const before = fstatSync(descriptor, { bigint: true });
+    if (admitted && (admitted.dev !== before.dev || admitted.ino !== before.ino)) {
+      throw new TypeError(`${label} changed before it could be read.`);
+    }
     if (!before.isFile() || before.size < minimumBytes || before.size > maximumBytes) {
       throw new TypeError(`${label} must be a regular file within its byte limits.`);
     }
-    const bytes = Buffer.allocUnsafe(Math.min(maximumBytes + 1, before.size + 1));
+    const bytes = Buffer.allocUnsafe(Number(before.size) + 1);
     let offset = 0;
     while (offset < bytes.length) {
       const count = readSync(descriptor, bytes, offset, bytes.length - offset, null);
       if (count === 0) break;
       offset += count;
     }
-    const after = fstatSync(descriptor);
+    const after = fstatSync(descriptor, { bigint: true });
     if (offset > maximumBytes
-      || offset !== before.size
+      || BigInt(offset) !== before.size
       || after.size !== before.size
       || after.dev !== before.dev
       || after.ino !== before.ino
-      || after.mtimeMs !== before.mtimeMs
-      || after.ctimeMs !== before.ctimeMs) {
+      || after.mtimeNs !== before.mtimeNs
+      || after.ctimeNs !== before.ctimeNs) {
       throw new TypeError(`${label} changed while it was being read.`);
     }
     return Buffer.from(bytes.subarray(0, offset));

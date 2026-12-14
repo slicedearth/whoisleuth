@@ -69,6 +69,7 @@ export const PRODUCTION_COVERAGE_EXCLUSIONS: readonly CoverageExclusion[] = Obje
   Object.freeze({ source: 'frontend/src/lib/bulk-sessions.ts', category: 'browser_adapter', owner: 'e2e/bulk-session-workflows.spec.ts' }),
   Object.freeze({ source: 'frontend/src/lib/campaigns.ts', category: 'browser_adapter', owner: 'e2e/investigation-search.spec.ts' }),
   Object.freeze({ source: 'frontend/src/lib/capabilities.ts', category: 'browser_adapter', owner: 'e2e/capabilities.spec.ts' }),
+  Object.freeze({ source: 'frontend/src/lib/command-shell.ts', category: 'browser_adapter', owner: 'e2e/command-builder.spec.ts' }),
   Object.freeze({ source: 'frontend/src/lib/components/demo-stages/brands.ts', category: 'compatibility_re_export', owner: 'e2e/demo.spec.ts' }),
   Object.freeze({ source: 'frontend/src/lib/components/demo-stages/bulk.ts', category: 'compatibility_re_export', owner: 'e2e/demo.spec.ts' }),
   Object.freeze({ source: 'frontend/src/lib/components/demo-stages/lookup.ts', category: 'compatibility_re_export', owner: 'e2e/demo.spec.ts' }),

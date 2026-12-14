@@ -19,10 +19,13 @@ const fixture = (id: string) => fixtures.find((item) => item.id === id)!;
 const objects = (id: string) => fixture(id).value.objects as Value[];
 const event = (value: Value) => value.Event as Value;
 const attributes = (value: Value) => event(value).Attribute as Value[];
-const preview = (value: Value) =>
+// An explicit evaluation time before the fixtures' review expiries, so results never depend on the wall clock.
+const PREVIEW_AT = '2026-08-01T00:00:00.000Z';
+const preview = (value: Value, now = PREVIEW_AT) =>
   parseExternalIntelligenceDocument(
     value,
     createHash('sha256').update(JSON.stringify(value)).digest('hex'),
+    { now },
   );
 
 test('real export owners provide bounded private-field-free fixtures and conserved lifecycle identities', () => {
@@ -238,4 +241,65 @@ test('hermetic Case projection conserves source provenance through real model se
     35,
   );
   assert.equal(JSON.stringify(fixtures), originals);
+});
+
+test('a real STIX export round-trips withdrawal, ended validity and observations without reviving an active claim', () => {
+  const digest = (value: Value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  const read = (id: string, now: string) => parseExternalIntelligenceDocument(fixture(id).value, digest(fixture(id).value), { now });
+  const indicatorIds = (id: string) => objects(id).filter((item) => item.type === 'indicator').map((item) => item.id as string);
+  const before = '2026-08-01T00:00:00.000Z', after = '2026-12-01T00:00:00.000Z';
+  // Withdrawal: the revoked indicator is excluded with the publisher's reason and is never an imported claim.
+  const withdrawn = read('stix-managed-withdrawn', before);
+  const revoked = objects('stix-managed-withdrawn').find((item) => item.type === 'indicator' && item.revoked === true)!;
+  assert.ok(!withdrawn.items.some((item) => item.externalId === revoked.id));
+  assert.ok(withdrawn.exclusions.some((item) => item.externalId === revoked.id && /revoked/iu.test(item.reason)));
+  // Ended validity: the same unrevoked indicator is admitted before valid_until and excluded after it.
+  const live = read('stix-managed-new', before), ended = read('stix-managed-new', after);
+  const [first] = indicatorIds('stix-managed-new');
+  assert.ok(live.items.some((item) => item.externalId === first && item.publisherValidity?.validUntil === '2026-09-01T00:00:00.000Z'));
+  assert.ok(!ended.items.some((item) => item.externalId === first));
+  assert.ok(ended.exclusions.some((item) => item.externalId === first && /validity period ended/iu.test(item.reason)));
+  // Observations keep their own clock and do not become detection indicators with a validity window.
+  assert.ok(live.items.some((item) => item.claimType !== 'indicator'));
+  for (const item of live.items) {
+    if (item.claimType === 'indicator') assert.ok(item.externalId?.startsWith('indicator--'), `${item.externalId} became an indicator`);
+    else assert.equal(item.publisherValidity, null);
+  }
+});
+
+test('MISP managed exports carry expiry and withdrawal so a re-import never revives an ended or withdrawn attribute', () => {
+  const managed = (state: string) => attributes(fixture(`misp-managed-${state}`).value);
+  // Expiry is declared natively as an expiration sighting, alongside the review comment.
+  assert.deepEqual(managed('new').map((item) => (item.Sighting as Value[])[0]), [
+    { type: '2', date_sighting: String(Date.parse('2026-09-01T00:00:00.000Z') / 1000) },
+    { type: '2', date_sighting: String(Date.parse('2026-09-01T00:00:00.000Z') / 1000) },
+  ]);
+  assert.equal((managed('renewed')[0]!.Sighting as Value[])[0]!.date_sighting, String(Date.parse('2026-10-01T00:00:00.000Z') / 1000));
+  // Before the expiry both attributes import; after it, each is excluded with its expiry time rather than imported active.
+  const before = preview(fixture('misp-managed-new').value);
+  assert.equal(before.items.length, 2);
+  assert.ok(before.sourceInspection!.mispSightings!.notes.every((note) => note.kind === 'expiry'));
+  const after = preview(fixture('misp-managed-expired').value, '2026-12-01T00:00:00.000Z');
+  assert.equal(after.items.length, 0);
+  assert.equal(after.exclusions.filter((item) => /expiration sighting marks this attribute expired at 2026-09-01/u.test(item.reason)).length, 2);
+  // A renewal moves the expiry; withdrawal stays an exclusion regardless of expiry.
+  // After a MISP instance stores the export, each compact sighting gains its own UUID and names its attribute.
+  const stored = structuredClone(fixture('misp-managed-new').value);
+  attributes(stored).forEach((item, index) => {
+    item.Sighting = (item.Sighting as Value[]).map((sighting) => ({ ...sighting, uuid: `00000000-0000-4000-9000-00000000000${index}`, attribute_uuid: item.uuid }));
+  });
+  assert.deepEqual(preview(stored).items.map((item) => item.publisherValidity), before.items.map((item) => item.publisherValidity));
+  assert.equal(preview(stored, '2026-12-01T00:00:00.000Z').items.length, 0);
+  // Only the renewed entry moves to 1 October; the other still ended on 1 September.
+  const renewed = preview(fixture('misp-managed-renewed').value, '2026-09-15T00:00:00.000Z');
+  assert.deepEqual(renewed.items.map((item) => item.entityValue), ['candidate.example']);
+  assert.ok(renewed.exclusions.some((item) => /expired at 2026-09-01/u.test(item.reason)));
+  const withdrawn = preview(fixture('misp-managed-withdrawn').value, '2026-08-15T00:00:00.000Z');
+  assert.equal(withdrawn.items.length, 1);
+  assert.ok(withdrawn.exclusions.some((item) => /deleted/iu.test(item.reason)));
+  // Provenance survives: the source digest and publisher clocks stay with each admitted item; comments are not imported.
+  assert.ok(before.items.every((item) => item.externalId && /^[0-9a-f-]{36}$/u.test(item.externalId)));
+  assert.doesNotMatch(JSON.stringify(before.items), /review-expires|Heuristic Bulk finding/u);
+  // The expiration sighting becomes the stated expiry, so a save after it is revalidated like an ended STIX validity.
+  assert.ok(before.items.every((item) => item.publisherValidity?.validUntil === '2026-09-01T00:00:00.000Z' && item.publisherValidity.validFrom === null));
 });

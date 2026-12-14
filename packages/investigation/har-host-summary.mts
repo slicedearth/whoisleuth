@@ -15,6 +15,16 @@ export const MAX_HAR_HOST_ORIGINS = 10;
 /** Methods that can change server state; the HAR records the method, not the effect. */
 export const HAR_WRITE_METHODS: ReadonlySet<HarEntry['method']> = new Set<HarEntry['method']>(['POST', 'PUT', 'PATCH', 'DELETE']);
 
+/** The summary's failure criterion: a reported failure or an HTTP status of 400 or above. An unknown status alone is neither. */
+export function harEntryReportsFailure(entry: Pick<HarEntry, 'reportedFailure' | 'status'>): boolean {
+  return entry.reportedFailure || (entry.status !== null && entry.status >= 400);
+}
+
+/** The summary's write-method criterion. The method alone does not show what a request sent or changed. */
+export function harEntryUsesWriteMethod(entry: Pick<HarEntry, 'method'>): boolean {
+  return HAR_WRITE_METHODS.has(entry.method);
+}
+
 export type HarHostOrigin = Readonly<{
   origin: string;
   requests: number;
@@ -60,6 +70,19 @@ function hostOf(origin: string): string | null {
   }
 }
 
+/** One origin's group identity: the key is its registrable domain, or the host for IP literals and other non-domain hosts. */
+function harHostGroup(origin: string | null): Readonly<{ key: string; registrableDomain: string | null }> | null {
+  const host = origin === null ? null : hostOf(origin);
+  if (host === null) return null;
+  const registrableDomain = canonicalRegistrableDomain(host);
+  return { key: registrableDomain ?? host, registrableDomain };
+}
+
+/** The key of the host group a request origin belongs to. The summary and any filter by group use this one identity. */
+export function harHostGroupKey(origin: string | null): string | null {
+  return harHostGroup(origin)?.key ?? null;
+}
+
 /**
  * The page is the earliest document request. Without one, it is inferred from
  * the earliest HTML response whose request type was not recorded; a response
@@ -95,22 +118,28 @@ export function summariseHarHosts(
   const pageOrigin = page?.origin ?? null;
   const pageHost = pageOrigin === null ? null : hostOf(pageOrigin);
   const pageDomain = pageHost === null ? null : canonicalRegistrableDomain(pageHost);
-  const groups = new Map<string, { registrableDomain: string | null; origins: Map<string, { requests: number; writeMethods: number; failures: number; types: Set<HarEntry['resourceType']> }> }>();
+  type OriginCounts = { requests: number; writeMethods: number; failures: number; types: Set<HarEntry['resourceType']> };
+  const groups = new Map<string, { registrableDomain: string | null; origins: Map<string, OriginCounts> }>();
   let requestsWithoutOrigin = 0;
 
+  // Count by exact origin first, then resolve each distinct origin's group identity once.
+  const byOrigin = new Map<string, OriginCounts>();
   for (const entry of ordered) {
-    const host = entry.origin === null ? null : hostOf(entry.origin);
-    if (entry.origin === null || host === null) { requestsWithoutOrigin += 1; continue; }
-    const registrableDomain = canonicalRegistrableDomain(host);
-    const key = registrableDomain ?? host;
+    if (entry.origin === null) { requestsWithoutOrigin += 1; continue; }
+    const origin = byOrigin.get(entry.origin) ?? { requests: 0, writeMethods: 0, failures: 0, types: new Set() };
+    byOrigin.set(entry.origin, origin);
+    origin.requests += 1;
+    if (harEntryUsesWriteMethod(entry)) origin.writeMethods += 1;
+    if (harEntryReportsFailure(entry)) origin.failures += 1;
+    origin.types.add(entry.resourceType);
+  }
+  for (const [originValue, origin] of byOrigin) {
+    const identity = harHostGroup(originValue);
+    if (identity === null) { requestsWithoutOrigin += origin.requests; continue; }
+    const { key, registrableDomain } = identity;
     const group = groups.get(key) ?? { registrableDomain, origins: new Map() };
     groups.set(key, group);
-    const origin = group.origins.get(entry.origin) ?? { requests: 0, writeMethods: 0, failures: 0, types: new Set() };
-    group.origins.set(entry.origin, origin);
-    origin.requests += 1;
-    if (HAR_WRITE_METHODS.has(entry.method)) origin.writeMethods += 1;
-    if (entry.reportedFailure || (entry.status !== null && entry.status >= 400)) origin.failures += 1;
-    origin.types.add(entry.resourceType);
+    group.origins.set(originValue, origin);
   }
 
   const summarised = [...groups].map(([label, group]): HarHostGroup => {

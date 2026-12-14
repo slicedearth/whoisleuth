@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { gzipSync, Zip, ZipDeflate, zipSync } from 'fflate';
+import { gzipSync, zipSync } from 'fflate';
 import zipFixtures from '../fixtures/zip-fixtures.mts';
 
 import {
@@ -16,37 +16,10 @@ import {
   parseMailReportFiles,
 } from '../frontend/src/lib/analysis/mail-report-workbench.ts';
 
-const { patchZipDataDescriptorUncompressedSize, patchZipDeclaredUncompressedSize } = zipFixtures;
+const { patchZipDataDescriptorUncompressedSize, patchZipDeclaredUncompressedSize, zipWithDataDescriptor } = zipFixtures;
 
 const encoder = new TextEncoder();
 const ISO = '2026-08-04T00:00:00.000Z';
-
-async function streamingZip(name: string, bytes: Uint8Array): Promise<Uint8Array> {
-  return new Promise((resolve, reject) => {
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    const archive = new Zip((error, chunk, final) => {
-      if (error) {
-        reject(error);
-        return;
-      }
-      chunks.push(chunk.slice());
-      total += chunk.byteLength;
-      if (!final) return;
-      const output = new Uint8Array(total);
-      let offset = 0;
-      for (const retained of chunks) {
-        output.set(retained, offset);
-        offset += retained.byteLength;
-      }
-      resolve(output);
-    });
-    const entry = new ZipDeflate(name);
-    archive.add(entry);
-    entry.push(bytes, true);
-    archive.end();
-  });
-}
 
 const DMARC_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <feedback>
@@ -89,7 +62,7 @@ test('compares complete non-overlapping reports with the exact reporter and scop
   const compared = pair(earlier, later);
   assert.equal(compared.state, 'compared');
   if (compared.state === 'compared') assert.deepEqual(compared.rows.find(row => row.id === 'bothFailed'), {
-    id: 'bothFailed', label: 'Both checks failed', earlier: { count: 3, total: 15 }, later: { count: 1, total: 13 },
+    id: 'bothFailed', label: 'Both DMARC alignment checks failed', earlier: { count: 3, total: 15 }, later: { count: 1, total: 13 },
   });
   const combined = await buildMailReportReview([earlier, later], [], ISO);
   assert.equal(combined.summary.dmarcBothFailed, 4);
@@ -101,6 +74,144 @@ test('compares complete non-overlapping reports with the exact reporter and scop
   assert.deepEqual(pair(earlier, await parse(laterXml.replace('<domain>example.test</domain>', '<domain>different.example</domain>'))), { state: 'incomparable', reason: 'scope' });
   assert.deepEqual(pair(earlier, later, [await parse(DMARC_XML.replace('<count>12</count>', '<count>13</count>'))]), { state: 'incomparable', reason: 'copies' });
   assert.deepEqual(pair({ ...earlier, truncated: true }, later), { state: 'incomparable', reason: 'incomplete' });
+});
+
+test('a DMARC period pair shows reported messages by canonical connecting IP, apart from unattributed rows', async () => {
+  const row = (ip: string | null, count: number, dkim: string, spf: string) =>
+    `<record><row>${ip === null ? '' : `<source_ip>${ip}</source_ip>`}<count>${count}</count><policy_evaluated><disposition>none</disposition><dkim>${dkim}</dkim><spf>${spf}</spf></policy_evaluated></row><identifiers><header_from>example.test</header_from></identifiers></record>`;
+  const report = (id: string, begin: number, rows: readonly string[]) => `<?xml version="1.0" encoding="UTF-8"?>
+<feedback><report_metadata><org_name>Example Reporter</org_name><report_id>${id}</report_id><date_range><begin>${begin}</begin><end>${begin + 86400}</end></date_range></report_metadata>
+<policy_published><domain>example.test</domain></policy_published>${rows.join('')}</feedback>`;
+  const parse = async (xml: string) => (await parseMailReportFiles('period.xml', encoder.encode(xml)))[0]!;
+  // Equal totals and equal outcome counts, but every message came from different addresses, and IPv6 is spelt differently.
+  const earlier = await parse(report('ip-1', 1785801600, [row('192.0.2.10', 10, 'pass', 'fail'), row('2001:db8::1', 5, 'fail', 'fail'), row(null, 2, 'pass', 'pass')]));
+  const later = await parse(report('ip-2', 1785888000, [row('198.51.100.7', 10, 'pass', 'fail'), row('2001:DB8:0:0::1', 5, 'fail', 'fail'), row('not-an-address', 2, 'pass', 'pass'), row('203.0.113.5', 0, 'pass', 'pass')]));
+  // The breakdown canonicalises every row of both reports, so the plain comparison does not build it.
+  const plain = compareMailReportPeriods([earlier, later], earlier.source.digestSha256, later.source.digestSha256);
+  assert.ok(plain.state === 'compared' && plain.kind === 'dmarc' && plain.sources === null);
+  const compared = compareMailReportPeriods([earlier, later], earlier.source.digestSha256, later.source.digestSha256, { connectingIps: true });
+  assert.equal(compared.state, 'compared');
+  if (compared.state !== 'compared') return;
+  assert.deepEqual(compared.rows, plain.rows);
+  assert.ok(compared.rows.every(row => row.failureTypes === undefined), 'DMARC rows carry no TLS failure types');
+  assert.deepEqual(compared.rows.map(item => [item.label, item.earlier, item.later]), [
+    ['DKIM alignment passed', { count: 12, total: 17 }, { count: 12, total: 17 }],
+    ['SPF alignment passed', { count: 2, total: 17 }, { count: 2, total: 17 }],
+    ['Both DMARC alignment checks failed', { count: 5, total: 17 }, { count: 5, total: 17 }],
+  ]);
+  assert.deepEqual(compared.sources?.rows, [
+    { ip: '192.0.2.10', earlier: { rows: 1, messages: 10, bothFailed: 0 }, later: null },
+    { ip: '198.51.100.7', earlier: null, later: { rows: 1, messages: 10, bothFailed: 0 } },
+    { ip: '2001:db8::1', earlier: { rows: 1, messages: 5, bothFailed: 5 }, later: { rows: 1, messages: 5, bothFailed: 5 } },
+    // Listed with zero messages is not the same as not listed.
+    { ip: '203.0.113.5', earlier: null, later: { rows: 1, messages: 0, bothFailed: 0 } },
+  ]);
+  assert.deepEqual(compared.sources?.unattributed, { earlier: { rows: 1, messages: 2, bothFailed: 0 }, later: { rows: 1, messages: 2, bothFailed: 0 } });
+  // The exported review and its totals are unchanged by the comparison.
+  const review = await buildMailReportReview([earlier, later], [], ISO);
+  assert.deepEqual([review.summary.dmarcMessages, review.summary.dmarcBothFailed], [34, 10]);
+  assert.ok(!JSON.stringify(review).includes('unattributed'));
+  // An incomparable pair shows no source breakdown.
+  const overlapping = await parse(report('ip-3', 1785801600 + 3600, [row('192.0.2.10', 1, 'pass', 'pass')]));
+  assert.deepEqual(compareMailReportPeriods([earlier, overlapping], earlier.source.digestSha256, overlapping.source.digestSha256, { connectingIps: true }), { state: 'incomparable', reason: 'overlap' });
+});
+
+test('matched TLS policies keep each period\'s reported failure types beside unchanged totals', async () => {
+  const period = (id: string, start: string, end: string, details: readonly Readonly<{ 'result-type'?: string; 'failed-session-count': number }>[] | null, policyType = 'sts') => ({
+    ...structuredClone(TLS_REPORT), 'report-id': id, 'date-range': { 'start-datetime': start, 'end-datetime': end },
+    policies: [{ ...structuredClone(TLS_REPORT.policies[0]!), policy: { ...TLS_REPORT.policies[0]!.policy, 'policy-type': policyType },
+      summary: { 'total-successful-session-count': 20, 'total-failure-session-count': 4 }, 'failure-details': details ?? undefined }],
+  });
+  const from = async (value: unknown) => (await parseMailReportFiles('types.json', encoder.encode(JSON.stringify(value))))[0]!;
+  const compare = (left: Awaited<ReturnType<typeof from>>, right: Awaited<ReturnType<typeof from>>) =>
+    compareMailReportPeriods([left, right], left.source.digestSha256, right.source.digestSha256);
+  // The same headline failure total in both periods, but entirely different reported types; a listed zero stays a zero.
+  const earlier = await from(period('types-1', '2026-08-03T00:00:00Z', '2026-08-04T00:00:00Z', [
+    { 'result-type': 'certificate-expired', 'failed-session-count': 3 }, { 'result-type': 'certificate-expired', 'failed-session-count': 1 },
+    { 'result-type': 'starttls-not-supported', 'failed-session-count': 0 },
+  ]));
+  const later = await from(period('types-2', '2026-08-04T00:00:00Z', '2026-08-05T00:00:00Z', [
+    { 'result-type': 'certificate-host-mismatch', 'failed-session-count': 3 },
+    { 'result-type': 'unclassified', 'failed-session-count': 1 }, { 'failed-session-count': 2 },
+  ]));
+  const compared = compare(earlier, later);
+  assert.equal(compared.state, 'compared');
+  if (compared.state !== 'compared') return;
+  // The existing summary row is unchanged.
+  assert.deepEqual([compared.rows[0]!.label, compared.rows[0]!.earlier, compared.rows[0]!.later], ['example.test · sts failed sessions', { count: 4, total: 24 }, { count: 4, total: 24 }]);
+  assert.deepEqual(compared.rows[0]!.failureTypes, {
+    earlierDetails: 3, laterDetails: 2, laterPartial: true,
+    types: [
+      { type: 'certificate-expired', earlier: 4, later: null },
+      { type: 'certificate-host-mismatch', earlier: null, later: 3 },
+      { type: 'unclassified', earlier: null, later: 1 },
+      { type: 'starttls-not-supported', earlier: 0, later: null },
+    ],
+    shortened: { earlier: [], later: [] },
+  });
+  // Two different reported types that share their first 100 characters are retained under one shortened label, so
+  // labels at that bound are listed per period and never paired; ordinary types, zeros and unlisted types still compare.
+  const prefix = 'x'.repeat(100);
+  const clippedEarlier = await from(period('types-7', '2026-08-03T00:00:00Z', '2026-08-04T00:00:00Z', [
+    { 'result-type': `${prefix}A`, 'failed-session-count': 4 }, { 'result-type': 'certificate-expired', 'failed-session-count': 2 },
+    { 'result-type': 'starttls-not-supported', 'failed-session-count': 0 },
+  ]));
+  const clippedLater = await from(period('types-8', '2026-08-04T00:00:00Z', '2026-08-05T00:00:00Z', [
+    { 'result-type': `${prefix}B`, 'failed-session-count': 4 }, { 'result-type': 'certificate-expired', 'failed-session-count': 2 },
+    { 'result-type': 'dnssec-invalid', 'failed-session-count': 1 },
+  ]));
+  // The parser's retained output is unchanged: each report keeps the 100-character label.
+  assert.ok(clippedEarlier.kind === 'tls-rpt' && clippedEarlier.policies[0]!.failureTypes.some(item => item.type === prefix && item.count === 4));
+  const clipped = compare(clippedEarlier, clippedLater);
+  assert.ok(clipped.state === 'compared');
+  if (clipped.state === 'compared') {
+    assert.deepEqual(clipped.rows[0]!.failureTypes, {
+      earlierDetails: 3, laterDetails: 3,
+      types: [
+        { type: 'certificate-expired', earlier: 2, later: 2 },
+        { type: 'dnssec-invalid', earlier: null, later: 1 },
+        { type: 'starttls-not-supported', earlier: 0, later: null },
+      ],
+      shortened: { earlier: [{ type: prefix, count: 4 }], later: [{ type: prefix, count: 4 }] },
+    });
+    assert.ok(!clipped.rows[0]!.failureTypes!.types.some(item => item.type === prefix), 'a shortened label is never a paired row');
+  }
+  // A period that supplies no failure details has unavailable types, not absent ones.
+  const undetailed = await from(period('types-3', '2026-08-05T00:00:00Z', '2026-08-06T00:00:00Z', null));
+  const unavailable = compare(earlier, undetailed);
+  assert.ok(unavailable.state === 'compared');
+  if (unavailable.state === 'compared') {
+    assert.equal(unavailable.rows[0]!.failureTypes!.laterDetails, 0);
+    assert.ok(unavailable.rows[0]!.failureTypes!.types.every(item => item.later === null));
+  }
+  // The existing incomparable cases give no breakdown at all.
+  const otherType = await from(period('types-4', '2026-08-05T00:00:00Z', '2026-08-06T00:00:00Z', [], 'tlsa'));
+  assert.deepEqual(compare(earlier, otherType), { state: 'incomparable', reason: 'policies' });
+  const overlapping = await from(period('types-5', '2026-08-03T12:00:00Z', '2026-08-04T12:00:00Z', []));
+  assert.deepEqual(compare(earlier, overlapping), { state: 'incomparable', reason: 'overlap' });
+  const ambiguous = await from({ ...period('types-6', '2026-08-05T00:00:00Z', '2026-08-06T00:00:00Z', []), policies: [...period('x', '', '', []).policies, ...period('y', '', '', []).policies] });
+  assert.deepEqual(compare(earlier, ambiguous), { state: 'incomparable', reason: 'policies' });
+});
+
+test('the connecting-IP breakdown keeps exact canonical grouping when identical spellings repeat past the reuse bound', async () => {
+  const row = (ip: string, count: number) => `<record><row><source_ip>${ip}</source_ip><count>${count}</count><policy_evaluated><disposition>none</disposition><dkim>fail</dkim><spf>fail</spf></policy_evaluated></row><identifiers><header_from>example.test</header_from></identifiers></record>`;
+  const report = (id: string, begin: number, rows: readonly string[]) => `<?xml version="1.0" encoding="UTF-8"?>
+<feedback><report_metadata><org_name>Example Reporter</org_name><report_id>${id}</report_id><date_range><begin>${begin}</begin><end>${begin + 86400}</end></date_range></report_metadata>
+<policy_published><domain>example.test</domain></policy_published>${rows.join('')}</feedback>`;
+  // 1,200 distinct addresses, more than the per-pass reuse bound, each spelled twice; the later report spells IPv6 differently.
+  const address = (index: number, upper: boolean) => index % 2 ? `${upper ? '2001:DB8:0:0' : '2001:db8:0:0'}::${index.toString(16)}` : `10.0.${index >> 8}.${index & 255}`;
+  const earlierRows = Array.from({ length: 2400 }, (_, index) => row(address(index % 1200, false), 1));
+  const laterRows = [...Array.from({ length: 2400 }, (_, index) => row(address(index % 1200, true), 2)), row('not-an-address', 3), row('not-an-address', 4)];
+  const [earlier] = await parseMailReportFiles('reuse-1.xml', encoder.encode(report('reuse-1', 1785801600, earlierRows)));
+  const [later] = await parseMailReportFiles('reuse-2.xml', encoder.encode(report('reuse-2', 1785888000, laterRows)));
+  const compared = compareMailReportPeriods([earlier!, later!], earlier!.source.digestSha256, later!.source.digestSha256, { connectingIps: true });
+  assert.ok(compared.state === 'compared' && compared.sources);
+  if (compared.state !== 'compared' || !compared.sources) return;
+  // Every address joins its other spelling in one row, with both periods' own counts.
+  assert.equal(compared.sources.rows.length, 1200);
+  assert.ok(compared.sources.rows.every(item => item.earlier?.rows === 2 && item.earlier.messages === 2 && item.later?.rows === 2 && item.later.messages === 4));
+  assert.ok(compared.sources.rows.some(item => item.ip === '2001:db8::4af'));
+  assert.deepEqual(compared.sources.unattributed, { earlier: { rows: 0, messages: 0, bothFailed: 0 }, later: { rows: 2, messages: 7, bothFailed: 7 } });
 });
 
 test('compares TLS session denominators separately for matching domain and policy types', async () => {
@@ -117,6 +228,8 @@ test('compares TLS session denominators separately for matching domain and polic
   const earlier = await from(before), later = await from(after);
   const compared = compareMailReportPeriods([earlier, later], earlier.source.digestSha256, later.source.digestSha256);
   assert.equal(compared.state, 'compared');
+  const requested = compareMailReportPeriods([earlier, later], earlier.source.digestSha256, later.source.digestSha256, { connectingIps: true });
+  assert.ok(requested.state === 'compared' && requested.sources === null, 'TLS reports have no connecting IP breakdown');
   if (compared.state === 'compared') assert.deepEqual(compared.rows.map(({ label, earlier, later }) => [label, earlier, later]), [
     ['example.test · sts failed sessions', { count: 4, total: 24 }, { count: 2, total: 22 }],
     ['example.test · tlsa failed sessions', { count: 4, total: 24 }, { count: 4, total: 24 }],
@@ -165,7 +278,7 @@ describe('local aggregate mail report parsing', () => {
     const malformed = `<feedback>${'<record>'.repeat(50_000)}</feedback>`;
     await assert.rejects(
       () => parseMailReportFiles('aggregate.xml', encoder.encode(malformed)),
-      /record elements must be balanced and non-nested/u,
+      /elements must be balanced/u,
     );
   });
 
@@ -174,7 +287,7 @@ describe('local aggregate mail report parsing', () => {
       () => parseMailReportFiles('detached-feedback.xml', encoder.encode(
         DMARC_XML.replace('<feedback>', '<feedback/>').replace('</feedback>', ''),
       )),
-      /DMARC feedback root must appear once with content/u,
+      /one feedback root/u,
     );
     await assert.rejects(
       () => parseMailReportFiles('missing-row.xml', encoder.encode(
@@ -243,6 +356,24 @@ describe('local aggregate mail report parsing', () => {
     assert.equal(report.failedSessions, 4);
     assert.equal(report.periodStart, '2026-08-03T00:00:00.000Z');
     assert.deepEqual(report.policies[0]?.failureTypes, [{ type: 'certificate-expired', count: 4 }]);
+  });
+
+  test('a DMARC row uses only its direct source IP declaration in the feedback namespace', async () => {
+    const withExtension = DMARC_XML.replace('<feedback>', '<feedback xmlns="urn:example:dmarc" xmlns:ext="urn:example:extension">')
+      .replace('<source_ip>192.0.2.10</source_ip>',
+        '<ext:source_ip>192.0.2.12</ext:source_ip><ext:context><source_ip>192.0.2.13</source_ip></ext:context>');
+    const [scoped] = await parseMailReportFiles('aggregate.xml', encoder.encode(withExtension));
+    assert.equal(scoped?.kind, 'dmarc');
+    if (scoped?.kind !== 'dmarc') return;
+    assert.deepEqual([scoped.totalMessages, ...scoped.records.map(row => row.sourceIp)], [15, null, '198.51.100.7']);
+    const prefixed = DMARC_XML.replace(/<(\/?)([a-z_]+)(?=[>\s])/gu, '<$1d:$2').replace('<d:feedback>', '<d:feedback xmlns:d="urn:example:dmarc">');
+    const [namespaced] = await parseMailReportFiles('namespaced.xml', encoder.encode(prefixed));
+    assert.equal(namespaced?.kind, 'dmarc');
+    if (namespaced?.kind === 'dmarc') assert.deepEqual(namespaced.records.map(row => row.sourceIp), ['192.0.2.10', '198.51.100.7']);
+    await assert.rejects(() => parseMailReportFiles('nested-count.xml', encoder.encode(
+      DMARC_XML.replace('<count>12</count>', '<count><extra>12</extra></count>'),
+    )), /DMARC message count/u);
+    await assert.rejects(() => parseMailReportFiles('two-roots.xml', encoder.encode(`${DMARC_XML}<extension />`)), /one feedback root/u);
   });
 
   test('requires explicit ordered TLS-RPT timestamps and current review time', async () => {
@@ -321,7 +452,7 @@ describe('local aggregate mail report parsing', () => {
       () => parseMailReportFiles('unmatched-count.xml', encoder.encode(
         DMARC_XML.replace('</count>', '</count></count>'),
       )),
-      /count elements must be balanced and non-nested/u,
+      /elements must be balanced/u,
     );
     await assert.rejects(
       () => parseMailReportFiles('duplicate-id.xml', encoder.encode(
@@ -345,7 +476,7 @@ describe('local aggregate mail report parsing', () => {
     assert.deepEqual(archiveReports.map((report) => report.kind).sort(), ['dmarc', 'tls-rpt']);
     assert.deepEqual(archiveReports[0]?.source.container, { format: 'zip', entries: { supplied: 3, inspected: 3, retained: 2, rejected: 0 } });
 
-    const streamingArchive = await streamingZip('aggregate.xml', encoder.encode(DMARC_XML));
+    const streamingArchive = zipWithDataDescriptor('aggregate.xml', encoder.encode(DMARC_XML));
     const streamingReports = await parseMailReportFiles('streaming.zip', streamingArchive);
     assert.equal(streamingReports[0]?.kind, 'dmarc');
     const inconsistentDescriptor = patchZipDataDescriptorUncompressedSize(

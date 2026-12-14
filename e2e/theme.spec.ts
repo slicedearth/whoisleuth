@@ -388,7 +388,7 @@ test('form hints and control boundaries remain readable in both colour themes', 
   }
 });
 
-test('text fields retain a visible focus outline in forced-colours mode', async ({ page }) => {
+test('text fields retain a visible focus outline in forced-colours mode', { tag: '@native-edge-focus' }, async ({ page }) => {
   await page.emulateMedia({ forcedColors: 'active' });
   await page.goto('/lookup');
   const query = page.locator('#query');
@@ -401,7 +401,7 @@ test('text fields retain a visible focus outline in forced-colours mode', async 
   expect(outline.width).toBeGreaterThanOrEqual(2);
 });
 
-test('forced colours preserve active navigation and disclosure affordances', async ({ page }) => {
+test('forced colours preserve active navigation and disclosure affordances', { tag: '@native-edge-navigation' }, async ({ page }) => {
   await page.emulateMedia({ forcedColors: 'active' });
   await page.goto('/cli/commands#command-commands');
 

@@ -22,6 +22,7 @@ import { createCliProgressEvents } from './progress-events.mts';
 import { buildCollectionPreflight, formatCollectionPreflight } from './collection-preflight.mts';
 import { evaluateCliFailPolicies, reportCliFailPolicies } from './fail-policy.mts';
 import { readCliRiskProfile } from './risk-policy.mts';
+import { preflightPrivateOutput } from './output-file.mts';
 import type { CliCommandContext, LookupDependency } from './runner-types.mts';
 import type { DiscoveryDependencies } from './discovery-workflow.mts';
 
@@ -94,6 +95,7 @@ async function runDiscoveryScanCommand(
   const riskProfile = await readCliRiskProfile(args.brandProfileSource, context.readInput, args.brandProfileId);
   const classify = dependencies.classifyQuery || classifyQuery;
   const allowlist = await readAllowlist(args.allowlistSource, dependencies, context, classify);
+  if (args.observationSnapshot) await preflightPrivateOutput(args.observationSnapshot, true);
   const checkpointWriter = dependencies.createBulkCheckpointWriter || createBulkCheckpointWriter;
   const collectionContext: BulkCollectionContext = resolverServers.length
     ? { dnsResolver: 'analyst_selected', resolverServers: [...resolverServers] }
@@ -116,20 +118,22 @@ async function runDiscoveryScanCommand(
         && retainedContext.resolverServers.every((server, index) => server === collectionContext.resolverServers[index])
       : collectionContext.dnsResolver === 'system_default';
     if (!contextMatches) {
+      await checkpoint?.flush();
       throw new CliUsageError('Bulk checkpoint collection context does not match the current DNS resolver selection.');
     }
     if (item.observedAt === null || item.observedAt === undefined) {
+      await checkpoint?.flush();
       throw new CliUsageError('Discovery resume requires an observation time for every retained checkpoint result.', 'missing_input');
     }
   }
-  const indicator = context.beginProgress(`Collecting 0 of ${queries.length} generated candidates`);
   let completed = checkpoint?.initialResults.length || 0;
   const resumedItems = new Map((checkpoint?.initialResults ?? []).map((item) => [item.index, item]));
   const settledItems = new Map<number, BulkLookupResult>();
-  if (completed) indicator.update(`Resumed ${completed} of ${queries.length} generated candidates`);
   let checkpointFailure: unknown = null;
   let items;
   try {
+    const indicator = context.beginProgress(`Collecting 0 of ${queries.length} generated candidates`);
+    if (completed) indicator.update(`Resumed ${completed} of ${queries.length} generated candidates`);
     items = await runDiscoveryScanChunks(queries, {
       deep: args.deep,
       chunkSize: args.chunkSize,
@@ -147,10 +151,10 @@ async function runDiscoveryScanCommand(
           collectionContext,
         };
         settledItems.set(item.index, observed);
+        checkpoint?.record(observed);
         completed += 1;
         indicator.update(`Collected ${completed} of ${queries.length} generated candidates`);
         eventProgress.emit({ event: 'item_settled', index: item.index, ok: item.ok });
-        checkpoint?.record(observed);
       },
     });
     items = items.map((item) => resumedItems.get(item.index) ?? settledItems.get(item.index) ?? {
@@ -160,14 +164,15 @@ async function runDiscoveryScanCommand(
       collectionContext,
     });
   } finally {
-    context.endProgress();
     try {
-      await checkpoint?.flush();
-    } catch (error) {
-      checkpointFailure = error;
+      context.endProgress();
+    } finally {
+      try { await checkpoint?.flush(); } catch (error) { checkpointFailure = error; }
+    }
+    if (checkpointFailure) {
       eventProgress.emit({ event: 'warning', state: 'checkpoint_unavailable' });
       if (!eventProgress.enabled) {
-        context.writeStderr(`Checkpoint warning: ${boundedCliErrorMessage(error, 'Checkpoint could not be written')}. The latest progress may not be saved.\n`);
+        context.writeStderr(`Checkpoint warning: ${boundedCliErrorMessage(checkpointFailure, 'Checkpoint could not be written')}. The latest progress may not be saved.\n`);
       }
     }
   }

@@ -7,6 +7,8 @@
   import { ENCRYPTED_INVESTIGATION_PACKAGE_VERSION } from '../../../../packages/contracts/investigation-package-limits.mts';
   import { prepareCaseReviewHandoff, assertCaseReviewHandoffCurrent } from '#lib/case-review-package.ts';
   import EvidenceFileExport from './EvidenceFileExport.svelte';
+  import CaseClaimReproduction from './CaseClaimReproduction.svelte';
+  import type { CaseAttachment } from '../../../../packages/cases/case-attachment-model.mts';
 
   let { record, disabled = false, onbusy = () => {} }: { record: CaseRecord; disabled?: boolean; onbusy?: (busy: boolean) => void } = $props();
   let excludedIds = $state<string[]>([]), activeCase = '', busy = $state(false), checking = $state(false), message = $state(''), error = $state('');
@@ -34,6 +36,16 @@
       await tick(); if (!current.signal.aborted) heading?.focus();
     } catch (cause) { if (!current.signal.aborted) error = cause instanceof Error ? cause.message : 'The handoff contents could not be checked.'; }
     finally { if (controller === current) { controller = null; checking = false; onbusy(false); } }
+  }
+  /** The handoff body for one reference, by the same byte identity the package uses; never by filename. */
+  function handoffBody(attachment: CaseAttachment) {
+    if (!ready) return null;
+    const index = ready.selection.files.findIndex(item => item.digestSha256 === attachment.digestSha256 && item.byteLength === attachment.byteLength);
+    return index < 0 ? null : ready.files[index + 1]?.file ?? null;
+  }
+  async function readHandoffOriginal(attachment: CaseAttachment) {
+    const file = handoffBody(attachment);
+    return file ? new Uint8Array(await file.arrayBuffer()) : null;
   }
   async function validate() {
     if (!ready || stale) throw new Error('Check the current case and file selection again before downloading.');
@@ -68,6 +80,7 @@
       <EvidenceFileExport workflow="Case second-opinion handoff" requireEncryption disabled={disabled || checking || stale}
         getFiles={async signal => { signal.throwIfAborted(); await validate(); return ready!.files; }} validateSelection={validate}
         onbusy={value => { busy = value; onbusy(value); }} onmessage={value => message = value} />
+      {#if !stale}<CaseClaimReproduction record={ready.record} readOriginal={readHandoffOriginal} absentLabel={attachment => handoffBody(attachment) ? null : 'not in this handoff'} />{/if}
       <details class="recipient-steps"><summary>Recipient verification steps</summary><ol>
         <li>Use a version that supports the formats above. Unlock and verify the package in Dashboard’s saved-work tools; check the case and original-file matches, not only whether the file opens.</li>
         <li>Open the temporary case review to inspect the contents without saving. If editing is needed, download its case JSON and needed originals, import into a separate workspace, then check that the originals are available there.</li>

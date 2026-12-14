@@ -8,7 +8,8 @@ import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts'
 import { openCaseSection } from './console-navigation';
 import { expectNoHorizontalOverflow, readBrowserLocalCollection, useTheme } from './helpers';
 import { failNextFileWrite } from './case-attachment-fixtures';
-import { contextInputs, platformObject, incidentStage, historyCase } from '../test/context-review-fixtures.mts';
+import { contextInputs, platformObject, incidentStage, historyCase, storefrontObservation } from '../test/context-review-fixtures.mts';
+import { STOREFRONT_CATEGORY_OUTCOMES, STOREFRONT_INPUT_SCHEMA } from '../packages/investigation/storefront-review.mts';
 import { MAX_CONTEXT_RECORDS } from '../packages/contracts/context-review.mts';
 
 async function openReview(page: Page, name: string) {
@@ -172,7 +173,9 @@ test('a same-platform reference separates template values from those only the of
   await review.getByRole('checkbox', { name: /I own or am authorised/u }).check();
   await review.getByRole('button', { name: 'Compare storefront evidence' }).click();
   const comparison = review.getByRole('table', { name: 'Official, candidate and same-platform reference storefront evidence' });
-  await expect(comparison).toContainText('Also on the reference');
+  // Values the reference also shows are split out and classified, not merely listed.
+  await expect(comparison.locator('.reference-split').first()).toBeVisible();
+  await expect(comparison.locator('.category-outcome[data-outcome="shared_template"]').first()).toHaveText(STOREFRONT_CATEGORY_OUTCOMES.shared_template);
   await expect(comparison).toContainText('Reference not inspected for this category');
   for (const theme of ['light', 'dark'] as const) {
     await useTheme(page, theme);
@@ -180,6 +183,59 @@ test('a same-platform reference separates template values from those only the of
       await page.setViewportSize({ width, height: 844 });
       await expectNoHorizontalOverflow(page);
     }
+  }
+});
+
+test('challenge pairs separate overlap on the selected example, a meaningful difference and categories that could not be compared', async ({ page }, testInfo) => {
+  const review = await openReview(page, 'Storefront and official-site comparison');
+  const asset = 'b'.repeat(64);
+  const official = { ...storefrontObservation(), policyHashes: [], brandNames: ['Example shop'], paymentMethods: ['card'], assetHashes: [asset] };
+  const candidate = { ...storefrontObservation('candidate.example.test'), policyHashes: [], checkoutOrigins: null, paymentMethods: ['card', 'wallet'], assetHashes: [asset] };
+  const reference = (assetHashes: string[], paymentMethods = ['card']) => ({ ...storefrontObservation('reference.example.test'), contactDomains: null, policyHashes: [], paymentMethods, assetHashes });
+  const load = (assetHashes: string[], payments?: Readonly<{ candidate: string[]; reference: string[] }>) => review.getByLabel('Load an earlier storefront review input').setInputFiles({ name: 'storefront-pair.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
+    schema: STOREFRONT_INPUT_SCHEMA, version: 2, evidence: { official, candidate: payments ? { ...candidate, paymentMethods: payments.candidate } : candidate, authorisedComparator: true,
+      resellerStatus: 'unknown', resellerSource: null, reference: reference(assetHashes, payments?.reference) } })) });
+  const compare = async () => {
+    await review.getByRole('checkbox', { name: /I own or am authorised/u }).check();
+    await review.getByRole('button', { name: 'Compare storefront evidence' }).click();
+  };
+  await load([]); await compare();
+  const table = review.getByRole('table', { name: 'Official, candidate and same-platform reference storefront evidence' });
+  const row = (label: string) => table.getByRole('rowheader').filter({ hasText: label });
+  const expected = { 'Displayed brand names': 'shared_template', 'Distinctive asset SHA-256 digests': 'distinctive_overlap', 'Advertised payment methods': 'meaningful_difference',
+    'Checkout destinations': 'could_not_compare', 'Policy text SHA-256 digests': 'could_not_compare', 'Published contact domains': 'template_not_checked' };
+  for (const [label, outcome] of Object.entries(expected)) await expect(row(label).locator('.category-outcome')).toHaveText(STOREFRONT_CATEGORY_OUTCOMES[outcome as keyof typeof STOREFRONT_CATEGORY_OUTCOMES]);
+  // The values behind each classification stay available beside the result.
+  const payment = row('Advertised payment methods');
+  await payment.getByText('Values behind this result', { exact: true }).focus(); await page.keyboard.press('Enter');
+  await expect(payment.getByRole('definition').nth(2)).toHaveText('wallet');
+  for (const theme of ['light', 'dark'] as const) {
+    await useTheme(page, theme);
+    for (const width of [320, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await payment.scrollIntoViewIfNeeded(); await expectNoHorizontalOverflow(page);
+      if (captureVisualEvidenceEnabled()) await table.screenshot({ path: testInfo.outputPath(`storefront-pairs-${theme}-${width}.png`) });
+    }
+    expect((await new AxeBuilder({ page }).include('.context-entry').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+  }
+  // The paired input differs only in whether the reference shows the shared asset.
+  await load([asset]); await compare();
+  await expect(row('Distinctive asset SHA-256 digests').locator('.category-outcome')).toHaveText(STOREFRONT_CATEGORY_OUTCOMES.shared_template);
+  // With no shared value, payment methods that differ and both appear on the selected example are not called shared.
+  await load([asset], { candidate: ['wallet'], reference: ['card', 'wallet'] }); await compare();
+  await expect(row('Advertised payment methods').locator('.category-outcome')).toHaveText(STOREFRONT_CATEGORY_OUTCOMES.differences_on_example);
+  await expect(row('Advertised payment methods')).toContainText('Exact shared values: 0');
+  await payment.scrollIntoViewIfNeeded(); await expectNoHorizontalOverflow(page);
+  // A value only the official side recorded, also on the example, has the same outcome without implying both sides recorded it.
+  await load([asset], { candidate: [], reference: ['card'] }); await compare();
+  const outcome = row('Advertised payment methods').locator('.category-outcome');
+  await expect(outcome).toHaveText(STOREFRONT_CATEGORY_OUTCOMES.differences_on_example);
+  await expect(outcome).not.toContainText(/\bboth\b/iu);
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await outcome.scrollIntoViewIfNeeded(); await expectNoHorizontalOverflow(page);
+    const [cell, label] = await Promise.all([row('Advertised payment methods').boundingBox(), outcome.boundingBox()]);
+    expect(cell && label && label.x + label.width <= cell.x + cell.width + 1).toBe(true);
   }
 });
 

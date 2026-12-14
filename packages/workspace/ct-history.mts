@@ -367,12 +367,6 @@ export function ctHistoryStoreVersion(raw: unknown): number | null {
   return typeof version === 'number' && Number.isInteger(version) && version > 0 ? version : null;
 }
 
-export function findCtHistoryEntry(store: unknown, query: unknown): CtHistoryEntry | null {
-  const key = normalizeCtHistoryQuery(query);
-  if (!key) return null;
-  return normalizeCtHistoryStore(store).entries.find((entry) => entry.query === key) || null;
-}
-
 /**
  * Records one structured CT search and compares it with the last complete
  * baseline for the same normalized query. The first complete search creates a

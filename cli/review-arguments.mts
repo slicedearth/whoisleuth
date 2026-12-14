@@ -1,4 +1,6 @@
 import { type ParsedCommandArguments } from './command-argument-grammar.mts';
+import { MAX_CASE_CLAIM_GROUP } from '../packages/cases/case-claim-reproduction.mts';
+import type { CaseClaimSelection, CaseClaimGroupSelection } from '../lib/case-claim-evidence.mts';
 import { CliUsageError } from './errors.mts';
 import { CLI_CASE_OPERATIONS, CLI_INDICATOR_OPERATIONS } from './command-reference.mts';
 import {
@@ -18,6 +20,8 @@ type VerifyArtifactArguments = {
   package?: true;
   bagit?: true;
   folder?: string;
+  claim?: CaseClaimSelection | CaseClaimGroupSelection;
+  pickClaim?: true;
   output: 'terminal' | 'json';
   strictExit: boolean;
 } & TerminalOptions;
@@ -111,6 +115,8 @@ type ReviewEvidenceArguments = {
   source: string | null;
   mmdbSource: string | null;
   againstLookupSource: string | null;
+  intendedChecks?: readonly 'mx'[];
+  requiredIntendedChecks?: readonly 'mx'[];
   anchorAt: string | null;
   anchorSignatureSource: string | null;
   anchorCaSource: string | null;
@@ -146,6 +152,10 @@ type CasePackArguments = {
 function parseVerifyArtifactArguments(parsed: ParsedCommandArguments<VerifyArtifactArguments['action']>): VerifyArtifactArguments {
   if (parsed.hasOption('--folder') && parsed.positionalValue('source'))
     throw new CliUsageError('--folder selects its own input; do not also supply a file or stdin marker.');
+  const pinIds = parsed.optionValues('--claim-pin');
+  if (pinIds.length > MAX_CASE_CLAIM_GROUP || new Set(pinIds).size !== pinIds.length)
+    throw new CliUsageError(`Choose up to ${MAX_CASE_CLAIM_GROUP} distinct claim pins from one Case.`);
+  const attachmentId = parsed.optionValue('--claim-file')!;
   return {
     action: 'verify-artifact',
     source: parsed.positionalValue('source'),
@@ -155,6 +165,8 @@ function parseVerifyArtifactArguments(parsed: ParsedCommandArguments<VerifyArtif
     ...(parsed.hasOption('--package') ? { package: true as const } : {}),
     ...(parsed.hasOption('--bagit') ? { bagit: true as const } : {}),
     ...(parsed.optionValue('--folder') ? { folder: parsed.optionValue('--folder')! } : {}),
+    ...(pinIds.length ? { claim: pinIds.length === 1 ? { pinId: pinIds[0]!, attachmentId } : { pinIds, attachmentId } } : {}),
+    ...(parsed.hasOption('--pick-claim') ? { pickClaim: true as const } : {}),
     output: jsonOutput(parsed),
     strictExit: parsed.hasOption('--strict-exit'),
     ...terminalOptions(parsed),
@@ -312,6 +324,8 @@ export const REVIEW_ARGUMENT_PARSERS = Object.freeze({
     source: parsed.positionalValue('source'),
     mmdbSource: parsed.optionValue('--mmdb'),
     againstLookupSource: parsed.optionValue('--against-lookup'),
+    ...(parsed.hasOption('--check-intended') ? { intendedChecks: [parsed.optionValue('--check-intended') as 'mx'] } : {}),
+    ...(parsed.hasOption('--require-intended') ? { requiredIntendedChecks: [parsed.optionValue('--require-intended') as 'mx'] } : {}),
     anchorAt: parsed.optionValue('--anchor-at'),
     anchorSignatureSource: parsed.optionValue('--anchor-signature'),
     anchorCaSource: parsed.optionValue('--anchor-ca'),

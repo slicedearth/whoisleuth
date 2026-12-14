@@ -10,7 +10,7 @@ import { PRESENTATION_OPTIONS, type CliCommandSeed, type CliOption } from './com
 type TerminalOptions = { quiet: boolean; color: boolean };
 type LookupDetail = 'summary' | 'standard' | 'verbose';
 type CliPalette = 'auto' | 'light' | 'dark';
-type FileOutputOptions = { destination?: string; force?: true; palette?: CliPalette };
+type FileOutputOptions = { destination?: string; force?: true; recoverOutput?: true; palette?: CliPalette };
 
 function terminalOptions(parsed: ParsedCommandArguments): TerminalOptions {
   return { quiet: parsed.hasOption('--quiet'), color: !parsed.hasOption('--no-color') };

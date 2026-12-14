@@ -22,8 +22,11 @@ function mimeCategory(raw: unknown): HarEntry['mimeCategory'] {
   return mime === 'application/octet-stream' ? 'binary' : 'other';
 }
 
+/** Sees each admitted entry during the single bounded read; used only by the browser's transient redirect projection. */
+export type HarEntryObserver = (sequence: number, url: URL | null, entry: Readonly<Record<string, unknown>>, response: Readonly<Record<string, unknown>>) => void;
+
 /** Retain declared request sequence, not cookies, headers, bodies or replay authority. */
-export async function reviewHarInput(bytes: Uint8Array, reviewedAt: string): Promise<MessageIntakeResult> {
+export async function reviewHarInput(bytes: Uint8Array, reviewedAt: string, observe?: HarEntryObserver): Promise<MessageIntakeResult> {
   const base = await createIntakeReport(bytes, 'har', reviewedAt);
   const root = parseBoundedJsonObject(new TextDecoder('utf-8', { fatal: true }).decode(bytes), { label: 'HAR input', maximumBytes: MAX_MESSAGE_INTAKE_BYTES,
     limits: { ...boundedJsonLimitsForBytes(MAX_MESSAGE_INTAKE_BYTES), maximumContainerItems: MAX_HAR_ENTRIES } });
@@ -35,6 +38,7 @@ export async function reviewHarInput(bytes: Uint8Array, reviewedAt: string): Pro
     const entry = record(raw), request = record(entry.request), response = record(entry.response), content = record(response.content), timing = record(entry.timings);
     if (!Object.keys(request).length || !Object.keys(response).length) { invalidEntries++; continue; }
     const url = parseCredentialFreeHttpUrl(request.url, MAX_INTAKE_URL_LENGTH);
+    observe?.(index + 1, url, entry, response);
     const method = typeof request.method === 'string' ? request.method.toUpperCase() : null;
     const resource = typeof entry._resourceType === 'string' ? entry._resourceType.toLowerCase() : null;
     entries.push({ sequence: index + 1, startedAt: typeof entry.startedDateTime === 'string' ? normalizeExplicitIsoTimestamp(entry.startedDateTime) : null,

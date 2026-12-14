@@ -45,7 +45,7 @@ jobs:
         run: npm run verification:timing:check
       - name: Report offline retained source health
         run: npm run sources:health -- --github-annotations
-      - name: Profile the complete unit suite three times
+      - name: Profile the unit and integration inventory three times
         run: |
           set -o pipefail
           for run in 1 2 3; do
@@ -76,7 +76,7 @@ jobs:
             --report="$RUNNER_TEMP/test-duration-report-3.txt" \
             --provenance-id="$PROFILE_PROVENANCE" \
             --environment=linux-x64-node24-ci \
-            --sample-basis=median-of-three-complete-unit-runs \
+            --sample-basis=median-of-three-complete-node-test-runs \
             > "$RUNNER_TEMP/verification-timing-unit-candidate.json"
       - name: Upload duration evidence
         if: always()
@@ -89,6 +89,56 @@ jobs:
             ${{ runner.temp }}/verification-timing-unit-candidate.json
           if-no-files-found: ignore
           retention-days: 14
+
+  native-edge:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: cmd
+    env:
+      WHOISLEUTH_E2E_USE_BUILD: '1'
+      WHOISLEUTH_PLAYWRIGHT_RUN_LABEL: weekly-native-edge
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          # Keep source bytes identical to the producer of the verified build.
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --include=optional --ignore-scripts --audit=false
+      - name: Build the application
+        run: npm run build
+      - name: Verify the application before starting the browser
+        run: npm run frontend:build:integrity
+      - name: Check installed Edge recovery, browser guards and forced colours
+        run: npm run test:e2e:edge
+      - name: Summarise browser results
+        if: always()
+        run: npm run test:e2e:summary
+      - name: Retain browser evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: weekly-native-edge-evidence
+          path: |
+            playwright-results.json
+            playwright-report/
+            test-results/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Clean generated browser artefacts
+        if: always()
+        run: npm run verification:artifacts -- --cleanup=browser
 
   cross-browser:
     name: cross-browser (${{ matrix.browser }})
