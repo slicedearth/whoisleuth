@@ -27,12 +27,15 @@ describe('local rendered-capture handoff', () => {
 
   test('PowerShell keeps the entire Incident URL literal and uses the same home-relative destination', () => {
     const now = new Date('2026-09-04T00:00:00.000Z');
-    const url = "https://review.example/a'b?x=%25&stage=$HOME#" + 'a'.repeat(1_100);
+    const fragment = 'a'.repeat(1_100);
+    const url = `https://review.example/a'b'c?x=%25&stage=$HOME#${fragment}`;
     const original = buildLocalRenderedCaptureHandoff(url, now);
     const windows = buildLocalRenderedCaptureHandoff(url, now, 'powershell');
     assert.equal(windows.exactUrl, url);
     assert.equal(windows.manifestPath, original.manifestPath);
-    assert.ok(windows.command.includes(`'${url.replace("'", "''")}' --output-dir "$HOME/${original.outputDirectory.slice(2)}"`));
+    assert.ok(windows.command.includes(
+      `'https://review.example/a''b''c?x=%25&stage=$HOME#${fragment}' --output-dir "$HOME/${original.outputDirectory.slice(2)}"`,
+    ));
     assert.match(windows.command, /^node .*\/whoisleuth-capture\.mjs /u);
     assert.ok(windows.command.endsWith('--authorize-rendered-capture'));
   });
