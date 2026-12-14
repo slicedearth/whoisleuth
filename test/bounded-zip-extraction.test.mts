@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { inflateSync, Zip, ZipDeflate, zipSync } from 'fflate';
+import { inflateSync, zipSync } from 'fflate';
 
 import { extractBoundedZipEntries } from '../packages/interchange/bounded-zip-extraction.mts';
 import zipFixtures from '../fixtures/zip-fixtures.mts';
 
-const { patchZipDeclaredUncompressedSize } = zipFixtures;
+const { patchZipDeclaredUncompressedSize, zipWithDataDescriptor } = zipFixtures;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -144,33 +144,6 @@ function findDeflateMutation(
   throw new Error(`Could not construct a deterministic ${outcome} fixture.`);
 }
 
-async function streamingZip(name: string, bytes: Uint8Array): Promise<Uint8Array> {
-  return new Promise((resolve, reject) => {
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    const archive = new Zip((error, chunk, final) => {
-      if (error) {
-        reject(error);
-        return;
-      }
-      chunks.push(chunk.slice());
-      total += chunk.byteLength;
-      if (!final) return;
-      const output = new Uint8Array(total);
-      let offset = 0;
-      for (const retained of chunks) {
-        output.set(retained, offset);
-        offset += retained.byteLength;
-      }
-      resolve(output);
-    });
-    const entry = new ZipDeflate(name);
-    archive.add(entry);
-    entry.push(bytes, true);
-    archive.end();
-  });
-}
-
 describe('bounded ZIP payload integrity', () => {
   test('accepts stored and zero-length entries only when their payload CRCs match', () => {
     const stored = encoder.encode('Selected stored evidence');
@@ -196,7 +169,7 @@ describe('bounded ZIP payload integrity', () => {
     assert.throws(() => extract(invalidDeflate, ['deflated.bin']));
   });
 
-  test('rejects local, central, descriptor, CRC and size inconsistencies', async () => {
+  test('rejects local, central, descriptor, CRC and size inconsistencies', () => {
     const bytes = encoder.encode('Consistent entry bytes');
     const archive = zipSync({ 'entry.txt': [bytes, { level: 0 }] });
     const layout = layoutFor(archive, 'entry.txt');
@@ -214,7 +187,7 @@ describe('bounded ZIP payload integrity', () => {
       /payload integrity mismatch/u,
     );
 
-    const descriptorArchive = await streamingZip('streamed.txt', bytes);
+    const descriptorArchive = zipWithDataDescriptor('streamed.txt', bytes);
     assert.deepEqual(extract(descriptorArchive, ['streamed.txt']).files.get('streamed.txt'), bytes);
     const descriptorLayout = layoutFor(descriptorArchive, 'streamed.txt');
     const wrongDescriptorCrc = (descriptorLayout.crc32 + 1) >>> 0;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { gzipSync, Zip, ZipDeflate, zipSync } from 'fflate';
+import { gzipSync, zipSync } from 'fflate';
 import zipFixtures from '../fixtures/zip-fixtures.mts';
 
 import {
@@ -16,37 +16,10 @@ import {
   parseMailReportFiles,
 } from '../frontend/src/lib/analysis/mail-report-workbench.ts';
 
-const { patchZipDataDescriptorUncompressedSize, patchZipDeclaredUncompressedSize } = zipFixtures;
+const { patchZipDataDescriptorUncompressedSize, patchZipDeclaredUncompressedSize, zipWithDataDescriptor } = zipFixtures;
 
 const encoder = new TextEncoder();
 const ISO = '2026-08-04T00:00:00.000Z';
-
-async function streamingZip(name: string, bytes: Uint8Array): Promise<Uint8Array> {
-  return new Promise((resolve, reject) => {
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    const archive = new Zip((error, chunk, final) => {
-      if (error) {
-        reject(error);
-        return;
-      }
-      chunks.push(chunk.slice());
-      total += chunk.byteLength;
-      if (!final) return;
-      const output = new Uint8Array(total);
-      let offset = 0;
-      for (const retained of chunks) {
-        output.set(retained, offset);
-        offset += retained.byteLength;
-      }
-      resolve(output);
-    });
-    const entry = new ZipDeflate(name);
-    archive.add(entry);
-    entry.push(bytes, true);
-    archive.end();
-  });
-}
 
 const DMARC_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <feedback>
@@ -503,7 +476,7 @@ describe('local aggregate mail report parsing', () => {
     assert.deepEqual(archiveReports.map((report) => report.kind).sort(), ['dmarc', 'tls-rpt']);
     assert.deepEqual(archiveReports[0]?.source.container, { format: 'zip', entries: { supplied: 3, inspected: 3, retained: 2, rejected: 0 } });
 
-    const streamingArchive = await streamingZip('aggregate.xml', encoder.encode(DMARC_XML));
+    const streamingArchive = zipWithDataDescriptor('aggregate.xml', encoder.encode(DMARC_XML));
     const streamingReports = await parseMailReportFiles('streaming.zip', streamingArchive);
     assert.equal(streamingReports[0]?.kind, 'dmarc');
     const inconsistentDescriptor = patchZipDataDescriptorUncompressedSize(

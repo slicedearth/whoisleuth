@@ -234,10 +234,18 @@ test('HAR review shows declared redirect origins and filters request rows by hos
   await intake.getByLabel('Select a file', { exact: true }).setInputFiles({ name: 'redirects.har', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ log: { version: '1.2', entries } })) });
   await intake.getByRole('button', { name: 'Review locally', exact: true }).click();
   const redirects = intake.getByRole('region', { name: 'Declared redirect destinations' });
-  await expect(redirects.getByRole('listitem').locator('p')).toHaveText([
-    '#1 · status 302 · declared destination origin https://start.request.example. Request #2 started later with the exact declared URL and is the only eligible match in this file. It is a candidate only, not shown to follow from this redirect.',
-    '#3 · status 301 · declared destination origin https://elsewhere.example. A later request with the exact declared URL is not established.',
+  const declarations = redirects.getByRole('listitem');
+  await expect(declarations).toHaveCount(2);
+  await expect(declarations.locator('code')).toHaveText([
+    'https://start.request.example',
+    'https://elsewhere.example',
   ]);
+  await expect(declarations.first()).toContainText('#1 · status 302');
+  await expect(declarations.first()).toContainText('not shown to follow');
+  await expect(declarations.first().getByRole('button', { name: 'Show candidate request #2 for redirect #1', exact: true })).toBeVisible();
+  await expect(declarations.last()).toContainText('#3 · status 301');
+  await expect(declarations.last()).toContainText('not established');
+  await expect(redirects.getByRole('button', { name: /^Show candidate request/u })).toHaveCount(1);
   await expect(redirects.getByRole('link')).toHaveCount(0);
   const sequence = intake.getByRole('region', { name: 'Recorded HTTP sequence' });
   const records = sequence.getByRole('list', { name: 'HTTP request records' }).getByRole('listitem');

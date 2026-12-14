@@ -254,7 +254,10 @@ test('the public claim example downloads as one package whose claim the recipien
   await page.goto('/examples');
   const card = page.locator('article[data-example="claim-check-package"]');
   const open = card.getByRole('button', { name: /Open synthetic input for Evidence package with one claim to check/u });
-  await open.focus(); await page.keyboard.press('Enter');
+  await expect(open).toBeEnabled();
+  await open.focus();
+  await expect(open).toBeFocused();
+  await page.keyboard.press('Enter');
   const output = card.locator('.example-output');
   await expect(output.getByRole('textbox')).toHaveValue(/Expected outcome: Reproduced from this copy/u);
   // A binary package offers a download, not a copy of its readable summary.
