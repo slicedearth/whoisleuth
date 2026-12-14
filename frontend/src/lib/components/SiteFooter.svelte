@@ -34,5 +34,9 @@
   .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;border:0}
   a{color:var(--accent);font-weight:650;text-decoration:none}
   a:hover,a:focus-visible{color:var(--text)}
+  @media(min-width:721px) and (pointer:fine){
+    .footer-meta{gap:8px}
+    .footer-links{gap:4px 24px;font-size:var(--text-xs)}
+  }
   @media(max-width:720px),(pointer:coarse){.footer-links a{min-height:44px}}
 </style>

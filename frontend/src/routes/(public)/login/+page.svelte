@@ -100,25 +100,34 @@
 />
 
 <section class="login-view" aria-labelledby="login-title">
-  <div class="login-copy"><p class="eyebrow">{localApplication ? 'Local application' : 'Protected console'}</p><h1 id="login-title">Continue to WHOISleuth</h1><p>{localApplication ? 'Open the filesystem workspace selected in your terminal.' : 'Sign in to investigate domains and manage browser-local work.'}</p><a href="/demo">Explore the synthetic demo first <IntelligenceIcon name="arrow-right" size={16} /></a></div>
-  {#if localApplication}
-    <section class="login card" aria-labelledby="local-session-title"><div class="mark"><BrandMark /></div><h2 id="local-session-title">Open local workspace</h2><p class="muted">Use the private launch link shown in the terminal. It works only while that application instance is running; a hosting password is not needed.</p>{#if checking}<p role="status">Opening local session…</p>{/if}{#if error}<p class="error" role="alert">{error}</p>{/if}</section>
-  {:else}
-  <form class="login card" onsubmit={login}>
-    <div class="mark"><BrandMark /></div>
-    <h2>Console sign-in</h2>
-    <p class="muted">Enter the deployment password.</p>
-    <label for="password">Password</label>
-    <input id="password" type="password" autocomplete="current-password" bind:value={password} bind:this={passwordInput} disabled={checking||busy} aria-invalid={error ? 'true' : undefined} aria-describedby={error ? 'password-error' : undefined}>
-    {#if error}<p id="password-error" class="error" role="alert">{error}</p>{/if}
-    <button class="primary" disabled={checking||busy||!password}>{checking?'Checking session…':busy?'Signing in…':'Sign in'}</button>
-  </form>
-  {/if}
+  <div class="login-copy">
+    <p class="eyebrow">{localApplication ? 'Local application' : 'Protected console'}</p>
+    <h1 id="login-title">Continue to WHOISleuth</h1>
+    <p>{localApplication ? 'Open the filesystem workspace selected in your terminal.' : 'Sign in to investigate domains and manage browser-local work.'}</p>
+  </div>
+  <div class="login-actions">
+    {#if localApplication}
+      <section class="login card" aria-labelledby="local-session-title"><div class="mark"><BrandMark /></div><h2 id="local-session-title">Open local workspace</h2><p class="muted">Use the private launch link shown in the terminal. It works only while that application instance is running; a hosting password is not needed.</p>{#if checking}<p role="status">Opening local session…</p>{/if}{#if error}<p class="error" role="alert">{error}</p>{/if}</section>
+    {:else}
+      <form class="login card" onsubmit={login}>
+        <div class="mark"><BrandMark /></div>
+        <h2>Console sign-in</h2>
+        <p class="muted">Enter the deployment password.</p>
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" bind:value={password} bind:this={passwordInput} disabled={checking||busy} aria-invalid={error ? 'true' : undefined} aria-describedby={error ? 'password-error' : undefined}>
+        {#if error}<p id="password-error" class="error" role="alert">{error}</p>{/if}
+        <button class="primary" disabled={checking||busy||!password}>{checking?'Checking session…':busy?'Signing in…':'Sign in'}</button>
+      </form>
+    {/if}
+    <a class="login-demo" href="/demo">Explore the synthetic demo first <IntelligenceIcon name="arrow-right" size={16} /></a>
+  </div>
 </section>
 
 <style>
-  .login-view{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,430px);gap:clamp(40px,8vw,100px);align-items:center;min-height:calc(100vh - 300px);padding:30px 0}
-  .login-copy{max-width:620px}.login-copy h1{margin:.35rem 0 1rem;font:750 clamp(2.3rem,5vw,4.3rem)/1 var(--mono);letter-spacing:-.065em}.login-copy>p:not(.eyebrow){color:var(--muted);font-size:var(--text-md);line-height:1.7}.login-copy>a{display:inline-block;margin-top:12px;color:var(--accent);font:700 var(--text-xs) var(--mono)}
+  .login-view{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,430px);gap:18px clamp(40px,8vw,100px);align-items:center}
+  .login-copy{max-width:620px}.login-copy h1{margin:.35rem 0 1rem;font:750 clamp(2.3rem,5vw,4.3rem)/1 var(--mono)}.login-copy>p{margin:0}.login-copy>p:not(.eyebrow){color:var(--muted);font-size:var(--text-md);line-height:1.7}
+  .login-actions{display:grid;gap:12px;min-width:0}
+  .login-demo{display:inline-flex;align-items:center;gap:6px;justify-self:start;color:var(--accent);font:700 var(--text-xs) var(--mono)}
   .login{width:100%}.login h2{margin:16px 0 3px;font:700 1.35rem var(--mono)}
-  @media(max-width:780px){.login-view{grid-template-columns:1fr;min-height:0}.login-copy{max-width:680px}.login{justify-self:center}}
+  @media(max-width:780px){.login-view{grid-template-columns:1fr}.login-copy{max-width:680px}.login-actions{width:min(430px,100%);justify-self:center}}
 </style>

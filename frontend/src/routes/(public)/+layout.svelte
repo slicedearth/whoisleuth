@@ -107,7 +107,7 @@
   </div>
 
   <div class="public-body">
-  <main class="public-content" class:reference-page={referenceSectionActive} id="main-content" tabindex="-1">
+  <main class="public-content" class:reference-page={referenceSectionActive} class:login-page={page.url.pathname === '/login'} id="main-content" tabindex="-1">
     {@render children()}
   </main>
 
@@ -155,6 +155,7 @@
   .session-error{flex:1 0 100%;max-width:100%;margin:0;padding:8px 10px;border:1px dotted var(--danger);border-radius:var(--radius-sm);color:var(--danger);font:700 var(--text-2xs) var(--mono);line-height:1.45;overflow-wrap:anywhere}
   .public-content{width:100%;margin:0;padding:clamp(44px,7vw,82px) 0 0}
   .public-content.reference-page{padding-top:30px}
+  .public-content.login-page{padding-top:clamp(20px,4vw,48px)}
   @container public-header (max-width:58.75rem){
     .public-brand small{display:none}
     .console-label-full{display:none}
