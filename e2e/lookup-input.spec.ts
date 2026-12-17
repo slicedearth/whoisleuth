@@ -133,6 +133,117 @@ test('unanswered Lookup questions link to existing evidence without initiating c
   await expectNoHorizontalOverflow(page);
 });
 
+test('Check first names one existing unresolved item, links to its exact source and returns focus', async ({ page }) => {
+  let fixture: Record<string, unknown> = {};
+  const requests: string[] = [];
+  await page.route('**/api/lookup?*', async route => {
+    requests.push(route.request().url());
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fixture) });
+  });
+  const overview = page.getByRole('region', { name: 'Evidence overview', exact: true });
+  const checkFirst = overview.getByRole('region', { name: 'Check first', exact: true });
+  const back = page.getByRole('button', { name: 'Back to question', exact: true });
+  const run = async (query: string) => {
+    await page.locator('#query').fill(query);
+    await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
+    await expect(overview).toBeVisible();
+  };
+  const followAndReturn = async (link: ReturnType<typeof checkFirst.getByRole>, target: string) => {
+    await link.focus();
+    await link.press('Enter');
+    await expect(page).toHaveURL(new RegExp(`${target}$`, 'u'));
+    await expect(back).toBeFocused();
+    await back.press('Enter');
+    await expect(link).toBeFocused();
+    await expect(link).toBeInViewport();
+    await expect(back).toHaveCount(0);
+  };
+
+  // Did not complete: the availability decision is the first open question's outstanding source.
+  fixture = {
+    query: 'incomplete.invalid', type: 'domain', registrableDomain: 'incomplete.invalid', observedAt: '2026-10-03T10:00:00.000Z',
+    availability: { applicable: true, state: 'inconclusive', domain: 'incomplete.invalid' },
+    rdap: { error: 'Fixture source unavailable' }, whois: { parsed: {}, chain: [] },
+    diagnostics: { version: 8, rdap: { status: 'error' }, whois: { status: 'error' }, availability: { status: 'error' } },
+  };
+  await run('incomplete.invalid');
+  await expect(checkFirst).toHaveAttribute('data-check-first-kind', 'requirement');
+  await expect(checkFirst).toContainText('What does the registration authority establish?');
+  const incomplete = checkFirst.getByRole('link', { name: 'Authority-aware availability decision Did not complete', exact: true });
+  await expect(incomplete).toHaveAttribute('href', '#registry');
+  await expect(checkFirst).toContainText('Missing evidence doesn’t mean the answer is no.');
+  await followAndReturn(incomplete, '#registry');
+
+  // Not recorded: no web observation is present in the response, so its state is genuinely unknown.
+  const registered = (query: string) => ({
+    query, type: 'domain', registrableDomain: query, observedAt: '2026-10-03T10:00:00.000Z',
+    rdap: { parsed: { domain: query, registrar: { name: 'Fixture registrar' } } },
+    whois: { parsed: {}, chain: [] },
+    diagnostics: { version: 8, rdap: { status: 'success' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
+  });
+  fixture = { ...registered('unrecorded.invalid'),
+    availability: { applicable: true, state: 'registered', confidence: 'high', domain: 'unrecorded.invalid' } };
+  await run('unrecorded.invalid');
+  await expect(checkFirst).toContainText('What was the website doing at the observed time?');
+  const unrecorded = checkFirst.getByRole('link', { name: 'HTTP observation Not recorded', exact: true });
+  await expect(unrecorded).toHaveAttribute('href', '#evidence-http');
+  await expect(overview.locator('.open-questions')).toContainText('What was the website doing at the observed time?');
+
+  // Not collected: an admitted skipped probe keeps the source's own reason and is not called failed or unrecorded.
+  const reason = 'Website probe not run under the fixture deployment policy.';
+  fixture = { ...registered('uncollected.invalid'),
+    availability: { applicable: true, state: 'registered', confidence: 'high', domain: 'uncollected.invalid',
+      http: { status: 'skipped', source: 'http', scanMode: 'fast', complete: false, limitations: [reason] } } };
+  await run('uncollected.invalid');
+  const uncollected = checkFirst.getByRole('link', { name: 'HTTP observation Not collected', exact: true });
+  await expect(uncollected).toHaveAttribute('href', '#evidence-http');
+  await expect(checkFirst.locator('.check-first-detail')).toHaveText(reason);
+  await expect(overview.locator('.open-questions')).toContainText(/HTTP observation\s*— source evidence · Not collected/u);
+  await expect(overview.locator('.open-questions')).toContainText(/TLS observation\s*— source evidence · Not recorded/u);
+  await followAndReturn(uncollected, '#evidence-http');
+
+  // Conflicting: the existing highest-priority disagreement takes precedence and links to its comparison.
+  fixture = {
+    query: 'conflict.invalid', type: 'domain', registrableDomain: 'conflict.invalid', observedAt: '2026-10-03T10:00:00.000Z',
+    rdap: { parsed: { domain: 'CONFLICT.INVALID', nameservers: ['ns1.registry.example.test', 'ns2.registry.example.test'] } },
+    whois: { parsed: { domainName: 'CONFLICT.INVALID', nameservers: ['ns1.whois.example.test', 'ns2.whois.example.test'], contactsByRole: {} }, chain: [] },
+    availability: { state: 'registered', domain: 'conflict.invalid' },
+    diagnostics: { rdap: { status: 'success' }, whois: { status: 'complete' }, availability: { status: 'complete' } },
+  };
+  await run('conflict.invalid');
+  await expect(checkFirst).toHaveAttribute('data-check-first-kind', 'conflict');
+  await expect(checkFirst).toContainText('Name servers');
+  const conflict = checkFirst.getByRole('link', { name: 'Compare the sources Conflicting results', exact: true });
+  await expect(conflict).toHaveAttribute('href', '#registry');
+  await expect(checkFirst).toContainText('The order shown doesn’t decide which source is right.');
+  for (const [width, theme] of [[1280, 'light'], [320, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 760 });
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    await followAndReturn(conflict, '#registry');
+    await expect(page.locator('details.comparison')).toHaveAttribute('open', '');
+  }
+
+  // No open question: nothing is invented.
+  fixture = {
+    query: '192.0.2.10', type: 'ipv4', observedAt: '2026-10-03T10:00:00.000Z',
+    availability: { applicable: false, type: 'ipv4' },
+    rdap: { upstreamStatus: 200, parsed: {
+      handle: 'NET-FIXTURE', name: 'Fixture Network', startAddress: '192.0.2.0', endAddress: '192.0.2.255',
+      cidrs: ['192.0.2.0/24'], country: 'AU', networkType: 'DIRECT ALLOCATION', statuses: ['active'],
+      lifecycle: { createdDate: '2001-02-03T04:05:06Z', updatedDate: '2025-06-07T08:09:10Z' },
+      events: [{ action: 'registration', date: '2001-02-03T04:05:06Z' }], entitiesByRole: {},
+    } },
+    whois: { parsed: {}, chain: [] },
+    diagnostics: { rdap: { status: 'success' }, whois: { status: 'partial' }, availability: { status: 'not_applicable' } },
+  };
+  await run('192.0.2.10');
+  await expect(overview.locator('.metric-trigger').first()).toBeVisible();
+  await expect(checkFirst).toHaveCount(0);
+  await expect(overview.locator('.open-questions')).toHaveCount(0);
+  expect(requests).toHaveLength(5);
+});
+
 test('acquisition deep-link guidance preserves the route and permits deliberate override', async ({ page }) => {
   await page.goto('/lookup?task=acquisition&depth=fast#query');
   const guidance = page.locator('.task-guidance');

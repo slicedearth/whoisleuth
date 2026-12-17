@@ -20,7 +20,14 @@
   import { casePracticeCaptureContexts, casePracticeImageLineage } from '#lib/analysis/case-practice.ts';
   import '#lib/components/case-response-stage.css';
 
-  let { onreset, scenario, visible = true }: { onreset: () => void; scenario: CasePracticeScenario; visible?: boolean } = $props();
+  type PracticeStep = 'evidence' | 'assessment' | 'recheck';
+  let { onreset, scenario, visible = true, startStep = 'evidence', stepRequest = null }: {
+    onreset: () => void; scenario: CasePracticeScenario; visible?: boolean;
+    /** The step a task-first entry opens on; the practice itself is unchanged. */
+    startStep?: PracticeStep;
+    /** A later request to show a step of this same practice, without discarding it. */
+    stepRequest?: Readonly<{ step: PracticeStep; nonce: number }> | null;
+  } = $props();
   const session = createCasePracticeSession(untrack(() => scenario));
   const captureContexts = casePracticeCaptureContexts(untrack(() => scenario));
   const imageLineage = untrack(() => scenario) === 'requested-amendment' ? casePracticeImageLineage() : null;
@@ -35,7 +42,13 @@
   const feedback = $derived(casePracticeFeedback(record, initialPinIds, scenario));
   const identityReview = $derived(scenario === 'identity-actions' ? casePracticeIdentityReview() : null);
   const sourceQualifications = $derived(caseSelectedEvidenceSourceLimitations(record.evidencePins, record.evidenceLinks, record.evidencePins.map(pin => pin.id)));
-  let step = $state('evidence');
+  let step = $state<string>(untrack(() => startStep));
+  let handledStepRequest = untrack(() => stepRequest?.nonce ?? 0);
+  $effect(() => {
+    if (!stepRequest || stepRequest.nonce === handledStepRequest) return;
+    handledStepRequest = stepRequest.nonce;
+    void select(stepRequest.step);
+  });
   let packetComparisonOpen = $state(false);
   let inferenceOpen = $state(false);
   $effect(() => { if (!visible || step !== 'response') packetComparisonOpen = false; });

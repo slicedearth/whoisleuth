@@ -1,0 +1,85 @@
+<script lang="ts">
+  import AuthorisationLinkFacts from './AuthorisationLinkFacts.svelte';
+  import type { LinkIntake } from '../../../../packages/investigation/link-intake.mts';
+
+  // One parsed review, shown the same way for a visitor's input and for the worked example.
+  let { intake, displayedSupplied, idPrefix, labelPrefix = '', nested = false, copy }: {
+    intake: LinkIntake;
+    /** Whether displayed text was supplied for the one link in this review. */
+    displayedSupplied: boolean;
+    /** Keeps element IDs unique when two reviews are on the page. */
+    idPrefix: string;
+    /** Prefixes control names, such as "example", so each copy button is unambiguous. */
+    labelPrefix?: string;
+    /** Renders link headings one level down when the review sits under its own heading. */
+    nested?: boolean;
+    copy: (value: string) => void;
+  } = $props();
+
+  const targets = $derived(new Map(intake.targets.map(target => [target.id, target.exactUrl])));
+  const position = $derived(new Map(intake.links.map((link, index) => [link.id, index + 1])));
+  const topLevel = $derived(intake.links.filter(link => !link.parentId));
+  const inside = (id: string) => intake.links.filter(link => link.parentId === id);
+  const named = (index: number) => `${labelPrefix ? `${labelPrefix} ` : ''}link ${index}`;
+  const embeddedCount = $derived(intake.links.length - topLevel.length);
+  const summaryLabel = $derived(labelPrefix ? `${labelPrefix.charAt(0).toUpperCase()}${labelPrefix.slice(1)} summary` : 'Summary');
+  const EMBEDDED_CAVEAT = 'An address written inside a link was read from its text. It wasn’t followed, so it doesn’t show where a browser would be sent.';
+  const heading = (index: number) => { const name = named(index); return name.charAt(0).toUpperCase() + name.slice(1); };
+</script>
+
+{#if topLevel.length === 1}
+  {@const link = topLevel[0]!}
+  {@const embedded = inside(link.id)}
+  <div class="summary" role="group" aria-label={summaryLabel}>
+    <dl>
+      {#if displayedSupplied}
+        <div><dt>Name shown to you</dt><dd>{#if link.displayedHostname}<code>{link.displayedHostname}</code>{:else}The displayed text was supplied, but no site name could be read from it.{/if}</dd></div>
+      {/if}
+      <div><dt>Site named by the link</dt><dd><code>{link.hostname}</code></dd></div>
+      <div><dt>Addresses written inside it</dt><dd>
+        {#if embedded.length}<ul>{#each embedded as child (child.id)}<li><code>{child.hostname}</code> · {named(position.get(child.id) ?? 0)}, found in the link’s text</li>{/each}</ul>
+        {:else}None found{/if}
+      </dd></div>
+    </dl>
+    {#if link.displayedHostname}
+      <p>{link.displayedDestination === 'same_host' ? 'The name shown to you and the site named by the link match.' : 'The name shown to you and the site named by the link are different.'} This compares names only. It isn’t a safety or ownership check.</p>
+    {/if}
+    {#if embedded.length}<p>{EMBEDDED_CAVEAT}</p>{/if}
+  </div>
+{:else if topLevel.length > 1}
+  <div class="summary" role="group" aria-label={summaryLabel}>
+    <p>In the reviewed text: {topLevel.length} links, with {embeddedCount === 0 ? 'no addresses' : embeddedCount === 1 ? '1 address' : `${embeddedCount} addresses`} written inside them. Each link and the link it was found in are listed below.</p>
+    {#if embeddedCount}<p>{EMBEDDED_CAVEAT}</p>{/if}
+  </div>
+{/if}
+{#each intake.links as link, index (link.id)}
+  {@const exactUrl = targets.get(link.id)}
+  {@const parent = link.parentId ? position.get(link.parentId) : undefined}
+  <article aria-labelledby={`${idPrefix}-${link.id}`}>
+    <svelte:element this={nested ? 'h4' : 'h3'} id={`${idPrefix}-${link.id}`} class="link-heading">{heading(index + 1)}{link.parentId ? ' · inside another link' : ''}</svelte:element>
+    <dl>
+      <div><dt>Hostname</dt><dd><code>{link.hostname}</code><button type="button" class="btn small" aria-label={`Copy hostname for ${named(index + 1)}`} onclick={() => copy(link.hostname)}>Copy hostname</button></dd></div>
+      <div><dt>Registrable domain</dt><dd><code>{link.registrationDomain}</code></dd></div>
+      {#if link.displayedHostname}<div><dt>Displayed hostname</dt><dd><code>{link.displayedHostname}</code> · {link.displayedDestination === 'same_host' ? 'Same hostname' : 'Different hostname'}</dd></div>{/if}
+      {#if displayedSupplied && !link.parentId && !link.displayedHostname}<div><dt>Displayed text</dt><dd>No site name could be read from this text.</dd></div>{/if}
+      {#if parent}<div><dt>Found inside</dt><dd>{heading(parent)}</dd></div>{/if}
+    </dl>
+    {#if exactUrl}<details>
+      <summary>Reveal parsed URL for {named(index + 1)}</summary>
+      <p>This is the address as the inspector read it. It may differ from what you pasted and may contain private details.</p>
+      <pre>{exactUrl}</pre>
+      <button type="button" class="btn small" onclick={() => copy(exactUrl)} aria-label={`Copy parsed URL for ${named(index + 1)}`}>Copy parsed URL</button>
+    </details>{:else}<p>Parsed URL unavailable.</p>{/if}
+    {#if link.authorisation}<details><summary>Sign-in settings in the link</summary><AuthorisationLinkFacts review={link.authorisation} /></details>{/if}
+  </article>
+{/each}
+
+<style>
+  .summary{display:grid;gap:10px;margin-block:14px;padding:14px 16px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel)}
+  .summary p{margin:0}.summary ul{margin:0;padding-inline-start:1.2rem}
+  article{border-top:1px solid var(--border);padding-block:18px}
+  .link-heading{margin:0 0 12px}dl{display:grid;gap:8px;margin:0}dl>div{display:grid;grid-template-columns:11rem minmax(0,1fr);gap:8px}
+  dt{color:var(--muted)}dd{margin:0;min-width:0}dd>button{margin-left:10px}
+  details{margin-top:14px}summary{cursor:pointer;min-height:44px;align-content:center}pre{max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere}
+  @media(max-width:700px){dl>div{grid-template-columns:1fr;gap:3px}dd>button{display:block;margin:8px 0 0}}
+</style>

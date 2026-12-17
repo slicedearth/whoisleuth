@@ -10,7 +10,7 @@
   summary={['See which site a link names and compare it with the address shown to you. No sign-in needed.']} {sections}>
   <section id="inspect" aria-labelledby="inspect-title">
     <h2 id="inspect-title">Review supplied links</h2>
-    <p>Paste a link or try the example. Your input stays on this page. Reviewing it doesn’t visit the sites it names or check whether they’re safe.</p>
+    <p>Paste a link, or open the worked example. Your input stays on this page. Reviewing it doesn’t visit the sites it names or check whether they’re safe.</p>
     <PublicLinkInspector />
   </section>
   <section id="read" aria-labelledby="read-title">

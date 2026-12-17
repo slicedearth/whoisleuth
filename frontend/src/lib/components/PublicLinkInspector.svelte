@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { beforeNavigate } from '$app/navigation';
-  import AuthorisationLinkFacts from './AuthorisationLinkFacts.svelte';
+  import PublicLinkResult from './PublicLinkResult.svelte';
   import { inspectPublicLinks, publicLinkInputFits, MAX_PUBLIC_LINK_TEXT_BYTES, MAX_PUBLIC_LINK_URL_BYTES, PUBLIC_LINK_EXAMPLE,
     type PublicLinkInputKind, type PublicLinkInspection } from '#lib/analysis/public-link-inspector.ts';
 
@@ -16,9 +16,9 @@
   let generation = 0;
   const inputByteLimit = $derived(kind === 'link' ? MAX_PUBLIC_LINK_URL_BYTES : MAX_PUBLIC_LINK_TEXT_BYTES);
   const canReview = $derived(ready && !inputTooLong && !displayedTooLong && !!input.trim());
-  const exampleLoaded = $derived(kind === 'link' && input === PUBLIC_LINK_EXAMPLE.input && displayed === PUBLIC_LINK_EXAMPLE.displayedText);
-  const targets = $derived(new Map(inspection?.state === 'reviewed'
-    ? inspection.intake.targets.map(target => [target.id, target.exactUrl]) : []));
+  // The worked example is reviewed separately, so showing it never replaces the visitor's input or result.
+  let exampleOpen = $state(false);
+  const example = inspectPublicLinks('link', PUBLIC_LINK_EXAMPLE.input, PUBLIC_LINK_EXAMPLE.displayedText);
 
   function clearResult() { generation += 1; inspection = null; copyStatus = ''; }
   type Field = 'input' | 'displayed';
@@ -28,6 +28,7 @@
     else displayedTooLong = tooLong;
   }
   function reset() { clearResult(); input = ''; displayed = ''; inputTooLong = displayedTooLong = false; }
+  function resetPage() { reset(); exampleOpen = false; }
   function setKind(value: PublicLinkInputKind) { reset(); kind = value; }
   function edit(field: Field, target: HTMLTextAreaElement | HTMLInputElement) {
     const value = target.value;
@@ -52,7 +53,6 @@
     clearResult();
     markTooLong(field, true);
   }
-  function useExample() { reset(); kind = 'link'; input = PUBLIC_LINK_EXAMPLE.input; displayed = PUBLIC_LINK_EXAMPLE.displayedText; }
   function review() { if (canReview) { clearResult(); inspection = inspectPublicLinks(kind, input, displayed); } }
   async function copy(value: string) {
     const owner = ++generation;
@@ -65,14 +65,14 @@
     }
   }
   beforeNavigate(({ from, to, willUnload }) => {
-    if (willUnload || from?.url.pathname !== to?.url.pathname) reset();
+    if (willUnload || from?.url.pathname !== to?.url.pathname) resetPage();
   });
   onMount(() => {
-    const restore = (event: PageTransitionEvent) => { if (event.persisted) reset(); };
+    const restore = (event: PageTransitionEvent) => { if (event.persisted) resetPage(); };
     ready = true;
-    addEventListener('pagehide', reset);
+    addEventListener('pagehide', resetPage);
     addEventListener('pageshow', restore);
-    return () => { ready = false; removeEventListener('pagehide', reset); removeEventListener('pageshow', restore); reset(); };
+    return () => { ready = false; removeEventListener('pagehide', resetPage); removeEventListener('pageshow', restore); resetPage(); };
   });
 </script>
 
@@ -102,11 +102,18 @@
     {/if}
     <div class="actions">
       <button class="primary" type="submit" disabled={!canReview}>Review links</button>
-      <button class="btn" type="button" disabled={!ready} onclick={useExample}>Use a fictional example</button>
+      <button class="btn" type="button" disabled={!ready} aria-expanded={exampleOpen} aria-controls={exampleOpen ? 'public-link-example' : undefined} onclick={() => { exampleOpen = !exampleOpen; }}>{exampleOpen ? 'Hide the worked example' : 'Show a worked example'}</button>
       <button class="btn" type="button" disabled={!ready} onclick={reset}>Clear input and results</button>
     </div>
-    {#if exampleLoaded && !inspection && canReview}<p role="status">Example loaded. Choose <strong>Review links</strong> to see how the three site names relate.</p>{/if}
   </form>
+  <!-- Opens next to its toggle so it is in view; the visitor's review stays below, unchanged. -->
+  {#if exampleOpen && example.state === 'reviewed'}
+    <section id="public-link-example" class="example" aria-label="Worked example">
+      <h3>Worked example (fictional)</h3>
+      <p>A message shows <code>{PUBLIC_LINK_EXAMPLE.displayedText}</code> as the link text, but the link is <code>{PUBLIC_LINK_EXAMPLE.input}</code>. It doesn’t change your input or result.</p>
+      <PublicLinkResult intake={example.intake} displayedSupplied idPrefix="public-example" labelPrefix="example" nested copy={(value) => void copy(value)} />
+    </section>
+  {/if}
 
   {#if inspection?.state === 'unavailable'}<p role="alert">{inspection.message}</p>{/if}
   {#if inspection?.state === 'reviewed'}
@@ -114,31 +121,8 @@
     <section class="results" aria-label="Parsed links">
       <p role="status">{inspection.intake.links.length ? `${inspection.intake.links.length} ${inspection.intake.links.length === 1 ? 'address' : 'addresses'} found in your input.` : 'No supported HTTP or HTTPS links were found.'}</p>
       {#if inspection.intake.bounded}<p role="status">Only part of this input was reviewed. Try a smaller selection to see the rest.</p>{/if}
-      {#if exampleLoaded}
-        <p>The example displays <code>{inspection.intake.links[0]?.displayedHostname}</code>, but the link names <code>{inspection.intake.links[0]?.hostname}</code>. The link also contains the address <code>{inspection.intake.links[1]?.hostname}</code> in its <code>next</code> field. That address was found in the text, not by following a redirect.</p>
-      {/if}
       {#if inspection.intake.limitations.length}<ul>{#each inspection.intake.limitations as limitation}<li>{limitation}</li>{/each}</ul>{/if}
-      {#each inspection.intake.links as link, index (link.id)}
-        {@const exactUrl = targets.get(link.id)}
-        {@const parentIndex = link.parentId ? inspection.intake.links.findIndex(item => item.id === link.parentId) : -1}
-        <article aria-labelledby={`public-parsed-${link.id}`}>
-          <h3 id={`public-parsed-${link.id}`}>Link {index + 1}{link.parentId ? ' · inside another link' : ''}</h3>
-          <dl>
-            <div><dt>Hostname</dt><dd><code>{link.hostname}</code><button type="button" class="btn small" aria-label={`Copy hostname for link ${index + 1}`} onclick={() => void copy(link.hostname)}>Copy hostname</button></dd></div>
-            <div><dt>Registrable domain</dt><dd><code>{link.registrationDomain}</code></dd></div>
-            {#if link.displayedHostname}<div><dt>Displayed hostname</dt><dd><code>{link.displayedHostname}</code> · {link.displayedDestination === 'same_host' ? 'Same hostname' : 'Different hostname'}</dd></div>{/if}
-            {#if kind === 'link' && displayed.trim() && !link.parentId && !link.displayedHostname}<div><dt>Displayed text</dt><dd>No site name could be read from this text.</dd></div>{/if}
-            {#if parentIndex >= 0}<div><dt>Found inside</dt><dd>Link {parentIndex + 1}</dd></div>{/if}
-          </dl>
-          {#if exactUrl}<details>
-            <summary>Reveal parsed URL for link {index + 1}</summary>
-            <p>This is the address as the inspector read it. It may differ from what you pasted and may contain private details.</p>
-            <pre>{exactUrl}</pre>
-            <button type="button" class="btn small" onclick={() => void copy(exactUrl)} aria-label={`Copy parsed URL for link ${index + 1}`}>Copy parsed URL</button>
-          </details>{:else}<p>Parsed URL unavailable.</p>{/if}
-          {#if link.authorisation}<details><summary>Sign-in settings in the link</summary><AuthorisationLinkFacts review={link.authorisation} /></details>{/if}
-        </article>
-      {/each}
+      <PublicLinkResult intake={inspection.intake} displayedSupplied={kind === 'link' && !!displayed.trim()} idPrefix="public-parsed" copy={(value) => void copy(value)} />
     </section>
     {/key}
   {/if}
@@ -154,10 +138,7 @@
   .input-help{margin:0;color:var(--muted);font-size:var(--text-xs)}
   .notice{margin:0;color:var(--amber)}
   .actions{display:flex;gap:10px;flex-wrap:wrap;margin-block:10px}
-  .results{margin-top:18px}article{border-top:1px solid var(--border);padding-block:18px}
-  h3{margin:0 0 12px}dl{display:grid;gap:8px;margin:0}dl>div{display:grid;grid-template-columns:11rem minmax(0,1fr);gap:8px}
-  dt{color:var(--muted)}dd{margin:0;min-width:0}dd>button{margin-left:10px}
-  details{margin-top:14px}summary{cursor:pointer;min-height:44px;align-content:center}pre{max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere}
-  @media(max-width:700px){dl>div{grid-template-columns:1fr;gap:3px}dd>button{display:block;margin:8px 0 0}}
+  .results{margin-top:18px}
+  .example{margin-block:24px 8px;padding-block:12px;border-block:2px solid var(--border)}.example h3{margin:0 0 8px}.example>p{margin:0}
   @media print{.inspector{display:none!important}}
 </style>

@@ -113,10 +113,9 @@ test('pasted markup and unsupported links stay inert; edits and navigation clear
   const inspector = await openInspector(page, false);
   const results = inspector.getByRole('region', { name: 'Parsed links', exact: true });
   const review = inspector.getByRole('button', { name: 'Review links', exact: true });
-  await inspector.getByRole('button', { name: 'Use a fictional example', exact: true }).click();
   const singleLink = page.getByLabel('Link to inspect', { exact: true });
-  await expect(singleLink).toHaveValue(/^hxxps:\/\/signin\.example\//u);
-  await expect(results).toHaveCount(0);
+  await singleLink.fill('hxxps://signin.example/?next=https%3A%2F%2Faccounts.example%2Fverify');
+  await page.getByLabel('Displayed link text (optional)', { exact: true }).fill('portal.example');
   await review.click();
   const parent = results.getByRole('article', { name: 'Link 1', exact: true });
   await expect(parent).toContainText('signin.example');
@@ -155,6 +154,102 @@ test('pasted markup and unsupported links stay inert; edits and navigation clear
   await expect(page.getByRole('textbox', { name: /^(?:Link to inspect|Text containing links)$/u })).toHaveValue('');
   await expect(page.getByRole('region', { name: 'Parsed links', exact: true })).toHaveCount(0);
   expect(requests.some(url => /(?:signin|accounts|portal|identity)\.example/u.test(url) || url.includes(MARKER))).toBe(false);
+});
+
+test('the parsed result attributes direct and embedded addresses, and the worked example leaves the visitor review intact', async ({ page }) => {
+  const requests: string[] = [];
+  page.on('request', request => requests.push(request.url()));
+  const inspector = await openInspector(page, false);
+  const results = inspector.getByRole('region', { name: 'Parsed links', exact: true });
+  const singleLink = page.getByLabel('Link to inspect', { exact: true });
+  const displayed = page.getByLabel('Displayed link text (optional)', { exact: true });
+  const visitorLink = 'https://login.example/start?return=https%3A%2F%2Fpayments.example%2Fconfirm';
+  await singleLink.fill(visitorLink);
+  await displayed.fill('help.example');
+  await inspector.getByRole('button', { name: 'Review links', exact: true }).click();
+  const summary = results.getByRole('group', { name: 'Summary', exact: true });
+  const row = (term: string) => summary.locator('dl > div').filter({ has: page.getByText(term, { exact: true }) }).locator('dd');
+  await expect(row('Name shown to you')).toHaveText('help.example');
+  await expect(row('Site named by the link')).toHaveText('login.example');
+  await expect(row('Addresses written inside it')).toHaveText('payments.example · link 2, found in the link’s text');
+  await expect(summary).toContainText('are different. This compares names only. It isn’t a safety or ownership check.');
+  await expect(summary).toContainText('It wasn’t followed, so it doesn’t show where a browser would be sent.');
+  await expect(results.getByRole('article', { name: 'Link 2 · inside another link', exact: true })).toContainText('Found insideLink 1');
+
+  const toggle = inspector.getByRole('button', { name: 'Show a worked example', exact: true });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.click();
+  const example = inspector.getByRole('region', { name: 'Worked example', exact: true });
+  await expect(inspector.getByRole('button', { name: 'Hide the worked example', exact: true })).toHaveAttribute('aria-expanded', 'true');
+  await expect(inspector.getByRole('button', { name: 'Hide the worked example', exact: true })).toHaveAttribute('aria-controls', 'public-link-example');
+  const exampleSummary = example.getByRole('group', { name: 'Example summary', exact: true });
+  await expect(exampleSummary.locator('dl > div').filter({ hasText: 'Name shown to you' }).locator('dd')).toHaveText('portal.example');
+  await expect(exampleSummary.locator('dl > div').filter({ hasText: 'Site named by the link' }).locator('dd')).toHaveText('signin.example');
+  await expect(exampleSummary.locator('dl > div').filter({ hasText: 'Addresses written inside it' }).locator('dd')).toHaveText('accounts.example · example link 2, found in the link’s text');
+  await expect(example.getByRole('article', { name: 'Example link 2 · inside another link', exact: true })).toContainText('Found insideExample link 1');
+  await expect(example.getByRole('link')).toHaveCount(0);
+  // The visitor's input, displayed text and review are untouched by the example.
+  await expect(singleLink).toHaveValue(visitorLink);
+  await expect(displayed).toHaveValue('help.example');
+  await expect(row('Site named by the link')).toHaveText('login.example');
+  await expect(inspector.getByRole('button', { name: 'Copy hostname for link 1', exact: true })).toHaveCount(1);
+  await expect(inspector.getByRole('button', { name: 'Copy hostname for example link 1', exact: true })).toHaveCount(1);
+  await inspector.getByRole('button', { name: 'Hide the worked example', exact: true }).click();
+  await expect(example).toHaveCount(0);
+  await expect(row('Site named by the link')).toHaveText('login.example');
+
+  // Editing still invalidates only the visitor review; the example is independent.
+  await toggle.click();
+  await displayed.fill('help');
+  await expect(results).toHaveCount(0);
+  await expect(example).toBeVisible();
+  await inspector.getByRole('button', { name: 'Review links', exact: true }).click();
+  await expect(row('Name shown to you')).toHaveText('The displayed text was supplied, but no site name could be read from it.');
+  await expect(summary).not.toContainText('compares names only');
+  await inspector.getByRole('button', { name: 'Clear input and results', exact: true }).click();
+  await expect(results).toHaveCount(0);
+  await expect(singleLink).toHaveValue('');
+  await expect(example).toBeVisible();
+  expect(requests.some(url => /(?:login|payments|help|signin|accounts|portal)\.example/u.test(url))).toBe(false);
+});
+
+test('pasted text gets one scoped summary and the worked example opens by its toggle by keyboard at narrow and desktop widths', async ({ page }) => {
+  const requests: string[] = [];
+  page.on('request', request => requests.push(request.url()));
+  const inspector = await openInspector(page, false);
+  await page.getByRole('radio', { name: 'Pasted text', exact: true }).check();
+  const input = page.getByLabel('Text containing links', { exact: true });
+  const pasted = 'Old notice https://first.example/a and hxxps://second.example/b?next=https%3A%2F%2Finner.example%2Fc then https://third.example/';
+  await input.fill(pasted);
+  await inspector.getByRole('button', { name: 'Review links', exact: true }).click();
+  const results = inspector.getByRole('region', { name: 'Parsed links', exact: true });
+  const summary = results.getByRole('group', { name: 'Summary', exact: true });
+  await expect(summary).toContainText('In the reviewed text: 3 links, with 1 address written inside them.');
+  await expect(results.getByText('It wasn’t followed, so it doesn’t show where a browser would be sent.', { exact: false })).toHaveCount(1);
+  await expect(summary.locator('dl')).toHaveCount(0);
+  await expect(results.getByRole('article')).toHaveCount(4);
+  await expect(results.getByRole('article', { name: 'Link 3 · inside another link', exact: true })).toContainText('Found insideLink 2');
+  for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1280, 'light'], [1280, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 760 });
+    await useTheme(page, theme);
+    const show = inspector.getByRole('button', { name: 'Show a worked example', exact: true });
+    await show.focus();
+    await page.keyboard.press('Enter');
+    const hide = inspector.getByRole('button', { name: 'Hide the worked example', exact: true });
+    const example = inspector.getByRole('region', { name: 'Worked example', exact: true });
+    await expect(hide).toBeFocused();
+    await expect(example.getByRole('heading', { name: 'Worked example (fictional)', exact: true })).toBeInViewport();
+    expect(await example.evaluate((node, other) => Boolean(node.compareDocumentPosition(other!) & Node.DOCUMENT_POSITION_FOLLOWING),
+      await results.elementHandle())).toBe(true);
+    await expect(input).toHaveValue(pasted);
+    await expect(results.getByRole('article')).toHaveCount(4);
+    await expectNoHorizontalOverflow(page);
+    await page.keyboard.press('Enter');
+    await expect(example).toHaveCount(0);
+    await expect(show).toBeFocused();
+    await expect(results.getByRole('article')).toHaveCount(4);
+  }
+  expect(requests.some(url => /(?:first|second|inner|third)\.example/u.test(url))).toBe(false);
 });
 
 test('rejects oversized browser input without reviewing a shortened prefix', async ({ page }) => {

@@ -726,6 +726,106 @@ test('real Case forms practise evidence, conclusions and inconclusive rechecks w
   await verifyIsolation();
 });
 
+test('task-first practice entries open existing scenarios at their step and confirm before replacing a draft', async ({ page }, testInfo) => {
+  const verifyIsolation = await isolateCasePractice(page);
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/demo#case-practice');
+  const practice = page.getByRole('region', { name: 'Practise a case review', exact: true });
+  const tasks = page.getByRole('group', { name: 'Start with a task', exact: true });
+  const scenario = page.getByRole('combobox', { name: 'Practice scenario', exact: true });
+  const label = practice.locator('form[data-recovery-form="evidence-pin"]').getByLabel('Label', { exact: true });
+  const task = (name: string) => tasks.getByRole('button', { name, exact: true });
+  const step = (name: string) => practice.getByRole('navigation', { name: 'Case practice steps', exact: true }).getByRole('button', { name, exact: true });
+  const confirmation = page.getByRole('group', { name: 'Confirm scenario change', exact: true });
+  await expect(tasks.getByRole('button')).toHaveCount(3);
+  await expect(task('Review a reported link')).toHaveAccessibleDescription('Pin what the reported page shows, with its source.');
+  await expect(scenario.locator('option')).toHaveCount(21);
+  await expect(scenario).toHaveValue('credential-form');
+  await label.fill('Keep my practice draft');
+
+  await task('Decide what the evidence supports').click();
+  await expect(scenario).toHaveValue('unobserved-lookalike');
+  await expect(confirmation).toContainText('Changing to A new lookalike with no observed page discards this practice case and its drafts.');
+  await expect(confirmation.locator('p')).toBeFocused();
+  await expect(confirmation.locator('p')).toBeInViewport();
+  await expect(label).toHaveValue('Keep my practice draft');
+  await page.keyboard.press('Tab');
+  await expect(confirmation.getByRole('button', { name: 'Discard practice and change scenario', exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(confirmation).toHaveCount(0);
+  await expect(task('Decide what the evidence supports')).toBeFocused();
+  await expect(scenario).toHaveValue('credential-form');
+  await expect(label).toHaveValue('Keep my practice draft');
+  await expect(step('1. Pin a fact')).toHaveAttribute('aria-current', 'step');
+
+  await task('Check what changed after a report').click();
+  await expect(scenario).toHaveValue('provider-resolved');
+  await confirmation.getByRole('button', { name: 'Discard practice and change scenario', exact: true }).click();
+  await expect(practice.locator('#practice-recheck')).toBeFocused();
+  await expect(step('3. Review a later check')).toHaveAttribute('aria-current', 'step');
+  await expect(practice).toContainText('Provider-reported outcome: provider reports resolved');
+  await expect(label).toHaveValue('');
+  await expect(practice.locator('form[data-recovery-form="observed-effect"]')).toBeVisible();
+
+  // The same scenario's task shows its step without asking or discarding drafts.
+  await step('1. Pin a fact').click();
+  await label.fill('Second practice draft');
+  await task('Check what changed after a report').click();
+  await expect(confirmation).toHaveCount(0);
+  await expect(practice.locator('#practice-recheck')).toBeFocused();
+  await step('1. Pin a fact').click();
+  await expect(label).toHaveValue('Second practice draft');
+
+  // The full chooser still reaches any scenario through the same confirmation.
+  await scenario.selectOption('contradictory-sources');
+  await expect(confirmation).toContainText('Changing to Two sources disagree discards');
+  await confirmation.getByRole('button', { name: 'Discard practice and change scenario', exact: true }).click();
+  await expect(practice.getByRole('heading', { name: 'Practise a case review', exact: true })).toBeFocused();
+  await expect(step('1. Pin a fact')).toHaveAttribute('aria-current', 'step');
+
+  // A same-route tour link supersedes a pending task proposal: its step and focus origin are dropped.
+  const followTour = async (id: string) => {
+    await page.evaluate(id => {
+      const link = document.createElement('a');
+      link.href = `/demo?practice=${encodeURIComponent(id)}#case-practice`;
+      link.textContent = 'Follow another fictional tour'; link.id = 'fixture-tour-link';
+      document.body.append(link);
+    }, id);
+    await page.locator('#fixture-tour-link').click();
+    await page.locator('#fixture-tour-link').evaluate(link => link.remove());
+  };
+  await label.fill('Tour practice draft');
+  await task('Check what changed after a report').click();
+  await expect(confirmation).toContainText('Changing to A provider says the report is resolved');
+  await followTour('related-hosts');
+  await expect(scenario).toHaveValue('related-hosts');
+  await expect(confirmation).toContainText('Changing to Related hosts with different affected identities');
+  await confirmation.getByRole('button', { name: 'Keep current practice', exact: true }).click();
+  await expect(scenario).toBeFocused();
+  await expect(scenario).toHaveValue('contradictory-sources');
+  await expect(label).toHaveValue('Tour practice draft');
+  await task('Check what changed after a report').click();
+  await followTour('compromised-page');
+  await confirmation.getByRole('button', { name: 'Discard practice and change scenario', exact: true }).click();
+  await expect(scenario).toHaveValue('compromised-page');
+  await expect(practice.getByRole('heading', { name: 'Practise a case review', exact: true })).toBeFocused();
+  await expect(step('1. Pin a fact')).toHaveAttribute('aria-current', 'step');
+  await expect(practice.locator('#practice-evidence')).toBeVisible();
+  await expect(label).toHaveValue('');
+  for (const theme of ['light', 'dark'] as const) for (const width of [320, 1280]) {
+    await useTheme(page, theme); await page.setViewportSize({ width, height: 800 });
+    await expect(task('Review a reported link')).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) {
+      await tasks.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: testInfo.outputPath(`practice-tasks-${theme}-${width}.png`) });
+    }
+  }
+  expect((await new AxeBuilder({ page }).include('.practice-reading').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+  await verifyIsolation();
+});
+
 test('Case practice is reachable, responsive and discarded on restart or reload', async ({ page }, testInfo) => {
   const verifyIsolation = await isolateCasePractice(page);
   await page.setViewportSize({ width: 320, height: 700 });

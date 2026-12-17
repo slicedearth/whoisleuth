@@ -8,7 +8,7 @@
   import { formatDate } from '#lib/analysis/lookup-display-shared.ts';
   import type { LookupPresentedReviewAction, LookupReviewActionModel } from '#lib/analysis/lookup-review-action-model.ts';
   import type { LookupSummarySignal } from '#lib/analysis/lookup-summary-model.ts';
-  import { lookupQuestionsNeedingEvidence, type LookupClaimReadiness } from '#lib/analysis/lookup-claim-readiness.ts';
+  import { lookupQuestionsNeedingEvidence, type LookupClaimReadiness, type LookupClaimRequirement } from '#lib/analysis/lookup-claim-readiness.ts';
   import StatusMark from './StatusMark.svelte';
 
   let {
@@ -43,6 +43,69 @@
     metricGroups.find((metric) => metric.id === selectedMetricId) ?? null,
   );
   const descriptionId = $props.id();
+
+  // Plain labels for an outstanding requirement. The ledger's skipped state also
+  // covers disabled and not-applicable sources, so it reads "Not collected" and
+  // keeps the source's own reason; it stays distinct from a collection that did
+  // not complete and from a source with no recorded state.
+  function requirementStateLabel(requirement: LookupClaimRequirement): string {
+    if (requirement.mode === 'local_review') {
+      return requirement.state === 'unavailable' ? 'Source unavailable' : 'Not yet reviewed';
+    }
+    switch (requirement.state) {
+      case 'skipped': return 'Not collected';
+      case 'unavailable': return 'Did not complete';
+      case 'partial': return 'Only partly completed';
+      case 'unsupported': return 'Not supported for this target';
+      case 'not_found': return 'No record found';
+      case 'complete': return 'Complete';
+      default: return 'Not recorded';
+    }
+  }
+
+  // One existing unresolved question to check first: the existing ranking's
+  // highest-priority disagreement, otherwise the first open question in its
+  // existing order. Nothing is shown when neither exists.
+  const GENERIC_STATUS = /^(?:|complete|not found|not supplied|partial|skipped|unavailable|unknown|unsupported)$/iu;
+  type CheckFirst = Readonly<{
+    kind: 'conflict' | 'requirement';
+    question: string;
+    sourceLabel: string;
+    stateLabel: string;
+    detail: string;
+    href: `#${string}`;
+    more: number;
+  }>;
+  const checkFirst = $derived.by((): CheckFirst | null => {
+    const conflict = nextReviews.rankedItems.find((item) => item.id === 'review-priority-conflict' && item.basis === 'decision_fact');
+    if (conflict) {
+      const fact = conflict.contributingFactIds.map((id) => factsById.get(id)).find((item) => item !== undefined);
+      return {
+        kind: 'conflict',
+        question: fact?.label ?? conflict.label,
+        sourceLabel: 'Compare the sources',
+        stateLabel: 'Conflicting results',
+        // The fact's question already quotes the disagreement title.
+        detail: fact?.label.includes(conflict.reason) ? '' : conflict.reason,
+        href: fact?.destination ?? conflict.href,
+        more: openQuestions.length,
+      };
+    }
+    const question = openQuestions.find((item) => item.requirements.length > 0);
+    const requirement = question?.requirements[0];
+    if (!question || !requirement) return null;
+    const limitation = requirement.limitations[0] ?? '';
+    return {
+      kind: 'requirement',
+      question: question.question,
+      sourceLabel: requirement.label,
+      stateLabel: requirementStateLabel(requirement),
+      // Generic ledger status words only repeat the state label.
+      detail: GENERIC_STATUS.test(limitation) ? '' : limitation,
+      href: requirement.href,
+      more: openQuestions.length - 1,
+    };
+  });
 
   function toggleMetric(metricId: LookupAtAGlanceGroupId): void {
     selectedMetricId = selectedMetricId === metricId ? null : metricId;
@@ -159,6 +222,19 @@
     <p class="summary-omissions">Counts cover comparisons in this summary. {omittedComparisons.conflicts} additional disagreement{omittedComparisons.conflicts === 1 ? '' : 's'} and {omittedComparisons.uncertainties} unresolved comparison{omittedComparisons.uncertainties === 1 ? '' : 's'} remain in <a href="#registry">registration sources</a> or <a href="#web-evidence">web and DNS evidence</a>.</p>
   {/if}
 
+  {#if checkFirst}
+    <section class="check-first" aria-labelledby={`${descriptionId}-check-first`} data-check-first-kind={checkFirst.kind}>
+      <h5 id={`${descriptionId}-check-first`}>Check first</h5>
+      <p class="check-first-question">{checkFirst.question}</p>
+      <a class="check-first-link" href={checkFirst.href} data-lookup-question-source>
+        <strong>{checkFirst.sourceLabel}</strong>
+        <span class="state-label">{checkFirst.stateLabel}</span>
+      </a>
+      {#if checkFirst.detail}<p class="check-first-detail">{checkFirst.detail}</p>{/if}
+      <p class="check-first-more">{checkFirst.kind === 'conflict' ? 'The order shown doesn’t decide which source is right.' : 'Missing evidence doesn’t mean the answer is no.'}{#if checkFirst.more > 0}{' '}{checkFirst.more} more open question{checkFirst.more === 1 ? '' : 's'} below.{/if}</p>
+    </section>
+  {/if}
+
   {#if selectedMetric}
     <section
       class={`metric-detail tone-${selectedMetric.presentation.tone}`}
@@ -199,7 +275,7 @@
             <strong>{question.question}</strong>
             {#if question.requirements.length}
               <ul>{#each question.requirements as requirement (requirement.id)}
-                <li><a href={requirement.href} data-lookup-question-source>{requirement.label}</a><span> — {requirement.mode === 'local_review' ? 'local review' : 'source evidence'} · {requirement.state.replaceAll('_', ' ')}</span></li>
+                <li><a href={requirement.href} data-lookup-question-source>{requirement.label}</a><span> — {requirement.mode === 'local_review' ? 'local review' : 'source evidence'} · {requirementStateLabel(requirement)}</span></li>
               {/each}</ul>
             {:else}<a href={question.href} data-lookup-question-source>Review the conflicting or limited sources</a>{/if}
           </li>
@@ -270,6 +346,13 @@
 {/snippet}
 
 <style>
+  .check-first { display: grid; gap: 6px; min-width: 0; margin-block: 4px 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel-raised); }
+  .check-first h5 { margin: 0; font-size: var(--text-sm); }
+  .check-first p { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: var(--text-sm); line-height: 1.45; }
+  .check-first-link { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-height: 44px; align-content: center; min-width: 0; overflow-wrap: anywhere; }
+  .check-first-link strong { color: var(--accent); font-size: var(--text-sm); text-decoration: underline; text-underline-offset: 3px; }
+  .check-first-link .state-label { color: var(--text); font-size: var(--text-xs); font-weight: 600; text-decoration: none; }
+  .check-first-detail, .check-first-more { color: var(--muted); }
   .open-questions { border-block-start: 1px solid var(--border); }
   .open-questions summary { min-height: 44px; padding-block: 12px; cursor: pointer; font-weight: 650; font-size: var(--text-sm); }
   .open-questions ul { display: grid; gap: 12px; padding-inline-start: 20px; font-size: var(--text-sm); }

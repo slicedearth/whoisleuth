@@ -251,8 +251,11 @@ the current evidence without resetting the Case, and **Explore the retained
 investigation timeline** groups observations by evidence family.
 
 **Jump to Case practice** takes you to **Practise with Case forms**, also linked
-from Resources. It offers incident, conflicting-source and provider-response
-scenarios. Pin an observation, record a conclusion linked to evidence, and review
+from Resources. **Start with a task** offers three quick entries: **Review a
+reported link**, **Decide what the evidence supports** and **Check what changed
+after a report**. Each opens an existing scenario at the matching step. The
+**Practice scenario** list still holds every scenario, including incident,
+conflicting-source and provider-response examples. Pin an observation, record a conclusion linked to evidence, and review
 an incomplete later capture using the same forms and validation as the console.
 The practice Case and drafts exist only on that page, and nothing is collected,
 submitted or exported. Changing scenario asks before discarding your work.
@@ -353,11 +356,16 @@ files are not retained and never change Lookup evidence or risk.
 ### Fast and Deep collection
 
 To check a link or pasted text without signing in, use the public
-[Link Inspector](https://www.whoisleuth.com/link-inspector). Choose **Use a
-fictional example**, then **Review links**, to see the difference between the
-displayed name, the pasted link and an address inside that link. It does not open
-those addresses or use saved work. Oversized input is refused, not shortened
-and reviewed. Editing clears the old result and keeps your edited text.
+[Link Inspector](https://www.whoisleuth.com/link-inspector). After **Review
+links**, a summary puts the name shown to you, the site named by the link and
+any addresses written inside it side by side. An address inside a link was read
+from its text, not followed, and comparing names isn't a safety or ownership
+check. Pasted text gets a short count of the links reviewed, with each link
+and the link it was found in listed below. **Show a worked example** opens a
+separate fictional review beside the button without changing your input or
+result. The inspector does not open those addresses or
+use saved work. Oversized input is refused, not shortened and reviewed. Editing
+clears the old result and keeps your edited text.
 
 In Lookup, **Review supplied material** brings together message and file intake,
 SVG review and Lookup replay. **Review a message, link or selected file** accepts
@@ -636,8 +644,13 @@ publication if the registrar provides one. Key facts uses registry RDAP before
 WHOIS and labels values that were not collected or not reported. The CLI shows
 the same list under **Key facts** in terminal Lookup and `view` output.
 
-**Questions needing evidence** links your chosen question to incomplete sources
-and local reviews; following a link does not collect anything new. Use **Back
+**Check first** in the Evidence overview shows one unresolved item: the
+highest-priority disagreement between sources, or else the first question still
+needing evidence. It links straight to that source or comparison and says
+whether the source was not collected (with the source's reason), not recorded,
+did not complete or conflicts. Nothing is shown when no question is open. **Questions needing evidence** lists every open
+question with its incomplete sources and local reviews; following a link does
+not collect anything new. Use **Back
 to question** in the section navigation to return to the link you followed.
 
 A pasted HTTP(S) URL collects its hostname only, not its port, path, query or
