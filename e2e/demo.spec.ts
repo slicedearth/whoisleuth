@@ -27,18 +27,18 @@ test('fictional walkthroughs preserve selected order, evidence attribution and p
   await expect(start).toBeDisabled();
   await expect(walkthrough.getByRole('checkbox', { checked: true })).toHaveCount(0);
   await walkthrough.getByRole('checkbox', { name: 'Include Earlier page', exact: true }).check();
-  await walkthrough.getByRole('checkbox', { name: 'Include Later capture did not complete', exact: true }).check();
+  await walkthrough.getByRole('checkbox', { name: 'Include Later check incomplete', exact: true }).check();
   await walkthrough.getByRole('button', { name: 'Move step 2 earlier', exact: true }).click();
   await expect(walkthrough.getByRole('button', { name: 'Move step 1 later', exact: true })).toBeFocused();
   const order = walkthrough.getByRole('list', { name: 'Selected fictional evidence order', exact: true });
-  await expect(order.locator('li > span')).toHaveText(['Later capture did not complete', 'Earlier page']);
+  await expect(order.locator('li > span')).toHaveText(['Later check incomplete', 'Earlier page']);
   await start.focus(); await start.press('Enter');
   const slide = walkthrough.locator('section');
   await expect(slide.getByRole('heading')).toHaveText('Fictional evidence 1 of 2');
   await expect(slide.getByRole('heading')).toBeFocused();
-  await expect(slide).toContainText('Fictional later capture');
+  await expect(slide).toContainText('Fictional later check');
   await expect(slide).toContainText('source state: unavailable');
-  await expect(slide).toContainText('No later page content is available. This cannot establish absence.');
+  await expect(slide.locator('time')).toHaveAttribute('datetime', '2026-09-02T12:00:00.000Z');
   await expect(walkthrough.getByRole('button', { name: 'Previous evidence', exact: true })).toBeDisabled();
   await walkthrough.getByRole('button', { name: 'Next evidence', exact: true }).click();
   await expect(slide.getByRole('heading')).toHaveText('Fictional evidence 2 of 2');
@@ -46,7 +46,7 @@ test('fictional walkthroughs preserve selected order, evidence attribution and p
   await expect(slide.locator('.evidence-fact > strong')).toHaveText('Earlier page');
   await expect(slide.locator('time')).toHaveAttribute('datetime', '2026-09-01T12:00:00.000Z');
   await expect(walkthrough.getByRole('button', { name: 'Next evidence', exact: true })).toBeDisabled();
-  await walkthrough.getByRole('list', { name: 'Fictional walkthrough sequence', exact: true }).getByRole('button', { name: 'Later capture did not complete', exact: true }).click();
+  await walkthrough.getByRole('list', { name: 'Fictional walkthrough sequence', exact: true }).getByRole('button', { name: 'Later check incomplete', exact: true }).click();
   await expect(slide).toContainText('source state: unavailable');
   await page.getByRole('checkbox', { name: 'Larger practice reading', exact: true }).check();
   await expect(draft).toHaveValue('Keep this unsubmitted practice draft');
@@ -72,8 +72,8 @@ test('fictional walkthroughs preserve selected order, evidence attribution and p
   await expect(start).toBeDisabled();
   await expect(walkthrough.getByRole('checkbox', { checked: true })).toHaveCount(0);
   await walkthrough.getByRole('checkbox', { name: 'Include Earlier page', exact: true }).check();
-  await page.getByText('Practise with real case forms', { exact: true }).click();
-  await page.getByText('Practise with real case forms', { exact: true }).click();
+  await page.getByText('Practise with Case forms', { exact: true }).click();
+  await page.getByText('Practise with Case forms', { exact: true }).click();
   await expect(walkthrough).not.toHaveAttribute('open');
   await summary.click();
   await expect(start).toBeDisabled();
@@ -85,12 +85,12 @@ test('fictional walkthroughs preserve selected order, evidence attribution and p
   await expect(walkthrough).not.toHaveAttribute('open');
   await summary.click();
   await expect(start).toBeDisabled();
-  await walkthrough.getByRole('checkbox', { name: 'Include Earlier page', exact: true }).check();
+  await walkthrough.getByRole('checkbox', { name: 'Include Supplied evidence', exact: true }).check();
   await practice.getByRole('button', { name: 'Discard practice and restart', exact: true }).click();
   await expect(walkthrough).not.toHaveAttribute('open');
   await summary.click();
   await expect(start).toBeDisabled();
-  await walkthrough.getByRole('checkbox', { name: 'Include Earlier page', exact: true }).check();
+  await walkthrough.getByRole('checkbox', { name: 'Include Supplied evidence', exact: true }).check();
   await page.goto('/resources');
   await page.goto('/demo#case-practice');
   await summary.click();
@@ -127,7 +127,7 @@ test('practice scenarios require deliberate replacement and keep provider outcom
   await page.getByRole('button', { name: 'Keep current practice', exact: true }).click();
   await expect(scenario).toHaveValue('related-hosts');
   await followTour('not-a-scenario');
-  await expect(page.getByRole('status').filter({ hasText: 'That fictional tour is not available in this build.' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: /exercise isn’t available/u })).toBeVisible();
   await expect(label).toHaveValue('Keep my practice draft');
   await expect(scenario).toHaveValue('related-hosts');
   await followTour('contradictory-sources');
@@ -139,8 +139,8 @@ test('practice scenarios require deliberate replacement and keep provider outcom
   await scenario.selectOption('provider-resolved');
   await page.getByRole('button', { name: 'Discard practice and change scenario', exact: true }).click();
   await expect(practice).toContainText('Provider-reported outcome: provider reports resolved');
-  await practice.getByText('Check your reasoning', { exact: true }).click();
-  await expect(practice.getByRole('list', { name: 'Practice record checks' })).toContainText('Not yet recorded: The incomplete later capture is recorded as unavailable');
+  await practice.getByText('Check your progress', { exact: true }).click();
+  await expect(practice.getByRole('list', { name: 'Practice record checks' })).toContainText('Not yet recorded: The later check is recorded as unavailable');
   await practice.getByRole('button', { name: 'Discard practice and restart', exact: true }).click();
   await expect(scenario).toHaveValue('provider-resolved');
   await expect(practice).toContainText('Provider-reported outcome: provider reports resolved');
@@ -184,12 +184,12 @@ test('fictional inference exercises explain evidence limits without recording an
     await disclosure.focus(); await disclosure.press('Enter');
     await expect(exercise.getByRole('radio')).toHaveCount(3);
     await expect(exercise.getByRole('button', { name: 'Explain this choice', exact: true })).toBeDisabled();
-    await exercise.getByText('Supplied evidence', { exact: true }).click();
+    await exercise.getByText('Show original evidence', { exact: true }).click();
     const evidence = exercise.getByRole('list', { name: 'Original fictional evidence', exact: true });
     await expect(evidence).toContainText('Fictional');
     await expect(evidence).toContainText('source state: unavailable');
     await expect(evidence).not.toContainText('Keep this unsubmitted explanation');
-    await exercise.getByText('Supplied evidence', { exact: true }).click();
+    await exercise.getByText('Show original evidence', { exact: true }).click();
     const boundedChoice = exercise.getByRole('radio', { name: bounded });
     await boundedChoice.focus(); await boundedChoice.press('Space');
     await exercise.getByRole('button', { name: 'Explain this choice', exact: true }).click();
@@ -250,11 +250,11 @@ test('fictional inference exercises explain evidence limits without recording an
   await disclosure.click();
   await expect(exercise.getByRole('radio', { checked: true })).toHaveCount(0);
   await expect(practice.getByLabel('Conclusion summary', { exact: true })).toHaveValue('Keep this unsubmitted explanation');
-  await practice.getByText('Check your reasoning', { exact: true }).click();
+  await practice.getByText('Check your progress', { exact: true }).click();
   await expect(practice.getByRole('list', { name: 'Practice record checks', exact: true })).toContainText('Not yet recorded: The decision links retained evidence');
   await exercise.getByRole('radio').first().check();
-  await page.getByText('Practise with real case forms', { exact: true }).click();
-  await page.getByText('Practise with real case forms', { exact: true }).click();
+  await page.getByText('Practise with Case forms', { exact: true }).click();
+  await page.getByText('Practise with Case forms', { exact: true }).click();
   await expect(exercise).toHaveCount(0);
   await disclosure.click();
   await expect(exercise.getByRole('radio', { checked: true })).toHaveCount(0);
@@ -320,8 +320,8 @@ test('bounded practice examples preserve scope, reported mechanisms and source-r
         }
         if (captureVisualEvidenceEnabled()) await matrix.screenshot({ path: testInfo.outputPath(`demo-conditions-${theme}-${width}.png`) });
       }
-      await page.getByText('Practise with real case forms', { exact: true }).click();
-      await page.getByText('Practise with real case forms', { exact: true }).click();
+      await page.getByText('Practise with Case forms', { exact: true }).click();
+      await page.getByText('Practise with Case forms', { exact: true }).click();
       await expect(sessionChoice).toHaveValue('');
     }
   }
@@ -330,17 +330,36 @@ test('bounded practice examples preserve scope, reported mechanisms and source-r
   await expect(practice.locator('.capture-condition-matrix').getByRole('status')).toHaveText('0 of 3 observations selected · maximum 20');
   await expect(practice.getByRole('region', { name: 'Selected capture condition comparison', exact: true })).toHaveCount(0);
   await select('identity-actions');
-  await practice.getByText('Review the supplied action mechanisms', { exact: true }).click();
+  await practice.getByText('Review the account and device actions', { exact: true }).click();
   const mechanisms = practice.getByRole('list', { name: 'Supplied identity action mechanisms', exact: true });
   await expect(mechanisms.getByRole('listitem')).toHaveCount(7);
   await expect(mechanisms).toContainText('session · imported record');
   await expect(mechanisms).toContainText('support call · reported action');
   await expect(mechanisms).toContainText('occurrence time unknown');
+  await select('email-only');
+  const suppliedEmail = practice.locator('#practice-evidence').locator('..').locator('.evidence-fact').first();
+  await expect(suppliedEmail).toContainText('No website or payment destination was reviewed');
+  await expect(suppliedEmail).not.toContainText('Observation hostname');
+  await practice.getByRole('button', { name: '3. Review a later check', exact: true }).click();
+  const emailReview = practice.locator('form[data-recovery-form="observed-effect"]');
+  await expect(emailReview.getByRole('combobox', { name: 'Saved question', exact: true })).toHaveCount(0);
+  const emailEvidence = emailReview.getByRole('combobox', { name: 'Current evidence', exact: true });
+  const emailLater = await emailEvidence.getByRole('option', { name: /Later check incomplete/u }).getAttribute('value');
+  expect(emailLater).toBeTruthy();
+  await emailEvidence.selectOption(emailLater!);
+  const emailEffect = emailReview.getByRole('combobox', { name: 'Observed effect', exact: true });
+  await emailEffect.selectOption('not_reproduced');
+  await emailReview.getByRole('button', { name: 'Record independent outcome', exact: true }).click();
+  await expect(practice.locator('.practice-status')).toContainText('saved question and a complete later check');
+  await expect(practice.getByRole('list', { name: 'Practice recheck records' })).toHaveCount(0);
+  await emailEffect.selectOption('unavailable');
+  await emailReview.getByRole('button', { name: 'Record independent outcome', exact: true }).click();
+  await expect(practice.getByRole('list', { name: 'Practice recheck records' })).toContainText('unavailable');
   await select('trust-claim');
   await practice.getByRole('button', { name: '2. Record a conclusion', exact: true }).click();
   await practice.getByText('Compare explanations', { exact: true }).click();
   await expect(practice.getByRole('list', { name: 'Evidence across explanations', exact: true }).getByRole('listitem')).toHaveCount(2);
-  await expect(practice).toContainText('organisation-existence record do not decide campaign authority or fraud');
+  await expect(practice).toContainText('does not confirm the offer');
   await select('dependent-sources');
   await practice.getByText('Review source reuse and disclosure', { exact: true }).click();
   await expect(practice.getByText('Selected evidence has retained shared-source or derivation context.', { exact: false }).first()).toBeVisible();
@@ -423,7 +442,7 @@ test('source-linked and containment practice uses real offline reviews without s
   expect(review.intake.indicators.map((item: { kind: string }) => item.kind)).toEqual(['sha256', 'ipv4']);
   expect(review.intake.distributionContext.channel).toBe('advertisement');
   expect(review.history.state).toBe('partial');
-  await practice.getByRole('button', { name: '4. Rehearse separate response scopes', exact: true }).click();
+  await practice.getByRole('button', { name: '4. Try two separate reports', exact: true }).click();
   await practice.getByText('Preview the separate internal follow-up', { exact: true }).click();
   await practice.getByRole('button', { name: 'Preview fictional internal handoff', exact: true }).click();
   const disclosure = practice.getByRole('region', { name: 'Fictional containment disclosure', exact: true });
@@ -437,7 +456,7 @@ test('source-linked and containment practice uses real offline reviews without s
   await expect(disclosure).toContainText('not selected');
   await practice.getByRole('combobox', { name: 'Practice handoff audience', exact: true }).selectOption('public');
   await practice.getByRole('button', { name: 'Preview fictional internal handoff', exact: true }).click();
-  await expect(disclosure).toContainText('0 selected request');
+  await expect(disclosure).toContainText('0 included requests');
   await expect(disclosure).not.toContainText('Is the credential form still present?');
   for (const theme of ['light', 'dark'] as const) {
     await useTheme(page, theme); await page.setViewportSize({ width: 320, height: 800 });
@@ -452,7 +471,7 @@ test('fictional draft comparison shares the complete read-only view without save
   let downloads = 0; page.on('download', () => downloads++);
   await page.goto('/demo#case-practice');
   const practice = page.getByRole('region', { name: 'Practise a case review', exact: true });
-  await practice.getByRole('button', { name: '4. Rehearse separate response scopes', exact: true }).click();
+  await practice.getByRole('button', { name: '4. Try two separate reports', exact: true }).click();
   await practice.getByText('Compare fictional response drafts', { exact: true }).click();
   const comparison = practice.getByRole('region', { name: 'Fictional response draft comparison', exact: true });
   const prepare = comparison.getByRole('button', { name: 'Compare supplied fictional drafts', exact: true });
@@ -460,7 +479,7 @@ test('fictional draft comparison shares the complete read-only view without save
   await expect(comparison.getByRole('heading', { name: 'Fictional draft differences', exact: true })).toHaveCount(0);
   await prepare.focus(); await prepare.press('Enter');
   await expect(comparison.getByRole('heading', { name: 'Fictional draft differences', exact: true })).toBeFocused();
-  await expect(comparison).toContainText('Both packets remain unauthorised drafts.');
+  await expect(comparison).toContainText('Neither draft is authorised.');
   const recipientRow = comparison.getByRole('listitem').filter({ has: page.getByText('Recipient Route', { exact: true }) });
   await expect(recipientRow).toHaveCount(1);
   await recipientRow.getByRole('button').click();
@@ -519,7 +538,7 @@ test('fictional packet comparison discards held completions without overwriting 
   const prepare = comparison.getByRole('button', { name: 'Compare supplied fictional drafts', exact: true });
   const ready = comparison.getByRole('heading', { name: 'Fictional draft differences', exact: true });
   async function open() {
-    await practice.getByRole('button', { name: '4. Rehearse separate response scopes', exact: true }).click();
+    await practice.getByRole('button', { name: '4. Try two separate reports', exact: true }).click();
     if (await disclosure.locator('..').getAttribute('open') === null) await disclosure.click();
     await expect(prepare).toBeVisible();
   }
@@ -533,7 +552,7 @@ test('fictional packet comparison discards held completions without overwriting 
     if (disposal === 'clear') await comparison.getByRole('button', { name: 'Clear fictional comparison', exact: true }).click();
     else if (disposal === 'close') { await disclosure.click(); await expect(comparison).toHaveCount(0); }
     else if (disposal === 'outer') {
-      const outer = page.getByText('Practise with real case forms', { exact: true });
+      const outer = page.getByText('Practise with Case forms', { exact: true });
       await outer.click(); await expect(comparison).toHaveCount(0); await outer.click();
     } else if (disposal === 'step') {
       await practice.getByRole('button', { name: '1. Pin a fact', exact: true }).click();
@@ -615,7 +634,7 @@ test('real Case forms practise evidence, conclusions and inconclusive rechecks w
   await expect(pin.getByLabel('Label', { exact: true })).toHaveValue('Practice fact');
   await pin.getByRole('button', { name: 'Pin evidence', exact: true }).click();
   await expect(pin.getByLabel('Fact', { exact: true })).toHaveValue('');
-  await expect(practice.locator('.practice-status')).toHaveText('Practice: Pinned analyst-selected evidence for case-practice.example.');
+  await expect(practice.locator('.practice-status')).toHaveText('Evidence added.');
 
   await practice.getByRole('button', { name: '2. Record a conclusion', exact: true }).click();
   const decision = practice.locator('form[data-recovery-form="decision"]');
@@ -628,10 +647,10 @@ test('real Case forms practise evidence, conclusions and inconclusive rechecks w
   await expect(decision.getByLabel('Conclusion summary', { exact: true })).toHaveValue('');
   await expect(practice.getByRole('region', { name: 'Case assessment' })).toContainText('The claimed identity needs verification');
 
-  await practice.getByRole('button', { name: '3. Review a later capture', exact: true }).click();
+  await practice.getByRole('button', { name: '3. Review a later check', exact: true }).click();
   const recheck = practice.locator('form[data-recovery-form="observed-effect"]');
   await recheck.getByRole('combobox', { name: 'Saved question', exact: true }).selectOption({ label: 'Is the credential form still present?' });
-  const laterId = await recheck.getByRole('combobox', { name: 'Current evidence', exact: true }).locator('option').filter({ hasText: 'Later capture did not complete' }).getAttribute('value');
+  const laterId = await recheck.getByRole('combobox', { name: 'Current evidence', exact: true }).locator('option').filter({ hasText: 'Later check incomplete' }).getAttribute('value');
   expect(laterId).toBeTruthy();
   await recheck.getByRole('combobox', { name: 'Current evidence', exact: true }).selectOption(laterId!);
   await recheck.getByRole('combobox', { name: 'Comparison conditions', exact: true }).selectOption('comparable');
@@ -641,9 +660,9 @@ test('real Case forms practise evidence, conclusions and inconclusive rechecks w
   await expect(practice.getByRole('list', { name: 'Practice recheck records' })).toHaveCount(0);
   await recheck.getByRole('combobox', { name: 'Observed effect', exact: true }).selectOption('unavailable');
   await recheck.getByRole('button', { name: 'Record independent outcome', exact: true }).click();
-  await expect(practice.getByRole('list', { name: 'Practice recheck records' })).toContainText('unavailable · partial · Fictional later capture');
+  await expect(practice.getByRole('list', { name: 'Practice recheck records' })).toContainText('unavailable · partial · Fictional later check');
   await expect(recheck.getByRole('button', { name: 'Record independent outcome', exact: true })).toBeFocused();
-  await practice.getByRole('button', { name: '4. Rehearse separate response scopes', exact: true }).click();
+  await practice.getByRole('button', { name: '4. Try two separate reports', exact: true }).click();
   await practice.getByRole('button', { name: 'Prepare fictional recipient copies', exact: true }).click();
   await expect(practice.locator('#practice-response')).toBeFocused();
   const pageCopy = practice.getByRole('region', { name: 'Page recipient material', exact: true });
@@ -674,8 +693,8 @@ test('real Case forms practise evidence, conclusions and inconclusive rechecks w
     expect(material.selectedEvidence.every(pin => !Object.hasOwn(pin, 'value'))).toBe(true);
   }
   await expect(practice.getByRole('button', { name: 'Record separate simulated deliveries', exact: true })).toBeDisabled();
-  await practice.getByRole('checkbox', { name: 'I reviewed the fictional page recipient’s exact scope and selected references', exact: true }).check();
-  await practice.getByRole('checkbox', { name: 'I reviewed the separate fictional advertisement recipient’s scope and limitations', exact: true }).check();
+  await practice.getByRole('checkbox', { name: 'I checked the page report’s recipient, address and evidence', exact: true }).check();
+  await practice.getByRole('checkbox', { name: 'I checked the ad report’s recipient, address and evidence', exact: true }).check();
   await practice.getByRole('button', { name: 'Confirm fictional disclosure review', exact: true }).click();
   await practice.getByRole('button', { name: 'Record separate simulated deliveries', exact: true }).click();
   const records = practice.getByRole('list', { name: 'Practice response records', exact: true });
@@ -689,9 +708,9 @@ test('real Case forms practise evidence, conclusions and inconclusive rechecks w
   await pageHistory.getByText('Source-attributed response events · 1', { exact: true }).click();
   await expect(pageHistory).toContainText('accepted for review · provider');
   await expect(adHistory.getByText(/^Source-attributed response events/u)).toHaveCount(0);
-  await practice.getByRole('button', { name: 'Record supplied independent review and close only the page scope', exact: true }).click();
-  await expect(records.locator(':scope > li').filter({ hasText: 'page-review@example.invalid' })).toContainText('terminal');
-  await expect(records.locator(':scope > li').filter({ hasText: 'ad-review@example.invalid' })).toContainText('submitted');
+  await practice.getByRole('button', { name: 'Record the check and close the page review', exact: true }).click();
+  await expect(records.locator(':scope > li').filter({ hasText: 'page-review@example.invalid' })).toContainText('Closed after page review');
+  await expect(records.locator(':scope > li').filter({ hasText: 'ad-review@example.invalid' })).toContainText('Simulated delivery');
   await expect(practice.locator('.practice-status')).toContainText('advertisement remains unresolved');
   await expect(pageRow).toContainText('Analyst-resolved link');
   await expect(adRow).toContainText('Open link');
@@ -709,6 +728,13 @@ test('real Case forms practise evidence, conclusions and inconclusive rechecks w
 
 test('Case practice is reachable, responsive and discarded on restart or reload', async ({ page }, testInfo) => {
   const verifyIsolation = await isolateCasePractice(page);
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/demo');
+  const jump = page.getByRole('link', { name: 'Jump to Case practice', exact: true });
+  await expect(jump).toBeInViewport();
+  await jump.press('Enter');
+  await expect(page).toHaveURL(/\/demo#case-practice$/u);
+  await expect(page.getByRole('region', { name: 'Practise a case review', exact: true })).toBeVisible();
   await page.goto('/resources');
   const practiceLink = page.getByRole('region', { name: 'Practise with fictional evidence', exact: true })
     .getByRole('link').and(page.locator('a[href="/demo#case-practice"]'));
@@ -732,7 +758,7 @@ test('Case practice is reachable, responsive and discarded on restart or reload'
     await page.setViewportSize({ width, height });
     for (const theme of ['light', 'dark'] as const) {
       await useTheme(page, theme);
-      for (const name of ['1. Pin a fact', '2. Record a conclusion', '3. Review a later capture']) {
+      for (const name of ['1. Pin a fact', '2. Record a conclusion', '3. Review a later check']) {
         await practice.getByRole('button', { name, exact: true }).click();
         const ids = ['practice-evidence', 'practice-assessment', 'practice-recheck'];
         for (const [index, id] of ids.entries()) {
@@ -754,7 +780,7 @@ test('the suspicious-domain and change-review scenarios can start directly', asy
   const apiRequests: string[] = [];
   page.on('request', request => { if (new URL(request.url()).pathname.startsWith('/api/')) apiRequests.push(request.url()); });
   await page.goto('/demo');
-  await expect(page.locator('.demo-hero')).toContainText('fixed fictional evidence');
+  await expect(page.locator('.demo-hero')).toContainText('fictional evidence');
   const tools = page.getByRole('navigation', { name: 'Synthetic tool substeps', exact: true });
   await expect(tools).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Reset demo', exact: true })).toHaveCount(0);
@@ -770,7 +796,7 @@ test('the suspicious-domain and change-review scenarios can start directly', asy
   await expect(page.getByRole('heading', { name: 'exampleshop-login.example', exact: true })).toBeFocused();
   const demoScope = page.locator('.demo-scope');
   await demoScope.getByText('About this demo', { exact: true }).click();
-  await expect(demoScope.locator('p')).toContainText('No sign-in, live collection or saved console access.');
+  await expect(demoScope.locator('p')).toContainText('doesn’t contact any of the sites in the examples');
   await demoScope.getByText('About this demo', { exact: true }).click();
   await expect(tools.getByRole('button')).toHaveCount(6);
   for (const name of ['Brands', 'Discover', 'Bulk']) {
@@ -782,7 +808,7 @@ test('the suspicious-domain and change-review scenarios can start directly', asy
   await expect(page.getByRole('heading', { name: 'exampleshop-login.example', exact: true })).toBeVisible();
   await expect(tools.getByRole('button', { name: 'Brands Available', exact: true })).toBeEnabled();
   await expect(tools).not.toContainText('Completed');
-  await expect(page.getByRole('button', { name: 'Open tab-only practice case' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open walkthrough Case' })).toBeVisible();
   await page.getByRole('button', { name: 'Expand details: Relationships and history evidence' }).click();
   const evidence = page.getByRole('region', { name: 'Where this result came from', exact: true });
   await expect(evidence).toBeVisible();
@@ -827,8 +853,8 @@ test('the suspicious-domain and change-review scenarios can start directly', asy
   await expect(tools.getByRole('button', { name: 'Lookup Available', exact: true })).toBeEnabled();
   await expect(tools.getByRole('button', { name: 'Cases Current', exact: true })).toHaveAttribute('aria-current', 'step');
   await expect(tools).not.toContainText('Completed');
-  await page.getByRole('button', { name: 'Load later observation' }).click();
-  await expect(page.getByRole('heading', { name: 'Repeated evidence and material changes stay distinct' })).toBeVisible();
+  await page.getByRole('button', { name: 'Load later checks' }).click();
+  await expect(page.getByRole('heading', { name: 'What changed between checks?' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Export demo case report' })).toBeVisible();
   expect(apiRequests.filter(url => new URL(url).pathname !== '/api/session')).toEqual([]);
 });
@@ -839,9 +865,9 @@ async function progressToLookup(page: Page) {
   await expect(page.getByRole('heading', { name: 'Define the official identity' })).toBeFocused();
   await expect(workspace).toHaveAttribute('aria-busy', 'false');
   await page.getByRole('button', { name: 'Use profile' }).click();
-  await expect(page.getByRole('heading', { name: 'Generate bounded candidate coverage' })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Find similar names' })).toBeFocused();
   await expect(workspace).toHaveAttribute('aria-busy', 'false');
-  await page.getByRole('button', { name: 'Generate fixed candidates' }).click();
+  await page.getByRole('button', { name: 'Show example candidates' }).click();
   await expect(page.locator('.discover-candidates article')).toHaveCount(3);
   await page.getByRole('button', { name: 'Review 3 candidates in Bulk' }).click();
   await expect(page.getByRole('heading', { name: 'Choose a candidate to investigate' })).toBeFocused();
@@ -875,24 +901,26 @@ test('completes the guided synthetic workflow without investigation requests or 
   await page.goto('/demo');
   await expect(page.locator('.demo-footer').getByRole('link', { name: 'Sign in to investigate' })).toHaveAttribute('href', '/login');
   await expect(page.locator('.demo-hero').getByRole('heading', { level: 1 })).toBeVisible();
-  await expect(page.locator('.demo-hero')).toContainText('fixed fictional evidence');
-  await expect(page.locator('.demo-hero')).toContainText('Progress lasts for this tab.');
+  await expect(page.locator('.demo-hero')).toContainText('fictional evidence');
+  await expect(page.locator('.demo-hero')).toContainText(/walkthrough progress.*this tab/iu);
   await expect(page.getByRole('navigation', { name: 'Synthetic tool substeps', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Begin with Brands' }).click();
   await expect(page.getByRole('heading', { name: 'Define the official identity' })).toBeFocused();
-  await expect(page.locator('.demo-stage-summary')).toContainText('Tool substep 2 of 6');
+  await expect(page.locator('.demo-stage-summary')).toContainText('Step 2 of 6');
   await expect(page.getByRole('button', { name: /Brands.*Current/ })).toHaveAttribute('aria-current', 'step');
   await expect(page.getByRole('button', { name: /Cases.*Upcoming/ })).toBeDisabled();
   await expect(page.getByRole('heading', { name: 'Example Shop' })).toBeVisible();
   await expect(page.getByText(/exampleshop\.example · Complete/)).toBeVisible();
   await page.getByRole('button', { name: 'Use profile' }).click();
-  await expect(page.getByRole('heading', { name: 'Generate bounded candidate coverage' })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Find similar names' })).toBeFocused();
 
-  await page.getByRole('button', { name: 'Generate fixed candidates' }).click();
-  await expect(page.getByRole('heading', { name: 'Three candidates, two evidence origins' })).toBeVisible();
-  await expect(page.locator('.discover-candidates article')).toHaveCount(3);
-  await expect(page.getByText('Certificate Transparency · 2 certificate observations')).toBeVisible();
-  await expect(page.getByText('Generated candidate · generated locally')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Show example candidates' }).click();
+  const discovery = page.getByRole('region', { name: 'Where the three names came from' });
+  const candidateRows = discovery.getByRole('article');
+  await expect(candidateRows).toHaveCount(3);
+  const loggedCandidate = candidateRows.filter({ has: page.getByText('exampleshop-login.example', { exact: true }) });
+  await expect(loggedCandidate).toContainText(/Certificate logs.*2 entries/iu);
+  await expect(candidateRows.filter({ hasText: 'Generated from the brand name' })).toHaveCount(2);
   await expect(page.getByRole('button', { name: /Bulk.*Upcoming/ })).toBeDisabled();
   await page.getByRole('button', { name: 'Review 3 candidates in Bulk' }).click();
   await expect(page.getByRole('heading', { name: 'Choose a candidate to investigate' })).toBeFocused();
@@ -902,14 +930,14 @@ test('completes the guided synthetic workflow without investigation requests or 
 
   await page.getByRole('button', { name: 'Inspect exampleshop-login.example' }).click();
   await expect(page.getByRole('heading', { name: 'exampleshop-login.example' })).toBeFocused();
-  await expect(page.getByRole('heading', { name: 'What needs analyst attention?' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'What to check first' })).toBeVisible();
   await expect(page.locator('.demo-decision-brief .priority-cue')).toHaveText('Elevated review priority');
   await expect(page.locator('.demo-decision-brief')).not.toContainText('78/100');
-  await expect(page.getByText('Three review cues')).toBeVisible();
+  await expect(page.getByText('What the evidence shows')).toBeVisible();
   const familyControls = page.locator('.lookup-family button[aria-expanded]');
   await expect(familyControls).toHaveCount(5);
   expect(await familyControls.evaluateAll((buttons) => buttons.every((button) => button.getAttribute('aria-expanded') === 'false'))).toBe(true);
-  const monitorHandoff = page.getByRole('button', { name: 'Open tab-only practice case' });
+  const monitorHandoff = page.getByRole('button', { name: 'Open walkthrough Case' });
   await expect(monitorHandoff).toBeVisible();
   await expect(monitorHandoff).toBeInViewport();
   await expect(page.locator('#demo-evidence-registry')).toHaveCount(0);
@@ -930,7 +958,7 @@ test('completes the guided synthetic workflow without investigation requests or 
   const passwordCue = page.getByRole('link', { name: 'Password form present', exact: true });
   await passwordCue.click();
   await expect(page.getByRole('heading', { name: 'Page observation' })).toBeFocused();
-  await expect(page.getByRole('region', { name: 'Page observation' })).toContainText('This does not establish abuse');
+  await expect(page.getByRole('region', { name: 'Page observation' })).toContainText('doesn’t show anyone entering or submitting a password');
   await page.getByRole('button', { name: 'Back to decision brief' }).click();
   await expect(passwordCue).toBeFocused();
   await expect(page.locator('#demo-evidence-registry')).toHaveCount(0);
@@ -952,7 +980,7 @@ test('completes the guided synthetic workflow without investigation requests or 
       await expect(row.getByText(value, { exact: true })).toBeVisible();
     }
     await expect(http.getByText('Connection attempts', { exact: true })).toHaveCount(0);
-    await expect(http).toContainText('fixed demonstration evidence, not a live website observation');
+    await expect(http).toContainText('not the full page addresses or connection attempts');
   };
   await checkHttpScope('https://exampleshop-login.example', 'HTTP 200');
   const viewport = page.viewportSize();
@@ -1029,11 +1057,11 @@ test('completes the guided synthetic workflow without investigation requests or 
   await page.getByRole('combobox', { name: /^Status/u }).selectOption('reviewing');
   await expect(page.getByRole('status', { name: 'Demo updates' })).toHaveText('Case updated.');
   await page.getByLabel('Analyst note').fill('Fixture reviewed for demonstration.');
-  await page.getByRole('button', { name: 'Load later observation' }).click();
+  await page.getByRole('button', { name: 'Load later checks' }).click();
   const changeReview = page.locator('.change-review');
-  await expect(changeReview.getByRole('heading', { name: 'Repeated evidence and material changes stay distinct' })).toBeVisible();
-  await expect(changeReview).toContainText('2 retained observations');
-  await expect(changeReview).toContainText('matched this retained state');
+  await expect(changeReview.getByRole('heading', { name: 'What changed between checks?' })).toBeVisible();
+  await expect(changeReview).toContainText('2 distinct results from 3 checks');
+  await expect(changeReview).toContainText('doesn’t count as a change');
   await expect(changeReview).toContainText('Material change');
   await expect(page.locator('.retained-case')).toContainText('History entries2');
   await expect(page.getByRole('heading', { name: /^Evidence timeline.*2 snapshots$/u })).toBeVisible();
@@ -1094,10 +1122,21 @@ test('completes the guided synthetic workflow without investigation requests or 
   await page.getByRole('button', { name: 'All candidates · 3' }).click();
   await page.getByRole('button', { name: 'Inspect exampleshop.invalid', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'exampleshop.invalid', exact: true })).toBeFocused();
+  const completedCheckCount = page.getByRole('region', { name: 'What to check first' }).locator('dl > div')
+    .filter({ has: page.getByText('Checks complete', { exact: true }) }).locator('dd');
+  await expect(completedCheckCount).toHaveText('0');
+  await page.getByRole('button', { name: 'Expand details: Relationships and history evidence', exact: true }).click();
+  const missingCertReview = page.getByRole('list', { name: 'Evidence item status', exact: true }).locator('[data-source-id="sslbl"]');
+  await expect(missingCertReview).toContainText('No certificate to check');
+  await expect(missingCertReview).toContainText('skipped');
+  await page.getByRole('tab', { name: 'Timeline 1', exact: true }).click();
+  const lifecycle = page.locator('#demo-visual-panel');
+  await expect(lifecycle.locator('time')).toHaveCount(1);
+  await expect(lifecycle.locator('time')).toHaveAttribute('datetime', '2026-06-26T11:15:00.000Z');
   await page.getByRole('button', { name: 'Expand details: Web, DNS, and TLS evidence' }).click();
   await checkHttpScope('Not retained', 'Not observed');
   await page.getByRole('button', { name: 'Reset demo' }).click();
-  await expect(page.getByRole('heading', { name: 'Choose a focused investigation task' })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Choose a walkthrough' })).toBeFocused();
   expect(await page.evaluate(() => sessionStorage.getItem('whoisleuth:synthetic-demo:v1'))).toBeNull();
   expect(apiRequestPaths.length).toBeGreaterThan(0);
   expect(apiRequestPaths.every((path) => path === '/api/session')).toBe(true);
@@ -1110,7 +1149,7 @@ test('settles long-to-short stage transitions at one stable workspace anchor', a
   await progressToLookup(page);
   await expect(page.locator('#demo-check-count-scope')).toBeVisible();
   await expect(page.locator('#demo-check-count-scope')).toContainText('registrar RDAP');
-  await page.getByRole('button', { name: 'Open tab-only practice case' }).click();
+  await page.getByRole('button', { name: 'Open walkthrough Case' }).click();
   await expect(page.getByRole('heading', { name: 'Document and revisit exampleshop-login.example' })).toBeFocused();
   await expect(page.locator('#demo-workspace')).toHaveAttribute('aria-busy', 'false');
   await expect(page.getByRole('heading', { name: 'Document and revisit exampleshop-login.example' })).toBeInViewport({ ratio: 1 });
@@ -1122,7 +1161,7 @@ test('settles long-to-short stage transitions at one stable workspace anchor', a
   await note.fill('Fictional observation only.');
   await expect(note).toHaveAccessibleDescription('Saved in this tab only.');
   await expect(page.getByRole('link', { name: 'open Cases in the console', exact: true })).toHaveAttribute('href', '/cases#new-case');
-  await expect(page.getByRole('button', { name: 'Load later observation' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Load later checks' })).toBeVisible();
   await page.getByRole('button', { name: 'Back to Lookup', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'exampleshop-login.example' })).toBeFocused();
   await expect(page.locator('#demo-workspace')).toHaveAttribute('aria-busy', 'false');
@@ -1155,7 +1194,7 @@ test('retains the stage surface until scrolling completes or reaches its bounded
   expect(await workspaceNeedsScroll(page)).toBe(true);
   await page.getByRole('button', { name: 'Use profile' }).evaluate((button: HTMLButtonElement) => button.click());
   await expect(workspace).toHaveAttribute('aria-busy', 'true');
-  await expect(page.getByRole('heading', { name: 'Generate bounded candidate coverage' })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Find similar names' })).toBeFocused();
   expect(await workspace.evaluate((element) => Number.parseFloat(getComputedStyle(element).minHeight))).toBeGreaterThan(0);
   await expect(workspace).toHaveAttribute('aria-busy', 'false', { timeout: 2500 });
   await expect(workspace).toHaveCSS('min-height', '0px');
@@ -1183,14 +1222,14 @@ test('keeps the guided workflow usable at narrow mobile widths', async ({ page }
   expect(await rail.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
   expect(await rail.locator('button').evaluateAll((buttons) => buttons.every((button) => button.getBoundingClientRect().height >= 44))).toBe(true);
   await expect(stageSummary).toBeVisible();
-  await expect(stageSummary).toContainText('Tool substep 2 of 6');
+  await expect(stageSummary).toContainText('Step 2 of 6');
   await expect(stageSummary.locator('span')).toBeHidden();
   await expect(page.locator('.hero-full-title')).toHaveCount(1);
   await expect(page.locator('.hero-full-title')).toBeHidden();
   await expect(page.locator('.hero-compact-title')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Use profile' })).toBeInViewport();
   await page.getByRole('button', { name: 'Use profile' }).click();
-  await page.getByRole('button', { name: 'Generate fixed candidates' }).click();
+  await page.getByRole('button', { name: 'Show example candidates' }).click();
   await expect(page.locator('.discover-candidates article')).toHaveCount(3);
   await expectNoHorizontalOverflow(page);
   await page.getByRole('button', { name: 'Review 3 candidates in Bulk' }).click();
@@ -1211,7 +1250,7 @@ test('keeps the guided workflow usable at narrow mobile widths', async ({ page }
   });
   await expect.poll(activeStageCenterOffset).toBeLessThanOrEqual(3);
   await expect(page.locator('.lookup-family button[aria-expanded="true"]')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Open tab-only practice case' })).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Open walkthrough Case' })).toBeInViewport();
   await expectNoHorizontalOverflow(page);
 
   await rail.evaluate((element) => element.scrollTo({ left: 0, behavior: 'auto' }));
@@ -1245,9 +1284,9 @@ test('keeps the guided workflow usable at narrow mobile widths', async ({ page }
   await page.setViewportSize({ width: 393, height: 852 });
   await expectNoHorizontalOverflow(page);
 
-  await page.getByRole('button', { name: 'Open tab-only practice case' }).click();
-  await page.getByRole('button', { name: 'Load later observation' }).click();
-  await expect(page.getByRole('heading', { name: 'Repeated evidence and material changes stay distinct' })).toBeVisible();
+  await page.getByRole('button', { name: 'Open walkthrough Case' }).click();
+  await page.getByRole('button', { name: 'Load later checks' }).click();
+  await expect(page.getByRole('heading', { name: 'What changed between checks?' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Watchlist activity' })).toHaveCount(0);
   const mobileChangeArrows = page.locator('.change-list dd b');
   await expect(mobileChangeArrows.first()).toBeVisible();
@@ -1264,7 +1303,7 @@ test('keeps the guided workflow usable at narrow mobile widths', async ({ page }
   await expectNoHorizontalOverflow(page);
 
   await page.getByRole('button', { name: 'Reset demo' }).click();
-  await expect(page.getByRole('heading', { name: 'Choose a focused investigation task' })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Choose a walkthrough' })).toBeFocused();
   await expect(rail).toHaveCount(0);
   await expect(page.locator('.hero-full-title')).toBeVisible();
   await expect(page.locator('.hero-compact-title')).toHaveCount(1);
@@ -1281,12 +1320,12 @@ test('recovers safely from malformed and future tab state', async ({ page }) => 
     sessionStorage.setItem(seeded, '1');
   });
   await page.goto('/demo');
-  await expect(page.getByRole('heading', { name: 'Choose a focused investigation task' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Choose a walkthrough' })).toBeVisible();
   await expect(page.getByRole('status')).toHaveText('Stored demo progress was invalid or unsupported and has been reset.');
   expect(await page.evaluate(() => sessionStorage.getItem('whoisleuth:synthetic-demo:v1'))).toBeNull();
   await page.evaluate(() => sessionStorage.setItem('whoisleuth:synthetic-demo:v1', JSON.stringify({ version: 99, profileReady: true })));
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Choose a focused investigation task' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Choose a walkthrough' })).toBeVisible();
   await expect(page.getByRole('status')).toHaveText('Stored demo progress was invalid or unsupported and has been reset.');
   expect(await page.evaluate(() => sessionStorage.getItem('whoisleuth:synthetic-demo:v1'))).toBeNull();
 });
@@ -1302,8 +1341,8 @@ test('keeps progressing in memory when tab storage is unavailable', async ({ pag
   await page.goto('/demo');
   await page.getByRole('button', { name: 'Begin with Brands' }).click();
   await page.getByRole('button', { name: 'Use profile' }).click();
-  await page.getByRole('button', { name: 'Generate fixed candidates' }).click();
-  await expect(page.getByRole('heading', { name: 'Three candidates, two evidence origins' })).toBeVisible();
+  await page.getByRole('button', { name: 'Show example candidates' }).click();
+  await expect(page.getByRole('heading', { name: 'Where the three names came from' })).toBeVisible();
   await expect(page.getByRole('status')).toHaveText('Three candidates loaded.');
   await expect(page.getByRole('button', { name: /Bulk.*Upcoming/ })).toBeDisabled();
   await page.getByRole('button', { name: 'Review 3 candidates in Bulk' }).click();

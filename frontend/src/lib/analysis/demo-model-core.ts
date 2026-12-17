@@ -114,7 +114,9 @@ interface SyntheticCandidateInput {
     httpSecurityHeaders: readonly string[] | null;
     hasPasswordField: boolean | null;
     formAction: 'external' | 'same_origin' | null;
-    certificateObserved: boolean;
+    registryObservedAt: string | null;
+    certificateObservedAt: string | null;
+    certificateDnsNames: readonly string[];
     certificateHostnameMatched: boolean | null;
   };
   evidence: {
@@ -271,7 +273,7 @@ function frozenCandidate(value: SyntheticCandidateInput): SyntheticDemoCandidate
     riskFactors: Object.freeze(value.riskFactors.map((factor) => Object.freeze({ ...factor }))),
     provenance: Object.freeze({ ...value.provenance, hostnames: Object.freeze([...value.provenance.hostnames]) }),
     relationship: value.relationship ? Object.freeze({ ...value.relationship }) : null,
-    facts: Object.freeze({ ...value.facts, httpSecurityHeaders: value.facts.httpSecurityHeaders ? Object.freeze([...value.facts.httpSecurityHeaders]) : null }),
+    facts: { ...value.facts, certificateDnsNames: [...value.facts.certificateDnsNames], httpSecurityHeaders: value.facts.httpSecurityHeaders ? [...value.facts.httpSecurityHeaders] : null },
     evidence: Object.freeze({
       registry: Object.freeze({ ...value.evidence.registry }),
       dns: Object.freeze({ ...value.evidence.dns, nameservers: Object.freeze([...value.evidence.dns.nameservers]) }),
@@ -294,7 +296,9 @@ export const SYNTHETIC_DEMO_CANDIDATES = Object.freeze([
     ],
     provenance: { source: 'Certificate Transparency', firstObservedAt: '2026-06-24T08:30:00.000Z', lastObservedAt: '2026-06-26T11:10:00.000Z', certificateCount: 2, hostnames: [SYNTHETIC_BRAND.loginDomain, `www.${SYNTHETIC_BRAND.loginDomain}`] },
     relationship: { label: 'Shared nameserver', value: 'ns1.shared-example.invalid', relatedCandidates: 2 },
-    facts: { hasMx: true, hasSpf: true, hasDmarc: false, activityStatus: 'active', websiteComplete: true, httpSecurityHeaders: [], hasPasswordField: true, formAction: 'external', certificateObserved: true, certificateHostnameMatched: true },
+    facts: { hasMx: true, hasSpf: true, hasDmarc: false, activityStatus: 'active', websiteComplete: true, httpSecurityHeaders: [], hasPasswordField: true, formAction: 'external',
+      registryObservedAt: '2026-06-26T11:12:00.000Z', certificateObservedAt: '2026-06-26T11:14:00.000Z',
+      certificateDnsNames: [SYNTHETIC_BRAND.loginDomain, `www.${SYNTHETIC_BRAND.loginDomain}`], certificateHostnameMatched: true },
     evidence: {
       registry: { status: 'Registered', registrar: 'Example Registrar (synthetic)', registeredAt: '2026-06-24', source: 'Registry RDAP fixture' },
       dns: {
@@ -327,7 +331,8 @@ export const SYNTHETIC_DEMO_CANDIDATES = Object.freeze([
     riskFactors: [{ label: 'Character mutation', points: 14 }, { label: 'Recent infrastructure relationship', points: 20 }],
     provenance: { source: 'Generated candidate', firstObservedAt: null, lastObservedAt: null, certificateCount: 0, hostnames: [] },
     relationship: { label: 'Shared nameserver', value: 'ns1.shared-example.invalid', relatedCandidates: 2 },
-    facts: { hasMx: false, hasSpf: null, hasDmarc: null, activityStatus: 'parked', websiteComplete: true, httpSecurityHeaders: ['content-security-policy'], hasPasswordField: false, formAction: null, certificateObserved: false, certificateHostnameMatched: null },
+    facts: { hasMx: false, hasSpf: null, hasDmarc: null, activityStatus: 'parked', websiteComplete: true, httpSecurityHeaders: ['content-security-policy'], hasPasswordField: false, formAction: null,
+      registryObservedAt: '2026-06-26T11:12:00.000Z', certificateObservedAt: null, certificateDnsNames: [], certificateHostnameMatched: null },
     evidence: {
       registry: { status: 'Registered', registrar: 'Example Registrar (synthetic)', registeredAt: '2025-11-08', source: 'Registry RDAP fixture' },
       dns: {
@@ -352,7 +357,8 @@ export const SYNTHETIC_DEMO_CANDIDATES = Object.freeze([
     riskFactors: [{ label: 'Exact official label', points: 28 }, { label: 'Incomplete deep evidence', points: 24 }],
     provenance: { source: 'Generated candidate', firstObservedAt: null, lastObservedAt: null, certificateCount: 0, hostnames: [] },
     relationship: null,
-    facts: { hasMx: null, hasSpf: null, hasDmarc: null, activityStatus: null, websiteComplete: false, httpSecurityHeaders: null, hasPasswordField: null, formAction: null, certificateObserved: false, certificateHostnameMatched: null },
+    facts: { hasMx: null, hasSpf: null, hasDmarc: null, activityStatus: null, websiteComplete: false, httpSecurityHeaders: null, hasPasswordField: null, formAction: null,
+      registryObservedAt: null, certificateObservedAt: null, certificateDnsNames: [], certificateHostnameMatched: null },
     evidence: {
       registry: { status: 'Inconclusive', registrar: 'Not observed', registeredAt: 'Not observed', source: 'Registry fixture' },
       dns: { status: 'Not evaluated', nameservers: [], mail: 'Not evaluated', soa: '', source: 'DNS fixture' },
@@ -459,7 +465,7 @@ export function syntheticDemoRelationshipGroups(): SyntheticRelationshipGroup[] 
       value: candidate.relationship.value,
       normalizedValue: candidate.relationship.value.toLowerCase(),
       domains: [],
-      description: 'This shared synthetic observation is an investigation pivot, not proof of ownership, coordination, or maliciousness.',
+      description: 'These names use the same nameserver. That does not show whether they have the same owner.',
     };
     existing.domains.push(candidate.domain);
     groups.set(key, existing);
@@ -477,7 +483,7 @@ export function syntheticDemoLookupView(id: string) {
   const conclusive = candidate.availability !== 'Unknown';
   const registrationState = conclusive ? 'complete' as const : 'unavailable' as const;
   const whoisParsed = { domainName: conclusive ? candidate.domain : null };
-  const observedAt = candidate.provenance.lastObservedAt || '2026-06-26T11:15:00.000Z';
+  const { registryObservedAt, certificateObservedAt, certificateDnsNames } = candidate.facts;
   const active = candidate.facts.activityStatus === 'active';
   const baseline = candidate.observations[0];
   // The synthetic snapshots retain an origin, not full request/final URLs or
@@ -549,7 +555,7 @@ export function syntheticDemoLookupView(id: string) {
         language: null,
         conformance: ['rdap_level_0'],
         events: registry.registeredAt === 'Not observed' ? [] : [{ action: 'registration', date: registry.registeredAt }],
-        lifecycle: { databaseUpdatedDateIso: observedAt },
+        lifecycle: {},
         links: [],
         notices: [{ title: 'Synthetic fixture', descriptions: ['No registry request was performed.'] }],
         remarks: [],
@@ -618,7 +624,7 @@ export function syntheticDemoLookupView(id: string) {
             : 'The synthetic comparison is partial because its registry sources are inconclusive.',
         },
         publications: [
-          { source: 'registry_rdap', state: registrationState, observedAt: conclusive ? observedAt : null, conformance: conclusive ? ['rdap_level_0'] : [], redactionCount: conclusive ? 1 : 0, issueCount: conclusive ? 0 : 1, issues: conclusive ? [] : ['No usable synthetic publication was available.'] },
+          { source: 'registry_rdap', state: registrationState, observedAt: registryObservedAt, conformance: conclusive ? ['rdap_level_0'] : [], redactionCount: conclusive ? 1 : 0, issueCount: conclusive ? 0 : 1, issues: conclusive ? [] : ['The registry did not provide a usable record.'] },
           { source: 'whois', state: registrationState, observedAt: null, conformance: [], redactionCount: 0, issueCount: conclusive ? 0 : 1, issues: conclusive ? [] : ['No usable synthetic publication was available.'] },
           { source: 'registrar_rdap', state: 'unavailable', observedAt: null, conformance: [], redactionCount: 0, issueCount: 1, issues: ['No registrar publication is included in this fixture.'] },
         ],
@@ -689,7 +695,7 @@ export function syntheticDemoLookupView(id: string) {
             })),
           },
         ],
-        limitations: ['Synthetic delegation evidence demonstrates the layout only and is not a live DNS-health finding.'],
+        limitations: [],
       } : null,
     },
     http: {
@@ -706,8 +712,7 @@ export function syntheticDemoLookupView(id: string) {
       attempts: http.httpAttempts,
       metadata: [],
       limitations: [
-        'This is fixed demonstration evidence, not a live website observation.',
-        'Full requested and final URLs and connection attempts are not retained in this fixture. A final origin does not recover a page path.',
+        'This example keeps the final site’s scheme and hostname, but not the full page addresses or connection attempts.',
       ],
     },
     securityTxt: {
@@ -715,13 +720,13 @@ export function syntheticDemoLookupView(id: string) {
       detail: active ? 'A fixed disclosure-contact fixture was selected for this demonstration.' : conclusive ? 'The fixed fixture contains no published disclosure file.' : 'The disclosure-contact action was not represented for this inconclusive fixture.',
       endpoint: active ? `https://${candidate.domain}/.well-known/security.txt` : '',
       httpStatus: active ? '200' : conclusive ? '404' : '',
-      observedAt: active ? observedAt : '',
+      observedAt: '',
       expiresAt: active ? '2026-12-31T00:00:00.000Z' : '',
       contacts: active ? [`mailto:security@${candidate.domain}`] : [],
       policies: active ? [`https://${candidate.domain}/security-policy`] : [],
       encryption: [],
       languages: active ? ['en'] : [],
-      limitations: ['Fixed synthetic disclosure fixture; no request was performed and no testing is authorised.'],
+      limitations: ['Published contact details are not permission to test a site.'],
     },
     structuredIdentity: {
       status: conclusive ? 'Success' : 'Partial',
@@ -732,7 +737,7 @@ export function syntheticDemoLookupView(id: string) {
         declaredOrigin: `https://${candidate.domain}`,
         sameAsHosts: SYNTHETIC_BRAND.officialDomain,
       }] : [],
-      limitations: ['Fixed publisher-declared JSON-LD fixture; it does not verify identity, ownership, control, safety, or maliciousness.'],
+      limitations: ['These are the page publisher’s own statements. They do not verify who runs the site.'],
     },
     credentialSurface: {
       status: conclusive ? 'Success' : 'Partial',
@@ -743,7 +748,7 @@ export function syntheticDemoLookupView(id: string) {
       categories: { password: active ? 1 : 0, email: active ? 1 : 0, username: active ? 1 : 0, oneTimeCode: 0, payment: 0 },
       methods: { missing: 0, get: 0, post: active ? 1 : 0, dialog: 0, other: 0 },
       actions: { sameOrigin: candidate.facts.formAction === 'same_origin' ? 1 : 0, external: candidate.facts.formAction === 'external' ? 1 : 0, missing: 0, cleartext: 0, unclassified: 0 },
-      limitations: ['Fixed semantic-input fixture; no field values or complete form destinations are retained.'],
+      limitations: ['The example describes the form fields, not what anyone entered.'],
     },
     securityPosture: {
       status: conclusive ? 'Success' : 'Partial',
@@ -755,7 +760,7 @@ export function syntheticDemoLookupView(id: string) {
         unavailable: postureFindings.filter((finding) => finding.state === 'unavailable').length,
       },
       findings: postureFindings,
-      limitations: ['Fixed derived findings for demonstration only; no active vulnerability test was performed.'],
+      limitations: ['These are cues from the sample response, not results from a vulnerability test.'],
     },
     technology: {
       status: conclusive ? 'Success' : 'Partial',
@@ -765,7 +770,7 @@ export function syntheticDemoLookupView(id: string) {
         { id: 'synthetic-example-commerce', name: 'Example Commerce', category: 'commerce', confidence: 'medium', evidence: [{ source: 'Resource origin', description: 'A fixed resource-origin fixture resembles a commerce delivery service.' }] },
         { id: 'synthetic-example-edge', name: 'Example Edge', category: 'delivery platform', confidence: 'high', roles: ['observed_edge'], evidence: [{ source: 'HTTP server header', role: 'observed_edge', description: 'A fixed response-header fixture indicates the example edge service.' }] },
       ] : [],
-      limitations: ['Fixed technology indicators for demonstration only; no additional request was performed.'],
+      limitations: ['These cues suggest technologies; they do not verify every component in use.'],
       libraryAvailable: conclusive,
       libraryStatus: conclusive ? 'Success' : 'Partial',
       libraryComplete: conclusive,
@@ -784,43 +789,42 @@ export function syntheticDemoLookupView(id: string) {
           weaknesses: 'Synthetic weakness class',
         },
       ] : [],
-      libraryLimitations: ['Fixed synthetic component and advisory context for presentation only; it does not describe a live library or vulnerability.'],
+      libraryLimitations: ['The sample advisory applies to the named version. It does not show that a site can be exploited.'],
     },
     network: {
       status: conclusive ? 'Success' : 'Unsupported',
       detail: conclusive ? 'A fixed reserved-address fixture demonstrates separately attributed network registration.' : 'No observed network fixture is represented for this inconclusive candidate.',
       address: conclusive ? fixtureAddress : '',
-      addressSource: conclusive ? 'TLS connection fixture' : '',
+      addressSource: conclusive ? 'Connection fixture' : '',
       rdapEndpoint: conclusive ? `https://rdap.example.invalid/ip/${fixtureAddress}` : '',
       httpStatus: conclusive ? '200' : '',
-      fetchedAt: conclusive ? observedAt : '',
+      fetchedAt: '',
       rows: conclusive ? [
         { label: 'Registered network', value: 'Documentation network (synthetic)' },
         { label: 'Country', value: 'ZZ' },
         { label: 'CIDR', value: '203.0.113.0/24' },
       ] : [],
-      limitations: ['203.0.113.0/24 is reserved for documentation and does not identify a live host or network operator.'],
-      provenance: 'This fixed reserved-address fixture demonstrates the network-context presentation only. It is not a public endpoint observation and does not identify hosting, ownership, control, intent, or maliciousness.',
+      limitations: ['The network record describes the address range, not who owns the site.'],
+      provenance: 'The example address comes from a range reserved for documentation.',
     },
     tls: {
-      status: candidate.facts.certificateObserved ? 'Success' : 'Partial',
-      complete: candidate.facts.certificateObserved,
+      status: certificateObservedAt ? 'Success' : 'Partial',
+      complete: certificateObservedAt !== null,
       rows: [
         { label: 'Observation', value: certificate.detail },
         { label: 'Hostname', value: candidate.domain },
-        { label: 'Collection time', value: observedAt.slice(0, 10) },
       ],
       findings: [],
       leafCertificate: [],
-      alternativeNames: candidate.provenance.hostnames.map((value) => ({ type: 'DNS', value })),
+      alternativeNames: certificateDnsNames.map((value) => ({ type: 'DNS', value })),
       alternativeNamesTruncated: false,
       chain: [],
       chainTruncated: false,
-      validFrom: candidate.facts.certificateObserved ? '2026-06-01T00:00:00.000Z' : null,
-      validTo: candidate.facts.certificateObserved ? '2026-10-01T00:00:00.000Z' : null,
-      observedAt,
+      validFrom: certificateObservedAt ? '2026-06-01T00:00:00.000Z' : null,
+      validTo: certificateObservedAt ? '2026-10-01T00:00:00.000Z' : null,
+      observedAt: certificateObservedAt,
       validationDetails: [{ label: 'Source', value: certificate.source }],
-      limitations: ['This is a fixed certificate fixture; certificate presence does not establish site activity or intent.'],
+      limitations: ['A certificate identifies names it covers, not what a page does.'],
     },
   };
 }

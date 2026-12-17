@@ -229,7 +229,7 @@
   />
   {#if recheck?.responseObject}<p class="notice">Object: {recheck.responseObject.kind.replaceAll('_', ' ')} · {recheck.responseObject.identifier}. Current evidence must explicitly concern this same object.</p>
   {:else}<CaseResponseObjectSelect {record} label="Object independently observed" bind:value={draft.value.responseObject} />{/if}
-  <label class="field">Independent object outcome<select bind:value={draft.value.objectOutcome}><option value="">No typed object outcome</option>{#each CASE_RESPONSE_OBJECT_OUTCOMES as outcome}<option value={outcome}>{outcome.replaceAll('_', ' ')}</option>{/each}</select><small>Technical outcomes require complete, later evidence and a complete baseline for the same object under comparable conditions. Disputes and warnings retain procedural attribution separately. No outcome establishes report causation or campaign elimination; unavailable collection is not removal.</small></label>
+  <label class="field">Independent object outcome<select bind:value={draft.value.objectOutcome}><option value="">No object outcome</option>{#each CASE_RESPONSE_OBJECT_OUTCOMES as outcome}<option value={outcome}>{outcome.replaceAll('_', ' ')}</option>{/each}</select><small>Record a change only when complete checks of the same item can be compared. A failed check is not evidence of removal.</small></label>
   {#if selected}
     <label class="choice source-choice"
       ><input type="checkbox" bind:checked={draft.value.effectUsePinMetadata} />Use selected source details</label
@@ -237,9 +237,7 @@
   {/if}
   {#if evidenceProblem}<p class="notice" role="status">{evidenceProblem}</p>{/if}
   {#if retained}
-    <p class="notice"
-      >Source, observation time and completeness come from the selected evidence. This records your review, not a new collection.</p
-    >
+    <p class="notice">Uses the source, time and completeness of the selected evidence.</p>
   {/if}
   <div class="two-columns">
     <label class="field"

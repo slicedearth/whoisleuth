@@ -39,7 +39,8 @@ test('compromised-path practice keeps the root, control assessment and infrastru
   assert.notEqual(root.id, record.evidencePins[0]!.id);
   assert.equal(control.observedAt, null);
   assert.match(control.limitations.join(' '), /hypothesis, not verified compromise/iu);
-  assert.match(casePracticeDefinition('compromised-page').assessment, /Registration age, valid TLS and provider reputation/u);
+  assert.equal(root.observationHostname, 'publisher.example');
+  assert.equal(record.assertions[0]?.recheck?.targetHostname, root.observationHostname);
   for (const profile of ['registrar', 'registry', 'network_hosting']) {
     const row = buildCaseResponseReadiness(record, { profile, selectedEvidencePinIds: [root.id] }, CASE_PRACTICE_LATER_AT)
       .rows.find(item => item.id === 'infrastructure_responsibility')!;
@@ -88,7 +89,7 @@ test('residual-object practice does not turn a landing-page account into ad or r
   assert.deepEqual(rows.map(row => row.target.url), ['https://distribution.example/ad/7', 'https://landing.example/offer', 'https://replacement.example/offer']);
   assert.ok(rows.every(row => row.observationCoverage === 'unknown' && row.closures.length === 0));
   assert.match(record.evidencePins.find(pin => pin.label === 'Replacement and advertisement remain unresolved')!.limitations.join(' '), /not a verified navigation event/u);
-  assert.match(casePracticeDefinition('ad-redirect').assessment, /do not measure campaign elimination or reduced harm/u);
+  assert.equal(record.evidencePins[0]!.observationHostname, undefined, 'A summary of the ad and page is not an observation from one host.');
   assert.equal(record.status, 'new');
   assert.deepEqual(record, before);
 });
@@ -136,7 +137,7 @@ test('identity practice distinguishes seven supplied mechanisms without confirmi
   const record = createCasePracticeRecord('identity-actions');
   assert.equal(record.evidencePins.length, 9);
   assert.deepEqual(record.observedEffects.reviews, []);
-  assert.match(casePracticeDefinition('identity-actions').assessment, /without a password form is not necessarily safe/u);
+  assert.ok(record.evidencePins.some(pin => pin.label === 'consent context' && pin.completeness === 'partial'));
   const consent = reviewIdentityIncident({ reportedActions: ['granted_consent'] });
   assert.ok(consent.nextSteps.some(step => step.id === 'grants'));
   assert.equal(consent.nextSteps.some(step => step.id === 'password'), false);

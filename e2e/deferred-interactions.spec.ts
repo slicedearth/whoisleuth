@@ -568,7 +568,7 @@ test('measures a later fictional demo stage without opening production storage',
     path: '/demo',
     prepare: async () => {
       await page.goto('/demo');
-      await expect(page.getByRole('heading', { name: 'Choose a focused investigation task' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Choose a walkthrough' })).toBeVisible();
       await expect(heading).toHaveCount(0);
       expect(await page.evaluate(async () => (await indexedDB.databases())
         .some((database) => database.name === 'whoisleuth-browser-data-v1'))).toBe(false);

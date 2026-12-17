@@ -54,7 +54,7 @@
   <summary>Present selected fictional evidence</summary>
   {#if open}
     <div class="walkthrough-content">
-      <p>Choose and order the supplied observations for an on-screen walkthrough. Values are shown unmasked.</p>
+      <p>Choose the observations to show and put them in the order you want to discuss them.</p>
       {#if !presenting}
         <fieldset>
           <legend bind:this={question} tabindex="-1">Choose the original supplied evidence</legend>
@@ -94,7 +94,7 @@
         </ol>
         <button class="btn edit" type="button" onclick={() => edit()}>Edit walkthrough selection</button>
       {/if}
-      <p>Only selected supplied observations appear here, in your chosen order—not a chronology or a complete evidence account. Closing this walkthrough or leaving practice clears the selection.</p>
+      <p>Changing the order here doesn’t change the observation dates. Close this walkthrough to clear your selection.</p>
     </div>
   {/if}
 </details>

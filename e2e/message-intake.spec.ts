@@ -243,7 +243,7 @@ test('authorisation requests expose response and prompt intent without opening a
   await page.goto('/link-inspector');
   await page.getByLabel('Link to inspect', { exact: true }).fill(link);
   await page.getByRole('button', { name: 'Review links', exact: true }).click();
-  await page.getByText('Supplied authorisation parameters', { exact: true }).click();
+  await page.getByText('Sign-in settings in the link', { exact: true }).click();
   const facts = page.locator('.authorisation-facts').first();
   await expect(facts.locator('div', { has: page.getByText('Requested response type', { exact: true }) })).toContainText('none');
   await expect(facts.locator('div', { has: page.getByText('Requested prompt', { exact: true }) })).toContainText('none');

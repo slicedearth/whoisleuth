@@ -237,7 +237,7 @@ test('scans representative public initial, error, populated, and expanded states
   await expectNoAccessibilityViolations(page, testInfo, 'public-resource-dark-desktop');
 
   await page.goto('/demo');
-  await expect(page.getByRole('heading', { name: 'Choose a focused investigation task' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Choose a walkthrough' })).toBeVisible();
   await page.evaluate(() => sessionStorage.setItem('whoisleuth:synthetic-demo:v1', '{malformed'));
   await page.reload();
   await expect(page.getByRole('status')).toContainText('Stored demo progress was invalid');
@@ -248,7 +248,7 @@ test('scans representative public initial, error, populated, and expanded states
   await page.goto('/demo');
   await page.getByRole('button', { name: 'Begin with Brands' }).click();
   await page.getByRole('button', { name: 'Use profile' }).click();
-  await page.getByRole('button', { name: 'Generate fixed candidates' }).click();
+  await page.getByRole('button', { name: 'Show example candidates' }).click();
   await page.getByRole('button', { name: 'Review 3 candidates in Bulk' }).click();
   await page.getByRole('button', { name: 'Inspect exampleshop-login.example' }).click();
   await page.getByRole('button', { name: 'Expand details: Registration evidence' }).click();
@@ -257,7 +257,7 @@ test('scans representative public initial, error, populated, and expanded states
   await mobileComparison.locator('summary').click();
   await expect(mobileComparison).toHaveAttribute('open', '');
   await expectNoAccessibilityViolations(page, testInfo, 'public-populated-expanded-light-mobile', { headingOrder: true });
-  await page.getByRole('button', { name: 'Open tab-only practice case' }).click();
+  await page.getByRole('button', { name: 'Open walkthrough Case' }).click();
   await expect(page.getByRole('heading', { name: 'Document and revisit exampleshop-login.example' })).toBeVisible();
   expectCheckedHeadingOrder(await new AxeBuilder({ page }).withRules(['heading-order']).analyze(), 'public monitor demo');
 });

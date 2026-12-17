@@ -241,17 +241,17 @@ with their step until you reload; confirmed progress lasts for the current tab.
 #### Practise with fictional evidence
 
 Choose **Explore an example investigation** on the public homepage to open the
-demo. It uses fixed fictional evidence, makes no live requests, needs no sign-in
-and keeps progress in the current tab only; **About this demo** explains this
-again at any time. Start with a suspicious-domain, brand-lookalike or
+demo. It uses fictional evidence, contacts no live targets, needs no sign-in
+and keeps walkthrough progress in the current tab; see **About this demo**.
+Start with a suspicious-domain, brand-lookalike or
 reported-change task, after which the tool navigation appears. **Reset demo**
 returns to the task choices. Demo HTTP examples keep only the origin, so their
 URL rows read **Not retained**. In the Case step, **Back to Lookup** revisits
 the current evidence without resetting the Case, and **Explore the retained
 investigation timeline** groups observations by evidence family.
 
-**Practise with real case forms**, below the demo workspace or from the Resources
-practice link, offers incident, conflicting-source and provider-response
+**Jump to Case practice** takes you to **Practise with Case forms**, also linked
+from Resources. It offers incident, conflicting-source and provider-response
 scenarios. Pin an observation, record a conclusion linked to evidence, and review
 an incomplete later capture using the same forms and validation as the console.
 The practice Case and drafts exist only on that page, and nothing is collected,
@@ -353,8 +353,11 @@ files are not retained and never change Lookup evidence or risk.
 ### Fast and Deep collection
 
 To check a link or pasted text without signing in, use the public
-[Link Inspector](https://www.whoisleuth.com/link-inspector). It reviews
-destinations locally without opening them and does not read or save a workspace.
+[Link Inspector](https://www.whoisleuth.com/link-inspector). Choose **Use a
+fictional example**, then **Review links**, to see the difference between the
+displayed name, the pasted link and an address inside that link. It does not open
+those addresses or use saved work. Oversized input is refused, not shortened
+and reviewed. Editing clears the old result and keeps your edited text.
 
 In Lookup, **Review supplied material** brings together message and file intake,
 SVG review and Lookup replay. **Review a message, link or selected file** accepts

@@ -126,8 +126,9 @@ describe('synthetic demo state', () => {
     assert.deepEqual(lookup.technology.findings.map((finding) => finding.name), ['Example CMS', 'Example Commerce', 'Example Edge']);
     assert.equal(lookup.network.address, '203.0.113.44');
     assert.equal(lookup.tls.alternativeNames.length, 2);
-    assert.ok(Date.parse(lookup.tls.validFrom!) <= Date.parse(lookup.tls.observedAt));
-    assert.ok(Date.parse(lookup.tls.observedAt) <= Date.parse(lookup.tls.validTo!));
+    const tlsObservedAt = requiredValue(lookup.tls.observedAt);
+    assert.ok(Date.parse(lookup.tls.validFrom!) <= Date.parse(tlsObservedAt));
+    assert.ok(Date.parse(tlsObservedAt) <= Date.parse(lookup.tls.validTo!));
     const parked = requiredValue(syntheticDemoLookupView('character-edit'));
     const parkedCandidate = requiredValue(SYNTHETIC_DEMO_CANDIDATES.find((candidate) => candidate.id === 'character-edit'));
     assert.equal(parkedCandidate.observations[0]?.hasMx, false);
@@ -162,20 +163,22 @@ describe('synthetic demo state', () => {
       assert.equal(rows.Response, response);
       assert.deepEqual(http.attempts, []);
       assert.deepEqual(http.redirects, []);
-      assert.match(http.limitations.join(' '), /fixed demonstration evidence, not a live website observation/);
-      assert.match(http.limitations.join(' '), /origin does not recover a page path/);
+      assert.equal(http.complete, id !== 'alternate-tld');
     }
     assert.deepEqual(SYNTHETIC_DEMO_CANDIDATES, before);
   });
 
-  test('projects fixed source identities without inventing URL, SNI, DNS outcome or family clocks', () => {
+  test('projects only the clocks and scope actually supplied by each demo source', () => {
     const before = structuredClone(SYNTHETIC_DEMO_CANDIDATES);
     const scope = requiredValue(syntheticDemoEvidenceScope('credential-lure'));
     const source = (id: string) => requiredValue(scope.sources.find(item => item.id === id));
     const rows = (id: string) => Object.fromEntries(source(id).rows.map(row => [row.label, row.value]));
     assert.equal(rows('registry')['Returned domain'], 'exampleshop-login.example');
     assert.equal(rows('whois')['Returned domain'], 'exampleshop-login.example');
-    assert.equal(source('registry').observedAt, '2026-06-26T11:10:00.000Z');
+    assert.equal(source('registry').observedAt, '2026-06-26T11:12:00.000Z');
+    assert.equal(source('tls').observedAt, '2026-06-26T11:14:00.000Z');
+    assert.equal(syntheticDemoCandidate('credential-lure')?.provenance.lastObservedAt, '2026-06-26T11:10:00.000Z');
+    assert.equal(syntheticDemoLookupView('credential-lure')?.network.fetchedAt, '');
     assert.equal(source('whois').observedAt, null);
     assert.equal(source('dns').observedAt, null);
     assert.equal(rows('dns')['NS outcome'], 'Exact outcome not retained');

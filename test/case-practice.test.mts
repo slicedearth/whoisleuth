@@ -115,7 +115,13 @@ test('required practice families have distinct supplied evidence, scope, report 
     const record = createCasePracticeRecord(item.id);
     assert.equal(record.evidencePins[0]!.value, item.observation);
     assert.equal(record.assertions[0]!.statement, item.question);
-    assert.equal(record.assertions[0]!.recheck?.conditions, item.conditions);
+    if (item.urls.length) {
+      assert.equal(record.assertions[0]!.recheck?.conditions, item.conditions);
+      assert.equal(record.assertions[0]!.recheck?.targetHostname, new URL(item.urls[0]!).hostname);
+    } else {
+      assert.equal(record.assertions[0]!.recheck, undefined);
+      assert.ok(record.evidencePins.slice(0, 2).every(pin => !pin.observationHostname));
+    }
     assert.deepEqual(caseIncidentTargets(record).map(target => target.url), [...item.urls]);
     assert.deepEqual(casePracticeRoutes(item.id).map(route => route.id), [...item.routes]);
     assert.ok(item.adequate.length > 60 && item.inadequate.length > 60);
@@ -134,7 +140,7 @@ test('connected practice records separate recipient material, simulated delivery
     assert.equal(materials.length, 2);
     assert.deepEqual(materials.map(item => item.recipientRoute?.contact), ['page-review@example.invalid', 'ad-review@example.invalid']);
     assert.deepEqual(materials.map(item => item.incident.abusiveUrls), [['https://case-practice.example/offer'], ['https://distribution.example/ad/7']]);
-    assert.deepEqual(materials.map(item => item.selectedEvidence.map(pin => pin.label)), [['Earlier page', 'Reference offer text'], ['Advertisement distribution object']]);
+    assert.deepEqual(materials.map(item => item.selectedEvidence.map(pin => pin.label)), [['Earlier page', 'Reference offer text'], ['Advertisement']]);
     assert.ok(materials.every(item => item.selectedEvidence.every(pin => !Object.hasOwn(pin, 'value'))));
     const preparedCoverage = buildCaseIncidentCoverage(prepared);
     assert.deepEqual(preparedCoverage.map(row => row.responseObject.kind), ['page', 'advertisement']);

@@ -13,14 +13,14 @@ export type PublicLinkInspection = Readonly<
   { state: 'reviewed'; intake: LinkIntake } | { state: 'unavailable'; message: string }
 >;
 
-function withinBytes(value: string, maximum: number): boolean {
+export function publicLinkInputFits(value: string, maximum: number): boolean {
   return value.length <= maximum && new TextEncoder().encode(value).byteLength <= maximum;
 }
 
 /** Inert supplied input only: no resolution, collection, persistence or export. */
 export function inspectPublicLinks(kind: PublicLinkInputKind, input: string, displayedText = ''): PublicLinkInspection {
   const maximum = kind === 'link' ? MAX_PUBLIC_LINK_URL_BYTES : MAX_PUBLIC_LINK_TEXT_BYTES;
-  if (!withinBytes(input, maximum) || !withinBytes(displayedText, MAX_PUBLIC_LINK_URL_BYTES)) {
+  if (!publicLinkInputFits(input, maximum) || !publicLinkInputFits(displayedText, MAX_PUBLIC_LINK_URL_BYTES)) {
     return { state: 'unavailable', message: 'This input exceeds the local review size limit. Review a smaller selection.' };
   }
   if (!input.trim()) return { state: 'unavailable', message: 'Enter a link or paste text to review.' };
