@@ -6874,7 +6874,7 @@ export const PUBLIC_CLI_CATALOGUE = {
       "common": true,
       "usage": "whoisleuth diff \u003csources...> [--left-session \u003cvalue>] [--right-session \u003cvalue>] [--browse] [--json] [--quiet] [--no-color]",
       "example": "whoisleuth diff left.json right.json --json",
-      "boundary": "Comparison is offline, and both inputs must belong to the same supported family. Saved Lookups and Lookup evidence exports are compared as left and right in the order given; each side keeps its own observation or export time. Bulk-session and domain-portfolio exports must be given earlier first, by saved-session or review time. Saved Lookups can describe the same or different domains; --browse opens their searchable comparison panels. Same-domain comparisons preserve observation times and collection uncertainty. Two Lookup evidence exports for one target, including browser downloads, use the same validation and difference classes as browser evidence replay. For a multi-session Bulk export, --left-session selects a session from the left file and --right-session selects one from the right; missing, unavailable, equal, and different evidence remain separate states.",
+      "boundary": "Comparison is offline, and both inputs must belong to the same supported family. Saved Lookups and Lookup evidence exports are compared as left and right in the order given; each side keeps its own observation or export time. Bulk-session and domain-portfolio exports must be given earlier first, by saved-session or review time. Saved Lookups can describe the same or different domains; --browse opens their searchable comparison panels, and for two evidence exports it separates observed changes, collection differences, interpretation differences and not-comparable rows. Same-domain comparisons preserve observation times and collection uncertainty. Two Lookup evidence exports for one target, including browser downloads, use the same validation and difference classes as browser evidence replay. For a multi-session Bulk export, --left-session selects a session from the left file and --right-session selects one from the right; missing, unavailable, equal, and different evidence remain separate states.",
       "collection": {
         "mode": "offline",
         "scope": "Reads two compatible retained artefacts capped at 8 MiB each, or 5 MiB for a Lookup evidence export, and retains no source paths."
@@ -6951,13 +6951,13 @@ export const PUBLIC_CLI_CATALOGUE = {
     },
     {
       "id": "view",
-      "summary": "Read a saved Lookup or evidence export offline, or browse a saved Lookup",
+      "summary": "Read or browse a saved Lookup or evidence export offline",
       "description": "Read one saved Lookup or Lookup evidence export without collecting again.",
       "group": "investigate",
       "common": true,
       "usage": "whoisleuth view [\u003csource>] [--source-cache \u003cfile>|--source-edition \u003cfile>] [--browse] [--source-digest \u003cvalue>] [--previous \u003cfile>] [--json] [--quiet] [--no-color]",
       "example": "whoisleuth view lookup.json --browse",
-      "boundary": "The command validates one saved Lookup or Lookup evidence export offline. Evidence exports, including browser downloads, use the same validation and summary as browser evidence replay. --browse opens the existing searchable terminal panels for a saved Lookup and reserves interactive stdin for navigation; it cannot be combined with redirected output. For a private Deep domain Lookup, --source-cache (or --source-edition with --source-digest) rechecks the retained leaf SHA-1 offline; --previous may select an earlier SSLBL cache. No file is modified and no source is contacted.",
+      "boundary": "The command validates one saved Lookup or Lookup evidence export offline. Evidence exports, including browser downloads, use the same validation and summary as browser evidence replay. --browse opens the existing searchable terminal panels for a saved Lookup or an evidence export and reserves interactive stdin for navigation; an evidence export is shown as portable evidence with its declared target, sources with their own observation times, facts and unresolved items, and its export time is never treated as an observation time; it cannot be combined with redirected output. For a private Deep domain Lookup, --source-cache (or --source-edition with --source-digest) rechecks the retained leaf SHA-1 offline; --previous may select an earlier SSLBL cache. No file is modified and no source is contacted.",
       "collection": {
         "mode": "offline",
         "scope": "Reads one saved Lookup capped at 8 MiB or one evidence export capped at 5 MiB."

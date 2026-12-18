@@ -38,6 +38,15 @@ export function isLookupEndpointUrl(url: string, allowedOrigin: string = ALLOWED
   }
 }
 
+function isScheduledMonitorEndpointUrl(url: string, allowedOrigin: string = ALLOWED_ORIGIN): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.origin === allowedOrigin && parsed.pathname === '/api/scheduled-monitor';
+  } catch {
+    return false;
+  }
+}
+
 function isLoginEndpointUrl(url: string, allowedOrigin: string = ALLOWED_ORIGIN): boolean {
   try {
     const parsed = new URL(url);
@@ -69,6 +78,7 @@ const CHROME_HTTP_429_NOISE_RE = /^Failed to load resource: the server responded
 const CHROME_HTTP_504_NOISE_RE = /^Failed to load resource: the server responded with a status of 504\b/;
 const CHROME_HTTP_500_NOISE_RE = /^Failed to load resource: the server responded with a status of 500\b/;
 const CHROME_HTTP_401_NOISE_RE = /^Failed to load resource: the server responded with a status of 401\b/;
+const CHROME_HTTP_409_NOISE_RE = /^Failed to load resource: the server responded with a status of 409\b/;
 
 // Installs an active request interceptor on a BrowserContext: every request
 // is either passed through (allowed origin) or aborted client-side before it
@@ -124,6 +134,9 @@ type Options = {
   // Opt-in for the exact rejected sign-in test. Chromium reports the handled
   // 401 from /api/login at the network layer; other endpoints stay strict.
   allowExpectedLogin401Noise?: boolean;
+  // Opt-in for the stale hosted-replacement test. Chromium reports the handled
+  // 409 precondition refusal from /api/scheduled-monitor; other endpoints stay strict.
+  allowExpectedScheduledMonitor409Noise?: boolean;
   // Only the native policy-enforcement fixture deliberately generates CSP errors.
   allowExpectedPolicyFixtureDiagnostics?: boolean;
 };
@@ -137,7 +150,7 @@ type GuardOptions = Options & { browserName: string };
 export async function installBrowserGuards(browser: Browser, options: GuardOptions) {
   const { networkGuardOrigin, browserName, allowExpectedBulkLookup400Noise,
     allowExpectedLookup429Noise, allowExpectedLookup504Noise, allowExpectedLogout500Noise,
-    allowExpectedLogin401Noise = false, allowExpectedPolicyFixtureDiagnostics = false } = options;
+    allowExpectedLogin401Noise = false, allowExpectedScheduledMonitor409Noise = false, allowExpectedPolicyFixtureDiagnostics = false } = options;
   const origin = new URL(networkGuardOrigin);
   if (origin.origin !== networkGuardOrigin || origin.protocol !== 'http:'
     || origin.hostname !== '127.0.0.1' || !origin.port) throw new Error('Browser fixtures require one exact loopback origin.');
@@ -210,7 +223,8 @@ export async function installBrowserGuards(browser: Browser, options: GuardOptio
               || (allowExpectedLookup429Noise && CHROME_HTTP_429_NOISE_RE.test(text))
               || (allowExpectedLookup504Noise && CHROME_HTTP_504_NOISE_RE.test(text))))
             || (allowExpectedLogout500Noise && isLogoutEndpointUrl(url, networkGuardOrigin) && CHROME_HTTP_500_NOISE_RE.test(text))
-            || (allowExpectedLogin401Noise && isLoginEndpointUrl(url, networkGuardOrigin) && CHROME_HTTP_401_NOISE_RE.test(text)))) return;
+            || (allowExpectedLogin401Noise && isLoginEndpointUrl(url, networkGuardOrigin) && CHROME_HTTP_401_NOISE_RE.test(text))
+            || (allowExpectedScheduledMonitor409Noise && isScheduledMonitorEndpointUrl(url, networkGuardOrigin) && CHROME_HTTP_409_NOISE_RE.test(text)))) return;
           consoleIssues.push(`console.${type}: ${text}`);
         };
         const onError = (error: Error) => { pendingErrors.push(error); };
@@ -284,17 +298,19 @@ export const test = base.extend<Options & Fixtures>({
   allowExpectedLookup504Noise: [false, { option: true }],
   allowExpectedLogout500Noise: [false, { option: true }],
   allowExpectedLogin401Noise: [false, { option: true }],
+  allowExpectedScheduledMonitor409Noise: [false, { option: true }],
   allowExpectedPolicyFixtureDiagnostics: [false, { option: true }],
   networkAndConsoleGuard: [
     async ({ browser, context, browserName, networkGuardOrigin, allowExpectedBulkLookup400Noise,
       allowExpectedLookup429Noise, allowExpectedLookup504Noise, allowExpectedLogout500Noise, allowExpectedLogin401Noise,
-      allowExpectedPolicyFixtureDiagnostics }, use, testInfo) => {
+      allowExpectedScheduledMonitor409Noise, allowExpectedPolicyFixtureDiagnostics }, use, testInfo) => {
       // Depend on the default context so guard failures are recorded before
       // its trace-retention decision, including failures detected at teardown.
       void context;
       const guard = await installBrowserGuards(browser, { browserName, networkGuardOrigin, allowExpectedBulkLookup400Noise,
         allowExpectedLookup429Noise, allowExpectedLookup504Noise, allowExpectedLogout500Noise,
         allowExpectedLogin401Noise: allowExpectedLogin401Noise ?? false,
+        allowExpectedScheduledMonitor409Noise: allowExpectedScheduledMonitor409Noise ?? false,
         allowExpectedPolicyFixtureDiagnostics: allowExpectedPolicyFixtureDiagnostics ?? false });
       try { await use(); } finally { await guard.dispose(); }
       if (guard.diagnostics.length) await testInfo.attach('browser-engine-diagnostics', {

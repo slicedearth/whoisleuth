@@ -125,8 +125,8 @@ tests, or the [CLI guide](docs/cli.md) for installed commands. Add
 `--recover-output` to a Lookup with `--output` to retry a failed save or
 choose a new file in the terminal without repeating collection.
 
-Saved Lookups can be browsed in the terminal, and saved Lookups and evidence
-exports can be read and compared offline. A private Deep Lookup can be rechecked
+Saved Lookups and portable evidence exports can be browsed in the terminal,
+read and compared offline. A private Deep Lookup can be rechecked
 against a selected SSLBL edition without repeating collection. The CLI also offers
 target-free source-health summaries from saved Lookup and Bulk records,
 selected-file assistant access with a local scope summary and exact response

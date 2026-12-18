@@ -97,3 +97,50 @@ export function formatCliLookupEvidenceDiff(document: CliLookupEvidenceDiffDocum
   for (const limitation of document.limitations) output.push(`  - ${safeTerminalValue(limitation)}`);
   return `${output.join('\n')}\n`;
 }
+
+type EvidenceDiffPanel = Readonly<{ id: string; label: string; lines: readonly string[] }>;
+type DiffRow = CliLookupEvidenceDiffDocument['comparison']['rows'][number];
+
+function rowLines(rows: readonly DiffRow[]): string[] {
+  return rows.flatMap((row) => [
+    `${safeTerminalValue(row.label)} [${lookupEvidenceReplayDiffLabel(row)}]`,
+    `  Left:  ${safeTerminalValue(row.left)}`,
+    `  Right: ${safeTerminalValue(row.right)}`,
+    `  ${safeTerminalValue(row.explanation)}`,
+  ]);
+}
+
+/**
+ * Searchable offline panels for two validated evidence exports, separated by
+ * the existing observed, collection and interpretation classes. Rows the
+ * classification marks not comparable stay apart from collection differences.
+ */
+export function buildCliLookupEvidenceDiffPanels(document: CliLookupEvidenceDiffDocument): readonly EvidenceDiffPanel[] {
+  const rows = document.comparison.rows.filter((row) => row.kind !== 'unchanged');
+  const notComparable = rows.filter((row) => lookupEvidenceReplayDiffLabel(row) === 'not comparable');
+  const of = (kind: DiffRow['kind']) => rows.filter((row) => row.kind === kind && !notComparable.includes(row));
+  const observed = of('observed_change'), collection = of('collection_quality_difference'), interpretation = of('interpretation_difference');
+  const { counts, truncated } = document.comparison;
+  const panel = (id: string, label: string, lines: readonly string[], empty: string): EvidenceDiffPanel =>
+    Object.freeze({ id, label, lines: Object.freeze(lines.length ? [...lines] : [empty]) });
+  return Object.freeze([
+    panel('summary', 'Summary', [
+      'Two portable Lookup evidence exports (not private saved Lookups)',
+      `Declared target  ${safeTerminalValue(document.target)}`,
+      `Left export      exported ${safeTerminalValue(document.left.exportedAt)} · sha256:${safeTerminalValue(document.left.digestSha256.slice(0, 12))}`,
+      `Right export     exported ${safeTerminalValue(document.right.exportedAt)} · sha256:${safeTerminalValue(document.right.digestSha256.slice(0, 12))}`,
+      'Export times show when each file was made, not when evidence was observed; the sides keep the order given.',
+      // Totals come from the same disjoint rows the panels list, so a not-comparable
+      // row is never also counted as a collection difference.
+      `${truncated ? 'Listed: o' : 'O'}bserved changes ${observed.length} · collection differences ${collection.length} · interpretation differences ${interpretation.length} · not comparable ${notComparable.length}`,
+      `Unchanged        ${counts.unchanged}`,
+      ...(truncated ? ['The comparison reached its row limit; further rows are not listed or counted above.'] : []),
+      ...(rows.length ? [] : [LOOKUP_EVIDENCE_REPLAY_DIFF_NO_CHANGES]),
+    ], LOOKUP_EVIDENCE_REPLAY_DIFF_NO_CHANGES),
+    panel('observed', 'Observed changes', rowLines(observed), 'No observed changes.'),
+    panel('collection', 'Collection differences', rowLines(collection), 'No collection differences.'),
+    panel('interpretation', 'Interpretation differences', rowLines(interpretation), 'No interpretation differences.'),
+    panel('unresolved', 'Not comparable', rowLines(notComparable), 'Every listed difference had comparable coverage.'),
+    panel('limits', 'Limitations', document.limitations.map((item) => `- ${safeTerminalValue(item)}`), 'No limitations were recorded.'),
+  ]);
+}

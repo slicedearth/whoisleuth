@@ -991,6 +991,16 @@ observations, Case snapshots or exports.
 Other Brand views include:
 
 - a posture matrix across saved baselines and observations;
+- a **Nameserver dependency preview** in **Domain controls**: choose one
+  nameserver to see which official domains name it in expected settings and
+  which usable retained answers include it. Partial, older, conflicting,
+  other-host or missing observations stay **Not assessed** with their reason,
+  and each row's retained evidence opens in place. **Prepare Deep Lookup**
+  fills in a Deep Lookup for that domain, whose DNS delegation section holds
+  the existing change rehearsal; nothing runs until you choose to, and Back
+  returns to the same row. A shared nameserver is a
+  dependency lead, not a statement about provider control, outage impact or
+  resilience;
 - domain-control passports and desired-state review;
 - DMARC and TLS aggregate-report summaries from local files;
 - an inbox of Cases associated with the Brand;

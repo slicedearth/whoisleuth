@@ -1,7 +1,7 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, test } from './fixtures';
 import { openCaseMetadata, openCaseSection } from './console-navigation';
-import { caseRecord, createCase, snapshot } from './case-test-fixtures';
+import { caseRecord, createCase, populatedCaseSourceJourney, populatedJourneyStore, snapshot } from './case-test-fixtures';
 import {
   currentBrowserLocalDocument,
   expectNoHorizontalOverflow,
@@ -372,4 +372,10 @@ test('Cases first use and retained records remain readable across major widths a
     }
   }
   await page.setViewportSize({ width: 1280, height: 720 });
+});
+
+test('a populated browser-storage workspace finds a Case, opens its supporting evidence and returns with the selection intact', async ({ page }, testInfo) => {
+  test.slow();
+  await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': populatedJourneyStore() }, { clearStorage: true, destination: '/cases' });
+  await populatedCaseSourceJourney(page, testInfo, 'browser-storage');
 });

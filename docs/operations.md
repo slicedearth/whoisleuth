@@ -328,6 +328,19 @@ resume, or delete a watchlist from the hosted compact logical state. That delete
 rewrites the encrypted state object; it does not physically delete the Blob
 object.
 
+Replacing a hosted watchlist from the browser shows a review first: the exact
+added, removed and retained domains after the same normalisation the save
+uses, any interval change, the hosted history it replaces and any scan in
+progress it stops. Cancelling sends nothing. The save carries an optional
+`expectedContent` precondition, checked inside the same atomic update; if the
+hosted watchlist changed after review, including a scheduled run that added
+history, the update is refused with `409` and `SCHEDULED_MONITOR_PRECONDITION_FAILED`
+and the browser retires that review at once: it can't be sent again until a
+hosted snapshot received after the refusal has been reviewed afresh. If a save
+isn't confirmed for another reason, the review says so, and sending it again
+repeats the same precondition. Clients that omit the field keep the original
+update behaviour.
+
 Management storage work is bounded by a deadline and stops waiting when the
 request is cancelled. If an update is not confirmed, refresh the hosted
 watchlists before retrying: a write already sent to storage may have committed.
@@ -395,6 +408,18 @@ managed deployment or install a timer.
    for the control format and review rules.
 
 Use `source-status <source>` to check active and previous edition digests.
+Add `--explain` for a read-only explanation of one source. It separates a
+verified active edition (with only the dates its admission validates), an
+explicit hold or other control, a missing edition and one that can't be
+verified. A stored promotion, rollback or bundled-data instruction is reported
+as an instruction, compared only with the verified active edition: matching its
+starting point, its target, neither, or not assessed. It never says a refresh
+is pending, running or finished. The explanation reads every slot in one
+read-only transaction and never recovers an interrupted write: it reports a
+busy, recovery-required or unavailable store without other claims, and a normal
+job or runtime read performs recovery. The last attempt is a recorded time, not
+an outcome, and the stored state may differ from a copy a running Lookup
+process has cached. The default output is unchanged.
 Use `source-staged <source>` to export a staged public edition for review and
 `source-candidate <source> <file>` to admit an independently reviewed file to
 the candidate slot. These commands do not collect or activate an edition.

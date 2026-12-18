@@ -76,7 +76,9 @@ export type ScheduledMonitoringResponse = {
 };
 export type ScheduledMonitoringCommand =
   | { action: 'create'; name: string; entry: WatchlistEntry; intervalHours: number }
-  | { action: 'update'; id: string; name?: string; entry?: WatchlistEntry; intervalHours?: number; enabled?: boolean }
+  | { action: 'update'; id: string; name?: string; entry?: WatchlistEntry | Omit<WatchlistEntry, 'domainMetadata'>; intervalHours?: number; enabled?: boolean;
+    /** Optional reviewed-content precondition from planHostedWatchlistReplacement. */
+    expectedContent?: string }
   | { action: 'delete'; id: string };
 
 const ENDPOINT = '/api/scheduled-monitor';
@@ -279,11 +281,23 @@ export function normalizeScheduledMonitoringResponse(value: unknown): ScheduledM
   return { state, capacity, action, id, recovery };
 }
 
+/** A failed hosted request, keeping only the server's bounded error code. */
+export class ScheduledMonitoringRequestError extends Error {
+  readonly code: string | null;
+  constructor(message: string, code: string | null) {
+    super(message);
+    this.name = 'ScheduledMonitoringRequestError';
+    this.code = code;
+  }
+}
+
+export const SCHEDULED_MONITOR_PRECONDITION_FAILED = 'SCHEDULED_MONITOR_PRECONDITION_FAILED';
+
 function responseError(response: Response, raw: unknown): Error {
   const body = record(raw);
   const message = boundedText(body?.error, 300);
-  if (message) return new Error(message);
-  return new Error(`Hosted monitoring request failed (${response.status}).`);
+  const code = typeof body?.errorCode === 'string' && /^[A-Z_]{1,64}$/u.test(body.errorCode) ? body.errorCode : null;
+  return new ScheduledMonitoringRequestError(message || `Hosted monitoring request failed (${response.status}).`, code);
 }
 
 function parseResponse(response: Response, body: unknown): ScheduledMonitoringResponse {

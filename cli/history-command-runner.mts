@@ -26,7 +26,7 @@ import type { CliCommandContext } from './runner-types.mts';
 import { MAX_SAVED_LOOKUP_INPUT_BYTES, parseCliLookupDocument } from './saved-lookup.mts';
 import { formatTerminalLookup } from './formatters/terminal.mts';
 import { CLI_LOOKUP_DIFF_SCHEMA } from './lookup-diff.mts';
-import { browseLookupDocument, browseLookupComparison, offlineBrowserOptions } from './lookup-browser.mts';
+import { browseLookupDocument, browseLookupComparison, browseOfflinePanels, offlineBrowserOptions } from './lookup-browser.mts';
 import type { BoundedTextStream } from './bulk.mts';
 import type { TerminalEnvironment } from './terminal-presentation.mts';
 import { HISTORY_INLINE_COMMANDS } from './inline-command-families.mts';
@@ -92,9 +92,12 @@ async function runViewCommand(
   if (selected.kind === 'lookup_evidence') {
     context.setFailureLabel('Lookup evidence export');
     if (args.edition) throw new CliUsageError('Certificate edition review requires a private saved Deep domain Lookup, not an evidence export.');
-    if (browser) throw new CliUsageError('--browse opens saved Lookups. Omit it to read an evidence export.');
-    const { buildCliLookupEvidenceView, formatCliLookupEvidenceView } = await import('./lookup-evidence-replay.mts');
+    const { buildCliLookupEvidenceView, buildCliLookupEvidenceViewPanels, formatCliLookupEvidenceView } = await import('./lookup-evidence-replay.mts');
     const evidence = await buildCliLookupEvidenceView(input, context.now());
+    if (browser) {
+      await browseOfflinePanels(evidence.replay.target, 'offline evidence export', buildCliLookupEvidenceViewPanels(evidence), browser);
+      return EXIT_CODES.SUCCESS;
+    }
     if (!args.quiet) context.writeStdout(args.output === 'json'
       ? formatJsonDocument(evidence) : context.terminal(formatCliLookupEvidenceView(evidence), args.color));
     return EXIT_CODES.SUCCESS;
@@ -134,9 +137,12 @@ async function runRetainedDiffCommand(
     leftInput, rightInput, { leftSessionId: args.leftSessionId, rightSessionId: args.rightSessionId }, true,
   );
   if (selected.kind === 'lookup_evidence') {
-    if (browser) throw new CliUsageError('--browse currently supports two saved Lookup files. Omit it for other retained artefacts.');
-    const { buildCliLookupEvidenceDiff, formatCliLookupEvidenceDiff } = await import('./lookup-evidence-diff.mts');
+    const { buildCliLookupEvidenceDiff, buildCliLookupEvidenceDiffPanels, formatCliLookupEvidenceDiff } = await import('./lookup-evidence-diff.mts');
     const evidenceDiff = await buildCliLookupEvidenceDiff(leftInput, rightInput, context.now());
+    if (browser) {
+      await browseOfflinePanels(evidenceDiff.target, 'offline evidence comparison', buildCliLookupEvidenceDiffPanels(evidenceDiff), browser);
+      return EXIT_CODES.SUCCESS;
+    }
     if (!args.quiet) {
       context.writeStdout(args.output === 'json'
         ? formatJsonDocument(evidenceDiff)
@@ -146,7 +152,7 @@ async function runRetainedDiffCommand(
   }
   const document = selected.compare(context.now());
   if (browser) {
-    if (document.schema !== CLI_LOOKUP_DIFF_SCHEMA) throw new CliUsageError('--browse currently supports two saved Lookup files. Omit it for other retained artefacts.');
+    if (document.schema !== CLI_LOOKUP_DIFF_SCHEMA) throw new CliUsageError('--browse supports two saved Lookups or two Lookup evidence exports. Omit it for other retained artefacts.');
     await browseLookupComparison(document, browser);
   } else if (!args.quiet) {
     context.writeStdout(args.output === 'json'

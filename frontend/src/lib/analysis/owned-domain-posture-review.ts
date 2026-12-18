@@ -244,6 +244,68 @@ function withSuppression(
   };
 }
 
+/** Source, capture-order, completeness and freshness admission for one retained record check. */
+function retainedRecordAdmission(
+  check: DesiredPostureObservation['checks'][number] | undefined,
+  observationAt: string | null,
+  nowMs: number,
+  contextLimitation: string | null,
+): { observed: string[] | null; limitation: string | null } {
+  const observed = comparableRecords(check);
+  const reviewedAt = Number.isFinite(nowMs) ? new Date(nowMs).toISOString() : null;
+  const limitation = contextLimitation ?? postureSourceAdmission(check, observationAt, reviewedAt)
+    ?? domainControlEvidenceAdmission(check?.sourceContext?.observedAt, reviewedAt);
+  return { observed, limitation };
+}
+
+/** Target, profile, inventory and duplicate-identity admission for one retained observation. */
+function observationContextAdmission(
+  observation: DesiredPostureObservation | null,
+  options: { context?: DomainPostureProfileContext; limitation?: string | null },
+) {
+  const checks = new Map((observation?.checks ?? []).map((check) => [check.id, check]));
+  const limitation = options.limitation ?? profileAdmission(observation, options.context)
+    ?? (checks.size !== observation?.checks.length ? 'Duplicate check identities prevent a unique comparison.' : null);
+  return { checks, limitation };
+}
+
+export type RetainedPostureRecordAdmission = Readonly<{
+  /** Canonical complete records, present only when every comparison admission rule passes. */
+  records: readonly string[] | null;
+  /** Why the retained answer cannot be used; null when records are admitted. */
+  limitation: string | null;
+  capturedAt: string | null;
+  sourceObservedAt: string | null;
+  sourceState: 'complete' | 'partial' | 'unavailable' | null;
+  /** The retained check values as stored, shown as context and never compared unless admitted. */
+  retainedValues: readonly string[];
+}>;
+
+/**
+ * The same admission the expected-settings comparison applies, for read-only
+ * previews that need the retained record set without comparing it to a baseline.
+ */
+export function admitRetainedPostureRecords(
+  field: 'nameservers' | 'mx' | 'caa',
+  observation: DesiredPostureObservation | null,
+  now: unknown,
+  options: { context?: DomainPostureProfileContext; limitation?: string | null } = {},
+): RetainedPostureRecordAdmission {
+  const nowMs = Date.parse(normalizeExplicitIsoTimestamp(now) ?? '');
+  const { checks, limitation: contextLimitation } = observationContextAdmission(observation, options);
+  const check = checks.get(field);
+  const { observed, limitation } = retainedRecordAdmission(check, observation?.observedAt ?? null, nowMs, contextLimitation);
+  const admitted = observed !== null && !limitation;
+  return Object.freeze({
+    records: admitted ? Object.freeze([...observed]) : null,
+    limitation: admitted ? null : limitation ?? 'The retained values include invalid or unsupported records.',
+    capturedAt: observation?.observedAt ?? null,
+    sourceObservedAt: check?.sourceContext?.observedAt ?? null,
+    sourceState: check?.sourceContext?.state ?? null,
+    retainedValues: Object.freeze([...(check?.records ?? [])]),
+  });
+}
+
 function recordComparison(
   baseline: DesiredPostureBaseline,
   field: 'nameservers' | 'mx' | 'caa',
@@ -266,10 +328,7 @@ function recordComparison(
       explanation: 'No analyst-authored desired value is configured.',
     }, baseline, nowMs, observationAt);
   }
-  const observed = comparableRecords(check);
-  const reviewedAt = Number.isFinite(nowMs) ? new Date(nowMs).toISOString() : null;
-  const limitation = contextLimitation ?? postureSourceAdmission(check, observationAt, reviewedAt)
-    ?? domainControlEvidenceAdmission(check?.sourceContext?.observedAt, reviewedAt);
+  const { observed, limitation } = retainedRecordAdmission(check, observationAt, nowMs, contextLimitation);
   if (observed === null || limitation) {
     return withSuppression({
       field,
@@ -492,11 +551,9 @@ export function buildDesiredPostureComparisonsFromObservation(
   options: { context?: DomainPostureProfileContext; limitation?: string | null } = {},
 ): DesiredPostureComparison[] {
   const nowMs = Date.parse(normalizeExplicitIsoTimestamp(now) ?? '');
-  const checks = new Map((observation?.checks ?? []).map((check) => [check.id, check]));
+  const { checks, limitation } = observationContextAdmission(observation, options);
   const observationAt = observation?.observedAt ?? null;
   const observationAvailable = Boolean(observation || options.limitation);
-  const limitation = options.limitation ?? profileAdmission(observation, options.context)
-    ?? (checks.size !== observation?.checks.length ? 'Duplicate check identities prevent a unique comparison.' : null);
   return [
     recordComparison(baseline, 'nameservers', checks.get('nameservers'), nowMs, observationAt, observationAvailable, limitation),
     unsupportedComparison(baseline, 'ds', baseline.ds, nowMs),

@@ -122,6 +122,23 @@ export async function checkInstalledCliEvidence(repositoryRoot: string, temporar
   await writeFile(sourceCache, writeSourceCache({ source: 'sslbl', current: null, lastAttemptAt: '2026-08-01T00:00:00.000Z' }), { flag: 'wx', mode: 0o600 });
   const review = record(JSON.parse(await run(['view', packageSource, '--source-cache', sourceCache, '--json'], 'offline certificate edition review')), 'Certificate edition review');
   if (review.current !== null || review.change !== 'not_comparable') throw new TypeError('An empty SSLBL cache cannot establish certificate membership.');
+  // A portable evidence export, in the browser-download format, reads and compares offline
+  // through the installed command, and terminal browsing still refuses redirected output.
+  const evidencePath = path.join(temporaryRoot, 'lookup-evidence.json');
+  const evidenceText = await run(['export', packageSource], 'portable Lookup evidence export');
+  const evidenceCopy = path.join(temporaryRoot, 'lookup-evidence-copy.json');
+  await writeFile(evidencePath, evidenceText, { flag: 'wx', mode: 0o600 });
+  await writeFile(evidenceCopy, evidenceText, { flag: 'wx', mode: 0o600 });
+  const evidenceView = record(JSON.parse(await run(['view', evidencePath, '--json'], 'portable evidence view')), 'Installed evidence view');
+  if (evidenceView.schema !== 'whoisleuth.cli.lookup-evidence-view' || record(evidenceView.replay, 'Installed evidence replay').target !== domain) {
+    throw new TypeError('Installed evidence view did not read the portable export for its declared target.');
+  }
+  const evidenceDiff = record(JSON.parse(await run(['diff', evidencePath, evidenceCopy, '--json'], 'portable evidence comparison')), 'Installed evidence comparison');
+  const evidenceCounts = record(record(evidenceDiff.comparison, 'Installed evidence comparison rows').counts, 'Installed evidence comparison counts');
+  if (evidenceDiff.schema !== 'whoisleuth.cli.lookup-evidence-diff' || evidenceDiff.target !== domain || evidenceCounts.observedChanges !== 0) {
+    throw new TypeError('Installed evidence comparison must report no observed change between identical exports.');
+  }
+  await run(['view', evidencePath, '--browse'], 'redirected evidence browsing', 2, /--browse requires interactive terminal input and output/u);
   const packageCreation = await run(['manifest', packageSource, packageOpaque,
     '--workflow', 'Evidence review', '--package', '--output', packageOutput], 'evidence package creation');
   if (packageCreation !== '') throw new TypeError('Binary package creation emitted terminal content.');

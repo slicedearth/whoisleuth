@@ -466,7 +466,7 @@ export const PUBLIC_CLI_INDEX = {
     },
     {
       "id": "view",
-      "summary": "Read a saved Lookup or evidence export offline, or browse a saved Lookup",
+      "summary": "Read or browse a saved Lookup or evidence export offline",
       "group": "investigate",
       "common": true,
       "networkEffect": "offline",

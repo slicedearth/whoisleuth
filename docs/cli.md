@@ -143,7 +143,14 @@ retain source uncertainty; an unavailable value is not an observed absence.
 Start with at least 40 columns and 12 rows. If the window shrinks, enlarge it
 to resume the same view or press `q` to leave. Collection continues while the
 view is hidden. Run `whoisleuth doctor` in that terminal to check browsing support.
-In a `diff --browse` review, `f` cycles All, Differences and Unresolved rows.
+The same commands browse portable Lookup evidence exports, including browser
+downloads, as separate panels: the declared target, sources with their own
+observation times, facts and unresolved items. For two exports of one target,
+observed changes, collection differences, interpretation differences and
+not-comparable rows stay in separate panels. An export time shows when the file
+was made, not when its evidence was observed.
+In a `diff --browse` review of saved Lookups, `f` cycles All, Differences and
+Unresolved rows.
 The Overview keeps every total in each view, and an empty Differences view says
 how many rows are unresolved rather than implying the files are equivalent.
 For two saved Lookups of the same domain, comparison freshness is relative to

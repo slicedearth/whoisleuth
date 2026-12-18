@@ -7,8 +7,9 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { runCli } from '../cli/runner.mts';
 import EXIT_CODES from '../cli/exit-codes.mts';
-import { CLI_LOOKUP_EVIDENCE_DIFF_SCHEMA } from '../cli/lookup-evidence-diff.mts';
-import { CLI_LOOKUP_EVIDENCE_VIEW_SCHEMA } from '../cli/lookup-evidence-replay.mts';
+import { buildCliLookupEvidenceDiff, buildCliLookupEvidenceDiffPanels, CLI_LOOKUP_EVIDENCE_DIFF_SCHEMA, formatCliLookupEvidenceDiff } from '../cli/lookup-evidence-diff.mts';
+import { buildCliLookupEvidenceView, buildCliLookupEvidenceViewPanels, CLI_LOOKUP_EVIDENCE_VIEW_SCHEMA } from '../cli/lookup-evidence-replay.mts';
+import { EventEmitter } from 'node:events';
 import { verifyOfflineArtifact } from '../cli/artifact-verify.mts';
 import { buildLookupEvidence } from '../frontend/src/lib/analysis/evidence-export.ts';
 import { parseLookupEvidenceReplay } from '../frontend/src/lib/analysis/lookup-evidence-replay.ts';
@@ -151,6 +152,16 @@ test('evidence diff does not report an uncollected page result as an observed ch
   const password = rows.find(row => row.id === 'fact:page.password-field');
   assert.deepEqual([password?.kind, password?.left, password?.right], ['collection_quality_difference', 'true', 'not recorded']);
   assert.ok(rows.every(row => !row.id.startsWith('fact:page.') || row.kind !== 'observed_change'));
+  // The browse summary counts the same disjoint rows its panels list; JSON and text keep the versioned bucket.
+  const document = await buildCliLookupEvidenceDiff(complete, unavailable, LATER);
+  assert.equal(JSON.parse(result.stdout).comparison.counts.collectionDifferences, 2);
+  assert.equal(document.comparison.counts.collectionDifferences, 2);
+  assert.match(formatCliLookupEvidenceDiff(document), /^Collection limits {2}2$/mu);
+  const panels = Object.fromEntries(buildCliLookupEvidenceDiffPanels(document).map(panel => [panel.id, panel.lines]));
+  const listed = (id: string) => panels[id]!.filter(line => /^\S.* \[[a-z -]+\]$/u.test(line)).length;
+  assert.deepEqual([listed('observed'), listed('collection'), listed('interpretation'), listed('unresolved')], [0, 1, 0, 1]);
+  assert.ok(panels.unresolved!.some(line => line.endsWith('[not comparable]')));
+  assert.ok(panels.summary!.includes(`Observed changes ${listed('observed')} · collection differences ${listed('collection')} · interpretation differences ${listed('interpretation')} · not comparable ${listed('unresolved')}`));
 
   // Complete observed absence on both sides remains an observed change.
   const absent = await parseLookupEvidenceReplay(capture('complete', false, LATER));
@@ -272,4 +283,70 @@ test('browser replay, CLI review and offline verification accept the same marked
   assert.equal(verification.state, 'structure_valid');
   assert.equal(verification.summary.inputBytes, Buffer.byteLength(marked));
   await assert.rejects(verifyOfflineArtifact(`\uFEFF${marked}`));
+});
+
+class EvidenceBrowserInput extends EventEmitter {
+  isTTY = true; isRaw = false; paused = true;
+  setRawMode(value: boolean) { this.isRaw = value; }
+  resume() { this.paused = false; }
+  pause() { this.paused = true; }
+  isPaused() { return this.paused; }
+}
+class EvidenceBrowserOutput extends EventEmitter {
+  isTTY = true; columns = 100; rows = 30; value = '';
+  write(chunk: string) { this.value += chunk; return true; }
+}
+
+test('evidence export panels keep custody time, observation time and difference classes apart', async t => {
+  const file = await files(t);
+  const earlier = await cliExport(file, 'earlier', saved, EARLIER);
+  const later = `${JSON.stringify(buildLookupEvidence(laterLookup(), { generatedAt: LATER, idnAnalysis: null }), null, 2)}\n`;
+  const view = buildCliLookupEvidenceViewPanels(await buildCliLookupEvidenceView(later, LATER));
+  assert.deepEqual(view.map(panel => panel.id), ['overview', 'sources', 'facts', 'unresolved', 'metadata', 'limits']);
+  const overview = view[0]!.lines.join('\n');
+  assert.match(overview, /Portable Lookup evidence export \(not a private saved Lookup\)/u);
+  assert.match(overview, new RegExp(`Exported {9}${LATER} \\(when the file was made, not when evidence was observed\\)`, 'u'));
+  assert.ok(view[1]!.lines.every(line => /observed |observation time not reported/u.test(line)));
+
+  const diff = await buildCliLookupEvidenceDiff(earlier, later, LATER);
+  const panels = buildCliLookupEvidenceDiffPanels(diff);
+  assert.deepEqual(panels.map(panel => panel.id), ['summary', 'observed', 'collection', 'interpretation', 'unresolved', 'limits']);
+  const listed = panels.slice(1, 5).flatMap(panel => panel.lines.filter(line => /^\S.* \[[a-z -]+\]$/u.test(line)));
+  const rows = diff.comparison.rows.filter(row => row.kind !== 'unchanged');
+  // Every non-unchanged row appears exactly once, in the panel its existing label names.
+  assert.equal(listed.length, rows.length);
+  for (const [panel, label] of [[panels[1]!, 'observed change'], [panels[2]!, 'collection difference'], [panels[3]!, 'interpretation difference'], [panels[4]!, 'not comparable']] as const) {
+    for (const line of panel.lines.filter(entry => /\]$/u.test(entry) && !entry.startsWith(' '))) assert.ok(line.endsWith(`[${label}]`), line);
+  }
+  assert.match(panels[0]!.lines.join('\n'), /not when evidence was observed; the sides keep the order given/u);
+  // The machine and text outputs are unchanged by the panel view.
+  assert.equal(formatCliLookupEvidenceDiff(diff).startsWith('Lookup evidence comparison\n'), true);
+});
+
+test('view and diff --browse open real evidence exports through the offline command paths without collection', async t => {
+  const file = await files(t);
+  const earlier = await cliExport(file, 'earlier', saved, EARLIER);
+  const later = `${JSON.stringify(buildLookupEvidence(laterLookup(), { generatedAt: LATER, idnAnalysis: null }), null, 2)}\n`;
+  for (const argv of [['view', 'later.json', '--browse'], ['diff', 'earlier.json', 'later.json', '--browse']]) {
+    const input = new EvidenceBrowserInput();
+    const output = new EvidenceBrowserOutput();
+    let stderr = '';
+    let reads = 0;
+    input.resume = () => {
+      input.paused = false;
+      queueMicrotask(() => input.emit('data', '/ns2.example.test\r'));
+      queueMicrotask(() => input.emit('data', 'q'));
+    };
+    const code = await runCli(argv, {
+      stdin: input as never, stdout: output as never, stderr: { write: (value: string) => { stderr += value; } } as never,
+      environment: { TERM: 'xterm' }, now: () => LATER,
+      readDiffInput: async (source: string) => { reads += 1; return source === 'earlier.json' ? earlier : later; },
+      runUnifiedLookup: () => assert.fail('Offline evidence browsing must not collect'),
+    } as never);
+    assert.equal(code, EXIT_CODES.SUCCESS, stderr);
+    assert.equal(reads, argv[0] === 'view' ? 1 : 2);
+    assert.match(output.value, argv[0] === 'view' ? /Portable Lookup evidence export/u : /Two portable Lookup evidence exports/u);
+    assert.match(output.value, /ns2\.example\.test/u);
+    assert.equal(input.isRaw, false);
+  }
 });

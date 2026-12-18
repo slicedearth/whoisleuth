@@ -30,6 +30,28 @@ const SOURCE_KEYS = new Map<string, number>(HOSTED_SOURCE_IDS.flatMap(source => 
 for (const source of REVIEW_SOURCE_IDS) SOURCE_KEYS.set(`staged/${source}`, MAX_RETAINED_SOURCE_EDITION_BYTES);
 const TABLE = 'CREATE TABLE entries (family TEXT NOT NULL, key TEXT NOT NULL, version TEXT NOT NULL, value BLOB NOT NULL, PRIMARY KEY (family, key)) STRICT, WITHOUT ROWID';
 type Family = 'monitor' | 'sources';
+type DatabaseMode = 'read' | 'write' | 'read-without-recovery';
+
+/**
+ * A strictly read-only reader found an interrupted write. Only a normal
+ * runtime read or write may recover it; nothing was changed.
+ */
+export class PortableOperationRecoveryRequired extends Error {
+  constructor() {
+    super('The operation state has an interrupted write that needs normal runtime recovery. No data was changed.');
+    this.name = 'PortableOperationRecoveryRequired';
+  }
+}
+
+export type PortableOperationSnapshotReader = Readonly<{
+  /**
+   * Reads up to the family's admitted slots in one read transaction, without
+   * the writable recovery fallback. An interrupted write throws
+   * PortableOperationRecoveryRequired rather than being recovered.
+   */
+  readSnapshotWithoutRecovery(keys: readonly string[], options?: Readonly<{ signal?: AbortSignal }>):
+    Promise<ReadonlyMap<string, Readonly<{ value: string | null; version: string | null }>>>;
+}>;
 
 export function portableOperationDirectory(env: Record<string, unknown> = process.env): string | null {
   const value = env[PORTABLE_OPERATION_DIRECTORY_ENV];
@@ -113,8 +135,9 @@ function sqliteErrorCode(error: unknown): number | undefined {
     && 'errcode' in error && typeof error.errcode === 'number' ? error.errcode : undefined;
 }
 
-export function createPortableOperationStore(directory: string, family: Family): VersionedTextStore & ConditionalVersionedTextReader {
-  async function withDatabase<Result>(write: boolean, signal: AbortSignal | undefined, operation: (database: DatabaseSync) => Result): Promise<Result> {
+export function createPortableOperationStore(directory: string, family: Family): VersionedTextStore & ConditionalVersionedTextReader & PortableOperationSnapshotReader {
+  async function withDatabase<Result>(mode: DatabaseMode, signal: AbortSignal | undefined, operation: (database: DatabaseSync) => Result): Promise<Result> {
+    const write = mode === 'write';
     signal?.throwIfAborted();
     const { DatabaseSync } = await import('node:sqlite');
     let writeAcquired = false;
@@ -148,6 +171,8 @@ export function createPortableOperationStore(directory: string, family: Family):
       try { return access(true); }
       catch (error) {
         if (sqliteErrorCode(error) !== SQLITE_READONLY_ROLLBACK) throw error;
+        // A strictly read-only caller reports the hot journal instead of recovering it.
+        if (mode === 'read-without-recovery') throw new PortableOperationRecoveryRequired();
         // Recheck admission and allow only SQLite's recovery. The fallback
         // connection is query-only before it is used to read an entry.
         return access(false);
@@ -169,22 +194,24 @@ export function createPortableOperationStore(directory: string, family: Family):
     }
   }
 
+  function readEntry(database: DatabaseSync, key: string, maximum: number, unchangedVersion: string | null) {
+    // Keep oversized values and unchanged bytes inside SQLite; return only
+    // their bounded metadata until the same statement admits the payload.
+    const row = database.prepare(`SELECT version, length(value) AS bytes,
+      CASE WHEN length(value) BETWEEN 1 AND ? AND version IS NOT ? THEN value END AS value
+      FROM entries WHERE family = ? AND key = ?`).get(maximum, unchangedVersion, family, key);
+    if (!row) return { value: null, version: null };
+    if (typeof row.version !== 'string' || !VERSION.test(row.version) || typeof row.bytes !== 'number'
+      || row.bytes < 1 || row.bytes > maximum) throw new InvalidVersionedTextEntry();
+    if (row.version === unchangedVersion) return 'unchanged' as const;
+    if (!(row.value instanceof Uint8Array)) throw new InvalidVersionedTextEntry();
+    try { return { value: decodeBoundedUtf8(row.value, 'Operation state'), version: row.version }; }
+    catch { throw new InvalidVersionedTextEntry(); }
+  }
+
   async function read(key: string, signal?: AbortSignal, unchangedVersion: string | null = null) {
     const maximum = entryLimit(family, key);
-    return withDatabase(false, signal, database => {
-      // Keep oversized values and unchanged bytes inside SQLite; return only
-      // their bounded metadata until the same statement admits the payload.
-      const row = database.prepare(`SELECT version, length(value) AS bytes,
-        CASE WHEN length(value) BETWEEN 1 AND ? AND version IS NOT ? THEN value END AS value
-        FROM entries WHERE family = ? AND key = ?`).get(maximum, unchangedVersion, family, key);
-      if (!row) return { value: null, version: null };
-      if (typeof row.version !== 'string' || !VERSION.test(row.version) || typeof row.bytes !== 'number'
-        || row.bytes < 1 || row.bytes > maximum) throw new InvalidVersionedTextEntry();
-      if (row.version === unchangedVersion) return 'unchanged' as const;
-      if (!(row.value instanceof Uint8Array)) throw new InvalidVersionedTextEntry();
-      try { return { value: decodeBoundedUtf8(row.value, 'Operation state'), version: row.version }; }
-      catch { throw new InvalidVersionedTextEntry(); }
-    });
+    return withDatabase('read', signal, database => readEntry(database, key, maximum, unchangedVersion));
   }
 
   return {
@@ -198,7 +225,7 @@ export function createPortableOperationStore(directory: string, family: Family):
       const maximum = entryLimit(family, key);
       if (typeof value !== 'string' || !value.length || Buffer.byteLength(value, 'utf8') > maximum
         || (expected !== null && !VERSION.test(expected))) throw new InvalidVersionedTextEntry();
-      return withDatabase(true, signal, database => {
+      return withDatabase('write', signal, database => {
         const bytes = Buffer.from(value, 'utf8');
         const version = randomUUID();
         // Each write is one SQLite statement, including the slot quota and
@@ -209,6 +236,25 @@ export function createPortableOperationStore(directory: string, family: Family):
           : database.prepare('UPDATE entries SET version = ?, value = ? WHERE family = ? AND key = ? AND version = ?')
             .run(version, bytes, family, key, expected);
         return result.changes === 1;
+      });
+    },
+    async readSnapshotWithoutRecovery(keys, { signal } = {}) {
+      const maximumKeys = family === 'monitor' ? MAX_MONITOR_NAMESPACES : SOURCE_KEYS.size;
+      if (!Array.isArray(keys) || !keys.length || keys.length > maximumKeys || new Set(keys).size !== keys.length) {
+        throw new TypeError('The operation state keys are not admitted.');
+      }
+      const limits = keys.map(key => [key, entryLimit(family, key)] as const);
+      return withDatabase('read-without-recovery', signal, database => {
+        // One read transaction keeps a shared lock across every slot, so the
+        // explanation never combines slots from before and after a write.
+        database.exec('BEGIN');
+        const entries = new Map(limits.map(([key, maximum]) => {
+          const entry = readEntry(database, key, maximum, null);
+          if (entry === 'unchanged') throw new InvalidVersionedTextEntry();
+          return [key, entry] as const;
+        }));
+        database.exec('COMMIT');
+        return entries;
       });
     },
   };
