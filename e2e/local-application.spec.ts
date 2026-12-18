@@ -9,15 +9,16 @@ import { createCase, openCasesView, openCaseResponseWorkspace, populatedCaseSour
 import { selectOriginal, openRetainedFiles, FILE_BYTES, FILE_NAME } from './case-attachment-fixtures';
 import { downloadWorkspaceArchive, downloadEncryptedWorkspaceArchive, reviewWorkspaceBackup, workspaceArchiveRegion } from './workspace-backup';
 import { expectNoHorizontalOverflow, useTheme } from './helpers';
-import { consoleWorkspaceIdentity } from './console-navigation';
+import { consoleWorkspaceIdentity, openCaseSection } from './console-navigation';
 import { caseStoreAtCapacity } from '../test/workspace-backup-capacity-fixture.mts';
 import { serializeCaseStore } from '../packages/cases/case-storage-model.mts';
 import { normalizeCaseStore } from '../packages/cases/case-migration-model.mts';
-import { MAX_CASE_STORE_BYTES } from '../packages/contracts/case-portability.mts';
+import { CASE_SCHEMA_VERSION, MAX_CASE_STORE_BYTES } from '../packages/contracts/case-portability.mts';
 import { MAX_SELECTED_FILE_TOTAL_BYTES } from '../packages/contracts/selected-file-limits.mts';
 import { LOCAL_APPLICATION_RECOVERY_TAG } from '../tools/local-application-process.mts';
 import type { CaseRecord } from '../packages/cases/case-model.mts';
 import { caseWorkspaceActionStatus } from './case-response-fixtures';
+import { RETAINED_RECHECK_DOMAIN, retainedRecheckCase, retainedRecheckJourney } from './case-recheck-retained-fixtures';
 
 /** Write a valid on-disk Case collection, independently of the application's own writer. */
 function writeFilesystemCases(directory: string, cases: readonly CaseRecord[], files: readonly { key: string; content: Buffer }[] = []) {
@@ -37,6 +38,15 @@ function writeFilesystemCases(directory: string, cases: readonly CaseRecord[], f
     for (const row of rows) insert.run('cases', String(row[0]), Number(row[1]), String(row[3]), Number(row[4]));
     for (const file of files) database.prepare('INSERT INTO files(key,content) VALUES(?,?)').run(file.key, file.content);
     database.exec('COMMIT');
+  } finally { database.close(); }
+}
+
+/** Read the on-disk Case collection independently of the application's own reader. */
+function readFilesystemCases(directory: string): CaseRecord[] {
+  const database = new DatabaseSync(path.join(directory, 'workspace.sqlite'), { readOnly: true });
+  try {
+    return database.prepare('SELECT payload FROM records WHERE collection=? ORDER BY ordinal').all('cases')
+      .map((row) => (JSON.parse(String(row.payload)) as { value: CaseRecord }).value);
   } finally { database.close(); }
 }
 
@@ -462,5 +472,28 @@ test('the same populated journey works against the standalone filesystem workspa
   writeFilesystemCases(localApplication.instance.directory, populatedJourneyStore().cases);
   await page.goto('/cases');
   await populatedCaseSourceJourney(page, testInfo, 'standalone-filesystem');
+  expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
+});
+
+test('a saved question is answered from a retained Lookup original in the standalone filesystem workspace', async ({ page, localApplication }, testInfo) => {
+  test.slow();
+  await openLocalApplication(page, localApplication);
+  await page.goto('/cli');
+  // Store the record in its current normalised form, as the application's own writer would.
+  writeFilesystemCases(localApplication.instance.directory, normalizeCaseStore({ version: CASE_SCHEMA_VERSION, cases: [await retainedRecheckCase()] }).cases);
+  await page.goto('/cases');
+  await page.locator('.case-head', { hasText: RETAINED_RECHECK_DOMAIN }).click();
+  await openCaseSection(page, 'Evidence');
+  const current = () => readFilesystemCases(localApplication.instance.directory)[0]!;
+  // Replace only the stored baseline observation's source; the question, its revision and the originals are unchanged.
+  const changeBaseline = async (change: 'alter' | 'restore') => {
+    const record = current();
+    writeFilesystemCases(localApplication.instance.directory, [{ ...record, evidencePins: record.evidencePins.map((pin) =>
+      pin.id === 'baseline-pin' ? { ...pin, source: change === 'alter' ? 'Registry WHOIS' : 'Registry RDAP' } : pin) }]);
+  };
+  await retainedRecheckJourney(page, testInfo, 'standalone-filesystem',
+    async () => current().observedEffects.reviews.length, async () => current().evidencePins.length, changeBaseline);
+  const saved = current().observedEffects.reviews[0]!;
+  expect([saved.source, saved.observedAt, saved.completeness, saved.evidencePinId]).toEqual(['Registry RDAP', '2026-08-10T00:00:00.000Z', 'complete', null]);
   expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
 });

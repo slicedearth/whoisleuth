@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { playwrightBrowserCacheDirectory } from './ci-verification.mts';
+import { pinnedBrowserRevision } from './playwright-browser-requirements.mts';
 
 /** One pinned executable, not a cache-directory wildcard or global exception. */
 export function chromiumUserNamespaceProfile(executable: string): string {
@@ -14,13 +15,8 @@ export function chromiumUserNamespaceProfile(executable: string): string {
 }
 
 export function pinnedHeadlessShellPath(cache: string, metadata: unknown): string {
-  const browsers = (metadata as { browsers?: unknown } | null)?.browsers;
-  if (!Array.isArray(browsers)) throw new TypeError('Pinned browser metadata is unavailable.');
-  const matches = browsers.filter(value => value?.name === 'chromium-headless-shell');
-  if (matches.length !== 1 || typeof matches[0]?.revision !== 'string' || !/^\d{1,8}$/u.test(matches[0].revision)) {
-    throw new TypeError('Pinned headless browser revision is missing or ambiguous.');
-  }
-  return path.join(cache, `chromium_headless_shell-${matches[0].revision}`, 'chrome-headless-shell-linux64', 'chrome-headless-shell');
+  const revision = pinnedBrowserRevision(metadata, 'chromium-headless-shell');
+  return path.join(cache, `chromium_headless_shell-${revision}`, 'chrome-headless-shell-linux64', 'chrome-headless-shell');
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -183,6 +183,8 @@ function minimumArguments(command: CliCommand): readonly string[] {
   if (command === 'workflow-plan') argv.push('--list');
   // Exercise the local mode without granting disclosure for a protocol session.
   if (command === 'mcp') argv.push('--preview');
+  // The current SSLBL edition is one of two mutually exclusive options, which the grammar cannot require together.
+  if (command === 'certificate-editions') argv.push('--source-cache', 'source-cache.json');
   // Case creation can omit a source; the minimal read operation cannot.
   if (command === 'case') argv.push('cases.json');
   return Object.freeze(argv);

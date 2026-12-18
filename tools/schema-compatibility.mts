@@ -1,5 +1,5 @@
 import { MONITOR_ALERT_SCHEMA, MONITOR_ALERT_VERSION } from '../lib/monitor-webhook.mts';
-import { CERTIFICATE_EDITION_REVIEW_SCHEMA } from '../cli/certificate-edition-review.mts';
+import { CERTIFICATE_EDITION_BATCH_SCHEMA, CERTIFICATE_EDITION_REVIEW_SCHEMA } from '../cli/certificate-edition-review.mts';
 import {
   CLI_BULK_ITEM_SCHEMA,
   CLI_BULK_SCHEMA,
@@ -588,6 +588,7 @@ const ENTRIES: SchemaCompatibilityEntry[] = [
   entry(LOOKUP_EVIDENCE_COMPATIBILITY),
   ...SCHEMA_LIFECYCLE_REGISTRY.flatMap((family) => family.compatibility.map(lifecycleEntry)),
   outputEntry({ id: 'cli.certificate-edition-review', schema: CERTIFICATE_EDITION_REVIEW_SCHEMA, currentVersion: 1, byteBudget: null, owner: 'cli/certificate-edition-review.mts', note: 'Offline exact leaf fingerprint membership in explicitly selected, verified SSLBL editions. No rescoring or recollection.' }),
+  outputEntry({ id: 'cli.certificate-edition-batch-review', schema: CERTIFICATE_EDITION_BATCH_SCHEMA, currentVersion: 1, byteBudget: null, owner: 'cli/certificate-edition-review.mts', note: 'Offline exact leaf fingerprint membership across 1 to 12 selected saved Deep Lookups in two verified SSLBL editions. Identifiers omitted unless requested.' }),
   outputEntry({ id: 'cli.doctor', schema: DOCTOR_SCHEMA, currentVersion: DOCTOR_VERSION, byteBudget: null, owner: 'cli/doctor.mts', note: 'Bounded runtime and optional explicitly approved network-diagnostic report; normal operation remains offline.' }),
   outputEntry({ id: 'cli.doctor-summary', schema: DOCTOR_SUMMARY_SCHEMA, currentVersion: DOCTOR_SUMMARY_VERSION, byteBudget: null, owner: 'cli/doctor.mts', note: 'Output-only allowlisted troubleshooting summary; numeric versions, public format declarations and fixed check codes omit private context and free-form diagnostics.' }),
   outputEntry({ id: 'cli.command-catalogue', schema: CLI_COMMAND_CATALOGUE_SCHEMA, currentVersion: CLI_COMMAND_CATALOGUE_VERSION, byteBudget: null, owner: 'packages/contracts/cli-command-catalogue.mts', note: 'Dependency-neutral identity for the installed command, usage, collection-mode, and boundary catalogue without target or evidence values.' }),

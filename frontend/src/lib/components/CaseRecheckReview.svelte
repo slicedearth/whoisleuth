@@ -1,4 +1,13 @@
 <script lang="ts">
+  import { tick, untrack } from 'svelte';
+  import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
+  import { readSelectedCaseFileBodies } from '#lib/case-attachments.ts';
+  import { loadWatchlists } from '#lib/watchlists.ts';
+  import { readCaseAttachments, type CaseAttachment } from '../../../../packages/cases/case-attachment-model.mts';
+  import {
+    readRetainedRecheckFacts, retainedMonitorContext, retainedRecheckBaseline, retainedRecheckCandidate, retainedRecheckPrefill,
+    RETAINED_RECHECK_PROVENANCE_PREFIX, type RetainedMonitorContext, type RetainedRecheckCandidate, type RetainedRecheckPrefill,
+  } from '#lib/analysis/case-recheck-retained-evidence.ts';
   import {
     CASE_OBSERVED_EFFECT_SOURCE_CLASSES,
     CASE_OBSERVED_EFFECT_STATES,
@@ -83,6 +92,148 @@
   );
   let error = $state('');
 
+  // Retained evidence is read only after the analyst opens the panel and chooses one Case original.
+  // Only a workspace-retained form may read retained originals and Monitor context; document-only practice may not.
+  const retainedAllowed = draft.retention === 'workspace';
+  const retainedBaseline = $derived(retainedAllowed && recheck && !selection.stale ? retainedRecheckBaseline(recheck, record.evidencePins) : null);
+  const retainedOriginals = $derived((readCaseAttachments(record.attachments) ?? []).filter((item) => item.mediaType === 'application/json'));
+  let retainedOpen = $state(false);
+  let retainedAttachmentId = $state('');
+  let retainedReading = $state(false);
+  // One in-memory reading: the question/baseline key it was judged against, the exact original and its result.
+  type RetainedReading = Readonly<{ key: string; original: string; attachment: CaseAttachment; candidate: RetainedRecheckCandidate }>;
+  let retainedReadingResult = $state.raw<RetainedReading | null>(null);
+  const retainedCandidate = $derived(retainedReadingResult?.candidate ?? null);
+  let retainedMonitor = $state.raw<Readonly<{ rows: readonly RetainedMonitorContext[]; omitted: number }> | null>(null);
+  let retainedMonitorUnavailable = $state(false);
+  let retainedStatus = $state('');
+  let retainedOpener = $state<HTMLButtonElement>();
+  let retainedHeading = $state<HTMLElement>();
+  let retainedResultHeading = $state<HTMLElement>();
+  let observationTimeInput = $state<HTMLInputElement>();
+  let retainedRun = 0;
+  // A prepared observation is bound to one Case, question revision and baseline. It is kept only in memory: a
+  // provenance line restored from a recovery draft, or left after any of these change, must be prepared again.
+  type PrefillValues = Pick<typeof draft.value, 'effectObservedAt' | 'effectSourceClass' | 'effectSource' | 'effectCompleteness' | 'effectLimitations'>;
+  type RetainedBinding = Readonly<{ key: string; original: string; prefill: RetainedRecheckPrefill; previous: PrefillValues }>;
+  let retainedBinding = $state.raw<RetainedBinding | null>(null);
+  // The Case, the selected question and revision, and the eligible baseline's exact identity.
+  const retainedKey = $derived(retainedBaseline?.state === 'ready'
+    ? JSON.stringify([record.id, draft.value.questionId, draft.value.questionUpdatedAt, retainedBaseline.baseline.id, retainedBaseline.baseline.field,
+      retainedBaseline.baseline.source, retainedBaseline.baseline.observationHostname, retainedBaseline.baseline.observedAt, retainedBaseline.baseline.value]) : null);
+  /** An original's exact reference: its Case attachment ID, digest and byte length. */
+  const originalIdentity = (attachment: CaseAttachment) => JSON.stringify([attachment.id, attachment.digestSha256, attachment.byteLength]);
+  const originalStillReferenced = (identity: string) => retainedOriginals.some((attachment) => originalIdentity(attachment) === identity);
+  /** A prepared observation stays usable only while its question, baseline and exact original are all current. */
+  const bindingCurrent = (binding: RetainedBinding | null) => Boolean(binding && binding.key === retainedKey && originalStillReferenced(binding.original));
+  function currentPrefillValues(): PrefillValues {
+    const { effectObservedAt, effectSourceClass, effectSource, effectCompleteness, effectLimitations } = draft.value;
+    return { effectObservedAt, effectSourceClass, effectSource, effectCompleteness, effectLimitations };
+  }
+  /** Set the prefilled fields; with `unless`, a field is set only while it still holds that value. */
+  function setPrefillValues(values: PrefillValues, unless?: PrefillValues) {
+    if (!unless || draft.value.effectObservedAt === unless.effectObservedAt) draft.value.effectObservedAt = values.effectObservedAt;
+    if (!unless || draft.value.effectSourceClass === unless.effectSourceClass) draft.value.effectSourceClass = values.effectSourceClass;
+    if (!unless || draft.value.effectSource === unless.effectSource) draft.value.effectSource = values.effectSource;
+    if (!unless || draft.value.effectCompleteness === unless.effectCompleteness) draft.value.effectCompleteness = values.effectCompleteness;
+    if (!unless || draft.value.effectLimitations === unless.effectLimitations) draft.value.effectLimitations = values.effectLimitations;
+  }
+  const hasRetainedProvenance = $derived(draft.value.effectLimitations.split(/\r?\n/u).some((line) => line.startsWith(RETAINED_RECHECK_PROVENANCE_PREFIX)));
+  const retainedUnconfirmed = $derived(hasRetainedProvenance && !bindingCurrent(retainedBinding));
+  const originalLabel = (attachment: CaseAttachment) =>
+    `${attachment.fileName} · ${attachment.byteLength.toLocaleString('en-AU')} bytes · SHA-256 ${attachment.digestSha256.slice(7, 19)}…`;
+
+  function resetRetainedResult() { retainedRun += 1; retainedReadingResult = null; retainedReading = false; }
+  // A changed or resolved question discards any retained reading and closes the panel. The staleness flag is
+  // tracked as a value, so an unrelated save that refreshes the record does not reset the analyst's choice.
+  const selectionStale = $derived(selection.stale);
+  $effect(() => {
+    void draft.value.questionId; void draft.value.questionUpdatedAt; void selectionStale;
+    untrack(() => { resetRetainedResult(); retainedOpen = false; retainedAttachmentId = ''; retainedMonitor = null; retainedStatus = ''; });
+  });
+  // When the Case, question revision, baseline or exact original changes, withdraw prefilled values the analyst has not edited.
+  $effect(() => {
+    void retainedKey; void retainedOriginals;
+    untrack(() => {
+      const binding = retainedBinding;
+      if (!binding || bindingCurrent(binding)) return;
+      setPrefillValues(binding.previous, binding.prefill);
+      retainedBinding = null;
+      draft.changed();
+      retainedStatus = 'The retained observation no longer matches the selected question, its baseline or the original it came from, so its unchanged values were removed. The Case is unchanged.';
+    });
+  });
+  // A reading is discarded once the question, its baseline or the exact original it was judged against changes.
+  $effect(() => {
+    void retainedOriginals; void retainedKey;
+    untrack(() => {
+      const reading = retainedReadingResult;
+      if (reading && (reading.key !== retainedKey || !originalStillReferenced(reading.original))) resetRetainedResult();
+    });
+  });
+
+  async function openRetained() {
+    if (retainedBaseline?.state !== 'ready') return;
+    retainedOpen = true; retainedStatus = ''; resetRetainedResult(); retainedMonitorUnavailable = false;
+    const run = retainedRun;
+    await tick(); retainedHeading?.focus();
+    try {
+      const monitor = retainedMonitorContext(await loadWatchlists(), retainedBaseline.baseline.observationHostname!, retainedBaseline.baseline.field);
+      if (run === retainedRun && retainedOpen) retainedMonitor = monitor;
+    } catch { if (run === retainedRun) retainedMonitorUnavailable = true; }
+  }
+
+  async function closeRetained() {
+    retainedOpen = false; resetRetainedResult();
+    await tick(); retainedOpener?.focus();
+  }
+
+  async function readRetained() {
+    const attachment = retainedOriginals.find((item) => item.id === retainedAttachmentId);
+    const context = recheck, key = retainedKey;
+    if (!attachment || !context || !key || retainedReading) return;
+    const identity = originalIdentity(attachment);
+    const run = ++retainedRun;
+    retainedReading = true; retainedReadingResult = null;
+    try {
+      const [body] = await readSelectedCaseFileBodies([attachment]);
+      const read = await readRetainedRecheckFacts(body?.file ?? null, attachment);
+      // Discard a reading that finished after the Case, question, baseline or chosen original changed.
+      if (run !== retainedRun || key !== retainedKey || retainedAttachmentId !== attachment.id || !originalStillReferenced(identity)) return;
+      retainedReadingResult = { key, original: identity, attachment,
+        candidate: retainedRecheckCandidate(context, record.evidencePins, read, new Date().toISOString()) };
+      await tick(); if (run === retainedRun) retainedResultHeading?.focus();
+    } catch {
+      if (run === retainedRun) retainedReadingResult = { key, original: identity, attachment,
+        candidate: { eligible: false, reasons: ['The selected original could not be read from this workspace. Nothing was changed.'], fact: null } };
+    } finally { if (run === retainedRun) retainedReading = false; }
+  }
+
+  async function useRetained() {
+    const reading = retainedReadingResult, key = retainedKey;
+    const candidate = reading?.candidate, attachment = reading?.attachment;
+    // The result applies only to the exact question, baseline and original it was judged against.
+    if (!reading || !candidate?.eligible || !candidate.fact || !attachment || !key || reading.key !== key || selection.stale
+      || retainedAttachmentId !== attachment.id || !originalStillReferenced(reading.original)) {
+      resetRetainedResult();
+      retainedStatus = 'The retained observation no longer matches the selected question, its baseline or the original it came from. Read it again. The Case is unchanged.';
+      return;
+    }
+    const prefill = retainedRecheckPrefill(candidate.fact, attachment);
+    const previous = currentPrefillValues();
+    draft.value.effectEvidencePinId = '';
+    draft.value.effectUsePinMetadata = false;
+    setPrefillValues(prefill);
+    // A new observation needs its own comparison confirmation and observed-effect choice.
+    draft.value.conditionsMatch = 'unknown';
+    draft.value.effectState = 'not_checked';
+    retainedBinding = { key, original: reading.original, prefill, previous };
+    draft.changed();
+    retainedOpen = false; resetRetainedResult();
+    retainedStatus = `Prefilled from ${attachment.fileName}. Review the values, confirm the comparison conditions and choose the observed effect before recording. The Case is unchanged until you record the recheck.`;
+    await tick(); observationTimeInput?.focus();
+  }
+
   export async function selectQuestion(id: string): Promise<boolean> {
     if (draft.value.questionId === id) return true;
     if (!(await draft.leaveForm())) return false;
@@ -99,6 +250,10 @@
 
   async function save() {
     error = '';
+    if (retainedUnconfirmed) {
+      error = 'This recheck carries a retained observation that is not confirmed for the selected question. Use retained evidence again, or remove that limitation line to record a manual observation.';
+      return;
+    }
     if (selection.stale) {
       error = 'The selected question changed or was resolved. Choose a current question.';
       return;
@@ -141,10 +296,14 @@
         retained?.completeness ?? draft.value.effectCompleteness, record.evidencePins, retained ? selected : undefined,
         retained?.observedAt ?? manualTime ?? new Date().toISOString());
     } catch (cause) { error = cause instanceof Error ? cause.message : 'Review the exact-object comparison.'; return; }
+    // A retained-prefilled answer is written only against the Case it was checked against: if the original or the
+    // baseline is removed or changed after this click, the store refuses the write rather than saving stale evidence.
+    const expectedContext = hasRetainedProvenance && bindingCurrent(retainedBinding) ? { expectedResponseContext: JSON.stringify(record) } : {};
     if (
       !(await draft.persist(
         persist,
         {
+          ...expectedContext,
           observedEffectReview: {
             state: draft.value.effectState,
             observedAt: retained?.observedAt ?? manualTime ?? new Date().toISOString(),
@@ -167,6 +326,7 @@
     )
       return;
     draft.value.effectLimitations = '';
+    retainedBinding = null;
     draft.value.effectEvidencePinId = '';
     draft.value.effectSightingId = '';
     draft.value.effectUsePinMetadata = false;
@@ -215,6 +375,57 @@
       {#if comparisonWarnings.length}<ul class="notice" aria-label="Recheck comparison limitations"
           >{#each comparisonWarnings as warning}<li>{warning}</li>{/each}</ul
         >{/if}
+      {#if retainedBaseline?.state === 'ready'}
+        <button class="btn" type="button" bind:this={retainedOpener} aria-expanded={retainedOpen} disabled={retainedOpen || draft.state.busy || mutationBusy} onclick={() => void openRetained()}>Use retained evidence</button>
+      {:else if retainedBaseline}
+        <p class="notice">Retained evidence: {retainedBaseline.reason}</p>
+      {/if}
+      {#if retainedStatus}<p class="notice" role="status">{retainedStatus}</p>{/if}
+      {#if retainedUnconfirmed}<p class="notice" role="status">This recheck carries a retained observation that is not confirmed for the selected question. Use retained evidence again, or remove that limitation line to record a manual observation.</p>{/if}
+      {#if retainedOpen && retainedBaseline?.state === 'ready'}
+        {@const baseline = retainedBaseline.baseline}
+        <section class="retained-recheck" aria-labelledby={`retained-recheck-${record.id}`}>
+          <h5 id={`retained-recheck-${record.id}`} bind:this={retainedHeading} tabindex="-1">Retained evidence for this question</h5>
+          <p>Baseline: {baseline.label} · {baseline.source} · {baseline.observationHostname ?? 'no recorded hostname'} · observed {formatEvidenceDate(baseline.observedAt)}. Choose one original this Case references. Its bytes are checked against the reference and read offline; nothing is collected, pinned or saved.</p>
+          {#if retainedOriginals.length}
+            <label class="field">Original to read<select bind:value={retainedAttachmentId} onchange={resetRetainedResult} disabled={retainedReading}>
+              <option value="">Choose an original</option>
+              {#each retainedOriginals as attachment, position (attachment.id)}<option value={attachment.id}>{position + 1}. {originalLabel(attachment)}</option>{/each}
+            </select></label>
+            <button class="btn" type="button" disabled={!retainedAttachmentId || retainedReading} onclick={() => void readRetained()}>{retainedReading ? 'Reading…' : 'Read observation'}</button>
+          {:else}
+            <p>This Case references no Lookup evidence originals.</p>
+          {/if}
+          {#if retainedCandidate}
+            {@const fact = retainedCandidate.fact}
+            <div class="retained-result" data-eligible={retainedCandidate.eligible}>
+              <h6 bind:this={retainedResultHeading} tabindex="-1">{retainedCandidate.eligible ? 'Can prefill this recheck' : 'Cannot answer this question'}</h6>
+              {#if fact}
+                <dl>
+                  <div><dt>{fact.category === 'registration' ? 'Registrable scope' : 'Observed hostname'}</dt><dd>{fact.observationHostname ?? 'Not recorded'}</dd></div>
+                  <div><dt>Field</dt><dd>{fact.label}</dd></div>
+                  <div><dt>Source</dt><dd>{fact.source}</dd></div>
+                  <div><dt>Measured observation time</dt><dd>{formatEvidenceDate(fact.observedAt)}</dd></div>
+                  <div><dt>Completeness</dt><dd>{fact.completeness}{fact.truncated ? ' (truncated)' : ''}</dd></div>
+                  <div><dt>Value</dt><dd>{fact.value ?? 'Not recorded'}</dd></div>
+                </dl>
+                {#if fact.limitations.length}<details><summary>Limits of this observation</summary><ul>{#each fact.limitations as limitation}<li>{limitation}</li>{/each}</ul></details>{/if}
+              {/if}
+              {#if retainedCandidate.reasons.length}<ul class="notice" aria-label="Why this observation cannot answer the question">{#each retainedCandidate.reasons as reason}<li>{reason}</li>{/each}</ul>{/if}
+              {#if retainedCandidate.eligible}<button class="btn primary" type="button" onclick={() => void useRetained()}>Use in recheck</button>{/if}
+            </div>
+          {/if}
+          {#if retainedMonitor?.rows.length}
+            <div class="retained-monitor">
+              <h6>Monitor context only</h6>
+              <p>Monitor keeps a compact Fast value and its scan time, without a per-source observation time, source or completeness, so it cannot date or answer this recheck.</p>
+              <ul>{#each retainedMonitor.rows as row}<li>{row.watchlist}: {row.value ?? 'No value recorded'} · latest watchlist check {formatEvidenceDate(row.latestWatchlistCheck)}, not when this value was observed</li>{/each}</ul>
+              {#if retainedMonitor.omitted}<p>{retainedMonitor.omitted} more Monitor records are not listed.</p>{/if}
+            </div>
+          {:else if retainedMonitorUnavailable}<p>Monitor context could not be read. Nothing was changed.</p>{/if}
+          <button class="btn" type="button" onclick={() => void closeRetained()}>Cancel</button>
+        </section>
+      {/if}
     {/if}
   {/if}
   <CaseEvidencePinSelect
@@ -253,6 +464,7 @@
           >{mode === 'quick' ? 'Observed at' : 'Observation time'}</label
         ><input
           id={`effect-observation-time-${record.id}`}
+          bind:this={observationTimeInput}
           type="datetime-local"
           {...utcDateTimeInputAttributes}
           bind:value={draft.value.effectObservedAt}
@@ -326,4 +538,12 @@
   .source-choice {
     min-height: 44px;
   }
+  .retained-recheck,.retained-result,.retained-monitor{display:grid;gap:10px;min-width:0;overflow-wrap:anywhere}
+  .retained-recheck{padding:12px;border:1px solid var(--border);border-radius:var(--radius-sm)}
+  .retained-recheck h5,.retained-recheck h6{margin:0;font:650 var(--text-sm)/1.4 var(--font-sans)}
+  .retained-recheck p,.retained-recheck li{margin:0;font-size:var(--text-xs);line-height:1.6}
+  .retained-result dl{display:grid;gap:6px;margin:0}
+  .retained-result dl>div{display:grid;grid-template-columns:minmax(0,12rem) minmax(0,1fr);gap:8px}
+  .retained-result dt{font-weight:650}.retained-result dd{margin:0;min-width:0}
+  @media (max-width:600px){.retained-result dl>div{grid-template-columns:minmax(0,1fr);gap:2px}}
 </style>

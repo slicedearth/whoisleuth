@@ -27,6 +27,15 @@ type ViewArguments = {
   output: 'terminal' | 'json';
 } & TerminalOptions;
 
+type CertificateEditionsArguments = {
+  action: 'certificate-editions';
+  sources: readonly string[];
+  edition: { path: string; digest?: string };
+  previousCache: string;
+  includeIdentifiers: boolean;
+  output: 'terminal' | 'json';
+} & TerminalOptions;
+
 type McpArguments = { action: 'mcp'; sources: readonly string[]; mode: 'preview' | 'summary' | 'stdio' };
 
 type ReconcileArguments = {
@@ -90,6 +99,17 @@ export const HISTORY_ARGUMENT_PARSERS = Object.freeze({
     return { action: 'view', source: parsed.positionalValue('source'), browse: parsed.hasOption('--browse'),
       ...(path ? { edition: { path, ...(digest ? { digest } : {}) } } : {}), previousCache: previousCache ?? null,
       output: jsonOutput(parsed), ...terminalOptions(parsed) };
+  },
+  'certificate-editions': (parsed: ParsedCommandArguments<CertificateEditionsArguments['action']>): CertificateEditionsArguments => {
+    const path = parsed.optionValue('--source-edition') || parsed.optionValue('--source-cache');
+    const digest = parsed.optionValue('--source-digest'), previousCache = parsed.optionValue('--previous');
+    if (!path) throw new CliUsageError('Select the current SSLBL edition with --source-cache, or --source-edition with --source-digest.');
+    if (!previousCache) throw new CliUsageError('Select the earlier SSLBL cache with --previous.');
+    if (path === '-' || previousCache === '-') throw new CliUsageError('Select named local source files.');
+    const sources = parsed.positionalValues('sources');
+    if (sources.includes('-') || new Set(sources).size !== sources.length) throw new CliUsageError('Select distinct named saved Lookup files.');
+    return { action: 'certificate-editions', sources, edition: { path, ...(digest ? { digest } : {}) }, previousCache,
+      includeIdentifiers: parsed.hasOption('--include-identifiers'), output: jsonOutput(parsed), ...terminalOptions(parsed) };
   },
   diff: parseDiffArguments,
   reconcile: (parsed: ParsedCommandArguments<ReconcileArguments['action']>): ReconcileArguments => ({

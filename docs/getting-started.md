@@ -281,6 +281,16 @@ npm run test:e2e
 npx playwright test e2e/public-guide.spec.ts --workers=1 --retries=0
 ```
 
+Before starting any server, the suite and shard runners check the pinned
+browsers their selected lanes use: the managed Chromium headless shell for
+every lane, full Chromium only when `e2e/native-tab-boundary.spec.ts` is
+selected, and Firefox and WebKit only for the critical cross-browser lane. Each
+needs Playwright's completion marker and its resolved executable. A missing
+browser stops the run with its engine, revision and install command;
+nothing is downloaded, substituted or skipped. The production server serves
+its fixed pages relative to the build root, so a checkout inside a hidden
+directory can run the built suite directly.
+
 The suite uses deterministic fixtures and must not contact live registries,
 domains, resolvers or providers. Browser routing and a separately preloaded
 server transport guard enforce this. An unexpected collector request fails

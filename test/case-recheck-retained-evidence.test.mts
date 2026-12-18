@@ -1,0 +1,209 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { describe, test } from 'node:test';
+import { buildLookupEvidence } from '../frontend/src/lib/analysis/evidence-export.ts';
+import { parseLookupEvidenceReplay } from '../lib/lookup-evidence-replay.mts';
+import { buildLookupReplayCheckpointFacts, checkpointPinInputs } from '../frontend/src/lib/analysis/case-evidence-checkpoint.ts';
+import {
+  readRetainedRecheckFacts, retainedMonitorContext, retainedRecheckBaseline, retainedRecheckCandidate, retainedRecheckPrefill,
+} from '../frontend/src/lib/analysis/case-recheck-retained-evidence.ts';
+import type { CaseEvidencePin } from '../packages/cases/case-response-records.mts';
+import { createCase, updateCase } from '../packages/cases/case-record-operations.mts';
+import { removeCaseAttachment, type CaseAttachment } from '../packages/cases/case-attachment-model.mts';
+import type { CaseRecheckAnswerContext } from '../packages/cases/case-recheck-model.mts';
+import type { WatchlistEntry } from '../packages/workspace/watchlist-history.mts';
+
+const saved = JSON.parse(readFileSync(new URL('./fixtures/cli-lookup-v1.json', import.meta.url), 'utf8'));
+const BASELINE_AT = '2026-08-01T00:00:00.000Z';
+const NOW = '2026-08-20T00:00:00.000Z';
+
+/** A real browser-compatible Lookup evidence export, written by the existing writer. */
+function evidence(fetchedAt: string | null, change: (lookup: typeof saved) => void = () => {}) {
+  const lookup = structuredClone(saved);
+  if (fetchedAt) lookup.diagnostics.rdap.fetchedAt = fetchedAt;
+  change(lookup);
+  const bytes = new TextEncoder().encode(`${JSON.stringify(buildLookupEvidence(lookup, { generatedAt: fetchedAt ?? BASELINE_AT, idnAnalysis: null }))}\n`);
+  return { bytes, reference: { byteLength: bytes.byteLength, digestSha256: `sha256:${createHash('sha256').update(bytes).digest('hex')}` } };
+}
+
+async function baselinePin(field: string, change?: (pin: CaseEvidencePin) => CaseEvidencePin): Promise<CaseEvidencePin> {
+  const replay = await parseLookupEvidenceReplay(evidence(BASELINE_AT).bytes, { includePublishedNameservers: true });
+  const [input] = checkpointPinInputs(buildLookupReplayCheckpointFacts(replay), [field]);
+  const pin = { ...input!, id: 'baseline', createdAt: BASELINE_AT } as CaseEvidencePin;
+  return change ? change(pin) : pin;
+}
+
+const question = (overrides: Partial<CaseRecheckAnswerContext> = {}): CaseRecheckAnswerContext => ({
+  targetHostname: 'example.test', baselinePinId: 'baseline', conditions: 'The same registry source.',
+  questionId: 'question', question: 'Have the published nameservers changed?', conditionsMatch: 'unknown', ...overrides,
+});
+
+describe('retained evidence for a Case recheck question', () => {
+  test('a later complete observation of the same field, source and scope prefills the existing form without pinning', async () => {
+    const pins = [await baselinePin('registration.nameservers')];
+    const later = evidence('2026-08-10T00:00:00.000Z', (lookup) => { lookup.rdap.parsed.nameservers = ['ns2.example.test']; });
+    const read = await readRetainedRecheckFacts(new Blob([later.bytes]), later.reference);
+    assert.equal(read.state, 'facts');
+    // Comparison conditions remain the analyst's separate confirmation.
+    const candidate = retainedRecheckCandidate(question(), pins, read, NOW);
+    assert.deepEqual([candidate.eligible, candidate.reasons], [true, []]);
+    assert.deepEqual([candidate.fact?.field, candidate.fact?.source, candidate.fact?.observationHostname, candidate.fact?.observedAt, candidate.fact?.value],
+      ['registration.nameservers', 'Registry RDAP', 'example.test', '2026-08-10T00:00:00.000Z', 'ns2.example.test']);
+    const prefill = retainedRecheckPrefill(candidate.fact!, { fileName: 'later-evidence.json', digestSha256: later.reference.digestSha256 });
+    assert.equal(prefill.effectObservedAt, '2026-08-10T00:00:00.000');
+    assert.deepEqual([prefill.effectSource, prefill.effectSourceClass, prefill.effectCompleteness], ['Registry RDAP', 'analyst', 'complete']);
+    assert.match(prefill.effectLimitations, /^From retained original later-evidence\.json \(SHA-256 [a-f0-9]{12}…\): .*not pinned to this Case\./u);
+    assert.equal(pins.length, 1);
+  });
+
+  test('equal, older, missing and future times are not a later observation', async () => {
+    const pins = [await baselinePin('registration.nameservers')];
+    for (const [fetchedAt, pattern] of [
+      [BASELINE_AT, /A later source observation is needed/u],
+      ['2026-07-01T00:00:00.000Z', /A later source observation is needed/u],
+      ['2026-09-01T00:00:00.000Z', /later than now/u],
+    ] as const) {
+      const file = evidence(fetchedAt);
+      const candidate = retainedRecheckCandidate(question(), pins, await readRetainedRecheckFacts(new Blob([file.bytes]), file.reference), NOW);
+      assert.equal(candidate.eligible, false, fetchedAt);
+      assert.match(candidate.reasons.join(' '), pattern, fetchedAt);
+    }
+    // Without a measured source time the export carries no dated fact; save or export time is never used instead.
+    const undated = evidence(null);
+    const missing = retainedRecheckCandidate(question(), pins, await readRetainedRecheckFacts(new Blob([undated.bytes]), undated.reference), NOW);
+    assert.equal(missing.eligible, false);
+    assert.match(missing.reasons.join(' '), /no observation of Nameservers|no value or measured observation time/u);
+  });
+
+  test('another host, a different source, partial evidence and unrelated fields stay ineligible', async () => {
+    const later = evidence('2026-08-10T00:00:00.000Z');
+    const read = await readRetainedRecheckFacts(new Blob([later.bytes]), later.reference);
+    const pins = [await baselinePin('registration.nameservers')];
+    const otherHost = retainedRecheckCandidate(question({ targetHostname: 'www.example.test' }), pins, read, NOW);
+    assert.equal(otherHost.eligible, false);
+    assert.match(otherHost.reasons.join(' '), /not scoped to this question/u);
+    const whoisBaseline = [await baselinePin('registration.nameservers', (pin) => ({ ...pin, source: 'Registry WHOIS' }))];
+    assert.match(retainedRecheckCandidate(question(), whoisBaseline, read, NOW).reasons.join(' '), /different fields or sources/u);
+    const partial = evidence('2026-08-10T00:00:00.000Z', (lookup) => { lookup.diagnostics.rdap.status = 'partial'; });
+    const partialCandidate = retainedRecheckCandidate(question(), pins, await readRetainedRecheckFacts(new Blob([partial.bytes]), partial.reference), NOW);
+    assert.equal(partialCandidate.eligible, false);
+    const unrelatedBaseline = [await baselinePin('registration.registrar', (pin) => ({ ...pin, field: 'registration.created', label: 'Created' }))];
+    assert.match(retainedRecheckCandidate(question(), unrelatedBaseline, read, NOW).reasons.join(' '), /has no observation of Created/u);
+  });
+
+  test('exact objects, unstructured baselines and unverified or unsupported originals are refused before comparison', async () => {
+    const pins = [await baselinePin('registration.nameservers')];
+    assert.match(String((retainedRecheckBaseline(question({ responseObject: { kind: 'url', identifier: 'https://example.test/sign-in' } as never }), pins) as { reason?: string }).reason), /exact object/u);
+    assert.match(String((retainedRecheckBaseline(question(), [{ ...pins[0]!, category: 'page_identity' }]) as { reason?: string }).reason), /structured Registration or DNS baseline/u);
+    assert.match(String((retainedRecheckBaseline(question(), [{ ...pins[0]!, observedAt: null }]) as { reason?: string }).reason), /no measured observation time/u);
+    assert.match(String((retainedRecheckBaseline(question({ baselinePinId: 'missing' }), pins) as { reason?: string }).reason), /no retained baseline/u);
+    const { observationHostname: _host, ...unscoped } = pins[0]!;
+    assert.match(String((retainedRecheckBaseline(question(), [unscoped as CaseEvidencePin]) as { reason?: string }).reason), /not scoped to this question/u);
+    assert.match(String((retainedRecheckBaseline(question({ targetHostname: 'www.example.test' }), pins) as { reason?: string }).reason), /not scoped to this question/u);
+    assert.match(String((retainedRecheckBaseline(question(), [{ ...pins[0]!, completeness: 'partial' }]) as { reason?: string }).reason), /not a complete source observation/u);
+    assert.match(String((retainedRecheckBaseline(question(), [{ ...pins[0]!, sourceState: 'failed' }]) as { reason?: string }).reason), /not a complete source observation/u);
+    assert.equal(retainedRecheckBaseline(undefined, pins).state, 'unavailable');
+    const later = evidence('2026-08-10T00:00:00.000Z');
+    assert.equal((await readRetainedRecheckFacts(null, later.reference)).state, 'omitted');
+    const unreadable = { size: later.reference.byteLength + 1, arrayBuffer: () => assert.fail('A mismatched size must be refused before reading bytes.') } as unknown as Blob;
+    assert.equal((await readRetainedRecheckFacts(unreadable, later.reference)).state, 'unverified');
+    const neverRead = { size: 9 * 1024 * 1024, arrayBuffer: () => assert.fail('An oversized reference must be refused before reading bytes.') } as unknown as Blob;
+    assert.equal((await readRetainedRecheckFacts(neverRead, { ...later.reference, byteLength: 9 * 1024 * 1024 })).state, 'oversize');
+    // A portable export keeps its own 5 MB limit even though a saved Lookup may be larger.
+    const padded = new TextEncoder().encode(`${new TextDecoder().decode(later.bytes).trimEnd()}${' '.repeat(5 * 1024 * 1024)}\n`);
+    assert.equal((await readRetainedRecheckFacts(new Blob([padded]), { byteLength: padded.byteLength, digestSha256: `sha256:${createHash('sha256').update(padded).digest('hex')}` })).state, 'oversize');
+    assert.equal((await readRetainedRecheckFacts(new Blob([later.bytes]), { ...later.reference, digestSha256: `sha256:${'0'.repeat(64)}` })).state, 'unverified');
+    assert.equal((await readRetainedRecheckFacts(new Blob([later.bytes]), { ...later.reference, byteLength: later.reference.byteLength + 1 })).state, 'unverified');
+    assert.equal((await readRetainedRecheckFacts(new Blob([later.bytes]), { ...later.reference, byteLength: 9 * 1024 * 1024 })).state, 'oversize');
+    const other = new TextEncoder().encode('{"not":"evidence"}');
+    assert.equal((await readRetainedRecheckFacts(new Blob([other]), { byteLength: other.byteLength, digestSha256: `sha256:${createHash('sha256').update(other).digest('hex')}` })).state, 'unsupported');
+    const refused = retainedRecheckCandidate(question(), pins, { state: 'unverified' }, NOW);
+    assert.match(refused.reasons.join(' '), /do not match the Case reference/u);
+    const fact = retainedRecheckCandidate(question(), pins, await readRetainedRecheckFacts(new Blob([later.bytes]), later.reference), NOW).fact!;
+    assert.throws(() => retainedRecheckPrefill({ ...fact, completeness: 'partial' }, { fileName: 'x.json', digestSha256: later.reference.digestSha256 }), /complete, dated/u);
+  });
+
+  test('matching Monitor records are listed as bounded context only', () => {
+    const entry = (domain: string, checkedAt: string | null): WatchlistEntry => ({ updatedAt: null, domainMetadata: [], baseline: [],
+      results: [{ domain, scanDepth: 'fast', availability: 'registered', registrarName: 'Example Registrar', nameservers: ['ns3.example.test'], mutationTypes: [], riskModelVersion: null, riskScore: null }],
+      history: [{ checkedAt, mode: 'fast', resultCount: 1, conclusiveCount: 1, changeCount: 0, omittedChanges: 0, changes: [] }] });
+    const watchlists = Object.fromEntries([...Array.from({ length: 9 }, (_, index) => [`List ${index + 1}`, entry('example.test', '2026-08-15T00:00:00.000Z')]),
+      ['Other', entry('other.example', '2026-08-15T00:00:00.000Z')]]);
+    const context = retainedMonitorContext(watchlists, 'example.test', 'registration.nameservers');
+    assert.equal(context.rows.length, 8);
+    assert.equal(context.omitted, 1);
+    assert.deepEqual(context.rows[0], { watchlist: 'List 1', value: 'ns3.example.test', latestWatchlistCheck: '2026-08-15T00:00:00.000Z' });
+    assert.deepEqual(retainedMonitorContext(watchlists, 'example.test', 'dns.a'), { rows: [], omitted: 0 });
+  });
+
+  test('a genuine private saved Lookup is read by its existing reader for Registration and DNS facts', async () => {
+    // Real private saved Lookups, written in the saved-Lookup format and admitted by its domain reader.
+    // Fixed clocks: each file is saved one hour after its source observation unless a test says otherwise.
+    const savedOriginal = (fetchedAt: string, dns?: Record<string, unknown>, generatedAt = new Date(Date.parse(fetchedAt) + 3_600_000).toISOString()) => {
+      const lookup = structuredClone(saved);
+      lookup.generatedAt = generatedAt;
+      lookup.diagnostics.rdap.fetchedAt = fetchedAt;
+      if (dns) lookup.availability = { ...lookup.availability, observationHostname: 'example.test', dns };
+      const bytes = new TextEncoder().encode(`${JSON.stringify(lookup)}\n`);
+      return { bytes, reference: { byteLength: bytes.byteLength, digestSha256: `sha256:${createHash('sha256').update(bytes).digest('hex')}` } };
+    };
+    const registrationPins = [await baselinePin('registration.nameservers')];
+    const later = savedOriginal('2026-08-10T00:00:00.000Z');
+    const read = await readRetainedRecheckFacts(new Blob([later.bytes]), later.reference);
+    assert.equal(read.state, 'facts');
+    assert.ok(read.state === 'facts' && read.facts.every((fact) => ['registration', 'dns'].includes(fact.category) && fact.observationHostname && fact.observedAt));
+    const registration = retainedRecheckCandidate(question(), registrationPins, read, NOW);
+    assert.deepEqual([registration.eligible, registration.fact?.source, registration.fact?.observedAt], [true, 'Registry RDAP', '2026-08-10T00:00:00.000Z']);
+    // A source time after the saved file's own time is not eligible, and the save time is never used instead.
+    const afterSave = savedOriginal('2026-08-10T00:00:00.000Z', undefined, '2026-08-09T23:00:00.000Z');
+    const afterRead = await readRetainedRecheckFacts(new Blob([afterSave.bytes]), afterSave.reference);
+    const afterCandidate = retainedRecheckCandidate(question(), registrationPins, afterRead, NOW);
+    assert.equal(afterCandidate.eligible, false);
+    assert.match(afterCandidate.reasons.join(' '), /dated after the file was saved/u);
+    assert.ok(afterRead.state === 'facts' && afterRead.facts.every((fact) => fact.observedAt !== '2026-08-09T23:00:00.000Z'));
+    // A source observed exactly when the file was saved remains valid.
+    const atSave = savedOriginal('2026-08-10T00:00:00.000Z', undefined, '2026-08-10T00:00:00.000Z');
+    assert.equal(retainedRecheckCandidate(question(), registrationPins, await readRetainedRecheckFacts(new Blob([atSave.bytes]), atSave.reference), NOW).eligible, true);
+
+    // One eligible DNS fact: the same DNS source and exact hostname, complete and later.
+    const dns = (observedAt: string, status = 'success') => ({ status, observedAt, records: { ns: ['ns1.example.test'] } });
+    const earlier = savedOriginal(BASELINE_AT, dns(BASELINE_AT));
+    const earlierRead = await readRetainedRecheckFacts(new Blob([earlier.bytes]), earlier.reference);
+    assert.equal(earlierRead.state, 'facts');
+    const dnsFact = earlierRead.state === 'facts' ? earlierRead.facts.find((fact) => fact.field === 'dns.nameservers') : undefined;
+    const [dnsInput] = checkpointPinInputs([dnsFact!], ['dns.nameservers']);
+    const dnsPins = [{ ...dnsInput!, id: 'baseline', createdAt: BASELINE_AT } as CaseEvidencePin];
+    const dnsLater = savedOriginal('2026-08-10T00:00:00.000Z', dns('2026-08-10T00:00:00.000Z'));
+    const dnsCandidate = retainedRecheckCandidate(question({ question: 'Has the DNS answer changed?' }), dnsPins, await readRetainedRecheckFacts(new Blob([dnsLater.bytes]), dnsLater.reference), NOW);
+    assert.deepEqual([dnsCandidate.eligible, dnsCandidate.fact?.field, dnsCandidate.fact?.source, dnsCandidate.fact?.observationHostname], [true, 'dns.nameservers', 'DNS', 'example.test']);
+    // A partial DNS answer, and an answer for another host, stay ineligible.
+    const partial = savedOriginal('2026-08-10T00:00:00.000Z', dns('2026-08-10T00:00:00.000Z', 'partial'));
+    assert.equal(retainedRecheckCandidate(question(), dnsPins, await readRetainedRecheckFacts(new Blob([partial.bytes]), partial.reference), NOW).eligible, false);
+    assert.equal(retainedRecheckCandidate(question({ targetHostname: 'www.example.test' }), dnsPins, await readRetainedRecheckFacts(new Blob([dnsLater.bytes]), dnsLater.reference), NOW).eligible, false);
+    // The question and baseline match, but the retained DNS answer was observed for another hostname.
+    const lookupOther = structuredClone(saved);
+    lookupOther.diagnostics.rdap.fetchedAt = '2026-08-10T00:00:00.000Z';
+    lookupOther.generatedAt = '2026-08-10T01:00:00.000Z';
+    Object.assign(lookupOther, { query: 'www.example.test', inputHostname: 'www.example.test', isSubdomain: true });
+    lookupOther.availability = { ...lookupOther.availability, observationHostname: 'www.example.test', dns: dns('2026-08-10T00:00:00.000Z') };
+    const otherBytes = new TextEncoder().encode(`${JSON.stringify(lookupOther)}\n`);
+    const otherRead = await readRetainedRecheckFacts(new Blob([otherBytes]), { byteLength: otherBytes.byteLength, digestSha256: `sha256:${createHash('sha256').update(otherBytes).digest('hex')}` });
+    const otherCandidate = retainedRecheckCandidate(question(), dnsPins, otherRead, NOW);
+    assert.equal(otherCandidate.eligible, false);
+    assert.match(otherCandidate.reasons.join(' '), /different or unknown hostname/u);
+  });
+
+  test('a retained-prefilled answer is refused when its original is removed before the Case is written', () => {
+    const attachment: CaseAttachment = { id: 'later-original', fileName: 'later-evidence.json', mediaType: 'application/json', source: null,
+      observedAt: null, retainedAt: BASELINE_AT, digestSha256: `sha256:${'a'.repeat(64)}`, byteLength: 1024 };
+    const withOriginal = { ...createCase({ domain: 'example.test' }, BASELINE_AT), attachments: [attachment] };
+    // The same expectation the recheck form sends with a retained-prefilled answer.
+    const answer = { expectedResponseContext: JSON.stringify(withOriginal), observedEffectReview: { state: 'still_observed', observedAt: '2026-08-10T00:00:00.000Z',
+      sourceClass: 'analyst', source: 'Registry RDAP', completeness: 'complete', evidencePinId: null, sightingId: null, followUpAt: null, limitations: [] } };
+    const removed = removeCaseAttachment(withOriginal, attachment.id, attachment, '2026-08-11T00:00:00.000Z');
+    assert.throws(() => updateCase([removed], removed.id, answer, NOW), /response context changed/u);
+    const saved = updateCase([withOriginal], withOriginal.id, answer, NOW).record;
+    assert.equal(saved.observedEffects.reviews.length, 1);
+  });
+});

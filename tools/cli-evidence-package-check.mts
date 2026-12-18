@@ -122,6 +122,13 @@ export async function checkInstalledCliEvidence(repositoryRoot: string, temporar
   await writeFile(sourceCache, writeSourceCache({ source: 'sslbl', current: null, lastAttemptAt: '2026-08-01T00:00:00.000Z' }), { flag: 'wx', mode: 0o600 });
   const review = record(JSON.parse(await run(['view', packageSource, '--source-cache', sourceCache, '--json'], 'offline certificate edition review')), 'Certificate edition review');
   if (review.current !== null || review.change !== 'not_comparable') throw new TypeError('An empty SSLBL cache cannot establish certificate membership.');
+  const batchText = await run(['certificate-editions', packageSource, '--source-cache', sourceCache, '--previous', sourceCache, '--json'], 'offline certificate edition batch review');
+  const batch = record(JSON.parse(batchText), 'Certificate edition batch review');
+  const [observation] = Array.isArray(batch.observations) ? batch.observations : [];
+  if (batch.schema !== 'whoisleuth.cli.certificate-edition-batch-review' || batch.identifiers !== 'omitted' || batch.chronology !== 'unavailable'
+    || record(observation, 'Batch observation').change !== 'unassessed' || batchText.includes(packageSource) || batchText.includes(sourceCache)) {
+    throw new TypeError('Installed certificate edition batch review must stay unassessed without editions and keep identifiers and paths private.');
+  }
   // A portable evidence export, in the browser-download format, reads and compares offline
   // through the installed command, and terminal browsing still refuses redirected output.
   const evidencePath = path.join(temporaryRoot, 'lookup-evidence.json');

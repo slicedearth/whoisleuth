@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { playwrightPerformanceAuthorityArguments } from './playwright-execution-contract.mts';
+import { assertRequiredBrowsersInstalled } from './playwright-browser-requirements.mts';
 import { runPlaywrightProcess } from './playwright-process.mts';
 import {
   createHostedBrowserWorkspace,
@@ -256,6 +257,14 @@ async function runSuite(workspace: HostedBrowserWorkspace, criticalOnly: boolean
   if (interruption.signal.aborted) return 130;
 
   const plan = buildBalancedBrowserShardPlan(readVerificationTimingProfile());
+  // Check every executable the selected lanes use before any server or browser starts.
+  assertRequiredBrowsersInstalled(executionRoot, criticalOnly
+    ? [{ lane: 'critical', specs: 'all' }]
+    : [
+        { lane: 'performance', specs: 'all' },
+        { lane: 'functional', specs: plan.shards.flatMap((shard) => shard.files) },
+        { lane: 'critical', specs: 'all' },
+      ]);
   const ports = await selectPortRange(plan.shardCount + 1);
   try {
     if (interruption.signal.aborted) return 130;

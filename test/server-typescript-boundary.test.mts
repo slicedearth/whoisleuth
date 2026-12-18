@@ -95,6 +95,7 @@ test('every authenticated network route rate-limits requests before rejecting mi
 
 test('public HTML and contact routes retain their separate bounded guards', () => {
   const source = readFileSync(fileURLToPath(new URL('../server.mts', import.meta.url)), 'utf8');
-  assert.match(source, /app\.get\(routePath, prerenderedHtmlRateLimit,/u);
+  assert.match(source, /target\.get\(routePath, prerenderedHtmlRateLimit,/u);
+  assert.match(source, /registerPrerenderedPages\(app, svelteBuildDir\);/u);
   assert.match(source, /app\.post\('\/api\/contact-route', contactRouteRateLimit,/u);
 });

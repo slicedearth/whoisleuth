@@ -1406,6 +1406,27 @@ recheck**, select a saved pin to use its source, observation time and
 completeness, or clear **Use selected source details** and choose **Enter a manual
 observation** instead. Undated pins cannot date a recheck.
 
+For a saved question whose Registration or DNS baseline is complete, dated and
+scoped to the question's hostname or registrable domain, **Use retained
+evidence** reads one private saved Lookup or Lookup evidence file this Case
+already references, after checking its size and bytes against the reference. It
+shows the observed hostname or registrable scope, field, source, measured
+observation time and limits. Only a complete observation of the same field and
+source, for the question's exact scope and strictly later than the baseline, can
+prefill the manual fields, and a new prefill resets the comparison and observed
+effect choices. Nothing is collected, pinned or added to the Case until you
+record the recheck. A prefill belongs to one question, baseline and exact
+original: switching the question or baseline, or removing or replacing the
+original, withdraws its unedited values, and the recheck is refused if the Case
+changes between choosing **Record** and the write. A retained observation
+restored from a recovery draft must be prepared again before saving. A private
+saved Lookup's source time must be no later than the file's own save time.
+Practice Cases do not read retained originals. Earlier, equal or undated
+times, another host, a different source, partial evidence and exact-object
+questions are shown with their reason instead. Matching Monitor records appear
+as context only, with the watchlist's latest check time, because they keep no
+per-source observation time.
+
 **Recheck questions** save a next step: a hostname, an optional baseline pin and
 the conditions for comparing them. Each answer keeps the question as it was when
 answered. "Not reproduced" needs a complete observation under comparable

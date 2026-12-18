@@ -113,6 +113,34 @@ async function runViewCommand(
   return EXIT_CODES.SUCCESS;
 }
 
+async function runCertificateEditionsCommand(
+  args: Extract<HistoryCommandArguments, { action: 'certificate-editions' }>, dependencies: HistoryCommandDependencies, context: CliCommandContext,
+): Promise<number> {
+  context.setFailureLabel('Certificate edition batch review');
+  const { MAX_CERTIFICATE_EDITION_BATCH_BYTES, boundedReadFailure, reviewCertificateEditionBatch, formatCertificateEditionBatch } = await import('./certificate-edition-review.mts');
+  const documents = [];
+  let remaining = MAX_CERTIFICATE_EDITION_BATCH_BYTES;
+  for (const [index, source] of args.sources.entries()) {
+    // Each read is bounded by the per-file limit and the remaining batch allowance before it accumulates.
+    const limit = Math.min(MAX_SAVED_LOOKUP_INPUT_BYTES, remaining);
+    if (limit <= 0) throw new CliUsageError(`Selected saved Lookups are limited to ${MAX_CERTIFICATE_EDITION_BATCH_BYTES} bytes in total.`);
+    let input: string;
+    try { input = dependencies.readDiffInput ? await dependencies.readDiffInput(source) : await context.readInput(source, limit, 'Saved Lookup'); }
+    catch (error) { throw new CliUsageError(`Saved Lookup ${index + 1} could not be read: ${boundedReadFailure(error)}.`); }
+    remaining -= Buffer.byteLength(input, 'utf8');
+    if (remaining < 0) throw new CliUsageError(`Selected saved Lookups are limited to ${MAX_CERTIFICATE_EDITION_BATCH_BYTES} bytes in total.`);
+    let selected: ReturnType<typeof readCliLookupReviewInput>;
+    try { selected = readCliLookupReviewInput(input); }
+    catch { throw new CliUsageError(`Saved Lookup ${index + 1} is not a valid saved Lookup.`); }
+    if (selected.kind !== 'saved_lookup') throw new CliUsageError(`Saved Lookup ${index + 1} is an evidence export; select private saved Deep domain Lookups.`);
+    documents.push(selected.document);
+  }
+  const review = await reviewCertificateEditionBatch(documents, args.edition, args.previousCache, context.readInput, context.now(),
+    { includeIdentifiers: args.includeIdentifiers });
+  if (!args.quiet) context.writeStdout(args.output === 'json' ? formatJsonDocument(review) : context.terminal(formatCertificateEditionBatch(review), args.color));
+  return EXIT_CODES.SUCCESS;
+}
+
 async function runRetainedDiffCommand(
   args: Extract<HistoryCommandArguments, { action: 'diff' }>,
   dependencies: HistoryCommandDependencies,
@@ -278,6 +306,7 @@ async function runPriorRegistrationCommand(
 const HISTORY_COMMAND_HANDLERS = Object.freeze({
   'mcp': runMcpCommand,
   'view': runViewCommand,
+  'certificate-editions': runCertificateEditionsCommand,
   'diff': runRetainedDiffCommand,
   'reconcile': runReconciliationCommand,
   'timeline': runTimelineCommand,

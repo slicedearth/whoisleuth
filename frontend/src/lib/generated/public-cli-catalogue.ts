@@ -1948,6 +1948,26 @@ const SHARED_COMMAND_OPTIONS = [
     "defaultDescription": null
   },
   {
+    "option": "--previous",
+    "scope": "command",
+    "usage": "--previous \u003cfile>",
+    "description": "Earlier SSLBL cache to compare with the selected edition.",
+    "values": [],
+    "repeatable": false,
+    "ranges": [],
+    "defaultDescription": null
+  },
+  {
+    "option": "--include-identifiers",
+    "scope": "command",
+    "usage": "--include-identifiers",
+    "description": "Include observation hostnames and retained leaf SHA-1 fingerprints, which are omitted by default.",
+    "values": [],
+    "repeatable": false,
+    "ranges": [],
+    "defaultDescription": null
+  },
+  {
     "option": "--preview-summary",
     "scope": "command",
     "usage": "--preview-summary",
@@ -2009,7 +2029,7 @@ const SHARED_COMMAND_OPTIONS = [
   }
 ] as const;
 export const PUBLIC_CLI_CATALOGUE = {
-  "commandCount": 63,
+  "commandCount": 64,
   "groups": [
     "investigate",
     "respond",
@@ -7036,6 +7056,88 @@ export const PUBLIC_CLI_CATALOGUE = {
       }
     },
     {
+      "id": "certificate-editions",
+      "summary": "Compare two SSLBL editions across saved Deep Lookups",
+      "description": "Review how two selected SSLBL editions treat the TLS leaf retained in each of several saved Deep Lookups.",
+      "group": "investigate",
+      "common": false,
+      "usage": "whoisleuth certificate-editions \u003csources...> [--source-cache \u003cfile>|--source-edition \u003cfile>] [--source-digest \u003cvalue>] --previous \u003cfile> [--include-identifiers] [--json] [--quiet] [--no-color]",
+      "example": "whoisleuth certificate-editions first.json second.json --source-cache current-sslbl.json --previous earlier-sslbl.json --json",
+      "boundary": "The command is offline. It reads 1 to 12 private saved Deep domain Lookups in the order given, together with one selected SSLBL cache or reviewed edition (--source-cache, or --source-edition with --source-digest) and one earlier SSLBL cache (--previous); each edition is admitted once. Each observation is newly listed, no longer listed, unchanged or unassessed, using only its exact retained leaf SHA-1; a leaf is never inferred from other certificate details. The leaf needs a measured TLS time no later than its saved file and the review. Missing, undated, stale, incomparable or out-of-order evidence is unassessed, not a membership change. Hostnames and fingerprints are omitted unless --include-identifiers is given, and file paths are never shown, including when a file cannot be read. No file is modified and no source is contacted. This is not a live-host, safety or risk verdict.",
+      "collection": {
+        "mode": "offline",
+        "scope": "Reads 1 to 12 saved Lookups capped at 8 MiB each and 32 MiB in total, plus two local SSLBL files."
+      },
+      "inputs": [
+        {
+          "name": "sources",
+          "valueKind": "file",
+          "minimum": 1,
+          "maximum": 12,
+          "values": [],
+          "inputSource": "argv",
+          "requiredWhenOptions": []
+        }
+      ],
+      "importantOptions": [
+        "--source-cache",
+        "--source-edition",
+        "--source-digest",
+        "--previous",
+        "--include-identifiers",
+        "--json",
+        "--quiet",
+        "--no-color"
+      ],
+      "options": [SHARED_COMMAND_OPTIONS[0], SHARED_COMMAND_OPTIONS[1], SHARED_COMMAND_OPTIONS[2], SHARED_COMMAND_OPTIONS[3], SHARED_COMMAND_OPTIONS[4], SHARED_COMMAND_OPTIONS[5], SHARED_COMMAND_OPTIONS[42], SHARED_COMMAND_OPTIONS[40], SHARED_COMMAND_OPTIONS[41], SHARED_COMMAND_OPTIONS[156], SHARED_COMMAND_OPTIONS[157], SHARED_COMMAND_OPTIONS[7], SHARED_COMMAND_OPTIONS[9], SHARED_COMMAND_OPTIONS[10]],
+      "networkEffect": "offline",
+      "disclosureClass": "none",
+      "explicitAuthorisationRequired": false,
+      "planSupport": false,
+      "failurePolicySupport": false,
+      "supportedSchemaIdentifiers": [
+        "whoisleuth\u002ecli.certificate-edition-batch-review"
+      ],
+      "inputLimits": [
+        "Reads 1 to 12 saved Lookups capped at 8 MiB each and 32 MiB in total, plus two local SSLBL files.",
+        "sources: 1-12 file values"
+      ],
+      "outputLimits": [
+        "Output is bounded by the command-owned formatter and document contract.",
+        "Selected file output is atomic and replacement requires --force."
+      ],
+      "presentationOptions": [
+        {
+          "option": "--json",
+          "format": "JSON"
+        }
+      ],
+      "fileOutput": true,
+      "primaryEvidenceArtefacts": [],
+      "capability": {
+        "familyId": "offline_review",
+        "networkMode": "none",
+        "dataSent": [
+          "none"
+        ],
+        "recipients": [
+          "none"
+        ],
+        "authorisation": "explicit_action",
+        "retention": "local_output_deliberate",
+        "export": "local_output",
+        "outcomes": [
+          "complete",
+          "partial"
+        ],
+        "documentStates": [],
+        "privacyLimitations": [
+          "The command reads only selected bounded local input and makes no network request.",
+          "Output remains under the operator's local retention and deletion control."
+        ]
+      }
+    },
+    {
       "id": "mcp",
       "summary": "Serve selected evidence read-only over local MCP",
       "description": "Summarise selected evidence disclosure locally, print exact tool results locally, or serve read-only to an MCP client over stdio.",
@@ -7065,7 +7167,7 @@ export const PUBLIC_CLI_CATALOGUE = {
         "--stdio",
         "--allow-model-disclosure"
       ],
-      "options": [SHARED_COMMAND_OPTIONS[0], SHARED_COMMAND_OPTIONS[156], SHARED_COMMAND_OPTIONS[153], SHARED_COMMAND_OPTIONS[157], SHARED_COMMAND_OPTIONS[158]],
+      "options": [SHARED_COMMAND_OPTIONS[0], SHARED_COMMAND_OPTIONS[158], SHARED_COMMAND_OPTIONS[153], SHARED_COMMAND_OPTIONS[159], SHARED_COMMAND_OPTIONS[160]],
       "networkEffect": "offline",
       "disclosureClass": "none",
       "explicitAuthorisationRequired": false,
@@ -7293,7 +7395,7 @@ export const PUBLIC_CLI_CATALOGUE = {
         "--quiet",
         "--no-color"
       ],
-      "options": [SHARED_COMMAND_OPTIONS[0], SHARED_COMMAND_OPTIONS[1], SHARED_COMMAND_OPTIONS[2], SHARED_COMMAND_OPTIONS[3], SHARED_COMMAND_OPTIONS[4], SHARED_COMMAND_OPTIONS[5], SHARED_COMMAND_OPTIONS[159], SHARED_COMMAND_OPTIONS[160], SHARED_COMMAND_OPTIONS[7], SHARED_COMMAND_OPTIONS[9], SHARED_COMMAND_OPTIONS[10]],
+      "options": [SHARED_COMMAND_OPTIONS[0], SHARED_COMMAND_OPTIONS[1], SHARED_COMMAND_OPTIONS[2], SHARED_COMMAND_OPTIONS[3], SHARED_COMMAND_OPTIONS[4], SHARED_COMMAND_OPTIONS[5], SHARED_COMMAND_OPTIONS[161], SHARED_COMMAND_OPTIONS[162], SHARED_COMMAND_OPTIONS[7], SHARED_COMMAND_OPTIONS[9], SHARED_COMMAND_OPTIONS[10]],
       "networkEffect": "offline",
       "disclosureClass": "none",
       "explicitAuthorisationRequired": false,
@@ -7373,7 +7475,7 @@ export const PUBLIC_CLI_CATALOGUE = {
         "--compact",
         "--no-attribution"
       ],
-      "options": [SHARED_COMMAND_OPTIONS[0], SHARED_COMMAND_OPTIONS[1], SHARED_COMMAND_OPTIONS[2], SHARED_COMMAND_OPTIONS[3], SHARED_COMMAND_OPTIONS[4], SHARED_COMMAND_OPTIONS[5], SHARED_COMMAND_OPTIONS[23], SHARED_COMMAND_OPTIONS[24], SHARED_COMMAND_OPTIONS[161], SHARED_COMMAND_OPTIONS[25]],
+      "options": [SHARED_COMMAND_OPTIONS[0], SHARED_COMMAND_OPTIONS[1], SHARED_COMMAND_OPTIONS[2], SHARED_COMMAND_OPTIONS[3], SHARED_COMMAND_OPTIONS[4], SHARED_COMMAND_OPTIONS[5], SHARED_COMMAND_OPTIONS[23], SHARED_COMMAND_OPTIONS[24], SHARED_COMMAND_OPTIONS[163], SHARED_COMMAND_OPTIONS[25]],
       "networkEffect": "offline",
       "disclosureClass": "none",
       "explicitAuthorisationRequired": false,

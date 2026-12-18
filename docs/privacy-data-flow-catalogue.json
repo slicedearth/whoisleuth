@@ -6,7 +6,7 @@
       "schema": "whoisleuth.capability-manifest",
       "version": 1,
       "capabilityCount": 37,
-      "cliOperationCount": 63,
+      "cliOperationCount": 64,
       "cliVariantCount": 18
     },
     "cliCommandCatalogue": {
@@ -3627,6 +3627,78 @@
       "nonInferences": [
         "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
         "The command creates a separate offline package without changing the source or durable cases and requires an explicit review acknowledgement. Every audience, including public, retains domain evidence, case, pin and decision identifiers, tags, decision summaries and rationale. Review that analyst-authored content as well as the exclusions before sharing.",
+        "The command reads only selected bounded local input and makes no network request.",
+        "Output remains under the operator's local retention and deletion control."
+      ],
+      "variants": []
+    },
+    {
+      "id": "command.cli.certificate-editions",
+      "command": "certificate-editions",
+      "capabilityFamilyId": "offline_review",
+      "title": "Compare two SSLBL editions across saved Deep Lookups",
+      "requestPurpose": "Reads 1 to 12 saved Lookups capped at 8 MiB each and 32 MiB in total, plus two local SSLBL files.",
+      "collectionMode": "offline",
+      "executionPlanes": [
+        "local_cli_offline"
+      ],
+      "trigger": "explicit_cli_command",
+      "networkMode": "none",
+      "authorisation": "explicit_action",
+      "dataSent": [
+        "none"
+      ],
+      "dataDeliberatelyNotSent": [
+        "no_network_request",
+        "no_third_party_disclosure",
+        "credentials",
+        "cookies_and_session_data",
+        "local_paths"
+      ],
+      "recipientClasses": [
+        "none"
+      ],
+      "returnedDataCategories": [
+        "bounded_local_derivation"
+      ],
+      "processingClasses": [
+        "transient_processing",
+        "deliberate_local_file_export",
+        "offline_processing_no_request"
+      ],
+      "requestBudget": "none",
+      "responseBudget": "bounded_local_input",
+      "concurrency": "none",
+      "retention": {
+        "mode": "local_output_deliberate",
+        "storageClass": "operator_controlled_local_output",
+        "durationControl": "no_automatic_retention_beyond_process_unless_operator_saves_output"
+      },
+      "exports": {
+        "mode": "local_output",
+        "classes": [
+          "operator_selected_local_output"
+        ]
+      },
+      "credentialModel": "none",
+      "credentialUse": "No operation credential is required.",
+      "cancellation": "bounded_atomic",
+      "partialResults": "explicit_per_source",
+      "outcomes": [
+        "complete",
+        "partial"
+      ],
+      "normalisedOutcomes": {
+        "unavailable": "not_declared_for_boundary",
+        "blocked": "not_declared_for_boundary",
+        "partial": "explicit_outcome",
+        "unsupported": "not_declared_for_boundary"
+      },
+      "documentStates": [],
+      "scoringEffect": "none",
+      "nonInferences": [
+        "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
+        "The command is offline. It reads 1 to 12 private saved Deep domain Lookups in the order given, together with one selected SSLBL cache or reviewed edition (--source-cache, or --source-edition with --source-digest) and one earlier SSLBL cache (--previous); each edition is admitted once. Each observation is newly listed, no longer listed, unchanged or unassessed, using only its exact retained leaf SHA-1; a leaf is never inferred from other certificate details. The leaf needs a measured TLS time no later than its saved file and the review. Missing, undated, stale, incomparable or out-of-order evidence is unassessed, not a membership change. Hostnames and fingerprints are omitted unless --include-identifiers is given, and file paths are never shown, including when a file cannot be read. No file is modified and no source is contacted. This is not a live-host, safety or risk verdict.",
         "The command reads only selected bounded local input and makes no network request.",
         "Output remains under the operator's local retention and deletion control."
       ],

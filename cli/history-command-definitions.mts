@@ -1,5 +1,5 @@
 import { LOOKUP_EVIDENCE_SCHEMA_VERSION, V1_PUBLIC_LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../packages/contracts/lookup-evidence.mts';
-import { PUBLISHED_V2_LOOKUP_EVIDENCE_VERSIONS, positional, OPTIONAL_FILE_POSITIONAL, constraint, EMPTY_CONSTRAINTS, commandSeed } from './command-definition.mts';
+import { PUBLISHED_V2_LOOKUP_EVIDENCE_VERSIONS, positional, OPTIONAL_FILE_POSITIONAL, constraint, EMPTY_CONSTRAINTS, commandSeed, file } from './command-definition.mts';
 import { MAX_MCP_EVIDENCE_FILES, MAX_MCP_EVIDENCE_BYTES, MAX_MCP_TOTAL_BYTES, MAX_MCP_MESSAGE_BYTES, MAX_MCP_OUTPUT_BYTES } from '../packages/contracts/local-tool-adapter.mts';
 
 export const HISTORY_COMMAND_DEFINITIONS = Object.freeze({
@@ -68,6 +68,32 @@ export const HISTORY_COMMAND_DEFINITIONS = Object.freeze({
     common: true,
     schemaIdentifiers: Object.freeze(['whoisleuth.cli.lookup-diff', 'whoisleuth.cli.lookup-evidence-diff']),
     primaryArtefacts: Object.freeze(['Retained-evidence comparison']),
+    planSupport: false,
+    additionalOutputFormats: Object.freeze([]),
+    bootstrapProfile: 'allowed',
+  }),
+  'certificate-editions': commandSeed({
+    reference: {
+      description: 'Review how two selected SSLBL editions treat the TLS leaf retained in each of several saved Deep Lookups.',
+      example: 'whoisleuth certificate-editions first.json second.json --source-cache current-sslbl.json --previous earlier-sslbl.json --json',
+      boundary: 'The command is offline. It reads 1 to 12 private saved Deep domain Lookups in the order given, together with one selected SSLBL cache or reviewed edition (--source-cache, or --source-edition with --source-digest) and one earlier SSLBL cache (--previous); each edition is admitted once. Each observation is newly listed, no longer listed, unchanged or unassessed, using only its exact retained leaf SHA-1; a leaf is never inferred from other certificate details. The leaf needs a measured TLS time no later than its saved file and the review. Missing, undated, stale, incomparable or out-of-order evidence is unassessed, not a membership change. Hostnames and fingerprints are omitted unless --include-identifiers is given, and file paths are never shown, including when a file cannot be read. No file is modified and no source is contacted. This is not a live-host, safety or risk verdict.',
+    },
+    collection: { scope: 'Reads 1 to 12 saved Lookups capped at 8 MiB each and 32 MiB in total, plus two local SSLBL files.' },
+    summary: 'Compare two SSLBL editions across saved Deep Lookups',
+    options: ['--source-cache', '--source-edition', '--source-digest', '--previous', '--include-identifiers', '--json', '--quiet', '--no-color'],
+    optionOverrides: { '--previous': file('Earlier SSLBL cache to compare with the selected edition.') },
+    positionals: Object.freeze([positional('sources', 'file', 1, 12)]),
+    constraints: Object.freeze([
+      constraint({ kind: 'required', options: ['--previous'] }),
+      constraint({ kind: 'mutually_exclusive', options: ['--source-cache', '--source-edition'] }),
+      constraint({ kind: 'requires_all', option: '--source-edition', requiredOptions: ['--source-digest'] }),
+      constraint({ kind: 'requires_all', option: '--source-digest', requiredOptions: ['--source-edition'] }),
+    ]),
+    handlerOwner: 'history',
+    networkEffect: 'offline',
+    common: false,
+    schemaIdentifiers: Object.freeze(['whoisleuth.cli.certificate-edition-batch-review']),
+    primaryArtefacts: Object.freeze([]),
     planSupport: false,
     additionalOutputFormats: Object.freeze([]),
     bootstrapProfile: 'allowed',

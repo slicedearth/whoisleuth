@@ -42,17 +42,28 @@ import {
 } from './lib/contact-route.mts';
 
 type StaticResponseLike = ResponseLike & {
-  sendFile: (path: string, callback: (error?: unknown) => void) => unknown;
+  sendFile: (path: string, options: { root: string }, callback: (error?: unknown) => void) => unknown;
 };
 
 type ErrorNext = (error?: unknown) => void;
 
+// Fixed build files are sent relative to the admitted build root. The hidden-file
+// rule then applies only below that root, so a build inside a dot-directory is
+// served, while hidden files and traversal inside the build stay refused.
+const FIXED_BUILD_FILE = /^[a-z0-9][a-z0-9-]*\.html$/u;
+
+function fixedBuildFile(filename: string): string {
+  if (!FIXED_BUILD_FILE.test(filename)) throw new TypeError('A fixed build file must be a plain HTML filename.');
+  return filename;
+}
+
 function sendPrerenderedHtmlFile(
+  root: string,
   filename: string,
   res: StaticResponseLike,
   next: Next,
 ) {
-  return res.sendFile(filename, (error) => {
+  return res.sendFile(fixedBuildFile(filename), { root }, (error) => {
     if (error) next();
   });
 }
@@ -88,38 +99,33 @@ app.use('/api', (_req: RequestLike, res: ResponseLike, next: Next) => {
 // Serve the prerendered Svelte workspace. `npm start` builds it first;
 // `extensions` lets routes such as /lookup resolve lookup.html without a
 // catch-all SPA rewrite, so unknown paths still return a real 404.
+function registerPrerenderedPages(target: ReturnType<typeof express>, buildRoot: string) {
+  target.use('/_app/immutable', express.static(path.join(buildRoot, '_app', 'immutable'), {
+    immutable: true,
+    maxAge: '1y',
+  }));
+  for (const [sourcePath, canonicalPath] of [...PERMANENT_ROUTE_REDIRECTS, ...CANONICAL_TRAILING_SLASH_REDIRECTS]) {
+    target.get(sourcePath, (req: RequestLike, res: ResponseLike, next: Next) => {
+      if (req.path !== sourcePath) {
+        next();
+        return;
+      }
+      res.redirect(308, canonicalPath);
+    });
+  }
+  // A prerendered route can also be the parent directory for other pages.
+  // Serve its exact HTML file before express.static sees the directory and
+  // redirects to a non-existent index file.
+  for (const [routePath, htmlFile] of PRERENDERED_HTML_FILE_OVERRIDES) {
+    target.get(routePath, prerenderedHtmlRateLimit, (_req: RequestLike, res: StaticResponseLike, next: Next) => {
+      sendPrerenderedHtmlFile(buildRoot, htmlFile, res, next);
+    });
+  }
+  target.use(express.static(buildRoot, { extensions: ['html'] }));
+}
+
 const svelteBuildDir = path.join(__dirname, 'frontend', 'build');
-app.use('/_app/immutable', express.static(path.join(svelteBuildDir, '_app', 'immutable'), {
-  immutable: true,
-  maxAge: '1y',
-}));
-for (const [sourcePath, canonicalPath] of PERMANENT_ROUTE_REDIRECTS) {
-  app.get(sourcePath, (req: RequestLike, res: ResponseLike, next: Next) => {
-    if (req.path !== sourcePath) {
-      next();
-      return;
-    }
-    res.redirect(308, canonicalPath);
-  });
-}
-for (const [sourcePath, canonicalPath] of CANONICAL_TRAILING_SLASH_REDIRECTS) {
-  app.get(sourcePath, (req: RequestLike, res: ResponseLike, next: Next) => {
-    if (req.path !== sourcePath) {
-      next();
-      return;
-    }
-    res.redirect(308, canonicalPath);
-  });
-}
-// A prerendered route can also be the parent directory for other pages.
-// Serve its exact HTML file before express.static sees the directory and
-// redirects to a non-existent index file.
-for (const [routePath, htmlFile] of PRERENDERED_HTML_FILE_OVERRIDES) {
-  app.get(routePath, prerenderedHtmlRateLimit, (_req: RequestLike, res: StaticResponseLike, next: Next) => {
-    sendPrerenderedHtmlFile(path.join(svelteBuildDir, htmlFile), res, next);
-  });
-}
-app.use(express.static(svelteBuildDir, { extensions: ['html'] }));
+registerPrerenderedPages(app, svelteBuildDir);
 
 const loginRateLimit = rateLimit(checkLoginRateLimit);
 const contactRouteRateLimit = rateLimit(checkContactRouteRateLimit);
@@ -202,18 +208,19 @@ app.use('/api', (_req: Request, res: Response) => {
   res.status(404).json({ error: 'Endpoint not found', errorCode: 'NOT_FOUND' });
 });
 
-function notFoundPageHandler(filename: string) {
+function notFoundPageHandler(root: string, filename = '404.html') {
+  const file = fixedBuildFile(filename);
   return (req: Request, res: Response) => {
     res.status(404).setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     if (req.method !== 'GET' && req.method !== 'HEAD') return res.type('text/plain').send('Not found\n');
-    return res.sendFile(filename, error => {
+    return res.sendFile(file, { root }, error => {
       if (error && !res.headersSent && !res.destroyed) res.status(404).type('text/plain').send('Not found\n');
     });
   };
 }
 
-app.use(prerenderedHtmlRateLimit, notFoundPageHandler(path.join(svelteBuildDir, '404.html')));
+app.use(prerenderedHtmlRateLimit, notFoundPageHandler(svelteBuildDir));
 
 // Static-file and non-API errors must not fall through to the environment-
 // dependent development renderer, which includes internal stack traces.
@@ -243,5 +250,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   startServer();
 }
 
-export { app, isHttps, usesSecureCookies, requestOriginContext, requireAuth, requireNetworkRequestAdmission, rateLimit, requireFeature, apiErrorHandler, pageErrorHandler, registerNetworkApiRoutes, registerPortableOperationRoutes, sendPrerenderedHtmlFile, sendUnexpectedApiError, notFoundPageHandler, startServer };
+export { app, isHttps, usesSecureCookies, requestOriginContext, requireAuth, requireNetworkRequestAdmission, rateLimit, requireFeature, apiErrorHandler, pageErrorHandler, registerNetworkApiRoutes, registerPortableOperationRoutes, sendPrerenderedHtmlFile, sendUnexpectedApiError, notFoundPageHandler, registerPrerenderedPages, startServer };
 export type { NetworkRouteServices };

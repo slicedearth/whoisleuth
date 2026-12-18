@@ -1,6 +1,6 @@
 // Generated from canonical runtime-neutral metadata. Do not edit by hand.
 export const PUBLIC_CLI_INDEX = {
-  "commandCount": 63,
+  "commandCount": 64,
   "groups": [
     "investigate",
     "respond",
@@ -471,6 +471,14 @@ export const PUBLIC_CLI_INDEX = {
       "common": true,
       "networkEffect": "offline",
       "options": "--help --output --force --config --profile --palette --browse --source-cache --source-edition --source-digest --previous --json --quiet --no-color"
+    },
+    {
+      "id": "certificate-editions",
+      "summary": "Compare two SSLBL editions across saved Deep Lookups",
+      "group": "investigate",
+      "common": false,
+      "networkEffect": "offline",
+      "options": "--help --output --force --config --profile --palette --source-cache --source-edition --source-digest --previous --include-identifiers --json --quiet --no-color"
     },
     {
       "id": "mcp",

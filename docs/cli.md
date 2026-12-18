@@ -190,6 +190,8 @@ whoisleuth lookup example.test --deep --source-cache certificate-cache.json
 
 To recheck a retained leaf certificate without repeating the Lookup, use `whoisleuth view private-deep.json --source-cache certificate-cache.json --previous older-cache.json --json`. The earlier cache is optional; a reviewed `--source-edition FILE --source-digest sha256:…` can replace the selected cache. The report distinguishes TLS observation time from publisher, edition and review times. A new listing requires comparable publisher editions and the same observed leaf SHA-1. No match is not a safety verdict; no file, risk score or live source is changed.
 
+To compare two SSLBL editions across several saved Lookups, use `whoisleuth certificate-editions first.json second.json --source-cache current-sslbl.json --previous earlier-sslbl.json --json`. It reads 1 to 12 private saved Deep domain Lookups in the order given (8 MiB each, 32 MiB in total) and admits each edition once. Each observation is newly listed, no longer listed, unchanged or unassessed, from its exact retained leaf SHA-1 only. A leaf needs a measured TLS time no later than its saved file and the review; an undated or later time, and unavailable, stale, out-of-order or inconclusive evidence, stays unassessed. A file that cannot be read is reported by its position or edition slot without its path. Hostnames and fingerprints are omitted unless you add `--include-identifiers`, and file paths are never shown. The single-file `view` review is unchanged.
+
 Use an absolute file path in an OS scheduler. A daily schedule is sufficient;
 do not run multiple certificate downloads within five minutes. Sync checks
 only the named publisher set, sends no investigation data and keeps the last

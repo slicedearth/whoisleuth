@@ -2050,6 +2050,17 @@ const SHARED_OPTIONS = [
     "metaAction": null
   },
   {
+    "option": "--include-identifiers",
+    "scope": "command",
+    "arity": 0,
+    "valueKind": "flag",
+    "values": [],
+    "integerRanges": [],
+    "occurrence": "once",
+    "acceptsOptionLikeValue": false,
+    "metaAction": null
+  },
+  {
     "option": "--preview-summary",
     "scope": "command",
     "arity": 0,
@@ -5460,10 +5471,79 @@ export const PUBLIC_CLI_GRAMMAR = {
     "help"
   ]
 },
+"certificate-editions": {
+  "parserKey": "certificate-editions",
+  "bootstrapProfile": "allowed",
+  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[42], SHARED_OPTIONS[40], SHARED_OPTIONS[41], SHARED_OPTIONS[56], SHARED_OPTIONS[151], SHARED_OPTIONS[7], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
+  "positionals": [
+    {
+      "name": "sources",
+      "valueKind": "file",
+      "minimum": 1,
+      "maximum": 12,
+      "values": [],
+      "inputSource": "argv",
+      "requiredWhenOptions": []
+    }
+  ],
+  "constraints": [
+    {
+      "kind": "requires_all",
+      "option": "--force",
+      "requiredOptions": [
+        "--output"
+      ]
+    },
+    {
+      "kind": "mutually_exclusive",
+      "options": [
+        "--quiet",
+        "--output"
+      ]
+    },
+    {
+      "kind": "excludes_all",
+      "option": "--quiet",
+      "excludedOptions": [
+        "--json"
+      ]
+    },
+    {
+      "kind": "required",
+      "options": [
+        "--previous"
+      ]
+    },
+    {
+      "kind": "mutually_exclusive",
+      "options": [
+        "--source-cache",
+        "--source-edition"
+      ]
+    },
+    {
+      "kind": "requires_all",
+      "option": "--source-edition",
+      "requiredOptions": [
+        "--source-digest"
+      ]
+    },
+    {
+      "kind": "requires_all",
+      "option": "--source-digest",
+      "requiredOptions": [
+        "--source-edition"
+      ]
+    }
+  ],
+  "metaActions": [
+    "help"
+  ]
+},
 "mcp": {
   "parserKey": "mcp",
   "bootstrapProfile": "allowed",
-  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[151], SHARED_OPTIONS[148], SHARED_OPTIONS[152], SHARED_OPTIONS[153]],
+  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[152], SHARED_OPTIONS[148], SHARED_OPTIONS[153], SHARED_OPTIONS[154]],
   "positionals": [
     {
       "name": "sources",
@@ -5599,7 +5679,7 @@ export const PUBLIC_CLI_GRAMMAR = {
 "prior-registration": {
   "parserKey": "prior-registration",
   "bootstrapProfile": "allowed",
-  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[154], SHARED_OPTIONS[155], SHARED_OPTIONS[7], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
+  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[155], SHARED_OPTIONS[156], SHARED_OPTIONS[7], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
   "positionals": [
     {
       "name": "source",
@@ -5641,7 +5721,7 @@ export const PUBLIC_CLI_GRAMMAR = {
 "export": {
   "parserKey": "export",
   "bootstrapProfile": "allowed",
-  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[23], SHARED_OPTIONS[24], SHARED_OPTIONS[156], SHARED_OPTIONS[25]],
+  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[23], SHARED_OPTIONS[24], SHARED_OPTIONS[157], SHARED_OPTIONS[25]],
   "positionals": [
     {
       "name": "source",

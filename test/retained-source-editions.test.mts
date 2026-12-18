@@ -652,3 +652,124 @@ test('the authenticated hosted handler uses editions only on opted-in production
   assert.equal((await response.json()).sslbl?.verdict, 'listed');
   assert.deepEqual(modes, [false, false, false, true]);
 });
+
+test('a certificate edition batch keeps selected order, admits each edition once and hides identifiers by default', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'certificate-batch-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const THIRD = 'c'.repeat(40), FOURTH = 'd'.repeat(40);
+  const current = await edition(ssl(15, FIRST, SECOND)), old = await edition(ssl(14, FIRST, THIRD));
+  const cache = join(dir, 'previous.json'), newerCache = join(dir, 'newer.json'), selected = join(dir, 'edition.json');
+  await writeFile(cache, writeSourceCache({ source: 'sslbl', current: old, lastAttemptAt: NOW.toISOString() }));
+  await writeFile(newerCache, writeSourceCache({ source: 'sslbl', current, lastAttemptAt: NOW.toISOString() }));
+  await writeFile(selected, current.text);
+  const observedAt = '2026-11-13T18:00:00.000Z';
+  const lookup = (host: string, certificate: object, mode: 'deep' | 'fast' = 'deep') => serializeCliLookupDocument(buildCliLookupDocument(host, classifyQuery(host), {
+    availability: { domain: TARGET, observationHostname: host, state: 'registered', tls: { status: 'success', observedAt, sniHost: host, certificate } },
+    rdap: { parsed: {} }, whois: {}, diagnostics: { rdap: { status: 'success' }, whois: { status: 'skipped' } },
+  }, observedAt, mode));
+  const files: Record<string, string> = {
+    'newly.json': lookup('newly.example.test', { fingerprintSha1: SECOND }),
+    'unchanged.json': lookup('kept.example.test', { fingerprintSha1: FIRST }),
+    'removed.json': lookup('removed.example.test', { fingerprintSha1: THIRD }),
+    'absent.json': lookup('absent.example.test', { fingerprintSha1: FOURTH }),
+    'spki-only.json': lookup('spki.example.test', { fingerprintSha256: SECOND.padEnd(64, 'b') }),
+    'fast.json': lookup('fast.example.test', { fingerprintSha1: SECOND }, 'fast'),
+  };
+  const run = async (args: string[], clock = NOW) => {
+    let stdout = '', stderr = '';
+    const code = await runCli(['certificate-editions', ...args], { readDiffInput: (source: string) => files[source] ?? assert.fail(`unexpected ${source}`), now: () => clock.toISOString(),
+      runUnifiedLookup: () => assert.fail('Offline review must not collect'), sourcePublisherFetch: () => assert.fail('Offline review must not refresh'),
+      stdout: { write: text => { stdout += text; } }, stderr: { write: text => { stderr += text; } } });
+    return { code, stdout, stderr };
+  };
+  const names = Object.keys(files), editions = ['--source-edition', selected, '--source-digest', current.digest, '--previous', cache];
+  const result = await run([...names, ...editions, '--json']);
+  assert.equal(result.code, 0, result.stderr);
+  const report = JSON.parse(result.stdout);
+  assert.deepEqual([report.schema, report.version, report.chronology, report.identifiers], ['whoisleuth.cli.certificate-edition-batch-review', 1, 'publisher_order', 'omitted']);
+  assert.deepEqual([report.current.editionDigest, report.previous.editionDigest], [current.digest, old.digest]);
+  assert.deepEqual(report.observations.map((item: { position: number; change: string }) => [item.position, item.change]),
+    [[1, 'newly_listed'], [2, 'unchanged'], [3, 'no_longer_listed'], [4, 'unchanged'], [5, 'unassessed'], [6, 'unassessed']]);
+  assert.deepEqual(report.observations[4].reasons, ['no_exact_leaf_fingerprint']);
+  assert.deepEqual(report.observations[5].reasons, ['not_private_deep_domain_lookup']);
+  assert.deepEqual(report.counts, { newlyListed: 1, noLongerListed: 1, unchanged: 2, unassessed: 2 });
+  assert.equal(report.observations[0].observedAt, observedAt);
+  // Hostnames, leaf fingerprints and paths stay out of default output.
+  for (const value of [result.stdout, (await run([...names, ...editions])).stdout]) {
+    assert.doesNotMatch(value, /example\.test|aaaaaaaaaa|bbbbbbbbbb|cccccccccc|dddddddddd|previous\.json|edition\.json/u);
+  }
+  const text = (await run([...names, ...editions])).stdout;
+  assert.match(text, /Newly listed 1 · no longer listed 1 · unchanged 2 · unassessed 2/u);
+  assert.match(text, /Observation 5: unassessed · .*unassessed because no exact retained leaf SHA-1/u);
+  const identified = JSON.parse((await run([...names, ...editions, '--include-identifiers', '--json'])).stdout);
+  assert.equal(identified.identifiers, 'included');
+  assert.deepEqual([identified.observations[0].observationHostname, identified.observations[0].fingerprintSha1], ['newly.example.test', SECOND]);
+  // Reversed or equal publications and expired editions are unassessed, never a membership change.
+  const reversed = JSON.parse((await run([...names.slice(0, 3), '--source-cache', cache, '--previous', newerCache, '--json'])).stdout);
+  assert.equal(reversed.chronology, 'reversed');
+  assert.ok(reversed.observations.every((item: { change: string; reasons: string[] }) => item.change === 'unassessed' && item.reasons.includes('editions_not_in_publisher_order')));
+  assert.equal(JSON.parse((await run(['newly.json', '--source-cache', cache, '--previous', cache, '--json'])).stdout).chronology, 'same_publication');
+  const expired = JSON.parse((await run(['newly.json', ...editions, '--json'], new Date('2027-02-01T00:00:00Z'))).stdout);
+  assert.equal(expired.observations[0].change, 'unassessed');
+  assert.ok(expired.observations[0].reasons.includes('edition_not_current'));
+  // Bounded, explicit selection: distinct files, both editions, no stdin, and the single-file view stays separate.
+  for (const args of [['newly.json', 'newly.json', ...editions], ['newly.json', '--source-edition', selected, '--source-digest', current.digest],
+    ['newly.json', '--previous', cache], [...Array.from({ length: 13 }, (_, index) => `extra-${index}.json`), ...editions], ['-', ...editions]]) {
+    assert.equal((await run(args)).code, 2, args.join(' '));
+  }
+  assert.notEqual((await run(['newly.json', '--source-edition', selected, '--source-digest', old.digest, '--previous', cache])).code, 0);
+  assert.equal(await readFile(selected, 'utf8'), current.text);
+});
+
+test('a certificate edition batch needs a coherent measured TLS time and keeps read failures path-free', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'certificate-batch-time-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const current = await edition(ssl(15, FIRST, SECOND)), old = await edition(ssl(14, FIRST));
+  const cache = join(dir, 'previous.json'), selected = join(dir, 'edition.json');
+  await writeFile(cache, writeSourceCache({ source: 'sslbl', current: old, lastAttemptAt: NOW.toISOString() }));
+  await writeFile(selected, current.text);
+  const savedAt = '2026-11-13T18:00:00.000Z';
+  const lookup = (tlsObservedAt: string | null) => serializeCliLookupDocument(buildCliLookupDocument('portal.example.test', classifyQuery('portal.example.test'), {
+    availability: { domain: TARGET, observationHostname: 'portal.example.test', state: 'registered',
+      tls: { status: 'success', ...(tlsObservedAt ? { observedAt: tlsObservedAt } : {}), sniHost: 'portal.example.test', certificate: { fingerprintSha1: SECOND } } },
+    rdap: { parsed: {} }, whois: {}, diagnostics: { rdap: { status: 'success' }, whois: { status: 'skipped' } },
+  }, savedAt, 'deep'));
+  const files: Record<string, string> = { 'coherent.json': lookup('2026-11-13T17:00:00.000Z'), 'undated.json': lookup(null), 'after-save.json': lookup('2026-11-14T00:00:00.000Z') };
+  const editions = ['--source-edition', selected, '--source-digest', current.digest, '--previous', cache];
+  let stdout = '', stderr = '';
+  const run = async (args: string[], readDiffInput?: (source: string) => string) => {
+    stdout = ''; stderr = '';
+    return runCli(['certificate-editions', ...args], { ...(readDiffInput ? { readDiffInput } : {}), now: () => NOW.toISOString(),
+      runUnifiedLookup: () => assert.fail('Offline review must not collect'), sourcePublisherFetch: () => assert.fail('Offline review must not refresh'),
+      stdout: { write: text => { stdout += text; } }, stderr: { write: text => { stderr += text; } } });
+  };
+  assert.equal(await run([...Object.keys(files), ...editions, '--json'], (source) => files[source]!), 0, stderr);
+  const report = JSON.parse(stdout);
+  assert.deepEqual(report.observations.map((item: { change: string; reasons: string[]; observedAt: string | null }) => [item.change, item.reasons, item.observedAt]), [
+    ['newly_listed', [], '2026-11-13T17:00:00.000Z'],
+    ['unassessed', ['tls_observation_time_unavailable'], null],
+    ['unassessed', ['tls_observation_time_incoherent'], null],
+  ]);
+  // The historical single-file view still reviews an undated leaf as before.
+  stdout = '';
+  assert.equal(await runCli(['view', 'undated.json', '--json', ...editions], { readDiffInput: () => files['undated.json']!, now: () => NOW.toISOString(),
+    stdout: { write: text => { stdout += text; } }, stderr: { write: () => {} } }), 0);
+  assert.equal(JSON.parse(stdout).change, 'newly_listed_between_editions');
+
+  // Real missing files at each slot: the usage-error class is kept and no path or operating-system text is shown.
+  const missingLookup = join(dir, 'synthetic-missing-lookup.json'), missingEdition = join(dir, 'synthetic-missing-edition.json');
+  await writeFile(join(dir, 'coherent.json'), files['coherent.json']!);
+  for (const [args, slot] of [
+    [[missingLookup, ...editions], /^Usage error: Saved Lookup 1 could not be read: it was not found\.$/mu],
+    [[join(dir, 'coherent.json'), missingLookup, ...editions], /Saved Lookup 2 could not be read: it was not found\./u],
+    [[join(dir, 'coherent.json'), '--source-cache', missingEdition, '--previous', cache], /The selected SSLBL edition could not be used: it was not found\./u],
+    [[join(dir, 'coherent.json'), '--source-edition', selected, '--source-digest', current.digest, '--previous', missingEdition], /The earlier SSLBL cache could not be used: it was not found\./u],
+    [[join(dir, 'coherent.json'), '--source-edition', selected, '--source-digest', old.digest, '--previous', cache], /The selected SSLBL edition could not be used: it could not be read or verified\./u],
+  ] as const) {
+    for (const extra of [[], ['--json', '--include-identifiers']]) {
+      assert.equal(await run([...args, ...extra]), 2, `${stderr}`);
+      assert.match(stderr, slot);
+      assert.doesNotMatch(`${stdout}${stderr}`, /synthetic-missing|ENOENT|no such file|\/private\/|\/tmp\/|\/var\/folders/u);
+    }
+  }
+});

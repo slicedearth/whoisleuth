@@ -331,6 +331,7 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--mail-profile': enumeration('Choose the expected mail posture for the review.', ['standard', 'defensive-no-mail', 'parked'], 'standard'),
   '--sarif': flag('Write the posture review as SARIF.'),
   '--owned-domain': flag('Declare that the reviewed domain is owned by the analyst.'),
+  '--include-identifiers': flag('Include observation hostnames and retained leaf SHA-1 fingerprints, which are omitted by default.'),
   '--include-inherited-dns': flag('Explicitly review inherited DMARC, reporting boundaries and parent-delegation evidence.'),
   '--trust-anchor': file('Read the analyst-selected DNSSEC trust anchor.'),
   '--owned-or-authorized': flag('Acknowledge ownership or permission for this active collection.'),
