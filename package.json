@@ -138,7 +138,7 @@
     "@modelcontextprotocol/server": "2.5.0",
     "@netlify/blobs": "11.1.13",
     "@nuintun/qrcode": "5.1.0",
-    "@peculiar/asn1-schema": "3.1.0",
+    "@peculiar/asn1-schema": "3.1.1",
     "@peculiar/asn1-x509-logotype": "3.1.0",
     "@peculiar/x509": "^3.1.0",
     "asn1js": "4.1.0",

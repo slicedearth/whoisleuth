@@ -114,7 +114,9 @@ files are not overwritten. The emitted release report must also satisfy the
 post-publication verifier's candidate contract before it can be handed off.
 
 The candidate also records the fresh installation's transitive dependency
-identities in `installed-dependencies.json`. The release workflow audits that
+identities in `installed-dependencies.json`, after the package check has
+required them to match the reviewed lock by version and integrity (see the
+[dependency maintenance guide](dependency-maintenance.md)). The release workflow audits that
 graph before approval, in addition to the repository lockfile; see the
 [dependency audit policy](dependency-maintenance.md#production-audit-policy).
 

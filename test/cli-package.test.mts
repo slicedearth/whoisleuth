@@ -29,6 +29,7 @@ import { assertPackageSourceSnapshot, capturePackageSourceSnapshot, compilePacka
 import { MAX_PACKAGE_FILE_BYTES, PACKAGE_PROCESS_TIMEOUT_MS } from '../tools/package-resource-bounds.mts';
 import { validateCandidateReport } from '../tools/published-cli-check.mts';
 import { npmInvocation } from '../tools/maintainer-tool-helpers.mts';
+import { assertInstalledPackageDependencies, optionalPackageLock } from '../tools/optional-package.mts';
 
 const REPOSITORY_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
@@ -545,5 +546,61 @@ describe('scoped CLI package contract', () => {
     assert.match(output, /Compiler source closure: 156 sources/u);
     assert.match(output, /Runtime dependencies: @peculiar\/x509@2\.0\.0, maxmind@5\.0\.7, parse5@8\.0\.1, reflect-metadata@0\.2\.2, tldts@7\.4\.10, undici@8\.9\.0/u);
     assert.match(output, /Installed checks: help, zero-argument-help, version, doctor, lookup-plan, direct-lookup-plan, completion, manual, registry-support, discover/u);
+  });
+});
+
+describe('installed CLI dependency parity', () => {
+  const locked = (name: string, version: string, extra: Record<string, unknown> = {}) => ({
+    version, resolved: `https://registry.npmjs.org/${name}/-/${name}-${version}.tgz`, integrity: `sha512-${Buffer.from(`${name}@${version}`).toString('base64')}`, ...extra,
+  });
+  const cli = '@example/cli';
+  // `native-gated` is reached only through an optional edge, but its lock entry has no
+  // application-wide optional flag. `legacy` needs an older engine than the direct one.
+  const reviewed = optionalPackageLock({ name: cli, version: '1.0.0', license: 'AGPL-3.0-only', dependencies: { parent: '1.0.0', engine: '2.0.0' } }, { packages: {
+    '': { dependencies: { parent: '1.0.0', engine: '2.0.0' } },
+    'node_modules/parent': locked('parent', '1.0.0', { dependencies: { child: '^1.0.0', legacy: '^1.0.0' }, optionalDependencies: { 'native-gated': '1.0.0' }, peerDependencies: { engine: '^2.0.0' } }),
+    'node_modules/child': locked('child', '1.0.0'),
+    'node_modules/legacy': locked('legacy', '1.0.0', { dependencies: { engine: '^1.0.0' } }),
+    'node_modules/legacy/node_modules/engine': locked('engine', '1.0.0'),
+    'node_modules/engine': locked('engine', '2.0.0'),
+    'node_modules/native-gated': locked('native-gated', '1.0.0', { os: ['win32'] }),
+    'node_modules/unrelated': locked('unrelated', '9.0.0'),
+  } });
+  // A fresh consumer install: child is nested under its parent and the OS-gated package is absent.
+  const installation = (changes: Record<string, unknown> = {}) => ({ lockfileVersion: 3, packages: {
+    '': { dependencies: { [cli]: '^1.0.0' } },
+    [`node_modules/${cli}`]: { version: '1.0.0', resolved: 'file:../candidate.tgz', integrity: 'sha512-Y2xp' },
+    'node_modules/parent': locked('parent', '1.0.0'),
+    'node_modules/parent/node_modules/child': locked('child', '1.0.0'),
+    'node_modules/legacy': locked('legacy', '1.0.0'),
+    'node_modules/legacy/node_modules/engine': locked('engine', '1.0.0'),
+    'node_modules/engine': locked('engine', '2.0.0'),
+    ...changes,
+  } });
+  const check = (value: unknown) => assertInstalledPackageDependencies(value, reviewed, ['parent', 'engine'], cli,
+    { installedFrom: `node_modules/${cli}`, requireReviewedClosure: true });
+
+  test('admits valid nesting and an absent package reached only through an optional edge', () => {
+    assert.equal((reviewed.packages['node_modules/native-gated'] as Record<string, unknown>).optional, undefined);
+    assert.equal(check(installation()), 5);
+    assert.equal(check(installation({ 'node_modules/native-gated': locked('native-gated', '1.0.0') })), 6);
+    assert.equal(Object.hasOwn(reviewed.packages, 'node_modules/unrelated'), false);
+  });
+
+  test('rejects a changed transitive version or integrity even when direct declarations agree', () => {
+    const child = 'node_modules/parent/node_modules/child';
+    assert.throws(() => check(installation({ [child]: locked('child', '1.0.1') })), /child@1\.0\.1 differs from the reviewed lockfile/u);
+    assert.throws(() => check(installation({ [child]: { ...locked('child', '1.0.0'), integrity: 'sha512-b3RoZXI=' } })), /child@1\.0\.0 differs from the reviewed lockfile/u);
+  });
+
+  test('rejects unidentified, missing mandatory and wrongly resolved direct dependencies', () => {
+    assert.throws(() => check(installation({ 'node_modules/extra': locked('extra', '1.0.0') })), /extra@1\.0\.0 differs/u);
+    const { 'node_modules/parent/node_modules/child': _child, ...withoutChild } = installation().packages;
+    assert.throws(() => check({ lockfileVersion: 3, packages: withoutChild }), /Reviewed runtime dependency child is missing/u);
+    // engine@1.0.0 is a reviewed identity elsewhere in the closure, so the inventory admits it,
+    // but the CLI would resolve it ahead of the reviewed direct engine@2.0.0.
+    assert.throws(() => check(installation({ [`node_modules/${cli}/node_modules/engine`]: locked('engine', '1.0.0') })), /direct dependency engine does not resolve/u);
+    const { 'node_modules/parent': _parent, ...withoutParent } = installation().packages;
+    assert.throws(() => check({ lockfileVersion: 3, packages: withoutParent }), /direct dependency parent does not resolve/u);
   });
 });

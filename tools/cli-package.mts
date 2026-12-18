@@ -31,7 +31,7 @@ import {
   readBoundedRegularFileWithin,
 } from '../lib/bounded-file.mts';
 import { inspectReleaseVersionIdentity, normalizeSemanticVersion } from './release-version-check.mts';
-import { buildThirdPartyNotices } from './third-party-notices.mts';
+import { buildThirdPartyNotices, MAX_NOTICE_LOCKFILE_BYTES } from './third-party-notices.mts';
 import { checkInstalledSigningTrust } from './cli-signing-package-check.mts';
 import { checkInstalledCaseFiles } from './cli-case-package-check.mts';
 import { checkInstalledDecisionChecks } from './cli-decision-check-package-check.mts';
@@ -42,6 +42,7 @@ import { checkInstalledCliEvidence, checkInstalledReadOnlyMcp } from './cli-evid
 import { checkInstalledCliWorkflows } from './cli-workflow-package-check.mts';
 import { checkInstalledCliIncidents } from './cli-incident-package-check.mts';
 import { installedDependencyEvidence } from './installed-dependency-evidence.mts';
+import { assertInstalledPackageDependencies, optionalPackageLock } from './optional-package.mts';
 import { cliArchiveDifference } from './cli-archive-difference.mts';
 import { readReviewedCandidate, validateCandidateReport } from './published-cli-check.mts';
 import {
@@ -488,10 +489,13 @@ function parsePackResult(value: unknown): JsonRecord {
   return record(value[0], 'npm pack result');
 }
 
-type CliInstalledInput = Readonly<{ repositoryRoot: string; manifest: JsonRecord; publicationEnabled: boolean }>;
+// `reviewedLock` is the bounded runtime projection of the one reviewed repository
+// lock; the independent installation must resolve exactly those identities.
+type CliInstalledInput = Readonly<{ repositoryRoot: string; manifest: JsonRecord; publicationEnabled: boolean; reviewedLock: JsonRecord }>;
 
 async function verifyInstalledCli(tarball: string, input: CliInstalledInput) {
   const { repositoryRoot, manifest, publicationEnabled } = input;
+  const reviewedLock = record(input.reviewedLock, 'Reviewed CLI runtime lock');
   return withPackageInstallation(async ({ temporary: temporaryRoot, installed: installRoot, environment: commonEnvironment }) => {
     await writeFile(path.join(installRoot, 'package.json'), '{"private":true}\n', 'utf8');
     await execFile(...npmInvocation(['install', '--package-lock=true', '--ignore-scripts', '--no-audit', '--no-fund', tarball]), {
@@ -503,6 +507,14 @@ async function verifyInstalledCli(tarball: string, input: CliInstalledInput) {
       env: commonEnvironment,
     });
     const packageName = boundedString(manifest.name, 'Generated package name', 128);
+    // Compare npm's actual fresh resolution with the reviewed lock: every installed
+    // runtime identity, each direct dependency where the CLI resolves it, and every
+    // mandatory reviewed identity. Nothing seeds or alters the resolver.
+    assertInstalledPackageDependencies(
+      await readBoundedJson(path.join(installRoot, 'package-lock.json'), MAX_NOTICE_LOCKFILE_BYTES),
+      reviewedLock, CLI_RUNTIME_DEPENDENCIES, packageName,
+      { installedFrom: `node_modules/${packageName}`, requireReviewedClosure: true },
+    );
     const packageVersion = boundedString(manifest.version, 'Generated package version', 128);
     const executable = path.join(installRoot, 'node_modules', ...packageName.split('/'), 'bin', 'whoisleuth.mjs');
     const installedManifest = record(await readBoundedJson(path.join(path.dirname(executable), '..', 'package.json')), 'Installed package manifest');
@@ -662,10 +674,11 @@ export async function checkReviewedCliInstallation(
   const { candidate, archiveBytes } = await readReviewedCandidate(normalizeSemanticVersion(version),
     path.join(directory, 'cli-package-report.json'), path.join(directory, `whoisleuth-cli-${version}.tgz`));
   if (candidate.archiveSha256 !== expectedDigest) throw new TypeError('Archive differs from the release job digest.');
+  const lockfile = await readBoundedJson(path.join(repositoryRoot, 'package-lock.json'));
   const manifest = buildCliPackageManifest(
     await readBoundedJson(path.join(repositoryRoot, 'package.json')),
     await readBoundedJson(path.join(repositoryRoot, 'packages/cli/package.template.json')),
-    await readBoundedJson(path.join(repositoryRoot, 'package-lock.json')),
+    lockfile,
     { publicationEnabled: true },
   );
   if (manifest.version !== version || !isDeepStrictEqual(manifest.dependencies, candidate.runtimeDependencies)) {
@@ -675,7 +688,7 @@ export async function checkReviewedCliInstallation(
   try {
     const snapshot = path.join(temporary, candidate.archiveFilename);
     await writeFile(snapshot, archiveBytes, { flag: 'wx', mode: 0o600 });
-    const result = await install(snapshot, { repositoryRoot, manifest, publicationEnabled: true });
+    const result = await install(snapshot, { repositoryRoot, manifest, publicationEnabled: true, reviewedLock: optionalPackageLock(manifest, lockfile) });
     const passed = new Set(result.installedChecks);
     if (!candidate.installedChecks.every(check => passed.has(check))) {
       throw new Error('Not all reviewed installed commands completed on the second platform.');
@@ -863,7 +876,7 @@ export async function checkCliPackage(repositoryRoot: string, options: CliPackag
     if (publicationEnabled && options.expectedTag !== `v${packageVersion}`) throw new TypeError(`Release-candidate tag must equal v${packageVersion}.`);
     const checkArchive = (archive: string) => verifyPackageRuntimes(
       fileURLToPath(import.meta.url), archive, MAX_CLI_PACKAGE_PACKED_BYTES,
-      { repositoryRoot, manifest, publicationEnabled }, verifyInstalledCli,
+      { repositoryRoot, manifest, publicationEnabled, reviewedLock: optionalPackageLock(manifest, lockfile) }, verifyInstalledCli,
     );
     const { installedChecks, runtimeDependencies, dependencies } = await checkArchive(tarball);
 
