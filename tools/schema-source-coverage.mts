@@ -102,6 +102,11 @@ function isConventionalMarkdown(relative: string): boolean {
 function isFrontendStylesheet(relative: string): boolean {
   return relative.startsWith('frontend/src/') && path.extname(relative).toLowerCase() === '.css';
 }
+// The unpacked browser companion loads its page markup and styles directly;
+// they carry no schema identity, unlike its scripts, which remain source.
+function isBrowserCompanionPage(relative: string): boolean {
+  return /^packages\/browser-companion\/[^/]+\.(?:css|html)$/u.test(relative);
+}
 function isBuildScript(relative: string): boolean {
   return relative.startsWith('tools/') && /\.(?:Dockerfile|sh)$/u.test(relative);
 }
@@ -251,7 +256,7 @@ async function collectFiles(
       }
       if (!metadata.isFile()) throw new TypeError(`Schema source path ${relative} must be an ordinary file or directory.`);
       if (!SOURCE_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) {
-        if (isConventionalMarkdown(relative) || isFrontendStylesheet(relative) || isBuildScript(relative)) continue;
+        if (isConventionalMarkdown(relative) || isFrontendStylesheet(relative) || isBuildScript(relative) || isBrowserCompanionPage(relative)) continue;
         if (!SCHEMA_SOURCE_NON_SOURCE_FILE_SET.has(relative)) {
           throw new TypeError(`Schema source scope contains an unclassified source path: ${relative}`);
         }
@@ -327,7 +332,7 @@ async function validateSchemaSourceScope(repositoryRoot: string): Promise<string
       if (pathInside(relative, SCHEMA_SOURCE_EXEMPT_ROOTS)) continue;
       if (pathInside(relative, coveredRoots)) {
         if (SOURCE_EXTENSIONS.has(path.extname(relative).toLowerCase())) continue;
-        if (isConventionalMarkdown(relative) || isFrontendStylesheet(relative) || isBuildScript(relative)) continue;
+        if (isConventionalMarkdown(relative) || isFrontendStylesheet(relative) || isBuildScript(relative) || isBrowserCompanionPage(relative)) continue;
         if (SCHEMA_SOURCE_NON_SOURCE_FILE_SET.has(relative)) {
           observedNonSourceFiles.add(relative);
           continue;

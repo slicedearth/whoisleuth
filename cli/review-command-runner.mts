@@ -407,7 +407,9 @@ async function runOfflineEvidenceReviewCommand(
       : document.kind === 'infrastructure_comparison' && result.state !== 'compared';
     const cryptographicIncomplete = (document.kind === 'bimi_certificate' || document.kind === 'ct_inclusion' || document.kind === 'timestamp_token') && result.state !== 'checks_passed';
     const selectedContextIncomplete = document.kind === 'selected_service_context' && result.state === 'partial';
-    if (gate?.pass === false || zoneMismatch || contextPartial || mmdbIncomplete || infrastructureIncomplete || cryptographicIncomplete || selectedContextIncomplete) return EXIT_CODES.PARTIAL_FAILURE;
+    // Only a rehearsal that distinguishes every selected input passes; collateral, misses and untested inputs do not.
+    const rehearsalUnresolved = document.kind === 'containment_rehearsal' && result.result !== 'distinguishes_selected_inputs';
+    if (gate?.pass === false || zoneMismatch || contextPartial || mmdbIncomplete || infrastructureIncomplete || cryptographicIncomplete || selectedContextIncomplete || rehearsalUnresolved) return EXIT_CODES.PARTIAL_FAILURE;
   }
   return EXIT_CODES.SUCCESS;
 }

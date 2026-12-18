@@ -849,6 +849,17 @@ control. Missing or unselected supporting context stays partial (exit 4 under
 internal follow-up. See [internal containment](offline-intake-context.md#selected-internal-containment-handoff)
 for the complete input and audience limitations.
 
+`review-evidence rehearsal.json --json --strict-exit` accepts a
+`whoisleuth.containment-rehearsal.input` version-1 document: a supported case
+export, retained reported objects, protected references, one literal host or
+URL-path rule and an optional minimised DNS exposure replay. It reports matches,
+misses and inputs that cannot be tested. Output names only admitted hosts,
+schemes and ports, adds exact paths only when `includeExactPaths` is true, never
+includes rejected input, credentials, queries or fragments, and never asserts
+enforcement. Under
+`--strict-exit`, anything other than a rule that distinguishes every selected
+input returns 4. See [containment rehearsal](offline-intake-context.md#containment-rehearsal).
+
 ### Registrar reporting routes
 
 `registrar-route` shows the reviewed reporting route for one registrar IANA ID,

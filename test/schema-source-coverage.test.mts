@@ -461,6 +461,20 @@ describe('schema source coverage', () => {
     await assert.rejects(discoverSchemaSources(root), /unclassified source path.*stage\.html/u);
   });
 
+  test('treats only browser companion page markup and styles as non-source; its scripts stay schema sources', async (t) => {
+    const root = await fixtureRepository(t);
+    await mkdir(path.join(root, 'packages/browser-companion/nested'), { recursive: true });
+    await writeFile(path.join(root, 'packages/browser-companion/popup.html'), '<!doctype html><script type="module" src="popup.js"></script>\n');
+    await writeFile(path.join(root, 'packages/browser-companion/popup.css'), 'main { display: grid; }\n');
+    await writeFile(path.join(root, 'packages/browser-companion/popup.js'), 'export const label = "Companion";\n');
+    const expected = ['packages/browser-companion/popup.js', 'server.mts'];
+    assert.deepEqual((await discoverSchemaSources(root)).files, expected);
+    execFileSync('git', ['init', '--quiet'], { cwd: root, stdio: 'pipe' });
+    assert.deepEqual((await discoverSchemaSources(root)).files, expected);
+    await writeFile(path.join(root, 'packages/browser-companion/nested/page.html'), '<p>nested</p>');
+    await assert.rejects(discoverSchemaSources(root), /unclassified source path.*nested\/page\.html/u);
+  });
+
   test('discovers frontend build helpers without a filename exception and excludes generated and static assets', async (t) => {
     const root = await fixtureRepository(t);
     await writeFile(path.join(root, 'frontend/build-helper.ts'), 'export const revision = "fixture";\n');

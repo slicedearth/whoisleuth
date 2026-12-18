@@ -1,0 +1,8 @@
+{
+  "name": "@slicedearth/whoisleuth-browser-companion",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "description": "Optional unpacked browser companion that prepares one selected link for local WHOISleuth intake."
+}

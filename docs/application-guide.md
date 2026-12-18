@@ -513,6 +513,10 @@ fields distinct. Answer values, endpoints and identifiers are omitted. The
 saved Lookup and sensor clocks remain separate; the preview is not an import
 or a current DNS or availability verdict.
 
+To replay a cohort of hostnames over an explicit time window, use the private
+DNS exposure replay inside a Case's containment rehearsal instead; see
+[containment rehearsal](offline-intake-context.md#private-dns-exposure-replay).
+
 - **Fast** is registration-led triage: RDAP, with authoritative DNS where
   needed. It skips WHOIS, website and TLS collection.
 - **Deep, compact** is used for selected Bulk work. It adds the registration,
@@ -948,6 +952,27 @@ observation time distinct from the saved-file export time. File identities and
 duplicates are based on the selected bytes. The ledger neither checks renewal
 or billing nor treats a past observation as current. Select up to 24
 files with 20 MiB total; nothing is imported or collected.
+
+**Plan a DNS migration** (under **Tools**) reviews up to 12 selected official
+domains and service hostnames for a planned DNS change. For each domain, select
+its saved DNS change rehearsal and the saved Lookups measured after the change;
+the asset register and expected settings come from the active profile. Each
+subject shows what was known before the change, with source and measurement
+time, then intended-state checks for delegation (registry, recursive and direct
+nameservers), DNSSEC, mail, the replacement TLS public key and service-hostname
+addresses named in the rehearsal. Evidence is chosen by each source's measured
+time, not the saved file's time, and each contributing source must be measured
+no later than the review: a re-export, an undated or future measurement or
+disagreeing samples measured together establish nothing. A rotated key is
+compared with the TLS public-key digest a selected saved Lookup observed for the
+exact host. A claimed rollback time adds separate checks against the values
+retained in the rehearsal, including the previous key, using only observations
+measured after the claim. The review names the prerequisite that prevents
+progress, such as a missing rehearsal, an incomplete baseline, a missing later
+observation or an unverified dependency. Parent referrals, unsampled
+nameservers and omitted sources stay unverified rather than equal, and neither
+authority nor a match establishes ownership. Nothing is queried, changed or
+saved; use `review-evidence --against-lookup` for one domain at the command line.
 
 **Review domain feed candidates** matches a local list of domains against chosen
 terms or exact hostnames, then lets you pick which results to keep before handing
@@ -1463,6 +1488,15 @@ the same across exports. Case types, incident links and investigation context ar
 structured fields, separate from free-form tags. Exact public incident links, for
 example to web or social content, can be resolved without losing their history and
 carried into a response packet.
+
+**Rehearse a proposed containment control** compares one literal DNS, connection
+host or HTTP URL rule with the exact objects and protected references you select.
+It lists protected references the rule would touch, reported objects it misses and
+inputs it cannot test, and never claims enforcement. **Review a containment outcome
+independently** later separates reports that cite a saved proposal's review
+summary from later comparable observations of the same object, without closing
+the Case or claiming a cause. See
+[containment rehearsal](offline-intake-context.md#containment-rehearsal).
 
 **Exact incident-object coverage** shows, for each link, your status, the actions
 bound to it and any independent observations. Delivery receipts record each

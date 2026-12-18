@@ -17,6 +17,8 @@
   import CaseRenderedCapture from '#lib/components/CaseRenderedCapture.svelte';
   import CaseMessageIntake from './CaseMessageIntake.svelte';
   import CaseIdentityReview from './CaseIdentityReview.svelte';
+  import CaseContainmentRehearsal from './CaseContainmentRehearsal.svelte';
+  import CaseContainmentOutcomeReview from './CaseContainmentOutcomeReview.svelte';
   import CaseContextReviewEntry from './CaseContextReviewEntry.svelte';
   import CaseAttachments from '#lib/components/CaseAttachments.svelte';
   import CaseWorkflowDetails from '#lib/components/CaseWorkflowDetails.svelte';
@@ -350,6 +352,7 @@
       </div>
       <div class="case-section" role="group" hidden={activeSection !== 'response'} aria-label="Case response workspace">
       <CaseResponseQueue {record} {mutationBusy} onaction={openQueuedAction} onrecheck={openQueuedRecheck} onrequest={openRequestedEvidence} />
+      <CaseContainmentRehearsal {record} {mutationBusy} {persistOperation} />
       <CaseIdentityReview {record} {mutationBusy} {persist} {persistOperation} />
       <CaseActionStage bind:this={actionStage} {record} {mutationBusy} {persist} mode={presentationMode} onadvanced={() => void openAdvancedStage('response_decision')}
         oncomparedelivery={(key, origin) => void packetWorkspace?.openComparisonForDelivery(key, origin)} />
@@ -363,6 +366,7 @@
       />
 
       <CaseOutcomeStage bind:this={outcomeStage} {record} {mutationBusy} {persist} mode={presentationMode} />
+      <CaseContainmentOutcomeReview {record} {mutationBusy} {persistOperation} />
       {@render exports()}
       <CaseReviewReturn {record} {mutationBusy} persist={persistReviewReturn} />
       </div>

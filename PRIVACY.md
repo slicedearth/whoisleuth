@@ -145,6 +145,16 @@ reach the preview. Raw answer values, client and resolver addresses, connection
 identifiers and other log fields are not shown or retained. There is no export,
 Case import, upload or source request for this preview.
 
+In a Case's **Response** section, the private DNS exposure replay reads one
+selected Zeek DNS excerpt the same way, for an explicitly chosen cohort of up
+to 20 exact hostnames and a required time window. The derived result holds
+only per-hostname row counts, times, question types, response codes, answer
+presence, truncation flags and sensor names seen on those cohort rows. For the
+rest of the excerpt only row counts are kept. Client identifiers, addresses,
+ports, connection identifiers, answer values, unrelated rows and their sensor
+names and times are dropped, and the file is not retained. The result enters a containment
+rehearsal only when you select it, and a download contains only that result.
+
 Domain-feed file import processes a selected plain-domain file locally, without
 uploading it or querying its domains. Only deliberately retained candidates,
 match reasons, source labels and file digests enter the existing Brand or
@@ -1029,6 +1039,23 @@ preview excludes these requests and cannot be exported as a containment handoff.
 The handoff performs no action and does not resolve open requests. Registration
 history boundaries are separately declared references to retained Case evidence,
 not verified ownership events, and leave historical decisions unchanged.
+
+A containment rehearsal compares one literal proposed rule with Case objects
+and protected references you select, offline. It records hosts, schemes and
+ports, and exact paths only if you choose to include them; otherwise paths are
+digests. Rejected input, credentials, queries and fragments are never included. A reviewed rehearsal and a later
+containment outcome review are saved only when you choose to, as retained Case
+files with a local review summary; neither changes an action, request, closure
+or Case status, and no control is sent, applied or scheduled.
+
+The optional local browser companion is a separate unpacked extension you
+load yourself. After a right-click on a link or a click on its button, it reads
+only that link's address, or the current tab's address when you ask, removes
+the query and fragment, and keeps the selection in the browser's session memory
+for that tab. It saves local files only when you choose to: the address as
+plain text and an optional intake declaration. It reads no page content,
+cookies, sign-in state or form values, makes no network request and sends
+nothing to WHOISleuth or anyone else.
 
 The isolated `dnssec-validate` and `mail-transport` commands require a selected
 literal public resolver, local trust-anchor document and explicit

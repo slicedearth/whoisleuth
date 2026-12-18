@@ -41,8 +41,12 @@ function preserveExistingEvidence(cases: CaseRecord[]) {
   return bounded;
 }
 
+/** The exact Case state (the existing response-context comparison) and retained source file a derived review was prepared from. */
+export type ExpectedCaseReviewSource = Readonly<{ responseContext: string; attachment: Pick<CaseAttachment, 'id' | 'digestSha256' | 'byteLength' | 'retainedAt'> }>;
+
 export async function retainCaseAttachments(caseId: string, input: readonly SelectedCaseAttachment[], context?:
-  { findings: ExternalFindingsDocument; reviewSummary?: never } | { reviewSummary: LocalCaseReviewSummary; findings?: never }) {
+  { findings: ExternalFindingsDocument; reviewSummary?: never; expectedSource?: never }
+  | { reviewSummary: LocalCaseReviewSummary; findings?: never; expectedSource?: ExpectedCaseReviewSource }) {
   if (!Array.isArray(input) || !input.length || input.length > MAX_SELECTED_FILES) throw new Error(`Select between 1 and ${MAX_SELECTED_FILES} attachments to retain.`);
   const now = new Date().toISOString();
   const selected = input.map(item => ({ attachment: readCaseAttachment({ ...item.attachment, retainedAt: now }), file: item.file }));
@@ -62,6 +66,12 @@ export async function retainCaseAttachments(caseId: string, input: readonly Sele
   return updateBrowserLocalData('cases', current => {
     const original = current.find(record => record.id === caseId);
     if (!original) throw new Error('The Case is no longer available. No files were retained.');
+    const expected = context?.expectedSource;
+    // Checked inside the write: a review of an older Case revision or a changed source file is refused.
+    if (expected && (JSON.stringify(original) !== expected.responseContext || !(original.attachments ?? []).some(item => item.id === expected.attachment.id
+      && item.digestSha256 === expected.attachment.digestSha256 && item.byteLength === expected.attachment.byteLength && item.retainedAt === expected.attachment.retainedAt))) {
+      throw new Error('The Case or its reviewed proposal changed after this review was prepared. Nothing was saved; review it again.');
+    }
     for (const item of selected) assertDerivedCaseAttachmentSource(original, item.attachment);
     let merged = imported ? mergeExternalFindingsIntoCase(current, caseId, imported) : { cases: current, record: original };
     if (reviewPin && !original.evidencePins.some(pin => pin.label === reviewPin.label && pin.source === reviewPin.source && pin.value === reviewPin.value && pin.observedAt === null

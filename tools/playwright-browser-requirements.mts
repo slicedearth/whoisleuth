@@ -15,7 +15,7 @@ export type BrowserLane = 'functional' | 'performance' | 'critical';
 export const CROSS_BROWSER_DEVICES = Object.freeze(['Desktop Firefox', 'Desktop Safari'] as const);
 
 /** Specifications that launch the explicit full Chromium channel themselves. */
-export const FULL_CHROMIUM_SPECS = Object.freeze(['e2e/native-tab-boundary.spec.ts'] as const);
+export const FULL_CHROMIUM_SPECS = Object.freeze(['e2e/browser-companion.spec.ts', 'e2e/native-tab-boundary.spec.ts'] as const);
 
 const LABELS: Readonly<Record<ManagedBrowser, string>> = Object.freeze({
   'chromium-headless-shell': 'Managed Chromium headless shell',

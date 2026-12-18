@@ -1,0 +1,212 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { projectDnsChangeObservation } from '../packages/investigation/dns-change-verification.mts';
+import { assessDnsMigration, readDnsMigrationPlan, type MigrationDomainEvidence, type MigrationSubject } from '../packages/investigation/dns-migration-assurance.mts';
+import { dnsChangeGaps, dnsChangePlan, dnsChangeMxRecheck, dnsChangeRecheck, INTENDED_MX, NEW_NS, OLD_NS, PLAN_AT, RECHECK_AT } from './dns-change-verification-fixture.mts';
+
+const REVIEW_AT = '2026-08-22T00:00:00.000Z';
+const ROLLBACK_AT = '2026-08-21T06:00:00.000Z';
+const AFTER_ROLLBACK = '2026-08-21T12:00:00.000Z';
+const ALPHA = 'alpha.example', BETA = 'beta.example', WWW = 'www.alpha.example';
+
+function planFor(domain: string, overrides: Parameters<typeof dnsChangePlan>[1] = {}, addresses?: unknown) {
+  const exported = dnsChangePlan(domain, overrides) as Record<string, unknown> & { analystProposed: Record<string, unknown>; observed: Record<string, unknown> };
+  // The builder admits only public addresses; this synthetic export uses documentation addresses.
+  if (addresses) exported.analystProposed = { ...exported.analystProposed, criticalAddresses: addresses };
+  if (addresses) exported.observed = { ...exported.observed, criticalAddresses: [{ hostname: WWW, addresses: ['198.51.100.20'] }] };
+  return readDnsMigrationPlan(JSON.stringify(exported));
+}
+
+function observe(body: ReturnType<typeof dnsChangeRecheck>, domain: string, exportedAt = RECHECK_AT, ns = [NEW_NS]) {
+  const dns = { ...body.dns, records: { ...body.dns.records, ns } };
+  return { ...projectDnsChangeObservation({ domain, availability: { domain, observationHostname: domain, dns }, rdap: body.rdap,
+    rdapDiagnostic: body.diagnostics.rdap, exportedAt })!, sourceLabel: `Saved Lookup ${exportedAt}` };
+}
+
+const subject = (hostname: string, role: MigrationSubject['role'] = 'domain', parent = hostname): MigrationSubject => ({
+  hostname, role, parent, register: { classification: 'authored_official', provenance: ['Brand Profile official domain'] } });
+const desired = (nameservers: string[] = [NEW_NS]): MigrationDomainEvidence['desired'] => ({ configured: true, nameservers, tlsSpkiSha256: null, updatedAt: PLAN_AT,
+  rows: [{ field: 'nameservers', state: 'drift', desired: nameservers, observed: [OLD_NS], source: 'Retained Brand posture observation', observedAt: PLAN_AT }] });
+
+test('a multi-domain cutover groups by exact subject and names the one unverified dependency that blocks progress', () => {
+  const alphaPlan = planFor(ALPHA, { proposedMx: INTENDED_MX }, [{ hostname: WWW, addresses: ['192.0.2.20', '2001:db8::20'] }]);
+  const alphaLater = observe(dnsChangeMxRecheck(ALPHA) as unknown as ReturnType<typeof dnsChangeRecheck>, ALPHA);
+  const gaps = dnsChangeGaps(BETA);
+  const betaPlan = readDnsMigrationPlan(JSON.stringify(gaps.plan));
+  const betaLater = { ...projectDnsChangeObservation({ domain: BETA, availability: { domain: BETA, observationHostname: BETA, dns: { ...gaps.later.dns, records: { ns: [NEW_NS, gaps.unsampled] } } },
+    rdap: gaps.later.rdap, rdapDiagnostic: gaps.later.diagnostics.rdap, exportedAt: RECHECK_AT })!, sourceLabel: 'Saved Lookup beta' };
+  const result = assessDnsMigration({
+    generatedAt: REVIEW_AT,
+    subjects: [subject(BETA), subject(WWW, 'service_hostname', ALPHA), subject(ALPHA)],
+    domains: [
+      { domain: ALPHA, plan: alphaPlan, desired: desired(), later: [alphaLater], rollbackClaimedAt: null },
+      { domain: BETA, plan: betaPlan, desired: desired([NEW_NS]), later: [betaLater], rollbackClaimedAt: null },
+    ],
+    services: [{ hostname: WWW, exportedAt: RECHECK_AT, observedAt: RECHECK_AT, a: ['192.0.2.20'], aaaa: ['2001:db8::20'], sourceLabel: 'Saved Lookup www' }],
+  });
+  assert.deepEqual(result.subjects.map(item => [item.hostname, item.state, item.prerequisite]), [
+    [ALPHA, 'supplied_observations_match', null],
+    [BETA, 'blocked', 'dependency_unverified'],
+    [WWW, 'supplied_observations_match', null],
+  ]);
+  assert.deepEqual(result.progress, { state: 'blocked', subject: BETA, prerequisite: 'dependency_unverified' });
+  const alpha = result.subjects[0]!;
+  assert.deepEqual([...new Set(alpha.intended.map(check => check.dependency))], ['delegation', 'dnssec', 'mail']);
+  assert.ok(alpha.intended.filter(check => check.required).every(check => check.state === 'matches'));
+  assert.ok(alpha.intended.every(check => check.source && (check.observedAt === null || check.observedAt === RECHECK_AT)));
+  assert.equal(alpha.knownBefore.planConsistency, 'matches');
+  assert.equal(alpha.rollback, null);
+  const unsampled = result.subjects[1]!.intended.find(check => check.source.includes(gaps.unsampled));
+  assert.equal(unsampled?.state, 'not_verified');
+  // Parent evidence is reported as not verified, never as equality.
+  assert.ok(result.subjects[1]!.intended.some(check => check.source === 'Direct parent referral' && check.state === 'not_verified' && !check.required));
+});
+
+test('missing prerequisites stop progress in order, and a supposed rollback needs a later observation against retained before values', () => {
+  const plan = planFor(ALPHA);
+  const base = { domain: ALPHA, plan, desired: desired(), later: [] as MigrationDomainEvidence['later'], rollbackClaimedAt: null as string | null };
+  const run = (domain: MigrationDomainEvidence, subjects = [subject(ALPHA)]) => assessDnsMigration({ generatedAt: REVIEW_AT, subjects, domains: [domain], services: [] });
+  assert.equal(run({ ...base, plan: null }).subjects[0]?.prerequisite, 'rehearsal_plan_missing');
+  assert.equal(run({ ...base, plan: { ...plan, baselineComplete: false } }).subjects[0]?.prerequisite, 'rehearsal_baseline_incomplete');
+  assert.equal(run(base).subjects[0]?.prerequisite, 'later_observation_needed');
+  const early = observe(dnsChangeRecheck(ALPHA), ALPHA, PLAN_AT);
+  assert.equal(run({ ...base, later: [early] }).subjects[0]?.prerequisite, 'later_observation_needed');
+  const service = run({ ...base }, [subject(ALPHA), subject(WWW, 'service_hostname', ALPHA)]).subjects[1]!;
+  assert.equal(service.prerequisite, 'intended_addresses_not_planned');
+
+  // The cutover was observed; a rollback is then claimed. The earlier cutover observation is not rollback evidence.
+  const cutover = observe(dnsChangeRecheck(ALPHA), ALPHA);
+  const claimed = run({ ...base, later: [cutover], rollbackClaimedAt: ROLLBACK_AT }).subjects[0]!;
+  assert.equal(claimed.rollback?.checks.length, 0);
+  assert.match(claimed.rollback?.detail ?? '', /after the claimed rollback/u);
+  const reverted = dnsChangeRecheck(ALPHA);
+  reverted.rdap.parsed.nameservers = [OLD_NS];
+  reverted.dns.delegation.authorities = [{ nameserver: OLD_NS, state: 'success', nameservers: [OLD_NS], attempts: [{ state: 'success', nameservers: [OLD_NS] }] }];
+  for (const target of [reverted.diagnostics.rdap, reverted.dns, reverted.dns.delegation]) Object.assign(target, target === reverted.diagnostics.rdap ? { fetchedAt: AFTER_ROLLBACK } : { observedAt: AFTER_ROLLBACK });
+  const rolledBack = run({ ...base, later: [cutover, observe(reverted, ALPHA, AFTER_ROLLBACK, [OLD_NS])], rollbackClaimedAt: ROLLBACK_AT }).subjects[0]!;
+  assert.ok(rolledBack.rollback!.checks.filter(check => check.required && check.record === 'NS').every(check => check.state === 'matches'));
+  // Intended-state checks use the latest eligible measurement and are reported separately from the rollback.
+  assert.equal(rolledBack.intended.find(check => check.source === 'Registry RDAP publication')?.state, 'differs');
+  // A re-export of the cutover file with a newer file time is still measured before the claim.
+  const reExport = { ...cutover, exportedAt: REVIEW_AT, sourceLabel: 'Re-exported cutover' };
+  assert.equal(run({ ...base, later: [reExport], rollbackClaimedAt: ROLLBACK_AT }).subjects[0]!.rollback?.checks.length, 0);
+  assert.throws(() => run(base, [subject(ALPHA), subject('www.other.example', 'service_hostname', 'other.example')]), /belong to a selected domain/u);
+});
+
+test('service and rollback evidence is chosen by source measurement, never by a newer file, and tied disagreements establish nothing', () => {
+  const plan = planFor(ALPHA, {}, [{ hostname: WWW, addresses: ['192.0.2.20'] }]);
+  const domain = { domain: ALPHA, plan, desired: desired(), later: [observe(dnsChangeRecheck(ALPHA), ALPHA)], rollbackClaimedAt: ROLLBACK_AT };
+  const service = (observedAt: string | null, a: string[] | null, exportedAt = REVIEW_AT, label = 'www') => ({ hostname: WWW, exportedAt, observedAt, a, aaaa: null, sourceLabel: label });
+  const run = (services: Parameters<typeof assessDnsMigration>[0]['services']) => assessDnsMigration({ generatedAt: REVIEW_AT,
+    subjects: [subject(ALPHA), subject(WWW, 'service_hostname', ALPHA)], domains: [domain], services }).subjects[1]!;
+  // Measured at rehearsal time, undated, or after the review: re-exported later, still ineligible.
+  for (const stale of [service(PLAN_AT, ['192.0.2.20']), service(null, ['192.0.2.20']), service('2026-08-23T00:00:00.000Z', ['192.0.2.20'])]) {
+    const result = run([stale]);
+    assert.equal(result.prerequisite, 'later_observation_needed');
+    assert.equal(result.ineligibleObservations, 1);
+  }
+  // Measured after its own saved file time: a declared measurement cannot postdate its file.
+  assert.equal(run([service(RECHECK_AT, ['192.0.2.20'], PLAN_AT)]).prerequisite, 'later_observation_needed');
+  assert.equal(run([service(RECHECK_AT, ['192.0.2.20'])]).state, 'supplied_observations_match');
+  const tied = run([service(RECHECK_AT, ['192.0.2.20'], REVIEW_AT, 'one'), service(RECHECK_AT, ['192.0.2.99'], REVIEW_AT, 'two')]);
+  assert.equal(tied.prerequisite, 'conflicting_observations');
+  // A sample measured before the claimed rollback does not verify it, even when the file is newer.
+  const preRollback = run([service(RECHECK_AT, ['198.51.100.20'])]);
+  assert.equal(preRollback.rollback?.checks[0]?.state, 'observation_needed');
+  const afterRollback = run([service(RECHECK_AT, ['192.0.2.20']), service(AFTER_ROLLBACK, ['198.51.100.20'])]);
+  assert.equal(afterRollback.rollback?.checks[0]?.state, 'matches');
+  assert.equal(afterRollback.intended[0]?.state, 'differs', 'the intended check also uses the latest eligible measurement');
+  // Before-change values are labelled as retained in the rehearsal, not measured at its time.
+  const known = assessDnsMigration({ generatedAt: REVIEW_AT, subjects: [subject(ALPHA)], domains: [domain], services: [] }).subjects[0]!.knownBefore.values[0]!;
+  assert.match(known.source, /original capture time not carried/u);
+  assert.equal(known.retainedInRehearsalAt, PLAN_AT);
+});
+
+test('a replacement key is verified only from a complete exact-host TLS public-key observation, separately from the retained previous key', () => {
+  const NEW_KEY = 'b'.repeat(64), OLD_KEY = 'c'.repeat(64);
+  const plan = planFor(ALPHA, { certificateKeyChange: 'rotate', proposedTlsSpkiSha256: NEW_KEY, currentTlsSpkiSha256: OLD_KEY, certificateReplacementReady: true });
+  assert.deepEqual(plan.certificate, { change: 'rotate', replacementReady: true, beforeSpkiSha256: OLD_KEY, plannedSpkiSha256: NEW_KEY });
+  const later = [observe(dnsChangeRecheck(ALPHA), ALPHA)];
+  const tls = (spkiSha256: string | null, hostname = ALPHA, observedAt = RECHECK_AT) => ({ hostname, observedAt, exportedAt: REVIEW_AT, spkiSha256, sourceLabel: 'Saved Lookup' });
+  const check = (observations: { hostname: string; observedAt: string; exportedAt: string; spkiSha256: string | null; sourceLabel: string }[], rollbackClaimedAt: string | null = null) =>
+    assessDnsMigration({ generatedAt: REVIEW_AT, subjects: [subject(ALPHA)], domains: [{ domain: ALPHA, plan, desired: desired(), later, tls: observations, rollbackClaimedAt }], services: [] }).subjects[0]!;
+  const certificate = (subjectResult: ReturnType<typeof check>) => subjectResult.intended.find(item => item.dependency === 'certificate')!;
+  assert.equal(certificate(check([tls(NEW_KEY)])).state, 'matches');
+  assert.equal(certificate(check([tls(OLD_KEY)])).state, 'differs');
+  assert.equal(certificate(check([tls(null)])).state, 'not_verified');
+  assert.equal(certificate(check([tls(NEW_KEY, 'www.alpha.example')])).state, 'observation_needed');
+  assert.equal(certificate(check([tls(NEW_KEY, ALPHA, PLAN_AT)])).state, 'observation_needed');
+  const rolled = check([tls(NEW_KEY), tls(OLD_KEY, ALPHA, AFTER_ROLLBACK)], ROLLBACK_AT);
+  assert.equal(rolled.rollback?.checks.find(item => item.dependency === 'certificate')?.state, 'matches');
+  assert.equal(certificate(rolled).state, 'differs', 'the latest eligible key is the previous one, so the intended key is not shown as current');
+});
+
+import { buildCliLookupDocument, serializeCliLookupDocument } from '../cli/saved-lookup.mts';
+import { runLookupEvidenceReplayOperation } from '../frontend/src/lib/lookup-evidence-replay-worker-model.ts';
+import { lookupTlsPublicKeyObservation } from '../packages/evidence/lookup-tls-observation.mts';
+
+test('the admitted saved-Lookup file supplies the exact host’s public-key digest, never the leaf fingerprint or partial evidence', async () => {
+  const later = dnsChangeRecheck(ALPHA);
+  const tls = { status: 'success', observedAt: RECHECK_AT, certificate: { fingerprintSha256: 'd'.repeat(64), publicKey: { fingerprintSha256: 'B'.repeat(64) } } };
+  const text = serializeCliLookupDocument(buildCliLookupDocument(ALPHA, { type: 'domain', inputHostname: ALPHA, registrableDomain: ALPHA, isSubdomain: false, value: ALPHA },
+    { diagnostics: later.diagnostics, rdap: later.rdap, availability: { domain: ALPHA, observationHostname: ALPHA, dns: later.dns, tls, applicable: true, state: 'registered', confidence: 'high' } },
+    REVIEW_AT, 'deep'));
+  const read = await runLookupEvidenceReplayOperation({ kind: 'dns_change', file: new Blob([text]), includeMx: true, includeMigrationContext: true });
+  assert.equal(read.kind, 'dns_change');
+  if (read.kind !== 'dns_change') return;
+  assert.deepEqual(read.result.tlsPublicKey, { hostname: ALPHA, observedAt: RECHECK_AT, complete: true, spkiSha256: 'b'.repeat(64), exportedAt: REVIEW_AT });
+  const plain = await runLookupEvidenceReplayOperation({ kind: 'dns_change', file: new Blob([text]) });
+  assert.equal(plain.kind === 'dns_change' && 'tlsPublicKey' in plain.result, false, 'the projection is only read on request');
+  assert.equal(lookupTlsPublicKeyObservation({ domain: ALPHA, tls: { ...tls, status: 'partial' } }, ALPHA).spkiSha256, null);
+  assert.equal(lookupTlsPublicKeyObservation({ domain: ALPHA, tls: { ...tls, complete: false } }, ALPHA).spkiSha256, null);
+  assert.equal(lookupTlsPublicKeyObservation({ domain: ALPHA, tls: { ...tls, checkedAt: AFTER_ROLLBACK } }, ALPHA).observedAt, null);
+  assert.equal(lookupTlsPublicKeyObservation({ domain: ALPHA, observationHostname: WWW, tls }, ALPHA).hostname, WWW);
+});
+
+test('every contributing source is qualified against the review time; a later authority sample is not assessed', () => {
+  const plan = planFor(ALPHA);
+  const body = dnsChangeRecheck(ALPHA);
+  const LATER_SAMPLE = '2026-08-23T00:00:00.000Z', FILE_AT = '2026-08-24T00:00:00.000Z';
+  body.dns.delegation.observedAt = LATER_SAMPLE;
+  const observation = observe(body, ALPHA, FILE_AT);
+  const run = (generatedAt: string) => assessDnsMigration({ generatedAt, subjects: [subject(ALPHA)],
+    domains: [{ domain: ALPHA, plan, desired: desired(), later: [observation], rollbackClaimedAt: null }], services: [] }).subjects[0]!;
+  const asOf22 = run(REVIEW_AT);
+  const authority = asOf22.intended.find(check => check.source.startsWith('Direct nameserver'))!;
+  assert.deepEqual([authority.state, authority.observed], ['not_verified', null]);
+  assert.match(authority.detail, /after this review time/u);
+  assert.equal(asOf22.intended.find(check => check.source === 'Registry RDAP publication' && check.record === 'NS')?.state, 'matches');
+  assert.equal(asOf22.prerequisite, 'dependency_unverified');
+  // Reviewed at the sample's own time, the same rows qualify.
+  const asOf23 = run(LATER_SAMPLE);
+  assert.equal(asOf23.intended.find(check => check.source.startsWith('Direct nameserver'))?.state, 'matches');
+  assert.equal(asOf23.prerequisite, null);
+  assert.equal(observation.exportedAt, FILE_AT, 'the file time is kept as provenance');
+});
+
+test('tied measurements that differ in MX qualification are inconclusive in either order, while identical ones from different files agree', () => {
+  const mxSource = dnsChangeMxRecheck(ALPHA) as unknown as ReturnType<typeof dnsChangeRecheck>;
+  const project = (hasMx: boolean | undefined, label: string, exportedAt = RECHECK_AT) => {
+    const dns = { ...mxSource.dns, records: { ...mxSource.dns.records, ns: [NEW_NS] }, ...(hasMx === undefined ? {} : { hasMx }) };
+    return { ...projectDnsChangeObservation({ domain: ALPHA, availability: { domain: ALPHA, observationHostname: ALPHA, dns }, rdap: mxSource.rdap,
+      rdapDiagnostic: mxSource.diagnostics.rdap, exportedAt })!, sourceLabel: label };
+  };
+  const good = project(undefined, 'good'), bad = project(false, 'bad');
+  assert.equal(bad.mx.conflicting, true);
+  assert.deepEqual(bad.mx.values, good.mx.values);
+  const run = (later: typeof good[], options: { rollbackClaimedAt?: string; currentMx?: string } = {}) => {
+    const plan = planFor(ALPHA, { proposedMx: INTENDED_MX, ...(options.currentMx ? { currentMx: options.currentMx.split('\n') } : {}) });
+    return assessDnsMigration({ generatedAt: REVIEW_AT, subjects: [subject(ALPHA)],
+      domains: [{ domain: ALPHA, plan, desired: desired(), later, rollbackClaimedAt: options.rollbackClaimedAt ?? null }], services: [] }).subjects[0]!;
+  };
+  for (const order of [[good, bad], [bad, good]]) assert.equal(run(order).prerequisite, 'conflicting_observations');
+  // Identical evidence in two files with different labels and file times is not a conflict.
+  const copy = project(undefined, 'copy', REVIEW_AT);
+  for (const order of [[good, copy], [copy, good]]) assert.equal(run(order).prerequisite, null);
+  // The same rule applies to a supposed rollback compared with retained before-change MX.
+  for (const order of [[good, bad], [bad, good]]) {
+    const rollback = run(order, { rollbackClaimedAt: PLAN_AT.replace('00:00:00', '12:00:00'), currentMx: INTENDED_MX }).rollback!;
+    assert.equal(rollback.checks.length, 0);
+    assert.match(rollback.detail, /disagree/u);
+  }
+});

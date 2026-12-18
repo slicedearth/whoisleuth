@@ -37,6 +37,7 @@ import { INFRASTRUCTURE_OBSERVATION_SCHEMA, MAX_INFRASTRUCTURE_OBSERVATION_BYTES
 import { exact } from '../packages/evidence/artifact-structure.mts';
 import { INFRASTRUCTURE_COMPARISON_INPUT_SCHEMA, MAX_INFRASTRUCTURE_COMPARISON_INPUT_BYTES } from '../packages/contracts/external-observation-interchange.mts';
 import { CASE_CONTAINMENT_INPUT_SCHEMA, readCaseContainmentInput, formatCaseContainmentHandoff, type CaseContainmentHandoff } from '../packages/cases/case-containment-handoff.mts';
+import { CONTAINMENT_REHEARSAL_INPUT_SCHEMA, readContainmentRehearsalInput, formatContainmentRehearsal, type ContainmentRehearsal } from '../packages/cases/case-containment-rehearsal.mts';
 import { BIMI_CERTIFICATE_INPUT_SCHEMA } from '../packages/contracts/bimi-certificate.mts';
 import { MONITORING_PLAN_INPUT_SCHEMA, MONITORING_PLAN_SUPPORTED_VERSIONS } from '../packages/contracts/monitoring-plan.mts';
 import { buildMonitoringPlan, reviewMonitoringCapacity } from '../packages/monitoring/monitoring-plan.mts';
@@ -90,7 +91,7 @@ function buildOfflineEvidenceReview(value: unknown, generatedAt = new Date().toI
 
 function buildOfflineEvidenceReviewInput(value: unknown, generatedAt: string, input: UnknownRecord) {
   if (input.schema === LOCAL_MMDB_QUERY_SCHEMA) throw new CliUsageError('Local MMDB review requires --mmdb <database-file>.');
-  let kind: 'selected_service_context' | 'monitoring_plan' | 'bimi_certificate' | 'internal_containment' | 'infrastructure' | 'infrastructure_comparison' | 'rdap_search' | 'dnssec' | 'tlsa' | 'rpki' | 'cryptographic_assurance' | 'geoip' | 'encrypted_dns' | 'zone_intent' | 'domain_portfolio' | 'domain_change' | 'dns_convergence' | 'nameserver_preflight' | 'trust_store' | ContextReviewKind;
+  let kind: 'selected_service_context' | 'monitoring_plan' | 'bimi_certificate' | 'internal_containment' | 'containment_rehearsal' | 'infrastructure' | 'infrastructure_comparison' | 'rdap_search' | 'dnssec' | 'tlsa' | 'rpki' | 'cryptographic_assurance' | 'geoip' | 'encrypted_dns' | 'zone_intent' | 'domain_portfolio' | 'domain_change' | 'dns_convergence' | 'nameserver_preflight' | 'trust_store' | ContextReviewKind;
   let result: unknown;
   if (input.schema === SELECTED_SERVICE_CONTEXT_INPUT_SCHEMA) {
     kind = 'selected_service_context'; result = reviewSelectedServiceContext(input, generatedAt);
@@ -98,6 +99,8 @@ function buildOfflineEvidenceReviewInput(value: unknown, generatedAt: string, in
     kind = 'monitoring_plan'; result = buildMonitoringPlan(input, generatedAt);
   } else if (input.schema === CASE_CONTAINMENT_INPUT_SCHEMA) {
     kind = 'internal_containment'; result = readCaseContainmentInput(input, generatedAt);
+  } else if (input.schema === CONTAINMENT_REHEARSAL_INPUT_SCHEMA) {
+    kind = 'containment_rehearsal'; result = readContainmentRehearsalInput(input, generatedAt);
   } else if (input.schema === INFRASTRUCTURE_OBSERVATION_SCHEMA) {
     if (typeof value === 'string' && new TextEncoder().encode(value).byteLength > MAX_INFRASTRUCTURE_OBSERVATION_BYTES) throw new TypeError('Infrastructure snapshot input exceeds its byte bound.');
     kind = 'infrastructure';
@@ -256,6 +259,7 @@ async function buildOfflineEvidenceReviewWithLocalResources(
 
 function formatOfflineEvidenceReview(document: Awaited<ReturnType<typeof buildOfflineEvidenceReviewWithLocalResources>>): string {
   if (document.kind === 'internal_containment') return formatCaseContainmentHandoff(document.result as CaseContainmentHandoff);
+  if (document.kind === 'containment_rehearsal') return formatContainmentRehearsal(document.result as ContainmentRehearsal);
   const result = record(document.result);
   if (document.kind === 'geoip' && result.schema === LOCAL_MMDB_REVIEW_SCHEMA && result.version !== LOCAL_MMDB_REVIEW_VERSION) {
     throw new CliUsageError('Offline evidence review does not support this MMDB result version.');
