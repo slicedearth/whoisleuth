@@ -146,9 +146,12 @@ it checks a reachable local Docker socket or the exact binaries in
 `WHOISLEUTH_VERIFICATION_REDIS_BIN_DIR` without starting a server or pulling an
 image. The Redis suite still starts and cleans up its own private fixture.
 
-Run `node tools/region-trial/measure.mts` with the three browser engines to
-compare the image-region worker's two paths. It checks the worker policy
-and matching results, including preview pixels, before reporting timings.
+On a fresh checkout, run `npm run sync --workspace=frontend` after
+installing dependencies to generate the frontend compiler configuration.
+Then run `node tools/region-trial/measure.mts` with the three browser
+engines installed. It compares the image-region worker's two paths,
+checking the worker policy and matching results, including preview
+pixels, before reporting timings.
 Synthetic images test parity, not the accuracy of a visual lead.
 
 Only the disposable region-search worker compiles the bundled module. Its
