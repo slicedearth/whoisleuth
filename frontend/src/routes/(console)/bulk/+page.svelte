@@ -12,10 +12,10 @@
   import { keepFocusBelow } from '#lib/visible-focus.ts';
   import {
     activeProfile,
-    isDomainAllowlisted,
     type ActiveBrandProfileSourceState,
     type BrandProfile,
   } from '#lib/brand-profiles.ts';
+  import { prepareDomainMatch } from '#lib/analysis/brand-profile-signals.ts';
   import type { BrowserLocalCollectionLoadState } from '#lib/browser-local-data-service.ts';
   import {
     consumeCandidateHandoff,
@@ -680,7 +680,7 @@
       }
     }
   });
-  const coverage = $derived.by(() => {
+  const coverageInputs = $derived.by(() => {
     if (
       profileSourceState !== 'ready' ||
       !handoff ||
@@ -688,11 +688,16 @@
     )
       return null;
     const generated = handoff.generatedCandidates || handoff.candidates;
-    const trusted = new Set(
-      generated
-        .filter((candidate) => isDomainAllowlisted(candidate.domain, profile))
-        .map((candidate) => candidate.domain),
-    );
+    const match = prepareDomainMatch(profile);
+    const trusted = new Set<string>();
+    for (const { domain } of generated) {
+      if (match(domain)) trusted.add(domain);
+    }
+    return { generated, trusted };
+  });
+  const coverage = $derived.by(() => {
+    if (!coverageInputs) return null;
+    const { generated, trusted } = coverageInputs;
     return buildCoverageReport(
       results.map((row) => ({
         ...row.saved,

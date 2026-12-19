@@ -19,16 +19,18 @@ export type BrandDomainMatch = Readonly<{
 }>;
 type DomainLists = Pick<BrandProfileSignalProfile, 'officialDomains' | 'approvedPartnerDomains' | 'allowlistedDomains'>;
 
+const DECLARATIONS = [
+  ['official', 'officialDomains', 'Exact official-domain declaration'],
+  ['partner', 'approvedPartnerDomains', 'Exact approved-partner declaration'],
+  ['allowlisted', 'allowlistedDomains', 'Exact domain allowlist entry'],
+] as const;
+
 /** Build once per selected profile, never across revisions or workspaces. */
 export function prepareDomainMatch(profile: DomainLists | null) {
   const declarations = new Map<string, BrandDomainMatch>();
   if (profile) {
-    for (const [kind, values, reason] of [
-      ['official', profile.officialDomains, 'Exact official-domain declaration'],
-      ['partner', profile.approvedPartnerDomains, 'Exact approved-partner declaration'],
-      ['allowlisted', profile.allowlistedDomains, 'Exact domain allowlist entry'],
-    ] as const) {
-      for (const value of values) {
+    for (const [kind, field, reason] of DECLARATIONS) {
+      for (const value of profile[field]) {
         const matchedDomain = normalizedDomain(value);
         if (!declarations.has(matchedDomain)) {
           declarations.set(matchedDomain, Object.freeze({ kind, matchedDomain, reason }));
@@ -40,7 +42,14 @@ export function prepareDomainMatch(profile: DomainLists | null) {
 }
 
 export function profileDomainMatch(domain: string, profile: DomainLists | null = null): BrandDomainMatch | null {
-  return profile && domain ? prepareDomainMatch(profile)(domain) : null;
+  if (!profile || !domain) return null;
+  const matchedDomain = normalizedDomain(domain);
+  for (const [kind, field, reason] of DECLARATIONS) {
+    if (profile[field].some(value => normalizedDomain(value) === matchedDomain)) {
+      return { kind, matchedDomain, reason };
+    }
+  }
+  return null;
 }
 
 export function profileDomainKind(
@@ -60,7 +69,10 @@ export function profileSignals(
   evidence: Record<string, unknown>,
   profile: BrandProfileSignalProfile | null = null,
 ) {
-  return prepareProfileSignals(profile)(domain, evidence);
+  const match = Array.isArray(evidence.externalAssetHosts) && evidence.externalAssetHosts.length
+    ? prepareDomainMatch(profile)
+    : (value: string) => profileDomainMatch(value, profile);
+  return evaluateSignals(domain, evidence, profile, match);
 }
 
 function evaluateSignals(

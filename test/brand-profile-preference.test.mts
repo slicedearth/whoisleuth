@@ -90,6 +90,9 @@ test('prepared matches preserve role priority and stay local to the selected pro
   const current = prepareProfileSignals(profile);
   const other = prepareProfileSignals({ ...profile, officialDomains: [] });
   const evidence = { externalAssetHosts: ['origin.example'] };
+  for (const domain of ['Origin.Example.', 'cdn.example', 'sub.origin.example', '']) {
+    assert.deepEqual(current(domain, evidence), profileSignals(domain, evidence, profile));
+  }
   assert.equal(current('origin.example', evidence).trusted, 'official');
   assert.equal(current('cdn.example', evidence).trusted, 'partner');
   assert.equal(other('origin.example', evidence).trusted, 'partner');
