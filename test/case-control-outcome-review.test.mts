@@ -5,6 +5,7 @@ import { addCaseAttachments } from '../packages/cases/case-attachment-model.mts'
 import { localCaseReviewPin } from '../packages/cases/case-review-summary.mts';
 import type { CaseRecord } from '../packages/cases/case-record-contracts.mts';
 import type { CaseObservedEffectState } from '../packages/cases/case-response-records.mts';
+import { containmentProposalFiles } from '../packages/cases/case-containment-proposal.mts';
 import { caseRecheckAnswerContext } from '../packages/cases/case-recheck-model.mts';
 import { sha256IdentityHex } from '../packages/evidence/record-identity.mts';
 import {
@@ -142,6 +143,13 @@ test('same-time proposals, unscoped history, contrary outcomes and missing revie
   assert.equal(second.targets[0]?.state, 'no_linked_evidence');
 
   const withoutSummary = { ...record, evidencePins: record.evidencePins.filter(pin => pin.id !== one.pinId) };
+  const files = containmentProposalFiles(withoutSummary);
+  assert.deepEqual(files.reviewed.map(file => file.id), ['two']);
+  assert.equal(files.withoutReview, 1);
+  const duplicate = record.evidencePins.find(pin => pin.id === one.pinId)!;
+  const ambiguous = containmentProposalFiles({ ...record, evidencePins: [...record.evidencePins, { ...duplicate, id: 'copy' }] });
+  assert.deepEqual(ambiguous.reviewed.map(file => file.id), ['two']);
+  assert.equal(ambiguous.withoutReview, 1);
   const unlinked = reviewContainmentOutcome(withoutSummary, proposals, 'one', at(5));
   assert.equal(unlinked.proposal.reportLink, 'not_established');
   assert.equal(unlinked.targets[0]?.reports.length, 0);

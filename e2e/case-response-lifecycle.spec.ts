@@ -1032,6 +1032,10 @@ test('append-only response review, exact authorisation, independent verification
   const restoredWorkspace=await openCaseResponseWorkspace(page);
   await openCaseSection(page, 'Summary');
   await expect(restoredWorkspace.getByRole('group', { name: 'Retained Case records' })).toContainText('1 pin');
-  await expect(restoredWorkspace).toContainText('Registrar response path');
-  await expect(restoredWorkspace).toContainText('registrar report · acknowledged');
+  await openCaseSection(page, 'Assessment');
+  await branch.getByText('Group evidence and decisions into investigation branches', { exact: true }).click();
+  await expect(branch.getByText('Registrar response path', { exact: true })).toBeVisible();
+  await openCaseSection(page, 'Response');
+  await action.getByText('Track append-only response actions', { exact: true }).click();
+  await expect(action.getByText('registrar report · acknowledged', { exact: true })).toBeVisible();
 });

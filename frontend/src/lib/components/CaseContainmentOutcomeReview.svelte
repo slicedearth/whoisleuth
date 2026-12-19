@@ -3,7 +3,6 @@
   import type { CaseRecord } from '#lib/cases.ts';
   import type { PersistCaseOperation } from '#lib/analysis/case-response-stage.ts';
   import {
-    CONTAINMENT_REHEARSAL_FILE_NAME,
     CONTAINMENT_REHEARSAL_RESULT_LABELS,
     CONTAINMENT_CONTROL_LAYERS,
     MAX_REHEARSAL_OUTPUT_BYTES,
@@ -15,31 +14,33 @@
     OUTCOME_OBSERVATION_STATES,
     OUTCOME_REPORT_CATEGORIES,
     OUTCOME_TARGET_STATES,
-    containmentProposalSummaryPin,
     formatContainmentOutcomeReview,
     reviewContainmentOutcome,
     type ContainmentOutcomeReview,
     type ContainmentProposal,
     type OutcomeReportCategory,
   } from '../../../../packages/cases/case-control-outcome-review.mts';
+  import type { containmentProposalFiles } from '../../../../packages/cases/case-containment-proposal.mts';
   import { parseBoundedJson } from '../../../../packages/analysis/bounded-json.mts';
   import { sha256ArtifactBytes } from '../../../../packages/evidence/artifact-integrity.mts';
   import { prepareCaseAttachmentFiles, readSelectedCaseFileBodies, retainCaseAttachments } from '#lib/case-attachments.ts';
   import { downloadLocalFile } from '#lib/download-local-file.ts';
 
-  let { record, mutationBusy, persistOperation }: { record: CaseRecord; mutationBusy: boolean; persistOperation: PersistCaseOperation } = $props();
+  let { record, mutationBusy, persistOperation, toggle, proposals: proposalFiles }: {
+    record: CaseRecord; toggle: HTMLElement;
+    proposals: ReturnType<typeof containmentProposalFiles>;
+    mutationBusy: boolean; persistOperation: PersistCaseOperation;
+  } = $props();
   let proposals = $state.raw<ContainmentProposal[]>([]), unreadable = $state(0), loadState = $state<'idle' | 'loading' | 'ready'>('idle');
   let loadedKey = $state(''), readingKey = $state(''), reviewedContext = $state(''), selectedId = $state(''), review = $state.raw<ContainmentOutcomeReview | null>(null), signature = $state('');
   let error = $state(''), message = $state(''), saving = $state(false), owner = $state('');
-  let heading = $state<HTMLHeadingElement>(), toggle = $state<HTMLElement>();
+  let heading = $state<HTMLHeadingElement>();
   let active = true, readGeneration = 0;
   onDestroy(() => { active = false; });
-  const candidates = $derived((record.attachments ?? []).filter(item => item.fileName === CONTAINMENT_REHEARSAL_FILE_NAME && item.mediaType === 'application/json'));
-  // Only a file recorded with its own review summary is a reviewed proposal; a matching name alone is not.
-  const reviewed = $derived(candidates.filter(item => containmentProposalSummaryPin(record, item.digestSha256)));
+  const reviewed = $derived(proposalFiles.reviewed);
   const retained = $derived(reviewed.slice(-MAX_OUTCOME_REVIEW_PROPOSALS));
   const omitted = $derived(Math.max(0, reviewed.length - retained.length));
-  const withoutReview = $derived(candidates.length - reviewed.length);
+  const withoutReview = $derived(proposalFiles.withoutReview);
   const retainedKey = $derived(JSON.stringify([record.id, retained.map(item => [item.id, item.digestSha256, item.byteLength, item.retainedAt])]));
   const currentSignature = $derived(JSON.stringify([record.id, record.updatedAt, selectedId, retainedKey]));
   $effect(() => {
@@ -131,7 +132,7 @@
   const categories = Object.keys(OUTCOME_REPORT_CATEGORIES) as OutcomeReportCategory[];
 </script>
 
-<details class="outcome"><summary bind:this={toggle}>Review a containment outcome independently · {reviewed.length} reviewed proposals</summary><div class="body">
+<div class="body">
   <p>Compare one saved reviewed proposal with the action events that cite its review summary, and with later comparable observations of its exact objects. Nothing is sent, applied, scheduled or closed.</p>
   {#if withoutReview}<p>{withoutReview} rehearsal file{withoutReview === 1 ? ' has' : 's have'} no recorded review summary and {withoutReview === 1 ? 'is' : 'are'} not treated as a reviewed proposal.</p>{/if}
   {#if omitted}<p>Only the latest {MAX_OUTCOME_REVIEW_PROPOSALS} reviewed proposals are read; {omitted} earlier {omitted === 1 ? 'one is' : 'ones are'} not shown.</p>{/if}
@@ -175,11 +176,11 @@
       </div>
     </section>
   {/if}
-  <p role="status">{message}</p>
-</div></details>
+  <p role="status" aria-label="Containment outcome status">{message}</p>
+</div>
 
 <style>
-  .outcome, .body, fieldset, .result, article, .columns section { min-width: 0; }
+  .body, fieldset, .result, article, .columns section { min-width: 0; }
   .body, fieldset, .result, article { display: grid; gap: 10px; }
   .body { padding-block: 12px; }
   summary { cursor: pointer; min-height: 32px; padding-block: 6px; }

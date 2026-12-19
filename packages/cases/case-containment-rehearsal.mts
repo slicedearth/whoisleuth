@@ -408,4 +408,4 @@ export function readContainmentRehearsalDocument(raw: unknown) {
 }
 
 export type RetainedContainmentRehearsal = ReturnType<typeof readContainmentRehearsalDocument>;
-export const CONTAINMENT_REHEARSAL_FILE_NAME = 'containment-rehearsal.json';
+export { CONTAINMENT_REHEARSAL_FILE_NAME } from './case-containment-proposal.mts';

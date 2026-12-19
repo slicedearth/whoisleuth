@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { compareControls } from '#lib/analysis/control-comparison.ts';
   import { onDestroy, tick } from 'svelte';
   import type { CaseRecord } from '#lib/cases.ts';
   import type { PersistCaseOperation } from '#lib/analysis/case-response-stage.ts';
@@ -26,7 +27,10 @@
   import { trackTransientCaseDraft } from '#lib/controllers/case-draft.svelte.ts';
   import CaseExposureReplay from './CaseExposureReplay.svelte';
 
-  let { record, mutationBusy, persistOperation }: { record: CaseRecord; mutationBusy: boolean; persistOperation: PersistCaseOperation } = $props();
+  let { record, mutationBusy, persistOperation, toggle }: {
+    record: CaseRecord; toggle: HTMLElement;
+    mutationBusy: boolean; persistOperation: PersistCaseOperation;
+  } = $props();
   const layers = Object.keys(CONTAINMENT_CONTROL_LAYERS) as ContainmentControlLayer[];
   let objectKeys = $state<string[]>([]);
   let protectedReferences = $state<{ label: string; reference: string }[]>([]);
@@ -36,7 +40,7 @@
   let exposure = $state.raw<DnsExposureReplay | null>(null);
   let report = $state.raw<ContainmentRehearsal | null>(null), signature = $state(''), reviewed = $state(false);
   let error = $state(''), message = $state(''), saving = $state(false), owner = $state('');
-  let heading = $state<HTMLHeadingElement>(), toggle = $state<HTMLElement>();
+  let heading = $state<HTMLHeadingElement>();
   let active = true;
   onDestroy(() => { active = false; });
   trackTransientCaseDraft(() => objectKeys.length > 0 || protectedReferences.length > 0 || Boolean(value));
@@ -50,12 +54,17 @@
     exposure,
     includeExactPaths,
   });
+  let baseline = $state.raw<{control: typeof selection.control; inputs:string} | null>(null);
+  const selectedInputs = $derived(JSON.stringify([record.id,record.updatedAt,selectedObjects,protectedReferences,exposure]));
   const currentSignature = $derived(JSON.stringify([record.id, record.updatedAt, objects, selection]));
+  const differences = $derived(report && baseline?.inputs === selectedInputs && signature === currentSignature ?
+    compareControls(previewContainmentRehearsal(record,{...selection,control:baseline.control,includeExactPaths:false},report.generatedAt),report) : null);
   $effect(() => {
     if (owner !== record.id) {
       owner = record.id;
       objectKeys = []; protectedReferences = []; value = ''; exposure = null; report = null; reviewed = false; error = ''; message = '';
     }
+    if (baseline && baseline.inputs !== selectedInputs) baseline = null;
     if (report && signature !== currentSignature) {
       report = null;
       reviewed = false;
@@ -123,7 +132,7 @@
   const reported = (role: 'reported' | 'protected', outcome: string) => report?.inputs.filter(item => item.role === role && item.outcome === outcome) ?? [];
 </script>
 
-<details class="rehearsal"><summary bind:this={toggle}>Rehearse a proposed containment control</summary><div class="body">
+<div class="body">
   <p>Compare one literal host or URL-path rule with reported objects and legitimate references you select. Nothing is applied, sent or collected, and no result claims protection for traffic you did not select.</p>
   <fieldset disabled={mutationBusy || saving}><legend>Reported objects (up to {MAX_REHEARSAL_REPORTED_OBJECTS})</legend>
     {#each objects as object (containmentObjectKey(object))}
@@ -153,9 +162,31 @@
   <CaseExposureReplay {record} selected={exposure} onselect={replay => (exposure = replay)} />
   <button class="btn" type="button" disabled={mutationBusy || saving || !selectedObjects.length || !value.trim()} onclick={() => void rehearse()}>Rehearse proposed control</button>
   {#if error}<p role="alert">{error}</p>{/if}
+  {#if baseline}
+    <p>Baseline held for these inputs. Edit only the control and rehearse again. Changing the inputs clears this comparison.</p>
+    <button class="btn" type="button" onclick={() => {baseline=null;}}>Clear comparison baseline</button>
+  {/if}
   {#if report}
     <section class="result" aria-label="Containment rehearsal result">
       <h5 bind:this={heading} tabindex="-1">{CONTAINMENT_REHEARSAL_RESULT_LABELS[report.result]}</h5>
+      {#if !baseline}
+        <button type="button" class="btn" onclick={() => {baseline={control:{...selection.control},inputs:selectedInputs};}}>Use this rule as the comparison baseline</button>
+      {:else if differences}
+        <section aria-label="Change from baseline">
+          <h6>Change from baseline</h6>
+          {#each differences as group (group.key)}
+            {#if group.examples.length}
+              <details>
+                <summary>{group.label} · {group.examples.length}</summary>
+                <ul>{#each group.examples as example}
+                  <li>{example.id}<small>Baseline: {example.before}</small><small>Proposed: {example.after}</small></li>
+                {/each}</ul>
+              </details>
+            {/if}
+          {/each}
+          <p>One rule at a time. The comparison is not saved with the proposed rule.</p>
+        </section>
+      {/if}
       <p>Control {report.control.support.replaceAll('_', ' ')} · intended {report.counts.intendedMatches} · protected matched {report.counts.protectedMatches} · missed {report.counts.missedTargets} · not tested {report.counts.cannotTest} · enforcement not assessed</p>
       <div class="actionable">
         <section aria-label="Protected references matched"><h6>Protected references matched · {report.counts.protectedMatches}</h6>
@@ -179,11 +210,11 @@
       </div>
     </section>
   {/if}
-  <p role="status">{message}</p>
-</div></details>
+  <p role="status" aria-label="Containment rehearsal status">{message}</p>
+</div>
 
 <style>
-  .rehearsal, .body, fieldset, .result, .actionable section, .details { min-width: 0; }
+  .body, fieldset, .result, .actionable section, .details { min-width: 0; }
   .body, fieldset, .result, .details { display: grid; gap: 10px; }
   .body { padding-block: 12px; }
   summary { cursor: pointer; min-height: 32px; padding-block: 6px; }

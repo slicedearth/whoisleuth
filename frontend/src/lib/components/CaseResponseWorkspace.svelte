@@ -8,17 +8,18 @@
   import { handlesLocalLink } from '#lib/link-activation.ts';
   import { failedLocalMutationOutcome } from '#lib/local-mutation-outcome.ts';
   import { reviewClock } from '#lib/review-clock.ts';
+  import { initialHandoffStage } from '#lib/analysis/case-handoff-stage.ts';
   import { buildCaseResponseProgress } from '#lib/analysis/case-response-progress.ts';
   import CaseObservationStage from '#lib/components/CaseObservationStage.svelte';
   import CaseAssessmentStage from '#lib/components/CaseAssessmentStage.svelte';
   import CaseHistoryStage from '#lib/components/CaseHistoryStage.svelte';
   import CaseActionStage from '#lib/components/CaseActionStage.svelte';
   import CaseOutcomeStage from '#lib/components/CaseOutcomeStage.svelte';
-  import CaseRenderedCapture from '#lib/components/CaseRenderedCapture.svelte';
   import CaseMessageIntake from './CaseMessageIntake.svelte';
-  import CaseIdentityReview from './CaseIdentityReview.svelte';
-  import CaseContainmentRehearsal from './CaseContainmentRehearsal.svelte';
-  import CaseContainmentOutcomeReview from './CaseContainmentOutcomeReview.svelte';
+  import { containmentProposalFiles } from '../../../../packages/cases/case-containment-proposal.mts';
+  import { caseRecordedDeliveries } from '../../../../packages/cases/case-delivery-comparison.mts';
+  import CaseToolDisclosure from './CaseToolDisclosure.svelte';
+  import DeferredSurface from './DeferredSurface.svelte';
   import CaseContextReviewEntry from './CaseContextReviewEntry.svelte';
   import CaseAttachments from '#lib/components/CaseAttachments.svelte';
   import CaseWorkflowDetails from '#lib/components/CaseWorkflowDetails.svelte';
@@ -26,11 +27,9 @@
   import CaseDecisionOverview from '#lib/components/CaseDecisionOverview.svelte';
   import CaseCompletionReview from '#lib/components/CaseCompletionReview.svelte';
   import CaseResponseQueue from '#lib/components/CaseResponseQueue.svelte';
-  import CaseReviewReturn from '#lib/components/CaseReviewReturn.svelte';
   import type { CaseReviewReturn as ReviewReturn } from '../../../../packages/cases/case-review-return.mts';
   import CaseResponsePacketWorkspace from '#lib/components/CaseResponsePacketWorkspace.svelte';
   import {
-    CASE_RESPONSE_STAGE_DEFINITIONS,
     CASE_STAGE_SECTION,
     caseHasResponseWork,
     caseWorkspaceHref,
@@ -86,20 +85,22 @@
   let outcomeStage = $state<ReturnType<typeof CaseOutcomeStage>>();
   const investigationContext = $derived(caseInvestigationContext(record));
   const reviewNow = $derived(new Date($reviewClock).toISOString());
-  let evidenceHandoffStage = $state<CaseResponseStage>({
-    id: 'evidence_handoff',
-    ...CASE_RESPONSE_STAGE_DEFINITIONS.evidence_handoff,
-    status: 'not_started',
-    summary: 'Packet review has not started.',
-    nextRequirement: 'Open the evidence handoff to review recipient, evidence, privacy, readiness, and authorisation inputs.',
-  });
+  // CaseWorkspace keys the whole detail by Case ID. Once opened, a section
+  // stays mounted for this Case, including across history navigation.
+  let visited = $state<Partial<Record<CaseWorkspaceSection, boolean>>>({});
+  $effect(() => { visited[activeSection] = true; });
+  const proposals = $derived(containmentProposalFiles(record));
+  let comparing = $state(false);
+  let reviewHeading = $state<HTMLHeadingElement>();
+  let editedHandoff = $state.raw<CaseResponseStage | null>(null);
+  const evidenceHandoffStage = $derived(editedHandoff ?? initialHandoffStage(record, reviewNow));
   const progress = $derived(buildCaseResponseProgress(record, evidenceHandoffStage, reviewNow));
   const actionSummary = $derived(progress.actionSummary);
   const evidenceLinkedDecisionCount = $derived(progress.evidenceLinkedDecisionCount);
   const currentResponseStage = $derived(progress.currentStage);
 
   function updateEvidenceHandoffStage(stage: CaseResponseStage): void {
-    evidenceHandoffStage = stage;
+    editedHandoff = stage;
   }
 
   function countLabel(count: number, singular: string, plural = `${singular}s`): string {
@@ -332,53 +333,90 @@
   <div class="response-stages" class:quick-workspace={presentationMode === 'quick'}>
     {#key record.id}
       <div class="case-section" role="group" hidden={activeSection !== 'evidence'} aria-label="Case evidence">
-      {@render evidence()}
-      <CaseObservationStage {record} {mutationBusy} {persist} {sourcePinTarget} mode={presentationMode} />
-      <CaseAttachments {record} {mutationBusy} {persistOperation} {onmessage} />
-      <CaseMessageIntake {record} {mutationBusy} {persistOperation} />
-      <CaseContextReviewEntry {record} {mutationBusy} {persistOperation} />
-      <CaseRenderedCapture
-        {record}
-        visible={activeSection === 'evidence'}
-        {persist}
-        exactIncidentUrl={investigationContext?.urlRetention === 'exact' ? investigationContext.incidentUrl : null}
-        {persistOperation}
-        {mutationBusy}
-        {onmessage}
-      />
+        {#if activeSection === 'evidence' || visited.evidence}
+          {@render evidence()}
+          <CaseObservationStage {record} {mutationBusy} {persist} {sourcePinTarget} mode={presentationMode} />
+          <CaseAttachments {record} {mutationBusy} {persistOperation} {onmessage} />
+          <CaseMessageIntake {record} {mutationBusy} {persistOperation} />
+          <CaseContextReviewEntry {record} {mutationBusy} {persistOperation} />
+          <DeferredSurface load={() => import('./CaseRenderedCapture.svelte')}
+            loadingLabel="Opening capture review…" unavailableLabel="The capture review could not be opened. Your Case has not changed."
+            props={{ record, visible: activeSection === 'evidence', persist, exactIncidentUrl: investigationContext?.urlRetention === 'exact' ? investigationContext.incidentUrl : null, persistOperation, mutationBusy, onmessage }} />
+        {/if}
       </div>
       <div class="case-section" role="group" hidden={activeSection !== 'assessment'} aria-label="Case assessment workspace">
-        <CaseAssessmentStage {record} {mutationBusy} {persist} {onmessage} mode={presentationMode} />
+        {#if activeSection === 'assessment' || visited.assessment}
+            <CaseAssessmentStage {record} {mutationBusy} {persist} {onmessage} mode={presentationMode} />
+        {/if}
       </div>
       <div class="case-section" role="group" hidden={activeSection !== 'response'} aria-label="Case response workspace">
-      <CaseResponseQueue {record} {mutationBusy} onaction={openQueuedAction} onrecheck={openQueuedRecheck} onrequest={openRequestedEvidence} />
-      <CaseContainmentRehearsal {record} {mutationBusy} {persistOperation} />
-      <CaseIdentityReview {record} {mutationBusy} {persist} {persistOperation} />
-      <CaseActionStage bind:this={actionStage} {record} {mutationBusy} {persist} mode={presentationMode} onadvanced={() => void openAdvancedStage('response_decision')}
-        oncomparedelivery={(key, origin) => void packetWorkspace?.openComparisonForDelivery(key, origin)} />
-      <CaseResponsePacketWorkspace
-        bind:this={packetWorkspace}
-        {record}
-        visible={activeSection === 'response'}
-        {onmessage}
-        onstagechange={updateEvidenceHandoffStage}
-        onpacketexported={preparePacketDeliveryRecord}
-      />
+        {#if activeSection === 'response' || visited.response}
+          <CaseResponseQueue {record} {mutationBusy} onaction={openQueuedAction} onrecheck={openQueuedRecheck} onrequest={openRequestedEvidence} />
+          <CaseToolDisclosure kind="rehearsal" label="Rehearse a proposed containment control">
+            {#snippet children(toggle)}
+              <DeferredSurface load={() => import('./CaseContainmentRehearsal.svelte')}
+                loadingLabel="Opening control rehearsal…" unavailableLabel="The control rehearsal could not be opened. Your Case has not changed."
+                props={{ record, mutationBusy, persistOperation, toggle }} />
+            {/snippet}
+          </CaseToolDisclosure>
+          <CaseToolDisclosure kind="identity" label="Account and device recovery">
+            <DeferredSurface load={() => import('./CaseIdentityReview.svelte')}
+              loadingLabel="Opening identity review…" unavailableLabel="The identity review could not be opened. Your Case has not changed."
+              props={{ record, mutationBusy, persist, persistOperation }} />
+          </CaseToolDisclosure>
+          <CaseActionStage bind:this={actionStage} {record} {mutationBusy} {persist} mode={presentationMode} onadvanced={() => void openAdvancedStage('response_decision')}
+            oncomparedelivery={(key, origin) => void packetWorkspace?.openComparisonForDelivery(key, origin)} />
+          <CaseResponsePacketWorkspace
+            bind:this={packetWorkspace}
+            {record}
+            visible={activeSection === 'response'}
+            {onmessage}
+            onstagechange={updateEvidenceHandoffStage}
+            onpacketexported={preparePacketDeliveryRecord}
+          />
 
-      <CaseOutcomeStage bind:this={outcomeStage} {record} {mutationBusy} {persist} mode={presentationMode} />
-      <CaseContainmentOutcomeReview {record} {mutationBusy} {persistOperation} />
-      {@render exports()}
-      <CaseReviewReturn {record} {mutationBusy} persist={persistReviewReturn} />
+          <CaseOutcomeStage bind:this={outcomeStage} {record} {mutationBusy} {persist} mode={presentationMode} />
+          <CaseToolDisclosure kind="outcome" label={`Review a containment outcome independently · ${countLabel(proposals.reviewed.length, 'reviewed proposal')}`}>
+            {#snippet children(toggle)}
+              <DeferredSurface load={() => import('./CaseContainmentOutcomeReview.svelte')}
+                loadingLabel="Opening control outcomes…" unavailableLabel="The control outcomes could not be opened. Your Case has not changed."
+                props={{ record, mutationBusy, persistOperation, toggle, proposals }} />
+            {/snippet}
+          </CaseToolDisclosure>
+          {@render exports()}
+          <section class="case-response-stage review-return" aria-labelledby={`case-review-heading-${record.id}`}>
+            <h3 id={`case-review-heading-${record.id}`} tabindex="-1" bind:this={reviewHeading}>Review with another analyst</h3>
+            <details ontoggle={event => comparing = event.currentTarget.open}>
+              <summary>Compare Case exports or response packets</summary>
+              {#if comparing}
+                <DeferredSurface load={() => import('./CaseHandoffComparison.svelte')}
+                  loadingLabel="Opening comparison…" unavailableLabel="The comparison could not be opened. Your Case has not changed."
+                  props={{ caseId: record.id, domain: record.domain, deliveries: caseRecordedDeliveries(record) }} />
+              {/if}
+            </details>
+            <CaseToolDisclosure kind="sharing" label="Share a copy or review returned entries">
+              {#if reviewHeading}
+                <DeferredSurface load={() => import('./CaseReviewReturn.svelte')}
+                  loadingLabel="Opening returned review…" unavailableLabel="The returned review could not be opened. Your Case has not changed."
+                  props={{ record, mutationBusy, persist: persistReviewReturn, heading: reviewHeading }} />
+              {/if}
+            </CaseToolDisclosure>
+          </section>
+        {/if}
       </div>
       <div class="case-section" role="group" hidden={activeSection !== 'history'} aria-label="Case history">
-        {@render history()}
-        <CaseHistoryStage {record} {mutationBusy} {persist} />
+        {#if activeSection === 'history' || visited.history}
+            {@render history()}
+            <CaseHistoryStage {record} {mutationBusy} {persist} />
+        {/if}
       </div>
     {/key}
   </div>
 </section>
 
 <style>
+  .review-return { border-top: 1px solid var(--border); padding-top: 16px; }
+  .review-return h3 { margin: 0; overflow-wrap: anywhere; }
   .response-workspace, .response-stages, .case-section { display: grid; gap: 16px; min-width: 0; }
   .response-workspace { padding-block: 16px; }
   .case-section[hidden], .presentation-switch[hidden] { display: none; }

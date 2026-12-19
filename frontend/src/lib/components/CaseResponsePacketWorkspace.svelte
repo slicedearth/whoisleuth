@@ -42,10 +42,8 @@
     type ResponsePacketProfileId,
     type ResponseReadinessState,
   } from '#lib/analysis/case-response-packet.ts';
-  import {
-    CASE_RESPONSE_STAGE_DEFINITIONS,
-    type CaseResponseStage,
-  } from '#lib/analysis/case-response-stage.ts';
+  import { handoffStage } from '#lib/analysis/case-handoff-stage.ts';
+  import type { CaseResponseStage } from '#lib/analysis/case-response-stage.ts';
   import { isoFromUtcInput, utcInputFromIso, utcDateTimeInputAttributes, list } from '#lib/analysis/case-response-form-values.ts';
   import { responseRouteFreshness } from '../../../../packages/cases/response-route-freshness.mts';
 
@@ -238,13 +236,7 @@
     confirmed: Boolean(reviewState.confirmedAt),
     interrupted: reviewState.interrupted,
   }));
-  const stage = $derived<CaseResponseStage>({
-    id: 'evidence_handoff',
-    ...CASE_RESPONSE_STAGE_DEFINITIONS.evidence_handoff,
-    status: packetApproval.stageStatus,
-    summary: `${packetPreflight.counts.pass} preflight pass, ${packetPreflight.counts.caution} caution, and ${packetPreflight.counts.block} block.`,
-    nextRequirement: packetApproval.message,
-  });
+  const stage = $derived(handoffStage(packetPreflight, packetApproval));
 
   $effect(() => onstagechange(stage));
   $effect(() => {

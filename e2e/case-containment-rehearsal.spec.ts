@@ -54,7 +54,7 @@ async function saveHostProposal(page: import('@playwright/test').Page) {
   const result = rehearsal.getByRole('region', { name: 'Containment rehearsal result' });
   await result.getByRole('checkbox', { name: /reviewed this proposed rule/u }).check();
   await result.getByRole('button', { name: 'Save reviewed proposal in Case' }).click();
-  await expect(rehearsal.locator(':scope > .body > [role="status"]')).toContainText('Reviewed proposal saved');
+  await expect(rehearsal.getByRole('status', { name: 'Containment rehearsal status' })).toContainText('Reviewed proposal saved');
 }
 
 async function axe(page: import('@playwright/test').Page, selector: string) {
@@ -79,9 +79,17 @@ test('a shared-host rehearsal separates collateral from a narrower rule, keeps D
   await openSeededTimelineCase(page, record.domain, [record], CASE_SCHEMA_VERSION);
   await openCaseResponseWorkspace(page, '', 'advanced'); await openCaseSection(page, 'Response');
   const rehearsal = page.locator('details.rehearsal');
-  await rehearsal.locator(':scope > summary').click();
+  const disclosure = rehearsal.locator(':scope > summary');
+  const label = rehearsal.getByLabel('Label', { exact: true });
+  await expect(disclosure).toBeVisible();
+  await expect(label).toHaveCount(0);
+  await disclosure.press('Enter');
   await rehearsal.getByRole('checkbox', { name: /page/u }).check();
-  await rehearsal.getByLabel('Label', { exact: true }).fill('Customer support page');
+  await label.fill('Customer support page');
+  await disclosure.press('Enter');
+  await expect(label).toBeHidden();
+  await disclosure.press('Enter');
+  await expect(label).toHaveValue('Customer support page');
   await rehearsal.getByLabel('Exact URL or hostname').fill('https://shared.example/support/help?session=private-session#private-step');
   await rehearsal.getByRole('button', { name: 'Add protected reference' }).click();
   await rehearsal.getByLabel('Literal rule value').fill('shared.example');
@@ -90,6 +98,8 @@ test('a shared-host rehearsal separates collateral from a narrower rule, keeps D
   await expect(result.getByRole('heading', { level: 5 })).toBeFocused();
   await expect(result.getByRole('heading', { level: 5 })).toHaveText(/protected reference/u);
   await expect(result.getByRole('region', { name: 'Protected references matched' })).toContainText('Customer support page');
+
+  await result.getByRole('button', { name: 'Use this rule as the comparison baseline' }).press('Enter');
 
   // A narrower, compatible URL rule; the previous result is withdrawn when inputs change.
   await rehearsal.getByLabel('Layer').selectOption('http_url');
@@ -100,6 +110,13 @@ test('a shared-host rehearsal separates collateral from a narrower rule, keeps D
   await rehearsal.getByRole('button', { name: 'Rehearse proposed control' }).click();
   await expect(result.getByRole('heading', { level: 5 })).toHaveText(/Distinguishes the selected inputs only/u);
   await expect(result.getByRole('region', { name: 'Protected references matched' })).not.toContainText('Customer support page');
+
+  const change = result.getByRole('region', { name: 'Change from baseline' });
+  const released = change.locator('details').filter({ hasText: /Legitimate reference no longer matched · 1/u });
+  await released.locator('summary').press('Enter');
+  await expect(released.getByText(/^Baseline:/u)).toBeVisible();
+  await expect(released.getByText(/^Proposed:/u)).toBeVisible();
+  await expect(change).not.toContainText('private-session');
 
   // A DNS-only excerpt, selected explicitly, cannot verify URL-path impact.
   const replay = rehearsal.locator('details.exposure');
@@ -128,13 +145,14 @@ test('a shared-host rehearsal separates collateral from a narrower rule, keeps D
   expect(first!.y).toBeLessThan(details!.y);
 
   // The downloaded and retained copy holds only admitted parts: no query, fragment or exact path by default.
+  await expect(rehearsal.getByRole('button', { name: 'Clear comparison baseline' })).toHaveCount(0);
   const [download] = await Promise.all([page.waitForEvent('download'), result.getByRole('button', { name: 'Download rehearsal' }).click()]);
   const downloaded = readFileSync(await download.path(), 'utf8');
   expect(downloaded).not.toMatch(/private-|login\/verify|support\/help/u);
   expect(JSON.parse(downloaded).inputs.find((item: { label: string | null }) => item.label === 'Customer support page')).toMatchObject({ host: 'shared.example', path: null, queryPresent: true });
   await result.getByRole('checkbox', { name: /reviewed this proposed rule/u }).check();
   await result.getByRole('button', { name: 'Save reviewed proposal in Case' }).click();
-  await expect(rehearsal.locator(':scope > .body > [role="status"]')).toContainText('Reviewed proposal saved');
+  await expect(rehearsal.getByRole('status', { name: 'Containment rehearsal status' })).toContainText('Reviewed proposal saved');
   const saved = (await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records[0]!.value as CaseRecord;
   expect(saved.attachments?.map(item => item.fileName)).toEqual(['containment-rehearsal.json']);
   expect(saved.status).toBe(record.status);
@@ -160,10 +178,10 @@ test('a shared-host rehearsal separates collateral from a narrower rule, keeps D
   await rehearsal.getByRole('button', { name: 'Rehearse proposed control' }).click();
   await result.getByRole('checkbox', { name: /reviewed this proposed rule/u }).check();
   await result.getByRole('button', { name: 'Save reviewed proposal in Case' }).click();
-  await expect(rehearsal.locator(':scope > .body > [role="status"]')).toContainText('Reviewed proposal saved');
+  await expect(rehearsal.getByRole('status', { name: 'Containment rehearsal status' })).toContainText('Reviewed proposal saved');
   await expect(review).toHaveCount(0);
   await expect(outcome.getByRole('radio')).toHaveCount(0);
-  await expect(outcome.locator(':scope > .body > [role="status"]')).toContainText('retained proposals changed');
+  await expect(outcome.getByRole('status', { name: 'Containment outcome status' })).toContainText('retained proposals changed');
 
   // A change to the retained set during the first body read supersedes it; the panel allows a fresh read.
   await page.evaluate(() => { (globalThis as unknown as { holdNextProposalRead: boolean }).holdNextProposalRead = true; });

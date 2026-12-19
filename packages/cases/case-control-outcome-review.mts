@@ -4,7 +4,8 @@
 // or closure state, and never sends, applies or schedules a control.
 import type { CaseRecord } from './case-record-contracts.mts';
 import type { CaseAttachment } from './case-attachment-model.mts';
-import type { CaseActionTransitionEvent, CaseEvidencePin, CaseObservedEffectReview } from './case-response-records.mts';
+import type { CaseActionTransitionEvent, CaseObservedEffectReview } from './case-response-records.mts';
+import { containmentProposalSummaryPin } from './case-containment-proposal.mts';
 import { caseIncidentObjects } from './case-object-coverage.mts';
 import { sameCaseResponseObject, type CaseResponseObject } from './case-response-object.mts';
 import { isCaseDeliveryEvent } from './case-packet-correction.mts';
@@ -21,7 +22,7 @@ import { sha256IdentityHex } from '../evidence/record-identity.mts';
 export const CONTAINMENT_OUTCOME_REVIEW_SCHEMA = 'whoisleuth.containment-outcome-review';
 export const CONTAINMENT_OUTCOME_REVIEW_VERSION = 1;
 export const CONTAINMENT_OUTCOME_REVIEW_FILE_NAME = 'containment-outcome-review.json';
-export const CONTAINMENT_PROPOSAL_REVIEW_TITLE = 'Reviewed containment rehearsal';
+export { CONTAINMENT_PROPOSAL_REVIEW_TITLE, containmentProposalSummaryPin } from './case-containment-proposal.mts';
 export const MAX_OUTCOME_REVIEW_PROPOSALS = 12;
 export const MAX_OUTCOME_REVIEW_BYTES = 128 * 1024;
 
@@ -82,13 +83,6 @@ function reportCategory(event: CaseActionTransitionEvent): OutcomeReportCategory
 }
 
 const time = (value: string) => Date.parse(value);
-
-/** The retained review summary pin that records this exact proposal file. */
-export function containmentProposalSummaryPin(record: Pick<CaseRecord, 'evidencePins'>, digestSha256: string): CaseEvidencePin | null {
-  const matches = record.evidencePins.filter(pin => pin.label === 'Local review summary' && pin.source === CONTAINMENT_PROPOSAL_REVIEW_TITLE
-    && pin.value.endsWith(`Review file: ${digestSha256}.`));
-  return matches.length === 1 ? matches[0]! : null;
-}
 
 /**
  * Compare one explicitly selected reviewed proposal with reports linked to its
