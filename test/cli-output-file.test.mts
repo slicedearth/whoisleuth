@@ -164,7 +164,12 @@ test('storage failure at each save boundary preserves the last file and permits 
 test('a busy replacement only retries unchanged files with fresh publication checks', async t => {
   const root = await mkdtemp(join(tmpdir(), 'cli-replacement-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  for (const scenario of ['transient', 'locked', 'destination', 'temporary', 'cancel', 'denied', 'other']) {
+  for (const [scenario, triggerMs] of [
+    ['transient', 250], ['transient', 1_200], ['locked', 0],
+    ['destination', 25], ['temporary', 25], ['cancel', 25],
+    ['destination', 1_200], ['temporary', 1_200], ['cancel', 1_200],
+    ['denied', 0], ['other', 0],
+  ] as const) {
     const target = join(root, 'output');
     await writeFile(target, 'original');
     let temporary = '', attempts = 0, checks = 0, waited = 0;
@@ -175,18 +180,19 @@ test('a busy replacement only retries unchanged files with fresh publication che
       force: true,
       beforePublish: async () => {
         checks++;
-        if (scenario === 'cancel' && waited) throw new Error('cancelled');
+        if (scenario === 'cancel' && waited >= triggerMs) throw new Error('cancelled');
       },
     }, {
       randomUUID, open, link, unlink,
       async rename(from, to) {
         temporary = from;
         attempts++;
-        if (waited < 250 || scenario !== 'transient') throw blocked;
+        if (waited < triggerMs || scenario !== 'transient') throw blocked;
         await rename(from, to);
       },
       async waitForRename(ms) {
         waited += ms;
+        if (waited < triggerMs) return;
         if (scenario === 'destination') await writeFile(target, 'concurrent edit');
         if (scenario === 'temporary') {
           await unlink(temporary);
@@ -201,14 +207,16 @@ test('a busy replacement only retries unchanged files with fresh publication che
       assert.ok(error instanceof Error && 'code' in error);
       assert.equal(error.code, blocked.code);
       assert.ok(!error.message.includes(target) && !error.message.includes('.tmp'));
-      if (scenario === 'locked') assert.match(error.message, /6 attempts/u);
+      if (scenario === 'locked') assert.match(error.message, /7 attempts/u);
       if (scenario === 'denied') assert.match(error.message, /permission/iu);
       return true;
     });
-    if (scenario === 'locked' || scenario === 'transient') assert.ok(attempts > 1 && attempts <= 6);
+    if (scenario === 'locked' || triggerMs === 1_200) {
+      assert.equal(waited, 1_275);
+      assert.equal(attempts, scenario === 'locked' || scenario === 'transient' ? 7 : 6);
+    } else if (scenario === 'transient') assert.ok(attempts > 1 && waited < 1_000);
     else assert.equal(attempts, 1);
-    assert.equal(checks, scenario === 'cancel' ? 2 : attempts);
-    assert.ok(waited < 1_000);
+    assert.equal(checks, scenario === 'cancel' ? attempts + 1 : attempts);
     if (scenario === 'other' || scenario === 'denied') assert.equal(waited, 0);
     assert.equal(await readFile(target, 'utf8'), scenario === 'transient' ? 'new'
       : scenario === 'destination' ? 'concurrent edit' : 'original');

@@ -78,7 +78,7 @@ access rules; a Unix file mode does not make a shared destination private.
 ### Recover a failed save
 
 On Windows, `--force` briefly retries a denied replacement while both files
-remain unchanged (up to six attempts, 775 ms of scheduled waits). A denial
+remain unchanged (up to seven attempts, 1,275 ms of scheduled waits). A denial
 can mean that the file is in use or that access is restricted. Check the
 folder permissions and close applications using the file.
 

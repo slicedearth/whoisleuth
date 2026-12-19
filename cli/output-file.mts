@@ -95,9 +95,10 @@ const OUTPUT_FILE_OPERATIONS: OutputFileOperations = Object.freeze({
   ...(process.platform === 'win32' ? { waitForRename: (ms: number) => delay(ms) } : {}),
 });
 
-// A transient sharing conflict can surface as EPERM during a Windows
-// replacement. Only retry the same two regular files, never unlink to force it.
-const REPLACEMENT_WAITS_MS = [25, 50, 100, 200, 400] as const;
+// A Windows replacement can still return EPERM after 800 ms and succeed
+// just past a second. Only retry the same two regular files, never unlink
+// to force a replacement.
+const REPLACEMENT_WAITS_MS = [25, 50, 100, 200, 400, 500] as const;
 function replacementStamp(file: BigIntStats | null): string | null {
   return file?.isFile() && file.nlink === 1n && file.ino
     ? [file.dev, file.ino, file.size, file.mtimeNs, file.ctimeNs].join(':') : null;
