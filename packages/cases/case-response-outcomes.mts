@@ -432,6 +432,29 @@ export function caseRecheckEvidenceWindow(record: EffectEvidence, later: CaseObs
   return { start, end, before, after, between, historyOmitted: observedEffects.omitted > 0 };
 }
 
+/** One object and one elapsed horizon. Use only reviews known by the cut-off. */
+export function observedObjectAtHorizon(record: EffectEvidence, object: CaseResponseObject,
+  start: number, due: number, end: number) {
+  if (end < due) return 'pending';
+  const history = record.observedEffects;
+  const relevant = history.reviews.filter(item => sameCaseResponseObject(item.responseObject, object)
+    && Date.parse(item.createdAt) <= end && Date.parse(item.observedAt) <= end && Date.parse(item.observedAt) > start);
+  if (history.omitted) return 'unobservable';
+  if (!relevant.length) return 'missing';
+  const { latest } = latestObservationCohort(relevant, row => row.observedAt);
+  if (!latest.length || Date.parse(latest[0]!.observedAt) < due) return 'early';
+  const last = latest[0]!;
+  if (latest.length !== 1 || !comparableEffectPin(last, record.evidencePins) ||
+      relevant.some(item => (item.state === 'not_reproduced' || item.state === 'still_observed') && !sameRecheckQuestion(item,last))) {
+    return 'unobservable';
+  }
+  if (last.state === 'not_reproduced') return caseRecheckEvidenceWindow(record,last) ? 'notReproduced' : 'unobservable';
+  if (last.state !== 'still_observed') return 'unobservable';
+  const prior = relevant.filter(item => item.state === 'not_reproduced' && Date.parse(item.observedAt) < Date.parse(last.observedAt));
+  return prior.some(item => !relevant.some(other => item.id !== other.id && item.observedAt === other.observedAt)
+    && caseRecheckEvidenceWindow(record,last,item)) ? 'returned' : 'observed';
+}
+
 /** Review cues only: neither a provider outcome nor a generic hostname check can reopen an object. */
 export function caseObjectReturnReview(record: Readonly<{
   observedEffects: CaseObservedEffectHistory;

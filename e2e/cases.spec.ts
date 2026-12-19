@@ -231,6 +231,12 @@ test('recorded operations reporting stays aggregate, source-qualified, and usabl
   await expect(report).toContainText('2 current action records across 2 of 3 inspected Cases');
   await expect(report.getByText('Ready for review', { exact: true })).toBeVisible();
   await expect(report).toContainText('Readiness is distinct from review or authorisation');
+  await report.getByText('What did later checks show?').press('Enter');
+  await report.getByRole('button', { name: '7 days', exact: true }).click();
+  await expect(report.getByLabel('Minimum hours after submission')).toHaveValue('168');
+  await expect(report.getByText(/Submissions without exact scope: 1/u)).toBeVisible();
+  await expect(report.getByText(/Not reproduced at latest comparable check: 0 of 0 due/u)).toBeVisible();
+  await report.getByText('What did later checks show?').click();
   const history = report.getByRole('region', { name: 'Response history by recipient', exact: true });
   await expect(history.locator('li', { hasText: 'Private response route' })).toContainText('of 1 sent');
   await expect(history).toContainText('not a rating of any recipient');

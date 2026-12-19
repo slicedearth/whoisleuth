@@ -1,4 +1,5 @@
 <script lang="ts">
+  import IncidentReplay from './IncidentReplay.svelte';
   import { parseBoundedJson } from '#lib/bounded-json.ts';
   import { createDraftRevision, restoreSubmittedFocus } from '#lib/controllers/submitted-draft.ts';
   import { failedLocalMutationOutcome, LocalRecordConflictError } from '#lib/local-mutation-outcome.ts';
@@ -210,6 +211,9 @@
       </aside>
     {/if}
   </form>
+  {#if rules.length && draftPreview && caseSourceState === 'ready' && !refreshRequired}
+    {#key JSON.stringify([rules,draftPreview.candidate])}<IncidentReplay {rules} candidate={draftPreview.candidate} />{/key}
+  {/if}
 </section>
 {#if message}<p class="message" role="status" aria-live="polite">{message}</p>{/if}
 {#if refreshRequired}<button id="refresh-custom-rules" class="btn" type="button" onclick={retryRefresh} disabled={mutating}>Refresh custom rules</button>{/if}

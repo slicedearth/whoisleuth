@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { followUpCohort } from '../frontend/src/lib/analysis/follow-up-cohort.ts';
+import { observedObjectAtHorizon } from '../packages/cases/case-response-outcomes.mts';
 import { test } from 'node:test';
 import { createCase, updateCase, buildCaseExport, projectCaseForAudience, normalizeCaseStore, serializeCaseStore, mergeCases } from '../packages/cases/case-model.mts';
 import { mergeCaseActions } from '../packages/cases/case-response-actions.mts';
@@ -424,4 +426,21 @@ test('external password destination scalar preserves historical fingerprints and
   assert.equal(compareCaseEvidence(old, attributed).some(change => change.field === 'hasExternalPasswordForm'), false);
   const exportValue = buildCaseExport([createCase({ domain: 'incident.example', evidence: { ...input, hasExternalPasswordForm: true } }, NOW)], NOW);
   assert.throws(() => normalizeCaseStore({ ...exportValue, version: 17 }), /schema 18/);
+});
+
+test('follow-up windows keep unresolved objects in scope, including a second page on the same host', () => {
+  const {record} = submitted();
+  const window = {startTime:null,endTime:Date.parse('2026-09-05T00:00:00Z')};
+  const due = followUpCohort([record],window,24);
+  assert.equal(due.due,2);
+  assert.equal(due.counts.missing,2);
+  assert.equal(due.counts.notReproduced,0);
+  assert.equal(followUpCohort([record],window,168).counts.pending,2);
+  const {returned,closed,responseObject,returnAt} = postClosureFixture();
+  const start = Date.parse(NOW);
+  const check = (item:typeof closed,hours:number) => observedObjectAtHorizon(item,responseObject,start,start+hours*3600000,Date.parse(returnAt));
+  assert.equal(check(returned,24),'returned');
+  assert.equal(check(closed,48),'early');
+  assert.equal(check(closed,24),'notReproduced');
+  assert.equal(check({...closed,evidencePins:[]},24),'unobservable');
 });

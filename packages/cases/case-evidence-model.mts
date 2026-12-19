@@ -719,7 +719,7 @@ function valuesMateriallyEqual(
   return JSON.stringify(materialValue(field, previous)) === JSON.stringify(materialValue(field, current));
 }
 
-function collectionFieldComparable(field: string, snapshot: CaseEvidenceSnapshot): boolean {
+export function collectionFieldComparable(field: string, snapshot: CaseEvidenceSnapshot): boolean {
   if (field === 'registrar' || field === 'createdDate' || field === 'expiryDate') return isPresent(snapshot[field]);
   return field.startsWith('http')
     ? httpSummaryFieldIsObserved(field, snapshot)

@@ -26,6 +26,10 @@ export function canonicalCaseExportProjection(cases: readonly CaseRecord[], case
 
 /** Editing never silently repairs, drops or truncates an imported record. */
 export function readEditableCaseExport(input: string): CaseRecord[] {
+  return readFrozenCaseExport(input).cases;
+}
+
+export function readFrozenCaseExport(input: string) {
   const root = parseBoundedJsonObject(input, {
     label: 'Case file', maximumBytes: MAX_EDITABLE_CASE_INPUT_BYTES,
     limits: boundedJsonLimitsForBytes(MAX_CASE_STORE_BYTES),
@@ -51,5 +55,5 @@ export function readEditableCaseExport(input: string): CaseRecord[] {
   if (new TextEncoder().encode(serializeCaseStore(cases)).byteLength > MAX_CASE_STORE_BYTES) {
     throw new TypeError('The Case file exceeds the canonical store byte budget. Select fewer Cases; no retained evidence was pruned.');
   }
-  return cases;
+  return {cases, exportedAt: normalizeExplicitIsoTimestamp(root.exportedAt)};
 }

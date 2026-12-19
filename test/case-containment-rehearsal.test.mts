@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { compareControls } from '../frontend/src/lib/analysis/control-comparison.ts';
 import { test } from 'node:test';
 import { createCase, updateCase } from '../packages/cases/case-record-operations.mts';
 import { caseIncidentObjects } from '../packages/cases/case-object-coverage.mts';
@@ -222,4 +223,20 @@ test('a maximum supported replay download reopens and contributes the same bound
   const exposure = JSON.parse(output).result.dnsExposure;
   assert.deepEqual(exposure.hostnames.map((item: { hostname: string; rows: number }) => [item.hostname, item.rows]), replay.sightings.map(item => [item.hostname, item.rows]));
   assert.equal(exposure.rowsExamined, 500);
+});
+
+test('rehearsals compare the same incident and protected inputs without printing either example', () => {
+  const record = sharedHostCase();
+  const rehearse = (control:ContainmentControl) => previewContainmentRehearsal(record, selection(record,control),REVIEWED_AT);
+  const path = rehearse(pathRule), host = rehearse(hostRule);
+  const changed = compareControls(path,host);
+  assert.equal(changed.find(row => row.key === 'collateral')?.examples.length,1);
+  assert.equal(changed.find(row => row.key === 'same')?.examples.length,1);
+  assert.doesNotMatch(JSON.stringify(changed),/shared\.example|support|login|sha256/);
+  const other = rehearse({...pathRule,value:'https://shared.example/log'});
+  assert.equal(compareControls(path,other).find(row => row.key === 'lost')?.examples.length,1);
+  const unknown = rehearse({...pathRule, httpsPathVisibility:'not_declared'});
+  assert.equal(compareControls(host,unknown).find(row => row.key === 'unknown')?.examples.length,2);
+  const different = previewContainmentRehearsal(record,selection(record,hostRule,{protectedReferences:[{label:'Other',reference:'other.example'}]}),REVIEWED_AT);
+  assert.throws(() => compareControls(host,different));
 });

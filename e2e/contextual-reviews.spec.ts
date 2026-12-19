@@ -1,3 +1,4 @@
+import { registryEvidence } from '../test/registration-recovery-fixture.mts';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, test } from './fixtures';
 import type { Page } from '@playwright/test';
@@ -237,6 +238,30 @@ test('challenge pairs separate overlap on the selected example, a meaningful dif
     const [cell, label] = await Promise.all([row('Advertised payment methods').boundingBox(), outcome.boundingBox()]);
     expect(cell && label && label.x + label.width <= cell.x + cell.width + 1).toBe(true);
   }
+});
+
+test('registrant recovery compares both selected registry records without saving an identifier', async ({ page }) => {
+  await page.clock.setFixedTime('2026-06-02T00:00:00Z');
+  const review = await openReview(page, 'Domain history and retired dependencies');
+  const before = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
+  await review.getByText('Recover a registration · compare registrar records').press('Enter');
+  await review.getByLabel('Two saved Lookups').setInputFiles(['05','04'].map(month => ({
+    name: month + '.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(registryEvidence('2026-' + month + '-01T00:00:00.000Z', '9000' + month, 'Registrar'))),
+  })));
+  await expect(review.getByRole('heading', { name: 'Registrar ID changed' })).toBeVisible();
+  await expect(review.getByRole('article').filter({ hasText: 'Earlier' })).toContainText('IANA ID 900004');
+  await review.getByText('Declare an expected change or retired dependency', { exact: true }).click();
+  await review.getByRole('checkbox', { name: 'I own or am authorised to review the affected assets.' }).check();
+  await review.getByLabel('Evidence family').selectOption('registration');
+  await review.getByLabel('Window start (local time)').fill('2026-04-15T12:00');
+  await review.getByLabel('Window end (local time)').fill('2026-04-15T12:00');
+  await review.getByLabel('Reason or change reference').fill('Scheduled move');
+  await review.getByRole('button', { name: 'Add expected window' }).click();
+  await review.getByLabel('Expected registration change').selectOption({index:1});
+  await expect(review).toContainText('The interval overlaps the window');
+  await expect(review.getByRole('heading', { name:'Registrar ID changed' })).toBeVisible();
+  expect(await readBrowserLocalCollection(page, 'cases')).toEqual(before);
 });
 
 test('domain-history scopes survive report download, print, retention and related-target navigation', async ({ page }, testInfo) => {
