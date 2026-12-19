@@ -95,11 +95,19 @@ describe('documentation links', () => {
   });
 
   test('documents existing contributor commands without freezing wording or fence order', () => {
-    const manifest = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { scripts: Record<string, string> };
+    const manifest = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { scripts: Record<string, string>; workspaces: string[] };
+    const scripts = new Map([['', manifest.scripts]]);
+    for (const workspace of manifest.workspaces) {
+      const member = JSON.parse(readFileSync(join(ROOT, workspace, 'package.json'), 'utf8')) as { scripts: Record<string, string> };
+      scripts.set(workspace, member.scripts);
+    }
     for (const file of ['README.md', 'CONTRIBUTING.md', 'docs/getting-started.md']) {
-      const commands = [...readFileSync(join(ROOT, file), 'utf8').matchAll(/npm run ([a-z][a-z0-9:.-]*)/gu)];
+      const commands = [...readFileSync(join(ROOT, file), 'utf8').matchAll(/npm run ([a-z][a-z0-9:.-]*)(?: --workspace=([a-z0-9-]+))?/gu)];
       assert.ok(commands.length > 0, file);
-      for (const [, command] of commands) assert.ok(Object.hasOwn(manifest.scripts, command!), `${file}: unknown command ${command}`);
+      for (const [example, command, workspace = ''] of commands) {
+        const owner = scripts.get(workspace);
+        assert.ok(owner && Object.hasOwn(owner, command!), `${file}: unknown command ${example}`);
+      }
     }
   });
 
