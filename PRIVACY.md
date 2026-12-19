@@ -848,6 +848,18 @@ timestamps, version metadata and free-form diagnostic details. Normal detailed
 diagnostics can include error messages and should be inspected before sharing.
 The summary does not enable network checks or automatically save or upload anything.
 
+Local continuity reviews use selected release inventories, service
+declarations, recovery aliases, communication samples, aggregate asset logs,
+app associations and certificate observations. Registration recovery compares
+two selected Lookup files. Optional DNS and HAR excerpts may contain
+sensitive data. Supply only the necessary rows. These reviews do not upload
+files, save inventories or test a live service.
+An optional continuity follow-up note lists review times, release
+positions or route counts and next steps, without hostnames, versions or
+account aliases. Local command output includes the supplied aliases;
+handle it
+privately.
+
 DNS change verification compares a selected rehearsal with an admitted later
 Lookup locally. It shows only the domain, NS/DS values, comparison states and
 their times. When the intended MX check is selected, it also shows the
@@ -958,6 +970,13 @@ rank and digest as analyst context, separate from its evidence. If there is
 no room for a new rank, existing ranks stay and the evidence refresh still runs.
 Private backups and internal and trusted packs keep retained ranks; public packs leave them out.
 
+The optional comparisons of return addresses, post-reset access, forwarded
+messages, PDF link and code placement, mail signing keys and checkout scripts
+run locally. They can reveal address differences, account aliases, message
+relationships or page locations on screen. These comparisons do not save the
+supplied reference values or add the previews to intake exports. Saving an
+original or exporting an ordinary intake review remains a separate choice.
+
 Message intake processes selected text, email, calendar, still PNG, PDF, DOCX and HAR files
 locally, without opening links or executing attachments. Exact URLs remain in
 the temporary review; downloaded summaries omit paths, queries, fragments,
@@ -1039,6 +1058,12 @@ preview excludes these requests and cannot be exported as a containment handoff.
 The handoff performs no action and does not resolve open requests. Registration
 history boundaries are separately declared references to retained Case evidence,
 not verified ownership events, and leave historical decisions unchanged.
+
+Comparing two controls, reviewing follow-up cohorts and replaying frozen Case
+exports use local evidence only. The comparison does not apply a policy.
+Replay choices stay in the open review unless you explicitly download a
+private false-positive reference. Treat that file and the Cases it refers to
+as private.
 
 A containment rehearsal compares one literal proposed rule with Case objects
 and protected references you select, offline. It records hosts, schemes and
@@ -1194,6 +1219,10 @@ An explicit comparison opens only the selected pair, preserving each Case and
 file-source declaration. Prepared bytes and results stay in page memory, are
 excluded from printing and exports, and clear when the selection, source state,
 workspace or page changes. No content index, upload or collection is added.
+Masks change the local comparison only. Both crop previews still show the
+original pixels. Separate destination context comes from the retained Case,
+not a request to the site.
+
 Screenshot region search reads one selected local PNG and up to eight selected
 retained originals after an explicit search. Regions and matches stay in memory
 and are not saved, sent, printed or exported.
@@ -1283,9 +1312,9 @@ Different exports have different sensitivity:
 
 - a full saved Lookup can contain targets, bounded source endpoints and timings,
   raw RDAP publications, WHOIS response bodies and publicly published contacts;
-- current Lookup evidence schema 31 excludes raw registration payloads,
+- current Lookup evidence schema 32 excludes raw registration payloads,
   expanded contacts, credentials and complete query-bearing URLs. Published v2
-  schemas 27–30 and exact v1 schema 26 remain readable; schema 26 may contain public
+  schemas 27–31 and exact v1 schema 26 remain readable; schema 26 may contain public
   contact fields. Schema 31 retains the bounded WHOIS registration classification,
   not the underlying raw response or contacts;
 - Case, workspace, Case-pack, graph, campaign and response files can identify

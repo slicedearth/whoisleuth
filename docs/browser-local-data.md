@@ -325,8 +325,13 @@ Cases retain up to 500 records in a 4-MiB collection. Case-file imports allow
 allowance. CLI working files use this same Case format and reject mutations
 that would shorten earlier evidence to fit.
 
-Histories are stored in the same atomic collection records. Normalisation and
-storage-pressure reporting perform no network operation.
+Histories are stored in the same atomic collection records. The browser
+validates the full collection and checks the current manifest before writing.
+For a plaintext edit that keeps the same keys and order, only changed records
+need writing. Moving a Case to the front also updates the affected positions
+in the same transaction. Encryption, migration and other reordering still
+replace the full collection. Normalisation and storage-pressure reporting
+perform no network operation.
 
 ## Separate storage boundaries
 

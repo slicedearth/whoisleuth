@@ -394,6 +394,10 @@ behaviour; neither signal establishes that code ran or that the page is harmful.
 
 PDF and DOCX files are scanned for links and embedded QR images, with each link
 traced to its source part or page; no scripts, macros or external resources run.
+For a PDF, compare the code's destination with the link over the same part of
+the page. The page and placement matter: the same code can appear under
+different links. An overlapping rectangle is a review lead, not a click test.
+
 HAR files show request order, origins, statuses and timings without replaying
 anything, and the report leaves out headers, cookies, bodies and private URL
 parts. **Request order** switches between archive order and reported start time,
@@ -481,6 +485,19 @@ missing or repeated `redirect_uri` never matches. When the application otherwise
 matches, the headline becomes **Same sign-in application, different return
 origin** or **Same sign-in application; return origin not established** unless
 the return origin matches. Without an expected return origin, nothing changes.
+
+To compare supplier instructions, choose email, then **Compare forwarded email
+files**. Select the originals together. Expand **Where did the supplier’s
+instructions change?** and follow the reply headers back to a specific file.
+A quoted paragraph is not that original. Check a changed payment route with
+the supplier using contact details you already trust.
+
+For a registered callback, enter the exact approved return URI as a separate
+reference. Two URIs can share an origin but differ in path, query or fragment.
+Check those differences against the application registration. To review access
+after a password reset, use the post-reset inventory with aliases and dated
+events. Check application grants and sessions separately. A password change
+does not establish which of those routes still works.
 
 **Expected scopes** takes the scope tokens your source lists, separated by
 spaces. They are compared with the link's declared scopes as exact,
@@ -922,6 +939,41 @@ Start a profile with its name and official domains; matching, mail, rights,
 official channels and official-site identity are optional sections. **Overview**
 holds the allowlist and review summary, **Assets** lists the profile's domains,
 and **Tools** opens the domain, mail, certificate and account-control reviews.
+
+With a profile selected, choose **Tools**. For the following local checks,
+try the fictional example first, then download its JSON template. Replace the
+sample aliases, UTC times and evidence with your own. Do not include passwords,
+tokens or recovery codes. These checks leave the profile unchanged.
+
+- **Client releases and recovery**: select the version that last named the
+  endpoint. Compare it with the next supported version and look for gaps or
+  a dependency that returned. A separate DNS or HAR sighting identifies a host,
+  not the client that requested it. In **Recovery drill**, remove one alias.
+  All factors in a route are required; another route is an alternative.
+  A loop needs a way in from outside it. **Download follow-up note** saves
+  a summary without account names, versions or hosts. For client releases,
+  match the positions and evidence dates to your original inventory. To run
+  the same drill offline, download the example JSON, replace the aliases and
+  dates and run `whoisleuth review-evidence recovery-routes.json`.
+- **App and site declarations**: compare the exact host and path with the
+  declared app identities, signers and relying party. Check unsupported rules
+  on the relevant device rather than treating them as a match.
+- **Customer communication preflight**: compare an approved instruction with
+  the draft and a received test copy. Check tracking, the displayed number and
+  the dialled destination against the market exception at delivery time.
+- **Review referring origins**: provide hourly aggregate counts instead of
+  raw logs. Inspect unexplained pairs against expected embeds and partners.
+  A referring origin can be missing or misleading.
+
+For certificate renewal, open **Did the new certificate reach each destination?**
+and select a plan for HTTPS on port 443. Choose the destination for each
+saved domain Lookup from your records. The review reads the hostname, SNI,
+port, leaf digest and observation time from each file. It rejects a repeated
+file. The destination and cohort are your attribution, not observed network
+paths. A log entry alone cannot establish deployment. In mail report review, select
+**What if we retired a DKIM selector?** and supply the signing domain,
+selector and reports. Look for messages without another observed aligned pass.
+Keep a later receiver report separate from the simulation.
 Allowlist entries match exact names, but Discover, Bulk and risk scoring compare
 registrable domains. An entry that is the registrable domain of a shared
 platform suffix, such as `herokuapp.com`, therefore covers every unrelated
@@ -1138,6 +1190,15 @@ files. If an original cannot be opened, use **Reference Case files** or
 **Candidate Case files** to inspect or restore it, matching by hash rather than
 file name. Changing either file or its source clears the comparison. Comparisons
 do not save anything or classify threats.
+
+In screenshot region search, choose **Compare without a logo or shared
+component**. Add up to four masks inside the crop using pixel coordinates or
+the drawing control. Compare the full and masked results. Direct matches rank
+first; repetitive or low-detail regions may be inconclusive. A mask excludes
+samples from matching, not pixels from the previews. Check Case destination
+evidence independently, particularly when sites share templates. Rate the
+first five suggested files for each search to see how many were useful or
+false leads. Files without enough detail are counted separately.
 
 In the gallery’s **PNG images** view, **Find a screenshot region in Cases**
 starts with a selected local PNG. Drag a rectangle or enter its pixel
@@ -1498,6 +1559,22 @@ summary from later comparable observations of the same object, without closing
 the Case or claiming a cause. See
 [containment rehearsal](offline-intake-context.md#containment-rehearsal).
 
+Select **Use this rule as the comparison baseline**, change the proposed rule
+and run the rehearsal again on the same inputs. Inspect newly affected
+protected references and lost incident matches before comparing the remaining
+results. Changing the selected objects requires a new baseline.
+
+In the operations report, set the follow-up interval from each recorded action.
+Read the exact-object counts alongside missing, inconclusive and not-yet-due
+checks, not just the objects checked again. Acknowledgement is a separate event.
+
+To test a draft detection rule, choose **Replay earlier evidence against this
+draft**. Select a baseline and two to eight dated exports from the same Case.
+Keep related examples in the same family and separate practice from assessment.
+Decide the next action before revealing the two results. Mark unknown labels
+as unknown. A current Case alone cannot recreate what was known earlier.
+Keep any downloaded false-positive reference private.
+
 **Exact incident-object coverage** shows, for each link, your status, the actions
 bound to it and any independent observations. Delivery receipts record each
 packet's generation time, version, audience and digest separately from the
@@ -1695,6 +1772,11 @@ timezone and colour scheme before you choose which two pages to compare. For a p
 you own or are authorised to review, **Record an expected change** adds your reason
 to the Case assessment.
 
+For a checkout you manage, open **Were these checkout scripts approved?**
+Select the capture, specify the release and checkout state, then load dated
+approvals using the JSON template. A listed origin is not enough: compare
+the actual script digests. Missing bytes leave that check open.
+
 **Temporary analyst session declarations** lets you mark each selected capture as
 signed out, signed in or unknown for this comparison. These notes stay in the page
 only: they are never saved, printed or exported, they do not affect comparison
@@ -1707,6 +1789,13 @@ inspect connector configuration without running it. Save the report to keep its
 observations and a Case summary; incident, platform and storefront inputs can be
 reloaded later, and connector secrets are left out. See
 [contextual reviews](contextual-reviews.md) for fields and CLI examples.
+
+If you are trying to regain access to a registration, open **Check domain
+history** and **Recover a registration**. Select two saved Lookups for the
+Case domain. Compare the registrar IDs and holds at each source time. Select
+an expected registration window if you have one, or check a dated bulk
+transfer notice. If the ID changed unexpectedly, contact the registrar via
+a known account channel. A reporting contact is not a recovery desk.
 
 **Retained files** also accepts original files without a capture manifest. Check the
 file name, optional source and observation time, then choose **Retain selected
@@ -1978,7 +2067,7 @@ Exports are always deliberate. Review them before sharing:
 - a full saved Lookup can include the target, endpoints, raw RDAP publications,
   WHOIS bodies and publicly published contact data;
 - Lookup evidence exports leave out raw registration payloads and expanded
-  contacts (current schema 31 and supported schemas 27–30; the older schema 26
+  contacts (current schema 32 and supported schemas 27–31; the older schema 26
   can contain public contact fields);
 - Case, workspace and every Case-pack audience can identify investigated
   hostnames and contain your analyst records; even public packs keep Case, pin and
