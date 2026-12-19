@@ -23,6 +23,30 @@ test('overlapping exclusions form a union; excluding everything is not image equ
   const all = compareImagePixels(left, right, [{ kind: 'redact', x: 0, y: 0, width: 4, height: 3 }]);
   assert.equal(all.state, 'all_excluded'); assert.equal(all.changedPercent, null);
 });
+test('partial tiles, overlapping masks and translucent colours agree across buffer alignments', () => {
+  const width = 69, height = 35;
+  const masks = [{ kind: 'redact' as const, x: 1, y: 1, width: 31, height: 32 },
+    { kind: 'redact' as const, x: 27, y: 5, width: 30, height: 18 }];
+  const a = image(width, height), b = image(width, height);
+  const visible = (value: number, alpha: number) => Math.round(255 - (255 - value) * alpha / 255);
+  let compared = 0, changed = 0;
+  for (let i = 0; i < width * height; i++) {
+    const alpha = i % 256, blue = i % 8 === 0 ? 90 : 89;
+    a.pixels.set([42, 64, 90, alpha], i * 4);
+    b.pixels.set([42, 64, blue, alpha], i * 4);
+    const x = i % width, y = Math.floor(i / width);
+    if (masks.some(m => x >= m.x && x < m.x + m.width && y >= m.y && y < m.y + m.height)) continue;
+    compared++;
+    if (visible(90, alpha) !== visible(blue, alpha)) changed++;
+  }
+  const offset = new Uint8Array(b.pixels.length + 1).subarray(1);
+  offset.set(b.pixels);
+  const result = compareImagePixels(a, b, masks);
+  assert.equal(result.changedPixels, changed);
+  assert.equal(result.comparedPixels, compared);
+  assert.equal(result.tiles.reduce((sum, tile) => sum + tile.changedPixels, 0), changed);
+  assert.deepEqual(compareImagePixels(a, { width, height, pixels: offset }, masks), result);
+});
 test('dimensions remain incompatible without silently resizing either source', () => {
   const result = compareImagePixels(image(), image(3, 4));
   assert.equal(result.state, 'dimensions_differ'); assert.equal(result.changedPercent, null); assert.equal(result.comparedPixels, 0);

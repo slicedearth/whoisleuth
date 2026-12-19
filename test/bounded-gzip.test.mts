@@ -23,6 +23,18 @@ function join(...parts: Uint8Array[]): Uint8Array {
   return new Uint8Array(Buffer.concat(parts));
 }
 
+test('checksum slices agree with the platform across unaligned views, split boundaries and tails', () => {
+  const bytes = Uint8Array.from({ length: 1031 }, (_, i) => i * 73 + (i >>> 5));
+  for (let offset = 0; offset < 8; offset++) {
+    const input = bytes.subarray(offset);
+    for (let split = 0; split <= 32; split++) {
+      const state = updateCrc32(0xffff_ffff, input.subarray(0, split));
+      assert.equal((state ^ 0xffff_ffff) >>> 0, crc32(input.subarray(0, split)));
+      assert.equal((updateCrc32(state, input.subarray(split)) ^ 0xffff_ffff) >>> 0, crc32(input));
+    }
+  }
+});
+
 test('shares an incremental CRC implementation with an independent published check value', () => {
   const first = updateCrc32(0xffff_ffff, encoder.encode('1234'));
   assert.equal((updateCrc32(first, encoder.encode('56789')) ^ 0xffff_ffff) >>> 0, 0xcbf4_3926);

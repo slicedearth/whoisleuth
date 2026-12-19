@@ -53,9 +53,12 @@ export function decodeEvidencePng(bytes: Uint8Array) {
   }
   if (!ended) throw new TypeError('The PNG trailer is missing.');
   inflater.push(new Uint8Array(), true);
-  const admitted = new Uint8Array(total);
-  let position = 0;
-  for (const part of selected) { admitted.set(part, position); position += part.byteLength; }
+  let admitted = bytes;
+  if (total !== bytes.byteLength) {
+    admitted = new Uint8Array(total);
+    let position = 0;
+    for (const part of selected) { admitted.set(part, position); position += part.byteLength; }
+  }
   let image = decode(admitted, { checkCrc: true });
   if (image.width !== width || image.height !== height) throw new TypeError('The decoded PNG dimensions changed.');
   if (image.depth < 8 && !image.palette && image.channels === 1) {
@@ -70,6 +73,8 @@ export function decodeEvidencePng(bytes: Uint8Array) {
   const indexed = Boolean(image.palette), samples = indexed ? convertIndexedToRgb(image) : image.data;
   const channels = indexed ? image.palette![0]!.length : image.channels;
   if (![1, 2, 3, 4].includes(channels) || samples.length !== width * height * channels) throw new TypeError('The PNG pixel layout is unsupported.');
+  if (channels === 4 && image.depth === 8 && samples instanceof Uint8Array)
+    return { width, height, pixels: new Uint8ClampedArray(samples) };
   const pixels = new Uint8ClampedArray(width * height * 4);
   const sample = (index: number) => image.depth === 16 && !indexed ? Math.round(samples[index]! / 257) : samples[index]!;
   for (let index = 0; index < width * height; index++) {

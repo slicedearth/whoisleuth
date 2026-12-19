@@ -35,6 +35,16 @@ function png(header: Uint8Array, raw: Uint8Array) {
   return bytes;
 }
 
+test('RGBA decoding respects input views and owns the returned pixel bytes', () => {
+  const data = Uint8Array.of(3, 15, 33, 0, 197, 176, 5, 255);
+  const encoded = encode({ width: 2, height: 1, data, channels: 4 });
+  const buffer = new Uint8Array(encoded.length + 9);
+  buffer.set(encoded, 5);
+  const decoded = decodeEvidencePng(buffer.subarray(5, -4));
+  buffer.fill(0);
+  assert.deepEqual(decoded.pixels, new Uint8ClampedArray(data));
+});
+
 test('packed grayscale images preserve row padding and unsupported interlacing is explicit', () => {
   for (const depth of [1, 2, 4]) {
     const header = new Uint8Array(13), view = new DataView(header.buffer);
