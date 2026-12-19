@@ -1852,7 +1852,9 @@ of authorship or copying.
 
 Preview a saved PNG to compare it with another image. **Compare image regions**
 checks every pixel without resizing and maps the changes; draw exclusion rectangles
-to ignore areas such as timestamps (exclusions are not redactions). **Compare
+to ignore areas such as timestamps (exclusions are not redactions). If the browser
+cannot draw images in a worker, the comparison uses decoded PNG samples for
+both files and notes that embedded colour profiles were not applied. **Compare
 another capture** accepts a second manifest and PNG without importing them, showing
 both sets of capture conditions. **Create edited PNG** lets you add opaque
 redactions and outlines, review the result and save it as a separate file; the

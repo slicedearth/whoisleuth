@@ -2,14 +2,14 @@
   import { onDestroy, tick, untrack } from 'svelte';
   import { runInvestigationPackageWorker } from '#lib/investigation-package-worker.ts';
   import { compareObservationContexts, type ObservationContext } from '../../../../packages/comparison/capture-context.mts';
-  import type { ImageChange } from '../../../../packages/comparison/image-change.mts';
+  import type { LocalImageChange } from '#lib/image-change.ts';
   import ImageRegionPreview from './ImageRegionPreview.svelte';
   import { MAX_EVIDENCE_IMAGE_REGIONS, readImageRegionPlan, type ImageDimensions, type ImageRegion } from '../../../../packages/evidence/image-regions.mts';
 
   let { left, right, contexts, active = true }: { left: Blob; right: Blob; contexts: readonly ObservationContext[]; active?: boolean } = $props();
   const id = $props.id();
   const context = $derived(compareObservationContexts(contexts));
-  let result = $state.raw<ImageChange | null>(null), dimensions = $state<ImageDimensions | null>(null);
+  let result = $state.raw<LocalImageChange | null>(null), dimensions = $state<ImageDimensions | null>(null);
   let masks = $state.raw<readonly ImageRegion[]>([]);
   let x = $state<number | undefined>(0), y = $state<number | undefined>(0);
   let width = $state<number | undefined>(1), height = $state<number | undefined>(1);
@@ -68,6 +68,9 @@
     {#if result}
       <h5 bind:this={heading} tabindex="-1">Image comparison: {result.state.replaceAll('_', ' ')}</h5>
       <p role="status">{result.state === 'dimensions_differ' ? 'The dimensions differ; pixels were not resized or compared.' : result.state === 'all_excluded' ? 'Every pixel was excluded. No agreement can be assessed.' : `${result.changedPixels.toLocaleString('en-AU')} of ${result.comparedPixels.toLocaleString('en-AU')} compared pixels differ (${result.changedPercent!.toFixed(2)}%). ${result.excludedPixels.toLocaleString('en-AU')} pixels excluded.`}</p>
+      {#if result.pixelSource === 'png' && result.comparedPixels}
+        <p>Compared decoded PNG samples without applying embedded colour profiles. Preview colours may differ.</p>
+      {/if}
       {#if result.state !== 'dimensions_differ' && (result.tiles.length || result.masks.length)}
         <svg class="change-map" viewBox={`0 0 ${result.left.width} ${result.left.height}`} role="img" aria-labelledby={`${id}-map-title`}>
           <title id={`${id}-map-title`}>Changed-pixel regions: {result.tiles.length}. Coordinates are listed below; outlined regions are excluded.</title>

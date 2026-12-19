@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { regionSearchPng } from '../fixtures/region-search-example.mts';
+import { compareLocalPngs } from '../frontend/src/lib/image-change.ts';
 import { compareImagePixels, IMAGE_CHANGE_GRID_AXIS } from '../packages/comparison/image-change.mts';
 import { compareObservationContexts, readCaptureConditions, MAX_CAPTURE_COMPARISON_CONTEXTS } from '../packages/comparison/capture-context.mts';
 
@@ -7,6 +9,36 @@ function image(width = 4, height = 3) { const pixels = new Uint8Array(width * he
 const context = { observedAt: '2026-09-13T00:00:00.000Z', observerLabel: 'analyst-a', vantageLabel: 'declared-egress-a', conditions: {
   browser: 'chromium', browserVersion: '151.0.0.0', viewport: { width: 1024, height: 768 }, deviceScaleFactor: 1, locale: 'en-US', timezone: 'UTC', colourScheme: 'light' as const,
 } };
+
+test('comparison without a worker canvas admits both PNGs and applies exclusions to the decoded samples', async () => {
+  const left = new Blob([regionSearchPng(64, 48).slice().buffer]);
+  const bytes = regionSearchPng(64, 48, [{ x: 7, y: 5, edge: 8 }]);
+  const right = new Blob([bytes.slice().buffer]);
+  const change = await compareLocalPngs(left, right, []);
+  assert.equal(change.pixelSource, 'png');
+  assert.equal(change.state, 'different');
+  assert.equal(change.changedPixels, 64);
+  const masked = await compareLocalPngs(left, right, [{ kind: 'redact', x: 7, y: 5, width: 8, height: 8 }]);
+  assert.equal(masked.state, 'same_pixels');
+  assert.equal(masked.comparedPixels, 64 * 48 - 64);
+  bytes[bytes.length - 1]! ^= 1;
+  await assert.rejects(compareLocalPngs(left, new Blob([bytes.slice().buffer]), []), /checksum/u);
+});
+
+test('a failed native decode cannot restart the comparison with another reader', async t => {
+  const original = ['OffscreenCanvas', 'createImageBitmap'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
+  t.after(() => {
+    for (const [key, descriptor] of original) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  });
+  const png = new Blob([regionSearchPng(64, 48).slice().buffer]);
+  const failure = new Error('Native image input refused');
+  Object.defineProperty(globalThis, 'OffscreenCanvas', { configurable: true, value: class {} });
+  Object.defineProperty(globalThis, 'createImageBitmap', { configurable: true, value: async () => { throw failure; } });
+  await assert.rejects(compareLocalPngs(png, png, []), error => error === failure);
+});
 
 test('pixel comparison finds exact changed coordinates and never merges them into a risk score', () => {
   const left = image(), right = image(); right.pixels[(1 * 4 + 2) * 4] = 255;

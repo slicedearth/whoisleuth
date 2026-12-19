@@ -17,7 +17,7 @@ export function runInvestigationPackageWorker<Kind extends InvestigationPackageK
 ): Promise<InvestigationPackageResults[Kind]> {
   return runBrowserWorkerOperation({ kind, input } as InvestigationPackageRequest, {
     ...options,
-    createWorker: options.createWorker ?? (() => kind === 'regionSearch'
+    createWorker: options.createWorker ?? (() => kind === 'regionSearch' || kind === 'imageCompare'
       ? new Worker(new URL('./workers/region-search.worker.ts', import.meta.url), { type: 'module', name: 'region-search' })
       : new Worker(new URL('./workers/investigation-package.worker.ts', import.meta.url), { type: 'module', name: 'evidence-package' })),
     messages: {
@@ -34,7 +34,8 @@ export function runInvestigationPackageWorker<Kind extends InvestigationPackageK
       if (reply.kind === 'textCompare') {
         if (reply.result?.method !== 'normalised-word-runs-v1' || !Array.isArray(reply.result.passages) || reply.result.passages.length > 256) throw new Error('Text comparison returned an unexpected result.');
       } else if (reply.kind === 'imageCompare') {
-        if (reply.result?.method !== 'rgba-white-pixel-grid-v1' || !Array.isArray(reply.result.tiles) || reply.result.tiles.length > 1024) throw new Error('Image comparison returned an unexpected result.');
+        if (reply.result?.method !== 'rgba-white-pixel-grid-v1' || !['canvas', 'png'].includes(reply.result.pixelSource)
+          || !Array.isArray(reply.result.tiles) || reply.result.tiles.length > 1024) throw new Error('Image comparison returned an unexpected result.');
       } else if (reply.kind === 'regionSearch') {
         const { candidates, masks } = input as InvestigationPackageInputs['regionSearch'];
         if (reply.result?.state !== 'insufficient_detail' && (reply.result?.state !== 'searched' || !isRegionPreview(reply.result.reference)
