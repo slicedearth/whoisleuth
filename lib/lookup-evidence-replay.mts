@@ -1,3 +1,4 @@
+import { recoveryPublication, type RecoveryPublication } from './registration-recovery.mts';
 import {
   assertLookupEvidencePortableTree,
   LOOKUP_EVIDENCE_PORTABLE_MAX_BYTES,
@@ -38,6 +39,7 @@ import {
   validPagePublicationMetadata,
 } from './homepage-metadata-contract.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
+import { LOOKUP_TLS_PORT } from '../packages/analysis/lookup-network-evidence-bounds.mts';
 import { lookupTlsLeafObservation, type LookupTlsLeafObservation } from '../packages/evidence/tls-leaf-observation.mts';
 import { dnsAddressFamilyEvidence, lookupAddressObservation, lookupMxObservation, type LookupAddressObservation, type LookupMxObservation } from '../packages/evidence/dns-query-outcome.mts';
 import { CLI_LOOKUP_SCHEMA } from '../packages/contracts/cli-lookup.mts';
@@ -98,6 +100,7 @@ export type LookupEvidenceReplay = Readonly<{
    */
   registrationCreation?: Readonly<{ createdAt: string; source: string }>;
   /** Requested only by the temporary Brand portfolio review, never an export field. */
+  recoveryPublication?: RecoveryPublication;
   registrationExpiry?: Readonly<{ domain: string; observedAt: string | null; sourceState: string;
     events: ReturnType<typeof describeRegistryExpiryEvents> }>;
   /** Requested only by offline DNS change verification, never an export field. */
@@ -108,6 +111,7 @@ export type LookupEvidenceReplay = Readonly<{
   addressObservations?: Readonly<{ a: LookupAddressObservation; aaaa: LookupAddressObservation }>;
   /** Requested for a selected claim check; the leaf certificate SHA-256 with its hostname and source time. */
   tlsLeafObservation?: LookupTlsLeafObservation;
+  deploymentSample?: ReturnType<typeof lookupDeploymentSample>;
   /**
    * Requested by the selected-reference page comparison: the validated page fingerprints for the observed host and
    * the external-form cue, which is null when an incomplete page collection cannot establish its absence.
@@ -205,6 +209,22 @@ function text(value: unknown, maximum = 320): string {
 
 function timestamp(value: unknown): string | null {
   return normalizeExplicitIsoTimestamp(value);
+}
+
+/** A destination alias is supplied separately; never infer a port or SNI from the plan. */
+export function lookupDeploymentSample(input: unknown, domain: string, saved: string) {
+  const availability = record(input);
+  const tls = record(availability.tls);
+  const subject = availability.domain === undefined || availability.domain === domain
+    ? lookupObservationHostname({ ...availability, domain: availability.domain ?? domain }) : null;
+  const leaf = claimObservationAtExport(lookupTlsLeafObservation(availability, domain), saved);
+  return {
+    hostname: subject,
+    sni: typeof tls.sniHost === 'string' && tls.sniHost.length <= 253 ? tls.sniHost : null,
+    port: tls.port === LOOKUP_TLS_PORT ? tls.port : null,
+    observedAt: leaf.source === 'tls' ? leaf.observedAt : null,
+    fingerprint: leaf.complete ? leaf.fingerprintSha256 : null,
+  };
 }
 
 function claimObservationAtExport<T extends Readonly<{ observedAt: string | null; complete: boolean }>>(observation: T, exportedAt: string): T {
@@ -418,7 +438,7 @@ function validateDocumentShape(value: unknown): void {
 
 export async function parseLookupEvidenceReplay(
   input: string | Uint8Array,
-  options: Readonly<{ expectedSha256?: string; includeRegistrationExpiry?: true; includeDnsChangeObservation?: true; includeMxObservation?: true; includeAddressObservations?: true; includeTlsLeafObservation?: true; includePageComparison?: true; includeCasePageContext?: true; includePublishedNameservers?: true }> = {},
+  options: Readonly<{ expectedSha256?: string; includeRegistrationExpiry?: true; includeRecovery?: true; includeDnsChangeObservation?: true; includeMxObservation?: true; includeAddressObservations?: true; includeTlsLeafObservation?: true; includeDeployment?: true; includePageComparison?: true; includeCasePageContext?: true; includePublishedNameservers?: true }> = {},
 ): Promise<LookupEvidenceReplay> {
   if (input.length > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES) throw new Error('Lookup evidence replay files are limited to 5 MB.');
   const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : input;
@@ -788,6 +808,8 @@ export async function parseLookupEvidenceReplay(
     'Missing or unsupported evidence remains unavailable and is not evidence of absence, safety, or equivalence.',
   ], MAX_LIMITATIONS);
 
+  const recovery = options.includeRecovery && query.type === 'domain' && typeof query.registrableDomain === 'string'
+    ? recoveryPublication(query.registrableDomain, replayRdap, diagnostics.rdap, exportedAt) : null;
   const expiryDomain = options.includeRegistrationExpiry && query.type === 'domain' ? normalizeDomain(query.registrableDomain) : null;
   const matchingExpiryPublication = expiryDomain && registrationPublicationMatchesDomain(rdapParsed.domain, expiryDomain);
   const registrationExpiry = expiryDomain ? {
@@ -835,11 +857,14 @@ export async function parseLookupEvidenceReplay(
     ...(availability.webObservationMode === 'selected_url' ? { webObservationMode: 'selected_url' as const } : {}),
     ...(webCollection ? { webCollection } : {}),
     ...(registrationCreation ? { registrationCreation } : {}),
+    ...(recovery ? { recoveryPublication: recovery } : {}),
     ...(registrationExpiry ? { registrationExpiry } : {}),
     ...(dnsChangeObservation ? { dnsChangeObservation } : {}),
     ...(mxObservation ? { mxObservation } : {}),
     ...(addressObservations ? { addressObservations } : {}),
     ...(tlsLeafObservation ? { tlsLeafObservation } : {}),
+    ...(options.includeDeployment && query.type === 'domain' && typeof query.registrableDomain === 'string'
+      ? { deploymentSample: lookupDeploymentSample(availability, query.registrableDomain, exportedAt) } : {}),
     ...(pageComparisonMaterial ? { pageComparisonMaterial } : {}),
     ...(pageResponseOrigin ? { pageResponseOrigin } : {}),
     ...(pageHttp ? { pageResponseSummary: {

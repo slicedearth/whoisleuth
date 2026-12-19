@@ -1,5 +1,5 @@
 import { defineSchemaCompatibility } from './schema-compatibility.mts';
-import { LEGACY_REGISTRY_INSIGHTS_VERSION, REGISTRY_INSIGHTS_VERSION, type RegistryInsightsVersion } from './registry-insights.mts';
+import { AUTHORITY_AWARE_REGISTRY_INSIGHTS_VERSION, LEGACY_REGISTRY_INSIGHTS_VERSION, REGISTRY_INSIGHTS_VERSION, type RegistryInsightsVersion } from './registry-insights.mts';
 
 export const LOOKUP_EVIDENCE_SCHEMA = 'whoisleuth.lookup-evidence';
 export const V1_PUBLIC_LOOKUP_EVIDENCE_SCHEMA_VERSION = 26;
@@ -10,20 +10,23 @@ export const HOSTNAME_SCOPED_LOOKUP_EVIDENCE_SCHEMA_VERSION = 29;
 export const PRIVACY_MINIMIZED_LOOKUP_EVIDENCE_SCHEMA_VERSION = PUBLISHED_V2_LOOKUP_EVIDENCE_SCHEMA_VERSION;
 export const FORM_ATTRIBUTED_LOOKUP_EVIDENCE_SCHEMA_VERSION = 30;
 export const AUTHORITY_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION = 31;
-export const LOOKUP_EVIDENCE_SCHEMA_VERSION = AUTHORITY_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION;
+export const RESTORATION_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION = 32;
+export const LOOKUP_EVIDENCE_SCHEMA_VERSION = RESTORATION_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION;
 export const SUPPORTED_LOOKUP_EVIDENCE_SCHEMA_VERSIONS = Object.freeze([
   V1_PUBLIC_LOOKUP_EVIDENCE_SCHEMA_VERSION,
   PUBLISHED_V2_LOOKUP_EVIDENCE_SCHEMA_VERSION,
   LATEST_PUBLIC_LOOKUP_EVIDENCE_SCHEMA_VERSION,
   HOSTNAME_SCOPED_LOOKUP_EVIDENCE_SCHEMA_VERSION,
   FORM_ATTRIBUTED_LOOKUP_EVIDENCE_SCHEMA_VERSION,
+  AUTHORITY_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION,
   LOOKUP_EVIDENCE_SCHEMA_VERSION,
 ]);
 
 export function lookupEvidenceRegistryInsightsVersion(schemaVersion: number): RegistryInsightsVersion {
   if (!SUPPORTED_LOOKUP_EVIDENCE_SCHEMA_VERSIONS.includes(schemaVersion)) throw new TypeError('Unsupported Lookup evidence version.');
+  if (schemaVersion >= RESTORATION_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION) return REGISTRY_INSIGHTS_VERSION;
   return schemaVersion >= AUTHORITY_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION
-    ? REGISTRY_INSIGHTS_VERSION : LEGACY_REGISTRY_INSIGHTS_VERSION;
+    ? AUTHORITY_AWARE_REGISTRY_INSIGHTS_VERSION : LEGACY_REGISTRY_INSIGHTS_VERSION;
 }
 export const LOOKUP_EVIDENCE_PORTABLE_MAX_BYTES = 5 * 1024 * 1024;
 export const LOOKUP_EVIDENCE_PORTABLE_MAX_ENTRIES = 20_000;
@@ -52,5 +55,5 @@ export const LOOKUP_EVIDENCE_COMPATIBILITY = defineSchemaCompatibility({
   writeSemantics: 'read_only',
   byteBudget: LOOKUP_EVIDENCE_PORTABLE_MAX_BYTES,
   owner: 'packages/contracts/lookup-evidence.mts',
-  note: 'Versions 26–30 retain their registry insight derivation. Version 30 adds attributed form destinations. Version 31 retains WHOIS registration classification; collection completion is not positive registration evidence.',
+  note: 'Versions 26–30 retain their registry insight derivation. Version 30 adds attributed form destinations. Version 31 retains WHOIS registration classification; collection completion is not positive registration evidence. Version 32 interprets restoration qualifiers together with pending deletion.',
 });

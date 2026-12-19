@@ -14,7 +14,7 @@
   import { buildRdapReverseSearchPreviews } from '#lib/analysis/rdap-reverse-search-preview.ts';
   import { boundedTechnologyText } from '#lib/analysis/lookup-display-shared.ts';
   import { registrarStandingOfficialSourceUrl } from '../../../../lib/registrar-standing-catalogue-contract.mts';
-  import { isSupportedRegistryInsightsVersion } from '../../../../packages/contracts/registry-insights.mts';
+  import { isSupportedRegistryInsightsVersion, registrationGuidanceLabel } from '../../../../packages/contracts/registry-insights.mts';
 
   type JsonRecord = Record<string, unknown>;
   type DisplayRow = { label: string; value: string; datetime?: string };
@@ -455,6 +455,9 @@
       <article>
         <span>Lifecycle</span>
         <strong>{display(lifecycle.label)}</strong>
+        {#if lifecycle.source === 'whois' || lifecycle.source === 'registry_rdap'}
+          <small>{lifecycle.source === 'whois' ? 'WHOIS' : 'Registry RDAP'} · pending restore: {lifecycleFlagLabel(lifecycle.pendingRestore)}</small>
+        {/if}
         <small>Redemption: {lifecycleFlagLabel(lifecycle.redemption)} · pending delete: {lifecycleFlagLabel(lifecycle.pendingDelete)}</small>
       </article>
       <article>
@@ -477,7 +480,7 @@
       <div class="raw-statuses"><strong>Raw source statuses</strong><div>{#each asStrings(lifecycle.rawStatuses,40,160) as status}<code>{status}</code>{/each}</div></div>
     {/if}
     {#if asStrings(lifecycle.acquisitionPath,3,500).length}
-      <section class="acquisition-path"><strong>Lifecycle-aware next steps</strong><ol>{#each asStrings(lifecycle.acquisitionPath,3,500) as step}<li>{step}</li>{/each}</ol><p>{boundedTechnologyText(lifecycle.limitation,500)}</p></section>
+      <section class="acquisition-path"><strong>{registrationGuidanceLabel(lifecycle.stage, 'pendingRestore' in lifecycle)}</strong><ol>{#each asStrings(lifecycle.acquisitionPath,3,500) as step}<li>{step}</li>{/each}</ol><p>{boundedTechnologyText(lifecycle.limitation,500)}</p></section>
     {/if}
     <details class="publication-quality">
       <summary>Publication quality · {publications.filter((item) => item.state === 'complete').length} complete</summary>

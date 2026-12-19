@@ -12,7 +12,7 @@ describe('registry insight interpretation', () => {
         rdapStatus: 'error', whoisStatus: 'complete',
         whoisParsed: { registrationStatus, chainStatus: 'complete', statuses: ['pendingDelete'] },
       });
-      assert.equal(result.version, 2);
+      assert.equal(result.version, 3);
       assert.equal(result.publications[1]?.state, 'complete', 'collection completion remains separate');
       assert.equal(result.lifecycle.stage, 'unknown');
       assert.equal(result.lifecycle.pendingDelete, null);
@@ -40,9 +40,9 @@ describe('registry insight interpretation', () => {
     assert.equal(historical.lifecycle.stage, 'registered');
     assert.equal(historical.lifecycle.locks.client, false);
     assert.equal(buildRegistryInsights(input).lifecycle.stage, 'unknown');
-    for (const value of [1, 2]) assert.equal(isSupportedRegistryInsightsVersion(value), true);
-    for (const value of [undefined, null, 0, 3, '2']) assert.equal(isSupportedRegistryInsightsVersion(value), false);
-    assert.throws(() => buildRegistryInsights(input, { version: 3 as 2 }), /Unsupported registry insight version/u);
+    for (const value of [1, 2, 3]) assert.equal(isSupportedRegistryInsightsVersion(value), true);
+    for (const value of [undefined, null, 0, 4, '2']) assert.equal(isSupportedRegistryInsightsVersion(value), false);
+    assert.throws(() => buildRegistryInsights(input, { version: 4 as 2 }), /Unsupported registry insight version/u);
   });
 
   test('uses the full admitted status inventory independently of ordering, duplicates and display caps', () => {
@@ -141,6 +141,37 @@ describe('registry insight interpretation', () => {
     assert.equal(result.rdapCapabilities.registry.state, 'complete');
     assert.equal(result.rdapCapabilities.registry.reverseSearch.state, 'not_advertised');
     assert.equal(result.rdapCapabilities.registrar.state, 'unavailable');
+  });
+
+  test('qualifies pending deletion with the restoration state of the same publication', () => {
+    const read = (status: string[], rdapStatus = 'success') => buildRegistryInsights({
+      rdapParsed: parseRdap('domain', { ldhName: 'example.test', status }),
+      rdapStatus,
+    }).lifecycle;
+    const common = ['pending delete', 'client hold', 'server transfer prohibited'];
+    for (const status of [['pending restore'], ['pendingRestore', ...common], [...common, 'pending restore']]) {
+      const pending = read(status);
+      assert.equal(pending.stage, 'pending_restore');
+      assert.equal(pending.source, 'registry_rdap');
+      assert.equal(pending.pendingRestore, true);
+      assert.ok(pending.acquisitionPath[0]?.includes('registrar'));
+    }
+    const reversal = read([...common, 'redemption period']);
+    assert.equal(reversal.stage, 'redemption');
+    assert.equal(reversal.pendingDelete, true);
+    assert.equal(reversal.pendingRestore, false);
+    assert.equal(reversal.hold.client, true);
+    assert.equal(reversal.locks.server, true);
+    assert.equal(read([...common, 'pending restore', 'redemption period']).stage, 'restore_conflict');
+    const partial = read(common, 'partial');
+    assert.equal(partial.stage, 'delete_unqualified');
+    assert.equal(partial.pendingRestore, null);
+    assert.equal(partial.redemption, null);
+    const fromWhois = buildRegistryInsights({
+      whoisStatus: 'complete', whoisParsed: { registrationStatus: 'registered', statuses: ['pendingDelete', 'pendingRestore'] },
+    });
+    assert.equal(fromWhois.lifecycle.source, 'whois');
+    assert.equal(fromWhois.lifecycle.stage, 'pending_restore');
   });
 
   test('separates pending delete from redemption and does not promise acquisition', () => {

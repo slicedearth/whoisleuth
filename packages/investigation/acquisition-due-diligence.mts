@@ -112,7 +112,7 @@ function lifecycleItem(
   const expiresInDays = finite(availability.expiresInDays);
   const expiry = text(availability.expiryDateIso || availability.expiryDate, 64);
   const completePublication = publications.some((item) => item.state === 'complete');
-  if (stage === 'pending_delete' || stage === 'redemption' || stage === 'pending_transfer' || stage === 'hold') {
+  if (['pending_delete', 'redemption', 'pending_restore', 'restore_conflict', 'delete_unqualified', 'pending_transfer', 'hold'].includes(stage)) {
     return {
       id: 'lifecycle',
       label: text(lifecycle.label, 80) || 'Lifecycle transition observed',

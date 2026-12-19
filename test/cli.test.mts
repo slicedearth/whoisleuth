@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { spawn, spawnSync } from 'node:child_process';
 import { Readable, Writable } from 'node:stream';
 
+import { buildRegistryInsights } from '../lib/registry-insights.mts';
 import { CLI_COMMANDS, CliUsageError, parseCliArguments } from '../cli/arguments.mts';
 import { CLI_COMMAND_REGISTRY } from '../cli/command-reference.mts';
 import { boundedCliErrorMessage } from '../cli/errors.mts';
@@ -918,6 +919,17 @@ test('terminal lookup surfaces official registrar standing without classifying t
   ), { detail: 'verbose' });
   assert.match(unavailable, /Compliance\s+Unavailable · source Unavailable/u);
   assert.doesNotMatch(unavailable, /0 matching unavailable/iu);
+});
+
+test('terminal distinguishes pending restoration from acquisition guidance', () => {
+  const registryInsights = buildRegistryInsights({
+    rdapStatus: 'success', rdapParsed: { statuses: ['pendingDelete', 'pendingRestore'] },
+  });
+  const document = buildCliLookupDocument('example.com', classifiedDomain('example.com'), lookupResult({ registryInsights }), '2026-07-14T00:00:00.000Z', 'deep');
+  const output = formatTerminalLookup(document);
+  assert.match(output, /restoration pending/iu);
+  assert.match(output, /Registry RDAP .*current registrant.*registrar/iu);
+  assert.doesNotMatch(output, /monitor for deletion/iu);
 });
 
 test('terminal lookup summarizes bounded registry interpretation without publishing contacts', () => {

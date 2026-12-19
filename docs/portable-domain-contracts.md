@@ -75,9 +75,10 @@ or coordination.
 
 ### Workspace archive section
 
-`packages/contracts/case-portability.mts` remains the sole lifecycle owner for
-ordinary and encrypted workspace archives and registers the exact
-version-1 workspace-settings section. Pure archive composition, parsing,
+`packages/contracts/case-portability.mts` owns ordinary and encrypted workspace
+archive contracts and the version-1 workspace-settings section. The lifecycle
+fixtures and consumer checks in `case-portability-lifecycle.mts` are not
+needed to read or write an archive. Pure archive composition, parsing,
 preview, checksum validation, and injected-Web-Crypto envelope behaviour live
 in `packages/workspace/`. Browser storage, download, and passphrase UI remain
 adapters. Current writers and supported public archive versions are listed in

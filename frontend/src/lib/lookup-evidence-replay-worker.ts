@@ -1,3 +1,5 @@
+import type { RetainedDeployment, EndpointSightings } from './lookup-evidence-replay-worker-model.ts';
+import type { RecoveryPublication } from '../../../lib/registration-recovery.mts';
 import type { LookupEvidenceReplay } from './analysis/lookup-evidence-replay.ts';
 import type { DnsExposureReplay, ZeekDnsPreview } from '../../../packages/interchange/zeek-dns-preview.mts';
 import { runBrowserWorkerOperation } from './browser-worker-operation.ts';
@@ -7,6 +9,9 @@ import type {
 
 export type { LookupEvidenceRenewalRow, LookupEvidenceReplayComparison } from './lookup-evidence-replay-worker-model.ts';
 
+export function runLookupEvidenceReplayWorker(request: Extract<LookupEvidenceReplayRequest, { kind: 'deployment' }>, signal: AbortSignal): Promise<RetainedDeployment>;
+export function runLookupEvidenceReplayWorker(request: Extract<LookupEvidenceReplayRequest, { kind: 'endpoint_sightings' }>, signal: AbortSignal): Promise<EndpointSightings>;
+export function runLookupEvidenceReplayWorker(request: Extract<LookupEvidenceReplayRequest, { kind: 'recovery' }>, signal: AbortSignal): Promise<RecoveryPublication>;
 export function runLookupEvidenceReplayWorker(request: Extract<LookupEvidenceReplayRequest, { kind: 'read' }>, signal: AbortSignal): Promise<LookupEvidenceReplay>;
 export function runLookupEvidenceReplayWorker(request: Extract<LookupEvidenceReplayRequest, { kind: 'compare' }>, signal: AbortSignal): Promise<LookupEvidenceReplayComparison>;
 export function runLookupEvidenceReplayWorker(request: Extract<LookupEvidenceReplayRequest, { kind: 'renewal' }>, signal: AbortSignal): Promise<LookupEvidenceRenewalBatch>;

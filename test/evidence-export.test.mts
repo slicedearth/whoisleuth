@@ -384,6 +384,26 @@ function fixtureResponse(): Record<string, unknown> {
 }
 
 describe('lookup evidence export', () => {
+  test('restoration qualifiers apply to new publications, never to the interpretation of an earlier export', async () => {
+    const bytes = readFileSync(new URL('./fixtures/lookup-evidence-v31-pending-delete.json', import.meta.url), 'utf8');
+    const earlier = JSON.parse(bytes);
+    validateLookupEvidenceArtifactStructure(earlier);
+    assert.equal((await parseLookupEvidenceReplay(bytes)).schemaVersion, 31);
+    assert.equal(earlier.analysis.registryInsights.lifecycle.stage, 'pending_delete');
+    const response = fixtureResponse();
+    recordValue(recordValue(response.rdap).parsed).statuses = earlier.analysis.registryInsights.lifecycle.rawStatuses;
+    const current = evidence.buildLookupEvidence(response, { generatedAt: '2026-09-03T12:00:00.000Z' });
+    validateLookupEvidenceArtifactStructure(current);
+    const lifecycle = recordValue(recordValue(current.analysis.registryInsights).lifecycle);
+    assert.equal(lifecycle.stage, 'redemption');
+    assert.equal(lifecycle.source, 'registry_rdap');
+    assert.equal(lifecycle.pendingDelete, true);
+    assert.equal((await parseLookupEvidenceReplay(JSON.stringify(current))).schemaVersion, 32);
+    earlier.schemaVersion = current.schemaVersion;
+    assert.throws(() => validateLookupEvidenceArtifactStructure(earlier), /registry insight derivation/u);
+    await assert.rejects(() => parseLookupEvidenceReplay(JSON.stringify(earlier)), /registry interpretation.*schema version/u);
+  });
+
   test('keeps WHOIS registration authority in new evidence without changing historical verification', async () => {
     // Frozen pre-repair schema-30 producer output, not recomputed expectations.
     const historicalBytes = readFileSync(new URL('./fixtures/lookup-evidence-v30-negative-whois.json', import.meta.url));
@@ -406,22 +426,22 @@ describe('lookup evidence export', () => {
       recordValue(response.diagnostics).rdap = { status: 'error', errorCode: 'RDAP_UPSTREAM_FAILED', attempts: [] };
       recordValue(response.whois).parsed = { ...(registrationStatus === undefined ? {} : { registrationStatus }), statuses: [], chainStatus: 'complete', registrantEmail: 'private-authority@example.test' };
       const current = evidence.buildLookupEvidence(response);
-      assert.equal(current.schemaVersion, 31);
+      assert.equal(current.schemaVersion, 32);
       const parsed = recordValue(current.sources.whois.parsed);
       assert.equal(parsed.registrationStatus, registrationStatus);
       const insights = recordValue(current.analysis.registryInsights);
-      assert.equal(insights.version, 2);
+      assert.equal(insights.version, 3);
       const lifecycle = recordValue(insights.lifecycle);
       assert.equal(lifecycle.stage, registrationStatus === 'registered' ? 'registered' : 'unknown');
       assert.equal(recordValue(lifecycle.locks).server, registrationStatus === 'registered' ? false : null);
       assert.doesNotMatch(JSON.stringify(current), /private-authority/u);
       assert.doesNotThrow(() => validateLookupEvidenceArtifactStructure(current));
-      assert.equal((await parseLookupEvidenceReplay(JSON.stringify(current))).schemaVersion, 31);
+      assert.equal((await parseLookupEvidenceReplay(JSON.stringify(current))).schemaVersion, 32);
 
       for (const change of [
         (value: typeof current) => { value.schemaVersion = 30; },
         (value: typeof current) => { recordValue(value.sources.whois.parsed).registrationStatus = 'private arbitrary value'; },
-        (value: typeof current) => { value.schemaVersion = 32; },
+        (value: typeof current) => { value.schemaVersion = 33; },
         (value: typeof current) => { recordValue(value.analysis.registryInsights).version = 1; },
       ]) {
         const altered = structuredClone(current); change(altered);
@@ -450,7 +470,7 @@ describe('lookup evidence export', () => {
     });
     Object.assign(recordValue(response.availability), { credentialSurfaceProfile: profile, hasExternalPasswordForm: true });
     const current = evidence.buildLookupEvidence(response);
-    assert.equal(current.schemaVersion, 31);
+    assert.equal(current.schemaVersion, 32);
     assert.doesNotThrow(() => validateLookupEvidenceArtifactStructure(current));
     const availability = recordValue(current.analysis.availability);
     assert.equal(availability.hasExternalPasswordForm, true);
@@ -747,7 +767,7 @@ describe('lookup evidence export', () => {
     assert.equal(requiredValue(securityFindings[0]).state, 'observed_absence');
     assert.equal(result.analysis.idn, null);
     assert.equal(result.analysis.registryComparison.counts.conflict, 0);
-    assert.equal(registryInsights.version, 2);
+    assert.equal(registryInsights.version, 3);
     assert.equal(Object.hasOwn(registryInsights, 'abuseRouting'), false);
     assert.equal(JSON.stringify(registryInsights).includes('untrusted-registry-insight'), false);
     assert.equal(registrarComparison.counts.conflict, 1);

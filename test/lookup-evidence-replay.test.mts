@@ -109,7 +109,7 @@ function evidence(overrides: Record<string, unknown> = {}): Record<string, unkno
       registryComparison: {
         fields: [{ label: 'Statuses', status: 'conflict' }],
       },
-      registryInsights: { version: 2 },
+      registryInsights: { version: 3 },
       registrarPublicationComparison: null,
     },
     ...overrides,

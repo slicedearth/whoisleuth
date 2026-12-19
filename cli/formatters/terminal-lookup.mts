@@ -1,5 +1,5 @@
 import { registryAccessProfileLabel } from '../registry-access.mts';
-import { isSupportedRegistryInsightsVersion } from '../../packages/contracts/registry-insights.mts';
+import { isSupportedRegistryInsightsVersion, registrationGuidanceLabel } from '../../packages/contracts/registry-insights.mts';
 import { dnsAddressFamilyEvidence } from '../../packages/evidence/dns-query-outcome.mts';
 import { lookupCollectionReceiptReview } from '../../packages/evidence/lookup-collection-review.mts';
 import { resolveRegistrarReportingRoute } from '../../packages/investigation/registrar-reporting-routes.mts';
@@ -313,6 +313,13 @@ function formatTerminalLookup(
       unavailable: publications.filter((item) => item.state === 'unavailable').length,
     };
     registrationLines.push(`Lifecycle      ${titleCase(lifecycle.label)}`);
+    if (lifecycle.source === 'registry_rdap' || lifecycle.source === 'whois') {
+      const source = lifecycle.source === 'whois' ? 'WHOIS' : 'Registry RDAP';
+      const step = Array.isArray(lifecycle.acquisitionPath) && lifecycle.acquisitionPath[0];
+      if (typeof step === 'string' && (lifecycle.redemption === true || lifecycle.pendingRestore === true || lifecycle.pendingDelete === true)) {
+        registrationLines.push(`Next step      ${source} · ${registrationGuidanceLabel(lifecycle.stage, 'pendingRestore' in lifecycle)} · ${safeTerminalValue(step.slice(0, 500))}`);
+      }
+    }
     registrationLines.push(`Disclosure     RDAP ${titleCase(registryDisclosure.state)} · WHOIS ${titleCase(whoisDisclosure.state)}`);
     registrationLines.push(`Reconciliation ${titleCase(reconciliation.state)}`);
     registrationLines.push(`Publications   ${publicationCounts.complete} complete · ${publicationCounts.partial} partial · ${publicationCounts.unavailable} unavailable`);

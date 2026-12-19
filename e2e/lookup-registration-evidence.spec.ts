@@ -194,7 +194,7 @@ test('lifecycle explanations preserve supplied values and missing provenance acr
 test('registry interpretation retains late lifecycle evidence and role-scoped disclosure', async ({ page }, testInfo) => {
   const parsed = parseRdap('domain', {
     objectClassName: 'domain', ldhName: 'example.test',
-    status: [...Array.from({ length: 99 }, (_, index) => `status-${index}`), 'pending delete'],
+    status: [...Array.from({ length: 98 }, (_, index) => `status-${index}`), 'pending delete', 'pending restore'],
     entities: [{ roles: ['registrant'], vcardArray: ['vcard', [['fn', {}, 'text', 'Published Contact']]] }],
     redacted: [{ name: { description: 'Technical Email' }, method: 'removal' }],
     events: [{ eventAction: 'registration', eventDate: '2020-01-01T00:00:00Z', eventActor: 'x'.repeat(161) }],
@@ -216,6 +216,8 @@ test('registry interpretation retains late lifecycle evidence and role-scoped di
   await expandLookupFamilies(page);
   const interpretation = page.locator('details.registry-insights');
   await interpretation.locator(':scope > summary').click();
+  await expect(interpretation.locator('summary').first()).toContainText('Restoration pending');
+  await expect(interpretation.locator('.acquisition-path')).toContainText(/current registrant.*sponsoring registrar/isu);
   await expect(interpretation.getByText('Redemption: unavailable · pending delete: observed', { exact: true })).toBeVisible();
   await expect(interpretation.getByText('RDAP: public · WHOIS: unavailable', { exact: true })).toBeVisible();
   await expect(interpretation.locator('.raw-statuses code')).toHaveCount(40);
