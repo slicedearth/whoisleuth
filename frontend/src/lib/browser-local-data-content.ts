@@ -172,6 +172,7 @@ export function requirePendingLocalDataUpdate(signal?: AbortSignal): void {
 
 export type CollectionSnapshot<T> = Readonly<{
   document: T;
+  capture: CapturedLocalDataCollection;
   manifest: BrowserLocalCollectionManifest;
 }>;
 

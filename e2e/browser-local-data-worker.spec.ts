@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { openCaseSection } from './console-navigation';
 import { createCase } from '../packages/cases/case-record-operations.mts';
-import { currentBrowserLocalDocument, expectNoHorizontalOverflow, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
+import { currentBrowserLocalDocument, failNextBrowserLocalManifestWrite, expectNoHorizontalOverflow, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
 import { productionChunkPath } from './production-build';
 
 const DOMAIN = 'retained-worker-00.example';
@@ -80,12 +80,14 @@ test('a verification worker failure after a committed note preserves the write a
   await page.locator('.case-head', { hasText: DOMAIN }).click();
   await openCaseSection(page, 'History');
   await page.evaluate(() => {
-    let writes = 0;
+    let writes = 0, recordWrites = 0;
     const put = IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put = function (value: unknown, key?: IDBValidKey) {
+      if (this.name === 'records' && value && typeof value === 'object' && Reflect.get(value, 'collection') === 'cases') recordWrites++;
       if (this.name === 'manifests' && value && typeof value === 'object' && Reflect.get(value, 'collection') === 'cases') writes += 1;
       return key === undefined ? put.call(this, value) : put.call(this, value, key);
     };
+    Object.defineProperty(window, '__recordWrites', { configurable: true, get: () => recordWrites });
     Object.defineProperty(window, '__caseWrites', { configurable: true, get: () => writes });
   });
   const pattern = `**${productionChunkPath('src/lib/workers/browser-local-data.worker.ts')}`;
@@ -107,10 +109,26 @@ test('a verification worker failure after a committed note preserves the write a
     expect(committed.manifest.revision).toBe(before.manifest.revision + 1);
     expect(committed.records[0]!.value.notes).toHaveLength(1);
     expect(await page.evaluate(() => Number(Reflect.get(window, '__caseWrites')))).toBe(1);
+    expect(await page.evaluate(() => Number(Reflect.get(window, '__recordWrites')))).toBe(1);
+    expect(committed.records.slice(1)).toEqual(before.records.slice(1));
   } finally { await page.unroute(pattern); }
   await page.reload();
   await expect(page.getByRole('heading', { name: DOMAIN, exact: true })).toBeVisible();
   const after = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
   expect(after.manifest.revision).toBe(before.manifest.revision + 1);
   expect(after.records[0]!.value.notes).toMatchObject([{ body: 'One committed note.' }]);
+});
+
+test('a quota failure after a Case record write rolls the entire delta back', async ({ page }) => {
+  await seed(page);
+  const before = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 75 });
+  await page.locator('.case-head', { hasText: DOMAIN }).click();
+  await openCaseSection(page, 'History');
+  const draft = page.getByRole('textbox', { name: 'Add note', exact: true });
+  await draft.fill('Keep this unsaved note');
+  await failNextBrowserLocalManifestWrite(page, 'cases');
+  await page.getByRole('button', { name: 'Add note', exact: true }).click();
+  await expect(page.getByRole('status', { name: 'Case workspace action status' })).toContainText(/storage space|quota/iu);
+  await expect(draft).toHaveValue('Keep this unsaved note');
+  expect(await readBrowserLocalCollection(page, 'cases', { minimumRecords: 75 })).toEqual(before);
 });

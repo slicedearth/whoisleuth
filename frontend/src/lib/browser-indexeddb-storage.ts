@@ -1,5 +1,5 @@
 import {
-  BrowserLocalDataError, assertLocalDataManifest, encodedByteLimit, verifyStoredRecord,
+  BrowserLocalDataError, plaintextJsonCodec, assertLocalDataManifest, encodedByteLimit, verifyStoredRecord,
   type AnyLocalDataCollectionDefinition, type LocalDataCollectionDefinition, type BrowserLocalDataCodec,
   type BrowserLocalStoredRecord, type BrowserLocalCollectionManifest, type CapturedLocalDataCollection,
 } from './browser-local-data-content.ts';
@@ -90,6 +90,36 @@ function readBoundedStoredRecords<T>(
   }), timeoutMs);
 }
 
+
+// A manifest checked in this transaction identifies the whole collection
+// previously decoded and digest-verified by the coordinator. Never optimise
+// creation, upgrades, encrypted content, added or removed keys, or an
+// arbitrary permutation. Editing a Case can move it to the front.
+export function changedPlaintextRecords(
+  prior: CapturedLocalDataCollection | undefined, next: CapturedLocalDataCollection,
+) {
+  if (!prior || prior.manifest.codec !== plaintextJsonCodec.id || next.manifest.codec !== plaintextJsonCodec.id
+    || prior.manifest.schemaVersion !== next.manifest.schemaVersion || next.manifest.source !== 'application'
+    || prior.manifest.collection !== next.manifest.collection || prior.manifest.recordCount !== prior.records.length
+    || next.manifest.recordCount !== next.records.length || prior.records.length !== next.records.length) return null;
+
+  const ordered = new Map(prior.records.map(record => [record.ordinal, record]));
+  if (!next.records.length) return null;
+  const moved = prior.records.find(record => record.lookupKey === next.records[0]!.lookupKey);
+  if (!moved || moved.ordinal >= next.records.length) return null;
+  const writes: BrowserLocalStoredRecord[] = [];
+  for (const [index, item] of next.records.entries()) {
+    const from = index === 0 ? moved.ordinal : index <= moved.ordinal ? index - 1 : index;
+    const old = ordered.get(from);
+    if (!old || item.ordinal !== index || old.lookupKey !== item.lookupKey || item.codec !== old.codec
+      || old.collection !== item.collection || item.collection !== next.manifest.collection) return null;
+    if (from !== index || item.payload !== old.payload || item.payloadBytes !== old.payloadBytes) writes.push(item);
+  }
+  // Free the old slot first, then move predecessors towards it from the end.
+  // There is no transient duplicate in the unique (collection, ordinal) index.
+  if (moved.ordinal > 0) writes.reverse();
+  return { remove: moved.ordinal > 0 ? moved.key : null, writes };
+}
 
 /** IndexedDB transaction I/O. Domain updates, migration and retries stay in the provider. */
 export class IndexedDbLocalDataStorage implements LocalDataStorage {
@@ -196,7 +226,7 @@ export class IndexedDbLocalDataStorage implements LocalDataStorage {
     }
   }
 
-  async commit(change: LocalDataStorageCommit): Promise<void> {
+  async commit(change: LocalDataStorageCommit, verified: readonly CapturedLocalDataCollection[] = []): Promise<void> {
     this.#assertWritable();
     const database = await this.#database();
     const creating = [...change.expected].filter(([, manifest]) => manifest === null).map(([collection]) => collection);
@@ -227,9 +257,14 @@ export class IndexedDbLocalDataStorage implements LocalDataStorage {
         }
       }
       this.#assertWritable();
-      for (const { manifest, records: values } of change.collections) {
-        records.delete(IDBKeyRange.bound([manifest.collection], [manifest.collection, []]));
-        for (const record of values) records.put(record);
+      for (const next of change.collections) {
+        const { manifest } = next;
+        const expected = change.expected.get(manifest.collection);
+        const prior = this.codec === plaintextJsonCodec ? verified.find(item => item.manifest === expected) : undefined;
+        const delta = changedPlaintextRecords(prior, next);
+        if (!delta) records.delete(IDBKeyRange.bound([manifest.collection], [manifest.collection, []]));
+        else if (delta.remove) records.delete(delta.remove);
+        for (const record of delta?.writes ?? next.records) records.put(record);
         manifests.put(manifest);
       }
       for (const binary of change.binaries) {
