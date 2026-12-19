@@ -109,7 +109,7 @@ async function retainPair(page: Page) {
     byteLength: 20, digestSha256: `sha256:${'f'.repeat(64)}`,
   })] };
   await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [missing] }) }, { clearStorage: true, destination: '/cases' });
-  await openCasesView(page);
+  await expect(page.getByRole('heading', { name: 'Cases', exact: true })).toBeVisible();
   for (const side of ['reference', 'candidate']) {
     await createCase(page, `${side}.example`);
     const files = await openRetainedFiles(page);
@@ -152,7 +152,7 @@ async function retainPair(page: Page) {
   return { before, bytes, gallery, select, missing };
 }
 
-test('cross-Case gallery preserves exact originals, independent sources and temporary comparison scope', async ({ page }, testInfo) => {
+test('cross-Case gallery preserves exact originals, independent sources and temporary comparison scope', async ({ page, browserName }, testInfo) => {
   let copied = '', denyCopy = false;
   await page.exposeFunction('copyGalleryFixture', (value: string) => { if (denyCopy) throw new Error('Private clipboard failure'); copied = value; });
   await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
@@ -279,6 +279,8 @@ test('cross-Case gallery preserves exact originals, independent sources and temp
   await expect(gallery.getByRole('alert')).toContainText('original bytes are missing');
   await expect(gallery.getByRole('link', { name: 'Candidate Case files', exact: true })).toHaveAttribute('href', `/cases?case=${encodeURIComponent(missing.id)}&section=evidence`);
   await expect(gallery.getByRole('link', { name: 'Reference Case files', exact: true })).toHaveAttribute('href', /^\/cases\?case=.+&section=evidence$/u);
+  // On macOS, WebKit uses Option+Tab to include links and buttons.
+  const allControls = browserName === 'webkit' && process.platform === 'darwin';
   for (const theme of ['light', 'dark'] as const) for (const width of [320, 1280]) {
     await page.setViewportSize({ width, height: width === 320 ? 700 : 720 }); await useTheme(page, theme);
     const shelf = gallery.getByRole('region', { name: 'Selected comparison files', exact: true });
@@ -291,7 +293,10 @@ test('cross-Case gallery preserves exact originals, independent sources and temp
       shelf.getByRole('link', { name: 'Reference Case files', exact: true }),
       shelf.getByRole('link', { name: 'Candidate Case files', exact: true }),
     ]) {
-      await control.focus(); await page.keyboard.press('Tab'); await page.keyboard.press('Shift+Tab');
+      await control.focus();
+      await page.keyboard.press(allControls ? 'Alt+Tab' : 'Tab');
+      await expect(control).not.toBeFocused();
+      await page.keyboard.press(allControls ? 'Alt+Shift+Tab' : 'Shift+Tab');
       await expectFocusedResultsVisible(page, control, control);
     }
     await expectNoHorizontalOverflow(page);

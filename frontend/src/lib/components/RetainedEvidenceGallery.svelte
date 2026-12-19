@@ -164,7 +164,11 @@
       {#if error}<p role="alert">{error}</p>
         {#if left && right}<div class="recovery">
           <p>Check the source Cases for retained originals or recover them from a backup. Use the recorded hashes; a matching filename alone cannot restore missing evidence.</p>
-          <div class="actions"><a class="btn small" href={caseWorkspaceHref(left.reference.caseId, 'evidence')}>Reference Case files</a><a class="btn small" href={caseWorkspaceHref(right.reference.caseId, 'evidence')}>Candidate Case files</a></div>
+          <!-- Keep both recovery actions in the tab order even when the browser skips ordinary links. -->
+          <div class="actions">
+            <a class="btn small" tabindex="0" href={caseWorkspaceHref(left.reference.caseId, 'evidence')}>Reference Case files</a>
+            <a class="btn small" tabindex="0" href={caseWorkspaceHref(right.reference.caseId, 'evidence')}>Candidate Case files</a>
+          </div>
         </div>{/if}
       {/if}
     </section>

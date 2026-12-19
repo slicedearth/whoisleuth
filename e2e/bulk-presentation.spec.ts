@@ -12,6 +12,9 @@ test.use({ allowExpectedBulkLookup400Noise: true });
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/bulk');
+  // A storage fixture may replace this document immediately. Let the console
+  // finish mounting first so navigation cannot interrupt route styles.
+  await expect(page.getByRole('heading', { name: 'Bulk', level: 1, exact: true })).toBeVisible();
 });
 
 test('retries only the confirmed Fast rows and rejects an oversized Deep selection before confirmation', async ({ page }) => {
@@ -297,10 +300,6 @@ test('the current Risk model exposes capped cross-family corroboration in Bulk t
     trademarkOwner: '', trademarkRegistration: '', officialFaviconHash: 'a'.repeat(64), officialFaviconPHash: '', pageBaseline: null,
     createdAt: '2026-07-13T00:00:00.000Z', updatedAt: '2026-07-13T00:00:00.000Z',
   };
-  await migrateLegacyBrowserData(page, {
-    'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore([profile]),
-    'whois-rdap-active-brand-profile-v1': profile.id,
-  });
   const handoffToken = '0123456789abcdef0123456789abcdef';
   await page.evaluate((token) => {
     sessionStorage.setItem('whoisleuth:candidate-handoff:v2', JSON.stringify({
@@ -311,7 +310,10 @@ test('the current Risk model exposes capped cross-family corroboration in Bulk t
       candidates: [{ domain: 'candidate.example', source: 'official.example', mutationTypes: ['dictionary'] }],
     }));
   }, handoffToken);
-  await page.goto(`/bulk?source=typosquat&handoff=${handoffToken}`);
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore([profile]),
+    'whois-rdap-active-brand-profile-v1': profile.id,
+  }, { destination: `/bulk?source=typosquat&handoff=${handoffToken}` });
   await page.route('**/api/lookup?*', async (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
@@ -636,10 +638,6 @@ test('candidate handoff presents profile-listed actions, limitations, and export
     trademarkOwner: '', trademarkRegistration: '', officialFaviconHash: '', officialFaviconPHash: '', pageBaseline: null,
     createdAt: '2026-07-16T00:00:00.000Z', updatedAt: '2026-07-16T00:00:00.000Z',
   };
-  await migrateLegacyBrowserData(page, {
-    'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore([profile]),
-    'whois-rdap-active-brand-profile-v1': profile.id,
-  }, { destination: '/bulk' });
   const handoffToken = 'fedcba9876543210fedcba9876543210';
   await page.evaluate((token) => {
     sessionStorage.setItem('whoisleuth:candidate-handoff:v2', JSON.stringify({
@@ -653,7 +651,10 @@ test('candidate handoff presents profile-listed actions, limitations, and export
       ],
     }));
   }, handoffToken);
-  await page.goto(`/bulk?source=typosquat&handoff=${handoffToken}`);
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore([profile]),
+    'whois-rdap-active-brand-profile-v1': profile.id,
+  }, { destination: `/bulk?source=typosquat&handoff=${handoffToken}` });
   await page.route('**/api/lookup?*', async (route) => {
     const domain = new URL(route.request().url()).searchParams.get('q') || '';
     await route.fulfill({
