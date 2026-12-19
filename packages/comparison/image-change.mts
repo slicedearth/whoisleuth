@@ -26,6 +26,27 @@ function different(a: PixelImage['pixels'], b: PixelImage['pixels'], at: number)
     || white(a[at + 2]!, left) !== white(b[at + 2]!, right);
 }
 
+// The horizontal union is constant until a rectangle starts or ends. The
+// caller supplies masks in left-edge order, separate from the reported order.
+function maskBand(masks: readonly ImageRegion[], y: number, height: number) {
+  let end = height;
+  const intervals: Array<[number, number]> = [];
+  for (const mask of masks) {
+    if (mask.y > y) {
+      end = Math.min(end, mask.y);
+      continue;
+    }
+    const bottom = mask.y + mask.height;
+    if (bottom <= y) continue;
+    end = Math.min(end, bottom);
+    const right = mask.x + mask.width;
+    const prior = intervals.at(-1);
+    if (prior && mask.x <= prior[1]) prior[1] = Math.max(prior[1], right);
+    else intervals.push([mask.x, right]);
+  }
+  return { end, intervals };
+}
+
 /** Every pixel is compared; the bounded grid groups results, it does not downsample evidence. */
 export function compareImagePixels(left: PixelImage, right: PixelImage, exclusions: readonly ImageRegion[] = []) {
   const dimensions = admit(left), other = admit(right);
@@ -43,14 +64,11 @@ export function compareImagePixels(left: PixelImage, right: PixelImage, exclusio
   const changed = new Uint32Array(columns * rows), compared = new Uint32Array(columns * rows);
   let excludedPixels = 0, changedPixels = 0;
   const a = left.pixels, b = right.pixels, l = words(a), r = words(b);
+  const byLeft = [...masks].sort((a, b) => a.x - b.x);
+  let band = maskBand(byLeft, 0, height);
   for (let y = 0; y < height; y++) {
-    // Merge at most 64 row intervals. Overlapping masks are counted once.
-    const intervals = masks.filter(mask => y >= mask.y && y < mask.y + mask.height).map(mask => [mask.x, mask.x + mask.width] as [number, number]).sort((a, b) => a[0] - b[0]);
-    const merged: Array<[number, number]> = [];
-    for (const interval of intervals) {
-      const prior = merged.at(-1);
-      if (prior && interval[0] <= prior[1]) prior[1] = Math.max(prior[1], interval[1]); else merged.push(interval);
-    }
+    if (y === band.end) band = maskBand(byLeft, y, height);
+    const merged = band.intervals;
     const row = Math.floor(y / tileHeight) * columns;
     let x = 0;
     // Count whole visible spans per tile, outside the pixel loop.

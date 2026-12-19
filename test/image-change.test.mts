@@ -55,6 +55,24 @@ test('overlapping exclusions form a union; excluding everything is not image equ
   const all = compareImagePixels(left, right, [{ kind: 'redact', x: 0, y: 0, width: 4, height: 3 }]);
   assert.equal(all.state, 'all_excluded'); assert.equal(all.changedPercent, null);
 });
+test('comparison restores visible gaps when overlapping masks start and end on the same row', () => {
+  const left = image(8, 7), right = image(8, 7);
+  right.pixels.fill(255);
+  const masks = [
+    { kind: 'redact', x: 5, y: 1, width: 2, height: 4 },
+    { kind: 'redact', x: 1, y: 1, width: 2, height: 4 },
+    { kind: 'redact', x: 2, y: 2, width: 4, height: 2 },
+    { kind: 'redact', x: 0, y: 4, width: 1, height: 1 },
+    { kind: 'redact', x: 0, y: 6, width: 8, height: 1 },
+  ] as const;
+  const result = compareImagePixels(left, right, masks);
+  assert.deepEqual(result.masks, masks);
+  const visible = Array.from({ length: 7 }, (_, y) =>
+    result.tiles.filter(tile => tile.y === y).map(tile => tile.x).join(''));
+  assert.deepEqual(visible, ['01234567', '0347', '07', '07', '347', '01234567', '']);
+  assert.equal(result.changedPixels, 27);
+  assert.equal(result.excludedPixels, 29);
+});
 test('partial tiles, overlapping masks and translucent colours agree across buffer alignments', () => {
   const width = 69, height = 35;
   const masks = [{ kind: 'redact' as const, x: 1, y: 1, width: 31, height: 32 },
