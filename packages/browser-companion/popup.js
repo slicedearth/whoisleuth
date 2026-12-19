@@ -5,7 +5,7 @@ import { buildIntakeHandoff, pageOrigin, prepareSelection, refusal, selectionTab
 
 const byId = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
 const key = (/** @type {number} */ tabId) => `pending:${tabId}`;
-/** @type {{ tabId: number, pageOrigin: string | null, selection: any } | null} */
+/** @type {PendingSelection | null} */
 let pending = null;
 
 function status(/** @type {string} */ message) { byId('status').textContent = message; }
@@ -18,7 +18,7 @@ async function activeTab() {
   return tab;
 }
 
-function show(/** @type {any} */ selection) {
+function show(/** @type {PendingSelection['selection']} */ selection) {
   if (selection.state !== 'ready') { byId('preview').hidden = true; status(selection.message); return; }
   byId('kind').textContent = selection.kind === 'link' ? 'Selected link' : 'This page’s address';
   byId('host').textContent = selection.hostname;

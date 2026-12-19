@@ -16,9 +16,11 @@ const TYPESCRIPT_CONFIGS = [
   'frontend/analysis-tsconfig.json',
   'frontend/tsconfig.json',
   'test/tsconfig.json',
+  'packages/browser-companion/tsconfig.json',
 ] as const;
 
 type TypeScriptConfig = Readonly<{
+  files?: readonly string[];
   include?: readonly unknown[];
   compilerOptions?: Readonly<{
     allowJs?: unknown;
@@ -45,8 +47,18 @@ async function readTypeScriptConfig(relativePath: string): Promise<TypeScriptCon
 }
 
 describe('repository TypeScript boundary', () => {
-  test('keeps tracked hand-authored JavaScript out of the source tree', async () => {
-    assert.deepEqual(await authoredJavaScriptFiles(), []);
+  test('only the strictly checked unpacked browser extension ships native scripts', async () => {
+    const root = 'packages/browser-companion/';
+    const scripts = ['background.js', 'companion-core.js', 'popup.js'];
+    assert.deepEqual(await authoredJavaScriptFiles(), scripts.map(file => root + file));
+    const config = await readTypeScriptConfig(root + 'tsconfig.json');
+    assert.equal(config.compilerOptions?.allowJs, true);
+    assert.equal(config.compilerOptions?.checkJs, true);
+    for (const file of scripts) {
+      assert.ok(config.files?.includes(file), file);
+      const source = await readFile(path.join(REPOSITORY_ROOT, root, file), 'utf8');
+      assert.doesNotMatch(source, /@ts-(?:nocheck|ignore|expect-error)/u);
+    }
   });
 
   test('keeps every maintained TypeScript project in strict mode', async () => {
@@ -64,7 +76,7 @@ describe('repository TypeScript boundary', () => {
     assert.equal(
       frontendConfig.compilerOptions?.checkJs,
       true,
-      'Svelte component virtual modules must remain checked while the tracked authored tree stays TypeScript-only',
+      'Svelte component virtual modules must remain checked alongside the TypeScript sources',
     );
   });
 });
