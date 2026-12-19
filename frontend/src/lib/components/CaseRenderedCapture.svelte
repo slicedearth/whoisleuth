@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CheckoutApprovals from './CheckoutApprovals.svelte';
   import { onDestroy, tick } from 'svelte';
   import {
     importExternalFindingsIntoCase,
@@ -244,6 +245,9 @@
                   {#if navigation.directConnectionRefusals}<p>{navigation.directConnectionRefusals} direct connection attempts were refused across the sequence; they cannot be attributed to an individual step.</p>{/if}
                 </div>
               </details>
+            {/if}
+            {#if attachments.captures.some(item => item.pageBehaviour)}
+              {#key attachments}<CheckoutApprovals captures={attachments.captures} />{/key}
             {/if}
             {#each attachments.captures as capture}<PageBehaviourReview value={capture.pageBehaviour} />{/each}
             <section aria-label="Selected capture attachment checks">

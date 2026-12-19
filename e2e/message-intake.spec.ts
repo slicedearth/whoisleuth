@@ -101,6 +101,10 @@ test('compare forwarded email files and review a representative without any look
     buffer: Buffer.from(`Subject: ${name}\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=report\r\n\r\n--report\r\nContent-Type: message/rfc822\r\n\r\n${original}\r\n--report--\r\n`),
   })));
   await batch.getByRole('button', { name: 'Compare selected emails' }).click();
+  await batch.getByText('Where did the supplier’s instructions change?').press('Enter');
+  await expect(batch.getByText(/attached message 2 · Undated/u)).toHaveCount(2);
+  await expect(batch.getByText(/No change established between directly linked copies/u)).toBeVisible();
+  await expect(batch).not.toContainText('sender@message.example');
   await batch.getByText('Same message bytes in 2 selected files').click();
   await expect(batch.getByText('second.eml · attached email, part 2')).toBeVisible();
   await batch.getByRole('button', { name: 'Review first.eml' }).click();
@@ -115,6 +119,15 @@ test('compare forwarded email files and review a representative without any look
   }
   await batch.getByRole('button', { name: 'Clear selected emails' }).click();
   await expect(batch.getByText('Same message bytes in 2 selected files')).toHaveCount(0);
+
+  await intake.getByLabel('Input type').selectOption('identity');
+  await intake.getByText('What access remains after a password reset?').press('Enter');
+  await intake.getByRole('button', { name: 'Try a fictional example' }).click();
+  await expect(intake.getByText(/Directory-wide in later inventory: 1/u)).toBeVisible();
+  await expect(intake.getByText(/directory event · requested/u)).toBeVisible();
+  await intake.getByRole('button', { name: 'Clear review' }).click();
+  await expect(intake.getByText(/directory event · requested/u)).toHaveCount(0);
+  expect(requests).toBe(0);
 });
 
 test('DKIM verification is separate from reported authentication and the intake download', async ({ page }) => {

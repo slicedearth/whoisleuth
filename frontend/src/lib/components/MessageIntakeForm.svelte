@@ -1,4 +1,7 @@
 <script lang="ts">
+  import type { PageMap } from '#lib/analysis/pdf-placements.ts';
+  import AccessAfterReset from './AccessAfterReset.svelte';
+  import PdfPlacementReview from './PdfPlacementReview.svelte';
   import ForwardedMessageReview from './ForwardedMessageReview.svelte';
   import { onDestroy, tick } from 'svelte';
   import type { Snippet } from 'svelte';
@@ -37,6 +40,7 @@
   let file = $state.raw<File | null>(null), reviewedFile = $state.raw<File | null>(null);
   let result = $state.raw<MessageIntakeResult | null>(null);
   // A HAR's declared redirect destinations: shown here only, never in the result passed to a Case or the download.
+  let pageMap = $state.raw<PageMap | null>(null);
   let harRedirects = $state.raw<HarRedirectProjection | null>(null);
   let busy = $state(false), saving = $state(false), error = $state(''), message = $state(''), retainOriginal = $state(false), page = $state(1);
   let heading = $state<HTMLElement>();
@@ -54,7 +58,7 @@
   const links = $derived(result?.report.links.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE) ?? []);
   const linksById = $derived(new Map(result?.report.links.map(link => [link.id, link])));
   function clearExcerpts() { excerptRevision++; excerpts = null; locating = false; excerptError = ''; }
-  function clearReview() { controller?.abort(); controller = null; busy = false; result = null; harRedirects = null; reviewedFile = null; error = ''; message = ''; retainOriginal = false; page = 1; contextPending = false; identityLink = null; clearExcerpts(); }
+  function clearReview() { controller?.abort(); controller = null; busy = false; result = null; harRedirects = null; pageMap = null; reviewedFile = null; error = ''; message = ''; retainOriginal = false; page = 1; contextPending = false; identityLink = null; clearExcerpts(); }
   function closeIdentityReview(linkId: string) {
     identityLink = null;
     document.getElementById(`${identityReviewGroup}-${linkId}`)?.focus();
@@ -87,8 +91,8 @@
     try {
       const reviewed = await runMessageIntakeWorker({ kind, file: selected, reviewedAt: new Date().toISOString() }, current.signal);
       if (current.signal.aborted) return;
-      const { harRedirects: redirects, ...reviewedResult } = reviewed;
-      result = reviewedResult; harRedirects = redirects ?? null; reviewedFile = selected;
+      const { harRedirects: redirects, pageMap: layout, ...reviewedResult } = reviewed;
+      pageMap = layout ?? null; result = reviewedResult; harRedirects = redirects ?? null; reviewedFile = selected;
       message = 'Local review ready. Nothing was opened or saved.';
       await tick(); if (!current.signal.aborted) heading?.focus();
     } catch (cause) { if (!current.signal.aborted) error = cause instanceof Error ? cause.message : 'The selected input could not be reviewed.'; }
@@ -113,6 +117,12 @@
         accept={MESSAGE_INTAKE_INPUTS[kind].accept} onselect={clearReview} />
       <button type="button" class="btn" onclick={() => void review()}>Review locally</button>
     </fieldset>
+    {#if kind === 'identity' && intakeOpen && !disabled}
+      <details>
+        <summary>What access remains after a password reset?</summary>
+        <AccessAfterReset />
+      </details>
+    {/if}
     {#if kind === 'email'}
       <details bind:open={forwardedOpen}>
         <summary>Compare forwarded email files</summary>
@@ -206,6 +216,7 @@
           {/if}
         </div>
       {/if}
+      {#if pageMap}{#key pageMap}<PdfPlacementReview map={pageMap} />{/key}{/if}
       {#key report.source.digestSha256}<SelectedInputEvidence {report} {harRedirects} headingTag={subheadingTag} />{/key}
       {#key report.source.digestSha256}<BrandCustomerActionReview disabled={disabled || saving} />{/key}
       {#if report.identityEventReview}{#key report.source.digestSha256}<IdentityEventEvidence review={report.identityEventReview} headingTag={subheadingTag} disabled={disabled || saving} onchange={identityEventReview => { if (result && !saving && !disabled) result = { ...result, report: { ...result.report, identityEventReview } }; }} />{/key}{/if}

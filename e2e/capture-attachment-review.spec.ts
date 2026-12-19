@@ -289,6 +289,21 @@ test('page dependency comparison works without images and records only an explic
   const before = await readBrowserLocalCollection(page, 'cases');
   const requests: string[] = []; page.on('request', request => { if (new URL(request.url()).pathname.startsWith('/api/')) requests.push(request.url()); });
   await workspace.getByLabel('Select capture manifest', { exact: true }).setInputFiles({ name: 'first.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(first)) });
+  const approval = workspace.locator('details').filter({ hasText: 'Were these checkout scripts approved?' }).last();
+  await approval.locator(':scope > summary').press('Enter');
+  await approval.getByLabel('Release').fill('2.0');
+  await approval.getByLabel('Checkout state').fill('cart');
+  await approval.getByLabel('Dated script approvals').setInputFiles({
+    name: 'scripts.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
+      checkoutOrigin: 'https://capture.example', approvals: [{
+        release: '2.0', state: 'cart', from: '2026-08-24T00:00:00Z', until: '2026-09-02T00:00:00Z',
+        origin: request.origin, sha256: 'c'.repeat(64),
+      }],
+    })),
+  });
+  await expect(approval.getByText(/Different bytes at listed origin/u)).toBeVisible();
+  await approval.getByLabel('Checkout state').fill('payment');
+  await expect(approval.getByText(/Different bytes at listed origin/u)).toHaveCount(0);
   const observations = workspace.locator('.page-behaviour'); await observations.locator(':scope > summary').click();
   await expect(observations).toContainText('https://static.example.test'); await expect(observations).toContainText('1 Clipboard API write attempts');
   await observations.getByText('Request-channel coverage', { exact: true }).click();

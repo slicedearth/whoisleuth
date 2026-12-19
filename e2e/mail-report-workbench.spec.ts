@@ -73,6 +73,19 @@ test('reviews aggregate mail reports locally, exports them deliberately, and cle
   await expect(summary).toContainText('4');
   await expect(summary).toContainText('TLS failures');
 
+  const retirement = workbench.locator('details').filter({ hasText: 'What if we retired a DKIM selector?' });
+  await retirement.locator(':scope > summary').press('Enter');
+  await retirement.getByLabel('Signing domain').fill('example.test');
+  await retirement.getByLabel('DKIM selector').fill('old');
+  await retirement.getByLabel('Before retirement').setInputFiles({
+    name: 'aggregate.xml.gz', mimeType: 'application/gzip', buffer: compressed,
+  });
+  await retirement.getByRole('button', { name: 'Rehearse retirement' }).click();
+  await expect(retirement.getByRole('status')).toContainText('15 indeterminate');
+  await retirement.getByLabel('DKIM selector').fill('other');
+  await expect(retirement.getByRole('status')).toHaveCount(0);
+  await retirement.locator(':scope > summary').press('Enter');
+
   await workbench.getByText('DMARC', { exact: true }).click();
   await expect(workbench.getByText('192.0.2.10', { exact: true })).toBeVisible();
   await workbench.getByText('TLS-RPT', { exact: true }).click();

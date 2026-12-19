@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CertificateRollout from './CertificateRollout.svelte';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import { caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
   import { buildBrandCertificateEventReplay, type CertificateEventReplayState } from '#lib/analysis/brand-certificate-event-replay.ts';
@@ -36,6 +37,7 @@
     </div>
     <span class="count">{replay.retainedEventCount} retained event{replay.retainedEventCount === 1 ? '' : 's'}</span>
   </header>
+  <CertificateRollout />
 
   {#if unavailable}<p class="notice">Saved cases could not be read, so retained certificate-event comparisons are unavailable. No missing event is treated as alignment.</p>{/if}
   {#if replay.truncated}<p class="notice">Only the newest {replay.retainedEventCount} bounded event groups are shown.</p>{/if}

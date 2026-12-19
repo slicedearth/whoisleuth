@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { checkScriptApprovals } from '../frontend/src/lib/analysis/checkout-approvals.ts';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -70,4 +71,24 @@ test('navigation order and blocked clipboard attempts are distinct from resource
   assert.equal(comparePageBehaviour(first, second).navigationChanged, true);
   assert.equal(comparePageBehaviour(first, { ...first, clipboardWriteAttempts: 1 }).clipboardWriteDelta, 1);
   assert.equal(comparePageBehaviour(first, { ...first, clipboardWriteAttempts: 1 }).state, 'changed');
+});
+
+test('approval attaches to exact bytes, state, time and page, not just the script host', () => {
+  const approved = {release:'R1',state:'basket',origin:script().origin,sha256:'a'.repeat(64),
+    from:'2026-01-01T00:00:00Z',until:'2026-02-01T00:00:00Z'};
+  const file = {checkoutOrigin:'https://shop.example',approvals:[approved,{...approved,origin:null}]};
+  const element = {kind:'script' as const,method:null,passwordFields:0,integrity:'absent' as const};
+  const capture = {completeness:'partial', observedAt:approved.from, finalOrigin:file.checkoutOrigin,
+    pageBehaviour:{...empty(),requests:[script(),script(2,'b'.repeat(64))],elements:[
+      {...element,position:1,origin:script().origin,inline:false,scriptSha256:null},
+      {...element,position:2,origin:null,inline:true,scriptSha256:approved.sha256},
+    ]}};
+  const review = checkScriptApprovals(file,capture,'R1','basket');
+  assert.equal(review.matched,2);
+  assert.equal(review.partial,true);
+  assert.match(review.rows[1]!.outcome,/Different bytes/);
+  assert.match(review.rows[2]!.outcome,/Several/);
+  assert.equal(checkScriptApprovals(file,capture,'R1','payment').matched,0);
+  assert.equal(checkScriptApprovals(file,{...capture,observedAt:approved.until},'R1','basket').matched,0);
+  assert.throws(() => checkScriptApprovals(file,{...capture,finalOrigin:null},'R1','basket'));
 });

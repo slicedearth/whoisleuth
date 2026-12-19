@@ -498,7 +498,7 @@ async function sourceFor(file: ExpandedFile): Promise<MailSource> {
   };
 }
 
-async function parseDmarcAggregateReport(file: ExpandedFile): Promise<ParsedMailReport> {
+function dmarcBlocks(file: ExpandedFile) {
   const rawXml = new TextDecoder('utf-8', { fatal: true }).decode(file.bytes);
   if (/<!DOCTYPE|<!ENTITY/i.test(rawXml)) throw new TypeError('DMARC XML containing document types or entities is not accepted.');
   const xml = lexicalXmlElements(rawXml);
@@ -507,6 +507,11 @@ async function parseDmarcAggregateReport(file: ExpandedFile): Promise<ParsedMail
   const allBlocks = xmlBlocks(feedback, 'record', MAX_DMARC_RECORDS, () => { suppliedRecords += 1; });
   if (!allBlocks.length) throw new TypeError('DMARC feedback must contain at least one record.');
   const truncated = suppliedRecords > allBlocks.length;
+  return { xml, feedback, allBlocks, truncated, suppliedRecords };
+}
+
+async function parseDmarcAggregateReport(file: ExpandedFile): Promise<ParsedMailReport> {
+  const { xml, feedback, allBlocks, truncated, suppliedRecords } = dmarcBlocks(file);
   const records = allBlocks.map((block): DmarcAggregateRecord => {
     const row = requiredSingletonXmlBlock(block, 'row', 'DMARC record row');
     const evaluated = singletonXmlBlock(row, 'policy_evaluated', 'DMARC policy evaluation');
@@ -1026,4 +1031,57 @@ export async function importMailReportReview(
     }
   }
   return { review: await buildMailReportReview(next, officialDomains, generatedAt), retainedReports: next, loadedReports, duplicateReports };
+}
+
+export type MailAuthentication = Readonly<{
+  header: string | null; override: boolean;
+  dkim: { domain: string | null; selector: string | null; result: string | null }[];
+  spf: { domain: string | null; scope: string | null; result: string | null }[];
+}>;
+
+// Use the same namespace-aware XML reader as import. Do not add authentication
+// identifiers to the durable review or infer them from an evaluated pass.
+function authenticationFields(block: XmlBlock): MailAuthentication | null {
+  try {
+    const field = (node: XmlBlock, tag: string) => {
+      const value = xmlIdentity(node, tag, tag, 253).exact;
+      return value && value.length <= 253 ? value.trim().toLowerCase() : null;
+    };
+    const row = singletonXmlBlock(block, 'row', 'record row');
+    const evaluation = singletonXmlBlock(row, 'policy_evaluated', 'policy evaluation');
+    const raw = requiredSingletonXmlBlock(block, 'auth_results', 'authentication results');
+    const dkim = xmlBlocks(raw, 'dkim', 17), spf = xmlBlocks(raw, 'spf', 3);
+    if (dkim.length > 16 || spf.length > 2) return null;
+    return {
+      header: field(singletonXmlBlock(block, 'identifiers', 'identifiers'), 'header_from'),
+      override: xmlBlocks(evaluation, 'reason', 1).length > 0,
+      dkim: dkim.map(node => ({domain:field(node,'domain'), selector:field(node,'selector'), result:field(node,'result')})),
+      spf: spf.map(node => ({domain:field(node,'domain'), scope:field(node,'scope'), result:field(node,'result')})),
+    };
+  } catch { return null; }
+}
+
+/** Re-open only a byte-identical member of the selected review. */
+export async function inspectMailAuthentication(
+  input: MailReportInputFile, retained: readonly ParsedMailReport[],
+  visit: (row: DmarcAggregateRecord, auth: MailAuthentication | null) => void,
+) {
+  assertMailReviewCapacity(retained);
+  const files = expandMailReportFile(input.name, input.bytes);
+  if (files.length !== 1) throw new TypeError('Select one original DMARC report per period.');
+  const file = files[0]!;
+  const digest = (await sourceFor(file)).digestSha256;
+  const report = retained.find(item => item.source.digestSha256 === digest);
+  if (!report || report.kind !== 'dmarc' || !reportIdentity(report) || !reportPeriod(report) ||
+      incompleteCopy(report, false) || !report.source.contentDigestSha256) {
+    throw new TypeError('Select a complete, dated DMARC report already in the review.');
+  }
+  const { groups } = classifyRetransmissions(retained);
+  if (groups.some(group => group.state !== 'equivalent' && group.sourceDigests.includes(digest))) {
+    throw new TypeError('Resolve conflicting or incomplete copies before comparing selectors.');
+  }
+  const { allBlocks, truncated } = dmarcBlocks(file);
+  if (truncated || allBlocks.length !== report.records.length) throw new TypeError('Not all rows could be reviewed.');
+  allBlocks.forEach((block, index) => visit(report.records[index]!, authenticationFields(block)));
+  return report;
 }

@@ -1,3 +1,5 @@
+import { exampleRollout } from '../frontend/src/lib/analysis/certificate-rollout-example.ts';
+import { rolloutSample } from '../test/rollout-sample.mts';
 import { readFile } from 'node:fs/promises';
 import AxeBuilder from '@axe-core/playwright';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
@@ -799,6 +801,25 @@ test('retained certificate events replay reviewed expectations without mobile ov
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expectCentredStatusMarks(certificateSummary);
+  await replay.getByText('Did the new certificate reach each destination?').click();
+  await replay.getByRole('button', { name: 'Try a fictional example' }).click();
+  await expect(replay.getByRole('heading', { name: 'Mixed rollout' })).toBeVisible();
+  await expect(replay).toContainText('east-1 · Previous leaf still served');
+  await expect(replay).toContainText('east-3 · Not sampled');
+  const local = (input: unknown) => ({name:'sample.json', mimeType:'application/json', buffer:Buffer.from(JSON.stringify(input))});
+  await replay.getByLabel(/^Certificate rollout · JSON/u).setInputFiles(local(exampleRollout));
+  const file = replay.getByLabel(/^Saved Lookup ·/u);
+  const retained = local(rolloutSample(exampleRollout.intended));
+  await file.setInputFiles(retained);
+  await expect(replay).toContainText('east-1 · New leaf seen');
+  const destination = replay.getByRole('combobox', { name: 'Destination', exact: true });
+  await destination.selectOption('east-2');
+  await expect(destination).toHaveValue('east-2');
+  await file.setInputFiles(retained);
+  await expect(replay).toContainText('already assigned');
+  await expect(replay).toContainText('east-2 · Not sampled');
+  await replay.getByRole('button', {name:/Remove sample/u}).click();
+  await expect(replay).toContainText('east-1 · Not sampled');
   await expectNoHorizontalOverflow(page);
 });
 

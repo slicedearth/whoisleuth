@@ -5,7 +5,9 @@ import { readEvidenceImageDimensions } from '../evidence/image-regions.mts';
 
 export const MAX_QR_DETECTION_ATTEMPTS = 256;
 
-export function decodeQrPixels(image: Readonly<{ width: number; height: number; pixels: Uint8ClampedArray }>) {
+export type SymbolObserver = (value: string, corners: readonly {x:number; y:number}[]) => void;
+
+export function decodeQrPixels(image: Readonly<{ width: number; height: number; pixels: Uint8ClampedArray }>, observe?: SymbolObserver) {
   readEvidenceImageDimensions(image.width, image.height);
   if (!(image.pixels instanceof Uint8ClampedArray) || image.pixels.length !== image.width * image.height * 4) throw new TypeError('Invalid QR pixel surface.');
   const luminance = new Uint8Array(image.width * image.height);
@@ -27,7 +29,13 @@ export function decodeQrPixels(image: Readonly<{ width: number; height: number; 
         const symbol = decoder.decode(candidate.value.matrix);
         decoded = true;
         if (symbol.structured) structured = true;
-        else if (symbol.content.length <= 8_192) texts.add(symbol.content);
+        else if (symbol.content.length <= 8_192) {
+          texts.add(symbol.content);
+          if (observe) {
+            const found = candidate.value, n = found.size;
+            observe(symbol.content, [found.mapping(0,0),found.mapping(n,0),found.mapping(n,n),found.mapping(0,n)]);
+          }
+        }
         else bounded = true;
       } catch { /* A finder-pattern candidate need not contain a decodable symbol. */ }
       candidate = candidates.next(decoded);

@@ -257,7 +257,7 @@ export type CaptureArtifactDeclaration = Readonly<{
   sha256: string;
   bytes: number;
 }>;
-export type CaptureManifestContext = ObservationContext & Readonly<{ domain: string; completeness: string; pageBehaviour: PageBehaviour | null }>;
+export type CaptureManifestContext = ObservationContext & Readonly<{ domain: string; finalOrigin?: string | null; completeness: string; pageBehaviour: PageBehaviour | null }>;
 
 export function readWebCaptureManifest(value: unknown): Readonly<{
   document: ExternalFindingsDocument;
@@ -312,11 +312,11 @@ export function readWebCaptureManifest(value: unknown): Readonly<{
     const limitations = stringList(capture.limitations, 8, 240, `Web capture manifest ${index + 1} limitations`);
     const pageBehaviour = readManifestPageBehaviour(capture.pageBehaviour, root.schemaVersion);
     if (pageBehaviour?.state === 'partial' && completeness === 'complete') throw new Error('Partial page observations cannot declare a complete capture.');
-    contexts.push({ domain, observedAt, completeness: String(completeness), conditions, observerLabel, vantageLabel, pageBehaviour });
     const page = record(capture.page);
     if (page && !onlyKeys(page, PAGE_KEYS)) throw new Error(`Web capture manifest ${index + 1} page metadata contains unsupported fields.`);
     const pageTitle = text(page?.title, 300, `Web capture manifest ${index + 1} title`, true);
     const finalOrigin = origin(page?.finalOrigin, `Web capture manifest ${index + 1} final origin`);
+    contexts.push({ domain, finalOrigin, observedAt, completeness: String(completeness), conditions, observerLabel, vantageLabel, pageBehaviour });
     const technologies = stringList(capture.technologies, MAX_CAPTURE_TECHNOLOGIES, 80, `Web capture manifest ${index + 1} technologies`);
     const requestDomains = stringList(capture.requestDomains, MAX_CAPTURE_ORIGINS, 253, `Web capture manifest ${index + 1} request domains`)
       .map((item) => normalizeDomain(item))
