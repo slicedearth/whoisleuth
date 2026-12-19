@@ -142,6 +142,17 @@ test('uses an explicit identity and rejects missing, unrelated, and future schem
   }), /unsupported schema version/i);
 });
 
+test('ordinary state reads preserve recovery semantics and isolate the scheduled source list', () => {
+  const candidate = state([{ ...watchlist(), ignored: 'discard' }]);
+  const inspected = normalizeScheduledMonitorStateWithRecovery(candidate);
+  const ordinary = normalizeScheduledMonitorState(candidate);
+  assert.equal(inspected.recovery?.categories.normalisedWatchlists, 1);
+  assert.deepEqual(ordinary, inspected.state);
+  const first = required(ordinary.watchlists[0]);
+  required(first.sources[0]).mutationTypes.length = 0;
+  assert.deepEqual(required(first.entry.results[0]).mutationTypes, ['omission']);
+});
+
 test('bounds collection recovery and removes duplicate identifiers and names', () => {
   const candidates = Array.from({ length: MAX_SCHEDULED_WATCHLIST_INPUTS + 10 }, (_, index) => ({
     ...watchlist({ name: `List ${index}`, id: `watchlist-${String(index).padStart(8, '0')}` }),

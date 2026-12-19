@@ -185,10 +185,11 @@ export function normalizeScheduledWatchlistName(value: unknown): string {
   return BLOCKED_NAMES.has(normalized.toLowerCase()) ? '' : normalized;
 }
 
-function scheduledSources(results: unknown): ScheduledWatchlistSource[] {
-  return compactWatchlistResults(results).slice(0, MAX_SCHEDULED_DOMAINS).map((record) => ({
+function scheduledSources(results: readonly CompactWatchlistRecord[]): ScheduledWatchlistSource[] {
+  // The hosted entry already admitted and bounded these rows. Keep the source list independently editable.
+  return results.map((record) => ({
     domain: record.domain,
-    mutationTypes: record.mutationTypes,
+    mutationTypes: [...record.mutationTypes],
   }));
 }
 
@@ -198,14 +199,23 @@ function scheduledRunSources(results: unknown): ScheduledRunSource[] {
   }));
 }
 
-function sourceFingerprint(sources: ScheduledRunSource[]): string {
-  return JSON.stringify(sources.map(({ domain }) => domain));
-}
+// This fixed hosted whitelist is independent of the browser-local schema.
+const HOSTED_RECORD_FIELDS = [
+  'domain', 'scanDepth', 'webCollectionQuality', 'availability', 'registrarName', 'nameservers',
+  'createdDate', 'expiryDate', 'privacyProtected', 'hasMx', 'hasSpf', 'hasDmarc', 'activityStatus',
+  'pageTitle', 'httpSummaryVersion', 'httpEvidenceStatus', 'httpFinalOrigin', 'httpResponseStatus',
+  'httpTransportSecurity', 'httpRedirectCount', 'httpCrossOriginRedirect', 'httpHttpsDowngrade',
+  'httpContentType', 'httpSecurityHeaders', 'faviconHash', 'faviconMatch', 'faviconNearMatch',
+  'hasPasswordField', 'phishingLanguageMatch', 'reusesOfficialAssets', 'riskModelVersion',
+  'riskScore', 'mutationTypes',
+] as const;
 
 export function projectHostedCompactRecord<T extends Record<string, unknown>>(record: T): T {
-  // This fixed hosted whitelist is independent of the browser-local schema.
-  const fields = ['domain', 'scanDepth', 'webCollectionQuality', 'availability', 'registrarName', 'nameservers', 'createdDate', 'expiryDate', 'privacyProtected', 'hasMx', 'hasSpf', 'hasDmarc', 'activityStatus', 'pageTitle', 'httpSummaryVersion', 'httpEvidenceStatus', 'httpFinalOrigin', 'httpResponseStatus', 'httpTransportSecurity', 'httpRedirectCount', 'httpCrossOriginRedirect', 'httpHttpsDowngrade', 'httpContentType', 'httpSecurityHeaders', 'faviconHash', 'faviconMatch', 'faviconNearMatch', 'hasPasswordField', 'phishingLanguageMatch', 'reusesOfficialAssets', 'riskModelVersion', 'riskScore', 'mutationTypes'] as const;
-  return Object.fromEntries(fields.filter(field => Object.hasOwn(record, field)).map(field => [field, record[field]])) as T;
+  const result: Record<string, unknown> = {};
+  for (const field of HOSTED_RECORD_FIELDS) {
+    if (Object.hasOwn(record, field)) result[field] = record[field];
+  }
+  return result as T;
 }
 
 export function projectHostedWatchlistEntry(value: unknown): WatchlistEntry | null {
@@ -306,8 +316,8 @@ function normalizeActiveRun(
   if (!id || !watchlistId || !watchlist?.enabled || record.watchlistRevision !== watchlist.revision) return null;
 
   const sources = scheduledRunSources(record.sources);
-  const expectedSources = watchlist.sources.map(({ domain }) => ({ domain }));
-  if (sources.length === 0 || sourceFingerprint(sources) !== sourceFingerprint(expectedSources)) return null;
+  if (sources.length === 0 || sources.length !== watchlist.sources.length
+    || sources.some(({ domain }, index) => domain !== watchlist.sources[index]?.domain)) return null;
   const cursor = Number.isSafeInteger(record.cursor)
     && Number(record.cursor) >= 0
     && Number(record.cursor) <= sources.length
@@ -458,10 +468,14 @@ export function emptyScheduledMonitorState(): ScheduledMonitorState {
 }
 
 export function normalizeScheduledMonitorState(value: unknown): ScheduledMonitorState {
-  return normalizeScheduledMonitorStateWithRecovery(value).state;
+  return readScheduledMonitorState(value, false).state;
 }
 
-export function normalizeScheduledMonitorStateWithRecovery(value: unknown): {
+export function normalizeScheduledMonitorStateWithRecovery(value: unknown) {
+  return readScheduledMonitorState(value, true);
+}
+
+function readScheduledMonitorState(value: unknown, reportRecovery: boolean): {
   state: ScheduledMonitorState;
   recovery: ScheduledMonitorRecoveryReport | null;
 } {
@@ -506,7 +520,8 @@ export function normalizeScheduledMonitorStateWithRecovery(value: unknown): {
       incrementRecovery(recovery, 'truncatedInputs');
       continue;
     }
-    if (differsFromCanonical(candidate, watchlist)) {
+    // Only a recovery inspection needs to serialise both versions to count repairs.
+    if (reportRecovery && differsFromCanonical(candidate, watchlist)) {
       incrementRecovery(recovery, 'normalisedWatchlists');
     }
     watchlists.push(watchlist);
@@ -541,7 +556,7 @@ export function normalizeScheduledMonitorStateWithRecovery(value: unknown): {
     watchlists: consistentWatchlists,
     activeRun,
   });
-  return { state, recovery: recoveryReport(recovery) };
+  return { state, recovery: reportRecovery ? recoveryReport(recovery) : null };
 }
 
 export function createScheduledWatchlist({
