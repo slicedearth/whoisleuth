@@ -178,13 +178,16 @@ and skips known notes, contact and raw-data fields. Revealed values use the
 same canonical identity as the match.
 
 `export` reads supported saved Lookup versions 1–3 and writes current Lookup
-evidence schema 31. Supported schemas 27–30 and exact v1 schema 26 remain
-readable. Versions 27–31 exclude raw registration payloads, expanded
+evidence schema 32. Supported schemas 27–31 and exact v1 schema 26 remain
+readable. Versions 27–32 exclude raw registration payloads, expanded
 contacts, credentials, complete query-bearing URLs and provider payloads;
 Schemas 28 and later also retain the bounded registrar-standing projection.
 Schema 29 identifies the hostname used for DNS, TLS and web observations,
 separately from the registrable domain used by registration sources. Older
 evidence retains its original collection scope.
+Schema 32 identifies the lifecycle source. When pending deletion accompanies
+redemption or pending restoration, follow the registrar recovery guidance.
+These statuses cannot establish an exact drop time.
 Schema 31 retains WHOIS registration classification separately from collection
 completion. Lifecycle interpretation requires positive registration evidence;
 a completed negative or inconclusive WHOIS reply does not establish registration

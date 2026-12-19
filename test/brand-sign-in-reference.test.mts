@@ -4,6 +4,8 @@ import { compareSignInReference, readReportedSignIn, readSignInReference, SIGN_I
 import { MAX_INTAKE_URL_LENGTH } from '../packages/contracts/message-intake.mts';
 import { createLinkIntake } from '../packages/investigation/link-intake.mts';
 
+import { checkReturnUri } from '../frontend/src/lib/analysis/return-uri.ts';
+
 const NOW = '2026-09-01T00:00:00.000Z';
 const TENANT = '00000000-0000-4000-8000-000000000001';
 const OTHER_TENANT = '00000000-0000-4000-8000-000000000002';
@@ -250,4 +252,18 @@ test('a declaration whose only token is rejected is not comparable and is never 
   // The retained intake report is unchanged: it still records the omission and no scope tokens.
   const { authorisation } = admitted(request(TENANT, `client_id=${APPLICATION}&response_type=code&scope=%3Cbad%3E`));
   assert.deepEqual([authorisation?.scopes, authorisation?.omittedParameters], [[], true]);
+});
+
+test('the exact return comparison preserves literal components and returns no supplied query values', () => {
+  const uri = 'https://app.example/go?a=1&b=2';
+  function review(expected: string, duplicate = false) {
+    const param = '&redirect_uri=' + encodeURIComponent(uri);
+    const { link } = admitted(request(TENANT) + param + (duplicate ? param : ''));
+    assert.ok(link);
+    return checkReturnUri(expected, { ambiguousSignInFields: [], ...link });
+  }
+  assert.equal(review(uri), 'Exact match');
+  assert.equal(review('https://app.example:443/Go?b=2&a=1'), 'Different: scheme or authority, path, query');
+  assert.match(review(uri, true)!, /Not comparable/);
+  assert.throws(() => review('https://name@app.example/go'));
 });

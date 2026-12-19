@@ -37,6 +37,11 @@ import { INFRASTRUCTURE_OBSERVATION_SCHEMA, MAX_INFRASTRUCTURE_OBSERVATION_BYTES
 import { exact } from '../packages/evidence/artifact-structure.mts';
 import { INFRASTRUCTURE_COMPARISON_INPUT_SCHEMA, MAX_INFRASTRUCTURE_COMPARISON_INPUT_BYTES } from '../packages/contracts/external-observation-interchange.mts';
 import { CASE_CONTAINMENT_INPUT_SCHEMA, readCaseContainmentInput, formatCaseContainmentHandoff, type CaseContainmentHandoff } from '../packages/cases/case-containment-handoff.mts';
+import { DNSSEC_ROLLOVER_SCHEMA } from '../packages/contracts/dnssec-rollover.mts';
+import { RELEASE_INPUT_SCHEMA, RELEASE_INPUT_LIMIT, RECOVERY_INPUT_SCHEMA, RECOVERY_INPUT_LIMIT } from '../packages/contracts/release-dependencies.mts';
+import { rehearseDnssecRollover, formatRollover } from '../lib/dnssec-rollover.mts';
+import { recoveryDrill, formatRecoveryDrill } from '../packages/investigation/recovery-drill.mts';
+import { reviewReleaseDependencies, formatReleaseReview, type ReleaseReview } from '../packages/investigation/release-dependencies.mts';
 import { CONTAINMENT_REHEARSAL_INPUT_SCHEMA, readContainmentRehearsalInput, formatContainmentRehearsal, type ContainmentRehearsal } from '../packages/cases/case-containment-rehearsal.mts';
 import { BIMI_CERTIFICATE_INPUT_SCHEMA } from '../packages/contracts/bimi-certificate.mts';
 import { MONITORING_PLAN_INPUT_SCHEMA, MONITORING_PLAN_SUPPORTED_VERSIONS } from '../packages/contracts/monitoring-plan.mts';
@@ -91,7 +96,7 @@ function buildOfflineEvidenceReview(value: unknown, generatedAt = new Date().toI
 
 function buildOfflineEvidenceReviewInput(value: unknown, generatedAt: string, input: UnknownRecord) {
   if (input.schema === LOCAL_MMDB_QUERY_SCHEMA) throw new CliUsageError('Local MMDB review requires --mmdb <database-file>.');
-  let kind: 'selected_service_context' | 'monitoring_plan' | 'bimi_certificate' | 'internal_containment' | 'containment_rehearsal' | 'infrastructure' | 'infrastructure_comparison' | 'rdap_search' | 'dnssec' | 'tlsa' | 'rpki' | 'cryptographic_assurance' | 'geoip' | 'encrypted_dns' | 'zone_intent' | 'domain_portfolio' | 'domain_change' | 'dns_convergence' | 'nameserver_preflight' | 'trust_store' | ContextReviewKind;
+  let kind: 'selected_service_context' | 'monitoring_plan' | 'bimi_certificate' | 'internal_containment' | 'dnssec_rollover' | 'release_dependencies' | 'recovery_drill' | 'containment_rehearsal' | 'infrastructure' | 'infrastructure_comparison' | 'rdap_search' | 'dnssec' | 'tlsa' | 'rpki' | 'cryptographic_assurance' | 'geoip' | 'encrypted_dns' | 'zone_intent' | 'domain_portfolio' | 'domain_change' | 'dns_convergence' | 'nameserver_preflight' | 'trust_store' | ContextReviewKind;
   let result: unknown;
   if (input.schema === SELECTED_SERVICE_CONTEXT_INPUT_SCHEMA) {
     kind = 'selected_service_context'; result = reviewSelectedServiceContext(input, generatedAt);
@@ -99,6 +104,17 @@ function buildOfflineEvidenceReviewInput(value: unknown, generatedAt: string, in
     kind = 'monitoring_plan'; result = buildMonitoringPlan(input, generatedAt);
   } else if (input.schema === CASE_CONTAINMENT_INPUT_SCHEMA) {
     kind = 'internal_containment'; result = readCaseContainmentInput(input, generatedAt);
+  } else if (input.schema === DNSSEC_ROLLOVER_SCHEMA) {
+    kind = 'dnssec_rollover';
+    result = rehearseDnssecRollover(input);
+  } else if (input.schema === RECOVERY_INPUT_SCHEMA) {
+    if (typeof value !== 'string' || Buffer.byteLength(value) > RECOVERY_INPUT_LIMIT) throw new TypeError('Recovery inventory exceeds 128 KiB.');
+    kind = 'recovery_drill';
+    result = recoveryDrill(input, generatedAt);
+  } else if (input.schema === RELEASE_INPUT_SCHEMA) {
+    if (typeof value !== 'string' || Buffer.byteLength(value) > RELEASE_INPUT_LIMIT) throw new TypeError('Release inventory exceeds 512 KiB.');
+    kind = 'release_dependencies';
+    result = reviewReleaseDependencies(input, generatedAt);
   } else if (input.schema === CONTAINMENT_REHEARSAL_INPUT_SCHEMA) {
     kind = 'containment_rehearsal'; result = readContainmentRehearsalInput(input, generatedAt);
   } else if (input.schema === INFRASTRUCTURE_OBSERVATION_SCHEMA) {
@@ -259,6 +275,9 @@ async function buildOfflineEvidenceReviewWithLocalResources(
 
 function formatOfflineEvidenceReview(document: Awaited<ReturnType<typeof buildOfflineEvidenceReviewWithLocalResources>>): string {
   if (document.kind === 'internal_containment') return formatCaseContainmentHandoff(document.result as CaseContainmentHandoff);
+  if (document.kind === 'dnssec_rollover') return formatRollover(document.result as ReturnType<typeof rehearseDnssecRollover>);
+  if (document.kind === 'recovery_drill') return formatRecoveryDrill(document.result as ReturnType<typeof recoveryDrill>);
+  if (document.kind === 'release_dependencies') return formatReleaseReview(document.result as ReleaseReview);
   if (document.kind === 'containment_rehearsal') return formatContainmentRehearsal(document.result as ContainmentRehearsal);
   const result = record(document.result);
   if (document.kind === 'geoip' && result.schema === LOCAL_MMDB_REVIEW_SCHEMA && result.version !== LOCAL_MMDB_REVIEW_VERSION) {

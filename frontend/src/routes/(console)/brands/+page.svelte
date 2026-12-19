@@ -108,6 +108,26 @@
       load: () => import('#lib/components/BrandDesiredPostureBaselines.svelte'),
       retainDraft: true,
     },
+    continuity: {
+      label: 'Client releases and recovery',
+      load: () => import('#lib/components/BrandContinuity.svelte'),
+      retainDraft: false,
+    },
+    association: {
+      label: 'App and site declarations',
+      load: () => import('#lib/components/AppAssociations.svelte'),
+      retainDraft: false,
+    },
+    preflight: {
+      label: 'Customer communication preflight',
+      load: () => import('#lib/components/CustomerPreflight.svelte'),
+      retainDraft: false,
+    },
+    referrers: {
+      label: 'Review referring origins',
+      load: () => import('#lib/components/AssetTrail.svelte'),
+      retainDraft: false,
+    },
     migration: {
       label: 'Plan a DNS migration',
       load: () => import('#lib/components/BrandDnsMigrationAssurance.svelte'),
@@ -1155,6 +1175,14 @@
         <DeferredSurface load={brandWorkbenches.portfolio.load} props={{active}} loadingLabel="Loading the official-domain settings comparison." unavailableLabel="The official-domain settings comparison could not be loaded." placeholder="workspace" />
       {:else if brandWorkbench==='posture'&&active}
         <DeferredSurface load={brandWorkbenches.posture.load} props={{active,disabledReason:postureReason,auditing,results:auditResults,audit,retainObservation}} loadingLabel="Loading the current-settings review." unavailableLabel="The current-settings review could not be loaded." placeholder="workspace" />
+      {:else if brandWorkbench==='continuity'&&active}
+        {#key active.id}<DeferredSurface load={brandWorkbenches.continuity.load} props={{}} loadingLabel="Loading client releases and recovery." unavailableLabel="This review could not be loaded." placeholder="workspace" />{/key}
+      {:else if brandWorkbench==='association'&&active}
+        {#key active.id}<DeferredSurface load={brandWorkbenches.association.load} props={{}} loadingLabel="Loading app and site declarations." unavailableLabel="This review could not be loaded." placeholder="workspace" />{/key}
+      {:else if brandWorkbench==='preflight'&&active}
+        {#key active.id}<DeferredSurface load={brandWorkbenches.preflight.load} props={{}} loadingLabel="Loading customer communication preflight." unavailableLabel="This review could not be loaded." placeholder="workspace" />{/key}
+      {:else if brandWorkbench==='referrers'&&active}
+        {#key active.id}<DeferredSurface load={brandWorkbenches.referrers.load} props={{}} loadingLabel="Loading review referring origins." unavailableLabel="This review could not be loaded." placeholder="workspace" />{/key}
       {:else if brandWorkbench==='migration'&&active}
         {#key active.id}<DeferredSurface load={brandWorkbenches.migration.load} props={{active,register:brandAssetRegister}} loadingLabel="Loading the DNS migration review." unavailableLabel="The DNS migration review could not be loaded." placeholder="workspace" />{/key}
       {:else if brandWorkbench==='certificates'&&active}

@@ -319,6 +319,57 @@ Exit 4 under `--strict-exit` means at least one requested check did not pass.
 The same local file review is available in Brands → Tools → Review current
 settings, without running the networked settings review.
 
+### Can I remove an endpoint or roll over a signing key?
+
+```sh
+whoisleuth review-evidence releases.json --strict-exit
+whoisleuth review-evidence rollover.json --json --strict-exit
+```
+
+Both reviews read one local JSON file. No DNS or service request is made.
+Add `--json` for individual rows. A valid review that does not pass its gate
+exits 4 with `--strict-exit`.
+
+For client releases, download the example in **Brands → Tools → Client
+releases and recovery**. The 512 KiB limit includes any embedded inventory.
+Set `schema` to `whoisleuth.release-dependencies.input`, `version` to 1 and give a
+service alias, exact target hostname and `all_releases` or `supported_releases`
+policy. The latter excludes only versions known to have left support. A listed
+upcoming version or one with unknown support still blocks retirement. Number
+the releases consecutively and check evidence dates are in order. Supply
+each version's observation time, support interval (or null), coverage and
+host/role pairs. An optional `cycloneDx` entry takes a 1.6 `bom` and a
+`selection` of `{ref, role}` objects. Each ref selects one top-level service
+by `bom-ref`. Use only necessary data.
+Review missing releases and unknown support before retiring a host. A gate
+passes only for complete in-scope inventories without a reference. Optional
+DNS or HAR sightings are separate from version declarations.
+
+To simulate losing a recovery factor, run
+`whoisleuth review-evidence recovery-routes.json --strict-exit` with the
+inventory used in **Brands → Tools → Client releases and recovery →
+Recovery drill**. Supply `whoisleuth.recovery-drill.input` version 1 (128 KiB),
+aliases `target` and
+`lost`, and 2–40 `accounts`. Each account has a unique `id`, a `kind` (tenant,
+identity, registrar, mailbox or alternative), `checked` and `until` dates,
+a declared `state` (available, blocked or unknown) and `routes`. List up to
+six alternative routes of up to six required aliases each. Use an empty
+list for an independent factor. Strict mode returns 4 unless the lost
+alias lies on a declared path and a current route remains. No account
+is contacted. Use aliases only: command output includes the names you give.
+
+For a two-provider DNSSEC rehearsal use `whoisleuth.dnssec-rollover.input`,
+version 1. Provide `at` (UTC), `owner`, `record` (A, AAAA or NS), a reviewed
+`parent` DS trust anchor and its `parentTtl` in seconds. Supply two `providers`,
+each with a distinct alias `id`, `keys` (the zone DNSKEY response) and
+`answer` (the requested record response). Each response is null if unavailable,
+otherwise `{observedAt, ttl, wire}`: UTC time, cache lifetime in seconds
+(0–604800) and a base64 DNS message up to 16 KiB without a TCP prefix.
+Use direct signed answer sets. Both key sets must authenticate against the
+supplied parent, and each must validate both answers within the recorded
+windows. A failed or untested pair prevents a pass. This does not test live
+propagation or establish the parent independently.
+
 ### Verify a planned DNS change
 
 ```bash

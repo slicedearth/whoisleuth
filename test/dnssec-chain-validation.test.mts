@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import * as crypto from 'node:crypto';
 import { createServer, type Socket } from 'node:net';
+import { rehearseDnssecRollover } from '../lib/dnssec-rollover.mts';
+import { buildOfflineEvidenceReview, formatOfflineEvidenceReview } from '../cli/offline-evidence-review.mts';
 import { describe, test } from 'node:test';
 
 import {
@@ -588,4 +590,42 @@ describe('isolated cryptographic DNSSEC validation', () => {
     assert.equal((await validateDnssecChain({ target: 'example.test', resolver: RESOLVER, trustAnchor: fixture.anchor, observedAt: 'not-a-time', ownedOrAuthorized: true })).failure?.stage, 'observed_at');
     assert.equal((await validateDnssecChain({ target: 'example.test', resolver: RESOLVER, trustAnchor: fixture.anchor, observedAt: '2026-08-15T12:00:00', ownedOrAuthorized: true })).failure?.stage, 'observed_at');
   });
+});
+
+test('a locally signed two-provider cutover can fail only one cached pairing', () => {
+  const zone = 'example.test';
+  const a = keyFixture(zone), b = keyFixture(zone);
+  const parent = {schema:DNSSEC_TRUST_ANCHOR_SCHEMA, version:1, zone, source:'Fixture', reviewedAt:OBSERVED_AT,
+    dsRecords: [a,b].map(({record: key}) => ({
+      keyTag:dnskeyTag(key.canonicalRdata), algorithm:13, digestType:2,
+      digest:crypto.createHash('sha256').update(wireName(zone)).update(key.canonicalRdata).digest('hex'),
+    }))};
+  function sample(type:number, key:typeof a, set:DnsWireRecord[]) {
+    const signature = signatureRecord(zone,type,zone,key.record,key.signingKey,set);
+    return {observedAt:OBSERVED_AT, ttl:300, wire:response(Buffer.alloc(2),zone,type,[...set,signature]).toString('base64')};
+  }
+  const address = record(zone,DNS_TYPE_A,Buffer.from([192,0,2,1]),{kind:'A',address:'192.0.2.1'});
+  const left = {id:'a', keys:sample(DNS_TYPE_DNSKEY, a, [a.record]), answer:sample(DNS_TYPE_A, a, [address])};
+  const right = {id:'b', keys:sample(DNS_TYPE_DNSKEY,b,[a.record,b.record]),answer:sample(DNS_TYPE_A,b,[address])};
+  const input = {schema:'whoisleuth.dnssec-rollover.input',version:1, parent,parentTtl:600,at:OBSERVED_AT,
+    owner:zone,record:'A',providers:[left,right]};
+  const report = rehearseDnssecRollover(input);
+  assert.deepEqual(report.pairs.map(row => row.state), ['passed','failed','passed','passed']);
+  assert.equal(report.gate.pass,false);
+  const document = buildOfflineEvidenceReview(JSON.stringify(input), OBSERVED_AT);
+  assert.match(formatOfflineEvidenceReview(document), /a keys \/ b answer: failed/);
+  assert.ok(rehearseDnssecRollover({...input,providers:[{...left,keys:sample(DNS_TYPE_DNSKEY,a,[a.record,b.record])},right]}).gate.pass);
+  for (const alternative of [{parentTtl:0},{at:new Date((NOW_SECONDS+300)*1000).toISOString()},
+    {parent:{...parent,dsRecords:parent.dsRecords.map(item => ({...item,algorithm:253}))}}]) {
+    assert.ok(rehearseDnssecRollover({...input,...alternative}).pairs.every(row => row.state === 'untested'));
+  }
+  const other = { ...parent.dsRecords[0]!, digestType: 1, digest: 'aa'.repeat(20) };
+  const mixed = rehearseDnssecRollover({ ...input, parent: { ...parent, dsRecords: [other, ...parent.dsRecords] } });
+  assert.deepEqual(mixed.pairs, report.pairs);
+  assert.equal(mixed.skippedDs, 1);
+  const unsupported = rehearseDnssecRollover({ ...input, parent: { ...parent, dsRecords: [other] } });
+  assert.ok(unsupported.pairs.every(row => row.state === 'untested'));
+  assert.equal(unsupported.gate.pass, false);
+  const noKeys = rehearseDnssecRollover({...input,providers:[{...left,keys:null},right]});
+  assert.deepEqual(noKeys.pairs.map(row => row.state),['untested','untested','passed','passed']);
 });

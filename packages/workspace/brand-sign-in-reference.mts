@@ -208,7 +208,7 @@ export function compareSignInReference(reference: SignInReference, reported: Rep
       'Origin, tenant and application are compared exactly where both sides state them. A missing value is not a match.',
       ...(reported.tenantPlaceholder ? ['The request uses a multi-tenant routing name, so it does not state one tenant.'] : []),
       ...(reference.returnOrigin === null ? [] : [
-        'Only the origin of the declared return address (redirect_uri) is compared. Its path and query are not checked, so this is not redirect-URI validation, and the address is not opened.',
+        'The return origin field checks the origin only. The optional exact comparison is separate. This is not redirect-URI validation by the server, and the address is not opened.',
         ...(reported.returnOriginDuplicated ? ['The request repeats redirect_uri, so no return origin is taken from it.'] : []),
       ]),
       ...(reference.scopes === null ? [] : [

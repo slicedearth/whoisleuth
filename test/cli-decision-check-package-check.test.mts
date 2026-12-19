@@ -31,7 +31,9 @@ test('the installed decision checks keep their separate results, redaction and s
       });
       if (diagnostic === 'none') {
         await checks;
-        assert.equal(labels.length, 13);
+        assert.equal(labels.length, 17);
+        assert.ok(labels.includes('offline recovery drill'));
+        assert.ok(labels.includes('offline missing key sets'));
         assert.ok(labels.includes('offline grouped claim check'));
       } else await assert.rejects(checks, /changed|printed/u);
     } finally {

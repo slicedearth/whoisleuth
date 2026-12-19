@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { checkReturnUri } from '#lib/analysis/return-uri.ts';
   import { tick } from 'svelte';
   import { SIGN_IN_COMPARISON_LABELS, SIGN_IN_FIELD_LABELS, compareSignInReference, readReportedSignIn, readSignInReference,
     type SignInReferenceComparison } from '../../../../packages/workspace/brand-sign-in-reference.mts';
@@ -15,16 +16,18 @@
   // The reference starts empty: no value is copied from the reported request.
   let market = $state(''), origin = $state(''), tenantId = $state(''), applicationId = $state(''), returnOrigin = $state(''), expectedScopes = $state(''), reviewedOn = $state('');
   let result = $state.raw<SignInReferenceComparison | null>(null), error = $state('');
+  let registered = $state(''), comparison = $state<string | null>(null);
   let resultHeading = $state<HTMLElement>();
-  function changed() { result = null; error = ''; }
+  function changed() { comparison = null; result = null; error = ''; }
   // A different reported request starts a fresh comparison rather than reusing an earlier reference or result.
   $effect(() => { void reportedOrigin; void exactUrl; void clientId; void redirectOrigin; void duplicateParameters; void reportedScopes; void omittedParameters; void scopesComplete; void ambiguousSignInFields;
-    market = ''; origin = ''; tenantId = ''; applicationId = ''; returnOrigin = ''; expectedScopes = ''; reviewedOn = ''; changed(); });
+    registered = ''; market = ''; origin = ''; tenantId = ''; applicationId = ''; returnOrigin = ''; expectedScopes = ''; reviewedOn = ''; changed(); });
   async function compare(event: SubmitEvent) {
     event.preventDefault();
     if (disabled) return;
     try {
       const reference = readSignInReference({ market, origin, tenantId, applicationId, returnOrigin, scopes: expectedScopes, reviewedAt: reviewedOn ? `${reviewedOn}T00:00:00Z` : '' }, new Date().toISOString());
+      comparison = checkReturnUri(registered, { exactUrl, redirectOrigin, duplicateParameters, ambiguousSignInFields });
       result = compareSignInReference(reference, readReportedSignIn({ origin: reportedOrigin, exactUrl, redirectOrigin, duplicateParameters, scopes: reportedScopes, omittedParameters, ambiguousSignInFields,
         ...(scopesComplete === undefined ? {} : { scopesComplete }) }, clientId));
       error = '';
@@ -55,6 +58,7 @@
       <label>Expected tenant (optional)<input bind:value={tenantId} oninput={changed} maxlength="253" autocomplete="off" spellcheck="false"></label>
       <label>Expected application ID (optional)<input bind:value={applicationId} oninput={changed} maxlength="160" autocomplete="off" spellcheck="false"></label>
       <label>Expected return origin (optional)<input bind:value={returnOrigin} oninput={changed} maxlength="2048" type="url" placeholder="https://app.example" autocomplete="off" spellcheck="false"></label>
+      <label class="wide">Exact registered return URI (optional)<input bind:value={registered} oninput={changed} maxlength="8192" autocomplete="off" spellcheck="false" placeholder="https://app.example/callback"></label>
       <label class="wide">Expected scopes (optional, separated by spaces)<input bind:value={expectedScopes} oninput={changed} maxlength="10304" placeholder="openid profile" autocomplete="off" spellcheck="false"></label>
       <label>Reference reviewed on<input bind:value={reviewedOn} oninput={changed} required type="date"></label>
       <button class="btn" type="submit">Compare with reviewed reference</button>
@@ -64,6 +68,7 @@
   {#if result}
     <div class="result" data-state={result.state}>
       <p class="state" bind:this={resultHeading} tabindex="-1"><strong>{SIGN_IN_COMPARISON_LABELS[result.state]}</strong> · {result.reference.market} · reference reviewed <time datetime={result.reference.reviewedAt.slice(0, 10)}>{formatEvidenceDate(result.reference.reviewedAt.slice(0, 10))}</time></p>
+      {#if comparison}<p><strong>Registered URI · {comparison}</strong> · separate from the application check above.</p>{/if}
       <ul class="fields" aria-label="Sign-in fields compared">
         {#each rows as row (row.label)}
           <li>

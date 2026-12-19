@@ -1270,6 +1270,7 @@ export {
   buildDnssecQuery,
   collectValidatedRrset,
   dnskeyTag,
+  dsMatchesKey,
   formatDnssecChainReport,
   normalizeDnsName,
   normalizeResolverEndpoint,

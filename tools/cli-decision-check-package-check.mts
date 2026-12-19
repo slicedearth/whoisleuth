@@ -84,11 +84,39 @@ function json(output: string, label: string): Record<string, unknown> {
   try { return JSON.parse(output) as Record<string, unknown>; } catch { throw new TypeError(`Installed CLI ${label} did not return JSON.`); }
 }
 
-/**
- * Exercise the two analyst decision-check options through the installed command: the separate intended-MX result
- * and the redacted claim checks. Neither may change the default result or the --strict-exit status.
- */
+/** Check fail-closed offline decisions and the separate, redacted claim results. */
 export async function checkInstalledDecisionChecks(temporaryRoot: string, run: RunInstalledCli): Promise<void> {
+  const release = { version: 'current', sequence: 1, observedAt: CASE_AT, support: null, coverage: 'complete', dependencies: [] };
+  for (const [policy, expected, exit] of [['all_releases', 'not_listed', 0], ['supported_releases', 'incomplete', 4]] as const) {
+    const input = join(temporaryRoot, policy + '.json');
+    await writeFile(input, JSON.stringify({ schema: 'whoisleuth.release-dependencies.input', version: 1,
+      service: 'checkout', target: DOMAIN, policy, releases: [release], sightings: [] }), { flag: 'wx', mode: 0o600 });
+    const result = json(await run(['review-evidence', input, '--strict-exit', '--json'], 'offline ' + policy, exit), policy);
+    if (result.kind !== 'release_dependencies' || (result.result as { state?: string })?.state !== expected)
+      throw new Error('Installed release review changed the scope of an undated inventory.');
+  }
+  const drill = join(temporaryRoot, 'drill.json');
+  const declaration = { checked: CASE_AT, until: '2099-01-01T00:00:00Z', state: 'available' };
+  await writeFile(drill, JSON.stringify({ schema: 'whoisleuth.recovery-drill.input', version: 1,
+    target: 'control', lost: 'mail', accounts: [
+      { ...declaration, id: 'control', kind: 'tenant', routes: [['mail']] },
+      { ...declaration, id: 'mail', kind: 'mailbox', routes: [] },
+    ] }), { flag: 'wx', mode: 0o600 });
+  const simulated = json(await run(['review-evidence', drill, '--strict-exit', '--json'], 'offline recovery drill', 4), 'drill');
+  if (simulated.kind !== 'recovery_drill' || (simulated.result as { outcome?: string })?.outcome !== 'blocked') {
+    throw new Error('Installed recovery drill missed the loss of the only declared factor.');
+  }
+  const rollover = join(temporaryRoot, 'rollover.json');
+  await writeFile(rollover, JSON.stringify({ schema: 'whoisleuth.dnssec-rollover.input', version: 1,
+    owner: DOMAIN, record: 'A', at: CASE_AT, parentTtl: 300,
+    parent: { schema: 'whoisleuth.dnssec-trust-anchor', version: 1, zone: DOMAIN, source: 'fixture', reviewedAt: CASE_AT, dsRecords: [DS] },
+    providers: ['first', 'second'].map(id => ({ id, keys: null, answer: null })),
+  }), { flag: 'wx', mode: 0o600 });
+  const review = json(await run(['review-evidence', rollover, '--strict-exit', '--json'], 'offline missing key sets', 4), 'rollover');
+  const pairs = (review.result as { pairs?: { state: string }[] })?.pairs;
+  if (review.kind !== 'dnssec_rollover' || pairs?.length !== 4 || !pairs.every(pair => pair.state === 'untested'))
+    throw new Error('Installed rollover review changed the meaning of missing key sets.');
+
   const later = join(temporaryRoot, 'decision-later-lookup.json');
   await writeFile(later, savedLaterLookup([{ priority: 10, exchange: 'mx-intended.example' }, { priority: 30, exchange: 'mx-before.example' }]), { flag: 'wx', mode: 0o600 });
   for (const [name, nameservers, exitCode, mxState] of [['passing', NEW_NS, 0, 'differs'], ['failing', 'ns-other.example', 4, 'differs']] as const) {

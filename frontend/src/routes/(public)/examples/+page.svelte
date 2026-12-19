@@ -3,8 +3,16 @@
   import PublicReferenceDocument from '#lib/components/PublicReferenceDocument.svelte';
   import PublicSeo from '#lib/components/PublicSeo.svelte';
 
+  import { reviewReleaseDependencies } from '../../../../../packages/investigation/release-dependencies.mts';
+  import { releaseExample } from '#lib/analysis/release-example.ts';
+  import ReleaseDecision from '#lib/components/ReleaseDecision.svelte';
+  import '#lib/components/decision-review.css';
+
+  let checkReleases = $state(false);
+  const releaseReview = $derived(checkReleases ? reviewReleaseDependencies(releaseExample, '2026-06-01T00:00:00.000Z') : null);
   const pageSections = [
     { href: '#worked-outcomes-title', label: 'Investigation outcomes' },
+    { href: '#client-versions', label: 'Try a release check' },
     { href: '#example-gallery-title', label: 'Example formats' },
     { href: '#interpretation-title', label: 'How to read them' },
   ] as const;
@@ -71,6 +79,18 @@
     </div>
   </section>
 
+  <section class="release-check card decision-review" aria-labelledby="client-versions">
+    <h2 id="client-versions">Can the team retire its old sign-in host?</h2>
+    <p>The second app release stopped using the host. Check all three supported releases before deciding.</p>
+    <div><button class="btn" aria-expanded={checkReleases} onclick={() => checkReleases = !checkReleases}>
+      {checkReleases ? 'Close the release check' : 'Check the fictional releases'}
+    </button></div>
+    {#if releaseReview}
+      <p role="status">Keep the host for now. Version 3 brought the dependency back, and version 1 is still supported on 1 June 2026. The inventory can’t tell us which versions people are using.</p>
+      <ReleaseDecision review={releaseReview} />
+    {/if}
+  </section>
+
   <PublicExampleGallery />
 
   <aside class="interpretation card" aria-labelledby="interpretation-title">
@@ -80,6 +100,8 @@
 </PublicReferenceDocument>
 
 <style>
+  .release-check { margin-bottom: 42px; }
+  .release-check [role="status"] { border-inline-start: 3px solid var(--interface-accent); padding-inline-start: 14px; }
   .worked-outcomes{margin-bottom:42px;min-width:0}.worked-outcomes>h2{margin:0 0 12px}.worked-outcomes p{line-height:1.65;overflow-wrap:anywhere}.outcome-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));align-items:start;gap:28px}.outcome-grid article{min-width:0;padding-block:16px;border-top:1px solid var(--border)}.outcome-grid h3{margin:0;font-size:var(--text-md)}.outcome-grid summary{min-height:44px;padding-block:10px;cursor:pointer}.outcome-grid a{display:inline-block;min-height:44px;padding-block:10px;line-height:1.5;color:var(--interface-accent);text-decoration:underline;text-underline-offset:3px}
   .example-boundary{margin:0 0 42px;padding:14px 16px;border-left:3px solid var(--interface-accent);background:var(--panel);color:var(--muted);line-height:1.55}.interpretation{margin-top:34px;padding:18px;border-left:3px solid var(--interface-accent)}.interpretation h2{margin:0 0 7px;font:700 var(--text-md) var(--mono)}.interpretation p{margin:0;color:var(--muted);line-height:1.6}
 </style>
