@@ -182,9 +182,11 @@ pre-merge browser coverage is unchanged.
 Passing screenshots are an optional review gallery: set
 `WHOISLEUTH_E2E_VISUAL_EVIDENCE=1` when collecting images for inspection. Ordinary
 runs retain all viewport, accessibility and behaviour assertions; failures still
-retain automatic screenshots and traces. `WHOISLEUTH_E2E_LOCAL_JOBS=2` permits
-two functional shards on a host with sufficient capacity. The default is one,
-performance measurements remain isolated, and queued shards stop on failure.
+retain automatic screenshots and traces. Local functional shards run one at
+a time by default. On a larger host, set `WHOISLEUTH_E2E_LOCAL_JOBS=4` to run
+four concurrently, or use up to the full eight. Each shard needs its own
+server, browser and memory. Performance measurements stay isolated, and a
+failure stops new shards from starting.
 Loading reports record transfer, timing and long tasks without historical
 bundle-size ceilings. Prepared interactions still require zero new assets;
 readiness, layout stability, module isolation and request boundaries remain

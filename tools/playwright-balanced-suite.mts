@@ -39,6 +39,7 @@ import {
   buildBalancedBrowserShardPlan,
   buildVerificationTimingUpdateCandidate,
   readVerificationTimingProfile,
+  VERIFICATION_BROWSER_SHARD_COUNT,
 } from './verification-timing-profile.mts';
 
 const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -48,12 +49,16 @@ const interruption = new AbortController();
 
 type SuiteOptions = Readonly<{ useBuild: boolean; criticalOnly: boolean }>;
 
+function checkBrowserJobs(count: number): number {
+  if (!Number.isInteger(count) || count < 1 || count > VERIFICATION_BROWSER_SHARD_COUNT) {
+    throw new TypeError(`WHOISLEUTH_E2E_LOCAL_JOBS must be an integer from 1 to ${VERIFICATION_BROWSER_SHARD_COUNT}.`);
+  }
+  return count;
+}
+
 export function localBrowserJobs(environment: NodeJS.ProcessEnv = process.env): number {
   const value = environment.WHOISLEUTH_E2E_LOCAL_JOBS ?? '1';
-  // Each job has its own browser, server, storage and port. Keep the default
-  // usable in small containers; larger hosts can deliberately share two slots.
-  if (!/^[12]$/u.test(value)) throw new TypeError('WHOISLEUTH_E2E_LOCAL_JOBS must be 1 or 2.');
-  return Number(value);
+  return checkBrowserJobs(/^[1-9]\d*$/u.test(value) ? Number(value) : NaN);
 }
 
 type FunctionalRun = Readonly<{
@@ -190,7 +195,7 @@ export async function runFunctionalRuns(
   dependencies: FunctionalRunDependencies,
   jobs = 1,
 ): Promise<Readonly<{ exits: readonly number[]; reports: readonly unknown[]; interrupted: boolean }>> {
-  if (!Number.isInteger(jobs) || jobs < 1 || jobs > 2) throw new TypeError('Functional concurrency must be 1 or 2.');
+  checkBrowserJobs(jobs);
   const exits: number[] = [];
   const reports: unknown[] = [];
   let next = 0;
@@ -249,7 +254,7 @@ async function criticalBrowserSummary(workspace: HostedBrowserWorkspace, port: n
   return summary;
 }
 
-async function runSuite(workspace: HostedBrowserWorkspace, criticalOnly: boolean): Promise<number> {
+async function runSuite(workspace: HostedBrowserWorkspace, criticalOnly: boolean, jobs: number): Promise<number> {
   const executionRoot = workspace.root;
   const playwrightCli = path.join(executionRoot, 'node_modules', '@playwright', 'test', 'cli.js');
   const shardRunner = path.join(executionRoot, 'tools', 'playwright-balanced-shard.mts');
@@ -302,7 +307,6 @@ async function runSuite(workspace: HostedBrowserWorkspace, criticalOnly: boolean
         args: Object.freeze([shardRunner, `--run=${identity}`]),
       });
     });
-    const jobs = localBrowserJobs();
     process.stdout.write(`Functional browser concurrency: ${jobs}; performance measurements remain isolated.\n`);
     const functionalResult = await runFunctionalRuns(functionalRuns, {
       execute: (run) => runProcess(executionRoot, run.label, run.args, run.environment),
@@ -342,9 +346,10 @@ async function runSuite(workspace: HostedBrowserWorkspace, criticalOnly: boolean
 export async function main(args = process.argv.slice(2)): Promise<number> {
   try {
     const options = parseOptions(args);
+    const jobs = options.criticalOnly ? 1 : localBrowserJobs();
     if (!options.useBuild) runBuild();
     const workspace = createHostedBrowserWorkspace(REPOSITORY_ROOT);
-    return await runHostedBrowserWorkspace(workspace, () => runSuite(workspace, options.criticalOnly), () => interruption.signal.aborted);
+    return await runHostedBrowserWorkspace(workspace, () => runSuite(workspace, options.criticalOnly, jobs), () => interruption.signal.aborted);
   } catch (error) {
     process.stderr.write(`${error instanceof Error ? error.message : 'Balanced Playwright suite failed.'}\n`);
     return interruption.signal.aborted ? 130 : 2;

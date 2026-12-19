@@ -1022,7 +1022,27 @@ describe('continuous integration workflow', () => {
     assert.deepEqual(success.reports, ['0', '1', '2', '3']);
     assert.equal(localBrowserJobs({}), 1);
     assert.equal(localBrowserJobs({ WHOISLEUTH_E2E_LOCAL_JOBS: '2' }), 2);
-    assert.throws(() => localBrowserJobs({ WHOISLEUTH_E2E_LOCAL_JOBS: '8' }), /1 or 2/u);
+  });
+
+  test('runs all functional shards on request and keeps report order when they finish in reverse', async () => {
+    const count = VERIFICATION_BROWSER_SHARD_COUNT;
+    const runs = Array.from({ length: count }, (_, index) => ({ label: String(index), environment: {}, port: 4180 + index, args: [] }));
+    const pending: Array<() => void> = [];
+    const completed: number[] = [];
+    const running = runFunctionalRuns(runs, {
+      execute: () => new Promise(resolve => pending.push(() => resolve(0))),
+      verifyPortFree: async run => { completed.push(run.port); },
+      readResult: run => run.label,
+      isInterrupted: () => false,
+    }, localBrowserJobs({ WHOISLEUTH_E2E_LOCAL_JOBS: String(count) }));
+    assert.equal(pending.length, count);
+    for (const finish of pending.reverse()) finish();
+    const result = await running;
+    assert.deepEqual(completed, runs.map(run => run.port).reverse());
+    assert.deepEqual(result.reports, runs.map(run => run.label));
+    for (const value of ['', '0', '-1', '1.5', '2e0', String(count + 1)]) {
+      assert.throws(() => localBrowserJobs({ WHOISLEUTH_E2E_LOCAL_JOBS: value }), /WHOISLEUTH_E2E_LOCAL_JOBS/u);
+    }
   });
 
   test('makes passing visual galleries explicit without disabling failure evidence', () => {
