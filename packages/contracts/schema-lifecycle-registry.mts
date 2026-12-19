@@ -1,4 +1,4 @@
-import { CASE_PORTABILITY_LIFECYCLE_FAMILY } from './case-portability.mts';
+import { CASE_PORTABILITY_LIFECYCLE_FAMILY } from './case-portability-lifecycle.mts';
 import { EXTERNAL_OBSERVATION_INTERCHANGE_LIFECYCLE_FAMILY } from './external-observation-interchange.mts';
 import { INVESTIGATION_PORTABILITY_LIFECYCLE_FAMILY } from './investigation-portability.mts';
 import { OFFLINE_COMPARISON_LIFECYCLE_FAMILY } from './offline-comparison.mts';

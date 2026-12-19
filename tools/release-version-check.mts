@@ -10,11 +10,11 @@ import {
   normalizeBoundedStableSemanticVersion,
 } from '../packages/analysis/semantic-version.mts';
 import {
-  CASE_PORTABILITY_LIFECYCLE_FAMILY,
   CASE_SCHEMA_VERSION,
   CLI_CASE_PACK_SCHEMA,
   CLI_CASE_PACK_WRITER_FIXTURE_ID,
 } from '../packages/contracts/case-portability.mts';
+import { CASE_PORTABILITY_LIFECYCLE_FAMILY } from '../packages/contracts/case-portability-lifecycle.mts';
 import { buildCaseSupportedContractBaseline, type CaseSupportedContractBaseline } from '../packages/contracts/case-supported-contract-baseline.mts';
 import { assertCaseSupportedContractTransition, CASE_SUPPORTED_CONTRACT_BASELINE_PATH } from './case-supported-contract-baseline.mts';
 import { requireJsonRecord as record } from './maintainer-tool-helpers.mts';

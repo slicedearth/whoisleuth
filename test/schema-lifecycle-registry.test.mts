@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { CASE_PORTABILITY_LIFECYCLE_FAMILY } from '../packages/contracts/case-portability.mts';
+import { CASE_PORTABILITY_LIFECYCLE_FAMILY } from '../packages/contracts/case-portability-lifecycle.mts';
 import { ANALYST_INTERCHANGE_LIFECYCLE_FAMILY } from '../packages/contracts/analyst-interchange.mts';
 import { ANALYST_REVIEW_STATE_LIFECYCLE_FAMILY } from '../packages/contracts/analyst-review-state.mts';
 import { CLI_LOOKUP_SCHEMA_LIFECYCLE } from '../packages/contracts/cli-lookup.mts';

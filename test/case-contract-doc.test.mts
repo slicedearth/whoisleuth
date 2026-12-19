@@ -3,9 +3,9 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 
 import {
-  CASE_PORTABILITY_LIFECYCLE_FAMILY,
   CLI_CASE_PACK_CASE_REPORT_EPOCHS,
 } from '../packages/contracts/case-portability.mts';
+import { CASE_PORTABILITY_LIFECYCLE_FAMILY } from '../packages/contracts/case-portability-lifecycle.mts';
 import { buildCaseContractDocumentation } from '../tools/case-contract-doc.mts';
 
 test('Case compatibility documentation is generated exactly from the canonical lifecycle family', async () => {

@@ -6,7 +6,7 @@
   "decision": "retain_atomic_record_storage",
   "source": {
     "family": "case-portability",
-    "owner": "packages/contracts/case-portability.mts",
+    "owner": "packages/contracts/case-portability-lifecycle.mts",
     "metadataVersion": 4
   },
   "startingCurrentProtection": {
@@ -68,7 +68,7 @@
         "migration": "normalize_to_current",
         "writeSemantics": "normalized_rewrite",
         "byteBudget": 4194304,
-        "owner": "packages/contracts/case-portability.mts"
+        "owner": "packages/contracts/case-portability-lifecycle.mts"
       },
       {
         "id": "derived.case-response-review-inputs",
@@ -90,7 +90,7 @@
         "migration": "read_only",
         "writeSemantics": "read_only",
         "byteBudget": null,
-        "owner": "packages/contracts/case-portability.mts"
+        "owner": "packages/contracts/case-portability-lifecycle.mts"
       },
       {
         "id": "export.case-report",
@@ -112,7 +112,7 @@
         "migration": "read_only",
         "writeSemantics": "read_only",
         "byteBudget": null,
-        "owner": "packages/contracts/case-portability.mts"
+        "owner": "packages/contracts/case-portability-lifecycle.mts"
       },
       {
         "id": "export.case-response-packet",
@@ -135,7 +135,7 @@
         "migration": "read_only",
         "writeSemantics": "read_only",
         "byteBudget": null,
-        "owner": "packages/contracts/case-portability.mts"
+        "owner": "packages/contracts/case-portability-lifecycle.mts"
       },
       {
         "id": "export.cases",
@@ -162,7 +162,7 @@
         "migration": "normalize_to_current",
         "writeSemantics": "non_destructive_merge",
         "byteBudget": 16777216,
-        "owner": "packages/contracts/case-portability.mts"
+        "owner": "packages/contracts/case-portability-lifecycle.mts"
       },
       {
         "id": "export.cli-case-pack",
@@ -177,7 +177,7 @@
         "migration": "read_only",
         "writeSemantics": "read_only",
         "byteBudget": 16777216,
-        "owner": "packages/contracts/case-portability.mts"
+        "owner": "packages/contracts/case-portability-lifecycle.mts"
       },
       {
         "id": "export.encrypted-workspace-archive",
@@ -192,7 +192,7 @@
         "migration": "exact_current_only",
         "writeSemantics": "non_destructive_merge",
         "byteBudget": 44743339,
-        "owner": "packages/contracts/case-portability.mts"
+        "owner": "packages/contracts/case-portability-lifecycle.mts"
       },
       {
         "id": "export.workspace-archive",
@@ -212,7 +212,7 @@
         "migration": "normalize_to_current",
         "writeSemantics": "non_destructive_merge",
         "byteBudget": 33554432,
-        "owner": "packages/contracts/case-portability.mts"
+        "owner": "packages/contracts/case-portability-lifecycle.mts"
       },
       {
         "id": "export.workspace-settings-section",
@@ -227,7 +227,7 @@
         "migration": "exact_current_only",
         "writeSemantics": "non_destructive_merge",
         "byteBudget": null,
-        "owner": "packages/contracts/case-portability.mts"
+        "owner": "packages/contracts/case-portability-lifecycle.mts"
       }
     ],
     "contracts": [

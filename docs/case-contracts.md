@@ -1,7 +1,7 @@
 # Case portability contracts
 
 This reference is generated from the canonical Case portability family in
-`packages/contracts/case-portability.mts`. Run
+`packages/contracts/case-portability-lifecycle.mts`. Run
 `node tools/case-contract-doc.mts --write` to reproduce it. Runtime validators
 remain statically imported; lifecycle module and export names are descriptive
 metadata and are never executed dynamically.

@@ -142,6 +142,7 @@ export function createVerificationRules(
           'packages/cases/case-record-projection.mts',
           'packages/cases/case-storage-model.mts',
           'packages/contracts/case-portability.mts',
+          'packages/contracts/case-portability-lifecycle.mts',
           'cli/case-pack.mts',
         ].includes(value),
       focusedUnit: unit(
