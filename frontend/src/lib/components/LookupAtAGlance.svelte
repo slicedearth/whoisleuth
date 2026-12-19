@@ -431,6 +431,7 @@
   }
   @container(max-width:420px){
     .metric-trigger{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"value action" "label label";gap:2px 6px;padding-block:5px}
+    .metric-trigger,.metric-value>strong{line-height:1.2}
     .metric-value{grid-area:value}
     .metric-label{grid-area:label}
     .metric-action{grid-area:action}
