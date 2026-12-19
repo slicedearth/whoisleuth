@@ -61,7 +61,7 @@ test('changed, malformed, symlinked or aborted local files never emit a partial 
     await appendFile(source, 'later.example\n');
     await assert.rejects(async () => { while (!(await reader.next()).done) { /* Drain admitted bytes. */ } }, /changed/u);
     await symlink(source, linked);
-    await assert.rejects(async () => { for await (const _ of readDomainFeedFile(linked)) { /* Must refuse before yielding. */ } });
+    await assert.rejects(readDomainFeedFile(linked).next(), /ELOOP|symbolic link/iu);
     const activeAbort = new AbortController(), activeReader = readDomainFeedFile(source, activeAbort.signal);
     assert.equal((await activeReader.next()).done, false);
     activeAbort.abort();

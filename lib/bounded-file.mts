@@ -49,25 +49,13 @@ function throwIfAborted(signal: AbortSignal | undefined): void {
     : new DOMException('The operation was aborted.', 'AbortError');
 }
 
-async function readBoundedRegularFileIdentity(
+/** Bind the final path component before reading. The caller checks type and size and closes the handle. */
+export async function openFileForInspection(
   filePath: string,
-  options: BoundedFileOptions,
+  label: string,
+  options: Pick<BoundedFileOptions, 'signal' | 'allowSymbolicLink'>,
   dependencies: BoundedFileDependencies = {},
-): Promise<BoundedFileIdentity> {
-  const label = options.label?.trim().slice(0, 120) || 'Input file';
-  const maximumBytes = boundedSize(options.maximumBytes, 0);
-  const minimumBytes = boundedSize(options.minimumBytes, 0);
-  if (maximumBytes < 1 || minimumBytes > maximumBytes) {
-    throw new TypeError(`${label} has an invalid byte boundary.`);
-  }
-  const expectedBytes = options.expectedBytes === null || options.expectedBytes === undefined
-    ? null
-    : boundedSize(options.expectedBytes, -1);
-  if (expectedBytes !== null && (expectedBytes < minimumBytes || expectedBytes > maximumBytes)) {
-    throw new TypeError(`${label} expected size is outside its byte boundary.`);
-  }
-  throwIfAborted(options.signal);
-
+) {
   // Non-blocking open prevents a named pipe from stalling the process before
   // the descriptor can be classified. Final-component symlinks remain denied
   // unless an analyst-facing input explicitly opts in; artefacts resolved
@@ -89,6 +77,34 @@ async function readBoundedRegularFileIdentity(
     if (admitted && (admitted.dev !== before.dev || admitted.ino !== before.ino)) {
       throw new BoundedFileChangedError(label, 'identity_changed');
     }
+    return { handle, before };
+  } catch (error) {
+    await handle.close();
+    throw error;
+  }
+}
+
+async function readBoundedRegularFileIdentity(
+  filePath: string,
+  options: BoundedFileOptions,
+  dependencies: BoundedFileDependencies = {},
+): Promise<BoundedFileIdentity> {
+  const label = options.label?.trim().slice(0, 120) || 'Input file';
+  const maximumBytes = boundedSize(options.maximumBytes, 0);
+  const minimumBytes = boundedSize(options.minimumBytes, 0);
+  if (maximumBytes < 1 || minimumBytes > maximumBytes) {
+    throw new TypeError(`${label} has an invalid byte boundary.`);
+  }
+  const expectedBytes = options.expectedBytes === null || options.expectedBytes === undefined
+    ? null
+    : boundedSize(options.expectedBytes, -1);
+  if (expectedBytes !== null && (expectedBytes < minimumBytes || expectedBytes > maximumBytes)) {
+    throw new TypeError(`${label} expected size is outside its byte boundary.`);
+  }
+  throwIfAborted(options.signal);
+
+  const { handle, before } = await openFileForInspection(filePath, label, options, dependencies);
+  try {
     if (!before.isFile()) throw new TypeError(`${label} must be a regular file.`);
     if (before.size < minimumBytes) throw new TypeError(`${label} is smaller than its ${minimumBytes}-byte minimum.`);
     if (before.size > maximumBytes) throw new TypeError(`${label} exceeds its ${maximumBytes}-byte maximum.`);
