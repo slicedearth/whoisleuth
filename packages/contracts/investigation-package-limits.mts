@@ -3,6 +3,8 @@ import { MAX_EDITABLE_CASE_OUTPUT_BYTES } from './case-portability.mts';
 
 // A complete Case handoff carries every admitted original plus the Case JSON.
 // File-retention bounds remain independent of this container allowance.
+/** Maximum retained observations checked together against one original. */
+export const MAX_CASE_CLAIM_GROUP = 5;
 export const MAX_INVESTIGATION_MANIFEST_ARTIFACTS = MAX_SELECTED_FILES + 1;
 export const MAX_INVESTIGATION_MANIFEST_ARTIFACT_BYTES = MAX_SELECTED_FILE_BYTES;
 export const MAX_INVESTIGATION_MANIFEST_TOTAL_BYTES = MAX_SELECTED_FILE_TOTAL_BYTES + MAX_EDITABLE_CASE_OUTPUT_BYTES;

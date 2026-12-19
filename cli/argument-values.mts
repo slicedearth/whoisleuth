@@ -4,7 +4,7 @@ import {
   parseCliFailPolicies,
   type CliFailPolicy,
   type CliFailPolicyCommand,
-} from './fail-policy.mts';
+} from './fail-policy-options.mts';
 import { PRESENTATION_OPTIONS, type CliCommandSeed, type CliOption } from './command-definition.mts';
 
 type TerminalOptions = { quiet: boolean; color: boolean };

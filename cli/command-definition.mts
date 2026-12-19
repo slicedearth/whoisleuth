@@ -1,11 +1,12 @@
+import { CLI_META_ACTIONS, CLI_META_ACTION_BY_ID } from '../packages/contracts/cli-grammar.mts';
 import { INVESTIGATION_PLAN_RECIPES } from './investigation-recipes.mts';
-import type { CliOptionValueKind, CliOptionOccurrence, CliOptionScope, CliPositionalValueKind, CliPositionalInputSource, CliMetaActionId, CliMetaAction, CliOptionIntegerRange, CliOptionSpec, CliPositionalSpec, CliGrammarConstraint, CliCommandGrammar } from '../packages/contracts/cli-grammar.mts';
+import type { CliOptionValueKind, CliOptionOccurrence, CliOptionScope, CliPositionalValueKind, CliPositionalInputSource, CliMetaActionId, CliOptionIntegerRange, CliOptionSpec, CliPositionalSpec, CliGrammarConstraint, CliCommandGrammar } from '../packages/contracts/cli-grammar.mts';
 import { WHOISLEUTH_SOURCE_REPOSITORY_URL } from '../packages/analysis/project-metadata.mts';
 import { LOOKUP_EVIDENCE_SCHEMA_VERSION, SUPPORTED_LOOKUP_EVIDENCE_SCHEMA_VERSIONS, V1_PUBLIC_LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../packages/contracts/lookup-evidence.mts';
 import { SUPPORTED_WORKSPACE_ARCHIVE_VERSIONS, WORKSPACE_ARCHIVE_VERSION } from '../packages/contracts/case-portability.mts';
 import { type CliCommand, type CliHelpGroup } from '../packages/contracts/cli-command-semantics.mts';
-import { CLI_FAIL_POLICIES_BY_COMMAND, type CliFailPolicyCommand } from './fail-policy.mts';
-import { MAX_INVESTIGATION_MANIFEST_ARTIFACTS } from '../packages/investigation/investigation-manifest.mts';
+import { CLI_FAIL_POLICIES_BY_COMMAND, type CliFailPolicyCommand } from './fail-policy-options.mts';
+import { MAX_INVESTIGATION_MANIFEST_ARTIFACTS } from '../packages/contracts/investigation-package-limits.mts';
 import { IDENTITY_ACTIONS } from '../packages/contracts/message-intake.mts';
 import { MAX_DKIM_SIGNATURES } from '../packages/contracts/dkim-verification.mts';
 import { bulkQueryLimit, bulkConcurrencyLimit } from '../lib/bulk-limits.mts';
@@ -85,28 +86,6 @@ type CliCommandDefinition = Readonly<{
 
 const CLI_CASE_OPERATIONS = ['show', 'compare', 'open', 'note', 'pin', 'link', 'withdraw-link', 'assess', 'recheck', 'incident-link', 'action', 'action-event', 'recheck-question', 'close-object'] as const;
 const CLI_INDICATOR_OPERATIONS = ['revise', 'inspect', 'stix', 'misp', 'impact'] as const;
-
-const CLI_META_ACTIONS: readonly CliMetaAction[] = Object.freeze([
-  Object.freeze({
-    id: 'help',
-    aliases: Object.freeze(['--help', '-h']),
-    scope: 'root_or_command',
-    precedence: 'before_command_grammar',
-    bypassesOrdinaryRequirements: true,
-    acceptsAdditionalArguments: false,
-  }),
-  Object.freeze({
-    id: 'version',
-    aliases: Object.freeze(['--version', '-V']),
-    scope: 'root_only',
-    precedence: 'before_command_grammar',
-    bypassesOrdinaryRequirements: true,
-    acceptsAdditionalArguments: false,
-  }),
-]);
-const CLI_META_ACTION_BY_ID = Object.freeze(Object.fromEntries(
-  CLI_META_ACTIONS.map((action) => [action.id, action]),
-)) as Readonly<Record<CliMetaActionId, CliMetaAction>>;
 
 // Human-facing command reference kept separate from command execution so
 // additions do not expand the already broad runtime controller.

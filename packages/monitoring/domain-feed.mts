@@ -1,72 +1,15 @@
-import { normalizeDomain } from '../evidence/domain-name.mts';
+import { DOMAIN_FEED_CONTROL, DOMAIN_FEED_LIMITS, DOMAIN_FEED_LIMITATIONS, domainFeedDefinition,
+  strictDomainFeedHostname, normalizeDomainFeedSelection, type DomainFeedSelection } from './domain-feed-selection.mts';
+export { DOMAIN_FEED_CATALOGUE, DOMAIN_FEED_LIMITS, DOMAIN_FEED_LIMITATIONS, domainFeedDefinition,
+  strictDomainFeedHostname, normalizeDomainFeedSelection, type DomainFeedSelection, type DomainFeedDefinition } from './domain-feed-selection.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { createIncrementalSha256, sha256IdentityHex } from '../evidence/record-identity.mts';
 import { MAX_CANDIDATE_MATCHES, normalizeCandidateObservation, type BrandCandidateObservation } from '../workspace/brand-candidate-workflow.mts';
 import { planCandidateWatchHandoff, type CandidateWatchInput } from '../workspace/candidate-watch-handoff.mts';
 import { CANDIDATE_WATCH_INPUT_SCHEMA, CANDIDATE_WATCH_INPUT_VERSION } from '../contracts/candidate-watch-review.mts';
 import { assertWorkspaceInputGraph, ordinaryWorkspaceRecord } from '../workspace/hostile-input.mts';
-import { matchBrandKeywordTerms, normalizeBrandKeywordTerms } from '../workspace/brand-keyword-campaign.mts';
+import { matchBrandKeywordTerms } from '../workspace/brand-keyword-campaign.mts';
 
-export const DOMAIN_FEED_LIMITS = Object.freeze({ bytes: 256 * 1024 * 1024, rows: 10_000_000,
-  lineBytes: 1024, durationMs: 10 * 60 * 1000, matches: 200, hosts: 200, terms: 20, batch: 256 });
-export type DomainFeedDefinition = Readonly<{ id: string; label: string;
-  kind: 'threat-intelligence' | 'recent-domain' | 'entropy-subset'; url: string; licence: 'GPL-3.0'; licenceUrl: string }>;
-const catalogue = [
-  ['tif-full', 'Threat Intelligence Feeds — full', 'threat-intelligence', 'dns-blocklists', 'wildcard/tif-onlydomains.txt'],
-  ['tif-medium', 'Threat Intelligence Feeds — medium', 'threat-intelligence', 'dns-blocklists', 'wildcard/tif.medium-onlydomains.txt'],
-  ['tif-mini', 'Threat Intelligence Feeds — mini', 'threat-intelligence', 'dns-blocklists', 'wildcard/tif.mini-onlydomains.txt'],
-  ['nrd7', 'Newly registered domains — seven-day cohort excluding today', 'recent-domain', 'nrd', 'domains/nrd7.txt'],
-  ['nrd14-8', 'Newly registered domains — days 8–14', 'recent-domain', 'nrd', 'domains/nrd14-8.txt'],
-  ['nrd21-15', 'Newly registered domains — days 15–21', 'recent-domain', 'nrd', 'domains/nrd21-15.txt'],
-  ['nrd28-22', 'Newly registered domains — days 22–28', 'recent-domain', 'nrd', 'domains/nrd28-22.txt'],
-  ['nrd35-29', 'Newly registered domains — days 29–35', 'recent-domain', 'nrd', 'domains/nrd35-29.txt'],
-  ['entropy7', 'High-entropy subset — 7 days', 'entropy-subset', 'nrd', 'domains/dga7.txt'],
-  ['entropy14', 'High-entropy subset — 14 days', 'entropy-subset', 'nrd', 'domains/dga14.txt'],
-  ['entropy30', 'High-entropy subset — 30 days', 'entropy-subset', 'nrd', 'domains/dga30.txt'],
-] as const;
-export const DOMAIN_FEED_CATALOGUE: readonly DomainFeedDefinition[] = Object.freeze(catalogue.map(([id, label, kind, repository, path]) => Object.freeze({
-  id, label, kind, url: `https://raw.githubusercontent.com/hagezi/${repository}/main/${path}`,
-  licence: 'GPL-3.0' as const, licenceUrl: `https://github.com/hagezi/${repository}/blob/main/LICENSE`,
-})));
-export function domainFeedDefinition(id: string): DomainFeedDefinition {
-  const definition = DOMAIN_FEED_CATALOGUE.find(entry => entry.id === id);
-  if (!definition) throw new TypeError('Choose a supported plain-domain feed identifier.');
-  return definition;
-}
-export const DOMAIN_FEED_LIMITATIONS = Object.freeze([
-  'Feed inclusion is third-party candidate evidence, not a finding of maliciousness, activity, ownership or domain existence.',
-  'Recent-registration cohorts and high-entropy subsets do not verify a registration event or a domain-generation algorithm for an individual hostname.',
-  'The raw-file SHA-256 identifies the scanned bytes; it does not authenticate the publisher or establish freshness.',
-  'File publication comments are declarations, not per-host observation clocks. Source first and last observation times remain unknown.',
-  'Exact hosts and literal terms only; no parent-domain equivalence, regular expressions, lookup, score change or collection authority.',
-  'Literal terms are compared with lowercased canonical ASCII/punycode hostname text; Unicode terms are not expanded into IDN variants.',
-]);
-const CONTROL = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u;
-
-/** Gate plain host syntax before the compatibility normaliser can strip URL parts. */
-export function strictDomainFeedHostname(value: unknown): string {
-  if (typeof value !== 'string' || value.length > 253 || value !== value.trim() || CONTROL.test(value)
-    || !/^[\p{L}\p{N}\p{M}.-]+$/u.test(value) || value.endsWith('.') || !value.includes('.')) return '';
-  return normalizeDomain(value);
-}
-export type DomainFeedSelection = Readonly<{ hosts: readonly string[]; terms: readonly string[]; negativeTerms?: readonly string[]; brandProfileId: string | null }>;
-export function normalizeDomainFeedSelection(value: { hosts?: readonly string[]; terms?: readonly string[]; negativeTerms?: readonly string[]; brandProfileId?: string | null }): DomainFeedSelection {
-  assertWorkspaceInputGraph(value, 'Domain feed selection');
-  if (!value || typeof value !== 'object' || Object.keys(value).some(key => !['hosts', 'terms', 'negativeTerms', 'brandProfileId'].includes(key)))
-    throw new TypeError('Use only exact hosts, literal terms and optional Brand context.');
-  const hosts = value.hosts ?? [], terms = value.terms ?? [];
-  if (!Array.isArray(hosts) || hosts.length > DOMAIN_FEED_LIMITS.hosts || !Array.isArray(terms) || terms.length > DOMAIN_FEED_LIMITS.terms)
-    throw new RangeError('Feed selection is limited to 200 exact hosts and 20 literal terms.');
-  const canonicalHosts = hosts.map(strictDomainFeedHostname);
-  if (canonicalHosts.some(host => !host)) throw new TypeError('Feed hosts must be literal plain domain names.');
-  const canonicalTerms = normalizeBrandKeywordTerms(terms);
-  const negativeTerms = Object.hasOwn(value, 'negativeTerms') ? normalizeBrandKeywordTerms(value.negativeTerms) : undefined;
-  const brandProfileId = value.brandProfileId ?? null;
-  if (brandProfileId !== null && (typeof brandProfileId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u.test(brandProfileId)))
-    throw new TypeError('The selected Brand context identifier is invalid.');
-  return Object.freeze({ hosts: Object.freeze([...new Set(canonicalHosts)]), terms: Object.freeze([...canonicalTerms]),
-    ...(negativeTerms ? { negativeTerms: Object.freeze([...negativeTerms]) } : {}), brandProfileId });
-}
 export type DomainFeedSnapshotMetadata = Readonly<{ feedId: string; revision: string; importedAt: string;
   acquiredAt: string | null; declaredPublishedAt: string | null; declaredVersion: string | null; bytes: number; rows: number }>;
 export type DomainFeedMatch = Readonly<{ domain: string; exactHost: boolean; terms: readonly string[]; candidate: BrandCandidateObservation }>;
@@ -90,7 +33,10 @@ function snapshotMetadata(value: DomainFeedSnapshotMetadata): DomainFeedSnapshot
     acquiredAt: value.acquiredAt, declaredPublishedAt: value.declaredPublishedAt, declaredVersion: value.declaredVersion, bytes: value.bytes, rows: value.rows });
 }
 export function projectDomainFeedMatch(domain: string, metadata: DomainFeedSnapshotMetadata, input: DomainFeedSelection): DomainFeedMatch | null {
-  const host = strictDomainFeedHostname(domain), snapshot = snapshotMetadata(metadata), selection = normalizeDomainFeedSelection(input);
+  return projectMatch(domain, snapshotMetadata(metadata), normalizeDomainFeedSelection(input));
+}
+function projectMatch(domain: string, snapshot: DomainFeedSnapshotMetadata, selection: DomainFeedSelection): DomainFeedMatch | null {
+  const host = strictDomainFeedHostname(domain);
   if (!host) throw new TypeError('A feed match must be a plain hostname.');
   const exactHost = selection.hosts.includes(host), { terms, excludedTerms } = matchBrandKeywordTerms(host, selection.terms, selection.negativeTerms);
   if ((!exactHost && !terms.length) || excludedTerms.length) return null;
@@ -116,7 +62,7 @@ export function buildDomainFeedReview(metadata: DomainFeedSnapshotMetadata, inpu
   if (!Array.isArray(domains) || domains.length > DOMAIN_FEED_LIMITS.matches || new Set(domains).size !== domains.length)
     throw new RangeError('Retain at most 200 distinct exact feed matches.');
   const matches = domains.map(domain => {
-    const match = projectDomainFeedMatch(domain, snapshot, selection);
+    const match = projectMatch(domain, snapshot, selection);
     if (!match) throw new TypeError('The returned feed hostname does not match the reviewed selection.');
     return match;
   });
@@ -183,7 +129,7 @@ export async function scanDomainFeed(chunks: AsyncIterable<Uint8Array>, options:
     let text = decoder.decode(line.subarray(0, lineLength && line[lineLength - 1] === 13 ? lineLength - 1 : lineLength));
     lineLength = 0;
     if (firstLine) { firstLine = false; text = text.replace(/^\uFEFF/u, ''); }
-    if (CONTROL.test(text)) throw new TypeError('Feed content contains control characters; no review was produced.');
+    if (DOMAIN_FEED_CONTROL.test(text)) throw new TypeError('Feed content contains control characters; no review was produced.');
     if (!text) return;
     if (text.startsWith('#')) {
       const publication = /^#\s*Last modified:\s*(\d{2}) ([A-Z][a-z]{2}) (\d{4}) (\d{2}):(\d{2}) UTC\s*$/u.exec(text);

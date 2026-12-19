@@ -5,7 +5,7 @@ import type {
   RunnableInvestigationPlanRecipe,
 } from './investigation-plan.mts';
 import type { WorkflowArtifactBinding } from '../packages/contracts/investigation-run.mts';
-import { type CliFailPolicy } from './fail-policy.mts';
+import type { CliFailPolicy } from './fail-policy-options.mts';
 import { commandDefaultNumber } from './command-reference.mts';
 import { WORKFLOW_COMMAND_DEFINITIONS } from './workflow-command-definitions.mts';
 import { parseDomainFeedSelectors } from './domain-feed.mts';

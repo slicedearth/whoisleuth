@@ -1,6 +1,6 @@
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
-import { DOMAIN_FEED_LIMITS, normalizeDomainFeedSelection, type DomainFeedSelection } from '../packages/monitoring/domain-feed.mts';
+import { DOMAIN_FEED_LIMITS, normalizeDomainFeedSelection, type DomainFeedSelection } from '../packages/monitoring/domain-feed-selection.mts';
 import { CliUsageError } from './errors.mts';
 
 export function parseDomainFeedSelectors(values: readonly string[]): DomainFeedSelection {

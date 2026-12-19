@@ -20,6 +20,28 @@ export type CliMetaAction = Readonly<{
   bypassesOrdinaryRequirements: true;
   acceptsAdditionalArguments: false;
 }>;
+export const CLI_META_ACTIONS: readonly CliMetaAction[] = Object.freeze([
+  Object.freeze({
+    id: 'help',
+    aliases: Object.freeze(['--help', '-h']),
+    scope: 'root_or_command',
+    precedence: 'before_command_grammar',
+    bypassesOrdinaryRequirements: true,
+    acceptsAdditionalArguments: false,
+  }),
+  Object.freeze({
+    id: 'version',
+    aliases: Object.freeze(['--version', '-V']),
+    scope: 'root_only',
+    precedence: 'before_command_grammar',
+    bypassesOrdinaryRequirements: true,
+    acceptsAdditionalArguments: false,
+  }),
+]);
+export const CLI_META_ACTION_BY_ID = Object.freeze(Object.fromEntries(
+  CLI_META_ACTIONS.map((action) => [action.id, action]),
+)) as Readonly<Record<CliMetaActionId, CliMetaAction>>;
+
 export type CliOptionIntegerRange = Readonly<{
   minimum: number;
   maximum: number;

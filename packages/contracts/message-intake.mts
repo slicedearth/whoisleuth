@@ -3,6 +3,7 @@ import type { DocumentReview } from './document-intake.mts';
 import type { HarReview } from './har-review.mts';
 import type { IdentityEventReview } from './identity-events.mts';
 
+export const INTAKE_CONTEXT_SCHEMA = 'whoisleuth.intake-context';
 export const MESSAGE_INTAKE_SCHEMA = 'whoisleuth.message-intake';
 export const MESSAGE_INTAKE_VERSION = 2;
 export const MESSAGE_INTAKE_LEGACY_VERSION = 1;

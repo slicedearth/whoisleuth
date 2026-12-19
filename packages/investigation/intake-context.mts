@@ -3,7 +3,7 @@ import { exact, exactOptional, enumeration, text, array, integer } from '../evid
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { sha256ArtifactBytes } from '../evidence/artifact-integrity.mts';
 import {
-  INTAKE_DISTRIBUTION_CHANNELS,
+  INTAKE_CONTEXT_SCHEMA, INTAKE_DISTRIBUTION_CHANNELS,
   MAX_INTAKE_INDICATORS,
   MAX_INTAKE_INDICATOR_CANDIDATES,
   MAX_MESSAGE_INTAKE_BYTES,
@@ -19,7 +19,7 @@ import { canonicalIpAddress } from '../contracts/ip-address.mts';
 import { phoneCandidateValue, validatePhoneReview, MAX_SELECTED_INTAKE_PHONES, MAX_INTAKE_PHONE_CHARACTERS } from './intake-phones.mts';
 import { compareIntakeDestinations, projectIntakeDestination } from './link-intake.mts';
 
-export const INTAKE_CONTEXT_SCHEMA = 'whoisleuth.intake-context';
+export { INTAKE_CONTEXT_SCHEMA };
 export const INTAKE_CONTEXT_VERSION = 1;
 export const INTAKE_CONTEXT_SELECTION_VERSION = 2;
 export const MAX_INTAKE_CONTEXT_BYTES = 8_192;
