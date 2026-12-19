@@ -17,7 +17,8 @@ export function decodeEvidencePng(bytes: Uint8Array, rows?: RgbaRows) {
   const { width, height } = readEvidenceImageDimensions(view.getUint32(16), view.getUint32(20));
   if (bytes[24]! < 8 && bytes[28] !== 0) throw new TypeError('Convert this interlaced low-bit-depth PNG to a non-interlaced image before review.');
   const maximumInflatedBytes = width * height * 8 + height * 8 + 64;
-  const plainRgba = bytes[24] === 8 && bytes[25] === 6 && bytes[26] === 0 && bytes[27] === 0 && bytes[28] === 0;
+  const colour = bytes[25]!;
+  const plainRgba = bytes[24] === 8 && colour === 6 && bytes[26] === 0 && bytes[27] === 0 && bytes[28] === 0;
   const stride = width * 4 + 1;
   let inflatedBytes = 0;
   let scan: ReturnType<RgbaRows> | undefined, rgba: Uint8ClampedArray | undefined;
@@ -40,8 +41,13 @@ export function decodeEvidencePng(bytes: Uint8Array, rows?: RgbaRows) {
       }
     }
   });
-  const selected: Uint8Array[] = [bytes.subarray(0, 8)];
-  let offset = 8, total = 8, ended = false, imageData = false, dataEnded = false, header = false, palette = false, transparency = false;
+  // Keep contiguous pixel data together, regardless of how many IDAT chunks
+  // carry it. At most the header, palette, transparency, data and trailer
+  // can be separated by metadata; the row path needs no encoded copy.
+  const selected: Uint8Array[] = [];
+  let start = 0, omitted = 0;
+  let transparentRgb: Uint16Array | undefined;
+  let offset = 8, ended = false, imageData = false, dataEnded = false, header = false, palette = false, transparency = false;
   while (offset < bytes.byteLength) {
     if (bytes.byteLength - offset < 12) throw new TypeError('The PNG contains a truncated chunk.');
     const length = view.getUint32(offset), end = offset + length + 12;
@@ -51,17 +57,30 @@ export function decodeEvidencePng(bytes: Uint8Array, rows?: RgbaRows) {
     const crc = (updateCrc32(0xffff_ffff, bytes.subarray(offset + 4, end - 4)) ^ 0xffff_ffff) >>> 0;
     if (crc !== view.getUint32(end - 4)) throw new TypeError('The PNG chunk checksum does not match.');
     if (kind === 'acTL' || kind === 'fcTL' || kind === 'fdAT') throw new TypeError('Select a still PNG image; animated frames are not silently omitted.');
+    let keep = true;
     if (kind === 'IHDR') {
       if (header || offset !== 8 || length !== 13) throw new TypeError('The PNG has conflicting headers.');
       header = true;
     } else if (kind === 'PLTE') {
-      if (palette || imageData || !length || length > 768 || length % 3) throw new TypeError('The PNG palette is malformed.');
+      if (palette || imageData || transparency || colour === 0 || colour === 4 || !length || length > 768 || length % 3)
+        throw new TypeError('The PNG palette is malformed.');
       palette = true;
+      // In truecolour images this is a suggested palette, not pixel indices.
+      keep = colour === 3;
     } else if (kind === 'tRNS') {
-      if (transparency || imageData || length > 256) throw new TypeError('The PNG transparency data is malformed.');
+      if (transparency || imageData || length > 256
+        || !(colour === 0 && length === 2 || colour === 2 && length === 6 || colour === 3 && palette))
+        throw new TypeError('The PNG transparency data is malformed.');
       transparency = true;
+      if (colour === 2) {
+        // One transparent RGB colour, even for a one-pixel image. Compare the
+        // native samples before converting 16-bit channels to display bytes.
+        transparentRgb = Uint16Array.of(view.getUint16(offset + 8), view.getUint16(offset + 10), view.getUint16(offset + 12));
+        keep = false;
+      }
     } else if (kind === 'IDAT') {
       if (dataEnded) throw new TypeError('The PNG image-data chunks are not consecutive.');
+      if (colour === 3 && !palette) throw new TypeError('The PNG palette is missing.');
       if (!imageData && plainRgba && !palette && !transparency && rows) {
         scan = rows(width);
         if (scan.line.length !== stride) throw new TypeError('Invalid scanline width.');
@@ -73,11 +92,18 @@ export function decodeEvidencePng(bytes: Uint8Array, rows?: RgbaRows) {
     } else if (kind === 'IEND') {
       if (length || !imageData || end !== bytes.byteLength) throw new TypeError('The PNG trailer is malformed.');
       ended = true;
-    } else if (kind[0] === kind[0]!.toUpperCase()) throw new TypeError('The PNG has an unsupported critical chunk.');
+    } else {
+      if (kind[0] === kind[0]!.toUpperCase()) throw new TypeError('The PNG has an unsupported critical chunk.');
+      keep = false;
+    }
     if (imageData && kind !== 'IDAT') dataEnded = true;
     // Colour-profile and text metadata are irrelevant to QR pixel analysis and
     // may contain independent compressed payloads. Never decode those payloads.
-    if (['IHDR', 'PLTE', 'tRNS', 'IDAT', 'IEND'].includes(kind)) { const part = bytes.subarray(offset, end); selected.push(part); total += part.byteLength; }
+    if (!keep) {
+      if (offset > start) selected.push(bytes.subarray(start, offset));
+      start = end;
+      omitted += length + 12;
+    }
     offset = end;
   }
   if (!ended) throw new TypeError('The PNG trailer is missing.');
@@ -85,8 +111,9 @@ export function decodeEvidencePng(bytes: Uint8Array, rows?: RgbaRows) {
   if (plainRgba && inflatedBytes !== stride * height) throw new TypeError('Invalid PNG scanline count.');
   if (rgba) return { width, height, pixels: rgba };
   let admitted = bytes;
-  if (total !== bytes.byteLength) {
-    admitted = new Uint8Array(total);
+  if (omitted) {
+    selected.push(bytes.subarray(start));
+    admitted = new Uint8Array(bytes.byteLength - omitted);
     let position = 0;
     for (const part of selected) { admitted.set(part, position); position += part.byteLength; }
   }
@@ -106,6 +133,7 @@ export function decodeEvidencePng(bytes: Uint8Array, rows?: RgbaRows) {
   if (![1, 2, 3, 4].includes(channels) || samples.length !== width * height * channels) throw new TypeError('The PNG pixel layout is unsupported.');
   if (channels === 4 && image.depth === 8 && samples instanceof Uint8Array)
     return { width, height, pixels: new Uint8ClampedArray(samples) };
+  const transparent = transparentRgb ?? image.transparency;
   const pixels = new Uint8ClampedArray(width * height * 4);
   const sample = (index: number) => image.depth === 16 && !indexed ? Math.round(samples[index]! / 257) : samples[index]!;
   for (let index = 0; index < width * height; index++) {
@@ -114,8 +142,9 @@ export function decodeEvidencePng(bytes: Uint8Array, rows?: RgbaRows) {
     pixels[target + 1] = channels <= 2 ? sample(source) : sample(source + 1);
     pixels[target + 2] = channels <= 2 ? sample(source) : sample(source + 2);
     pixels[target + 3] = channels === 2 || channels === 4 ? sample(source + channels - 1) : 255;
-    if (!indexed && image.transparency && (channels === 1 ? samples[source] === image.transparency[0]
-      : channels === 3 && [0, 1, 2].every(channel => samples[source + channel] === image.transparency![channel]))) pixels[target + 3] = 0;
+    if (!indexed && transparent && samples[source] === transparent[0]
+      && (channels === 1 || (channels === 3 && samples[source + 1] === transparent[1] && samples[source + 2] === transparent[2])))
+      pixels[target + 3] = 0;
   }
   return { width, height, pixels };
 }

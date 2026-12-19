@@ -74,6 +74,47 @@ test('all five row filters preserve exact pixels and reject malformed data befor
   assert.throws(() => decodeEvidencePng(png(header, raw)));
 });
 
+test('split image data keeps its pixels when metadata surrounds the stream', async () => {
+  const { rows } = await loadRegionKernel();
+  const original = encode({ width: 1, height: 1, channels: 4, data: Uint8Array.of(17, 3, 72, 208) });
+  const header = original.subarray(0, 33);
+  const end = original.subarray(-12);
+  const note = chunk('tEXt', Uint8Array.of(120, 0, 49));
+  const stream = zlibSync(Uint8Array.of(0, 17, 3, 72, 208));
+  const first = chunk('IDAT', stream.subarray(0, 1)), last = chunk('IDAT', stream.subarray(1));
+  const empty = chunk('IDAT', new Uint8Array());
+  const split = Buffer.concat([header, note, note, first, ...Array(512).fill(empty), last, note, end]);
+  for (const decoder of [undefined, rows]) {
+    assert.deepEqual(decodeEvidencePng(split, decoder), decodeEvidencePng(original));
+    for (const invalid of [
+      [header, first, note, last, end],
+      [header, header.subarray(8), first, last, end],
+      [header, chunk('acTL', new Uint8Array(8)), first, last, end],
+      [header, chunk('tRNS', Uint8Array.of(0, 0)), first, last, end],
+      [header, first, last, end, note],
+    ]) assert.throws(() => decodeEvidencePng(Buffer.concat(invalid), decoder));
+  }
+});
+
+test('non-RGBA8 layouts keep the portable decoder and exact transparency', () => {
+  const unexpected = (): never => { throw new Error('Unexpected RGBA8 filter path'); };
+  const signature = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
+  const palette = chunk('PLTE', Uint8Array.of(3, 6, 9, 23, 29, 31));
+  for (const [depth, colour, interlace, extra, scanline, pixel] of [
+    [8, 3, 0, [palette, chunk('tRNS', Uint8Array.of(255, 64))], [1], [23, 29, 31, 64]],
+    [8, 2, 0, [chunk('tRNS', Uint8Array.of(0, 3, 0, 6, 0, 9))], [3, 6, 9], [3, 6, 9, 0]],
+    [8, 2, 0, [palette], [85, 72, 65], [85, 72, 65, 255]],
+    [16, 2, 0, [chunk('tRNS', Uint8Array.of(3, 3, 6, 6, 9, 9))], [3, 4, 6, 6, 9, 9], [3, 6, 9, 255]],
+    [16, 0, 0, [], [128, 128], [128, 128, 128, 255]],
+    [8, 6, 1, [], [3, 6, 9, 254], [3, 6, 9, 254]],
+  ] as const) {
+    const header = chunk('IHDR', Uint8Array.of(0, 0, 0, 1, 0, 0, 0, 1, depth, colour, 0, 0, interlace));
+    const bytes = Buffer.concat([signature, header, ...extra,
+      chunk('IDAT', zlibSync(Uint8Array.of(0, ...scanline))), chunk('IEND', new Uint8Array())]);
+    assert.deepEqual([...decodeEvidencePng(bytes, unexpected).pixels], pixel);
+  }
+});
+
 test('packed grayscale images preserve row padding and unsupported interlacing is explicit', () => {
   for (const depth of [1, 2, 4]) {
     const header = new Uint8Array(13), view = new DataView(header.buffer);
