@@ -20,6 +20,32 @@ test('the image kernel is self-contained and refuses changed or truncated bytes'
   await assert.rejects(loadRegionKernel(bytes), /digest/u);
 });
 
+test('the single-use worker still returns the portable comparison when compilation is unavailable', async t => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'self');
+  const replies: unknown[] = [];
+  const scope = {
+    onmessage: null as null | ((event: MessageEvent) => Promise<void>),
+    postMessage(value: unknown) { replies.push(value); },
+  };
+  Object.defineProperty(globalThis, 'self', { configurable: true, value: scope });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'self', previous);
+    else Reflect.deleteProperty(globalThis, 'self');
+  });
+  const compile = t.mock.method(WebAssembly, 'instantiate', async () => { throw new Error('Compilation disabled'); });
+  const reference = new Blob([regionSearchPng(160, 150, [{ ...region, edge: 80 }]).slice().buffer]);
+  const input = { reference, region, candidates: [reference, new Blob(['not a PNG'])] };
+  const result = await searchSelectedPngRegions(input);
+  assert.equal(result.state, 'searched');
+  await import('../frontend/src/lib/workers/region-search.worker.ts');
+  assert.ok(scope.onmessage);
+  const pending = scope.onmessage(new MessageEvent('message', { data: { kind: 'regionSearch', input } }));
+  assert.equal(scope.onmessage, null);
+  await pending;
+  assert.equal(compile.mock.callCount(), 1);
+  assert.deepEqual(replies, [{ kind: 'regionSearch', result }]);
+});
+
 test('accelerated searches preserve previews, ties, abstentions, masks and unavailable entries', async () => {
   const png = (...args: Parameters<typeof regionSearchPng>) => new Blob([regionSearchPng(...args).slice().buffer]);
   const reference = png(160, 150, [{ ...region, edge: 80 }]);
