@@ -146,11 +146,18 @@ it checks a reachable local Docker socket or the exact binaries in
 `WHOISLEUTH_VERIFICATION_REDIS_BIN_DIR` without starting a server or pulling an
 image. The Redis suite still starts and cleans up its own private fixture.
 
-For an optional comparison of image-region scoring in isolated workers, run
-`node tools/region-trial/measure.mts` with the three browser engines, Rust and
-the `wasm32-unknown-unknown` target installed. It uses synthetic images, checks
-the worker policy and compares results before reporting timings. The trial is
-not part of the shipped application or a measure of matching accuracy.
+Run `node tools/region-trial/measure.mts` with the three browser engines to
+compare the image-region worker's two paths. It checks the worker policy
+and matching results, including preview pixels, before reporting timings.
+Synthetic images test parity, not the accuracy of a visual lead.
+
+Only the disposable region-search worker compiles the bundled module. Its
+numeric kernel reconstructs inflated RGBA8 rows and scores sampled pixels;
+file admission and result decisions stay in the shared readers. To reproduce
+the checked-in bytes, run `node tools/region-trial/compile.mts` with Rust
+1.100.1 and the `wasm32-unknown-unknown` target. Use `--write` only after
+reviewing the source, then check the source inventory and rerun parity tests.
+Normal builds need neither a compiler nor a module download.
 
 Run `npm run test:properties` for bounded generated protocol, saved-data and
 workspace tests. Use `npm run test:properties:stress` for the expanded sample;

@@ -17,7 +17,9 @@ export function runInvestigationPackageWorker<Kind extends InvestigationPackageK
 ): Promise<InvestigationPackageResults[Kind]> {
   return runBrowserWorkerOperation({ kind, input } as InvestigationPackageRequest, {
     ...options,
-    createWorker: options.createWorker ?? (() => new Worker(new URL('./workers/investigation-package.worker.ts', import.meta.url), { type: 'module', name: 'evidence-package' })),
+    createWorker: options.createWorker ?? (() => kind === 'regionSearch'
+      ? new Worker(new URL('./workers/region-search.worker.ts', import.meta.url), { type: 'module', name: 'region-search' })
+      : new Worker(new URL('./workers/investigation-package.worker.ts', import.meta.url), { type: 'module', name: 'evidence-package' })),
     messages: {
       cancelled: 'Evidence package processing was cancelled.',
       unavailable: 'The evidence package worker is unavailable. No saved records were changed.',

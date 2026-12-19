@@ -33,7 +33,7 @@ import {
 import { checkContactRouteRateLimit, checkLoginRateLimit, checkPrerenderedHtmlRateLimit } from './lib/rate-limit.mts';
 import { defaultOperationBudget } from './lib/operation-budget.mts';
 import { MAX_API_JSON_BODY_BYTES, apiErrorResponseFor, httpResponseInterruptedError } from './lib/http.mts';
-import { HTTP_BASELINE_CONTENT_SECURITY_POLICY } from './lib/security-headers.mts';
+import { HTTP_BASELINE_CONTENT_SECURITY_POLICY, REGION_SEARCH_WORKER_POLICY } from './lib/security-headers.mts';
 import {
   MAX_CONTACT_ROUTE_BODY_BYTES,
   contactRoutePublicConfig,
@@ -101,6 +101,12 @@ app.use('/api', (_req: RequestLike, res: ResponseLike, next: Next) => {
 // catch-all SPA rewrite, so unknown paths still return a real 404.
 function registerPrerenderedPages(target: ReturnType<typeof express>, buildRoot: string) {
   target.use('/_app/immutable', express.static(path.join(buildRoot, '_app', 'immutable'), {
+    setHeaders(response, filename) {
+      if (/^region-search\.worker-[\w-]+\.js$/u.test(path.basename(filename))
+        && path.dirname(filename) === path.join(buildRoot, '_app', 'immutable', 'workers')) {
+        response.setHeader('Content-Security-Policy', REGION_SEARCH_WORKER_POLICY);
+      }
+    },
     immutable: true,
     maxAge: '1y',
   }));

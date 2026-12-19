@@ -102,6 +102,9 @@ function positions(image: Frame, w: number, h: number, { grid, pixels, indices }
   return { offsets, target };
 }
 
+export type RegionScorer = (image: RegionSearchImage, samples: ReturnType<typeof positions>) =>
+  ((start: number, ceiling: number) => number) & { sweep?(width: number, height: number, stride: number): Lead[] };
+
 export function regionScorer({ pixels }: RegionSearchImage, { offsets, target }: ReturnType<typeof positions>) {
   const divisor = offsets.length * 3;
   return (start: number, ceiling: number) => {
@@ -132,13 +135,37 @@ function topLead(leads: Lead[], lead: Lead) {
   if (leads.length > LEADS) leads.pop();
 }
 
-/** Search a capped raster at three scales. Abstention does not mean absence. */
-export function locateSimilarRegion(template: PreparedRegion, input: RegionSearchImage, scorer = regionScorer): { state: 'lead'; box: RegionBox; error: number }
-  | { state: 'no_lead' | 'ambiguous' | 'undersampled' } {
+function coarseLeads(coarse: ReturnType<RegionScorer>, width: number, height: number, w: number, h: number, stride: number) {
+  const best: Lead[] = [];
+  for (let y = 0; ; y = Math.min(height - h, y + stride)) {
+    for (let x = 0; ; x = Math.min(width - w, x + stride)) {
+      const ceiling = best.length < LEADS ? 255 : best[LEADS - 1]!.error;
+      const error = coarse((y * width + x) * 4, ceiling);
+      if (best.length < LEADS || error < ceiling) topLead(best, { x, y, width: w, height: h, error });
+      if (x === width - w) break;
+    }
+    if (y === height - h) break;
+  }
+  return best;
+}
+
+/** Share one admitted search raster across all templates for this candidate. */
+export function prepareRegionCandidate(input: RegionSearchImage) {
   admit(input);
   const ratio = Math.min(1, MAX_RASTER_EDGE / Math.max(input.width, input.height));
   const width = Math.max(1, Math.round(input.width * ratio)), height = Math.max(1, Math.round(input.height * ratio));
   const image = ratio === 1 ? input : resampleRegion(input, whole(input), width, height);
+  return (template: PreparedRegion, scorer: RegionScorer = regionScorer) => search(template, image, input, scorer);
+}
+
+export function locateSimilarRegion(template: PreparedRegion, input: RegionSearchImage, scorer: RegionScorer = regionScorer) {
+  return prepareRegionCandidate(input)(template, scorer);
+}
+
+/** Search a capped raster at three scales. Abstention does not mean absence. */
+function search(template: PreparedRegion, image: RegionSearchImage, input: Frame, scorer: RegionScorer):
+  { state: 'lead'; box: RegionBox; error: number } | { state: 'no_lead' | 'ambiguous' | 'undersampled' } {
+  const { width, height } = image;
   const sx = width / input.width, sy = height / input.height;
   const refined: Lead[] = [];
   let searched = false;
@@ -147,17 +174,8 @@ export function locateSimilarRegion(template: PreparedRegion, input: RegionSearc
     if (w < GRID || h < GRID || w > width || h > height) continue;
     searched = true;
     const stride = Math.max(2, Math.min(4, Math.floor(Math.min(w, h) / 12)));
-    const best: Lead[] = [];
     const coarse = scorer(image, positions(image, w, h, template.low));
-    for (let y = 0; ; y = Math.min(height - h, y + stride)) {
-      for (let x = 0; ; x = Math.min(width - w, x + stride)) {
-        const ceiling = best.length < LEADS ? 255 : best[LEADS - 1]!.error;
-        const error = coarse((y * width + x) * 4, ceiling);
-        if (best.length < LEADS || error < ceiling) topLead(best, { x, y, width: w, height: h, error });
-        if (x === width - w) break;
-      }
-      if (y === height - h) break;
-    }
+    const best = coarse.sweep ? coarse.sweep(w, h, stride) : coarseLeads(coarse, width, height, w, h, stride);
     const refine = scorer(image, positions(image, w, h, template.high));
     for (const lead of best) {
       for (let y = Math.max(0, lead.y - stride); y <= Math.min(height - h, lead.y + stride); y++) {

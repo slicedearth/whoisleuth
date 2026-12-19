@@ -1,3 +1,5 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
 [build]
   command = "npm run build"
   publish = "frontend/build"
@@ -12,9 +14,20 @@
 # Mirrors the response security headers server.mts sets for self-hosted
 # deployments. The fallback adds an immediate response-header CSP while
 # SvelteKit's per-page meta policy applies the stricter generated script hash.
-# Browsers enforce both policies. Keep the immutable rule first because
+# Browsers enforce both policies. Keep specific immutable rules first because
 # Netlify applies the first matching header rule. The fallback no-transform
 # directive prevents edge services from injecting scripts into prerendered HTML.
+[[headers]]
+  for = "/_app/immutable/workers/region-search.worker-*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+    Content-Security-Policy = "default-src 'none'; script-src 'wasm-unsafe-eval'; connect-src 'none'; worker-src 'none'; frame-ancestors 'none'"
+    Strict-Transport-Security = "max-age=31536000"
+
 [[headers]]
   for = "/_app/immutable/*"
   [headers.values]

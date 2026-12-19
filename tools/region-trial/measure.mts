@@ -1,31 +1,19 @@
-/** Opt-in offline measurement. No worker, Wasm or server enters the application build. */
+/** Opt-in offline comparison of the exact production kernel and its fallback. */
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { KERNEL_BYTES, KERNEL_SHA256 } from '../../packages/comparison/region-kernel.mts';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { createServer } from 'node:http';
 import { chromium, firefox, webkit, type Page } from '@playwright/test';
 import { build } from 'vite';
 import { regionSearchPng } from '../../fixtures/region-search-example.mts';
 
 async function compile() {
-  const dir = await mkdtemp(join(tmpdir(), 'region-trial-'));
-  try {
-    const target = join(dir, 'score.wasm');
-    execFileSync('rustc', ['--edition=2024', '--target=wasm32-unknown-unknown', '--crate-type=cdylib',
-      '-C', 'panic=abort', '-C', 'opt-level=3', '-C', 'strip=symbols', 'tools/region-trial/score.rs', '-o', target]);
-    const bytes = await readFile(target);
-    assert.ok(bytes.length <= 65_536);
-    const hash = createHash('sha256').update(bytes).digest('hex');
-    const built = await build({ configFile: false, logLevel: 'error', publicDir: false,
-      define: { BUILD_HASH: JSON.stringify(hash) },
-      build: { write: false, lib: { entry: resolve('frontend/region-trial.ts'), name: 'Trial', formats: ['iife'] } } });
-    const output = Array.isArray(built) ? built[0] : built;
-    if (!output || !('output' in output) || output.output.length !== 1) throw new Error('Expected one bundled trial worker.');
-    return { worker: output.output[0].code, bytes, hash };
-  } finally { await rm(dir, { recursive: true, force: true }); }
+  const built = await build({ configFile: false, logLevel: 'error', publicDir: false,
+    build: { write: false, lib: { entry: resolve('frontend/region-trial.ts'), name: 'Trial', formats: ['iife'] } } });
+  const output = Array.isArray(built) ? built[0] : built;
+  if (!output || !('output' in output) || output.output.length !== 1) throw new Error('Expected one bundled trial worker.');
+  return { worker: output.output[0].code, bytes: Buffer.from(KERNEL_BYTES, 'base64'), hash: KERNEL_SHA256 };
 }
 
 const png = (...args: Parameters<typeof regionSearchPng>) => Buffer.from(regionSearchPng(...args)).toString('base64');

@@ -3,18 +3,42 @@ import { Unzlib } from 'fflate';
 import { updateCrc32 } from '../interchange/crc32.mts';
 import { readEvidenceImageDimensions } from './image-regions.mts';
 
+/** Optional filter reconstruction only. Admission and inflation always stay here. */
+export type RgbaRows = (width: number) => {
+  line: Uint8Array;
+  reconstruct(first: boolean): boolean;
+};
+
 /** Admit PNG structure and inflated work before the image library allocates it. */
-export function decodeEvidencePng(bytes: Uint8Array) {
+export function decodeEvidencePng(bytes: Uint8Array, rows?: RgbaRows) {
   if (!(bytes instanceof Uint8Array) || !(bytes.buffer instanceof ArrayBuffer) || !hasPngSignature(bytes) || bytes.byteLength < 33) throw new TypeError('Select a valid PNG image.');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (view.getUint32(8) !== 13 || String.fromCharCode(...bytes.subarray(12, 16)) !== 'IHDR') throw new TypeError('The PNG header is malformed.');
   const { width, height } = readEvidenceImageDimensions(view.getUint32(16), view.getUint32(20));
   if (bytes[24]! < 8 && bytes[28] !== 0) throw new TypeError('Convert this interlaced low-bit-depth PNG to a non-interlaced image before review.');
   const maximumInflatedBytes = width * height * 8 + height * 8 + 64;
+  const plainRgba = bytes[24] === 8 && bytes[25] === 6 && bytes[26] === 0 && bytes[27] === 0 && bytes[28] === 0;
+  const stride = width * 4 + 1;
   let inflatedBytes = 0;
+  let scan: ReturnType<RgbaRows> | undefined, rgba: Uint8ClampedArray | undefined;
   const inflater = new Unzlib(chunk => {
     inflatedBytes += chunk.byteLength;
     if (inflatedBytes > maximumInflatedBytes) throw new TypeError('The PNG exceeds its dimension-derived decompression bound.');
+    if (scan && rgba) {
+      let at = 0;
+      while (at < chunk.length) {
+        const start = inflatedBytes - chunk.length + at;
+        const offset = start % stride;
+        const count = Math.min(stride - offset, chunk.length - at);
+        scan.line.set(chunk.subarray(at, at + count), offset);
+        at += count;
+        if (offset + count === stride) {
+          const row = Math.floor(start / stride);
+          if (row >= height || !scan.reconstruct(row === 0)) throw new TypeError('Invalid PNG scanline.');
+          rgba.set(scan.line.subarray(1), row * (stride - 1));
+        }
+      }
+    }
   });
   const selected: Uint8Array[] = [bytes.subarray(0, 8)];
   let offset = 8, total = 8, ended = false, imageData = false, dataEnded = false, header = false, palette = false, transparency = false;
@@ -38,6 +62,11 @@ export function decodeEvidencePng(bytes: Uint8Array) {
       transparency = true;
     } else if (kind === 'IDAT') {
       if (dataEnded) throw new TypeError('The PNG image-data chunks are not consecutive.');
+      if (!imageData && plainRgba && !palette && !transparency && rows) {
+        scan = rows(width);
+        if (scan.line.length !== stride) throw new TypeError('Invalid scanline width.');
+        rgba = new Uint8ClampedArray(width * height * 4);
+      }
       imageData = true;
       // A small compressed slice bounds transient inflation before the callback.
       for (let position = offset + 8; position < end - 4; position += 1_024) inflater.push(bytes.subarray(position, Math.min(position + 1_024, end - 4)), false);
@@ -53,6 +82,8 @@ export function decodeEvidencePng(bytes: Uint8Array) {
   }
   if (!ended) throw new TypeError('The PNG trailer is missing.');
   inflater.push(new Uint8Array(), true);
+  if (plainRgba && inflatedBytes !== stride * height) throw new TypeError('Invalid PNG scanline count.');
+  if (rgba) return { width, height, pixels: rgba };
   let admitted = bytes;
   if (total !== bytes.byteLength) {
     admitted = new Uint8Array(total);

@@ -2,10 +2,38 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { regionSearchPixels, regionSearchPng } from '../fixtures/region-search-example.mts';
 import { locateSimilarRegion, prepareRegionSearch, resampleRegion } from '../packages/comparison/image-region-search.mts';
-import { rankRegionCandidates, searchSelectedPngRegions } from '../frontend/src/lib/image-region-search.ts';
+import { searchSelectedPngRegions } from '../frontend/src/lib/image-region-engine.ts';
+import { rankRegionCandidates } from '../frontend/src/lib/image-region-search.ts';
+import { loadRegionKernel } from '../frontend/src/lib/region-kernel.ts';
+import { KERNEL_BYTES, KERNEL_LENGTH } from '../packages/comparison/region-kernel.mts';
 
 const region = { x: 9, y: 13, width: 80, height: 80 };
 const source = regionSearchPixels(160, 150, [{ x: region.x, y: region.y, edge: 80 }]);
+
+test('the image kernel is self-contained and refuses changed or truncated bytes', async () => {
+  const bytes = Uint8Array.from(Buffer.from(KERNEL_BYTES, 'base64'));
+  assert.equal(bytes.length, KERNEL_LENGTH);
+  const module = await WebAssembly.compile(bytes);
+  assert.deepEqual(WebAssembly.Module.imports(module), []);
+  await assert.rejects(loadRegionKernel(bytes.subarray(1)), /length/u);
+  bytes[bytes.length - 1]! ^= 1;
+  await assert.rejects(loadRegionKernel(bytes), /digest/u);
+});
+
+test('accelerated searches preserve previews, ties, abstentions, masks and unavailable entries', async () => {
+  const png = (...args: Parameters<typeof regionSearchPng>) => new Blob([regionSearchPng(...args).slice().buffer]);
+  const reference = png(160, 150, [{ ...region, edge: 80 }]);
+  const candidates = [reference, null, new Blob(['not a PNG']), png(47, 45), png(230, 230),
+    png(340, 280, [{ x: 41, y: 51, edge: 80 }, { x: 213, y: 167, edge: 80 }]),
+    png(610, 497, [{ x: 132, y: 57, edge: 100 }]), png(240, 210, [{ x: 160, y: 130, edge: 80 }])];
+  const kernel = await loadRegionKernel();
+  for (const masks of [[], [{ ...region, width: 17, height: 31 }]]) {
+    const input = { reference, region, candidates, masks };
+    const original = await searchSelectedPngRegions(input);
+    assert.equal(original.state, 'searched');
+    assert.deepEqual(await searchSelectedPngRegions(input, kernel), original);
+  }
+});
 
 test('locates a translated and resized selected region without comparing entire screenshots', () => {
   const template = prepareRegionSearch(source, region)!;

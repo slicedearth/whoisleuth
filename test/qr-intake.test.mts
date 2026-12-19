@@ -6,6 +6,7 @@ import { encode } from 'fast-png';
 import { zlibSync } from 'fflate';
 import { reviewQrInput } from '../packages/investigation/qr-intake.mts';
 import { decodeEvidencePng } from '../packages/evidence/png-pixels.mts';
+import { loadRegionKernel } from '../frontend/src/lib/region-kernel.ts';
 import { updateCrc32 } from '../packages/interchange/crc32.mts';
 import { createDocumentIntake } from '../packages/investigation/document-intake.mts';
 import { selectedQrFixture } from '../fixtures/selected-input-examples.mts';
@@ -43,6 +44,34 @@ test('RGBA decoding respects input views and owns the returned pixel bytes', () 
   const decoded = decodeEvidencePng(buffer.subarray(5, -4));
   buffer.fill(0);
   assert.deepEqual(decoded.pixels, new Uint8ClampedArray(data));
+});
+
+test('all five row filters preserve exact pixels and reject malformed data before a search', async () => {
+  const { rows } = await loadRegionKernel();
+  const header = new Uint8Array(13), view = new DataView(header.buffer);
+  const width = 421, height = 31;
+  view.setUint32(0, width); view.setUint32(4, height);
+  header.set([8, 6], 8);
+  const stride = width * 4 + 1;
+  let seed = 7001;
+  const raw = Uint8Array.from({ length: height * stride }, (_, i) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return i % stride ? seed >>> 24 : (i / stride) % 5;
+  });
+  for (let first = 0; first < 5; first++) {
+    raw[0] = first;
+    const data = png(header, raw);
+    assert.deepEqual(decodeEvidencePng(data, rows), decodeEvidencePng(data));
+  }
+  const corrupt = png(header, raw);
+  corrupt[corrupt.length - 1]! ^= 1;
+  for (const data of [corrupt, png(header, raw.subarray(1)), png(header, new Uint8Array(raw.length + 1))]) {
+    assert.throws(() => decodeEvidencePng(data));
+    assert.throws(() => decodeEvidencePng(data, rows));
+  }
+  raw[stride] = 5;
+  assert.throws(() => decodeEvidencePng(png(header, raw), rows));
+  assert.throws(() => decodeEvidencePng(png(header, raw)));
 });
 
 test('packed grayscale images preserve row padding and unsupported interlacing is explicit', () => {

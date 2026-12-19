@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
-import { HTTP_BASELINE_CONTENT_SECURITY_POLICY } from '../lib/security-headers.mts';
+import { HTTP_BASELINE_CONTENT_SECURITY_POLICY, REGION_SEARCH_WORKER_POLICY } from '../lib/security-headers.mts';
 
 function headerRules(source: string): string[] {
   return source
@@ -18,6 +18,13 @@ test('prerendered responses resist edge script injection without weakening immut
   const immutableIndex = rules.findIndex((rule: string) => /for = "\/_app\/immutable\/\*"/.test(rule));
   const fallbackIndex = rules.findIndex((rule: string) => /for = "\/\*"/.test(rule));
 
+  const wasmRules = rules.filter(rule => rule.includes('wasm-unsafe-eval'));
+  assert.equal(wasmRules.length, 1);
+  const worker = requiredValue(wasmRules[0]);
+  assert.ok(worker.includes('for = "/_app/immutable/workers/region-search.worker-*"'));
+  assert.ok(worker.includes(`Content-Security-Policy = "${REGION_SEARCH_WORKER_POLICY}"`));
+  assert.ok(rules.indexOf(worker) < immutableIndex);
+  assert.doesNotMatch(HTTP_BASELINE_CONTENT_SECURITY_POLICY, /unsafe-eval/);
   assert.notEqual(immutableIndex, -1);
   assert.notEqual(fallbackIndex, -1);
   assert.ok(immutableIndex < fallbackIndex, 'the immutable rule must precede the fallback rule');

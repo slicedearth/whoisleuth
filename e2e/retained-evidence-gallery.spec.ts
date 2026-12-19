@@ -13,6 +13,11 @@ import { regionSearchPng } from '../fixtures/region-search-example.mts';
 
 test('screenshot search opens only deliberated retained PNGs and shows both matched regions', async ({ page }) => {
   await openCasesView(page);
+  const path = productionChunkPath('src/lib/workers/region-search.worker.ts');
+  const policies: (string | undefined)[] = [];
+  page.on('response', response => {
+    if (new URL(response.url()).pathname === path) policies.push(response.headers()['content-security-policy']);
+  });
   await createCase(page, 'earlier.example');
   const files = await openRetainedFiles(page);
   await files.getByLabel('Choose original files', { exact: true }).setInputFiles([
@@ -50,8 +55,12 @@ test('screenshot search opens only deliberated retained PNGs and shows both matc
   await candidate.check();
   await search.getByRole('checkbox', { name: /^unrelated\.png/u }).check();
   expect(await page.evaluate(() => Reflect.get(window, 'galleryOriginalReads'))).toBe(0);
+  expect(policies).toHaveLength(0);
   await search.getByRole('button', { name: 'Search selected images', exact: true }).click();
   await expect(search.getByRole('heading', { name: 'Screenshot search results' })).toBeFocused();
+  expect(policies).toHaveLength(1);
+  expect(policies[0]).toContain("script-src 'wasm-unsafe-eval'");
+  expect(policies[0]).toContain("connect-src 'none'");
   await expect(search.getByText('Visual lead', { exact: true })).toBeVisible();
   await expect(search.getByText(/Retained file · 100 × 100 px/u)).toBeVisible();
   const crop = search.getByRole('img', { name: 'Similar area of the retained image' }).locator('canvas');
