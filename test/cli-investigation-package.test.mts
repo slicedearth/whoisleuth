@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { assertPrivateOutput, privateTempDirectory } from './helpers/private-storage.mts';
 import { unzipSync, zipSync } from 'fflate';
 import { runCli } from '../cli/runner.mts';
 import { parseCliArguments } from '../cli/arguments.mts';
@@ -23,7 +24,7 @@ const makePackage = (artifacts: Parameters<typeof buildInvestigationPackage>[0][
 }, NOW, '2.3.1');
 
 test('CLI package creation uses atomic private binary output and verification reveals no evidence values', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'whoisleuth-package-command-'));
+  const directory = await privateTempDirectory(join(tmpdir(), 'whoisleuth-package-command-'));
   const input = join(directory, 'selected.json');
   const attachment = join(directory, 'selected.png');
   const destination = join(directory, 'review.zip');
@@ -42,7 +43,7 @@ test('CLI package creation uses atomic private binary output and verification re
     assert.equal(stdout, '');
     assert.equal(stderr, '');
     const bytes = await readFile(destination);
-    assert.equal((await stat(destination)).mode & 0o777, 0o600);
+    await assertPrivateOutput(destination, 0o600);
     const contents = unzipSync(bytes);
     assert.equal(new TextDecoder().decode(contents['artifacts/artifact-1']), source);
     assert.deepEqual(contents['artifacts/artifact-2'], opaque);
@@ -272,7 +273,7 @@ test('the installed-style encrypted file path admits one full payload plus wrapp
 });
 
 test('encrypted CLI packages keep passphrases out of arguments and reports and refuse downgrade or replacement', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'whoisleuth-encrypted-package-'));
+  const directory = await privateTempDirectory(join(tmpdir(), 'whoisleuth-encrypted-package-'));
   let output = '', error = '', requests = 0;
   const deps = { stdout: { write(value: string) { output += value; } }, stderr: { write(value: string) { error += value; } },
     now: () => NOW, runUnifiedLookup: async () => { requests++; throw new Error('Unexpected network'); } };
@@ -281,7 +282,7 @@ test('encrypted CLI packages keep passphrases out of arguments and reports and r
     await writeFile(input, source); await writeFile(secret, 'only a local fixture passphrase\n', { mode: 0o600 });
     const build = ['manifest', input, '--workflow', 'review', '--package', '--output', destination, '--passphrase-file', secret];
     assert.equal(await runCli(build, deps), 0, error); assert.equal(output, ''); assert.equal(error, '');
-    const bytes = await readFile(destination); assert.equal((await stat(destination)).mode & 0o777, 0o600);
+    const bytes = await readFile(destination); await assertPrivateOutput(destination, 0o600);
     assert.equal(await runCli(build, deps), 2); assert.deepEqual(await readFile(destination), bytes);
     for (const mode of ['missing', 'wrong', 'damaged'] as const) {
       output = ''; error = '';

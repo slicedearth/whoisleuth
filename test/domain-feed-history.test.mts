@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { assertPrivateOutput, privateTempDirectory } from './helpers/private-storage.mts';
 import { DatabaseSync } from 'node:sqlite';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import os from 'node:os';
@@ -28,14 +29,13 @@ import {
 import { startDomainFeedService } from '../lib/server/domain-feed-service.mts';
 import { readFeedHistory, retainFeedHistory } from '../lib/server/domain-feed-history.mts';
 import { qualifyDomainFeedFile } from '../tools/domain-feed-qualification.mts';
-import { writeFile } from 'node:fs/promises';
 import { runDomainFeedWorker } from '../lib/server/domain-feed-worker.mts';
 
 const FEED = 'tif-mini',
   NOW = Date.parse('2026-10-04T00:00:00.000Z');
 const selection = normalizeDomainFeedSelection({ terms: ['candidate'] });
 async function temporary(run: (directory: string) => Promise<void>) {
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'domain-feed-history-'));
+  const directory = await privateTempDirectory(path.join(os.tmpdir(), 'domain-feed-history-'));
   try {
     await run(directory);
   } finally {
@@ -193,7 +193,7 @@ test('refresh outcomes survive restart, remain bounded and contain no targets or
     const attempts = await readDomainFeedRefreshes(directory, FEED);
     assert.equal(attempts.length, DOMAIN_FEED_HISTORY_ATTEMPTS);
     assert.deepEqual(Object.keys(attempts[0]!).sort(), ['at', 'outcome']);
-    assert.equal((await stat(path.join(directory, 'feed-history.sqlite'))).mode & 0o077, 0);
+    await assertPrivateOutput(path.join(directory, 'feed-history.sqlite'), 0o600);
     await assert.rejects(recordDomainFeedRefresh(directory, FEED, 'private error' as 'failed'));
     assert.equal((await readDomainFeedRefreshes(directory, 'nrd7')).length, 0);
   }));
@@ -371,6 +371,7 @@ test('offline qualification measures complete source bytes and distinct storage 
       cache = path.join(directory, 'cache');
     const text = 'candidate.example\ncandidate.example\nother.example\n';
     await writeFile(source, text);
+    await mkdir(cache, { mode: 0o700 });
     const result = await qualifyDomainFeedFile(FEED, source, cache);
     assert.equal(result.source?.bytes, Buffer.byteLength(text));
     assert.equal(result.source?.rows, 3);

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmod, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
+import { privateTempDirectory, setFixturePrivacy } from './helpers/private-storage.mts';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { createScheduledMonitorManager } from '../lib/scheduled-monitor-management.mts';
@@ -21,7 +22,7 @@ import {
 } from '../lib/server/portable-operation-state.mts';
 
 async function stateDirectory(t: TestContext) {
-  const dir = await mkdtemp(join(tmpdir(), 'whoisleuth-operations-'));
+  const dir = await privateTempDirectory(join(tmpdir(), 'whoisleuth-operations-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   await initialisePortableOperationState(dir);
   return dir;
@@ -43,7 +44,7 @@ test('portable state keeps the committed version across competing processes and 
   const first = createPortableOperationStore(directory, 'sources');
   const second = createPortableOperationStore(directory, 'sources');
   const key = 'state/kev';
-  assert.equal(portableOperationStatePresent(directory), true);
+  assert.equal(await portableOperationStatePresent(directory), true);
   assert.deepEqual(await first.read(key), { value: null, version: null });
   assert.equal(await first.compareAndSet(key, null, 'initial'), true);
   const snapshot = await second.read(key);
@@ -124,14 +125,14 @@ test('portable store rejects symbolic links, public permissions and future forma
   const filename = join(directory, PORTABLE_OPERATION_STATE_FILE);
   const store = createPortableOperationStore(directory, 'sources');
   const alias = `${directory}-alias`;
-  await symlink(directory, alias);
+  await symlink(directory, alias, 'dir');
   t.after(() => rm(alias, { force: true }));
-  assert.equal(portableOperationStatePresent(alias), false);
+  assert.equal(await portableOperationStatePresent(alias), false);
   await assert.rejects(createPortableOperationStore(alias, 'sources').read('control/kev'));
-  await chmod(filename, 0o644);
-  assert.equal(portableOperationStatePresent(directory), false);
+  await setFixturePrivacy(filename, false);
+  assert.equal(await portableOperationStatePresent(directory), false);
   await assert.rejects(store.compareAndSet('control/kev', null, 'must not be stored'), /private/u);
-  await chmod(filename, 0o600);
+  await setFixturePrivacy(filename, true);
   const database = new DatabaseSync(filename);
   database.exec('PRAGMA user_version = 99');
   database.close();

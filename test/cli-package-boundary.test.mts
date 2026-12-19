@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { join, posix } from 'node:path';
 
@@ -57,8 +58,16 @@ describe('CLI package boundary', () => {
   });
 
   test('keeps the source CLI entry point executable for repository use', () => {
-    const mode = statSync(join(__dirname, '..', CLI_SOURCE_EXECUTABLE)).mode;
-    assert.notEqual(mode & 0o111, 0);
+    if (process.platform === 'win32') {
+      // The checkout has no execute bits. Verify the mode delivered to Unix.
+      const entry = execFileSync('git', ['ls-files', '--stage', '--', CLI_SOURCE_EXECUTABLE], {
+        cwd: join(__dirname, '..'), encoding: 'utf8', timeout: 5000, maxBuffer: 4096,
+      });
+      assert.match(entry, /^100755 [0-9a-f]+ 0\t/u);
+    } else {
+      const mode = statSync(join(__dirname, '..', CLI_SOURCE_EXECUTABLE)).mode;
+      assert.notEqual(mode & 0o111, 0);
+    }
   });
 
   test('keeps relative Markdown links inside the installed support-file boundary', () => {

@@ -370,6 +370,10 @@ package checks on the pinned runtime. It consumes the verified frontend build.
 To reproduce the group locally, run `npm run build` followed by
 `npm run verification:ci -- --group=native` on Windows. Running it elsewhere
 exercises the host platform, not Windows file locks or process handling.
+The native tests use the system Windows PowerShell to check NTFS permissions,
+the .NET Framework C# compiler for disposable executable fixtures and Git's
+`sh` for the shell wrapper test. Completion scripts are executed separately
+in the integration suite with Bash, Zsh, Fish and PowerShell 7.
 For linked-file tests, first confirm the non-elevated runtime can create a
 file symlink in its per-user temporary directory. A refused probe is a missing
 test prerequisite, not evidence that the reader rejects links. On Windows,

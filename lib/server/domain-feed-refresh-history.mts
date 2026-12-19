@@ -1,7 +1,8 @@
+import { isPrivateStorage } from './private-storage.mts';
 import { DatabaseSync } from 'node:sqlite';
 import { lstat } from 'node:fs/promises';
 import path from 'node:path';
-import { createOwnedFeedFile, prepareDomainFeedCache } from './domain-feed-cache.mts';
+import { checkDomainFeedDirectory, createOwnedFeedFile, prepareDomainFeedCache } from './domain-feed-cache.mts';
 import { domainFeedDefinition } from '../../packages/monitoring/domain-feed.mts';
 import {
   DOMAIN_FEED_HISTORY_ATTEMPTS,
@@ -20,7 +21,7 @@ async function openHistory(directory: string, writable: boolean): Promise<Databa
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
     }
-  }
+  } else await checkDomainFeedDirectory(directory);
   let info;
   try {
     info = await lstat(filename);
@@ -32,9 +33,8 @@ async function openHistory(directory: string, writable: boolean): Promise<Databa
     !info.isFile() ||
     info.isSymbolicLink() ||
     info.nlink !== 1 ||
-    (info.mode & 0o077) !== 0 ||
-    (process.getuid && info.uid !== process.getuid()) ||
-    info.size > 512 * 1024
+    info.size > 512 * 1024 ||
+    !(await isPrivateStorage(filename, info))
   )
     throw new Error('Invalid refresh history file.');
   const database = new DatabaseSync(filename, {

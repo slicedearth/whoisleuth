@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { after, test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseProductionCoverage, productionCoverageArguments } from '../tools/production-coverage.mts';
 import { parseTestDurationData } from '../tools/test-duration-reporter.mts';
@@ -12,6 +12,32 @@ import { environmentWithoutV8Coverage } from './helpers/subprocess-environment.m
 
 const TOOLCHAIN = fileURLToPath(new URL('../tools/toolchain-compatibility.mts', import.meta.url));
 const SHELLS = ['bash', 'zsh', 'fish', 'pwsh'] as const;
+
+// Windows cannot execute a shebang fixture. Build one disposable console
+// program and copy it under each shell name so the real launcher runs.
+let probe: string | undefined;
+after(() => { if (probe) rmSync(path.dirname(probe), { recursive: true, force: true }); });
+function windowsProbe(): string {
+  if (probe) return probe;
+  const root = mkdtempSync(path.join(tmpdir(), 'unit-shell-'));
+  probe = path.join(root, 'probe.exe');
+  const compiler = path.join(process.env.SystemRoot!, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
+  writeFileSync(path.join(root, 'probe.cs'), `
+    using System;
+    using System.IO;
+    class Shell {
+      public static int Main() {
+        string self = Environment.GetCommandLineArgs()[0];
+        File.AppendAllText(Environment.GetEnvironmentVariable("WHOISLEUTH_TEST_SHELL_LOG"), self + "\\n");
+        if (Environment.GetEnvironmentVariable("FAIL_SHELL") != self) return 0;
+        Console.Error.WriteLine("controlled startup failure");
+        return 7;
+      }
+    }`);
+  const result = spawnSync(compiler, ['/nologo', 'probe.cs'], { cwd: root, encoding: 'utf8', timeout: 30_000 });
+  assert.equal(result.status, 0, result.error?.message || result.stdout || result.stderr);
+  return probe;
+}
 
 function executionFixture(context: TestContext) {
   const root = mkdtempSync(path.join(tmpdir(), 'whoisleuth-unit-execution-'));
@@ -27,8 +53,9 @@ function executionFixture(context: TestContext) {
   delete environment.GITHUB_STEP_SUMMARY;
   environment.WHOISLEUTH_TEST_SHELL_LOG = log;
   for (const shell of SHELLS) {
-    const filename = path.join(bin, shell);
-    writeFileSync(filename, '#!/bin/sh\nprintf "%s\\n" "$0" >> "$WHOISLEUTH_TEST_SHELL_LOG"\nexit 0\n', { mode: 0o755 });
+    const filename = path.join(bin, process.platform === 'win32' ? `${shell}.exe` : shell);
+    if (process.platform === 'win32') copyFileSync(windowsProbe(), filename);
+    else writeFileSync(filename, '#!/bin/sh\nprintf "%s\\n" "$0" >> "$WHOISLEUTH_TEST_SHELL_LOG"\nexit 0\n', { mode: 0o755 });
     environment[`WHOISLEUTH_VERIFICATION_${shell.toUpperCase()}`] = filename;
   }
   writeFileSync(path.join(root, 'lib/ordinary.mts'), 'export function ready() { return true; }\n');
@@ -73,7 +100,7 @@ for (const mode of ['ordinary', 'profile', 'coverage'] as const) {
     assert.equal(child.error, undefined);
     assert.equal(child.signal, null);
     assert.equal(child.status, 0, child.stderr || child.stdout);
-    assert.deepEqual(readFileSync(fixture.log, 'utf8').trim().split('\n'), SHELLS.map(shell => path.join(fixture.bin, shell)));
+    assert.deepEqual(readFileSync(fixture.log, 'utf8').trim().split('\n'), SHELLS.map(shell => fixture.environment[`WHOISLEUTH_VERIFICATION_${shell.toUpperCase()}`]));
     if (mode === 'profile') {
       const report = parseTestDurationData(child.stdout);
       assert.equal(report.totals.passed, 1);
@@ -121,8 +148,9 @@ test('shell preflight rejects unusable overrides before a test can execute', (co
   fixture.environment.WHOISLEUTH_TEST_EXECUTED_FILE = executed;
   writeFileSync(path.join(fixture.root, 'test/probe.test.mts'),
     "import { writeFileSync } from 'node:fs'; writeFileSync(process.env.WHOISLEUTH_TEST_EXECUTED_FILE, 'unexpected');");
-  const failing = path.join(fixture.bin, 'pwsh');
-  writeFileSync(failing, '#!/bin/sh\necho controlled startup failure >&2\nexit 7\n', { mode: 0o755 });
+  const failing = fixture.environment.WHOISLEUTH_VERIFICATION_PWSH!;
+  if (process.platform === 'win32') fixture.environment.FAIL_SHELL = failing;
+  else writeFileSync(failing, '#!/bin/sh\necho controlled startup failure >&2\nexit 7\n', { mode: 0o755 });
   const child = executeFixture(fixture, ['--test', 'test/probe.test.mts']);
   assert.equal(child.error, undefined);
   assert.equal(child.status, 2);

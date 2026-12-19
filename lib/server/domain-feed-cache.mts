@@ -1,3 +1,4 @@
+import { assertLocalStoragePath, isPrivateStorage } from './private-storage.mts';
 import { DatabaseSync } from 'node:sqlite';
 import { lstat, mkdir, open, opendir, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
@@ -38,37 +39,42 @@ function cacheFilename(directory: string, feedId: string): string {
   return path.join(directory, `${feedId}.sqlite`);
 }
 
-async function prepareDomainFeedCache(directory: string) {
-  await mkdir(directory, { recursive: true, mode: 0o700 });
+export async function checkDomainFeedDirectory(directory: string) {
+  assertLocalStoragePath(directory);
   const info = await lstat(directory);
-  if (!info.isDirectory() || info.isSymbolicLink() || (info.mode & 0o077) !== 0
-    || (process.getuid && info.uid !== process.getuid())) throw new Error('Cache requires an owned private real directory.');
+  if (!info.isDirectory() || info.isSymbolicLink() || !await isPrivateStorage(directory, info)) throw new Error('Cache requires an owned private real directory.');
+}
+
+async function prepareDomainFeedCache(directory: string) {
+  if (process.platform !== 'win32') await mkdir(directory, { recursive: true, mode: 0o700 });
+  await checkDomainFeedDirectory(directory);
   let bytes = 0;
   let entries = 0;
   for await (const entry of await opendir(directory)) {
     if (++entries > 32 || !/^(?:service\.lock|[a-z0-9-]+\.sqlite(?:-journal)?|[a-z0-9-]+\.[a-f0-9-]+\.pending\.sqlite)$/u.test(entry.name)) throw new Error('Unexpected cache entry.');
     const file = await lstat(path.join(directory, entry.name));
-    if (!file.isFile() || file.isSymbolicLink() || file.nlink !== 1 || (file.mode & 0o077) !== 0
-      || (process.getuid && file.uid !== process.getuid())) throw new Error('Unexpected cache entry.');
+    if (!file.isFile() || file.isSymbolicLink() || file.nlink !== 1 || !await isPrivateStorage(path.join(directory, entry.name), file)) throw new Error('Unexpected cache entry.');
     bytes += file.size;
     if (bytes > DOMAIN_FEED_CACHE_BYTES) throw new Error('Cache disk budget exceeded.');
   }
   return bytes;
 }
 
-async function openSnapshot(directory: string, feedId: string): Promise<DatabaseSync | null> {
+async function openSnapshot(directory: string, feedId: string, readOnly = true): Promise<DatabaseSync | null> {
   const filename = cacheFilename(directory, feedId);
+  await checkDomainFeedDirectory(directory);
   let info;
   try { info = await lstat(filename); } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw error;
   }
-  if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1 || (info.mode & 0o077) !== 0
-    || (process.getuid && info.uid !== process.getuid()) || info.size > DOMAIN_FEED_DATABASE_BYTES) throw new Error('Invalid cache snapshot.');
-  const database = new DatabaseSync(filename, { readOnly: true, allowExtension: false, defensive: true, timeout: 0 });
+  if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1 || info.size > DOMAIN_FEED_DATABASE_BYTES
+    || !await isPrivateStorage(filename, info)) throw new Error('Invalid cache snapshot.');
+  const database = new DatabaseSync(filename, { readOnly, allowExtension: false, defensive: true, timeout: 0 });
   try {
     if (![1, 2].includes(Number(database.prepare('PRAGMA user_version').get()?.user_version))) throw new Error('Unsupported cache version.');
-    database.exec('PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; PRAGMA cache_size=-8192; PRAGMA hard_heap_limit=67108864;');
+    database.exec('PRAGMA trusted_schema=OFF; PRAGMA cache_size=-8192; PRAGMA hard_heap_limit=67108864;');
+    if (readOnly) database.exec('PRAGMA query_only=ON;');
     return database;
   } catch (error) { database.close(); throw error; }
 }
@@ -210,10 +216,14 @@ async function refreshDomainFeedCache(options: { directory: string; feedId: stri
   if (response.status === 304 && retained && (headers.has('if-none-match') || headers.has('if-modified-since'))) {
     await response.body?.cancel().catch(() => {});
     signal.throwIfAborted();
-    const database = new DatabaseSync(filename, { allowExtension: false, defensive: true, timeout: 0 });
+    const database = await openSnapshot(options.directory, options.feedId, false);
+    if (!database) throw new Error('Cache snapshot removed during refresh.');
     try {
-      retained.checkedAt = new Date(now()).toISOString();
-      database.prepare('UPDATE metadata SET value = ? WHERE id = 1').run(JSON.stringify(retained));
+      signal.throwIfAborted();
+      const updated = { ...retained, checkedAt: new Date(now()).toISOString() };
+      const result = database.prepare('UPDATE metadata SET value = ? WHERE id = 1 AND value = ?')
+        .run(JSON.stringify(updated), JSON.stringify(retained));
+      if (result.changes !== 1) throw new Error('Cache snapshot changed during refresh.');
     } finally { database.close(); }
     return { changed: false };
   }
@@ -224,6 +234,7 @@ async function refreshDomainFeedCache(options: { directory: string; feedId: stri
   let database: DatabaseSync | null = null;
   let owned: FeedFileIdentity | null = null;
   try {
+    await checkDomainFeedDirectory(options.directory);
     const pageLimit = Math.floor(Math.min(DOMAIN_FEED_DATABASE_BYTES, DOMAIN_FEED_CACHE_BYTES - existingBytes) / 4096);
     if (pageLimit < 4) throw new Error('Cache disk budget exhausted.');
     if (options.stagingIdentity) {
@@ -232,6 +243,11 @@ async function refreshDomainFeedCache(options: { directory: string; feedId: stri
         || info.dev !== options.stagingIdentity.dev || info.ino !== options.stagingIdentity.ino) throw new Error('Staging ownership changed.');
       owned = options.stagingIdentity;
     } else owned = await createOwnedFeedFile(options.stagingFilename);
+    const staged = await lstat(options.stagingFilename);
+    if (!staged.isFile() || staged.nlink !== 1 || !await isPrivateStorage(options.stagingFilename, staged)) {
+      throw new Error('Invalid cache staging file.');
+    }
+    signal.throwIfAborted();
     database = new DatabaseSync(options.stagingFilename, { allowExtension: false, defensive: true, timeout: 0 });
     database.exec(`PRAGMA page_size=4096; PRAGMA max_page_count=${pageLimit}; PRAGMA user_version=1; PRAGMA journal_mode=OFF; PRAGMA synchronous=FULL; PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-8192; PRAGMA hard_heap_limit=67108864; CREATE TABLE domains(domain TEXT PRIMARY KEY) WITHOUT ROWID; CREATE TABLE metadata(id INTEGER PRIMARY KEY CHECK(id=1),value TEXT NOT NULL);`);
     const insert = database.prepare('INSERT OR IGNORE INTO domains(domain) VALUES (?)');
@@ -253,6 +269,9 @@ async function refreshDomainFeedCache(options: { directory: string; feedId: stri
     database.close(); database = null;
     signal.throwIfAborted();
     await prepareDomainFeedCache(options.directory);
+    const published = await lstat(options.stagingFilename, { bigint: true });
+    if (published.dev !== owned.dev || published.ino !== owned.ino) throw new Error('Staging ownership changed.');
+    signal.throwIfAborted();
     await rename(options.stagingFilename, filename);
     return { changed: retained?.snapshot.revision !== snapshot.revision };
   } finally {

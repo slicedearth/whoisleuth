@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { link, mkdir, mkdtemp, open, readFile, readdir, rename, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises';
+import { link, mkdir, open, readFile, readdir, rename, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { assertPrivateOutput, privateTempDirectory } from './helpers/private-storage.mts';
 import { fileURLToPath } from 'node:url';
 
 import { prepareInvestigationCheckpoint } from '../cli/investigation-checkpoint.mts';
@@ -13,7 +14,7 @@ import { MAX_INVESTIGATION_RUN_BYTES } from '../packages/contracts/investigation
 import { CLI_SOURCE_EXECUTABLE } from '../tools/cli-source-executable.mts';
 
 async function directory(context: TestContext): Promise<string> {
-  const path = await mkdtemp(join(tmpdir(), 'whoisleuth-workflow-files-'));
+  const path = await privateTempDirectory(join(tmpdir(), 'whoisleuth-workflow-files-'));
   context.after(() => rm(path, { recursive: true, force: true }));
   return path;
 }
@@ -23,10 +24,10 @@ test('checkpoint ownership spans private atomic publication and cannot be reused
   const destination = join(root, 'state.json');
   const checkpoint = await prepareInvestigationCheckpoint({ destination, resumeSource: null, force: false });
   assert.deepEqual(JSON.parse(await readFile(join(root, '.state.json.workflow.lock'), 'utf8')), { pid: process.pid });
-  assert.equal((await stat(join(root, '.state.json.workflow.lock'))).mode & 0o777, 0o600);
+  await assertPrivateOutput(join(root, '.state.json.workflow.lock'), 0o600);
   await checkpoint.publish('{"fixture":true}\n');
   assert.equal(await readFile(destination, 'utf8'), '{"fixture":true}\n');
-  assert.equal((await stat(destination)).mode & 0o777, 0o600);
+  await assertPrivateOutput(destination, 0o600);
   assert.ok((await readdir(root)).includes('.state.json.workflow.lock'));
   await assert.rejects(checkpoint.publish('{}'), /settled/u);
   assert.equal(await checkpoint.release(), 0);

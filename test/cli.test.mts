@@ -22,6 +22,7 @@ import {
   httpDeliveryMetadataFixture,
   pagePublicationMetadataFixture,
 } from './homepage-metadata-fixtures.mts';
+import { interruptCli, interruptPreload } from './helpers/cli-interrupt.mts';
 import { environmentWithoutV8Coverage } from './helpers/subprocess-environment.mts';
 import { LOOKUP_EVIDENCE_SCHEMA_VERSION, SUPPORTED_LOOKUP_EVIDENCE_SCHEMA_VERSIONS, V1_PUBLIC_LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../packages/contracts/lookup-evidence.mts';
 import { createLookupCollectionReceiptTracker } from '../lib/lookup-collection-receipt.mts';
@@ -1696,8 +1697,6 @@ test('terminal values strip controls and stay bounded', () => {
 test('repository source exposes an executable local CLI entry point', () => {
   const root = path.join(__dirname, '..');
   const entryPoint = path.join(root, CLI_SOURCE_EXECUTABLE);
-  const mode = fs.statSync(entryPoint).mode;
-  assert.notEqual(mode & 0o111, 0);
 
   const bare = spawnSync(process.execPath, [entryPoint], { encoding: 'utf8' });
   assert.equal(bare.status, EXIT_CODES.SUCCESS);
@@ -1777,7 +1776,7 @@ test('repository CLI handles service termination while waiting for standard inpu
       if (event === 'SIGTERM') queueMicrotask(() => process.send?.({ type: 'ready' }));
     });
   `)}`;
-  const child = spawn(process.execPath, ['--import', readinessModule, entryPoint, 'lookup'], {
+  const child = spawn(process.execPath, [...interruptPreload, '--import', readinessModule, entryPoint, 'lookup'], {
     env: environmentWithoutV8Coverage(),
     stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
   });
@@ -1808,7 +1807,7 @@ test('repository CLI handles service termination while waiting for standard inpu
       resolve(exitCode);
     });
   });
-  child.kill('SIGTERM');
+  interruptCli(child, 'SIGTERM');
   const code = await settled;
   assert.equal(code, 143);
   assert.equal(stdout, '');

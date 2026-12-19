@@ -7,6 +7,7 @@ import { Worker, isMainThread, parentPort, workerData, type WorkerOptions } from
 import { Reader, type Response } from 'maxmind';
 
 import { formatIpPrefix, parseIpPrefix } from '../lib/ip-prefix.mts';
+import { isWindowsPipePath } from '../lib/bounded-file.mts';
 import { CliUsageError } from './errors.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
 import { canonicalPublicIpAddress } from '../packages/evidence/public-address-policy.mts';
@@ -61,6 +62,7 @@ async function readStableMmdb(databasePath: string, openFile = open, signal?: Ab
   let database: Buffer | null = null;
   try {
     signal?.throwIfAborted();
+    if (isWindowsPipePath(databasePath)) throw new CliUsageError('The supplied MMDB must be a file.');
     const resolvedPath = await realpath(databasePath);
     signal?.throwIfAborted();
     handle = await openFile(

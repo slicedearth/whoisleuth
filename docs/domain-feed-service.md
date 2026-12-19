@@ -8,7 +8,10 @@ Use the repository's supported Node 24 runtime with its built-in SQLite support 
 
 Generate a random bearer token locally, for example with `node -e 'console.log(require("node:crypto").randomBytes(32).toString("base64url"))'`. Keep the token in protected runtime configuration, never source control, browser settings, URLs or access logs. Accepted tokens contain 43–128 base64url characters; token equality is checked using a constant-time comparison.
 
-Create an ignored, mode-0600 environment file outside the public checkout with these service settings, replacing the placeholders:
+On Windows, prepare the cache directory **before** starting the service or
+running the offline qualification. Follow the [private storage requirements](operations.md#portable-single-host-operation).
+
+Create a private environment file outside the public checkout (mode `0600` on Unix, accessible only to the service account on Windows) with these service settings, replacing the placeholders:
 
 ```dotenv
 WHOISLEUTH_DOMAIN_FEED_SERVICE_TOKEN=replace-me

@@ -379,7 +379,7 @@ not repair them, and the application never resets the stored data automatically.
 ## Portable single-host operation
 
 The same Node build can serve the site and run the optional monitor and public
-edition jobs on one Linux host. Use a dedicated service user and a local disk;
+edition jobs on one host. Use a dedicated service user and a local disk;
 keep this state outside the application checkout and served files. Do not use
 a browser workspace, shared network filesystem or ephemeral container layer.
 This option does not change the
@@ -388,10 +388,16 @@ managed deployment or install a timer.
 1. Build the app with `npm run build` and serve it with `node server.mts`. Use
    the [session](#authentication-boundary) and [reverse-proxy](#reverse-proxies)
    controls above. Leave the state directory unset for a stateless install.
-2. For durable jobs, create an existing mode-`0700` directory owned by the
-   service user. Set `WHOISLEUTH_OPERATION_STATE_DIRECTORY` to its absolute
-   path in both processes and run `node tools/portable-operations.mts init`
-   once. This exclusively creates `operation-state.sqlite3`, mode `0600`.
+2. For durable jobs, create an empty private directory owned by the service
+   user (mode `0700` on Unix). On Windows, use a local fixed NTFS drive with
+   no junctions or symbolic links in the path. In Advanced Security Settings
+   for **this new folder only**, disable inheritance, remove inherited entries
+   and grant only the service account Full control for this folder, subfolders
+   and files. The runtime checks ownership and permissions with the system
+   Windows PowerShell. If it cannot verify them, it refuses to use the store.
+   Set `WHOISLEUTH_OPERATION_STATE_DIRECTORY` to the absolute path in both
+   processes and run `node tools/portable-operations.mts init` once. This
+   exclusively creates `operation-state.sqlite3` (mode `0600` on Unix).
 3. Optional monitoring uses the same explicit `WHOISLEUTH_SCHEDULED_MONITORING`,
    key and namespace settings as above. Signed-in users manage selected
    watchlists through Monitor. As the same service user, schedule

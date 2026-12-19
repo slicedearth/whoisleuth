@@ -2,7 +2,7 @@ import { requiredValue } from './value-assertions.mts';
 import assert from 'node:assert/strict';
 import type { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { access, mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -70,13 +70,15 @@ function finding(overrides: Record<string, unknown> = {}) {
 describe('local CodeQL input handling', () => {
   test('uses PATH by default and accepts one bounded absolute executable path', () => {
     assert.equal(resolveCodeqlCommand(undefined), 'codeql');
-    assert.equal(resolveCodeqlCommand('/opt/codeql/codeql'), '/opt/codeql/codeql');
+    const executable = path.resolve('fixture', 'codeql');
+    assert.equal(resolveCodeqlCommand(executable), executable);
   });
 
   test('discovers the conventional user-local installation without changing PATH', async () => {
     const command = await findCodeqlCommand(undefined);
     assert.ok(command === 'codeql' || path.isAbsolute(command));
-    assert.equal(await findCodeqlCommand('/opt/codeql/codeql'), '/opt/codeql/codeql');
+    const executable = path.resolve('fixture', 'codeql');
+    assert.equal(await findCodeqlCommand(executable), executable);
   });
 
   test('rejects relative, controlled, and oversized executable paths', () => {
@@ -293,9 +295,9 @@ describe('local CodeQL SARIF parsing', () => {
 });
 
 describe('bounded CodeQL process execution', () => {
-  test('rejects process output above the configured stream cap', async () => {
+  for (const hold of [false, true]) test(`rejects excess output from a ${hold ? 'running' : 'short-lived'} process`, async () => {
     await assert.rejects(
-      runProcessBounded(process.execPath, ['-e', "process.stdout.write('x'.repeat(2048))"], {
+      runProcessBounded(process.execPath, ['-e', "process.stdout.write('x'.repeat(2048));" + (hold ? 'setInterval(() => {}, 1000)' : '')], {
         cwd: process.cwd(),
         timeoutMs: 2000,
         maxOutputBytes: 1024,
@@ -553,8 +555,14 @@ describe('local CodeQL stale reservation cleanup', () => {
         utimes(unmarked, staleDate, staleDate),
       ]);
 
+      // Without an OS user id, automatic cleanup must preserve even an old,
+      // dead reservation. Exercise the positive case with a known owner below.
+      if (!process.getuid) {
+        assert.equal(await removeStaleCodeqlTemporaryDirectories(root, { now, processState: () => 'dead' }), 0);
+        await access(stale);
+      }
       assert.equal(await removeStaleCodeqlTemporaryDirectories(root, {
-        now,
+        now, currentUid: (await stat(stale)).uid,
         processState: (pid) => pid === 103 ? 'active' : 'dead',
       }), 1);
       await assert.rejects(access(stale), (error) => isCode(error, 'ENOENT'));
@@ -586,7 +594,7 @@ describe('local CodeQL stale reservation cleanup', () => {
       await utimes(candidate, staleDate, staleDate);
       let removedMarker = false;
       assert.equal(await removeStaleCodeqlTemporaryDirectories(root, {
-        now,
+        now, currentUid: (await stat(candidate)).uid,
         processState: () => 'dead',
         readMarker: async (markerPath) => {
           if (!removedMarker) {
@@ -596,6 +604,7 @@ describe('local CodeQL stale reservation cleanup', () => {
           return readFile(markerPath);
         },
       }), 0);
+      assert.equal(removedMarker, true);
       await access(candidate);
     } finally {
       await rm(root, { recursive: true, force: true });

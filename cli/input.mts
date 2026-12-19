@@ -1,8 +1,6 @@
 import { Buffer } from 'node:buffer';
-import { constants } from 'node:fs';
-import { open } from 'node:fs/promises';
 
-import { decodeBoundedUtf8, readBoundedRegularTextFile } from '../lib/bounded-file.mts';
+import { decodeBoundedUtf8, openFileForInspection, readBoundedRegularTextFile } from '../lib/bounded-file.mts';
 import type { BoundedTextStream } from './bulk.mts';
 import { CliUsageError } from './errors.mts';
 
@@ -124,8 +122,9 @@ export async function readCliHeaderInput(
   if (source) {
     let handle;
     try {
-      handle = await open(source, constants.O_RDONLY | constants.O_NONBLOCK);
-      const before = await handle.stat({ bigint: true });
+      const opened = await openFileForInspection(source, options.label, { ...options, allowSymbolicLink: true });
+      handle = opened.handle;
+      const { before } = opened;
       if (!before.isFile()) throw new CliUsageError(`${options.label} must be a regular file.`);
       let offset = 0;
       let complete = false;

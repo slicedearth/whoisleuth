@@ -1,3 +1,4 @@
+import { assertLocalStoragePath, isPrivateStorage } from './private-storage.mts';
 import { randomUUID } from 'node:crypto';
 import { closeSync, constants, lstatSync, openSync, readSync, realpathSync, type Stats } from 'node:fs';
 import path from 'node:path';
@@ -59,16 +60,17 @@ export function portableOperationDirectory(env: Record<string, unknown> = proces
     && !/[\u0000-\u001f\u007f]/u.test(value) ? value : null;
 }
 
-function requirePrivate(stat: Stats) {
-  if ((stat.mode & 0o077) !== 0 || (process.getuid && stat.uid !== process.getuid())) {
+async function requirePrivate(filename: string, stat: Stats) {
+  if (!await isPrivateStorage(filename, stat)) {
     throw new Error('The operation state directory and files must be private to the runtime user.');
   }
 }
 
-function databasePath(directory: string) {
+async function databasePath(directory: string) {
   if (!portableOperationDirectory({ [PORTABLE_OPERATION_DIRECTORY_ENV]: directory })) throw new Error('Select an absolute operation state directory.');
   // Resolve ancestor links such as the platform temporary directory, but not a
   // symlink in place of the operator-selected directory or database file.
+  assertLocalStoragePath(directory);
   const selected = path.resolve(directory);
   const canonical = path.join(realpathSync(path.dirname(selected)), path.basename(selected));
   const checkout = realpathSync(fileURLToPath(new URL('../../', import.meta.url)));
@@ -78,18 +80,18 @@ function databasePath(directory: string) {
   }
   const stat = lstatSync(canonical);
   if (!stat.isDirectory()) throw new Error('Select a private operation state directory, not a symbolic link.');
-  requirePrivate(stat);
+  await requirePrivate(selected, stat);
   return path.join(canonical, PORTABLE_OPERATION_STATE_FILE);
 }
 
-function checkFile(filename: string, maximumBytes: number) {
+async function checkFile(filename: string, maximumBytes: number) {
   const stat = lstatSync(filename);
   if (!stat.isFile() || stat.nlink !== 1 || stat.size > maximumBytes) throw new InvalidVersionedTextEntry();
-  requirePrivate(stat);
+  await requirePrivate(filename, stat);
 }
 
-function checkFormat(filename: string) {
-  checkFile(filename, MAX_DATABASE_BYTES);
+async function checkFormat(filename: string) {
+  await checkFile(filename, MAX_DATABASE_BYTES);
   // Check before opening SQLite in write mode, so an unknown file is not
   // opened for recovery or silently adopted as the operations database.
   const handle = openSync(filename, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -101,16 +103,17 @@ function checkFormat(filename: string) {
       throw new InvalidVersionedTextEntry('The operation state format is not supported. No data was changed.');
     }
   } finally { closeSync(handle); }
-  try { checkFile(`${filename}-journal`, 2 * MAX_DATABASE_BYTES); }
+  try { await checkFile(`${filename}-journal`, 2 * MAX_DATABASE_BYTES); }
   catch (error) { if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error; }
 }
 
 export async function initialisePortableOperationState(directory: string): Promise<void> {
   const { DatabaseSync } = await import('node:sqlite');
-  const filename = databasePath(directory);
+  const filename = await databasePath(directory);
   // An interrupted initialisation leaves a file for deliberate recovery, not
   // an invitation to overwrite an existing database on the next start.
   closeSync(openSync(filename, constants.O_CREAT | constants.O_EXCL | constants.O_RDWR | constants.O_NOFOLLOW, 0o600));
+  await checkFile(filename, MAX_DATABASE_BYTES);
   const database = new DatabaseSync(filename, { allowExtension: false, defensive: true });
   try {
     database.exec(`PRAGMA page_size=${PAGE_BYTES}; PRAGMA journal_mode=DELETE; BEGIN IMMEDIATE;
@@ -118,8 +121,8 @@ export async function initialisePortableOperationState(directory: string): Promi
   } finally { database.close(); }
 }
 
-export function portableOperationStatePresent(directory: string): boolean {
-  try { checkFormat(databasePath(directory)); return true; } catch { return false; }
+export async function portableOperationStatePresent(directory: string): Promise<boolean> {
+  try { await checkFormat(await databasePath(directory)); return true; } catch { return false; }
 }
 
 function entryLimit(family: Family, key: string) {
@@ -141,10 +144,11 @@ export function createPortableOperationStore(directory: string, family: Family):
     signal?.throwIfAborted();
     const { DatabaseSync } = await import('node:sqlite');
     let writeAcquired = false;
-    function access(readOnly: boolean): Result {
+    async function access(readOnly: boolean): Promise<Result> {
       signal?.throwIfAborted();
-      const filename = databasePath(directory);
-      checkFormat(filename);
+      const filename = await databasePath(directory);
+      await checkFormat(filename);
+      signal?.throwIfAborted();
       const database = new DatabaseSync(filename, {
         readOnly, allowExtension: false, defensive: true, timeout: 0,
       });
@@ -167,8 +171,8 @@ export function createPortableOperationStore(directory: string, family: Family):
       } finally { database.close(); }
     }
 
-    function accessRead(): Result {
-      try { return access(true); }
+    async function accessRead(): Promise<Result> {
+      try { return await access(true); }
       catch (error) {
         if (sqliteErrorCode(error) !== SQLITE_READONLY_ROLLBACK) throw error;
         // A strictly read-only caller reports the hot journal instead of recovering it.
@@ -182,7 +186,7 @@ export function createPortableOperationStore(directory: string, family: Family):
     // write transaction begins, no error can cause the mutation to be retried.
     const deadline = performance.now() + SQLITE_LOCK_WAIT_MS;
     for (;;) {
-      try { return write ? access(false) : accessRead(); }
+      try { return await (write ? access(false) : accessRead()); }
       catch (error) {
         const remaining = deadline - performance.now();
         if (writeAcquired || sqliteErrorCode(error) !== SQLITE_BUSY || remaining <= 0) throw error;

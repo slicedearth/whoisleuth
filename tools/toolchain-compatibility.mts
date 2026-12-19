@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
-import { accessSync, constants as fsConstants, readdirSync } from 'node:fs';
+import { accessSync, constants as fsConstants, readdirSync, statSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -93,8 +93,10 @@ function executableCandidates(
 
 function canExecuteFile(candidate: string): boolean {
   try {
+    // Windows X_OK only tests existence, including for directories and text.
+    if (process.platform === 'win32' && !/\.exe$/iu.test(candidate)) return false;
     accessSync(candidate, fsConstants.X_OK);
-    return true;
+    return statSync(candidate).isFile();
   } catch {
     return false;
   }

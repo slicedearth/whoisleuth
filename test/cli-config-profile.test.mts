@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { describe, test } from 'node:test';
 
 import {
@@ -30,10 +31,10 @@ describe('CLI configuration profiles', () => {
   test('loads only an explicitly selected file or profile and lets command flags override defaults', async () => {
     let readPath = '';
     const resolved = await resolveCliProfileArguments(['bulk', '--profile', 'careful', '--deep', '--concurrency', '1'], {
-      environment: { XDG_CONFIG_HOME: '/tmp/config-root' },
+      environment: { XDG_CONFIG_HOME: path.resolve('config-root') },
       readConfig: async (path) => { readPath = path; return configuration(); },
     });
-    assert.equal(readPath, '/tmp/config-root/whoisleuth/config.json');
+    assert.equal(readPath, path.resolve('config-root', 'whoisleuth', 'config.json'));
     assert.deepEqual(resolved, ['bulk', '--no-color', '--deep', '--concurrency', '1']);
 
     let read = false;

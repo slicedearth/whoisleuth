@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtemp, open, readdir, rm, stat, symlink, rename, readFile } from 'node:fs/promises';
+import { assertPrivateOutput, privateTempDirectory, setFixturePrivacy } from './helpers/private-storage.mts';
+import { open, readdir, rm, stat, symlink, rename, readFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import os from 'node:os';
@@ -24,7 +25,7 @@ const encode = (value: string) => new TextEncoder().encode(value);
 const feedResponse = (text: string, headers: Record<string, string> = {}) => new Response(text, { headers: { 'content-type': 'text/plain', ...headers } });
 const staging = (directory: string) => path.join(directory, `${FEED}.${randomUUID()}.pending.sqlite`);
 async function temporary(run: (directory: string) => Promise<void>) {
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'domain-feed-fixture-'));
+  const directory = await privateTempDirectory(path.join(os.tmpdir(), 'domain-feed-fixture-'));
   try { await run(directory); } finally { await rm(directory, { recursive: true, force: true }); }
 }
 async function retain(directory: string, text = 'exact.example\nmybrand.example\nother.example\n') {
@@ -64,7 +65,7 @@ test('real SQLite ingestion atomically publishes full-file digest and bounded li
   const text = '# Version: 2026.1004\n# Last modified: 04 Oct 2026 00:00 UTC\nexact.example\nmybrand.example\nother.example\n';
   await retain(directory, text);
   assert.deepEqual(await readdir(directory), [`${FEED}.sqlite`]);
-  assert.equal((await stat(path.join(directory, `${FEED}.sqlite`))).mode & 0o077, 0);
+  await assertPrivateOutput(path.join(directory, `${FEED}.sqlite`), 0o600);
   const status = await domainFeedCacheStatus(directory, FEED, NOW);
   assert.equal(status.cached, true); assert.equal(status.stale, false);
   assert.equal(status.metadata?.rows, 3); assert.equal(status.metadata?.acquiredAt, new Date(NOW).toISOString());
@@ -154,9 +155,37 @@ test('completed acquisition clock follows a held scan and both acquisition/impor
   assert.equal(after.checkedAt, new Date(NOW + 120_000).toISOString());
 }));
 
+if (process.platform === 'win32') {
+  test('a private cache must be writable and pass access to its files and subdirectories', async () => temporary(async directory => {
+    try {
+      for (const restriction of ['no-inheritance', 'read-only'] as const) {
+        await setFixturePrivacy(directory, true, true, restriction);
+        await assert.rejects(prepareDomainFeedCache(directory), /private real directory/u);
+      }
+    } finally { await setFixturePrivacy(directory, true, true); }
+  }));
+}
+
+test('cache refuses a shared root or a snapshot made readable after publication', async () => temporary(async directory => {
+  await setFixturePrivacy(directory, false, true);
+  await assert.rejects(prepareDomainFeedCache(directory), /private real directory/u);
+  await setFixturePrivacy(directory, true, true);
+  await retain(directory);
+  const file = path.join(directory, FEED + '.sqlite');
+  const original = await readFile(file);
+  await assert.rejects(refreshDomainFeedCache({ directory, feedId: FEED, stagingFilename: staging(directory),
+    fetch: async () => {
+      await setFixturePrivacy(file, false);
+      return new Response(null, { status: 304 });
+    } }), /Invalid cache snapshot/u);
+  await assert.rejects(prepareDomainFeedCache(directory), /Unexpected cache entry/u);
+  await assert.rejects(domainFeedCacheStatus(directory, FEED), /Invalid cache snapshot/u);
+  assert.deepEqual(await readFile(file), original);
+}));
+
 test('cache rejects symlink roots and oversized existing disk budget without following them', async () => temporary(async directory => {
   const link = `${directory}-link`;
-  await symlink(directory, link);
+  await symlink(directory, link, 'dir');
   try { await assert.rejects(prepareDomainFeedCache(link), /private real directory/u); }
   finally { await rm(link); }
   const oversized = await open(path.join(directory, `${FEED}.sqlite`), 'wx', 0o600);

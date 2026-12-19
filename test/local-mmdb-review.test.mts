@@ -14,6 +14,7 @@ import { runCli } from '../cli/runner.mts';
 import EXIT_CODES from '../cli/exit-codes.mts';
 import { buildSchemaCompatibilityInventory } from '../tools/schema-compatibility.mts';
 import { CLI_SOURCE_EXECUTABLE } from '../tools/cli-source-executable.mts';
+import { interruptCli, interruptPreload } from './helpers/cli-interrupt.mts';
 import { environmentWithoutV8Coverage } from './helpers/subprocess-environment.mts';
 import { deferred } from './deferred.mts';
 
@@ -292,7 +293,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) for (const mode of ['stdout
       };
       syncBuiltinESMExports();
     `)}`;
-    const child = spawn(process.execPath, ['--import', preload, CLI_SOURCE_EXECUTABLE, 'review-evidence', source, '--mmdb', FIXTURE,
+    const child = spawn(process.execPath, [...interruptPreload, '--import', preload, CLI_SOURCE_EXECUTABLE, 'review-evidence', source, '--mmdb', FIXTURE,
       ...(mode === 'file' ? ['--json', '--output', output] : mode === 'quiet' ? ['--quiet'] : mode === 'strict' ? ['--strict-exit'] : [])],
       { env: environmentWithoutV8Coverage(), stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
     let stdout = '', stderr = '';
@@ -305,7 +306,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) for (const mode of ['stdout
         child.once('message', value => { clearTimeout(timer); assert.equal(value, 'review-started'); resolve(); });
         void exited.then(code => { clearTimeout(timer); reject(new Error(`CLI exited before interruption: ${code}: ${stderr}`)); });
       });
-      child.kill(signal);
+      interruptCli(child, signal);
       assert.equal(await exited, signal === 'SIGINT' ? 130 : 143);
       assert.equal(stdout, ''); assert.equal(stderr, 'Cancelled by analyst.\n');
       assert.deepEqual(await readdir(directory), ['query.json']);

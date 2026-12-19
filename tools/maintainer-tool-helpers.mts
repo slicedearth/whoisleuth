@@ -9,6 +9,7 @@ import {
 } from 'node:fs';
 import { createConnection } from 'node:net';
 import path from 'node:path';
+import { isWindowsPipePath } from '../lib/bounded-file.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
 
 export type MaintainerJsonRecord = Record<string, unknown>;
@@ -191,6 +192,7 @@ export function readBoundedStableRegularFileSync(
     || !Number.isSafeInteger(minimumBytes) || minimumBytes < 0 || minimumBytes > maximumBytes) {
     throw new TypeError(`${label} byte limits are invalid.`);
   }
+  if (isWindowsPipePath(filename)) throw new TypeError(`${label} must be a regular file.`);
   const noFollow = typeof constants.O_NOFOLLOW === 'number' ? constants.O_NOFOLLOW : 0;
   // Where no-follow open is unavailable, admit a regular final component
   // and bind it to the opened descriptor before reading any bytes.

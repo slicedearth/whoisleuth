@@ -1,11 +1,12 @@
-import type { IncomingHttpHeaders } from 'node:http';
+import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
+import { PassThrough, Readable } from 'node:stream';
 import type { Response } from 'express';
 import {
   COOKIE_NAME, type RequestOriginContext, isPermittedAuthenticatedNetworkRequest,
   isValidSessionToken, parseCookies, sessionFingerprintFromCookieHeader,
 } from '../auth.mts';
 import { featureDisabledError, networkFeaturePolicy, type NetworkFeatureId, type NetworkFeaturePolicy } from '../feature-policy.mts';
-import { apiUnexpectedErrorResponse } from '../http.mts';
+import { apiUnexpectedErrorResponse, readRequestTextCapped } from '../http.mts';
 import { LOOKUP_ERROR_CODES } from '../lookup.mts';
 import {
   defaultOperationBudget, operationBudgetError, operationBudgetHttpStatus, runWithOperationBudget, operationBudgetTargetFor,
@@ -14,6 +15,24 @@ import {
   checkApiRateLimit, getClientIp, getForwardedProtocol, trustsForwardedHeaders, type RateLimitChecker,
 } from '../rate-limit.mts';
 import { strictHeader } from '../request-header-facts.mts';
+
+// Cancelling a web reader backed by IncomingMessage destroys the socket.
+// Isolate cancellation, then let the HTTP server close after the error reply.
+export async function readStandaloneBody(req: IncomingMessage, res: Response, signal: AbortSignal, limit: number, timeout?: number) {
+  const body = req.pipe(new PassThrough());
+  try {
+    const result = await readRequestTextCapped({
+      body: Readable.toWeb(body, { strategy: { highWaterMark: 0 } }) as ReadableStream<Uint8Array>,
+      headers: new Headers(req.headers['content-length'] ? { 'content-length': req.headers['content-length'] } : {}),
+      signal,
+    }, limit, timeout);
+    if (result.status !== 'ok' && !res.destroyed) res.setHeader('Connection', 'close');
+    return result;
+  } finally {
+    req.unpipe(body);
+    body.destroy();
+  }
+}
 
 type RequestLike = {
   method?: string;

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CLI_COMMANDS } from '../cli/arguments.mts';
-import { commandOwnsOption, RUNNABLE_INVESTIGATION_PLAN_RECIPES } from '../cli/command-reference.mts';
+import { commandOptionSpec, commandOwnsOption, RUNNABLE_INVESTIGATION_PLAN_RECIPES } from '../cli/command-reference.mts';
 import { buildShellCompletion } from '../cli/completion.mts';
 import { quoteCommandArgument } from '../packages/analysis/cli-command-builder.mts';
 import { unitTestExecutablePath } from '../tools/toolchain-compatibility.mts';
@@ -22,6 +22,147 @@ import {
 const REPOSITORY_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 describe('CLI shell completion integration', () => {
+  test('running completions keeps value lists and file suggestions specific to each command', () => {
+    const bash = buildShellCompletion('bash');
+    const zsh = buildShellCompletion('zsh');
+    const powershell = buildShellCompletion('powershell');
+    const fileWordCases = [
+      [['whoisleuth', 'verify-artifact', ''], true],
+      [['whoisleuth', 'verify-artifact', '--json', ''], true],
+      [['whoisleuth', 'verify-artifact', 'package.json', ''], false],
+      [['whoisleuth', 'verify-artifact', '--deep', ''], false],
+      [['whoisleuth', 'page-compare', 'package.json', ''], true],
+      [['whoisleuth', 'page-compare', 'package.json', 'package-lock.json', ''], false],
+    ] as const;
+    const forbiddenBashCases = [
+      [['whoisleuth', 'http', '--scenario', ''], ['registered', 'not_found', 'inconclusive']],
+      [['whoisleuth', 'http', '--concurrency', ''], ['1', '2', '3', '4', '5', '6', '7', '8']],
+      [['whoisleuth', 'http', '--private-key-file', ''], ['package.json']],
+    ] as const;
+    const bashWordCases: readonly (readonly string[])[] = [
+      ['whoisleuth', 'monitor-once', '--concurrency', ''],
+      ['whoisleuth', 'bulk', '--deep', '--concurrency', ''],
+      ['whoisleuth', 'bulk', '--fast', '--concurrency', ''],
+      ['whoisleuth', 'discover-scan', 'example.test', '--deep', '--scan-limit', ''],
+      ['whoisleuth', 'discover-scan', 'example.test', '--tlds', '--deep', '--scan-limit', ''],
+      ['whoisleuth', 'discover-scan', 'example.test', '--chunk-size', ''],
+      ['whoisleuth', 'monitor-once', '--limit', ''],
+      ['whoisleuth', 'workflow-run', ''],
+      ['whoisleuth', 'completion', '--'],
+      ['whoisleuth', 'workflow-plan', '--'],
+      ['whoisleuth', 'verify-artifact', '--manifest-entry', ''],
+      ['whoisleuth', 'lookup', 'example.test', '--fail-on', ''],
+      ['whoisleuth', 'monitor-once', '--fail-on', ''],
+      ...forbiddenBashCases.map(([words]) => words),
+      ...fileWordCases.map(([words]) => words),
+    ];
+    const zshWordCases: readonly (readonly string[])[] = [
+      ...fileWordCases.map(([words]) => words),
+      ['whoisleuth', 'discover-scan', 'example.test', '--deep', '--scan-limit', ''],
+      ['whoisleuth', 'discover-scan', 'example.test', '--tlds', '--deep', '--scan-limit', ''],
+      ['whoisleuth', 'completion', '--'],
+      ['whoisleuth', 'workflow-run', '--'],
+    ];
+    const powershellCountCases = [
+      ['whoisleuth discover-scan example.test --scan-limit ', 500, '500'],
+      ['whoisleuth discover-scan example.test --deep --scan-limit ', 50, '50'],
+      ['whoisleuth discover-scan example.test --tlds --deep --scan-limit ', 500, '500'],
+      ['whoisleuth discover-scan example.test --chunk-size ', 100, '100'],
+      ['whoisleuth monitor-once --limit ', 20, '20'],
+    ] as const;
+    const powershellFileCases = [
+      ['whoisleuth verify-artifact ', true],
+      ['whoisleuth verify-artifact --json ', true],
+      ['whoisleuth verify-artifact package.json ', false],
+      ['whoisleuth verify-artifact --deep ', false],
+      ['whoisleuth page-compare package.json ', true],
+      ['whoisleuth page-compare package.json package-lock.json ', false],
+    ] as const;
+    const powershellRejectedCases = [
+      'whoisleuth verify-artifact package.json p',
+      'whoisleuth verify-artifact --deep p',
+      'whoisleuth http example.test p',
+    ] as const;
+    const powershellLines: readonly string[] = [
+      ...powershellCountCases.map(([line]) => line),
+      'whoisleuth lookup example.test --observer ',
+      'whoisleuth completion --palette ',
+      'whoisleuth completion --',
+      'whoisleuth workflow-plan --',
+      "whoisleuth 'example.test' --de",
+      'whoisleuth ',
+      'whoisleuth not-a-command ',
+      'whoisleuth not-a-command -',
+      ...powershellFileCases.map(([line]) => line),
+      ...powershellRejectedCases,
+    ];
+    const bashCandidates = prepareBashCompletionBatch(bash, bashWordCases, REPOSITORY_ROOT);
+    const zshCandidates = prepareZshCompletionBatch(zsh, zshWordCases, REPOSITORY_ROOT);
+    const powershellCandidates = preparePowerShellCompletionBatch(powershell, powershellLines, REPOSITORY_ROOT);
+
+    assert.deepEqual(bashCandidates(['whoisleuth', 'monitor-once', '--concurrency', '']), ['1', '2', '3']);
+    assert.deepEqual(bashCandidates(['whoisleuth', 'bulk', '--deep', '--concurrency', '']), ['1', '2', '3']);
+    assert.deepEqual(bashCandidates(['whoisleuth', 'bulk', '--fast', '--concurrency', '']), ['1', '2', '3', '4', '5', '6', '7', '8']);
+    assert.deepEqual(bashCandidates(['whoisleuth', 'discover-scan', 'example.test', '--deep', '--scan-limit', '']).length, 50);
+    assert.deepEqual(bashCandidates(['whoisleuth', 'discover-scan', 'example.test', '--tlds', '--deep', '--scan-limit', '']).length, 500);
+    assert.deepEqual(bashCandidates(['whoisleuth', 'discover-scan', 'example.test', '--chunk-size', '']).length, 100);
+    assert.deepEqual(bashCandidates(['whoisleuth', 'monitor-once', '--limit', '']).length, 20);
+    assert.deepEqual(bashCandidates(['whoisleuth', 'workflow-run', '']), RUNNABLE_INVESTIGATION_PLAN_RECIPES);
+    assert.ok(bashCandidates(['whoisleuth', 'completion', '--']).includes('--help'));
+    assert.ok(bashCandidates(['whoisleuth', 'workflow-plan', '--']).includes('--json'));
+    assert.deepEqual(bashCandidates(['whoisleuth', 'verify-artifact', '--manifest-entry', '']), commandOptionSpec('verify-artifact', '--manifest-entry')!.values);
+    assert.deepEqual(bashCandidates(['whoisleuth', 'lookup', 'example.test', '--fail-on', '']), [
+      'source-failure', 'inconclusive', 'danger',
+    ]);
+    assert.deepEqual(bashCandidates(['whoisleuth', 'monitor-once', '--fail-on', '']), [
+      'source-failure', 'inconclusive', 'material-drift',
+    ]);
+    for (const [words, forbidden] of forbiddenBashCases) {
+      const candidates = bashCandidates(words);
+      for (const value of forbidden) assert.equal(candidates.some((candidate) => candidate.endsWith(value)), false, `${words.join(' ')} ${value}`);
+    }
+
+    for (const [words, offersFiles] of fileWordCases) {
+      assert.equal(
+        bashCandidates(words).some((candidate) => candidate.endsWith('package.json')),
+        offersFiles,
+        words.join(' '),
+      );
+    }
+
+    for (const [words, offersFiles] of fileWordCases) {
+      assert.equal(zshCandidates(words).includes('__FILES__'), offersFiles, words.join(' '));
+    }
+    assert.equal(zshCandidates(['whoisleuth', 'discover-scan', 'example.test', '--deep', '--scan-limit', '']).length, 50);
+    assert.equal(zshCandidates(['whoisleuth', 'discover-scan', 'example.test', '--tlds', '--deep', '--scan-limit', '']).length, 500);
+    assert.ok(zshCandidates(['whoisleuth', 'completion', '--']).includes('--help'));
+    assert.ok(zshCandidates(['whoisleuth', 'workflow-run', '--']).includes('--json'));
+
+    for (const [line, expectedLength, finalValue] of powershellCountCases) {
+      const candidates = powershellCandidates(line);
+      assert.equal(candidates.length, expectedLength, line);
+      assert.equal(candidates.at(-1), finalValue, line);
+    }
+    assert.deepEqual(powershellCandidates('whoisleuth lookup example.test --observer '), []);
+    assert.deepEqual(powershellCandidates('whoisleuth completion --palette '), ['auto', 'light', 'dark']);
+    assert.ok(powershellCandidates('whoisleuth completion --').includes('--help'));
+    assert.ok(powershellCandidates('whoisleuth workflow-plan --').includes('--json'));
+    assert.deepEqual(powershellCandidates("whoisleuth 'example.test' --de"), ['--deep']);
+    assert.ok(powershellCandidates('whoisleuth ').includes('--version'));
+    assert.deepEqual(powershellCandidates('whoisleuth not-a-command '), ['--help', '-h']);
+    assert.deepEqual(powershellCandidates('whoisleuth not-a-command -'), ['--help', '-h']);
+    for (const [line, offersFiles] of powershellFileCases) {
+      assert.equal(
+        powershellCandidates(line).some((candidate) => /[/\\]package\.json'?$/u.test(candidate)),
+        offersFiles,
+        line,
+      );
+    }
+    for (const line of powershellRejectedCases) {
+      assert.deepEqual(powershellCandidates(line), [], line);
+    }
+  });
+
   test('the native parser keeps every command-builder apostrophe form within one literal argument', () => {
     const values = ["'", '\u2018', '\u2019', '\u201a', '\u201b'].flatMap(quote => [
       `Example${quote}s Shop`, `x${quote}; Write-Output sentinel; ${quote}`, `x${quote}$(sentinel)${quote}`,

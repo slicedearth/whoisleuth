@@ -72,6 +72,8 @@ whoisleuth.cmd case show "Review copy.json"
 Use `--output` where supported to write UTF-8 directly. Windows PowerShell
 5.1 can write UTF-16 with `>`. If you have an original, keep it unchanged
 and save a separate UTF-8 copy; changing the encoding changes the digest.
+Choose a private output folder. On Windows, new files inherit the folder's
+access rules; a Unix file mode does not make a shared destination private.
 
 ### Recover a failed save
 

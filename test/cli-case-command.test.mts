@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { assertPrivateOutput, privateTempDirectory } from './helpers/private-storage.mts';
 import { parseCliArguments } from '../cli/arguments.mts';
 import { runCli } from '../cli/runner.mts';
 import EXIT_CODES from '../cli/exit-codes.mts';
@@ -26,7 +27,7 @@ const LATER = '2026-09-14T12:00:00.000Z';
 const pin = { label: 'Selected page observation', value: 'A credential form was retained in the supplied capture.', source: 'analyst supplied capture',
   observedAt: NOW, sourceState: 'complete', completeness: 'complete', truncated: false, observationHostname: 'example.test' };
 async function directory(context: TestContext): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), 'whoisleuth-case-files-'));
+  const root = await privateTempDirectory(join(tmpdir(), 'whoisleuth-case-files-'));
   context.after(() => rm(root, { recursive: true, force: true }));
   return root;
 }
@@ -154,7 +155,7 @@ test('Case files support the complete offline note, evidence, assessment and rec
   const root = await directory(context), file = await initialFile(root);
   const opened = readEditableCaseExport(await readFile(file, 'utf8'))[0]!;
   assert.match(opened.id, /^[A-Za-z0-9_-]+$/u);
-  assert.equal((await stat(file)).mode & 0o777, 0o600);
+  await assertPrivateOutput(file, 0o600);
   const note = `${'n'.repeat(1500)}\nRetain this final line.`;
   const noteFile = join(root, 'note.txt'); await writeFile(noteFile, note);
   const raw = await readFile(file, 'utf8');

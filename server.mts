@@ -190,10 +190,10 @@ app.get('/api/session', (req: RequestLike, res: ResponseLike) => {
 });
 
 const operationDirectory = portableOperationDirectory();
-app.get('/api/capabilities', requireAuth, (_req: RequestLike, res: ResponseLike) => {
+app.get('/api/capabilities', requireAuth, async (_req: RequestLike, res: ResponseLike) => {
   res.json(capabilityReport('express', process.env, defaultOperationBudget, {
     portableMonitoringStoreReady: scheduledMonitorRuntimeConfiguration().status === 'ready'
-      && operationDirectory !== null && portableOperationStatePresent(operationDirectory),
+      && operationDirectory !== null && await portableOperationStatePresent(operationDirectory),
   }));
 });
 

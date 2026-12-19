@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
+import { privateTempDirectory } from './helpers/private-storage.mts';
 import express from 'express';
 import { request as httpRequest, type Server } from 'node:http';
 import { deferred } from './deferred.mts';
@@ -22,7 +23,7 @@ process.env.SITE_PASSWORD ||= 'fixture-stream-password';
 process.env.SESSION_SECRET ||= 'fixture-stream-session-key-long-enough';
 
 test('portable monitoring routes keep request admission and share only configured encrypted state with the worker', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'whoisleuth-portable-http-'));
+  const directory = await privateTempDirectory(join(tmpdir(), 'whoisleuth-portable-http-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   await initialisePortableOperationState(directory);
   const env = {

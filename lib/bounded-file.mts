@@ -49,6 +49,12 @@ function throwIfAborted(signal: AbortSignal | undefined): void {
     : new DOMException('The operation was aborted.', 'AbortError');
 }
 
+// Opening a pipe on Windows can connect to a server before stat can check
+// the descriptor. Reject the local and UNC pipe namespaces before any I/O.
+export function isWindowsPipePath(filename: string): boolean {
+  return process.platform === 'win32' && /^\\\\(?:\?\\UNC\\)?[^\\]+\\pipe(?:\\|$)/iu.test(path.win32.normalize(filename));
+}
+
 /** Bind the final path component before reading. The caller checks type and size and closes the handle. */
 export async function openFileForInspection(
   filePath: string,
@@ -60,6 +66,7 @@ export async function openFileForInspection(
   // the descriptor can be classified. Final-component symlinks remain denied
   // unless an analyst-facing input explicitly opts in; artefacts resolved
   // inside a verified directory must retain the default confinement boundary.
+  if (isWindowsPipePath(filePath)) throw new TypeError(`${label} must be a regular file.`);
   const flags = constants.O_RDONLY
     | constants.O_NONBLOCK
     | (options.allowSymbolicLink ? 0 : constants.O_NOFOLLOW);

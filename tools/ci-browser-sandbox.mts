@@ -16,7 +16,7 @@ export function chromiumUserNamespaceProfile(executable: string): string {
 
 export function pinnedHeadlessShellPath(cache: string, metadata: unknown): string {
   const revision = pinnedBrowserRevision(metadata, 'chromium-headless-shell');
-  return path.join(cache, `chromium_headless_shell-${revision}`, 'chrome-headless-shell-linux64', 'chrome-headless-shell');
+  return path.posix.join(cache, `chromium_headless_shell-${revision}`, 'chrome-headless-shell-linux64', 'chrome-headless-shell');
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

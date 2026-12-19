@@ -157,8 +157,14 @@ describe('isolated Linux verification', () => {
       const invoke = (args: readonly string[], failOn = '') => {
         rmSync(path.join(temporary, 'checkout'), { recursive: true, force: true });
         writeFileSync(log, '');
-        const result = spawnSync('sh', [filename, ...args], { cwd: temporary, encoding: 'utf8', env: {
-          PATH: `${temporary}${path.delimiter}${process.env.PATH}`, LOG: log, FAIL_ON: failOn,
+        // Resolve paths in the shell's namespace. Never fall through to a
+        // real clone or install command if a fixture is missing.
+        const result = spawnSync('sh', ['-s', '--', ...args], { cwd: temporary, encoding: 'utf8', input: [
+          'export PATH="$PWD:$PATH" LOG="$PWD/calls"',
+          '[ "$(command -v git)" = "$PWD/git" ] && [ "$(command -v npm)" = "$PWD/npm" ] || exit 125',
+          readFileSync(filename, 'utf8'),
+        ].join('\n'), env: {
+          ...process.env, FAIL_ON: failOn,
           WHOISLEUTH_VERIFY_REVISION: 'b'.repeat(40), WHOISLEUTH_VERIFY_BASE: 'c'.repeat(40),
         } });
         const calls = readFileSync(log, 'utf8').split('\n').filter(Boolean).map(line => line.split('\0').slice(0, -1));
