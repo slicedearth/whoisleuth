@@ -1,8 +1,8 @@
 import { MAX_ALLOWLIST_DRAFT_CHARACTERS, MAX_PROFILE_VALUES, normalizeProfileDomains } from './brand-profile-model.ts';
 import { parseDomainInput } from './utils.ts';
 import { MAX_GENERATED_CONTEXT } from '../candidate-handoff-core.ts';
-import { profileDomainMatch, type BrandDomainMatch, type BrandProfileSignalProfile } from '../../../../packages/analysis/brand-profile-signals.mts';
-export { profileDomainMatch, profileDomainKind, profileSignals } from '../../../../packages/analysis/brand-profile-signals.mts';
+import { prepareDomainMatch, type BrandDomainMatch, type BrandProfileSignalProfile } from '../../../../packages/analysis/brand-profile-signals.mts';
+export { prepareDomainMatch, prepareProfileSignals, profileDomainMatch, profileDomainKind, profileSignals } from '../../../../packages/analysis/brand-profile-signals.mts';
 export type { BrandDomainMatch, BrandProfileSignalProfile } from '../../../../packages/analysis/brand-profile-signals.mts';
 type DomainLists = Pick<BrandProfileSignalProfile, 'officialDomains' | 'approvedPartnerDomains' | 'allowlistedDomains'>;
 export type BrandCandidateExclusion = BrandDomainMatch | Readonly<{ kind: 'scoped_exception'; matchedDomain: string; reason: string }>;
@@ -15,8 +15,9 @@ export function partitionBrandCandidates<T extends Readonly<{ domain: string }>>
 ) {
   const admitted = candidates.slice(0, MAX_GENERATED_CONTEXT);
   const filtered: T[] = [], excluded: Array<{ candidate: T; match: BrandCandidateExclusion }> = [];
+  const declaration = state === 'ready' && profile ? prepareDomainMatch(profile) : null;
   for (const candidate of admitted) {
-    const match = state === 'ready' ? profileDomainMatch(candidate.domain, profile) ?? scopedMatch?.(candidate) ?? null : null;
+    const match = state === 'ready' ? declaration?.(candidate.domain) ?? scopedMatch?.(candidate) ?? null : null;
     if (match) excluded.push({ candidate, match });
     else filtered.push(candidate);
   }
@@ -56,8 +57,9 @@ export function previewBrandDomainExclusions(
     if (!domain) return { ...empty, state: 'invalid', detail: 'Every preview entry must be a valid domain name. No partial preview was evaluated.' };
     domains.add(domain);
   }
+  const prior = prepareDomainMatch(before), proposed = prepareDomainMatch(after);
   const rows = [...domains].map(domain => {
-    const previous = profileDomainMatch(domain, before), next = profileDomainMatch(domain, after);
+    const previous = prior(domain), next = proposed(domain);
     const change = !previous && next ? 'newly_excluded' : previous && !next ? 'returned' : 'unchanged';
     return { domain, before: previous, after: next, change } as const;
   });

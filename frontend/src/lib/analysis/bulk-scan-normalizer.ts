@@ -1,8 +1,8 @@
 import {
-  profileSignals,
   type ActiveBrandProfileSourceState,
   type BrandProfile,
 } from '../brand-profiles.ts';
+import { prepareProfileSignals } from './brand-profile-signals.ts';
 import type { Candidate } from '../candidate-handoff-core.ts';
 import { canonicalRegistrableDomain } from '../../../../packages/analysis/registrable-domain.mts';
 import { registryDateIso } from '../../../../packages/evidence/registry-dates.mts';
@@ -38,6 +38,7 @@ import {
 
 export type BulkScanNormalizationContext = Readonly<{
   targetDomain: string;
+  signals?: ReturnType<typeof prepareProfileSignals>;
   mode: ScanMode;
   profile: BrandProfile | null;
   profileSourceState?: ActiveBrandProfileSourceState;
@@ -163,7 +164,7 @@ export function normalizeBulkScanResult(
   const officialDomains = profileContextReady ? (context.profile?.officialDomains ?? []) : [];
   const hasActiveBrandProfile = profileContextReady ? Boolean(context.profile) : null;
   const matched = profileContextReady
-    ? profileSignals(domain, availability, context.profile)
+    ? (context.signals ?? prepareProfileSignals(context.profile))(domain, availability)
     : { trusted: null, faviconMatch: null, faviconNearMatch: null, reusesOfficialAssets: null };
   const idn = analyzeDomainIdn(domain, officialDomains);
   const registrant = compactContact(availability.registrant);

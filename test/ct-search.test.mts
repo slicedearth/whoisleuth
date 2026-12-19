@@ -553,6 +553,16 @@ describe('certificate identity', () => {
     assert.equal(result.certificateGroups.length, 2);
   });
 
+  test('repeated invalid log times retain each separate validity start and rejection', () => {
+    const result = summarizeCtResults(['2026-02-01', '2026-03-01'].map((date, index) =>
+      row({ id: index + 1, name_value: 'same.example.com', entry_timestamp: 'invalid', not_before: date + 'T00:00:00Z' })));
+    assert.equal(result.rejectedRows, 2);
+    const match = requiredValue(result.matches[0]);
+    assert.equal(match.firstObservedAt, null);
+    assert.equal(match.firstValidFrom, '2026-02-01T00:00:00.000Z');
+    assert.equal(match.lastValidFrom, '2026-03-01T00:00:00.000Z');
+  });
+
   test('keeps log observation dates and validity starts apart in a mixed match', () => {
     const withoutLogTime = (overrides: Record<string, unknown>) => {
       const value: Record<string, unknown> = row(overrides);

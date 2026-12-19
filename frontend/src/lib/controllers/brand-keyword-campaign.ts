@@ -14,7 +14,7 @@ import {
   type WatchPriority,
 } from '../../../../packages/workspace/brand-candidate-workflow.mts';
 import {
-  profileDomainMatch,
+  prepareDomainMatch,
   previewBrandDomainExclusions,
   type BrandProfileSignalProfile,
 } from '../analysis/brand-profile-signals.ts';
@@ -73,6 +73,7 @@ export function compareKeywordCampaignCorpus(
   const revision = keywordCampaignCorpusRevision(profile);
   if (before && before.id !== after.id)
     throw new TypeError('Compare revisions of the same keyword campaign.');
+  const declaration = prepareDomainMatch(profile);
   const rows = profile.candidateObservations.map((candidate) => {
     const previous = before ? explainKeywordCampaignMatch(candidate.domain, before, now) : null;
     const proposed = explainKeywordCampaignMatch(candidate.domain, after, now);
@@ -81,7 +82,7 @@ export function compareKeywordCampaignCorpus(
       : proposed.matched ? 'added' : 'removed';
     return {
       domain: candidate.domain, before: previous, after: proposed, change,
-      declaration: profileDomainMatch(candidate.domain, profile),
+      declaration: declaration(candidate.domain),
       sources: candidate.sources.map((source) => ({ ...source })),
       reviews: profile.candidateExceptions.filter((review) => review.domain === candidate.domain)
         .map((review) => ({

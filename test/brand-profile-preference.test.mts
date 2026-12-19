@@ -8,6 +8,7 @@ import {
 } from '../frontend/src/lib/brand-profiles.ts';
 import {
   parseProfileList,
+  prepareProfileSignals,
   profileDomainKind,
   profileSignals,
   type BrandProfileSignalProfile,
@@ -79,6 +80,21 @@ test('normalizes explicit profile domain roles without treating unrelated domain
   assert.equal(profileDomainKind('unrelated.example', profile), null);
   assert.equal(profileDomainKind('', profile), null);
   assert.equal(profileDomainKind('official.example', null), null);
+});
+
+test('prepared matches preserve role priority and stay local to the selected profile', () => {
+  const profile = {
+    officialDomains: ['Origin.EXAMPLE.'], approvedPartnerDomains: ['origin.example', 'cdn.example'],
+    allowlistedDomains: ['cdn.example'], officialFaviconHash: '', officialFaviconPHash: '',
+  };
+  const current = prepareProfileSignals(profile);
+  const other = prepareProfileSignals({ ...profile, officialDomains: [] });
+  const evidence = { externalAssetHosts: ['origin.example'] };
+  assert.equal(current('origin.example', evidence).trusted, 'official');
+  assert.equal(current('cdn.example', evidence).trusted, 'partner');
+  assert.equal(other('origin.example', evidence).trusted, 'partner');
+  assert.equal(other('sub.origin.example', evidence).reusesOfficialAssets, false);
+  assert.equal(current('sub.origin.example', evidence).reusesOfficialAssets, true);
 });
 
 test('keeps exact, perceptual, and reused-asset profile signals independently explainable', () => {

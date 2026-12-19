@@ -3,6 +3,7 @@ import {
   type ActiveBrandProfileSourceState,
   type BrandProfile,
 } from '../brand-profiles.ts';
+import { prepareProfileSignals } from '../analysis/brand-profile-signals.ts';
 import type { Candidate } from '../candidate-handoff-core.ts';
 import { bulkProfileContextProvenance } from '../analysis/bulk-session-model.ts';
 import { bulkQueryLimit } from '../analysis/bulk-limits.ts';
@@ -88,7 +89,9 @@ export class BulkCollectionWorkflow {
     this.effects.status(
       `Scanning ${domains.length} domain${domains.length === 1 ? '' : 's'}…${sourceState === 'unavailable' ? ' Brand Profile-derived trust, allowlist, match, and contextual Risk evidence will remain inconclusive.' : ''}`,
     );
+    const signals = prepareProfileSignals(profile);
     const normalisation = (domain: string, candidate: Candidate | undefined) => ({
+      signals,
       targetDomain: domain,
       mode: snapshot.mode,
       profile: snapshot.profile,

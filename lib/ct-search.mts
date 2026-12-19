@@ -381,6 +381,10 @@ function summarizeCtResults(rows: unknown): { domains: string[]; matches: CtMatc
   let namesExamined = 0;
   let workTruncated = false;
   let rejectedRows = 0;
+  // Consecutive entries can share a log timestamp. Keep only one bounded
+  // value per response, including an invalid result, never a cross-query cache.
+  let previousTime: string | undefined;
+  let previousIso: string | null = null;
 
   rowLoop: for (let i = 0; i < rows.length; i++) {
     const row = rows[i] as CtRow;
@@ -395,12 +399,17 @@ function summarizeCtResults(rows: unknown): { domains: string[]; matches: CtMatc
     const malformedNameField = ['name_value', 'common_name'].some((field) => (
       Object.hasOwn(row, field) && typeof row[field] !== 'string'
     ));
-    const suppliedMalformed = (field: string) => Object.hasOwn(row, field)
-      && row[field] !== null
-      && row[field] !== undefined
-      && validateEntryTimestamp(row[field]) === null;
-    const malformedTimestamp = suppliedMalformed('entry_timestamp')
-      || (validateEntryTimestamp(row.entry_timestamp) === null && suppliedMalformed('not_before'));
+    const time = row.entry_timestamp;
+    const ts: string | null = typeof time === 'string' && time === previousTime ? previousIso : validateEntryTimestamp(time);
+    if (typeof time === 'string' && time.length <= MAX_TIMESTAMP_LENGTH) {
+      previousTime = time;
+      previousIso = ts;
+    }
+    // A validity start is context only. Never use it as a log entry time.
+    const start = ts === null ? row.not_before : undefined;
+    const validityStart = ts === null ? validateEntryTimestamp(start) : null;
+    const malformedTimestamp = (Object.hasOwn(row, 'entry_timestamp') && time != null && ts === null)
+      || (Object.hasOwn(row, 'not_before') && start != null && validityStart === null);
     if (missingNameFields || malformedNameField || malformedTimestamp || suppliedCertificateIdentityMalformed(row)) {
       rejectedRows += 1;
     }
@@ -414,11 +423,6 @@ function summarizeCtResults(rows: unknown): { domains: string[]; matches: CtMatc
       typeof row.name_value === 'string' ? row.name_value : '',
       typeof row.common_name === 'string' ? row.common_name : '',
     ];
-    const ts = validateEntryTimestamp(row.entry_timestamp);
-    // Some responses publish no log entry time. A certificate's validity start
-    // still dates the certificate, so it is retained in its own range; the log
-    // observation dates and per-certificate groups keep log entry times only.
-    const validityStart = ts === null ? validateEntryTimestamp(row.not_before) : null;
     let certificate = certificateMap.get(certId);
     if (!certificate) {
       certificate = {

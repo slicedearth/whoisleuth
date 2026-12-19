@@ -2,7 +2,7 @@ import type { UnknownRecord } from './saved-lookup.mts';
 import { lookupStrictExitFindings } from './strict-exit.mts';
 import { CliUsageError } from './errors.mts';
 import { RISK_REVIEW_THRESHOLD } from '../packages/analysis/risk-scoring.mts';
-import type { BrandProfileSignalProfile } from '../packages/analysis/brand-profile-signals.mts';
+import { prepareProfileSignals, type BrandProfileSignalProfile } from '../packages/analysis/brand-profile-signals.mts';
 import { explainCliLookupRisk } from './risk-policy.mts';
 import type { CliProgressEvents } from './progress-events.mts';
 import { DOMAIN_CONTROL_REVIEW_SCHEMA } from '../packages/contracts/domain-control-review.mts';
@@ -74,8 +74,9 @@ export function evaluateCliFailPolicies(
       if (count) findings.push({ policy, reason: `${count} ${comparisons ? 'requested comparison(s)' : 'authority or availability state(s)'} remained inconclusive` });
     } else if (policy === 'danger') {
       const documents = [root, ...(Array.isArray(root.results) ? root.results.map(record) : [])];
+      const signals = prepareProfileSignals(profile);
       const risks = documents.flatMap(item => {
-        const risk = explainCliLookupRisk(item, profile, item.mode ?? root.mode);
+        const risk = explainCliLookupRisk(item, profile, item.mode ?? root.mode, signals);
         return risk ? [risk] : [];
       });
       const highestRisk = risks.reduce<(typeof risks)[number] | null>((highest, risk) => (
