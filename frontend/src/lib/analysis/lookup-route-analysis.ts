@@ -51,11 +51,8 @@ import { comparePageBaselines, hasStrongPageIdentityReviewMatch } from './page-s
 import { compareRdapPublications, compareRegistrySources } from './registry-comparison.ts';
 import {
   explainOpportunityScore,
-  explainRiskScore,
-  buildRiskScoreSensitivity,
+  explainRiskWithSensitivity,
   type OpportunityExplanation,
-  type RiskExplanation,
-  type RiskScoreSensitivity,
 } from './scoring.ts';
 import { entityDisplayName } from './utils.ts';
 import { lookupObservationHostname } from '../../../../packages/evidence/lookup-target.mts';
@@ -81,16 +78,14 @@ function hasPublicRegistrantContact(value: unknown): boolean {
   return ['email', 'url'].some((key) => typeof contact[key] === 'string' && String(contact[key]).trim().length > 0);
 }
 
-export function buildLookupRouteAnalysis(input: LookupRouteAnalysisInput) {
-  const { result, lookupView, profile, task } = input;
-  const profileSourceState = input.profileSourceState ?? 'ready';
-  const profileContextReady = profileSourceState === 'ready';
-  const hasActiveBrandProfile = profileContextReady ? Boolean(profile) : null;
-  const profileContextLimitation = profileSourceState === 'ready'
-    ? null
-    : profileSourceState === 'loading'
-      ? 'Browser-local Brand Profile context is still loading. Profile-derived trust, allowlist, resemblance, and official-reference conclusions remain unevaluated.'
-      : 'Browser-local Brand Profile context was unavailable. Profile-derived trust, allowlist, resemblance, and official-reference conclusions remain inconclusive.';
+type ObservationInput = Pick<LookupRouteAnalysisInput, 'result' | 'lookupView' | 'completedLookupDepth'>;
+type ProfileInput = Pick<LookupRouteAnalysisInput, 'profile' | 'profileSourceState'>;
+type DecisionInput = Omit<LookupRouteAnalysisInput, keyof ObservationInput | keyof ProfileInput>;
+
+// These derivations belong to one view. No retained source or profile is
+// shared across workspaces, or kept alive by a module-level cache.
+export function projectLookupSources(input: ObservationInput) {
+  const { result, lookupView } = input;
   const {
     availability,
     rdap,
@@ -100,7 +95,6 @@ export function buildLookupRouteAnalysis(input: LookupRouteAnalysisInput) {
     rdapParsed,
     whoisParsed,
     diagnostics,
-    timing: lookupTiming,
     registryInsights,
     reverseDns,
     reverseDnsRecords,
@@ -203,31 +197,12 @@ export function buildLookupRouteAnalysis(input: LookupRouteAnalysisInput) {
     rdapDiagnostic,
     whoisDiagnostic,
   });
-  const idnAnalysis = result?.type === 'domain'
-    ? analyzeDomainIdn(
-        String(result.registrableDomain || availability.domain || ''),
-        profileContextReady ? profile?.officialDomains || [] : [],
-      )
-    : null;
-  const profileSignals = profileContextReady
-    ? matchProfileSignals(String(availability.domain || result?.registrableDomain || ''), availability, profile)
-    : { trusted: null, faviconMatch: null, faviconNearMatch: null, reusesOfficialAssets: null };
   const caseDomain = String(availability.domain || result?.registrableDomain || '').trim().toLowerCase();
   const externalRiskContext = calibrateExternalIntelligenceRisk(threatIntelligence, caseDomain);
   const outreach = outreachAction(
     String(availability.domain || result?.registrableDomain || ''),
     (availability.registrant || null) as Contact | null,
   );
-  const abuseRecipientResolution = resolveAbuseRecipients({
-    registryInsights,
-    registrarIanaId: rec(registrarStanding).ianaId,
-    registrationObservedAt: lookupObservedAt,
-    availabilityAbuse: availability.abuse,
-    securityTxt,
-    networkContext: observedNetworkContext,
-    technologyProfile,
-    ...(Number.isFinite(Date.parse(input.now)) ? { now: new Date(input.now) } : {}),
-  });
   const resellers = registrationResellers(result);
   const sourceOnlyCount = comparison.counts.rdap_only + comparison.counts.whois_only;
   const redactedComparisonCount = comparison.counts.rdap_redacted + comparison.counts.whois_redacted;
@@ -236,24 +211,7 @@ export function buildLookupRouteAnalysis(input: LookupRouteAnalysisInput) {
     + comparison.counts.rdap_incomplete
     + comparison.counts.whois_incomplete;
   const observedPageBaseline = createPageBaseline(lookupObservationHostname(availability) ?? caseDomain, availability);
-  const pageComparison = comparePageBaselines(profileContextReady ? profile?.pageBaseline : null, observedPageBaseline);
-  const pageComparisonState = lookupPageComparisonState(result, profile, pageComparison);
-  const pageDisplay = buildLookupPageDisplay({
-    ...lookupView,
-    browserLibraryProfile,
-    pageComparison,
-  });
-  const brandMimicryReview = buildBrandMimicryReview({
-    hasActiveProfile: hasActiveBrandProfile,
-    trustedDomainKind: profileSignals.trusted,
-    profileSignals,
-    pageComparison,
-    hasPasswordField: availability.hasPasswordField,
-    phishingLanguageMatch: availability.phishingLanguageMatch,
-  });
-  const hasWebEvidence = hasLookupWebEvidence(lookupView, pageComparisonState);
   const lookupTaskEvidence = buildLookupTaskEvidence(result, lookupView);
-  const hasCaseSection = Boolean(caseDomain) || Boolean(outreach) || abuseRecipientResolution.recipients.length > 0;
   const evidenceTopologyNodes = buildLookupEvidenceTopologyNodes({
     targetType: result?.type,
     availability,
@@ -275,6 +233,136 @@ export function buildLookupRouteAnalysis(input: LookupRouteAnalysisInput) {
     securityPosture,
     securityPostureSummary,
   });
+  const analystEvidencePivots = buildAnalystEvidencePivots({
+    type: result?.type,
+    query: result?.query,
+    registrableDomain: result?.registrableDomain,
+    observedAddress: observedNetworkEndpoint.address,
+    observedCidrs: observedNetwork.cidrs,
+    startAutnum: rdapParsed.startAutnum,
+    endAutnum: rdapParsed.endAutnum,
+  });
+  const activationContext = buildActivationContext({
+    registryCreated: lifecycleDates.created,
+    registryUpdated: lifecycleDates.updated,
+    registryExpires: lifecycleDates.expires,
+    tlsValidFrom: tlsCertificate.validFrom,
+    tlsValidTo: tlsCertificate.validTo,
+    observedAt: lookupObservedAt,
+    dnsStatus: dnsEvidence.status,
+    dnsComplete: dnsEvidence.complete,
+    hasMx: availability.hasMx,
+    hasSpf: availability.hasSpf,
+    hasDmarc: availability.hasDmarc,
+    httpStatus: httpResponse.status,
+    pageObserved: pageIdentity.source === 'html'
+      && ['success', 'partial'].includes(String(pageIdentity.status)),
+    tlsObserved: tlsEvidence.source === 'tls'
+      && ['success', 'partial'].includes(String(tlsEvidence.status))
+      && (Boolean(boundedTechnologyText(tlsEvidence.protocol, 40))
+        || Boolean(boundedTechnologyText(tlsEvidence.connectedAddress, 80))
+        || Object.keys(tlsCertificate).length > 0),
+  });
+  const evidenceCoverage = buildLookupEvidenceCoverageLedger({
+    targetType: result?.type,
+    availability,
+    diagnostics,
+    registrarRdap,
+    registrarStanding,
+    reverseDns,
+    observedNetworkContext,
+    dnsEvidence,
+    httpEvidence,
+    httpResponse,
+    tlsEvidence,
+    pageIdentity,
+    pageRoleProfile,
+    clientBehaviorProfile,
+    technologyProfile,
+    securityPosture,
+    securityTxt,
+    sslbl,
+    rdapParsed,
+    whoisParsed,
+    threatIntelligenceProviders,
+    threatIntelligenceWithheld,
+  });
+  const scoreCoverage = evidenceCoverage.entries
+    .filter((entry) => ['rdap', 'whois', 'availability', 'registrar-rdap', 'dns', 'http', 'page-identity'].includes(entry.id)
+      || entry.id.startsWith('external-'))
+    .map((entry) => ({ source: entry.id, state: entry.state }));
+  const evidenceTopologyTarget = {
+    label: show(result?.registrableDomain || result?.query),
+    detail: `${show(result?.type)} · ${lookupEvidenceDepth} lookup`,
+    status: show(availability.state),
+  };
+  const collectionReceipt = parseLookupCollectionReceipt(result?.collectionReceipt);
+  const caseNameservers = completePublishedNameservers(rdapParsed, {
+    state: rdapDiagnostic.status, complete: rdapDiagnostic.complete === false ? false : null,
+  }, result?.registrableDomain, rdapParsed.domain) ?? (
+    !Array.isArray(rdapParsed.nameservers) || !rdapParsed.nameservers.length
+      ? completePublishedNameservers(whoisParsed, {
+          state: whoisDiagnostic.status, complete: whoisDiagnostic.complete === false ? false : null,
+        }, result?.registrableDomain, whoisParsed.domainName)
+      : null
+  );
+  const checkpointFacts = result?.type === 'domain'
+    ? buildLookupCheckpointFacts(result, { collectionDepth: lookupEvidenceDepth })
+    : [];
+  const sources = {
+    lookupEvidenceDepth, lookupObservedAt, evidenceObservedAtById, populatedWhoisRoles, comparison,
+    registrarPublicationComparison, lifecycleDates, networkDisplay, dnsRehearsalEvidence, registryDisplay,
+    externalRiskContext, outreach, resellers, sourceOnlyCount, redactedComparisonCount, limitedComparisonCount,
+    caseDomain, observedPageBaseline, evidenceTopologyNodes, analystEvidencePivots, activationContext,
+    evidenceCoverage, evidenceTopologyTarget, checkpointFacts,
+  };
+  return { sources, result, lookupView, browserLibraryProfile, compactHttpSummary, rdapDiagnostic,
+    whoisDiagnostic, lookupTaskEvidence, collectionReceipt, caseNameservers, scoreCoverage };
+}
+
+export function projectLookupProfile(observation: ReturnType<typeof projectLookupSources>, input: ProfileInput) {
+  const { profile } = input;
+  const { result, lookupView, sources, browserLibraryProfile, compactHttpSummary, rdapDiagnostic,
+    whoisDiagnostic, collectionReceipt, caseNameservers, scoreCoverage } = observation;
+  const { caseDomain, lookupEvidenceDepth, lifecycleDates, lookupObservedAt, evidenceObservedAtById,
+    observedPageBaseline, comparison, registrarPublicationComparison } = sources;
+  const { availability, rdap, rdapParsed, whoisParsed, registrarRdap, registrarStanding, diagnostics,
+    threatIntelligence, dnsEvidence, dnsRecords, observedNetworkContext, observedNetworkEndpoint, observedNetwork,
+    httpEvidence, tlsEvidence, tlsCertificate, tlsAuthorization, tlsHostname, tlsAltNames, tlsPublicKey, tlsIssuer,
+    pageCanonical, pageOpenGraphUrl, pageForms, pageResources, pageIdentity, structuredDataIdentity } = lookupView;
+  const profileSourceState = input.profileSourceState ?? 'ready';
+  const profileContextReady = profileSourceState === 'ready';
+  const hasActiveBrandProfile = profileContextReady ? Boolean(profile) : null;
+  const profileContextLimitation = profileSourceState === 'ready'
+    ? null
+    : profileSourceState === 'loading'
+      ? 'Browser-local Brand Profile context is still loading. Profile-derived trust, allowlist, resemblance, and official-reference conclusions remain unevaluated.'
+      : 'Browser-local Brand Profile context was unavailable. Profile-derived trust, allowlist, resemblance, and official-reference conclusions remain inconclusive.';
+  const idnAnalysis = result?.type === 'domain'
+    ? analyzeDomainIdn(
+        String(result.registrableDomain || availability.domain || ''),
+        profileContextReady ? profile?.officialDomains || [] : [],
+      )
+    : null;
+  const profileSignals = profileContextReady
+    ? matchProfileSignals(String(availability.domain || result?.registrableDomain || ''), availability, profile)
+    : { trusted: null, faviconMatch: null, faviconNearMatch: null, reusesOfficialAssets: null };
+  const pageComparison = comparePageBaselines(profileContextReady ? profile?.pageBaseline : null, observedPageBaseline);
+  const pageComparisonState = lookupPageComparisonState(result, profile, pageComparison);
+  const pageDisplay = buildLookupPageDisplay({
+    ...lookupView,
+    browserLibraryProfile,
+    pageComparison,
+  });
+  const brandMimicryReview = buildBrandMimicryReview({
+    hasActiveProfile: hasActiveBrandProfile,
+    trustedDomainKind: profileSignals.trusted,
+    profileSignals,
+    pageComparison,
+    hasPasswordField: availability.hasPasswordField,
+    phishingLanguageMatch: availability.phishingLanguageMatch,
+  });
+  const hasWebEvidence = hasLookupWebEvidence(lookupView, pageComparisonState);
   const desiredCertificateBaseline = profile?.desiredPostureBaselines.find((item) => item.domain === (lookupObservationHostname(availability) ?? caseDomain)) ?? null;
   const certificatePolicyReview = buildCertificatePolicyReview({
     observedAt: lookupObservedAt,
@@ -319,72 +407,6 @@ export function buildLookupRouteAnalysis(input: LookupRouteAnalysisInput) {
       allowlisted: profile?.allowlistedDomains ?? [],
     },
   });
-  const analystEvidencePivots = buildAnalystEvidencePivots({
-    type: result?.type,
-    query: result?.query,
-    registrableDomain: result?.registrableDomain,
-    observedAddress: observedNetworkEndpoint.address,
-    observedCidrs: observedNetwork.cidrs,
-    startAutnum: rdapParsed.startAutnum,
-    endAutnum: rdapParsed.endAutnum,
-  });
-  const activationContext = buildActivationContext({
-    registryCreated: lifecycleDates.created,
-    registryUpdated: lifecycleDates.updated,
-    registryExpires: lifecycleDates.expires,
-    tlsValidFrom: tlsCertificate.validFrom,
-    tlsValidTo: tlsCertificate.validTo,
-    observedAt: lookupObservedAt,
-    dnsStatus: dnsEvidence.status,
-    dnsComplete: dnsEvidence.complete,
-    hasMx: availability.hasMx,
-    hasSpf: availability.hasSpf,
-    hasDmarc: availability.hasDmarc,
-    httpStatus: httpResponse.status,
-    pageObserved: pageIdentity.source === 'html'
-      && ['success', 'partial'].includes(String(pageIdentity.status)),
-    tlsObserved: tlsEvidence.source === 'tls'
-      && ['success', 'partial'].includes(String(tlsEvidence.status))
-      && (Boolean(boundedTechnologyText(tlsEvidence.protocol, 40))
-        || Boolean(boundedTechnologyText(tlsEvidence.connectedAddress, 80))
-        || Object.keys(tlsCertificate).length > 0),
-  });
-  const acquisitionDueDiligence = buildAcquisitionDueDiligence({
-    availability,
-    registryInsights,
-    activationContext,
-    dnsEvidence,
-    dnsRecords,
-    tlsEvidence,
-  });
-  const evidenceCoverage = buildLookupEvidenceCoverageLedger({
-    targetType: result?.type,
-    availability,
-    diagnostics,
-    registrarRdap,
-    registrarStanding,
-    reverseDns,
-    observedNetworkContext,
-    dnsEvidence,
-    httpEvidence,
-    httpResponse,
-    tlsEvidence,
-    pageIdentity,
-    pageRoleProfile,
-    clientBehaviorProfile,
-    technologyProfile,
-    securityPosture,
-    securityTxt,
-    sslbl,
-    rdapParsed,
-    whoisParsed,
-    threatIntelligenceProviders,
-    threatIntelligenceWithheld,
-  });
-  const scoreCoverage = evidenceCoverage.entries
-    .filter((entry) => ['rdap', 'whois', 'availability', 'registrar-rdap', 'dns', 'http', 'page-identity'].includes(entry.id)
-      || entry.id.startsWith('external-'))
-    .map((entry) => ({ source: entry.id, state: entry.state }));
   const pageBaselineMatch = profileContextReady ? hasStrongPageIdentityReviewMatch(pageComparison) : null;
   const idnReferenceMatch = profileContextReady ? Boolean(idnAnalysis?.referenceMatches.length) : null;
   const scoredAvailability = {
@@ -402,10 +424,109 @@ export function buildLookupRouteAnalysis(input: LookupRouteAnalysisInput) {
     sourceCoverage: scoreCoverage,
   };
   const opportunity: OpportunityExplanation | null = explainOpportunityScore(scoredAvailability);
-  const risk: RiskExplanation | null = profileContextReady ? explainRiskScore(scoredAvailability) : null;
-  const riskSensitivity: RiskScoreSensitivity | null = profileContextReady
-    ? buildRiskScoreSensitivity(scoredAvailability)
-    : null;
+  const { risk, riskSensitivity } = profileContextReady
+    ? explainRiskWithSensitivity(scoredAvailability)
+    : { risk: null, riskSensitivity: null };
+  const lookupSummary = buildLookupSummaryModel({
+    availability,
+    rdapParsed,
+    whoisParsed,
+    registrarRdap,
+    registrarStanding,
+    registryComparison: comparison,
+    registrarPublicationComparison,
+    diagnostics,
+    profileSignals,
+    idnAnalysis,
+    resultObservedAt: lookupObservedAt,
+    createdDate: lifecycleDates.created,
+    expiresDate: lifecycleDates.expires,
+    updatedDate: lifecycleDates.updated,
+  });
+  const caseEvidence = {
+    ...(collectionReceipt ? { collectionReceipt } : {}),
+    capturedAt: caseCaptureTime(result?.observedAt, [
+      { state: rdapDiagnostic.status, observedAt: evidenceObservedAtById.rdap },
+      { state: whoisDiagnostic.status, observedAt: evidenceObservedAtById.whois },
+      { state: rec(diagnostics.availability).status, observedAt: availability.observedAt },
+      ...[dnsEvidence, httpEvidence, tlsEvidence, pageIdentity].map(({ status, observedAt }) => ({ state: status, observedAt })),
+    ]),
+    inputHostname: typeof result?.inputHostname === 'string' ? result.inputHostname : null,
+    ...(typeof availability.observationHostname === 'string' ? { observationHostname: availability.observationHostname } : {}),
+    ...(availability.webObservationMode === 'selected_url' ? { webObservationMode: 'selected_url' as const } : {}),
+    availability: boundedTechnologyText(availability.state, 40),
+    confidence: boundedTechnologyText(availability.confidence, 40) || null,
+    riskModelVersion: risk?.modelVersion ?? null,
+    riskScore: risk?.score ?? null,
+    opportunityModelVersion: opportunity?.modelVersion ?? null,
+    opportunityScore: opportunity?.score ?? null,
+    riskFactors: risk?.factors.map((factor) => ({ label: factor.label, points: factor.delta })) ?? [],
+    opportunityFactors: opportunity?.factors.map((factor) => ({ label: factor.label, points: factor.delta })) ?? [],
+    registrar: entityDisplayName(availability.registrar)
+      || entityDisplayName(rdapParsed.registrar)
+      || entityDisplayName(whoisParsed.registrar),
+    createdDate: lifecycleDates.created,
+    expiryDate: lifecycleDates.expires,
+    nameservers: caseNameserverSet(caseNameservers),
+    hasMx: availability.hasMx ?? null,
+    hasNullMx: availability.hasNullMx ?? null,
+    hasSpf: availability.hasSpf ?? null,
+    hasDmarc: availability.hasDmarc ?? null,
+    activityStatus: boundedTechnologyText(availability.activityStatus, 40) || null,
+    websiteProbeDetail: boundedTechnologyText(availability.websiteProbeDetail, 500) || null,
+    webCollectionQuality: webCollectionQualityForCapture(availability.webCollectionQuality, lookupEvidenceDepth),
+    pageTitle: availability.pageTitle ?? null,
+    faviconMatch: profileSignals.faviconMatch ?? null,
+    faviconNearMatch: profileSignals.faviconNearMatch ?? null,
+    reusesOfficialAssets: profileSignals.reusesOfficialAssets ?? null,
+    hasPasswordField: availability.hasPasswordField ?? null,
+    hasExternalFormAction: availability.hasExternalFormAction ?? null,
+    hasExternalPasswordForm: availability.hasExternalPasswordForm ?? null,
+    phishingLanguageMatch: availability.phishingLanguageMatch ?? null,
+    privacyProtected: availability.privacyProtected ?? null,
+    idnReferenceMatch,
+    pageBaselineMatch,
+    hasActiveBrandProfile,
+    profileContextState: profileSourceState,
+    profileContextLimitation,
+    ...compactHttpSummary,
+    mutationTypes: [],
+  };
+  return { observation, hasActiveBrandProfile, analysis: {
+    ...sources, idnAnalysis, profileSignals, profileSourceState, profileContextLimitation, opportunity, risk, riskSensitivity,
+    pageComparison, pageComparisonState, pageDisplay, brandMimicryReview, hasWebEvidence, certificatePolicyReview,
+    lookupAssetGraph, lookupSummary, caseEvidence,
+  } };
+}
+
+export function projectLookupDecision(context: ReturnType<typeof projectLookupProfile>, input: DecisionInput) {
+  const { task } = input;
+  const { observation, analysis, hasActiveBrandProfile } = context;
+  const { result, lookupView, lookupTaskEvidence, rdapDiagnostic, whoisDiagnostic } = observation;
+  const { availability, registrarStanding, registrarRdap, registryInsights, dnsEvidence, dnsRecords, tlsEvidence,
+    httpEvidence, pageCanonical, pageOpenGraphUrl, tlsAuthorization, securityTxt, observedNetworkContext,
+    technologyProfile, timing: lookupTiming } = lookupView;
+  const { caseDomain, outreach, lookupObservedAt, evidenceCoverage, evidenceObservedAtById, comparison,
+    registrarPublicationComparison, certificatePolicyReview, activationContext, profileSourceState, lookupAssetGraph } = analysis;
+  const abuseRecipientResolution = resolveAbuseRecipients({
+    registryInsights,
+    registrarIanaId: rec(registrarStanding).ianaId,
+    registrationObservedAt: lookupObservedAt,
+    availabilityAbuse: availability.abuse,
+    securityTxt,
+    networkContext: observedNetworkContext,
+    technologyProfile,
+    ...(Number.isFinite(Date.parse(input.now)) ? { now: new Date(input.now) } : {}),
+  });
+  const hasCaseSection = Boolean(caseDomain) || Boolean(outreach) || abuseRecipientResolution.recipients.length > 0;
+  const acquisitionDueDiligence = task === 'acquisition' && result?.type === 'domain' ? buildAcquisitionDueDiligence({
+    availability,
+    registryInsights,
+    activationContext,
+    dnsEvidence,
+    dnsRecords,
+    tlsEvidence,
+  }) : null;
   const lookupSourceRefreshPlan = buildLookupSourceRefreshPlan(
     evidenceCoverage,
     lookupObservedAt,
@@ -475,23 +596,8 @@ export function buildLookupRouteAnalysis(input: LookupRouteAnalysisInput) {
     facts: lookupDecisionFacts,
     evidenceImpact: lookupEvidenceImpactPlan,
   });
-  const lookupSummary = buildLookupSummaryModel({
-    availability,
-    rdapParsed,
-    whoisParsed,
-    registrarRdap,
-    registrarStanding,
-    registryComparison: comparison,
-    registrarPublicationComparison,
-    diagnostics,
-    profileSignals,
-    idnAnalysis,
-    resultObservedAt: lookupObservedAt,
-    createdDate: lifecycleDates.created,
-    expiresDate: lifecycleDates.expires,
-    updatedDate: lifecycleDates.updated,
-  });
   const lookupInvestigationBrief = buildLookupInvestigationBrief({
+    generatedAt: input.now,
     target: result?.registrableDomain || result?.query,
     targetType: result?.type,
     task,
@@ -500,125 +606,11 @@ export function buildLookupRouteAnalysis(input: LookupRouteAnalysisInput) {
     quality: evidenceQualityMatrix,
     graph: lookupAssetGraph,
   });
-  const evidenceTopologyTarget = {
-    label: show(result?.registrableDomain || result?.query),
-    detail: `${show(result?.type)} · ${lookupEvidenceDepth} lookup`,
-    status: show(availability.state),
-  };
-  const collectionReceipt = parseLookupCollectionReceipt(result?.collectionReceipt);
-  const caseNameservers = completePublishedNameservers(rdapParsed, {
-    state: rdapDiagnostic.status, complete: rdapDiagnostic.complete === false ? false : null,
-  }, result?.registrableDomain, rdapParsed.domain) ?? (
-    !Array.isArray(rdapParsed.nameservers) || !rdapParsed.nameservers.length
-      ? completePublishedNameservers(whoisParsed, {
-          state: whoisDiagnostic.status, complete: whoisDiagnostic.complete === false ? false : null,
-        }, result?.registrableDomain, whoisParsed.domainName)
-      : null
-  );
-  const caseEvidence = {
-    ...(collectionReceipt ? { collectionReceipt } : {}),
-    capturedAt: caseCaptureTime(result?.observedAt, [
-      { state: rdapDiagnostic.status, observedAt: evidenceObservedAtById.rdap },
-      { state: whoisDiagnostic.status, observedAt: evidenceObservedAtById.whois },
-      { state: rec(diagnostics.availability).status, observedAt: availability.observedAt },
-      ...[dnsEvidence, httpEvidence, tlsEvidence, pageIdentity].map(({ status, observedAt }) => ({ state: status, observedAt })),
-    ]),
-    inputHostname: typeof result?.inputHostname === 'string' ? result.inputHostname : null,
-    ...(typeof availability.observationHostname === 'string' ? { observationHostname: availability.observationHostname } : {}),
-    ...(availability.webObservationMode === 'selected_url' ? { webObservationMode: 'selected_url' as const } : {}),
-    availability: boundedTechnologyText(availability.state, 40),
-    confidence: boundedTechnologyText(availability.confidence, 40) || null,
-    riskModelVersion: risk?.modelVersion ?? null,
-    riskScore: risk?.score ?? null,
-    opportunityModelVersion: opportunity?.modelVersion ?? null,
-    opportunityScore: opportunity?.score ?? null,
-    riskFactors: risk?.factors.map((factor) => ({ label: factor.label, points: factor.delta })) ?? [],
-    opportunityFactors: opportunity?.factors.map((factor) => ({ label: factor.label, points: factor.delta })) ?? [],
-    registrar: entityDisplayName(availability.registrar)
-      || entityDisplayName(rdapParsed.registrar)
-      || entityDisplayName(whoisParsed.registrar),
-    createdDate: lifecycleDates.created,
-    expiryDate: lifecycleDates.expires,
-    nameservers: caseNameserverSet(caseNameservers),
-    hasMx: availability.hasMx ?? null,
-    hasNullMx: availability.hasNullMx ?? null,
-    hasSpf: availability.hasSpf ?? null,
-    hasDmarc: availability.hasDmarc ?? null,
-    activityStatus: boundedTechnologyText(availability.activityStatus, 40) || null,
-    websiteProbeDetail: boundedTechnologyText(availability.websiteProbeDetail, 500) || null,
-    webCollectionQuality: webCollectionQualityForCapture(availability.webCollectionQuality, lookupEvidenceDepth),
-    pageTitle: availability.pageTitle ?? null,
-    faviconMatch: profileSignals.faviconMatch ?? null,
-    faviconNearMatch: profileSignals.faviconNearMatch ?? null,
-    reusesOfficialAssets: profileSignals.reusesOfficialAssets ?? null,
-    hasPasswordField: availability.hasPasswordField ?? null,
-    hasExternalFormAction: availability.hasExternalFormAction ?? null,
-    hasExternalPasswordForm: availability.hasExternalPasswordForm ?? null,
-    phishingLanguageMatch: availability.phishingLanguageMatch ?? null,
-    privacyProtected: availability.privacyProtected ?? null,
-    idnReferenceMatch,
-    pageBaselineMatch,
-    hasActiveBrandProfile,
-    profileContextState: profileSourceState,
-    profileContextLimitation,
-    ...compactHttpSummary,
-    mutationTypes: [],
-  };
-  const checkpointFacts = result?.type === 'domain'
-    ? buildLookupCheckpointFacts(result, { collectionDepth: lookupEvidenceDepth })
-    : [];
+  return { ...analysis, hasCaseSection, abuseRecipientResolution, acquisitionDueDiligence, lookupSourceRefreshPlan,
+    lookupDecisionSupport, lookupDecisionFacts, lookupClaimReadiness, lookupEvidenceImpactPlan, lookupReviewActionModel,
+    evidenceQualityMatrix, lookupInvestigationBrief };
+}
 
-  return {
-    lookupEvidenceDepth,
-    lookupObservedAt,
-    evidenceObservedAtById,
-    populatedWhoisRoles,
-    comparison,
-    registrarPublicationComparison,
-    lifecycleDates,
-    networkDisplay,
-    dnsRehearsalEvidence,
-    registryDisplay,
-    idnAnalysis,
-    profileSignals,
-    profileSourceState,
-    profileContextLimitation,
-    externalRiskContext,
-    opportunity,
-    risk,
-    riskSensitivity,
-    outreach,
-    abuseRecipientResolution,
-    resellers,
-    sourceOnlyCount,
-    redactedComparisonCount,
-    limitedComparisonCount,
-    caseDomain,
-    observedPageBaseline,
-    pageComparison,
-    pageComparisonState,
-    pageDisplay,
-    brandMimicryReview,
-    hasWebEvidence,
-    hasCaseSection,
-    evidenceTopologyNodes,
-    certificatePolicyReview,
-    lookupAssetGraph,
-    analystEvidencePivots,
-    activationContext,
-    acquisitionDueDiligence,
-    evidenceCoverage,
-    lookupSourceRefreshPlan,
-    lookupDecisionSupport,
-    lookupDecisionFacts,
-    lookupClaimReadiness,
-    lookupEvidenceImpactPlan,
-    lookupReviewActionModel,
-    evidenceQualityMatrix,
-    lookupSummary,
-    lookupInvestigationBrief,
-    evidenceTopologyTarget,
-    caseEvidence,
-    checkpointFacts,
-  };
+export function buildLookupRouteAnalysis(input: LookupRouteAnalysisInput) {
+  return projectLookupDecision(projectLookupProfile(projectLookupSources(input), input), input);
 }

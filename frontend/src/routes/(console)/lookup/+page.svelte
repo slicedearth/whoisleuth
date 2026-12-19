@@ -50,7 +50,8 @@
   } from '#lib/analysis/lookup-exports.ts';
   import { createLookupViewModel } from '#lib/analysis/lookup-response.ts';
   import { formatDate, records, show } from '#lib/analysis/lookup-display-model.ts';
-  import { buildLookupRouteAnalysis } from '#lib/analysis/lookup-route-analysis.ts';
+  import { reviewClock } from '#lib/review-clock.ts';
+  import { projectLookupSources, projectLookupProfile, projectLookupDecision } from '#lib/analysis/lookup-route-analysis.ts';
   import type { LookupClaimId } from '#lib/analysis/lookup-claim-readiness.ts';
   import type {
     LookupFreshnessPolicyInput,
@@ -236,20 +237,19 @@
   const pageIdentity = $derived(lookupView.pageIdentity);
   const technologyProfile = $derived(lookupView.technologyProfile);
   const securityPosture = $derived(lookupView.securityPosture);
+  const observation = $derived(projectLookupSources({
+    result: session.observation.response, lookupView, completedLookupDepth: session.observation.depth,
+  }));
+  const profileReview = $derived(projectLookupProfile(observation, { profile, profileSourceState }));
   const lookupAnalysis = $derived(
-    buildLookupRouteAnalysis({
-      now: new Date().toISOString(),
-      result: session.observation.response,
-      lookupView,
-      profile,
-      profileSourceState,
+    projectLookupDecision(profileReview, {
+      now: new Date($reviewClock).toISOString(),
       task: session.task,
       hasReviewedCaseRecipient: Boolean(
         caseRecord?.actions.some(
           (action) => Boolean(action.recipient) && Boolean(action.contactSource),
         ),
       ),
-      completedLookupDepth: session.observation.depth,
       ...(freshnessPolicyInput ? { freshnessPolicy: freshnessPolicyInput } : {}),
     }),
   );
@@ -831,7 +831,7 @@
               />
             {/if}
 
-            {#if session.observation.response?.type === 'domain' && session.task === 'acquisition'}
+            {#if session.observation.response?.type === 'domain' && session.task === 'acquisition' && acquisitionDueDiligence}
               <DeferredSurface
                 load={() => import('#lib/components/LookupAcquisitionDueDiligence.svelte')}
                 loadingLabel="Loading acquisition due-diligence review…"

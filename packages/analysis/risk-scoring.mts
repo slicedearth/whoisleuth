@@ -297,7 +297,15 @@ export function explainRiskScore(input: RiskInput): RiskExplanation | null {
 }
 
 export function buildRiskScoreSensitivity(input: RiskInput): RiskScoreSensitivity | null {
-  const baseline = explainRiskScoreInternal(input, null, CURRENT_RISK_MODEL);
+  return sensitivityFor(input, explainRiskScore(input));
+}
+
+export function explainRiskWithSensitivity(input: RiskInput) {
+  const risk = explainRiskScore(input);
+  return { risk, riskSensitivity: sensitivityFor(input, risk) };
+}
+
+function sensitivityFor(input: RiskInput, baseline: RiskExplanation | null): RiskScoreSensitivity | null {
   if (!baseline) return null;
   const removableFamilies = REMOVABLE_RISK_FAMILIES
     .filter((family) => baseline.families.some((item) => item.id === family && item.contribution > 0));

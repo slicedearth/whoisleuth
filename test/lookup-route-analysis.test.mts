@@ -7,6 +7,7 @@ import {
 } from '../lib/lookup-response-contract.mts';
 import {
   buildLookupRouteAnalysis,
+  projectLookupSources, projectLookupProfile, projectLookupDecision,
   latestLookupTimestamp,
 } from '../frontend/src/lib/analysis/lookup-route-analysis.ts';
 import {
@@ -91,6 +92,27 @@ describe('Lookup route analysis', () => {
     assert.equal(analyse().capturedAt, result.observedAt);
     Object.assign(result.rdap?.parsed ?? {}, { nameserversTruncated: true });
     assert.deepEqual(analyse().nameservers, []);
+  });
+
+  test('task and clock changes reuse the source and profile work but not the decision', () => {
+    const result = response();
+    const input = { result, lookupView: createLookupViewModel(result), completedLookupDepth: 'deep', profile: null } as const;
+    const source = projectLookupSources(input);
+    const context = projectLookupProfile(source, input);
+    const first = projectLookupDecision(context, { task: 'general', now: '2026-07-01T02:00:00.000Z' });
+    assert.equal(first.acquisitionDueDiligence, null);
+    const changed = { task: 'acquisition', now: '2026-09-01T02:00:00.000Z', hasReviewedCaseRecipient: true } as const;
+    const later = projectLookupDecision(context, changed);
+    assert.deepEqual(later, buildLookupRouteAnalysis({ ...input, ...changed }));
+    assert.ok(later.acquisitionDueDiligence);
+    assert.strictEqual(first.lookupAssetGraph, later.lookupAssetGraph);
+    assert.strictEqual(first.caseEvidence, later.caseEvidence);
+    assert.strictEqual(first.evidenceCoverage, later.evidenceCoverage);
+    assert.equal(first.lookupSourceRefreshPlan.stale, false);
+    assert.equal(later.lookupSourceRefreshPlan.stale, true);
+    const switched = projectLookupProfile(source, { profile: null, profileSourceState: 'loading' });
+    assert.equal(projectLookupDecision(switched, changed).risk, null);
+    assert.notStrictEqual(switched.analysis.lookupAssetGraph, first.lookupAssetGraph);
   });
 
   test('freshness is evaluated against the supplied review clock', () => {
