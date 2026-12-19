@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
@@ -111,6 +111,24 @@ describe('schema source coverage', () => {
     assert.equal(MAX_SCHEMA_SOURCE_CANDIDATE_BYTES, POLICY_SCHEMA_CANDIDATE_BYTES);
     assert.equal(MAX_SCHEMA_SOURCE_STATIC_EVALUATION_STEPS, POLICY_STATIC_EVALUATION_STEPS);
   });
+
+  test('counts repeated names once without collapsing file-scoped schema uses or admitting excess names', async (t) => {
+    const root = await fixtureRepository(t);
+    for (let i = 0; i < 10; i++) {
+      const names = Array.from({ length: 10_000 }, (_, j) => `ref${i}_${j}`);
+      await writeFile(path.join(root, 'lib', `refs${i}.mts`), `[${names.join(',')}];`);
+    }
+    for (const file of ['left', 'right']) {
+      await writeFile(path.join(root, 'lib', `${file}.mts`), `export default { schema: ref0_0 };`);
+    }
+    const discovery = await discoverSchemaSources(root);
+    assert.deepEqual(discovery.emitters.map(({ file, symbol }) => [file, symbol]), [
+      ['lib/left.mts', 'ref0_0'], ['lib/right.mts', 'ref0_0'],
+    ]);
+    await writeFile(path.join(root, 'lib', 'extra.mts'), 'anotherName;');
+    await assert.rejects(discoverSchemaSources(root), /100000 distinct symbol names/u);
+  });
+
   test('discovers literals and definitions while excluding comments', () => {
     const result = discoverSchemaIdentifiersInSource(`
       // const HIDDEN_SCHEMA = 'whoisleuth.hidden';
@@ -459,6 +477,14 @@ describe('schema source coverage', () => {
     await rm(path.join(root, 'frontend/src/styles/linked.css'));
     await writeFile(path.join(root, 'frontend/src/lib/components/stage.html'), '<script>{"schema":"whoisleuth.hidden"}</script>');
     await assert.rejects(discoverSchemaSources(root), /unclassified source path.*stage\.html/u);
+  });
+
+  test('checks the exact numeric kernel and rejects unreviewed Rust sources', async () => {
+    const file = 'tools/region-trial/score.rs';
+    const source = await readFile(new URL('../' + file, import.meta.url), 'utf8');
+    assert.deepEqual(discoverSchemaIdentifiersInSource(source, file).occurrences, []);
+    assert.throws(() => discoverSchemaIdentifiersInSource(source, 'tools/other.rs'), /requires review/u);
+    assert.throws(() => discoverSchemaIdentifiersInSource(source + 'const ID: &str = "example";', file), /requires review/u);
   });
 
   test('treats only browser companion page markup and styles as non-source; its scripts stay schema sources', async (t) => {

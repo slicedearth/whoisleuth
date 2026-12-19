@@ -93,7 +93,7 @@ const SCHEMA_SOURCE_IGNORED_DIRECTORY_NAMES = new Set([
   'test-results',
 ]);
 
-const SOURCE_EXTENSIONS = new Set(['.cjs', '.cts', '.js', '.json', '.jsx', '.mjs', '.mts', '.svelte', '.ts', '.tsx']);
+const SOURCE_EXTENSIONS = new Set(['.cjs', '.cts', '.js', '.json', '.jsx', '.mjs', '.mts', '.rs', '.svelte', '.ts', '.tsx']);
 // Prose is not executable schema source. New contributor documents and package
 // READMEs do not need a per-file exception; runtime templates still do.
 function isConventionalMarkdown(relative: string): boolean {
@@ -165,7 +165,6 @@ export type SchemaSourceDiscovery = Readonly<{
   aliases: readonly SourceSchemaAlias[];
   emitters: readonly SourceSchemaEmitter[];
   localDeclarations: readonly SourceLocalDeclaration[];
-  referencedSymbolsByFile: Readonly<Record<string, readonly string[]>>;
   digestSha256: string;
 }>;
 
@@ -459,10 +458,11 @@ export async function discoverSchemaSources(
   const aliases: SourceSchemaAlias[] = [];
   const emitters: SourceSchemaEmitter[] = [];
   const localDeclarations: SourceLocalDeclaration[] = [];
-  const referencedSymbolsByFile: Record<string, readonly string[]> = {};
+  // Only the vocabulary needs a global budget. Keep actual bindings and
+  // emitters file-scoped even when two modules use the same local name.
+  const referencedSymbols = new Set<string>();
   const digest = createHash('sha256');
   let totalBytes = 0;
-  let referencedSymbolCount = 0;
   for (const file of files) {
     const raw = await readBoundedRegularFileWithin(repositoryRoot, file, {
       maximumBytes: MAX_SCHEMA_SOURCE_FILE_BYTES,
@@ -484,11 +484,13 @@ export async function discoverSchemaSources(
     appendBounded(aliases, result.aliases, MAX_SCHEMA_SOURCE_BINDINGS, `Schema source coverage exceeds ${MAX_SCHEMA_SOURCE_BINDINGS} aliases.`);
     appendBounded(emitters, result.emitters, MAX_SCHEMA_SOURCE_BINDINGS, `Schema source coverage exceeds ${MAX_SCHEMA_SOURCE_BINDINGS} emitters.`);
     appendBounded(localDeclarations, result.localDeclarations, MAX_SCHEMA_SOURCE_REFERENCES, `Schema source coverage exceeds ${MAX_SCHEMA_SOURCE_REFERENCES} local declarations.`);
-    referencedSymbolCount += result.referencedSymbols.length;
-    if (referencedSymbolCount > MAX_SCHEMA_SOURCE_REFERENCES) {
-      throw new TypeError(`Schema source coverage exceeds ${MAX_SCHEMA_SOURCE_REFERENCES} symbol references.`);
+    for (const name of result.referencedSymbols) {
+      if (referencedSymbols.has(name)) continue;
+      if (referencedSymbols.size >= MAX_SCHEMA_SOURCE_REFERENCES) {
+        throw new TypeError(`Schema source coverage exceeds ${MAX_SCHEMA_SOURCE_REFERENCES} distinct symbol names.`);
+      }
+      referencedSymbols.add(name);
     }
-    referencedSymbolsByFile[file] = result.referencedSymbols;
     digest.update(file, 'utf8').update('\0').update(createHash('sha256').update(raw).digest('hex'), 'utf8').update('\n');
   }
   const identifiers = [...new Set([
@@ -510,7 +512,6 @@ export async function discoverSchemaSources(
     aliases: Object.freeze(aliases),
     emitters: Object.freeze(emitters),
     localDeclarations: Object.freeze(localDeclarations),
-    referencedSymbolsByFile: Object.freeze(referencedSymbolsByFile),
     digestSha256: digest.digest('hex'),
   });
 }

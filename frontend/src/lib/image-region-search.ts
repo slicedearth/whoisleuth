@@ -1,12 +1,12 @@
-import { locateSimilarRegion, prepareRegionSearch, REGION_SEARCH_FILE_BYTES, REGION_SEARCH_MAX_FILES, REGION_SEARCH_MAX_PIXELS,
+import { locateSimilarRegion, regionScorer, prepareRegionSearch, REGION_SEARCH_FILE_BYTES, REGION_SEARCH_MAX_FILES, REGION_SEARCH_MAX_PIXELS,
   REGION_SEARCH_TOTAL_BYTES, resampleRegion, type RegionBox, type RegionSearchImage } from '../../../packages/comparison/image-region-search.mts';
 import { readArtifactPngDimensions } from './artifact-preview.ts';
 
-type Candidate = { state: 'lead'; region: RegionBox; preview: RegionSearchImage } | { state: 'no_lead' | 'ambiguous' | 'undersampled' | 'unavailable' };
+export type RegionCandidate = { state: 'lead'; error: number; region: RegionBox; preview: RegionSearchImage } | { state: 'no_lead' | 'ambiguous' | 'undersampled' | 'unavailable' };
 export type LocalRegionSearchResult =
   | { state: 'insufficient_detail' }
-  | { state: 'searched'; reference: RegionSearchImage; candidates: readonly Candidate[] };
-export type LocalRegionSearchInput = Readonly<{ reference: Blob; region: RegionBox; candidates: readonly (Blob | null)[] }>;
+  | { state: 'searched'; reference: RegionSearchImage; candidates: readonly RegionCandidate[]; masked?: readonly RegionCandidate[] | null };
+export type LocalRegionSearchInput = Readonly<{ reference: Blob; region: RegionBox; masks?: readonly RegionBox[]; candidates: readonly (Blob | null)[] }>;
 
 export async function readSearchPngSize(file: Blob) {
   if (!(file instanceof Blob) || !file.size || file.size > REGION_SEARCH_FILE_BYTES)
@@ -31,13 +31,13 @@ function thumbnail(image: RegionSearchImage, region: RegionBox): RegionSearchIma
   const scale = Math.min(1, PREVIEW_EDGE / Math.max(region.width, region.height));
   return resampleRegion(image, region, Math.max(1, Math.round(region.width * scale)), Math.max(1, Math.round(region.height * scale)));
 }
-async function describeReference(file: Blob, box: RegionBox) {
+async function describeReference(file: Blob, box: RegionBox, masks?: readonly RegionBox[]) {
   const image = await openPng(file);
   const template = prepareRegionSearch(image, box);
-  return template ? { template, preview: thumbnail(image, box) } : null;
+  return template ? { template, masked: masks?.length ? prepareRegionSearch(image, box, masks) : null, preview: thumbnail(image, box) } : null;
 }
 /** One disposable local operation. Candidate failures are distinct from a search with no lead. */
-export async function searchSelectedPngRegions(input: LocalRegionSearchInput): Promise<LocalRegionSearchResult> {
+export async function searchSelectedPngRegions(input: LocalRegionSearchInput, scorer = regionScorer): Promise<LocalRegionSearchResult> {
   if (!Array.isArray(input.candidates) || !input.candidates.length || input.candidates.length > REGION_SEARCH_MAX_FILES)
     throw new TypeError('Select one to eight retained PNG files.');
   let bytes = input.reference.size;
@@ -48,16 +48,26 @@ export async function searchSelectedPngRegions(input: LocalRegionSearchInput): P
     bytes += file.size;
   }
   if (bytes > REGION_SEARCH_TOTAL_BYTES) throw new TypeError('Selection exceeds the 32-MiB search bound.');
-  const reference = await describeReference(input.reference, input.region);
+  const reference = await describeReference(input.reference, input.region, input.masks);
   if (!reference) return { state: 'insufficient_detail' };
-  const candidates: Candidate[] = [];
-  for (const file of input.candidates) {
-    if (!file) { candidates.push({ state: 'unavailable' }); continue; }
-    try {
-      const image = await openPng(file);
-      const found = locateSimilarRegion(reference.template, image);
-      candidates.push(found.state === 'lead' ? { state: 'lead', region: found.box, preview: thumbnail(image, found.box) } : found);
-    } catch { candidates.push({ state: 'unavailable' }); }
+  const candidates: RegionCandidate[] = [], masked: RegionCandidate[] = [];
+  function match(template: NonNullable<ReturnType<typeof prepareRegionSearch>>, image: RegionSearchImage | null): RegionCandidate {
+    if (!image) return { state: 'unavailable' };
+    const found = locateSimilarRegion(template, image, scorer);
+    return found.state === 'lead'
+      ? { state: 'lead', region: found.box, error: found.error, preview: thumbnail(image, found.box) } : found;
   }
-  return { state: 'searched', reference: reference.preview, candidates };
+  for (const file of input.candidates) {
+    const image = file ? await openPng(file).catch(() => null) : null;
+    candidates.push(match(reference.template, image));
+    if (reference.masked) masked.push(match(reference.masked, image));
+  }
+  return { state: 'searched', reference: reference.preview, candidates,
+    ...(input.masks?.length ? { masked: reference.masked ? masked : null } : {}) };
+}
+
+/** Only direct leads are ranked. Keep all abstentions in selection order. */
+export function rankRegionCandidates(result: Extract<LocalRegionSearchResult, { state: 'searched' }>) {
+  return result.candidates.map((original, index) => ({ original, index, match: result.masked?.[index] ?? original }))
+    .sort((a, b) => (a.match.state === 'lead' ? a.match.error : Infinity) - (b.match.state === 'lead' ? b.match.error : Infinity));
 }

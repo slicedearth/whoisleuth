@@ -146,6 +146,12 @@ it checks a reachable local Docker socket or the exact binaries in
 `WHOISLEUTH_VERIFICATION_REDIS_BIN_DIR` without starting a server or pulling an
 image. The Redis suite still starts and cleans up its own private fixture.
 
+For an optional comparison of image-region scoring in isolated workers, run
+`node tools/region-trial/measure.mts` with the three browser engines, Rust and
+the `wasm32-unknown-unknown` target installed. It uses synthetic images, checks
+the worker policy and compares results before reporting timings. The trial is
+not part of the shipped application or a measure of matching accuracy.
+
 Run `npm run test:properties` for bounded generated protocol, saved-data and
 workspace tests. Use `npm run test:properties:stress` for the expanded sample;
 the hosted test-health run uses its run number as the seed. For a failed

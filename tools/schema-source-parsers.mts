@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 
 import ts from 'typescript';
@@ -1302,6 +1303,16 @@ export function discoverSchemaIdentifiersInSource(source: string, file: string):
     throw new TypeError(`Schema source ${file} exceeds ${MAX_SCHEMA_SOURCE_FILE_BYTES} bytes.`);
   }
   const extension = path.extname(file).toLowerCase();
+  if (extension === '.rs') {
+    // The reviewed numeric trial has no document inputs, strings or schema
+    // emitters. Include it in the source inventory; do not parse Rust as TS.
+    const digest = createHash('sha256').update(source.replaceAll('\r\n', '\n')).digest('hex');
+    if (file !== 'tools/region-trial/score.rs' || digest !== 'c565e1b14aabd82b180f13f672ccbff1c3c9a0db7a447e23290157097c51dcc8') {
+      throw new TypeError(`Rust schema source requires review: ${file}`);
+    }
+    return { occurrences: [], definitions: [], dynamicConstructions: [], imports: [],
+      aliases: [], emitters: [], localDeclarations: [], referencedSymbols: [] };
+  }
   if (extension === '.json') return discoverJsonSource(source, file);
   if (extension === '.svelte') return discoverSvelteSource(source, file);
   return discoverTypeScriptSource(source, file);

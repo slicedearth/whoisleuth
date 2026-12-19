@@ -65,6 +65,23 @@ test('screenshot search opens only deliberated retained PNGs and shows both matc
   expect(await readBrowserLocalCollection(page, 'cases')).toEqual(stored);
   expect(await storedFiles(page)).toEqual(bytes);
   expect(requests).toEqual([]);
+  await search.getByText('Compare without a logo', { exact: false }).press('Enter');
+  await search.getByRole('button', { name: 'Add mask' }).click();
+  const mask = search.getByRole('group', { name: 'Mask 1', exact: true });
+  for (const [field, value] of [['Left (px)', '9'], ['Top (px)', '13'], ['Width (px)', '20'], ['Height (px)', '20']] as const)
+    await mask.getByRole('spinbutton', { name: field, exact: true }).fill(value);
+  await search.getByRole('button', { name: 'Search selected images', exact: true }).press('Enter');
+  await expect(search.getByRole('heading', { name: 'Screenshot search results' })).toBeFocused();
+  const lead = search.getByRole('listitem').filter({ hasText: 'related.png' }).filter({ hasText: 'Full crop: Visual lead' });
+  await expect(lead.locator('strong').filter({ hasText: 'Visual lead' })).toBeVisible();
+  await expect(lead.getByText(/Separate Case evidence/u)).toBeVisible();
+  await search.getByText('Review the first five suggestions per search').press('Enter');
+  await search.getByRole('combobox', { name: /\brelated\.png/u }).selectOption('false');
+  for (const method of ['Full crop', 'Masked']) {
+    await expect(search.getByRole('status').getByText(new RegExp('^' + method + ' .*1 false lead', 'u'))).toBeVisible();
+  }
+  await expectNoHorizontalOverflow(page);
+  expect(requests).toEqual([]);
   await candidate.uncheck();
   await expect(search.getByRole('heading', { name: 'Screenshot search results' })).toHaveCount(0);
 });

@@ -1,7 +1,15 @@
 import { runBrowserWorkerOperation } from './browser-worker-operation.ts';
 import type { InvestigationPackageInputs, InvestigationPackageKind, InvestigationPackageRequest, InvestigationPackageResponse, InvestigationPackageResults } from './investigation-package-worker-model.ts';
-import { isRegionPreview } from './image-region-search.ts';
+import { isRegionPreview, type RegionCandidate } from './image-region-search.ts';
 import { REGION_SEARCH_MAX_FILES } from '../../../packages/comparison/image-region-search.mts';
+
+function validMatches(items: readonly RegionCandidate[], count: number) {
+  return Array.isArray(items) && items.length === count && count > 0 && count <= REGION_SEARCH_MAX_FILES
+    && items.every(item => item?.state === 'lead'
+      ? isRegionPreview(item.preview) && Number.isFinite(item.error) && item.error >= 0 && item.error <= 255
+        && [item.region?.x, item.region?.y, item.region?.width, item.region?.height].every(Number.isSafeInteger)
+      : ['no_lead', 'ambiguous', 'undersampled', 'unavailable'].includes(item?.state));
+}
 
 export function runInvestigationPackageWorker<Kind extends InvestigationPackageKind>(
   kind: Kind, input: InvestigationPackageInputs[Kind],
@@ -26,10 +34,11 @@ export function runInvestigationPackageWorker<Kind extends InvestigationPackageK
       } else if (reply.kind === 'imageCompare') {
         if (reply.result?.method !== 'rgba-white-pixel-grid-v1' || !Array.isArray(reply.result.tiles) || reply.result.tiles.length > 1024) throw new Error('Image comparison returned an unexpected result.');
       } else if (reply.kind === 'regionSearch') {
+        const { candidates, masks } = input as InvestigationPackageInputs['regionSearch'];
         if (reply.result?.state !== 'insufficient_detail' && (reply.result?.state !== 'searched' || !isRegionPreview(reply.result.reference)
-          || !Array.isArray(reply.result.candidates) || reply.result.candidates.length > REGION_SEARCH_MAX_FILES
-          || reply.result.candidates.some(item => item?.state === 'lead' ? !isRegionPreview(item.preview)
-            : !['no_lead', 'ambiguous', 'undersampled', 'unavailable'].includes(item?.state))))
+          || !validMatches(reply.result.candidates, candidates.length)
+          || (masks?.length ? reply.result.masked !== null && !validMatches(reply.result.masked!, candidates.length)
+            : reply.result.masked !== undefined)))
           throw new Error('Region search returned an unexpected result.');
       } else if (reply.kind === 'capture') {
         if (!reply.result?.document || !Array.isArray(reply.result.captures) || !Array.isArray(reply.result.artifacts) || !Array.isArray(reply.result.matches)
