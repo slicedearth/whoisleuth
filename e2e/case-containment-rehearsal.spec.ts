@@ -133,9 +133,21 @@ test('a shared-host rehearsal separates collateral from a narrower rule, keeps D
   await result.getByText('Intended matches, unmatched references and DNS rows').click();
   await expect(result).toContainText('DNS rows cannot verify URL-path impact');
 
+  const reviewed = result.getByRole('checkbox', { name: /reviewed this proposed rule/u });
+  const downloadButton = result.getByRole('button', { name: 'Download rehearsal' });
+  const navigation = page.getByRole('navigation', { name: 'Case sections' });
   for (const [width, theme] of [[390, 'dark'], [1280, 'light']] as const) {
     await page.setViewportSize({ width, height: 900 }); await useTheme(page, theme);
     await expectNoHorizontalOverflow(page);
+    // Changing theme leaves focus in the shell at an arbitrary scroll offset.
+    // Return through the review control and check the entire keyboard target.
+    await reviewed.press('Tab');
+    await expect(downloadButton).toBeFocused();
+    await expect(downloadButton).toBeInViewport({ ratio: 1 });
+    await expect.poll(async () => {
+      const [button, bar] = await Promise.all([downloadButton.boundingBox(), navigation.boundingBox()]);
+      return button && bar && button.y >= bar.y + bar.height;
+    }).toBe(true);
     expect(await axe(page, 'details.rehearsal')).toEqual([]);
   }
   // On narrow screens the actionable groups stack before the details.
@@ -146,11 +158,11 @@ test('a shared-host rehearsal separates collateral from a narrower rule, keeps D
 
   // The downloaded and retained copy holds only admitted parts: no query, fragment or exact path by default.
   await expect(rehearsal.getByRole('button', { name: 'Clear comparison baseline' })).toHaveCount(0);
-  const [download] = await Promise.all([page.waitForEvent('download'), result.getByRole('button', { name: 'Download rehearsal' }).click()]);
+  const [download] = await Promise.all([page.waitForEvent('download'), downloadButton.click()]);
   const downloaded = readFileSync(await download.path(), 'utf8');
   expect(downloaded).not.toMatch(/private-|login\/verify|support\/help/u);
   expect(JSON.parse(downloaded).inputs.find((item: { label: string | null }) => item.label === 'Customer support page')).toMatchObject({ host: 'shared.example', path: null, queryPresent: true });
-  await result.getByRole('checkbox', { name: /reviewed this proposed rule/u }).check();
+  await reviewed.check();
   await result.getByRole('button', { name: 'Save reviewed proposal in Case' }).click();
   await expect(rehearsal.getByRole('status', { name: 'Containment rehearsal status' })).toContainText('Reviewed proposal saved');
   const saved = (await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records[0]!.value as CaseRecord;

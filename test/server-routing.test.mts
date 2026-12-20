@@ -14,7 +14,7 @@ import { csr as missingPageClientRouting } from '../frontend/src/routes/404/+pag
 process.env.SITE_PASSWORD = process.env.SITE_PASSWORD || 'test-only-secret';
 process.env.SESSION_SECRET = process.env.SESSION_SECRET || 'test-only-session-signing-secret';
 
-const { app, sendPrerenderedHtmlFile, notFoundPageHandler, registerPrerenderedPages, requireAuth } = await import('../server.mts');
+const { app, sendPrerenderedHtmlFile, registerNotFoundPage, registerPrerenderedPages, requireAuth } = await import('../server.mts');
 const { COOKIE_NAME, createSessionToken } = await import('../lib/auth.mts');
 const {
   CANONICAL_TRAILING_SLASH_REDIRECTS,
@@ -130,7 +130,8 @@ describe('canonical route redirects', () => {
     const directory = await mkdtemp(join(tmpdir(), 'missing-page-'));
     const filename = join(directory, '404.html');
     await writeFile(filename, '<!doctype html><title>Page not found</title><a href="/">Home</a>');
-    const isolatedApp = express().use(notFoundPageHandler(directory));
+    const isolatedApp = express();
+    registerNotFoundPage(isolatedApp, directory);
     const listener = await new Promise<Server>(resolve => {
       const value = isolatedApp.listen(0, '127.0.0.1', () => resolve(value));
     });
@@ -184,7 +185,7 @@ describe('canonical route redirects', () => {
   });
 
   test('serves fixed build files from ordinary and dot-directory build roots without exposing hidden files', async () => {
-    assert.throws(() => notFoundPageHandler('/build', '../404.html'), /plain HTML filename/u);
+    assert.throws(() => registerNotFoundPage(express(), '/build', '../404.html'), /plain HTML filename/u);
     const parent = await mkdtemp(join(tmpdir(), 'build-roots-'));
     try {
       for (const root of [join(parent, 'ordinary', 'build'), join(parent, '.hidden-parent', 'build')]) {
@@ -205,7 +206,7 @@ describe('canonical route redirects', () => {
         const isolatedApp = express();
         registerPrerenderedPages(isolatedApp, root);
         isolatedApp.get('/api/probe', requireAuth, (_request, response) => { response.json({ ok: true }); });
-        isolatedApp.use(notFoundPageHandler(root));
+        registerNotFoundPage(isolatedApp, root);
         const listener = await new Promise<Server>(resolve => { const value = isolatedApp.listen(0, '127.0.0.1', () => resolve(value)); });
         try {
           const address = listener.address();
@@ -275,6 +276,10 @@ describe('canonical route redirects', () => {
     assert.equal((await refused.json()).errorCode, 'RATE_LIMITED');
     assert.ok(Number(refused.headers.get('retry-after')) > 0);
     assert.doesNotMatch(refused.headers.get('content-type') ?? '', /text\/html/u);
+    const head = await fetch(`${origin}/missing-head`, { method: 'HEAD' });
+    assert.equal(head.status, 429);
+    assert.ok(Number(head.headers.get('retry-after')) > 0);
+    assert.equal(await head.text(), '');
 
     const session = await fetch(`${origin}/api/session`);
     assert.equal(session.status, 200, 'HTML capacity must not consume the independent API boundary');

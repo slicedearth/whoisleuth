@@ -200,7 +200,14 @@ function npmRun(
   extra: readonly string[] = [],
   environment: NodeJS.ProcessEnv = process.env,
 ): void {
-  run(...npmInvocation(['run', script, ...extra]), environment);
+  const [command, args] = npmInvocation(['run', script, ...extra]);
+  if (process.platform === 'win32' && script === 'test:native') {
+    // Only the native fixture process needs the per-user creation default.
+    run('pwsh.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-File',
+      path.join(REPOSITORY_ROOT, 'test', 'windows-fixture-owner.ps1'), command, ...args], environment);
+    return;
+  }
+  run(command, args, environment);
 }
 
 export function ciCommandGroupScripts(group: CiCommandGroup): readonly string[] {

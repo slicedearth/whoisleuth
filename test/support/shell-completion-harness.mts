@@ -179,8 +179,11 @@ ${script}
 ${invocations}`;
   const directory = mkdtempSync(join(tmpdir(), 'whoisleuth-fish-completion-'));
   try {
-    const child = spawnSync(unitTestExecutablePath('fish'), ['--no-config', '--private'], {
-      input: harness,
+    // Older Fish versions reject socket-backed stdin. A private script also
+    // keeps the whole batch out of the command-line argument limit.
+    const file = join(directory, 'completion.fish');
+    writeFileSync(file, harness, { flag: 'wx', mode: 0o600 });
+    const child = spawnSync(unitTestExecutablePath('fish'), ['--no-config', '--private', file], {
       ...shellCompletionBatchProcessOptions(lines.length),
       cwd: repositoryRoot,
       env: { ...process.env, WHOISLEUTH_TEST_NODE: process.execPath,

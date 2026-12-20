@@ -214,19 +214,19 @@ app.use('/api', (_req: Request, res: Response) => {
   res.status(404).json({ error: 'Endpoint not found', errorCode: 'NOT_FOUND' });
 });
 
-function notFoundPageHandler(root: string, filename = '404.html') {
+function registerNotFoundPage(target: ReturnType<typeof express>, root: string, filename = '404.html') {
   const file = fixedBuildFile(filename);
-  return (req: Request, res: Response) => {
+  target.use(prerenderedHtmlRateLimit, (req: Request, res: Response) => {
     res.status(404).setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     if (req.method !== 'GET' && req.method !== 'HEAD') return res.type('text/plain').send('Not found\n');
-    return res.sendFile(file, { root }, error => {
-      if (error && !res.headersSent && !res.destroyed) res.status(404).type('text/plain').send('Not found\n');
+    return sendPrerenderedHtmlFile(root, file, res, () => {
+      if (!res.headersSent && !res.destroyed) res.status(404).type('text/plain').send('Not found\n');
     });
-  };
+  });
 }
 
-app.use(prerenderedHtmlRateLimit, notFoundPageHandler(svelteBuildDir));
+registerNotFoundPage(app, svelteBuildDir);
 
 // Static-file and non-API errors must not fall through to the environment-
 // dependent development renderer, which includes internal stack traces.
@@ -256,5 +256,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   startServer();
 }
 
-export { app, isHttps, usesSecureCookies, requestOriginContext, requireAuth, requireNetworkRequestAdmission, rateLimit, requireFeature, apiErrorHandler, pageErrorHandler, registerNetworkApiRoutes, registerPortableOperationRoutes, sendPrerenderedHtmlFile, sendUnexpectedApiError, notFoundPageHandler, registerPrerenderedPages, startServer };
+export { app, isHttps, usesSecureCookies, requestOriginContext, requireAuth, requireNetworkRequestAdmission, rateLimit, requireFeature, apiErrorHandler, pageErrorHandler, registerNetworkApiRoutes, registerPortableOperationRoutes, sendPrerenderedHtmlFile, sendUnexpectedApiError, registerNotFoundPage, registerPrerenderedPages, startServer };
 export type { NetworkRouteServices };
