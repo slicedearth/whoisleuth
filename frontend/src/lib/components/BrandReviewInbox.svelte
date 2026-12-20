@@ -117,7 +117,7 @@
   .review-heading h2{margin-top:3px;font:700 var(--text-lg) var(--font-heading)}
   .review-heading>div>p:last-child{margin-top:7px;color:var(--muted);font-size:var(--text-sm);line-height:1.5}
   .review-heading>strong{max-width:45%;color:var(--muted);font:700 var(--text-xs) var(--mono);overflow-wrap:anywhere;text-align:right}
-  .review-heading>strong.numeric{color:var(--accent2);font-size:2rem;font-weight:750}
+  .review-heading>strong.numeric{color:var(--text);font-variant-numeric:tabular-nums;font-size:1.5rem;font-weight:750}
   .association-count,.display-bound,.empty,.warning,.source-state,.unresolved>p,details{color:var(--muted);font-size:var(--text-sm)}
   .association-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px}.association-row .association-count{margin:0}.association-row a{flex:0 0 auto}
   .display-bound{margin:10px 0 0}

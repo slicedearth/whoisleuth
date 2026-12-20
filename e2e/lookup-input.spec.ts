@@ -140,7 +140,7 @@ test('Check first names one existing unresolved item, links to its exact source 
     requests.push(route.request().url());
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fixture) });
   });
-  const overview = page.getByRole('region', { name: 'Evidence overview', exact: true });
+  const overview = page.getByRole('region', { name: 'Checks and disagreements', exact: true });
   const checkFirst = overview.getByRole('region', { name: 'Check first', exact: true });
   const back = page.getByRole('button', { name: 'Back to question', exact: true });
   const run = async (query: string) => {

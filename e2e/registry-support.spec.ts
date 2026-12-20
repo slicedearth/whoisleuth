@@ -365,11 +365,11 @@ test('the registry-support reference remains readable without horizontal overflo
 
   const sectionIntros = page.locator('.section-intro');
   await expect(sectionIntros.getByRole('heading')).toHaveText([
+    'Inspect a domain or suffix',
+    'Implemented registry profiles',
     'Generic TLD RDAP snapshot',
     'Field-level collection matrix',
     'Source reliability review',
-    'Inspect a domain or suffix',
-    'Implemented registry profiles',
   ]);
   await expect(sectionIntros.first()).toHaveCSS('display', 'block');
   for (const heading of await sectionIntros.getByRole('heading').all()) {

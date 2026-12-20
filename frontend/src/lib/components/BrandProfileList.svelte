@@ -51,7 +51,7 @@
 
 {#if profiles.length}
   <section>
-    <div class="profiles">
+    <div class="profiles" class:single={profiles.length === 1 && !readOnly}>
       {#each pagedProfiles as profile}
         <article id={`profile-${profile.id}`} class="profile card" class:active={profile.id === activeId} class:focused={Boolean(focusId) && profile.id === focusId}>
           <header class="section-head">
@@ -80,9 +80,9 @@
 {:else}<section class="empty-state card"><h2>No brand profiles saved</h2><p>Create a profile to record declared official domains and comparison references.</p></section>{/if}
 
 <style>
-  .profiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));align-items:start;gap:12px}
-  .profile{min-width:0;display:flex;flex-direction:column;padding:20px}
-  .profile.active{border-color:rgb(var(--interface-accent-rgb) / .55)}
+  .profiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));align-items:start;gap:12px}
+  .profile{min-width:0;display:flex;flex-direction:column;padding:var(--card-pad)}
+  .profile.active{border-inline-start:3px solid var(--interface-accent)}
   .profile.focused{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
   .profile h2{min-width:0;margin:0;overflow-wrap:anywhere}
   .profile>p{color:var(--muted);font-size:var(--text-sm);line-height:1.5}
@@ -90,6 +90,14 @@
   .baseline-status{display:grid;gap:3px;margin:0 0 14px;font-size:var(--text-xs)}
   .baseline-status strong{color:var(--text)}
   .baseline-status span{overflow-wrap:anywhere;color:var(--muted)}
-  .profile footer{margin-top:auto}
+  .profile footer{margin-top:auto;padding-top:12px;border-top:1px solid var(--border);justify-content:space-between}
+  .profile footer button{min-height:44px}
+  .profile footer button.danger:not(:hover,:focus-visible){background:transparent;color:var(--danger);border-color:transparent}
+  .profiles.single{container-type:inline-size;grid-template-columns:minmax(0,1fr)}
+  @container(min-width:680px){
+    .single .profile{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:8px 26px;align-items:center}
+    .single .section-head,.single .profile>p,.single .chips,.single .baseline-status{min-width:0;margin:0}
+    .single .profile footer{grid-column:1/-1}
+  }
   @media(max-width:750px){.profiles{grid-template-columns:1fr}}
 </style>

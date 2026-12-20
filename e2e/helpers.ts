@@ -271,7 +271,7 @@ export async function openLookupOptionalSources(page: Page): Promise<void> {
 }
 
 export async function openLookupOverviewReviews(page: Page): Promise<void> {
-  const overview = page.getByRole('region', { name: 'Evidence overview', exact: true });
+  const overview = page.getByRole('region', { name: 'Checks and disagreements', exact: true });
   const summary = overview.getByText('Observations and next reviews', { exact: true });
   const details = summary.locator('..');
   await expect(summary).toBeVisible();

@@ -346,7 +346,6 @@
     </header>
     <aside id="console-navigation" bind:this={navigationPanel} inert={commandOpen} aria-hidden={commandOpen?'true':undefined}>
       <div class="terminal-strip" aria-hidden="true"><span class="prompt-sigil">❯</span><span>guest@whoisleuth / console</span></div>
-      <a class="brand" href="/dashboard"><span><strong><BrandWordmark /></strong><small>Domain intelligence console</small></span></a>
       <nav aria-label="Console">
         {#each consoleNavigationGroups as navigationGroup}
           <div class="console-nav-group" role="group" aria-labelledby={`console-group-${navigationGroup.label.toLowerCase().replaceAll(' ', '-').replace('&', 'and')}`}>
@@ -371,10 +370,10 @@
         <BrowserWorkspaceIndicator compact>
         {#snippet layout(identity, markerControls)}
         <div class="context-bar">
-          <p class="context-task" role="note" aria-label="Current task"><span>Task ·</span> <strong>{currentTask}</strong></p>
-          <p class="context-backend" role="note" aria-label="Backend" title={capabilityStatusDetail()}><span>Backend ·</span> <strong>{capabilityStatus()}</strong></p>
+          <p class="sr-only" role="note" aria-label="Current task">{currentTask}</p>
           {@render identity()}
-          <a class="context-homepage" href={publicHomepage.href} target="_blank" rel="noopener noreferrer" aria-label="View public homepage. Opens in a new tab.">View public homepage</a>
+          <p class="context-backend" role="note" aria-label="Backend" title={capabilityStatusDetail()}><span>Backend ·</span> <strong>{capabilityStatus()}</strong></p>
+          <a class="context-homepage" href={publicHomepage.href} target="_blank" rel="noopener noreferrer" aria-label="View public homepage. Opens in a new tab.">Public homepage</a>
         </div>
         <div class="context-details">
           <details class="context-storage context-settings">
@@ -454,14 +453,13 @@
     [data-presentation='bench'] .presentation-workspace.references-open>.tab-references{grid-column:2;grid-row:1}
   }
   @media print{.presentation-options,.tab-references,.tab-reference-disclosure{display:none!important}.presentation-workspace{display:block!important}}
-  /* One slim row: the active task, backend and workspace, with storage and presentation details on demand. */
+  /* Keep workspace actions together. The page title and active navigation already name the task. */
   .console-context{display:flex;flex-wrap:wrap;align-items:center;gap:0 20px;min-width:0;margin-bottom:16px;padding-bottom:2px;border-bottom:1px solid var(--border);font:400 var(--text-xs)/1.5 var(--font-sans)}
-  .context-bar{display:flex;flex:1 1 auto;align-items:center;gap:4px 20px;flex-wrap:wrap;min-width:0}
+  .context-bar{display:flex;flex:1 1 auto;align-items:center;gap:0 18px;flex-wrap:wrap;min-width:0}
   .context-bar :global(.workspace-scope.compact){flex:0 1 auto}
-  .context-bar :global(.workspace-scope a){display:inline-flex;align-items:center;min-height:24px}
-  .context-task,.context-backend{display:flex;align-items:baseline;gap:8px;margin:0;font:inherit}
-  .context-task>span{color:var(--muted)}
-  .context-task>strong,.context-backend>strong{color:var(--text);font-weight:600}
+  .context-bar :global(.workspace-scope a),.context-homepage{text-decoration:underline;text-underline-offset:.2em}
+  .context-backend{display:flex;align-items:baseline;gap:5px;margin:0;font:inherit}
+  .context-backend>strong{color:var(--text);font-weight:600}
   .context-backend{max-width:100%;color:var(--muted);white-space:nowrap;text-overflow:clip}
   .context-storage{margin-top:0;font:inherit;color:var(--muted)}
   .context-details{display:flex;flex-wrap:wrap;gap:0 16px;align-items:center;min-width:0}
@@ -469,10 +467,10 @@
   .console-context>:global(:not(.context-bar):not(.context-details)){flex:1 1 100%}
   .context-details>details{min-width:0;max-width:100%;flex:0 1 auto}
   .context-details>details[open]{flex:1 1 100%}
-  .context-homepage{display:inline-flex;align-items:center;align-self:center;min-height:24px;color:var(--accent);text-underline-offset:3px}
+  .context-homepage{display:inline-flex;align-items:center;align-self:center;min-height:36px;color:var(--accent);text-underline-offset:3px}
   .context-storage>summary{min-height:44px;display:list-item;align-content:center;cursor:pointer;width:fit-content;max-width:100%;padding-block:8px}
   @media(pointer:fine){.console-context .context-storage>summary,.tab-reference-disclosure>summary{min-height:32px;padding-block:4px}}
-  /* Match the summary height so the task row and Tab references share a centre line. */
+  /* Keep the workspace and Tab references aligned. */
   @media(pointer:fine) and (min-width:721px){.context-bar{min-height:32px}}
   .tab-reference-empty{margin:0}
   .context-storage-mode{margin-left:4px;color:var(--text);font-weight:600}
@@ -513,8 +511,8 @@
     main:not([data-presentation='bench']) .console-top:is(:has(.context-settings[open]),:has(.context-storage-mode)) .tab-references,
     main:not([data-presentation='bench']) .tab-references:has(details[open]){grid-row:2;justify-self:stretch;inline-size:auto;margin:-10px 0 10px}
     .presentation-workspace{gap:8px}
-    .context-bar{gap:2px 14px}
-    .context-bar :global(.workspace-scope.compact){flex:0 1 auto}
+    .context-bar{gap:0 10px;justify-content:space-between}
+    .context-homepage{min-height:44px}
     .context-details{gap:0 14px}
     /* Keep the storage summary on its own line, clear of the Tab references control that shares it. */
     main:not([data-presentation='bench']) .context-details{flex:1 1 100%;padding-inline-end:9rem}

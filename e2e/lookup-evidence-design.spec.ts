@@ -800,7 +800,7 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
 
   await taskQuestion.selectOption('general');
   expect(lookupRequests).toHaveLength(1);
-  await expect(atAGlance.getByRole('heading', { name: 'Evidence overview' })).toBeVisible();
+  await expect(atAGlance.getByRole('heading', { name: 'Checks and disagreements' })).toBeVisible();
   await expect(detailedAssessment.locator('.at-a-glance, .decision-support')).toHaveCount(0);
   const presentationStateBefore = await page.evaluate(() => ({
     hash: window.location.hash,

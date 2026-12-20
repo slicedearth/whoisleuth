@@ -106,112 +106,14 @@
   <meta name="description" content="Review WHOISleuth's fixture-backed and access-documented registry compatibility coverage.">
 </svelte:head>
 
-<PageHeading eyebrow="Reference" title="Registry support" description="Inspect the versioned compatibility catalogue behind exceptional WHOIS query, parser, and access behaviour.">
+<PageHeading eyebrow="Reference" title="Registry support">
   <span class="version">Catalogue v{catalogue.version}</span>
 </PageHeading>
 
-<nav class="registry-tasks" aria-label="Registry support tasks">
-  <a href="#support-inspection">Check a domain or suffix</a>
-  <a href="#registry-filter">Search registry profiles</a>
-  <a href="#capability-title">Compare collection modes</a>
-</nav>
-
-<section class="summary-grid" aria-label="Registry capability summary">
-  <article class="card"><span>Explicit suffixes</span><strong>{catalogue.summary.profiles}</strong><p>Versioned profiles in this catalogue</p></article>
-  <article class="card"><span>Fixture verified</span><strong>{catalogue.summary.fixtureVerified}</strong><p>Profiles exercised by bounded local fixtures</p></article>
-  <article class="card"><span>Access documented</span><strong>{catalogue.summary.accessDocumented}</strong><p>Profiles with a documented collection constraint</p></article>
-  <article class="card"><span>No machine service</span><strong>{catalogue.summary.serviceCoverage.neither}</strong><p>Profiles without IANA-published WHOIS or RDAP</p></article>
-</section>
-
-<section class="standards-section" aria-labelledby="standards-title">
-  <header class="section-intro">
-    <p class="eyebrow">Standards coverage</p>
-    <h2 id="standards-title">Generic TLD RDAP snapshot</h2>
-    <p>Current generic services are handled through live IANA bootstrap discovery and shared bounded RDAP parsing, not duplicated suffix profiles. This embedded snapshot records published coverage at the stated verification date; it is not a live endpoint check.</p>
-  </header>
-
-  <div class="standards-grid">
-    <article class="card">
-      <span>Generic + restricted</span>
-      <strong>{standards.counts.genericAndRestrictedRdapCovered} / {standards.counts.generic + standards.counts.genericRestricted}</strong>
-      <p>Delegations present in the retained IANA RDAP bootstrap snapshot</p>
-    </article>
-    <article class="card">
-      <span>Sponsored</span>
-      <strong>{standards.counts.sponsoredRdapCovered} / {standards.counts.sponsored}</strong>
-      <p>Published RDAP coverage, with exceptions kept explicit</p>
-    </article>
-    <article class="card">
-      <span>Bootstrap groups</span>
-      <strong>{standards.counts.rdapBootstrapServiceGroups}</strong>
-      <p>Bounded IANA service groups in the source snapshot</p>
-    </article>
-    <article class="card">
-      <span>Verified</span>
-      <strong>{standards.verifiedAt}</strong>
-      <p>Root-zone version {standards.sources.rootZoneVersion}</p>
-    </article>
-  </div>
-
-  <div class="standards-notes card">
-    <div>
-      <h3>Explicit exceptions</h3>
-      <p><code>.edu</code> remains fixture-backed WHOIS-only, <code>.mil</code> has no IANA-published public domain service, and <code>.arpa</code> is infrastructure rather than ordinary public registration space.</p>
-    </div>
-    <p>{standards.interpretation}</p>
-  </div>
-</section>
-
-<section class="capability-section" aria-labelledby="capability-title">
-  <header class="section-intro capability-intro">
-    <div>
-      <p class="eyebrow">Lookup contract</p>
-      <h2 id="capability-title">Field-level collection matrix</h2>
-      <p>Compare what Fast, Bulk Deep, and single-domain Deep lookups collect. Conditional means the field depends on target type, source publication, source health, or an explicit operator choice.</p>
-    </div>
-    <span class="version">Matrix v{LOOKUP_CAPABILITY_MATRIX_VERSION}</span>
-  </header>
-
-  <fieldset class="capability-filter card">
-    <legend>Filter by target type</legend>
-    {#each [
-      { id: 'all', label: 'All' },
-      { id: 'domain', label: 'Domain' },
-      { id: 'ip', label: 'IP address' },
-      { id: 'asn', label: 'ASN' },
-    ] as option}
-      <label><input type="radio" name="capability-target" value={option.id} checked={capabilityTarget === option.id} onchange={() => capabilityTarget = option.id as CapabilityTargetFilter}>{option.label}</label>
-    {/each}
-  </fieldset>
-
-  <div class="capability-table-wrap">
-    <table class="capability-table">
-      <caption>Lookup field collection by target and scan profile</caption>
-      <thead><tr><th>Field</th><th>Source</th><th>Fast</th><th>Bulk Deep</th><th>Single Deep</th><th>Limitation</th></tr></thead>
-      <tbody>
-        {#each capabilityRows as row}
-          <tr>
-            <td data-label="Field"><strong>{row.field}</strong><small>{row.targets.map((target) => target.toUpperCase()).join(' · ')}</small></td>
-            <td data-label="Source">{row.source}</td>
-            <td data-label="Fast"><span class="capability-state {capabilityStateClass(row.fast)}">{lookupCapabilityStateLabel(row.fast)}</span></td>
-            <td data-label="Bulk Deep"><span class="capability-state {capabilityStateClass(row.bulkDeep)}">{lookupCapabilityStateLabel(row.bulkDeep)}</span></td>
-            <td data-label="Single Deep"><span class="capability-state {capabilityStateClass(row.singleDeep)}">{lookupCapabilityStateLabel(row.singleDeep)}</span></td>
-            <td data-label="Limitation">{row.limitation}</td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  </div>
-  <p class="matrix-note">This matrix describes the current application contract. It does not promise that a registry, registrar, DNS resolver, host, or optional provider will return a value.</p>
-</section>
-
-<SourceReliabilityDashboard />
-
 <section class="inspector-section" aria-labelledby="inspector-title">
   <header class="section-intro">
-    <p class="eyebrow">Local inspector</p>
     <h2 id="inspector-title">Inspect a domain or suffix</h2>
-    <p id="inspector-help">Resolve one value against the embedded catalogue. This does not contact a registry or test current reachability.</p>
+    <p id="inspector-help">Check the local catalogue without contacting the registry. This does not test live availability.</p>
   </header>
 
   <form class="inspector-form card" onsubmit={inspectSupport}>
@@ -269,6 +171,12 @@
     </div>
   {/if}
 </section>
+
+<nav class="registry-tasks" aria-label="Registry support tasks">
+  <a href="#support-inspection">Check a domain or suffix</a>
+  <a href="#registry-filter">Search registry profiles</a>
+  <a href="#capability-title">Compare collection modes</a>
+</nav>
 
 <section class="catalogue-section" id="registry-catalogue" aria-labelledby="catalogue-title">
   <header class="section-intro">
@@ -376,6 +284,97 @@
   {/if}
 </section>
 
+<section class="summary-grid" aria-label="Registry capability summary">
+  <article class="card"><span>Explicit suffixes</span><strong>{catalogue.summary.profiles}</strong><p>Versioned profiles in this catalogue</p></article>
+  <article class="card"><span>Fixture verified</span><strong>{catalogue.summary.fixtureVerified}</strong><p>Profiles exercised by bounded local fixtures</p></article>
+  <article class="card"><span>Access documented</span><strong>{catalogue.summary.accessDocumented}</strong><p>Profiles with a documented collection constraint</p></article>
+  <article class="card"><span>No machine service</span><strong>{catalogue.summary.serviceCoverage.neither}</strong><p>Profiles without IANA-published WHOIS or RDAP</p></article>
+</section>
+
+<section class="standards-section" aria-labelledby="standards-title">
+  <header class="section-intro">
+    <p class="eyebrow">Standards coverage</p>
+    <h2 id="standards-title">Generic TLD RDAP snapshot</h2>
+    <p>Current generic services are handled through live IANA bootstrap discovery and shared bounded RDAP parsing, not duplicated suffix profiles. This embedded snapshot records published coverage at the stated verification date; it is not a live endpoint check.</p>
+  </header>
+
+  <div class="standards-grid">
+    <article class="card">
+      <span>Generic + restricted</span>
+      <strong>{standards.counts.genericAndRestrictedRdapCovered} / {standards.counts.generic + standards.counts.genericRestricted}</strong>
+      <p>Delegations present in the retained IANA RDAP bootstrap snapshot</p>
+    </article>
+    <article class="card">
+      <span>Sponsored</span>
+      <strong>{standards.counts.sponsoredRdapCovered} / {standards.counts.sponsored}</strong>
+      <p>Published RDAP coverage, with exceptions kept explicit</p>
+    </article>
+    <article class="card">
+      <span>Bootstrap groups</span>
+      <strong>{standards.counts.rdapBootstrapServiceGroups}</strong>
+      <p>Bounded IANA service groups in the source snapshot</p>
+    </article>
+    <article class="card">
+      <span>Verified</span>
+      <strong>{standards.verifiedAt}</strong>
+      <p>Root-zone version {standards.sources.rootZoneVersion}</p>
+    </article>
+  </div>
+
+  <div class="standards-notes card">
+    <div>
+      <h3>Explicit exceptions</h3>
+      <p><code>.edu</code> remains fixture-backed WHOIS-only, <code>.mil</code> has no IANA-published public domain service, and <code>.arpa</code> is infrastructure rather than ordinary public registration space.</p>
+    </div>
+    <p>{standards.interpretation}</p>
+  </div>
+</section>
+
+<section class="capability-section" aria-labelledby="capability-title">
+  <header class="section-intro capability-intro">
+    <div>
+      <p class="eyebrow">Lookup contract</p>
+      <h2 id="capability-title">Field-level collection matrix</h2>
+      <p>Compare what Fast, Bulk Deep, and single-domain Deep lookups collect. Conditional means the field depends on target type, source publication, source health, or an explicit operator choice.</p>
+    </div>
+    <span class="version">Matrix v{LOOKUP_CAPABILITY_MATRIX_VERSION}</span>
+  </header>
+
+  <fieldset class="capability-filter card">
+    <legend>Filter by target type</legend>
+    {#each [
+      { id: 'all', label: 'All' },
+      { id: 'domain', label: 'Domain' },
+      { id: 'ip', label: 'IP address' },
+      { id: 'asn', label: 'ASN' },
+    ] as option}
+      <label><input type="radio" name="capability-target" value={option.id} checked={capabilityTarget === option.id} onchange={() => capabilityTarget = option.id as CapabilityTargetFilter}>{option.label}</label>
+    {/each}
+  </fieldset>
+
+  <div class="capability-table-wrap">
+    <table class="capability-table">
+      <caption>Lookup field collection by target and scan profile</caption>
+      <thead><tr><th>Field</th><th>Source</th><th>Fast</th><th>Bulk Deep</th><th>Single Deep</th><th>Limitation</th></tr></thead>
+      <tbody>
+        {#each capabilityRows as row}
+          <tr>
+            <td data-label="Field"><strong>{row.field}</strong><small>{row.targets.map((target) => target.toUpperCase()).join(' · ')}</small></td>
+            <td data-label="Source">{row.source}</td>
+            <td data-label="Fast"><span class="capability-state {capabilityStateClass(row.fast)}">{lookupCapabilityStateLabel(row.fast)}</span></td>
+            <td data-label="Bulk Deep"><span class="capability-state {capabilityStateClass(row.bulkDeep)}">{lookupCapabilityStateLabel(row.bulkDeep)}</span></td>
+            <td data-label="Single Deep"><span class="capability-state {capabilityStateClass(row.singleDeep)}">{lookupCapabilityStateLabel(row.singleDeep)}</span></td>
+            <td data-label="Limitation">{row.limitation}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  </div>
+  <p class="matrix-note">This matrix describes the current application contract. It does not promise that a registry, registrar, DNS resolver, host, or optional provider will return a value.</p>
+</section>
+
+<SourceReliabilityDashboard />
+
 <aside class="interpretation card" aria-labelledby="interpretation-title">
   <div><p class="eyebrow">Interpretation</p><h2 id="interpretation-title">Coverage is not live registry status.</h2></div>
   <p>Fixture verification describes implemented parsing behaviour. Access documentation describes collection constraints. Neither tests current reachability nor decides registration, availability, ownership, safety, or maliciousness.</p>
@@ -383,21 +382,21 @@
 </aside>
 
 <style>
-  .registry-tasks{display:flex;flex-wrap:wrap;gap:0 20px;margin-block:0 14px}
-  .registry-tasks a{min-height:36px;align-content:center;text-underline-offset:3px}
+  .registry-tasks{display:flex;flex-wrap:wrap;gap:0 20px;margin-block:10px var(--section-gap);border-bottom:1px solid var(--border)}
+  .registry-tasks a{display:inline-flex;min-height:44px;align-items:center;text-decoration:underline;text-underline-offset:3px;font-size:var(--text-xs);font-weight:620;color:var(--interface-accent)}
   #support-inspection,#registry-filter,#capability-title{scroll-margin-top:calc(var(--local-nav-anchor-offset, 72px) + 12px)}
-  .version{align-self:center;border:1px solid var(--border);border-radius:999px;padding:7px 10px;color:var(--accent2);font:700 var(--text-2xs) var(--mono);white-space:nowrap}
-  .summary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
-  .summary-grid article{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;padding:16px}
-  .summary-grid span{color:var(--muted);font:700 var(--text-2xs) var(--mono);letter-spacing:.05em;text-transform:uppercase}
-  .summary-grid strong{grid-row:1 / span 2;grid-column:2;color:var(--accent2);font:750 1.55rem var(--mono)}
-  .summary-grid p{margin:0;color:var(--text);font-size:var(--text-xs);line-height:1.45}
+  .version{align-self:center;color:var(--muted);font:550 var(--text-xs) var(--mono)}
+  .summary-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:1px;margin-top:var(--section-gap);border-block:1px solid var(--border)}
+  .summary-grid article{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;padding:14px;border:0;border-radius:0;box-shadow:none}
+  .summary-grid span{font:650 var(--text-sm) var(--font-heading)}
+  .summary-grid strong{grid-column:2;color:var(--text);font:670 1.15rem var(--font-heading);font-variant-numeric:tabular-nums}
+  .summary-grid p{grid-column:1/-1;margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.45}
   .standards-section{margin-top:34px}.standards-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.standards-grid article{display:grid;gap:6px;padding:16px}.standards-grid span{color:var(--muted);font:700 var(--text-2xs) var(--mono);letter-spacing:.05em;text-transform:uppercase}.standards-grid strong{color:var(--accent2);font:750 1.2rem var(--mono);overflow-wrap:anywhere}.standards-grid p{margin:0;color:var(--text);font-size:var(--text-xs);line-height:1.45}.standards-notes{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:8px;padding:16px}.standards-notes h3{margin:0 0 6px;font:700 var(--text-sm) var(--font-heading)}.standards-notes p{margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.55}.standards-notes code{color:var(--accent)}
   .capability-section{margin-top:34px}.capability-intro{display:flex;max-width:none;gap:16px;align-items:end;justify-content:space-between}.capability-intro>div{max-width:840px}.capability-filter{display:flex;flex-wrap:wrap;gap:8px 18px;margin:0 0 10px;padding:12px 15px}.capability-filter legend{padding:0 5px;color:var(--muted);font:600 var(--text-2xs) var(--mono)}.capability-filter label{display:flex;gap:7px;align-items:center;font-size:var(--text-xs)}.capability-filter input{margin:0}.capability-table-wrap{overflow:auto;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel)}.capability-table{min-width:1040px}.capability-table td{min-width:120px;max-width:290px;line-height:1.45}.capability-table td:first-child{min-width:190px}.capability-table td:last-child{min-width:260px;color:var(--muted)}.capability-table td>strong{font-size:var(--text-xs)}.capability-table td>small{color:var(--muted);font:600 var(--text-2xs) var(--mono)}.capability-state{display:inline-block!important;width:max-content;max-width:100%;margin:0!important;border:1px solid var(--border);border-radius:999px;padding:4px 7px;color:var(--muted)!important;font:700 var(--text-2xs) var(--mono);white-space:nowrap}.capability-state.collected{border-color:color-mix(in srgb,var(--accent2) 42%,var(--border));color:var(--accent2)!important}.capability-state.conditional{border-color:color-mix(in srgb,var(--amber) 48%,var(--border));color:var(--amber)!important}.capability-state.not-collected,.capability-state.not-applicable{color:var(--muted)!important}.matrix-note{margin:9px 2px 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
-  .catalogue-section{margin-top:34px;scroll-margin-top:calc(var(--local-nav-anchor-offset, 72px) + 12px)}
-  .inspector-section{margin-top:34px}
+  .catalogue-section{scroll-margin-top:calc(var(--local-nav-anchor-offset, 72px) + 12px)}
+  .inspector-section{min-width:0}
   .section-intro{max-width:840px;margin-bottom:14px}.section-intro h2{margin:3px 0 0;font:700 1.15rem var(--font-heading)}.section-intro>p:not(.eyebrow){margin:7px 0 0;color:var(--muted);font-size:var(--text-sm);line-height:1.55}
-  .inspector-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:end;padding:15px}.inspector-form label{display:grid;gap:6px;color:var(--muted);font:600 var(--text-xs) var(--mono)}.inspector-form input{width:100%;min-height:var(--control-h)}.inspector-actions{display:flex;flex-wrap:wrap;gap:8px}.inspection-output{margin-top:10px}.inspection-card{display:grid;gap:14px;padding:18px}.inspection-card>header{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:start;justify-content:space-between}.inspection-card h3{margin:3px 0 0;color:var(--accent);font:750 1.25rem var(--font-heading)}.inspection-card dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0}.inspection-card dl>div{min-width:0;padding:10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface)}.inspection-card dt{color:var(--muted);font:600 var(--text-2xs) var(--mono);text-transform:uppercase}.inspection-card dd{margin:5px 0 0;overflow-wrap:anywhere}.no-inference{margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
+  .inspector-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:end;padding:15px}.inspector-form label{display:grid;gap:6px;color:var(--muted);font:600 var(--text-sm) var(--font-heading)}.inspector-form input{width:100%;min-height:var(--control-h)}.inspector-actions{display:flex;flex-wrap:wrap;gap:8px}.inspection-output{margin-top:10px}.inspection-card{display:grid;gap:14px;padding:18px}.inspection-card>header{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:start;justify-content:space-between}.inspection-card h3{margin:3px 0 0;color:var(--accent);font:750 1.25rem var(--font-heading)}.inspection-card dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0}.inspection-card dl>div{min-width:0;padding:10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface)}.inspection-card dt{color:var(--muted);font:600 var(--text-2xs) var(--mono);text-transform:uppercase}.inspection-card dd{margin:5px 0 0;overflow-wrap:anywhere}.no-inference{margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .inspection-handoff{display:flex;flex-wrap:wrap;align-items:center;gap:9px}.inspection-handoff span{color:var(--muted);font-size:var(--text-xs);line-height:1.45}
   .official-lookup{padding-top:12px;border-top:1px solid var(--border)}
   .filters{display:flex;min-width:0;flex-wrap:wrap;gap:12px;align-items:end;padding:15px}

@@ -1133,7 +1133,7 @@
 </script>
 
 <svelte:head><title>Brands · WHOISleuth</title></svelte:head>
-<PageHeading eyebrow="Assure" title="Brands" description="Review owned-domain profiles, trusted dependencies and externally visible security settings."><div class="top-actions toolbar"><button id="new-brand-profile" class="primary" onclick={()=>clearForm()} disabled={profileWriteDisabled}>New profile</button>{#if profiles.length}<button class="btn" onclick={download} disabled={profileSourceState!=='ready'}>Export JSON</button>{/if}<label class="btn file-btn">Import JSON<input type="file" accept="application/json,.json" onchange={importFile} disabled={profileWriteDisabled}></label></div></PageHeading>
+<PageHeading eyebrow="Assure" title="Brands" description={active ? `Active profile: ${active.name}` : 'Choose a profile to review official domains and trusted services.'}><div class="top-actions toolbar" role="group" aria-label="Profile management"><button id="new-brand-profile" class="primary" onclick={()=>clearForm()} disabled={profileWriteDisabled}>New profile</button>{#if profiles.length}<button class="btn" onclick={download} disabled={profileSourceState!=='ready'}>Export JSON</button>{/if}<label class="btn file-btn">Import JSON<input type="file" accept="application/json,.json" onchange={importFile} disabled={profileWriteDisabled}></label></div></PageHeading>
 {#if localContextStatus}<p class="local-context-status" role="status">{localContextStatus}</p>{/if}
 {#if message}<p class="message" role="status" aria-label="Brand Profile action status" aria-live="polite" aria-atomic="true">{message}</p>{/if}
 {#if profileRefreshRequired}<button id="refresh-brand-profiles" class="btn" type="button" onclick={retryProfiles} disabled={profileMutationPending||refreshingProfiles}>Refresh saved profiles</button>{/if}
@@ -1150,13 +1150,16 @@
 {:else if profileSourceState === 'unavailable'}
   <section id="brand-profile-source-state" tabindex="-1" class="profile-source-state unavailable card" role="alert">Saved Brand Profiles could not be loaded. Refresh to try again. Your open drafts are still here.</section>
 {:else}
-  {#if profiles.length}<details class="brand-profiles" bind:open={profilesOpen}><summary id="brand-profiles-summary">Brand profiles <span>{profiles.length}</span><small>{active ? `Active: ${active.name}` : 'No active profile'}</small></summary><div>{@render profilesList()}</div></details>{:else if !showForm}{@render profilesList()}{/if}
+  {#if profiles.length}<details class="brand-profiles" bind:open={profilesOpen}><summary id="brand-profiles-summary">Brand profiles <span>{profiles.length}</span></summary><div>{@render profilesList()}</div></details>{:else if !showForm}{@render profilesList()}{/if}
 {/if}
 {#if showForm}<BrandProfileEditor editing={Boolean(editing)} values={editorState.values} setValue={(field,value)=>profileEditor.setValue(field,value)} officialChannels={editorState.officialChannels} rightsReferences={editorState.rightsReferences} setOfficialChannels={value=>profileEditor.setOfficialChannels(value)} setRightsReferences={value=>profileEditor.setRightsReferences(value)} customerActionReferences={editorState.customerActionReferences} setCustomerActionReferences={value=>profileEditor.setCustomerActionReferences(value)} pageBaseline={editorState.baseline} capturingIdentity={editorState.capturing} busy={savingProfile} saveDisabled={profileWriteDisabled} orphaned={orphanedProfileDraft} disabledReason={siteIdentityReason} {captureSiteIdentity} save={orphanedProfileDraft?saveProfileAsNew:save} close={()=>profileEditor.close()} formatDate={baselineDate} />{/if}
 {#if hasBrandWorkspace}
 
 <div id="brands-view-panel" role="tabpanel" aria-labelledby={`brands-tab-${brandsView}`}>
   <div hidden={brandsView==='assets'}>
+    <div hidden={brandsView!=='overview'}>
+      <BrandReviewInbox inbox={brandReviewInbox} />
+    </div>
     {#if draftProfile}
       {#if !active || active.id!==draftProfile.id}
         <p id="brand-tool-draft-owner" class="local-context-status" role="status">Open drafts belong to “{draftProfile.name}”. {#if active}The selected profile is “{active.name}”.{:else}Its saved profile is unavailable; saving and export are disabled.{/if}</p>
@@ -1210,7 +1213,6 @@
       <section class="profile-source-state"><h2>Select a Brand Profile</h2><p>Profile tools use the explicitly active profile.</p>{#if profiles.length}<button class="btn" type="button" onclick={chooseProfile}>Choose profile</button>{:else}<button class="btn" type="button" onclick={()=>clearForm()} disabled={profileWriteDisabled}>Create profile</button>{/if}</section>
     {/if}
     <div hidden={brandsView!=='overview'}>
-    <BrandReviewInbox inbox={brandReviewInbox} />
     {#if candidateReviewProfile}<DeferredSurface load={()=>import('#lib/components/BrandCandidateReviewWorkspace.svelte')} props={{active:candidateReviewProfile,onrefresh:refreshProfiles,disabled:profileWriteDisabled||active?.id!==candidateReviewProfile.id||activePreferenceSourceState!=='ready'}} loadingLabel="Loading retained candidate review…" unavailableLabel="Retained candidate review could not be loaded. No candidate state was changed." placeholder="workspace" />{/if}
     <BrandAssetRegisterSummary projection={brandAssetRegister} />
     {#if brandsView === 'overview' && active}<BrandPostureCalendar profile={active} now={new Date($reviewClock).toISOString()} />{/if}
@@ -1251,13 +1253,7 @@
     border-style: dotted;
     color: var(--muted);
   }
-  .brand-views button span {
-    padding: 1px 7px;
-    border-radius: 99px;
-    background: var(--border);
-    color: var(--text);
-    font-size: var(--text-2xs);
-  }
+  .brand-views button span { color:var(--muted); font-size:var(--text-xs); font-variant-numeric:tabular-nums; }
   .brand-profiles {
     margin: 12px 0;
     border-bottom: 1px solid var(--border);
@@ -1271,11 +1267,6 @@
   .brand-profiles > summary span {
     margin-left: 6px;
     color: var(--muted);
-  }
-  .brand-profiles > summary small {
-    margin-left: 16px;
-    color: var(--muted);
-    font-weight: 400;
   }
   .brand-profiles > div {
     padding-bottom: 14px;
@@ -1318,12 +1309,10 @@
     margin-top: 6px;
   }
   @media (max-width: 750px) {
-    .top-actions {
-      margin-top: 14px;
-    }
-    .brand-views button {
-      min-height: 44px;
-    }
+    .top-actions { gap: 5px 10px; }
+    .top-actions > :is(label,button){ font-size:var(--text-xs); padding-inline:8px; }
+    .brand-views { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px; }
+    .brand-views button { min-height:44px;justify-content:center;font-size:var(--text-xs);gap:5px;padding:6px 2px;flex-wrap:wrap;overflow-wrap:anywhere; }
     .workbench-launcher {
       align-items: stretch;
       flex-direction: column;

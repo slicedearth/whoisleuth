@@ -131,6 +131,11 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   const casePageCount = $derived(Math.max(1, Math.ceil(filteredCases.length / CASE_PAGE_SIZE)));
   const currentCasePage = $derived(Math.min(casePage, casePageCount));
   const pagedCases = $derived(filteredCases.slice((currentCasePage - 1) * CASE_PAGE_SIZE, currentCasePage * CASE_PAGE_SIZE));
+  function focusControl(id: 'new-case' | 'case-files' | 'case-search') {
+    const control = document.getElementById(id);
+    control?.focus({ preventScroll: true });
+    control?.scrollIntoView({ block: 'center' });
+  }
   function date(value: string | null): string {
     return formatEvidenceDate(value, 'Unknown time');
   }
@@ -664,22 +669,34 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   });
 </script>
 <section class="case-workspace" data-case-workspace aria-label="Cases" aria-busy={casesRefreshing}>
-  {#if !selectedCase}<PageHeading eyebrow="Respond" title="Cases" description="Review evidence, record decisions and prepare responses." />{/if}
+  {#if !selectedCase}
+    <PageHeading eyebrow="Respond" title="Cases">
+      {#if casesSourceState === 'ready' && cases.length}
+        <div class="case-start">
+          <button type="button" class="primary" onclick={() => focusControl('new-case')}>New Case</button>
+          <button type="button" class="btn" onclick={() => focusControl('case-files')}>Import or export</button>
+        </div>
+      {/if}
+    </PageHeading>
+  {/if}
   {#if caseMessage}<p class="message" role="status" aria-label="Case workspace action status" aria-live="polite" aria-atomic="true">{caseMessage}</p>{/if}
   {#if associationRetention}
     <CaseStorageReview retention={associationRetention} busy={retentionSaving} confirm={confirmAssociationRetention}
       cancel={cancelAssociationRetention} exportSnapshot={exportRetentionSnapshot} />
   {/if}
   {#if casesSourceState === 'ready'}
-    <details class="draft-inventory-disclosure" bind:open={draftInventoryOpen}>
-      <summary>Draft inventory</summary>
-      {#if draftInventoryOpen}<DeferredSurface load={() => import('#lib/components/CaseDraftInventory.svelte')} props={{}}
-        loadingLabel="Opening draft inventory…" unavailableLabel="The draft inventory could not be opened. Saved drafts have not changed." />{/if}
-    </details>
+    {#snippet drafts()}
+      <details class="draft-inventory-disclosure" bind:open={draftInventoryOpen}>
+        <summary>Draft inventory</summary>
+        {#if draftInventoryOpen}<DeferredSurface load={() => import('#lib/components/CaseDraftInventory.svelte')} props={{}}
+          loadingLabel="Opening draft inventory…" unavailableLabel="The draft inventory could not be opened. Saved drafts have not changed." />{/if}
+      </details>
+    {/snippet}
     {#if casesRefreshing}
       <p class="refresh-status" role="status" aria-live="polite">Refreshing cases while the last readable snapshot remains available.</p>
     {/if}
     {#if selectedCase}
+      {@render drafts()}
       {#key selectedCase.id}
         <DeferredSurface load={() => import('#lib/components/CaseDetail.svelte')}
           loadingLabel="Opening case…" unavailableLabel="The case detail could not be loaded. Your saved case has not changed."
@@ -691,66 +708,75 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
             brandProfiles, brandProfilesUnavailable }} />
       {/key}
     {:else}
-    {#if guidedDomains.length}
-      <DeferredSurface load={() => import('#lib/components/GuidedCaseQueue.svelte')}
-        loadingLabel="Loading guided case queue…" unavailableLabel="The guided case queue could not be loaded."
-        onready={restoreGuidedQueueTarget}
-        props={{ domains: guidedDomains, existingDomains: existingCaseDomains, truncated: guidedDomainsTruncated, openDomain: openGuidedCase }} />
-    {/if}
-    <CaseWorkspaceToolbar
-      domain={newDomain} setDomain={(value) => { newCaseDraft.changed(); newDomain = value; }}
-      {trackDomain} {openingCase} caseCount={cases.length} calibrationSelectedCount={calibrationCaseIds.length}
-      {downloadCases} {reviewCalibrationDataset} {onCasesImported} />
-    <CaseIncidentForm records={cases} initialDomain={newDomain} create={createIncident} created={openCreatedIncident} ondirty={(dirty) => incidentDraftDirty = dirty} />
-    <details class="draft-inventory-disclosure" ontoggle={e => { if (e.currentTarget.open) evidenceCasesVisited = true; }}>
-      <summary>Evidence-first Cases</summary>
-      {#if evidenceCasesVisited && isLocalApplication()}<p>Evidence-first Cases are available in browser workspaces only. This filesystem workspace supports domain Cases and their attachments.</p>
-      {:else if evidenceCasesVisited}<DeferredSurface load={() => import('#lib/components/EvidenceCaseWorkspace.svelte')} props={{}}
-        loadingLabel="Opening evidence Cases…" unavailableLabel="Evidence Cases could not be opened. Saved work has not changed." />{/if}
-    </details>
-    {#if calibrationReview}
-      <DeferredSurface load={() => import('#lib/components/CalibrationExportReview.svelte')}
-        loadingLabel="Loading calibration export review…" unavailableLabel="Calibration export review could not be loaded."
-        props={{ preview: calibrationReview, busy: calibrationExportBusy, confirm: downloadCalibrationDataset,
-          cancel: () => calibrationWorkspace.cancel() }} />
-    {/if}
+      {#if guidedDomains.length}
+        <DeferredSurface load={() => import('#lib/components/GuidedCaseQueue.svelte')}
+          loadingLabel="Loading guided case queue…" unavailableLabel="The guided case queue could not be loaded."
+          onready={restoreGuidedQueueTarget}
+          props={{ domains: guidedDomains, existingDomains: existingCaseDomains, truncated: guidedDomainsTruncated, openDomain: openGuidedCase }} />
+      {/if}
+      {#if cases.length}
+        <!-- Filters, saved views and tag organisation act on existing Cases, so an empty workspace omits them. -->
+        <CaseFilters
+          status={statusFilter} setStatus={(value) => changeCaseView(() => statusFilter = value)}
+          disposition={dispositionFilter} setDisposition={(value) => changeCaseView(() => dispositionFilter = value)}
+          search={caseSearch} setSearch={(value) => changeCaseView(() => caseSearch = value)}
+          sort={caseSort} setSort={(value) => changeCaseView(() => caseSort = value)}
+          statusOptions={CASE_STATUSES} dispositionOptions={CASE_DISPOSITIONS}
+          clear={() => changeCaseView(clearCaseFilters)} matchedCount={filteredCases.length} totalCount={cases.length} />
+        <div class="list-tools">
+          <CaseSavedViews filters={currentFilters} onapply={(view) => changeCaseView(() => {
+            statusFilter = view.status; dispositionFilter = view.disposition; caseSearch = view.search; caseSort = view.sort;
+          })} />
+          <details class="advanced-case-tools" bind:open={tagMode}>
+            <summary>Organise Case tags{tagCaseIds.length ? ` · ${tagCaseIds.length} selected` : ''}</summary>
+            <CaseTagBatch selectedIds={tagCaseIds} disabled={casesRefreshing} onclear={clearTagSelection} captureSelection={tagSelectionRevision.capture} onpreview={previewTagBatch} onapply={applyTagBatch} />
+          </details>
+        </div>
+        <CaseList
+          records={pagedCases} {selectCase} {calibrationMode} {calibrationCaseIds} {toggleCalibrationCase} formatDate={date}
+          {tagMode} {tagCaseIds} {toggleTagCase} tagSelectionDisabled={casesRefreshing}
+          currentPage={currentCasePage} pageCount={casePageCount} setPage={setCasePage} />
+      {/if}
 
-    {#if cases.length}
-      <!-- Filters, saved views and tag organisation act on existing Cases, so an empty workspace omits them. -->
-      <CaseFilters
-        status={statusFilter} setStatus={(value) => changeCaseView(() => statusFilter = value)}
-        disposition={dispositionFilter} setDisposition={(value) => changeCaseView(() => dispositionFilter = value)}
-        search={caseSearch} setSearch={(value) => changeCaseView(() => caseSearch = value)}
-        sort={caseSort} setSort={(value) => changeCaseView(() => caseSort = value)}
-        statusOptions={CASE_STATUSES} dispositionOptions={CASE_DISPOSITIONS}
-        clear={() => changeCaseView(clearCaseFilters)} matchedCount={filteredCases.length} totalCount={cases.length} />
-      <CaseSavedViews filters={currentFilters} onapply={(view) => changeCaseView(() => {
-        statusFilter = view.status; dispositionFilter = view.disposition; caseSearch = view.search; caseSort = view.sort;
-      })} />
-      <details class="advanced-case-tools" bind:open={tagMode}>
-        <summary>Organise Case tags{tagCaseIds.length ? ` · ${tagCaseIds.length} selected` : ''}</summary>
-        <CaseTagBatch selectedIds={tagCaseIds} disabled={casesRefreshing} onclear={clearTagSelection} captureSelection={tagSelectionRevision.capture} onpreview={previewTagBatch} onapply={applyTagBatch} />
+      <div class="manage-cases" class:populated={cases.length > 0}>
+        <CaseWorkspaceToolbar
+          domain={newDomain} setDomain={(value) => { newCaseDraft.changed(); newDomain = value; }}
+          {trackDomain} {openingCase} caseCount={cases.length} calibrationSelectedCount={calibrationCaseIds.length}
+          {downloadCases} {reviewCalibrationDataset} {onCasesImported} />
+        <CaseIncidentForm records={cases} initialDomain={newDomain} create={createIncident} created={openCreatedIncident} ondirty={(dirty) => incidentDraftDirty = dirty} />
+        {@render drafts()}
+        <details class="draft-inventory-disclosure" ontoggle={e => { if (e.currentTarget.open) evidenceCasesVisited = true; }}>
+          <summary>Evidence-first Cases</summary>
+          {#if evidenceCasesVisited && isLocalApplication()}<p>Evidence-first Cases are available in browser workspaces only. This filesystem workspace supports domain Cases and their attachments.</p>
+          {:else if evidenceCasesVisited}<DeferredSurface load={() => import('#lib/components/EvidenceCaseWorkspace.svelte')} props={{}}
+            loadingLabel="Opening evidence Cases…" unavailableLabel="Evidence Cases could not be opened. Saved work has not changed." />{/if}
+        </details>
+        {#if calibrationReview}
+          <DeferredSurface load={() => import('#lib/components/CalibrationExportReview.svelte')}
+            loadingLabel="Loading calibration export review…" unavailableLabel="Calibration export review could not be loaded."
+            props={{ preview: calibrationReview, busy: calibrationExportBusy, confirm: downloadCalibrationDataset,
+              cancel: () => calibrationWorkspace.cancel() }} />
+        {/if}
+        {#if cases.length}
+          <button type="button" class="btn return-to-filter" onclick={() => focusControl('case-search')}>Back to Case search</button>
+        {/if}
+      </div>
+      {#if !cases.length}
+        <section class="empty-state card">
+          <h2>No cases yet</h2>
+          <p>Retain evidence from Lookup or Bulk, or enter a domain above.</p>
+          <a href="/lookup">Open Lookup <IntelligenceIcon name="arrow-right" size={16} /></a>
+        </section>
+      {/if}
+      <details class="advanced-case-tools">
+        <summary>Advanced Case tools</summary>
+        {#if cases.length}<button class="btn" type="button" aria-pressed={calibrationMode} onclick={() => { calibrationWorkspace.cancel(); calibrationMode = !calibrationMode; }}>{calibrationMode ? 'Finish selecting calibration Cases' : 'Select Cases for calibration export'}</button>{/if}
+        <DeferredSurface load={() => import('#lib/components/RiskCalibrationDashboard.svelte')} props={{}}
+          loadingLabel="Loading risk-calibration reference…" unavailableLabel="Risk-calibration reference could not be loaded." />
       </details>
-      <CaseList
-        records={pagedCases} {selectCase} {calibrationMode} {calibrationCaseIds} {toggleCalibrationCase} formatDate={date}
-        {tagMode} {tagCaseIds} {toggleTagCase} tagSelectionDisabled={casesRefreshing}
-        currentPage={currentCasePage} pageCount={casePageCount} setPage={setCasePage} />
-    {:else}
-      <section class="empty-state card">
-        <h2>No cases yet</h2>
-        <p>Retain evidence from Lookup or Bulk, or enter a domain above.</p>
-        <a href="/lookup">Open Lookup <IntelligenceIcon name="arrow-right" size={16} /></a>
-      </section>
-    {/if}
-    <details class="advanced-case-tools">
-      <summary>Advanced Case tools</summary>
-      {#if cases.length}<button class="btn" type="button" aria-pressed={calibrationMode} onclick={() => { calibrationWorkspace.cancel(); calibrationMode = !calibrationMode; }}>{calibrationMode ? 'Finish selecting calibration Cases' : 'Select Cases for calibration export'}</button>{/if}
-      <DeferredSurface load={() => import('#lib/components/RiskCalibrationDashboard.svelte')} props={{}}
-        loadingLabel="Loading risk-calibration reference…" unavailableLabel="Risk-calibration reference could not be loaded." />
-    </details>
-    <DeferredSurface load={() => import('#lib/components/ExternalFindingsImport.svelte')}
-      loadingLabel="Loading external-findings import…" unavailableLabel="External-findings import could not be loaded."
-      props={{ cases, oncomplete: refreshCases, oncommitted: installCommittedCaseSnapshot, onmessage: (value: string) => caseMessage = value }} />
+      <DeferredSurface load={() => import('#lib/components/ExternalFindingsImport.svelte')}
+        loadingLabel="Loading external-findings import…" unavailableLabel="External-findings import could not be loaded."
+        props={{ cases, oncomplete: refreshCases, oncommitted: installCommittedCaseSnapshot, onmessage: (value: string) => caseMessage = value }} />
     {/if}
   {:else}
     <LocalCollectionState state={casesSourceState}
@@ -761,6 +787,14 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
 
 <style>
   .case-workspace { min-width: 0; --control-h: 44px; }
+  .case-start,.list-tools{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;min-width:0}
+  .case-start button,.return-to-filter{min-height:44px;font-size:var(--text-sm);font-weight:620}
+  .return-to-filter{margin-top:10px}
+  .list-tools{font-size:var(--text-xs);border-bottom:1px solid var(--border);margin-bottom:6px}
+  .list-tools .advanced-case-tools{border:0;margin:0;padding:0;min-width:0}
+  .list-tools .advanced-case-tools[open]{flex-basis:100%}
+  .list-tools .advanced-case-tools>summary{min-height:44px;align-content:center;font-size:inherit}
+  .manage-cases.populated{margin-top:var(--section-gap);padding-top:var(--section-gap);border-top:1px solid var(--border)}
   .refresh-status { margin: 10px 2px; color: var(--muted); font-size: var(--text-xs); }
   .advanced-case-tools { margin: 16px 0; padding-block: 12px; border-block: 1px solid var(--border); }
   .advanced-case-tools summary { cursor: pointer; font: 650 var(--text-sm) var(--font-heading); }

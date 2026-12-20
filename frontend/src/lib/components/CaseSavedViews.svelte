@@ -105,7 +105,7 @@
 </details>
 
 <style>
-  .saved-views{min-width:0;margin:10px 2px 16px}.saved-views>summary{cursor:pointer;font-weight:650}
+  .saved-views{min-width:0;margin:0}.saved-views[open]{flex-basis:100%;margin-bottom:12px}.saved-views>summary{cursor:pointer;min-height:44px;align-content:center;font-weight:650}
   p{margin:10px 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5;overflow-wrap:anywhere}
   .toolbar{margin-top:10px;align-items:end}.field{min-width:0;flex:1 1 15rem;max-width:30rem}
   select,input,button{min-width:0;max-width:100%}button:disabled{opacity:.55;cursor:not-allowed}

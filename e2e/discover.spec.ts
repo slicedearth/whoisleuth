@@ -718,6 +718,8 @@ test('candidate filters remain contained at mobile width', async ({ page }) => {
   await page.getByRole('textbox', { name: 'TLDs' }).fill('invalid');
   await page.getByRole('button', { name: 'Generate candidates' }).click();
 
+  await expect(page.locator('#discover-candidates-title')).toBeFocused();
+  await expect(page.locator('.candidate label strong').first()).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('combobox', { name: 'Show candidate scope' })).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Mutation family' })).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Candidate sort' })).toBeVisible();

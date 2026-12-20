@@ -50,7 +50,7 @@
     <label for="new-case">Open a Case for a domain</label>
     <div><input id="new-case" value={domain} oninput={(event) => setDomain(event.currentTarget.value)} placeholder="suspicious.example" autocomplete="off" spellcheck="false"><button class="primary" type="submit" disabled={!domain.trim() || openingCase}>Open or create Case</button></div>
   </form>
-  <div class="top-actions toolbar">
+  <div class="top-actions toolbar" id="case-files" tabindex="-1">
     <button class="btn" onclick={downloadCases} disabled={!caseCount}>Export Cases JSON</button>
     {#if calibrationSelectedCount}<button class="btn" onclick={() => void reviewCalibrationDataset()}>Review calibration export ({calibrationSelectedCount})</button>{/if}
     <label class="btn file-btn">Import Cases JSON<input bind:this={importInput} type="file" accept="application/json,.json" onchange={selectFile} disabled={selected !== null}></label>
@@ -64,8 +64,10 @@
 <style>
   .case-toolbar{display:flex;flex-wrap:wrap;justify-content:space-between;gap:14px;align-items:end;padding:16px}
   .case-workspace-controls{min-width:0}
+  #new-case,#case-files{scroll-margin-top:calc(var(--console-toolbar-height,54px) + 56px)}
+  #case-files:focus-visible{outline:2px solid var(--focus);outline-offset:4px}
   .track{flex:1 1 420px;min-width:0;max-width:600px}
-  .track>label{display:block;margin-bottom:6px;color:var(--text);font:600 var(--text-xs) var(--mono)}
+  .track>label{display:block;margin-bottom:6px;color:var(--text);font:650 var(--text-sm) var(--font-heading)}
   .track>div{display:flex;gap:8px}
   .track input{flex:1;min-width:0;min-height:var(--control-h)}
   .track .primary{flex:none;min-height:var(--control-h);white-space:nowrap}

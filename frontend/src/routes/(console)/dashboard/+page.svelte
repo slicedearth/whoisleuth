@@ -245,13 +245,14 @@
   <meta name="description" content="Start or continue a WHOISleuth domain investigation from the protected console's Dashboard.">
 </svelte:head>
 
-<PageHeading eyebrow="Console" title="Dashboard" description="Continue your work or investigate a new target." />
-<div class="saved-actions" role="group" aria-label="Continue saved work">
-  {#if openSavedWorkSearch}<button type="button" class="link-action" aria-haspopup="dialog" onclick={event => void openSavedWorkSearch(event.currentTarget)}>Search saved work</button>{/if}
-  <button type="button" class="link-action" aria-controls={secondaryOpen && !firstUseTool ? 'dashboard-secondary-workspaces' : undefined}
-    onpointerenter={preloadSecondaryWorkspaces} onfocus={preloadSecondaryWorkspaces}
-    onclick={event => openSavedWorkTools({ focusOwner: event.currentTarget })}>Review a saved file</button>
-</div>
+<PageHeading eyebrow="Console" title="Dashboard">
+  <div class="saved-actions" role="group" aria-label="Continue saved work">
+    {#if openSavedWorkSearch}<button type="button" class="link-action" aria-haspopup="dialog" onclick={event => void openSavedWorkSearch(event.currentTarget)}>Search saved work</button>{/if}
+    <button type="button" class="link-action" aria-controls={secondaryOpen && !firstUseTool ? 'dashboard-secondary-workspaces' : undefined}
+      onpointerenter={preloadSecondaryWorkspaces} onfocus={preloadSecondaryWorkspaces}
+      onclick={event => openSavedWorkTools({ focusOwner: event.currentTarget })}>Review a saved file</button>
+  </div>
+</PageHeading>
 {#if workAhead && attentionSummary}<DashboardAttentionSummary summary={attentionSummary} />{/if}
 <form class="dashboard-lookup" bind:this={investigateForm} onsubmit={openLookup}>
   <label for="dashboard-target">Investigate a target</label>
@@ -339,12 +340,18 @@
 {/if}
 
 <style>
-  .dashboard-lookup{padding:16px 0 22px;border-bottom:1px solid var(--border)}.dashboard-lookup>label{display:block;margin-bottom:8px;font-weight:650}.dashboard-target{display:flex;gap:8px}.dashboard-target input{min-width:0;flex:1}
-  .saved-actions,.dashboard-actions nav{display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px}.saved-actions,.dashboard-actions{margin-top:12px;font-size:var(--text-sm)}
-  .saved-actions button,.dashboard-actions :is(a,button){display:inline-flex;align-items:center;min-height:24px}.link-action{padding:0;border:0;background:none;color:var(--interface-accent);font:inherit;text-decoration:underline;text-underline-offset:.18em}
+  .dashboard-lookup{padding-block:var(--section-gap);border-top:1px solid var(--border)}
+  .dashboard-lookup>label{display:block;margin-bottom:8px;font-weight:650}
+  .dashboard-target{display:flex;gap:8px;max-width:52rem}
+  .dashboard-target input{min-width:0;flex:1}
+  .saved-actions,.dashboard-actions nav{display:flex;flex-wrap:wrap;align-items:center;gap:2px 18px;font-size:var(--text-xs)}
+  .dashboard-actions{margin-top:5px}
+  .saved-actions button,.dashboard-actions :is(a,button){display:inline-flex;align-items:center;min-height:36px}
+  .link-action{padding:0;border:0;background:none;color:var(--interface-accent);font:inherit;text-decoration:underline;text-underline-offset:.18em}
+  @media(max-width:720px),(pointer:coarse){.saved-actions button,.dashboard-actions :is(a,button){min-height:44px}}
   .dashboard-work-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,.48fr);gap:24px;align-items:start}.dashboard-work-grid>div{min-width:0}.dashboard-work-grid.single{grid-template-columns:minmax(0,1fr)}.recent-cases{min-width:0;margin-top:28px}.recent-cases header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.recent-cases h2{margin:0;font-size:var(--text-lg)}.recent-cases a{font-size:var(--text-sm)}.recent-cases ol{padding:0;list-style:none}.recent-cases li{border-bottom:1px solid var(--border)}.recent-cases li a{display:grid;gap:5px;padding:14px 0;overflow-wrap:anywhere}.recent-cases li span,.recent-cases>p{color:var(--muted);font-size:var(--text-xs);line-height:1.5}.recent-cases nav{display:grid;gap:8px;margin-top:22px}.recent-bulk{margin-top:22px}.recent-bulk header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.recent-bulk h3{margin:0;font-size:var(--text-md)}.recent-cases nav a{display:flex;justify-content:space-between;gap:10px}
   @media(max-width:1150px){.dashboard-work-grid{grid-template-columns:1fr}.recent-cases{margin-top:0}}
-  @media(max-width:460px){.dashboard-target{flex-direction:column}}
+  @media(max-width:460px){.dashboard-target{flex-direction:column}.saved-actions,.dashboard-actions nav{column-gap:12px}}
   .workspace-directory{margin:20px 0;padding:16px;scroll-margin-top:80px}.workspace-directory summary{font:700 var(--text-sm) var(--font-heading)}.workspace-directory-body{padding-top:18px}
   .workspace-mutation-status{margin:16px 0 0;padding:10px 12px;border-left:2px solid var(--accent2);background:color-mix(in srgb,var(--accent2) 7%,transparent);color:var(--text);font-size:var(--text-sm);line-height:1.5}
   .summary-error{margin:14px 0 0;color:var(--amber);font-size:var(--text-sm)}

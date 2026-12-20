@@ -119,13 +119,17 @@
   .cover-limitations summary { min-height: 44px; align-content: center; cursor: pointer; }
   .cover-limitations ul { padding-inline-start: 20px; }
   .case { min-width: 0; padding: 0; }
+  .case:not(.cover,.inspected){border-color:transparent;border-bottom-color:var(--border);border-radius:0;background:transparent}
+  .case.inspected{border-inline-start:3px solid var(--interface-accent)}
+  .case-head:focus-visible{outline-offset:-3px}
+  .case-domain strong{color:var(--interface-accent)}
   .peek { margin: 0 1rem 1rem; }
   .peek-pin { padding-block: .75rem; border-bottom: 1px solid var(--border); }
-  .case-head { display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 12px; align-items: center; padding: 16px; color: var(--text); text-decoration: none; border-radius: inherit; }
+  .case-head { display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 12px; align-items: center; padding: 12px 16px; color: var(--text); text-decoration: none; border-radius: inherit; }
   .case-head:hover { background: var(--panel-raised); }
   .case-head:hover strong { color: var(--accent); }
   .case-domain { display: grid; gap: 6px; min-width: 0; }
-  .case-domain strong { overflow-wrap: anywhere; font: 700 var(--text-md) var(--mono); }
+  .case-domain strong { overflow-wrap: anywhere; font: 670 var(--text-md) var(--font-heading); }
   .case-domain small, .updated, .count { color: var(--muted); font-size: var(--text-xs); }
   .badges, .tag-row { display: flex; flex-wrap: wrap; gap: 6px; }
   .tag-row { padding: 0 16px 12px; }

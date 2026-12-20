@@ -185,10 +185,7 @@
 
 <section class="at-a-glance card" aria-labelledby="lookup-at-a-glance-title">
   <header class="glance-header">
-    <div class="glance-intro">
-      <h4 id="lookup-at-a-glance-title">Evidence overview</h4>
-      <p>Review source coverage and disagreements before recording an assessment.</p>
-    </div>
+    <h4 class="glance-intro" id="lookup-at-a-glance-title">Checks and disagreements</h4>
     <div class="metrics" role="group" aria-label="Evidence coverage and review cues">
       {#each metricGroups as metric (metric.id)}
         <button
@@ -359,13 +356,11 @@
   .open-questions ul ul { gap: 8px; margin-top: 8px; }
   .open-questions li { min-width: 0; overflow-wrap: anywhere; }
   .open-questions span { color: var(--muted); }
-  .at-a-glance{container-type:inline-size;min-width:0;padding:var(--card-pad);border-color:var(--border-strong)}
+  .at-a-glance{container-type:inline-size;min-width:0;padding:var(--card-pad);border-color:var(--border)}
   .glance-details{margin-block-start:8px;border-block-start:1px solid var(--border)}
   .glance-details>summary{min-height:44px;align-content:center;color:var(--accent);font:600 var(--text-sm) var(--font-heading);overflow-wrap:anywhere}
   .glance-header{display:grid;grid-template-columns:minmax(240px,.7fr) minmax(0,2fr);align-items:start;gap:12px 18px}
-  .glance-intro{min-width:0}
-  h4{margin:0;font:700 var(--text-lg) var(--font-heading)}
-  .glance-intro p{max-width:60ch;margin:6px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
+  h4{margin:0;min-width:0;font:700 var(--text-lg) var(--font-heading)}
   .metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;min-width:0;width:100%}
   .metric-trigger{display:grid;grid-template-columns:auto minmax(0,1fr) auto;min-width:0;min-height:44px;align-items:center;gap:7px;padding:7px 9px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--muted);font:var(--text-xs) var(--font-sans);text-align:left;cursor:pointer}
   .metric-trigger:hover{border-color:var(--border-strong);background:var(--control-hover)}
@@ -374,9 +369,9 @@
   .metric-action{color:var(--accent);font-size:var(--text-2xs)}
   .metric-value{display:inline-flex;align-items:center;gap:6px;min-width:0}
   .metric-label{min-width:0;overflow-wrap:break-word}
-  .metric-value>strong{color:var(--text);font:700 var(--text-sm) var(--mono)}
-  .metrics .tone-caution .metric-value>strong,.metrics .tone-caution :global(.metric-icon){color:var(--amber)}
-  .metrics .tone-conflict .metric-value>strong,.metrics .tone-conflict :global(.metric-icon){color:var(--danger)}
+  .metric-value>strong{color:var(--text);font:700 var(--text-md) var(--font-heading);font-variant-numeric:tabular-nums}
+  .metrics .tone-caution:not([data-count="0"]) .metric-value>strong,.metrics .tone-caution:not([data-count="0"]) :global(.metric-icon){color:var(--amber)}
+  .metrics .tone-conflict:not([data-count="0"]) .metric-value>strong,.metrics .tone-conflict:not([data-count="0"]) :global(.metric-icon){color:var(--danger)}
   .metric-detail{min-width:0;margin-top:10px;padding:12px 0;border-top:1px solid var(--border-strong)}
   .metric-detail>header>strong{color:var(--text);font:700 var(--text-xs) var(--mono)}
   .metric-detail p{margin:6px 0 0;color:var(--muted);font:var(--text-xs) var(--font-sans);line-height:1.5}
@@ -430,7 +425,7 @@
     .metric-note{text-align:left}
   }
   @container(max-width:420px){
-    .metric-trigger{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"value action" "label label";gap:2px 6px;padding-block:5px}
+    .metric-trigger{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"value action" "label label";gap:2px 6px;padding-block:4px}
     .metric-trigger,.metric-value>strong{line-height:1.2}
     .metric-value{grid-area:value}
     .metric-label{grid-area:label}

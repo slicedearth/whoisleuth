@@ -25,11 +25,7 @@ for (const viewport of VIEWPORTS) {
     test('header keeps sign out accessible while the drawer opens without overflow', async ({ page, browserName }, testInfo) => {
       await page.goto('/lookup');
 
-      // Exactly one visible WHOISleuth logo/title (the header's, not the
-      // drawer's - aside .brand is display:none below 900px) so there's only
-      // ever one cursor treatment on screen at once. Wait for the
-      // authenticated shell before counting so this assertion cannot race the
-      // client-side session check after navigation.
+      // Wait for the authenticated shell before checking the single wordmark.
       await expect(page.locator('.shell > header strong', { hasText: 'WHOISleuth' })).toBeVisible();
       await expect(page.getByRole('link', { name: 'WHOISleuth Dashboard' })).toHaveAttribute('href', '/dashboard');
       const headerWordmark = page.locator('.shell > header > a strong');
@@ -204,6 +200,25 @@ test('the 320px header separates the wordmark and keeps sign out readable with e
       if (captureVisualEvidenceEnabled()) await header.screenshot({ path: testInfo.outputPath(`private-header-${theme}-320-text-${scale}.png`) });
     }
   }
+});
+
+test('switching themes keeps the desktop wordmark and navigation in the same place', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/dashboard');
+  const header = page.getByRole('banner');
+  const logo = header.getByRole('link', { name: 'WHOISleuth Dashboard Domain intelligence console', exact: true });
+  const navigation = page.locator('#console-navigation');
+  const geometry = async () => {
+    await expect(logo).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const [mark, rail, bar] = await Promise.all([boundingBox(logo), boundingBox(navigation), boundingBox(header)]);
+    expect(rail.y).toBeCloseTo(bar.y + bar.height);
+    return { mark, rail, bar };
+  };
+  await useTheme(page, 'light');
+  const light = await geometry();
+  await useTheme(page, 'dark');
+  expect(await geometry()).toEqual(light);
 });
 
 test('the desktop header keeps sign out reachable while the sidebar scrolls independently', async ({ page }) => {

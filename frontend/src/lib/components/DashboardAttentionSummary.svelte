@@ -21,12 +21,11 @@
 <section class="attention card" aria-labelledby="dashboard-attention-title">
   <header>
     <div>
-      <p class="eyebrow">Review queue</p>
       <h2 id="dashboard-attention-title">Attention needed</h2>
-      {#if summary.attentionNeeded > 0}<p>{summary.attentionNeeded} {summary.limitedReview ? 'displayed' : 'retained'} review {summary.attentionNeeded === 1 ? 'item' : 'items'} awaiting attention.</p>{/if}
     </div>
-    <a class="btn" href={analystReviewAttentionHref()}>Open review inbox</a>
+    <a class="text-link" href={analystReviewAttentionHref()}>Open review inbox</a>
   </header>
+  {#if summary.attentionNeeded > 0}<p>{summary.attentionNeeded} {summary.limitedReview ? 'displayed' : 'retained'} review {summary.attentionNeeded === 1 ? 'item' : 'items'} awaiting attention.</p>{/if}
   <div class="attention-body">
   <div class="contributors">
     {#if preview.length}
@@ -60,25 +59,29 @@
 </section>
 
 <style>
-  .attention { display:grid; gap:14px; margin-top:28px; padding:20px; }
-  .attention>header { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; }
-  .attention h2 { margin:3px 0 0; font-size:var(--text-lg); }
-  .attention header p:not(.eyebrow) { margin:7px 0 0; color:var(--muted); font-size:var(--text-sm); line-height:1.5; }
-  /* Keep the actionable rows above the summary counts at every width. */
-  .attention-body { display:grid; gap:14px; min-width:0; }
+  .attention { display:grid; gap:6px; margin-bottom:var(--section-gap); padding:clamp(12px,1.6vw,20px); }
+  .attention>header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 16px; }
+  .attention>header a { display:flex; min-height:44px; align-items:center; font-size:var(--text-xs); font-weight:620; }
+  .attention h2 { margin:0; font-size:var(--text-lg); }
+  .attention >p { margin:-4px 0 6px; color:var(--muted); font-size:var(--text-xs); line-height:1.4; }
+  .attention-body { display:grid; gap:8px; min-width:0; }
   .contributors { min-width:0; }
   .attention-grid { display:flex; flex-wrap:wrap; gap:6px 16px; padding-top:10px; border-top:1px solid var(--border); }
   .attention-grid article { display:flex; min-width:0; align-items:baseline; gap:6px; }
-  .attention-grid strong { color:var(--text); font:700 var(--text-sm) var(--mono); }
-  .attention-grid span { font-size:var(--text-xs); overflow-wrap:anywhere; }
+  .attention-grid strong { font-variant-numeric:tabular-nums; font-size:var(--text-sm); }
+  .attention-grid span { color:var(--muted); font-size:var(--text-xs); overflow-wrap:anywhere; }
   .contributors ol { margin:0; padding:0; list-style:none; }
-  .contributors li { display:grid; gap:5px; padding:14px 0; border-top:1px solid var(--border); }
-  .contributors a { font-weight:650; font-size:var(--text-sm); overflow-wrap:anywhere; }
-  .contributors span,.contributors small,.contributors>p { color:var(--muted); font-size:var(--text-xs); line-height:1.5; overflow-wrap:anywhere; }
-  .contributors>p { margin:9px 0 0; }
+  .contributors li { display:grid; gap:3px 14px; align-items:baseline; padding:10px 0; border-top:1px solid var(--border); overflow-wrap:anywhere; }
+  .contributors a { justify-self:start; color:var(--accent);font-size:var(--text-sm); font-weight:650; text-decoration:underline; text-underline-offset:.18em; }
+  .contributors span,.contributors small,.contributors>p { color:var(--muted); font-size:var(--text-xs); line-height:1.45; }
+  .contributors>p { margin:4px 0; }
+  @media(min-width:1050px) {
+    .contributors li { grid-template-columns:minmax(0,1fr) minmax(0,auto); }
+    .contributors small { grid-column:1/-1; }
+  }
   @media(max-width:600px) {
-    .attention { padding:16px; }
-    .attention>header { flex-direction:column; }
-    .attention-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .attention { gap:6px; }
+    .attention-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 10px; }
+    .attention-grid span { font-size:var(--text-2xs); }
   }
 </style>

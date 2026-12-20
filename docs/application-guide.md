@@ -652,7 +652,7 @@ time, even after you edit the form. **Open saved Case** opens the matching Case,
 and its **Return to Lookup** link brings back this result without collecting again
 (within the current browser session).
 
-The **Evidence overview** shows the coverage counts by default. Select a count
+The **Checks and disagreements** panel shows the coverage counts by default. Select a count
 to inspect its evidence, or open **Observations and next reviews** for the
 observations, open questions and suggested checks.
 
@@ -665,7 +665,7 @@ publication if the registrar provides one. Key facts uses registry RDAP before
 WHOIS and labels values that were not collected or not reported. The CLI shows
 the same list under **Key facts** in terminal Lookup and `view` output.
 
-**Check first** in the Evidence overview shows one unresolved item: the
+**Check first** in Checks and disagreements shows one unresolved item: the
 highest-priority disagreement between sources, or else the first question still
 needing evidence. It links straight to that source or comparison and says
 whether the source was not collected (with the source's reason), not recorded,

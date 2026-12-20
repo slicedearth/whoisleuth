@@ -35,7 +35,7 @@ test('Lookup leads with scoped evidence and keeps a long subject readable across
   const depth = header.getByText('Deep lookup', { exact: true });
   const keepCase = header.getByRole('link', { name: 'Keep in Case', exact: true });
   const exportControl = header.locator('.export-menu > summary');
-  const overview = result.getByRole('region', { name: 'Evidence overview', exact: true });
+  const overview = result.getByRole('region', { name: 'Checks and disagreements', exact: true });
   const facts = result.getByRole('region', { name: 'Key facts', exact: true });
   const coverage = overview.getByRole('group', { name: 'Evidence coverage and review cues', exact: true });
   const reviewToggle = overview.getByText('Observations and next reviews', { exact: true });
@@ -183,7 +183,7 @@ test('Lookup analyst question and disclosure controls change presentation withou
   const localNav = page.getByRole('navigation', { name: 'Result sections' });
   await expect(task).toHaveValue('general');
   await expect(controls.getByLabel('Detail')).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Evidence overview' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Checks and disagreements' })).toBeVisible();
   await openLookupOverviewReviews(page);
   const atAGlance = page.locator('.at-a-glance');
   const glanceGeometry = await atAGlance.evaluate((section) => {
@@ -218,6 +218,11 @@ test('Lookup analyst question and disclosure controls change presentation withou
     /unresolved items?/u,
   ]);
   await expect(glanceMetrics.locator('.metric-icon')).toHaveCount(4);
+  const disagreements = atAGlance.locator('[data-metric-id="disagreements"]');
+  await expect(disagreements).toHaveAttribute('data-count', '0');
+  const neutralColour = await atAGlance.locator('[data-metric-id="complete"] strong')
+    .evaluate(value => getComputedStyle(value).color);
+  await expect(disagreements.locator('strong')).toHaveCSS('color', neutralColour);
   const metricPresentation = await glanceMetrics.evaluateAll((metrics) => metrics.map((metric) => {
     const label = metric.querySelector('.metric-label');
     const icon = metric.querySelector('.metric-icon');

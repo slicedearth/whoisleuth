@@ -44,7 +44,7 @@
       tabindex={view === tab.view ? 0 : -1} onpointerenter={() => preloadView(tab.view)} onfocus={() => preloadView(tab.view)}
       onclick={() => setView(tab.view)} onkeydown={tabKeydown}>
       <span class="tab-label">{tab.label}</span>
-      <span class="tab-count" aria-hidden="true">{counts[tab.view] ?? '—'}</span>
+      <span class="tab-count" aria-hidden="true">{counts[tab.view] ?? (countStates[tab.view] === 'loading' ? '…' : 'N/A')}</span>
       <span class="sr-only">{counts[tab.view] === null ? countStates[tab.view] === 'loading' ? 'count loading' : 'count unavailable' : `${counts[tab.view]} saved`}</span>
     </button>
   {/each}
@@ -52,8 +52,16 @@
 
 <style>
   .monitor-views{margin-block:0 16px}
-  button{position:relative;max-inline-size:100%;text-align:start}
+  .monitor-views button{max-inline-size:100%;text-align:start}
   .tab-label{min-width:0;overflow-wrap:anywhere}
-  .tab-count{flex:none;min-inline-size:calc(4ch + 14px);padding:1px 7px;border-radius:99px;background:var(--border);color:var(--text);font-size:var(--text-2xs);font-variant-numeric:tabular-nums;text-align:center}
-  @media(max-width:760px){button{padding-inline:10px}}
+  .tab-count{min-inline-size:2ch;color:var(--muted);font-size:var(--text-xs);font-variant-numeric:tabular-nums;text-align:end}
+  @media(max-width:700px){
+    .monitor-views{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}
+    .monitor-views button{justify-content:space-between;gap:5px;padding:7px 6px;font-size:var(--text-xs)}
+    .tab-count{font-size:var(--text-2xs)}
+  }
+  @media(min-width:385px) and (max-width:700px){
+    .monitor-views:has(> :nth-child(3):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}
+    .monitor-views:has(> :nth-child(3):last-child) button{flex-wrap:wrap;justify-content:center;align-content:center}
+  }
 </style>

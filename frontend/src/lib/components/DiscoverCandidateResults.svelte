@@ -243,7 +243,7 @@
     </label>
     <label>Mutation
       <select value={mutationFilter} onchange={(event) => setMutationFilter(event.currentTarget.value)} aria-label="Mutation family">
-        <option value="">All mutation families ({candidateCount})</option>
+        <option value="">All families ({candidateCount})</option>
         {#each mutationOptions as option}<option value={option.value}>{option.label} ({option.count})</option>{/each}
       </select>
     </label>
@@ -258,22 +258,24 @@
         {#if structured}<option value="certificate-newest">Newest certificate observation</option>{/if}
       </select>
     </label>
-    {#if structured && previousCheckedAt}<button class="btn" class:active={newOnly} aria-pressed={newOnly} onclick={toggleNewOnly}>Not in prior complete · {newCount}</button>{/if}
+    {#if structured && previousCheckedAt}<button class="btn span-all" class:active={newOnly} aria-pressed={newOnly} onclick={toggleNewOnly}>Not in prior complete · {newCount}</button>{/if}
     <button class="btn" onclick={() => selectMatching(true)} disabled={!visibleCount}>Select filtered ({visibleCount})</button>
     <button class="btn" onclick={() => selectMatching(false)} disabled={!selectedVisibleCount}>Clear filtered ({selectedVisibleCount})</button>
-    {#if reviewControlsActive}<button class="btn" onclick={resetReviewControls}>Reset view</button>{/if}
+    {#if reviewControlsActive}<button class="btn span-all" onclick={resetReviewControls}>Reset view</button>{/if}
   </div>
-  <details class="popularity-list">
-    <summary>Popularity list{popularity ? ` · ${popularity.entries.toLocaleString()} domains` : ''}</summary>
-    <p>Choose a ranked domain list you have downloaded, such as a Tranco CSV, to mark candidates that appear in it and the rank it gives them. The list stays in this tab and is never uploaded.</p>
-    <div class="popularity-actions">
-      <label class="btn">Choose list<input type="file" accept=".csv,.txt,text/csv,text/plain" onchange={(event) => void choosePopularityList(event.currentTarget)}></label>
-      {#if popularityFile}<button type="button" class="btn" onclick={clearPopularityList}>Clear list</button>{/if}
-    </div>
-    <p class="candidate-note" role="status">{popularityStatus}</p>
-    {#if popularity}<p class="candidate-note">{POPULARITY_LIMITATION}</p>{/if}
-  </details>
-  {@render calibration?.()}
+  <div class="review-options">
+    <details class="popularity-list">
+      <summary>Popularity list{popularity ? ` · ${popularity.entries.toLocaleString()} domains` : ''}</summary>
+      <p>Choose a ranked domain list you have downloaded, such as a Tranco CSV, to mark candidates that appear in it and the rank it gives them. The list stays in this tab and is never uploaded.</p>
+      <div class="popularity-actions">
+        <label class="btn">Choose list<input type="file" accept=".csv,.txt,text/csv,text/plain" onchange={(event) => void choosePopularityList(event.currentTarget)}></label>
+        {#if popularityFile}<button type="button" class="btn" onclick={clearPopularityList}>Clear list</button>{/if}
+      </div>
+      <p class="candidate-note" role="status">{popularityStatus}</p>
+      {#if popularity}<p class="candidate-note">{POPULARITY_LIMITATION}</p>{/if}
+    </details>
+    {@render calibration?.()}
+  </div>
   <p class="candidate-note sort-guidance" role="status" aria-live="polite" aria-atomic="true">
     {candidateSortGuidance(candidateSort, structured)}
   </p>
@@ -341,13 +343,16 @@
 <style>
   .results{margin-top:16px;padding:var(--card-pad)}
   .results h2{margin:0}
-  #discover-candidates-title{scroll-margin-block-start:calc(var(--console-toolbar-height,64px) + var(--triage-notice-height,0px) + 12px)}
+  #discover-candidates-title{scroll-margin-block-start:calc(var(--console-toolbar-height,64px) + var(--triage-notice-height,0px) + 36px)}
   .selection-actions{display:flex;flex-wrap:wrap;gap:8px}
   .shortlist-link{display:inline-flex;min-height:44px;align-items:center;font-size:var(--text-sm)}
-  .results-toolbar{display:grid;grid-template-columns:minmax(220px,1fr) repeat(3,minmax(140px,auto));margin:16px 0 12px}
-  .results-toolbar label{display:grid;gap:4px;color:var(--muted);font:600 var(--text-2xs) var(--mono)}
-  .results-toolbar select{min-width:0}
+  .results-toolbar{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:12px 0 8px;align-items:end}
+  .results-toolbar label{display:grid;min-width:0;gap:4px;color:var(--muted);font:600 var(--text-2xs) var(--font-sans)}
+  .results-toolbar select{min-width:0;width:100%}
   .results-toolbar button{align-self:end}
+  .candidate:has(> input:checked){border-color:var(--accent);background:color-mix(in srgb,var(--accent) 6%,var(--panel))}
+  .review-options{display:flex;flex-wrap:wrap;gap:0 20px;align-items:baseline;min-width:0;margin-bottom:6px}
+  .review-options>:global(details[open]){flex-basis:100%}
   .candidate-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;align-items:start;margin-top:12px}
   .candidate{display:flex;gap:10px;min-width:0;padding:12px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel)}
   .candidate.has-ct{align-items:flex-start}
@@ -362,7 +367,7 @@
   .candidate-badge{display:inline-block;max-width:100%;overflow-wrap:anywhere;padding:3px 8px;border:1px solid rgb(var(--accent-rgb) / .35);border-radius:99px;color:var(--accent);font:600 var(--text-2xs) var(--mono)}
   .candidate-badge.warning{border-color:rgb(var(--amber-rgb) / .45);color:var(--amber)}
   .candidate-badge.popularity{border-color:var(--border-strong);color:var(--muted)}
-  .popularity-list{margin:10px 0 0;font-size:var(--text-xs)}.popularity-list>summary{min-height:36px;padding-block:6px;cursor:pointer;font-weight:600}
+  .popularity-list{margin:0;font-size:var(--text-xs)}.popularity-list>summary{min-height:44px;align-content:center;padding-block:6px;cursor:pointer;font-weight:600}
   .popularity-list>p{max-width:72ch;margin:6px 0;color:var(--muted);line-height:1.5}
   .popularity-actions{display:flex;flex-wrap:wrap;gap:8px}.popularity-actions label input{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.popularity-actions label:focus-within{outline:2px solid var(--focus);outline-offset:3px}
   .candidate-context{margin-top:4px;color:var(--muted);font-size:var(--text-xs);line-height:1.5;overflow-wrap:anywhere}
@@ -380,8 +385,20 @@
   .candidate-note{margin:12px 0 0;color:var(--muted);font-size:var(--text-xs)}
   .sort-guidance{margin-top:0}
   .page-summary{margin:12px 0 0;color:var(--muted);font-size:var(--text-xs)}
+  @media(max-width:1240px){
+    .results-toolbar{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+    .results-toolbar :is(input,.span-all,label:last-of-type){grid-column:1/-1}
+    .results-toolbar button{padding-inline:6px;white-space:normal}
+  }
+  @media(max-width:600px){
+    .results-toolbar label{grid-column:1/-1}
+    .results-toolbar select{font-family:var(--font-sans)}
+  }
+  @media(min-width:370px) and (max-width:600px){
+    .results-toolbar label{grid-template-columns:4.5rem minmax(0,1fr);align-items:center}
+  }
   @media(max-width:700px){
-    .results-toolbar,.candidate-list{grid-template-columns:1fr}
+    .candidate-list{grid-template-columns:minmax(0,1fr)}
     .results-toolbar label,.results-toolbar select,.results-toolbar button{width:100%}
     .results .section-head{display:grid;gap:7px}
     .results .section-head.has-selection{
