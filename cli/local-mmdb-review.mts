@@ -4,7 +4,7 @@ import { isIP } from 'node:net';
 import { createHash } from 'node:crypto';
 import { Worker, isMainThread, parentPort, workerData, type WorkerOptions } from 'node:worker_threads';
 
-import { Reader, type Response } from 'maxmind';
+import { Reader, type Response } from 'mmdb-lib';
 
 import { formatIpPrefix, parseIpPrefix } from '../lib/ip-prefix.mts';
 import { isWindowsPipePath } from '../lib/bounded-file.mts';

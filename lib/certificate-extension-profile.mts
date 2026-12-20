@@ -2,16 +2,29 @@
 // X509Certificate API. Raw certificates and extension locations are never
 // retained; malformed extensions fail soft and leave an explicit partial flag.
 
-import 'reflect-metadata';
-import {
-  CertificatePolicyExtension,
-  CRLDistributionPointsExtension,
-  X509Certificate,
-} from '@peculiar/x509';
+import { AsnParser } from '@peculiar/asn1-schema';
+import * as x509 from '@peculiar/asn1-x509';
+import { parseCryptoDer } from '../packages/evidence/bounded-der.mts';
 import { MAX_LOOKUP_TLS_CERTIFICATE_POLICIES } from './lookup-network-evidence-bounds.mts';
 
+const MAX_CERTIFICATE_BYTES = 256 * 1024;
 export const MAX_CERTIFICATE_POLICIES = MAX_LOOKUP_TLS_CERTIFICATE_POLICIES;
 export const MAX_CRL_DISTRIBUTION_POINTS = 32;
+
+// The profile reports only policies and distribution schemes. Still check the
+// other recognised extensions so malformed data cannot become a complete parse.
+const EXTENSION_TYPES = new Map<string, new () => object>([
+  [x509.id_ce_certificatePolicies, x509.CertificatePolicies],
+  [x509.id_ce_cRLDistributionPoints, x509.CRLDistributionPoints],
+  [x509.id_ce_basicConstraints, x509.BasicConstraints],
+  [x509.id_ce_extKeyUsage, x509.ExtendedKeyUsage],
+  [x509.id_ce_keyUsage, x509.KeyUsage],
+  [x509.id_ce_subjectKeyIdentifier, x509.SubjectKeyIdentifier],
+  [x509.id_ce_authorityKeyIdentifier, x509.AuthorityKeyIdentifier],
+  [x509.id_ce_subjectAltName, x509.SubjectAlternativeName],
+  [x509.id_ce_issuerAltName, x509.GeneralNames],
+  [x509.id_pe_authorityInfoAccess, x509.AuthorityInfoAccessSyntax],
+]);
 
 export type CertificateExtensionProfile = Readonly<{
   certificatePolicies: Readonly<{ oids: readonly string[]; truncated: boolean }>;
@@ -36,24 +49,35 @@ function emptyProfile(partial = false): CertificateExtensionProfile {
   });
 }
 
-function distributionUris(extension: CRLDistributionPointsExtension): string[] {
+function distributionUris(points: x509.CRLDistributionPoints): string[] {
   const uris: string[] = [];
-  for (const point of extension.distributionPoints.slice(0, MAX_CRL_DISTRIBUTION_POINTS + 1)) {
+  for (const point of points.slice(0, MAX_CRL_DISTRIBUTION_POINTS + 1)) {
     for (const name of point.distributionPoint?.fullName ?? []) {
       if (typeof name.uniformResourceIdentifier === 'string') uris.push(name.uniformResourceIdentifier);
+      if (uris.length > MAX_CRL_DISTRIBUTION_POINTS) return uris;
     }
   }
   return uris;
 }
 
 export function parseCertificateExtensionProfile(raw: unknown): CertificateExtensionProfile {
-  if (!Buffer.isBuffer(raw) || raw.length === 0 || raw.length > 256 * 1024) return emptyProfile();
+  if (!Buffer.isBuffer(raw) || raw.length === 0 || raw.length > MAX_CERTIFICATE_BYTES) return emptyProfile();
   try {
-    const encoded = Uint8Array.from(raw).buffer;
-    const certificate = new X509Certificate(encoded);
-    const policies = certificate.getExtension(CertificatePolicyExtension)?.policies ?? [];
-    const crlExtension = certificate.getExtension(CRLDistributionPointsExtension);
-    const uris = crlExtension ? distributionUris(crlExtension) : [];
+    const der = parseCryptoDer(Uint8Array.from(raw), MAX_CERTIFICATE_BYTES, 'Certificate DER');
+    const certificate = AsnParser.fromASN(der, x509.Certificate);
+    const seen = new Set<string>();
+    let policies: string[] = [];
+    let uris: string[] = [];
+    for (const { extnID, extnValue } of certificate.tbsCertificate.extensions ?? []) {
+      if (seen.has(extnID)) return emptyProfile(true);
+      seen.add(extnID);
+      const schema = EXTENSION_TYPES.get(extnID);
+      if (!schema) continue;
+      const value = parseCryptoDer(new Uint8Array(extnValue.buffer), MAX_CERTIFICATE_BYTES, 'Extension DER');
+      const extension = AsnParser.fromASN(value, schema);
+      if (extension instanceof x509.CertificatePolicies) policies = extension.map(policy => policy.policyIdentifier);
+      if (extension instanceof x509.CRLDistributionPoints) uris = distributionUris(extension);
+    }
     const retainedPolicies = [...new Set(policies.filter((oid) => /^\d+(?:\.\d+)+$/u.test(oid)))]
       .slice(0, MAX_CERTIFICATE_POLICIES);
     const retainedUris = uris.slice(0, MAX_CRL_DISTRIBUTION_POINTS);

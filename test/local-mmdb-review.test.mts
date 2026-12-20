@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, test } from 'node:test';
 import { Worker } from 'node:worker_threads';
-import { Reader, type Response } from 'maxmind';
+import { Reader, type Response } from 'mmdb-lib';
 import { reviewLocalMmdb, inspectLocalMmdbMetadata, LOCAL_MMDB_QUERY_SCHEMA, LOCAL_MMDB_REVIEW_SCHEMA,
   MAX_LOCAL_MMDB_BYTES, MAX_LOCAL_MMDB_REVIEW_BYTES } from '../cli/local-mmdb-review.mts';
 import { buildOfflineEvidenceReviewWithLocalResources, formatOfflineEvidenceReview, buildOfflineEvidenceReview } from '../cli/offline-evidence-review.mts';
