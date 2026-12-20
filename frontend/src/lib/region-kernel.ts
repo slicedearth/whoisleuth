@@ -1,18 +1,18 @@
 import type { RegionScorer } from '../../../packages/comparison/image-region-search.mts';
-import type { RgbaRows } from '../../../packages/evidence/png-pixels.mts';
+import type { TruecolourRows } from '../../../packages/evidence/png-pixels.mts';
 import { KERNEL_BYTES, KERNEL_LENGTH, KERNEL_SHA256 } from '../../../packages/comparison/region-kernel.mts';
 
 type Kernel = {
   memory: WebAssembly.Memory;
   input(): number;
   line(): number;
-  reconstruct(width: number, first: number): number;
+  reconstruct(width: number, channels: number, first: number): number;
   results(): number;
   score(start: number, count: number, ceiling: number): number;
   sweep(width: number, height: number, w: number, h: number, stride: number, count: number): number;
 };
 
-export type RegionKernel = { scorer: RegionScorer; rows: RgbaRows };
+export type RegionKernel = { scorer: RegionScorer; rows: TruecolourRows };
 
 /** The worker never accepts code or module URLs from its caller. */
 export async function loadRegionKernel(bytes = Uint8Array.from(atob(KERNEL_BYTES), c => c.charCodeAt(0))): Promise<RegionKernel> {
@@ -45,8 +45,8 @@ export async function loadRegionKernel(bytes = Uint8Array.from(atob(KERNEL_BYTES
       },
     });
   };
-  return { scorer, rows: width => ({
-    line: new Uint8Array(memory.buffer, line(), width * 4 + 1),
-    reconstruct: first => reconstruct(width, Number(first)) === 1,
+  return { scorer, rows: (width, channels) => ({
+    line: new Uint8Array(memory.buffer, line(), width * channels + 1),
+    reconstruct: first => reconstruct(width, channels, Number(first)) === 1,
   }) };
 }

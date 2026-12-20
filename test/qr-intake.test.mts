@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { Encoder, Byte } from '@nuintun/qrcode';
-import { encode } from 'fast-png';
+import { decode, encode } from 'fast-png';
 import { zlibSync } from 'fflate';
 import { reviewQrInput } from '../packages/investigation/qr-intake.mts';
 import { decodeEvidencePng } from '../packages/evidence/png-pixels.mts';
@@ -46,13 +46,13 @@ test('RGBA decoding respects input views and owns the returned pixel bytes', () 
   assert.deepEqual(decoded.pixels, new Uint8ClampedArray(data));
 });
 
-test('all five row filters preserve exact pixels and reject malformed data before a search', async () => {
+for (const channels of [3, 4] as const) test(`all five row filters preserve ${channels}-channel pixels and reject malformed data`, async () => {
   const { rows } = await loadRegionKernel();
   const header = new Uint8Array(13), view = new DataView(header.buffer);
   const width = 421, height = 31;
   view.setUint32(0, width); view.setUint32(4, height);
-  header.set([8, 6], 8);
-  const stride = width * 4 + 1;
+  header.set([8, channels === 3 ? 2 : 6], 8);
+  const stride = width * channels + 1;
   let seed = 7001;
   const raw = Uint8Array.from({ length: height * stride }, (_, i) => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -61,7 +61,14 @@ test('all five row filters preserve exact pixels and reject malformed data befor
   for (let first = 0; first < 5; first++) {
     raw[0] = first;
     const data = png(header, raw);
-    assert.deepEqual(decodeEvidencePng(data, rows), decodeEvidencePng(data));
+    const independent = decode(data);
+    const pixels = Uint8ClampedArray.from({ length: width * height * 4 }, (_, index) => {
+      const component = index % 4;
+      return component >= channels ? 255 : independent.data[Math.floor(index / 4) * channels + component]!;
+    });
+    for (const decoder of [undefined, rows]) {
+      assert.deepEqual(decodeEvidencePng(data, decoder), { width, height, pixels });
+    }
   }
   const corrupt = png(header, raw);
   corrupt[corrupt.length - 1]! ^= 1;
@@ -96,8 +103,8 @@ test('split image data keeps its pixels when metadata surrounds the stream', asy
   }
 });
 
-test('non-RGBA8 layouts keep the portable decoder and exact transparency', () => {
-  const unexpected = (): never => { throw new Error('Unexpected RGBA8 filter path'); };
+test('complex layouts keep the portable decoder and exact transparency', () => {
+  const unexpected = (): never => { throw new Error('Unexpected truecolour filter path'); };
   const signature = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
   const palette = chunk('PLTE', Uint8Array.of(3, 6, 9, 23, 29, 31));
   for (const [depth, colour, interlace, extra, scanline, pixel] of [

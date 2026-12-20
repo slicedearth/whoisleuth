@@ -145,7 +145,7 @@ pub extern "C" fn sweep(
     })
 }
 
-// PNG filter method 0, RGBA8 only. Save the previous line after
+// PNG filter method 0, RGB8 or RGBA8. Save the previous line after
 // reconstruction. The first row of a new image never reads older pixels.
 const ROW: usize = 10_000 * 4;
 
@@ -169,8 +169,8 @@ fn paeth(a: u8, b: u8, c: u8) -> u8 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn reconstruct(width: usize, first: u32) -> bool {
-    if !(1..=ROW / 4).contains(&width) {
+pub extern "C" fn reconstruct(width: usize, channels: usize, first: u32) -> bool {
+    if !(1..=ROW / 4).contains(&width) || !matches!(channels, 3 | 4) {
         return false;
     }
     with_scratch(|s| {
@@ -179,22 +179,34 @@ pub extern "C" fn reconstruct(width: usize, first: u32) -> bool {
         if filter > 4 {
             return false;
         }
-        let row = &mut line[1..=width * 4];
-        let above = &mut previous[..width * 4];
+        let row = &mut line[1..=width * channels];
+        let above = &mut previous[..width * channels];
         if first != 0 {
             above.fill(0);
         }
-        if filter != 0 {
-            for i in 0..row.len() {
-                let left = if i < 4 { 0 } else { row[i - 4] };
-                let up = above[i];
-                let predictor = match filter {
-                    1 => left,
-                    2 => up,
-                    3 => ((u16::from(left) + u16::from(up)) / 2) as u8,
-                    _ => paeth(left, up, if i < 4 { 0 } else { above[i - 4] }),
-                };
-                row[i] = row[i].wrapping_add(predictor);
+        match filter {
+            0 => {}
+            1 => {
+                for i in channels..row.len() {
+                    row[i] = row[i].wrapping_add(row[i - channels]);
+                }
+            }
+            2 => {
+                for (sample, up) in row.iter_mut().zip(above.iter()) {
+                    *sample = sample.wrapping_add(*up);
+                }
+            }
+            _ => {
+                for i in 0..row.len() {
+                    let left = if i < channels { 0 } else { row[i - channels] };
+                    let up = above[i];
+                    let predictor = if filter == 3 {
+                        ((u16::from(left) + u16::from(up)) / 2) as u8
+                    } else {
+                        paeth(left, up, if i < channels { 0 } else { above[i - channels] })
+                    };
+                    row[i] = row[i].wrapping_add(predictor);
+                }
             }
         }
         above.copy_from_slice(row);
