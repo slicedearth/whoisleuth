@@ -145,6 +145,25 @@ describe('read-only retained source drift', () => {
     assert.equal(report.checks.find(item => item.id === 'kev')?.status, 'drift');
   });
 
+  test('distinguishes unchanged and changed overdue certificate feeds without accepting either as routine', async () => {
+    const setup = await fixture();
+    const raw = setup.bodies.get(SSLBL_SOURCE_URL)!.replaceAll('2026-09-23', '2026-09-01');
+    const parsed = parseSslblCertificateCsv(raw);
+    const baseline = { ...setup.baseline, sslbl: { ...parsed, entryCount: 1, fingerprintChunks: parsed.fingerprints } };
+    for (const changed of [false, true]) {
+      setup.bodies.set(SSLBL_SOURCE_URL, changed ? raw.replace('09:00:00', '10:00:00') : raw);
+      const stdout = output();
+      assert.equal(await main(['--live', '--allow-routine-feed-drift', '--json'], { ...setup, baseline, stdout }), 1);
+      const findings = JSON.parse(stdout.read()).checks.filter((row: { status: string }) => row.status !== 'current');
+      assert.deepEqual(findings.map((row: { id: string }) => row.id), ['sslbl']);
+      const [feed] = findings;
+      assert.equal(feed.status, 'drift');
+      assert.equal(feed.routineUpdate, undefined);
+      assert.match(feed.detail, changed ? /changed.*2026-09-01T10:00:00/u : /matches.*2026-09-01T09:00:00/u);
+      assert.match(feed.detail, /14-day freshness window/u);
+    }
+  });
+
   test('uses fresh official cloud data rather than stale mirrors and detects changed or unavailable publishers independently', async () => {
     const setup = await fixture();
     const url = OFFICIAL_CLOUD_RANGE_URLS['amazon-aws'];

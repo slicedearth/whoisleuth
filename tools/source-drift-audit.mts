@@ -152,11 +152,19 @@ export async function auditSourceDrift(options: Options = {}) {
         assessSslblSnapshotUpdate(source, now.toISOString(), { currentSnapshot: baseline.sslbl, allowLargeShrink: true }));
       const previous = record(baseline.sslbl);
       const overdue = now.getTime() - Date.parse(source.sourceUpdatedAt) > SSLBL_SNAPSHOT_MAX_AGE_MS;
-      const routine = !overdue && update.removed === 0 && source.sourceDigestSha256 !== previous.sourceDigestSha256;
+      const changed = source.sourceDigestSha256 !== previous.sourceDigestSha256;
+      const routine = !overdue && update.removed === 0 && changed;
       if (routine && options.onRoutineProjection) options.onRoutineProjection('sslbl', buildSslblSnapshotData(source, now.toISOString()));
+      const edition = changed ? 'Publisher feed changed' : 'Publisher feed matches the bundled copy';
+      const detail = [`Added ${update.added}; removed ${update.removed}. ${edition} (updated ${source.sourceUpdatedAt}).`];
+      if (overdue) {
+        const days = SSLBL_SNAPSHOT_MAX_AGE_MS / 86_400_000;
+        detail.push(`Outside the ${days}-day freshness window. A newer publisher edition is needed.`);
+      }
+      if (update.removed) detail.push('Removals require explicit review.');
+      if (routine) detail.push('Routine additive or publisher-date change; deployed adoption was not checked.');
       return { ...comparison(String(previous.sourceDigestSha256), source.sourceDigestSha256, update.currentEntries, update.nextEntries,
-        `Added ${update.added}; removed ${update.removed}. ${overdue ? 'Upstream feed is older than the runtime freshness window; review source availability.'
-          : update.removed ? 'Removals require explicit review.' : 'Routine additive or publisher-date change; deployed adoption was not checked.'}`),
+        detail.join(' ')),
         ...(routine ? { routineUpdate: true as const } : {}),
         ...(overdue ? { status: 'drift' as const } : {}) };
     }),
