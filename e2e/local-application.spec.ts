@@ -43,7 +43,9 @@ function writeFilesystemCases(directory: string, cases: readonly CaseRecord[], f
 
 /** Read the on-disk Case collection independently of the application's own reader. */
 function readFilesystemCases(directory: string): CaseRecord[] {
-  const database = new DatabaseSync(path.join(directory, 'workspace.sqlite'), { readOnly: true });
+  // The standalone process can still be committing a recovery draft during this
+  // independent assertion. Wait only for a short lock, not for a different result.
+  const database = new DatabaseSync(path.join(directory, 'workspace.sqlite'), { readOnly: true, timeout: 1_000 });
   try {
     return database.prepare('SELECT payload FROM records WHERE collection=? ORDER BY ordinal').all('cases')
       .map((row) => (JSON.parse(String(row.payload)) as { value: CaseRecord }).value);
