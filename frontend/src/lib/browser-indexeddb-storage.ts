@@ -54,42 +54,50 @@ function transactionComplete(transaction: IDBTransaction, label: string, timeout
   return completion;
 }
 
-function readBoundedStoredRecords<T>(
-  index: IDBIndex,
+// Limit materialisation before the per-record and cumulative byte checks.
+// Only ask for the next page once every record in this one has passed.
+const RECORD_PAGE_SIZE = 16;
+
+async function readBoundedStoredRecords<T>(
+  store: IDBObjectStore,
   definition: LocalDataCollectionDefinition<T>,
+  manifest: BrowserLocalCollectionManifest,
   codec: BrowserLocalDataCodec,
   timeoutMs: number,
 ): Promise<BrowserLocalStoredRecord[]> {
   const label = `Reading ${definition.label}`;
-  return withDeadline(label, new Promise<BrowserLocalStoredRecord[]>((resolve, reject) => {
-    const records: BrowserLocalStoredRecord[] = [];
-    const lookupKeys = new Set<string>();
-    const maximumEncodedBytes = encodedByteLimit(codec, definition.maximumBytes * 2, definition.maximumRecords);
-    let retainedBytes = 0;
-    const request = index.openCursor(definition.id);
-    request.onerror = () => reject(request.error || new BrowserLocalDataError('LOCAL_DATA_REQUEST_FAILED', `${label} failed.`));
-    request.onsuccess = () => {
-      try {
-        const cursor = request.result;
-        if (!cursor) {
-          resolve(records);
-          return;
-        }
-        if (records.length >= definition.maximumRecords) {
-          throw new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', `${definition.label} exceeds its bounded record count.`);
-        }
-        const record = cursor.value as BrowserLocalStoredRecord;
-        verifyStoredRecord(record, definition, codec.id, lookupKeys, Math.min(encodedByteLimit(codec, definition.maximumBytes, 1), maximumEncodedBytes - retainedBytes));
-        retainedBytes += record.payloadBytes;
-        records.push(record);
-        cursor.continue();
-      } catch (cause) {
-        reject(cause);
-      }
-    };
-  }), timeoutMs);
-}
+  // Use the collection index to include rows with a missing or invalid ordinal.
+  const count = await requestResult(store.index(RECORD_COLLECTION_INDEX).count(definition.id), label, timeoutMs);
+  if (count > definition.maximumRecords) {
+    throw new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', `${definition.label} exceeds its bounded record count.`);
+  }
+  if (count !== manifest.recordCount) {
+    throw new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', `${definition.label} record count does not match its manifest.`);
+  }
 
+  const records: BrowserLocalStoredRecord[] = [];
+  const lookupKeys = new Set<string>();
+  const recordLimit = encodedByteLimit(codec, definition.maximumBytes, 1);
+  let remaining = encodedByteLimit(codec, definition.maximumBytes * 2, definition.maximumRecords);
+  while (records.length < count) {
+    const size = Math.min(RECORD_PAGE_SIZE, count - records.length);
+    const range = IDBKeyRange.bound([definition.id, records.length], [definition.id, records.length + size - 1]);
+    const request = store.index(RECORD_ORDER_INDEX).getAll(range, size) as IDBRequest<BrowserLocalStoredRecord[]>;
+    const page = await requestResult(request, label, timeoutMs);
+    if (page.length !== size) {
+      throw new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', `${definition.label} contains an incomplete record sequence.`);
+    }
+    for (const record of page) {
+      verifyStoredRecord(record, definition, codec.id, lookupKeys, Math.min(recordLimit, remaining));
+      if (record.ordinal !== records.length) {
+        throw new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', `${definition.label} contains an invalid stored record order.`);
+      }
+      remaining -= record.payloadBytes;
+      records.push(record);
+    }
+  }
+  return records;
+}
 
 // A manifest checked in this transaction identifies the whole collection
 // previously decoded and digest-verified by the coordinator. Never optimise
@@ -171,7 +179,7 @@ export class IndexedDbLocalDataStorage implements LocalDataStorage {
     const done = transactionComplete(transaction, `Reading ${label}`, this.timeoutMs);
     let captured: CapturedLocalDataCollection[];
     try {
-      captured = await Promise.all(definitions.map(async (definition) => {
+      captured = await withDeadline(`Reading ${label}`, Promise.all(definitions.map(async (definition) => {
         const manifest = await requestResult(
           transaction.objectStore(LOCAL_DATA_MANIFEST_STORE).get(definition.id) as IDBRequest<BrowserLocalCollectionManifest | undefined>,
           `Reading the ${definition.label} manifest`,
@@ -183,13 +191,14 @@ export class IndexedDbLocalDataStorage implements LocalDataStorage {
           throw new BrowserLocalDataError('LOCAL_DATA_LOCKED', `${definition.label} uses ${manifest.codec} and cannot be opened with the active local-data codec.`);
         }
         const records = await readBoundedStoredRecords(
-          transaction.objectStore(LOCAL_DATA_RECORD_STORE).index(RECORD_COLLECTION_INDEX),
+          transaction.objectStore(LOCAL_DATA_RECORD_STORE),
           definition,
+          manifest,
           this.codec,
           this.timeoutMs,
         );
         return { manifest, records };
-      }));
+      })), this.timeoutMs);
       await done;
     } catch (cause) {
       try { transaction.abort(); } catch { /* the transaction may already be terminal */ }
