@@ -9,16 +9,16 @@ import { DOMAIN_CONTROL_FLIGHT_RECORDER_SCHEMA_LIFECYCLE } from '../packages/con
 import { DOMAIN_CONTROL_SCHEMA_LIFECYCLE } from '../packages/contracts/domain-control-manifest.mts';
 import { DOMAIN_CONTROL_MONITOR_SCHEMA_LIFECYCLE } from '../packages/contracts/domain-control-monitor.mts';
 import { DOMAIN_CONTROL_REVIEW_SCHEMA_LIFECYCLE } from '../packages/contracts/domain-control-review.mts';
-import { EXTERNAL_OBSERVATION_INTERCHANGE_LIFECYCLE_FAMILY } from '../packages/contracts/external-observation-interchange.mts';
+import { EXTERNAL_OBSERVATION_INTERCHANGE_LIFECYCLE_FAMILY } from '../packages/contracts/external-observation-interchange-lifecycle.mts';
 import { INVESTIGATION_PORTABILITY_LIFECYCLE_FAMILY } from '../packages/contracts/investigation-portability.mts';
 import { INVESTIGATION_PROJECTIONS_LIFECYCLE_FAMILY } from '../packages/contracts/investigation-projections.mts';
 import { MONITORING_PORTABILITY_LIFECYCLE_FAMILY } from '../packages/contracts/monitoring-portability.mts';
 import { OFFLINE_COMPARISON_LIFECYCLE_FAMILY } from '../packages/contracts/offline-comparison.mts';
 import { PRIVACY_DATA_FLOW_CATALOGUE_LIFECYCLE_FAMILY } from '../packages/contracts/privacy-data-flow-catalogue.mts';
 import { RELATIONSHIP_PORTABILITY_LIFECYCLE_FAMILY } from '../packages/contracts/relationship-portability.mts';
-import { RISK_CALIBRATION_SCHEMA_LIFECYCLE } from '../packages/contracts/risk-calibration.mts';
+import { RISK_CALIBRATION_SCHEMA_LIFECYCLE } from '../packages/contracts/risk-calibration-lifecycle.mts';
 import { TAB_PORTABILITY_LIFECYCLE_FAMILY } from '../packages/contracts/tab-portability.mts';
-import { WORKSPACE_PORTABILITY_LIFECYCLE_FAMILY } from '../packages/contracts/workspace-portability.mts';
+import { WORKSPACE_PORTABILITY_LIFECYCLE_FAMILY } from '../packages/contracts/workspace-portability-lifecycle.mts';
 import {
   MAX_SCHEMA_LIFECYCLE_FAMILIES,
   defineSchemaLifecycleFamily,

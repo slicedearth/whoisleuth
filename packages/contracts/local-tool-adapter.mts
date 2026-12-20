@@ -1,4 +1,4 @@
-import { MAX_CLI_LOOKUP_BYTES } from './cli-lookup.mts';
+import { MAX_CLI_LOOKUP_BYTES } from './cli-artefact-parameters.mts';
 
 export const MAX_MCP_EVIDENCE_FILES = 8;
 export const MAX_MCP_EVIDENCE_BYTES = MAX_CLI_LOOKUP_BYTES;

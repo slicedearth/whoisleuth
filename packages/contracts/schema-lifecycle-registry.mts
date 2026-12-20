@@ -1,5 +1,5 @@
 import { CASE_PORTABILITY_LIFECYCLE_FAMILY } from './case-portability-lifecycle.mts';
-import { EXTERNAL_OBSERVATION_INTERCHANGE_LIFECYCLE_FAMILY } from './external-observation-interchange.mts';
+import { EXTERNAL_OBSERVATION_INTERCHANGE_LIFECYCLE_FAMILY } from './external-observation-interchange-lifecycle.mts';
 import { INVESTIGATION_PORTABILITY_LIFECYCLE_FAMILY } from './investigation-portability.mts';
 import { OFFLINE_COMPARISON_LIFECYCLE_FAMILY } from './offline-comparison.mts';
 import { CLI_LOOKUP_SCHEMA_LIFECYCLE } from './cli-lookup.mts';
@@ -7,8 +7,8 @@ import { DOMAIN_CONTROL_FLIGHT_RECORDER_SCHEMA_LIFECYCLE } from './domain-contro
 import { DOMAIN_CONTROL_SCHEMA_LIFECYCLE } from './domain-control-manifest.mts';
 import { DOMAIN_CONTROL_MONITOR_SCHEMA_LIFECYCLE } from './domain-control-monitor.mts';
 import { DOMAIN_CONTROL_REVIEW_SCHEMA_LIFECYCLE } from './domain-control-review.mts';
-import { RISK_CALIBRATION_SCHEMA_LIFECYCLE } from './risk-calibration.mts';
-import { WORKSPACE_PORTABILITY_LIFECYCLE_FAMILY } from './workspace-portability.mts';
+import { RISK_CALIBRATION_SCHEMA_LIFECYCLE } from './risk-calibration-lifecycle.mts';
+import { WORKSPACE_PORTABILITY_LIFECYCLE_FAMILY } from './workspace-portability-lifecycle.mts';
 import { ANALYST_INTERCHANGE_LIFECYCLE_FAMILY } from './analyst-interchange.mts';
 import { INVESTIGATION_PROJECTIONS_LIFECYCLE_FAMILY } from './investigation-projections.mts';
 import { MONITORING_PORTABILITY_LIFECYCLE_FAMILY } from './monitoring-portability.mts';

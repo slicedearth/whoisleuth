@@ -11,7 +11,7 @@ import { CT_INCLUSION_INPUT_SCHEMA, CT_INCLUSION_REVIEW_SCHEMA } from '../packag
 import { TIMESTAMP_TOKEN_INPUT_SCHEMA, TIMESTAMP_TOKEN_REVIEW_SCHEMA } from '../packages/contracts/timestamp-token.mts';
 import { MONITORING_PLAN_INPUT_SCHEMA, MONITORING_PLAN_SCHEMA } from '../packages/contracts/monitoring-plan.mts';
 import { SELECTED_SERVICE_CONTEXT_INPUT_SCHEMA, SELECTED_SERVICE_CONTEXT_SCHEMA } from '../packages/contracts/selected-service-context.mts';
-import { MANAGED_INDICATOR_SET_SCHEMA, MAX_MANAGED_INDICATOR_SET_BYTES, MAX_MANAGED_INDICATOR_PLAN_BYTES } from '../packages/contracts/analyst-interchange.mts';
+import { MANAGED_INDICATOR_SET_SCHEMA, MAX_MANAGED_INDICATOR_SET_BYTES, MAX_MANAGED_INDICATOR_PLAN_BYTES } from '../packages/contracts/cli-artefact-parameters.mts';
 import { CLI_CASE_OPERATIONS, CLI_INDICATOR_OPERATIONS, positional, OPTIONAL_FILE_POSITIONAL, constraint, EMPTY_CONSTRAINTS, commandSeed } from './command-definition.mts';
 
 export const REVIEW_COMMAND_DEFINITIONS = Object.freeze({

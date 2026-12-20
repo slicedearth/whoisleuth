@@ -1,5 +1,6 @@
 import { defineSchemaCompatibility } from './schema-compatibility.mts';
 import { defineSchemaLifecycleFamily } from './schema-lifecycle.mts';
+import { DOMAIN_CONTROL_REVIEW_SCHEMA } from './cli-artefact-parameters.mts';
 import {
   PUBLIC_DOMAIN_CONTROL_MANIFEST_ENTRY_KEYS,
   PUBLIC_DOMAIN_CONTROL_MANIFEST_LIMITATIONS,
@@ -35,7 +36,7 @@ import {
 } from './domain-control-flight-recorder.mts';
 
 export const DOMAIN_CONTROL_REVIEW_INPUT_SCHEMA = 'whoisleuth.domain-control-review-input';
-export const DOMAIN_CONTROL_REVIEW_SCHEMA = 'whoisleuth.domain-control-review';
+export { DOMAIN_CONTROL_REVIEW_SCHEMA };
 export const CLI_DOMAIN_CONTROL_REVIEW_INPUT_SCHEMA = 'whoisleuth.cli.domain-control-review-input';
 export const CLI_DOMAIN_CONTROL_REVIEW_SCHEMA = 'whoisleuth.cli.domain-control-review';
 export const PUBLIC_DOMAIN_CONTROL_REVIEW_VERSION = 1;

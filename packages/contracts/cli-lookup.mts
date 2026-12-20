@@ -1,5 +1,6 @@
 import { defineSchemaCompatibility } from './schema-compatibility.mts';
 import { defineSchemaLifecycleFamily } from './schema-lifecycle.mts';
+import { MAX_CLI_LOOKUP_BYTES } from './cli-artefact-parameters.mts';
 
 export const CLI_LOOKUP_SCHEMA = 'whoisleuth.cli.lookup';
 export const PUBLIC_CLI_LOOKUP_VERSION = 1;
@@ -11,7 +12,7 @@ export const SUPPORTED_CLI_LOOKUP_VERSIONS = Object.freeze([
   HOMEPAGE_CLI_LOOKUP_VERSION,
   CLI_LOOKUP_VERSION,
 ] as const);
-export const MAX_CLI_LOOKUP_BYTES = 8 * 1024 * 1024;
+export { MAX_CLI_LOOKUP_BYTES };
 export const MAX_CLI_LOOKUP_STRING_LENGTH = 1_024;
 export const MAX_CLI_LOOKUP_JSON_DEPTH = 48;
 export const MAX_CLI_LOOKUP_JSON_KEYS = 50_000;

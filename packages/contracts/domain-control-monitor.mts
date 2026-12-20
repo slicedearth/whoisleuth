@@ -1,7 +1,8 @@
 import { defineSchemaCompatibility } from './schema-compatibility.mts';
 import { defineSchemaLifecycleFamily } from './schema-lifecycle.mts';
+import { CLI_DOMAIN_CONTROL_MONITOR_SCHEMA } from './cli-artefact-parameters.mts';
 
-export const CLI_DOMAIN_CONTROL_MONITOR_SCHEMA = 'whoisleuth.cli.domain-control-monitor';
+export { CLI_DOMAIN_CONTROL_MONITOR_SCHEMA };
 export const PUBLIC_CLI_DOMAIN_CONTROL_MONITOR_VERSION = 1;
 export const CLI_DOMAIN_CONTROL_MONITOR_VERSION = 3;
 export const SUPPORTED_CLI_DOMAIN_CONTROL_MONITOR_VERSIONS = [PUBLIC_CLI_DOMAIN_CONTROL_MONITOR_VERSION, 2, CLI_DOMAIN_CONTROL_MONITOR_VERSION] as const;
