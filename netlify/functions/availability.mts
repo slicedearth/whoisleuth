@@ -1,4 +1,4 @@
-import { checkDomainAvailability } from '../../lib/availability.mts';
+import { checkDomainAvailability } from '../../lib/domain-availability.mts';
 import { prepareAvailabilityHttpOperation } from '../../lib/availability-http-operation.mts';
 import { operationBudgetTargetFor } from '../../lib/operation-budget.mts';
 import { guardNetlifyNetworkRequest, withNetlifyOperationBudget } from '../../lib/netlify-network-guard.mts';

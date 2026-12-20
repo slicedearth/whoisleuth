@@ -5,7 +5,7 @@ import { pipeline } from 'node:stream/promises';
 import { isCtQueryError, normalizeCtQuery } from '../../packages/analysis/ct-query.mts';
 import { normaliseResolverComparisonRequest } from '../../packages/evidence/resolver-comparison.mts';
 import { normaliseWebArchiveRequest } from '../../packages/evidence/web-archive-history.mts';
-import { checkDomainAvailability } from '../availability.mts';
+import { checkDomainAvailability } from '../domain-availability.mts';
 import { prepareAvailabilityHttpOperation } from '../availability-http-operation.mts';
 import { ctCollectionErrorResponse, searchCertificateTransparency } from '../ct-search.mts';
 import { checkDomainPosture } from '../domain-posture.mts';

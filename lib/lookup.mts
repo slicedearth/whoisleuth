@@ -8,7 +8,7 @@
 
 import { fetchRdapRecord, fetchRegistrarRdapRecord } from './rdap.mts';
 import { buildWhoisChain } from './whois.mts';
-import { checkDomainAvailability } from './availability.mts';
+import { checkDomainAvailability } from './domain-availability.mts';
 import { abortable } from './abort.mts';
 import {
   collectDnsIntelligence,
