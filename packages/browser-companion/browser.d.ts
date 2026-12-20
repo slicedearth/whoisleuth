@@ -9,7 +9,11 @@ type PendingSelection = {
 type Listener<Args extends unknown[]> = { addListener(callback: (...args: Args) => void): void };
 
 declare const chrome: {
-  readonly runtime: { onInstalled: Listener<[]> };
+  readonly runtime: {
+    onInstalled: Listener<[]>;
+    onMessage: Listener<[{ type: string; tabId: number }, unknown, (message: string | null) => void]>;
+    sendMessage(request: { type: 'take-refusal'; tabId: number }): Promise<string | null>;
+  };
   readonly action: {
     setBadgeText(options: { tabId: number; text: string }): Promise<void>;
     openPopup(): Promise<void>;

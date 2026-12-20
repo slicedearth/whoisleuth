@@ -7,10 +7,10 @@ network request.
 
 ## What it does
 
-- **Right-click a link → Prepare this link for WHOISleuth intake.** The context
-  menu click is the user gesture. The companion keeps only that link's address
-  and the page's origin, in the browser's session memory for that tab, and shows
-  a badge. Open the companion from the toolbar to preview it.
+- **Right-click a link → Prepare this link for WHOISleuth intake.** The
+  companion removes the query and fragment and keeps the selected address,
+  the source page's origin and the selection time in session memory for that
+  tab. A badge shows that a selection is ready to preview from the toolbar.
 - **Use this page's address.** In the companion, this button prepares the
   current tab's own address, using the temporary access that clicking the
   toolbar button grants.
@@ -20,8 +20,11 @@ network request.
   selection time, a fixed source label and `Seen on <host>` when known.
 
 It refuses non-web addresses (`chrome:`, `file:`, `data:`, `javascript:`),
-embedded credentials and over-long addresses, and keeps nothing for them. If
-the selected tab is closed or replaced, navigates anywhere whose address the
+embedded credentials and over-long addresses. A refusal clears the previous
+selection and badge for that tab without saving either address. The popup
+can show the reason once.
+
+If the selected tab is closed or replaced, navigates anywhere whose address the
 companion cannot see or on another origin, or is no longer the active tab when
 you save, the selection is discarded and you are asked to select again. Going
 away and coming back does not restore it.

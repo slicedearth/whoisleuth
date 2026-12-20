@@ -18,8 +18,7 @@ async function activeTab() {
   return tab;
 }
 
-function show(/** @type {PendingSelection['selection']} */ selection) {
-  if (selection.state !== 'ready') { byId('preview').hidden = true; status(selection.message); return; }
+function show(/** @type {import('./companion-core.js').Selection} */ selection) {
   byId('kind').textContent = selection.kind === 'link' ? 'Selected link' : 'This page’s address';
   byId('host').textContent = selection.hostname;
   byId('path').textContent = selection.path;
@@ -69,16 +68,21 @@ async function init() {
     const problem = selectionTabRefusal(stored, tab);
     pending = stored;
     if (problem) { await discard(problem.message); return; }
+    if (stored.selection.state === 'refused') { await discard(stored.selection.message); return; }
     show(stored.selection);
+  } else {
+    const message = await chrome.runtime.sendMessage({ type: 'take-refusal', tabId: tab.id });
+    if (message) status(message);
   }
 }
 
 byId('use-page').addEventListener('click', async () => {
   const tab = await activeTab();
-  if (!tab || typeof tab.id !== 'number' || !tab.url) { status(refusal('page_unavailable').message); return; }
+  if (!tab || typeof tab.id !== 'number' || !tab.url) { await discard(refusal('page_unavailable').message); return; }
   const selection = prepareSelection({ kind: 'page', url: tab.url, pageUrl: tab.url, selectedAt: new Date().toISOString() });
+  if (selection.state === 'refused') { await discard(selection.message); return; }
   pending = { tabId: tab.id, pageOrigin: pageOrigin(tab.url), selection };
-  if (selection.state === 'ready') await chrome.storage.session.set({ [key(tab.id)]: pending });
+  await chrome.storage.session.set({ [key(tab.id)]: pending });
   show(selection);
 });
 byId('save-link').addEventListener('click', async () => {
@@ -96,4 +100,5 @@ byId('save-context').addEventListener('click', async () => {
   status(`Saved ${handoff.contextFileName}. Apply it as the intake distribution context.`);
 });
 byId('discard').addEventListener('click', () => { void discard('Selection discarded. Nothing was kept.'); });
-void init();
+// Finish reading the previous selection before a new one can replace it.
+void init().finally(() => byId('use-page').removeAttribute('disabled'));

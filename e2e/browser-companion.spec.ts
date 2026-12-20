@@ -11,7 +11,7 @@ declare const chrome: any;
 
 const EXTENSION = resolve('packages/browser-companion');
 const SUPPORT = 'https://shared.example/support/help';
-const REPORTED = 'https://shared.example/login/verify?session=private-token#step';
+const REPORTED = 'https://other.example/login/verify?session=private-token#step';
 const PAGES: Record<string, string> = {
   [SUPPORT]: `<!doctype html><title>Support</title><a id="reported" href="${REPORTED}">Verify your account</a>`,
   'https://shared.example/other?campaign=private-campaign': '<!doctype html><title>Other</title><p>Another reserved page</p>',
@@ -28,7 +28,12 @@ const PAGES: Record<string, string> = {
 function testCopy(directory: string) {
   cpSync(EXTENSION, directory, { recursive: true });
   const manifest = JSON.parse(readFileSync(join(directory, 'manifest.json'), 'utf8'));
-  writeFileSync(join(directory, 'manifest.json'), JSON.stringify({ ...manifest, host_permissions: ['https://shared.example/*', 'https://other.example/*'] }));
+  writeFileSync(join(directory, 'test-worker.js'), `import { onLinkSelected } from './background.js';
+globalThis.selectLink = onLinkSelected;`);
+  writeFileSync(join(directory, 'manifest.json'), JSON.stringify({
+    ...manifest, background: { ...manifest.background, service_worker: 'test-worker.js' },
+    host_permissions: ['https://shared.example/*', 'https://other.example/*'],
+  }));
 }
 
 async function launch(): Promise<{ context: BrowserContext; worker: Worker; requests: string[]; close: () => Promise<void> }> {
@@ -38,30 +43,43 @@ async function launch(): Promise<{ context: BrowserContext; worker: Worker; requ
   testCopy(extension);
   const options = transport.launchOptions({ args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`] });
   const context = await chromium.launchPersistentContext(profile, { ...options, channel: 'chromium', headless: true, acceptDownloads: true });
-  const requests: string[] = [];
-  let worker: Worker | undefined = context.serviceWorkers()[0];
-  await context.route('**/*', route => {
-    const url = route.request().url();
-    // The companion's own packaged files load from its extension origin.
-    if (url.startsWith(`chrome-extension://${new URL(worker?.url() ?? 'chrome-extension://pending/').host}/`)) return route.continue();
-    if (PAGES[url]) return route.fulfill({ contentType: 'text/html', body: PAGES[url] });
-    requests.push(url);
-    return route.abort('blockedbyclient');
-  });
-  worker ??= await context.waitForEvent('serviceworker');
-  return { context, worker, requests, close: async () => { await context.close(); await transport.close(); rmSync(root, { recursive: true, force: true }); } };
+  const close = async () => { await context.close(); await transport.close(); rmSync(root, { recursive: true, force: true }); };
+  try {
+    // Subscribe before yielding: the extension can start during route registration.
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker', { timeout: 10_000 });
+    const extensionRoot = `chrome-extension://${new URL(worker.url()).host}/`;
+    const requests: string[] = [];
+    await context.route('**/*', route => {
+      const url = route.request().url();
+      if (url.startsWith(extensionRoot)) return route.continue();
+      if (PAGES[url]) return route.fulfill({ contentType: 'text/html', body: PAGES[url] });
+      requests.push(url);
+      return route.abort('blockedbyclient');
+    });
+    return { context, worker, requests, close };
+  } catch (error) {
+    await close();
+    throw error;
+  }
 }
 
 async function openCompanion(context: BrowserContext, worker: Worker): Promise<Page> {
   const opened = context.waitForEvent('page', { predicate: page => page.url().endsWith('/popup.html'), timeout: 10_000 });
   await worker.evaluate(() => chrome.windows.create({ url: chrome.runtime.getURL('popup.html'), type: 'popup', focused: true }));
   const popup = await opened;
-  await popup.waitForLoadState('domcontentloaded');
+  await expect(popup.getByRole('button', { name: 'Use this page’s address' })).toBeEnabled();
   return popup;
 }
 
 async function tabId(worker: Worker, url: string) {
   return worker.evaluate(async target => (await chrome.tabs.query({ url: target }))[0]?.id ?? null, url.replace(/[?#].*$/u, '*'));
+}
+
+async function selectLink(worker: Worker, id: number, link: string) {
+  await worker.evaluate(async ({ id, link, page }) => {
+    const { selectLink } = globalThis as unknown as { selectLink: (info: object, tab: object) => Promise<void> };
+    await selectLink({ linkUrl: link, pageUrl: page }, { id });
+  }, { id, link, page: SUPPORT });
 }
 
 test('the unpacked companion previews one selected link and hands it to private intake through the validated readers', async ({ page }, testInfo) => {
@@ -78,16 +96,14 @@ test('the unpacked companion previews one selected link and hands it to private 
     // The context-menu listener receives the browser's click data: the link and its page.
     const id = await tabId(worker, SUPPORT);
     expect(id).not.toBeNull();
-    await worker.evaluate(async ({ id, link, page }) => {
-      await (globalThis as unknown as { whoisleuthCompanion: { onLinkSelected: (info: object, tab: object) => Promise<void> } })
-        .whoisleuthCompanion.onLinkSelected({ linkUrl: link, pageUrl: page }, { id });
-    }, { id: id!, link: REPORTED, page: SUPPORT });
+    await selectLink(worker, id!, REPORTED);
     expect(await worker.evaluate(async id => chrome.action.getBadgeText({ tabId: id }), id!)).toBe('1');
 
     const popup = await openCompanion(context, worker);
     const preview = popup.getByRole('region', { name: 'Selected address' });
     await expect(preview).toBeVisible();
-    await expect(preview).toContainText('shared.example');
+    await expect(preview.locator('#host')).toHaveText('other.example');
+    await expect(preview.locator('#seen-on')).toHaveText('shared.example');
     await expect(preview).toContainText('/login/verify');
     await expect(preview).not.toContainText('private-token');
     await expect(popup.getByRole('heading', { name: 'Selected address' })).toBeFocused();
@@ -99,7 +115,7 @@ test('the unpacked companion previews one selected link and hands it to private 
     expect([linkDownload.suggestedFilename(), contextDownload.suggestedFilename()]).toEqual(['whoisleuth-intake-link.txt', 'whoisleuth-intake-context.json']);
     const linkText = readFileSync(await linkDownload.path(), 'utf8');
     const contextText = readFileSync(await contextDownload.path(), 'utf8');
-    expect(linkText).toBe('https://shared.example/login/verify\n');
+    expect(linkText).toBe('https://other.example/login/verify\n');
     expect(`${linkText}${contextText}`).not.toMatch(/private-token|step|support\/help/u);
 
     // The declaration passes the intake context reader; the link file is reviewed in the app below.
@@ -125,8 +141,24 @@ test('the unpacked companion previews one selected link and hands it to private 
     await expect(pagePreview).not.toContainText('private-campaign');
     await pagePopup.close();
 
-    // Navigating the original tab to another origin clears its selection.
+    // A refusal replaces the earlier selection without saving either address.
     await site.bringToFront();
+    await selectLink(worker, id!, REPORTED);
+    expect(await worker.evaluate(async id => chrome.action.getBadgeText({ tabId: id }), id!)).toBe('1');
+    await selectLink(worker, id!, 'mailto:contact@example.test');
+    expect(await worker.evaluate(async id => chrome.action.getBadgeText({ tabId: id }), id!)).toBe('');
+    expect(await worker.evaluate(async id => chrome.storage.session.get(`pending:${id}`), id!)).toEqual({});
+    const refused = await openCompanion(context, worker);
+    await expect(refused.getByRole('status')).toContainText('Only http and https');
+    await expect(refused.locator('#preview')).toBeHidden();
+    await refused.close();
+    const reopened = await openCompanion(context, worker);
+    await expect(reopened.locator('#status')).toBeEmpty();
+    await expect(reopened.locator('#preview')).toBeHidden();
+    await reopened.close();
+
+    // Navigating the original tab to another origin clears its selection.
+    await selectLink(worker, id!, REPORTED);
     await site.goto('https://other.example/');
     await expect.poll(() => worker.evaluate(async id => Object.keys(await chrome.storage.session.get(`pending:${id}`)).length, id!)).toBe(0);
     const clearedPopup = await openCompanion(context, worker);
@@ -135,10 +167,7 @@ test('the unpacked companion previews one selected link and hands it to private 
 
     // Away to an address the extension cannot see and Back: the earlier selection does not return.
     await site.goto(SUPPORT);
-    await worker.evaluate(async ({ id, link, page }) => {
-      await (globalThis as unknown as { whoisleuthCompanion: { onLinkSelected: (info: object, tab: object) => Promise<void> } })
-        .whoisleuthCompanion.onLinkSelected({ linkUrl: link, pageUrl: page }, { id });
-    }, { id: id!, link: REPORTED, page: SUPPORT });
+    await selectLink(worker, id!, REPORTED);
     await site.goto('https://unlisted.example/');
     await expect.poll(() => worker.evaluate(async id => Object.keys(await chrome.storage.session.get(`pending:${id}`)).length, id!)).toBe(0);
     await site.goBack();
@@ -163,7 +192,7 @@ test('the unpacked companion previews one selected link and hands it to private 
     await intake.getByLabel('Input type').selectOption('text');
     await intake.getByLabel('Or select a text file', { exact: true }).setInputFiles({ name: 'whoisleuth-intake-link.txt', mimeType: 'text/plain', buffer: Buffer.from(linkText) });
     await intake.getByRole('button', { name: 'Review locally', exact: true }).click();
-    await expect(intake).toContainText('shared.example');
+    await expect(intake).toContainText('other.example');
   } finally {
     await browser.close();
   }

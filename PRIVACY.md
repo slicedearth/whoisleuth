@@ -1074,13 +1074,16 @@ files with a local review summary; neither changes an action, request, closure
 or Case status, and no control is sent, applied or scheduled.
 
 The optional local browser companion is a separate unpacked extension you
-load yourself. After a right-click on a link or a click on its button, it reads
-only that link's address, or the current tab's address when you ask, removes
-the query and fragment, and keeps the selection in the browser's session memory
-for that tab. It saves local files only when you choose to: the address as
-plain text and an optional intake declaration. It reads no page content,
-cookies, sign-in state or form values, makes no network request and sends
-nothing to WHOISleuth or anyone else.
+load yourself. When you select a link from its context menu, the companion
+reads the link and the address of the page you selected it on. You can also
+choose the current tab's address instead. For an accepted selection it keeps
+the selected address without its query or fragment, the source page's origin
+(scheme, host and port) and the selection time in session memory for that tab.
+A refused link clears the previous selection and badge. Neither address is
+saved on refusal. You can save the selected address as a local text file and
+an optional intake declaration that includes the selection time and source
+hostname. The companion reads no page content, cookies, sign-in state or form
+values, makes no network request and sends nothing to WHOISleuth or anyone else.
 
 The isolated `dnssec-validate` and `mail-transport` commands require a selected
 literal public resolver, local trust-anchor document and explicit
