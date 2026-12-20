@@ -140,9 +140,9 @@
       }
       if(current!=='authenticated'){session='unavailable';return;}
       localData={state:'initializing'};
+      session='authenticated';
       const [storageState]=await Promise.all([initializeBrowserLocalData(),loadCapabilityReport()]);
       localData=storageState;
-      session='authenticated';
     }catch{
       session='unavailable';
     }

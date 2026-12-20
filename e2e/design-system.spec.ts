@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures';
+import { holdFixtureResponse } from './held-response';
 import { boundingBox, expectNoHorizontalOverflow, openLookupOptionalSources, useTheme } from './helpers';
 import AxeBuilder from '@axe-core/playwright';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
@@ -79,18 +80,8 @@ test('empty Lookup shows the compact query card without result sections or local
 });
 
 test('the protected Console opens through an intentional responsive loading state', async ({ page }) => {
-  let releaseSession: (() => void) | undefined;
-  const sessionGate = new Promise<void>((resolve) => {
-    releaseSession = resolve;
-  });
-  await page.route('**/api/session', async (route) => {
-    await sessionGate;
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ authenticated: true }),
-    });
-  });
+  const session = await holdFixtureResponse(page, url => url.pathname === '/api/session', { json: { authenticated: true } });
+  const capabilities = await holdFixtureResponse(page, url => url.pathname === '/api/capabilities', { json: INTELLIGENCE_CAPABILITIES });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto('/dashboard');
@@ -102,7 +93,17 @@ test('the protected Console opens through an intentional responsive loading stat
   await expect(loadingStatus).toContainText('Open destination');
   await expectNoHorizontalOverflow(page);
 
-  releaseSession?.();
+  await session.received;
+  await session.release();
+  await capabilities.received;
+  try {
+    await expect(loadingStatus.getByRole('heading', { name: 'Preparing your workspace' })).toBeVisible();
+    await expect(loadingStatus.getByRole('listitem').filter({ hasText: 'Confirm session' })).toContainText('Confirmed');
+    await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toHaveCount(0);
+    await expectNoHorizontalOverflow(page);
+  } finally {
+    await capabilities.release();
+  }
   await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
 });
 
