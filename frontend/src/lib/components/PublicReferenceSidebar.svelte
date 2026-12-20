@@ -22,6 +22,7 @@
   let sidebar: HTMLElement;
   let pageTree: HTMLElement;
   let sectionsBox = $state<HTMLElement>();
+  let ready = $state(false);
   let navigatorOpen = $state(false);
   let navigatorTrigger: HTMLButtonElement | null = null;
   let dismissedTrigger: HTMLButtonElement | null = null;
@@ -101,6 +102,7 @@
   }
 
   onMount(() => {
+    ready = true;
     let frame = 0;
     const scheduleUpdate = () => {
       if (frame) return;
@@ -185,7 +187,7 @@
     {@render pages()}
   </div>
   <div class="reference-browser">
-    <button type="button" aria-label="Browse documentation" aria-haspopup="dialog" aria-expanded={navigatorOpen} onclick={(event) => openNavigator(event.currentTarget)}>Documentation</button>
+    <button type="button" disabled={!ready} aria-label="Browse documentation" aria-haspopup="dialog" aria-expanded={navigatorOpen} onclick={(event) => openNavigator(event.currentTarget)}>Documentation</button>
   </div>
 </aside>
 

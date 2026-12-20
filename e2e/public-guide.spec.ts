@@ -187,6 +187,11 @@ test('public task guides and reference sections are available before client hydr
     await commands.click();
     await expect(page).toHaveURL(/\/cli#commands$/u);
     await expect(page.locator('#commands a[href="/cli/commands"]')).toBeVisible();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/coverage');
+    await expect(page.getByRole('button', { name: 'Browse documentation', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Open capability catalogue', exact: true })).toBeDisabled();
   } finally {
     await context.close();
   }

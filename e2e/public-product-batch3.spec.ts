@@ -218,6 +218,7 @@ test('long reference labels remain distinct and the mobile navigator works by ke
         await expect(page.locator('.reference-tree').getByRole('link', { name: 'Reporting and takedown guidance', exact: true })).toHaveAttribute('aria-current', 'page');
       } else {
         await expect(trigger).toBeVisible();
+        await expect(trigger).toBeEnabled();
         await trigger.focus();
         await page.keyboard.press('Enter');
         const dialog = page.getByRole('dialog', { name: 'Documentation', exact: true });
@@ -693,6 +694,7 @@ test('renders methodology and deferred coverage from fixed metadata without requ
   await page.goto('/coverage');
   await expect(page.locator('.distinction-grid article')).toHaveCount(PUBLIC_COVERAGE_SUMMARY.distinctions.length);
   const open = page.getByRole('button', { name: 'Open capability catalogue' });
+  await expect(open).toBeEnabled();
   await open.focus();
   await page.keyboard.press('Enter');
   const catalogue = page.getByTestId('public-coverage-catalogue');
@@ -789,10 +791,12 @@ test('contains an optional chunk preload failure without a page error', async ({
     : route.fallback()));
   const failedChunk = page.waitForRequest((request) => isCoverageChunk(request.url()));
   await page.goto('/coverage');
-  await page.getByRole('button', { name: 'Open capability catalogue' }).hover();
+  const open = page.getByRole('button', { name: 'Open capability catalogue' });
+  await expect(open).toBeEnabled();
+  await open.hover();
   await failedChunk;
   await page.waitForFunction(() => Reflect.get(window, '__coverageFailureEvaluated') === true);
-  await page.getByRole('button', { name: 'Open capability catalogue' }).click();
+  await open.click();
   await expect(page.getByRole('alert')).toContainText('Capability details could not be loaded.');
   expect(pageErrors).toEqual([]);
 });
