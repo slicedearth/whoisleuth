@@ -124,10 +124,11 @@
 </section>
 
 <style>
-  .login-view{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,430px);gap:18px clamp(40px,8vw,100px);align-items:center}
-  .login-copy{max-width:620px}.login-copy h1{margin:.35rem 0 1rem;font:750 clamp(2.3rem,5vw,4.3rem)/1 var(--mono)}.login-copy>p{margin:0}.login-copy>p:not(.eyebrow){color:var(--muted);font-size:var(--text-md);line-height:1.7}
+  .login-view{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,420px);gap:22px clamp(30px,6vw,80px);align-items:center;max-width:980px;margin-inline:auto}
+  .login-copy h1{margin:.45rem 0 1rem;font:680 clamp(2rem,4.5vw,3.5rem)/1.1 var(--font-heading);letter-spacing:var(--title-tracking)}
+  .login-copy>p{margin:0}.login-copy>p:not(.eyebrow){max-width:42ch;color:var(--muted);font-size:var(--text-md);line-height:1.6}
   .login-actions{display:grid;gap:12px;min-width:0}
-  .login-demo{display:inline-flex;align-items:center;gap:6px;justify-self:start;color:var(--accent);font:700 var(--text-xs) var(--mono)}
-  .login{width:100%}.login h2{margin:16px 0 3px;font:700 1.35rem var(--mono)}
-  @media(max-width:780px){.login-view{grid-template-columns:1fr}.login-copy{max-width:680px}.login-actions{width:min(430px,100%);justify-self:center}}
+  .login-demo{display:inline-flex;align-items:center;gap:6px;min-height:44px;justify-self:start;color:var(--accent);font:600 var(--text-sm) var(--font-sans)}
+  .login{width:100%;max-width:none}.login h2{margin:16px 0 3px;font:650 1.35rem var(--font-heading)}
+  @media(max-width:780px){.login-view{grid-template-columns:minmax(0,1fr);max-width:440px}.login-copy h1{font-size:clamp(1.7rem,7.5vw,2rem)}}
 </style>

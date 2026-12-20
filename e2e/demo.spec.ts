@@ -48,6 +48,7 @@ test('fictional walkthroughs preserve selected order, evidence attribution and p
   await expect(walkthrough.getByRole('button', { name: 'Next evidence', exact: true })).toBeDisabled();
   await walkthrough.getByRole('list', { name: 'Fictional walkthrough sequence', exact: true }).getByRole('button', { name: 'Later check incomplete', exact: true }).click();
   await expect(slide).toContainText('source state: unavailable');
+  await page.getByText('Reading options', { exact: true }).click();
   await page.getByRole('checkbox', { name: 'Larger practice reading', exact: true }).check();
   await expect(draft).toHaveValue('Keep this unsubmitted practice draft');
   expect(await facts.allTextContents()).toEqual(factsBefore);
@@ -210,7 +211,9 @@ test('fictional inference exercises explain evidence limits without recording an
 
   expect(await page.evaluate(() => ({ local: Object.entries(localStorage).sort(), session: Object.entries(sessionStorage).sort() }))).toEqual(storedBefore);
   const retainedDraft = practice.getByLabel('Conclusion summary', { exact: true });
+  await page.getByText('Reading options', { exact: true }).click();
   const presentationOptions = page.getByRole('group', { name: 'Optional fictional presentation', exact: true });
+  await expect(presentationOptions).toBeVisible();
   await expect(presentationOptions.getByRole('checkbox', { checked: true })).toHaveCount(0);
   await expect(page.getByRole('complementary', { name: 'Fictional practice companion', exact: true })).toHaveCount(0);
   await presentationOptions.getByRole('checkbox', { name: 'Larger practice reading', exact: true }).check();
@@ -1318,8 +1321,14 @@ test('keeps the guided workflow usable at narrow mobile widths', async ({ page }
   await expectNoHorizontalOverflow(page);
 
   await page.getByRole('button', { name: 'Begin with Brands' }).click();
+  const steps = page.getByRole('button', { name: 'All steps', exact: true });
+  await expect(steps).toHaveAttribute('aria-expanded', 'false');
+  await expect(rail).toHaveCount(1);
+  await expect(rail).toBeHidden();
+  await steps.press('Enter');
   await expect(rail.getByRole('button')).toHaveCount(6);
-  expect(await rail.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+  await expect(rail.getByRole('button', { name: 'Brands Current' })).toHaveAttribute('aria-current', 'step');
+  expect(await rail.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
   expect(await rail.locator('button').evaluateAll((buttons) => buttons.every((button) => button.getBoundingClientRect().height >= 44))).toBe(true);
   await expect(stageSummary).toBeVisible();
   await expect(stageSummary).toContainText('Step 2 of 6');
@@ -1327,6 +1336,7 @@ test('keeps the guided workflow usable at narrow mobile widths', async ({ page }
   await expect(page.locator('.hero-full-title')).toHaveCount(1);
   await expect(page.locator('.hero-full-title')).toBeHidden();
   await expect(page.locator('.hero-compact-title')).toBeVisible();
+  await steps.press('Enter');
   await expect(page.getByRole('button', { name: 'Use profile' })).toBeInViewport();
   await page.getByRole('button', { name: 'Use profile' }).click();
   await page.getByRole('button', { name: 'Show example candidates' }).click();
@@ -1341,26 +1351,22 @@ test('keeps the guided workflow usable at narrow mobile widths', async ({ page }
 
   await page.getByRole('button', { name: 'Inspect exampleshop-login.example' }).click();
   await expect(page.getByRole('heading', { name: 'exampleshop-login.example' })).toBeFocused();
-  const activeStageCenterOffset = () => rail.evaluate((element) => {
-    const active = element.querySelector('[aria-current="step"]');
-    if (!active) return Number.POSITIVE_INFINITY;
-    const railRect = element.getBoundingClientRect();
-    const activeRect = active.getBoundingClientRect();
-    return Math.abs((activeRect.left + activeRect.right) / 2 - (railRect.left + railRect.right) / 2);
-  });
-  await expect.poll(activeStageCenterOffset).toBeLessThanOrEqual(3);
+  await expect(steps).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('.step-picker strong')).toHaveText('Lookup');
   await expect(page.locator('.lookup-family button[aria-expanded="true"]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Open walkthrough Case' })).toBeInViewport();
   await expectNoHorizontalOverflow(page);
 
-  await rail.evaluate((element) => element.scrollTo({ left: 0, behavior: 'auto' }));
+  await steps.click();
+  await expect(rail.getByRole('button', { name: 'Lookup Current' })).toHaveAttribute('aria-current', 'step');
   await page.reload();
   await expect(page.getByRole('heading', { name: 'exampleshop-login.example' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'exampleshop-login.example' })).not.toBeFocused();
   await expect(page.locator('.hero-full-title')).toHaveCount(1);
   await expect(page.locator('.hero-full-title')).toBeHidden();
   await expect(page.locator('.hero-compact-title')).toBeVisible();
-  await expect.poll(activeStageCenterOffset).toBeLessThanOrEqual(3);
+  await expect(steps).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('.step-picker strong')).toHaveText('Lookup');
 
   await page.setViewportSize({ width: 360, height: 760 });
   await page.getByRole('button', { name: 'Expand details: Registration evidence' }).click();

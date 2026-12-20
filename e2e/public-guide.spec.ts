@@ -550,6 +550,11 @@ test('privacy policy offers concise section navigation at desktop and mobile wid
   await expect(sectionNavigation.getByRole('link')).toHaveCount(headingIds.length);
   const indexedIds = await sectionNavigation.getByRole('link').evaluateAll((links) => links.map((link) => link.getAttribute('href')?.slice(1)));
   expect(indexedIds).toEqual(headingIds);
+  const topics = await page.locator('.policy h3[id]').evaluateAll(nodes => nodes.map(node => node.id));
+  expect(topics.length).toBeGreaterThan(0);
+  expect(new Set([...topics, ...headingIds]).size).toBe(topics.length + headingIds.length);
+  expect(await page.locator('.policy details nav a').evaluateAll(nodes =>
+    nodes.map(node => node.getAttribute('href')?.slice(1)))).toEqual(topics);
   const security = sectionNavigation.getByRole('link', { name: 'Security' });
   await expect(security).toHaveAttribute('href', '#privacy-security');
   await security.click();
@@ -560,6 +565,9 @@ test('privacy policy offers concise section navigation at desktop and mobile wid
   await expect(sectionNavigation).toBeVisible();
   await sectionNavigation.getByRole('link', { name: 'What leaves my device?' }).click();
   await expect(page.getByRole('heading', { name: /hosted and third-party processing/iu })).toBeInViewport();
+  await page.locator('#privacy-network + details summary').click();
+  await page.getByRole('link', { name: 'Optional providers and source files' }).click();
+  await expect(page.locator('#privacy-providers')).toBeInViewport();
   expect(await sectionNavigation.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
   await expectNoHorizontalOverflow(page);
 });

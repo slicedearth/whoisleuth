@@ -12,6 +12,7 @@
     eyebrow,
     title,
     summary,
+    tool = false,
     sections = [],
     actions,
     children,
@@ -20,6 +21,7 @@
     eyebrow: string;
     title: string;
     summary: readonly string[];
+    tool?: boolean;
     sections?: readonly Readonly<{ href: string; label: string }>[];
     actions?: Snippet;
     children: Snippet;
@@ -83,20 +85,23 @@
   <svelte:element this={'script'} type="application/ld+json">{breadcrumbJson}</svelte:element>
 </svelte:head>
 
-<div class="reference-shell">
-  <PublicReferenceSidebar currentPath={currentHref} currentTitle={title} currentSections={sections} />
-  <article class="reference-document" bind:this={article}>
-    <nav class="breadcrumbs" aria-label="Breadcrumb">
-      {#each breadcrumbTrail as item, index (item.href)}
-        {#if index > 0}<span class:breadcrumb-current-separator={Boolean(parent) && item.href === currentHref} aria-hidden="true">/</span>{/if}
-        {#if item.href === currentHref}
-          <span class:breadcrumb-current={Boolean(parent)} aria-current="page">{item.label}</span>
-        {:else}
-          <a href={item.href}>{item.label}</a>
-        {/if}
-      {/each}
-    </nav>
+{#snippet breadcrumbs()}
+  <nav class="breadcrumbs" aria-label="Breadcrumb">
+    {#each breadcrumbTrail as item, index (item.href)}
+      {#if index > 0}<span class:breadcrumb-current-separator={Boolean(parent) && item.href === currentHref} aria-hidden="true">/</span>{/if}
+      {#if item.href === currentHref}
+        <span class:breadcrumb-current={Boolean(parent)} aria-current="page">{item.label}</span>
+      {:else}
+        <a href={item.href}>{item.label}</a>
+      {/if}
+    {/each}
+  </nav>
+{/snippet}
 
+<div class="reference-shell" class:tool>
+  <PublicReferenceSidebar currentPath={currentHref} currentTitle={title} currentSections={sections} trail={tool ? breadcrumbs : undefined} />
+  <article class="reference-document" bind:this={article}>
+    {#if !tool}{@render breadcrumbs()}{/if}
     <header class="reference-heading">
       <p class="eyebrow">{eyebrow}</p>
       <h1>{title}</h1>
@@ -122,7 +127,12 @@
   /* Keep breadcrumb links at least 24px tall for pointer and touch targets. */
   .breadcrumbs a{display:inline-flex;align-items:center;min-height:24px;color:var(--accent)}
   .reference-heading{max-width:900px;padding:0 0 32px}
-  .reference-heading h1{max-width:820px;margin:.35rem 0 .8rem;font:750 clamp(1.9rem,4vw,2.8rem)/1.15 var(--font-sans);letter-spacing:-.035em}
+  .reference-heading h1{max-width:820px;margin:.35rem 0 .8rem;font:680 clamp(1.9rem,4vw,2.65rem)/1.16 var(--font-heading);letter-spacing:var(--title-tracking)}
+  .reference-shell.tool{grid-template-columns:minmax(0,1fr);gap:0;max-width:900px;margin-inline:auto}
+  .tool .breadcrumbs{min-width:0;margin:0}
+  .tool .reference-heading{padding-bottom:8px}
+  .tool .reference-document{max-width:920px}
+  .tool .reference-heading h1{margin-bottom:.4rem}
   .reference-heading>p:not(.eyebrow){max-width:72ch;margin:.65rem 0 0;color:var(--muted);font-size:1rem;line-height:1.6}
   .reference-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
   .reference-body,.reference-content{min-width:0}
@@ -140,6 +150,7 @@
   @media(max-width:1080px){.reference-shell{grid-template-columns:1fr;gap:0;--reference-anchor-offset:72px}.reference-document{width:100%;margin-inline:auto}}
   @media(max-width:520px){
     .breadcrumbs{margin-bottom:10px}
+    .tool .reference-heading{padding-bottom:4px}
     .breadcrumb-current-separator,.reference-heading .eyebrow{display:none}
     .breadcrumb-current{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
     .reference-heading{padding-bottom:18px}

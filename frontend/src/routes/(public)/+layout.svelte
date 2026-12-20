@@ -123,7 +123,7 @@
   :global(:root[data-theme='light']) :is(.public-body,.public-header){width:min(var(--public-width),100%);margin:auto;padding-inline:var(--public-gutter)}
   :global(:root[data-theme='light']) .site-header{border-bottom:1px solid var(--border);background:var(--panel);color:var(--text)}
   :global(:root[data-theme='light']) .public-header{border-bottom:0}
-  .public-brand{display:flex;min-height:44px;align-items:center;gap:10px;font-family:var(--mono)}
+  .public-brand{display:flex;min-height:44px;align-items:center;gap:10px;font-family:var(--font-sans)}
   /* The combined wordmark carries the magnifier, so the header shows no separate mark. On wider
      screens the tagline sits beside it after a thin rule, keeping the header to one line. */
   .public-brand .brand-copy{display:flex;align-items:center;gap:12px}
@@ -136,6 +136,7 @@
   .public-navigation-desktop :global(.theme-control),.public-navigation-desktop :global(.theme-trigger){height:100%}
   .public-navigation-desktop :global(.theme-trigger){min-height:100%;font-size:inherit}
   .public-navigation-desktop a::before{content:none}
+  .public-navigation-desktop a[aria-current='page']{color:var(--text);box-shadow:inset 0 -2px var(--interface-accent)}
   .public-navigation-desktop a:hover,.public-navigation-desktop a.active,.public-navigation-desktop button:hover,.public-navigation-mobile>a:hover,.site-menu>summary:hover{border-color:var(--border);color:var(--text);background:rgb(var(--accent-rgb) / .07)}
   .public-navigation-desktop a.console-link,.public-navigation-mobile>a.console-link{border-color:color-mix(in srgb,var(--accent) 45%,var(--border));color:var(--accent)}
   .console-label-short{display:none}
@@ -153,7 +154,7 @@
   .site-menu nav a:hover,.site-menu nav a:focus-visible,.site-menu nav a.active,.site-menu nav button:hover,.site-menu nav button:focus-visible{border-color:var(--border);color:var(--text);background:rgb(var(--accent-rgb) / .07)}
   .site-menu nav button{width:100%}
   .session-error{flex:1 0 100%;max-width:100%;margin:0;padding:8px 10px;border:1px dotted var(--danger);border-radius:var(--radius-sm);color:var(--danger);font:700 var(--text-2xs) var(--mono);line-height:1.45;overflow-wrap:anywhere}
-  .public-content{width:100%;margin:0;padding:clamp(44px,7vw,82px) 0 0}
+  .public-content{width:100%;margin:0;padding:clamp(32px,4.4vw,64px) 0 0}
   .public-content.reference-page{padding-top:30px}
   .public-content.login-page{padding-top:clamp(20px,4vw,48px)}
   @container public-header (max-width:58.75rem){
@@ -177,8 +178,8 @@
     .public-navigation-desktop{display:none}
     .public-navigation-mobile{display:flex;position:relative;flex:1 1 auto;align-items:center;justify-content:flex-end;gap:5px;--public-nav-control-h:44px}
     .public-navigation-mobile>a,.site-menu>summary{min-width:44px;padding-inline:7px;font-size:var(--text-2xs)}
-    .public-content{padding-top:38px}
-    .public-content.reference-page{padding-top:20px}
+    .public-content{padding-top:24px}
+    .public-content.reference-page{padding-top:12px}
   }
   @media(max-width:440px){
     .public-header{gap:4px}

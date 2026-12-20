@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, type Snippet } from 'svelte';
+  import { goto } from '$app/navigation';
+  import DocumentationSearchContent from './DocumentationSearchContent.svelte';
   import { handlesLocalLink } from '#lib/link-activation.ts';
   import DocumentationSearch from '#lib/components/DocumentationSearch.svelte';
   import { revealDocumentationTarget } from '#lib/documentation-anchors.ts';
@@ -11,16 +13,18 @@
     currentPath,
     currentTitle,
     currentSections = [],
+    trail,
   }: {
     currentPath: string;
     currentTitle: string;
     currentSections?: readonly Readonly<{ href: string; label: string }>[];
+    trail?: Snippet | undefined;
   } = $props();
   const currentLabel = $derived(publicReferenceDestination(currentPath)?.label ?? currentTitle);
   let activeSectionHref = $state('');
   let navigator: HTMLDialogElement;
   let sidebar: HTMLElement;
-  let pageTree: HTMLElement;
+  let pageTree = $state<HTMLElement>();
   let sectionsBox = $state<HTMLElement>();
   let ready = $state(false);
   let navigatorOpen = $state(false);
@@ -96,6 +100,7 @@
   }
 
   function revealCurrentPage() {
+    if (!pageTree) return;
     const current = pageTree.querySelector<HTMLElement>('.current-page');
     if (current && current.offsetHeight > pageTree.clientHeight) keepInPageTreeView(current.querySelector<HTMLElement>('.page-link'), 'start');
     else keepInPageTreeView(current);
@@ -117,7 +122,7 @@
     addEventListener('resize', scheduleUpdate);
     addEventListener('hashchange', scheduleUpdate);
     const desktop = matchMedia('(min-width: 1081px)');
-    const closeOnDesktop = () => { if (desktop.matches) navigator.close(); };
+    const closeOnDesktop = () => { if (desktop.matches && !trail) navigator.close(); };
     desktop.addEventListener('change', closeOnDesktop);
     return () => {
       if (frame) cancelAnimationFrame(frame);
@@ -180,12 +185,16 @@
   </nav>
 {/snippet}
 
-<aside class="reference-sidebar" bind:this={sidebar}>
-  <div class="reference-search"><DocumentationSearch /></div>
-  {#if currentSections.length}<div class="current-sections" bind:this={sectionsBox}>{@render sections()}</div>{/if}
-  <div class="desktop-navigation" bind:this={pageTree}>
-    {@render pages()}
-  </div>
+<aside class="reference-sidebar" class:tool={Boolean(trail)} bind:this={sidebar}>
+  {#if trail}
+    {@render trail()}
+  {:else}
+    <div class="reference-search"><DocumentationSearch /></div>
+    {#if currentSections.length}<div class="current-sections" bind:this={sectionsBox}>{@render sections()}</div>{/if}
+    <div class="desktop-navigation" bind:this={pageTree}>
+      {@render pages()}
+    </div>
+  {/if}
   <div class="reference-browser">
     <button type="button" disabled={!ready} aria-label="Browse documentation" aria-haspopup="dialog" aria-expanded={navigatorOpen} onclick={(event) => openNavigator(event.currentTarget)}>Documentation</button>
   </div>
@@ -193,7 +202,13 @@
 
 <dialog class="reference-navigator" bind:this={navigator} aria-labelledby="reference-navigator-title" onclose={navigatorClosed} oncancel={event => { event.preventDefault(); dismissNavigator(); }}>
   <header><h2 id="reference-navigator-title">Documentation</h2><button type="button" onclick={dismissNavigator}>Close</button></header>
-  {#if navigatorOpen}{@render sections(true)}{@render pages(true)}{/if}
+  {#if navigatorOpen}
+    {#if trail}
+      <DocumentationSearchContent onopen={href => { navigator.close(); return goto(href); }} />
+    {/if}
+    {@render sections(true)}
+    {@render pages(true)}
+  {/if}
 </dialog>
 
 <style>
@@ -224,12 +239,16 @@
   .reference-navigator header h2{margin:0;color:var(--text);font:700 var(--text-md)/1.4 var(--font-sans);letter-spacing:normal;text-transform:none;overflow-wrap:anywhere}
   .reference-navigator button{flex:none;min-height:44px;padding:8px 12px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--surface);color:var(--text);font:600 var(--text-sm) var(--font-sans)}
   .reference-navigator .page-sections a,.reference-navigator .page-link{min-height:44px}
+  .reference-sidebar.tool{position:static;flex-direction:row;align-items:center;justify-content:space-between;gap:8px;max-height:none;overflow:visible;padding:0 0 8px;margin-bottom:18px;border:none;border-bottom:1px solid var(--border)}
+  .tool .reference-browser{display:block}
+  .tool .reference-browser button{background:transparent;color:var(--interface-accent);border-color:transparent;padding-inline:3px;text-decoration:underline;text-underline-offset:.2em}
+
   @media(max-width:1080px){
     .reference-sidebar{flex-direction:row;align-items:center;justify-content:space-between;gap:12px;top:0;z-index:20;max-height:none;overflow:visible;margin-bottom:22px;padding:8px 0;background:var(--reading-surface,var(--bg));border:0;border-bottom:1px solid var(--border)}
     .reference-search{position:static;padding:0;order:2}
     .desktop-navigation,.current-sections{display:none}
     .reference-browser{display:block}
-    .reference-browser button{min-height:44px;padding:10px 12px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--surface);color:var(--text);font:600 var(--text-sm)/1.4 var(--font-sans);text-align:left}
-    .reference-browser button:hover,.reference-browser button:focus-visible{color:var(--accent);border-color:var(--accent)}
   }
+  .reference-browser button{min-height:44px;padding:10px 12px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--surface);color:var(--text);font:600 var(--text-sm)/1.4 var(--font-sans);text-align:left}
+  .reference-browser button:hover,.reference-browser button:focus-visible{color:var(--accent);border-color:var(--accent)}
 </style>

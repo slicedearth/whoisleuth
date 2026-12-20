@@ -58,12 +58,12 @@
 </article>
 
 <style>
-  .policy-page{max-width:900px;margin:0 auto;padding:8px 0 58px}
+  .policy-page{max-width:78ch;margin:0 auto;padding:8px 0 58px}
   header{padding-bottom:34px;border-bottom:1px solid var(--border)}
-  h1{margin:.35rem 0 1rem;font:750 clamp(2.25rem,5vw,3.65rem)/1.02 var(--mono);letter-spacing:-.06em}
+  h1{margin:.35rem 0 1rem;font:700 clamp(1.85rem,4vw,2.65rem)/1.16 var(--font-heading);letter-spacing:var(--title-tracking)}
   header>p:not(.eyebrow),section p,li{color:var(--muted);line-height:1.7}
   section{padding:30px 0;border-bottom:1px solid var(--border)}
-  h2{margin:0 0 12px;font:700 clamp(1.35rem,3vw,1.9rem) var(--mono);letter-spacing:-.035em}
+  h2{margin:0 0 12px;font:700 clamp(1.3rem,2.5vw,1.75rem)/1.24 var(--font-heading);letter-spacing:var(--title-tracking)}
   pre{max-width:100%;padding:13px;border:1px solid var(--border);border-radius:var(--radius-sm);overflow-wrap:anywhere;white-space:pre-wrap;background:var(--panel)}
   li+li{margin-top:7px}
 </style>

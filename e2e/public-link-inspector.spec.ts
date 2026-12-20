@@ -316,6 +316,20 @@ test('clipboard failures are sanitised and late completions cannot restore a cle
   await expect(inspector.getByRole('status')).toHaveCount(0);
 });
 
+test('the mobile inspector leads with the form and returns focus from searchable documentation', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const inspector = await openInspector(page, false);
+  await expect(inspector.getByRole('button', { name: 'Review links', exact: true })).toBeInViewport({ ratio: 1 });
+  const documentation = page.getByRole('button', { name: 'Browse documentation' });
+  await documentation.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Documentation', exact: true });
+  await expect(dialog.getByRole('searchbox')).toBeFocused();
+  await expect(dialog.getByRole('link', { name: 'Read the result', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(documentation).toBeFocused();
+});
+
 test('local link review supports keyboard operation, both themes and narrow reading without active destinations', async ({ page }, testInfo) => {
   const inspector = await openInspector(page, false);
   await page.getByLabel('Link to inspect', { exact: true }).fill('https://long-name.example/' + 'a'.repeat(250));

@@ -140,7 +140,7 @@ test('the default system preference follows the operating-system colour scheme',
   await expect(page.locator('.hero-preview .lookup-panel')).not.toHaveCSS('background-color', lightPanel);
 });
 
-test('the scanline texture keeps one viewport-sized cadence on short and very tall routes', async ({ page }) => {
+test('short and long pages keep a solid reading surface without a texture overlay', async ({ page }) => {
   const surfaces = [
     {
       viewport: { width: 3440, height: 1440 },
@@ -162,33 +162,17 @@ test('the scanline texture keeps one viewport-sized cadence on short and very ta
 
     for (const route of surface.routes) {
       await page.goto(route);
-      const texture = await page.evaluate(() => {
-        const body = getComputedStyle(document.body);
-        const scanlines = getComputedStyle(document.body, '::before');
-        return {
-          bodyBackgroundImage: body.backgroundImage,
-          documentHeight: document.documentElement.scrollHeight,
-          viewportHeight: document.documentElement.clientHeight,
-          viewportWidth: document.documentElement.clientWidth,
-          scanlineBackgroundImage: scanlines.backgroundImage,
-          scanlineBackgroundRepeat: scanlines.backgroundRepeat,
-          scanlineBackgroundSize: scanlines.backgroundSize,
-          scanlineHeight: parseFloat(scanlines.height),
-          scanlinePointerEvents: scanlines.pointerEvents,
-          scanlinePosition: scanlines.position,
-          scanlineWidth: parseFloat(scanlines.width),
-        };
-      });
-
-      sawVeryTallDocument ||= texture.documentHeight > 8_192;
-      expect(texture.bodyBackgroundImage).not.toContain('repeating-linear-gradient');
-      expect(texture.scanlineBackgroundImage).toContain('linear-gradient');
-      expect(texture.scanlineBackgroundRepeat).toBe('repeat-y');
-      expect(texture.scanlineBackgroundSize).toBe('100% 3px');
-      expect(texture.scanlinePointerEvents).toBe('none');
-      expect(texture.scanlinePosition).toBe('fixed');
-      expect(texture.scanlineHeight).toBe(texture.viewportHeight);
-      expect(texture.scanlineWidth).toBe(texture.viewportWidth);
+      await expect(page.locator('main').first()).toBeVisible();
+      const surfaceStyle = await page.evaluate(() => ({
+        height: document.documentElement.scrollHeight,
+        background: getComputedStyle(document.body).backgroundColor,
+        image: getComputedStyle(document.body).backgroundImage,
+        overlay: getComputedStyle(document.body, '::before').backgroundImage,
+      }));
+      sawVeryTallDocument ||= surfaceStyle.height > 8_192;
+      expect(surfaceStyle.background).not.toBe('rgba(0, 0, 0, 0)');
+      expect(surfaceStyle.image).toBe('none');
+      expect(surfaceStyle.overlay).toBe('none');
     }
   }
 

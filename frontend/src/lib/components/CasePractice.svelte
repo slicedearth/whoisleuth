@@ -78,20 +78,29 @@
     {/each}
   </ul>
 </div>
-<div class="scenario-choice"><label>Practice scenario<select id="practice-scenario-choice" bind:value={selected} onchange={() => { pendingStep = 'evidence'; changeOrigin = null; }}>{#each CASE_PRACTICE_SCENARIOS as scenario}<option value={scenario.id}>{scenario.title}</option>{/each}</select></label>
-  {#if selected !== active}<div role="group" aria-label="Confirm scenario change"><p id="practice-change-confirmation" tabindex="-1">Changing to <strong>{titleOf(selected)}</strong> discards this practice case and its drafts.</p><button class="btn" type="button" onclick={() => void changeScenario()}>Discard practice and change scenario</button><button class="btn" type="button" onclick={() => void keepCurrent()}>Keep current practice</button></div>{/if}
-</div>
-<div class="practice-options" role="group" aria-label="Optional fictional presentation">
-  <label><input type="checkbox" bind:checked={presentation}> Larger practice reading</label>
-  <label><input type="checkbox" bind:checked={companion}> Show practice companion</label>
-</div>
+  <div class="practice-settings">
+  <div class="scenario-choice"><label>Practice scenario<select id="practice-scenario-choice" bind:value={selected} onchange={() => { pendingStep = 'evidence'; changeOrigin = null; }}>{#each CASE_PRACTICE_SCENARIOS as scenario}<option value={scenario.id}>{scenario.title}</option>{/each}</select></label>
+    {#if selected !== active}<div role="group" aria-label="Confirm scenario change"><p id="practice-change-confirmation" tabindex="-1">Changing to <strong>{titleOf(selected)}</strong> discards this practice case and its drafts.</p><button class="btn" type="button" onclick={() => void changeScenario()}>Discard practice and change scenario</button><button class="btn" type="button" onclick={() => void keepCurrent()}>Keep current practice</button></div>{/if}
+  </div>
+    <details class="reading-options">
+      <summary>Reading options</summary>
+    <div class="practice-options" role="group" aria-label="Optional fictional presentation">
+      <label><input type="checkbox" bind:checked={presentation}> Larger practice reading</label>
+      <label><input type="checkbox" bind:checked={companion}> Show practice companion</label>
+    </div>
+    </details>
+  </div>
 {#if companion}<PracticeCompanion />{/if}
 {#key active}<CasePracticeSession scenario={active} onreset={() => onreset(active)} {visible} startStep={activeStep} {stepRequest} />{/key}
 </div>
 
 <style>
   .practice-reading{min-width:0}.presentation{--text-xs:.95rem;--text-sm:1.0625rem;--text-md:1.1875rem;--text-lg:1.4rem}.practice-options{display:flex;flex-wrap:wrap;gap:8px 20px;margin-bottom:16px}.practice-options label{display:flex;align-items:center;gap:8px;min-height:44px;font-size:var(--text-sm)}.practice-options input{width:18px;height:18px;flex:none}@media print{.practice-options{display:none}}
-  .practice-tasks{margin-bottom:18px;max-width:50rem}.practice-tasks h3{margin:0 0 10px;font-size:var(--text-md)}
+  .practice-settings{display:flex;align-items:baseline;gap:8px 24px;flex-wrap:wrap;padding-block:14px;border-block:1px solid var(--border);margin-bottom:20px}
+  .practice-settings .scenario-choice{flex:1 1 23rem;min-width:0;margin:0}
+  .reading-options{min-width:0}
+  .reading-options summary{min-height:44px;align-content:center;cursor:pointer;font-weight:600;font-size:var(--text-sm)}
+  .practice-tasks{margin-bottom:18px}.practice-tasks h3{margin:0 0 10px;font-size:var(--text-md)}
   .practice-tasks ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:10px;margin:0;padding:0;list-style:none}
   .practice-tasks li{display:grid;gap:6px;min-width:0}.practice-tasks button{width:100%;min-height:44px;text-align:left}
   .practice-tasks span{color:var(--muted);font-size:var(--text-xs);line-height:1.5}

@@ -4,7 +4,6 @@
   import PublicConsoleCta from '#lib/components/PublicConsoleCta.svelte';
   import PublicGoalPaths from '#lib/components/PublicGoalPaths.svelte';
   import PublicResourceCards from '#lib/components/PublicResourceCards.svelte';
-  import SyntheticTopologyBackdrop from '#lib/components/SyntheticTopologyBackdrop.svelte';
   import IntelligenceIcon from '#lib/components/IntelligenceIcon.svelte';
   import { publicGuideGoals } from '#lib/public-guide.ts';
   import { PUBLIC_RESOURCES } from '#lib/public-resources.ts';
@@ -27,20 +26,23 @@
 />
 
 <section class="hero">
-  <SyntheticTopologyBackdrop />
   <div class="hero-copy">
     <p class="eyebrow hero-kicker">Domain intelligence console</p>
     <h1>Understand a domain.<br><span>Before you act.</span></h1>
-    <p class="lede">Investigate a domain or inspect material you already have. Compare source evidence, keep a case and prepare a reviewed handoff.</p>
+    <p class="lede">Compare registration, DNS and website evidence. Decide what to check next.</p>
     <div class="hero-actions">
       <a class="primary" href="/demo">Explore the demo</a>
-      <PublicConsoleCta />
+      <a class="btn" href="/link-inspector">Inspect a link<span class="sr-only"> without opening it</span></a>
     </div>
-    <p class="hero-alternatives"><a href="/link-inspector">Inspect a link without opening it</a> · No sign-in</p>
-    <p class="hero-alternatives">Prefer your own machine? <a href="/cli#start">Use the CLI</a> or <a href="/cli#local-application">run the console locally</a>.</p>
+    <p class="access-note">Try either without signing in.</p>
   </div>
   <div class="hero-preview">
     <HomepageProductPreview />
+  </div>
+  <div class="hero-actions start-options">
+    <PublicConsoleCta />
+    <a class="text-link" href="/cli#start">Use the CLI</a>
+    <a class="text-link" href="/cli#local-application">Run the console locally</a>
   </div>
 </section>
 
@@ -65,25 +67,53 @@
 </section>
 
 <style>
-  .hero{position:relative;isolation:isolate;display:grid;grid-template-columns:minmax(320px,.78fr) minmax(520px,1.22fr);gap:clamp(30px,5vw,64px);align-items:center;padding:18px 0 78px;overflow:hidden}
-  .hero-copy,.hero-preview{position:relative;z-index:1}
-  .hero-kicker{margin:0 0 18px}
-  .hero h1{max-width:620px;margin:.35rem 0 1rem;font:750 clamp(2.45rem,4vw,3rem)/1 var(--mono);letter-spacing:-.065em}
-  .hero h1 span{display:block;color:var(--accent)}
-  .lede{max-width:56ch;color:var(--muted);font-size:clamp(1rem,1.5vw,1.1rem);line-height:1.7}
-  .hero-actions{display:flex;flex-wrap:wrap;align-items:flex-start;gap:14px 10px;margin-top:28px}
-  .hero-actions a{display:inline-flex;min-height:44px;align-items:center;justify-content:center;padding:10px 16px;border-radius:var(--radius-sm);font:750 var(--text-xs) var(--font-sans)}
-  .hero-actions > :global(a){min-height:44px}
-  .hero-actions .primary{color:var(--primary-text);background:linear-gradient(135deg,var(--primary-start),var(--primary-end))}
-  .hero-alternatives{margin:16px 0 0;color:var(--muted);font-size:var(--text-xs)}.hero-alternatives a{display:inline-flex;align-items:center;min-height:24px;color:var(--accent);text-underline-offset:3px}
-  .hero-alternatives + .hero-alternatives{margin-top:6px}
-  .hero-preview{container:homepage-preview / inline-size;min-width:0}
+  .hero {
+    display:grid;
+    grid-template-columns:minmax(318px,.76fr) minmax(520px,1.24fr);
+    grid-template-rows:1fr auto;
+    align-items:center;
+    gap:0 clamp(26px,4vw,54px);
+    padding-bottom:clamp(42px,6vw,78px);
+  }
+  .hero-copy {
+    container-type:inline-size;
+    align-self:end;
+    min-width:0;
+    padding-block:22px;
+  }
+  .hero-kicker {margin:0 0 16px}
+  .hero h1 {
+    margin:0 0 18px;
+    font:700 clamp(1.6rem,8.85cqi,3.55rem)/1.1 var(--font-heading);
+    letter-spacing:-.024em;
+  }
+  .hero h1 span {display:block;color:var(--accent)}
+  .lede {margin:0;max-width:42ch;color:var(--muted);font-size:clamp(1rem,1.45vw,1.16rem);line-height:1.6}
+  .hero-actions {display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:22px}
+  .hero-copy .hero-actions a {flex:1 1 130px;min-width:0;padding:9px 6px;font-size:.915rem}
+  .access-note {margin:10px 0 0;color:var(--muted);font-size:var(--text-xs)}
+  .hero-preview {container:homepage-preview / inline-size;grid-column:2;grid-row:1/3;min-width:0}
+  .start-options {align-self:start;gap:6px 16px;padding-top:12px;border-top:1px solid var(--border);margin:0;font-size:.875rem}
+  .start-options .text-link {display:inline-flex;align-items:center;min-height:44px}
+  .start-options :global(.btn) {border:none;padding:0;color:var(--interface-accent);text-decoration:underline;text-underline-offset:.18em}
   .jobs,.evidence,.learn{padding:72px 0;border-top:1px solid var(--border)}
-  .section-intro{max-width:780px;margin-bottom:30px}.section-intro h2,.principles h2{margin:.3rem 0 .7rem;font:700 clamp(1.65rem,3.5vw,2.55rem) var(--mono);letter-spacing:-.045em}.section-intro>p:not(.eyebrow),.principles p{color:var(--muted);line-height:1.65}
-  .evidence{display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);gap:clamp(34px,7vw,82px);align-items:start}.evidence .section-intro{margin:0}.evidence-grid{display:grid}.evidence-grid article{display:grid;grid-template-columns:minmax(130px,.42fr) minmax(0,1fr);gap:24px;padding:18px 0;border-top:1px solid var(--border)}.evidence-grid article:last-child{border-bottom:1px solid var(--border)}.evidence-grid h3{margin:0;font:700 1rem var(--mono)}.evidence-grid p{margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.65}
+  .section-intro{max-width:780px;margin-bottom:30px}.section-intro h2,.principles h2{margin:.3rem 0 .7rem;font:700 clamp(1.65rem,3.5vw,2.55rem) var(--font-heading);letter-spacing:var(--title-tracking)}.section-intro>p:not(.eyebrow),.principles p{color:var(--muted);line-height:1.65}
+  .evidence{display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);gap:clamp(34px,7vw,82px);align-items:start}.evidence .section-intro{margin:0}.evidence-grid{display:grid}.evidence-grid article{display:grid;grid-template-columns:minmax(130px,.42fr) minmax(0,1fr);gap:24px;padding:18px 0;border-top:1px solid var(--border)}.evidence-grid article:last-child{border-bottom:1px solid var(--border)}.evidence-grid h3{margin:0;font:700 1rem var(--font-heading)}.evidence-grid p{margin:0;color:var(--muted);font-size:var(--text-sm);line-height:1.65}
   .evidence-grid article>div{min-width:0}.evidence-guide{display:inline-flex;align-items:center;gap:5px;min-height:44px;margin-top:4px;color:var(--accent);font:700 var(--text-xs) var(--font-sans)}
   .principles{margin:35px 0;padding:clamp(24px,5vw,46px);box-shadow:none}.principles>div{max-width:780px}
-  .all-resources{display:inline-flex;align-items:center;gap:6px;min-height:44px;margin-top:18px;color:var(--accent);font:700 var(--text-xs) var(--mono)}
-  @media(max-width:980px){.hero{grid-template-columns:1fr}.hero-preview{max-width:760px}}
-  @media(max-width:680px){.hero{padding-bottom:62px}.hero h1{font-size:clamp(2.25rem,10vw,2.7rem)}.evidence{grid-template-columns:1fr}.evidence-grid article{grid-template-columns:1fr;gap:7px}}
+  .all-resources{display:inline-flex;align-items:center;gap:6px;min-height:44px;margin-top:18px;color:var(--accent);font:700 var(--text-sm) var(--font-sans)}
+  @media(max-width:980px){
+    .hero{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;max-width:760px;margin-inline:auto}
+    .hero-copy{max-width:550px;padding:0 0 24px}
+    .hero-preview{grid-area:auto}
+    .start-options{margin-top:14px}
+  }
+  @media(max-width:680px){
+    .hero-kicker{margin-bottom:10px}
+    .hero h1{margin-bottom:12px}
+    .hero-actions{margin-top:16px}
+    .jobs,.evidence,.learn{padding:38px 0}
+    .evidence{grid-template-columns:1fr}
+    .evidence-grid article{grid-template-columns:1fr;gap:7px}
+  }
 </style>

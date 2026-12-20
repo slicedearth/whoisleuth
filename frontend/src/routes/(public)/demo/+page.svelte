@@ -56,7 +56,7 @@
   let lookupFamily=$state<LookupFamily>(null);
   let lookupCueOrigin=$state<HTMLAnchorElement|null>(null);
   let demoWorkspace=$state<HTMLElement|null>(null);
-  let demoSteps=$state<HTMLElement|null>(null);
+  let stepsOpen=$state(false);
   let heldWorkspaceHeight=$state(0);
   let stageTransitioning=$state(false);
   let discoverPreviewReady=$state(false);
@@ -222,7 +222,7 @@
     if(parsed){
       demoState=parsed;
       view=syntheticDemoStage(demoState) as View;
-      void ensureStage(view).then(()=>tick()).then(()=>{if(active)centerActiveStage('auto');});
+        void ensureStage(view);
     }
     else{
       demoState=createSyntheticDemoState();view='dashboard';
@@ -260,10 +260,6 @@
     if(releaseWorkspaceHeightListener!==null){window.removeEventListener('scrollend',releaseWorkspaceHeightListener);releaseWorkspaceHeightListener=null;}
   }
   function releaseWorkspaceHeight(){clearWorkspaceRelease();heldWorkspaceHeight=0;stageTransitioning=false;}
-  function centerActiveStage(behavior:ScrollBehavior){
-    const activeStage=demoSteps?.querySelector<HTMLElement>('[aria-current="step"]');
-    if(activeStage&&demoSteps)demoSteps.scrollTo({left:activeStage.offsetLeft-(demoSteps.clientWidth-activeStage.offsetWidth)/2,behavior});
-  }
   async function goToStage(target:View){
     if(target!=='lookup')lookupCueOrigin=null;
     if(!available(target)||stageTransitioning)return;
@@ -271,6 +267,7 @@
     clearWorkspaceRelease();
     stageTransitioning=true;
     heldWorkspaceHeight=Math.ceil(demoWorkspace?.getBoundingClientRect().height??0);
+    stepsOpen=false;
     view=target;
     await tick();
     if(!active)return;
@@ -282,7 +279,6 @@
     if(!active)return;
     demoWorkspace?.querySelector<HTMLElement>('[data-stage-heading]')?.focus({preventScroll:true});
     const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    centerActiveStage(reducedMotion?'auto':'smooth');
     const workspaceTop=demoWorkspace?.getBoundingClientRect().top??0;
     const workspaceMargin=demoWorkspace?Number.parseFloat(getComputedStyle(demoWorkspace).scrollMarginTop)||0:0;
     const needsScroll=Boolean(demoWorkspace)&&Math.abs(workspaceTop-workspaceMargin)>1;
@@ -326,7 +322,7 @@
     if(typeof value==='object')return 'Structured evidence changed';
     return String(value).replaceAll('_',' ').slice(0,300);
   }
-  function reset(){coverGeometry=null;clearWorkspaceRelease();stageTransitioning=false;demoState=createSyntheticDemoState();discoverPreviewReady=false;candidateFilter='all';relatedDomains=[];demoVisualView='evidence';lookupFamily=null;try{sessionStorage.removeItem(SYNTHETIC_DEMO_STORAGE_KEY);message='Synthetic demo reset.';}catch{message='Demo reset in memory, but tab storage could not be cleared. Closing this tab will remove its demo state.';}void goToStage('dashboard');}
+  function reset(){stepsOpen=false;coverGeometry=null;clearWorkspaceRelease();stageTransitioning=false;demoState=createSyntheticDemoState();discoverPreviewReady=false;candidateFilter='all';relatedDomains=[];demoVisualView='evidence';lookupFamily=null;try{sessionStorage.removeItem(SYNTHETIC_DEMO_STORAGE_KEY);message='Synthetic demo reset.';}catch{message='Demo reset in memory, but tab storage could not be cleared. Closing this tab will remove its demo state.';}void goToStage('dashboard');}
   function showLookupFamily(family:Exclude<LookupFamily,null>){lookupCueOrigin=null;lookupFamily=family;}
   function hideLookupFamily(family:Exclude<LookupFamily,null>){if(lookupFamily===family){lookupCueOrigin=null;lookupFamily=null;}}
   async function navigateLookupEvidence(href:string,origin:HTMLAnchorElement|null=null){
@@ -396,7 +392,11 @@
 </section>
 
 {#if demoState.started}
-<nav class="demo-steps card" bind:this={demoSteps} aria-label="Synthetic tool substeps">
+  <div class="step-picker">
+    <strong>{stageName(SYNTHETIC_DEMO_STAGES[currentStageIndex]?.label ?? view)}</strong>
+    <button class="btn" type="button" aria-expanded={stepsOpen} aria-controls="walkthrough-steps" onclick={()=>stepsOpen=!stepsOpen}>All steps</button>
+  </div>
+  <nav class="demo-steps card" id="walkthrough-steps" class:expanded={stepsOpen} aria-label="Synthetic tool substeps">
   {#each SYNTHETIC_DEMO_STAGES as item,index}
     <button
       type="button"
@@ -412,7 +412,7 @@
     </button>
   {/each}
 </nav>
-<p class="demo-stage-summary" aria-live="polite"><strong>Step {currentStageIndex+1} of {SYNTHETIC_DEMO_STAGES.length}</strong><span>{stageDescriptions[view]}</span></p>
+<p class="demo-stage-summary" aria-live="polite"><strong>Step {currentStageIndex+1} of {SYNTHETIC_DEMO_STAGES.length} in the full demo</strong><span>{stageDescriptions[view]}</span></p>
 {/if}
 <div class="demo-actions" class:idle={!demoState.started&&!message}>
   {#if demoState.started}<button type="button" onclick={reset}>Reset demo</button>{/if}
@@ -697,17 +697,18 @@
   .demo-actions button,.candidate button,.case-actions button,.filter-bar button,.lookup-handoff button,.profile-handoff button{padding:9px 13px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel);font:700 var(--text-xs) var(--mono)}
   .demo-hero{max-width:900px}
   .demo-hero .eyebrow{margin:0 0 8px}
-  .demo-hero h1{margin:0;font:700 clamp(1.65rem,3.3vw,2.4rem)/1.2 var(--mono);letter-spacing:-.05em}
+  .demo-hero h1{margin:0;font:700 clamp(1.65rem,3.3vw,2.4rem)/1.2 var(--font-heading);letter-spacing:var(--title-tracking)}
   .hero-compact-title{display:none}
   .demo-hero>p:not(.eyebrow){max-width:78ch;margin:12px 0 0;color:var(--muted);line-height:1.6}
   .demo-scope{flex-basis:100%;margin-top:10px;color:var(--muted);font-size:var(--text-xs);line-height:1.6}.demo-scope summary{min-height:44px;align-content:center}.demo-scope p{max-width:78ch;margin:4px 0 0}.lookup-guide-link{margin-top:24px}.lookup-guide-link a{display:inline-flex;min-height:44px;align-items:center}
-  .demo-steps{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;margin:30px 0 8px;padding:5px}.demo-steps button{position:relative;display:grid;grid-template-columns:24px minmax(0,1fr);min-width:0;min-height:52px;align-items:center;gap:7px;padding:7px;border:1px solid transparent;border-radius:var(--radius-sm);background:transparent;color:var(--muted);text-align:left}.demo-steps button:not(:last-child)::after{content:"";position:absolute;right:-4px;width:5px;height:1px;background:var(--border)}.demo-steps button.active{border-color:var(--accent);background:rgb(var(--accent-rgb) / .08);color:var(--text);box-shadow:inset 0 -2px var(--accent)}.stage-number{display:grid;width:23px;height:23px;place-items:center;border:1px solid var(--border);border-radius:50%;font:700 .56rem var(--mono)}.active .stage-number{border-color:var(--accent);color:var(--accent)}.stage-copy{min-width:0}.stage-copy strong,.stage-copy small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.stage-copy strong{font:700 var(--text-2xs) var(--mono)}.stage-copy small{margin-top:3px;color:var(--muted);font-size:.54rem}.active .stage-copy small{color:var(--accent)}
+  .step-picker{display:none}
+  .demo-steps{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;margin:16px 0 8px;padding:5px}.demo-steps button{position:relative;display:grid;grid-template-columns:24px minmax(0,1fr);min-width:0;min-height:52px;align-items:center;gap:7px;padding:7px;border:1px solid transparent;border-radius:var(--radius-sm);background:transparent;color:var(--muted);text-align:left}.demo-steps button:not(:last-child)::after{content:"";position:absolute;right:-4px;width:5px;height:1px;background:var(--border)}.demo-steps button.active{border-color:var(--accent);background:rgb(var(--accent-rgb) / .08);color:var(--text);box-shadow:inset 0 -2px var(--accent)}.stage-number{display:grid;width:23px;height:23px;place-items:center;border:1px solid var(--border);border-radius:50%;font:700 .72rem var(--mono)}.active .stage-number{border-color:var(--accent);color:var(--accent)}.stage-copy{min-width:0}.stage-copy strong,.stage-copy small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.stage-copy strong{font:670 var(--text-xs) var(--font-heading)}.stage-copy small{margin-top:3px;color:var(--muted);font-size:var(--text-2xs)}.active .stage-copy small{color:var(--accent)}
   .demo-steps button:disabled{opacity:1;color:color-mix(in srgb,var(--muted) 82%,var(--text));background:color-mix(in srgb,var(--panel-raised) 55%,transparent)}.demo-steps button:disabled .stage-number{border-color:color-mix(in srgb,var(--muted) 72%,var(--border))}.demo-steps button:disabled .stage-copy small{color:color-mix(in srgb,var(--muted) 90%,var(--text))}
-  .demo-stage-summary{display:flex;min-width:0;align-items:baseline;gap:10px;margin:0 0 12px;padding:8px 10px;border-left:2px solid var(--accent);color:var(--muted);font-size:var(--text-xs);line-height:1.5}.demo-stage-summary strong{flex:0 0 auto;color:var(--accent);font:700 var(--text-2xs) var(--mono)}
+  .demo-stage-summary{display:flex;min-width:0;align-items:baseline;gap:10px;margin:0 0 12px;padding:8px 10px;border-left:2px solid var(--accent);color:var(--muted);font-size:var(--text-xs);line-height:1.5}.demo-stage-summary strong{flex:0 0 auto;color:var(--text);font:670 var(--text-xs) var(--font-heading)}
   .demo-actions{display:flex;min-height:40px;align-items:center;gap:14px;margin-bottom:18px}.demo-actions span{color:var(--muted);font-size:var(--text-xs)}
   .demo-actions.idle{min-height:0;margin-bottom:0}
   .demo-workspace{min-width:0;scroll-margin-top:24px;overflow-anchor:none}
-  .demo-panel{min-height:420px;padding:clamp(22px,4vw,38px)}.demo-panel:not(.card){padding-inline:0}.demo-panel>h2{margin:.25rem 0 8px;font:700 clamp(1.4rem,3vw,2rem) var(--mono)}.demo-panel>h2:focus{outline:none}.demo-panel>h2:focus-visible{outline:2px solid var(--focus);outline-offset:5px}.demo-panel>p:not(.eyebrow),.candidate p,.export-warning,.follow-up p{color:var(--muted);line-height:1.55}
+  .demo-panel{min-height:420px;padding:clamp(22px,4vw,38px)}.demo-panel:not(.card){padding-inline:0}.demo-panel>h2{margin:.25rem 0 8px;font:700 clamp(1.4rem,3vw,2rem)/1.25 var(--font-heading)}.demo-panel>h2:focus{outline:none}.demo-panel>h2:focus-visible{outline:2px solid var(--focus);outline-offset:5px}.demo-panel>p:not(.eyebrow),.candidate p,.export-warning,.follow-up p{color:var(--muted);line-height:1.55}
   .deferred-demo-stage{display:flex;min-width:0;align-items:flex-start;flex-direction:column;justify-content:center}.deferred-demo-stage button{margin-top:10px}
   .demo-panel dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;margin:24px 0}.demo-panel dl div{min-width:0;padding:14px;border:1px solid var(--border)}dt{color:var(--muted);font:600 var(--text-2xs) var(--mono);letter-spacing:.06em;text-transform:uppercase}dd{margin:6px 0 0;overflow-wrap:anywhere}code{color:var(--accent);font-family:var(--mono)}
   .configuration-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:24px 0}.configuration-grid article{padding:15px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}.configuration-grid span{display:block;color:var(--muted);font:700 var(--text-2xs) var(--mono);text-transform:uppercase}.configuration-grid strong{display:block;margin-top:7px;overflow-wrap:anywhere}
@@ -731,8 +732,14 @@
   @media(max-width:840px){.demo-steps{grid-template-columns:repeat(3,minmax(0,1fr))}.demo-steps button::after{display:none}.candidate-grid,.discover-candidates{grid-template-columns:1fr}.configuration-grid{grid-template-columns:1fr}}
   @media(max-width:760px){
     .demo-hero h1{font-size:1.65rem;line-height:1.14}.demo-hero.started{display:flex;flex-wrap:wrap;align-items:baseline;gap:9px}.demo-hero.started .eyebrow{flex:0 0 auto;margin:0}.demo-hero.started h1{margin:0;font-size:var(--text-md);letter-spacing:-.025em}.demo-hero.started .hero-full-title{display:none}.demo-hero.started .hero-compact-title{display:inline}
-    .demo-steps{display:flex;overflow-x:auto;scroll-snap-type:x proximity;scrollbar-width:thin;margin:14px 0 6px}.demo-steps button{flex:0 0 154px;grid-template-columns:27px minmax(0,1fr);min-height:46px;scroll-snap-align:center}
-    .demo-stage-summary{gap:7px;margin-bottom:7px;padding:6px 9px}.demo-stage-summary span{display:none}.demo-actions{min-height:0;align-items:center;flex-direction:row;gap:9px;margin-bottom:9px}.demo-actions button{flex:0 0 auto;padding:7px 9px}.demo-actions span{line-height:1.35}
+    .step-picker{display:flex;align-items:center;justify-content:space-between;margin-top:10px;gap:12px}
+    .step-picker strong{font-size:var(--text-lg)}
+    .step-picker button{min-height:44px}
+    .demo-steps{display:none;grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr));margin:8px 0}
+    .demo-steps.expanded{display:grid}
+    .demo-steps button{min-height:48px;gap:4px;padding:6px 4px}
+    .stage-copy strong,.stage-copy small{white-space:normal;overflow-wrap:anywhere}
+    .demo-stage-summary{border:0;margin-bottom:7px;padding:0}.demo-stage-summary strong{color:var(--muted);font:500 var(--text-xs) var(--font-sans)}.demo-stage-summary span{display:none}.demo-actions{min-height:0;align-items:center;flex-direction:row;gap:9px;margin-bottom:9px}.demo-actions button{flex:0 0 auto;padding:7px 9px}.demo-actions span{line-height:1.35}
     .demo-panel{min-height:0;padding:16px}.demo-panel:not(.card){padding-inline:0}.demo-panel>h2{font-size:1.35rem}.demo-panel dl,.case-grid{grid-template-columns:1fr}.configuration-grid{grid-template-columns:minmax(0,1fr);gap:1px;margin:16px 0;padding:1px;background:var(--border)}.configuration-grid article{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;padding:9px 11px;border:0;border-radius:0;background:var(--panel)}.configuration-grid strong{margin-top:0;text-align:right}
     .demo-footer,.demo-footer>div,.handoff-row{align-items:flex-start;flex-direction:column}.demo-decision-brief header,.coverage-note{align-items:flex-start;flex-direction:column}.coverage-note span{text-align:left}.demo-decision-brief{padding:14px}.demo-decision-brief dl,.retained-case dl{grid-template-columns:repeat(2,minmax(0,1fr))}.decision-layout{gap:10px}.lookup-handoff{align-items:stretch;flex-direction:column;gap:10px}.lookup-handoff button,.profile-handoff button{width:100%}.lookup-family-stack{gap:9px;margin-top:22px}.lookup-family>h3{margin-bottom:5px}.lookup-family :global(.family-summary){align-items:center;flex-direction:row;gap:8px;padding:10px 11px}.lookup-family :global(.metrics){display:none}.lookup-family :global(.section-toggle){font-size:.55rem}.change-list dd{grid-template-columns:minmax(0,1fr)}.change-list dd b{display:grid;width:100%;min-height:18px;place-items:center;overflow:hidden;font-size:0;line-height:1;transform:none}.change-list dd b::after{content:'↓';font:700 var(--text-xs) var(--mono)}
   }

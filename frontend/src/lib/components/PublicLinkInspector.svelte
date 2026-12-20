@@ -80,7 +80,7 @@
   <noscript><p>Enable JavaScript to process input locally. No link is opened by this tool.</p></noscript>
   <form onsubmit={(event) => { event.preventDefault(); review(); }}>
     <fieldset disabled={!ready}>
-      <legend>Input type</legend>
+      <legend class="sr-only">Input type</legend>
       <label class="choice"><input type="radio" name="link-input-kind" checked={kind === 'link'} onchange={() => setKind('link')} />One link</label>
       <label class="choice"><input type="radio" name="link-input-kind" checked={kind === 'text'} onchange={() => setKind('text')} />Pasted text</label>
     </fieldset>
@@ -97,7 +97,7 @@
         onpaste={(event) => paste('displayed', event)} disabled={!ready} placeholder="portal.example"
         aria-invalid={displayedTooLong || undefined} aria-describedby={displayedTooLong ? 'public-displayed-help public-displayed-limit' : 'public-displayed-help'}
         spellcheck="false" autocomplete="off" />
-      <p id="public-displayed-help" class="input-help">If the link showed a site name or address, paste that text here to compare the names.</p>
+      <p id="public-displayed-help" class="input-help">Enter the name or address the message showed you.</p>
       {#if displayedTooLong}<p id="public-displayed-limit" class="notice" role="alert">That text was too long and wasn’t used. Enter a shorter displayed address, or clear the form.</p>{/if}
     {/if}
     <div class="actions">
@@ -110,7 +110,8 @@
   {#if exampleOpen && example.state === 'reviewed'}
     <section id="public-link-example" class="example" aria-label="Worked example">
       <h3>Worked example (fictional)</h3>
-      <p>A message shows <code>{PUBLIC_LINK_EXAMPLE.displayedText}</code> as the link text, but the link is <code>{PUBLIC_LINK_EXAMPLE.input}</code>. It doesn’t change your input or result.</p>
+      <p>Compare the name in the message with the site named by the link. This example won’t change your input or result.</p>
+      <details class="example-input"><summary>Show the original example link</summary><code>{PUBLIC_LINK_EXAMPLE.input}</code></details>
       <PublicLinkResult intake={example.intake} displayedSupplied idPrefix="public-example" labelPrefix="example" nested copy={(value) => void copy(value)} />
     </section>
   {/if}
@@ -130,15 +131,26 @@
 </section>
 
 <style>
-  .inspector{min-width:0;padding-block:20px;overflow-wrap:anywhere}
-  form{display:grid;gap:10px;max-width:76ch}
-  fieldset{display:flex;flex-wrap:wrap;gap:12px 20px;border:0;padding:0;margin:0 0 8px}
-  legend,label{font-weight:650}.choice{display:flex;align-items:center;gap:8px;min-height:44px}
-  textarea,input{max-width:100%;min-width:0}textarea{width:100%;resize:vertical}
-  .input-help{margin:0;color:var(--muted);font-size:var(--text-xs)}
-  .notice{margin:0;color:var(--amber)}
-  .actions{display:flex;gap:10px;flex-wrap:wrap;margin-block:10px}
-  .results{margin-top:18px}
+  .inspector {min-width:0;padding:6px 0 var(--section-gap);overflow-wrap:anywhere}
+  form {display:grid;gap:7px;max-width:76ch}
+  fieldset {display:flex;flex-wrap:wrap;gap:4px 18px;min-width:0;border:0;border-bottom:1px solid var(--border);padding:0;margin:0 0 8px}
+  label {font-size:var(--text-sm);font-weight:600}
+  .choice {display:flex;align-items:center;gap:7px;min-height:44px;padding-inline:2px;border-bottom:3px solid transparent;color:var(--muted);cursor:pointer}
+  .choice:has(:checked) {color:var(--interface-accent);border-color:currentColor}
+  textarea,input {max-width:100%;min-width:0}
+  textarea {width:100%;resize:vertical}
+  .input-help {margin:0 0 6px;color:var(--muted);font-size:var(--text-xs);line-height:1.45}
+  .notice {margin:0;color:var(--amber)}
+  .actions {display:flex;align-items:center;gap:4px 16px;flex-wrap:wrap;margin:4px 0}
+  .actions .btn {border:0;color:var(--interface-accent);text-decoration:underline;text-underline-offset:.2em;padding-inline:0}
+  @media(max-width:620px) {
+    .actions {display:grid;grid-template-columns:1fr 1fr;gap:6px 10px}
+    .actions .primary {grid-column:1/-1}
+    .actions .btn {font-size:var(--text-xs)}
+  }
+  .results {margin-top:18px}
+  .example-input summary{min-height:44px;align-content:center;cursor:pointer}
+  .example-input code{overflow-wrap:anywhere}
   .example{margin-block:24px 8px;padding-block:12px;border-block:2px solid var(--border)}.example h3{margin:0 0 8px}.example>p{margin:0}
   @media print{.inspector{display:none!important}}
 </style>

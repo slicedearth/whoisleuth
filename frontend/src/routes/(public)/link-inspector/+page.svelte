@@ -6,11 +6,10 @@
 </script>
 
 <PublicSeo title="Offline Link Inspector | WHOISleuth" description="Inspect pasted links and displayed destinations locally, without opening them or signing in." path="/link-inspector" />
-<PublicReferenceDocument currentHref="/link-inspector" eyebrow="Local review" title="Inspect a link without opening it"
-  summary={['See which site a link names and compare it with the address shown to you. No sign-in needed.']} {sections}>
+<PublicReferenceDocument currentHref="/link-inspector" eyebrow="Local review" title="Inspect a link" tool
+  summary={['Compare the text you saw with the address in the link. Your input stays on this page. No links are opened.']} {sections}>
   <section id="inspect" aria-labelledby="inspect-title">
-    <h2 id="inspect-title">Review supplied links</h2>
-    <p>Paste a link, or open the worked example. Your input stays on this page. Reviewing it doesn’t visit the sites it names or check whether they’re safe.</p>
+    <h2 id="inspect-title" class="sr-only">Review supplied links</h2>
     <PublicLinkInspector />
   </section>
   <section id="read" aria-labelledby="read-title">
