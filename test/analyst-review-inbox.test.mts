@@ -5,7 +5,7 @@ import {
   analystReviewTimeLabel,
   analystReviewQueueMembership,
   analystReviewWaitingReasons,
-  analystReviewMatchesQueue,
+  analystReviewQueues,
   compareAnalystReviewAdmission,
   buildAnalystReviewInbox,
   filterAnalystReviewItems,
@@ -272,9 +272,10 @@ describe('analyst review inbox', () => {
     action.followUpAt = null;
     const before = structuredClone(record);
     const inbox = buildAnalystReviewInbox({ cases: [record] }, NOW);
+    const queues = analystReviewQueues(inbox.items, NOW);
+    assert.deepEqual(queues.waiting, inbox.items);
+    assert.deepEqual(queues.needs_action, inbox.items);
     for (const item of inbox.items) {
-      assert.equal(analystReviewMatchesQueue(item, 'waiting', NOW), true);
-      assert.equal(analystReviewMatchesQueue(item, 'needs_action', NOW), true);
       assert.deepEqual(analystReviewWaitingReasons(item, NOW).map(reason => reason.kind), ['analyst']);
       assert.equal(item.dueAt, null);
       assert.match(item.href, /^\/cases\?case=case-one&section=(assessment|response)$/u);
@@ -283,9 +284,12 @@ describe('analyst review inbox', () => {
     const item = inbox.items[0]!;
     const resolved = { ...item, lifecycle: { ...item.lifecycle, state: 'resolved' as const } };
     assert.deepEqual(analystReviewWaitingReasons(resolved, NOW), []);
-    assert.equal(analystReviewMatchesQueue(resolved, 'waiting', NOW), false);
     const changed = { ...resolved, lifecycle: { ...resolved.lifecycle, invalidated: true, reason: 'The retained evidence changed.' } };
-    assert.equal(analystReviewMatchesQueue(changed, 'changed', NOW), true);
+    const future = { ...item, dueAt: '2026-07-29T08:00:00.000Z' };
+    const mixed = [changed, resolved, future, item];
+    assert.deepEqual(analystReviewQueues(mixed, NOW), {
+      changed: [changed], reviewed: [resolved], needs_action: [item], waiting: [changed, future, item], all: mixed,
+    });
     assert.ok(analystReviewWaitingReasons(changed, NOW).some(reason => reason.reason === 'The retained evidence changed.'));
   });
 
@@ -336,7 +340,7 @@ describe('analyst review inbox', () => {
     const item = buildAnalystReviewInbox({ cases: [record] }, NOW).items.find(value => value.kind === 'case_action')!;
     assert.equal(item.dueAt, '2026-07-27T08:00:00.000Z');
     assert.equal(item.priority, 'urgent');
-    assert.equal(analystReviewMatchesQueue(item, 'needs_action', NOW), true);
+    assert.deepEqual(analystReviewQueues([item], NOW).needs_action, [item]);
     assert.equal(analystReviewWaitingReasons(item, NOW).some(reason => reason.kind === 'time'), false);
     const future = { ...item, dueAt: '2026-07-29T08:00:00.000Z' };
     assert.equal(analystReviewWaitingReasons(future, NOW).some(reason => reason.kind === 'time'), true);

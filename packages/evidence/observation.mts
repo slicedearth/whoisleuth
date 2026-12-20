@@ -255,21 +255,17 @@ function validCalendarParts(parts: RegExpMatchArray): boolean {
   const minute = Number(parts[5]);
   const second = Number(parts[6]);
   if (year < 1 || month < 1 || month > 12 || day < 1 || hour > 23 || minute > 59 || second > 59) return false;
-  const date = new Date(0);
-  date.setUTCFullYear(year, month - 1, day);
-  date.setUTCHours(hour, minute, second, 0);
-  return date.getUTCFullYear() === year
-    && date.getUTCMonth() === month - 1
-    && date.getUTCDate() === day
-    && date.getUTCHours() === hour
-    && date.getUTCMinutes() === minute
-    && date.getUTCSeconds() === second;
+  if (day <= 28) return true;
+  if (month === 2) return day === 29 && year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  return day <= (month === 4 || month === 6 || month === 9 || month === 11 ? 30 : 31);
 }
 
 function canonicalTimestamp(value: unknown, expression: RegExp, assignUtcWhenMissing: boolean): string | null {
   if (typeof value !== 'string' || value.length === 0 || value.length > 64 || /[\u0000-\u001f\u007f]/u.test(value)) return null;
   const match = expression.exec(value);
   if (!match || !validCalendarParts(match)) return null;
+  // An already canonical four-digit UTC timestamp needs no zone conversion.
+  if (value.length === 24 && value[10] === 'T' && value[23] === 'Z') return value;
   const zone = match[8] || (assignUtcWhenMissing ? 'Z' : '');
   if (!zone) return null;
   if (zone !== 'Z' && zone.toUpperCase() !== 'Z') {

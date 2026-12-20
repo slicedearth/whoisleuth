@@ -19,7 +19,7 @@
     ANALYST_REVIEW_EVIDENCE_FAMILIES,
     ANALYST_REVIEW_KINDS,
     ANALYST_REVIEW_QUEUE_OPTIONS,
-    analystReviewMatchesQueue,
+    analystReviewQueues,
     filterAnalystReviewItems,
     type AnalystReviewAge,
     type AnalystReviewDismissalReason,
@@ -74,16 +74,13 @@
   const scopedItems = $derived(focusedCaseId ? inbox.items.filter(item => item.caseId === focusedCaseId) : inbox.items);
   const sourceOptions = $derived([...new Set(inbox.items.flatMap((item) => item.sourceIds))].sort());
   const evidenceFamilyOptions = $derived([...new Set(inbox.items.map((item) => item.evidenceFamily))].sort());
-  const queueCounts = $derived(Object.fromEntries(ANALYST_REVIEW_QUEUE_OPTIONS.map((option) => [
-    option.value,
-    scopedItems.filter((item) => analystReviewMatchesQueue(item, option.value, now)).length,
-  ])) as Record<AnalystReviewQueue, number>);
-  const filteredByQueue = $derived(scopedItems.filter((item) => {
-    if (selectedSubjectKey) return item.subjectKey === selectedSubjectKey;
-    if (attentionOnly) return analystReviewNeedsAttention(item.lifecycle);
-    if (!analystReviewMatchesQueue(item, queue, now)) return false;
-    return !kindFilter || item.kind === kindFilter;
-  }));
+  const queues = $derived(analystReviewQueues(scopedItems, now));
+  const filteredByQueue = $derived.by(() => {
+    if (selectedSubjectKey) return scopedItems.filter(item => item.subjectKey === selectedSubjectKey);
+    if (attentionOnly) return scopedItems.filter(item => analystReviewNeedsAttention(item.lifecycle));
+    const items = queues[queue];
+    return kindFilter ? items.filter(item => item.kind === kindFilter) : items;
+  });
   const filtered = $derived(selectedSubjectKey ? filteredByQueue : filterAnalystReviewItems(filteredByQueue, {
     ...(sourceFilter ? { source: sourceFilter } : {}),
     ...(ageFilter ? { age: ageFilter } : {}),
@@ -256,7 +253,7 @@
   <div class="filters" role="group" aria-label="Review queue">
     {#each ANALYST_REVIEW_QUEUE_OPTIONS as option}
       <button type="button" class:active={!attentionOnly && queue === option.value} aria-pressed={!attentionOnly && queue === option.value} onclick={() => setQueue(option.value)}>
-        {option.label} <span>{queueCounts[option.value]}</span>
+        {option.label} <span>{queues[option.value].length}</span>
       </button>
     {/each}
   </div>

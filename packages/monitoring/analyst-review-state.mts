@@ -328,19 +328,23 @@ function canonicalIdentityValue(value: unknown): string {
   return `["object",[${entries.join(',')}]]`;
 }
 
-export function canonicalAnalystReviewIdentityJson(parts: readonly unknown[]): string {
+function encodeReviewIdentity(parts: readonly unknown[]) {
   if (!Array.isArray(parts)) throw inputError('identity parts must be an array');
   assertAnalystReviewInputGraph(parts);
   const source = canonicalIdentityValue(parts);
-  if (new TextEncoder().encode(source).byteLength > MAX_ANALYST_REVIEW_IDENTITY_BYTES) {
+  const bytes = new TextEncoder().encode(source);
+  if (bytes.byteLength > MAX_ANALYST_REVIEW_IDENTITY_BYTES) {
     throw inputError(`identity input exceeds its ${MAX_ANALYST_REVIEW_IDENTITY_BYTES}-byte canonical ceiling`);
   }
-  return source;
+  return { source, bytes };
 }
 
+export function canonicalAnalystReviewIdentityJson(parts: readonly unknown[]): string {
+  return encodeReviewIdentity(parts).source;
+}
 
 function stableHash(parts: readonly unknown[]): string {
-  return sha256IdentityHex(new TextEncoder().encode(canonicalAnalystReviewIdentityJson(parts)));
+  return sha256IdentityHex(encodeReviewIdentity(parts).bytes);
 }
 
 export function analystReviewSubjectKey(evidenceFamily: AnalystReviewEvidenceFamily, stableParts: readonly unknown[]): string {
