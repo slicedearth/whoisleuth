@@ -7,7 +7,7 @@
   import { migrationDesiredEvidence, migrationDomainChoices, migrationSubject } from '#lib/analysis/dns-migration-workbench.ts';
   import { MAX_DNS_CHANGE_PLAN_BYTES, DNS_CHANGE_ROW_LABELS, type DnsChangeObservation } from '../../../../packages/investigation/dns-change-verification.mts';
   import {
-    MAX_MIGRATION_OBSERVATIONS_PER_SUBJECT,
+    MAX_MIGRATION_LOOKUPS,
     MAX_MIGRATION_SUBJECTS,
     MIGRATION_PREREQUISITES,
     assessDnsMigration,
@@ -23,7 +23,8 @@
 
   let { active, register = null }: { active: BrandProfile; register?: BrandAssetRegisterProjection | null } = $props();
   const choices = $derived(migrationDomainChoices(active, register));
-  let domains = $state<string[]>([]), services = $state<string[]>([]), serviceDraft = $state(''), serviceParent = $state('');
+  let domains = $state<string[]>([]), services = $state<MigrationSubject[]>([]);
+  let serviceDraft = $state(''), serviceParent = $state('');
   let plans = $state.raw<Record<string, DnsMigrationPlan>>({}), planErrors = $state<Record<string, string>>({});
   let rollbackClaims = $state<Record<string, string>>({});
   let observations = $state.raw<(DnsChangeObservation & { sourceLabel: string })[]>([]);
@@ -32,7 +33,6 @@
   // The latest choice for each slot wins: a slower earlier read is discarded.
   let generation = 0;
   const planTokens = new Map<string, number>();
-  const MAX_SELECTED_LOOKUPS = 24;
   let lookupSummary = $state(''), reading = $state(false), error = $state('');
   let result = $state.raw<DnsMigrationAssurance | null>(null), heading = $state<HTMLHeadingElement>(), owner = $state('');
   let pending: AbortController | null = null;
@@ -41,7 +41,8 @@
     if (owner !== active.id) {
       owner = active.id;
       generation++; planTokens.clear(); pending?.abort(); pending = null; reading = false;
-      domains = []; services = []; plans = {}; planErrors = {}; rollbackClaims = {}; observations = []; serviceObservations = []; tlsObservations = []; result = null; error = ''; lookupSummary = '';
+      domains = []; services = []; serviceParent = ''; serviceDraft = '';
+      plans = {}; planErrors = {}; rollbackClaims = {}; observations = []; serviceObservations = []; tlsObservations = []; result = null; error = ''; lookupSummary = '';
     }
   });
   const subjectCount = $derived(domains.length + services.length);
@@ -49,16 +50,19 @@
   function toggleDomain(domain: string, checked: boolean) {
     invalidate();
     domains = checked ? [...domains, domain] : domains.filter(value => value !== domain);
-    if (!checked) services = services.filter(value => !value.endsWith(`.${domain}`));
+    if (!domains.includes(serviceParent)) serviceParent = domains[0] ?? '';
+    if (!checked) services = services.filter(service => service.parent !== domain);
   }
   function addService() {
     error = '';
     const hostname = normalizeDomain(serviceDraft);
-    const parent = serviceParent || domains[0] || '';
-    if (!hostname || !parent || !hostname.endsWith(`.${parent}`)) { error = 'Enter an exact service hostname under one selected domain.'; return; }
-    if (services.includes(hostname)) { error = 'That service hostname is already selected.'; return; }
+    const parent = choices.find(choice => choice.domain === serviceParent);
+    if (!hostname || !parent || !domains.includes(serviceParent) || !hostname.endsWith(`.${serviceParent}`)) {
+      error = 'Enter an exact service hostname under the selected parent domain.'; return;
+    }
+    if (domains.includes(hostname) || services.some(service => service.hostname === hostname)) { error = 'That hostname is already selected.'; return; }
     invalidate();
-    services = [...services, hostname];
+    services = [...services, migrationSubject(parent, hostname)];
     serviceDraft = '';
   }
   async function choosePlan(domain: string, file: File | undefined) {
@@ -83,13 +87,21 @@
   async function chooseLookups(files: FileList | null) {
     invalidate();
     pending?.abort();
+    pending = null;
+    observations = []; serviceObservations = []; tlsObservations = [];
+    reading = false; error = ''; lookupSummary = '';
+    if (!files?.length) return;
+    if (files.length > MAX_MIGRATION_LOOKUPS) {
+      error = `Choose up to ${MAX_MIGRATION_LOOKUPS} saved Lookups. No files were read.`;
+      return;
+    }
     const request = pending = new AbortController(), profile = active.id;
-    reading = true; error = ''; lookupSummary = '';
+    reading = true;
     const nextObservations: typeof observations = [], nextServices: MigrationServiceObservation[] = [], nextTls: MigrationTlsObservation[] = [];
-    const selected = [...(files ?? [])], omitted = Math.max(0, selected.length - MAX_SELECTED_LOOKUPS);
     let unreadable = 0, outside = 0;
     try {
-      for (const [index, file] of selected.slice(0, MAX_SELECTED_LOOKUPS).entries()) {
+      for (const [index, file] of Array.from(files).entries()) {
+        if (request.signal.aborted) return;
         try {
           const read = await runLookupEvidenceReplayWorker({ kind: 'dns_change', file: file.slice(), includeMx: true, includeMigrationContext: true }, request.signal);
           const label = `Selected Lookup ${index + 1}`;
@@ -104,7 +116,7 @@
       if (pending !== request || active.id !== profile) return;
       invalidate();
       observations = nextObservations; serviceObservations = nextServices; tlsObservations = nextTls;
-      lookupSummary = `${nextObservations.length} domain, ${nextServices.length} service-hostname and ${nextTls.length} TLS observations read${unreadable ? ` · ${unreadable} unreadable` : ''}${outside ? ` · ${outside} without a usable projection` : ''}${omitted ? ` · ${omitted} beyond the ${MAX_SELECTED_LOOKUPS}-file limit not read` : ''}. File contents were not retained.`;
+      lookupSummary = `${nextObservations.length} domain, ${nextServices.length} service-hostname and ${nextTls.length} TLS observations read${unreadable ? ` · ${unreadable} unreadable` : ''}${outside ? ` · ${outside} without a usable projection` : ''}. File contents were not retained.`;
     } finally { if (pending === request) { pending = null; reading = false; } }
   }
   async function review() {
@@ -120,7 +132,7 @@
       }
       const subjects: MigrationSubject[] = [
         ...domains.map(domain => migrationSubject(choices.find(item => item.domain === domain)!)),
-        ...services.map(hostname => migrationSubject(choices.find(item => hostname.endsWith(`.${item.domain}`) && domains.includes(item.domain))!, hostname)),
+        ...services,
       ];
       result = assessDnsMigration({ generatedAt: now, subjects,
         domains: domains.map(domain => ({ domain, plan: plans[domain] ?? null, desired: migrationDesiredEvidence(active, domain, now),
@@ -141,16 +153,25 @@
     <p>Select owned domains and service hostnames, then supply each domain’s saved DNS change rehearsal and saved Lookups. Expected settings and the asset register come from this profile. Nothing is queried, changed or saved.</p></header>
   <fieldset><legend>Domains ({subjectCount} of up to {MAX_MIGRATION_SUBJECTS} subjects)</legend>
     {#each choices as choice (choice.domain)}
-      <label class="choice"><input type="checkbox" checked={domains.includes(choice.domain)} disabled={!domains.includes(choice.domain) && subjectCount >= MAX_MIGRATION_SUBJECTS}
+      <label class="choice"><input type="checkbox" checked={domains.includes(choice.domain)} disabled={!domains.includes(choice.domain) && (subjectCount >= MAX_MIGRATION_SUBJECTS || services.some(service => service.hostname === choice.domain))}
         onchange={event => toggleDomain(choice.domain, event.currentTarget.checked)} /><span>{choice.domain}<small>{choice.classification?.replaceAll('_', ' ') ?? 'Not in the register'} · {choice.provenance.join(' · ')}</small></span></label>
     {:else}<p>This profile has no official domains.</p>{/each}
   </fieldset>
   {#if domains.length}
     <fieldset><legend>Service hostnames</legend>
-      {#if services.length}<ul class="plain">{#each services as hostname (hostname)}<li>{hostname} <button class="btn" type="button" aria-label={`Remove service hostname ${hostname}`} onclick={() => { invalidate(); services = services.filter(value => value !== hostname); }}>Remove</button></li>{/each}</ul>{/if}
+      {#if services.length}
+        <ul class="plain">
+          {#each services as service (service.hostname)}
+            <li>{service.hostname} · parent {service.parent}
+              <button class="btn" type="button" aria-label={`Remove service hostname ${service.hostname}`}
+                onclick={() => { invalidate(); services = services.filter(item => item.hostname !== service.hostname); }}>Remove</button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
       <div class="pair">
         <label>Parent domain<select bind:value={serviceParent}>{#each domains as domain}<option value={domain}>{domain}</option>{/each}</select></label>
-        <label>Exact service hostname<input type="text" maxlength="253" bind:value={serviceDraft} placeholder={`www.${domains[0]}`} /></label>
+        <label>Exact service hostname<input type="text" maxlength="253" bind:value={serviceDraft} placeholder={`www.${serviceParent}`} /></label>
       </div>
       <button class="btn" type="button" disabled={subjectCount >= MAX_MIGRATION_SUBJECTS} onclick={addService}>Add service hostname</button>
     </fieldset>
@@ -164,7 +185,7 @@
         </div>
       {/each}
     </fieldset>
-    <label>Saved Lookups measured after the change (up to {MAX_SELECTED_LOOKUPS} files)<input type="file" multiple accept="application/json,.json" onchange={event => void chooseLookups(event.currentTarget.files)} /></label>
+    <label>Saved Lookups measured after the change (up to {MAX_MIGRATION_LOOKUPS} files)<input type="file" multiple accept="application/json,.json" onchange={event => void chooseLookups(event.currentTarget.files)} /></label>
     {#if reading}<p role="status">Reading selected Lookups locally…</p>{:else if lookupSummary}<p role="status">{lookupSummary}</p>{/if}
     <button class="btn" type="button" disabled={reading} onclick={() => void review()}>Review migration readiness</button>
   {/if}
@@ -177,7 +198,7 @@
       {#each result.subjects as subject (subject.hostname)}
         <article aria-label={`Migration subject ${subject.hostname}`}>
           <h4>{subject.hostname} <small>{subject.role === 'domain' ? 'Domain' : `Service hostname under ${subject.parent}`} · {subject.register.classification?.replaceAll('_', ' ') ?? 'no register classification'}</small></h4>
-          <p>{subject.observationsSupplied} observation{subject.observationsSupplied === 1 ? '' : 's'} supplied for this subject (up to {MAX_MIGRATION_OBSERVATIONS_PER_SUBJECT} read){subject.ineligibleObservations ? ` · ${subject.ineligibleObservations} not eligible by measurement time` : ''}</p>
+          <p>{subject.observationsSupplied} DNS observation{subject.observationsSupplied === 1 ? '' : 's'} supplied for this subject{subject.ineligibleObservations ? ` · ${subject.ineligibleObservations} without an eligible measurement` : ''}</p>
           {#if subject.prerequisite}<p class="blocker">Prevents progress: {MIGRATION_PREREQUISITES[subject.prerequisite]}</p>{:else}<p>No prerequisite blocks this subject for the supplied observations.</p>{/if}
           <div class="columns">
             <section aria-label={`Known before the change for ${subject.hostname}`}><h5>Known before the change</h5>

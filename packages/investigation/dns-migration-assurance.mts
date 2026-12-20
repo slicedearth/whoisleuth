@@ -5,8 +5,9 @@ import { parseBoundedJsonObject } from '../analysis/bounded-json.mts';
 import { canonicalIpAddress } from '../contracts/ip-address.mts';
 import { isValidAsciiHostname } from '../contracts/domain-name.mts';
 import { canonicalMxRecord } from '../evidence/domain-control-runtime.mts';
-import { compareMxValues, validNullMxSet } from '../evidence/dns-query-outcome.mts';
+import { compareMxValues, lookupMxObservation, validNullMxSet } from '../evidence/dns-query-outcome.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
+import { MAX_REHEARSAL_RECORDS } from '../interchange/dns-change-rehearsal.mts';
 import {
   MAX_DNS_CHANGE_PLAN_BYTES,
   readDnsChangePlan,
@@ -17,8 +18,7 @@ import {
 } from './dns-change-verification.mts';
 
 export const MAX_MIGRATION_SUBJECTS = 12;
-export const MAX_MIGRATION_OBSERVATIONS_PER_SUBJECT = 6;
-const MAX_PLAN_ADDRESSES = 32;
+export const MAX_MIGRATION_LOOKUPS = 24;
 
 type Fields = Record<string, unknown>;
 const object = (value: unknown): Fields => value && typeof value === 'object' && !Array.isArray(value) ? value as Fields : {};
@@ -32,24 +32,36 @@ function hostname(value: unknown): string {
 }
 
 function addressRows(value: unknown) {
-  if (!Array.isArray(value) || value.length > MAX_PLAN_ADDRESSES) return [];
-  return value.map(object).flatMap(row => {
+  if (value === undefined) return [];
+  const invalid = 'The rehearsal contains incomplete or invalid service addresses.';
+  if (!Array.isArray(value) || value.length > MAX_REHEARSAL_RECORDS) throw new TypeError(invalid);
+  const byHost = new Map<string, string[]>();
+  for (const item of value) {
+    const row = object(item);
     const host = hostname(row.hostname);
-    const addresses = Array.isArray(row.addresses) && row.addresses.length <= MAX_PLAN_ADDRESSES ? row.addresses.map(canonicalIpAddress) : null;
-    return host && addresses && addresses.every(Boolean) ? [{ hostname: host, addresses: [...new Set(addresses as string[])].sort(compare) }] : [];
-  });
+    if (!host || !Array.isArray(row.addresses) || !row.addresses.length || row.addresses.length > MAX_REHEARSAL_RECORDS) throw new TypeError(invalid);
+    const values = row.addresses.map(canonicalIpAddress);
+    if (!values.every((address): address is string => Boolean(address))) throw new TypeError(invalid);
+    const addresses = [...new Set(values)].sort(compare);
+    const prior = byHost.get(host);
+    if (prior && prior.join(' ') !== addresses.join(' ')) {
+      throw new TypeError(`The rehearsal contains conflicting service addresses for ${host}. Supply one address set per hostname.`);
+    }
+    byHost.set(host, addresses);
+  }
+  return [...byHost].map(([hostname, addresses]) => ({ hostname, addresses }));
 }
 
 function mxSet(value: unknown): string[] | null {
-  if (!Array.isArray(value) || value.length > 32) return null;
+  if (!Array.isArray(value) || value.length > MAX_REHEARSAL_RECORDS) return null;
   const values = value.map(item => { try { return typeof item === 'string' ? canonicalMxRecord(item) : ''; } catch { return ''; } });
   return values.every(Boolean) && validNullMxSet(values) ? [...new Set(values)].sort(compareMxValues) : null;
 }
 
 /**
  * Read one supported rehearsal export with the single-domain reader, then the
- * extra before/after values a migration review needs. Unreadable extras stay
- * unknown; they never become empty sets.
+ * extra before/after values a migration review needs. Explicit rehearsal
+ * blockers apply even when the later observations match the proposed values.
  */
 export function readDnsMigrationPlan(raw: string) {
   const plan = readDnsChangePlan(raw);
@@ -57,17 +69,27 @@ export function readDnsMigrationPlan(raw: string) {
     limits: { maximumDepth: 10, maximumContainerItems: 256 } });
   const before = object(document.observed), proposed = object(document.analystProposed);
   const spki = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{64}$/u.test(value) ? value : null;
+  const certificate = {
+    change: proposed.certificateKeyChange === 'rotate' ? 'rotate' as const : proposed.certificateKeyChange === 'unchanged' ? 'unchanged' as const : 'unknown' as const,
+    replacementReady: proposed.certificateReplacementReady === true,
+    beforeSpkiSha256: spki(before.tlsSpkiSha256),
+    plannedSpkiSha256: spki(proposed.tlsSpkiSha256),
+  };
+  // The overall review state also includes optional, unplanned inputs. Only
+  // explicit blockers and invalid intent prevent the migration checks here.
+  const blocked = Array.isArray(document.findings) && document.findings.some(item => object(item).state === 'blocked');
+  const invalidRotation = certificate.change === 'rotate' && (!certificate.replacementReady || !certificate.plannedSpkiSha256
+    || certificate.plannedSpkiSha256 === certificate.beforeSpkiSha256);
+  const blocker: MigrationPrerequisite | null = plan.intendedMx === null ? 'invalid_mx'
+    : certificate.change === 'unknown' || invalidRotation ? 'invalid_certificate_change'
+      : blocked ? 'rehearsal_blocked' : null;
   return {
     ...plan,
+    blocker,
     beforeMx: mxSet(before.mx),
     beforeCriticalAddresses: addressRows(before.criticalAddresses),
     plannedCriticalAddresses: addressRows(proposed.criticalAddresses),
-    certificate: {
-      change: proposed.certificateKeyChange === 'rotate' ? 'rotate' as const : proposed.certificateKeyChange === 'unchanged' ? 'unchanged' as const : 'unknown' as const,
-      replacementReady: proposed.certificateReplacementReady === true,
-      beforeSpkiSha256: spki(before.tlsSpkiSha256),
-      plannedSpkiSha256: spki(proposed.tlsSpkiSha256),
-    },
+    certificate,
   };
 }
 
@@ -91,6 +113,9 @@ export type MigrationDomainEvidence = Readonly<{
 
 export const MIGRATION_PREREQUISITES = Object.freeze({
   rehearsal_plan_missing: 'Select a supported DNS change rehearsal for this domain.',
+  rehearsal_blocked: 'Resolve the blocked checks in the rehearsal and select the updated plan.',
+  invalid_mx: 'Correct the intended MX records in the rehearsal. A Null MX record (0 .) must stand alone.',
+  invalid_certificate_change: 'Check the certificate change in the rehearsal. Rotation needs a different key fingerprint and a confirmed replacement.',
   rehearsal_baseline_incomplete: 'The rehearsal baseline was incomplete. Retain a complete before-change observation and rehearse again.',
   later_observation_needed: 'Select a saved Lookup of the exact subject whose source measurement is after the rehearsal and no later than the file and this review.',
   conflicting_observations: 'Selected Lookups measured at the same time disagree, so neither establishes the observed state.',
@@ -113,37 +138,88 @@ type Selection<T> = Readonly<{ chosen: T | null; conflict: boolean; ineligible: 
  * measurements that disagree establish nothing.
  */
 function selectMeasured<T extends { exportedAt: string | null }>(items: readonly T[], measured: (item: T) => string | null,
-  content: (item: T) => string, floor: string, reviewAt: string): Selection<T> {
+  content: (item: T) => string, floor: string, reviewAt: string): Selection<T> & { eligible: T[] } {
   const eligible = items.filter(item => {
     const at = measured(item);
     return at !== null && later(at, floor) && !later(at, reviewAt) && (item.exportedAt === null || !later(at, item.exportedAt));
   });
-  if (!eligible.length) return { chosen: null, conflict: false, ineligible: items.length };
+  if (!eligible.length) return { chosen: null, conflict: false, ineligible: items.length, eligible };
   const latest = Math.max(...eligible.map(item => Date.parse(measured(item)!)));
   const cohort = eligible.filter(item => Date.parse(measured(item)!) === latest);
   const conflict = new Set(cohort.map(content)).size > 1;
-  return { chosen: conflict ? null : cohort[0]!, conflict, ineligible: items.length - eligible.length };
+  return { chosen: conflict ? null : cohort[0]!, conflict, ineligible: items.length - eligible.length, eligible };
 }
 
-function domainMeasuredAt(observation: DnsChangeObservation): string | null {
-  const times = [observation.registryNs.observedAt, observation.recursiveNs.observedAt].filter((value): value is string => value !== null);
-  return times.length ? times.reduce((left, right) => Date.parse(left) >= Date.parse(right) ? left : right) : null;
-}
+function selectDomainEvidence(plan: DnsMigrationPlan, observations: readonly DnsChangeObservation[], floor: string, reviewAt: string): Selection<DnsChangeObservation> {
+  type Sample<T> = { index: number; exportedAt: string | null; value: T };
+  const eligible = new Set<number>();
+  let conflict = false;
 
-/**
- * Tied observations agree only when they give the same gate result: every row's
- * state, values, measured time and qualification, including MX conflict and
- * completeness. File labels and file times outside the rows do not matter.
- */
-const domainContent = (plan: DnsMigrationPlan, floor: string, reviewAt: string) => (observation: DnsChangeObservation) =>
-  JSON.stringify(domainChecks(plan, observation, floor, reviewAt));
+  // Qualify each measurement against its own file before combining rows.
+  // There is no common file timestamp. An incomplete newer answer still
+  // supersedes a complete older one, but cannot establish a match.
+  function latest<T extends { observedAt: string | null }>(samples: Sample<T>[]): T | null {
+    const selection = selectMeasured(samples, sample => sample.value.observedAt, sample => JSON.stringify(sample.value), floor, reviewAt);
+    for (const sample of selection.eligible) eligible.add(sample.index);
+    conflict ||= selection.conflict;
+    return selection.chosen?.value ?? null;
+  }
+
+  const absent = { values: null, observedAt: null, complete: false };
+  const samplesFor = <T,>(read: (file: DnsChangeObservation) => T) =>
+    observations.map((file, index) => ({ index, exportedAt: file.exportedAt, value: read(file) }));
+  const registryNs = latest(samplesFor(file => file.registryNs)) ?? absent;
+  const registryDs = plan.dsRequested ? latest(samplesFor(file => file.registryDs)) ?? absent : absent;
+  // The MX projection carries the resolver's exact hostname, even when
+  // no MX records are present. Registry data can also come from a child
+  // Lookup, but that child's resolver clock does not belong to the apex.
+  const exactResolver = ({ index }: { index: number }) => observations[index]!.mx.hostname === plan.domain;
+  const recursiveNs = latest(samplesFor(file => file.recursiveNs).filter(exactResolver)) ?? absent;
+  const mx = plan.intendedMx?.length ? latest(samplesFor(file => file.mx).filter(exactResolver)) : null;
+
+  // Keep different sampled addresses separate. A later answer from another
+  // address must not clear a disagreement or an unreachable sample.
+  type Attempt = DnsChangeObservation['authorities'][number][1][number];
+  const servers = new Map<string, Map<string, Sample<Attempt>[]>>();
+  for (const [index, file] of observations.entries()) for (const [server, attempts] of file.authorities) {
+    const addresses = servers.get(server) ?? new Map<string, Sample<Attempt>[]>();
+    for (const value of attempts) {
+      const key = value.address ?? '';
+      const samples = addresses.get(key) ?? [];
+      samples.push({ index, exportedAt: file.exportedAt, value });
+      addresses.set(key, samples);
+    }
+    servers.set(server, addresses);
+  }
+  const authorities: DnsChangeObservation['authorities'] = [];
+  for (const server of [...servers.keys()].sort(compare)) {
+    const addresses = servers.get(server)!;
+    const attempts: Attempt[] = [];
+    for (const address of [...addresses.keys()].sort(compare)) {
+      const samples = addresses.get(address)!;
+      const value = latest(samples);
+      if (value) attempts.push(value);
+      else {
+        // Preserve the reason for a missing direct sample without its answer.
+        const future = samples.map(sample => sample.value.observedAt).filter((at): at is string => later(at, reviewAt)).sort()[0];
+        if (future) attempts.push({ ...absent, observedAt: future, address: address || null });
+      }
+    }
+    authorities.push([server, attempts]);
+  }
+  const chosen = !conflict && eligible.size ? {
+    domain: plan.domain, exportedAt: null, registryNs, registryDs, recursiveNs, authorities,
+    mx: mx ?? lookupMxObservation(null, plan.domain),
+  } : null;
+  return { chosen, conflict, ineligible: observations.length - eligible.size };
+}
 
 const AFTER_REVIEW = 'Measured after this review time; not assessed.';
 
 /**
  * Reuse the single-domain row rules, then qualify every contributing source
  * against the review time as well: a source measured after the review is not
- * evidence for it, whatever the file's own time. The file time is unchanged.
+ * evidence for it, whatever the file's own time.
  */
 function domainChecks(plan: DnsMigrationPlan, observation: DnsChangeObservation, floor: string, reviewAt: string): MigrationCheck[] {
   const { verification } = reviewDnsChange({ ...plan, generatedAt: floor }, observation);
@@ -217,6 +293,10 @@ export function assessDnsMigration(input: Readonly<{ generatedAt: string; subjec
   const generatedAt = normalizeExplicitIsoTimestamp(input.generatedAt);
   if (!generatedAt) throw new TypeError('A review time with an explicit timezone is required.');
   if (!input.subjects.length || input.subjects.length > MAX_MIGRATION_SUBJECTS) throw new TypeError(`Select 1 to ${MAX_MIGRATION_SUBJECTS} subjects.`);
+  if (input.domains.length > MAX_MIGRATION_SUBJECTS || input.services.length > MAX_MIGRATION_LOOKUPS
+    || input.domains.some(item => item.later.length > MAX_MIGRATION_LOOKUPS || (item.tls?.length ?? 0) > MAX_MIGRATION_LOOKUPS)) {
+    throw new TypeError(`Select up to ${MAX_MIGRATION_LOOKUPS} saved Lookups for this review.`);
+  }
   const names = input.subjects.map(subject => subject.hostname);
   if (new Set(names).size !== names.length || names.some(name => !hostname(name))) throw new TypeError('Subjects must be unique exact hostnames.');
   for (const subject of input.subjects) {
@@ -225,6 +305,9 @@ export function assessDnsMigration(input: Readonly<{ generatedAt: string; subjec
       throw new TypeError('A service hostname must belong to a selected domain.');
   }
   const evidence = new Map(input.domains.map(item => [item.domain, item]));
+  if (evidence.size !== input.domains.length || input.domains.some(item => item.plan && item.domain !== item.plan.domain)) {
+    throw new TypeError('Supply one rehearsal for each exact domain.');
+  }
   const retainedBefore = (plan: DnsMigrationPlan, field: string, values: readonly string[], source: string) =>
     ({ field, values, source: `Retained in the rehearsal (${source}); original capture time not carried`, retainedInRehearsalAt: plan.generatedAt });
   const subjects = [...input.subjects].sort((left, right) => compare(left.hostname, right.hostname)).map(subject => {
@@ -234,11 +317,11 @@ export function assessDnsMigration(input: Readonly<{ generatedAt: string; subjec
     if (subject.role === 'service_hostname') {
       const intended = plan ? plan.plannedCriticalAddresses.find(row => row.hostname === subject.hostname)?.addresses ?? null : null;
       const before = plan ? plan.beforeCriticalAddresses.find(row => row.hostname === subject.hostname)?.addresses ?? null : null;
-      const observations = input.services.filter(item => item.hostname === subject.hostname).slice(0, MAX_MIGRATION_OBSERVATIONS_PER_SUBJECT);
+      const observations = input.services.filter(item => item.hostname === subject.hostname);
       const content = (item: MigrationServiceObservation) => JSON.stringify([item.a, item.aaaa]);
       const selected = plan ? selectMeasured(observations, item => item.observedAt, content, plan.generatedAt, generatedAt) : { chosen: null, conflict: false, ineligible: observations.length };
       const check = intended ? serviceCheck(intended, selected) : null;
-      const prerequisite: MigrationPrerequisite | null = !plan ? 'parent_rehearsal_needed' : !intended ? 'intended_addresses_not_planned'
+      const prerequisite: MigrationPrerequisite | null = !plan ? 'parent_rehearsal_needed' : plan.blocker ? plan.blocker : !intended ? 'intended_addresses_not_planned'
         : selected.conflict ? 'conflicting_observations' : !selected.chosen ? 'later_observation_needed'
           : check!.state === 'differs' ? 'dependency_differs' : check!.state === 'matches' ? null : 'dependency_unverified';
       return { hostname: subject.hostname, role: subject.role, parent: subject.parent, register: subject.register,
@@ -251,9 +334,9 @@ export function assessDnsMigration(input: Readonly<{ generatedAt: string; subjec
         observationsSupplied: observations.length, ineligibleObservations: selected.ineligible, prerequisite,
         state: prerequisite ? 'blocked' as const : 'supplied_observations_match' as const };
     }
-    const observations = (domain?.later ?? []).filter(item => item.domain === subject.hostname).slice(0, MAX_MIGRATION_OBSERVATIONS_PER_SUBJECT);
-    const tls = (domain?.tls ?? []).filter(item => item.hostname === subject.hostname).slice(0, MAX_MIGRATION_OBSERVATIONS_PER_SUBJECT);
-    const selected = plan ? selectMeasured(observations, domainMeasuredAt, domainContent(plan, plan.generatedAt, generatedAt), plan.generatedAt, generatedAt) : { chosen: null, conflict: false, ineligible: observations.length };
+    const observations = (domain?.later ?? []).filter(item => item.domain === subject.hostname);
+    const tls = domain?.tls ?? [];
+    const selected = plan ? selectDomainEvidence(plan, observations, plan.generatedAt, generatedAt) : { chosen: null, conflict: false, ineligible: observations.length };
     const intended = plan && selected.chosen ? domainChecks(plan, selected.chosen, plan.generatedAt, generatedAt) : [];
     if (plan && plan.certificate.change === 'rotate') intended.push(certificateCheck(plan.certificate.plannedSpkiSha256, subject.hostname, tls, plan.generatedAt, generatedAt, 'a replacement key fingerprint'));
     let rollback = null;
@@ -261,7 +344,7 @@ export function assessDnsMigration(input: Readonly<{ generatedAt: string; subjec
       const beforeNs = plan.registryNs.length ? plan.registryNs : plan.recursiveNs;
       const rollbackPlan = { ...plan, plannedNs: beforeNs, plannedDs: plan.registryDs.length ? plan.registryDs : null, dsRequested: plan.registryDs.length > 0,
         intendedMx: plan.beforeMx?.length ? plan.beforeMx : null };
-      const rollbackSelected = beforeNs.length ? selectMeasured(observations, domainMeasuredAt, domainContent(rollbackPlan, rollbackAt, generatedAt), rollbackAt, generatedAt)
+      const rollbackSelected = beforeNs.length ? selectDomainEvidence(rollbackPlan, observations, rollbackAt, generatedAt)
         : { chosen: null, conflict: false, ineligible: observations.length };
       const checks = beforeNs.length && rollbackSelected.chosen ? domainChecks(rollbackPlan, rollbackSelected.chosen, rollbackAt, generatedAt) : [];
       if (plan.certificate.change === 'rotate') checks.push(certificateCheck(plan.certificate.beforeSpkiSha256, subject.hostname, tls, rollbackAt, generatedAt, 'a retained previous key fingerprint'));
@@ -273,7 +356,7 @@ export function assessDnsMigration(input: Readonly<{ generatedAt: string; subjec
     const desiredNs = domain?.desired.nameservers ?? [];
     const planConsistency = !plan ? null : !desiredNs.length ? 'not_configured' as const
       : [...desiredNs].sort(compare).join(' ') === plan.plannedNs.join(' ') ? 'matches' as const : 'differs' as const;
-    const prerequisite: MigrationPrerequisite | null = !plan ? 'rehearsal_plan_missing' : !plan.baselineComplete ? 'rehearsal_baseline_incomplete'
+    const prerequisite: MigrationPrerequisite | null = !plan ? 'rehearsal_plan_missing' : plan.blocker ? plan.blocker : !plan.baselineComplete ? 'rehearsal_baseline_incomplete'
       : selected.conflict ? 'conflicting_observations' : !selected.chosen ? 'later_observation_needed' : blocking(intended);
     return { hostname: subject.hostname, role: subject.role, parent: subject.parent, register: subject.register,
       knownBefore: {

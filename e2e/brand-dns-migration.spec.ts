@@ -90,3 +90,68 @@ test('a two-domain cutover review names the unverified dependency that prevents 
   expect(await readBrowserLocalCollection(page, 'brand_profiles', { minimumRecords: 1 })).toEqual(before);
   expect(collections).toBe(0);
 });
+
+test('a service keeps its selected parent when two official domains overlap', async ({ page }) => {
+  const parent = 'sub.alpha.example', host = 'www.sub.alpha.example';
+  const selected = { ...profile(), officialDomains: [ALPHA, parent] };
+  await migrateLegacyBrowserData(page, { 'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore([selected]), 'whois-rdap-active-brand-profile-v1': PROFILE_ID },
+    { destination: '/brands?workbench=migration' });
+  const review = page.getByRole('region', { name: 'Plan a multi-domain DNS migration' });
+  const outer = review.getByRole('checkbox', { name: /^alpha\.example/u });
+  const inner = review.getByRole('checkbox', { name: /^sub\.alpha\.example/u });
+  await outer.check();
+  await inner.check();
+  const select = review.getByRole('combobox', { name: 'Parent domain' });
+  await select.selectOption(parent);
+  await review.getByLabel('Exact service hostname').fill(host);
+  await review.getByRole('button', { name: 'Add service hostname' }).click();
+  const remove = review.getByRole('button', { name: `Remove service hostname ${host}` });
+  await expect(remove).toBeVisible();
+  const run = review.getByRole('button', { name: 'Review migration readiness' });
+  await run.click();
+  const service = review.getByRole('article', { name: `Migration subject ${host}` });
+  await expect(service.getByRole('heading', { level: 4 })).toContainText(`Service hostname under ${parent}`);
+  await outer.uncheck();
+  await run.click();
+  await expect(service).toBeVisible();
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+  }
+  await outer.check();
+  await inner.uncheck();
+  await expect(select).toHaveValue(ALPHA);
+  await expect(remove).toHaveCount(0);
+});
+
+test('migration review uses every admitted Lookup and refuses an oversized selection as a whole', async ({ page }) => {
+  await page.clock.setFixedTime(NOW);
+  await migrateLegacyBrowserData(page, { 'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore([profile()]), 'whois-rdap-active-brand-profile-v1': PROFILE_ID },
+    { destination: '/brands?workbench=migration' });
+  const review = page.getByRole('region', { name: 'Plan a multi-domain DNS migration' });
+  await review.getByRole('checkbox', { name: /^alpha\.example/u }).check();
+  await review.getByLabel(`DNS change rehearsal for ${ALPHA}`).setInputFiles({
+    name: 'plan.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(dnsChangePlan(ALPHA))),
+  });
+  await expect(review.getByText(/Rehearsal generated/u)).toBeVisible();
+  const files = Array.from({ length: 25 }, (_, index) => {
+    const later = dnsChangeRecheck(ALPHA);
+    if (index !== 6) later.dns.records.ns = [NEW_NS];
+    return { name: `lookup-${index}.json`, mimeType: 'application/json', buffer: Buffer.from(savedLookup(ALPHA, later)) };
+  });
+  const picker = review.getByLabel(/Saved Lookups measured after the change/u);
+  const run = review.getByRole('button', { name: 'Review migration readiness' });
+  const result = review.getByRole('region', { name: 'Migration review' });
+  await picker.setInputFiles(files.slice(0, 7));
+  await expect(review.getByRole('status')).toContainText('7 domain');
+  await run.click();
+  await expect(result).toContainText('7 DNS observations');
+  await expect(result).toContainText('measured at the same time disagree');
+  await picker.setInputFiles(files);
+  await expect(review.getByRole('alert')).toContainText('No files were read');
+  await expect(result).toHaveCount(0);
+  await run.click();
+  await expect(result).toContainText('0 DNS observations');
+  await expect(result.getByRole('heading', { level: 3 })).toContainText('Blocked');
+});

@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { buildCliLookupDocument, serializeCliLookupDocument } from '../cli/saved-lookup.mts';
+import { runLookupEvidenceReplayOperation } from '../frontend/src/lib/lookup-evidence-replay-worker-model.ts';
+import { lookupTlsPublicKeyObservation } from '../packages/evidence/lookup-tls-observation.mts';
 import { projectDnsChangeObservation } from '../packages/investigation/dns-change-verification.mts';
 import { assessDnsMigration, readDnsMigrationPlan, type MigrationDomainEvidence, type MigrationSubject } from '../packages/investigation/dns-migration-assurance.mts';
 import { dnsChangeGaps, dnsChangePlan, dnsChangeMxRecheck, dnsChangeRecheck, INTENDED_MX, NEW_NS, OLD_NS, PLAN_AT, RECHECK_AT } from './dns-change-verification-fixture.mts';
@@ -141,9 +144,143 @@ test('a replacement key is verified only from a complete exact-host TLS public-k
   assert.equal(certificate(rolled).state, 'differs', 'the latest eligible key is the previous one, so the intended key is not shown as current');
 });
 
-import { buildCliLookupDocument, serializeCliLookupDocument } from '../cli/saved-lookup.mts';
-import { runLookupEvidenceReplayOperation } from '../frontend/src/lib/lookup-evidence-replay-worker-model.ts';
-import { lookupTlsPublicKeyObservation } from '../packages/evidence/lookup-tls-observation.mts';
+async function savedObservation(registryAt: string, resolverAt: string, nameserver = NEW_NS, host = ALPHA) {
+  const later = dnsChangeRecheck(ALPHA);
+  later.diagnostics.rdap.fetchedAt = registryAt;
+  later.dns.observedAt = resolverAt;
+  later.dns.records.ns = [nameserver];
+  const text = serializeCliLookupDocument(buildCliLookupDocument(host, { type: 'domain', inputHostname: host, registrableDomain: ALPHA, isSubdomain: host !== ALPHA, value: ALPHA },
+    { diagnostics: later.diagnostics, rdap: later.rdap, availability: { domain: ALPHA, observationHostname: host, dns: later.dns, applicable: true, state: 'registered', confidence: 'high' } },
+    REVIEW_AT, 'deep'));
+  const read = await runLookupEvidenceReplayOperation({ kind: 'dns_change', file: new Blob([text]), includeMx: true, includeMigrationContext: true });
+  assert.ok(read.kind === 'dns_change' && read.result.observation && 'mx' in read.result.observation);
+  return { ...read.result.observation, sourceLabel: 'Selected Lookup' };
+}
+
+function reviewDomain(later: MigrationDomainEvidence['later'], options: Partial<MigrationDomainEvidence> = {}) {
+  return assessDnsMigration({ generatedAt: REVIEW_AT, subjects: [subject(ALPHA)], domains: [
+    { domain: ALPHA, plan: planFor(ALPHA), desired: desired(), later, rollbackClaimedAt: null, ...options },
+  ], services: [] }).subjects[0]!;
+}
+
+test('every selected Lookup participates, even when the newest disagreement is seventh or last', async () => {
+  const match = await savedObservation(RECHECK_AT, RECHECK_AT);
+  const newer = await savedObservation(AFTER_ROLLBACK, AFTER_ROLLBACK, OLD_NS);
+  for (const count of [7, 24]) {
+    const files = [...Array.from({ length: count - 1 }, () => match), newer];
+    for (const order of [files, [...files].reverse()]) {
+      const result = reviewDomain(order);
+      assert.equal(result.observationsSupplied, count);
+      assert.equal(result.ineligibleObservations, 0);
+      assert.equal(result.prerequisite, 'dependency_differs');
+    }
+  }
+  assert.throws(() => reviewDomain(Array.from({ length: 25 }, () => match)), /24/u);
+});
+
+test('a newer registry measurement cannot hide later recursive drift, including after a claimed rollback', async () => {
+  const newerRegistry = await savedObservation('2026-08-21T15:00:00.000Z', AFTER_ROLLBACK);
+  const newerResolver = await savedObservation('2026-08-21T13:00:00.000Z', '2026-08-21T14:00:00.000Z', OLD_NS);
+  for (const order of [[newerRegistry, newerResolver], [newerResolver, newerRegistry]]) {
+    const result = reviewDomain(order, { rollbackClaimedAt: ROLLBACK_AT });
+    assert.equal(result.prerequisite, 'dependency_differs');
+    for (const checks of [result.intended, result.rollback!.checks]) {
+      assert.equal(checks.find(row => row.source === 'Registry RDAP publication')?.observedAt, newerRegistry.registryNs.observedAt);
+      const resolver = checks.find(row => row.source === 'Recursive resolver' && row.record === 'NS')!;
+      assert.equal(resolver.observedAt, newerResolver.recursiveNs.observedAt);
+      assert.equal(resolver.state, checks === result.intended ? 'differs' : 'matches');
+    }
+  }
+  const tied = await savedObservation(RECHECK_AT, AFTER_ROLLBACK, OLD_NS);
+  assert.equal(reviewDomain([newerRegistry, tied]).prerequisite, 'conflicting_observations');
+});
+
+test('a service Lookup can update the domain registry evidence but not displace its resolver answer', async () => {
+  const domain = await savedObservation(RECHECK_AT, RECHECK_AT);
+  const service = await savedObservation(AFTER_ROLLBACK, AFTER_ROLLBACK, OLD_NS, WWW);
+  for (const order of [[domain, service], [service, domain]]) {
+    const result = reviewDomain(order);
+    assert.equal(result.prerequisite, null);
+    assert.equal(result.intended.find(row => row.source === 'Recursive resolver')?.observedAt, RECHECK_AT);
+    assert.equal(result.intended.find(row => row.source === 'Registry RDAP publication')?.observedAt, AFTER_ROLLBACK);
+  }
+  assert.equal(reviewDomain([service]).prerequisite, 'dependency_unverified');
+  const incomplete = { ...domain, recursiveNs: service.recursiveNs };
+  assert.equal(reviewDomain([domain, incomplete]).prerequisite, 'dependency_unverified');
+});
+
+test('a direct sample supersedes only its own address, within its own file and review time', () => {
+  const sample = (address: string, observedAt: string, nameserver: string, exportedAt = REVIEW_AT) => {
+    const recheck = dnsChangeRecheck(ALPHA);
+    recheck.dns.delegation.observedAt = observedAt;
+    Object.assign(recheck.dns.delegation.authorities[0]!.attempts[0]!, { address, nameservers: [nameserver] });
+    return observe(recheck, ALPHA, exportedAt);
+  };
+  const drift = sample('192.0.2.1', RECHECK_AT, OLD_NS);
+  const restored = sample('192.0.2.1', AFTER_ROLLBACK, NEW_NS);
+  const elsewhere = sample('192.0.2.2', AFTER_ROLLBACK, NEW_NS);
+  const impossible = sample('192.0.2.1', AFTER_ROLLBACK, NEW_NS, RECHECK_AT);
+  for (const order of [[drift, elsewhere], [elsewhere, drift]]) {
+    assert.equal(reviewDomain(order).prerequisite, 'dependency_differs');
+    assert.equal(reviewDomain([...order, impossible]).prerequisite, 'dependency_differs');
+    assert.equal(reviewDomain([...order, restored]).state, 'supplied_observations_match');
+  }
+});
+
+test('later service address and certificate contradictions survive the sixth observation in either order', () => {
+  const key = 'b'.repeat(64), old = 'c'.repeat(64);
+  const plan = planFor(ALPHA, { certificateKeyChange: 'rotate', proposedTlsSpkiSha256: key, currentTlsSpkiSha256: old, certificateReplacementReady: true },
+    [{ hostname: WWW, addresses: ['192.0.2.20'] }]);
+  const samples = Array.from({ length: 7 }, (_, index) => ({
+    observedAt: index === 6 ? AFTER_ROLLBACK : RECHECK_AT, exportedAt: REVIEW_AT, sourceLabel: 'Saved Lookup', changed: index === 6,
+  }));
+  for (const order of [samples, [...samples].reverse()]) {
+    const result = assessDnsMigration({ generatedAt: REVIEW_AT, subjects: [subject(ALPHA), subject(WWW, 'service_hostname', ALPHA)],
+      domains: [{ domain: ALPHA, plan, desired: desired(), later: [observe(dnsChangeRecheck(ALPHA), ALPHA)], rollbackClaimedAt: ROLLBACK_AT,
+        tls: order.map(item => ({ ...item, hostname: ALPHA, spkiSha256: item.changed ? old : key })) }],
+      services: order.map(item => ({ ...item, hostname: WWW, a: [item.changed ? '198.51.100.20' : '192.0.2.20'], aaaa: null })) });
+    for (const row of result.subjects) {
+      assert.equal(row.prerequisite, 'dependency_differs');
+      assert.equal(row.rollback?.checks.at(-1)?.state, 'matches');
+    }
+  }
+});
+
+test('a matching observation cannot clear a blocked rehearsal or unreadable intent', () => {
+  const key = 'b'.repeat(64);
+  const later = [observe(dnsChangeRecheck(ALPHA), ALPHA)];
+  const tls = [{ hostname: ALPHA, observedAt: RECHECK_AT, exportedAt: REVIEW_AT, sourceLabel: 'Saved Lookup', spkiSha256: key }];
+  for (const overrides of [
+    { proposedMx: '0 .\n10 mail.alpha.example' },
+    { certificateKeyChange: 'rotate', proposedTlsSpkiSha256: key, currentTlsSpkiSha256: key, certificateReplacementReady: true },
+    { certificateKeyChange: 'rotate', proposedTlsSpkiSha256: key, certificateReplacementReady: false },
+    { zonePrepublished: false },
+  ] as const) {
+    const raw = dnsChangePlan(ALPHA, overrides);
+    assert.ok(raw.findings.some(item => item.state === 'blocked'));
+    assert.equal(reviewDomain(later, { plan: readDnsMigrationPlan(JSON.stringify(raw)), tls }).state, 'blocked');
+  }
+  const raw = dnsChangePlan(ALPHA);
+  for (const change of [{ mx: ['?'] }, { certificateKeyChange: 'unknown' }]) {
+    const plan = readDnsMigrationPlan(JSON.stringify({ ...raw, analystProposed: { ...raw.analystProposed, ...change } }));
+    assert.equal(reviewDomain(later, { plan }).state, 'blocked');
+  }
+});
+
+test('the plan reader never picks one of two conflicting service address sets for intended or rollback checks', () => {
+  const raw = dnsChangePlan(ALPHA);
+  const first = { hostname: WWW, addresses: ['192.0.2.20'] };
+  const second = { hostname: WWW.toUpperCase() + '.', addresses: ['192.0.2.21'] };
+  const addresses = [...first.addresses, ...second.addresses];
+  const same = planFor(ALPHA, {}, [{ ...first, addresses }, { ...second, addresses: [...addresses].reverse() }]);
+  assert.deepEqual(same.plannedCriticalAddresses, [{ hostname: WWW, addresses }]);
+  for (const field of ['observed', 'analystProposed'] as const) {
+    for (const criticalAddresses of [[first, second], [second, first]]) {
+      const file = { ...raw, [field]: { ...raw[field], criticalAddresses } };
+      assert.throws(() => readDnsMigrationPlan(JSON.stringify(file)), /conflicting.*addresses/iu);
+    }
+  }
+});
 
 test('the admitted saved-Lookup file supplies the exact host’s public-key digest, never the leaf fingerprint or partial evidence', async () => {
   const later = dnsChangeRecheck(ALPHA);

@@ -1005,26 +1005,30 @@ duplicates are based on the selected bytes. The ledger neither checks renewal
 or billing nor treats a past observation as current. Select up to 24
 files with 20 MiB total; nothing is imported or collected.
 
-**Plan a DNS migration** (under **Tools**) reviews up to 12 selected official
-domains and service hostnames for a planned DNS change. For each domain, select
-its saved DNS change rehearsal and the saved Lookups measured after the change;
-the asset register and expected settings come from the active profile. Each
-subject shows what was known before the change, with source and measurement
-time, then intended-state checks for delegation (registry, recursive and direct
-nameservers), DNSSEC, mail, the replacement TLS public key and service-hostname
-addresses named in the rehearsal. Evidence is chosen by each source's measured
-time, not the saved file's time, and each contributing source must be measured
-no later than the review: a re-export, an undated or future measurement or
-disagreeing samples measured together establish nothing. A rotated key is
-compared with the TLS public-key digest a selected saved Lookup observed for the
-exact host. A claimed rollback time adds separate checks against the values
-retained in the rehearsal, including the previous key, using only observations
-measured after the claim. The review names the prerequisite that prevents
-progress, such as a missing rehearsal, an incomplete baseline, a missing later
-observation or an unverified dependency. Parent referrals, unsampled
-nameservers and omitted sources stay unverified rather than equal, and neither
-authority nor a match establishes ownership. Nothing is queried, changed or
-saved; use `review-evidence --against-lookup` for one domain at the command line.
+**Plan a DNS migration** (under **Tools**) reviews up to 12 official domains
+and service hostnames using the active profile’s asset register and expected
+settings. Choose the parent for each service hostname. Its rehearsal supplies
+the intended and previous addresses, even if another selected domain also
+matches the hostname.
+
+1. Select a saved DNS change rehearsal for each domain. Resolve any blocked
+   checks first. A matching Lookup cannot clear a blocked rehearsal. If the
+   file lists conflicting address sets for one hostname, correct the file
+   before comparing it.
+2. Select up to 24 saved Lookups in total. File order does not matter. The
+   review uses the latest eligible measurement for each source and record,
+   including each nameserver address. For example, a newer registry response
+   cannot override a different answer from the recursive resolver.
+3. Review delegation, DNSSEC, mail, replacement TLS public keys and service
+   addresses. Measurements must follow the rehearsal and be no later than
+   their own file and the review. Conflicting answers at the same time,
+   missing samples and incomplete answers cannot establish a match.
+4. To check a claimed rollback, enter its time with a timezone. The separate
+   rollback checks compare only later measurements with the previous values
+   retained in the rehearsal, including the previous public key.
+
+Nothing is queried, changed or saved. For one domain at the command line,
+use `review-evidence --against-lookup`.
 
 **Review domain feed candidates** matches a local list of domains against chosen
 terms or exact hostnames, then lets you pick which results to keep before handing
