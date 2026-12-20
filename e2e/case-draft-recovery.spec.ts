@@ -451,9 +451,11 @@ test('recovered malformed event times remain drafts instead of becoming current-
   await recovery.getByRole('button', { name: 'Restore draft', exact: true }).click();
   const form = stage.locator('form[data-recovery-form="action-transition"]');
   const time = form.getByLabel(/^Event time/u);
-  // A native datetime field sanitises the recovered malformed string to an empty
-  // display. The model still owns that nonempty draft and must not treat it as now.
-  await expect(time).toHaveValue('');
+  // A native picker clears the impossible date; a text fallback retains it.
+  // Neither display permits treating the recovered draft as a request for now.
+  await expect(time).toHaveAttribute('type', 'datetime-local');
+  const nativePicker = await time.evaluate((input: HTMLInputElement) => input.type === 'datetime-local');
+  await expect(time).toHaveValue(nativePicker ? '' : fields.transitionOccurredAt);
   expect(await form.evaluate(element => (element as HTMLFormElement).checkValidity())).toBe(true);
   const before = await readBrowserLocalCollection(page, 'cases');
   const draftBefore = await readBrowserLocalCollection(page, 'case_drafts');
@@ -464,7 +466,8 @@ test('recovered malformed event times remain drafts instead of becoming current-
   await expect(form.getByLabel('Bounded reference', { exact: true })).toHaveValue('retain-this-reference');
 
   await time.fill('10000-01-01T00:00');
-  expect(await time.evaluate(element => (element as HTMLInputElement).validity.rangeOverflow)).toBe(true);
+  await expect(time).toHaveValue('10000-01-01T00:00');
+  if (nativePicker) expect(await time.evaluate((input: HTMLInputElement) => input.validity.rangeOverflow)).toBe(true);
   await form.getByRole('button', { name: 'Append transition', exact: true }).click();
   expect(await readBrowserLocalCollection(page, 'cases')).toEqual(before);
 
@@ -481,9 +484,13 @@ test('recovered malformed event times remain drafts instead of becoming current-
 test('recovery saves retain a full-capacity Case workspace without rewriting its evidence', async ({ page }, testInfo) => {
   test.slow();
   const source = caseStoreAtCapacity();
+  const record = source.cases[0]!;
   await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': source }, {
-    clearStorage: true, destination: '/cases?case=capacity-case-0&section=evidence',
+    clearStorage: true, destination: `/cases?case=${record.id}&section=evidence`,
   });
+  // Separate full-store migration and first render from the draft-save measurements.
+  await expect(page.getByRole('heading', { name: record.domain, exact: true })).toBeVisible({ timeout: 30_000 });
+  const caseReadyMs = await page.evaluate(() => performance.now());
   const form = await pinForm(page);
   const before = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 500 });
   const samples = [];
@@ -513,5 +520,7 @@ test('recovery saves retain a full-capacity Case workspace without rewriting its
   expect(after.manifest.revision).toBe(before.manifest.revision);
   expect(after.manifest.digest).toBe(before.manifest.digest);
   expect((await readBrowserLocalCollection(page, 'case_drafts', { minimumRecords: 1 })).records).toHaveLength(1);
-  await testInfo.attach('case-draft-capacity-measurements', { body: JSON.stringify({ samples, scope: 'Input through durable recovery, including the debounce; local observations, not timing gates.' }), contentType: 'application/json' });
+  await testInfo.attach('case-draft-capacity-measurements', { body: JSON.stringify({
+    caseReadyMs, samples, scope: 'Navigation to the selected Case, then input through durable recovery including the debounce; local observations, not timing gates.',
+  }), contentType: 'application/json' });
 });
