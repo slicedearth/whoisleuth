@@ -1,6 +1,6 @@
 import { decodeArtifactPng, readArtifactPngDimensions } from './artifact-preview.ts';
 import { loadRegionKernel } from './region-kernel.ts';
-import { decodeEvidencePng } from '../../../packages/evidence/png-pixels.mts';
+import { decodeWorkerPng } from '../../../packages/evidence/png-pixels.mts';
 import { compareImagePixels, type PixelImage, type ImageChange } from '../../../packages/comparison/image-change.mts';
 import { readImageRegionPlan, type ImageRegion } from '../../../packages/evidence/image-regions.mts';
 
@@ -22,7 +22,7 @@ export async function compareLocalPngs(left: Blob, right: Blob, masks: readonly 
   async function pixels(file: Blob): Promise<PixelImage> {
     if (!native) {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      try { return decodeEvidencePng(bytes, kernel?.rows); }
+      try { return await decodeWorkerPng(bytes, kernel?.rows); }
       finally { bytes.fill(0); }
     }
     const bitmap = await decodeArtifactPng(file, signal);

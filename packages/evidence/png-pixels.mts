@@ -41,7 +41,7 @@ const portableRows: TruecolourRows = (width, channels) => {
 };
 
 /** Admit PNG structure and inflated work before the image library allocates it. */
-export function decodeEvidencePng(bytes: Uint8Array, rows: TruecolourRows = portableRows) {
+function preparePng(bytes: Uint8Array, rows: TruecolourRows) {
   if (!(bytes instanceof Uint8Array) || !(bytes.buffer instanceof ArrayBuffer) || !hasPngSignature(bytes) || bytes.byteLength < 33) throw new TypeError('Select a valid PNG image.');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (view.getUint32(8) !== 13 || String.fromCharCode(...bytes.subarray(12, 16)) !== 'IHDR') throw new TypeError('The PNG header is malformed.');
@@ -55,7 +55,7 @@ export function decodeEvidencePng(bytes: Uint8Array, rows: TruecolourRows = port
   const stride = width * rowChannels + 1;
   let inflatedBytes = 0;
   let scan: ReturnType<TruecolourRows> | undefined, rgba: Uint8ClampedArray | undefined;
-  const inflater = new Unzlib(chunk => {
+  function accept(chunk: Uint8Array) {
     inflatedBytes += chunk.byteLength;
     if (inflatedBytes > maximumInflatedBytes) throw new TypeError('The PNG exceeds its dimension-derived decompression bound.');
     if (scan && rgba) {
@@ -82,12 +82,12 @@ export function decodeEvidencePng(bytes: Uint8Array, rows: TruecolourRows = port
         }
       }
     }
-  });
+  }
   // Keep contiguous pixel data together, regardless of how many IDAT chunks
   // carry it. At most the header, palette, transparency, data and trailer
   // can be separated by metadata; the row path needs no encoded copy.
   const selected: Uint8Array[] = [];
-  let start = 0, omitted = 0;
+  let start = 0, omitted = 0, firstData = 0, endData = 0;
   let transparentRgb: Uint16Array | undefined;
   let offset = 8, ended = false, imageData = false, dataEnded = false, header = false, palette = false, transparency = false;
   while (offset < bytes.byteLength) {
@@ -123,14 +123,9 @@ export function decodeEvidencePng(bytes: Uint8Array, rows: TruecolourRows = port
     } else if (kind === 'IDAT') {
       if (dataEnded) throw new TypeError('The PNG image-data chunks are not consecutive.');
       if (colour === 3 && !palette) throw new TypeError('The PNG palette is missing.');
-      if (!imageData && truecolour && !palette && !transparency) {
-        scan = rows(width, rowChannels);
-        if (scan.line.length !== stride) throw new TypeError('Invalid scanline width.');
-        rgba = new Uint8ClampedArray(width * height * 4);
-      }
+      if (!imageData) firstData = offset;
+      endData = end;
       imageData = true;
-      // A small compressed slice bounds transient inflation before the callback.
-      for (let position = offset + 8; position < end - 4; position += 1_024) inflater.push(bytes.subarray(position, Math.min(position + 1_024, end - 4)), false);
     } else if (kind === 'IEND') {
       if (length || !imageData || end !== bytes.byteLength) throw new TypeError('The PNG trailer is malformed.');
       ended = true;
@@ -149,44 +144,111 @@ export function decodeEvidencePng(bytes: Uint8Array, rows: TruecolourRows = port
     offset = end;
   }
   if (!ended) throw new TypeError('The PNG trailer is missing.');
+  if (truecolour && !palette && !transparency) {
+    scan = rows(width, rowChannels);
+    if (scan.line.length !== stride) throw new TypeError('Invalid scanline width.');
+    rgba = new Uint8ClampedArray(width * height * 4);
+  }
+
+  function finish() {
+    if (truecolour && inflatedBytes !== stride * height) throw new TypeError('Invalid PNG scanline count.');
+    if (rgba) return { width, height, pixels: rgba };
+    let admitted = bytes;
+    if (omitted) {
+      selected.push(bytes.subarray(start));
+      admitted = new Uint8Array(bytes.byteLength - omitted);
+      let position = 0;
+      for (const part of selected) { admitted.set(part, position); position += part.byteLength; }
+    }
+    let image = decode(admitted, { checkCrc: true });
+    if (image.width !== width || image.height !== height) throw new TypeError('The decoded PNG dimensions changed.');
+    if (image.depth < 8 && !image.palette && image.channels === 1) {
+      const maximum = (1 << image.depth) - 1;
+      // Use the library's packed-sample conversion for grayscale as well as
+      // indexed images; a generated grayscale palette does not parse new bytes.
+      image = { ...image, palette: Array.from({ length: maximum + 1 }, (_, value) => {
+        const grey = Math.round(value * 255 / maximum);
+        return [grey, grey, grey, image.transparency?.[0] === value ? 0 : 255];
+      }) };
+    }
+    const indexed = Boolean(image.palette), samples = indexed ? convertIndexedToRgb(image) : image.data;
+    const channels = indexed ? image.palette![0]!.length : image.channels;
+    if (![1, 2, 3, 4].includes(channels) || samples.length !== width * height * channels) throw new TypeError('The PNG pixel layout is unsupported.');
+    if (channels === 4 && image.depth === 8 && samples instanceof Uint8Array)
+      return { width, height, pixels: new Uint8ClampedArray(samples) };
+    const transparent = transparentRgb ?? image.transparency;
+    const pixels = new Uint8ClampedArray(width * height * 4);
+    const sample = (index: number) => image.depth === 16 && !indexed ? Math.round(samples[index]! / 257) : samples[index]!;
+    for (let index = 0; index < width * height; index++) {
+      const source = index * channels, target = index * 4;
+      pixels[target] = sample(source);
+      pixels[target + 1] = channels <= 2 ? sample(source) : sample(source + 1);
+      pixels[target + 2] = channels <= 2 ? sample(source) : sample(source + 2);
+      pixels[target + 3] = channels === 2 || channels === 4 ? sample(source + channels - 1) : 255;
+      if (!indexed && transparent && samples[source] === transparent[0]
+        && (channels === 1 || (channels === 3 && samples[source + 1] === transparent[1] && samples[source + 2] === transparent[2])))
+        pixels[target + 3] = 0;
+    }
+    return { width, height, pixels };
+  }
+  return { parts: compressedParts(bytes, view, firstData, endData), accept, finish, simple: Boolean(rgba) };
+}
+
+// Feed at most 1 KiB of compressed input at a time, even on a native stream.
+// Coalesce tiny consecutive IDATs so a fragmented image cannot demand a
+// separate stream operation or allocation for each on-disk chunk.
+function* compressedParts(bytes: Uint8Array, view: DataView, first: number, end: number) {
+  const size = 1_024;
+  let pending = new Uint8Array(size), used = 0;
+  for (let offset = first; offset < end;) {
+    const stop = offset + 8 + view.getUint32(offset);
+    for (let pos = offset + 8; pos < stop;) {
+      const count = Math.min(size - used, stop - pos);
+      pending.set(bytes.subarray(pos, pos + count), used);
+      used += count;
+      pos += count;
+      if (used === size) {
+        yield pending;
+        pending = new Uint8Array(size);
+        used = 0;
+      }
+    }
+    offset = stop + 4;
+  }
+  if (used) yield pending.subarray(0, used);
+}
+
+function inflatePng(image: ReturnType<typeof preparePng>) {
+  const inflater = new Unzlib(image.accept);
+  for (const part of image.parts) inflater.push(part, false);
   inflater.push(new Uint8Array(), true);
-  if (truecolour && inflatedBytes !== stride * height) throw new TypeError('Invalid PNG scanline count.');
-  if (rgba) return { width, height, pixels: rgba };
-  let admitted = bytes;
-  if (omitted) {
-    selected.push(bytes.subarray(start));
-    admitted = new Uint8Array(bytes.byteLength - omitted);
-    let position = 0;
-    for (const part of selected) { admitted.set(part, position); position += part.byteLength; }
+  return image.finish();
+}
+
+export function decodeEvidencePng(bytes: Uint8Array, rows: TruecolourRows = portableRows) {
+  return inflatePng(preparePng(bytes, rows));
+}
+
+/** For a one-shot worker that owns the input until the decode settles. */
+export async function decodeWorkerPng(bytes: Uint8Array, rows: TruecolourRows = portableRows) {
+  const image = preparePng(bytes, rows);
+  if (!image.simple || typeof DecompressionStream !== 'function') return inflatePng(image);
+  const source = new ReadableStream<Uint8Array<ArrayBuffer>>({
+    pull(controller) {
+      const part = image.parts.next();
+      if (part.done) controller.close();
+      else controller.enqueue(part.value);
+    },
+  });
+  const reader = source.pipeThrough(new DecompressionStream('deflate')).getReader();
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) return image.finish();
+      image.accept(chunk.value);
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
   }
-  let image = decode(admitted, { checkCrc: true });
-  if (image.width !== width || image.height !== height) throw new TypeError('The decoded PNG dimensions changed.');
-  if (image.depth < 8 && !image.palette && image.channels === 1) {
-    const maximum = (1 << image.depth) - 1;
-    // Use the library's packed-sample conversion for grayscale as well as
-    // indexed images; a generated grayscale palette does not parse new bytes.
-    image = { ...image, palette: Array.from({ length: maximum + 1 }, (_, value) => {
-      const grey = Math.round(value * 255 / maximum);
-      return [grey, grey, grey, image.transparency?.[0] === value ? 0 : 255];
-    }) };
-  }
-  const indexed = Boolean(image.palette), samples = indexed ? convertIndexedToRgb(image) : image.data;
-  const channels = indexed ? image.palette![0]!.length : image.channels;
-  if (![1, 2, 3, 4].includes(channels) || samples.length !== width * height * channels) throw new TypeError('The PNG pixel layout is unsupported.');
-  if (channels === 4 && image.depth === 8 && samples instanceof Uint8Array)
-    return { width, height, pixels: new Uint8ClampedArray(samples) };
-  const transparent = transparentRgb ?? image.transparency;
-  const pixels = new Uint8ClampedArray(width * height * 4);
-  const sample = (index: number) => image.depth === 16 && !indexed ? Math.round(samples[index]! / 257) : samples[index]!;
-  for (let index = 0; index < width * height; index++) {
-    const source = index * channels, target = index * 4;
-    pixels[target] = sample(source);
-    pixels[target + 1] = channels <= 2 ? sample(source) : sample(source + 1);
-    pixels[target + 2] = channels <= 2 ? sample(source) : sample(source + 2);
-    pixels[target + 3] = channels === 2 || channels === 4 ? sample(source + channels - 1) : 255;
-    if (!indexed && transparent && samples[source] === transparent[0]
-      && (channels === 1 || (channels === 3 && samples[source + 1] === transparent[1] && samples[source + 2] === transparent[2])))
-      pixels[target + 3] = 0;
-  }
-  return { width, height, pixels };
 }

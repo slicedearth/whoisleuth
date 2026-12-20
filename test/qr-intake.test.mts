@@ -5,7 +5,7 @@ import { Encoder, Byte } from '@nuintun/qrcode';
 import { decode, encode } from 'fast-png';
 import { zlibSync } from 'fflate';
 import { reviewQrInput } from '../packages/investigation/qr-intake.mts';
-import { decodeEvidencePng } from '../packages/evidence/png-pixels.mts';
+import { decodeEvidencePng, decodeWorkerPng } from '../packages/evidence/png-pixels.mts';
 import { loadRegionKernel } from '../frontend/src/lib/region-kernel.ts';
 import { updateCrc32 } from '../packages/interchange/crc32.mts';
 import { createDocumentIntake } from '../packages/investigation/document-intake.mts';
@@ -68,6 +68,7 @@ for (const channels of [3, 4] as const) test(`all five row filters preserve ${ch
     });
     for (const decoder of [undefined, rows]) {
       assert.deepEqual(decodeEvidencePng(data, decoder), { width, height, pixels });
+      assert.deepEqual(await decodeWorkerPng(data, decoder), { width, height, pixels });
     }
   }
   const corrupt = png(header, raw);
@@ -75,9 +76,11 @@ for (const channels of [3, 4] as const) test(`all five row filters preserve ${ch
   for (const data of [corrupt, png(header, raw.subarray(1)), png(header, new Uint8Array(raw.length + 1))]) {
     assert.throws(() => decodeEvidencePng(data));
     assert.throws(() => decodeEvidencePng(data, rows));
+    await assert.rejects(decodeWorkerPng(data, rows));
   }
   raw[stride] = 5;
   assert.throws(() => decodeEvidencePng(png(header, raw), rows));
+  await assert.rejects(decodeWorkerPng(png(header, raw), rows));
   assert.throws(() => decodeEvidencePng(png(header, raw)));
 });
 
@@ -203,8 +206,39 @@ test('blank, corrupt, oversized and truncated PNGs remain distinct from decoded 
   assert.throws(() => decodeEvidencePng(oversized), /width/u);
 });
 
-test('PNG inflation cannot exceed its declared image dimensions', () => {
+test('PNG inflation cannot exceed its declared image dimensions', async () => {
   const header = new Uint8Array(13), hv = new DataView(header.buffer); hv.setUint32(0, 1); hv.setUint32(4, 1); header.set([8, 6, 0, 0, 0], 8);
   const bomb = png(header, new Uint8Array(1_000_000));
   assert.throws(() => decodeEvidencePng(bomb), /decompression bound/u);
+  await assert.rejects(decodeWorkerPng(bomb), /decompression bound/u);
+});
+
+test('worker and synchronous decoding accept an image split across tiny and empty data chunks', async () => {
+  const header = new Uint8Array(13), view = new DataView(header.buffer);
+  view.setUint32(0, 3); view.setUint32(4, 1); header.set([8, 6], 8);
+  const raw = Uint8Array.from({ length: 13 }, (_, index) => index);
+  const original = png(header, raw);
+  const split = Buffer.concat([
+    original.subarray(0, 33),
+    ...Array.from(zlibSync(raw), byte => chunk('IDAT', Uint8Array.of(byte))),
+    chunk('IDAT', new Uint8Array()),
+    original.subarray(-12),
+  ]);
+  const expected = decodeEvidencePng(original);
+  assert.deepEqual(await decodeWorkerPng(split), expected);
+  assert.deepEqual(decodeEvidencePng(split), expected);
+});
+
+test('workers may lack native inflation but cannot fall back after a stream failure', async t => {
+  const bytes = encode({ width: 1, height: 1, data: Uint8Array.of(20, 40, 60, 255), channels: 4 });
+  const saved = Object.getOwnPropertyDescriptor(globalThis, 'DecompressionStream')!;
+  t.after(() => { Object.defineProperty(globalThis, 'DecompressionStream', saved); });
+  Object.defineProperty(globalThis, 'DecompressionStream', { configurable: true, value: undefined });
+  assert.deepEqual(await decodeWorkerPng(bytes), decodeEvidencePng(bytes));
+
+  const error = new Error('Decoder refused the stream');
+  Object.defineProperty(globalThis, 'DecompressionStream', { configurable: true, value: class extends TransformStream {
+    constructor() { super({ transform() { throw error; } }); }
+  } });
+  await assert.rejects(decodeWorkerPng(bytes), caught => caught === error);
 });

@@ -1,13 +1,13 @@
 import { prepareRegionCandidate, prepareRegionSearch, resampleRegion, REGION_SEARCH_FILE_BYTES, REGION_SEARCH_MAX_FILES,
   REGION_SEARCH_TOTAL_BYTES, type RegionBox, type RegionSearchImage } from '../../../packages/comparison/image-region-search.mts';
-import { decodeEvidencePng } from '../../../packages/evidence/png-pixels.mts';
+import { decodeWorkerPng } from '../../../packages/evidence/png-pixels.mts';
 import { PREVIEW_EDGE, readSearchPngSize, type LocalRegionSearchInput, type LocalRegionSearchResult, type RegionCandidate } from './image-region-search.ts';
 import type { RegionKernel } from './region-kernel.ts';
 
 async function openPng(file: Blob, kernel?: RegionKernel) {
   await readSearchPngSize(file);
   const bytes = new Uint8Array(await file.arrayBuffer());
-  try { return decodeEvidencePng(bytes, kernel?.rows); }
+  try { return await decodeWorkerPng(bytes, kernel?.rows); }
   finally { bytes.fill(0); }
 }
 function thumbnail(image: RegionSearchImage, region: RegionBox): RegionSearchImage {
