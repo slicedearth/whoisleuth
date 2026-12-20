@@ -133,9 +133,9 @@ for (const failure of [null, ...expectedHealthCommands.map((_, index) => index)]
       assert.deepEqual(candidate.samples, [1, 2, 3].map(sample => ({ kind: 'complete-unit-run', sample })));
       const uploads = healthSteps.filter(step => step.uses?.startsWith('actions/upload-artifact@'));
       const uploaded = new Set(uploads.flatMap(step => String(step.with?.path).trim().split(/\r?\n/u)
-        .flatMap(pattern => globSync(pattern.trim().replace('${{ runner.temp }}', directory)))));
+        .flatMap(pattern => globSync(pattern.trim().replace('${{ runner.temp }}', directory)))).map(file => path.normalize(file)));
       const duration = requiredValue(contents.find(item => item.text.includes('fixture-duration-health')));
-      for (const file of [...candidate.reports, candidateFile.file, duration.file]) assert.ok(uploaded.has(file), `Missing evidence upload: ${path.basename(file)}`);
+      for (const file of [...candidate.reports, candidateFile.file, duration.file]) assert.ok(uploaded.has(path.normalize(file)), `Missing evidence upload: ${path.basename(file)}`);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

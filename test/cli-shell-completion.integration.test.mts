@@ -170,7 +170,9 @@ describe('CLI shell completion integration', () => {
     const cases = values.map(value => ({ value, literal: quoteCommandArgument(value, 'powershell') }));
     const probe = spawnSync(unitTestExecutablePath('pwsh'), ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', `
       $ErrorActionPreference = 'Stop'
-      $items = [Console]::In.ReadToEnd() | ConvertFrom-Json
+      # The pipe contains UTF-8, regardless of the terminal's code page.
+      $reader = [IO.StreamReader]::new([Console]::OpenStandardInput(), [Text.UTF8Encoding]::new($false, $true))
+      try { $items = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
       foreach ($item in $items) {
         $native = "'" + [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($item.value) + "'"
         if ($native -cne $item.literal) { throw 'Escaping differs from the native literal escaper.' }
