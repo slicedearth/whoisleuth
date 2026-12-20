@@ -148,6 +148,14 @@ image. The Redis suite still starts and cleans up its own private fixture.
 
 On a fresh checkout, run `npm run sync --workspace=frontend` after
 installing dependencies to generate the frontend compiler configuration.
+Run `node test/performance-samples.mts` on an idle machine to time a
+populated inbox, queue grouping, a workspace merge preview and QR review
+offline. Each sample checks its result against a warm-up outside the timed
+interval. Compare the output digests before comparing median and p95 times
+with the same runtime, hardware and workload. Peak resident memory covers
+the whole process, not an individual operation. These are diagnostics, not
+portable timing thresholds.
+
 Then run `node tools/region-trial/measure.mts` with the three browser
 engines installed. It compares the image-region worker's two paths,
 checking the worker policy and matching results, including preview
@@ -155,7 +163,7 @@ pixels, before reporting timings.
 Synthetic images test parity, not the accuracy of a visual lead.
 
 Only the disposable region-search worker compiles the bundled module. Its
-numeric kernel reconstructs inflated RGBA8 rows and scores sampled pixels;
+numeric kernel reconstructs inflated RGB8 and RGBA8 rows and scores sampled pixels;
 file admission and result decisions stay in the shared readers. To reproduce
 the checked-in bytes, run `node tools/region-trial/compile.mts` with Rust
 1.100.1 and the `wasm32-unknown-unknown` target. Use `--write` only after
