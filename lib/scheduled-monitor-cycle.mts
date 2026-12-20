@@ -142,7 +142,11 @@ async function runScheduledMonitorCycle(options: ScheduledMonitorCycleOptions) {
         stopReason = 'lookup_limit';
         break;
       }
-      const deliveryStatus = await abortable(() => dispatcher.process(next.delivery), controller.signal);
+      // Only the same invocation can reuse the next lease. A single lookup,
+      // the final slot and queued deliveries outside this cycle never reserve.
+      const reserveFollowing = isLookup && lookupDeliveries + 1 < lookupLimit
+        && processedDeliveries + 1 < MAX_CYCLE_DELIVERIES;
+      const deliveryStatus = await abortable(() => dispatcher.process(next.delivery, { reserveFollowing }), controller.signal);
       checkDeadline();
       pending.shift();
       if (deliveryStatus === 'partial' || (deliveryStatus === 'complete' && cycleStatus !== 'partial')) {

@@ -69,7 +69,7 @@ interface ScheduledMonitorUpdate<Result> {
 type ScheduledMonitorClaimResult =
   | { status: 'ignored' | 'busy' | 'superseded' }
   | { status: 'resumed'; cursor: number }
-  | { status: 'claimed'; source: ScheduledRunSource };
+  | { status: 'claimed'; source: ScheduledRunSource; token: string };
 
 type ScheduledMonitorCompletionResult =
   | { status: 'superseded' }
@@ -263,6 +263,7 @@ function repositoryContract(value: unknown): value is ScheduledMonitorRepository
 }
 
 export class ScheduledMonitorDispatcher {
+  #reservation: { runId: string; cursor: number; token: string } | undefined;
   repository: ScheduledMonitorRepositoryContract;
   lookup: ScheduledMonitorDispatcherOptions['lookup'];
   enqueue: ScheduledMonitorDispatcherOptions['enqueue'];
@@ -394,13 +395,15 @@ export class ScheduledMonitorDispatcher {
     return outcome.result.status;
   }
 
-  async continue(delivery: unknown): Promise<string> {
+  async continue(delivery: unknown, { reserveFollowing = false } = {}): Promise<string> {
     this.signal?.throwIfAborted();
     const message = normalizeScheduledMonitorDelivery(delivery);
     if (!message || message.kind !== 'continue') return 'ignored';
     const nowMs = this.nowMs();
     const timestamp = new Date(nowMs).toISOString();
     const leaseId = this.newId();
+    const reservation = this.#reservation;
+    this.#reservation = undefined;
     const claim = await this.repository.update<ScheduledMonitorClaimResult>((state) => {
       const run = state.activeRun;
       if (!run || run.id !== message.runId || message.cursor > run.cursor) {
@@ -410,6 +413,13 @@ export class ScheduledMonitorDispatcher {
         return { state, result: { status: 'resumed', cursor: run.cursor }, changed: false };
       }
       if (run.lease && Date.parse(run.lease.expiresAt) > nowMs) {
+        // Still reread the repository: the watchlist may have been edited,
+        // paused or removed since committing the preceding observation.
+        const source = run.sources[run.cursor];
+        if (source && reservation?.runId === run.id && reservation.cursor === run.cursor
+          && run.lease.cursor === run.cursor && reservation.token === run.lease.token) {
+          return { state, result: { status: 'claimed', source: structuredClone(source), token: reservation.token }, changed: false };
+        }
         return { state, result: { status: 'busy' }, changed: false };
       }
       const source = run.sources[run.cursor];
@@ -423,7 +433,7 @@ export class ScheduledMonitorDispatcher {
         expiresAt: new Date(nowMs + SCHEDULED_MONITOR_LEASE_MS).toISOString(),
       };
       run.updatedAt = timestamp;
-      return { state, result: { status: 'claimed', source: structuredClone(source) } };
+      return { state, result: { status: 'claimed', source: structuredClone(source), token: leaseId } };
     }, this.signal ? { signal: this.signal } : undefined);
 
     if (claim.result.status === 'resumed') {
@@ -431,6 +441,7 @@ export class ScheduledMonitorDispatcher {
       return 'resumed';
     }
     if (claim.result.status !== 'claimed') return claim.result.status;
+    const token = claim.result.token;
 
     const run = claim.state.activeRun;
     const mode = run ? this.watchlistModes.get(run.watchlistId) ?? 'fast' : 'fast';
@@ -459,7 +470,7 @@ export class ScheduledMonitorDispatcher {
       if (!run
         || run.id !== message.runId
         || run.cursor !== message.cursor
-        || run.lease?.token !== leaseId) {
+        || run.lease?.token !== token) {
         return { state, result: { status: 'superseded' }, changed: false };
       }
       run.results.push(result);
@@ -468,6 +479,9 @@ export class ScheduledMonitorDispatcher {
       run.updatedAt = completedAt;
       run.lease = null;
       if (run.cursor < run.sources.length) {
+        if (reserveFollowing) {
+          run.lease = { token, cursor: run.cursor, expiresAt: new Date(completedMs + SCHEDULED_MONITOR_LEASE_MS).toISOString() };
+        }
         return { state, result: { status: 'continue', cursor: run.cursor } };
       }
 
@@ -513,6 +527,7 @@ export class ScheduledMonitorDispatcher {
       try { this.onLookupSettled?.(!inconclusive); } catch { /* Progress cannot change a committed outcome. */ }
     }
     if (completion.result.status === 'continue') {
+      if (reserveFollowing) this.#reservation = { runId: message.runId, cursor: completion.result.cursor, token };
       await this.publish(scheduledMonitorContinueDelivery(message.runId, completion.result.cursor));
     } else if (completion.result.status === 'complete' || completion.result.status === 'partial') {
       const { status, changes, watchlistId, checkedAt } = completion.result;
@@ -528,9 +543,9 @@ export class ScheduledMonitorDispatcher {
     return completion.result.status;
   }
 
-  async process(value: unknown): Promise<string> {
+  async process(value: unknown, options?: { reserveFollowing?: boolean }): Promise<string> {
     const delivery = normalizeScheduledMonitorDelivery(value);
     if (!delivery) return 'ignored';
-    return delivery.kind === 'tick' ? this.tick() : this.continue(delivery);
+    return delivery.kind === 'tick' ? this.tick() : this.continue(delivery, options);
   }
 }

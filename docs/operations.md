@@ -287,7 +287,11 @@ rejected before Blob access even if configuration is inherited.
 The worker opens one site-wide Blob store, decrypts one bounded compact state
 envelope in memory, and processes at most two existing Fast compact lookups and
 eight internal deliveries within a 24-second soft budget. Its encrypted cursor
-resumes bounded work after delays. Provider failures, conflicts, inconclusive
+resumes bounded work after delays. When the same invocation has capacity for
+a second lookup, saving the first result also reserves the next cursor. The
+worker checks the reservation again before collection. If it stops between
+lookups, another invocation can resume after the 75-second lease expires.
+Provider failures, conflicts, inconclusive
 observations, and deadlines cannot erase an earlier conclusive baseline.
 The same deadline covers storage, registry bootstrap, collection and completion.
 Expiry cancels active requests and defers unfinished observations; it does not
