@@ -11,6 +11,8 @@ import {
   searchRdapNameserverFromBases,
 } from '../lib/rdap-nameserver-search.mts';
 import { normalizeRdapNameserverSearchResponse } from '../frontend/src/lib/analysis/rdap-nameserver-search.ts';
+import { parseRdap } from '../lib/rdap-normalization.mts';
+import { admitRdapObjectEndpoint, validateRdapResponse } from '../lib/rdap-validation.mts';
 
 const NOW = 1_750_000_000_000;
 
@@ -46,6 +48,51 @@ describe('registry-scoped RDAP nameserver search', () => {
     for (const invalid of ['', 'co.uk', 'bad_scope']) {
       assert.throws(() => normalizeRdapRegistryScope(invalid), RdapNameserverSearchInputError);
     }
+  });
+
+  test('rejects URL syntax in search parameters, returned names and domain object bindings', () => {
+    const target = 'matched.example';
+    const response = (ldhName: string) => parseRdap('domain', { objectClassName: 'domain', ldhName });
+    for (const suffix of ['/path', '?query=1', '#fragment', '\\path', ':443', '..', '\n']) {
+      assert.throws(() => normalizeRdapRegistryScope('example' + suffix), RdapNameserverSearchInputError);
+    }
+    for (const value of [
+      target + '/private', target + '\\private', target + '?query', target + '#fragment', 'user@' + target,
+      'matched.%65xample', 'matched%2eexample', target + '..', target + ':443',
+    ]) {
+      assert.throws(() => normalizeRdapNameserver(value), RdapNameserverSearchInputError, value);
+      assert.equal(validateRdapResponse('domain', target, response(value)).valid, false, value);
+      assert.equal(admitRdapObjectEndpoint('domain', target, 'https://rdap.example/domain/' + encodeURIComponent(value)), null);
+      const result = normalizeRdapNameserverSearchPayload({ domainSearchResults: [
+        { ldhName: value },
+        { ldhName: 'valid.example', nameservers: [{ ldhName: value }, { ldhName: 'other.example' }] },
+      ] }, target, 'example')!;
+      assert.equal(result.omittedInvalid, 1, value);
+      assert.deepEqual(result.domains.map(item => [item.domain, item.nameserverObserved, item.partial]),
+        [['valid.example', null, true]], value);
+    }
+    assert.equal(validateRdapResponse('domain', 'xn--bcher-kva.example', response('BÜCHER.Example.')).valid, true);
+  });
+
+  test('checks the full bounded nameserver observation before shortening the displayed list', () => {
+    const target = 'ns1.infra.example';
+    const match = (names: string[]) => normalizeRdapNameserverSearchPayload({ domainSearchResults: [
+      { ldhName: 'matched.example', nameservers: names.map(ldhName => ({ ldhName })) },
+    ] }, target, 'example')!.domains[0]!;
+    const others = Array.from({ length: 200 }, (_, i) => 'other-' + i + '.example');
+    for (const count of [11, 12, 13, 200]) {
+      const list = [...others.slice(0, count - 1), target];
+      for (const order of [list, [...list].reverse()]) {
+        const result = match(order);
+        assert.equal(result.nameserverObserved, true, String(count));
+        assert.equal(result.nameservers.length, Math.min(count, 12));
+        assert.equal(result.partial, count > 12);
+      }
+    }
+    assert.equal(match([]).nameserverObserved, null);
+    assert.equal(match(others.slice(0, 12)).nameserverObserved, false);
+    assert.equal(match([...others, target]).nameserverObserved, null);
+    assert.equal(match([target, ...others]).nameserverObserved, true);
   });
 
   test('bounds results, filters out-of-scope objects, and retains truncation notices', () => {

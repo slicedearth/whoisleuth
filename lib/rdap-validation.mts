@@ -1,13 +1,11 @@
 import { isIP } from 'node:net';
-import { domainToASCII } from 'node:url';
+import { normalizeEvidenceDomain } from '../packages/evidence/domain-name.mts';
 
 import { admitRdapEndpoint, ipv4ToLong, ipv6ToBigInt } from './rdap-bootstrap.mts';
 import type { NormalizedRdapRecord } from './rdap-types.mts';
 
 export function canonicalRdapDomain(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const ascii = domainToASCII(value.trim().replace(/\.+$/, ''));
-  return ascii ? ascii.toLowerCase() : null;
+  return normalizeEvidenceDomain(value) || null;
 }
 
 function decodedTerminalPathParts(value: string): readonly [string, string] | null {
