@@ -34,6 +34,7 @@ import {
   registrarStandingObservedBy,
   resolveRegistrarIanaId,
   retainedRegistrarIanaId,
+  scopedRegistrarIanaId,
   validRegistrarStanding,
 } from './registrar-standing-contract.mts';
 
@@ -451,7 +452,8 @@ function normalizeSavedLookupDocument(
   const normalized: UnknownRecord = {};
   for (const [key, item] of Object.entries(document)) {
     if (key === 'registrarStanding' && validRegistrarStanding(item)
-      && item.ianaId !== resolveRegistrarIanaId(objectOrNull(document.rdap)?.parsed, objectOrNull(document.whois)?.parsed)) continue;
+      && item.ianaId !== scopedRegistrarIanaId(document.registrableDomain,
+        objectOrNull(document.rdap)?.parsed, objectOrNull(document.whois)?.parsed)) continue;
     normalized[key] = key === 'generatedAt' ? generatedAt : item;
   }
   return Object.freeze(normalized) as CliLookupDocument;

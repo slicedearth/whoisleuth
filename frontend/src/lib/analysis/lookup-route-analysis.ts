@@ -49,6 +49,7 @@ import { buildLookupSummaryModel } from './lookup-summary-model.ts';
 import { createPageBaseline } from './page-baseline.ts';
 import { comparePageBaselines, hasStrongPageIdentityReviewMatch } from './page-similarity.ts';
 import { compareRdapPublications, compareRegistrySources } from './registry-comparison.ts';
+import { registrationObservationClocks } from '../../../../lib/lookup-key-facts.mts';
 import {
   explainOpportunityScore,
   explainRiskWithSensitivity,
@@ -141,8 +142,10 @@ export function projectLookupSources(input: ObservationInput) {
   const lookupEvidenceDepth: LookupDepth = input.completedLookupDepth ?? 'fast';
   const { lookupObservedAt, evidenceObservedAtById } = buildLookupObservationProjection(result, lookupView);
   const populatedWhoisRoles = whoisRoleOrder.filter((role) => records(whoisContactsByRole[role]).length > 0);
+  const clocks = registrationObservationClocks(result);
   const comparison = result?.type === 'domain'
     ? compareRegistrySources(rdapParsed, whoisParsed, {
+        rdapFetchedAt: clocks.rdapFetchedAt, whoisQueriedAt: clocks.whoisQueriedAt, generatedAt: result.observedAt,
         rdapStatus: typeof rdapDiagnostic.status === 'string' ? rdapDiagnostic.status : undefined,
         whoisStatus: typeof whoisDiagnostic.status === 'string' ? whoisDiagnostic.status : undefined,
       })
@@ -163,6 +166,7 @@ export function projectLookupSources(input: ObservationInput) {
       };
   const registrarPublicationComparison = result?.type === 'domain'
     ? compareRdapPublications(rdapParsed, registrarRdapParsed, {
+        registryFetchedAt: clocks.rdapFetchedAt, registrarFetchedAt: clocks.registrarFetchedAt, generatedAt: result.observedAt,
         registryStatus: typeof rdapDiagnostic.status === 'string' ? rdapDiagnostic.status : undefined,
         registrarStatus: typeof registrarRdap.status === 'string' ? registrarRdap.status : undefined,
       })

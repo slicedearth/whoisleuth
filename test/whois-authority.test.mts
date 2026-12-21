@@ -12,6 +12,7 @@ import { analyzeWhoisChainAuthority, parseWhoisChain } from '../lib/whois.mts';
 import { requiredValue } from './value-assertions.mts';
 import { whoisCollectionStatus } from '../lib/whois-authority.mts';
 import { MAX_WHOIS_BYTES } from '../lib/whois-transport.mts';
+import { resolveRegistrarIanaId } from '../lib/registrar-standing-contract.mts';
 
 const IANA = 'whois.iana.org';
 const REGISTRY = 'whois.verisign-grs.com';
@@ -302,6 +303,21 @@ describe('analyzeWhoisChainAuthority', () => {
 });
 
 describe('parseWhoisChain wires the authority result through', () => {
+  test('retains a longer published registrar ID only for display and rejects competing values', () => {
+    const parse = (...ids: string[]) => parseWhoisChain([ianaHop, {
+      server: REGISTRY, response: ['Domain Name: example.test', ...ids.map(id => 'Registrar IANA ID: ' + id)].join('\n'),
+    }]);
+    const raw = '900000002';
+    const repeated = parse(raw, raw);
+    assert.equal(repeated.registrarIanaId, raw);
+    assert.equal(resolveRegistrarIanaId(repeated), null);
+    for (const ids of [[raw, '2'], ['2', raw], ['1'.repeat(301)]]) {
+      const conflicting = parse(...ids);
+      assert.equal(conflicting.registrarIanaId, undefined);
+      assert.ok(conflicting.fieldsTruncated.includes('registrarIanaId'));
+    }
+  });
+
   test('normalizes malformed imported hops before authority analysis', () => {
     const parsed = parseWhoisChain([
       null,

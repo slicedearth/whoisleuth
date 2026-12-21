@@ -113,11 +113,43 @@ describe('compareRegistrySources', () => {
     const result = comparison.compareRegistrySources(
       {
         lifecycle: { expiryDate: '2028-01-01T00:00:00Z' },
-        events: [{ action: 'expiration', date: '2027-01-01T00:00:00Z' }],
+        events: ['2027-01-01T00:00:00Z', '2028-01-01T00:00:00Z'].map(date => ({ action: 'expiration', date })),
       },
       { expiryDate: '2028-01-01' }
     );
     assert.equal(field(result, 'Expires').status, 'equivalent');
+    const inconsistent = comparison.compareRegistrySources({
+      lifecycle: { expiryDate: '2028-01-01' }, events: [{ action: 'expiration', date: '2027-01-01' }],
+    }, { expiryDate: '2028-01-01' });
+    assert.equal(field(inconsistent, 'Expires').status, 'rdap_incomplete');
+  });
+
+  test('qualifies each publication against its own clock, without suppressing future expiry', () => {
+    const creation = ['2018-06-01', '2020-06-01'].map(date => ({ action: 'registration', date }));
+    const lifecycle = { createdDate: '2018-06-01', updatedDate: '2026-08-05', expiryDate: '2032-06-01' };
+    const before = '2026-08-01T00:00:00Z', after = '2026-08-08T00:00:00Z';
+    const source = { lifecycle };
+    for (const events of [creation, [...creation].reverse()]) {
+      const result = comparison.compareRegistrySources({ events }, lifecycle);
+      assert.equal(field(result, 'Created').status, 'equivalent');
+      assert.equal(field(comparison.compareRdapPublications(source, { events }), 'Created').status, 'equivalent');
+    }
+    for (const [left, right, side, role] of [[before, after, 'rdap', 'registry'], [after, before, 'whois', 'registrar']] as const) {
+      const result = comparison.compareRegistrySources(source, lifecycle, {
+        rdapFetchedAt: left, whoisQueriedAt: right, generatedAt: after,
+      });
+      assert.equal(field(result, 'Last updated').status, side + '_incomplete');
+      assert.equal(field(result, 'Expires').status, 'equivalent');
+      const publications = comparison.compareRdapPublications(source, source, {
+        registryFetchedAt: left, registrarFetchedAt: right, generatedAt: after,
+      });
+      assert.equal(field(publications, 'Last updated').status, role + '_incomplete');
+      assert.equal(field(publications, 'Expires').status, 'equivalent');
+    }
+    for (const rdapFetchedAt of [after, 'invalid']) {
+      const result = comparison.compareRegistrySources(source, lifecycle, { rdapFetchedAt, generatedAt: before });
+      assert.equal(field(result, 'Created').status, 'rdap_incomplete');
+    }
   });
 
   test('uses ISO companions for comparison while preserving raw source display values', () => {

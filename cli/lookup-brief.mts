@@ -4,7 +4,7 @@ import { compareRdapPublications, compareRegistrySources } from '../lib/registry
 import { CLI_LOOKUP_BRIEF_SCHEMA, CLI_LOOKUP_BRIEF_VERSION } from '../packages/contracts/cli-lookup-brief.mts';
 import { isWebCollectionQuality, webCollectionAllowsComparison, webCollectionQualityForCapture } from '../packages/evidence/collection-quality.mts';
 import { lookupObservationHostname } from '../packages/evidence/lookup-target.mts';
-import { eligibleLookupDate } from '../lib/lookup-key-facts.mts';
+import { eligibleLookupDate, registrationObservationClocks } from '../lib/lookup-key-facts.mts';
 
 export { CLI_LOOKUP_BRIEF_SCHEMA, CLI_LOOKUP_BRIEF_VERSION };
 
@@ -202,11 +202,14 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
     return normalized && source ? [Object.freeze({ id: String(id), label: String(label), value: normalized, source })] : [];
   });
   const incomplete = sources.filter((item) => !['complete', 'success'].includes(item.state));
+  const clocks = registrationObservationClocks(document);
   const registryComparison = compareRegistrySources(rdap, whois, {
+    rdapFetchedAt: clocks.rdapFetchedAt, whoisQueriedAt: clocks.whoisQueriedAt, generatedAt: document.generatedAt,
     rdapStatus: rdapDiagnostics.status,
     whoisStatus: whoisDiagnostics.status,
   });
   const registrarComparison = compareRdapPublications(rdap, registrarRdap, {
+    registryFetchedAt: clocks.rdapFetchedAt, registrarFetchedAt: clocks.registrarFetchedAt, generatedAt: document.generatedAt,
     registryStatus: rdapDiagnostics.status,
     registrarStatus: registrarRdapDiagnostics.status,
   });

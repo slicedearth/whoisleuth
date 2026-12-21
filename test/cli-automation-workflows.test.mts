@@ -250,6 +250,38 @@ function scopedLookup(
   }, timestamp, 'deep'));
 }
 
+test('saved date comparisons withhold unqualified dates without losing unrelated expiry evidence', () => {
+  const capture = '2026-08-02T00:00:00.000Z';
+  const earlier = JSON.parse(savedLookup('example.test', NOW));
+  earlier.rdap.parsed.lifecycle.expiryDateIso = '2030-01-01T00:00:00.000Z';
+  const left = JSON.stringify(earlier);
+  for (const condition of ['complete', 'clipped', 'future', 'partial', 'error', 'post-capture', 'future-expiry']) {
+    const later = structuredClone(earlier);
+    later.generatedAt = capture;
+    const parsed = later.rdap.parsed;
+    parsed.lifecycle.createdDateIso = '2020-01-01T00:00:00.000Z';
+    if (condition === 'future') parsed.lifecycle.createdDateIso = '2099-01-01T00:00:00.000Z';
+    if (condition === 'clipped') parsed.eventsTruncated = true;
+    if (condition === 'partial' || condition === 'error') later.diagnostics.rdap.status = condition;
+    if (condition === 'post-capture') later.rdap.fetchedAt = '2026-09-01T00:00:00.000Z';
+    if (condition === 'future-expiry') parsed.lifecycle.expiryDateIso = '2031-01-01T00:00:00.000Z';
+    const right = JSON.stringify(later);
+    const changed = condition === 'complete' || condition === 'future-expiry';
+    for (const [a, b] of [[left, right], [right, left]] as const) {
+      const diff = buildCliLookupDiff(a, b, capture, { domainMode: 'same' }).comparison;
+      const timeline = buildCliLookupTimeline([a, b], capture);
+      for (const { rows } of [diff, timeline.transitions[0]!.comparison]) {
+        assert.equal(rows.find(row => row.id === 'created')?.state, changed ? 'different' : 'unavailable', condition);
+        assert.equal(rows.find(row => row.id === 'expires')?.state, condition === 'future-expiry' ? 'different'
+          : changed || condition === 'future' ? 'equal' : 'unavailable', condition);
+      }
+      const row = buildCliLookupReconciliation([a, b], capture).fields.find(row => row.id === 'created');
+      assert.equal(row?.state, changed ? 'disagreement' : 'non_comparable', condition);
+      assert.ok(row?.values.every(value => value.comparable === changed));
+    }
+  }
+});
+
 test('keeps registry publication separate from service scope and resolver nameservers', () => {
   const left = scopedLookup('example.test', NOW, '192.0.2.1');
   const right = scopedLookup('child.example.test', '2026-08-02T00:00:00.000Z', '192.0.2.2', {

@@ -358,6 +358,21 @@ describe('comparison input boundary', () => {
 });
 
 describe('comparison output', () => {
+  test('publication comparisons cannot use a date from after the source or after the saved lookup', async () => {
+    const shared = await comparisonModule();
+    for (const issue of ['early-fetch', 'late-fetch', 'partial', 'omitted']) {
+      const source = withRegistrarPublication(lookupDocument());
+      if (issue === 'partial') Object.assign(source.rdap.parsed, { complete: false });
+      else if (issue === 'omitted') Object.assign(source.rdap.parsed, { createdDateTruncated: true });
+      else Object.assign(source.rdap, { fetchedAt: issue === 'early-fetch' ? '2024-12-31T23:59:59Z' : '2026-07-15T00:00:00Z' });
+      const report = compareLookupDocument(parseCliLookupDocument(JSON.stringify(source)),
+        shared.compareRegistrySources, shared.compareRdapPublications);
+      const status = (rows: unknown) => arrayValue(rows).map(recordValue).find(item => item.label === 'Created')?.status;
+      assert.equal(status(report.fields), 'rdap_incomplete', issue);
+      assert.equal(status(recordValue(report.registrarPublicationComparison).fields), 'registry_incomplete', issue);
+    }
+  });
+
   test('preserves field-specific loss for all three projected sources', async () => {
     const source = withRegistrarPublication(lookupDocument());
     Object.assign(source.rdap.parsed, { nameserversTruncated: true });

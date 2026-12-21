@@ -1,4 +1,6 @@
 import { buildBulkComparisonEvidence } from '../lib/bulk-comparison-evidence.mts';
+import { lookupRegistrationDateFacts } from '../lib/lookup-key-facts.mts';
+import { sourceEligibility } from '../packages/evidence/evidence-eligibility.mts';
 import { recordOrEmpty } from '../lib/bounded-contract-normalizers.mts';
 import {
   compareProjectedBulkDomains,
@@ -48,11 +50,6 @@ function stringList(value: unknown, maximum = 100): string[] {
 
 const MAX_COMPARISON_NAMESERVERS = 20;
 
-function lifecycleValue(parsed: UnknownRecord, field: 'createdDate' | 'expiryDate'): string | null {
-  const lifecycle = recordOrEmpty(parsed.lifecycle);
-  return text(lifecycle[`${field}Iso`] ?? lifecycle[field] ?? parsed[`${field}Iso`] ?? parsed[field], 64);
-}
-
 function registrarLabel(parsed: UnknownRecord): string | null {
   const registrar = parsed.registrar;
   if (typeof registrar === 'string') return text(registrar);
@@ -93,6 +90,13 @@ export function projectLookupComparison(document: SavedLookupDocument) {
   const registrySource = Object.keys(rdapParsed).length
     || (!Object.keys(whoisParsed).length && availability.source === 'rdap') ? 'rdap' : 'whois';
   const preferredRegistry = registrySource === 'rdap' ? rdapParsed : whoisParsed;
+  // Dates must belong to the publication named by this projection. An
+  // incomplete value is unavailable, not evidence that a field is absent.
+  const dates = (key: 'createdDate' | 'expiryDate') => lookupRegistrationDateFacts(document, key)
+    .find(item => item.source === (registrySource === 'rdap' ? 'Registry RDAP' : 'WHOIS'));
+  const created = dates('createdDate'), expires = dates('expiryDate');
+  const limited = (item: typeof created) => item != null
+    && !sourceEligibility({ state: item.sourceState, complete: item.complete }).eligible;
   const attributedAvailability = availability.source === registrySource ? availability : {};
   const publishedNameservers = preferredRegistry.nameservers ?? attributedAvailability.nameservers;
   const diagnostic = recordOrEmpty(recordOrEmpty(document.diagnostics)[registrySource]);
@@ -123,8 +127,8 @@ export function projectLookupComparison(document: SavedLookupDocument) {
     error: '',
     scanDepth: document.mode,
     webCollectionQuality: availability.webCollectionQuality,
-    createdDate: lifecycleValue(preferredRegistry, 'createdDate'),
-    expiryDate: lifecycleValue(preferredRegistry, 'expiryDate'),
+    createdDate: created?.value ?? null,
+    expiryDate: expires?.value ?? null,
     nameservers: stringList(publishedNameservers, MAX_COMPARISON_NAMESERVERS),
     hasMx: typeof availability.hasMx === 'boolean' ? availability.hasMx : null,
     hasNullMx: typeof availability.hasNullMx === 'boolean' ? availability.hasNullMx : null,
@@ -159,6 +163,7 @@ export function projectLookupComparison(document: SavedLookupDocument) {
   }, {
     registrySource,
     registrationAssessmentSource,
+    lifecycleLimited: { created: limited(created), expires: limited(expires) },
     nameserversTruncated: !completeSet || completeSet.length > MAX_COMPARISON_NAMESERVERS
       || Array.isArray(publishedNameservers) && publishedNameservers.length > MAX_COMPARISON_NAMESERVERS,
     savedLookupDns: dns,

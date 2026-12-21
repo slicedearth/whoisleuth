@@ -14,6 +14,7 @@ import {
   registrarStandingOfficialSourceUrl,
 } from './registrar-standing-catalogue-contract.mts';
 import { defineSchemaCompatibility } from '../packages/contracts/schema-compatibility.mts';
+import { registrationPublicationMatchesDomain } from '../packages/evidence/registration-nameservers.mts';
 
 export const REGISTRAR_STANDING_SCHEMA = 'whoisleuth.registrar-standing';
 export const REGISTRAR_STANDING_VERSION = 1;
@@ -144,10 +145,20 @@ export function retainedRegistrarIanaId(...publications: readonly unknown[]): st
   return identifiers.length === 1 ? identifiers[0] ?? null : null;
 }
 
+/** A historical scalar binding is not evidence about a different domain. */
+export function scopedRegistrarIanaId(domain: unknown, rdap: unknown, whois: unknown) {
+  const id = resolveRegistrarIanaId(rdap, whois);
+  if (!id) return null;
+  return isJsonObject(rdap) && registrationPublicationMatchesDomain(rdap.domain, domain) && resolveRegistrarIanaId(rdap) === id
+    || isJsonObject(whois) && registrationPublicationMatchesDomain(whois.domainName, domain) && resolveRegistrarIanaId(whois) === id
+    ? id : null;
+}
+
 export function resolveRegistrarIanaId(...publications: readonly unknown[]): string | null {
   const identifiers = new Set(registrarIanaIds(...publications));
   for (const publication of publications) {
     if (!isJsonObject(publication)) continue;
+    if (publication.registrarIanaId != null && !normalizedRegistrarIanaId(publication.registrarIanaId)) return null;
     const fields = publication.fieldsTruncated;
     const omitted = publication.truncatedEntityRoles;
     if (publication.serverTruncated === true || publication.entitiesTruncated === true

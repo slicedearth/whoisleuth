@@ -1,4 +1,5 @@
 import { CliUsageError } from './errors.mts';
+import { registrationObservationClocks } from '../lib/lookup-key-facts.mts';
 import {
   isRdapRegistryAccessProfile,
   isWhoisRegistryAccessProfile,
@@ -49,6 +50,7 @@ type RegistryAccessContext = {
 };
 
 type CliLookupComparisonInput = {
+  clocks: ReturnType<typeof registrationObservationClocks>;
   query: string;
   registrableDomain: string;
   lookupGeneratedAt: string;
@@ -66,13 +68,13 @@ type CliLookupComparisonInput = {
 type RegistryComparison = (
   rdap: ProjectedSource,
   whois: ProjectedSource,
-  status: { rdapStatus: string; whoisStatus: string },
+  status: { rdapStatus: string; whoisStatus: string; rdapFetchedAt: unknown; whoisQueriedAt: unknown; generatedAt: string },
 ) => UnknownRecord;
 
 type RdapPublicationComparison = (
   registry: ProjectedSource,
   registrar: ProjectedSource,
-  status: { registryStatus: string; registrarStatus: string | null },
+  status: { registryStatus: string; registrarStatus: string | null; registryFetchedAt: unknown; registrarFetchedAt: unknown; generatedAt: string },
 ) => UnknownRecord;
 
 async function readCompareInputBounded(
@@ -163,6 +165,10 @@ function projectSets(source: UnknownRecord, prefix: string) {
   const statuses = boundedSourceList(source.statuses, `${prefix}.statuses`);
   return {
     nameservers, statuses, truncated: source.truncated === true,
+    ...(source.complete === false ? { complete: false } : {}),
+    createdDateTruncated: source.createdDateTruncated === true,
+    expiryDateTruncated: source.expiryDateTruncated === true,
+    updatedDateTruncated: source.updatedDateTruncated === true,
     nameserversTruncated: source.nameserversTruncated === true || Array.isArray(source.nameservers) && nameservers.length < source.nameservers.length,
     statusesTruncated: source.statusesTruncated === true || Array.isArray(source.statuses) && statuses.length < source.statuses.length,
   };
@@ -274,6 +280,7 @@ function projectCliLookupComparisonInput(document: SavedLookupDocument): CliLook
   const whoisParsed = objectOrNull(document.whois?.parsed);
   const registrarPublication = projectCliRegistrarPublicationInput(document);
   return {
+    clocks: registrationObservationClocks(document),
     query: document.query,
     registrableDomain: document.registrableDomain,
     lookupGeneratedAt: document.generatedAt,
@@ -298,6 +305,8 @@ function compareLookupDocument(
     throw new TypeError('Registry comparison dependency is required.');
   }
   const comparison = compareRegistrySources(input.rdapParsed, input.whoisParsed, {
+    rdapFetchedAt: input.clocks.rdapFetchedAt, whoisQueriedAt: input.clocks.whoisQueriedAt,
+    generatedAt: input.lookupGeneratedAt,
     rdapStatus: input.rdapStatus,
     whoisStatus: input.whoisStatus,
   });
@@ -306,6 +315,8 @@ function compareLookupDocument(
   }
   const registrarPublicationComparison = input.registrarRdapRepresented
     ? compareRdapPublications!(input.rdapParsed, input.registrarRdapParsed, {
+      registryFetchedAt: input.clocks.rdapFetchedAt, registrarFetchedAt: input.clocks.registrarFetchedAt,
+      generatedAt: input.lookupGeneratedAt,
       registryStatus: input.rdapStatus,
       registrarStatus: input.registrarRdapStatus,
     })

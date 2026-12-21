@@ -6,6 +6,7 @@
 
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
 import { registrationDate, type RegistrationDateField } from '../packages/evidence/registry-dates.mts';
+import { registrationPublicationMatchesDomain } from '../packages/evidence/registration-nameservers.mts';
 import { sourceEligibility } from '../packages/evidence/evidence-eligibility.mts';
 import { tlsIssuerLabel } from './bulk-comparison-evidence.mts';
 
@@ -82,24 +83,45 @@ function fact(id: string, label: string, value: string | null, observed: Observa
     complete: observed.complete, observedAt: observed.observedAt, section });
 }
 
+/** Preserve invalid clocks: normalising them to null would remove a limit. */
+export function registrationObservationClocks(document: unknown) {
+  const lookup = record(document), diagnostics = record(lookup.diagnostics);
+  const rdap = record(lookup.rdap), whois = record(lookup.whois);
+  const registry = record(diagnostics.rdap), directory = record(diagnostics.whois);
+  const fetched = (data: JsonRecord, status: JsonRecord) =>
+    data.fetchedAt ?? status.fetchedAt ?? status.observedAt ?? data.observedAt;
+  return {
+    rdapFetchedAt: fetched(rdap, registry),
+    registrarFetchedAt: fetched(record(rdap.registrarRdap), record(registry.registrar)),
+    whoisQueriedAt: whois.queriedAt ?? (Array.isArray(whois.chain) ? record(whois.chain[0]).queriedAt : null)
+      ?? directory.queriedAt ?? directory.observedAt ?? whois.observedAt,
+    generatedAt: lookup.generatedAt ?? lookup.observedAt,
+  };
+}
+
 /**
  * Registration sources in attribution order: registry RDAP, WHOIS, then the
  * registration decision's repeated values under the source it names, never as
  * unattributed values. Uncollected sources are left out.
  */
 function registrationSources(lookup: JsonRecord) {
+  const clocks = registrationObservationClocks(lookup);
   const diagnostics = record(lookup.diagnostics);
   const availability = record(lookup.availability);
   const decisionSource = text(availability.source).toLowerCase();
   const publication = (id: 'rdap' | 'whois', source: string) => {
     const data = record(lookup[id]);
     const diagnostic = record(diagnostics[id]);
-    const clock = id === 'rdap' ? data.fetchedAt ?? diagnostic.fetchedAt
-      : data.queriedAt ?? (Array.isArray(data.chain) ? record(data.chain[0]).queriedAt : null) ?? diagnostic.queriedAt;
+    const parsed = record(data.parsed);
+    const clock = id === 'rdap' ? clocks.rdapFetchedAt : clocks.whoisQueriedAt;
+    const name = id === 'rdap' ? parsed.domain : parsed.domainName;
+    const target = lookup.registrableDomain;
+    const mismatched = target != null && name != null && !registrationPublicationMatchesDomain(name, target);
     const observed = observation(source, { ...data, ...diagnostic, ...(clock == null ? {} : { observedAt: clock }) });
-    return { parsed: record(data.parsed), observed, clock: clock ?? diagnostic.observedAt ?? data.observedAt,
-      fallback: id === decisionSource ? availability : undefined,
-      incomplete: data.complete === false || data.truncated === true || diagnostic.truncated === true };
+    return { parsed, observed: mismatched ? { ...observed, complete: false } : observed, clock,
+      fallback: id === decisionSource && !mismatched && (target == null || availability.domain == null
+        || registrationPublicationMatchesDomain(availability.domain, target)) ? availability : undefined,
+      incomplete: mismatched || data.complete === false || data.truncated === true || diagnostic.truncated === true };
   };
   return [publication('rdap', 'Registry RDAP'), publication('whois', 'WHOIS')]
     .filter(item => item.observed.state !== 'not_collected');
@@ -110,7 +132,7 @@ function registrationSources(lookup: JsonRecord) {
  * qualify the source, rather than reading the displayed key fact, which may
  * come from a failed or incomplete source.
  */
-function lookupRegistrationDateFacts(document: unknown, field: RegistrationDateField): readonly LookupKeyFact[] {
+export function lookupRegistrationDateFacts(document: unknown, field: RegistrationDateField): readonly LookupKeyFact[] {
   const lookup = record(document);
   if (lookup.type !== 'domain') return Object.freeze([]);
   const label = field === 'createdDate' ? 'Created' : field === 'expiryDate' ? 'Expires' : 'Updated';

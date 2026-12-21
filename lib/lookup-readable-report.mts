@@ -1,6 +1,7 @@
 import { buildLookupEvidence } from './evidence-export.mts';
 import { formatLookupEvidenceMarkdown } from './evidence-report-markdown.mts';
 import { buildRegistryInsights } from './registry-insights.mts';
+import { registrationObservationClocks } from './lookup-key-facts.mts';
 import { capturedWebCollectionQuality, isWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import { WHOISLEUTH_SOURCE_REPOSITORY_URL } from '../packages/analysis/project-metadata.mts';
 import {
@@ -350,7 +351,7 @@ function projectedNetworkContext(value: JsonObject): Record<string, unknown> {
   };
 }
 
-function projectedLookup(response: LookupHttpResponse): Record<string, unknown> {
+function projectedLookup(response: LookupHttpResponse, generatedAt?: string): Record<string, unknown> {
   const view = createLookupViewModel(response);
   const registrarRdap = view.registrarRdap;
   const rdap = view.rdap;
@@ -372,7 +373,7 @@ function projectedLookup(response: LookupHttpResponse): Record<string, unknown> 
         }),
       }
     : null;
-  const firstWhoisHopObservedAt = firstWhoisHop?.queriedAt ?? null;
+  const clocks = registrationObservationClocks(response);
   const rdapDiagnostics = isJsonObject(view.diagnostics.rdap) ? view.diagnostics.rdap : {};
   const whoisDiagnostics = isJsonObject(view.diagnostics.whois) ? view.diagnostics.whois : {};
   const registrarDiagnostics = isJsonObject(rdapDiagnostics.registrar) ? rdapDiagnostics.registrar : {};
@@ -380,15 +381,16 @@ function projectedLookup(response: LookupHttpResponse): Record<string, unknown> 
   // already-collected bounded fields. It performs no collection and preserves
   // the limitations and source-health states of incomplete or fast results.
   const registryInsights = buildRegistryInsights({
+    generatedAt: clocks.generatedAt ?? generatedAt,
     rdapParsed: view.rdapParsed,
     rdapStatus: rdapDiagnostics.status,
-    rdapFetchedAt: rdap.fetchedAt,
+    rdapFetchedAt: clocks.rdapFetchedAt,
     whoisParsed: view.whoisParsed,
     whoisStatus: whoisDiagnostics.status,
-    whoisQueriedAt: firstWhoisHopObservedAt,
+    whoisQueriedAt: clocks.whoisQueriedAt,
     registrarRdapParsed: view.registrarRdapParsed,
     registrarRdapStatus: registrarRdap.status ?? registrarDiagnostics.status,
-    registrarRdapFetchedAt: registrarRdap.fetchedAt,
+    registrarRdapFetchedAt: clocks.registrarFetchedAt,
   });
 
   const queryType = response.type;
@@ -450,7 +452,7 @@ function buildLookupReadableReport(
   options: LookupReadableReportOptions = {},
 ): string {
   const generatedAt = generatedTimestamp(options.generatedAt);
-  const projected = projectedLookup(response);
+  const projected = projectedLookup(response, generatedAt);
   if (response.type !== 'domain') {
     const markdown = formatNetworkIdentifierReadableReport(
       projected,

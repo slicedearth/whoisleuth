@@ -1,4 +1,5 @@
 import { recoveryPublication, type RecoveryPublication } from './registration-recovery.mts';
+import { compareRegistrySources } from './registry-comparison.mts';
 import {
   assertLookupEvidencePortableTree,
   LOOKUP_EVIDENCE_PORTABLE_MAX_BYTES,
@@ -21,7 +22,7 @@ import {
 import { lookupInspectedPageOrigin, lookupObservationHostname, validLookupObservationScope } from '../packages/evidence/lookup-target.mts';
 import {
   registrarStandingObservedBy,
-  resolveRegistrarIanaId,
+  scopedRegistrarIanaId,
   retainedRegistrarIanaId,
   validRegistrarStanding,
 } from './registrar-standing-contract.mts';
@@ -376,13 +377,15 @@ function buildLookupReplayCaseEvidence(
     || snapshot.httpEvidenceStatus ? snapshot : null;
 }
 
-function comparisonContradictions(value: unknown, label: string): string[] {
+function comparisonContradictions(value: unknown, label: string, current?: ReturnType<typeof compareRegistrySources>) {
   const comparison = record(value);
   const fields = Array.isArray(comparison.fields) ? comparison.fields.slice(0, 24) : [];
   return fields.flatMap((item) => {
     const field = record(item);
     if (text(field.status, 64) !== 'conflict') return [];
     const fieldLabel = text(field.label, 120) || 'Registration field';
+    if (current && ['Created', 'Expires', 'Last updated'].includes(fieldLabel)
+      && !current.fields.some(item => item.label === fieldLabel && item.status === 'conflict')) return [];
     return [`${label}: ${fieldLabel} differs between the compared publications.`];
   });
 }
@@ -575,7 +578,7 @@ export async function parseLookupEvidenceReplay(
     && registrarStanding.ianaId !== retainedRegistrarIanaId(rdapParsed, whoisParsed)) {
     throw new Error('Lookup evidence registrar standing does not match its retained registration sources.');
   }
-  if (registrarStanding && registrarStanding.ianaId !== resolveRegistrarIanaId(rdapParsed, whoisParsed)) registrarStanding = null;
+  if (registrarStanding && registrarStanding.ianaId !== scopedRegistrarIanaId(query.registrableDomain, rdapParsed, whoisParsed)) registrarStanding = null;
   const registrarAccreditation = registrarStanding ? registrarStanding.accreditation : null;
   const registrarCompliance = registrarStanding ? registrarStanding.compliance : null;
   const sourceDescriptors: SourceDescriptor[] = [
@@ -733,8 +736,16 @@ export async function parseLookupEvidenceReplay(
   }
   for (const [id, full] of fullValues) comparisonKeys[id] = await sha256ArtifactBytes(new TextEncoder().encode(full));
 
+  // A historical first-event comparison can disagree with both retained
+  // publications. Only repeat date conflicts the observations still support.
+  const registry = replaySourcesById.get('rdap'), directory = replaySourcesById.get('whois');
+  const current = compareRegistrySources(rdapParsed, whoisParsed, {
+    rdapStatus: registry?.complete === false ? 'partial' : registry?.state,
+    whoisStatus: directory?.complete === false ? 'partial' : directory?.state,
+    rdapFetchedAt: registry?.observedAt, whoisQueriedAt: directory?.observedAt, generatedAt: exportedAt,
+  });
   const contradictions = unique([
-    ...comparisonContradictions(analysis.registryComparison, 'Registry RDAP and WHOIS'),
+    ...comparisonContradictions(analysis.registryComparison, 'Registry RDAP and WHOIS', current),
     ...comparisonContradictions(analysis.registrarPublicationComparison, 'Registry and registrar RDAP'),
   ], 16);
   const unknowns = unique(replaySources.flatMap((item) => (

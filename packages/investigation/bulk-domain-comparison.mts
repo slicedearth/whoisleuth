@@ -101,6 +101,7 @@ type ComparisonOptions = Readonly<{
 type ProjectionDetails = Readonly<{
   registrySource?: 'rdap' | 'whois';
   registrationAssessmentSource?: 'rdap' | 'whois' | 'dns' | null;
+  lifecycleLimited?: Readonly<{ created: boolean; expires: boolean }>;
   nameserversTruncated?: boolean;
   savedLookupDns?: Readonly<Record<string, unknown>>;
   savedMx?: ReturnType<typeof lookupMxObservation>;
@@ -374,8 +375,9 @@ export function projectBulkDomainComparison(raw: unknown, details: ProjectionDet
     id, category, scope, label, value: normalized(value), display: display(value), method, source,
     sourceState: collection, limitations, ...(limitation ? { limitation } : {}),
   });
-  const registration = (id: string, label: string, value: ComparableValue, method: string, category: BulkDomainComparisonCategory = 'registration') =>
-    field(id, category, 'registration', label, value, method, registry, registryState);
+  const registration = (id: 'registrar' | 'created' | 'expires', label: string, value: ComparableValue, method: string, category: BulkDomainComparisonCategory = 'registration') =>
+    field(id, category, 'registration', label, value, method, registry, registryState, [],
+      id !== 'registrar' && details.lifecycleLimited?.[id] ? 'Incomplete or inconsistent registration date evidence.' : undefined);
   const collected = dns === 'complete' || dns === 'partial';
   const queryStates = collected ? details.dnsQueryStates : undefined;
   // A full Lookup must establish each query; aggregate success is only a

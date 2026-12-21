@@ -13,7 +13,7 @@ export function recoveryPublication(domain: string, rdap: unknown, diagnostic: u
   const observedAt = normalizeExplicitIsoTimestamp(source.fetchedAt ?? status.fetchedAt);
   const savedAt = normalizeExplicitIsoTimestamp(exportedAt);
   if (!observedAt || !savedAt || observedAt > savedAt) return null;
-  const facts = buildRegistryInsights({ rdapParsed: parsed, rdapStatus: status.status, rdapFetchedAt: observedAt });
+  const facts = buildRegistryInsights({ rdapParsed: parsed, rdapStatus: status.status, rdapFetchedAt: observedAt, generatedAt: savedAt });
   const name = object(parsed.registrar).name;
   return {
     domain, observedAt, registrarId: resolveRegistrarIanaId(parsed),

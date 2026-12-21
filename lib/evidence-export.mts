@@ -18,6 +18,8 @@ import { buildRegistryInsights } from './registry-insights.mts';
 import { buildPortableGeneratorMetadata } from '../packages/analysis/portable-generator.mts';
 import { assertBoundedJsonStructure } from '../packages/analysis/bounded-json.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
+import { registrationDate } from '../packages/evidence/registry-dates.mts';
+import { registrationObservationClocks } from './lookup-key-facts.mts';
 import {
   LOOKUP_EVIDENCE_SCHEMA, LOOKUP_EVIDENCE_SCHEMA_VERSION,
   AUTHORITY_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION,
@@ -32,6 +34,7 @@ import {
   registrarIanaIds,
   registrarStandingObservedBy,
   resolveRegistrarIanaId,
+  scopedRegistrarIanaId,
   validRegistrarStanding,
 } from './registrar-standing-contract.mts';
 
@@ -1013,7 +1016,7 @@ function rdapSource(rdap: unknown, diagnostics: UnknownRecord | null) {
     httpStatus: boundedHttpStatus(source.upstreamStatus ?? diagnostics?.httpStatus),
     fetchedAt: boundedTimestamp(source.fetchedAt ?? diagnostics?.fetchedAt),
     attempts,
-    parsed: hasPublication ? projectLookupEvidenceRdapPublication(source.parsed) : null,
+    parsed: hasPublication ? source.parsed : null,
   };
 }
 
@@ -1034,12 +1037,15 @@ function whoisSource(whois: unknown, diagnostics: UnknownRecord | null) {
     authoritativeHop: boundedHostname(parsed?.authoritativeHop ?? diagnostics?.authoritativeHop),
     failedHop: boundedHostname(parsed?.failedHop ?? diagnostics?.failedHop),
     conflictingHop: boundedHostname(parsed?.conflictingHop ?? diagnostics?.conflictingHop),
-    parsed: hasPublication ? projectLookupEvidenceWhoisPublication(parsed) : null,
+    parsed: hasPublication ? parsed : null,
     chain,
   };
 }
 
-function registrarPublicationComparison(body: UnknownRecord, registryParsed: UnknownRecord | null) {
+const REGISTRATION_DATES = ['createdDate', 'expiryDate', 'updatedDate'] as const;
+
+function registrarPublicationComparison(body: UnknownRecord, registryParsed: UnknownRecord | null,
+  registryStatus: unknown, clocks: ReturnType<typeof registrationObservationClocks>) {
   const rdap = recordOrNull(body.rdap);
   const registrar = recordOrNull(rdap?.registrarRdap);
   const diagnostics = recordOrNull(body.diagnostics);
@@ -1048,20 +1054,23 @@ function registrarPublicationComparison(body: UnknownRecord, registryParsed: Unk
   if (!registrar && !registrarDiagnostics) return null;
 
   const reportedStatus = registrar?.status ?? registrarDiagnostics?.status;
-  const parsed = ['success', 'partial'].includes(String(reportedStatus))
-    ? projectLookupEvidenceRdapPublication(registrar?.parsed)
-    : null;
+  const original = recordOrNull(registrar?.parsed);
+  const parsed = ['success', 'partial'].includes(String(reportedStatus)) ? projectLookupEvidenceRdapPublication(original) : null;
+  // The registrar publication is not exported. Carry per-date eligibility
+  // into the comparison without copying any rejected source values into it.
+  if (parsed && original) for (const field of REGISTRATION_DATES) {
+    if (!registrationDate(original, field, clocks.registrarFetchedAt, clocks.generatedAt).complete) parsed[field + 'Truncated'] = true;
+  }
   const registrarStatus = typeof reportedStatus === 'string' && REGISTRAR_RDAP_STATUSES.has(reportedStatus)
     ? (reportedStatus === 'success' && !parsed ? 'partial' : reportedStatus)
     : 'error';
   return compareRdapPublications(registryParsed, parsed, {
-    registryStatus: rdapDiagnostics?.status,
-    registrarStatus,
+    ...clocks, registryStatus, registrarStatus, registryFetchedAt: clocks.rdapFetchedAt,
   });
 }
 
 function projectRegistrarStanding(value: unknown, rdapParsed: unknown, whoisParsed: unknown, generatedAt: string,
-  originalId: string | null) {
+  originalId: string | null, domain: unknown) {
   if (value === undefined || value === null) return null;
   if (!validRegistrarStanding(value)) throw new TypeError('Lookup registrar standing is malformed or unsupported.');
   if (!registrarStandingObservedBy(value, generatedAt)) {
@@ -1083,6 +1092,7 @@ function projectRegistrarStanding(value: unknown, rdapParsed: unknown, whoisPars
   if (value.ianaId !== retainedIanaId) {
     throw new TypeError('Lookup registrar standing does not match the retained registration sources.');
   }
+  if (value.ianaId !== scopedRegistrarIanaId(domain, rdapParsed, whoisParsed)) return null;
   return {
     schema: REGISTRAR_STANDING_SCHEMA,
     version: REGISTRAR_STANDING_VERSION,
@@ -1124,26 +1134,38 @@ export function buildLookupEvidence(response: unknown, options: LookupEvidenceOp
   if (!projectedWhois) {
     throw new TypeError('Lookup evidence cannot publish complete WHOIS without normalised publication data.');
   }
-  const projectedRdapRecord = recordOrNull(projectedRdap) || {};
-  const projectedWhoisRecord = recordOrNull(projectedWhois) || {};
-  const rdapParsed = ['success', 'partial'].includes(String(projectedRdapRecord.status))
-    ? recordOrNull(projectedRdapRecord.parsed)
-    : null;
-  const whoisParsed = ['complete', 'partial'].includes(String(projectedWhoisRecord.status))
-    ? recordOrNull(projectedWhoisRecord.parsed)
-    : null;
+  const rdapParsed = recordOrNull(projectedRdap.parsed);
+  const whoisParsed = recordOrNull(projectedWhois.parsed);
+  // Re-exporting an older capture must not erase a negative qualification
+  // (for example, a dropped invalid ISO companion) or move its time limit.
+  const originalClocks = registrationObservationClocks(body);
+  const capturedAt = originalClocks.generatedAt ?? generatedAt;
+  function qualify(id: 'rdap' | 'whois', original: UnknownRecord | null, portable: UnknownRecord) {
+    const input = recordOrNull(original?.parsed), output = recordOrNull(portable.parsed);
+    if (!input || !output || !original) return;
+    const clock = id === 'rdap' ? originalClocks.rdapFetchedAt : originalClocks.whoisQueriedAt;
+    const time = normalizeExplicitIsoTimestamp(clock);
+    portable[id === 'rdap' ? 'fetchedAt' : 'queriedAt'] = time;
+    if (REGISTRATION_DATES.some(field =>
+      !registrationDate(input, field, clock, capturedAt).complete
+      && registrationDate(output, field, time, generatedAt).complete)) {
+      portable.status = projectedDiagnostics[id].status = 'partial';
+    }
+  }
+  qualify('rdap', rdap, projectedRdap);
+  qualify('whois', whois, projectedWhois);
   // Rebuild the pure interpretation from bounded source fields instead of
   // trusting a supplied derived object. This adds no collection or network
   // work and lets saved or fast responses carry current source-health-aware
   // interpretation in a deliberate analyst-created export.
-  const registryInsights = buildRegistryInsights({
-    rdapParsed,
+  const clocks = {
+    generatedAt,
     rdapStatus: rdapDiagnostics?.status,
-    rdapFetchedAt: projectedRdapRecord.fetchedAt,
-    whoisParsed,
+    rdapFetchedAt: projectedRdap.fetchedAt,
     whoisStatus: whoisDiagnostics?.status,
-    whoisQueriedAt: projectedWhoisRecord.queriedAt,
-  });
+    whoisQueriedAt: projectedWhois.queriedAt,
+  };
+  const registryInsights = buildRegistryInsights({ ...clocks, rdapParsed, whoisParsed });
   const query = projectLookupEvidenceQuery(body);
   const availabilityAnalysis = projectLookupEvidenceAvailability(body.availability);
   if (!validLookupObservationScope(recordOrNull(body.availability) ?? {}, query)) {
@@ -1169,15 +1191,12 @@ export function buildLookupEvidence(response: unknown, options: LookupEvidenceOp
       availability: availabilityAnalysis,
       idn,
       registryInsights: projectLookupEvidenceRegistryInsights(registryInsights),
-      registryComparison: projectLookupEvidencePrivacySafeTree(compareRegistrySources(rdapParsed, whoisParsed, {
-        rdapStatus: rdapDiagnostics?.status,
-        whoisStatus: whoisDiagnostics?.status,
-      })),
+      registryComparison: projectLookupEvidencePrivacySafeTree(compareRegistrySources(rdapParsed, whoisParsed, clocks)),
       registrarPublicationComparison: projectLookupEvidencePrivacySafeTree(
-        registrarPublicationComparison(body, rdapParsed),
+        registrarPublicationComparison(body, rdapParsed, clocks.rdapStatus, { ...originalClocks, generatedAt: capturedAt }),
       ),
       registrarStanding: projectRegistrarStanding(body.registrarStanding, rdapParsed, whoisParsed, generatedAt,
-        resolveRegistrarIanaId(rdap?.parsed, whois?.parsed)),
+        resolveRegistrarIanaId(rdap?.parsed, whois?.parsed), query.registrableDomain),
     },
   };
   assertLookupEvidencePortableTree(evidence);

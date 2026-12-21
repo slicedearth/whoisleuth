@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { buildLookupEvidence } from '../lib/evidence-export.mts';
+import * as evidence from '../lib/evidence-export.mts';
+import { buildCliEvidenceExport } from '../cli/export-evidence.mts';
+import { validateLookupEvidenceArtifactStructure } from '../cli/offline-artifact-validation.mts';
 import { parseLookupEvidenceReplay, type LookupEvidenceReplay } from '../lib/lookup-evidence-replay.mts';
 import { buildLookupEvidenceReplayDiff } from '../lib/lookup-evidence-replay-diff.mts';
-import { buildLookupKeyFacts, lookupRegistrationCreatedObservations } from '../lib/lookup-key-facts.mts';
+import {
+  buildLookupKeyFacts, eligibleLookupDate, lookupRegistrationCreatedObservations, registrationObservationClocks,
+} from '../lib/lookup-key-facts.mts';
 import { checkDomainAvailability } from '../lib/availability.mts';
 import { networkFeaturePolicy } from '../lib/feature-policy.mts';
 import { parseRdap } from '../lib/rdap.mts';
@@ -19,10 +23,96 @@ import {
 // the shared eligibility rules.
 
 const saved = JSON.parse(readFileSync(new URL('./fixtures/cli-lookup-v1.json', import.meta.url), 'utf8'));
+const { buildLookupEvidence } = evidence;
 const EARLIER = '2026-08-01T00:00:00.000Z', LATER = '2026-08-08T00:00:00.000Z';
 
 const domain = 'example.test';
 const older = '2018-01-01T00:00:00.000Z', newer = '2020-01-01T00:00:00.000Z', expiry = '2035-01-01T00:00:00.000Z';
+
+test('portable evidence cannot upgrade discarded date qualifiers or replace the saved capture boundary', async () => {
+  const between = '2026-08-03T00:00:00.000Z';
+  const lifecycle = { createdDate: newer, expiryDate: expiry };
+  const cases = [
+    { parsed: { domain: 'other.example' } }, { parsed: { complete: false } }, { parsed: { truncated: true } },
+    { parsed: { createdDateTruncated: true } }, { parsed: { createdDate: older } },
+    { parsed: { lifecycle: { ...lifecycle, createdDateIso: 'invalid' } } },
+    { parsed: { lifecycle: { ...lifecycle, createdDate: between } } },
+    { fetchedAt: between }, { fetchedAt: 'invalid' }, { fetchedAt: older },
+  ];
+  for (const patch of cases) {
+    const lookup = structuredClone(saved);
+    Object.assign(lookup.rdap.parsed, { lifecycle }, patch.parsed);
+    lookup.rdap.fetchedAt = patch.fetchedAt ?? EARLIER;
+    const label = JSON.stringify(patch);
+    assert.equal(eligibleLookupDate(lookup, 'createdDate'), undefined, label);
+    const exported = buildCliEvidenceExport(JSON.stringify(lookup), evidence, LATER);
+    const replay = await parseLookupEvidenceReplay(JSON.stringify(exported), { includeCasePageContext: true });
+    assert.equal(replay.registrationCreation, undefined, label);
+    assert.equal(replay.caseEvidence?.createdDate ?? null, null, label);
+    if (patch.fetchedAt === older) assert.equal(replay.caseEvidence?.expiryDate, expiry);
+  }
+  const lookup = structuredClone(saved);
+  lookup.diagnostics.rdap.observedAt = older;
+  lookup.diagnostics.rdap.registrar = { fetchedAt: 'invalid' };
+  lookup.rdap.parsed.lifecycle = lifecycle;
+  lookup.whois.chain = [{ queriedAt: EARLIER }];
+  lookup.whois.parsed.createdDate = newer;
+  assert.deepEqual(registrationObservationClocks(lookup), {
+    rdapFetchedAt: older, registrarFetchedAt: 'invalid', whoisQueriedAt: EARLIER, generatedAt: EARLIER,
+  });
+  assert.equal(eligibleLookupDate(lookup, 'createdDate')?.source, 'WHOIS');
+  for (const patch of [{ domainName: 'other.example' }, { createdDateTruncated: true }, { createdDate: between }]) {
+    const sample = structuredClone(lookup);
+    Object.assign(sample.whois.parsed, patch);
+    assert.equal(eligibleLookupDate(sample, 'createdDate'), undefined);
+    const exported = buildLookupEvidence(sample, { generatedAt: LATER });
+    validateLookupEvidenceArtifactStructure(exported);
+    assert.equal((await parseLookupEvidenceReplay(JSON.stringify(exported))).registrationCreation, undefined);
+  }
+});
+
+test('a discarded registrar date qualifier cannot become a conflict in the portable comparison', () => {
+  const sample = structuredClone(saved);
+  sample.rdap.parsed.lifecycle = { createdDate: older, expiryDate: expiry };
+  sample.rdap.registrarRdap = {
+    status: 'success', fetchedAt: EARLIER, parsed: { domain, lifecycle: { createdDate: newer, expiryDate: expiry } },
+  };
+  for (const createdDateTruncated of [false, true]) {
+    sample.rdap.registrarRdap.parsed.createdDateTruncated = createdDateTruncated;
+    const exported = buildLookupEvidence(sample, { generatedAt: LATER });
+    validateLookupEvidenceArtifactStructure(exported);
+    const fields = exported.analysis.registrarPublicationComparison?.fields;
+    assert.equal(fields?.find(item => item.label === 'Created')?.status, createdDateTruncated ? 'registrar_incomplete' : 'conflict');
+    assert.equal(fields?.find(item => item.label === 'Expires')?.status, 'equivalent');
+  }
+});
+
+test('reordered registration events agree across comparison, portable replay and historical verification', async () => {
+  const sample = structuredClone(saved);
+  sample.rdap.fetchedAt = EARLIER;
+  sample.whois.parsed.createdDate = older;
+  const events = [newer, older].map(date => ({ action: 'registration', date }));
+  sample.rdap.parsed.events = events.slice(0, 1);
+  const historical = buildLookupEvidence(sample, { generatedAt: LATER });
+  assert.equal(historical.analysis.registryComparison.fields.find(row => row.label === 'Created')?.status, 'conflict');
+  // A retained first-match comparison was derived without considering event two.
+  recordValue(historical.sources.rdap.parsed).events = events;
+  validateLookupEvidenceArtifactStructure(historical);
+  const replay = await parseLookupEvidenceReplay(JSON.stringify(historical), { includeCasePageContext: true });
+  assert.equal(replay.caseEvidence?.createdDate, older);
+  assert.equal(replay.contradictions.some(item => item.includes('Created')), false);
+  for (const order of [events, [...events].reverse()]) {
+    sample.rdap.parsed.events = order;
+    const current = buildLookupEvidence(sample, { generatedAt: LATER });
+    validateLookupEvidenceArtifactStructure(current);
+    assert.equal(current.analysis.registryComparison.fields.find(row => row.label === 'Created')?.status, 'equivalent');
+    for (const [publication, other] of [[historical, current], [current, historical]] as const) {
+      const mixed = structuredClone(publication);
+      mixed.analysis.registryInsights = other.analysis.registryInsights;
+      assert.throws(() => validateLookupEvidenceArtifactStructure(mixed), /registry insight derivation/u);
+    }
+  }
+});
 
 async function registryCapture(parsed: unknown, fetchedAt = EARLIER, generatedAt = LATER) {
   const rdap = { upstreamStatus: 200, parsed, fetchedAt };

@@ -446,6 +446,7 @@ async function buildUnifiedLookupResponse(context: LookupResponseContext) {
     : null;
   const registryInsights = classified.type === 'domain' && !fast && !compact
     ? buildRegistryInsights({
+        generatedAt: new Date().toISOString(),
         rdapParsed: rdapRecord?.parsed,
         rdapStatus,
         rdapFetchedAt: rdapRecord?.fetchedAt,

@@ -55,7 +55,11 @@ function parseWhoisChain(chain: unknown, requestedDomain?: string): ParsedWhoisR
         // The same ID can recur at both the registry and registrar. Never
         // let line or hop order break a tie between different identifiers.
         for (const match of text.matchAll(WHOIS_FIELD_PATTERNS.registrarIanaId[0]!)) {
-          const id = normalizedRegistrarIanaId(match[1]);
+          const raw = match[1]!.trim();
+          // Some publishers report longer numeric IDs. Preserve the bounded
+          // text for display without admitting it to the standing index.
+          const id = normalizedRegistrarIanaId(raw) ??
+            (raw.length <= whoisFieldLimit(key) && /^\d{9,}$/u.test(raw) ? raw : null);
           if (!id || ++registrarIdentifiers > 20 || fields[key] && fields[key] !== id) {
             delete fields[key];
             truncatedFields.add(key);
