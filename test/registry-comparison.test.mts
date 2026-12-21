@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import * as comparison from '../frontend/src/lib/analysis/registry-comparison.ts';
+import { parseRdap } from '../lib/rdap.mts';
 
 function field<T extends { label: string }>(result: { fields: T[] }, label: string): T {
   const match = result.fields.find((item) => item.label === label);
@@ -9,6 +10,44 @@ function field<T extends { label: string }>(result: { fields: T[] }, label: stri
 }
 
 describe('compareRegistrySources', () => {
+  test('qualifies dropped nameservers, unknown DNSSEC and lost status entries on either side', () => {
+    const observed = { nameservers: ['ns1.example.test'], statuses: ['active'], dnssec: 'Signed' };
+    const partial = parseRdap('domain', {
+      ldhName: 'example.test', nameservers: [{ ldhName: 'ns1.example.test' }, {}], status: ['active', null],
+    });
+    assert.ok(partial);
+    const whois = { ...observed, dnssec: 'Unknown', fieldsTruncated: ['nameservers', 'statuses'] };
+    for (const [left, right, status] of [[partial, observed, 'rdap_incomplete'], [observed, whois, 'whois_incomplete']] as const) {
+      const result = comparison.compareRegistrySources(left, right);
+      for (const label of ['Name servers', 'DNSSEC', 'Statuses']) assert.equal(field(result, label).status, status);
+      assert.equal(field(result, 'Name servers').rdapDisplay, 'ns1.example.test');
+      assert.equal(result.counts.conflict, 0);
+    }
+    for (const [left, right, status] of [[partial, observed, 'registry_incomplete'], [observed, partial, 'registrar_incomplete']] as const) {
+      const result = comparison.compareRdapPublications(left, right);
+      for (const label of ['Name servers', 'DNSSEC', 'Statuses']) assert.equal(field(result, label).status, status);
+    }
+  });
+
+  test('withholds source failures and incomplete sets while retaining independent scalar disagreements', () => {
+    const observed = { nameservers: ['ns1.example.test'], registrar: 'First', dnssec: 'Signed' };
+    const other = { nameservers: ['ns2.example.test'], registrar: 'Second', dnssec: 'Unsigned' };
+    for (const status of ['rate_limited', 'unavailable', 'stale', 'not_applicable']) {
+      for (const source of [{}, other]) {
+        const right = comparison.compareRegistrySources(observed, source, { whoisStatus: status });
+        assert.equal(field(right, 'Registrar').status, 'whois_unavailable');
+        assert.notEqual(field(right, 'Registrar').whoisDisplay, 'Not published');
+        const left = comparison.compareRegistrySources(source, observed, { rdapStatus: status });
+        assert.equal(field(left, 'Registrar').status, 'rdap_unavailable');
+      }
+    }
+    assert.equal(comparison.compareRegistrySources(observed, other).counts.conflict, 3);
+    const partial = comparison.compareRegistrySources(observed, { ...other, fieldsTruncated: ['dnssec'] }, { whoisStatus: 'partial' });
+    assert.equal(field(partial, 'Name servers').status, 'whois_incomplete');
+    assert.equal(field(partial, 'DNSSEC').status, 'whois_incomplete');
+    assert.equal(field(partial, 'Registrar').status, 'conflict');
+  });
+
   test('treats harmless registrar punctuation and casing differences as equivalent', () => {
     const result = comparison.compareRegistrySources(
       { registrar: { name: 'Example Registrar, LLC' } },

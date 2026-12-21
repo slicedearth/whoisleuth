@@ -4,6 +4,7 @@
 
 import { scanBoundedJson, MAX_BOUNDED_JSON_DEPTH, MAX_BOUNDED_JSON_KEYS, MAX_BOUNDED_JSON_VALUES } from '../packages/analysis/bounded-json.mts';
 import { LOOKUP_SOURCE_IDS as SOURCE_IDS, LOOKUP_SOURCE_STATES } from '../packages/evidence/lookup-collection-receipt.mts';
+import { isWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 export { LOOKUP_SOURCE_STATES } from '../packages/evidence/lookup-collection-receipt.mts';
 export { plannedLookupSources } from '../packages/evidence/lookup-collection-receipt.mts';
 
@@ -35,21 +36,21 @@ const DIAGNOSTIC_SOURCE_PATHS = Object.freeze({
   security_txt: ['securityTxt'], sslbl: ['sslbl'],
 } as const);
 
-export function lookupDiagnosticEntries(value: unknown): readonly Readonly<{
+export function lookupDiagnosticEntries(value: unknown, qualifyReceipt = false): readonly Readonly<{
   source: string; path: string; present: boolean; state: typeof LOOKUP_SOURCE_STATES[number] | null;
 }>[] {
-  const record = (input: unknown): Record<string, unknown> => input && typeof input === 'object' && !Array.isArray(input)
-    ? input as Record<string, unknown> : {};
   return Object.freeze(Object.entries(DIAGNOSTIC_SOURCE_PATHS).map(([source, keys]) => {
     let current = value;
     let present = true;
     for (const key of keys) {
       const parent = record(current);
-      if (!Object.hasOwn(parent, key)) { present = false; break; }
+      if (!parent || !Object.hasOwn(parent, key)) { present = false; break; }
       current = parent[key];
     }
-    const diagnostic = record(current);
-    const state = present && Object.hasOwn(diagnostic, 'status') ? diagnostic.status : undefined;
+    const diagnostic = record(current) ?? {};
+    let state = present && Object.hasOwn(diagnostic, 'status') ? diagnostic.status : undefined;
+    if (qualifyReceipt && (state === 'success' || state === 'complete')
+      && (diagnostic.complete === false || diagnostic.truncated === true)) state = 'partial';
     return Object.freeze({
       source, path: `diagnostics.${keys.join('.')}.status`, present,
       state: typeof state === 'string' && FINAL_SOURCE_STATES.has(state) ? state as typeof LOOKUP_SOURCE_STATES[number] : null,
@@ -59,6 +60,46 @@ export function lookupDiagnosticEntries(value: unknown): readonly Readonly<{
 
 export function lookupDiagnosticStates(value: unknown): Readonly<Record<string, typeof LOOKUP_SOURCE_STATES[number] | null>> {
   return Object.freeze(Object.fromEntries(lookupDiagnosticEntries(value).map(({ source, state }) => [source, state])));
+}
+
+/** Normalised field omissions are independent of transport success. */
+export function lookupSourceTruncated(value: unknown, domain = false): boolean {
+  const source = record(value);
+  if (!source) return false;
+  const parts = domain ? [source, source.dns, source.http, record(source.http)?.response, source.tls] : [source, source.parsed];
+  return parts.some(item => {
+    const part = record(item);
+    return part && (Array.isArray(part.fieldsTruncated) && part.fieldsTruncated.length > 0
+      || Object.keys(part).some(key => (key === 'truncated' || key.endsWith('Truncated')) && part[key] === true));
+  });
+}
+
+export function domainEvidenceComplete(domain: UnknownRecord, truncated: boolean): boolean {
+  const quality = domain.webCollectionQuality;
+  return domain.deepScanComplete === true && !truncated && domain.complete !== false
+    && [domain.dns, domain.http, domain.tls].map(record)
+      .every(item => (item?.status === 'success' || item?.status === 'complete') && item.complete === true)
+    && isWebCollectionQuality(quality) && quality.combined === 'complete';
+}
+
+/** Keep stored history byte-compatible. Only the review, not the retained
+ * diagnostic, is qualified by explicit loss in a final publication. */
+export function lookupReceiptDiagnosticStates(document: Readonly<Record<string, unknown>>) {
+  const states = Object.fromEntries(lookupDiagnosticEntries(document.diagnostics, true).map(({ source, state }) => [source, state]));
+  const observations = {
+    rdap: document.rdap, whois: document.whois, registrar_rdap: record(document.rdap)?.registrarRdap,
+    availability: document.availability, reverse_dns: document.reverseDns,
+    network_context: document.networkContext, security_txt: document.securityTxt,
+  };
+  for (const [id, value] of Object.entries(observations)) {
+    if (states[id] !== 'success' && states[id] !== 'complete') continue;
+    const source = record(value);
+    if (!source) continue;
+    const truncated = lookupSourceTruncated(source, id === 'availability');
+    if (truncated || source.complete === false || record(source.parsed)?.chainStatus === 'partial'
+      || id === 'availability' && !domainEvidenceComplete(source, truncated)) states[id] = 'partial';
+  }
+  return states;
 }
 const SOURCE_ID_RE = /^[a-z][a-z0-9_]{0,39}$/u;
 

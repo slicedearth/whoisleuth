@@ -13,6 +13,8 @@ import { collectObservedNetworkContext } from '../lib/observed-network-context.m
 import { prepareLookupHttpOperation } from '../lib/lookup-http-operation.mts';
 import { createLookupHttpResponse, parseLookupHttpResponse } from '../lib/lookup-response-contract.mts';
 import { lookupCollectionReceiptReview, lookupSourceStateExplanation } from '../packages/evidence/lookup-collection-review.mts';
+import { lookupReceiptDiagnosticStates } from '../lib/lookup-progress.mts';
+import { createLookupCollectionReceiptTracker } from '../lib/lookup-collection-receipt.mts';
 
 test('source explanations preserve recorded selection, policy, uncertainty and retry boundaries', () => {
   const value = receipt();
@@ -53,6 +55,40 @@ function receipt(): LookupCollectionReceipt {
       settlement: 'partial', complete: false, truncated: null })),
   };
 }
+
+test('receipt review distinguishes impossible attempts from filtered selections and retained field loss', () => {
+  const original = receipt();
+  const reviewed = lookupCollectionReceiptReview(original)!;
+  assert.match(reviewed.sources.find(row => row.id === 'reverse_dns')!.summary, /Inconsistent/u);
+  const tracker = createLookupCollectionReceiptTracker(classifyQuery('example.test'), { fast: true, securityTxt: true });
+  tracker.started('rdap');
+  tracker.settled('rdap', 'fulfilled', { upstreamStatus: 200, parsed: { domain: 'example.test' } });
+  const retained = tracker.finish();
+  for (const context of [
+    { diagnostics: { rdap: { status: 'skipped' } } },
+    { diagnostics: { rdap: { status: 'success', complete: false } } },
+    { diagnostics: { rdap: { status: 'success', truncated: true } } },
+    { diagnostics: { rdap: { status: 'success' } }, rdap: { parsed: { nameserversTruncated: true } } },
+  ]) {
+    const review = lookupCollectionReceiptReview(retained, lookupReceiptDiagnosticStates(context))!;
+    assert.match(review.sources.find(row => row.id === 'rdap')!.summary, /Inconsistent/u);
+    assert.match(review.sources.find(row => row.id === 'security_txt')!.summary, /Requested · Not applicable · Collector not started/u);
+  }
+});
+
+test('the final receipt accounts for field limits discovered after WHOIS transport', () => {
+  const tracker = createLookupCollectionReceiptTracker(classifyQuery('example.test'), {});
+  tracker.started('whois');
+  tracker.settled('whois', 'fulfilled', [
+    { server: 'whois.iana.org', response: 'refer: whois.nic.test' },
+    { server: 'whois.nic.test', response: 'Domain Name: EXAMPLE.TEST' },
+  ]);
+  const result = tracker.finish({ fieldsTruncated: ['nameservers'] });
+  const row = result.sources.find(source => source.source === 'whois')!;
+  assert.equal(row.settlement, 'partial');
+  assert.equal(row.complete, false);
+  assert.equal(row.truncated, true);
+});
 
 test('receipt parsing retains only the closed account and compares independently of object/source order', () => {
   const value = receipt();

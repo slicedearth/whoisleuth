@@ -158,6 +158,16 @@ function projectLifecycle(value: unknown, prefix: string): SourceLifecycle {
   };
 }
 
+function projectSets(source: UnknownRecord, prefix: string) {
+  const nameservers = boundedSourceList(source.nameservers, `${prefix}.nameservers`);
+  const statuses = boundedSourceList(source.statuses, `${prefix}.statuses`);
+  return {
+    nameservers, statuses, truncated: source.truncated === true,
+    nameserversTruncated: source.nameserversTruncated === true || Array.isArray(source.nameservers) && nameservers.length < source.nameservers.length,
+    statusesTruncated: source.statusesTruncated === true || Array.isArray(source.statuses) && statuses.length < source.statuses.length,
+  };
+}
+
 function projectRdapSource(value: unknown, prefix = 'rdap.parsed'): ProjectedSource {
   const source = objectOrNull(value) || {};
   const registrar = objectOrNull(source.registrar);
@@ -167,6 +177,9 @@ function projectRdapSource(value: unknown, prefix = 'rdap.parsed'): ProjectedSou
     throw new CliUsageError(`${prefix}.events exceeds the comparison item limit.`);
   }
   return {
+    serverTruncated: source.serverTruncated === true,
+    eventsTruncated: source.eventsTruncated === true,
+    ...projectSets(source, prefix),
     domain: boundedSourceString(source.domain, `${prefix}.domain`),
     handle: boundedSourceString(source.handle, `${prefix}.handle`),
     registrar: registrar ? {
@@ -185,8 +198,6 @@ function projectRdapSource(value: unknown, prefix = 'rdap.parsed'): ProjectedSou
       };
     }),
     dnssec: boundedSourceString(source.dnssec, `${prefix}.dnssec`),
-    statuses: boundedSourceList(source.statuses, `${prefix}.statuses`),
-    nameservers: boundedSourceList(source.nameservers, `${prefix}.nameservers`),
   };
 }
 
@@ -232,6 +243,9 @@ function projectCliRegistrarPublicationInput(document: SavedLookupDocument): {
 function projectWhoisSource(value: unknown): ProjectedSource {
   const source = objectOrNull(value) || {};
   return {
+    chainStatus: source.chainStatus === 'partial' ? 'partial' : null,
+    ...projectSets(source, 'whois.parsed'),
+    fieldsTruncated: boundedSourceList(source.fieldsTruncated, 'whois.parsed.fieldsTruncated'),
     domainName: boundedSourceString(source.domainName, 'whois.parsed.domainName'),
     registryDomainId: boundedSourceString(source.registryDomainId, 'whois.parsed.registryDomainId'),
     registrar: boundedSourceString(source.registrar, 'whois.parsed.registrar'),
@@ -244,8 +258,6 @@ function projectWhoisSource(value: unknown): ProjectedSource {
     updatedDateIso: boundedSourceString(source.updatedDateIso, 'whois.parsed.updatedDateIso'),
     lifecycle: projectLifecycle(source.lifecycle, 'whois.parsed.lifecycle'),
     dnssec: boundedSourceString(source.dnssec, 'whois.parsed.dnssec'),
-    statuses: boundedSourceList(source.statuses, 'whois.parsed.statuses'),
-    nameservers: boundedSourceList(source.nameservers, 'whois.parsed.nameservers'),
   };
 }
 

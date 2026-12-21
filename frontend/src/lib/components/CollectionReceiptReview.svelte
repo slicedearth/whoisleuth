@@ -1,7 +1,8 @@
 <script lang="ts">
   import { lookupCollectionReceiptReview } from '../../../../packages/evidence/lookup-collection-review.mts';
-  let { receipt, headingLevel = 5 }: { receipt: unknown; headingLevel?: 4 | 5 } = $props();
-  const review = $derived(lookupCollectionReceiptReview(receipt));
+  import type { LookupSourceState } from '../../../../packages/evidence/lookup-collection-receipt.mts';
+  let { receipt, diagnostics, headingLevel = 5 }: { receipt: unknown; diagnostics?: Readonly<Record<string, LookupSourceState | null>>; headingLevel?: 4 | 5 } = $props();
+  const review = $derived(lookupCollectionReceiptReview(receipt, diagnostics));
 </script>
 
 {#if review}

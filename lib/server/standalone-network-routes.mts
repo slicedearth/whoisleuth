@@ -244,9 +244,10 @@ export function registerNetworkApiRoutes(
     });
   });
 
-  target.get('/api/availability', apiRateLimit, requireAuth, requireNetworkRequestAdmission, requireFeature('availability'), async (req: RequestLike, res: Response) => {
+  target.get('/api/availability', apiRateLimit, requireAuth, requireNetworkRequestAdmission, requireFeature('availability'), async (req: RequestLike & Request, res: Response) => {
     if (rejectNonGetCollection(req, res)) return;
-    const prepared = prepareAvailabilityHttpOperation({ q: queryText(req.query.q), fast: req.query.fast });
+    const queryAt = req.url.indexOf('?');
+    const prepared = prepareAvailabilityHttpOperation(req.query, queryAt < 0 ? '' : req.url.slice(queryAt + 1));
     if (!prepared.collect) return res.status(prepared.status).json(prepared.body);
     return withExpressOperationBudget(req, res, operationBudgetTargetFor('availability', { fast: prepared.fast }), async (signal) => {
       try {

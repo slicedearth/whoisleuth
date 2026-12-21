@@ -2,6 +2,7 @@ import { registryAccessProfileLabel } from './registry-access.mts';
 import { isSupportedRegistryInsightsVersion } from '../packages/contracts/registry-insights.mts';
 import { dnsAddressFamilyEvidence } from '../packages/evidence/dns-query-outcome.mts';
 import { retainedPageFieldEligibility } from '../packages/evidence/evidence-eligibility.mts';
+import { isWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import {
   buildPortableGeneratorMetadata,
   portableGeneratorAttribution,
@@ -168,6 +169,7 @@ function buildLookupEvidenceReport(
   const whoisParsed = objectOrEmpty(whois.parsed);
   const analysis = objectOrEmpty(report.analysis);
   const availability = objectOrEmpty(analysis.availability);
+  const quality = isWebCollectionQuality(availability.webCollectionQuality) ? availability.webCollectionQuality : null;
   const comparison = objectOrEmpty(analysis.registryComparison);
   const registryInsights = objectOrEmpty(analysis.registryInsights);
   const registryLifecycle = objectOrEmpty(registryInsights.lifecycle);
@@ -408,10 +410,12 @@ function buildLookupEvidenceReport(
       reportField('Risk score', risk.score === null ? null : `${risk.score}/100`),
       reportField('Risk model', risk.modelVersion === null ? null : `v${risk.modelVersion}`),
       reportField('Risk factors', risk.factors.length ? listText(risk.factors) : risk.score === null ? null : 'None observed'),
-      reportField('Detail', availability.detail),
+      reportField('Detail', availability.detail === 'Domain is registered and shows no for-sale signals.' && quality?.page !== 'complete'
+        ? 'The domain is registered. A complete website observation was not recorded.' : availability.detail),
       reportField('Website activity', displayLabel(availability.activityStatus)),
       reportField('Website observation', availability.websiteProbeDetail),
-      reportField('Deep scan complete', yesNoUnknown(availability.deepScanComplete)),
+      reportField('Core Deep sources enabled', yesNoUnknown(availability.deepScanComplete)),
+      reportField('Page and favicon collection', displayLabel(quality?.combined)),
       reportField('MX observed', yesNoUnknown(availability.hasMx)),
       reportField('SPF observed', yesNoUnknown(availability.hasSpf)),
       reportField('DMARC observed', yesNoUnknown(availability.hasDmarc)),

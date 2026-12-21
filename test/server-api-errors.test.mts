@@ -727,6 +727,16 @@ describe('fixture-injected Express network routes', () => {
     assert.equal(serviceCalls.length, 0);
   });
 
+  test('ambiguous availability selections never broaden Fast collection', async () => {
+    const before = serviceCalls.length;
+    for (const suffix of ['&q=example.test', '&fast=1&fast=1', '&fast=0&%66ast=true', '&fast=', '&fast=yes']) {
+      const response = await request(`/api/availability?q=example.test${suffix}`);
+      assert.equal(response.status, 400);
+      assert.doesNotMatch(await response.text(), /example\.test/u);
+    }
+    assert.equal(serviceCalls.length, before);
+  });
+
   test('preserves missing-query and non-domain responses without calling services', async () => {
     for (const route of ['lookup', 'rdap', 'whois', 'availability', 'ct-search', 'domain-posture', 'resolver-compare', 'web-archive-history']) {
       const beforeCalls = serviceCalls.length;

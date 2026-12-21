@@ -11,7 +11,7 @@ import {
   type LookupSourceId,
   type LookupSourceState,
 } from '../packages/evidence/lookup-collection-receipt.mts';
-import { plannedLookupSources } from './lookup-progress.mts';
+import { lookupSourceTruncated, plannedLookupSources } from './lookup-progress.mts';
 import { normalizeLookupSourceSettlement } from './lookup-source-progress.mts';
 import type { ClassifiedQuery } from './classify.mts';
 
@@ -58,7 +58,13 @@ export function createLookupCollectionReceiptTracker(
       truncated: value == null || outcome === 'rejected' ? null : summary.truncated,
     });
   }
-  function finish(): LookupCollectionReceipt {
+  function finish(whoisPublication?: unknown): LookupCollectionReceipt {
+    // WHOIS field limits are known only after the chain has been parsed.
+    const whois = sources.get('whois')!;
+    if (whois.attempt === 'started' && lookupSourceTruncated(whoisPublication)) {
+      sources.set('whois', { ...whois, complete: false, truncated: true,
+        settlement: whois.settlement === 'success' ? 'partial' : whois.settlement });
+    }
     return parseLookupCollectionReceipt({
       version: LOOKUP_COLLECTION_RECEIPT_VERSION, requestedDepth, targetClass: classified.type,
       webSelection: classified.type !== 'domain' ? 'not_applicable' : options.selectedUrl ? 'selected_url' : 'hostname',

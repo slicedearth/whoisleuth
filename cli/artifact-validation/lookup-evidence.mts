@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { RESTORATION_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../../packages/contracts/lookup-evidence.mts';
 
 import {
   assertLookupEvidencePrivacySafeTree,
@@ -688,11 +689,13 @@ export function validateLookupEvidenceArtifactStructure(value: UnknownRecord): v
       && analysis.registrarStanding.ianaId !== resolveRegistrarIanaId(rdapParsed, whoisParsed)) {
       fail('Lookup evidence registrar standing source binding');
     }
-    const expectedComparison = compareRegistrySources(rdapParsed, whoisParsed, {
-      rdapStatus: rdapDiagnosticStatus,
-      whoisStatus: whoisDiagnosticStatus,
-    });
-    if (!isDeepStrictEqual(registryComparison, expectedComparison)) fail('Lookup evidence registry comparison derivation');
+    // The comparison and its reconciliation counts must use the same
+    // derivation. Earlier exports predate field-level eligibility.
+    const statuses = { rdapStatus: rdapDiagnosticStatus, whoisStatus: whoisDiagnosticStatus };
+    const legacyComparison = version < RESTORATION_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION
+      || !isDeepStrictEqual(registryComparison, compareRegistrySources(rdapParsed, whoisParsed, statuses));
+    if (legacyComparison && !isDeepStrictEqual(registryComparison,
+      compareRegistrySources(rdapParsed, whoisParsed, { ...statuses, legacyComparison }))) fail('Lookup evidence registry comparison derivation');
 
     const capabilities = record(registryInsights.rdapCapabilities, 'Lookup evidence RDAP capabilities');
     const registryCapabilities = record(capabilities.registry, 'Lookup evidence registry RDAP capabilities');
@@ -712,6 +715,7 @@ export function validateLookupEvidenceArtifactStructure(value: UnknownRecord): v
       whoisQueriedAt: whois.queriedAt,
     }, {
       rdapCapabilityCatalogReviewedAt: catalogReviewedAt,
+      legacyComparison,
       version: lookupEvidenceRegistryInsightsVersion(version),
     });
     const expectedInsights = version >= PRIVACY_MINIMIZED_LOOKUP_EVIDENCE_SCHEMA_VERSION

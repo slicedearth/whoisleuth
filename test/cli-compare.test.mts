@@ -358,6 +358,23 @@ describe('comparison input boundary', () => {
 });
 
 describe('comparison output', () => {
+  test('preserves field-specific loss for all three projected sources', async () => {
+    const source = withRegistrarPublication(lookupDocument());
+    Object.assign(source.rdap.parsed, { nameserversTruncated: true });
+    Object.assign(source.whois.parsed, { fieldsTruncated: ['createdDate'] });
+    Object.assign(recordValue(source.rdap.registrarRdap.parsed), { statusesTruncated: true });
+    const shared = await comparisonModule();
+    const result = compareLookupDocument(parseCliLookupDocument(JSON.stringify(source)),
+      shared.compareRegistrySources, shared.compareRdapPublications);
+    const fields = arrayValue(result.fields).map(recordValue);
+    const publication = arrayValue(recordValue(result.registrarPublicationComparison).fields).map(recordValue);
+    assert.equal(fields.find(item => item.label === 'Name servers')?.status, 'rdap_incomplete');
+    assert.equal(fields.find(item => item.label === 'Created')?.status, 'whois_incomplete');
+    assert.equal(publication.find(item => item.label === 'Name servers')?.status, 'registry_incomplete');
+    assert.equal(publication.find(item => item.label === 'Statuses')?.status, 'registrar_incomplete');
+    assert.equal(publication.find(item => item.label === 'Created')?.status, 'equivalent');
+  });
+
   test('uses the same comparison function through the frontend compatibility module', async () => {
     const shared = await comparisonModule();
     const frontend = await import('../frontend/src/lib/analysis/registry-comparison.ts');

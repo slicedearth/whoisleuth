@@ -13,6 +13,7 @@
   import LookupEvidenceScope from './LookupEvidenceScope.svelte';
   import LookupSourceRefresh from '#lib/components/LookupSourceRefresh.svelte';
   import CollectionReceiptReview from './CollectionReceiptReview.svelte';
+  import { lookupReceiptDiagnosticStates } from '../../../../lib/lookup-progress.mts';
   import StatusMark from './StatusMark.svelte';
 
   let {
@@ -103,7 +104,7 @@
       <div class="outcomes-body">
       <p class="outcomes-intro">{collectionReview.mode === 'deep' ? 'Deep' : 'Fast'} Lookup for <strong>{collectionReview.target}</strong></p>
       {#if original.collectionReceipt}
-        <CollectionReceiptReview receipt={original.collectionReceipt} />
+        <CollectionReceiptReview receipt={original.collectionReceipt} diagnostics={lookupReceiptDiagnosticStates(original)} />
       {:else}
         <p>No original collection receipt was retained. Optional selections and collector starts are unknown.</p>
       {/if}

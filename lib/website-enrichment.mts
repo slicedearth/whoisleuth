@@ -271,7 +271,9 @@ async function enrichWebsite(context: WebsiteContext, options: WebsiteEnrichment
   const fetchFaviconForDomain = options.fetchFaviconHash || fetchFaviconHash;
   const dnsIntelligenceEnabled = featureDecision('dns_intelligence', featurePolicy).enabled;
   const tlsIntelligenceEnabled = featureDecision('tls_intelligence', featurePolicy).enabled;
-  const deepScanComplete = (['rdap', 'whois', 'dns_intelligence', 'website_probe', 'tls_intelligence'] as const)
+  // This historical flag distinguishes the full Deep policy from a reduced
+  // recipe in Bulk and Lookup. It does not measure collector outcomes.
+  const allDeepSourcesEnabled = (['rdap', 'whois', 'dns_intelligence', 'website_probe', 'tls_intelligence'] as const)
     .every((feature) => featureDecision(feature, featurePolicy).enabled);
 
   // Registered - look for for-sale/parked/website signals (homepage fetch,
@@ -348,12 +350,14 @@ async function enrichWebsite(context: WebsiteContext, options: WebsiteEnrichment
     clientBehaviorProfile: null,
   };
 
+  let salePageInspected = false;
   if (homepage.status === 'fetched') {
     if (page) {
       const responseContentType = homepage.http?.response?.contentType;
       const pageIdentityEligible = typeof responseContentType !== 'string'
         || responseContentType.trim() === ''
         || /^(?:text\/html|application\/xhtml\+xml)(?:\s*;|$)/i.test(responseContentType.trim());
+      salePageInspected = pageIdentityEligible;
       htmlSignals = await extractHtmlSignals(page, observationHostname, {
         ...(options.signal ? { signal: options.signal } : {}),
         ...(pageAnalysis ? { htmlAnalysis: pageAnalysis } : {}),
@@ -451,8 +455,9 @@ async function enrichWebsite(context: WebsiteContext, options: WebsiteEnrichment
       detail: 'source' in registration && registration.source === 'dns'
         ? 'Authoritative DNS delegation confirms the domain is registered, but RDAP/WHOIS registration details were unavailable.'
         : selectedUrl ? 'The domain is registered. Website observations concern the explicitly selected URL.'
-        : observationHostname === domain ? 'Domain is registered and shows no for-sale signals.'
-          : 'The domain is registered. Website observations concern the separately identified hostname.',
+        : observationHostname !== domain ? 'The domain is registered. Website observations concern the separately identified hostname.'
+        : salePageInspected && pageCollectionComplete ? 'Domain is registered and shows no for-sale signals.'
+          : 'The domain is registered. Website evidence was insufficient to assess a for-sale listing.',
     } : {
     ...registration,
     state: 'for_sale',
@@ -467,7 +472,7 @@ async function enrichWebsite(context: WebsiteContext, options: WebsiteEnrichment
     http: retainedHttp,
     ...(options.observationHostname !== undefined || selectedUrl ? { observationHostname } : {}),
     ...(selectedUrl ? { webObservationMode: 'selected_url' as const } : {}),
-    deepScanComplete,
+    deepScanComplete: allDeepSourcesEnabled,
     webCollectionQuality: capturedWebCollectionQuality(
       !websiteProbeEnabled ? 'not_collected' : pageCollectionComplete ? 'complete'
         : homepage.status === 'fetched' ? 'partial' : 'unavailable',

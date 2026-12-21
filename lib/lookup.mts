@@ -312,7 +312,7 @@ async function runUnifiedLookup(classified: ClassifiedQuery, options: LookupOpti
     whoisPromise,
   });
     options.signal?.throwIfAborted();
-    if (receipt) options.onCollectionReceipt?.(receipt.finish());
+    if (receipt) options.onCollectionReceipt?.(receipt.finish('whois' in result ? result.whois?.parsed : undefined));
     return result;
   } finally {
     if (options.waitForStartedCollectors) await Promise.all(startedCollectors);

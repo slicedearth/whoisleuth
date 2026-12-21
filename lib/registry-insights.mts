@@ -355,13 +355,14 @@ export function buildRegistryInsights(input: {
   registrarRdapParsed?: unknown;
   registrarRdapStatus?: unknown;
   registrarRdapFetchedAt?: unknown;
-}, options: Readonly<{ rdapCapabilityCatalogReviewedAt?: string; version?: RegistryInsightsVersion }> = {}) {
+}, options: Readonly<{ rdapCapabilityCatalogReviewedAt?: string; version?: RegistryInsightsVersion; legacyComparison?: boolean }> = {}) {
   const version = options.version ?? REGISTRY_INSIGHTS_VERSION;
   if (!isSupportedRegistryInsightsVersion(version)) throw new TypeError('Unsupported registry insight version.');
   const rdap = record(input.rdapParsed);
   const whois = record(input.whoisParsed);
   const registrarRdap = record(input.registrarRdapParsed);
   const comparison = compareRegistrySources(rdap, whois, {
+    legacyComparison: options.legacyComparison === true,
     rdapStatus: input.rdapStatus,
     whoisStatus: input.whoisStatus,
   });

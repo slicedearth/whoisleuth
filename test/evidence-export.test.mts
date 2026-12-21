@@ -384,6 +384,39 @@ function fixtureResponse(): Record<string, unknown> {
 }
 
 describe('lookup evidence export', () => {
+  test('qualifies portable registration sets when validation or the entry limit drops a member', () => {
+    const source = fixtureResponse();
+    recordValue(recordValue(source.rdap).parsed).nameservers = ['ns1.example', null];
+    recordValue(recordValue(source.whois).parsed).statuses = Array(101).fill('clientTransferProhibited');
+    const exported = evidence.buildLookupEvidence(source, { generatedAt: '2026-09-03T12:00:00.000Z' });
+    assert.equal(recordValue(exported.sources.rdap.parsed).nameserversTruncated, true);
+    assert.equal(recordValue(exported.sources.whois.parsed).statusesTruncated, true);
+    const fields = exported.analysis.registryComparison.fields;
+    assert.equal(fields.find(field => field.label === 'Name servers')?.status, 'rdap_incomplete');
+    assert.equal(fields.find(field => field.label === 'Statuses')?.status, 'whois_incomplete');
+    assert.doesNotThrow(() => validateLookupEvidenceArtifactStructure(exported));
+  });
+
+  test('admits historical comparison and reconciliation only as one exact pair', () => {
+    const response = fixtureResponse();
+    const options = { generatedAt: '2026-09-03T12:00:00.000Z' };
+    const original = evidence.buildLookupEvidence(response, options);
+    recordValue(recordValue(response.rdap).parsed).nameserversTruncated = true;
+    const corrected = evidence.buildLookupEvidence(response, options);
+    assert.equal(corrected.analysis.registryComparison.fields.find(field => field.label === 'Name servers')?.status, 'rdap_incomplete');
+    assert.doesNotThrow(() => validateLookupEvidenceArtifactStructure(corrected));
+    // Earlier producers retained the loss flag but compared the visible subset.
+    const historical = structuredClone(corrected);
+    historical.analysis.registryComparison = original.analysis.registryComparison;
+    historical.analysis.registryInsights = original.analysis.registryInsights;
+    assert.doesNotThrow(() => validateLookupEvidenceArtifactStructure(historical));
+    for (const [comparison, insights] of [[corrected, historical], [historical, corrected]] as const) {
+      const mixed = structuredClone(comparison);
+      mixed.analysis.registryInsights = insights.analysis.registryInsights;
+      assert.throws(() => validateLookupEvidenceArtifactStructure(mixed), /registry insight derivation/u);
+    }
+  });
+
   test('restoration qualifiers apply to new publications, never to the interpretation of an earlier export', async () => {
     const bytes = readFileSync(new URL('./fixtures/lookup-evidence-v31-pending-delete.json', import.meta.url), 'utf8');
     const earlier = JSON.parse(bytes);

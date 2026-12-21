@@ -2,6 +2,7 @@ import { registryAccessProfileLabel } from '../registry-access.mts';
 import { isSupportedRegistryInsightsVersion, registrationGuidanceLabel } from '../../packages/contracts/registry-insights.mts';
 import { dnsAddressFamilyEvidence } from '../../packages/evidence/dns-query-outcome.mts';
 import { lookupCollectionReceiptReview } from '../../packages/evidence/lookup-collection-review.mts';
+import { lookupReceiptDiagnosticStates } from '../../lib/lookup-progress.mts';
 import { resolveRegistrarReportingRoute } from '../../packages/investigation/registrar-reporting-routes.mts';
 import { registrationResellers } from '../../packages/investigation/registration-resellers.mts';
 import { appendTechnologyLines } from './terminal-technology.mts';
@@ -766,7 +767,7 @@ function formatTerminalLookup(
   const collectionLines: string[] = [];
   if (detail === 'verbose') {
     collectionLines.push(`Generated      ${safeTerminalValue(document.generatedAt, 'unknown')}`);
-    const receipt = lookupCollectionReceiptReview(document.collectionReceipt);
+    const receipt = lookupCollectionReceiptReview(document.collectionReceipt, lookupReceiptDiagnosticStates(document));
     if (receipt) {
       collectionLines.push(`Original plan  ${receipt.selection}`);
       for (const choice of receipt.choices) collectionLines.push(`${choice.label}: ${choice.selected ? 'selected' : 'not selected'}`);

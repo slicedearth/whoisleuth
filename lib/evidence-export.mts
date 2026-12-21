@@ -107,6 +107,16 @@ function boundedStringList(value: unknown, count: number, length: number): strin
     .filter((item): item is string => item !== null))];
 }
 
+function projectPublicationList(output: UnknownRecord, source: UnknownRecord, key: string, count: number, length: number) {
+  if (!Object.hasOwn(source, key)) return;
+  const values = source[key];
+  output[key] = boundedStringList(values, count, length);
+  if ((key === 'nameservers' || key === 'statuses')
+    && (!Array.isArray(values) || values.length > count || values.some(item => !boundedString(item, length)))) {
+    output[`${key}Truncated`] = true;
+  }
+}
+
 function boundedHostname(value: unknown): string | null {
   const text = boundedString(value, 253)?.replace(/\.+$/u, '') || null;
   return text && isValidAsciiHostname(text, { requireDot: false }) ? text.toLowerCase() : null;
@@ -798,7 +808,7 @@ export function projectLookupEvidenceRdapPublication(value: unknown): UnknownRec
   if (!source) return null;
   const output = projectedKnownScalarRecord(source, LOOKUP_RDAP_PORTABLE_SCALARS) || {};
   for (const [key, [count, length]] of Object.entries(LOOKUP_RDAP_PORTABLE_STRING_LISTS)) {
-    if (Object.hasOwn(source, key)) output[key] = boundedStringList(source[key], count, length);
+    projectPublicationList(output, source, key, count, length);
   }
   if (Object.hasOwn(source, 'events')) {
     output.events = projectKnownArray(source.events, LOOKUP_RDAP_EVENT_SCALARS, 100)
@@ -885,7 +895,7 @@ export function projectLookupEvidenceWhoisPublication(value: unknown, schemaVers
     ['nameservers', PORTABLE_REGISTRATION_NAMESERVER_LIMIT, 253],
     ['fieldsTruncated', 64, 80],
   ] as const) {
-    if (Object.hasOwn(input, key)) output[key] = boundedStringList(input[key], count, length);
+    projectPublicationList(output, input, key, count, length);
   }
   output.contactsExcluded = true;
   return output;

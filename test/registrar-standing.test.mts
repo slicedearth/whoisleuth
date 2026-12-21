@@ -5,6 +5,7 @@ import path from 'node:path';
 import { describe, test } from 'node:test';
 
 import {
+  admitRegistrarStandingCatalogue,
   buildRegistrarStanding,
   registrarStandingCatalogueHealth,
 } from '../lib/registrar-standing.mts';
@@ -68,6 +69,36 @@ function writer() {
 }
 
 describe('registrar standing catalogue maintenance', () => {
+  test('reuses only admitted immutable editions while respecting each review clock', t => {
+    const now = new Date(REGISTRAR_STANDING_CATALOGUE.generatedAt);
+    const start = performance.now();
+    const first = buildRegistrarStanding({ registrarIanaId: '2', now });
+    const warm = performance.now();
+    let last;
+    for (let i = 0; i < 50; i++) last = buildRegistrarStanding({ registrarIanaId: '2', now });
+    t.diagnostic(`Built-in standing: first call ${(warm - start).toFixed(2)} ms; 50 warm calls ${(performance.now() - warm).toFixed(2)} ms (observational).`);
+    assert.deepEqual(last, first);
+    assert.notEqual(first.accreditation.sourceHealth, 'unavailable');
+    const early = new Date(now.getTime() - REGISTRAR_STANDING_MAX_FUTURE_SKEW_MS - 1);
+    assert.equal(buildRegistrarStanding({ registrarIanaId: '2', now: early }).accreditation.sourceHealth, 'unavailable');
+    assert.equal(registrarStandingCatalogueHealth(early).state, 'unavailable');
+    assert.deepEqual(buildRegistrarStanding({ registrarIanaId: '2', now }), first);
+
+    const observed = new Date(OBSERVED_AT);
+    const source = structuredClone(fixtureCatalogue());
+    const edition = admitRegistrarStandingCatalogue(source, observed);
+    const changed = admitRegistrarStandingCatalogue(buildRegistrarStandingSnapshot({
+      registrarRows: parseIanaRegistrarCsv(CSV.replace('Registrar",Accredited', 'Registrar",Terminated')), notices: [],
+    }, { generatedAt: OBSERVED_AT, ianaObservedAt: OBSERVED_AT, catalogueYear: 2026 }), observed);
+    assert.ok(Object.isFrozen(edition.iana.counts) && Object.isFrozen(edition.icann.notices[0]));
+    Object.assign(source.iana, { encodedStatuses: '' });
+    assert.equal(buildRegistrarStanding({ registrarIanaId: '2', now: observed, catalogue: source }).accreditation.sourceHealth, 'unavailable');
+    assert.throws(() => admitRegistrarStandingCatalogue(source, observed), /Invalid registrar/u);
+    assert.equal(buildRegistrarStanding({ registrarIanaId: '2', now: observed, catalogue: changed }).accreditation.state, 'terminated');
+    assert.equal(buildRegistrarStanding({ registrarIanaId: '2', now: observed, catalogue: edition }).accreditation.state, 'accredited');
+    assert.equal(buildRegistrarStanding({ registrarIanaId: '2', now: new Date('2027-01-01'), catalogue: edition }).compliance.state, 'stale');
+  });
+
   test('ends current-year absence coverage at rollover while preserving fresh accreditation', () => {
     const catalogue = buildRegistrarStandingSnapshot({
       registrarRows: parseIanaRegistrarCsv(CSV), notices: [],

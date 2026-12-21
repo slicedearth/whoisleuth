@@ -4,6 +4,7 @@
 // canonical form while consumers retain the original source values.
 
 import { isRedactionMarker } from '../packages/evidence/redaction-markers.mts';
+import { isValidAsciiDomainName } from '../packages/contracts/domain-name.mts';
 
 type UnknownRecord = Record<string, unknown>;
 type PublishedState = 'absent' | 'redacted' | 'value';
@@ -18,9 +19,13 @@ type RegistryComparisonOptions = {
   rdapStatus?: unknown;
   whoisStatus?: unknown;
   statusNormalizer?: (value: unknown) => string | null;
+  legacyComparison?: boolean;
 };
 type RdapPublicationComparisonOptions = { registryStatus?: unknown; registrarStatus?: unknown };
 type SourceHealth = {
+  rdap: UnknownRecord;
+  whois: UnknownRecord;
+  legacy: boolean;
   rdapStatus: unknown;
   whoisStatus: unknown;
   rdapCondition: SourceCondition;
@@ -39,14 +44,30 @@ function publishedState(value: unknown): PublishedState {
   return 'value';
 }
 
-function sourceCondition(status: unknown): SourceCondition {
+function sourceCondition(status: unknown, legacy: boolean): SourceCondition {
   if (status === 'partial') return 'incomplete';
+  if (!legacy && status !== undefined && status !== 'success' && status !== 'complete') return 'unavailable';
   if (typeof status === 'string' && ['error', 'unsupported', 'not_found', 'skipped', 'disabled'].includes(status)) return 'unavailable';
   return 'complete';
 }
 
-function fieldState(value: unknown, condition: SourceCondition): FieldState {
+function fieldState(value: unknown, condition: SourceCondition, source: UnknownRecord, key: string, legacy: boolean): FieldState {
   const state = publishedState(value);
+  if (!legacy) {
+    if (condition === 'unavailable') return condition;
+    // A partial chain may still publish a complete scalar. A retained set
+    // cannot establish equality (or a difference) when members may be missing.
+    if (source.serverTruncated === true || source.truncated === true || source[`${key}Truncated`] === true
+      || Array.isArray(source.fieldsTruncated) && (source.fieldsTruncated.length > 64 || source.fieldsTruncated.includes(key))
+      || key.endsWith('Date') && source.eventsTruncated === true
+      || key === 'dnssec' && state === 'value' && !['signed', 'unsigned'].includes(normalizeDnssec(value) ?? '')) return 'incomplete';
+    if (key === 'nameservers' || key === 'statuses') {
+      if (condition !== 'complete' || source.chainStatus === 'partial') return 'incomplete';
+      if (state === 'value' && (!Array.isArray(value) || value.length > (key === 'statuses' ? 100 : 200)
+        || value.some(item => key === 'statuses' ? !normalizeStatus(item)
+          : typeof item !== 'string' || !isValidAsciiDomainName(item.trim().replace(/\.$/u, ''))))) return 'incomplete';
+    }
+  }
   return state === 'absent' && condition !== 'complete' ? condition : state;
 }
 
@@ -143,7 +164,7 @@ function sameNormalizedValue(left: unknown, right: unknown): boolean {
 function displayValue(value: unknown, state: FieldState, status: unknown): string {
   if (state === 'absent') return 'Not published';
   if (state === 'redacted') return 'Redacted by source';
-  if (state === 'incomplete') return 'Not observed (partial source)';
+  if (state === 'incomplete' && publishedState(value) !== 'value') return 'Not observed (partial source)';
   if (state === 'unavailable') {
     if (status === 'unsupported') return 'Unsupported by source';
     if (status === 'not_found') return 'No matching registry object';
@@ -200,6 +221,7 @@ function classifyFieldStatus(
 
 function compareField(
   label: string,
+  key: string,
   rdapValue: unknown,
   whoisValue: unknown,
   normalize: (value: unknown) => unknown,
@@ -210,8 +232,9 @@ function compareField(
   const whoisPublishedState = publishedState(whoisValue);
   if (rdapPublishedState === 'absent' && whoisPublishedState === 'absent') return null;
 
-  const rdapState = fieldState(rdapValue, sourceHealth.rdapCondition);
-  const whoisState = fieldState(whoisValue, sourceHealth.whoisCondition);
+  const whoisKey = key === 'domain' ? 'domainName' : key === 'handle' ? 'registryDomainId' : key;
+  const rdapState = fieldState(rdapValue, sourceHealth.rdapCondition, sourceHealth.rdap, key, sourceHealth.legacy);
+  const whoisState = fieldState(whoisValue, sourceHealth.whoisCondition, sourceHealth.whois, whoisKey, sourceHealth.legacy);
 
   return {
     label,
@@ -236,11 +259,13 @@ export function compareRegistrySources(
 ) {
   const rdap = record(rdapParsed);
   const whois = record(whoisParsed);
+  const legacy = options.legacyComparison === true;
   const sourceHealth = {
+    rdap, whois, legacy,
     rdapStatus: options.rdapStatus || null,
     whoisStatus: options.whoisStatus || null,
-    rdapCondition: sourceCondition(options.rdapStatus),
-    whoisCondition: sourceCondition(options.whoisStatus),
+    rdapCondition: sourceCondition(options.rdapStatus, legacy),
+    whoisCondition: sourceCondition(options.whoisStatus, legacy),
   };
   const statusNormalizer = options.statusNormalizer || normalizeStatus;
   const dateField = (label: string, field: string, fallbackAction: string) => {
@@ -248,22 +273,22 @@ export function compareRegistrySources(
     const whoisLifecycle = record(whois.lifecycle);
     const rdapValue = rdapLifecycleDate(rdap, field, fallbackAction);
     const whoisValue = whois[field] || whoisLifecycle[field] || null;
-    return compareField(label, rdapValue, whoisValue, normalizeDate, sourceHealth, {
+    return compareField(label, field, rdapValue, whoisValue, normalizeDate, sourceHealth, {
       rdap: rdapLifecycle[`${field}Iso`] || rdapValue,
       whois: whois[`${field}Iso`] || whoisLifecycle[`${field}Iso`] || whoisValue,
     });
   };
   const fields = [
-    compareField('Domain', rdap.domain, whois.domainName, normalizeDomain, sourceHealth),
-    compareField('Registry object ID', rdap.handle, whois.registryDomainId, normalizeText, sourceHealth),
-    compareField('Registrar', registrarValue(rdap.registrar), whois.registrar, normalizeText, sourceHealth),
-    compareField('Registrar IANA ID', rdap.registrarIanaId, whois.registrarIanaId, normalizeText, sourceHealth),
+    compareField('Domain', 'domain', rdap.domain, whois.domainName, normalizeDomain, sourceHealth),
+    compareField('Registry object ID', 'handle', rdap.handle, whois.registryDomainId, normalizeText, sourceHealth),
+    compareField('Registrar', 'registrar', registrarValue(rdap.registrar), whois.registrar, normalizeText, sourceHealth),
+    compareField('Registrar IANA ID', 'registrarIanaId', rdap.registrarIanaId, whois.registrarIanaId, normalizeText, sourceHealth),
     dateField('Created', 'createdDate', 'registration'),
     dateField('Expires', 'expiryDate', 'expiration'),
     dateField('Last updated', 'updatedDate', 'last changed'),
-    compareField('DNSSEC', rdap.dnssec, whois.dnssec, normalizeDnssec, sourceHealth),
-    compareField('Statuses', rdap.statuses, whois.statuses, (values) => normalizeSet(values, statusNormalizer, 100), sourceHealth),
-    compareField('Name servers', rdap.nameservers, whois.nameservers, (values) => normalizeSet(values, normalizeNameserver, 200), sourceHealth),
+    compareField('DNSSEC', 'dnssec', rdap.dnssec, whois.dnssec, normalizeDnssec, sourceHealth),
+    compareField('Statuses', 'statuses', rdap.statuses, whois.statuses, (values) => normalizeSet(values, statusNormalizer, 100), sourceHealth),
+    compareField('Name servers', 'nameservers', rdap.nameservers, whois.nameservers, (values) => normalizeSet(values, normalizeNameserver, 200), sourceHealth),
   ].filter((field) => field !== null);
 
   const counts: Record<FieldStatus, number> = {
@@ -312,19 +337,23 @@ export function compareRdapPublications(
   const registry = record(registryParsed);
   const registrar = record(registrarParsed);
   const registrarLifecycle = record(registrar.lifecycle);
+  const publication = (source: UnknownRecord) => ({
+    dnssec: source.dnssec, statuses: source.statuses, nameservers: source.nameservers,
+    serverTruncated: source.serverTruncated, truncated: source.truncated, eventsTruncated: source.eventsTruncated,
+    nameserversTruncated: source.nameserversTruncated, statusesTruncated: source.statusesTruncated,
+  });
   const comparison = compareRegistrySources(
     {
+      ...publication(registry),
       domain: registry.domain,
       registrar: registry.registrar,
       registrarIanaId: registry.registrarIanaId,
       lifecycle: registry.lifecycle,
       events: Array.isArray(registry.events) ? registry.events.slice(0, 100) : [],
-      dnssec: registry.dnssec,
-      statuses: Array.isArray(registry.statuses) ? registry.statuses.slice(0, 100) : [],
-      nameservers: Array.isArray(registry.nameservers) ? registry.nameservers.slice(0, 200) : [],
       handle: null,
     },
     {
+      ...publication(registrar),
       domainName: registrar.domain,
       registrar: registrarValue(registrar.registrar),
       registrarIanaId: registrar.registrarIanaId,
@@ -334,9 +363,6 @@ export function compareRdapPublications(
       expiryDateIso: registrarLifecycle.expiryDateIso,
       updatedDate: registrarLifecycle.updatedDate,
       updatedDateIso: registrarLifecycle.updatedDateIso,
-      dnssec: registrar.dnssec,
-      statuses: Array.isArray(registrar.statuses) ? registrar.statuses.slice(0, 100) : [],
-      nameservers: Array.isArray(registrar.nameservers) ? registrar.nameservers.slice(0, 200) : [],
     },
     {
       rdapStatus: options.registryStatus,
