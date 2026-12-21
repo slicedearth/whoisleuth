@@ -9,6 +9,7 @@ import { containmentProposalSummaryPin } from './case-containment-proposal.mts';
 import { caseIncidentObjects } from './case-object-coverage.mts';
 import { sameCaseResponseObject, type CaseResponseObject } from './case-response-object.mts';
 import { isCaseDeliveryEvent } from './case-packet-correction.mts';
+import { comparableEffectPin } from './case-response-outcomes.mts';
 import { escapeCaseMarkdownInline } from './case-markdown.mts';
 import {
   CONTAINMENT_CONTROL_LAYERS,
@@ -43,7 +44,7 @@ export const OUTCOME_OBSERVATION_STATES = Object.freeze({
   still_observed: 'Later comparable observation still recorded the object',
   partial: 'Partial or unavailable observation',
   conditions_not_recorded: 'No recorded recheck conditions; not assessed',
-  conditions_not_comparable: 'Recheck conditions differ or were not confirmed',
+  conditions_not_comparable: 'Recheck conditions or exact-object evidence could not be matched',
   before_proposal_retained: 'Stale: measured before this proposal was retained',
   before_reported_action: 'Stale: measured before the linked reported action',
   after_review_time: 'Measured after this review time; not assessed',
@@ -147,6 +148,7 @@ export function reviewContainmentOutcome(record: CaseRecord, proposals: readonly
       else if (!review.recheck) state = 'conditions_not_recorded';
       else if (review.recheck.conditionsMatch !== 'comparable') state = 'conditions_not_comparable';
       else if (review.completeness !== 'complete' || review.state === 'not_checked' || review.state === 'unavailable') state = 'partial';
+      else if (!comparableEffectPin(review, record.evidencePins)) state = 'conditions_not_comparable';
       else state = review.state === 'still_observed' ? 'still_observed' : 'change_recorded';
       return { reviewId: review.id, observedAt: review.observedAt, sourceClass: review.sourceClass, recordedState: review.state,
         completeness: review.completeness, conditions: review.recheck?.conditionsMatch ?? 'not_recorded', state };

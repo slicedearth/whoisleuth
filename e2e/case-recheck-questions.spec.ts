@@ -46,7 +46,12 @@ test('saved recheck questions preserve drafts and bind later source-qualified an
   expect(saved.observedEffects.reviews).toEqual([]);
   expect(saved.assertions[0]!.recheck).toEqual({ targetHostname: target, baselinePinId: 'baseline-pin', conditions });
   const form = section.getByRole('form', { name: 'Record a recheck', exact: true });
+  const outcome = form.getByRole('combobox', { name: /Independent object outcome/ });
+  await expect(outcome).toBeVisible();
   await form.getByRole('combobox', { name: 'Saved question', exact: true }).selectOption({ label: questionText });
+  await expect(form.getByText(`This question covers ${target}.`, { exact: false })).toBeVisible();
+  await expect(outcome).toHaveCount(0);
+  await expect(form.getByLabel('Object independently observed')).toHaveCount(0);
   await form.getByRole('combobox', { name: 'Comparison conditions', exact: true }).selectOption('comparable');
   await form.getByRole('combobox', { name: 'Observed effect', exact: true }).selectOption('not_reproduced');
   for (const id of ['baseline-pin', 'failed-pin']) {

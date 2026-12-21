@@ -72,6 +72,35 @@ function observe(record: CaseRecord, hour: number, state: CaseObservedEffectStat
     sourceClass: 'analyst', source: 'Analyst compared supplied captures', responseObject: object, ...recheck } }, when);
 }
 
+test('a hostname answer cannot stand in for a page recheck, including in older reviews', () => {
+  const { record, page } = setup();
+  const first = retain(record, page, hostRule, at(1), at(1), 'broad');
+  const withQuestion = save(first.record, { assertion: { kind: 'next_step', statement: 'Has the other hostname changed?',
+    recheck: { targetHostname: 'other.shared.example', conditions: 'Same view', baselinePinId: null } } }, at(2));
+  const generic = caseRecheckAnswerContext(withQuestion.assertions.at(-1)!, 'comparable');
+  const manual = { state: 'changed', observedAt: at(3), completeness: 'complete', sourceClass: 'analyst',
+    source: 'Supplied observation', responseObject: page } as const;
+  assert.throws(() => save(withQuestion, { observedEffectReview: { ...manual, recheck: generic } }, at(3)), /general hostname/);
+  const exact = caseRecheckAnswerContext(record.assertions[0]!, 'comparable');
+  assert.throws(() => save(first.record, { observedEffectReview: { ...manual, recheck: exact } }, at(3)), /baseline and later evidence/);
+
+  const current = observe(first.record, 3, 'changed', page);
+  const assess = (value: CaseRecord) => reviewContainmentOutcome(value, [first.proposal], 'broad', at(4)).targets[0]!;
+  assert.equal(assess(current).state, 'later_change_recorded');
+  const review = current.observedEffects.reviews[0]!;
+  for (const change of [{ recheck: generic, evidencePinId: null }, { evidencePinId: null }, { observedAt: at(2) }]) {
+    const old = { ...current, observedEffects: { ...current.observedEffects, reviews: [{ ...review, ...change }] } };
+    assert.equal(assess(old).observations[0]?.state, 'conditions_not_comparable');
+  }
+  const baseline = current.evidencePins.find(pin => pin.id === exact.baselinePinId)!;
+  const { observationHostname: _host, ...unscoped } = baseline;
+  for (const replacement of [{ ...baseline, observationHostname: 'other.shared.example' }, unscoped,
+    { ...baseline, responseObject: { ...page, identifier: 'https://shared.example/other' } }]) {
+    const evidencePins = current.evidencePins.map(pin => pin.id === exact.baselinePinId ? replacement : pin);
+    assert.equal(assess({ ...current, evidencePins }).observations[0]?.state, 'conditions_not_comparable');
+  }
+});
+
 test('only events citing the selected proposal’s review are linked, and only comparable later observations are independent support', () => {
   let { record, page } = setup();
   const first = retain(record, page, hostRule, at(1), at(1), 'broad');

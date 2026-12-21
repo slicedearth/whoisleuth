@@ -259,6 +259,7 @@ export function createCase(input: CaseInput, nowIso?: string): CaseRecord {
         now,
         pinIds,
         new Set(sightings.map((item) => item.id)),
+        evidencePins,
       )
     : normalizeCaseObservedEffectHistory(undefined, now);
   for (const review of observedEffects.reviews) {
@@ -522,6 +523,7 @@ export function updateCase(
       now,
       pinIds,
       new Set(sightings.map((item) => item.id)),
+      evidencePins,
     );
   }
   let closures = normalizeCaseClosureHistory(

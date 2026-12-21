@@ -76,6 +76,7 @@
   const selection = $derived(selectCaseRecheckQuestion(record.assertions, draft.value));
   const questions = $derived(selection.questions);
   const recheck = $derived(selection.context);
+  const allowsObjectOutcome = $derived(!recheck || Boolean(recheck.responseObject));
   const comparisonWarnings = $derived(
     recheck
       ? caseRecheckComparisonWarnings(recheck, record.evidencePins, retained ? selected : undefined)
@@ -291,8 +292,8 @@
     const unchanged = draft.capture();
     let responseObject;
     try {
-      responseObject = recheck?.responseObject ?? selectedCaseResponseObject(record, draft.value.responseObject);
-      assertCaseObjectObservationOutcome(draft.value.objectOutcome || undefined, recheck ?? undefined,
+      responseObject = recheck ? recheck.responseObject : selectedCaseResponseObject(record, draft.value.responseObject);
+      assertCaseObjectObservationOutcome(allowsObjectOutcome && draft.value.objectOutcome || undefined, recheck ?? undefined,
         retained?.completeness ?? draft.value.effectCompleteness, record.evidencePins, retained ? selected : undefined,
         retained?.observedAt ?? manualTime ?? new Date().toISOString());
     } catch (cause) { error = cause instanceof Error ? cause.message : 'Review the exact-object comparison.'; return; }
@@ -317,7 +318,7 @@
             limitations: list(draft.value.effectLimitations),
             ...(recheck ? { recheck } : {}),
             ...(responseObject ? { responseObject } : {}),
-            ...(draft.value.objectOutcome ? { objectOutcome: draft.value.objectOutcome } : {}),
+            ...(allowsObjectOutcome && draft.value.objectOutcome ? { objectOutcome: draft.value.objectOutcome } : {}),
           },
         },
         `Recorded an independent observed-effect review for ${record.domain}.`,
@@ -439,8 +440,11 @@
     }}
   />
   {#if recheck?.responseObject}<p class="notice">Object: {recheck.responseObject.kind.replaceAll('_', ' ')} · {recheck.responseObject.identifier}. Current evidence must explicitly concern this same object.</p>
+  {:else if recheck}<p class="notice">This question covers {recheck.targetHostname}. To record an outcome for a specific object, choose a question that names it.</p>
   {:else}<CaseResponseObjectSelect {record} label="Object independently observed" bind:value={draft.value.responseObject} />{/if}
+  {#if allowsObjectOutcome}
   <label class="field">Independent object outcome<select bind:value={draft.value.objectOutcome}><option value="">No object outcome</option>{#each CASE_RESPONSE_OBJECT_OUTCOMES as outcome}<option value={outcome}>{outcome.replaceAll('_', ' ')}</option>{/each}</select><small>Record a change only when complete checks of the same item can be compared. A failed check is not evidence of removal.</small></label>
+  {/if}
   {#if selected}
     <label class="choice source-choice"
       ><input type="checkbox" bind:checked={draft.value.effectUsePinMetadata} />Use selected source details</label

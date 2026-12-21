@@ -168,10 +168,21 @@ export function appendCaseObservedEffectReview(
   now: string,
   validPinIds?: ReadonlySet<string>,
   validSightingIds?: ReadonlySet<string>,
+  pins: readonly CaseEvidencePin[] = [],
 ): CaseObservedEffectHistory {
   const item = record(raw);
   const created = normalizeObservedEffectReview({ ...item, id: freshId('effect-review'), createdAt: now }, now, validPinIds, validSightingIds);
   if (!created) throw new Error('An independent observed-effect review requires a valid state, time, source class, and source.');
+  // Keep older unbound reviews readable, but do not create new object claims from a host question.
+  if (created.responseObject && created.recheck) {
+    if (!sameCaseResponseObject(created.recheck.responseObject, created.responseObject)) {
+      throw new TypeError('Choose a recheck question for this exact object, not a general hostname question.');
+    }
+    if (created.recheck.conditionsMatch === 'comparable' && created.completeness === 'complete'
+      && created.state !== 'unavailable' && created.state !== 'not_checked' && !comparableEffectPin(created, pins)) {
+      throw new TypeError('An exact-object comparison needs complete baseline and later evidence for that object at the recorded times.');
+    }
+  }
   return normalizeCaseObservedEffectHistory({
     reviews: [...current.reviews, created],
     omitted: current.omitted,
@@ -400,7 +411,7 @@ function sameRecheckQuestion(left: CaseObservedEffectReview, right: CaseObserved
     && sameCaseResponseObject(two.responseObject, right.responseObject));
 }
 
-function comparableEffectPin(review: CaseObservedEffectReview, pins: readonly CaseEvidencePin[], baselinePinId?: string): CaseEvidencePin | undefined {
+export function comparableEffectPin(review: CaseObservedEffectReview, pins: readonly CaseEvidencePin[], baselinePinId?: string): CaseEvidencePin | undefined {
   const context = review.recheck;
   const pin = pins.find(item => item.id === review.evidencePinId);
   const time = normalizeExplicitIsoTimestamp(review.observedAt);
