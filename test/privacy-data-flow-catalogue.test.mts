@@ -382,9 +382,20 @@ describe('privacy data-flow catalogue', () => {
       assert.equal(flow.requestPurpose, definition.collection.scope);
       assert.equal(flow.collectionMode, definition.collection.mode);
       const help = commandHelp(definition.command);
-      assert.match(help, new RegExp(definition.collection.mode === 'offline' ? 'Collection:\\n  Offline:' : 'Collection:\\n  Network:', 'u'));
+      const effect = cliInvocationNetworkEffect(definition.command, []);
+      const collection = /^Collection:\n  (Offline|Network)(?: unless (--[a-z-]+))?: /mu.exec(help);
+      assert.ok(collection, definition.command);
+      assert.equal(collection[1]?.toLowerCase(), effect);
+      if (definition.execution.networkEffect === 'conditional_network') {
+        const flag = collection[2];
+        assert.ok(flag, definition.command);
+        assert.notEqual(cliInvocationNetworkEffect(definition.command, [flag]), effect);
+      } else {
+        assert.equal(collection[2], undefined);
+      }
       assert.ok(help.includes(definition.collection.scope));
-      assert.ok(help.includes(definition.reference.boundary));
+      const boundary = help.split('\nBoundary:\n  ')[1]?.split('\n\nOptions:')[0];
+      assert.equal(boundary?.replaceAll('.\n  ', '. '), definition.reference.boundary, definition.command);
     }
 
     const lookupPlan = buildCliLookupPlan('catalogue.example.test', classifyQuery('catalogue.example.test'), true);
