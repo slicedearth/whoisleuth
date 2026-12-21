@@ -396,7 +396,7 @@
     .dashboard-lookup{padding-top:12px}
   }
   @media(max-width:460px){.saved-actions,.dashboard-actions nav{column-gap:12px}}
-  .workspace-directory{margin:20px 0;padding:16px;scroll-margin-top:80px}.workspace-directory summary{font:700 var(--text-sm) var(--font-heading)}.workspace-directory-body{padding-top:18px}
+  .workspace-directory{margin:20px 0;scroll-margin-top:80px}.workspace-directory-body{padding:0 var(--card-pad) var(--card-pad)}
   .workspace-mutation-status{margin:16px 0 0;padding:10px 12px;border-left:2px solid var(--accent2);background:color-mix(in srgb,var(--accent2) 7%,transparent);color:var(--text);font-size:var(--text-sm);line-height:1.5}
   .summary-error{margin:14px 0 0;color:var(--amber);font-size:var(--text-sm)}
   .summary-error:empty{display:none}

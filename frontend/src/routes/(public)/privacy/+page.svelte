@@ -341,7 +341,7 @@
   .policy li+li{margin-top:.35rem}
   @media(max-width:820px){
     .policy-layout{display:block}
-    .policy-index{position:relative;top:auto;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;margin-bottom:12px;overflow:visible}
+    .policy-index{position:relative;top:auto;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:3px;margin-bottom:12px;overflow:visible}
     .policy-index p{grid-column:1/-1;margin:3px 8px 8px}
     .policy-index a{min-width:0;overflow-wrap:anywhere}
     .policy h2{scroll-margin-top:18px}

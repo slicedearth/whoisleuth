@@ -22,7 +22,7 @@
 </section>
 
 <style>
-  .intake-tools{min-width:0;border-block:1px solid var(--border);padding-block:12px;display:grid;gap:8px}
+  .intake-tools{min-width:0;margin-top:var(--section-gap);border-block:1px solid var(--border);padding-block:12px;display:grid;gap:8px}
   h2,p{margin:0}h2{font-size:var(--text-md)}p{font-size:var(--text-xs);color:var(--muted)}
   summary{cursor:pointer;min-height:32px;padding-block:4px;line-height:1.5}
   summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px}

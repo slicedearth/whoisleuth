@@ -166,7 +166,10 @@
             {/each}
           </div>
         {:else if task.id === 'plan'}
-          <a class="text-link" href="/examples#example-lookup-preflight">Read a fictional lookup plan</a>
+          <div class="sample-downloads">
+            <span>Fictional output:</span>
+            <a class="text-link" href="/examples#example-lookup-preflight">Read a fictional lookup plan</a>
+          </div>
         {/if}
         <CopyableCommand command={task.command} compact showCopy={false} />
       </li>
@@ -344,12 +347,13 @@
   .quick-tasks li>:global(.copy-control){align-self:center;justify-self:end}
   .quick-tasks li>:global(.copy-control button){min-height:44px}
   .quick-tasks li:has(:global(.copy-fallback))>:global(.copyable-command){display:none}
-  .quick-tasks li>:global(.copy-control:has(.copy-fallback)),.quick-tasks dl,.sample-downloads,.quick-tasks li>a,.quick-tasks li>:global(.copyable-command){grid-column:1/-1}
+  .quick-tasks li>:global(.copy-control:has(.copy-fallback)),.quick-tasks dl,.sample-downloads,.quick-tasks li>:global(.copyable-command){grid-column:1/-1}
   .quick-tasks p,.quick-tasks dl{margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .quick-tasks dl{display:grid;gap:6px;padding-block:4px}.quick-tasks dl div{display:flex;gap:6px;min-width:0}
   .quick-tasks dt{flex:none;min-width:5rem;color:var(--text);font-weight:650}.quick-tasks dd{margin:0;min-width:0;overflow-wrap:anywhere}
   .sample-downloads{display:flex;align-items:center;flex-wrap:wrap;gap:.35rem;font-size:var(--text-xs);color:var(--muted)}
-  .sample-downloads button{min-height:44px;gap:6px;font:600 var(--text-xs)/1.4 var(--mono)}
+  .sample-downloads .text-link{display:inline-flex;align-items:center;min-height:44px}
+  .sample-downloads button{min-height:44px;gap:4px;padding-inline:6px;font:600 var(--text-xs)/1.4 var(--mono)}
   .sample-downloads:has(button + button) span{flex-basis:100%}
   @container (min-width:45rem){
     .quick-tasks ul{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -360,7 +364,6 @@
     .quick-tasks li>:global(.copy-control:has(.copy-fallback)){grid-row:4;grid-column:1/-1;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-sm)}
     .quick-tasks dl,.sample-downloads{align-content:start}
     .sample-downloads span{flex-basis:100%}
-    .quick-tasks li > .text-link{align-self:end;justify-self:start;min-height:44px;display:flex;align-items:center}
   }
   .quick-tasks .quick-task-links{display:flex;align-items:center;flex-wrap:wrap;gap:0 16px;margin-bottom:10px}
   .quick-task-links a{display:inline-flex;text-decoration:underline;text-underline-offset:.2em;align-items:center;min-height:44px;font-weight:650}

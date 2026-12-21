@@ -72,7 +72,7 @@
     .tab-count{font-size:var(--text-2xs)}
     .monitor-views:has(> :nth-child(3):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}
     .monitor-views:has(> :nth-child(3):last-child) button{
-      flex-direction:column;
+      flex-wrap:wrap;
       align-items:center;
       justify-content:center;
       gap:3px;

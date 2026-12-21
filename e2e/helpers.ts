@@ -258,7 +258,11 @@ export async function expectCentredStatusMarks(scope: Locator) {
     const matrix = ink?.getScreenCTM();
     if (!bounds || !matrix || (bounds.width === 0 && bounds.height === 0)) return null;
     const glyph = new DOMPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2).matrixTransform(matrix);
-    const box = element.getBoundingClientRect();
+    // In a chart, compare the painted glyph with the actual node behind it.
+    // Some engines include the offset from the parent SVG origin in a nested SVG's bounds.
+    const frame = element.matches('.agreement-glyph') ? element.parentElement?.querySelector('.agreement-marker') : element;
+    if (!frame) return null;
+    const box = frame.getBoundingClientRect();
     return { name: element.getAttribute('data-icon'), offsetX: Math.abs(glyph.x - (box.left + box.width / 2)),
       offsetY: Math.abs(glyph.y - (box.top + box.height / 2)) };
   }));

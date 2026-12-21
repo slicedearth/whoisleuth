@@ -357,7 +357,7 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
   await expect(keyFacts.locator('[data-fact-id="dns.addresses"] dd')).toContainText('192.0.2.10');
   await expect(keyFacts.locator('[data-fact-id="dns.addresses"] dd')).toContainText('DNS · partial');
   await expect(keyFacts.locator('[data-fact-id="tls.issuer"] dd')).toContainText('Not collected');
-  await expect(keyFacts.locator('[data-fact-id="http.response_status"] small')).toHaveText(/^HTTP · success · Checked \d{2} \w+ 2026, /u);
+  await expect(keyFacts.locator('[data-fact-id="http.response_status"] small')).toHaveText(/^HTTP · success · Checked 13 (?:Jul|July) 2026(?:,| at) 00:00:00 UTC$/u);
   await expect(keyFacts.locator('[data-fact-id="registration.created"] small time')).toHaveAttribute('datetime', '2026-08-21T11:00:00.000Z');
   await expect(keyFacts.getByRole('link', { name: 'Registration sources' })).toHaveAttribute('href', '#registry');
   const authoritySummary = page.getByText('Registration authority and observed object', { exact: true });

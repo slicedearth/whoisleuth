@@ -100,12 +100,12 @@
     padding-bottom:6px;
     --lens-centre:76% 41%;
   }
-  @media screen and (min-width:960px) and (forced-colors:none){
+  @media screen and (min-width:981px) and (forced-colors:none){
     .hero-copy.lens-field::before {
-      --size:min(48cqi,12rem);
+      --size:min(25cqi,6rem);
       --lens-centre:38% 38%;
       --lens-line:rgb(var(--interface-accent-rgb) / .12);
-      inset:-1.5rem 0 auto auto;
+      inset:auto 0 calc(100% + .5rem) auto;
       width:var(--size);
       aspect-ratio:1;
       background:
@@ -160,6 +160,7 @@
     .hero{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;max-width:760px;margin-inline:auto}
     .hero-kicker{display:flex}
     .hero-copy{max-width:550px;padding:0 0 24px}
+    .hero-copy.lens-field::before{display:none}
     .hero-preview{grid-area:auto}
     .start-options{margin-top:14px}
   }

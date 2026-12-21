@@ -160,6 +160,13 @@ test('optional Case covers and workspace markers stay temporary and retain exact
 });
 
 test('Monitor tabs keep names and counts together as they wrap without changing the selected view', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/monitor');
+  const inbox = page.getByRole('tab', { name: /^Inbox/u });
+  await expect(inbox.locator('.tab-count')).toHaveText('0');
+  const nameBox = await inbox.locator('.tab-label').boundingBox();
+  const countBox = await inbox.locator('.tab-count').boundingBox();
+  expect(Math.abs(nameBox!.y + nameBox!.height / 2 - countBox!.y - countBox!.height / 2)).toBeLessThanOrEqual(1);
   await page.setViewportSize({ width: 320, height: 700 });
   for (const direction of ['ltr', 'rtl']) {
     await page.goto('/monitor?view=timeline');

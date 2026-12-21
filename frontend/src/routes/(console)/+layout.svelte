@@ -103,7 +103,6 @@
   const showCaseContext = $derived(Boolean(selectedCaseId)
     && page.url.pathname !== '/cases'
     && !(page.url.pathname === '/monitor' && (page.url.searchParams.get('view') === 'cases' || page.url.searchParams.has('case'))));
-  const wideWorkspace = $derived(workspaceLayout !== 'hub');
   const triageUndo = $derived(page.url.pathname === '/bulk' || page.url.pathname === '/discover');
   const currentTask = $derived(consoleNavigationGroups.flatMap(group => group.items)
     .find(item => isNavigationItemActive(item, page.url))?.label
@@ -374,7 +373,7 @@
       <div class="console-header-actions">
         <div class="command-control">
           <button class="command-trigger" type="button" aria-label="Search console navigation" aria-keyshortcuts="Control+k Meta+k" bind:this={commandTrigger} onpointerenter={() => preloadBestEffort(() => import('#lib/console-command-navigation.ts'))} onfocus={() => preloadBestEffort(() => import('#lib/console-command-navigation.ts'))} onclick={()=>void openCommandPalette()}><span class="command-icon" aria-hidden="true"><IntelligenceIcon name="search" size={18} /></span><span class="command-label">Search</span></button>
-          <kbd class="shortcut-wide" aria-hidden="true">Ctrl+K / <CommandKey />+K</kbd>
+          <kbd class="shortcut-wide" aria-hidden="true">Ctrl+K or <CommandKey />+K</kbd>
         </div>
         <span class="sign-out-control">
           <button class="console-sign-out" type="button" disabled={signingOut} onclick={logout}>{signingOut?(logoutUnknown?'Checking…':'Signing out…'):(logoutUnknown?'Check session':'Sign out')}</button>
@@ -418,7 +417,7 @@
     </aside>
     {#if navOpen}<button class="scrim" tabindex="-1" aria-hidden="true" onclick={()=>void closeNavigation()}></button>{/if}
     <div class:triage-notice={triageUndo} bind:this={noticeDock} bind:clientHeight={noticeDockHeight} inert={navOpen||commandOpen}><AnalystUndo inlineMobile={triageUndo} /></div>
-    <main id="main-content" data-presentation={presentation} data-workspace={workspaceLayout} use:keepFocusBelow={() => triageUndo && noticeDockHeight ? noticeDock : consoleHeader} class:wide-workspace={wideWorkspace} tabindex="-1" inert={navOpen||commandOpen} aria-hidden={navOpen||commandOpen?'true':undefined}>
+    <main id="main-content" data-presentation={presentation} data-workspace={workspaceLayout} use:keepFocusBelow={() => triageUndo && noticeDockHeight ? noticeDock : consoleHeader} tabindex="-1" inert={navOpen||commandOpen} aria-hidden={navOpen||commandOpen?'true':undefined}>
       <!-- One mount point for Tab references keeps its selections across presentation changes; CSS places it in the context row. -->
       <div class="console-top" class:with-selection={showCaseContext}>
       <section class="console-context" aria-label="Current investigation context">
@@ -525,7 +524,7 @@
   main:not([data-presentation='bench']) .investigation-content{grid-column:1/-1}
   main[data-presentation='bench'] .presentation-workspace{grid-column:1/-1}
   @media(min-width:1600px){
-    main[data-presentation='bench'].wide-workspace{width:100%}
+    main[data-presentation='bench']{width:100%}
     [data-presentation='bench'] .presentation-workspace.references-open{grid-template-columns:minmax(0,1fr) minmax(20rem,28rem);align-items:start}
     [data-presentation='bench'] .presentation-workspace.references-open>.investigation-content{grid-column:1;grid-row:1}
     [data-presentation='bench'] .presentation-workspace.references-open>.tab-references{grid-column:2;grid-row:1}
@@ -545,8 +544,8 @@
     .context-bar{gap:0 14px}
     .context-bar .context-backend{border-inline-start:1px solid var(--border);padding-inline-start:12px}
     .console-context{column-gap:18px}
-    main[data-workspace='triage']{padding-inline:clamp(22px,2.4vw,44px)}
-    main[data-workspace='management']{padding-inline:clamp(24px,3vw,48px)}
+    .shell>main{padding-inline:clamp(22px,2.4vw,44px)}
+    main[data-workspace='hub'] .investigation-content{width:min(100%,72.75rem);margin-inline:auto}
   }
   .context-backend{display:flex;align-items:baseline;gap:5px;margin:0;font:inherit}
   .context-backend .separator{margin-inline-start:5px}
@@ -595,6 +594,19 @@
   .sign-out-error{position:absolute;z-index:20;top:calc(100% + 8px);right:0;width:min(300px,calc(100vw - 32px));padding:9px 11px;border:1px solid var(--danger);border-radius:var(--radius-sm);background:var(--panel);box-shadow:0 8px 24px rgb(var(--shadow-rgb) / .28);color:var(--danger);font-size:var(--text-2xs);line-height:1.4}
   @media(max-width:900px){.sign-out-control{position:static}.sign-out-error{right:12px}}
   .console-nav-group+.console-nav-group{margin-top:9px;padding-top:0}
+  @media screen and (min-width:901px) {
+    #console-navigation{scroll-padding-bottom:76px}
+    #console-navigation .session :global(.appearance-panel){max-height:calc(100dvh - var(--console-toolbar-height) - 60px);overflow-y:auto}
+    #console-navigation .session{position:sticky;bottom:0;margin:auto 0 0;padding:12px 16px;background:var(--rail-surface);z-index:1}
+    @media(max-height:900px){
+      .shell:not(.rail-only) #console-navigation nav{margin-top:8px}
+      .nav-heading .eyebrow{margin-block:4px}
+      .console-nav-group+.console-nav-group{margin-top:5px}
+      .sidebar-favourites{margin-top:8px;padding-top:4px}
+      .reference-nav{padding-top:6px}
+      .reference-nav .eyebrow{margin-block:6px}
+    }
+  }
   /* The button spans both tracks; the decorative shortcut reserves its own width without changing the accessible name. */
   .command-control{display:grid;grid-template-columns:auto auto;align-items:center}
   /* The shortcut hint is drawn over the Search button's right edge so the two read as one control.

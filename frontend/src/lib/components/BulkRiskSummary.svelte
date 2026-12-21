@@ -2,6 +2,7 @@
   import BulkRiskBreakdown from './BulkRiskBreakdown.svelte';
   import type { BulkRiskPresentation } from '#lib/analysis/bulk-route-model.ts';
   import StatusMark from './StatusMark.svelte';
+  import DisclosureToggleIcon from './DisclosureToggleIcon.svelte';
 
   let {
     risk,
@@ -30,7 +31,7 @@
   {#if panelId}
     <button class="risk-toggle" type="button" aria-expanded={open} aria-controls={open ? panelId : undefined}
       aria-label={`Risk factors for ${domain}`} onclick={() => onopenchange?.(!open)}>
-      <StatusMark name={open ? 'minus' : 'plus'} size={14} circled /> Risk factors
+      <DisclosureToggleIcon expanded={open} /> Risk factors
     </button>
   {:else}
     <details class="risk-detail">

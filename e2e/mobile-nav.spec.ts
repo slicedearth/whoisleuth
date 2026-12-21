@@ -247,13 +247,43 @@ test('switching themes keeps the desktop wordmark and navigation in the same pla
   expect(await geometry()).toEqual(light);
 });
 
-test('the desktop header keeps sign out reachable while the sidebar scrolls independently', async ({ page }) => {
+test('the workspace bar stays aligned across layouts and the theme control fits above the fold', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 850 });
+  const starts: number[] = [];
+  for (const route of ['/dashboard', '/discover', '/lookup', '/brands']) {
+    await page.goto(route);
+    const identity = page.locator('.workspace-identity');
+    await expect(identity).toBeVisible();
+    starts.push((await boundingBox(identity)).x);
+    const sidebar = page.locator('#console-navigation');
+    await expect(sidebar.getByRole('button', { name: /^Colour theme,/u })).toBeInViewport({ ratio: 1 });
+    await expect(sidebar.getByRole('link', { name: /^Resources/u })).toBeInViewport({ ratio: 1 });
+    expect(await sidebar.evaluate(node => node.scrollTop)).toBe(0);
+  }
+  expect(Math.max(...starts) - Math.min(...starts)).toBeLessThan(1);
+});
+
+test('the desktop header keeps sign out reachable while the sidebar scrolls independently', async ({ page, browserName }) => {
   await page.setViewportSize({ width: 1280, height: 560 });
   await page.goto('/lookup');
 
   const sidebar = page.locator('#console-navigation');
   await expect(sidebar).toBeVisible();
   await expect(sidebar).toHaveCSS('overflow-y', 'auto');
+  const theme = sidebar.getByRole('button', { name: /^Colour theme,/u });
+  await expect(theme).toBeInViewport({ ratio: 1 });
+  await theme.press('Enter');
+  await expect(sidebar.getByRole('option', { name: 'Light theme' })).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Escape');
+  await expect(theme).toBeFocused();
+  const tabModifier = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+' : '';
+  await page.keyboard.press(`${tabModifier}Shift+Tab`);
+  const lastLink = sidebar.getByRole('link', { name: /^Resources/u });
+  await expect(lastLink).toBeFocused();
+  await expect.poll(async () => {
+    const link = await boundingBox(lastLink);
+    return (await boundingBox(sidebar.locator('.session'))).y - (link.y + link.height);
+  }).toBeGreaterThanOrEqual(-1);
   expect(await sidebar.evaluate((element) => element.scrollHeight)).toBeGreaterThan(
     await sidebar.evaluate((element) => element.clientHeight),
   );

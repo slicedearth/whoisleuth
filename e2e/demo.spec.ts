@@ -1427,12 +1427,13 @@ test('keeps the guided workflow usable at narrow mobile widths', async ({ page }
   await expect(sourceComparisons).toBeVisible();
   const lane = sourceComparisons.locator('details').first();
   const laneSummary = lane.locator('summary');
-  const verticalStroke = laneSummary.locator('[data-plus-stroke]');
+  const marker = laneSummary.locator('.toggle-icon');
+  const opened = 'matrix(0, 1, -1, 0, 0, 0)';
   const wasOpen = await lane.getAttribute('open') !== null;
-  await expect(verticalStroke).toHaveCount(1);
+  await expect(marker).toHaveCSS('transform', wasOpen ? opened : 'none');
   await expectCentredStatusMarks(laneSummary);
   await laneSummary.press('Enter');
-  await expect(verticalStroke).toHaveCSS('display', wasOpen ? 'inline' : 'none');
+  await expect(marker).toHaveCSS('transform', wasOpen ? 'none' : opened);
   await expectCentredStatusMarks(laneSummary);
   await page.setViewportSize({ width: 1280, height: 900 });
   await expectCentredStatusMarks(page.getByRole('img', { name: /Pairwise registration agreement plot/u }));

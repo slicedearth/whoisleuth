@@ -817,7 +817,7 @@
 
 <details id="case-practice" class="case-practice-entry card" bind:open={practiceOpen} ontoggle={event=>{if(event.currentTarget.isConnected&&event.currentTarget.open)practiceStarted=true;}}>
   <summary onpointerenter={preloadCasePractice} onfocus={preloadCasePractice}>Practise with Case forms</summary>
-  {#if practiceStarted}{#key practiceGeneration}<DeferredSurface load={()=>import('#lib/components/CasePractice.svelte')} props={{onreset:(scenario:CasePracticeScenario)=>{practiceRequested=scenario;practiceGeneration+=1;},visible:practiceOpen,requestedScenario:practiceRequested}} onready={()=>{if(practiceGeneration>0||practiceRequested!==null)document.getElementById('case-practice-title')?.focus();}} loadingLabel="Opening the isolated case practice." unavailableLabel="Case practice could not be loaded." />{/key}{/if}
+  <div class="practice-content">{#if practiceStarted}{#key practiceGeneration}<DeferredSurface load={()=>import('#lib/components/CasePractice.svelte')} props={{onreset:(scenario:CasePracticeScenario)=>{practiceRequested=scenario;practiceGeneration+=1;},visible:practiceOpen,requestedScenario:practiceRequested}} onready={()=>{if(practiceGeneration>0||practiceRequested!==null)document.getElementById('case-practice-title')?.focus();}} loadingLabel="Opening the isolated case practice." unavailableLabel="Case practice could not be loaded." />{/key}{/if}</div>
 </details>
 
 <section class="demo-footer">
@@ -843,7 +843,8 @@
   .source-cover line { stroke: currentColor; stroke-width: 1; }
   .source-cover circle { fill: currentColor; }
   @media print { .source-cover, .source-cover-controls { display: none; } }
-  .case-practice-entry{padding:16px 22px;margin-top:24px;min-width:0;scroll-margin-top:24px}.case-practice-entry>summary{min-height:44px;align-content:center;font-weight:650}.case-practice-entry[open]>summary{margin-bottom:18px}
+  .case-practice-entry{margin-top:24px;min-width:0;scroll-margin-top:24px}
+  .practice-content{padding:0 var(--card-pad) var(--card-pad)}
   .practice-jump{display:inline-flex;text-decoration:underline;text-underline-offset:.2em;align-items:center;min-height:44px;margin-top:8px;color:var(--accent)}
   .demo-panel.task-picker{min-height:0;padding-block:24px}
   .example-entry{display:flex;align-items:center;flex-wrap:wrap;gap:12px 20px;margin-block:16px 24px;padding:var(--card-pad);background:var(--selection-surface);border-radius:var(--radius-md)}

@@ -468,7 +468,6 @@
   .case-sections { position: sticky; top: var(--console-toolbar-height, 0px); z-index: 16; margin-top: 0; padding-block: 4px; background: var(--bg); border-bottom: 1px solid var(--border); }
   .case-detail :global(:is(input, select, textarea, button, summary, [tabindex])) { scroll-margin-top: calc(var(--console-toolbar-height, 0px) + var(--case-navigation-height, 96px) + 12px); }
   .case-sections .workspace-view-nav { border:0; margin:0; padding-bottom:0; }
-  .case-sections .workspace-view-nav a:is([aria-current='page'],:hover) { background:none; }
   .case-return, .case-actions, .case-identity { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
   .case-return { width:100%; min-width:0; gap:4px var(--space-3); padding:0 2px; font-size:var(--text-xs); }
   .case-return a { min-height:32px; display:inline-flex; align-items:center; font-weight:650; text-decoration:underline; text-underline-offset:.2em; }

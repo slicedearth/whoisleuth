@@ -111,7 +111,7 @@ test('the console command palette filters destinations and remains keyboard oper
   const commandCount = consoleCommandNavigation.length;
   await page.goto('/dashboard');
   const trigger = page.getByRole('button', { name: 'Search console navigation' });
-  const shortcut = page.getByRole('banner').getByText('Ctrl+K / ⌘+K', { exact: true });
+  const shortcut = page.getByRole('banner').getByText('Ctrl+K or ⌘+K', { exact: true });
   await expect(trigger).toBeVisible();
   await expect(shortcut).toBeVisible();
   const label = trigger.getByText('Search', { exact: true });

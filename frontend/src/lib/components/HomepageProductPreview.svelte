@@ -360,8 +360,13 @@
     .discover-panel,.monitor-panel{display:grid;grid-row:2 / 4;grid-template-rows:subgrid;row-gap:0;align-self:stretch}
     .discover-panel header,.monitor-panel header{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:5px}
     .discover-panel header small{margin:0;text-align:start;line-height:1.45}
-    .monitor-summary{grid-template-rows:auto auto 1fr}
-    .monitor-summary>div{padding-block:16px;gap:8px}
+    .candidate-list{gap:2px;padding:6px}
+    .candidate-row{padding-block:5px;row-gap:2px}
+    .monitor-summary{grid-template-rows:1fr 1fr auto}
+    .monitor-summary>div{padding-block:10px;gap:6px}
+    .monitor-summary>div small{align-self:end}
+    .monitor-summary>div strong{font-size:var(--text-lg)}
+    .monitor-summary p{min-height:64px}
   }
   @container homepage-preview (max-width:520px){
     .preview-frame{padding:6px;border-radius:calc(var(--radius-md) + 6px)}.frame-bar{padding-bottom:6px}

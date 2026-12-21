@@ -2,7 +2,6 @@
   import type { DecisionFactPresentationIcon } from '../../../../packages/evidence/decision-fact.mts';
 
   const strokes = {
-    plus: 'M4.5 8h7',
     minus: 'M4.5 8h7',
     cross: 'm5 5 6 6m0-6-6 6',
     equal: 'M4.5 6.5h7m-7 3h7',
@@ -16,7 +15,7 @@
     analyst: 'M2 14l1-4 8-8 3 3-8 8-4 1ZM9 4l3 3',
     derived: 'M2 2.5h1.5C7 2.5 5 8 9 8H14M2 13.5h1.5C7 13.5 5 8 9 8M11 5l3 3-3 3',
   } as const;
-  type Mark = keyof typeof strokes | 'dot' | 'ring' | 'partial';
+  type Mark = keyof typeof strokes | 'dot' | 'ring' | 'partial' | 'disclosure';
   const evidenceMarks = {
     'evidence-observed': 'dot', 'observation-current': 'dot',
     'bounded-non-observation': 'ring', 'collection-not-run': 'minus',
@@ -46,12 +45,13 @@
   <g class="ink">
     {#if mark === 'dot'}
       <circle class="solid" cx="8" cy="8" r="2.5" />
+    {:else if mark === 'disclosure'}
+      <path class="solid" d="M4 3.5 12.5 8 4 12.5Z" />
     {:else if mark === 'ring' || mark === 'partial'}
       <circle cx="8" cy="8" r="3.25" />
       {#if mark === 'partial'}<path class="solid" d="M8 4.75a3.25 3.25 0 1 0 0 6.5z" />{/if}
     {:else}
       <path d={strokes[mark]} />
-      {#if mark === 'plus'}<path d="M8 4.5v7" data-plus-stroke />{/if}
       {#if mark === 'warning'}<circle class="solid" cx="8" cy="11.6" r=".85" />{/if}
       {#if mark === 'unknown'}<circle class="solid" cx="8" cy="11.75" r="1.05" />{/if}
     {/if}
