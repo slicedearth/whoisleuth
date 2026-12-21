@@ -10,6 +10,7 @@ import { bulkQueryLimit } from '../analysis/bulk-limits.ts';
 import { bulkConcurrency, type BulkPacing } from '../analysis/bulk-pacing.ts';
 import { failedBulkScanResult, normalizeBulkScanResult } from '../analysis/bulk-scan-normalizer.ts';
 import { fetchCompactBulkLookup } from '../analysis/bulk-lookup-controller.ts';
+import { previewBulkTargets } from '../analysis/utils.ts';
 import type { ScanMode } from '../analysis/bulk-result-model.ts';
 import type { BulkScanController, BulkScanProfileSnapshot } from './bulk-scan-controller.ts';
 import type { BulkSessionWorkspace } from './bulk-session-workspace.ts';
@@ -46,7 +47,7 @@ export class BulkCollectionWorkflow {
   }
 
   async run(
-    domains: readonly string[],
+    entries: readonly string[],
     replace = true,
     preservePrior = false,
     requestedMode?: ScanMode,
@@ -65,14 +66,19 @@ export class BulkCollectionWorkflow {
       return null;
     }
     const limit = bulkQueryLimit(mode);
-    if (!domains.length) {
+    if (!entries.length) {
       this.effects.status('Enter at least one domain.');
       return null;
     }
-    if (domains.length > limit) {
+    if (entries.length > limit) {
       this.effects.status(
         `${mode === 'fast' ? 'Fast' : 'Deep'} scans are limited to ${limit} domains.`,
       );
+      return null;
+    }
+    const { targets: domains, rejected } = previewBulkTargets(entries);
+    if (rejected) {
+      this.effects.status('Check the Bulk targets. URLs require a registrable domain and HTTP(S) without credentials.');
       return null;
     }
     const sourceState = context.profileSourceState;

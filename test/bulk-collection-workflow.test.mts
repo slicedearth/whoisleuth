@@ -8,6 +8,8 @@ import {
 import { BulkScanController } from '../frontend/src/lib/controllers/bulk-scan-controller.ts';
 import { bulkQueryLimit } from '../frontend/src/lib/analysis/bulk-limits.ts';
 import type { CompactLookupHttpResponse } from '../frontend/src/lib/analysis/lookup-response.ts';
+import { fetchCompactBulkLookup } from '../frontend/src/lib/analysis/bulk-lookup-controller.ts';
+import { parseDomainInput, previewBulkTargets, retainedListInput } from '../frontend/src/lib/analysis/utils.ts';
 
 function response(domain: string): CompactLookupHttpResponse {
   return {
@@ -35,9 +37,11 @@ function harness(overrides: Partial<BulkCollectionEffects> = {}) {
   let admitted = true;
   const effects: string[] = [];
   const statuses: string[] = [];
+  const admittedInputs: (readonly string[])[] = [];
   const workspace = {
     state: { busy: false },
-    beginScan(replace: boolean) {
+    beginScan(replace: boolean, input: { domains: readonly string[] }) {
+      admittedInputs.push(input.domains);
       effects.push(`begin:${replace}`);
       return admitted;
     },
@@ -63,6 +67,7 @@ function harness(overrides: Partial<BulkCollectionEffects> = {}) {
     scan,
     workflow,
     workspace,
+    admittedInputs,
     effects,
     statuses,
     context(value: Partial<BulkCollectionContext>) {
@@ -93,6 +98,54 @@ test('Bulk admission prevents collection during storage/profile work and outside
   }
 });
 
+test('preview, session input, transport, failed rows and navigation agree on the same minimal targets', async () => {
+  const url = 'https://portal.alpha.example:8443/path;hidden.example?refs=base,private.example#fragment';
+  for (const [input, expected] of [
+    [url, ['alpha.example']],
+    ['alpha.example/path;hidden.example\nalpha.example', ['alpha.example']],
+    ['one.example,' + url, ['one.example', 'alpha.example']],
+    ['"' + url + '","two.example"', ['alpha.example', 'two.example']],
+    ['label,domain,notes\nFirst,"' + url + '",another.example', ['alpha.example']],
+    ['192.0.2.1\n2001:db8::1\nAS64496\n064496', ['192.0.2.1', '2001:db8::1', 'as64496', '064496']],
+  ] as const) {
+    const requests: string[] = [];
+    const h = harness({ fetchLookup: (domain, mode, signal) => fetchCompactBulkLookup(domain, mode, signal, {
+      fetch: async input => {
+        requests.push(input);
+        return new Response('{"error":"Unavailable"}', { status: 503, headers: { 'content-type': 'application/json' } });
+      },
+    }) });
+    const parsed = parseDomainInput(input);
+    assert.deepEqual(previewBulkTargets(parsed.entries), { targets: expected, rejected: 0 });
+    assert.deepEqual(await h.workflow.run(parsed.entries), []);
+    assert.deepEqual(h.admittedInputs, [expected]);
+    assert.deepEqual(requests.map(request => new URL(request, 'https://console.test').searchParams.get('q')), expected);
+    assert.deepEqual(h.scan.results.map(row => row.domain), expected);
+    assert.deepEqual(h.scan.results.map(row => row.saved.domain), expected);
+    assert.ok(h.scan.results.every(row => row.status === 'error'));
+    const history = retainedListInput(input, 'bulk');
+    assert.deepEqual(previewBulkTargets(parseDomainInput(history).entries).targets, expected);
+    assert.doesNotMatch(JSON.stringify([history, requests, h.scan.results, h.statuses]), /8443|path|hidden\.example|private\.example|fragment|refs=/u);
+    h.scan.dispose();
+  }
+});
+
+test('a rejected URL blocks the entire run before changing the admitted snapshot or sending any request', async () => {
+  for (const url of ['https://192.0.2.1/', 'https://localhost/', 'https://user@alpha.example/']) {
+    const input = 'one.example\n' + url + 'restricted?refs=base,private.example#fragment';
+    const { entries } = parseDomainInput(input);
+    assert.deepEqual(previewBulkTargets(entries), { targets: ['one.example'], rejected: 1 });
+    const h = harness();
+    assert.equal(await h.workflow.run(entries), null);
+    assert.deepEqual(h.effects, []);
+    assert.deepEqual(h.admittedInputs, []);
+    assert.deepEqual(h.scan.results, []);
+    assert.equal(retainedListInput(input, 'bulk'), '');
+    assert.doesNotMatch(h.statuses.join(' '), /restricted|private\.example|fragment/u);
+    h.scan.dispose();
+  }
+});
+
 test('Bulk uses the submitted collection depth and unavailable profile throughout a run', async () => {
   const h = harness({
     fetchLookup: async (domain, mode) => {
@@ -102,7 +155,7 @@ test('Bulk uses the submitted collection depth and unavailable profile throughou
     },
   });
   h.context({ mode: 'deep', profileSourceState: 'unavailable' });
-  assert.deepEqual(await h.workflow.run(['one.example.test', 'two.example.test']), []);
+  assert.deepEqual(await h.workflow.run(['one.example', 'two.example']), []);
   assert.equal(h.scan.results.length, 2);
   assert.ok(
     h.scan.results.every(

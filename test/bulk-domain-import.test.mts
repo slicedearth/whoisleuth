@@ -45,3 +45,18 @@ test('domain import bounds apply before reading and parser admission is unchange
   assert.equal(published[1]?.input, 'first.example\nsecond.example');
   assert.match(published[1]!.status, /using its domain column.*removed 1 duplicate/u);
 });
+
+test('CSV imports do not expose URL parts to a second round of queue parsing', async () => {
+  const published: { input?: string; status: string }[] = [];
+  const controller = new BulkDomainImport(value => published.push(value));
+  const load = (text: string) => controller.import({ name: 'list.csv', size: text.length, text: async () => text });
+  await load('label,domain,notes\nFirst,"https://portal.alpha.example/restricted;x?refs=base,private.example",skip.example\nSecond,two.example,also-skipped.example');
+  assert.equal(published[0]?.input, 'alpha.example\ntwo.example');
+  await load('domain\none.example\nhttps://192.0.2.1/restricted?refs=base,private.example');
+  assert.equal(published[1]?.input, undefined);
+  assert.match(published[1]!.status, /invalid target/u);
+  await load('label,domain\nOne,one.example\nTwo,https://two.example/?refs=base,private.example');
+  assert.equal(published[2]?.input, undefined);
+  assert.match(published[2]!.status, /list format/u);
+  assert.doesNotMatch(JSON.stringify(published), /restricted|private\.example|refs=|skip\.example/u);
+});

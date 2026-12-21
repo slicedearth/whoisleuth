@@ -8,6 +8,8 @@ import {
   STANDARD_JSON_RESPONSE_BYTES,
 } from '../bounded-json-response.ts';
 import { scanBoundedJson } from '../../../../packages/analysis/bounded-json.mts';
+import { isValidAsciiHostname } from '../../../../packages/contracts/domain-name.mts';
+import { bulkLookupTarget } from './utils.ts';
 
 export type BulkLookupMode = 'deep' | 'fast';
 
@@ -72,10 +74,13 @@ export async function fetchCompactBulkLookup(
     now?: () => number;
   }> = {},
 ): Promise<CompactLookupHttpResponse> {
+  // Direct compact lookups may name a hostname. Never encode URL input as q.
+  const target = isValidAsciiHostname(domain) ? domain : bulkLookupTarget(domain);
+  if (!target) throw new TypeError('Enter a valid Bulk target or an HTTP(S) URL with a registrable domain and no credentials.');
   const fetcher = options.fetch ?? fetch;
   const wait = options.wait ?? waitForBulkLookupRetry;
   const now = options.now ?? Date.now;
-  const url = `/api/lookup?q=${encodeURIComponent(domain)}&fast=${mode === 'fast' ? '1' : '0'}&compact=1`;
+  const url = `/api/lookup?q=${encodeURIComponent(target)}&fast=${mode === 'fast' ? '1' : '0'}&compact=1`;
   const request = () => requestJsonCapped(url, { signal }, {
     maximumBytes: STANDARD_JSON_RESPONSE_BYTES,
     timeoutMs: BULK_LOOKUP_REQUEST_TIMEOUT_MS,
@@ -94,7 +99,7 @@ export async function fetchCompactBulkLookup(
   }
   const { response, body } = result;
   if (!response.ok) throw new Error(lookupHttpErrorMessage(body, response.status));
-  const parsed = parseCompactLookupHttpResponse(body, domain);
+  const parsed = parseCompactLookupHttpResponse(body, target);
   if (!parsed.ok) throw new Error(parsed.error);
   return parsed.value;
 }

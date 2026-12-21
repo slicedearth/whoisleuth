@@ -36,9 +36,11 @@
     entryCount,
     queryLimit,
     duplicateCount,
+    rejectedCount,
     implausibleEntries = [],
     equivalentCount,
     inputTooLarge,
+    inputError,
     importDomainFile,
     start,
     togglePause,
@@ -74,9 +76,11 @@
     entryCount: number;
     queryLimit: number;
     duplicateCount: number;
+    rejectedCount: number;
     implausibleEntries?: readonly string[];
     equivalentCount: number;
     inputTooLarge: boolean;
+    inputError: string;
     importDomainFile: (event: Event) => void | Promise<void>;
     start: () => void | Promise<void>;
     togglePause: () => void;
@@ -134,7 +138,7 @@
     domains?.focus();
   }
   const canStart = $derived(!running && profileContextState !== 'loading' && Boolean(input.trim()) && entryCount > 0
-    && !inputTooLarge && entryCount <= queryLimit && !lookupDisabledReason);
+    && !inputTooLarge && !inputError && !rejectedCount && entryCount <= queryLimit && !lookupDisabledReason);
   const scanLabel = $derived(entryCount ? `Scan ${entryCount} domain${entryCount === 1 ? '' : 's'}` : 'Scan domains');
   const summary = $derived(`${total} domain${total === 1 ? '' : 's'} · ${mode === 'deep' ? 'Deep' : 'Fast'}`);
   const preflight = $derived(buildBulkCollectionPreflight({
@@ -165,9 +169,11 @@
   {#if handoffSource}<p class="handoff">Loaded {handoffCount} candidate{handoffCount === 1 ? '' : 's'} from {handoffSource}.{#if handoffContextTruncated} Generated coverage context was capped to fit browser tab storage; selected candidates were retained in full.{/if}</p>{/if}
   <div class="queue-label"><label class="queue-title" for="domains">Domains</label><label class="btn small file-btn">Import CSV or text<input type="file" accept=".csv,.txt,text/csv,text/plain" onchange={importDomainFile} disabled={running}></label></div>
   <textarea id="domains" bind:this={domains} value={input} maxlength={MAX_DOMAIN_INPUT_CHARACTERS} rows="3" oninput={(event) => setInput(event.currentTarget.value)} disabled={running} placeholder="example.com&#10;example.net"></textarea>
-  <p class="input-help">Separate entries with new lines, commas, semicolons or tabs, or import a CSV with a domain column. Up to {queryLimit} unique targets per {mode === 'deep' ? 'Deep' : 'Fast'} job.{#if duplicateCount} {duplicateCount} duplicate{duplicateCount === 1 ? '' : 's'} removed.{/if}{#if implausibleEntries.length} {implausibleEntries.length} entr{implausibleEntries.length === 1 ? 'y' : 'ies'} may not be a domain, IP address or ASN; the server checks every entry.{/if}{#if equivalentCount} {equivalentCount} equivalent hostname entr{equivalentCount === 1 ? 'y was' : 'ies were'} combined by registrable target.{/if}</p>
+  <p class="input-help">Separate entries with new lines, commas, semicolons or tabs, or import a CSV with a domain column. Put each URL on its own line or quote its CSV field. Only its registrable domain is scanned. Up to {queryLimit} unique targets per {mode === 'deep' ? 'Deep' : 'Fast'} job.{#if duplicateCount} {duplicateCount} duplicate{duplicateCount === 1 ? '' : 's'} removed.{/if}{#if !rejectedCount && implausibleEntries.length} {implausibleEntries.length} entr{implausibleEntries.length === 1 ? 'y' : 'ies'} may not be a domain, IP address or ASN; the server checks every entry.{/if}{#if equivalentCount} {equivalentCount} equivalent hostname entr{equivalentCount === 1 ? 'y was' : 'ies were'} combined by registrable target.{/if}</p>
   {#if entryCount > queryLimit}<p class="input-limit" role="alert">Remove {entryCount - queryLimit} domain{entryCount - queryLimit === 1 ? '' : 's'} before starting this {mode === 'deep' ? 'Deep' : 'Fast'} job.</p>{/if}
   {#if inputTooLarge}<p class="input-limit" role="alert">The pasted domain list exceeds the 2 MiB or bounded row and cell limit. Reduce it before scanning.</p>{/if}
+  {#if inputError}<p class="input-limit" role="alert">{inputError}</p>{/if}
+  {#if rejectedCount}<p class="input-limit" role="alert">Check {rejectedCount} invalid entr{rejectedCount === 1 ? 'y' : 'ies'} before scanning. Use bare targets or HTTP(S) URLs with a registrable domain and without credentials.</p>{/if}
   <div class="queue-actions" class:ready={canStart}>
     <label class="field">Scan mode<select value={mode} onchange={(event) => setMode(event.currentTarget.value as ScanMode)} disabled={running}><option value="fast">Fast · registration</option><option value="deep">Deep · compact web and mail triage</option></select></label>
     <label class="field">Request pacing<select value={pacing} onchange={(event) => setPacing(event.currentTarget.value as BulkPacing)} disabled={running}>{#each pacingOptions as option}<option value={option.id}>{option.label}</option>{/each}</select></label>

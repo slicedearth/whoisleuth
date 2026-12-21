@@ -556,6 +556,12 @@ When you open Lookup from the Dashboard with a URL, only the hostname and
 selected depth go into the destination address. The original path, query and
 fragment are not included.
 
+Bulk and multi-target Lookup process pasted URLs in your browser. Only the
+hostname passes from Lookup to Bulk. Bulk scans and saves the registrable
+domain, not the URL path, query or fragment. URLs with credentials, IP
+addresses or single-label hosts are rejected before collection. Put each
+URL on its own line or quote its CSV field.
+
 By default, for a URL pasted into Lookup, the browser sends only its full hostname for
 collection, without the port, path, query or fragment. Credential-bearing URLs
 are rejected. Deliberate retention of an exact Incident URL in a Case remains

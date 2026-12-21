@@ -675,6 +675,7 @@
   entryCount={lookupEntries.length}
   duplicateCount={parsedInput.duplicates}
   inputTooLarge={parsedInput.tooLarge}
+  inputError={parsedInput.error ?? ''}
   {lookupDisabled}
   {lookupLimitations}
   targetType={lookupTargetType(lookupEntries)}

@@ -42,6 +42,22 @@ function response(
 }
 
 describe('Bulk lookup request controller', () => {
+  it('guards direct transport even when called outside the normal queue', async () => {
+    const calls: string[] = [];
+    const fetch = async (url: string) => {
+      calls.push(url);
+      return response(compactResponse());
+    };
+    for (const url of ['https://192.0.2.1/', 'https://intranet/', 'https://synthetic@example.test/', 'ftp://example.test/']) {
+      await assert.rejects(fetchCompactBulkLookup(url + 'restricted?q=value#fragment', 'fast',
+        new AbortController().signal, { fetch }), /valid Bulk target/u);
+    }
+    assert.deepEqual(calls, []);
+    await fetchCompactBulkLookup('https://portal.example.test:8443/restricted?q=value#fragment', 'fast',
+      new AbortController().signal, { fetch });
+    assert.deepEqual(calls, ['/api/lookup?q=example.test&fast=1&compact=1']);
+  });
+
   it('builds the compact request and validates the response contract', async () => {
     const calls: string[] = [];
     const result = await fetchCompactBulkLookup(

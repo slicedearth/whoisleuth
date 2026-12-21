@@ -12,6 +12,7 @@ import {
   prepareBulkSessionSave,
 } from '../packages/workspace/bulk-session-model.mts';
 import { richBulkSessionStore } from './bulk-session-fixture.mts';
+import { failedBulkScanResult } from '../frontend/src/lib/analysis/bulk-scan-normalizer.ts';
 
 type Options = ConstructorParameters<typeof BulkSessionWorkspace>[0];
 type Storage = Awaited<ReturnType<Options['loadStorage']>>;
@@ -144,6 +145,38 @@ test('saving a cancelled refresh preserves full retained coverage without invent
   assert.equal(saved.state, 'complete');
   assert.deepEqual(saved.results, h.record.results);
   assert.equal(h.scan.cancelled, true);
+});
+
+test('URL admission cannot change an earlier snapshot on rejection or leak into a saved failed row', async () => {
+  const h = harness();
+  const original = h.workspace.state.input;
+  for (const invalid of ['', 'https://intranet/restricted', 'https://192.0.2.1/restricted?refs=value']) {
+    assert.equal(h.workspace.beginScan(true, { mode: 'fast', domains: [invalid] }), false);
+    assert.equal(h.workspace.state.input, original);
+    assert.doesNotMatch(h.workspace.state.status, /intranet|restricted|refs/u);
+  }
+  const targetDomain = 'https://portal.alpha.example:8443/restricted?refs=value#fragment';
+  assert.equal(h.workspace.beginScan(true, { mode: 'fast', domains: [targetDomain, 'alpha.example'] }), true);
+  assert.deepEqual(h.workspace.state.input?.domains, ['alpha.example']);
+  h.scan.results = [failedBulkScanResult('Unavailable', { targetDomain, mode: 'fast', profile: null, candidate: null })];
+  h.workspace.setName('Failed request');
+  await h.workspace.save();
+  assert.equal(h.writes.length, 1);
+  const saved = normalizeBulkSession(h.writes[0]![0]);
+  assert.deepEqual(saved?.domains, ['alpha.example']);
+  assert.equal(saved?.results[0]?.domain, 'alpha.example');
+  assert.doesNotMatch(JSON.stringify(h.writes), /8443|restricted|refs|fragment/u);
+});
+
+test('bare IPs and ASNs stay in the admitted scan but do not silently disappear in a domain-only save', async () => {
+  const h = harness();
+  const domains = [...h.record.domains, '192.0.2.1', '2001:db8::1', 'as64496', '064496'];
+  assert.equal(h.workspace.beginScan(true, { mode: 'fast', domains }), true);
+  assert.deepEqual(h.workspace.state.input?.domains, domains);
+  h.workspace.setName('Mixed input');
+  await h.workspace.save();
+  assert.equal(h.writes.length, 0);
+  assert.match(h.workspace.state.status, /domain-only/u);
 });
 
 test('saving captures one coherent result and prevents competing session or scan operations', async () => {

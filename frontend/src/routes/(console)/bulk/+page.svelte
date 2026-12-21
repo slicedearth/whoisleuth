@@ -38,10 +38,7 @@
   } from '#lib/local-mutation-outcome.ts';
   import { MUTATION_LABELS } from '#lib/analysis/typosquat-generator.ts';
   import { buildCoverageReport } from '#lib/analysis/coverage.ts';
-  import {
-    canonicalBulkTargets,
-  } from '#lib/analysis/bulk-scan-normalizer.ts';
-  import { looksLikeLookupToken, parseDomainInput } from '#lib/analysis/utils.ts';
+  import { looksLikeLookupToken, parseDomainInput, previewBulkTargets, retainedListInput } from '#lib/analysis/utils.ts';
   import {
     buildScanRelationships,
     RELATIONSHIP_EVIDENCE_VERSION,
@@ -666,13 +663,11 @@
     `${scan.revision}\u0000${sessionState.currentId || 'transient'}\u0000${scanStartedAt}`,
   );
   const parsedInput = $derived(parseDomainInput(input));
-  // The server stays the only validator and every entry is still sent. The
-  // queue may give a neutral hint from the local list heuristic, but it never
-  // predicts a rejection.
-  const implausibleEntries = $derived(parsedInput.entries.filter((entry) => !looksLikeLookupToken(entry)));
-  const scanTargets = $derived(canonicalBulkTargets(parsedInput.entries));
+  const preview = $derived(previewBulkTargets(parsedInput.entries));
+  const scanTargets = $derived(preview.targets);
+  const implausibleEntries = $derived(scanTargets.filter((entry) => !looksLikeLookupToken(entry)));
   const equivalentTargetCount = $derived(
-    Math.max(0, parsedInput.entries.length - scanTargets.length),
+    parsedInput.entries.length - preview.rejected - scanTargets.length,
   );
   const scanProgress = $derived(
     buildBulkProgressEstimate(scan.completed, scan.total, scan.elapsedMs),
@@ -1115,10 +1110,11 @@
     retainTabResults = (wasRunning = false) => {
       const scope = captureConsoleReferenceScope();
       if (scope.workspaceId !== owner.workspaceId || scope.generation !== owner.generation) return;
+      const retainedInput = retainedListInput(input, 'bulk');
       if (restorationPending && restored) {
         // Queue edits are next-run intent, not evidence. Preserve the opaque
         // snapshot until Profile reconciliation while keeping those edits.
-        writeBulkWorkflowState({ ...restored, input, mode, pacing, queueSummary: queueOpenRequest ? null : restored.queueSummary ?? null, lookupOrigin: null });
+        writeBulkWorkflowState({ ...restored, input: retainedInput, mode, pacing, queueSummary: queueOpenRequest ? null : restored.queueSummary ?? null, lookupOrigin: null });
         return;
       }
       const retainedResults = scanController.results;
@@ -1130,7 +1126,7 @@
       writeBulkWorkflowState({
         guideContext,
         handoff,
-        input,
+        input: retainedInput,
         mode,
         resultInput: sessionWorkspace.state.input,
         pacing,
@@ -1188,9 +1184,6 @@
   const setRowDisposition = (row: ScanResult, value: string) =>
     caseActions.setDisposition(row, value);
 
-  function parseDomains() {
-    return [...scanTargets];
-  }
   function provenance(domain: string): Candidate | undefined {
     return provenanceByDomain.get(domain.toLowerCase());
   }
@@ -1589,7 +1582,7 @@
       status = 'Wait for saved Brand Profile context to finish loading before scanning.';
       return;
     }
-    await run(parseDomains(), true);
+    if (!preview.rejected) await run(scanTargets, true);
   }
   async function runReviewed(domains: string[], label: string, requestedMode = mode) {
     const preserved = await collection.run(domains, false, true, requestedMode);
@@ -1828,9 +1821,11 @@
   entryCount={scanTargets.length}
   queryLimit={currentQueryLimit}
   duplicateCount={parsedInput.duplicates}
+  rejectedCount={preview.rejected}
   implausibleEntries={implausibleEntries}
   equivalentCount={equivalentTargetCount}
   inputTooLarge={parsedInput.tooLarge}
+  inputError={parsedInput.error ?? ''}
   {importDomainFile}
   {start}
   {togglePause}

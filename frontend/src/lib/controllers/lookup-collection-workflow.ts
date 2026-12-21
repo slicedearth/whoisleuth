@@ -10,6 +10,7 @@ import {
   type LookupRequestSelection,
 } from '../analysis/lookup-page-actions.ts';
 import { publishLookupResult } from './lookup-publication.ts';
+import { previewBulkTargets } from '../analysis/utils.ts';
 import type { LookupRequestController, LookupOperation } from './lookup-request-controller.ts';
 import type { LookupSession } from './lookup-session.ts';
 
@@ -219,12 +220,13 @@ export class LookupCollectionWorkflow {
 
   private async handoff(entries: readonly string[]): Promise<void> {
     const state = this.session.state;
-    let targets: string[];
-    try {
-      targets = entries.slice(0, MAX_HANDOFF_CANDIDATES).map(prepareLookupCollectionTarget);
-    } catch (cause) {
-      state.error =
-        cause instanceof Error ? cause.message : 'Lookup targets could not be prepared.';
+    if (entries.length > MAX_HANDOFF_CANDIDATES) {
+      state.error = `Reduce the list to ${MAX_HANDOFF_CANDIDATES} entries before opening Bulk.`;
+      return;
+    }
+    const { targets, rejected } = previewBulkTargets(entries, 'handoff');
+    if (rejected) {
+      state.error = 'Bulk handoffs require domains or HTTP(S) URLs with a registrable domain and without credentials. Look up bare IP addresses and ASNs individually.';
       return;
     }
     this.session.clearCompleted();
@@ -232,7 +234,7 @@ export class LookupCollectionWorkflow {
     const result = this.effects.saveHandoff(
       'manual',
       targets.map((domain) => ({
-        domain: domain.toLowerCase(),
+        domain,
         source: 'manual input',
         mutationTypes: [],
       })),

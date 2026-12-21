@@ -18,6 +18,8 @@ import type { Candidate } from '../frontend/src/lib/candidate-handoff.ts';
 import { createLookupCollectionReceiptTracker } from '../lib/lookup-collection-receipt.mts';
 import { classifyQuery } from '../lib/classify.mts';
 import { parseLookupCollectionReceipt } from '../packages/evidence/lookup-collection-receipt.mts';
+import { parseDomainInput } from '../frontend/src/lib/analysis/utils.ts';
+import { MAX_HANDOFF_CANDIDATES } from '../packages/investigation/candidate-handoff.mts';
 
 const response: LookupHttpResponse = {
   query: 'example.test',
@@ -183,6 +185,55 @@ test('multiple targets use the existing handoff without collection and failed re
       assert.match(h.state.error, /could not retain/);
       assert.deepEqual(h.seen, ['reset:false']);
     }
+  }
+});
+
+test('multi-target Lookup only hands off domains and retains no URL parts in navigation', async (t) => {
+  const h = harness();
+  t.after(() => h.requests.dispose());
+  const entered = 'https://portal.alpha.example:8443/restricted;hidden.example?q=base,private.example#fragment\ntwo.example';
+  h.state.request.query = entered;
+  const { entries } = parseDomainInput(entered);
+  assert.equal(entries.length, 2);
+  h.context({ entries });
+  await h.workflow.run();
+  assert.deepEqual(h.calls, []);
+  assert.deepEqual(h.handoffs[0]?.map(({ domain }) => domain), ['portal.alpha.example', 'two.example']);
+  const snapshot = h.session.snapshot();
+  assert.equal(snapshot.query, 'portal.alpha.example\ntwo.example');
+  assert.doesNotMatch(JSON.stringify([h.handoffs, h.seen, snapshot]), /restricted|8443|private\.example|hidden\.example|fragment/u);
+});
+
+test('handoff capacity rejects an excess list without sending a prefix or discarding prior evidence', async (t) => {
+  const h = harness();
+  t.after(() => h.requests.dispose());
+  h.state.observation.response = response;
+  const entries = Array.from({ length: MAX_HANDOFF_CANDIDATES }, (_, i) => 'domain' + i + '.example');
+  h.context({ entries: [...entries, 'extra.example'] });
+  await h.workflow.run();
+  assert.match(h.state.error, /Reduce the list/u);
+  assert.equal(h.state.observation.response, response);
+  assert.deepEqual(h.calls, []);
+  assert.equal(h.handoffs.length, 0);
+  assert.deepEqual(h.seen, []);
+  h.context({ entries });
+  await h.workflow.run();
+  assert.equal(h.handoffs[0]?.length, MAX_HANDOFF_CANDIDATES);
+  assert.equal(h.handoffs[0]?.at(-1)?.domain, entries.at(-1));
+});
+
+test('one unsuitable URL prevents a partial handoff and never becomes a navigation target', async (t) => {
+  for (const url of ['https://192.0.2.1/', 'https://[2001:db8::1]/', 'https://intranet/', 'https://synthetic@alpha.example/', 'ftp://alpha.example/']) {
+    const h = harness();
+    t.after(() => h.requests.dispose());
+    h.state.request.query = url + 'restricted?refs=base,private.example#fragment\ntwo.example';
+    h.context({ entries: parseDomainInput(h.state.request.query).entries });
+    await h.workflow.run();
+    assert.match(h.state.error, /registrable domain/u);
+    assert.deepEqual(h.calls, []);
+    assert.deepEqual(h.handoffs, []);
+    assert.deepEqual(h.seen, []);
+    assert.doesNotMatch(JSON.stringify(h.session.snapshot()), /restricted|refs=|private\.example|fragment/u);
   }
 });
 

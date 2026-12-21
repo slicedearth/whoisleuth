@@ -9,6 +9,7 @@
   import LookupSourceProgress from '#lib/components/LookupSourceProgress.svelte';
   import type { LookupProgressUpdate } from '../../../../lib/lookup-progress-http.mts';
   import { MAX_DOMAIN_INPUT_CHARACTERS } from '#lib/analysis/utils.ts';
+  import { MAX_HANDOFF_CANDIDATES } from '#lib/candidate-handoff-core.ts';
   import { prepareSelectedLookupUrl } from '../../../../packages/evidence/lookup-target.mts';
   import DeferredSurface from './DeferredSurface.svelte';
   import DisclosureToggleIcon from './DisclosureToggleIcon.svelte';
@@ -26,6 +27,7 @@
     entryCount,
     duplicateCount,
     inputTooLarge,
+    inputError,
     lookupDisabled,
     lookupLimitations,
     targetType = 'unknown',
@@ -59,6 +61,7 @@
     entryCount: number;
     duplicateCount: number;
     inputTooLarge: boolean;
+    inputError: string;
     lookupDisabled: Capability | null;
     lookupLimitations: Capability[];
     targetType?: LookupTargetType;
@@ -89,7 +92,8 @@
       + Number(malwareHostIntelligenceSupported)
       + Number(malwareIocIntelligenceSupported),
   );
-  const entryLimit = 2_000;
+  const excess = $derived(Math.max(0, entryCount - MAX_HANDOFF_CANDIDATES));
+  const inputBlocked = $derived(!entryCount || inputTooLarge || Boolean(inputError) || excess > 0);
   const deepMode = $derived(lookupMode === 'deep');
   const selectedUrlEligible = $derived.by(() => {
     if (entryCount !== 1 || lookupLimitations.some((item) => ['availability', 'website_probe'].includes(item.id))) return false;
@@ -145,8 +149,7 @@
       || event.isComposing
       || event.repeat
       || loading
-      || !entryCount
-      || inputTooLarge
+      || inputBlocked
       || lookupDisabled
     ) return;
     event.preventDefault();
@@ -168,8 +171,8 @@
         </div>
       {/snippet}
       {#snippet action()}
-        <button class="primary" aria-describedby={runScope ? 'lookup-run-scope' : undefined} aria-keyshortcuts="Control+Enter Meta+Enter" disabled={loading || !entryCount || inputTooLarge || Boolean(lookupDisabled)}>
-          {loading ? 'Looking up…' : entryCount > 1 ? `Open ${Math.min(entryCount, entryLimit)} in Bulk` : 'Run lookup'}
+        <button class="primary" aria-describedby={runScope ? 'lookup-run-scope' : undefined} aria-keyshortcuts="Control+Enter Meta+Enter" disabled={loading || inputBlocked || Boolean(lookupDisabled)}>
+          {loading ? 'Looking up…' : excess ? `${excess} over Bulk limit` : entryCount > 1 ? `Open ${entryCount} in Bulk` : 'Run lookup'}
         </button>
       {/snippet}
     </LookupEntry>
@@ -182,11 +185,14 @@
       : 'Fast checks registration evidence. Domains may need a DNS fallback. It skips website, WHOIS and enrichment checks.'}</p>
   </div>
   {#if inputTooLarge}<p class="error" role="alert">The pasted domain list exceeds the 2 MiB or bounded row and cell limit. Reduce it before continuing.</p>{/if}
+  {#if inputError}<p class="error" role="alert">{inputError}</p>{/if}
+  {#if excess}<p class="error" role="alert">Remove {excess} entr{excess === 1 ? 'y' : 'ies'} to meet the {MAX_HANDOFF_CANDIDATES} entry limit before opening Bulk.</p>{/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <p class="input-help">
     {entryCount > 1
-      ? `${entryCount} unique entries detected. Multiple entries continue in Bulk${duplicateCount ? `; ${duplicateCount} duplicate${duplicateCount === 1 ? '' : 's'} removed` : ''}.`
+      ? `${entryCount} unique entries detected${duplicateCount ? `; ${duplicateCount} duplicate${duplicateCount === 1 ? '' : 's'} removed` : ''}.`
       : 'Lists accept commas, semicolons, tabs or new lines.'}
+    Put each URL on its own line or quote its CSV field.
     <span class="shortcut-hint">Press Ctrl+Enter or <CommandKey />+Enter to run.</span>
   </p>
   {#if task === 'incident'}

@@ -238,6 +238,27 @@ describe('Bulk scan normalizer', () => {
     ]);
   });
 
+  test('no unsupported URL can fall back to a raw queue or failed-row identity', () => {
+    const context = { mode: 'fast', profile: null, candidate: null } as const;
+    const rejected = [
+      'https://192.0.2.1/path?private=value#fragment', 'https://[2001:db8::1]/path',
+      'https://intranet/path', '192.0.2.1:80/path', 'intranet?private=value',
+      '[2001:db8::1]/path', '[2001:db8::1]:443', 'https://[2001:db8::1]:8443/path',
+      'https://synthetic@alpha.example/path', 'ftp://alpha.example/path',
+      'https:///alpha.example', 'mailto:one@alpha.example', 'not a target', '',
+    ];
+    assert.deepEqual(canonicalBulkTargets(rejected), []);
+    for (const targetDomain of rejected) {
+      assert.throws(() => failedBulkScanResult('Failed', { ...context, targetDomain }), /no admitted target/u);
+    }
+    const plain = ['192.0.2.1', '2001:db8::1', 'as64496', '064496', 'bad-label'];
+    assert.deepEqual(canonicalBulkTargets(plain), plain);
+    assert.deepEqual(canonicalBulkTargets(['[2001:DB8::1]', '2001:db8::1']), ['2001:db8::1']);
+    for (const targetDomain of plain) {
+      assert.equal(failedBulkScanResult('Failed', { ...context, targetDomain }).domain, targetDomain);
+    }
+  });
+
   test('uses the validated registrable evidence target as every Bulk row identity', () => {
     const body = {
       availability: {

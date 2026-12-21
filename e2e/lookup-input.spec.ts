@@ -1191,6 +1191,31 @@ test('newlines, commas, and semicolons all parse as multiple domains and hand of
   );
 });
 
+test('multi-target handoff strips URL details and Bulk blocks ambiguous or unsupported inputs', async ({ page }) => {
+  const lookups: string[] = [];
+  await page.route('**/api/lookup**', async route => {
+    lookups.push(route.request().url());
+    await route.abort();
+  });
+  await page.locator('#query').fill('alpha.example\nhttps://beta.example/path;third.example?ref=x,fourth.example#detail');
+  await page.getByRole('button', { name: 'Open 2 in Bulk' }).click();
+  const draft = page.locator('#domains');
+  await expect(draft).toHaveValue('alpha.example\nbeta.example');
+  await expect(page.getByRole('button', { name: 'Scan 2 domains' })).toBeEnabled();
+  await expect(page).toHaveURL(/\/bulk\?source=manual&handoff=[0-9a-f]{32}$/u);
+
+  await draft.fill('alpha.example\nhttps://192.0.2.8/private?ref=x,third.example');
+  const error = page.locator('.input-limit[role="alert"]');
+  await expect(error).toContainText('1 invalid entry');
+  await expect(page.getByRole('button', { name: /^Scan /u })).toBeDisabled();
+  await draft.fill('label,domain\nhttps://alpha.example/?ref=x,third.example');
+  await expect(error).toContainText('Check the list format');
+  await expect(page.getByRole('button', { name: /^Scan /u })).toBeDisabled();
+  await draft.fill('alpha.example\nhttps://beta.example/path;third.example');
+  await expect(page.getByRole('button', { name: 'Scan 2 domains' })).toBeEnabled();
+  expect(lookups).toEqual([]);
+});
+
 test('Enter inserts a newline in the query field instead of submitting', async ({ page }) => {
   const query = page.locator('#query');
   await query.fill('bad-domain-one');

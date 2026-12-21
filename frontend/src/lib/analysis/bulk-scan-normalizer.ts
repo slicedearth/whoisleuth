@@ -14,7 +14,7 @@ import { compactHttpObservation } from './http-summary.ts';
 import { webCollectionQualityForCapture } from '../../../../packages/evidence/collection-quality.mts';
 import { createPageBaseline } from './page-baseline.ts';
 import { comparePageBaselines, hasStrongPageIdentityReviewMatch } from './page-similarity.ts';
-import { entityDisplayName } from './utils.ts';
+import { bulkLookupTarget, entityDisplayName, previewBulkTargets } from './utils.ts';
 import { explainOpportunityScore, explainRiskScore, formatActivityCell } from './scoring.ts';
 import { relationshipObservation } from './relationship-evidence.ts';
 import { lookupRecord, type CompactLookupHttpResponse } from './lookup-response.ts';
@@ -50,23 +50,9 @@ export type BulkScanNormalizationContext = Readonly<{
  * registrable domain. Canonicalise and de-duplicate that identity before any
  * request so equivalent Unicode, trailing-dot, and subdomain inputs cannot
  * create duplicate rows whose evidence all belongs to one target.
- *
- * Invalid inputs remain in the queue in a bounded lower-case form so the
- * ordinary Lookup boundary can return an explicit per-row error rather than
- * silently discarding analyst input.
  */
 export function canonicalBulkTargets(values: readonly string[]): string[] {
-  const targets: string[] = [];
-  const seen = new Set<string>();
-  for (const value of values) {
-    const trimmed = value.trim();
-    if (!trimmed) continue;
-    const target = canonicalRegistrableDomain(trimmed) ?? trimmed.toLowerCase();
-    if (seen.has(target)) continue;
-    seen.add(target);
-    targets.push(target);
-  }
-  return targets;
+  return previewBulkTargets(values).targets;
 }
 
 /** The failed row has the same evidence boundary as a successful projection;
@@ -77,8 +63,9 @@ export function failedBulkScanResult(
 ): ScanResult {
   const ready = (context.profileSourceState ?? 'ready') === 'ready';
   const officialDomains = ready ? (context.profile?.officialDomains ?? []) : [];
-  const idn = analyzeDomainIdn(context.targetDomain, officialDomains);
-  const domain = idn?.asciiDomain || context.targetDomain;
+  const domain = bulkLookupTarget(context.targetDomain);
+  if (!domain) throw new TypeError('Bulk failure has no admitted target.');
+  const idn = analyzeDomainIdn(domain, officialDomains);
   const mutationTypes = context.candidate?.mutationTypes ?? [];
   const profileValue = ready ? false : null;
   return {
@@ -149,7 +136,7 @@ export function normalizeBulkScanResult(
   context: BulkScanNormalizationContext,
 ): ScanResult {
   const availability = lookupRecord(body.availability);
-  const targetDomain = canonicalRegistrableDomain(context.targetDomain);
+  const targetDomain = bulkLookupTarget(context.targetDomain);
   const evidenceDomain = canonicalRegistrableDomain(body.availability.domain);
   if (!targetDomain || !evidenceDomain || targetDomain !== evidenceDomain) {
     throw new TypeError('Bulk result target does not match its registrable-domain evidence.');

@@ -11,6 +11,7 @@ import type { BrowserLocalCollectionLoadState } from '../browser-local-data-serv
 import { failedLocalMutationOutcome } from '../local-mutation-outcome.ts';
 import { MAX_BULK_SESSION_ROWS } from '../../../../packages/contracts/workspace-portability.mts';
 import { normalizeDomain } from '../../../../packages/evidence/domain-name.mts';
+import { bulkLookupTarget } from '../analysis/utils.ts';
 
 type Storage = Pick<
   typeof import('../bulk-sessions.ts'),
@@ -26,14 +27,20 @@ type Scan = Readonly<{
   cancelled: boolean;
 }>;
 export type BulkSessionInput = Readonly<{ mode: ScanMode; domains: readonly string[] }>;
-function snapshotInput(input: BulkSessionInput): BulkSessionInput {
+function snapshotInput(input: BulkSessionInput, retained = false): BulkSessionInput {
   if (!['fast', 'deep'].includes(input.mode) || !Array.isArray(input.domains)
     || !input.domains.length || input.domains.length > MAX_BULK_SESSION_ROWS) {
     throw new Error('The admitted Bulk input exceeds the supported session bounds.');
   }
-  const domains = input.domains.map(domain => normalizeDomain(domain));
-  if (domains.some(domain => domain === null)) throw new Error('The admitted Bulk input contains an invalid domain.');
-  return Object.freeze({ mode: input.mode, domains: Object.freeze([...new Set(domains as string[])]) });
+  const domains = new Set<string>();
+  for (const value of input.domains) {
+    // Preserve the exact hostname of an already stored row, including legacy
+    // subdomain evidence. New input uses the same identity as the scan.
+    const target = retained && value && normalizeDomain(value) === value ? value : bulkLookupTarget(value);
+    if (!target) throw new Error('The admitted Bulk input contains an invalid target.');
+    domains.add(target);
+  }
+  return Object.freeze({ mode: input.mode, domains: Object.freeze([...domains]) });
 }
 export type BulkSessionWorkspaceState = Readonly<{
   sessions: BulkSession[];
@@ -108,7 +115,7 @@ export class BulkSessionWorkspace {
       if (!replace && this.#state.input) admitted = snapshotInput({
         mode: admitted.mode,
         domains: [...new Set([...this.#state.input.domains, ...admitted.domains])],
-      });
+      }, true);
     } catch (cause) {
       this.setStatus(cause instanceof Error ? cause.message : 'The Bulk input could not be admitted.');
       return false;
@@ -130,7 +137,7 @@ export class BulkSessionWorkspace {
   /** Navigation restores the result input separately from the next-run queue. */
   restoreInput(input: BulkSessionInput | null): void {
     if (this.#disposed || this.#state.busy || this.#options.scan().running) return;
-    this.#update({ input: input ? snapshotInput(input) : null });
+    this.#update({ input: input ? snapshotInput(input, true) : null });
   }
 
   select(session: BulkSession): boolean {
@@ -144,7 +151,7 @@ export class BulkSessionWorkspace {
       name: session.name,
       startedAt: session.startedAt,
       retention: null,
-      input: snapshotInput(session),
+      input: snapshotInput(session, true),
     });
     return true;
   }
@@ -217,6 +224,11 @@ export class BulkSessionWorkspace {
     const domains = [...input.domains];
     if (!name || !domains.length || !scan.results.length) {
       this.setStatus('Enter a session name and complete at least one result before saving.');
+      return;
+    }
+    if (domains.some(domain => normalizeDomain(domain) !== domain)
+      || scan.results.some(row => !row.domain || normalizeDomain(row.domain) !== row.domain)) {
+      this.setStatus('Saved sessions require domain targets. Run a domain-only scan before saving.');
       return;
     }
     this.#update({ busy: true });
