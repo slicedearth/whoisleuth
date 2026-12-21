@@ -2,6 +2,8 @@ import { LOOKUP_EVIDENCE_SCHEMA_VERSION, V1_PUBLIC_LOOKUP_EVIDENCE_SCHEMA_VERSIO
 import { PUBLISHED_V2_LOOKUP_EVIDENCE_VERSIONS, positional, OPTIONAL_FILE_POSITIONAL, constraint, EMPTY_CONSTRAINTS, commandSeed, file } from './command-definition.mts';
 import { MAX_MCP_EVIDENCE_FILES, MAX_MCP_EVIDENCE_BYTES, MAX_MCP_TOTAL_BYTES, MAX_MCP_MESSAGE_BYTES, MAX_MCP_OUTPUT_BYTES } from '../packages/contracts/local-tool-adapter.mts';
 
+const previousCertificateCache = file('Earlier SSLBL cache to compare with the selected edition.');
+
 export const HISTORY_COMMAND_DEFINITIONS = Object.freeze({
   mcp: commandSeed({
     reference: {
@@ -32,7 +34,12 @@ export const HISTORY_COMMAND_DEFINITIONS = Object.freeze({
     },
     collection: { scope: 'Reads one saved Lookup capped at 8 MiB or one evidence export capped at 5 MiB.' },
     summary: 'Read or browse a saved Lookup or evidence export offline',
-    options: ['--browse', '--source-cache', '--source-edition', '--source-digest', '--previous', '--json', '--quiet', '--no-color'],
+    options: ['--source-cache', '--source-edition', '--browse', '--source-digest', '--previous', '--json', '--quiet', '--no-color'],
+    optionOverrides: {
+      '--source-cache': file('Recheck the saved certificate against a local SSLBL cache without refreshing it.'),
+      '--source-edition': file('Recheck the saved certificate against a local SSLBL edition with --source-digest.'),
+      '--previous': previousCertificateCache,
+    },
     positionals: OPTIONAL_FILE_POSITIONAL,
     constraints: Object.freeze([
       constraint({ kind: 'excludes_all', option: '--browse', excludedOptions: ['--json', '--quiet', '--source-cache', '--source-edition'] }),
@@ -81,7 +88,7 @@ export const HISTORY_COMMAND_DEFINITIONS = Object.freeze({
     collection: { scope: 'Reads 1 to 12 saved Lookups capped at 8 MiB each and 32 MiB in total, plus two local SSLBL files.' },
     summary: 'Compare two SSLBL editions across saved Deep Lookups',
     options: ['--source-cache', '--source-edition', '--source-digest', '--previous', '--include-identifiers', '--json', '--quiet', '--no-color'],
-    optionOverrides: { '--previous': file('Earlier SSLBL cache to compare with the selected edition.') },
+    optionOverrides: { '--previous': previousCertificateCache },
     positionals: Object.freeze([positional('sources', 'file', 1, 12)]),
     constraints: Object.freeze([
       constraint({ kind: 'required', options: ['--previous'] }),

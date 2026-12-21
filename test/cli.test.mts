@@ -274,6 +274,20 @@ describe('CLI argument parsing', () => {
     assert.equal(launchedCommands, 0);
   });
 
+  test('saved Lookup help distinguishes an earlier certificate cache from a report', async () => {
+    const stdout = capture();
+    const stderr = capture();
+    assert.equal(await runCli(['view', '--help'], { stdout: stdout.stream, stderr: stderr.stream }), EXIT_CODES.SUCCESS);
+    assert.equal(stderr.value(), '');
+    const help = stdout.value();
+    assert.match(help, /--previous <file>\n +Earlier SSLBL cache/u);
+    assert.doesNotMatch(help, /earlier retained report|KEV/u);
+    const [, usage = '', options = ''] = help.split(/Usage:|Command options:/u);
+    for (const section of [usage, options]) {
+      assert.match(section, /--source-cache[\s\S]*--source-edition[\s\S]*--browse/u);
+    }
+  });
+
   test('help groups commands by analyst job and gives each a purpose, example, and boundary', async () => {
     const stdout = capture();
     const stderr = capture();

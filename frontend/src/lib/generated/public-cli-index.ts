@@ -528,7 +528,7 @@ export const PUBLIC_CLI_INDEX = {
       "common": true,
       "networkEffect": "offline",
       "networkDefault": null,
-      "options": "--help --output --force --config --profile --palette --browse --source-cache --source-edition --source-digest --previous --json --quiet --no-color"
+      "options": "--help --output --force --config --profile --palette --source-cache --source-edition --browse --source-digest --previous --json --quiet --no-color"
     },
     {
       "id": "certificate-editions",
