@@ -128,7 +128,8 @@
   <ul>
     {#each quickTasks as task (task.id)}
       <li>
-        <header><InvestigationSketch scene={task.id === 'inspect' ? 'terminal' : task.id === 'compare' ? 'records' : 'connections'} /><h3>{task.label}</h3><CopyButton value={task.command} description={`Copy ${task.label} command`} /></header>
+        <header><InvestigationSketch scene={task.id === 'inspect' ? 'terminal' : task.id === 'compare' ? 'records' : 'connections'} /><h3>{task.label}</h3></header>
+        <CopyButton value={task.command} description={`Copy ${task.label} command`} />
         <dl><div><dt>In</dt><dd>{task.input}</dd></div><div><dt>Out</dt><dd>{task.output}</dd></div><div><dt>Requests</dt><dd>{task.requests}</dd></div></dl>
         {#if task.samples.length}
           <div class="sample-downloads" role="group" aria-label={`Fictional inputs for ${task.label}`}>
@@ -287,13 +288,13 @@
 <style>
   .quick-tasks{container-type:inline-size}
   .quick-tasks ul{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;margin:0;padding:0;list-style:none}
-  .quick-tasks li{display:flex;flex-direction:column;gap:8px;min-width:0;padding:12px 0 0;border-top:1px solid var(--border)}
+  .quick-tasks li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;min-width:0;padding:12px 0 0;border-top:1px solid var(--border)}
   .quick-tasks li header > :global(svg){width:clamp(3.25rem,5vw,4.5rem);flex:none}
   .quick-tasks h3{margin:0 auto 0 0;font:680 var(--text-md)/1.35 var(--font-sans)}
-  .quick-tasks li header{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;min-width:0}
-  .quick-tasks li header :global(.copy-control){min-width:max-content}
-  .quick-tasks li header :global(.copy-control:has(.copy-fallback)){grid-column:1/-1;min-width:0}
-  .quick-tasks li header :global(button){min-height:44px}
+  .quick-tasks li header{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:center;min-width:0}
+  .quick-tasks li>:global(.copy-control){align-self:center;justify-self:end}
+  .quick-tasks li>:global(.copy-control button){min-height:44px}
+  .quick-tasks li>:global(.copy-control:has(.copy-fallback)),.quick-tasks dl,.sample-downloads,.quick-tasks li>a,.quick-tasks li>:global(.copyable-command){grid-column:1/-1}
   .quick-tasks p,.quick-tasks dl{margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .quick-tasks dl{display:grid;gap:6px;padding-block:4px}.quick-tasks dl div{display:flex;gap:6px;min-width:0}
   .quick-tasks dt{flex:none;min-width:5rem;color:var(--text);font-weight:650}.quick-tasks dd{margin:0;min-width:0;overflow-wrap:anywhere}
@@ -302,7 +303,13 @@
   .sample-downloads:has(button + button) span{flex-basis:100%}
   @container (min-width:45rem){
     .quick-tasks ul{grid-template-columns:repeat(3,minmax(0,1fr))}
-    .quick-tasks li{display:grid;grid-row:span 4;grid-template-rows:subgrid;grid-template-columns:minmax(0,1fr)}
+    .quick-tasks li{grid-row:span 4;grid-template-rows:subgrid}
+    .quick-tasks li header{grid-column:1/-1}
+    .quick-tasks li>:global(.copy-control){grid-row:4;grid-column:2;align-self:start}
+    .quick-tasks li>:global(.copyable-command){grid-row:4;grid-column:1}
+    .quick-tasks ul:has(:global(.copy-fallback)) li{grid-row:span 5}
+    .quick-tasks li>:global(.copy-control:has(.copy-fallback)){grid-row:5;grid-column:1/-1}
+    .quick-tasks li:has(:global(.copy-fallback))>:global(.copyable-command){grid-column:1/-1}
     .quick-tasks dl,.sample-downloads{align-content:start}
     .sample-downloads span{flex-basis:100%}
     .quick-tasks li > .text-link{align-self:end;justify-self:start;min-height:44px;display:flex;align-items:center}

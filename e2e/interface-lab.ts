@@ -34,8 +34,24 @@ for (const [label, scale, width, theme, density] of [
         await expectNoHorizontalOverflow(page);
         if (check) expect(await readingProblems(area),state).toEqual([]);
         await page.evaluate(() => document.fonts.ready);
-        // Capture individual controls at scroll position, never full documents.
+        // Keep the real width, zoom and toolbar. A tall control needs room
+        // above it for the sticky header or the saved example loses its top.
+        const viewport = page.viewportSize()!;
+        const frame = state === 'entry' || state === 'long-subject';
+        const targetHeight = frame ? await area.evaluate(element => {
+          const toolbar = document.querySelector('.shell > header')?.getBoundingClientRect().height ?? 0;
+          return Math.ceil(element.getBoundingClientRect().height + 2 * toolbar + 32);
+        }) : 0;
+        if (targetHeight > viewport.height) await page.setViewportSize({ ...viewport, height: targetHeight });
+        if (frame) {
+          await area.evaluate(element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+          await expect.poll(() => area.evaluate(element => {
+            const { left, width, top, bottom } = element.getBoundingClientRect();
+            return [top + 4, bottom - 4].every(y => element.contains(document.elementFromPoint(left + width / 2, y)));
+          })).toBe(true);
+        }
         const image = await area.screenshot({animations:'disabled', caret:'hide', scale:'css'});
+        if (targetHeight > viewport.height) await page.setViewportSize(viewport);
         const name = label+'-'+state+'.png';
         expect(image).toMatchSnapshot(name,{maxDiffPixelRatio:0.001});
         captions.push('<figure><figcaption>'+state+'</figcaption><img alt="'+state+'" src="data:image/png;base64,'+image.toString('base64')+'"></figure>');
@@ -94,6 +110,11 @@ for (const [label, scale, width, theme, density] of [
       await expect(page.locator('#bulk-results-title')).toBeFocused();
       await page.getByLabel('Compact reading').check();
       await page.locator('.results-table .star').first().focus();
+      if (label === 'ultrawide') {
+        const other = page.locator('.results-table tbody tr').nth(1);
+        await expect(other.locator('.row-primary-actions')).toHaveCSS('opacity', '1');
+        await expect(other.locator('.case-track')).toHaveCSS('opacity', '1');
+      }
       await capture(page.locator('.results-table'),'table');
       await writeFile(info.outputPath('gallery.html'),'<!doctype html><meta charset="utf-8"><title>Control gallery</title>'+
         '<style>body{font:16px system-ui;background:#222;color:white;padding:18px}figure{margin:24px 0}img{display:block;max-width:100%;margin-top:10px}</style>'+
@@ -161,7 +182,7 @@ test('keyboard task budget: focus on findings and return to the overview', async
   await page.locator('#query').fill(domain);
   await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
   const findings = page.locator('#result button[data-console-action="findings"]');
-  await expect(findings).toHaveAttribute('aria-pressed', 'false');
+  await expect(findings).toHaveAccessibleName('Focus on findings');
   await findings.scrollIntoViewIfNeeded();
   await measureTask(page, info, 'findings-task', 8, async () => {
     await page.keyboard.press('Control+k');
@@ -176,9 +197,9 @@ test('keyboard task budget: focus on findings and return to the overview', async
     await expect(action).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(findings).toBeFocused();
-    await expect(findings).toHaveAttribute('aria-pressed', 'true');
+    await expect(findings).toHaveAccessibleName('Restore overview');
     await page.keyboard.press('Enter');
-    await expect(findings).toHaveAttribute('aria-pressed', 'false');
+    await expect(findings).toHaveAccessibleName('Focus on findings');
     await expect(findings).toBeFocused();
   });
 });

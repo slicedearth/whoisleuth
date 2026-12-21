@@ -373,7 +373,7 @@
       <div class="console-header-actions">
         <div class="command-control">
           <button class="command-trigger" type="button" aria-label="Search console navigation" aria-keyshortcuts="Control+k Meta+k" bind:this={commandTrigger} onpointerenter={() => preloadBestEffort(() => import('#lib/console-command-navigation.ts'))} onfocus={() => preloadBestEffort(() => import('#lib/console-command-navigation.ts'))} onclick={()=>void openCommandPalette()}><span class="command-icon" aria-hidden="true"><IntelligenceIcon name="search" size={18} /></span><span class="command-label">Search</span></button>
-          <kbd class="shortcut-wide" aria-hidden="true">Ctrl/<CommandKey /> K</kbd>
+          <kbd class="shortcut-wide" aria-hidden="true">Ctrl+K / <CommandKey />+K</kbd>
         </div>
         <span class="sign-out-control">
           <button class="console-sign-out" type="button" disabled={signingOut} onclick={logout}>{signingOut?(logoutUnknown?'Checking…':'Signing out…'):(logoutUnknown?'Check session':'Sign out')}</button>

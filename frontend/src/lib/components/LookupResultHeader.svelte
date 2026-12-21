@@ -1,4 +1,5 @@
 <script lang="ts">
+  import IntelligenceIcon from '#lib/components/IntelligenceIcon.svelte';
   import DomainReading from '#lib/components/DomainReading.svelte';
   import { tick } from 'svelte';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
@@ -79,7 +80,7 @@
     {#if scope.length}
       <dl class="scope" aria-label="Host roles">
         {#each scope as [host, roles] (host)}
-          <div><dt>{roles.join(' · ')}:</dt>{' '}<dd><code>{host}</code>.</dd></div>{' '}
+          <div><dt>{roles.join(' · ')}:</dt>{' '}<dd><code><DomainReading name={host} /></code>.</dd></div>{' '}
         {/each}
       </dl>
     {/if}
@@ -94,7 +95,7 @@
     <div class="result-actions">
       {#if caseHref}<a class="btn" href={caseHref} onclick={(event) => { if (handlesLocalLink(event)) onCaseOpen(); }}>{caseLabel}</a>{/if}
       <details class="export-menu" bind:open={exportMenuOpen}>
-        <summary class="btn" bind:this={exportSummary}>Export</summary>
+        <summary class="btn" bind:this={exportSummary}>Export <IntelligenceIcon name="chevron-down" size={14} className="menu-chevron" /></summary>
         <div class="export-options" role="group" aria-label="Export Lookup result">
           {#if onReportExport}
             <button type="button" onclick={(event) => void runExport(event, () => onReportExport(includeAttribution))}>Download report<small>Markdown for a reviewer. Source details and results, not for import.</small></button>
@@ -134,7 +135,8 @@
   .result-time time{display:inline-block;max-width:100%;font-variant-numeric:tabular-nums}
   .result-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px}
   .export-menu{position:relative}
-  .export-menu>summary{display:list-item;align-content:center;cursor:pointer;list-style-position:inside}
+  .export-menu>summary{display:inline-flex;align-items:center;gap:8px;list-style:none;cursor:pointer}
+  .export-menu>summary::-webkit-details-marker{display:none}
   .export-menu>summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
   .export-options{position:absolute;z-index:18;top:calc(100% + 6px);right:0;display:grid;width:min(19rem, 100vw - 3.75rem);max-height:65dvh;overflow:auto;padding:5px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel);box-shadow:0 14px 34px rgb(var(--shadow-rgb) / .24)}
   .export-options button{width:100%;padding:9px 10px;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--text);font:650 var(--text-sm) var(--font-heading);text-align:left;cursor:pointer}

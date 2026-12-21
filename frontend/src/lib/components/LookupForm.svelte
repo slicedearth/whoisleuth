@@ -159,7 +159,7 @@
       {#if query}<button type="button" class="clear" aria-label="Clear query" onclick={() => { query = ''; onquerychange?.(''); }}><IntelligenceIcon name="close" size={18} /></button>{/if}
     </div>
     <div class="run-action">
-      {#if runScope}<span class="run-scope" id="lookup-run-scope">{runScope}</span>{/if}
+      {#if runScope}<span class="run-scope" id="lookup-run-scope">Depth: {runScope}</span>{/if}
       <button class="primary" aria-describedby={runScope ? 'lookup-run-scope' : undefined} aria-keyshortcuts="Control+Enter Meta+Enter" disabled={loading || !entryCount || inputTooLarge || Boolean(lookupDisabled)}>
         {loading ? 'Looking up…' : entryCount > 1 ? `Open ${Math.min(entryCount, entryLimit)} in Bulk` : 'Run lookup'}
       </button>
@@ -274,7 +274,7 @@
   .cli-bridge{margin-top:16px;min-width:0;padding:var(--card-pad)}.cli-bridge>summary{min-height:44px}
   .search{padding:var(--card-pad)}
   .search-label{display:block;margin-bottom:9px;font:700 var(--text-sm)/1.4 var(--font-sans);text-wrap:balance}
-  .input-row{display:flex;flex-wrap:wrap;gap:10px}
+  .input-row{display:flex;flex-wrap:wrap;gap:10px;max-width:68rem}
   .input-row .query-field{flex:1 1 16rem}
   .run-action{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:6px 12px;max-width:100%;margin-inline-start:auto}
   .run-action .primary{min-height:44px}
@@ -287,7 +287,7 @@
   .setup-toggle:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:var(--radius-sm)}
   .setup[hidden],#lookup-setup-more[hidden]{display:none}
   .input-help{margin:8px 0 0;color:var(--muted);font-size:var(--text-xs)}
-  .input-help span{display:inline-block;margin-left:6px;color:var(--muted);font-family:var(--mono)}
+  .input-help span{display:inline-block;margin-left:6px;color:var(--muted)}
   @media(max-width:600px),(hover:none) and (pointer:coarse){.input-help .shortcut-hint{display:none}}
   .incident-input-note{margin:8px 0 0;padding:8px 10px;border-left:3px solid var(--interface-accent);background:rgb(var(--interface-accent-rgb) / .06);color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .lookup-mode{margin:12px 0 0;padding:0;border:0}

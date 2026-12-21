@@ -187,7 +187,7 @@
   <header class="glance-header">
     <div class="finding-controls">
       <h4 class="glance-intro" id="lookup-at-a-glance-title">Checks and disagreements</h4>
-      <button type="button" class="text-link" data-console-action="findings" aria-pressed={findings} onclick={showFindings}>
+      <button type="button" class="text-link" data-console-action="findings" onclick={showFindings}>
         {findings ? 'Restore overview' : 'Focus on findings'}
       </button>
     </div>
@@ -394,7 +394,7 @@
   .metrics .tone-caution:not([data-count="0"]) .metric-value>strong,.metrics .tone-caution:not([data-count="0"]) :global(.metric-icon){color:var(--amber)}
   .metrics .tone-conflict:not([data-count="0"]) .metric-value>strong,.metrics .tone-conflict:not([data-count="0"]) :global(.metric-icon){color:var(--danger)}
   .metric-detail{min-width:0;margin-top:10px;padding:12px 0;border-top:1px solid var(--border-strong)}
-  .metric-detail>header>strong{color:var(--text);font:700 var(--text-xs) var(--mono)}
+  .metric-detail>header>strong{color:var(--text);font:700 var(--text-xs) var(--font-sans)}
   .metric-detail p{margin:6px 0 0;color:var(--muted);font:var(--text-xs) var(--font-sans);line-height:1.5}
   .metric-items{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:16px 24px;margin:8px 0 0;padding:0;list-style:none}
   .metric-item{min-width:0;padding:10px 0;border-top:1px solid var(--border)}

@@ -186,8 +186,8 @@
   .public-navigation-desktop :global(.theme-control),.public-navigation-desktop :global(.theme-trigger){height:100%}
   .public-navigation-desktop :global(.theme-trigger){min-height:100%;font-size:inherit}
   .public-navigation-desktop a::before{content:none}
-  .public-navigation-desktop a[aria-current='page']{color:var(--text);box-shadow:inset 0 -2px var(--interface-accent)}
-  .public-navigation-desktop a:hover,.public-navigation-desktop a.active,.public-navigation-desktop button:hover,.public-navigation-mobile>a:hover,.site-menu>summary:hover{border-color:var(--border);color:var(--text);background:rgb(var(--accent-rgb) / .07)}
+  .public-navigation-desktop a[data-public-route][aria-current]{color:var(--text);box-shadow:inset 0 -2px var(--interface-accent)}
+  .public-navigation-desktop a:hover,.public-navigation-desktop button:hover,.public-navigation-mobile>a:hover,.site-menu>summary:hover{border-color:var(--border);color:var(--text);background:rgb(var(--accent-rgb) / .07)}
   .public-navigation-desktop a.console-link,.public-navigation-mobile>a.console-link{border-color:color-mix(in srgb,var(--accent) 45%,var(--border));color:var(--accent)}
   .console-label-short{display:none}
   .public-navigation-desktop button.sign-out{color:var(--muted)}

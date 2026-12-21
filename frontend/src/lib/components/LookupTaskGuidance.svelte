@@ -23,7 +23,7 @@
       </select>
     </label>
   <details>
-    <summary>{guidance.recommendation === 'review_retained' ? 'Review retained evidence first' : `${guidance.recommendation === 'fast' ? 'Fast' : 'Deep'} recommended`}</summary>
+    <summary>{guidance.recommendation === 'review_retained' ? 'Review retained evidence first' : `Why ${guidance.recommendation === 'fast' ? 'Fast' : 'Deep'} is recommended`}</summary>
   <div class="guidance-copy">
     <p>{guidance.reason}</p>
     <p class="limitation">{guidance.limitation}</p>

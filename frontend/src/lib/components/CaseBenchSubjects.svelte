@@ -93,4 +93,5 @@
   .match, .pinned { width:fit-content; color:var(--text); background:var(--selection-surface); padding:2px 6px; border-radius:var(--radius-sm); }
   label { display:grid; gap:4px; margin-block:14px 6px; }
   input { width:100%; min-width:0; min-height:44px; }
+  button :global(.evidence-timestamp time) { display:inline-block; max-width:100%; text-wrap:balance }
 </style>

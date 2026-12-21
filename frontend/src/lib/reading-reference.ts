@@ -45,7 +45,7 @@ export const FILE_GUIDE: ReadonlyArray<{
 ];
 
 export const KEY_GUIDE = [
-  ['Console', 'Ctrl K / ⌘ K', 'Open or close the command palette'],
+  ['Console', 'Ctrl+K or ⌘+K', 'Open or close the command palette'],
   ['Palette', '↑ / ↓', 'Choose a destination while searching pages'],
   ['Palette', 'Home / End', 'First or last search result'],
   ['Palette', 'Enter', 'Open the selected page'],

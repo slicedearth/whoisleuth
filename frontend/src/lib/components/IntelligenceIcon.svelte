@@ -36,6 +36,9 @@
     | 'chevron-down'
     | 'arrow-down'
     | 'arrow-up-right'
+    | 'timeline'
+    | 'rules'
+    | 'plus'
     | 'minus';
 
   let {
@@ -147,6 +150,15 @@
     <path class:icon-solid={name === 'star-filled'} d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z"/>
   {:else if name === 'ellipsis'}
     <circle class="icon-solid" cx="5" cy="12" r="1"/><circle class="icon-solid" cx="12" cy="12" r="1"/><circle class="icon-solid" cx="19" cy="12" r="1"/>
+  {:else if name === 'timeline'}
+    <circle class="icon-wash" cx="12" cy="12" r="8.5"/>
+    <path d="M12 7v5l3.5 2"/>
+  {:else if name === 'rules'}
+    <path d="M4 8h3m5 0h8M4 16h8m5 0h3"/>
+    <circle class="icon-wash" cx="9.5" cy="8" r="2.5"/>
+    <circle class="icon-wash" cx="14.5" cy="16" r="2.5"/>
+  {:else if name === 'plus'}
+    <path d="M5 12h14M12 5v14"/>
   {:else if name === 'minus'}
     <path d="M5 12h14"/>
   {:else if name === 'arrow-right'}

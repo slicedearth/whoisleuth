@@ -229,7 +229,7 @@
               {#if incidents.length>1||(incidents.length===1&&!row.caseRecord)}<CasePicker id={`bulk-incident-${row.resultIndex}`} records={incidents} selectedId={row.caseRecord?.id??''} select={(id)=>selectIncident(row.domain,id)} />{/if}
               {#if row.caseRecord}<div class="case-cell"><select class="case-disp" aria-label={`Disposition for ${row.domain}`} value={row.caseRecord.disposition} onchange={(event) => setDisposition(row.resultIndex, event.currentTarget.value)}>{#each caseOptions as option}<option value={option.value}>{option.label}</option>{/each}</select><a class="case-open" href={caseWorkspaceHref(row.caseRecord.id)} aria-label={`Open case for ${row.domain}`}>Open</a></div>
               {:else if row.errorRow && row.error === LOOKUP_INVALID_QUERY_MESSAGE}<span class="source-unavailable">Rejected as not a lookup target</span>
-              {:else if !incidents.length}<button class="btn small case-track" aria-label={`Create case for ${row.domain}`} onclick={(event) => void createCase(row.resultIndex, row.domain, event.currentTarget)}>＋ Create case</button>{/if}
+              {:else if !incidents.length}<button class="btn small case-track" aria-label={`Create case for ${row.domain}`} onclick={(event) => void createCase(row.resultIndex, row.domain, event.currentTarget)}><IntelligenceIcon name="plus" size={14} /> Create case</button>{/if}
             {/if}
           </td>{/if}
           {#if hasDraftActions}
@@ -262,7 +262,6 @@
   .results-table tbody tr:is(.chosen,:focus-within)>td { background:transparent }
   @media (min-width:1181px) and (pointer:fine) and (hover:hover) {
     .compact-reading td { padding-block:6px;vertical-align:middle }
-    .compact-reading tr:not(.chosen,:hover,:focus-within,.risk-expanded) :is(.row-primary-actions,.draft-actions,.case-track) { opacity:0 }
   }
   .column-picker{margin:4px 0}.column-picker summary{min-height:44px;align-content:center;cursor:pointer;font:650 var(--text-xs) var(--font-heading)}.column-picker fieldset{display:flex;flex-wrap:wrap;gap:10px 18px;min-width:0;margin:10px 0;padding:10px;border:1px solid var(--border);border-radius:var(--radius-sm)}.column-picker legend{font:650 var(--text-xs) var(--mono)}.column-picker label{display:flex;align-items:center;gap:6px;min-height:32px;font-size:var(--text-sm);cursor:pointer}.column-picker input{width:16px;height:16px;min-height:0}.column-picker p{margin:8px 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5;overflow-wrap:anywhere}
   .sort{display:inline-flex;gap:4px;align-items:center;min-height:auto;min-width:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-transform:inherit;letter-spacing:inherit;cursor:pointer}
@@ -296,7 +295,7 @@
   tbody tr:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
   .comparison-target{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-width:0;margin-bottom:8px}.comparison-target p{min-width:0;margin:0;font-size:var(--text-xs);font-weight:600;overflow-wrap:anywhere}
   .draft-actions{display:grid;grid-template-columns:auto auto;gap:4px;align-items:center}
-  .draft-actions a,.draft-actions button{min-height:30px;padding:5px 8px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);font:600 var(--text-2xs) var(--mono);text-align:center}
+  .draft-actions a,.draft-actions button{min-height:30px;padding:5px 8px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);font:600 var(--text-2xs) var(--font-sans);text-align:center}
   .draft-status{color:var(--accent)!important;font-size:var(--text-xs)}
   .case-cell{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;justify-items:start}
   .case-cell select{width:100%}

@@ -6,6 +6,11 @@ export type NavigationIcon =
   | 'case'
   | 'inbox'
   | 'watchlist'
+  | 'network'
+  | 'tls'
+  | 'tracker'
+  | 'timeline'
+  | 'rules'
   | 'brand'
   | 'registry'
   | 'page';
@@ -96,15 +101,15 @@ export const monitorAssuranceNavigation = {
 
 export const monitorViewNavigation = [
   { group: 'Respond', views: [
-    { view: 'inbox', label: 'Inbox', detail: monitorNavigation.detail },
-    { view: 'campaigns', label: 'Campaigns', detail: 'Review linked domains and campaign evidence' },
-    { view: 'relationships', label: 'Relationships', detail: 'Review connections between saved observations' },
+    { view: 'inbox', icon: 'inbox', label: 'Inbox', detail: monitorNavigation.detail },
+    { view: 'campaigns', icon: 'tracker', label: 'Campaigns', detail: 'Review linked domains and campaign evidence' },
+    { view: 'relationships', icon: 'network', label: 'Relationships', detail: 'Review connections between saved observations' },
   ] },
   { group: 'Assure', views: [
-    { view: 'timeline', label: 'Timeline', detail: 'Compare recorded monitoring observations' },
-    { view: 'certificates', label: 'Certificates', detail: 'Review certificate expectations and changes' },
-    { view: 'watchlists', label: 'Watchlists', detail: 'Manage targets and deliberate monitoring checks' },
-    { view: 'rules', label: 'Custom rules', detail: 'Manage browser-local review rules' },
+    { view: 'timeline', icon: 'timeline', label: 'Timeline', detail: 'Compare recorded monitoring observations' },
+    { view: 'certificates', icon: 'tls', label: 'Certificates', detail: 'Review certificate expectations and changes' },
+    { view: 'watchlists', icon: 'watchlist', label: 'Watchlists', detail: 'Manage targets and deliberate monitoring checks' },
+    { view: 'rules', icon: 'rules', label: 'Custom rules', detail: 'Manage browser-local review rules' },
   ] },
 ] as const;
 

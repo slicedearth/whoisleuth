@@ -337,7 +337,7 @@
     <label class="hint-choice"><input type="checkbox" bind:checked={keyboardHints} />Show brief keyboard hints</label>
     <p class="hint-scope">Resets when you reload or leave the Console.</p>
     <dl>
-      <div><dt><kbd>Ctrl</kbd> / <kbd><CommandKey /></kbd> + <kbd>K</kbd></dt><dd>Open or close this palette</dd></div>
+      <div><dt><kbd>Ctrl+K</kbd> or <kbd><CommandKey />+K</kbd></dt><dd>Open or close this palette</dd></div>
       {#if mode === 'pages'}
         {#each searchShortcuts as shortcut}<div><dt><kbd>{shortcut.label}</kbd></dt><dd>{shortcut.description}</dd></div>{/each}
       {/if}
@@ -377,8 +377,8 @@
   .command-glyph{display:grid;width:24px;height:24px;place-items:center;border:1px solid var(--border);border-radius:6px;color:var(--muted);background:rgb(var(--overlay-rgb) / .025)}
   li.selected .command-glyph{border-color:rgb(var(--interface-accent-rgb) / .42);color:var(--interface-accent);background:rgb(var(--interface-accent-rgb) / .07)}
   .command-copy{min-width:0}strong,small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}strong{font:650 var(--text-sm) var(--font-sans)}small{margin-top:3px;color:var(--muted);font-size:var(--text-2xs)}
-  .command-meta{display:grid;flex:0 0 auto;justify-items:end;gap:3px}
-  em,.command-current,.command-new-tab{color:var(--accent);font:650 .55rem var(--mono);font-style:normal;letter-spacing:.07em;text-transform:uppercase}
+  .command-meta{display:flex;flex:0 0 auto;align-items:center;gap:8px}
+  em,.command-current,.command-new-tab{color:var(--accent);font:650 var(--text-2xs) var(--font-sans)}
   .command-current{color:var(--interface-accent)}
   .command-new-tab{color:var(--muted)}
   .open-error{margin:0 14px 10px;color:var(--danger);font-size:var(--text-xs)}
@@ -399,7 +399,7 @@
     ul{grid-template-columns:minmax(0,1fr);gap:3px;max-height:none;padding:0 8px 12px;overflow-y:auto}
     li button{min-height:44px;padding:7px 9px}
     small,em[data-command-group]{display:none}
-    .command-current{font-size:.5rem}
+    .command-current{font-size:var(--text-2xs)}
     strong{overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere}
   }
   @media(prefers-reduced-motion:no-preference){.command-palette{animation:palette-enter .16s ease-out both}@keyframes palette-enter{from{opacity:0;transform:translateY(-7px) scale(.99)}to{opacity:1;transform:none}}}

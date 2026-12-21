@@ -434,7 +434,7 @@
   @container case-space (width < 61rem) {
     .pane-controls { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; margin-block:4px; }
     .pane-controls .btn { padding-inline:3px; min-height:44px; white-space:normal; overflow-wrap:anywhere; }
-    .pane-controls .btn[aria-pressed='true'] { background:var(--selection-surface); color:var(--text); border-color:var(--interface-accent); }
+    .pane-controls .btn[aria-pressed='true'] { background:var(--selection-surface); color:var(--text); border-color:var(--interface-accent); box-shadow:inset 0 -3px var(--interface-accent); }
     .bench:not([data-pane='Subjects']) .subjects, .bench:not([data-pane='Workpad']) .workpad,
     .bench:not([data-pane='Case']) :is(.case-content, .case-sections .workspace-view-nav) { display:none; }
   }

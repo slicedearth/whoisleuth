@@ -27,11 +27,12 @@
   });
 </script>
 
-<bdi dir="ltr" class="domain-reading" class:encoded={name.startsWith('xn--')}>{#if changedTld}{name.slice(0, suffixStart)}<mark class="value-change">{name.slice(suffixStart)}</mark>{:else if compare && compare !== name}<ComparedValue value={name} other={compare} comparable={comparable(name) && comparable(compare)} />{:else if parts}<span class="prefix">{parts.before}</span><span class="base">{parts.focus}</span><span class="suffix">{parts.after}</span>{:else}{name}{/if}</bdi>
+{#snippet labels(text: string)}{#each text.split(/(?<=[.-])/u) as part}{part}{#if /[.-]$/u.test(part)}<wbr>{/if}{/each}{/snippet}
+
+<bdi dir="ltr" class="domain-reading">{#if changedTld}{@render labels(name.slice(0, suffixStart))}<mark class="value-change">{name.slice(suffixStart)}</mark>{:else if compare && compare !== name}<ComparedValue value={name} other={compare} comparable={comparable(name) && comparable(compare)} />{:else if parts}<span class="prefix">{@render labels(parts.before)}</span><span class="base">{@render labels(parts.focus)}</span><span class="suffix">{@render labels(parts.after)}</span>{:else if comparable(name)}{@render labels(name)}{:else}{name}{/if}</bdi>
 
 <style>
   bdi{overflow-wrap:anywhere;font-family:var(--mono);font-variant-ligatures:none;font-variant-numeric:slashed-zero;letter-spacing:normal}
-  .encoded{line-break:anywhere}
   .prefix,.suffix{color:var(--muted);font-weight:500}
   .base{color:var(--text);font-weight:750}
 </style>

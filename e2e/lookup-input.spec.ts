@@ -26,20 +26,20 @@ test('a single domain can be entered normally', async ({ page }) => {
   await expect(page.getByText('Press Ctrl+Enter or ⌘+Enter to run.')).toBeVisible();
   const submit = page.getByRole('button', { name: 'Run lookup', exact: true });
   await expect(submit).toHaveAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter');
-  await expect(submit).toHaveAccessibleDescription('Fast');
+  await expect(submit).toHaveAccessibleDescription('Depth: Fast');
   await page.setViewportSize({ width: 320, height: 640 });
   await expect(page.getByText('Press Ctrl+Enter or ⌘+Enter to run.')).toBeHidden();
   await page.getByRole('radio', { name: /Deep/u }).check();
-  await expect(submit).toHaveAccessibleDescription('Deep');
+  await expect(submit).toHaveAccessibleDescription('Depth: Deep');
   await query.fill('https://portal.example.test/checkout');
   await page.getByRole('checkbox', { name: /^Collect the selected URL instead of the homepage/u }).check();
-  await expect(submit).toHaveAccessibleDescription('Deep · selected URL');
+  await expect(submit).toHaveAccessibleDescription('Depth: Deep · selected URL');
   await openLookupOptionalSources(page);
   await page.getByRole('checkbox', { name: /Retrieve security\.txt contacts/u }).check();
-  await expect(submit).toHaveAccessibleDescription('Deep · selected URL · 1 optional source');
+  await expect(submit).toHaveAccessibleDescription('Depth: Deep · selected URL · 1 optional source');
   await expectNoHorizontalOverflow(page);
   await page.getByRole('radio', { name: /Fast/u }).check();
-  await expect(submit).toHaveAccessibleDescription('Fast');
+  await expect(submit).toHaveAccessibleDescription('Depth: Fast');
   await query.fill('one.example\ntwo.example');
   await expect(page.getByRole('button', { name: 'Open 2 in Bulk' })).toHaveAccessibleDescription('');
 });
@@ -84,20 +84,20 @@ test('task guidance recommends evidence depth without submitting a lookup', asyn
   const guidance = page.locator('.task-guidance');
   const question = guidance.getByLabel('Analyst question');
   await expect(question).toHaveValue('general');
-  await expect(guidance).toContainText('Fast recommended');
+  await expect(guidance).toContainText('Why Fast is recommended');
   await guidance.locator('summary').click();
   await expect(guidance.getByRole('button', { name: 'Use Fast', exact: true })).toBeDisabled();
   await expect(page.getByRole('radio', { name: /Fast/u })).toBeChecked();
 
   await question.selectOption('brand');
-  await expect(guidance).toContainText('Deep recommended');
+  await expect(guidance).toContainText('Why Deep is recommended');
   await expect(guidance).toContainText('Deep is broader, not complete or authoritative for every question');
   await expect(page.getByRole('radio', { name: /Fast/u })).toBeChecked();
   await guidance.getByRole('button', { name: 'Use Deep', exact: true }).click();
   await expect(page.getByRole('radio', { name: /Deep/u })).toBeChecked();
 
   await question.selectOption('owned');
-  await expect(guidance).toContainText('Deep recommended');
+  await expect(guidance).toContainText('Why Deep is recommended');
   await expect(guidance).toContainText('registration, DNS, TLS, mail, and web observations');
   await expect(guidance).toContainText('does not by itself establish compromise, remediation, or control');
   await expect(guidance.getByRole('button', { name: 'Use Deep', exact: true })).toBeDisabled();
@@ -280,7 +280,7 @@ test('acquisition deep-link guidance preserves the route and permits deliberate 
   const guidance = page.locator('.task-guidance');
   await expect(guidance.getByLabel('Analyst question')).toHaveValue('acquisition');
   await guidance.locator('summary').click();
-  await expect(guidance).toContainText('Deep recommended');
+  await expect(guidance).toContainText('Why Deep is recommended');
   await expect(page.getByRole('radio', { name: /Fast/u })).toBeChecked();
   await guidance.getByRole('button', { name: 'Use Deep', exact: true }).click();
   await expect(page.getByRole('radio', { name: /Deep/u })).toBeChecked();

@@ -57,7 +57,7 @@ limit. Keep paths short and check the complete command before running it. Lookup
 **Continue in the CLI** starts with an offline plan for the current target and
 depth; optional browser source selections do not carry over to the CLI.
 
-Open the command palette with **Ctrl+K** or **Command+K** to reach
+Open the command palette with **Ctrl+K** or **⌘+K** (Command+K on Mac) to reach
 current-page actions. **Reading mode** temporarily clears the navigation
 rail. In Lookup use **Read wide** on an evidence section, then **Exit reading
 mode** to return. Your presentation and density choices stay intact.
@@ -76,24 +76,32 @@ working with your own records.
 
 ## Review and compare
 
+### Inspect a queue
+
 Brand candidates, the Review Inbox, Bulk's Review view and the Case list share an
 **Inspect** workflow. On wide screens the queue stays beside the current item; on
 narrow screens one pane shows at a time. **Back to queue** returns without clearing
 filters or selections, and Escape closes inspection when you are not editing.
 Inspecting an item does not select it for a batch action.
 
+### Record a decision or keep moving
+
 In the Review inbox, **Record decision** saves without requesting a move.
 **Save and review next** asks to open the following row after a successful
 save. **Skip to next unresolved** moves forward without recording anything.
 In Bulk, remove individual active filters above the results even with the
-tools panel closed. **Compact reading** brings secondary actions into view
-when you focus, shortlist or hover over a row on a wide desktop.
+tools panel closed. **Compact reading** shortens rows on a wide desktop
+without hiding the Lookup or Case actions.
+
+### Check for earlier sightings
 
 Before you create another Case, Bulk's Review view and the Brand candidate
 inspector list saved Cases that already retain exactly the same hostname: as a
 Lookup snapshot, evidence pin, incident link or imported claim, with the latest
 observation date. Only identical hostnames match, and a match does not link or
 merge the Cases or show that they share an operator.
+
+### Compare registration dates
 
 An exact hostname sighting with a date can also be checked against one
 selected, saved domain history report from its matched Case. Open **Registration
@@ -102,6 +110,8 @@ boundaries** to see which declared dates the latest dated evidence precedes.
 The same check is available beside matching hostnames in external intelligence
 preview. Missing report bytes or undated evidence cannot establish the order;
 a saved declaration is not a verified registration or ownership event.
+
+### Change the presentation for this tab
 
 Open **Storage and display** above the page heading and choose a **Presentation in
 this tab**:
@@ -119,10 +129,14 @@ The layout lasts while the console is open in this tab and changes nothing else.
 **View public homepage**, next to the task, backend and workspace, opens the public site
 in a new tab.
 
+### Review candidate patterns
+
 Brand candidate **Explainable pattern groups** shows the candidates behind each
 matching rule, with their review status, declarations and exceptions. Groups follow
 the current filters and may overlap; **Inspect** opens a candidate and returns you
 to the same group page. Every candidate also stays in the main queue.
+
+### Organise Case tags
 
 Case inspection is a read-only preview; **Open Case workspace** opens the editor.
 In the Case list, **Organise Case tags** lets you select Cases across pages, preview
@@ -130,6 +144,8 @@ exactly which tags will be added or removed, then apply the change once. If any
 selected Case conflicts or the change would remove stored evidence, nothing is
 changed. If a save's outcome is unclear, reload and check the saved tags before
 trying again.
+
+### Compare retained observations
 
 In **Retained change review**, choose a comparison. Its exact-row summary
 separates changes in retained observations from changes in coverage and rows
@@ -177,27 +193,29 @@ and save Case forms before a backup if their contents need to travel with it. Se
 [Browser-local storage and archives](application-storage.md#browser-local-storage-and-archives) for
 backup, restore and original-file recovery.
 
-**[Resume saved work](application-dashboard.md)**
+## Task guides
+
+### 1. [Resume saved work](application-dashboard.md)
 
 - <a name="dashboard"></a>[Dashboard](application-dashboard.md#dashboard)
 - <a name="workspaces-and-encryption"></a>[Workspaces and encryption](application-dashboard.md#workspaces-and-encryption)
 - <a name="guided-investigations"></a>[Guided investigations](application-dashboard.md#guided-investigations)
 - <a name="practise-with-fictional-evidence"></a>[Practise with fictional evidence](application-dashboard.md#practise-with-fictional-evidence)
 
-**[Investigate one name](application-lookup.md)**
+### 2. [Investigate one name](application-lookup.md)
 
 - <a name="lookup"></a>[Lookup](application-lookup.md#lookup)
 - <a name="choose-what-to-collect"></a>[Choose what to collect](application-lookup.md#choose-what-to-collect)
 - <a name="read-the-result"></a>[Read the result](application-lookup.md#read-the-result)
 
-**[Review links and files](application-intake.md)**
+### 3. [Review links and files](application-intake.md)
 
 - <a name="review-links-and-files"></a>[Review links and files](application-intake.md#review-links-and-files)
 - <a name="trace-a-page-request-in-a-har-file"></a>[Trace a page request in a HAR file](application-intake.md#trace-a-page-request-in-a-har-file)
 - <a name="compare-a-reported-sign-in"></a>[Compare a reported sign-in](application-intake.md#compare-a-reported-sign-in)
 - <a name="check-expected-permissions-and-replay-observations"></a>[Check expected permissions and replay observations](application-intake.md#check-expected-permissions-and-replay-observations)
 
-**[Read and retain a Lookup](application-evidence.md)**
+### 4. [Read and retain a Lookup](application-evidence.md)
 
 - <a name="fast-and-deep-collection"></a>[Fast and Deep collection](application-evidence.md#fast-and-deep-collection)
 - <a name="reading-the-result"></a>[Reading the result](application-evidence.md#reading-the-result)
@@ -206,12 +224,12 @@ backup, restore and original-file recovery.
 - <a name="compare-saved-evidence-and-check-source-limits"></a>[Compare saved evidence and check source limits](application-evidence.md#compare-saved-evidence-and-check-source-limits)
 - <a name="retaining-a-lookup"></a>[Retaining a Lookup](application-evidence.md#retaining-a-lookup)
 
-**[Discover and triage candidates](application-triage.md)**
+### 5. [Discover and triage candidates](application-triage.md)
 
 - <a name="discover"></a>[Discover](application-triage.md#discover)
 - <a name="bulk"></a>[Bulk](application-triage.md#bulk)
 
-**[Review brand coverage](application-brands.md)**
+### 6. [Review brand coverage](application-brands.md)
 
 - <a name="brands"></a>[Brands](application-brands.md#brands)
 - <a name="check-certificates-and-brand-identity"></a>[Check certificates and brand identity](application-brands.md#check-certificates-and-brand-identity)
@@ -219,11 +237,11 @@ backup, restore and original-file recovery.
 - <a name="understand-mail-and-nameserver-checks"></a>[Understand mail and nameserver checks](application-brands.md#understand-mail-and-nameserver-checks)
 - <a name="compare-mail-reports"></a>[Compare mail reports](application-brands.md#compare-mail-reports)
 
-**[Monitor changes](application-monitor.md)**
+### 7. [Monitor changes](application-monitor.md)
 
 - <a name="review-inbox-and-monitoring"></a>[Review inbox and monitoring](application-monitor.md#review-inbox-and-monitoring)
 
-**[Build a Case](application-cases.md)**
+### 8. [Build a Case](application-cases.md)
 
 - <a name="cases-and-response-preparation"></a>[Cases and response preparation](application-cases.md#cases-and-response-preparation)
 - <a name="review-a-decision-and-check-the-original-files"></a>[Review a decision and check the original files](application-cases.md#review-a-decision-and-check-the-original-files)
@@ -231,7 +249,7 @@ backup, restore and original-file recovery.
 - <a name="compare-two-exports-or-response-packets"></a>[Compare two exports or response packets](application-cases.md#compare-two-exports-or-response-packets)
 - <a name="follow-a-decision-across-the-workspace"></a>[Follow a decision across the workspace](application-cases.md#follow-a-decision-across-the-workspace)
 
-**[Prepare a response](application-response.md)**
+### 9. [Prepare a response](application-response.md)
 
 - <a name="prepare-a-response"></a>[Prepare a response](application-response.md#prepare-a-response)
 - <a name="record-delivery-and-recheck-the-evidence"></a>[Record delivery and recheck the evidence](application-response.md#record-delivery-and-recheck-the-evidence)
@@ -241,14 +259,14 @@ backup, restore and original-file recovery.
 - <a name="check-evidence-before-handing-it-over"></a>[Check evidence before handing it over](application-response.md#check-evidence-before-handing-it-over)
 - <a name="follow-up-or-correct-a-delivery"></a>[Follow up or correct a delivery](application-response.md#follow-up-or-correct-a-delivery)
 
-**[Keep and recover originals](application-originals.md)**
+### 10. [Keep and recover originals](application-originals.md)
 
 - <a name="attach-a-page-capture"></a>[Attach a page capture](application-originals.md#attach-a-page-capture)
 - <a name="keep-original-files-and-rehearse-recovery"></a>[Keep original files and rehearse recovery](application-originals.md#keep-original-files-and-rehearse-recovery)
 - <a name="retained-change-and-review"></a>[Retained change and review](application-originals.md#retained-change-and-review)
 - <a name="defensive-and-assurance-outputs"></a>[Defensive and assurance outputs](application-originals.md#defensive-and-assurance-outputs)
 
-**[Interpret evidence](application-interpretation.md)**
+### 11. [Interpret evidence](application-interpretation.md)
 
 - <a name="understanding-evidence"></a>[Understanding evidence](application-interpretation.md#understanding-evidence)
 - <a name="reviewing-an-acquisition"></a>[Reviewing an acquisition](application-interpretation.md#reviewing-an-acquisition)
@@ -257,7 +275,7 @@ backup, restore and original-file recovery.
 - <a name="registration-and-availability"></a>[Registration and availability](application-interpretation.md#registration-and-availability)
 - <a name="risk-and-opportunity"></a>[Risk and Opportunity](application-interpretation.md#risk-and-opportunity)
 
-**[Back up and share your work](application-storage.md)**
+### 12. [Back up and share your work](application-storage.md)
 
 - <a name="browser-local-storage-and-archives"></a>[Browser-local storage and archives](application-storage.md#browser-local-storage-and-archives)
 - <a name="reports-imports-and-exports"></a>[Reports, imports and exports](application-storage.md#reports-imports-and-exports)

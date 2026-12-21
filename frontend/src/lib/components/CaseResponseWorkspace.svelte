@@ -443,7 +443,7 @@
   .case-section[hidden], .presentation-switch[hidden] { display: none; }
   .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .presentation-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-  .presentation-switch button { min-height: 44px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); color: var(--text); cursor: pointer; font: 650 var(--text-xs) var(--mono); }
+  .presentation-switch button { min-height: 44px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); color: var(--text); cursor: pointer; font: 650 var(--text-xs) var(--font-sans); }
   .presentation-switch button[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); background: rgb(var(--accent-rgb) / .06); }
   .case-context { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px 20px; margin: 0; padding-block: 12px; border-block: 1px solid var(--border); }
   .case-context > div { min-width: 0; }

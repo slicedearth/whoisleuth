@@ -308,6 +308,10 @@ test('reference pages expose the first recipe on mobile and constrain wide prose
         return { top, bottom };
       }));
       expect(boxes).toHaveLength(3);
+      const copyBoxes = await quickTasks.locator('li .copy-control button').evaluateAll(buttons =>
+        buttons.map(button => button.getBoundingClientRect().top));
+      expect(copyBoxes).toHaveLength(3);
+      for (const [i, box] of boxes.entries()) expect(Math.abs(copyBoxes[i]! - box.top)).toBeLessThanOrEqual(1);
       for (const edge of ['top', 'bottom'] as const) {
         const positions = boxes.map(box => box[edge]);
         expect(Math.max(...positions) - Math.min(...positions)).toBeLessThanOrEqual(1);
