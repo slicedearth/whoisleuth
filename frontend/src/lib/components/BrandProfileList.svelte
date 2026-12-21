@@ -1,4 +1,5 @@
 <script lang="ts">
+  import InvestigationSketch from '#lib/components/InvestigationSketch.svelte';
   import { tick } from 'svelte';
   import Pagination from '#lib/components/Pagination.svelte';
   import type { BrandProfile } from '#lib/brand-profiles.ts';
@@ -77,7 +78,7 @@
     </div>
     <Pagination {currentPage} {pageCount} {setPage} ariaLabel="Brand profile pages" />
   </section>
-{:else}<section class="empty-state card"><h2>No brand profiles saved</h2><p>Create a profile to record declared official domains and comparison references.</p></section>{/if}
+{:else}<section class="empty-state card"><InvestigationSketch scene="compare" /><h2>No brand profiles saved</h2><p>Create a profile to record declared official domains and comparison references.</p></section>{/if}
 
 <style>
   .profiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));align-items:start;gap:12px}

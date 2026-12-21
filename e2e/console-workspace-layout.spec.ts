@@ -236,7 +236,9 @@ for (const theme of ['light', 'dark'] as const) {
       if (captureVisualEvidenceEnabled()) { await page.screenshot({ path: testInfo.outputPath(`brands-tools-${theme}-${viewport.width}.png`), fullPage: false }); }
     }
     await openBrandProfileList(page);
-    await expect(page.getByRole('radio', { name: `Set ${profile!.name} active`, exact: true })).toBeChecked();
+    const onlyProfile = page.locator('.brand-profiles .profile.active');
+    await expect(onlyProfile.getByRole('heading', { name: profile!.name, exact: true })).toBeVisible();
+    await expect(onlyProfile.getByRole('radio', { name: `Set ${profile!.name} active` })).toBeChecked();
     await page.goto('/monitor?view=watchlists');
     const tabs = page.getByRole('tablist', { name: 'Monitor views', exact: true });
     const watchlists = tabs.getByRole('tab', { name: /^Watchlists/u });
@@ -293,10 +295,13 @@ test('Bulk keeps collection and result controls readable with a header-aware vie
       await expectNoHorizontalOverflow(page);
       if (viewport.width <= 700) {
         const risk = page.locator('.results-table tbody tr').first().locator('td[data-label="Risk"]');
-        const qualification = risk.locator('.bulk-risk > small');
+        await expect(risk.locator('.bulk-risk > small.sr-only')).toContainText('comparable cohort');
+        const qualification = page.locator('.model-context');
+        await expect(qualification).toBeVisible();
+        await expect(page.locator('.bulk-risk > small:not(.sr-only)')).toHaveCount(0);
         await expect(qualification).toContainText('comparable cohort');
         const geometry = await qualification.evaluate(element => {
-          const cell = element.closest('td')!.getBoundingClientRect();
+          const cell = element.getBoundingClientRect();
           const range = document.createRange(); range.selectNodeContents(element);
           return { left: cell.left, right: cell.right,
             text: [...range.getClientRects()].map(rect => ({ left: rect.left, right: rect.right, width: rect.width })) };

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import InvestigationSketch from '#lib/components/InvestigationSketch.svelte';
   import IncidentReplay from './IncidentReplay.svelte';
   import { parseBoundedJson } from '#lib/bounded-json.ts';
   import { createDraftRevision, restoreSubmittedFocus } from '#lib/controllers/submitted-draft.ts';
@@ -247,7 +248,7 @@
       </article>
     {/each}
   </section>
-{:else}<section class="empty-state card"><h2>No custom rules yet</h2><p>Create a structured local rule to test existing case evidence without altering the built-in scoring model.</p></section>{/if}
+{:else}<section class="empty-state card"><InvestigationSketch scene="search" /><h2>No custom rules yet</h2><p>Create a structured local rule to test existing case evidence without altering the built-in scoring model.</p></section>{/if}
 
 <section class="test-results card">
   <header class="section-head"><div><p class="eyebrow">Current cases</p><h2>Rule test results</h2></div><span>{caseSourceState === 'ready' ? `${matchingEvaluations.length} of ${records.length} matched` : 'Unavailable'}</span></header>

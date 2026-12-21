@@ -1,4 +1,5 @@
 <script lang="ts">
+  import InvestigationSketch from '#lib/components/InvestigationSketch.svelte';
   import { parseBoundedJson } from '#lib/bounded-json.ts';
   import { createDraftRevision, restoreSubmittedFocus } from '#lib/controllers/submitted-draft.ts';
   import { failedLocalMutationOutcome, LocalRecordConflictError } from '#lib/local-mutation-outcome.ts';
@@ -343,7 +344,7 @@
   </section>
   <Pagination {currentPage} {pageCount} {setPage} ariaLabel="Campaign pages" />
 {:else if !orphanedDraft}
-  <section class="empty-state card"><h2>No campaigns yet</h2><p>Group retained domains into a saved investigation without copying Case evidence or notes.</p></section>
+  <section class="empty-state card"><InvestigationSketch scene="records" /><h2>No campaigns yet</h2><p>Group retained domains into a saved investigation without copying Case evidence or notes.</p></section>
 {/if}
 
 <style>

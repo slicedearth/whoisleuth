@@ -147,6 +147,15 @@
     reviewSourceState === 'loading' ? 'review' : '',
   ].filter(Boolean));
 
+  const sharedModel = $derived.by(() => {
+    const first = rows[0]?.risk;
+    if (!columns.includes('risk') || rows.length < 2 || !first || first.state !== 'comparable') return null;
+    return rows.every(({ risk }) => risk.state === 'comparable' &&
+      risk.modelVersion === first.modelVersion && risk.modelLabel === first.modelLabel &&
+      risk.scanDepth === first.scanDepth && risk.provenanceLabel === first.provenanceLabel)
+      ? first.modelLabel : null;
+  });
+
   $effect(() => {
     rows;
     for (const control of tableRoot?.querySelectorAll<HTMLButtonElement>('.star') ?? []) control.disabled = !shortlistAvailable;
@@ -174,6 +183,7 @@
   <p>Domain and actions stay available. This only changes the List view, not evidence or exports. Save a review view to reuse these choices.</p>
   <button type="button" class="btn small" onclick={() => setColumns([...DEFAULT_BULK_RESULT_COLUMNS])}>Show all columns</button>
 </details>
+{#if sharedModel}<p class="model-context">{sharedModel} · comparable cohort for all {rows.length} rows on this page</p>{/if}
 <div class="table-wrap results-table" class:all-columns={columns.length === BULK_RESULT_COLUMNS.length} bind:this={tableRoot}>
   <table>
     <thead><tr>
@@ -200,7 +210,7 @@
             </div>
           </td>
           {#if columns.includes('registration')}<td data-label="Registration"><span class="state" data-registration-state={row.availability}>{tokenLabel(row.availability)}</span><small class="confidence">{tokenLabel(row.confidence)} confidence</small></td>{/if}
-          {#if columns.includes('risk')}<td data-label="Risk" class:high={row.highRisk}><BulkRiskSummary risk={row.risk} domain={row.domain} open={disclosures.risk.has(row.domain)} onopenchange={(open) => changeDisclosure('risk', row.domain, open)} /></td>{/if}
+          {#if columns.includes('risk')}<td data-label="Risk" class:high={row.highRisk}><BulkRiskSummary sharedModel={Boolean(sharedModel)} risk={row.risk} domain={row.domain} open={disclosures.risk.has(row.domain)} onopenchange={(open) => changeDisclosure('risk', row.domain, open)} /></td>{/if}
           {#if columns.includes('website')}<td class="mobile-secondary" data-label="Website">{row.activity}</td>{/if}
           {#if columns.includes('registrar')}<td class="mobile-secondary" data-label="Registrar">{row.registrar}</td>{/if}
           {#if columns.includes('mutation')}<td class="mobile-secondary" data-label="Mutation">{row.mutationLabel}</td>{/if}
@@ -227,7 +237,7 @@
 {#if caseStatus}<p class="draft-status" role="status" aria-live="polite">{caseStatus}</p>{/if}
 
 <style>
-  .review-hint{margin:10px 0 0;color:var(--muted);font-size:var(--text-xs)}
+  .model-context,.review-hint{margin:10px 0 0;color:var(--muted);font-size:var(--text-xs)}
   .column-picker{margin:4px 0}.column-picker summary{min-height:44px;align-content:center;cursor:pointer;font:650 var(--text-xs) var(--font-heading)}.column-picker fieldset{display:flex;flex-wrap:wrap;gap:10px 18px;min-width:0;margin:10px 0;padding:10px;border:1px solid var(--border);border-radius:var(--radius-sm)}.column-picker legend{font:650 var(--text-xs) var(--mono)}.column-picker label{display:flex;align-items:center;gap:6px;min-height:32px;font-size:var(--text-sm);cursor:pointer}.column-picker input{width:16px;height:16px;min-height:0}.column-picker p{margin:8px 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5;overflow-wrap:anywhere}
   .sort{min-height:auto;min-width:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-transform:inherit;letter-spacing:inherit;cursor:pointer}
   .local-source-warning{padding:9px 11px;border:1px dotted var(--muted);border-radius:var(--radius-sm);color:var(--muted);font-size:var(--text-xs);line-height:1.5}
@@ -274,9 +284,8 @@
     .table-wrap{margin-inline:calc(-1 * var(--card-pad));padding-inline:var(--card-pad)}
     .domain-content{min-width:0}
     .results-table tr.risk-expanded > td:is([data-label='Registration'],[data-label='Risk']){grid-column:1/-1;display:block}
-    .row-primary-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:9px}
-    .row-primary-actions button{min-height:44px;padding:5px 8px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--accent);font:650 var(--text-xs) var(--font-sans)}
-    .row-primary-actions .open-lookup{border-color:rgb(var(--accent-rgb) / .45)}
+    .row-primary-actions{display:flex;align-items:center;gap:4px 20px;flex-wrap:wrap}
+    .row-primary-actions button{min-height:44px;padding:4px 0;border:0;background:none;color:var(--accent);font:650 var(--text-xs) var(--font-sans);text-decoration:underline;text-underline-offset:.2em}
     .draft-actions .open-lookup,.results-table td.lookup-only,.results-table tr:not(.mobile-expanded) td.mobile-secondary{display:none}
   }
 </style>

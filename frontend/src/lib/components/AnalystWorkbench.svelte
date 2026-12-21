@@ -86,8 +86,8 @@
   .workbench-queue :global(.inspected) { background: color-mix(in srgb, var(--accent) 6%, var(--panel)); box-shadow: inset 3px 0 var(--interface-accent); }
   .workbench-queue :global(.inspected .btn[aria-pressed='true']) { color: var(--text); border-color: var(--border-strong); background: var(--panel-raised); }
   .workbench-reading { border-inline-start: 1px solid var(--border); padding-inline-start: 1.25rem; }
-  header { display: flex; align-items: start; gap: .75rem; flex-wrap: wrap; margin-bottom: 1rem; grid-column: 1 / -1; }
-  header h3 { flex: 1 1 15rem; margin: 0; font-size: var(--text-lg); overflow-wrap: anywhere; }
+  header { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; margin-bottom: .5rem; grid-column: 1 / -1; }
+  header h3 { flex: 1 1 7rem; margin: 0; font-size: var(--text-lg); overflow-wrap: anywhere; }
   header button { min-height: 44px; }
   aside { margin-top: 1.25rem; border-top: 1px solid var(--border); padding-top: 1rem; }
   @container workbench (min-width: 1100px) {

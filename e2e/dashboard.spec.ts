@@ -1,6 +1,6 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, isLookupEndpointUrl, test } from './fixtures';
-import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalCollectionReads, failBrowserLocalManifestWrites, holdNextBrowserLocalCommitAcknowledgement, migrateLegacyBrowserData, openBulkFilters, openBulkWorkspaceTools, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, requiredValue, selectBulkResultView, useTheme } from './helpers';
+import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalCollectionReads, failBrowserLocalManifestWrites, holdNextBrowserLocalCommitAcknowledgement, migrateLegacyBrowserData, openBrandProfileList, openBulkFilters, openBulkWorkspaceTools, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, requiredValue, selectBulkResultView, useTheme } from './helpers';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { WHOISLEUTH_APPLICATION_VERSION } from '../lib/application-version.mts';
@@ -1043,6 +1043,7 @@ test('workspace backup shows Brand and Watchlist changes and preserves a same-cl
   try {
     await peer.clock.setFixedTime(NOW);
     await peer.goto('/brands');
+    await openBrandProfileList(peer);
     await peer.getByRole('button', { name: `Edit ${name}`, exact: true }).click();
     await peer.getByLabel('Official domains', { exact: true }).fill('peer.example');
     await peer.getByRole('button', { name: 'Save profile', exact: true }).click();

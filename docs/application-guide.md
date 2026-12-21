@@ -22,8 +22,9 @@ for a single target, or [Bulk](#bulk) for a list. [Brands](#brands) organises
 candidate review, and [Workspaces and encryption](#workspaces-and-encryption)
 explains where saved work lives and how to protect it.
 
-Appearance controls offer comfortable or compact density; compact uses the full
-width in console workspaces. Turn off decorative effects for plain backgrounds
+Reading density defaults to **Comfortable**. Choose **Compact** for denser rows
+and full-width console workspaces, or **Spacious** for more room between
+records. Turn off decorative effects for plain backgrounds
 without scanlines or glows. The console command palette lists keyboard shortcuts
 below its results, and **Show brief keyboard hints** adds hints beside the page
 search for this visit. Its **Documentation** scope searches the public guides and
@@ -143,9 +144,10 @@ backup, restore and original-file recovery.
 Dashboard is the authenticated starting point. A new workspace offers a few
 first actions: explore the demo, investigate a target, start a guide or import an
 existing workspace. Once you have saved work, it shows what needs attention,
-what is overdue or changed since review, and your Case and watchlist counts, each
-linking to the matching review. When items need attention, the first few appear
-above **Investigate a target**, with compact review counts below the items.
+what is overdue or changed since review, and your Case and watchlist counts.
+Open an item to review it. The first few items appear beside **Investigate a
+target** on wide screens and above it on smaller screens. Counts sit below the
+items. Expand **Categories with no items** to see the remaining counts.
 **Open review inbox** shows the rest. Search and file review stay at the top.
 The form stays where it is while you are typing in it. Viewing Dashboard does
 not mark anything reviewed.
@@ -820,6 +822,8 @@ stays in the current tab, and only the candidates you select continue to Bulk.
 Without a Brand Profile, **Visual match to seed** names the input a candidate
 resembles. It is a generation cue, not evidence of a connection between sites.
 
+On a phone, expand **Filters and sort** to narrow the candidates by mutation
+family or change their order. Select a name to show the available actions.
 Use **Save to shortlist** to keep selected names without collecting a Lookup
 or creating a Brand Profile. It appears above the separate Brand review action.
 Existing shortlist evidence stays unchanged; new
@@ -982,7 +986,8 @@ host instead. A shared suffix nested below its registrable domain, such as
 `s3.amazonaws.com`, is never matched by those comparisons, and the list says
 that too. Nested suffixes are recognised from the reviewed service catalogue
 only. Saved entries are never rewritten.
-Use the Brand profiles disclosure to switch the active profile.
+Expand **Manage profiles** to switch the active profile, edit a saved profile
+or review its page baseline.
 
 **BIMI certificate and logo review** checks a certificate PEM, a CA-anchor PEM and
 an optional SVG in the browser, reporting path, validity, hostname, purpose and
@@ -1139,7 +1144,9 @@ raw authentication results, and are labelled as alignment.
 ## Review inbox and monitoring
 
 **Review inbox** brings together changes, evidence gaps and due follow-ups, with
-Campaigns and Relationships alongside. **Monitoring** holds Watchlists, Timeline,
+Campaigns and Relationships alongside. Choose a queue using the buttons above
+the results or, on a phone, the list above **Advanced filters**.
+**Monitoring** holds Watchlists, Timeline,
 Certificates and Custom rules. When Cases exist, Case reporting, decision
 summaries and the follow-up calendar sit under **Case reports and follow-up
 tools**.

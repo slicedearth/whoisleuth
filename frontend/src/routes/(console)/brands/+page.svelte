@@ -233,9 +233,14 @@
     const requested = BRAND_VIEWS.find((view) => view.id === page.url.searchParams.get('view'));
     return requested?.id ?? (brandWorkbench ? 'tools' : 'overview');
   });
-  let profilesOpen = $state(true);
+  let profilesOpen = $state(false);
   $effect(() => {
-    profilesOpen = brandsView === 'overview';
+    // An explicit search result must be visible before focus is restored.
+    profilesOpen = Boolean(page.url.searchParams.get('profile'));
+  });
+  $effect(() => {
+    // Reveal missing selections without closing the controls during a save or switch.
+    if (brandsView === 'overview' && !active && activePreferenceSourceState === 'ready') profilesOpen = true;
   });
   const brandWorkbench = $derived.by<BrandWorkbench | null>(() => {
     if (page.url.searchParams.has('baseline')) return 'baselines';
@@ -1150,7 +1155,7 @@
 {:else if profileSourceState === 'unavailable'}
   <section id="brand-profile-source-state" tabindex="-1" class="profile-source-state unavailable card" role="alert">Saved Brand Profiles could not be loaded. Refresh to try again. Your open drafts are still here.</section>
 {:else}
-  {#if profiles.length}<details class="brand-profiles" bind:open={profilesOpen}><summary id="brand-profiles-summary">Brand profiles <span>{profiles.length}</span></summary><div>{@render profilesList()}</div></details>{:else if !showForm}{@render profilesList()}{/if}
+  {#if profiles.length}<details class="brand-profiles" bind:open={profilesOpen}><summary id="brand-profiles-summary">Manage profiles ({profiles.length}){#if active && !profilesOpen}<span>Page baseline · {active.pageBaseline ? active.pageBaseline.complete ? 'Complete' : 'Partial' : 'Not captured'}</span>{/if}</summary><div>{@render profilesList()}</div></details>{:else if !showForm}{@render profilesList()}{/if}
 {/if}
 {#if showForm}<BrandProfileEditor editing={Boolean(editing)} values={editorState.values} setValue={(field,value)=>profileEditor.setValue(field,value)} officialChannels={editorState.officialChannels} rightsReferences={editorState.rightsReferences} setOfficialChannels={value=>profileEditor.setOfficialChannels(value)} setRightsReferences={value=>profileEditor.setRightsReferences(value)} customerActionReferences={editorState.customerActionReferences} setCustomerActionReferences={value=>profileEditor.setCustomerActionReferences(value)} pageBaseline={editorState.baseline} capturingIdentity={editorState.capturing} busy={savingProfile} saveDisabled={profileWriteDisabled} orphaned={orphanedProfileDraft} disabledReason={siteIdentityReason} {captureSiteIdentity} save={orphanedProfileDraft?saveProfileAsNew:save} close={()=>profileEditor.close()} formatDate={baselineDate} />{/if}
 {#if hasBrandWorkspace}
@@ -1265,7 +1270,9 @@
     overflow-wrap: anywhere;
   }
   .brand-profiles > summary span {
-    margin-left: 6px;
+    display: inline-block;
+    font: 500 var(--text-xs)/1.5 var(--font-sans);
+    margin-left: 10px;
     color: var(--muted);
   }
   .brand-profiles > div {

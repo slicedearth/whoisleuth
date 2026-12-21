@@ -1,4 +1,5 @@
 <script lang="ts">
+  import InvestigationSketch from '#lib/components/InvestigationSketch.svelte';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import IntelligenceIcon from './IntelligenceIcon.svelte';
   import { page } from '$app/state';
@@ -762,7 +763,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
         {/if}
       </div>
       {#if !cases.length}
-        <section class="empty-state card">
+        <section class="empty-state card"><InvestigationSketch scene="records" />
           <h2>No cases yet</h2>
           <p>Retain evidence from Lookup or Bulk, or enter a domain above.</p>
           <a href="/lookup">Open Lookup <IntelligenceIcon name="arrow-right" size={16} /></a>

@@ -186,6 +186,18 @@
 <section class="at-a-glance card" aria-labelledby="lookup-at-a-glance-title">
   <header class="glance-header">
     <h4 class="glance-intro" id="lookup-at-a-glance-title">Checks and disagreements</h4>
+    {#if checkFirst}
+      <section class="check-first" aria-labelledby={`${descriptionId}-check-first`} data-check-first-kind={checkFirst.kind}>
+        <h5 id={`${descriptionId}-check-first`}>Check first</h5>
+        <p class="check-first-question">{checkFirst.question}</p>
+        <a class="check-first-link" href={checkFirst.href} data-lookup-question-source>
+          <strong>{checkFirst.sourceLabel}</strong>
+          <span class="state-label">{checkFirst.stateLabel}</span>
+        </a>
+        {#if checkFirst.detail}<p class="check-first-detail">{checkFirst.detail}</p>{/if}
+        <p class="check-first-more">{checkFirst.kind === 'conflict' ? 'The order shown doesn’t decide which source is right.' : 'Missing evidence doesn’t mean the answer is no.'}{#if checkFirst.more > 0}{' '}{checkFirst.more} more open question{checkFirst.more === 1 ? '' : 's'} below.{/if}</p>
+      </section>
+    {/if}
     <div class="metrics" role="group" aria-label="Evidence coverage and review cues">
       {#each metricGroups as metric (metric.id)}
         <button
@@ -217,19 +229,6 @@
 
   {#if omittedComparisons.conflicts || omittedComparisons.uncertainties}
     <p class="summary-omissions">Counts cover comparisons in this summary. {omittedComparisons.conflicts} additional disagreement{omittedComparisons.conflicts === 1 ? '' : 's'} and {omittedComparisons.uncertainties} unresolved comparison{omittedComparisons.uncertainties === 1 ? '' : 's'} remain in <a href="#registry">registration sources</a> or <a href="#web-evidence">web and DNS evidence</a>.</p>
-  {/if}
-
-  {#if checkFirst}
-    <section class="check-first" aria-labelledby={`${descriptionId}-check-first`} data-check-first-kind={checkFirst.kind}>
-      <h5 id={`${descriptionId}-check-first`}>Check first</h5>
-      <p class="check-first-question">{checkFirst.question}</p>
-      <a class="check-first-link" href={checkFirst.href} data-lookup-question-source>
-        <strong>{checkFirst.sourceLabel}</strong>
-        <span class="state-label">{checkFirst.stateLabel}</span>
-      </a>
-      {#if checkFirst.detail}<p class="check-first-detail">{checkFirst.detail}</p>{/if}
-      <p class="check-first-more">{checkFirst.kind === 'conflict' ? 'The order shown doesn’t decide which source is right.' : 'Missing evidence doesn’t mean the answer is no.'}{#if checkFirst.more > 0}{' '}{checkFirst.more} more open question{checkFirst.more === 1 ? '' : 's'} below.{/if}</p>
-    </section>
   {/if}
 
   {#if selectedMetric}
@@ -343,8 +342,10 @@
 {/snippet}
 
 <style>
-  .check-first { display: grid; gap: 6px; min-width: 0; margin-block: 4px 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel-raised); }
-  .check-first h5 { margin: 0; font-size: var(--text-sm); }
+  .check-first { display: grid; gap: 3px; min-width: 0; }
+  .check-first h5 { margin: 0; font-size: var(--text-xs); color:var(--muted); }
+  .check-first .check-first-question { font:650 var(--text-md)/1.35 var(--font-heading); }
+  .check-first .check-first-more { font-size:var(--text-xs); }
   .check-first p { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: var(--text-sm); line-height: 1.45; }
   .check-first-link { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-height: 44px; align-content: center; min-width: 0; overflow-wrap: anywhere; }
   .check-first-link strong { color: var(--accent); font-size: var(--text-sm); text-decoration: underline; text-underline-offset: 3px; }
@@ -359,7 +360,9 @@
   .at-a-glance{container-type:inline-size;min-width:0;padding:var(--card-pad);border-color:var(--border)}
   .glance-details{margin-block-start:8px;border-block-start:1px solid var(--border)}
   .glance-details>summary{min-height:44px;align-content:center;color:var(--accent);font:600 var(--text-sm) var(--font-heading);overflow-wrap:anywhere}
-  .glance-header{display:grid;grid-template-columns:minmax(240px,.7fr) minmax(0,2fr);align-items:start;gap:12px 18px}
+  .glance-header{display:grid;grid-template-columns:minmax(0,.9fr) minmax(445px,1.3fr);align-items:start;gap:12px 24px;margin-bottom:12px}
+  .glance-header:has(.check-first) h4{grid-column:1/-1}
+  .glance-header:has(.check-first) .metrics{padding-left:20px;border-left:1px solid var(--border)}
   h4{margin:0;min-width:0;font:700 var(--text-lg) var(--font-heading)}
   .metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;min-width:0;width:100%}
   .metric-trigger{display:grid;grid-template-columns:auto minmax(0,1fr) auto;min-width:0;min-height:44px;align-items:center;gap:7px;padding:7px 9px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--muted);font:var(--text-xs) var(--font-sans);text-align:left;cursor:pointer}
@@ -422,6 +425,8 @@
   .empty{margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   @container(max-width:760px){
     .glance-header{grid-template-columns:minmax(0,1fr)}
+    .glance-header:has(.check-first) .metrics{padding:0;border:0}
+    .check-first{padding-bottom:10px;border-bottom:1px solid var(--border)}
     .metric-note{text-align:left}
   }
   @container(max-width:420px){

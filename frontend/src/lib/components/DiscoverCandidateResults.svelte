@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DomainReading from '#lib/components/DomainReading.svelte';
   import Pagination from '#lib/components/Pagination.svelte';
   import { CT_DATE_LABELS } from '#lib/analysis/ct-results.ts';
   import type { CtHistoryObservationState } from '#lib/analysis/ct-history.ts';
@@ -16,6 +17,7 @@
   };
   type CandidateRow = {
     domain: string;
+    comparisonName: string | null;
     mutationLabel: string;
     reviewCues: string[];
     selected: boolean;
@@ -109,6 +111,7 @@
     brandRetention?: Snippet;
     calibration?: Snippet;
   } = $props();
+  let filtersOpen = $state(typeof window === 'undefined' || window.matchMedia('(min-width:701px)').matches);
   let selectionHeader: HTMLElement;
 
   function candidateSortGuidance(sort: string, isStructured: boolean): string {
@@ -218,74 +221,83 @@
   use:keepFocusBelow={() => selectionHeader && getComputedStyle(selectionHeader).position === 'sticky' ? selectionHeader : null}>
   <header class="section-head" class:has-selection={selectedCount > 0} bind:this={selectionHeader}>
     <div><p class="eyebrow">Candidates</p><h2 id="discover-candidates-title" tabindex="-1">{selectedCount} selected of {candidateCount}</h2></div>
+    {#if selectedCount}
     <div class="selection-actions">
-      <button class="primary" aria-label={`Continue to Bulk with ${selectedCount}`} onclick={continueToBulk} disabled={!selectedCount}>Continue to Bulk</button>
-      <button class="btn" onclick={shortlistSelected} disabled={!selectedCount || selectedCount > shortlistLimit || shortlisting}
+      <button class="primary" aria-label={`Continue to Bulk with ${selectedCount}`} onclick={continueToBulk}>Continue to Bulk</button>
+      <button class="btn" onclick={shortlistSelected} disabled={selectedCount > shortlistLimit || shortlisting}
         aria-describedby={selectedCount > shortlistLimit ? 'discover-shortlist-help discover-shortlist-limit' : 'discover-shortlist-help'}>{shortlisting ? 'Saving shortlist…' : 'Save to shortlist'}</button>
     </div>
+    {:else}
+      <p class="candidate-note">Select names for Bulk, Shortlist or Brand review.</p>
+    {/if}
   </header>
-  <p class="candidate-note" id="discover-shortlist-help">Shortlist saves names locally. No Brand Profile or Lookup needed.</p>
+  {#if selectedCount}<p class="candidate-note" id="discover-shortlist-help">Shortlist saves names locally. No Brand Profile or Lookup needed.</p>{/if}
   {#if selectedCount > shortlistLimit}<p class="candidate-note" id="discover-shortlist-limit">Select at most {shortlistLimit} candidates to save to Shortlist.</p>{/if}
   {#if shortlistStatus}<p class="candidate-note" role="status">{shortlistStatus}</p>{/if}
   {#if shortlistSaved}<a class="shortlist-link" href="/bulk#bulk-shortlist">Open shortlist in Bulk</a>{/if}
-  {@render brandRetention?.()}
+  {#if selectedCount}{@render brandRetention?.()}{/if}
   <div class="toolbar results-toolbar">
     <input value={filter} oninput={(event) => setFilter(event.currentTarget.value)} aria-label="Filter candidates" placeholder={structured ? 'Filter by domain or observed hostname' : 'Filter candidates'}>
-    <label>Show
-      <select value={candidateScope} onchange={(event) => setCandidateScope(event.currentTarget.value)} aria-label="Show candidate scope">
-        <option value="all">All candidates ({candidateCount})</option>
-        <option value="review-cues">Has review cues ({scopeCounts.reviewCues})</option>
-        <option value="unicode">Internationalised ({scopeCounts.unicode})</option>
-        <option value="mixed">Mixed writing scripts ({scopeCounts.mixed})</option>
-        <option value="reference">Source or profile match ({scopeCounts.reference})</option>
-        <option value="selected">Selected only ({scopeCounts.selected})</option>
-      </select>
-    </label>
-    <label>Mutation
-      <select value={mutationFilter} onchange={(event) => setMutationFilter(event.currentTarget.value)} aria-label="Mutation family">
-        <option value="">All families ({candidateCount})</option>
-        {#each mutationOptions as option}<option value={option.value}>{option.label} ({option.count})</option>{/each}
-      </select>
-    </label>
-    <label>Sort
-      <select value={candidateSort} onchange={(event) => setCandidateSort(event.currentTarget.value)} aria-label="Candidate sort">
-        <option value="generated">Generated order</option>
-        <option value="review-signals">Most review cues</option>
-        <option value="domain">Domain A–Z</option>
-        <option value="generation-paths">Most generation paths</option>
-        {#if scopeCounts.reference}<option value="reference">Reference matches first</option>{/if}
-        {#if scopeCounts.mixed}<option value="mixed">Mixed writing scripts first</option>{/if}
-        {#if structured}<option value="certificate-newest">Newest certificate observation</option>{/if}
-      </select>
-    </label>
     {#if structured && previousCheckedAt}<button class="btn span-all" class:active={newOnly} aria-pressed={newOnly} onclick={toggleNewOnly}>Not in prior complete · {newCount}</button>{/if}
     <button class="btn" onclick={() => selectMatching(true)} disabled={!visibleCount}>Select filtered ({visibleCount})</button>
     <button class="btn" onclick={() => selectMatching(false)} disabled={!selectedVisibleCount}>Clear filtered ({selectedVisibleCount})</button>
     {#if reviewControlsActive}<button class="btn span-all" onclick={resetReviewControls}>Reset view</button>{/if}
   </div>
-  <div class="review-options">
-    <details class="popularity-list">
-      <summary>Popularity list{popularity ? ` · ${popularity.entries.toLocaleString()} domains` : ''}</summary>
-      <p>Choose a ranked domain list you have downloaded, such as a Tranco CSV, to mark candidates that appear in it and the rank it gives them. The list stays in this tab and is never uploaded.</p>
-      <div class="popularity-actions">
-        <label class="btn">Choose list<input type="file" accept=".csv,.txt,text/csv,text/plain" onchange={(event) => void choosePopularityList(event.currentTarget)}></label>
-        {#if popularityFile}<button type="button" class="btn" onclick={clearPopularityList}>Clear list</button>{/if}
-      </div>
-      <p class="candidate-note" role="status">{popularityStatus}</p>
-      {#if popularity}<p class="candidate-note">{POPULARITY_LIMITATION}</p>{/if}
-    </details>
-    {@render calibration?.()}
-  </div>
-  <p class="candidate-note sort-guidance" role="status" aria-live="polite" aria-atomic="true">
-    {candidateSortGuidance(candidateSort, structured)}
-  </p>
+  <details class="view-options" bind:open={filtersOpen}>
+    <summary>Filters and sort{reviewControlsActive ? ` · ${visibleCount} matching` : ''}{popularity ? ' · Ranked list active' : ''}</summary>
+    <div class="results-toolbar filters">
+      <label>Show
+        <select value={candidateScope} onchange={(event) => setCandidateScope(event.currentTarget.value)} aria-label="Show candidate scope">
+          <option value="all">All candidates ({candidateCount})</option>
+          <option value="review-cues">Has review cues ({scopeCounts.reviewCues})</option>
+          <option value="unicode">Internationalised ({scopeCounts.unicode})</option>
+          <option value="mixed">Mixed writing scripts ({scopeCounts.mixed})</option>
+          <option value="reference">Source or profile match ({scopeCounts.reference})</option>
+          <option value="selected">Selected only ({scopeCounts.selected})</option>
+        </select>
+      </label>
+      <label>Mutation
+        <select value={mutationFilter} onchange={(event) => setMutationFilter(event.currentTarget.value)} aria-label="Mutation family">
+          <option value="">All families ({candidateCount})</option>
+          {#each mutationOptions as option}<option value={option.value}>{option.label} ({option.count})</option>{/each}
+        </select>
+      </label>
+      <label>Sort
+        <select value={candidateSort} onchange={(event) => setCandidateSort(event.currentTarget.value)} aria-label="Candidate sort">
+          <option value="generated">Generated order</option>
+          <option value="review-signals">Most review cues</option>
+          <option value="domain">Domain A–Z</option>
+          <option value="generation-paths">Most generation paths</option>
+          {#if scopeCounts.reference}<option value="reference">Reference matches first</option>{/if}
+          {#if scopeCounts.mixed}<option value="mixed">Mixed writing scripts first</option>{/if}
+          {#if structured}<option value="certificate-newest">Newest certificate observation</option>{/if}
+        </select>
+      </label>
+    </div>
+    <div class="review-options">
+      <details class="popularity-list">
+        <summary>Popularity list{popularity ? ` · ${popularity.entries.toLocaleString()} domains` : ''}</summary>
+        <p>Choose a ranked domain list you have downloaded, such as a Tranco CSV, to mark candidates that appear in it and the rank it gives them. The list stays in this tab and is never uploaded.</p>
+        <div class="popularity-actions">
+          <label class="btn">Choose list<input type="file" accept=".csv,.txt,text/csv,text/plain" onchange={(event) => void choosePopularityList(event.currentTarget)}></label>
+          {#if popularityFile}<button type="button" class="btn" onclick={clearPopularityList}>Clear list</button>{/if}
+        </div>
+        <p class="candidate-note" role="status">{popularityStatus}</p>
+        {#if popularity}<p class="candidate-note">{POPULARITY_LIMITATION}</p>{/if}
+      </details>
+      {@render calibration?.()}
+    </div>
+    <p class="candidate-note sort-guidance" role="status" aria-live="polite" aria-atomic="true">
+      {candidateSortGuidance(candidateSort, structured)}
+    </p>
+  </details>
   <div class="candidate-list">
     {#each rows as candidate, index (candidate.domain)}
       <div class="candidate" class:has-ct={candidate.certificateEvidence}>
         <input type="checkbox" id={`candidate-${index}`} checked={candidate.selected} onchange={() => toggleCandidate(candidate.domain)}>
         <div class="candidate-body">
           <label for={`candidate-${index}`}>
-            <strong>{candidate.domain}</strong>
+            <strong><DomainReading name={candidate.domain} compare={candidate.comparisonName} /></strong>
             {#if candidate.unicodeDomain}<span class="unicode-domain">Unicode: {candidate.unicodeDomain}</span>{/if}
             <small>{candidate.mutationLabel}</small>
             {#if candidate.scripts.length}<span class="script-summary">Scripts: {candidate.scripts.join(', ')}</span>{/if}
@@ -346,7 +358,10 @@
   #discover-candidates-title{scroll-margin-block-start:calc(var(--console-toolbar-height,64px) + var(--triage-notice-height,0px) + 36px)}
   .selection-actions{display:flex;flex-wrap:wrap;gap:8px}
   .shortlist-link{display:inline-flex;min-height:44px;align-items:center;font-size:var(--text-sm)}
-  .results-toolbar{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:12px 0 8px;align-items:end}
+  .results-toolbar{display:grid;grid-template-columns:minmax(0,1fr);grid-auto-flow:column;grid-auto-columns:auto;margin:12px 0 4px;align-items:end}
+  .view-options>summary{min-height:44px;align-content:center;font:650 var(--text-sm) var(--font-sans)}
+  .view-options[open]{padding-bottom:10px;border-bottom:1px solid var(--border)}
+  .results-toolbar.filters{grid-template-columns:repeat(3,minmax(0,1fr));margin-top:6px}
   .results-toolbar label{display:grid;min-width:0;gap:4px;color:var(--muted);font:600 var(--text-2xs) var(--font-sans)}
   .results-toolbar select{min-width:0;width:100%}
   .results-toolbar button{align-self:end}
@@ -361,6 +376,7 @@
   .candidate-body label{display:block;min-width:0;cursor:pointer}
   .candidate strong{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;overflow-wrap:anywhere;font-size:var(--text-sm)}
   .unicode-domain{display:block;margin-top:4px;overflow-wrap:anywhere;color:var(--text);font-size:var(--text-xs)}
+  .candidate strong{font-family:var(--mono)}
   .candidate small{display:block;margin-top:4px;color:var(--muted);font-size:var(--text-2xs);text-transform:capitalize}
   .script-summary{display:block;margin-top:4px;color:var(--muted);font-size:var(--text-2xs)}
   .candidate-badges{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
@@ -386,11 +402,12 @@
   .sort-guidance{margin-top:0}
   .page-summary{margin:12px 0 0;color:var(--muted);font-size:var(--text-xs)}
   @media(max-width:1240px){
-    .results-toolbar{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+    .results-toolbar{grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
     .results-toolbar :is(input,.span-all,label:last-of-type){grid-column:1/-1}
     .results-toolbar button{padding-inline:6px;white-space:normal}
   }
   @media(max-width:600px){
+    .results-toolbar.filters{grid-template-columns:minmax(0,1fr)}
     .results-toolbar label{grid-column:1/-1}
     .results-toolbar select{font-family:var(--font-sans)}
   }

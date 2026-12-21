@@ -12,6 +12,7 @@ import {
   failNextBrowserLocalCollectionReadAfterWrite,
   holdBrowserLocalReads,
   migrateLegacyBrowserData,
+  openBrandProfileList,
   readBrowserLocalCollection,
   requiredValue,
   useTheme,
@@ -263,6 +264,7 @@ test('adds and removes exact associations by keyboard, restores focus, and prese
   await expect(inbox).toContainText('Saved Case');
   await expect(inbox).toContainText('inconclusive');
 
+  await openBrandProfileList(page);
   const profileCard = page.locator('article.profile').filter({ has: page.getByRole('heading', { name: 'Fixture profile', exact: true }) });
   await profileCard.getByRole('button', { name: 'Edit Fixture profile' }).click();
   const editor = page.getByRole('form', { name: 'Brand Profile', exact: true });
@@ -474,6 +476,7 @@ test('resets pagination across active profiles without inference and contains ma
   await expect(pages).toContainText('Page 2 of 2');
   await expect(inbox.locator('.review-items > li')).toHaveCount(2);
 
+  await openBrandProfileList(page);
   await page.getByRole('radio', { name: `Set ${longProfileName} active` }).check();
   await expect(inbox).toContainText('27 associated cases');
   await expect(pages).toContainText('Page 1 of 2');
@@ -575,6 +578,7 @@ test('closes Brand Profile source truth after a post-ready storage failure', asy
   await page.getByRole('radio', { name: 'Set Fixture profile active' }).check();
   await expect(metric).toHaveText('1 review item');
 
+  await openBrandProfileList(page);
   const profileCard = page.locator('article.profile').filter({ has: page.getByRole('heading', { name: 'Fixture profile', exact: true }) });
   await profileCard.getByRole('button', { name: 'Edit Fixture profile' }).click();
   await failNextBrowserLocalCollectionReadAfterWrite(page, 'brand_profiles');
@@ -606,6 +610,7 @@ test('installs complete committed profile snapshots across stale tabs and prefer
   await secondPage.getByRole('button',{name:'Save profile'}).click();
   await expect(secondPage.getByRole('status').filter({hasText:'Saved "Concurrent fixture profile"'})).toBeVisible();
 
+  await openBrandProfileList(page);
   const profileCard = page.locator('article.profile').filter({ has: page.getByRole('heading', { name: 'Fixture profile', exact: true }) });
   await profileCard.getByRole('button', { name: 'Edit Fixture profile' }).click();
   await page.getByLabel('Brand name').fill('Committed fixture profile');
@@ -626,6 +631,7 @@ test('installs complete committed profile snapshots across stale tabs and prefer
   expect(storedProfiles.records[0]?.value.name).toBe('Committed fixture profile');
 
   await page.reload();
+  await openBrandProfileList(page);
   const committedCard = page.locator('article.profile').filter({ has: page.getByRole('heading', { name: 'Committed fixture profile', exact: true }) });
   await expect(committedCard.getByRole('button', { name: 'Delete Committed fixture profile' })).toBeEnabled();
   await page.evaluate((key) => {
@@ -788,6 +794,7 @@ test('rereads cases before profile deletion and discloses unknown impact on fail
   const inbox = page.getByRole('region', { name: 'Brand review inbox' });
   await expect(inbox).toContainText('1 associated case');
   await failNextBrowserLocalCollectionRead(page, 'cases');
+  await openBrandProfileList(page);
   const profileCard = page.locator('article.profile').filter({ has: page.getByRole('heading', { name: 'Fixture profile', exact: true }) });
   const dialogPromise = page.waitForEvent('dialog');
   const clickPromise = profileCard.getByRole('button', { name: 'Delete Fixture profile' }).click();

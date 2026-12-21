@@ -1,4 +1,5 @@
 <script lang="ts">
+  import InvestigationSketch from '#lib/components/InvestigationSketch.svelte';
   import { browser } from '$app/env';
   import { onMount } from 'svelte';
   import PageHeading from '#lib/components/PageHeading.svelte';
@@ -130,9 +131,9 @@
   {#if inspectionActive}
     <div class="inspection-output">
       {#if inspection.state === 'empty'}
-        <section class="empty-state card"><h3>Enter a domain or suffix</h3><p>The inspector accepts one DNS hostname or suffix at a time.</p></section>
+        <section class="empty-state card"><InvestigationSketch scene="search" /><h3>Enter a domain or suffix</h3><p>The inspector accepts one DNS hostname or suffix at a time.</p></section>
       {:else if inspection.state === 'invalid' || !inspection.profile}
-        <section class="empty-state card"><h3>Unsupported input format</h3><p>Enter one bounded DNS hostname or suffix without a URL, path, port, or control character.</p></section>
+        <section class="empty-state card"><InvestigationSketch scene="search" /><h3>Unsupported input format</h3><p>Enter one bounded DNS hostname or suffix without a URL, path, port, or control character.</p></section>
       {:else}
         {@const profile = inspection.profile}
         {@const officialLookupUrl = safeOfficialRegistryLookupUrl(profile.officialLookupUrl)}
@@ -280,7 +281,7 @@
     </div>
     <Pagination {currentPage} {pageCount} {setPage} ariaLabel="Registry support pages" />
   {:else}
-    <section class="empty-state card"><h3>No matching profiles</h3><p>Check the suffix, try a different keyword, or clear a filter.</p></section>
+    <section class="empty-state card"><InvestigationSketch scene="search" /><h3>No matching profiles</h3><p>Check the suffix, try a different keyword, or clear a filter.</p></section>
   {/if}
 </section>
 

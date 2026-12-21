@@ -522,7 +522,8 @@ test('lookalike generation discloses its limits and paginates every retained can
   await page.getByRole('button', { name: 'Generate candidates' }).click();
 
   await expect(page.getByRole('heading', { name: '0 selected of 2000' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Continue to Bulk with 0' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: /Continue to Bulk/u })).toHaveCount(0);
+  await page.getByText('Filters and sort', { exact: true }).click();
   await expect(page.locator('.status')).toContainText('Generation limits were reached');
   await expect(page.locator('.candidate')).toHaveCount(100);
   await expect(page.getByRole('status').filter({ hasText: 'Showing 1–100 of 2000 matching candidates' })).toBeVisible();
@@ -719,7 +720,12 @@ test('candidate filters remain contained at mobile width', async ({ page }) => {
   await page.getByRole('button', { name: 'Generate candidates' }).click();
 
   await expect(page.locator('#discover-candidates-title')).toBeFocused();
-  await expect(page.locator('.candidate label strong').first()).toBeInViewport({ ratio: 1 });
+  const first = page.locator('.candidate').first();
+  await expect(first).toBeInViewport({ ratio: 1 });
+  await expect(first.getByRole('checkbox')).toBeEnabled();
+  await expect(first.locator('label small')).toHaveText(/\S/u);
+  const controls = page.locator('.view-options > summary');
+  await controls.press('Enter');
   await expect(page.getByRole('combobox', { name: 'Show candidate scope' })).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Mutation family' })).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Candidate sort' })).toBeVisible();
@@ -849,6 +855,7 @@ test('custom family mode generates only the analyst-selected mutation families',
     has: page.locator('strong', { hasText: /^acmetest\.test$/ }),
   })).toContainText('TLD embedded in label');
   await expect(page.locator('.candidate strong', { hasText: /^acm\.com$/ })).toHaveCount(0);
+  await page.locator('.view-options > summary').click();
   await expect(page.getByRole('combobox', { name: 'Mutation family' }).locator('option')).toHaveCount(3);
   await expectNoHorizontalOverflow(page);
 });
@@ -859,8 +866,10 @@ test('advanced two-character Unicode generation is explicit, bounded, and review
   await page.getByRole('textbox', { name: 'Brand or domain' }).fill('scope.invalid');
   await page.getByRole('textbox', { name: 'TLDs' }).fill('invalid');
   await page.getByRole('button', { name: 'Generate candidates' }).click();
+  await page.locator('.view-options:not([open]) > summary').click();
   await expect(page.getByRole('combobox', { name: 'Mutation family' })
     .locator('option[value="unicode_homoglyph_depth_2"]')).toHaveCount(0);
+  await page.locator('.view-options[open] > summary').click();
 
   await page.getByRole('button', { name: /^Custom families\b/u }).click();
   const advanced = page.getByRole('checkbox', { name: /Advanced two-character Unicode confusable/u });
@@ -876,6 +885,7 @@ test('advanced two-character Unicode generation is explicit, bounded, and review
   expect(count).toBeGreaterThan(0);
   await expect(page.locator('.status')).toContainText(`generated ${count} label variants`);
   await expect(page.locator('.status')).toContainText(/excluded [1-9]\d* cross-script or invalid combinations by policy/u);
+  await page.locator('.view-options:not([open]) > summary').click();
   await expect(page.getByRole('combobox', { name: 'Mutation family' })
     .locator('option[value="unicode_homoglyph_depth_2"]'))
     .toHaveText(`Advanced two-character Unicode confusable (${count})`);

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DomainReading from '#lib/components/DomainReading.svelte';
   import { tick } from 'svelte';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import { availabilityStatusDisplay } from '#lib/analysis/availability-status-display.ts';
@@ -58,7 +59,7 @@
 <header class="result-head">
   <div class="result-subject">
     <p class="eyebrow">Lookup result</p>
-    <h2 id="lookup-result-title">{title}</h2>
+    <h2 id="lookup-result-title"><DomainReading name={title} registration={registrableDomain} /></h2>
     {#if isSubdomain}
       <p>Registration: {registrableDomain}.{' '}{#if depth === 'deep' && observationHostname}DNS, TLS and web observation target: {observationHostname}.{:else}Submitted hostname: {inputHostname}.{/if}</p>
     {/if}

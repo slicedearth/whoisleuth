@@ -132,7 +132,7 @@ async function seedWork(page: import('@playwright/test').Page) {
   }, { clearStorage: true, destination: '/dashboard' });
 }
 
-test('a returning Dashboard with work due leads with that work, and investigation stays one step below', async ({ page }) => {
+test('a returning Dashboard with work due leads with due work and places investigation alongside it on wide screens', async ({ page }) => {
   await seedWork(page);
   const items = page.getByRole('list', { name: 'Items needing attention' });
   const target = page.getByRole('textbox', { name: 'Investigate a target', exact: true });
@@ -149,6 +149,11 @@ test('a returning Dashboard with work due leads with that work, and investigatio
     for (const width of [390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       await expectNoHorizontalOverflow(page);
+      const listBox = await items.boundingBox();
+      const inputBox = await target.boundingBox();
+      expect(listBox && inputBox).toBeTruthy();
+      if (width === 390) expect(inputBox!.y).toBeGreaterThanOrEqual(listBox!.y + listBox!.height);
+      else expect(inputBox!.x).toBeGreaterThanOrEqual(listBox!.x + listBox!.width);
     }
   }
   await target.fill('new-target.example');

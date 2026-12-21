@@ -14,7 +14,9 @@
     { label: 'Watchlists', value: summary.watchlists, detail: 'Saved change-tracking lists, whether or not they currently project a change.' },
   ]);
   // An all-zero grid repeats the empty message six times; counts return as soon as any is non-zero.
-  const hasCounts = $derived(metrics.some((metric) => metric.value > 0));
+  const counts = $derived(metrics.filter(metric => metric.value > 0));
+  const empty = $derived(metrics.filter(metric => metric.value === 0));
+  const hasCounts = $derived(counts.length > 0);
   const preview = $derived(summary.items.slice(0, 3));
 </script>
 
@@ -47,19 +49,25 @@
     {#if summary.limitedReview}<p>The review inbox reached a display or source limit. Review counts do not cover omitted items.</p>{/if}
   </div>
   {#if hasCounts}<div class="attention-grid" role="group" aria-label="Review counts">
-    {#each metrics as metric}
+    {#each counts as metric}
       <article>
         <strong>{metric.value}</strong>
         <span>{metric.label}</span>
         <span class="sr-only">{metric.detail}</span>
       </article>
     {/each}
+    {#if empty.length}
+      <details>
+        <summary>Categories with no items ({empty.length})</summary>
+        {#each empty as metric}<p><strong>0</strong> {metric.label} · {metric.detail}</p>{/each}
+      </details>
+    {/if}
   </div>{/if}
   </div>
 </section>
 
 <style>
-  .attention { display:grid; gap:6px; margin-bottom:var(--section-gap); padding:clamp(12px,1.6vw,20px); }
+  .attention { container-type:inline-size; min-width:0; display:grid; gap:6px; margin-bottom:var(--section-gap); padding:clamp(12px,1.6vw,20px); }
   .attention>header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 16px; }
   .attention>header a { display:flex; min-height:44px; align-items:center; font-size:var(--text-xs); font-weight:620; }
   .attention h2 { margin:0; font-size:var(--text-lg); }
@@ -75,12 +83,15 @@
   .contributors a { justify-self:start; color:var(--accent);font-size:var(--text-sm); font-weight:650; text-decoration:underline; text-underline-offset:.18em; }
   .contributors span,.contributors small,.contributors>p { color:var(--muted); font-size:var(--text-xs); line-height:1.45; }
   .contributors>p { margin:4px 0; }
-  @media(min-width:1050px) {
+  .attention-grid details{grid-column:1/-1;min-width:0;color:var(--muted);font-size:var(--text-xs)}
+  .attention-grid details[open]{flex-basis:100%}
+  .attention-grid summary{min-height:44px;align-content:center}
+  .attention-grid{align-items:center}
+  @container(min-width:640px) {
     .contributors li { grid-template-columns:minmax(0,1fr) minmax(0,auto); }
     .contributors small { grid-column:1/-1; }
   }
-  @media(max-width:600px) {
-    .attention { gap:6px; }
+  @container(max-width:600px) {
     .attention-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 10px; }
     .attention-grid span { font-size:var(--text-2xs); }
   }

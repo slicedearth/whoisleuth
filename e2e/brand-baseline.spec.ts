@@ -181,6 +181,7 @@ test('Brand Profile saving preserves a newer editable draft', async ({ page }) =
 test('Brand refresh preserves separate profile, allowlist and account-control drafts', async ({ page }) => {
   await page.goto('/brands');
   await migrateLegacyBrowserData(page, { [PROFILES_KEY]: currentBrandProfileBrowserStore([profileFixture()]), [ACTIVE_KEY]: 'profile-1' });
+  await openBrandProfileList(page);
   await page.getByRole('button', { name: 'Edit Stored Brand', exact: true }).click();
   await page.getByLabel('Brand name', { exact: true }).fill('Unsaved profile name');
   const allowlist = page.getByRole('region', { name: 'Allowlist', exact: true });
@@ -328,6 +329,7 @@ test('account controls preserve failed and later drafts without refreshing untou
 test('a committed Brand review with failed refresh retains drafts and retries only the read', async ({ page }) => {
   await page.goto('/brands');
   await migrateLegacyBrowserData(page, { [PROFILES_KEY]: currentBrandProfileBrowserStore([profileFixture()]), [ACTIVE_KEY]: 'profile-1' });
+  await openBrandProfileList(page);
   await page.getByRole('button', { name: 'Edit Stored Brand', exact: true }).click();
   await page.getByLabel('Brand name', { exact: true }).fill('Retained primary draft');
   const allowlist = page.getByRole('region', { name: 'Allowlist', exact: true });
@@ -397,6 +399,7 @@ test('Brand editors reject same-clock peer changes without replacing unsaved dra
   await page.clock.setFixedTime(ISO);
   await page.goto('/brands');
   await migrateLegacyBrowserData(page, { [PROFILES_KEY]: currentBrandProfileBrowserStore([profileFixture()]), [ACTIVE_KEY]: 'profile-1' });
+  await openBrandProfileList(page);
   await page.getByRole('button', { name: 'Edit Stored Brand', exact: true }).click();
   await page.getByLabel('Brand name', { exact: true }).fill('Local name draft');
   const allowlist = page.getByRole('region', { name: 'Allowlist', exact: true });
@@ -409,6 +412,7 @@ test('Brand editors reject same-clock peer changes without replacing unsaved dra
   try {
     await peer.clock.setFixedTime(ISO);
     await peer.goto('/brands');
+    await openBrandProfileList(peer);
     await peer.getByRole('button', { name: 'Edit Stored Brand', exact: true }).click();
     await peer.getByLabel('Brand name', { exact: true }).fill('Peer profile');
     await peer.getByRole('button', { name: 'Save profile', exact: true }).click();
@@ -450,6 +454,7 @@ for (const peerChangesBaseline of [false, true]) {
         desiredPostureBaselines: [{ domain: 'stored.example', nameservers: ['ns.original.example'], updatedAt: ISO }],
       }]), [ACTIVE_KEY]: 'profile-1',
     });
+    await openBrandProfileList(page);
     await page.getByRole('button', { name: 'Edit Stored Brand', exact: true }).click();
     await page.getByLabel('Official domains').fill('kept.example');
     page.once('dialog', async dialog => {
@@ -492,9 +497,11 @@ for (const peerChangesBaseline of [false, true]) {
 test('deleting a Brand Profile preserves later typing as a distinct new-identity draft', async ({ page, context }) => {
   await page.goto('/brands');
   await migrateLegacyBrowserData(page, { [PROFILES_KEY]: currentBrandProfileBrowserStore([profileFixture()]), [ACTIVE_KEY]: 'profile-1' });
+  await openBrandProfileList(page);
   await page.getByRole('button', { name: 'Edit Stored Brand', exact: true }).click();
   const peer = await context.newPage();
   await peer.goto('/brands');
+  await openBrandProfileList(peer);
   await expect(peer.getByRole('button', { name: 'Edit Stored Brand', exact: true })).toBeVisible();
   const dialogPromise = page.waitForEvent('dialog');
   const deletion = page.getByRole('button', { name: 'Delete Stored Brand', exact: true }).click();
@@ -581,6 +588,7 @@ test('official channels and rights references remain editable and browser-local'
   expect(stored.rightsReferences).toEqual([expect.objectContaining({ kind: 'trademark', owner: 'Example Rights Holder', identifier: 'TM-123', jurisdiction: 'AU' })]);
 
   await page.reload();
+  await openBrandProfileList(page);
   await page.getByRole('button', { name: 'Edit' }).click();
   await page.getByText('Rights and official channels', { exact: true }).click();
   await expect(page.getByLabel('Official channel 1 exact public URL')).toHaveValue('https://social.example/example/');
@@ -626,6 +634,7 @@ test('the active Brand Profile has a separate maintainable allowlist', async ({ 
 
   await page.reload();
   await expect(page.getByRole('region', { name: 'Allowlist' }).getByText('reviewed.example', { exact: true })).toBeVisible();
+  await openBrandProfileList(page);
   await page.getByRole('button', { name: 'Edit' }).click();
   await expect(page.getByLabel('Allowlisted domains')).toHaveCount(0);
   await expect(page.getByLabel('Allowlisted registrars')).toHaveCount(0);
@@ -720,6 +729,7 @@ test('public HTML baselines migrate unchanged and a deliberate recapture adopts 
   expect(website.records[0]?.value.identity).toEqual(publishedIdentity);
   expect(website.records[0]?.value.profileProvenance.pageFingerprint).toEqual({ version: 1, state: 'known' });
   expect(requests).toBe(0);
+  await openBrandProfileList(page);
   await page.getByRole('button', { name: 'Edit Example account', exact: true }).click();
   await page.getByText('Official-site identity', { exact: true }).click();
   await page.getByRole('button', { name: 'Update official-site baseline' }).click();
@@ -923,6 +933,7 @@ test('a browser quota failure reports a stable message and preserves the previou
   const before = await readBrowserLocalCollection(page, 'brand_profiles', { minimumRecords: 1 });
   await failBrowserLocalManifestWrites(page, 'brand_profiles');
 
+  await openBrandProfileList(page);
   await page.getByRole('button', { name: 'Edit' }).click();
   await page.getByLabel('Brand name').fill('Changed name');
   await page.getByRole('button', { name: 'Save profile' }).click();

@@ -789,6 +789,7 @@
       const metadata = candidateMetadata.get(candidate.domain);
       return {
         domain: candidate.domain,
+        comparisonName: mode === 'typosquat' ? candidateSourceReference(candidate) : null,
         mutationLabel: candidate.mutationTypes.map((type) => mutationLabels[type] || type.replaceAll('_', ' ')).join(' · '),
         reviewCues: candidateReviewCues(candidate),
         selected: selected.has(candidate.domain),

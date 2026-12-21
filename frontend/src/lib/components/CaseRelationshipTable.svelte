@@ -1,4 +1,5 @@
 <script lang="ts">
+  import InvestigationSketch from '#lib/components/InvestigationSketch.svelte';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import type { CaseRecord } from '#lib/cases.ts';
   import { projectCaseRelationshipTable } from '#lib/analysis/case-relationship-table.ts';
@@ -93,7 +94,7 @@
     </div>
     <Pagination currentPage={table.currentPage} pageCount={table.pageCount} {setPage} ariaLabel="Case relationship pages" />
   {:else}
-    <section class="empty-state card"><h3>{table.totalRelationships?'No relationships match these filters':table.state==='unsupported'?'Newer local evidence is not interpreted':table.state==='invalid'?'Local relationship evidence could not be interpreted':'No cross-case relationships yet'}</h3><p>{table.totalRelationships?'Clear or broaden the filters to see other retained relationships.':table.state==='unsupported'?'This version leaves the newer local projection unchanged. Update WHOISleuth before inspecting it.':table.state==='invalid'?'The stored records remain unchanged. Review the coverage details for the reported limitation.':'Capture comparable evidence in at least two cases to create an investigation pivot.'}</p></section>
+    <section class="empty-state card"><InvestigationSketch scene="compare" /><h3>{table.totalRelationships?'No relationships match these filters':table.state==='unsupported'?'Newer local evidence is not interpreted':table.state==='invalid'?'Local relationship evidence could not be interpreted':'No cross-case relationships yet'}</h3><p>{table.totalRelationships?'Clear or broaden the filters to see other retained relationships.':table.state==='unsupported'?'This version leaves the newer local projection unchanged. Update WHOISleuth before inspecting it.':table.state==='invalid'?'The stored records remain unchanged. Review the coverage details for the reported limitation.':'Capture comparable evidence in at least two cases to create an investigation pivot.'}</p></section>
   {/if}
 
   <details id="relationship-table-limit"><summary>Interpretation and coverage limits</summary>{#each table.limitations as limitation}<p>{limitation}</p>{/each}<p>Each page displays up to 50 relationships, each row displays up to 20 case pivots, and each relationship retains at most 100 source observations. Partial-result labels disclose source or per-row safety caps; ordinary pagination is not a partial result.</p></details>

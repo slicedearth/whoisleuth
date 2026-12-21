@@ -6,11 +6,13 @@
   let {
     risk,
     domain,
+    sharedModel = false,
     open = false,
     onopenchange,
   }: {
     risk: BulkRiskPresentation;
     domain: string;
+    sharedModel?: boolean;
     open?: boolean;
     onopenchange?: (open: boolean) => void;
   } = $props();
@@ -22,7 +24,7 @@
     <strong>{risk.label}</strong>
     <span class="sr-only">Risk triage. {risk.summary}</span>
   </span>
-  <small>{risk.state === 'comparable' ? `${risk.modelLabel} · comparable cohort` : 'Excluded from Risk comparison'}</small>
+  <small class:sr-only={sharedModel}>{risk.state === 'comparable' ? `${risk.modelLabel} · comparable cohort` : 'Excluded from Risk comparison'}</small>
   <details class="risk-detail" {open} ontoggle={event => onopenchange?.(event.currentTarget.open)}>
     <summary aria-label={`Risk factors for ${domain}`}>Risk factors</summary>
     <div class="risk-detail-body">

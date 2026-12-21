@@ -214,7 +214,6 @@
       <div class="toolbar"><a class="primary" href="/lookup">Investigate a domain</a><a class="btn" href="/cases">Open Cases</a></div>
     </div>
   {/if}
-  {#if !selectedSubjectKey}<ReviewSessionControl {position} onresume={resumeReview} resumeRequested={route.url.searchParams.get('resume') === '1'} />{/if}
   {#if reviewDrafts.length}
     <details class="current-drafts" bind:open={showDrafts}>
       <summary bind:this={draftsSummary}>Unfinished review forms ({reviewDrafts.length})</summary>
@@ -240,6 +239,7 @@
   </div>
   {/if}
 
+  {#if !selectedSubjectKey}<ReviewSessionControl {position} onresume={resumeReview} resumeRequested={route.url.searchParams.get('resume') === '1'} />{/if}
   {#if selectedSubjectKey}
     <p class="selected-review" role="status">{filteredByQueue.length ? 'Showing the selected review and its retained history.' : 'The selected review is unavailable in the admitted inbox. No other review has been substituted.'} <a href="/monitor?view=inbox&queue=all#review-inbox-title">Show all review items</a></p>
   {/if}
@@ -251,6 +251,16 @@
     </div>
   {/if}
   <div class="filters" role="group" aria-label="Review queue">
+    <select aria-label="Choose review queue" value={attentionOnly ? '' : queue}
+      onchange={event => {
+        const selected = ANALYST_REVIEW_QUEUE_OPTIONS.find(option => option.value === event.currentTarget.value);
+        if (selected) setQueue(selected.value);
+      }}>
+      {#if attentionOnly}<option value="" disabled>Attention needed ({filteredByQueue.length})</option>{/if}
+      {#each ANALYST_REVIEW_QUEUE_OPTIONS as option}
+        <option value={option.value}>{option.label} ({queues[option.value].length})</option>
+      {/each}
+    </select>
     {#each ANALYST_REVIEW_QUEUE_OPTIONS as option}
       <button type="button" class:active={!attentionOnly && queue === option.value} aria-pressed={!attentionOnly && queue === option.value} onclick={() => setQueue(option.value)}>
         {option.label} <span>{queues[option.value].length}</span>
@@ -384,6 +394,7 @@
   .inbox-heading>strong{color:var(--text);font:650 1.4rem var(--font-heading);font-variant-numeric:tabular-nums}
   .filter-context{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:14px;color:var(--muted);font-size:var(--text-sm)}
   .filter-context p{margin:0}
+  .filters select{display:none}
   .filters{display:flex;flex-wrap:wrap;gap:5px;margin:14px 0}
   .filters button{display:flex;gap:7px;align-items:center;min-height:36px;padding:3px 9px;border:1px solid var(--border);border-radius:var(--radius-sm);background:transparent;color:var(--muted);font:650 var(--text-xs) var(--font-heading)}
   .filters button.active{border-color:rgb(var(--interface-accent-rgb) / .55);background:rgb(var(--interface-accent-rgb) / .08);color:var(--interface-accent)}
@@ -404,8 +415,9 @@
   .warning{color:var(--amber)}
   .limitations{margin:18px 0 0;padding-left:20px}
   @media(max-width:640px){
-    .filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8.25rem),1fr));margin:10px 0}
-    .filters button{justify-content:space-between;gap:4px;padding:5px 7px;text-align:start;overflow-wrap:anywhere}
+    .filters{display:block;margin:4px 0 8px}
+    .filters button{display:none}
+    .filters select{display:block;min-width:0;width:100%;min-height:44px;font-size:var(--text-sm)}
     .filters button,.detail-filters select,.detail-filters input,.detail-filters .reset{min-height:44px}
   }
 </style>

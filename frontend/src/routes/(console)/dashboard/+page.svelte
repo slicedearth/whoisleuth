@@ -253,7 +253,9 @@
       onclick={event => openSavedWorkTools({ focusOwner: event.currentTarget })}>Review a saved file</button>
   </div>
 </PageHeading>
+<div class="dashboard-start" class:prioritised={workAhead && attentionSummary}>
 {#if workAhead && attentionSummary}<DashboardAttentionSummary summary={attentionSummary} />{/if}
+<div class="investigation-column">
 <form class="dashboard-lookup" bind:this={investigateForm} onsubmit={openLookup}>
   <label for="dashboard-target">Investigate a target</label>
   <div class="dashboard-target"><input id="dashboard-target" bind:value={lookupTarget} maxlength="253" placeholder="Domain, IP address or ASN" autocomplete="off" autocapitalize="none" spellcheck="false"><button class="primary" type="submit" disabled={!lookupTarget.trim()}>Open Lookup</button></div>
@@ -310,6 +312,10 @@
 </section>
 </div>
 
+{/if}
+</div>
+</div>
+
 {#if workspaceState === 'returning'}<section class="secondary-launcher card" aria-labelledby="secondary-launcher-title">
   <div>
     <p class="eyebrow">Open when needed</p>
@@ -318,7 +324,6 @@
   </div>
   <button class="btn" type="button" aria-expanded={secondaryOpen && !firstUseTool} aria-controls={secondaryOpen && !firstUseTool ? 'dashboard-secondary-workspaces' : undefined} onpointerenter={preloadSecondaryWorkspaces} onfocus={preloadSecondaryWorkspaces} onclick={()=>openSavedWorkTools()}>Open saved-work tools</button>
 </section>
-{/if}
 {/if}
 
 <details id="workspaces" class="workspace-directory card" ontoggle={event => { if (event.currentTarget.open) workspaceManagerRequested=true; }}>
@@ -340,6 +345,14 @@
 {/if}
 
 <style>
+  .investigation-column{min-width:0}
+  @media(min-width:1151px){
+    .dashboard-start.prioritised{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(355px,1fr);gap:var(--section-gap);align-items:start}
+    .prioritised .dashboard-lookup{padding-block:12px;border-bottom:1px solid var(--border)}
+    .prioritised .recent-cases{margin-top:16px}
+    .prioritised .dashboard-target{flex-wrap:wrap}
+    .prioritised .dashboard-target input{flex:1 1 14rem}
+  }
   .dashboard-lookup{padding-block:var(--section-gap);border-top:1px solid var(--border)}
   .dashboard-lookup>label{display:block;margin-bottom:8px;font-weight:650}
   .dashboard-target{display:flex;gap:8px;max-width:52rem}

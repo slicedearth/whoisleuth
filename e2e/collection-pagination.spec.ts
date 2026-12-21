@@ -1,6 +1,6 @@
 import { openConsoleView } from './console-navigation';
 import { expect, test } from './fixtures';
-import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, migrateLegacyBrowserData, openBulkShortlist } from './helpers';
+import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, migrateLegacyBrowserData, openBrandProfileList, openBulkShortlist } from './helpers';
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
 
 const NOW = '2026-07-17T00:00:00.000Z';
@@ -133,6 +133,7 @@ test('brand profile pagination opens on the active profile page', async ({ page 
     'whois-rdap-active-brand-profile-v1': 'profile-13',
   });
 
+  await openBrandProfileList(page);
   const pagination = page.getByRole('navigation', { name: 'Brand profile pages' });
   await expect(pagination).toContainText('Page 2 of 2');
   await expect(page.getByRole('heading', { name: 'Profile 13', exact: true })).toBeVisible();
