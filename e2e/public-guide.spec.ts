@@ -178,6 +178,7 @@ test('public task guides and reference sections are available before client hydr
   try {
     await page.goto('/');
     const starts = page.getByRole('region', { name: 'WHOISleuth investigation paths', exact: true });
+    await expect(page.locator('.hero .access-note')).toHaveText('Try either without signing in.');
     for (const goal of publicGuideGoals) {
       const card = starts.getByRole('article', { name: goal.title, exact: true });
       await expect(card.getByRole('link', { name: 'Read the guide' })).toHaveAttribute('href', `/resources#${goal.id}`);
@@ -565,6 +566,7 @@ test('homepage presents plain-language goals, restrained branding, and synthetic
   await expect(topology).toBeVisible();
   await expect(page.locator('.hero-preview .preview-note')).toBeVisible();
   await expect(page.locator('.hero-actions').getByRole('link', { name: 'Open console' })).toHaveAttribute('href', '/dashboard');
+  await expect(page.locator('.hero .access-note')).toHaveCount(0);
   await expect(page.locator('.hero').getByRole('link', { name: 'Inspect a link without opening it' })).toHaveAttribute('href', '/link-inspector');
   await expect(page.getByRole('link', { name: 'Sign in to investigate' })).toHaveCount(0);
   await expect(page.locator('.learn article')).toHaveCount(4);

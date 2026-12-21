@@ -12,7 +12,7 @@
     <InvestigationSketch scene="records" />
     <div>
       <p class="eyebrow">One fictional Case · two ways to check it</p>
-      <h2 id="mail-claim">Did the original record both mail servers?</h2>
+      <h2 id="mail-claim">Does the saved DNS answer list both mail servers?</h2>
     </div>
   </header>
   <p>Someone recorded two mail servers for <code>{example.domain}</code> in a Case.

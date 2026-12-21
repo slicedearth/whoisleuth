@@ -17,11 +17,22 @@ function stateAttribute(value: string): string {
   return ' data-state="neutral"';
 }
 
+const LITERAL_FIELDS = new Set([
+  'Generated', 'Submitted', 'Input hostname', 'Registrable domain', 'Domain', 'Name servers',
+  'Registry object ID', 'Registrar IANA ID', 'Created', 'Expires', 'Last updated', 'Fetched',
+  'Observed', 'Queried', 'MX hosts', 'Origin host', 'Selected address', 'Address range',
+  'CIDR ranges', 'Certificate fingerprint', 'SOA primary server', 'SOA serial',
+]);
+
 function renderFields(fields: ReportField[], diagnostics = false): string {
   const items = fields.map(({ label, value }) => {
     const status = /^(?:Source status|DNS status|Probe status|TLS status|Reconciliation)$| health$/u.test(label)
       || diagnostics && /^(?:RDAP|Registrar RDAP|WHOIS|Availability|Observed network context)$/u.test(label);
-    return `<div${status ? stateAttribute(value) : ''}><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`;
+    const literal = LITERAL_FIELDS.has(label) && value !== 'Not reported';
+    const attribute = status ? stateAttribute(value) : literal ? ' data-literal' : '';
+    const text = escapeHtml(value);
+    const content = /^https?:\/\//iu.test(text) ? text.replace(/(?<!\/)\/(?!\/)/gu, '/<wbr>') : text;
+    return `<div${attribute}><dt>${escapeHtml(label)}</dt><dd>${content}</dd></div>`;
   });
   return `<dl class="fields">${items.join('')}</dl>`;
 }
@@ -80,7 +91,8 @@ function formatLookupEvidenceHtml(
     .block,footer{margin-top:1rem}
     .fields,.card-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,26rem),1fr));gap:0 1.5rem;margin:0}
     .fields div{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:.8rem;padding:.55rem 0;border-top:1px solid var(--rule)}
-    dt{color:var(--muted)}dd{margin:0}dd,td{font:.94rem/1.5 ui-monospace,monospace}
+    dt{color:var(--muted)}dd{margin:0}dd,td{font-size:.94rem;line-height:1.5;font-variant-numeric:tabular-nums}
+    [data-literal] dd{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
     .card{margin-top:1rem}.card .fields{display:block}
     .table-scroll{margin-top:1rem;overflow:auto}
     table{width:100%;min-width:36rem;table-layout:fixed;border-collapse:collapse}

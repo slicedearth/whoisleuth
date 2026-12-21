@@ -628,17 +628,17 @@
   }
   /* A single utility row when all tools fit. Expanded panels, filesystem notices
      and selected Cases keep their full-width rows; no action moves to a menu. */
-  @media(min-width:23rem) and (max-width:720px) {
+  @media(min-width:26rem) and (max-width:720px) {
     main:not([data-presentation='bench']) .console-top:not(.with-selection,:has(.context-settings[open],.context-storage-mode,.tab-reference-disclosure[open])) {
-      .console-context{grid-column:1;gap:6px;margin-bottom:8px;padding-bottom:0;font-size:var(--text-2xs)}
-      .context-bar{flex:1;gap:4px;flex-wrap:nowrap}
-      .workspace-identity{display:flex;align-items:center;gap:5px;min-width:0}
+      .console-context{grid-column:1;gap:12px;margin-bottom:8px;padding-bottom:0;font-size:var(--text-2xs)}
+      .context-bar{flex:1;gap:10px;flex-wrap:nowrap}
+      .workspace-identity{display:flex;align-items:center;gap:12px;min-width:0}
       .context-backend{flex-direction:column;align-items:flex-start;gap:0;line-height:1.4}
       .context-backend .separator{display:none}
       .context-homepage{flex:0 0 min-content;line-height:1.4}
       .context-details{flex:0 0 4.9rem;padding-inline-end:0}
       .context-storage>summary,.tab-reference-disclosure>summary{width:100%;padding-block:3px;font:600 var(--text-2xs)/1.4 var(--font-sans);text-wrap:balance}
-      .tab-references{grid-column:2;max-width:4.75rem;align-self:stretch;display:flex;align-items:center;justify-self:stretch;margin-bottom:8px;padding-inline-start:6px;border-bottom:1px solid var(--border)}
+      .tab-references{grid-column:2;max-width:5.25rem;align-self:stretch;display:flex;align-items:center;justify-self:stretch;margin-bottom:8px;padding-inline-start:12px;border-bottom:1px solid var(--border)}
     }
   }
   @media(max-width:460px){

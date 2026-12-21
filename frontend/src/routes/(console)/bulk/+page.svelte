@@ -2083,7 +2083,7 @@
     gap: 3px;
   }
   .mobile-workspace-toggle strong {
-    font: 700 var(--text-sm) var(--mono);
+    font: 700 var(--text-sm) var(--font-sans);
   }
   .mobile-workspace-toggle small {
     color: var(--muted);
@@ -2115,7 +2115,7 @@
     border-radius: var(--radius-sm);
     background: transparent;
     color: var(--muted);
-    font: 700 var(--text-xs) var(--mono);
+    font: 700 var(--text-xs) var(--font-sans);
   }
   .workspace-tool-switcher button[aria-pressed='true'] {
     border-color: var(--accent);

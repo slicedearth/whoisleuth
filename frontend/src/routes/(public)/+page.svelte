@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { getContext } from 'svelte';
+  import { PUBLIC_SESSION_CONTEXT, type PublicSessionGetter } from '#lib/public-session.ts';
   import CommandTokens from '#lib/components/CommandTokens.svelte';
   import PublicSeo from '#lib/components/PublicSeo.svelte';
   import HomepageProductPreview from '#lib/components/HomepageProductPreview.svelte';
@@ -10,6 +12,7 @@
   import { PUBLIC_RESOURCES } from '#lib/public-resources.ts';
   import { revealOnScroll } from '#lib/reveal.ts';
 
+  const session = getContext<PublicSessionGetter>(PUBLIC_SESSION_CONTEXT);
   const evidenceSources = [
     { title: 'Registration first', description: 'Compare the registry’s RDAP and WHOIS records separately. When the registry gives no clear answer, an authoritative DNS delegation can support a finding of registration.' },
     { title: 'Supporting context', description: 'DNS, certificates, mail and website checks help explain a domain without overriding registration evidence.' },
@@ -35,7 +38,9 @@
       <a class="primary" href="/demo">Explore the demo</a>
       <a class="btn" href="/link-inspector">Inspect a link<span class="sr-only"> without opening it</span></a>
     </div>
-    <p class="access-note">Try either without signing in.</p>
+    {#if session() !== 'authenticated'}
+      <p class="access-note">Try either without signing in.</p>
+    {/if}
   </div>
   <div class="hero-preview">
     <HomepageProductPreview />
@@ -94,6 +99,9 @@
     min-width:0;
     padding-bottom:6px;
     --lens-centre:76% 41%;
+  }
+  .hero-copy.lens-field::before {
+    mask-image:radial-gradient(ellipse 50% 50% at center, #000 38%, transparent);
   }
   /* The desktop masthead already carries the descriptor beside the wordmark. */
   .hero-kicker {display:none;margin:0 0 16px}

@@ -701,6 +701,13 @@ test('keeps the final CLI section current at the end of the document', async ({ 
 });
 
 test('the reference sidebar keeps the current page and active section in view without scrolling the page', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await page.goto('/coverage');
+  const coverage = page.locator('.desktop-navigation').getByRole('link', { name: 'Coverage', exact: true });
+  await expect(coverage).toHaveAttribute('aria-current', 'page');
+  await expect(coverage).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto('/methodology');
   const sidebar = page.locator('.reference-sidebar');
@@ -716,6 +723,7 @@ test('the reference sidebar keeps the current page and active section in view wi
   // Methodology is listed below the first viewport of the sidebar tree.
   await expect.poll(() => tree.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
   await within(current);
+  await expect(current).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));

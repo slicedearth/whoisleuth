@@ -273,8 +273,8 @@ function wrapGuidance(line: string, width: number): string[] {
   if (line.startsWith('WHOISleuth CLI ')) return line.split(/ · (?=[^·]+ · offline$)/u);
   // Keep the quick-start example runnable on a single line.
   if (line === '  whoisleuth commands --find "compare saved lookups"') return ['  whoisleuth commands --find "compare"'];
-  if (line.startsWith('More: ')) return line.split(' · ');
-  if (line.startsWith('Flags: ')) return ['Flags:', line.slice(7)];
+  if (line.startsWith('More: ')) return line.split(' · ').map((part, index) => index ? '  ' + part : part);
+  if (line.startsWith('Flags: ')) return ['Flags:', '  ' + line.slice(7)];
   if (line.startsWith('Source and licence: https://')) {
     const url = line.slice('Source and licence: '.length);
     return ['Source and licence:', url.length > width ? url.slice('https://'.length) : url];

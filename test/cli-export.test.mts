@@ -688,6 +688,9 @@ describe('lookup evidence HTML rendering', () => {
     assert.ok(html.includes('Source status describes collection, not safety.'));
     assert.ok(html.includes('<div data-state="reported"><dt>Source status</dt><dd>Success</dd>'));
     assert.ok(html.includes('<div><dt>Registrar</dt><dd>Complete</dd>'));
+    assert.ok(html.includes('<div data-literal><dt>Generated</dt>'));
+    assert.match(html, /<dt>Project<\/dt><dd>https:\/\/[^/]+\/<wbr>/u);
+    assert.doesNotMatch(html, /<div data-literal><dt>[^<]+<\/dt><dd>Not reported<\/dd>/u);
     assert.ok(html.includes('<span data-state="attention">Conflict</span>'));
     assert.ok(html.includes('<span data-state="limited">Rdap Incomplete</span>'));
     assert.match(html, /<span data-state="neutral">Success&quot;&gt;&lt;Img Src=X&gt;<\/span>/u);

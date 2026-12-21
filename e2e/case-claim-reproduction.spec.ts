@@ -250,7 +250,7 @@ test('the recipient review reports a comparable contradiction from the packaged 
 
 test('the walkthrough recovers its example from filtered results and opens the signed-in reviewer', async ({ page }) => {
   await page.goto('/examples#mail-claim');
-  const lesson = page.getByRole('region', { name: 'Did the original record both mail servers?' });
+  const lesson = page.getByRole('region', { name: 'Does the saved DNS answer list both mail servers?' });
   await expect(lesson.getByRole('list', { name: 'Mail servers named in the Case' }).locator('li')).toHaveText(['backup.example.test', 'mail.example.test']);
   const reveal = lesson.getByText('Reveal the original MX answer', { exact: true });
   await reveal.focus();

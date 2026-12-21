@@ -300,7 +300,7 @@
   .optional-sources>summary{padding:12px 0;cursor:pointer;font:650 var(--text-xs) var(--font-heading)}
   .optional-sources>summary>span{margin-left:8px;color:var(--muted);font-weight:400}
   .intelligence-options{margin:10px 0 0;padding:0 0 12px;border:0;min-width:0}
-  .intelligence-options legend{margin-bottom:8px;color:var(--text);font:700 var(--text-xs) var(--mono)}
+  .intelligence-options legend{margin-bottom:8px;color:var(--text);font:700 var(--text-xs) var(--font-sans)}
   .intelligence-hint{margin:0 0 10px;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .intelligence-option{margin:8px 0 0}
   .intelligence-option span{color:var(--muted)}

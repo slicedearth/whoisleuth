@@ -90,8 +90,11 @@
     // the document back to a different heading.
     if (pageTree?.offsetWidth && sidebar.parentElement) {
       const inset = Number.parseFloat(style.top) || 0;
+      // At the top of the document the masthead still precedes the rail.
+      // Only assume the sticky inset once the rail actually reaches it.
+      const top = Math.max(inset, sidebar.getBoundingClientRect().top);
       const bottom = sidebar.parentElement.getBoundingClientRect().bottom;
-      const available = Math.floor(Math.min(window.innerHeight - inset, bottom) - inset);
+      const available = Math.floor(Math.min(window.innerHeight - inset, bottom) - top);
       const height = `${Math.max(0, available)}px`;
       if (sidebar.style.getPropertyValue('--rail-height') !== height) {
         sidebar.style.setProperty('--rail-height', height);

@@ -135,6 +135,8 @@ test('the console command palette filters destinations and remains keyboard oper
   const dialog = page.getByRole('dialog', { name: 'Go to' });
   const search = dialog.getByRole('combobox', { name: 'Search pages and tools' });
   await expect(dialog).toBeVisible();
+  const pages = dialog.getByRole('button', { name: 'Pages and tools', exact: true });
+  await expect(pages).toHaveText('Pages and tools', { useInnerText: true });
   await expect(search).toBeFocused();
   await expect(dialog.getByRole('listbox', { name: 'Console destinations' })).toBeVisible();
   await expect(dialog.getByRole('status')).toContainText(/Dashboard.*current page/u);
@@ -254,6 +256,7 @@ test('the console command palette filters destinations and remains keyboard oper
   expect(Math.abs(iconBox.y + iconBox.height / 2 - buttonBox.y - buttonBox.height / 2)).toBeLessThanOrEqual(0.6);
   await trigger.click();
   await expect(dialog).toBeVisible();
+  await expect(pages).toHaveText('Pages', { useInnerText: true });
   await expect.poll(async () => dialog.evaluate((element) => {
     const list = element.querySelector<HTMLElement>('#command-results');
     const bounds = element.getBoundingClientRect();

@@ -82,6 +82,9 @@ describe('CLI terminal presentation', () => {
         }
       }
       const [root, catalogue, lookup] = outputs as [string, string, string];
+      if (columns === 40) {
+        assert.ok(root.includes('More: whoisleuth commands\n  whoisleuth <command> --help\nFlags:\n  whoisleuth commands --explain --browse\n'));
+      }
       const rows = (text: string) => text.split('\n').flatMap(line =>
         line.match(/^(?:Investigate|Respond|Assure|Utilities):$/u) ? [line]
           : line.match(/^\s*([a-z-]+) .*(\[(?:network|offline).*\])$/u)?.slice(1) ?? []);

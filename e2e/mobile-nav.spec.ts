@@ -4,8 +4,11 @@ import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-cont
 
 const VIEWPORTS = [
   { label: '320x640', width: 320, height: 640 },
+  { label: '368x720', width: 368, height: 720 },
   { label: '390x568', width: 390, height: 568 },
   { label: '390x844', width: 390, height: 844 },
+  { label: '416x844', width: 416, height: 844 },
+  { label: '430x844', width: 430, height: 844 },
   { label: '600x844', width: 600, height: 844 },
   { label: '601x844', width: 601, height: 844 },
 ];
@@ -64,9 +67,11 @@ for (const viewport of VIEWPORTS) {
           expect(left.x + left.width).toBeLessThanOrEqual(right.x);
           expect(Math.abs(left.y + left.height / 2 - right.y - right.height / 2)).toBeLessThanOrEqual(1);
         }
-        if (viewport.width >= 368) {
+        if (viewport.width >= 416) {
           expect(Math.abs(settings.y + settings.height / 2 - home.y - home.height / 2)).toBeLessThanOrEqual(1);
-          expect(home.x + home.width).toBeLessThanOrEqual(settings.x);
+          expect(home.x + home.width + 10).toBeLessThanOrEqual(settings.x);
+          expect(settings.x + settings.width + 10).toBeLessThanOrEqual(references.x);
+          for (const box of [home, settings, references]) expect(box.height).toBeLessThanOrEqual(48);
           expect((await boundingBox(context)).height).toBeLessThanOrEqual(56);
         } else {
           expect(settings.y).toBeGreaterThanOrEqual(home.y + home.height);

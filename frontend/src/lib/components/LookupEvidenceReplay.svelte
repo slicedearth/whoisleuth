@@ -21,6 +21,6 @@
   .replay{margin-top:12px;padding:0;overflow:clip}
   summary{padding:13px var(--card-pad);cursor:pointer}
   summary span{display:inline-grid;width:calc(100% - 24px);gap:3px;vertical-align:top}
-  summary strong{font:700 var(--text-sm) var(--mono)}
+  summary strong{font:700 var(--text-sm) var(--font-sans)}
   summary small{color:var(--muted);font-size:var(--text-xs);line-height:1.45}
 </style>

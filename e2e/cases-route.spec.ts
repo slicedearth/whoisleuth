@@ -54,6 +54,10 @@ test('Evidence Bench keeps the active Case, earlier evidence and working draft t
   const [left, middle, right] = await Promise.all([subjects.boundingBox(), evidence.boundingBox(), workpad.boundingBox()]);
   expect(left!.x + left!.width).toBeLessThanOrEqual(middle!.x);
   expect(middle!.x + middle!.width).toBeLessThanOrEqual(right!.x);
+  const limitation = evidence.getByText(/score is not comparable\./u).first();
+  await expect(limitation).toBeVisible();
+  expect(await limitation.evaluate(note =>
+    getComputedStyle(note).fontSize === getComputedStyle(note.parentElement!).fontSize)).toBe(true);
   const note = workpad.getByRole('textbox', { name: 'Add note', exact: true });
   await note.fill('Pending Case note');
   await expect(subjects).toContainText('Other Cases · 1 of 1');
