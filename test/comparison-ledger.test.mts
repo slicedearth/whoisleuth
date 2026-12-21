@@ -577,6 +577,31 @@ describe('retained comparison adapters', () => {
     assert.equal(partial.rows.some((row) => row.state === 'removed'), false);
   });
 
+  test('website intervals stop on both sides of a conflicting observation time without bridging it', () => {
+    const domain = 'tied.example';
+    const first = websiteSnapshot('first', domain, EARLIER);
+    const middle = websiteSnapshot('middle', domain, MIDDLE);
+    const conflict = websiteSnapshot('tie', domain, MIDDLE, { savedAt: LATER, technologies: [] });
+    const later = websiteSnapshot('later', domain, LATER);
+    const last = websiteSnapshot('last', domain, '2026-06-03T00:00:00.000Z', { technologies: [] });
+    const original = [first, middle, conflict, later, last];
+    for (const websiteSnapshots of [original, [...original].reverse()]) {
+      const input = { websiteSnapshots };
+      const index = buildComparisonLedgerIndex(input);
+      assert.equal(index.items.length, 1);
+      assert.equal(index.omissions.duplicateRecords, 2);
+      assert.equal(index.items[0]!.earlier.observedAt, LATER);
+      assert.equal(index.items[0]!.later.observedAt, last.observedAt);
+      const details = buildComparisonLedgerDetails(input, { itemIds: index.items[0]!.id });
+      assert.deepEqual(details.rows.map(row => row.state), ['removed']);
+    }
+    const repeated = { ...middle, id: 'second-save', savedAt: LATER };
+    const duplicate = buildComparisonLedgerIndex({ websiteSnapshots: [later, repeated, first, middle] });
+    assert.equal(duplicate.items.length, 2);
+    assert.equal(duplicate.omissions.duplicateRecords, 1);
+    assert.ok(duplicate.items.every(item => item.earlier.observedAt! < item.later.observedAt!));
+  });
+
   test('requires complete retained HTTP state before technology removal', () => {
     const earlier = websiteSnapshot('web-http-1', 'http-state.reservation.invalid', EARLIER);
     const later = websiteSnapshot('web-http-2', 'http-state.reservation.invalid', LATER, {
@@ -589,6 +614,23 @@ describe('retained comparison adapters', () => {
     const details = buildComparisonLedgerDetails(input, { itemIds: index.items[0]?.id });
     assert.equal(details.rows.find((row) => row.field === 'technology.cms')?.state, 'incomplete');
     assert.equal(details.rows.some((row) => row.state === 'removed'), false);
+  });
+
+  test('reconciling repeated sources cannot hide a full historical source list', () => {
+    const domain = 'limited.example';
+    const earlier = websiteSnapshot('full-source-1', domain, EARLIER);
+    const later = websiteSnapshot('full-source-2', domain, LATER, {
+      technologies: [],
+      sources: [
+        { source: 'http', state: 'success' }, { source: 'HTTP', state: 'complete' },
+        ...Array.from({ length: 14 }, (_, i) => ({ source: `additional-${i}`, state: 'complete' })),
+      ],
+    });
+    const input = { websiteSnapshots: [earlier, later] };
+    const index = buildComparisonLedgerIndex(input);
+    const details = buildComparisonLedgerDetails(input, { itemIds: index.items[0]?.id });
+    assert.equal(index.items[0]?.completeness, 'partial');
+    assert.equal(details.rows.find(row => row.field === 'technology.cms')?.state, 'incomplete');
   });
 
   test('canonicalises imported source identity before gating website removal', () => {

@@ -117,6 +117,19 @@ export const WEBSITE_SNAPSHOT_COLLECTION_LIMITS = Object.freeze({
   resourceHosts: 30, trackingIdentifiers: 30, formActionOrigins: 20,
 });
 
+/** Older writers could drop the tail of a full set without recording it.
+ * At the limit absence is uncertain; above it we know data was clipped. */
+export function websiteProjectionQuality(input: Partial<Record<keyof typeof WEBSITE_SNAPSHOT_COLLECTION_LIMITS, unknown>>) {
+  let complete = true, truncated = false;
+  for (const [key, limit] of Object.entries(WEBSITE_SNAPSHOT_COLLECTION_LIMITS)) {
+    const list = input[key as keyof typeof input];
+    if (!Array.isArray(list)) continue;
+    if (list.length >= limit) complete = false;
+    if (list.length > limit) truncated = true;
+  }
+  return { complete, truncated };
+}
+
 function record(value: unknown): UnknownRecord | null {
   return ordinaryWorkspaceRecord(value, 'Website-snapshot input');
 }
@@ -317,14 +330,22 @@ export function normalizeWebsiteProfileSnapshot(raw: unknown, sourceVersion?: nu
   if (!domain || !observedAt || !savedAt || !id) return null;
   const acceptsWebScope = sourceVersion === undefined || sourceVersion >= 6;
   if (acceptsWebScope && !validWebObservationMode(value?.webObservationMode)) return null;
+  const identityLists = record(value?.identityValues);
+  const projection = websiteProjectionQuality({
+    technologies: value?.technologies, posture: value?.posture, sources: value?.sources, dependencies: value?.dependencies,
+    resourceHosts: identityLists?.resourceHosts, trackingIdentifiers: identityLists?.trackingIdentifiers,
+    formActionOrigins: identityLists?.formActionOrigins,
+  });
   return {
     id,
     domain,
     ...(acceptsWebScope && value?.webObservationMode === 'selected_url' ? { webObservationMode: value.webObservationMode } : {}),
     observedAt,
     savedAt,
-    complete: value?.complete === true,
-    truncated: value?.truncated === true,
+    // Current browser manifests verify the reserialised byte count. Keep
+    // stored flags intact unless this projection itself loses observations.
+    complete: value?.complete === true && !projection.truncated,
+    truncated: value?.truncated === true || projection.truncated,
     profileProvenance: profileProvenance(value?.profileProvenance, sourceVersion),
     technologies: values(value?.technologies, WEBSITE_SNAPSHOT_COLLECTION_LIMITS.technologies, technology) as WebsiteSnapshotTechnology[],
     posture: values(value?.posture, WEBSITE_SNAPSHOT_COLLECTION_LIMITS.posture, posture) as WebsiteSnapshotPosture[],
@@ -336,7 +357,7 @@ export function normalizeWebsiteProfileSnapshot(raw: unknown, sourceVersion?: nu
   };
 }
 
-export function normalizeWebsiteSnapshotStore(raw: unknown) {
+function snapshotRecords(raw: unknown) {
   assertWorkspaceInputGraph(raw, 'Website-snapshot store');
   assertWorkspaceDeclaredVersion(raw, 'Website-snapshot store');
   const value = record(raw);
@@ -353,14 +374,28 @@ export function normalizeWebsiteSnapshotStore(raw: unknown) {
   const sourceVersion = value?.schema === WEBSITE_SNAPSHOT_SCHEMA && Number.isSafeInteger(value.version)
     ? Number(value.version)
     : undefined;
-  const snapshots = values(
-    sourceValues,
-    MAX_WEBSITE_SNAPSHOTS * 2,
-    (candidate) => normalizeWebsiteProfileSnapshot(candidate, sourceVersion),
-  ) as WebsiteProfileSnapshot[];
+  // Check identity before sorting or applying retention caps. A conflicting
+  // duplicate cannot be hidden behind a domain's last admitted record.
+  if (sourceValues.length > MAX_WEBSITE_SNAPSHOTS * 8) throw new Error('Too many website snapshots to check safely.');
+  const unique = new Map<string, WebsiteProfileSnapshot>();
+  for (const candidate of sourceValues) {
+    const snapshot = normalizeWebsiteProfileSnapshot(candidate, sourceVersion);
+    if (!snapshot) continue;
+    const existing = unique.get(snapshot.id);
+    if (existing && JSON.stringify(existing) !== JSON.stringify(snapshot)) {
+      throw new Error('Conflicting records use the same website snapshot ID. No changes were applied.');
+    }
+    unique.set(snapshot.id, snapshot);
+  }
+  const snapshots = [...unique.values()].sort((left, right) => right.savedAt.localeCompare(left.savedAt));
+  return { snapshots, omitted: sourceValues.length - snapshots.length };
+}
+
+export function normalizeWebsiteSnapshotStore(raw: unknown) {
+  const { snapshots } = snapshotRecords(raw);
   const perDomain = new Map<string, number>();
   const retained: WebsiteProfileSnapshot[] = [];
-  for (const snapshot of snapshots.sort((left, right) => right.savedAt.localeCompare(left.savedAt))) {
+  for (const snapshot of snapshots) {
     const count = perDomain.get(snapshot.domain) ?? 0;
     if (count >= MAX_WEBSITE_SNAPSHOTS_PER_DOMAIN || retained.length >= MAX_WEBSITE_SNAPSHOTS) continue;
     perDomain.set(snapshot.domain, count + 1);
@@ -380,10 +415,21 @@ export function serializeWebsiteSnapshotStore(raw: unknown): string {
   }
   return serialized;
 }
+function assertSnapshotUpdate(existing: WebsiteProfileSnapshot | undefined, incoming: WebsiteProfileSnapshot) {
+  if (!existing) return;
+  if (existing.domain !== incoming.domain || existing.webObservationMode !== incoming.webObservationMode) {
+    throw new Error('This snapshot ID belongs to a different domain or observation scope. No changes were applied.');
+  }
+  if (incoming.observedAt < existing.observedAt || incoming.savedAt < existing.savedAt) {
+    throw new Error('An older website snapshot cannot replace a newer record. No changes were applied.');
+  }
+}
+
 export function saveWebsiteSnapshot(localRaw: unknown, candidateRaw: unknown) {
   const candidate = normalizeWebsiteProfileSnapshot(candidateRaw);
   if (!candidate) throw new Error('The website snapshot is incomplete or invalid.');
   const current = normalizeWebsiteSnapshotStore(localRaw).snapshots;
+  assertSnapshotUpdate(current.find((item) => item.id === candidate.id), candidate);
   const snapshots = current.filter((item) => item.id !== candidate.id);
   snapshots.unshift(candidate);
   return normalizeWebsiteSnapshotStore(snapshots).snapshots;
@@ -400,8 +446,9 @@ export function mergeWebsiteSnapshots(localRaw: unknown, incomingRaw: unknown) {
   assertWorkspaceInputGraph(incomingRaw, 'Imported website-snapshot document');
   assertWorkspacePortableVersion(incomingRaw, WEBSITE_SNAPSHOT_SCHEMA_VERSION, 'Imported website-snapshot document');
   const local = normalizeWebsiteSnapshotStore(localRaw).snapshots;
-  const incoming = normalizeWebsiteSnapshotStore(incomingRaw).snapshots;
+  const { snapshots: incoming, omitted } = snapshotRecords(incomingRaw);
   const byId = new Map(local.map((item) => [item.id, item]));
+  for (const item of incoming) assertSnapshotUpdate(byId.get(item.id), item);
   const perDomain = new Map<string, number>();
   for (const item of local) perDomain.set(item.domain, (perDomain.get(item.domain) ?? 0) + 1);
   const byteLength = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).byteLength;
@@ -409,8 +456,7 @@ export function mergeWebsiteSnapshots(localRaw: unknown, incomingRaw: unknown) {
   if (bytes > MAX_WEBSITE_SNAPSHOT_STORE_BYTES) throw new Error('Existing website snapshots exceed the storage limit; no imported changes were applied.');
   let added = 0;
   let updated = 0;
-  const supplied = record(incomingRaw)?.snapshots;
-  let skipped = Array.isArray(supplied) ? supplied.length - incoming.length : 0;
+  let skipped = omitted;
   let capacitySkipped = 0;
   for (const item of incoming) {
     const existing = byId.get(item.id);
@@ -433,8 +479,11 @@ export function mergeWebsiteSnapshots(localRaw: unknown, incomingRaw: unknown) {
     bytes += delta;
   }
   const snapshots = normalizeWebsiteSnapshotStore([...byId.values()]).snapshots;
-  return { snapshots, added, updated, skipped,
-    reason: capacitySkipped ? `${capacitySkipped} imported website snapshots did not fit the remaining per-domain or total storage capacity. Existing local snapshots are preserved.` : '' };
+  const reason = [
+    omitted ? `${omitted} invalid or duplicate snapshot${omitted === 1 ? '' : 's'}.` : '',
+    capacitySkipped ? `${capacitySkipped} imported website snapshot${capacitySkipped === 1 ? '' : 's'} did not fit the remaining per-domain or total storage capacity. Existing local snapshots are preserved.` : '',
+  ].filter(Boolean).join(' ');
+  return { snapshots, added, updated, skipped, reason };
 }
 
 const MAX_RECONCILED_WEBSITE_SOURCES = 16;
@@ -468,8 +517,24 @@ export function reconciledWebsiteSources(snapshot: WebsiteProfileSnapshot): Webs
     .map(([sourceName, value]) => ({ source: sourceName, state: value.state }));
 }
 
-export function websiteWithReconciledSources(snapshot: WebsiteProfileSnapshot): WebsiteProfileSnapshot {
-  return { ...snapshot, sources: reconciledWebsiteSources(snapshot) };
+/** One domain's bounded, normalised observations. Saving the same evidence
+ * twice gives one checkpoint. A conflicting checkpoint remains in sequence,
+ * so an adjacent comparison cannot silently jump across it. */
+export function websiteSnapshotTimeline(snapshots: readonly WebsiteProfileSnapshot[]) {
+  const times = new Map<string, WebsiteProfileSnapshot[]>();
+  for (const snapshot of snapshots) {
+    const group = times.get(snapshot.observedAt) ?? [];
+    group.push(snapshot);
+    times.set(snapshot.observedAt, group);
+  }
+  return [...times].sort(([left], [right]) => left.localeCompare(right)).map(([observedAt, records]) => {
+    records.sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
+    const evidence = (snapshot: WebsiteProfileSnapshot) => JSON.stringify({ ...snapshot, id: undefined, savedAt: undefined });
+    const first = records[0]!;
+    const key = records.length > 1 ? evidence(first) : '';
+    const conflict = records.some((item, index) => index > 0 && evidence(item) !== key);
+    return { observedAt, records, checkpoint: conflict ? null : first };
+  });
 }
 
 export function reconciledWebsiteSourceState(
@@ -497,7 +562,19 @@ export function websiteSnapshotFieldSource(field: string): string {
   return '';
 }
 
-export function websiteSnapshotFieldComplete(snapshot: WebsiteProfileSnapshot, field: string): boolean {
+export function websiteSnapshotFieldComplete(snapshot: WebsiteProfileSnapshot, field: string, purpose: 'comparison' | 'overlap' = 'comparison'): boolean {
+  const limits = WEBSITE_SNAPSHOT_COLLECTION_LIMITS;
+  if (snapshot.sources.length >= limits.sources
+    || field.startsWith('technology') && snapshot.technologies.length >= limits.technologies
+    || field.startsWith('posture') && snapshot.posture.length >= limits.posture
+    || field.startsWith('dependency.') && snapshot.dependencies.length >= limits.dependencies
+    || field === 'identity' && !websiteProjectionQuality(snapshot.identityValues).complete
+    || field.startsWith('identityValues.formActionOrigins') && snapshot.identityValues.formActionOrigins.length >= limits.formActionOrigins) return false;
+  // The baseline already qualifies its 30-value sets. Positive overlap on
+  // those retained values is distinct from claiming that a value is absent.
+  if (purpose === 'comparison'
+    && (field.startsWith('identityValues.resourceHosts') && snapshot.identityValues.resourceHosts.length >= limits.resourceHosts
+      || field.startsWith('identityValues.trackingIdentifiers') && snapshot.identityValues.trackingIdentifiers.length >= limits.trackingIdentifiers)) return false;
   const sourceName = websiteSnapshotFieldSource(field);
   const retainedSource = sourceName ? reconciledWebsiteSourceState(snapshot, sourceName) : null;
   const retainedSourceComplete = !retainedSource || completeWebsiteSourceState(retainedSource);
@@ -552,7 +629,7 @@ function compareMap(
 export function compareWebsiteSnapshots(beforeRaw: unknown, afterRaw: unknown) {
   const before = normalizeWebsiteProfileSnapshot(beforeRaw);
   const after = normalizeWebsiteProfileSnapshot(afterRaw);
-  if (!before || !after || before.domain !== after.domain) {
+  if (!before || !after || before.domain !== after.domain || before.id === after.id || before.observedAt >= after.observedAt) {
     return {
       compatible: false,
       complete: false,
@@ -597,7 +674,17 @@ export function compareWebsiteSnapshots(beforeRaw: unknown, afterRaw: unknown) {
       before: postureVersionBefore === null ? null : String(postureVersionBefore),
       after: postureVersionAfter === null ? null : String(postureVersionAfter),
     }]),
-    ...compareMap('source', new Map(before.sources.map((item) => [item.source, item.state])), new Map(after.sources.map((item) => [item.source, item.state]))),
+    // Reconcile the display values only. Duplicate source rows can fill the
+    // retained list, so its original length still matters for eligibility.
+    ...compareMap(
+      'source',
+      new Map(reconciledWebsiteSources(before).map((item) => [item.source, item.state])),
+      new Map(reconciledWebsiteSources(after).map((item) => [item.source, item.state])),
+      {
+        beforeComplete: () => before.sources.length < WEBSITE_SNAPSHOT_COLLECTION_LIMITS.sources && !before.truncated,
+        afterComplete: () => after.sources.length < WEBSITE_SNAPSHOT_COLLECTION_LIMITS.sources && !after.truncated,
+      },
+    ),
     ...compareMap(
       'dependency',
       new Map(before.dependencies.map((item) => [`${item.recordType}:${item.target}`, `${item.state}|${item.qualification}`])),

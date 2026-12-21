@@ -4,9 +4,10 @@ import {
   compareWebsiteSnapshots,
   normalizeWebsiteProfileSnapshot,
   reconciledWebsiteSourceState,
+  websiteSnapshotComparisonEvidenceComplete,
   websiteSnapshotFieldComplete,
   websiteSnapshotFieldSource,
-  websiteWithReconciledSources,
+  websiteSnapshotTimeline,
   type WebsiteProfileSnapshot,
   type WebsiteSnapshotChange,
 } from './website-snapshot-model.ts';
@@ -27,8 +28,7 @@ const RELEVANT_WEBSITE_SOURCE_IDS = Object.freeze(['dns', 'http', 'tls']);
 const UNAVAILABLE_WEBSITE_SOURCE_STATES = new Set(['blocked', 'error', 'not_found', 'rate_limited', 'unavailable', 'unsupported']);
 
 function websiteCompleteness(snapshot: WebsiteProfileSnapshot): ComparisonLedgerCompleteness {
-  if (snapshot.complete && !snapshot.truncated) return 'complete';
-  return snapshot.truncated || !snapshot.complete ? 'partial' : 'not_reported';
+  return websiteSnapshotComparisonEvidenceComplete(snapshot) ? 'complete' : 'partial';
 }
 
 function websiteRetainedCompleteness(snapshot: WebsiteProfileSnapshot): ComparisonLedgerCompleteness {
@@ -129,12 +129,10 @@ function buildWebsiteRows(
   later: WebsiteProfileSnapshot,
 ): RawComparisonLedgerProjection {
   const comparisonId = stableComparisonLedgerId('website-interval', [ownerId, earlier.id, later.id]);
-  const comparableEarlier = websiteWithReconciledSources(earlier);
-  const comparableLater = websiteWithReconciledSources(later);
-  const comparison = compareWebsiteSnapshots(comparableEarlier, comparableLater);
+  const comparison = compareWebsiteSnapshots(earlier, later);
   const output = comparisonLedgerCollector();
   for (const change of comparison.changes) {
-    const state = websiteChangeState(change, comparableLater);
+    const state = websiteChangeState(change, later);
     output.add({
       comparisonId,
       ownerId,
@@ -143,19 +141,19 @@ function buildWebsiteRows(
       state,
       field: change.field,
       family: websiteFamily(change.field),
-      earlier: websiteSide(comparableEarlier, change.field, change.before),
-      later: websiteSide(comparableLater, change.field, change.after),
-      completeness: websiteChangeCompleteness(state, change, comparableLater),
-      truncated: comparableEarlier.truncated || comparableLater.truncated,
+      earlier: websiteSide(earlier, change.field, change.before),
+      later: websiteSide(later, change.field, change.after),
+      completeness: websiteChangeCompleteness(state, change, later),
+      truncated: earlier.truncated || later.truncated,
       limitations: state === 'incomplete'
-        ? ['The later website family is incomplete or truncated, so absence is not represented as removal or resolution.']
+        ? ['One or both website families are incomplete or truncated. Missing values cannot establish additions or removals.']
         : state === 'removed'
           ? ['Removal means the value is absent from this later complete retained website family, not from every current deployment.']
           : [],
     });
   }
   if (!output.totalRows) {
-    const completeness = websitePairCompleteness(comparableEarlier, comparableLater);
+    const completeness = websitePairCompleteness(earlier, later);
     output.add({
       comparisonId,
       ownerId,
@@ -164,10 +162,10 @@ function buildWebsiteRows(
       state: completeness === 'complete' ? 'equivalent' : completeness === 'unavailable' ? 'unavailable' : 'incomplete',
       field: 'Curated website profile',
       family: 'summary',
-      earlier: websiteSide(comparableEarlier, 'summary', 'No curated field difference'),
-      later: websiteSide(comparableLater, 'summary', 'No curated field difference'),
+      earlier: websiteSide(earlier, 'summary', 'No curated field difference'),
+      later: websiteSide(later, 'summary', 'No curated field difference'),
       completeness,
-      truncated: comparableEarlier.truncated || comparableLater.truncated,
+      truncated: earlier.truncated || later.truncated,
       limitations: [completeness === 'complete'
         ? 'Equivalence applies only to the bounded curated website-profile fields.'
         : completeness === 'unavailable'
@@ -185,29 +183,34 @@ export function buildWebsiteComparisonCandidates(
   const input = comparisonLedgerInputArray(raw);
   counters.inputRecords += Math.max(0, input.length - MAX_WEBSITE_SNAPSHOTS);
   const snapshots = new Map<string, WebsiteProfileSnapshot>();
+  const byDomain = new Map<string, WebsiteProfileSnapshot[]>();
+  const ambiguous = new Set<string>();
   for (const value of input.slice(0, MAX_WEBSITE_SNAPSHOTS)) {
     const item = normalizeWebsiteProfileSnapshot(value);
     if (!item) {
       counters.invalidRecords += 1;
       continue;
     }
-    if (snapshots.has(item.id)) {
-      counters.duplicateRecords += 1;
-      continue;
+    const prior = snapshots.get(item.id);
+    if (prior) {
+      if (JSON.stringify(prior) === JSON.stringify(item)) {
+        counters.duplicateRecords += 1;
+        continue;
+      }
+      ambiguous.add(item.id);
     }
     snapshots.set(item.id, item);
-  }
-  const byDomain = new Map<string, WebsiteProfileSnapshot[]>();
-  for (const item of snapshots.values()) {
     const group = byDomain.get(item.domain) ?? [];
     group.push(item);
     byDomain.set(item.domain, group);
   }
   const candidates: ComparisonLedgerCandidate[] = [];
   for (const [domain, group] of [...byDomain.entries()].sort(([left], [right]) => left.localeCompare(right))) {
-    const history = [...group].sort((left, right) => (
-      left.observedAt.localeCompare(right.observedAt) || left.savedAt.localeCompare(right.savedAt) || left.id.localeCompare(right.id)
-    ));
+    const history = websiteSnapshotTimeline(group).map(({ records, checkpoint }) => {
+      const admitted = records.some(item => ambiguous.has(item.id)) ? null : checkpoint;
+      counters.duplicateRecords += records.length - Number(Boolean(admitted));
+      return admitted;
+    });
     for (let index = 1; index < history.length; index += 1) {
       const earlier = history[index - 1];
       const later = history[index];

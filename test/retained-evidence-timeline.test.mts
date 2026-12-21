@@ -253,6 +253,21 @@ test('the timeline retains the complete supported Case history and counts nested
   assert.deepEqual(undated.omissions, []);
 });
 
+test('website timeline qualifies historical full sets and relevant source failures without rewriting their flags', () => {
+  const create = (id: string, count: number, source: string, state: string) => normalizeWebsiteProfileSnapshot({
+    id, domain: 'timeline.example', observedAt: OBSERVED_AT, savedAt: STORED_AT, complete: true, truncated: false,
+    sources: [{ source, state }], technologies: Array.from({ length: count }, (_, i) => ({ id: `tech-${i}`, name: `Technology ${i}` })),
+  })!;
+  const websiteSnapshots = [
+    create('full', 40, 'http', 'success'), create('limited', 39, 'http', 'partial'), create('control', 39, 'whois', 'partial'),
+  ];
+  const timeline = buildRetainedEvidenceTimeline({ websiteSnapshots });
+  assert.deepEqual(Object.fromEntries(timeline.items.map(item => [item.id, item.completeness])), {
+    'website:full': 'partial', 'website:limited': 'partial', 'website:control': 'complete',
+  });
+  assert.ok(websiteSnapshots.every(snapshot => snapshot.complete && !snapshot.truncated));
+});
+
 test('retained evidence timeline keeps observation, storage, source, and owner context separate', () => {
   const caseRecord = createCase({
     domain: 'timeline.invalid',

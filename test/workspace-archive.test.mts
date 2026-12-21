@@ -423,6 +423,27 @@ describe('portable workspace archive', () => {
     assert.deepEqual(result.document, localCases);
   });
 
+  test('a newly conflicting website snapshot blocks a previously reviewed restore', async () => {
+    const source = { ...emptyInput(), websiteSnapshots: [websiteSnapshot()] };
+    const archive = await buildWorkspaceArchive(source, { generatedAt: NOW });
+    const review = await prepareWorkspaceArchive(archive);
+    const selection = { selectedSectionIds: ['websiteSnapshots'] };
+    const local = emptyInput();
+    const approved = requiredValue(review.preview(local, selection).sections.find(section => section.id === 'websiteSnapshots'));
+    assert.equal(approved.status, 'ready');
+    assert.equal(approved.selected, true);
+    assert.equal(approved.added, 1);
+
+    local.websiteSnapshots.push({ ...websiteSnapshot(), domain: 'another.example' });
+    const before = structuredClone(local);
+    const blocked = requiredValue(review.preview(local, selection).sections.find(section => section.id === approved.id));
+    assert.equal(blocked.status, 'blocked');
+    assert.equal(blocked.selected, false);
+    assert.equal(blocked.skipped, 1);
+    assert.throws(() => mergeReadyWorkspaceArchiveData(local, [approved], NOW), /different domain/u);
+    assert.deepEqual(local, before);
+  });
+
   test('preview and application preserve full local saved-view and snapshot collections', async () => {
     const local = emptyInput();
     local.bulkReview = { ...bulkReview(), rows: [], presets: Array.from({ length: MAX_BULK_REVIEW_PRESETS }, (_, index) => ({

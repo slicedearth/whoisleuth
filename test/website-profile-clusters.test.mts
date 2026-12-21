@@ -144,6 +144,30 @@ describe('website-profile clusters', () => {
       .clusters.some((item) => item.kind === 'similarity'), false);
   });
 
+  test('a conflicting latest time cannot select a weighted relationship by save order or fall back to older evidence', () => {
+    const shared = snapshot('one.example', 'one', '2026-02-01T00:00:00.000Z');
+    const latest = { ...shared, identity: { ...shared.identity, faviconHash: 'd'.repeat(64) } };
+    const other = { ...latest, domain: 'two.example', id: 'two' };
+    const old = { ...latest, observedAt: '2026-01-01T00:00:00.000Z', id: 'old' };
+    const control = buildWebsiteProfileClusters([latest, other]);
+    assert.equal(control.clusters.find(item => item.kind === 'similarity')?.score, 50);
+    for (const savedAt of [latest.savedAt, '2026-03-01T00:00:00.000Z']) {
+      const tie = { ...shared, id: 'tie', savedAt };
+      const entries = [old, latest, tie, other];
+      const summary = buildWebsiteProfileClusters(entries);
+      assert.deepEqual(summary, buildWebsiteProfileClusters([...entries].reverse()));
+      assert.equal(summary.domainsReviewed, 2);
+      assert.equal(summary.clusters.some(item => item.kind === 'similarity'), false);
+      const exact = summary.clusters.find(item => item.kind === 'technology');
+      assert.equal(exact?.observations.find(row => row.domain === latest.domain)?.snapshotId, latest.id);
+      assert.match(summary.limitations.join(' '), /conflicting observations at the latest time/u);
+    }
+    const same = { ...latest, id: 'another-save', savedAt: '2026-03-01T00:00:00.000Z' };
+    const repeated = buildWebsiteProfileClusters([latest, same, other]);
+    assert.equal(repeated.clusters.find(item => item.kind === 'similarity')?.score, 50);
+    assert.deepEqual(repeated, buildWebsiteProfileClusters([same, other, latest]));
+  });
+
   test('detector compatibility gates only technology weight and admits equal historical versions', () => {
     const first = snapshot('one.example', 'one', '2026-02-01T00:00:00.000Z');
     const second = snapshot('two.example', 'two', '2026-02-02T00:00:00.000Z');

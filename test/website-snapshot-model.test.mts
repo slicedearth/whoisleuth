@@ -15,6 +15,7 @@ import {
   normalizeWebsiteSnapshotStore,
   saveWebsiteSnapshot,
   serializeWebsiteSnapshotStore,
+  websiteSnapshotFieldComplete,
 } from '../frontend/src/lib/analysis/website-snapshot-model.ts';
 
 const EARLIER = '2026-07-27T02:00:00.000Z';
@@ -78,6 +79,102 @@ function snapshot(
 }
 
 describe('website profile snapshots', () => {
+  test('manual comparisons need distinct records and a strictly later source observation', () => {
+    const first = snapshot('first');
+    for (const [left, right] of [
+      [first, first],
+      [first, snapshot('first', LATER)],
+      [first, snapshot('another', EARLIER, { savedAt: LATER, technologies: [] })],
+      [snapshot('later', LATER), first],
+    ] as const) {
+      const result = compareWebsiteSnapshots(left, right);
+      assert.equal(result.compatible, false);
+      assert.deepEqual(result.changes.map(change => change.state), ['incomparable']);
+      assert.deepEqual(result.dependencyTransitions, []);
+    }
+    const delayed = snapshot('delayed', EARLIER, { savedAt: '2026-08-01T00:00:00.000Z' });
+    assert.equal(compareWebsiteSnapshots(delayed, snapshot('later', LATER)).compatible, true);
+  });
+
+  test('full or clipped technology sets cannot prove absence across export and reload', () => {
+    const technologies = Array.from({ length: 41 }, (_, i) => ({ id: `cms-${i}`, name: `CMS ${i}` }));
+    for (const length of [39, 40, 41]) {
+      const list = technologies.slice(0, length);
+      for (const reverse of [false, true]) {
+        const first = snapshot('one', EARLIER, { technologies: reverse ? [...list].reverse() : list });
+        const second = snapshot('two', LATER, { technologies: reverse ? list : [...list].reverse() });
+        const incoming = { schema: WEBSITE_SNAPSHOT_SCHEMA, version: WEBSITE_SNAPSHOT_SCHEMA_VERSION, snapshots: [first, second] };
+        const { snapshots } = mergeWebsiteSnapshots([], incoming);
+        const restored = normalizeWebsiteSnapshotStore(JSON.parse(serializeWebsiteSnapshotStore(snapshots))).snapshots;
+        assert.deepEqual(restored, snapshots);
+        for (const item of restored) {
+          assert.equal(item.technologies.length, Math.min(length, 40));
+          assert.equal(websiteSnapshotFieldComplete(item, 'technology'), length < 40);
+          if (length > 40) assert.equal(item.complete, false);
+          assert.equal(item.truncated, length > 40);
+        }
+        const result = compareWebsiteSnapshots(restored[1], restored[0]);
+        assert.equal(result.complete, length < 40);
+        assert.equal(result.changes.length, length === 41 ? 2 : 0);
+        assert.ok(result.changes.every(change => change.state === 'incomparable'));
+      }
+    }
+    for (const version of [4, 5, 6]) {
+      const retained = normalizeWebsiteSnapshotStore({ schema: WEBSITE_SNAPSHOT_SCHEMA, version,
+        snapshots: [snapshot('history', EARLIER, { technologies: technologies.slice(0, 40) })] }).snapshots[0]!;
+      assert.equal(websiteSnapshotFieldComplete(retained, 'technology'), false);
+      assert.equal(retained.truncated, false, 'Historical clipping is possible, not known.');
+    }
+  });
+
+  test('legacy full sets, tied save times and inconsistent flags preserve the verified store bytes', () => {
+    const first = normalizeWebsiteProfileSnapshot(snapshot('z-first'))!;
+    const dependencies = Array.from({ length: 20 }, (_, index) => ({
+      ...first.dependencies[0]!, target: `ns${index}.example`,
+    }));
+    const historical = { schema: WEBSITE_SNAPSHOT_SCHEMA, version: 6, snapshots: [
+      { ...first, dependencies }, { ...first, id: 'a-second', complete: true, truncated: true },
+    ] };
+    const bytes = JSON.stringify(historical);
+    const restored = normalizeWebsiteSnapshotStore(JSON.parse(bytes));
+    assert.equal(serializeWebsiteSnapshotStore(restored.snapshots), bytes);
+    assert.equal(websiteSnapshotFieldComplete(restored.snapshots[0]!, 'dependency.CNAME'), false);
+    assert.equal(websiteSnapshotFieldComplete(restored.snapshots[0]!, 'technology'), true);
+    assert.equal(websiteSnapshotFieldComplete(restored.snapshots[1]!, 'technology'), false);
+  });
+
+  test('binding and ordering conflicts are atomic even behind a capacity boundary', () => {
+    const original = snapshot('original', LATER);
+    const local = normalizeWebsiteSnapshotStore([original]);
+    const bytes = serializeWebsiteSnapshotStore(local);
+    const other = snapshot('other', LATER);
+    for (const conflict of [
+      { ...original, domain: 'unrelated.invalid' },
+      { ...original, webObservationMode: 'selected_url' },
+      { ...original, observedAt: EARLIER },
+      { ...original, savedAt: EARLIER },
+    ]) {
+      assert.throws(() => saveWebsiteSnapshot(local, conflict), /different domain|older website snapshot/u);
+      for (const records of [[other, conflict], [conflict, other]]) {
+        assert.throws(() => mergeWebsiteSnapshots(local, records), /different domain|older website snapshot/u);
+        assert.equal(serializeWebsiteSnapshotStore(local), bytes);
+      }
+    }
+    const older = snapshot('duplicate');
+    const newer = snapshot('duplicate', LATER);
+    const filler = Array.from({ length: MAX_WEBSITE_SNAPSHOTS_PER_DOMAIN }, (_, i) => snapshot(`filler-${i}`, LATER));
+    for (const records of [[older, ...filler, newer], [newer, ...filler, older], [newer, { ...newer, technologies: [] }]]) {
+      assert.throws(() => mergeWebsiteSnapshots(local, records), /Conflicting records/u);
+      assert.throws(() => normalizeWebsiteSnapshotStore(records), /Conflicting records/u);
+      assert.equal(serializeWebsiteSnapshotStore(local), bytes);
+    }
+    const duplicate = mergeWebsiteSnapshots(local, [newer, newer]);
+    assert.equal(duplicate.added, 1);
+    assert.equal(duplicate.skipped, 1);
+    assert.match(duplicate.reason, /duplicate/u);
+    assert.equal(saveWebsiteSnapshot([older], newer)[0]?.observedAt, LATER);
+  });
+
   test('snapshot imports never evict local records at per-domain or total capacity', () => {
     for (const globalCapacity of [false, true]) {
       const local = normalizeWebsiteSnapshotStore(Array.from({ length: globalCapacity ? MAX_WEBSITE_SNAPSHOTS : MAX_WEBSITE_SNAPSHOTS_PER_DOMAIN }, (_, index) =>
@@ -336,7 +433,7 @@ describe('website profile snapshots', () => {
 
     const legacy = migrated.snapshots[0];
     assert.ok(legacy);
-    const current = snapshot('current-snapshot', LATER, {
+    const current = snapshot('current-snapshot', '2026-08-30T00:00:00.000Z', {
       domain: 'snapshot.example',
       technologies: [],
       posture: [],

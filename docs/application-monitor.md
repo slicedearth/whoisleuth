@@ -50,6 +50,10 @@ Fast collection.
 
 **Relationships** finds groups and similar pairs across saved website snapshots,
 with paged results that keep every domain in each group.
+If the latest observations for a domain disagree at the same time, the
+comparison cannot choose a current profile. In **Website profile snapshots**
+in Lookup, compare two distinct observation times. A field missing from a
+clipped list is not evidence that it was removed.
 
 The **Retained evidence gallery** compares PNG images or text files saved in
 different Cases. Search Case titles, references, domains, file names or declared

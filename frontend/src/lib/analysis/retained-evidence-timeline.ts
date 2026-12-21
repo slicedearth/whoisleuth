@@ -4,7 +4,7 @@ import { caseWorkspaceHref } from './case-response-stage.ts';
 import type { BulkSession } from './bulk-session-model.ts';
 import type { RelationshipObservation } from './relationship-observation-model.ts';
 import type { WatchlistCollection } from './watchlist-store.ts';
-import type { WebsiteProfileSnapshot } from './website-snapshot-model.ts';
+import { websiteSnapshotComparisonEvidenceComplete, type WebsiteProfileSnapshot } from './website-snapshot-model.ts';
 import { normalizeExplicitIsoTimestamp, readObservationTime } from '../../../../packages/evidence/observation.mts';
 import { MAX_CASES, MAX_CASE_ASSERTIONS, MAX_CASE_EVIDENCE_PINS, MAX_EVIDENCE_SNAPSHOTS_PER_CASE } from '../../../../packages/contracts/case-portability.mts';
 import { MAX_BULK_SESSIONS, MAX_BULK_SESSION_ROWS, MAX_RELATIONSHIP_OBSERVATIONS, MAX_RELATIONSHIP_OBSERVATION_DOMAINS, MAX_WATCHLISTS, MAX_WATCHLIST_HISTORY_EVENTS, MAX_WATCHLIST_CHANGES_PER_EVENT, MAX_WEBSITE_SNAPSHOTS } from '../../../../packages/contracts/workspace-portability.mts';
@@ -309,7 +309,7 @@ function websiteTimelineItems(snapshots: readonly WebsiteProfileSnapshot[], now:
       observedAt,
       storedAt,
       ...freshnessMetadata('lookup', observedAt, now),
-      completeness: snapshot.complete && !snapshot.truncated ? 'complete' : 'partial',
+      completeness: websiteSnapshotComparisonEvidenceComplete(snapshot) ? 'complete' : 'partial',
       truncated: snapshot.truncated,
       derived: false,
       limitations: ['The timeline excludes page content, raw scripts, remote assets, and identity digest values. Open Lookup to inspect the retained snapshot.'],

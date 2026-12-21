@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildLookupWebsiteSnapshot } from '../frontend/src/lib/analysis/lookup-snapshot-input.ts';
+import { buildServiceDependencyReview } from '../frontend/src/lib/analysis/service-dependency-review.ts';
+import { compareWebsiteSnapshots, serializeWebsiteSnapshotStore, websiteSnapshotFieldComplete } from '../frontend/src/lib/analysis/website-snapshot-model.ts';
 import type { PageBaseline } from '../frontend/src/lib/analysis/page-baseline.ts';
 
 const DIGEST = 'a'.repeat(64);
@@ -107,6 +109,51 @@ test('builds the compact lookup snapshot behind a typed behavior-neutral facade'
     truncated: false,
   });
   assert.doesNotMatch(JSON.stringify(snapshot), /publication metadata|deliveryMetadata/u);
+});
+
+test('checks dependency coverage before the combined snapshot bound and after reload', () => {
+  const base = {
+    domain: baseline.domain, lookupEvidenceDepth: 'deep' as const, baseline, tlsEvidence: {},
+    technologyProfile: { profileVersion: 11, complete: true }, securityPosture: { postureVersion: 2, complete: true },
+    technologyFindings: [], securityPostureFindings: [], diagnostics: { dns: { status: 'success' } },
+  };
+  for (const count of [19, 20, 21]) {
+    const review = buildServiceDependencyReview({
+      domain: baseline.domain,
+      dnsEvidence: { source: 'dns', complete: true, diagnostics: {
+        cname: { status: 'not_found' }, https: { status: 'not_found' }, ns: { status: 'success' }, mx: { status: 'success' },
+      } },
+      dnsRecords: {
+        ns: Array.from({ length: count - 10 }, (_, index) => `ns-${index}.example`),
+        mx: Array.from({ length: 10 }, (_, index) => ({ exchange: `mx-${index}.example` })),
+      },
+    })!;
+    assert.equal(review.dependencies.length, count);
+    assert.equal(review.complete, true);
+    for (const reverse of [false, true]) {
+      const build = (id: string, observedAt: string, reversed: boolean) => buildLookupWebsiteSnapshot({
+        ...base, id, observedAt, savedAt: observedAt, dependencies: reversed ? [...review.dependencies].reverse() : review.dependencies,
+      });
+      const first = build('first', NOW, reverse);
+      const last = build('last', '2026-07-30T04:00:00.000Z', !reverse);
+      assert.equal(first.dependencies.length, Math.min(count, 20));
+      assert.equal(websiteSnapshotFieldComplete(first, 'dependency.NS'), count < 20);
+      if (count > 20) assert.equal(first.complete, false);
+      assert.equal(first.truncated, count > 20);
+      const { snapshots } = JSON.parse(serializeWebsiteSnapshotStore([first, last]));
+      const comparison = compareWebsiteSnapshots(snapshots[1], snapshots[0]);
+      assert.equal(comparison.complete, count < 20);
+      assert.equal(comparison.changes.length, count > 20 ? 2 : 0);
+      assert.ok(comparison.changes.every(change => change.state === 'incomparable'));
+      assert.deepEqual(comparison.dependencyTransitions, []);
+    }
+  }
+  const partial = buildLookupWebsiteSnapshot({ ...base, id: 'partial', observedAt: NOW, savedAt: NOW,
+    diagnostics: { dns: { status: 'success', complete: false }, http: { status: 'success', complete: true } },
+  });
+  assert.equal(websiteSnapshotFieldComplete(partial, 'dependency.MX'), false);
+  assert.equal(websiteSnapshotFieldComplete(partial, 'dependency.HTTP'), true);
+  assert.equal(websiteSnapshotFieldComplete(partial, 'technology'), true);
 });
 
 test('keeps a fast or incomplete lookup snapshot explicitly partial', () => {

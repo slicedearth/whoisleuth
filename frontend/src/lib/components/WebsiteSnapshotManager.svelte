@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import ComparisonFrame from './ComparisonFrame.svelte';
   import { parseBoundedJson } from '#lib/bounded-json.ts';
+  import { websiteSnapshotTimeline, websiteSnapshotComparisonEvidenceComplete } from '#lib/analysis/website-snapshot-model.ts';
   import {
     compareWebsiteSnapshots,
     deleteWebsiteSnapshot,
@@ -27,24 +28,33 @@
   let operationGeneration = 0;
   let mounted = false;
   let loadedDomain = $state('');
-  const domainSnapshots = $derived(snapshots.filter((item) => item.domain === domain));
+  const timeline = $derived(websiteSnapshotTimeline(snapshots.filter((item) => item.domain === domain)));
+  const domainSnapshots = $derived(timeline.flatMap(group => group.records).reverse());
+  const conflictingTimes = $derived(new Set(timeline.filter(group => !group.checkpoint).map(group => group.observedAt)));
   const certificateSnapshots = $derived(
     snapshots
       .filter((item) => item.certificate)
-      .sort((left, right) => right.savedAt.localeCompare(left.savedAt)),
+      .sort((left, right) => right.observedAt.localeCompare(left.observedAt) || left.id.localeCompare(right.id)),
   );
   const certificateDomains = $derived(new Set(certificateSnapshots.map((item) => item.domain)).size);
-  const certificateInventory = $derived.by(() => {
-    const seen = new Set<string>();
-    return certificateSnapshots.filter((item) => {
-      if (seen.has(item.domain) || seen.size >= 20) return false;
-      seen.add(item.domain);
-      return true;
+  const recentCertificates = $derived.by(() => {
+    const latest = new Map<string, string>();
+    return certificateSnapshots.filter(item => {
+      if (!latest.has(item.domain)) latest.set(item.domain, item.observedAt);
+      return latest.get(item.domain) === item.observedAt;
     });
   });
+  const certificateInventory = $derived(recentCertificates.slice(0, 20));
   const before = $derived(domainSnapshots.find((item) => item.id === beforeId) || null);
   const after = $derived(domainSnapshots.find((item) => item.id === afterId) || null);
-  const comparison = $derived(before && after ? compareWebsiteSnapshots(before, after) : null);
+  const comparison = $derived(before && after && before.observedAt < after.observedAt
+    && !conflictingTimes.has(before.observedAt) && !conflictingTimes.has(after.observedAt)
+    ? compareWebsiteSnapshots(before, after) : null);
+
+  function selectLatest() {
+    afterId = timeline.at(-1)?.checkpoint?.id ?? '';
+    beforeId = timeline.at(-2)?.checkpoint?.id ?? '';
+  }
 
   onMount(() => {
     mounted = true;
@@ -73,9 +83,7 @@
       const next = await loadWebsiteSnapshots();
       if (!owns(generation, expectedDomain)) return;
       snapshots = next;
-      const scoped = next.filter((item) => item.domain === expectedDomain);
-      if (!afterId && scoped[0]) afterId = scoped[0].id;
-      if (!beforeId && scoped[1]) beforeId = scoped[1].id;
+      selectLatest();
       operation = 'ready';
     } catch (cause) {
       if (!owns(generation, expectedDomain)) return;
@@ -93,10 +101,8 @@
       const next = await retainWebsiteSnapshot(buildSnapshot());
       if (!owns(generation, expectedDomain)) return;
       snapshots = next;
-      afterId = next.find((item) => item.domain === expectedDomain)?.id || '';
-      const prior = next.filter((item) => item.domain === expectedDomain && item.id !== afterId)[0];
-      if (prior) beforeId = prior.id;
-      const retained = next.find((item) => item.id === afterId);
+      selectLatest();
+      const retained = next.find((item) => item.domain === expectedDomain);
       message = `Saved a compact website-profile snapshot for ${expectedDomain}${retained?.certificate ? ' with one observed leaf-certificate record' : ''}.`;
     } catch (cause) {
       if (!owns(generation, expectedDomain)) return;
@@ -115,8 +121,7 @@
       const next = await deleteWebsiteSnapshot(id);
       if (!owns(generation, expectedDomain)) return;
       snapshots = next;
-      if (beforeId === id) beforeId = '';
-      if (afterId === id) afterId = '';
+      if (beforeId === id || afterId === id) selectLatest();
       message = 'Deleted the selected website-profile snapshot.';
     } catch (cause) {
       if (!owns(generation, expectedDomain)) return;
@@ -158,7 +163,9 @@
       }));
       if (!owns(generation, expectedDomain)) return;
       snapshots = result.snapshots;
-      message = `Imported ${result.added} new and ${result.updated} matching snapshot${result.added + result.updated === 1 ? '' : 's'}.`;
+      selectLatest();
+      message = `Imported ${result.added} new and ${result.updated} matching snapshot${result.added + result.updated === 1 ? '' : 's'}.`
+        + (result.skipped ? ` Skipped ${result.skipped}. ${result.reason}` : '');
     } catch (cause) {
       if (!owns(generation, expectedDomain)) return;
       message = cause instanceof Error ? cause.message : 'Website-snapshot import failed.';
@@ -169,6 +176,10 @@
   }
   function when(value: string | null): string {
     return formatEvidenceDate(value, 'Unknown time');
+  }
+  function collectionLabel(snapshot: WebsiteProfileSnapshot): string {
+    if (snapshot.truncated) return 'Partial · Truncated';
+    return websiteSnapshotComparisonEvidenceComplete(snapshot) ? 'Complete' : 'Partial';
   }
   function sharedCertificateDomains(fingerprint: string): number {
     return new Set(
@@ -199,6 +210,12 @@
       <label class="field">Earlier snapshot<select bind:value={beforeId} disabled={operation !== 'ready'}><option value="">Choose snapshot</option>{#each domainSnapshots as item, index}<option value={item.id}>{index + 1} · {when(item.observedAt)} · {item.id}</option>{/each}</select></label>
       <label class="field">Later snapshot<select bind:value={afterId} disabled={operation !== 'ready'}><option value="">Choose snapshot</option>{#each domainSnapshots as item, index}<option value={item.id}>{index + 1} · {when(item.observedAt)} · {item.id}</option>{/each}</select></label>
     </div>
+    {#if conflictingTimes.size}
+      <p>Conflicting snapshots share an observation time. They remain available to manage or export, but cannot establish a direction of change.</p>
+    {/if}
+    {#if before && after && before.observedAt >= after.observedAt}
+      <p>Choose two snapshots with the later observation strictly after the earlier one.</p>
+    {/if}
     {#if comparison && before && after}
       <ComparisonFrame>
       {#snippet header()}<h4>Selected website observations</h4>{/snippet}
@@ -209,7 +226,7 @@
             <dt>Snapshot ID</dt><dd><code>{before.id}</code></dd>
             <dt>Observed</dt><dd>{when(before.observedAt)}</dd>
             <dt>Saved locally</dt><dd>{when(before.savedAt)}</dd>
-            <dt>Collection</dt><dd>{before.complete ? 'Complete' : 'Partial'}{before.truncated ? ' · Truncated' : ''}</dd>
+            <dt>Collection</dt><dd>{collectionLabel(before)}</dd>
           </dl>
         </section>
       {/snippet}
@@ -220,16 +237,27 @@
             <dt>Snapshot ID</dt><dd><code>{after.id}</code></dd>
             <dt>Observed</dt><dd>{when(after.observedAt)}</dd>
             <dt>Saved locally</dt><dd>{when(after.savedAt)}</dd>
-            <dt>Collection</dt><dd>{after.complete ? 'Complete' : 'Partial'}{after.truncated ? ' · Truncated' : ''}</dd>
+            <dt>Collection</dt><dd>{collectionLabel(after)}</dd>
           </dl>
         </section>
       {/snippet}
       <div class="comparison" class:incomparable={!comparison.compatible}>
         <strong>{comparison.compatible ? `${comparison.changes.length} field difference${comparison.changes.length === 1 ? '' : 's'} to review` : 'Snapshots are not comparable'}</strong>
         {#if before?.webObservationMode || after?.webObservationMode}<p>Selected URL snapshots omit paths and queries. Web differences cannot establish a change at the same page; certificate and DNS evidence retain their separate scope.</p>
-        {:else if comparison.compatible && !comparison.complete}<p>One or both snapshots are incomplete. Apparent absences remain incomparable rather than proving removal.</p>{/if}
+        {:else if comparison.compatible && !comparison.complete}<p>Some fields cannot be compared. A missing value does not prove it was added or removed.</p>{/if}
         {#if comparison.changes.length}
-          <ul>{#each comparison.changes as change}<li><span>{change.state}</span><code>{change.field}</code><small>{change.before || 'Unavailable'} → {change.after || 'Unavailable'}</small></li>{/each}</ul>
+          <ul>
+            {#each comparison.changes as change}
+              <li>
+                <span>{change.state}</span><code>{change.field}</code>
+                {#if change.field === 'completeness'}
+                  <small>{collectionLabel(before)} → {collectionLabel(after)}</small>
+                {:else}
+                  <small>{change.before || 'Unavailable'} → {change.after || 'Unavailable'}</small>
+                {/if}
+              </li>
+            {/each}
+          </ul>
         {:else if comparison.complete}<p>No curated field changed between these compatible complete snapshots.</p>
         {:else}<p>No qualified difference was retained; incomplete evidence does not establish equivalence.</p>{/if}
       </div>
@@ -251,7 +279,15 @@
     {/if}
     <details>
       <summary>Manage {domainSnapshots.length} saved snapshot{domainSnapshots.length === 1 ? '' : 's'}</summary>
-      <ul class="saved-list">{#each domainSnapshots as item}<li><span>{when(item.observedAt)} · {item.complete ? 'Complete' : 'Partial'}{item.truncated ? ' · Truncated' : ''}</span><button class="btn small danger" type="button" onclick={() => remove(item.id)} disabled={operation !== 'ready'}>Delete</button></li>{/each}</ul>
+      <ul class="saved-list">
+        {#each domainSnapshots as item (item.id)}
+          <li>
+            <span>{when(item.observedAt)} · {collectionLabel(item)} · <code>{item.id}</code></span>
+            <button class="btn small danger" type="button" aria-label={`Delete snapshot observed ${when(item.observedAt)} · ${item.id}`}
+              onclick={() => remove(item.id)} disabled={operation !== 'ready'}>Delete</button>
+          </li>
+        {/each}
+      </ul>
     </details>
   {:else}
     <p>No website-profile snapshot is retained for this domain.</p>
@@ -294,8 +330,8 @@
           {/if}
         {/each}
       </ul>
-      {#if certificateDomains > certificateInventory.length}
-        <p>Showing the latest observation for {certificateInventory.length} of {certificateDomains} domains. The exported collection retains the bounded underlying observations.</p>
+      {#if certificateSnapshots.length > certificateInventory.length}
+        <p>Showing {certificateInventory.length} of {recentCertificates.length} latest observations across domains, including ties. Export retains the underlying history.</p>
       {/if}
     {:else}
       <p>No observed certificate has been retained. Review a completed Deep domain Lookup, then save the current snapshot.</p>
@@ -332,6 +368,8 @@
   details{margin-top:10px}
   summary{font:700 var(--text-xs) var(--font-heading)}
   .saved-list li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--border);font-size:var(--text-xs)}
+  .saved-list li,.saved-list span{min-width:0;overflow-wrap:anywhere}
+  .saved-list code{white-space:normal;overflow-wrap:anywhere}
   .certificate-inventory{margin-top:14px;padding-top:14px;border-top:1px solid var(--border)}
   .certificate-inventory header{align-items:center}
   .certificate-inventory h4{margin:2px 0 0;font:700 var(--text-sm) var(--mono)}
@@ -350,7 +388,11 @@
   .certificate-inventory .callout{margin:0 10px 10px}
   .message:empty{display:none}
   @media(max-width:700px){
-    header{flex-direction:column}.comparison-controls{grid-template-columns:1fr}.toolbar{width:100%}.toolbar>*{flex:1}
+    header{flex-direction:column}.comparison-controls{grid-template-columns:1fr}
+    .toolbar{display:grid;width:100%;grid-template-columns:repeat(2,minmax(0,1fr))}
+    .toolbar>:first-child{grid-column:1/-1}
+    .comparison li{grid-template-columns:minmax(0,1fr)}
+    .comparison li small{grid-column:1}
     .certificate-inventory .disclosure-heading{align-items:start;flex-direction:column}.certificate-inventory dl{grid-template-columns:1fr;gap:3px}.certificate-inventory dt{margin-top:6px}
   }
 </style>

@@ -554,7 +554,11 @@
       pageIdentity,
       technologyFindings: pageDisplay.technologyFindings,
       securityPostureFindings: pageDisplay.securityPostureFindings,
-      diagnostics,
+      diagnostics: {
+        ...diagnostics,
+        dns: { status: dnsEvidence.status, complete: serviceDependencyReview?.complete === true, truncated: dnsEvidence.truncated },
+        http: { status: httpEvidence.status, complete: httpEvidence.complete === true, truncated: httpEvidence.truncated },
+      },
       dependencies: serviceDependencyReview?.dependencies ?? [],
     });
   }

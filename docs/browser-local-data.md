@@ -26,6 +26,12 @@ the save transaction checks the complete reviewed collection again before any
 confirmed removal. A failed refresh after a successful write is reported as a
 refresh failure, not a request to repeat the write.
 
+Website snapshot imports check each ID before updating local history. An ID
+cannot move to a different domain or observation scope, and an older snapshot
+cannot replace a newer one. Conflicting copies of one ID stop the import.
+If the collection is full, the import reports how many snapshots it skipped
+and keeps the existing history.
+
 Watchlist schema 6 retains schema-5 membership overflow as a paused recovery
 record. Its observations, history and Brand contexts remain reviewable and
 exportable; no targets are activated or pruned. Other watchlists remain usable.
