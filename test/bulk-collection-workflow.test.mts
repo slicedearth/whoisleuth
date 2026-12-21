@@ -130,6 +130,24 @@ test('preview, session input, transport, failed rows and navigation agree on the
   }
 });
 
+test('a preceding unquoted CSV field cannot shift URL components into the requested target', async () => {
+  for (const separator of [',', ';', '\t']) {
+    const make = (label: string) => ['label', 'domain'].join(separator) + '\n' + [label, 'two.example'].join(separator);
+    for (const label of ['//intranet/path', '[2001:db8::1]/restricted', 'local?q=x', 'app#fragment', 'host\\share']) {
+      const input = make(label);
+      const parsed = parseDomainInput(input);
+      assert.match(parsed.error!, /list format/u);
+      assert.deepEqual(parsed.entries, []);
+      for (const source of ['lookup', 'bulk'] as const) assert.equal(retainedListInput(input, source), '');
+      const h = harness();
+      assert.equal(await h.workflow.run(parsed.entries), null);
+      assert.deepEqual(h.effects, []);
+      h.scan.dispose();
+      assert.deepEqual(parseDomainInput(make('"' + label + '"')).entries, ['two.example']);
+    }
+  }
+});
+
 test('a rejected URL blocks the entire run before changing the admitted snapshot or sending any request', async () => {
   for (const url of ['https://192.0.2.1/', 'https://localhost/', 'https://user@alpha.example/']) {
     const input = 'one.example\n' + url + 'restricted?refs=base,private.example#fragment';

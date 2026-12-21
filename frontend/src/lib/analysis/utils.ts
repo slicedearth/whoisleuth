@@ -86,8 +86,7 @@ function splitDelimitedLine(line: string, delimiter: string, domainColumn?: numb
       // field can make a private query suffix look like the domain column.
       if (domainColumn !== undefined && result.length < domainColumn) {
         const field = line.slice(start, i).trimStart();
-        if (!field.startsWith('"') && (field.includes('://') || field.includes('?')
-          || (field.includes('.') && /[/#\\]/u.test(field)))) return [];
+        if (URL_MARKER.test(field) && !(field.startsWith('"') && field.trimEnd().endsWith('"'))) return [];
       }
       result.push(cur);
       cur = '';
