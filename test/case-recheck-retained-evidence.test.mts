@@ -57,6 +57,29 @@ describe('retained evidence for a Case recheck question', () => {
     assert.equal(pins.length, 1);
   });
 
+  test('private originals cannot prefill a partial, clipped or unrelated nameserver publication', async () => {
+    const pins = [await baselinePin('registration.nameservers')];
+    const names = Array.from({ length: 21 }, (_, i) => `ns${i}.example.test`);
+    const at = '2026-08-10T00:00:00.000Z';
+    for (const gap of [{ domain: 'other.example' }, { nameserversTruncated: true }, { fieldsTruncated: ['nameservers'] },
+      { nameservers: ['invalid host'] }, { nameservers: names }]) {
+      const original = structuredClone(saved);
+      original.generatedAt = at;
+      original.diagnostics.rdap.fetchedAt = at;
+      Object.assign(original.rdap.parsed, gap);
+      const bytes = new TextEncoder().encode(JSON.stringify(original));
+      const read = await readRetainedRecheckFacts(new Blob([bytes]), {
+        byteLength: bytes.byteLength, digestSha256: `sha256:${createHash('sha256').update(bytes).digest('hex')}`,
+      });
+      assert.equal(read.state, 'facts');
+      const candidate = retainedRecheckCandidate(question(), pins, read, NOW);
+      assert.equal(candidate.eligible, false);
+      const fact = read.facts.find(item => item.field === 'registration.nameservers');
+      assert.equal(fact?.completeness, 'partial');
+      if (gap.nameservers === names) assert.equal(fact?.truncated, true);
+    }
+  });
+
   test('equal, older, missing and future times are not a later observation', async () => {
     const pins = [await baselinePin('registration.nameservers')];
     for (const [fetchedAt, pattern] of [

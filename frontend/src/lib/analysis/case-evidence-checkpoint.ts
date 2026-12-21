@@ -22,6 +22,7 @@ import { lookupEvidenceReplayPageFactComparable, retainedPageFieldEligibility } 
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { lookupInspectedPageOrigin, lookupObservationHostname } from '../../../../packages/evidence/lookup-target.mts';
 import { lookupTlsLeafObservation } from '../../../../packages/evidence/tls-leaf-observation.mts';
+import { completePublishedNameservers } from '../../../../packages/evidence/registration-nameservers.mts';
 import { dnsAddressFamilyEvidence } from '../../../../packages/evidence/dns-query-outcome.mts';
 import { MAX_CASE_CHECKPOINT_FACTS, MAX_RESPONSE_VALUE_LENGTH } from '../../../../packages/contracts/case-portability.mts';
 // This bounded selection accommodates separately attributed registration and
@@ -106,7 +107,9 @@ function record(value: unknown): JsonObject {
   return isJsonObject(value) ? value : {};
 }
 
-function normalizedStrings(value: unknown, maximum = 20): string[] {
+const MAX_FACT_MEMBERS = 20;
+
+function normalizedStrings(value: unknown, maximum = MAX_FACT_MEMBERS): string[] {
   return [...new Set((Array.isArray(value) ? value : [])
     .slice(0, maximum * 2)
     .map((item) => text(item, 300))
@@ -206,15 +209,24 @@ export function buildLookupCheckpointFacts(
     const selected = candidates.find((source) => source.value !== null)
       ?? candidates.find(source => Object.keys(source.parsed).length > 0) ?? candidates[0]!;
     const observedAt = normalizeExplicitIsoTimestamp(selected.publication.fetchedAt ?? selected.diagnostic.observedAt ?? selected.diagnostic.fetchedAt ?? selected.diagnostic.queriedAt);
-    const truncated = selected.parsed.serverTruncated === true || selected.parsed.truncated === true || selected.diagnostic.truncated === true;
     const state = sourceState(selected.diagnostic.status);
+    const publication = selected.parsed;
+    const nameservers = field === 'registration.nameservers';
+    const completeSet = nameservers && completePublishedNameservers(publication, { state }, response.registrableDomain,
+      selected.source === 'WHOIS' ? publication.domainName : publication.domain);
+    const truncated = publication.serverTruncated === true || publication.truncated === true || selected.diagnostic.truncated === true
+      || nameservers && (publication.nameserversTruncated === true
+        || Array.isArray(publication.fieldsTruncated) && publication.fieldsTruncated.includes('nameservers')
+        || Array.isArray(publication.nameservers) && publication.nameservers.length > MAX_FACT_MEMBERS
+        || (selected.value?.length ?? 0) > MAX_RESPONSE_VALUE_LENGTH);
     return {
       field, label, category: 'registration', value: selected.value, source: selected.source,
       sourceState: state, observedAt, collectionDepth: depth,
-      completeness: !observedAt ? 'unknown' : truncated || selected.diagnostic.complete === false ? 'partial' : completeness(state),
+      completeness: !observedAt ? 'unknown' : truncated || selected.diagnostic.complete === false || nameservers && !completeSet ? 'partial' : completeness(state),
       truncated: truncated ? true : null,
       limitations: sourceLimitations([
         ...(!observedAt ? ['The source observation time is unavailable; this value cannot form a dated checkpoint.'] : []),
+        ...(nameservers && (!completeSet || truncated) ? ['A complete nameserver set for this domain could not be retained in the checkpoint.'] : []),
         ...notes, ...sourceLimitations(selected.parsed.limitations), ...sourceLimitations(selected.diagnostic.limitations),
       ]),
     };

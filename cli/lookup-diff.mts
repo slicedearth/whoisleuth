@@ -11,6 +11,7 @@ import { CliUsageError } from './errors.mts';
 import { parseSavedLookupDocument, type SavedLookupDocument, type UnknownRecord } from './saved-lookup.mts';
 import { lookupMxObservation } from '../packages/evidence/dns-query-outcome.mts';
 import { lookupObservationHostname } from '../packages/evidence/lookup-target.mts';
+import { completePublishedNameservers } from '../packages/evidence/registration-nameservers.mts';
 import { formatSavedLookupFreshness, safeTerminalValue } from './formatters/terminal-shared.mts';
 import { fieldPair } from './terminal-presentation.mts';
 
@@ -94,6 +95,10 @@ export function projectLookupComparison(document: SavedLookupDocument) {
   const preferredRegistry = registrySource === 'rdap' ? rdapParsed : whoisParsed;
   const attributedAvailability = availability.source === registrySource ? availability : {};
   const publishedNameservers = preferredRegistry.nameservers ?? attributedAvailability.nameservers;
+  const diagnostic = recordOrEmpty(recordOrEmpty(document.diagnostics)[registrySource]);
+  const completeSet = completePublishedNameservers(preferredRegistry, {
+    state: diagnostic.status, complete: diagnostic.complete === false || diagnostic.truncated === true ? false : null,
+  }, document.registrableDomain, registrySource === 'rdap' ? preferredRegistry.domain : preferredRegistry.domainName);
   const relationship = relationshipObservation(availability);
   const dns = recordOrEmpty(availability.dns);
   const hostname = lookupObservationHostname(availability);
@@ -154,8 +159,7 @@ export function projectLookupComparison(document: SavedLookupDocument) {
   }, {
     registrySource,
     registrationAssessmentSource,
-    nameserversTruncated: preferredRegistry.nameserversTruncated === true
-      || registrySource === 'whois' && preferredRegistry.fieldsTruncated === true
+    nameserversTruncated: !completeSet || completeSet.length > MAX_COMPARISON_NAMESERVERS
       || Array.isArray(publishedNameservers) && publishedNameservers.length > MAX_COMPARISON_NAMESERVERS,
     savedLookupDns: dns,
     savedMx: mx,

@@ -1,6 +1,7 @@
 <script lang="ts">
   import LookupEntry from '#lib/components/LookupEntry.svelte';
   import { prepareLookupCollectionTarget } from '../../../../../packages/evidence/lookup-target.mts';
+  import { MAX_OUTBOUND_HTTP_URL_CHARACTERS } from '../../../../../packages/contracts/http-url.mts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import { getContext, onMount, tick } from 'svelte';
   import { isLocalApplication } from '#lib/local-application-context.ts';
@@ -41,8 +42,20 @@
   let recentBulkSessions = $state<BrowserLocalCollectionDocumentMap['bulk_sessions']>([]);
   const BULK_SESSION_STATE_LABELS = { complete: 'Complete', partial: 'Partial', cancelled: 'Cancelled' } as const;
 
+  function editTarget(input: HTMLInputElement) {
+    // Native maxlength can cut a pasted authority before its suffix or credentials.
+    if (input.value.length > MAX_OUTBOUND_HTTP_URL_CHARACTERS) {
+      input.value = lookupTarget = '';
+      targetError = `Enter one target of at most ${MAX_OUTBOUND_HTTP_URL_CHARACTERS} characters. Nothing was opened.`;
+      return;
+    }
+    targetError = '';
+    lookupTarget = input.value;
+  }
+
   function openLookup(event: SubmitEvent) {
     event.preventDefault();
+    if (!lookupTarget && targetError) return;
     try {
       const q = prepareLookupCollectionTarget(lookupTarget);
       targetError = '';
@@ -274,8 +287,8 @@
   <label for="dashboard-target">Investigate a target</label>
   <LookupEntry bind:depth={lookupDepth}>
     {#snippet field()}
-      <input id="dashboard-target" bind:value={lookupTarget} maxlength="253" placeholder="Domain, IP address or ASN" autocomplete="off" autocapitalize="none" spellcheck="false"
-        oninput={() => targetError = ''} aria-invalid={targetError ? 'true' : undefined} aria-describedby={targetError ? 'dashboard-target-error' : undefined}>
+      <input id="dashboard-target" value={lookupTarget} placeholder="Domain, IP address or ASN" autocomplete="off" autocapitalize="none" spellcheck="false"
+        oninput={(event) => editTarget(event.currentTarget)} aria-invalid={targetError ? 'true' : undefined} aria-describedby={targetError ? 'dashboard-target-error' : undefined}>
     {/snippet}
     {#snippet action()}
       <button class="primary" type="submit" disabled={!lookupTarget.trim()}>Open Lookup</button>

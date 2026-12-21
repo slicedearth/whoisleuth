@@ -452,7 +452,7 @@ export function projectBulkDomainComparison(raw: unknown, details: ProjectionDet
     registrySource
       ? field('nameservers', 'registration', 'registration', 'Registry-published nameservers', result.nameservers,
         'Normalised retained publication set', registry, nameserversTruncated ? 'partial' : registryState, [],
-        nameserversTruncated ? 'The registration publication’s nameserver set was not retained in full.' : undefined)
+        nameserversTruncated ? 'A complete nameserver publication for this domain was not established.' : undefined)
       : field('nameservers', 'infrastructure', 'hostname', 'Reported nameservers', result.nameservers, 'Normalised retained set', 'Registration or DNS evidence', sourceState(result, ['availability'])),
     a,
     aaaa,

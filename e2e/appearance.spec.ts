@@ -78,6 +78,21 @@ test('Dashboard keeps URL details out of Lookup navigation, history and reload r
   await target.fill(`https://${marker}@sample.example/`);
   await target.press('Enter');
   await expect(page.locator('#dashboard-target-error')).toContainText('without credentials');
+  const authority = [...Array(4).fill('a'.repeat(59)), 'example'].join('.');
+  const insert = async (value: string) => {
+    await target.fill('');
+    await page.keyboard.insertText(value);
+    await target.press('Enter');
+  };
+  await insert(`https://${'a'.repeat(260)}@sample.example/`);
+  await expect(page.locator('#dashboard-target-error')).toContainText('without credentials');
+  await insert(`https://sample.example/${'a'.repeat(4096)}`);
+  await expect(page.locator('#dashboard-target-error')).toContainText('at most 4096');
+  await expect(target).toHaveValue('');
+  await insert(`https://${authority}/${marker}`);
+  await expect(page).toHaveURL(`/lookup?q=${authority}&depth=fast`);
+  await page.goBack();
+  await expect(target).toBeVisible();
   for (const depth of ['Fast', 'Deep']) {
     await page.getByRole('radio', { name: depth, exact: true }).check();
     await target.fill(`https://sample.example:8443/${marker}?${marker}#${marker}`);

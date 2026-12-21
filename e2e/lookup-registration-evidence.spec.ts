@@ -375,7 +375,9 @@ test('bounded RDAP contact roles and repeated channels render in Lookup', async 
   const comparison = page.locator('.comparison');
   await expect(comparison.getByText(/0 source-only · 0 redacted · 4 not comparable/)).toBeVisible();
   await comparison.locator('summary').click();
-  await expect(comparison.getByText('WHOIS incomplete').first()).toBeVisible();
+  const nameservers = comparison.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'Name servers' }) });
+  await expect(nameservers.getByText('RDAP and WHOIS incomplete', { exact: true })).toBeVisible();
+  await expect(nameservers.getByText('Not observed (partial source)', { exact: true })).toBeVisible();
 
   const disclosurePlanner = page.locator('details.disclosure-planner');
   await expect(disclosurePlanner).not.toHaveAttribute('open', '');

@@ -233,7 +233,7 @@ function scopedLookup(
     ...(options.nameserversTruncated ? { nameserversTruncated: true } : {}) };
   return JSON.stringify(buildCliLookupDocument(hostname, classifyQuery(hostname), {
     ...source,
-    ...(options.publisher === 'whois' ? { rdap: null, whois: { parsed: publication }, diagnostics: {
+    ...(options.publisher === 'whois' ? { rdap: null, whois: { parsed: { ...publication, domainName: domain } }, diagnostics: {
       ...source.diagnostics, rdap: { status: 'error' }, whois: { status: 'success' },
     } } : { rdap: { parsed: publication } }),
     availability: {
@@ -386,6 +386,31 @@ test('registration publication changes and partial nameserver sets do not establ
   const limited = scopedLookup('example.test', last, '192.0.2.1', { nameserver: 'retained.example', nameserversTruncated: true });
   assert.equal(buildCliLookupDiff(first, limited, last, { domainMode: 'same' }).comparison.rows
     .find(row => row.id === 'nameservers')?.state, 'unavailable');
+});
+
+test('saved Lookup comparisons qualify each nameserver publication before using its set', () => {
+  const next = '2026-08-02T00:00:00.000Z';
+  for (const source of ['rdap', 'whois'] as const) {
+    const make = (at: string, nameserver: string) => scopedLookup('example.test', at, '192.0.2.1',
+      source === 'whois' ? { nameserver, publisher: source } : { nameserver });
+    const first = make(NOW, 'ns1.example');
+    const change = make(next, 'ns2.example');
+    const row = (left: string, right: string) => buildCliLookupDiff(left, right, next, { domainMode: 'same' })
+      .comparison.rows.find(field => field.id === 'nameservers');
+    assert.equal(row(first, change)?.state, 'different');
+    const gaps = source === 'rdap' ? [{ domain: 'other.example' }, { serverTruncated: true }]
+      : [{ domainName: 'other.example' }, { fieldsTruncated: ['nameservers'] }, { chainStatus: 'partial' }];
+    for (const gap of gaps) {
+      const later = JSON.parse(change);
+      Object.assign(later[source].parsed, gap);
+      const incomplete = JSON.stringify(later);
+      for (const pair of [[first, incomplete], [incomplete, first]] as const) {
+        assert.equal(row(...pair)?.state, 'unavailable');
+        assert.equal(buildCliLookupTimeline([...pair], next).transitions[0]?.comparison.rows.find(item => item.id === 'nameservers')?.state, 'unavailable');
+        assert.equal(buildCliLookupReconciliation([...pair], next).fields.find(item => item.id === 'nameservers')?.state, 'non_comparable');
+      }
+    }
+  }
 });
 
 test('joins only comparable registration assessments across intervening fallback evidence', () => {

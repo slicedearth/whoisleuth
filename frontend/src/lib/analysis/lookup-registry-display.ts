@@ -205,7 +205,8 @@ export function buildLookupRegistryDisplay(input: {
     whoisState: field.whoisState || 'unknown',
     rdapMatrixTone: matrixTone(field.rdapState, field.status),
     whoisMatrixTone: matrixTone(field.whoisState, field.status),
-    assessment: assessment(field.status, rdapDiagnostic.status, whoisDiagnostic.status),
+    assessment: field.rdapState === 'incomplete' && field.whoisState === 'incomplete'
+      ? 'RDAP and WHOIS incomplete' : assessment(field.status, rdapDiagnostic.status, whoisDiagnostic.status),
     tone:
       field.status === 'conflict'
         ? 'danger'
