@@ -11,7 +11,7 @@ command. See the [CLI reference](cli-reference.md) for file formats and limits.
 
 With Node.js 24 or later and npm, install the CLI and check the local runtime:
 
-```sh
+```bash
 npm install --global --ignore-scripts @slicedearth/whoisleuth-cli
 whoisleuth doctor
 whoisleuth lookup example.test --plan
@@ -22,7 +22,7 @@ Expect a runtime report, then a plan listing sources and limits. If you see
 “command not found”, check `node --version` and `npm --version`, then reopen
 your terminal. To try the help without a global install:
 
-```sh
+```bash
 npm exec --yes --ignore-scripts --package=@slicedearth/whoisleuth-cli -- whoisleuth --help
 ```
 
@@ -54,38 +54,8 @@ and save a separate UTF-8 copy; changing the encoding changes the digest.
 Choose a private output folder. On Windows, new files inherit the folder's
 access rules; a Unix file mode does not make a shared destination private.
 
-### Recover a failed save
-
-On Windows, `--force` briefly retries a denied replacement while both files
-remain unchanged (up to seven attempts, 1,275 ms of scheduled waits). A denial
-can mean that the file is in use or that access is restricted. Check the
-folder permissions and close applications using the file.
-
-For a terminal session, add `--recover-output` before you start. For example:
-
-```powershell
-whoisleuth.cmd lookup example.test --json --output "Review.json" --force --recover-output
-```
-
-If saving fails, choose **r** or **retry** when offered, **s** or **save** to
-enter a new file path without shell quotes, or **Enter** to cancel (exit 130).
-Unrecognised choices can be corrected, up to three answers in total. You get
-one more save from the completed result, with no repeat collection. A retry
-cannot replace a file that changed while you decided. A new path never
-inherits `--force`. The original evidence policy exit still applies after a
-successful save. Omit `--recover-output` in scripts.
-
-### Rendered pages
-
-Rendered-page collection uses the separate [optional capture companion](https://github.com/slicedearth/whoisleuth/tree/main/packages/web-capture#install-a-local-candidate),
-not the main CLI. It can be installed from a verified local archive; browser
-installation and each authorised capture remain explicit actions.
-In the Case, choose the shell you will use before copying the command.
-The PowerShell version invokes the installed companion through Node so
-the URL does not pass through a batch file.
-An optional local navigation plan selects up to four subsequent URLs within the
-same total collection limits. The companion records each step separately and
-supports explicit capture selection for offline comparison.
+For a failed save, see [recovery options](#recover-a-failed-save). To collect
+rendered pages, you need the [separate companion](#rendered-pages).
 
 ## Before your first command
 
@@ -107,7 +77,7 @@ lists the network, recipient, retention and export boundary for every command.
 - [Find a command](#command-groups) by task, format or flag.
 - [Move a Lookup to the browser](#move-a-lookup-to-the-browser) without sharing the original.
 - [Check a package](#portable-evidence-files) and reproduce a claim.
-- [Read exit codes](#formats-and-exit-behaviour) for scripts and automation.
+- [Read exit codes](cli-reference.md#exit-codes) for scripts and automation.
 
 For a saved-file exercise, put the downloads together without changing their
 names. In macOS or Linux, run `cd "$HOME/Downloads"` if they are in your usual
@@ -133,7 +103,7 @@ whoisleuth lookup example.test --plan --json
 For a first offline comparison, download **both** saved Lookup files from
 [Quick tasks](https://www.whoisleuth.com/cli#quick-tasks). In their folder, run:
 
-```sh
+```bash
 whoisleuth view synthetic-lookup-earlier.json --browse
 whoisleuth diff synthetic-lookup-earlier.json synthetic-lookup-later.json --browse
 whoisleuth diff synthetic-lookup-earlier.json synthetic-lookup-later.json --json
@@ -170,7 +140,7 @@ ZIP or JSON reader, regardless of the filename. The reader then verifies the
 file using its usual size and format checks. Or try one of these offline
 checks from the folder containing the examples:
 
-```sh
+```bash
 whoisleuth verify-artifact -- ./synthetic-lookup-earlier.json
 whoisleuth verify-artifact --package -- ./synthetic-claim-review.zip
 ```
@@ -194,12 +164,19 @@ The following commands contact sources as soon as you run them. Replace
 be requested. Only the interactive launcher asks you to confirm the plan.
 
 ```bash
-whoisleuth example.test
+whoisleuth lookup example.test
 whoisleuth lookup example.test --deep
 whoisleuth lookup example.test --deep --summary
 whoisleuth lookup example.test --deep --browse
 whoisleuth lookup example.test --deep --markdown --output lookup.md
 ```
+
+Pasted URLs normally select only their hostname. To collect one particular
+page, use `whoisleuth lookup 'https://portal.example.test/review' --deep --exact-url`.
+This sends the path and query to the website, without the fragment. Review
+retained paths and page-derived text before sharing the result.
+
+### Browse and compare files offline
 
 Reopen a private saved Lookup without collecting again, or browse a retained
 comparison interactively:
@@ -210,47 +187,88 @@ whoisleuth diff earlier.json later.json --browse
 ```
 
 The launcher offers both offline actions, and an offline claim check for a local
-evidence ZIP (see [portable evidence files](#portable-evidence-files)). In the terminal browser, use the arrow
-keys to change panels, `/` to search, `?` for help and `q` to close. Omit
-`--browse` for ordinary output or add `--json` for scripts. Comparison panels
+evidence ZIP (see [portable evidence files](#portable-evidence-files)).
+
+Use the arrow keys to change panels, `/` to search, `?` for help and `q` to close.
+Omit `--browse` for ordinary output or add `--json` for scripts. Comparison panels
 retain source uncertainty; an unavailable value is not an observed absence.
+
 At 97 columns or more, comparisons put related values side by side. Narrower
 terminals stack them. **b** switches between the last two locations, including
 panel, search and comparison focus. Closing the browser forgets both.
+
 Start with at least 40 columns and 12 rows. If the window shrinks, enlarge it
 to resume the same view or press `q` to leave. Collection continues while the
 view is hidden. Run `whoisleuth doctor` in that terminal to check browsing support.
+
+#### Reading portable evidence
+
 The same commands browse portable Lookup evidence exports, including browser
 downloads, as separate panels: the declared target, sources with their own
 observation times, facts and unresolved items. For two exports of one target,
 observed changes, collection differences, interpretation differences and
 not-comparable rows stay in separate panels. An export time shows when the file
 was made, not when its evidence was observed.
+
+#### Reading a saved Lookup comparison
+
 In a `diff --browse` review of saved Lookups, `f` cycles All, Differences and
 Unresolved rows.
 The Overview keeps every total in each view, and an empty Differences view says
 how many rows are unresolved rather than implying the files are equivalent.
+
 For two saved Lookups of the same domain, comparison freshness is relative to
 the right-hand observation, not today's network state. Text and browser output
-show the state and age as of that capture beside the observation dates. JSON includes
-`freshnessReference` with `basis: "right_saved_lookup"` and the reference time
+show the state and age as of that capture beside the observation dates.
+
+JSON includes `freshnessReference` with `basis: "right_saved_lookup"` and the reference time
 in `at`; the top-level `generatedAt` is when the comparison ran. The nested
 `left.generatedAt` and `right.generatedAt` are the saved capture times. The reference
 is absent for different domains and in older saved diff reports. Text lists
 unchanged field names separately from differences and unavailable evidence;
 JSON also contains the retained values for the unchanged fields.
+
 A and AAAA comparisons require a recorded outcome for each family. Historical
 Lookups with only an overall DNS status retain their addresses, but cannot
 establish that an address set changed or stayed the same.
+
 The [CLI quick tasks](https://www.whoisleuth.com/cli) offer a matching pair of
 fictional saved Lookups to try both commands without collecting a domain.
 For that pair, JSON reports `state: "current"` and `ageDays: 0` as of the
 later capture on 23 August 2026 UTC, regardless of when you run the comparison.
 
-Pasted URLs normally select only their hostname. To collect one particular
-page, use `whoisleuth lookup 'https://portal.example.test/review' --deep --exact-url`.
-This sends the path and query to the website, without the fragment. Review
-retained paths and page-derived text before sharing the result.
+### Recover a failed save
+
+On Windows, `--force` briefly retries a denied replacement while both files
+remain unchanged (up to seven attempts, 1,275 ms of scheduled waits). A denial
+can mean that the file is in use or that access is restricted. Check the
+folder permissions and close applications using the file.
+
+For a terminal session, add `--recover-output` before you start. For example:
+
+```powershell
+whoisleuth.cmd lookup example.test --json --output "Review.json" --force --recover-output
+```
+
+If saving fails, choose **r** or **retry** when offered, **s** or **save** to
+enter a new file path without shell quotes, or **Enter** to cancel (exit 130).
+Unrecognised choices can be corrected, up to three answers in total. You get
+one more save from the completed result, with no repeat collection. A retry
+cannot replace a file that changed while you decided. A new path never
+inherits `--force`. The original evidence policy exit still applies after a
+successful save. Omit `--recover-output` in scripts.
+
+### Rendered pages
+
+Rendered-page collection uses the separate [optional capture companion](https://github.com/slicedearth/whoisleuth/tree/main/packages/web-capture#install-a-local-candidate),
+not the main CLI. It can be installed from a verified local archive; browser
+installation and each authorised capture remain explicit actions.
+In the Case, choose the shell you will use before copying the command.
+The PowerShell version invokes the installed companion through Node so
+the URL does not pass through a batch file.
+An optional local navigation plan selects up to four subsequent URLs within the
+same total collection limits. The companion records each step separately and
+supports explicit capture selection for offline comparison.
 
 ### Choose a retained source edition
 
@@ -1354,8 +1372,10 @@ instead of copying identifiers:
 whoisleuth verify-artifact synthetic-claim-review.zip --package --pick-claim
 ```
 
-To try it, download **Evidence package with one claim to check** from the
-[public examples](https://www.whoisleuth.com/examples#example-claim-check-package).
+Start with the [mail example](https://www.whoisleuth.com/examples#mail-claim).
+Select **Open the example ZIP in the gallery**, then **Download example**.
+The gallery calls this **Evidence package with one claim to check**. Use
+the same `synthetic-claim-review.zip` in the browser and terminal.
 Choose **1**, then **1**. Look for `Claim check: Reproduced from this copy`.
 The file lists the same two mail servers (MX hosts) as the Case for the same
 domain and time. That's different from the package check: a verified ZIP can
@@ -1864,7 +1884,7 @@ review and monitor checkpoints retain their original versioned interpretation.
 
 ## Exit codes
 
-See the [exit-code reference](cli-reference.md#files-output-and-automation).
+See the [exit-code table](cli-reference.md#exit-codes).
 An exit code is the number a command gives your terminal when it finishes. On
 the very next line, use `echo $?` on macOS or Linux, or `$LASTEXITCODE` in
 PowerShell, to see the previous command's number.

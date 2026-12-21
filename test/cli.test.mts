@@ -291,7 +291,7 @@ describe('CLI argument parsing', () => {
     assert.match(commandStdout.value(), /Example:\n  whoisleuth lookup example\.test --plan\n/u);
     assert.match(commandStdout.value(), /Collection:\n  Network unless --plan: Accepts one target\./u);
     assert.match(commandStdout.value(), /Boundary:\n  Fast is the default\./u);
-    const headings = ['Example:', 'Collection:', 'Command options:', 'Usage:', 'Boundary:', 'Common options:'];
+    const headings = ['Example:', 'Collection:', 'Usage:', 'Command options:', 'Boundary:', 'Common options:'];
     let previous = -1;
     for (const heading of headings) {
       const offset = commandStdout.value().indexOf('\n' + heading + '\n');

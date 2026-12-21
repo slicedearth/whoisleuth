@@ -48,7 +48,7 @@ original evidence supports a saved claim.
 
 Try the CLI without setting up a server. With Node.js 24 or later and npm:
 
-```sh
+```bash
 npm install --global --ignore-scripts @slicedearth/whoisleuth-cli
 whoisleuth doctor
 whoisleuth lookup example.test --plan
@@ -60,24 +60,15 @@ would contact. No domain is queried. Prefer not to install globally?
 
 ```bash
 npm exec --yes --ignore-scripts --package=@slicedearth/whoisleuth-cli -- whoisleuth --help
-npm exec --yes --ignore-scripts --package=@slicedearth/whoisleuth-cli -- whoisleuth example.test --plan --json
+npm exec --yes --ignore-scripts --package=@slicedearth/whoisleuth-cli -- whoisleuth lookup example.test --plan --json
 ```
 
-`--plan` describes a Lookup without collecting. Use
-[Development setup](docs/getting-started.md) for local development and browser
-tests, or the [CLI guide](docs/cli.md) for installed commands. Add
-`--recover-output` to a Lookup with `--output` to retry a failed save or
-choose a new file in the terminal without repeating collection.
-
-Saved Lookups and portable evidence exports can be browsed in the terminal,
-read and compared offline. A private Deep Lookup can be rechecked
-against a selected SSLBL edition without repeating collection. The CLI also offers
-target-free source-health summaries from saved Lookup and Bulk records,
-selected-file assistant access with a local scope summary and exact response
-preview, reconnaissance imports, certificate and logo checks, and deliberate resolver or
-network-directory reviews; see [first commands](docs/cli.md#first-commands).
-Optional public source editions can be refreshed separately, through
-the hosted worker or the CLI, without sending Lookup targets to publishers.
+Read the [first commands](docs/cli.md#first-commands) to compare saved files
+without collecting again. The [CLI guide](docs/cli.md) also covers
+[recovering a failed save](docs/cli.md#recover-a-failed-save) and
+[specialist reviews](docs/cli.md#specialist-reviews-and-local-tools).
+For a local development server and browser tests, use
+[Development setup](docs/getting-started.md).
 
 ## How work is organised
 

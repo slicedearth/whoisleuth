@@ -474,7 +474,7 @@ function buildLookupBrowserFrame(
   const shortcuts = `${controls}${back} ? help q quit`;
   const footer = [
     options.searchStatus ? `${location} · ${options.searchStatus}` : `${location} · lines ${firstVisibleLine}-${lastVisibleLine}/${body.length}${focus}`,
-    terminalDisplayWidth(shortcuts) <= width ? shortcuts : `←→ / find${back}${options.diffFocus ? ' f focus' : ''} ? help q quit`,
+    terminalDisplayWidth(shortcuts) <= width ? shortcuts : `←→ / find${options.diffFocus ? ' f focus' : ''}${back} ? help q quit`,
   ].map((line) => clipTerminalLine(line, width));
   // A comparison is not a key/value listing. Automatic status colouring
   // would give one side more weight than the other.

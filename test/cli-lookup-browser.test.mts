@@ -1300,6 +1300,13 @@ describe('saved Lookup diff review focus', () => {
     for (const frame of text) assert.ok(frame.split('\n').length <= output.rows, 'each frame fits the minimum height');
   });
 
+  test('comparison shortcuts keep their order as the terminal narrows', () => {
+    for (const width of [40, 100]) {
+      const frame = buildLookupBrowserFrame(lookupDocument(), { width, height: 20, diffFocus: 'differences', canGoBack: true }).value;
+      assert.match(frame, /\/ find f focus b back \? help q quit/u);
+    }
+  });
+
   test('ordinary Lookup browsing has no focus control', () => {
     const frame = renderLookupBrowser(lookupDocument(), { width: 60, height: 20 });
     assert.equal(frame.includes('f focus'), false);

@@ -175,11 +175,11 @@ async function launchInteractiveCli(options: InteractiveLauncherOptions): Promis
     }
   }
   if (selection === 's') {
-    const term = await ask('Search commands (for example, --browse): ');
+    const term = await ask('Search (for example, --browse): ');
     return term ? ['commands', '--find', term] : leave();
   }
   if (selection === 'v') {
-    const path = await ask('Saved file to verify offline (Enter to cancel): ');
+    const path = await ask('Saved file (Enter to cancel): ');
     if (!path) return leave();
     if (path === '-') throw new CliUsageError('Choose a named local file.');
     return savedFileCommand(path, options.signal);

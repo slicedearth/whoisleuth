@@ -163,6 +163,8 @@ quality on stderr. Missing/ineligible evidence is not zero risk and does not
 implicitly select another failure policy. See the
 [automation examples and limits](cli.md#formats-and-exit-behaviour).
 
+### Exit codes
+
 | Code | Meaning |
 | ---: | --- |
 | 0 | The command completed; individual sources can still be partial. |

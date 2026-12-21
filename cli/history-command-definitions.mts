@@ -28,7 +28,7 @@ export const HISTORY_COMMAND_DEFINITIONS = Object.freeze({
     reference: {
       description: 'Read one saved Lookup or Lookup evidence export without collecting again.',
       example: 'whoisleuth view lookup.json --browse',
-      boundary: 'The command validates one saved Lookup or Lookup evidence export offline. Evidence exports, including browser downloads, use the same validation and summary as browser evidence replay. --browse opens the existing searchable terminal panels for a saved Lookup or an evidence export and reserves interactive stdin for navigation; an evidence export is shown as portable evidence with its declared target, sources with their own observation times, facts and unresolved items, and its export time is never treated as an observation time; it cannot be combined with redirected output. For a private Deep domain Lookup, --source-cache (or --source-edition with --source-digest) rechecks the retained leaf SHA-1 offline; --previous may select an earlier SSLBL cache. No file is modified and no source is contacted.',
+      boundary: 'No file is modified and no source is contacted. --browse opens searchable panels and needs an interactive terminal for input and output. Evidence exports use the same checks and summary as browser replay. Read the target, facts and unresolved items against each source’s observation time, not the export time. For a private Deep domain Lookup, use --source-cache or --source-edition with --source-digest to recheck the retained leaf SHA-1 offline. --previous selects an earlier SSLBL cache.',
     },
     collection: { scope: 'Reads one saved Lookup capped at 8 MiB or one evidence export capped at 5 MiB.' },
     summary: 'Read or browse a saved Lookup or evidence export offline',
