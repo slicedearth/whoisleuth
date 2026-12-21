@@ -41,7 +41,7 @@
   </div>
   <div class="hero-actions start-options">
     <PublicConsoleCta />
-    <a class="text-link" href="/cli#start">Use the CLI</a>
+    <a class="text-link" href="/cli#quick-tasks">Use the CLI</a>
     <a class="text-link" href="/cli#local-application">Run the console locally</a>
   </div>
 </section>

@@ -52,7 +52,8 @@
   import { formatDate, records, show } from '#lib/analysis/lookup-display-model.ts';
   import { reviewClock } from '#lib/review-clock.ts';
   import { projectLookupSources, projectLookupProfile, projectLookupDecision } from '#lib/analysis/lookup-route-analysis.ts';
-  import type { LookupClaimId } from '#lib/analysis/lookup-claim-readiness.ts';
+  import { lookupQuestionsNeedingEvidence, type LookupClaimId } from '#lib/analysis/lookup-claim-readiness.ts';
+  import { requirementStateLabel } from '#lib/analysis/lookup-requirement-display.ts';
   import type {
     LookupFreshnessPolicyInput,
     LookupFreshnessThresholds,
@@ -436,11 +437,19 @@
     response: typeof session.observation.response;
     task: typeof session.task;
   }> | null>(null);
+  let resultNavHeight = $state(0);
   let questionReturnButton = $state<HTMLButtonElement>();
   const currentQuestionOrigin = $derived(questionOrigin?.response === session.observation.response
     && questionOrigin?.task === session.task ? questionOrigin : null);
   $effect(() => {
     if (questionOrigin && !currentQuestionOrigin) questionOrigin = null;
+  });
+  const missingObservation = $derived.by(() => {
+    const href = currentQuestionOrigin?.link.hash;
+    if (!(href === '#evidence-tls' && !webSurfaces.tls.visible)
+      && !(href === '#evidence-http' && !webSurfaces.http.visible)) return null;
+    return lookupQuestionsNeedingEvidence(lookupClaimReadiness)
+      .flatMap(question => question.requirements).find(requirement => requirement.href === href);
   });
   function rememberQuestionSource(link: HTMLAnchorElement) {
     if (!link.hasAttribute('data-lookup-question-source')) return;
@@ -745,6 +754,7 @@
 
     <LocalSectionNav
       label="Result sections"
+      bind:height={resultNavHeight}
       links={resultSectionLinks()}
       trackCurrent
       onnavigate={(href) => void sectionNavigation.navigate(href)}
@@ -855,6 +865,7 @@
           result={session.observation.response}
           view={lookupView}
           surfaces={webSurfaces}
+          {missingSource}
           analysis={lookupAnalysis}
           {serviceDependencyReview}
           {profile}
@@ -1069,10 +1080,20 @@
       </LookupEvidenceSection>
     {/snippet}
 
-    <div class="evidence-sections">
+    {#snippet missingSource()}
+      {#if missingObservation}
+        <section class="missing-source card" id={missingObservation.href.slice(1)} aria-labelledby="missing-observation-title">
+          <h4 id="missing-observation-title">{missingObservation.label} · {requirementStateLabel(missingObservation)}</h4>
+          <p>This Lookup has no detailed {missingObservation.href === '#evidence-tls' ? 'TLS' : 'HTTP'} observation to inspect. {#if lookupEvidenceDepth === 'deep'}The service state at that time remains unknown.{:else}For a new observation, choose Deep and check the intended host.{/if}</p>
+        </section>
+      {/if}
+    {/snippet}
+
+    <div class="evidence-sections" style:--result-nav-height={resultNavHeight ? resultNavHeight + 'px' : undefined}>
       {#each resultSectionLinks() as section (section.href)}
         {#if section.href === '#overview'}
           {@render overviewSection()}
+          {#if !hasWebEvidence}{@render missingSource()}{/if}
         {:else if section.href === '#registry'}
           {@render registrySection()}
         {:else if section.href === '#web-evidence'}
@@ -1093,6 +1114,7 @@
 
 <style>
   .bulk-return { margin: 0 0 .75rem; font-size: var(--text-sm); }
+  .bulk-return ~ :global(.search #query) { scroll-margin-top:calc(var(--console-toolbar-height) + 10rem); }
   .bulk-return a { display: inline-flex; align-items: center; min-height: 44px; }
   .result-root {
     min-width: 0;
@@ -1100,6 +1122,13 @@
     overflow-clip-margin: 3px;
     scroll-margin-top: var(--local-nav-anchor-offset, 72px);
   }
+  .missing-source {
+    scroll-margin-top:calc(var(--console-toolbar-height) + var(--result-nav-height,60px) + 16px);
+    margin-block:var(--space-3);
+    padding:var(--card-pad);
+  }
+  .missing-source h4 { margin:0; font-size:var(--text-md); }
+  .missing-source p { margin:var(--space-2) 0 0; max-width:65ch; font-size:var(--text-sm); }
   .evidence-sections {
     display: flow-root;
   }

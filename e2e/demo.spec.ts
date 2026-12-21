@@ -1140,7 +1140,7 @@ test('completes the guided synthetic workflow without investigation requests or 
     if (captureVisualEvidenceEnabled()) await scope.screenshot({ path: testInfo.outputPath(`demo-scope-${theme}-${width}.png`) });
   }
 
-  await page.getByRole('button', { name: 'Expand details: Decision context' }).click();
+  await page.getByRole('button', { name: 'Expand details: Acquisition review' }).click();
   const acquisition = page.locator('details.acquisition');
   await acquisition.locator(':scope > summary').click();
   const acquisitionContext = acquisition.getByLabel('Acquisition evidence context');
@@ -1354,7 +1354,11 @@ test('keeps the guided workflow usable at narrow mobile widths', async ({ page }
   await expect(steps).toHaveAttribute('aria-expanded', 'false');
   await expect(page.locator('.step-picker strong')).toHaveText('Lookup');
   await expect(page.locator('.lookup-family button[aria-expanded="true"]')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Open walkthrough Case' })).toBeInViewport();
+  const followUp = page.getByRole('button', { name: 'Open walkthrough Case' });
+  await expect(followUp).toBeInViewport({ ratio: 1 });
+  const cue = page.getByRole('link', { name: 'Password form present', exact: true });
+  await expect(cue).toBeInViewport({ ratio: 1 });
+  expect((await cue.boundingBox())!.y).toBeLessThan((await followUp.boundingBox())!.y);
   await expectNoHorizontalOverflow(page);
 
   await steps.click();

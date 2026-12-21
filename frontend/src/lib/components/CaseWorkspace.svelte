@@ -55,6 +55,8 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   import CaseIncidentForm from '#lib/components/CaseIncidentForm.svelte';
   import CaseFilters from '#lib/components/CaseFilters.svelte';
   import CaseSavedViews from '#lib/components/CaseSavedViews.svelte';
+  import { handlesLocalLink } from '#lib/link-activation.ts';
+  import { caseNumber } from '../../../../packages/cases/case-workflow-metadata.mts';
   import CaseList from '#lib/components/CaseList.svelte';
   import CaseTagBatch from '#lib/components/CaseTagBatch.svelte';
   import { prepareCaseTagBatch, type CaseTagBatchIntent, type CaseTagBatchPreview } from '../../../../packages/cases/case-tag-batch.mts';
@@ -81,6 +83,20 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   let caseSearch = $state('');
   let caseSort = $state<'updated' | 'domain' | 'status'>('updated');
   let expandedId = $state('');
+  let showList = $state(true);
+  let filtersExpanded = $state(false);
+  let caseRail = $state<HTMLElement>();
+  // Scroll only the list; deep links and the detail view own page focus.
+  $effect(() => {
+    if (!showList || !expandedId || !caseRail) return;
+    const current = caseRail.querySelector<HTMLElement>('[aria-current="page"]');
+    if (current) {
+      const visible = caseRail.getBoundingClientRect();
+      const row = current.getBoundingClientRect();
+      if (row.top < visible.top) caseRail.scrollTop += row.top - visible.top;
+      else if (row.bottom > visible.bottom) caseRail.scrollTop += row.bottom - visible.bottom;
+    }
+  });
   let listHref = '/cases';
   const selectedCase = $derived(cases.find((record) => record.id === expandedId));
   let associationRetention = $state.raw<CaseAssociationRetention | null>(null);
@@ -171,7 +187,11 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     if (!await navigateCaseUrl(listHref)) return;
     await tick();
     const target = document.getElementById(`case-head-${previousId}`) ?? document.getElementById('new-case');
-    target?.scrollIntoView({ block: 'center' });
+    const list = target?.closest<HTMLElement>('[data-case-workspace]');
+    const nearby = target && list && target.getBoundingClientRect().bottom - list.getBoundingClientRect().top
+      < window.innerHeight - (Number.parseFloat(getComputedStyle(list).scrollMarginTop) || 0) - 16;
+    if (nearby) list.scrollIntoView({ block: 'start', behavior: 'instant' });
+    else target?.scrollIntoView({ block: 'center', behavior: 'instant' });
     target?.focus({ preventScroll: true });
   }
   async function focusCase(record: CaseRecord) {
@@ -697,7 +717,43 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
       <p class="refresh-status" role="status" aria-live="polite">Refreshing cases while the last readable snapshot remains available.</p>
     {/if}
     {#if selectedCase}
-      {@render drafts()}
+      <div class="case-reading" class:with-list={cases.length > 1 && showList}>
+        {#if cases.length > 1 && showList}
+          <nav class="case-rail" aria-label="Switch Case">
+            <div class="rail-title">Cases <span>{filteredCases.length} of {cases.length}</span></div>
+            {#if !filteredCases.some(record => record.id === expandedId)}
+              <p>This Case is outside the current filters.</p>
+            {/if}
+            <div class="rail-records" bind:this={caseRail}>
+              {#each pagedCases as record (record.id)}
+                <a href={caseWorkspaceHref(record.id)} aria-current={record.id === expandedId ? 'page' : undefined}
+                  onclick={event => {
+                    if (!handlesLocalLink(event)) return;
+                    event.preventDefault();
+                    if (expandedId !== record.id) void selectCase(record);
+                  }}>
+                  <strong>{record.title || record.domain}</strong>
+                  {#if record.title}<span>{record.domain}</span>{/if}
+                  <small>Case …{caseNumber(record.id).slice(-8)} · {statusLabel(record.status)}</small>
+                </a>
+              {/each}
+            </div>
+            {#if casePageCount > 1}
+              <div class="toolbar">
+                <button type="button" class="btn small" disabled={currentCasePage === 1} onclick={() => setCasePage(currentCasePage - 1)}>Previous</button>
+                <span>{currentCasePage} / {casePageCount}</span>
+                <button type="button" class="btn small" disabled={currentCasePage === casePageCount} onclick={() => setCasePage(currentCasePage + 1)}>Next</button>
+              </div>
+            {/if}
+          </nav>
+        {/if}
+        <div class="reading-pane">
+          <div class="toolbar">
+            {#if cases.length > 1}
+              <button type="button" class="btn small show-list" aria-expanded={showList} onclick={() => showList = !showList}>{showList ? 'Hide list' : 'Show list'}</button>
+            {/if}
+            {@render drafts()}
+          </div>
       {#key selectedCase.id}
         <DeferredSurface load={() => import('#lib/components/CaseDetail.svelte')}
           loadingLabel="Opening case…" unavailableLabel="The case detail could not be loaded. Your saved case has not changed."
@@ -708,6 +764,8 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
             saveTags, addNote, removeCase, refreshCases, installCommittedCaseSnapshot, setMessage: (value: string) => caseMessage = value,
             brandProfiles, brandProfilesUnavailable }} />
       {/key}
+        </div>
+      </div>
     {:else}
       {#if guidedDomains.length}
         <DeferredSurface load={() => import('#lib/components/GuidedCaseQueue.svelte')}
@@ -717,7 +775,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
       {/if}
       {#if cases.length}
         <!-- Filters, saved views and tag organisation act on existing Cases, so an empty workspace omits them. -->
-        <CaseFilters
+        <CaseFilters bind:expanded={filtersExpanded}
           status={statusFilter} setStatus={(value) => changeCaseView(() => statusFilter = value)}
           disposition={dispositionFilter} setDisposition={(value) => changeCaseView(() => dispositionFilter = value)}
           search={caseSearch} setSearch={(value) => changeCaseView(() => caseSearch = value)}
@@ -787,7 +845,35 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
 </section>
 
 <style>
-  .case-workspace { min-width: 0; --control-h: 44px; }
+  .case-workspace { min-width:0; container: case-space / inline-size; scroll-margin-top:calc(var(--console-toolbar-height) + var(--space-3)); }
+  .reading-pane { min-width:0; }
+  .case-workspace :global(#case-search) { scroll-margin-top:calc(var(--console-toolbar-height) + 2rem); }
+  .case-rail,.show-list { display:none; }
+  @container case-space (width >= 63rem) {
+    .case-reading.with-list { display:grid; grid-template-columns:clamp(14rem,22%,19rem) minmax(0,1fr); gap:var(--section-gap); align-items:start; }
+    .show-list { display:inline-flex; }
+    .case-rail {
+      position:sticky;
+      top:calc(var(--console-toolbar-height) + var(--space-3));
+      max-height:calc(100dvh - var(--console-toolbar-height) - 2rem);
+      display:flex;
+      flex-direction:column;
+      border-inline-end:1px solid var(--border);
+      padding-inline-end:var(--space-3);
+      gap:var(--space-2);
+      font-size:var(--text-xs);
+      color:var(--muted);
+    }
+    .case-rail p { margin:0; }
+    .rail-title { display:flex; align-items:baseline; justify-content:space-between; font:700 var(--text-md) var(--font-heading); color:var(--text); }
+    .rail-title span { font:var(--text-xs) var(--font-sans); color:var(--muted); }
+    .rail-records { min-height:0; overflow:auto; }
+    .rail-records a { display:grid; gap:4px; padding:var(--review-row-padding); border-radius:var(--radius-sm); text-decoration:none; overflow-wrap:anywhere; }
+    .rail-records a:hover { background:var(--panel-raised); }
+    .rail-records a:focus-visible { outline-offset:-3px; }
+    .rail-records a[aria-current] { background:var(--selection-surface); box-shadow:inset 3px 0 var(--interface-accent); color:var(--text); }
+    .rail-records small { font-size:var(--text-2xs); color:var(--muted); }
+  }
   .case-start,.list-tools{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;min-width:0}
   .case-start button,.return-to-filter{min-height:44px;font-size:var(--text-sm);font-weight:620}
   .return-to-filter{margin-top:10px}

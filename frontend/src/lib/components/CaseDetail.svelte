@@ -208,11 +208,6 @@
 </script>
 
 <article class="case-detail" data-case-detail={record.id}>
-  <div class="case-return">
-    <a href="/cases" onclick={(event) => { if (handlesLocalLink(event)) { event.preventDefault(); void returnToList(); } }}>All Cases</a>
-    {#if returnContext && returnContext.href !== '/cases'}<a href={returnContext.href}>Return to {returnContext.label}</a>
-    {:else if hasSavedReviewReturn}<a href="/monitor?view=inbox&resume=1">Return to saved review</a>{/if}
-  </div>
   <div id={`case-head-${record.id}`} class="case-heading" tabindex="-1">
     <PageHeading eyebrow="Case" title={record.title || record.domain} description={record.title ? record.domain : ''} />
     <div class="case-identity">
@@ -229,13 +224,21 @@
     </details>
   </div>
   <div aria-hidden="true"></div>
-  <nav class="case-sections workspace-view-nav" aria-label="Case sections" use:keepCaseControlsVisible>
-    <label class="mobile-section">Case section<select value={activeSection} onchange={event => { const section = CASE_WORKSPACE_SECTIONS.find(item => item.id === event.currentTarget.value); if (section) void selectSection(section.id); }}>{#each CASE_WORKSPACE_SECTIONS as section}<option value={section.id}>{section.label}</option>{/each}</select></label>
-    {#each CASE_WORKSPACE_SECTIONS as section}
-      <a href={caseWorkspaceHref(record.id, section.id)} aria-current={activeSection === section.id ? 'page' : undefined}
-        onclick={(event) => { if (handlesLocalLink(event)) { event.preventDefault(); void selectSection(section.id); } }}>{section.label}</a>
-    {/each}
-  </nav>
+  <div class="case-sections" use:keepCaseControlsVisible>
+    <div class="case-return">
+      <a href="/cases" onclick={(event) => { if (handlesLocalLink(event)) { event.preventDefault(); void returnToList(); } }}>All Cases</a>
+      <span title={record.domain}>{record.domain}</span>
+      {#if returnContext && returnContext.href !== '/cases'}<a href={returnContext.href}>Return to {returnContext.label}</a>
+      {:else if hasSavedReviewReturn}<a href="/monitor?view=inbox&resume=1">Return to saved review</a>{/if}
+    </div>
+    <nav class="workspace-view-nav" aria-label="Case sections">
+      <label class="mobile-section">Case section<select value={activeSection} onchange={event => { const section = CASE_WORKSPACE_SECTIONS.find(item => item.id === event.currentTarget.value); if (section) void selectSection(section.id); }}>{#each CASE_WORKSPACE_SECTIONS as section}<option value={section.id}>{section.label}</option>{/each}</select></label>
+      {#each CASE_WORKSPACE_SECTIONS as section}
+        <a href={caseWorkspaceHref(record.id, section.id)} aria-current={activeSection === section.id ? 'page' : undefined}
+          onclick={(event) => { if (handlesLocalLink(event)) { event.preventDefault(); void selectSection(section.id); } }}>{section.label}</a>
+      {/each}
+    </nav>
+  </div>
   {#if deliveryUnavailable}<p role="status">That recorded delivery is no longer available in this Case. No other delivery was selected.</p>{/if}
   {#if sourceAnchor && !sourcePinTarget}<p id={sourceAnchor} role="status" tabindex="-1">That source pin is no longer available in this tab or Case. No other pin was selected.</p>{/if}
   <CaseResponseWorkspace {record} onsaved={refreshCases} oncommitted={installCommittedCaseSnapshot} onmessage={setMessage}
@@ -264,15 +267,15 @@
       <CaseRelationships {record} records={allRecords} onselect={selectCase} />
     {/snippet}
     {#snippet history()}
+      {#if record.notes.length}
+        <h3 id={notesAnchor} bind:this={savedNotesHeading} tabindex="-1">Saved notes</h3>
+        <ol class="notes">{#each [...record.notes].reverse() as note}<li><div class="note-time"><EvidenceTimestamp value={note.createdAt} label="note time" /></div><p>{note.body}</p></li>{/each}</ol>
+      {/if}
       <form class="note-edit" onsubmit={(event) => { event.preventDefault(); addNote(record); }}>
         <label class="field" for={`note-${record.id}`}>Add note</label>
         <textarea bind:this={noteField} id={`note-${record.id}`} value={noteDraft} oninput={(event) => setNoteDraft(event.currentTarget.value)} rows="3" placeholder="Observations, evidence or decisions"></textarea>
         <button class="btn" type="submit" disabled={!noteDraft.trim() || pendingNoteCaseIds.includes(record.id)}>{pendingNoteCaseIds.includes(record.id) ? 'Adding…' : 'Add note'}</button>
       </form>
-      {#if record.notes.length}
-        <h3 id={notesAnchor} bind:this={savedNotesHeading} tabindex="-1">Saved notes</h3>
-        <ol class="notes">{#each [...record.notes].reverse() as note}<li><div class="note-time"><EvidenceTimestamp value={note.createdAt} label="note time" /></div><p>{note.body}</p></li>{/each}</ol>
-      {/if}
     {/snippet}
     {#snippet exports()}<CaseReportExport {record} onmessage={setMessage} />{/snippet}
   </CaseResponseWorkspace>
@@ -282,8 +285,15 @@
   .case-detail { min-width: 0; }
   .case-sections { position: sticky; top: var(--console-toolbar-height, 0px); z-index: 16; margin-top: 0; padding-block: 4px; background: var(--bg); border-bottom: 1px solid var(--border); }
   .case-detail :global(:is(input, select, textarea, button, summary, [tabindex])) { scroll-margin-top: calc(var(--console-toolbar-height, 0px) + var(--case-navigation-height, 96px) + 12px); }
+  .case-sections .workspace-view-nav { border:0; margin:0; }
   .case-return, .case-actions, .case-identity { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
-  .case-return { margin-bottom: 12px; font-size: var(--text-sm); }
+  .case-return { width:100%; min-width:0; gap:4px var(--space-3); font-size:var(--text-xs); }
+  .case-return a { min-height:32px; display:inline-flex; align-items:center; font-weight:650; text-decoration:underline; text-underline-offset:.2em; }
+  .case-return a:first-child { color:var(--interface-accent); }
+  .case-return span { min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:600 var(--text-xs) var(--mono); }
+  .note-edit { margin-top:var(--space-4); }
+  @media(max-width:720px){ .case-return a { min-height:40px; } }
+  @media(max-height:480px){ .case-detail .case-sections { position:static; } }
   .case-heading { margin-bottom: 16px; scroll-margin-top: 90px; }
   .case-heading :global(.heading) { margin-bottom: 8px; }
   .case-identity { color: var(--muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
@@ -306,5 +316,5 @@
   .notes p { margin: 6px 0 0; font-size: var(--text-sm); line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; }
   @media(max-width: 720px) { .field-grid { grid-template-columns: minmax(0,1fr); } }
   .mobile-section{display:none}
-  @media(max-width: 600px) { .case-sections{display:block;padding-block:6px}.case-sections a{display:none}.mobile-section{display:flex;align-items:center;gap:12px;font-size:var(--text-xs);font-weight:600}.mobile-section select{min-height:44px;flex:1;min-width:0;font:inherit}.tags-edit > div{flex-wrap:wrap} }
+  @media(max-width: 600px) { .case-sections{display:block;padding-block:6px}.case-sections .workspace-view-nav{display:block}.case-sections .workspace-view-nav>a{display:none}.mobile-section{display:flex;align-items:center;gap:12px;font-size:var(--text-xs);font-weight:600}.mobile-section select{min-height:44px;flex:1;min-width:0;font:inherit}.tags-edit > div{flex-wrap:wrap} }
 </style>

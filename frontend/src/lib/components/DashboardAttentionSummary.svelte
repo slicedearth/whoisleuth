@@ -35,8 +35,11 @@
         {#each preview as item}
           <li>
             <a href={item.href}>{item.title}</a>
-            <span>{item.source}{#if item.dueAt} · Due {formatEvidenceDate(item.dueAt)}{/if}</span>
+            <span class="source">{item.source}{#if item.dueAt} · Due {formatEvidenceDate(item.dueAt)}{/if}</span>
             <small>{item.detail}</small>
+            {#if item.savedNotesHref}
+              <a class="notes" href={item.savedNotesHref}>Saved notes<span class="sr-only"> for {item.title}</span></a>
+            {/if}
           </li>
         {/each}
       </ol>
@@ -81,15 +84,19 @@
   .contributors ol { margin:0; padding:0; list-style:none; }
   .contributors li { display:grid; gap:3px 14px; align-items:baseline; padding:10px 0; border-top:1px solid var(--border); overflow-wrap:anywhere; }
   .contributors a { justify-self:start; color:var(--accent);font-size:var(--text-sm); font-weight:650; text-decoration:underline; text-underline-offset:.18em; }
+  .contributors .notes { display:inline-flex; align-items:center; min-height:44px; font-size:var(--text-xs); }
   .contributors span,.contributors small,.contributors>p { color:var(--muted); font-size:var(--text-xs); line-height:1.45; }
   .contributors>p { margin:4px 0; }
   .attention-grid details{grid-column:1/-1;min-width:0;color:var(--muted);font-size:var(--text-xs)}
   .attention-grid details[open]{flex-basis:100%}
   .attention-grid summary{min-height:44px;align-content:center}
   .attention-grid{align-items:center}
-  @container(min-width:640px) {
+  @container(min-width:430px) {
     .contributors li { grid-template-columns:minmax(0,1fr) minmax(0,auto); }
     .contributors small { grid-column:1/-1; }
+    .contributors li:has(.notes) .source { grid-column:1; grid-row:2; }
+    .contributors li:has(.notes) { align-items:center; row-gap:0; }
+    .contributors .notes { grid-column:2; grid-row:1 / 3; justify-self:end; }
   }
   @container(max-width:600px) {
     .attention-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 10px; }

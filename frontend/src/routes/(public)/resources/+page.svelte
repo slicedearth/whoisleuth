@@ -34,6 +34,20 @@
       url: `${WHOISLEUTH_SITE_ORIGIN}/resources/${resource.slug}`,
     })),
   };
+  const evidenceQuestions = [
+    { icon:'registry', label:'Registration', question:'Is the domain registered?', example:'The registry lists shop.example. A website outage does not change that record.' },
+    { icon:'dns', label:'DNS', question:'Where does the name point?', example:'An address record for shop.example points to 192.0.2.18. Other sites may share that address.' },
+    { icon:'tls', label:'Certificate', question:'Which name did the server present?', example:'The certificate covers shop.example. That is a name match, not an endorsement of the shop.' },
+    { icon:'http', label:'Redirect', question:'Where did the browser go?', example:'The shop redirects to pay.example. Record both hosts and check which page displayed the form.' },
+  ] as const;
+  let guideFilter = $state('');
+  const matchingGuides = $derived.by(() => {
+    const terms = guideFilter.toLowerCase().trim().split(/\s+/u);
+    return PUBLIC_RESOURCES.filter(guide => {
+      const index = [guide.title, guide.shortTitle, guide.description, ...guide.questions].join(' ').toLowerCase();
+      return terms.every(term => index.includes(term));
+    });
+  });
   let practiceOpen = $state(false);
   const moduleController = new AbortController();
   function preloadPractice() {
@@ -92,7 +106,21 @@
     <h2 id="topics-title">Evidence guides</h2>
     <p>Work through a specific investigation question.</p>
   </div>
-  <PublicResourceCards resources={PUBLIC_RESOURCES} />
+  <div class="guide-filter">
+    <label class="field">Filter guides
+      <input type="search" bind:value={guideFilter} maxlength="96" placeholder="Try RDAP or certificates" />
+    </label>
+    <span role="status">{matchingGuides.length} of {PUBLIC_RESOURCES.length} guides</span>
+    {#if guideFilter}<button type="button" class="btn" onclick={(event) => {
+      guideFilter = '';
+      event.currentTarget.parentElement?.querySelector('input')?.focus();
+    }}>Clear filter</button>{/if}
+  </div>
+  {#if matchingGuides.length}
+    <PublicResourceCards resources={matchingGuides} />
+  {:else}
+    <p>No matching guide. Try a shorter term or clear the filter.</p>
+  {/if}
 </section>
 
 <section id="practice" class="resource-section" aria-labelledby="practice-title">
@@ -147,9 +175,21 @@
 
 <section id="results" class="resource-section layout-container" aria-labelledby="results-title">
   <div class="section-intro"><h2 id="results-title">Source health is part of the evidence</h2><p>Registration status comes from authoritative evidence, not website activity. DNS, certificates, websites and external intelligence each answer different questions.</p></div>
+  <div class="source-story">
+    <h3>One fictional shop, four questions</h3>
+    <ul>
+      {#each evidenceQuestions as point}
+        <li>
+          <div><IntelligenceIcon name={point.icon} size={20} />{point.label}</div>
+          <strong>{point.question}</strong>
+          <p>{point.example}</p>
+        </li>
+      {/each}
+    </ul>
+  </div>
   <article class="result-layout" aria-labelledby="result-layout-title">
     <h3 id="result-layout-title">Find your way around a Lookup result</h3>
-    <p>Start with At a glance, then open the evidence relevant to your question.</p>
+    <p>Start with the checks and disagreements in Overview, then open the evidence relevant to your question.</p>
     <ol>
       <li><strong>Registration</strong><span>Compare registry, registrar RDAP and WHOIS. Use Explain a lifecycle date to inspect and copy the retained date values and their conversion.</span></li>
       <li><strong>Web and DNS</strong><span>Review point-in-time DNS, HTTP, TLS, page, technology and posture evidence.</span></li>
@@ -198,6 +238,19 @@
 </PublicReferenceDocument>
 
 <style>
+  .guide-filter{display:flex;align-items:end;flex-wrap:wrap;gap:var(--space-2) var(--space-4);margin:12px 0 18px}
+  .guide-filter label{flex:1 1 16rem;max-width:26rem;min-width:0}
+  .guide-filter input,.guide-filter button,.guide-filter span{min-height:44px}
+  .guide-filter span{display:flex;align-items:center;font-size:var(--text-xs);color:var(--muted)}
+  .source-story{margin:24px 0}
+  .source-story h3{font:680 var(--text-lg)/1.3 var(--font-heading)}
+  .source-story ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 28px;padding:0;list-style:none}
+  .source-story li{min-width:0;overflow-wrap:anywhere}
+  .source-story li div{display:flex;align-items:center;gap:var(--space-2);color:var(--interface-accent);font:650 var(--text-xs) var(--mono)}
+  .source-story li div::after{content:'';height:1px;flex:1;background:var(--border)}
+  .source-story strong{display:block;margin:10px 0 4px;font-size:var(--text-sm)}
+  .source-story p{margin:0;color:var(--muted);font-size:var(--text-sm);line-height:1.55}
+  @container(max-width:32rem){.source-story ul{grid-template-columns:minmax(0,1fr)}}
   .task-index{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:4px 14px;margin:0 0 12px;padding:0;list-style:none}
   .task-index a{display:flex;align-items:center;min-height:44px;padding:5px 0;color:var(--accent);text-decoration:underline;text-underline-offset:.25em;font:650 var(--text-sm)/1.35 var(--font-sans);overflow-wrap:anywhere}
   .task-index a:hover,.task-index a:focus-visible{color:var(--text);text-decoration-thickness:2px}

@@ -691,7 +691,37 @@ test('keeps mobile Bulk review focused while making secondary tools discoverable
   await expect(websiteCell).toBeHidden();
   await firstRow.getByRole('button', { name: `Show details for ${domains[0]}` }).click();
   await expect(websiteCell).toBeVisible();
-  await expect(websiteCell).toHaveText('Website not collected · MX+SPF');
+  await expect(websiteCell).toHaveText('Not collected · MX+SPF');
+  const riskToggle = firstRow.getByLabel(`Risk factors for ${domains[0]}`, { exact: true });
+  await riskToggle.click();
+  const explanation = page.getByRole('region', { name: `Risk explanation for ${domains[0]}`, exact: true });
+  await expect(explanation).toBeVisible();
+  for (const width of [320, 768, 1024, 1250, 1280, 1440, 393]) {
+    await page.setViewportSize({ width, height: 852 });
+    const facts = await explanation.evaluate(element => {
+      const rect = element.getBoundingClientRect();
+      const row = element.closest('tr')!.previousElementSibling!;
+      const website = row.querySelector('td[data-label="Website"]')!;
+      const cell = website.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(website);
+      return {
+        width: rect.width,
+        share: rect.width / row.getBoundingClientRect().width,
+        separate: cell.bottom <= rect.top && cell.width > 0,
+        textFits: [...range.getClientRects()].every(line => line.left >= cell.left - 1 && line.right <= cell.right + 1),
+        caseRight: row.querySelector('td[data-label="Case"]')!.getBoundingClientRect().right,
+        action: row.querySelector('[data-open-lookup]')!.getBoundingClientRect().right,
+      };
+    });
+    expect(facts.width).toBeGreaterThan(Math.min(width - 128, 270));
+    expect(facts.share).toBeGreaterThan(0.85);
+    expect(facts.separate && facts.textFits).toBe(true);
+    expect(facts.action).toBeLessThan(width);
+    if (width >= 1280) expect(facts.caseRight).toBeLessThanOrEqual(width);
+    await expectNoHorizontalOverflow(page);
+  }
+  await riskToggle.click();
 
   await selectBulkResultView(page, 'Review');
   await expect(page.getByRole('region', { name: 'Review one result' })).toBeVisible();
@@ -1186,10 +1216,10 @@ test('keeps partial Bulk Risk evidence inconclusive and outside the comparable s
     'partial-risk.example',
     'partial-web.example',
   ]);
-  await partial.locator('td[data-label="Risk"] summary[aria-label*="Risk factors"]').click();
-  await expect(partial.locator('td[data-label="Risk"]')).toContainText(/source evidence is partial or unavailable/u);
-  await web.locator('td[data-label="Risk"] summary[aria-label*="Risk factors"]').click();
-  await expect(web.locator('td[data-label="Risk"]')).toContainText('Incomplete or unknown web collection; score is not comparable.');
+  await partial.getByRole('button', { name: /Risk factors/u }).click();
+  await expect(page.getByRole('region', { name: 'Risk explanation for partial-risk.example' })).toContainText(/source evidence is partial or unavailable/u);
+  await web.getByRole('button', { name: /Risk factors/u }).click();
+  await expect(page.getByRole('region', { name: 'Risk explanation for partial-web.example' })).toContainText('Incomplete or unknown web collection; score is not comparable.');
 });
 
 test('keeps the current queue, results, filters, sort, and page during console navigation only', async ({ page }) => {
@@ -1266,7 +1296,7 @@ test('Case presence, incident choice and the coverage filter use the loaded exac
   await expect(row('skipped-only.example')).toHaveCount(1);
   await expect(row('one-case.example')).toHaveCount(0);
   await coverage.selectOption('');
-  for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1280, 'light'], [1280, 'dark']] as const) {
+  for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1250, 'light'], [1280, 'light'], [1280, 'dark'], [1440, 'dark']] as const) {
     await page.setViewportSize({ width, height: 900 });
     await useTheme(page, theme);
     await expectNoHorizontalOverflow(page);

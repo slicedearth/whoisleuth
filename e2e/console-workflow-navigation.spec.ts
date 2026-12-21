@@ -182,6 +182,15 @@ test('busy Dashboards give direct access to file review and saved-work search', 
   await expect(result.getByRole('link', { name: 'Open case', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(search).toBeFocused();
+
+  const notes = attention.getByRole('link', { name: /^Saved notes for / });
+  await expect(notes).toHaveCount(3);
+  const target = await notes.first().getAttribute('href');
+  expect(target).toMatch(/#case-saved-notes-saved-case-\d$/);
+  await notes.first().press('Enter');
+  await expect(page).toHaveURL(new URL(target!, page.url()).href);
+  await expect(page.getByRole('heading', { name: 'Saved notes', exact: true })).toBeFocused();
+  await expect(page.getByText('Saved review note.', { exact: true })).toBeInViewport();
 });
 
 test('a draft typed before a failed Dashboard refresh keeps one usable, focused form', async ({ page }) => {

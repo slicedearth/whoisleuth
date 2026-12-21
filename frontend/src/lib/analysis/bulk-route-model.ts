@@ -357,7 +357,7 @@ function websiteDisplayLabel(row: ScanResult): string {
   if (activity !== '—' && !activity.startsWith('— · ')) return activity;
   const page = row.saved.webCollectionQuality?.page;
   const label = row.status === 'error' ? 'No website result retained'
-    : row.saved.scanDepth === 'fast' || page === 'not_collected' ? 'Website not collected'
+    : row.saved.scanDepth === 'fast' || page === 'not_collected' ? 'Not collected'
     : page === 'partial' ? 'Website evidence incomplete'
     : page === 'unavailable' ? 'Website evidence unavailable'
     : 'Website status unknown';

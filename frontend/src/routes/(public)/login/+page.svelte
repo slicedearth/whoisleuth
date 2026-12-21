@@ -122,6 +122,7 @@
 
 <style>
   .login-view{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,420px);gap:22px clamp(30px,6vw,80px);align-items:center;max-width:980px;margin-inline:auto}
+  .login-copy::before{content:'';display:block;width:3.25rem;height:4px;border-radius:4px;background:linear-gradient(90deg,var(--brand-mark-primary) 0 56%,transparent 56% 64%,var(--brand-mark-secondary) 64%);margin-bottom:var(--space-4)}
   .login-copy h1{margin:.45rem 0 1rem;font:680 clamp(2rem,4.5vw,3.5rem)/1.1 var(--font-heading);letter-spacing:var(--title-tracking)}
   .login-copy>p{margin:0}.login-copy>p:not(.eyebrow){max-width:42ch;color:var(--muted);font-size:var(--text-md);line-height:1.6}
   .login-actions{display:grid;gap:12px;min-width:0}

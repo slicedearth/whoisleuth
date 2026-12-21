@@ -8,7 +8,8 @@
   import { formatDate } from '#lib/analysis/lookup-display-shared.ts';
   import type { LookupPresentedReviewAction, LookupReviewActionModel } from '#lib/analysis/lookup-review-action-model.ts';
   import type { LookupSummarySignal } from '#lib/analysis/lookup-summary-model.ts';
-  import { lookupQuestionsNeedingEvidence, type LookupClaimReadiness, type LookupClaimRequirement } from '#lib/analysis/lookup-claim-readiness.ts';
+  import { lookupQuestionsNeedingEvidence, type LookupClaimReadiness } from '#lib/analysis/lookup-claim-readiness.ts';
+  import { requirementStateLabel } from '#lib/analysis/lookup-requirement-display.ts';
   import StatusMark from './StatusMark.svelte';
 
   let {
@@ -43,25 +44,6 @@
     metricGroups.find((metric) => metric.id === selectedMetricId) ?? null,
   );
   const descriptionId = $props.id();
-
-  // Plain labels for an outstanding requirement. The ledger's skipped state also
-  // covers disabled and not-applicable sources, so it reads "Not collected" and
-  // keeps the source's own reason; it stays distinct from a collection that did
-  // not complete and from a source with no recorded state.
-  function requirementStateLabel(requirement: LookupClaimRequirement): string {
-    if (requirement.mode === 'local_review') {
-      return requirement.state === 'unavailable' ? 'Source unavailable' : 'Not yet reviewed';
-    }
-    switch (requirement.state) {
-      case 'skipped': return 'Not collected';
-      case 'unavailable': return 'Did not complete';
-      case 'partial': return 'Only partly completed';
-      case 'unsupported': return 'Not supported for this target';
-      case 'not_found': return 'No record found';
-      case 'complete': return 'Complete';
-      default: return 'Not recorded';
-    }
-  }
 
   // One existing unresolved question to check first: the existing ranking's
   // highest-priority disagreement, otherwise the first open question in its
@@ -367,7 +349,7 @@
   .metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;min-width:0;width:100%}
   .metric-trigger{display:grid;grid-template-columns:auto minmax(0,1fr) auto;min-width:0;min-height:44px;align-items:center;gap:7px;padding:7px 9px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--muted);font:var(--text-xs) var(--font-sans);text-align:left;cursor:pointer}
   .metric-trigger:hover{border-color:var(--border-strong);background:var(--control-hover)}
-  .metric-trigger.selected{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 7%,var(--panel-raised))}
+  .metric-trigger.selected{border-color:var(--accent);background:var(--selection-surface)}
   .metric-trigger:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
   .metric-action{color:var(--accent);font-size:var(--text-2xs)}
   .metric-value{display:inline-flex;align-items:center;gap:6px;min-width:0}
@@ -430,6 +412,8 @@
     .metric-note{text-align:left}
   }
   @container(max-width:420px){
+    .glance-header{gap:var(--space-2);margin-bottom:var(--space-2)}
+    .check-first{padding-bottom:var(--space-2)}
     .metric-trigger{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"value action" "label label";gap:2px 6px;padding-block:4px}
     .metric-trigger,.metric-value>strong{line-height:1.2}
     .metric-value{grid-area:value}
@@ -438,6 +422,7 @@
   }
   @container(max-width:280px){
     .metric-trigger{padding-inline:5px}
+    .metric-label{font-size:var(--text-2xs)}
   }
   @container(max-width:240px){
     .metrics{grid-template-columns:minmax(0,1fr)}

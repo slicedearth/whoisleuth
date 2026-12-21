@@ -241,14 +241,14 @@
   .reference-navigator .page-sections a,.reference-navigator .page-link{min-height:44px}
   .reference-sidebar.tool{position:static;flex-direction:row;align-items:center;justify-content:space-between;gap:8px;max-height:none;overflow:visible;padding:0 0 8px;margin-bottom:18px;border:none;border-bottom:1px solid var(--border)}
   .tool .reference-browser{display:block}
-  .tool .reference-browser button{background:transparent;color:var(--interface-accent);border-color:transparent;padding-inline:3px;text-decoration:underline;text-underline-offset:.2em}
+  .tool .reference-browser button{background:transparent;color:var(--interface-accent);border-color:transparent;padding-inline:8px;text-decoration:underline;text-underline-offset:.2em}
 
   @media(max-width:1080px){
     .reference-sidebar{flex-direction:row;align-items:center;justify-content:space-between;gap:12px;top:0;z-index:20;max-height:none;overflow:visible;margin-bottom:10px;padding:2px 0;background:var(--reading-surface,var(--bg));border:0;border-bottom:1px solid var(--border)}
     .reference-search{position:static;padding:0;order:2}
     .desktop-navigation,.current-sections{display:none}
     .reference-browser{display:block}
-    .reference-sidebar .reference-browser button{border-color:transparent;background:none;padding-inline:0;color:var(--accent)}
+    .reference-sidebar .reference-browser button{border-color:transparent;background:none;padding-inline:8px;color:var(--accent)}
   }
   .reference-browser button{min-height:44px;padding:10px 12px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--surface);color:var(--text);font:600 var(--text-sm)/1.4 var(--font-sans);text-align:left}
   .reference-browser button:hover,.reference-browser button:focus-visible{color:var(--accent);border-color:var(--accent)}

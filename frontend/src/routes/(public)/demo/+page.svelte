@@ -94,6 +94,13 @@
   let LookupRegistrySourcesView=$state<LookupStageModule['LookupRegistrySources']|null>(null);
   let LookupTlsEvidenceView=$state<LookupStageModule['LookupTlsEvidence']|null>(null);
   const demoVisualTabs:readonly DemoVisualView[]=['evidence','relationships','timeline'];
+  let exampleIds=$state<string[]>([]);
+  $effect(() => {
+    exampleIds=page.url.searchParams.getAll('example');
+    exampleHandled=false;
+  });
+  const example=$derived(exampleIds.length===1 ? syntheticDemoCandidate(exampleIds[0] ?? '') : null);
+  let exampleHandled=$state(false);
   const selected=$derived(syntheticDemoCandidate(demoState.selectedCandidateId));
   const selectedRiskBand=$derived(selected?(selected.risk>=70?'Elevated review priority':selected.risk>=40?'Review priority':'Lower triage band'):'');
   const candidates=$derived(candidateFilter==='high'
@@ -292,9 +299,10 @@
     demoWorkspace?.scrollIntoView({block:'start',behavior:reducedMotion?'auto':'smooth'});
     if(reducedMotion||!needsScroll)releaseWorkspaceHeight();
   }
-  function start(scenario:SyntheticDemoScenario){
+  function start(scenario:SyntheticDemoScenario, candidateId?:string){
+    exampleHandled=true;
     coverGeometry=null;
-    const next=startSyntheticDemoScenario(scenario);
+    const next={...startSyntheticDemoScenario(scenario),...(candidateId ? {selectedCandidateId:candidateId} : {})};
     save({...next},'Scenario started.');
     discoverPreviewReady=false;candidateFilter='all';relatedDomains=[];demoVisualView='evidence';lookupFamily=null;
     void goToStage(syntheticDemoStage(next));
@@ -393,6 +401,19 @@
   {/if}
 </section>
 
+{#if example && !exampleHandled}
+  {@const candidate = example}
+  <section class="example-entry" aria-label="Example from the homepage">
+    <div>
+      <strong>{candidate.domain}</strong>
+      <p>{demoState.started ? 'Starting this example replaces your walkthrough progress in this tab.' : 'Inspect the records behind the homepage example.'}</p>
+    </div>
+    <button class="btn primary" type="button" disabled={stageTransitioning}
+      onclick={()=>start('suspicious-domain',candidate.id)}>Start this example</button>
+    {#if demoState.started}<button type="button" class="btn" onclick={()=>exampleHandled=true}>Keep current progress</button>{/if}
+  </section>
+{/if}
+
 {#if demoState.started}
   <div class="step-picker">
     <strong>{stageName(SYNTHETIC_DEMO_STAGES[currentStageIndex]?.label ?? view)}</strong>
@@ -483,26 +504,28 @@
 {:else if view==='lookup'&&selected&&lookupView}
   <section class="demo-panel" aria-labelledby="lookup-heading">
     <p class="eyebrow">Lookup</p><h2 id="lookup-heading" data-stage-heading tabindex="-1">{selected.domain}</h2>
-    <p>Start with the summary. Open the sections below to see what each source says before deciding whether to follow up.</p>
     <h3 class="sr-only">Synthetic lookup evidence</h3>
 
     <section class="demo-decision-brief card" aria-labelledby="demo-decision-title">
       <header><h3 id="demo-decision-title">What to check first</h3><span class="priority-cue">{selectedRiskBand}</span></header>
-      <div class="lookup-handoff"><div><strong>Want to follow up on this example?</strong><span>Open a Case in this walkthrough to compare a later check.</span></div><button class="primary" type="button" disabled={stageTransitioning} onpointerenter={()=>void ensureStage('monitor')} onfocus={()=>void ensureStage('monitor')} onclick={openCase}>Open walkthrough Case</button></div>
       <div class="decision-layout">
-        <div>
-          <dl aria-describedby="demo-check-count-scope"><div><dt>Registration</dt><dd>{selected.availability}</dd></div><div><dt>Candidate origin</dt><dd>{selected.mutation}</dd></div><div><dt>Checks complete</dt><dd>{lookupCompleteEvidenceCount}</dd></div><div><dt>Checks limited</dt><dd>{lookupLimitedEvidenceCount}</dd></div></dl>
-          <p id="demo-check-count-scope" class="demo-context">These {lookupEvidenceCheckNodes.length} checks are the ones shown in the evidence map. They don’t include other sources such as registrar RDAP.</p>
-        </div>
         <div class="key-observations">
           <h4>What the evidence shows</h4>
           <ol>
             <li><a href="#demo-evidence-registry" onclick={followLookupEvidence}>{lookupView.registry.registrationTrace.registry==='complete'?'Registry reports the name as registered':'Registry evidence is inconclusive'}</a></li>
             <li>{selected.provenance.certificateCount ? 'This name appeared in the sample certificate logs.' : 'This name was generated from the brand name.'}</li>
-            <li>{#if selected.observations[0]?.hasPasswordField===true}<a href="#demo-evidence-page" onclick={followLookupEvidence}>Password form present</a>
+            <li>{#if selected.observations[0]?.hasPasswordField===true}<a href="#demo-evidence-page" onclick={followLookupEvidence}>Password form present</a>. You can see the field, but not whether anyone used it.
               {:else if selected.relationship}{selected.relationship.label} appears across {selected.relationship.relatedCandidates} candidates.
               {:else}No shared value was found among the supplied examples.{/if}</li>
           </ol>
+        </div>
+        <div class="lookup-handoff">
+          <span>Compare this evidence with a later check.</span>
+          <button class="primary" type="button" disabled={stageTransitioning} onpointerenter={()=>void ensureStage('monitor')} onfocus={()=>void ensureStage('monitor')} onclick={openCase}>Open walkthrough Case</button>
+        </div>
+        <div class="decision-facts">
+          <dl aria-describedby="demo-check-count-scope"><div><dt>Registration</dt><dd>{selected.availability}</dd></div><div><dt>Candidate origin</dt><dd>{selected.mutation}</dd></div><div><dt>Checks complete</dt><dd>{lookupCompleteEvidenceCount}</dd></div><div><dt>Checks limited</dt><dd>{lookupLimitedEvidenceCount}</dd></div></dl>
+          <p id="demo-check-count-scope" class="demo-context">The homepage groups four sources. This map shows {lookupEvidenceCheckNodes.length} individual checks, excluding registrar RDAP.</p>
         </div>
       </div>
     </section>
@@ -624,10 +647,10 @@
     </section>
 
     <section class="lookup-family" id="demo-family-case" aria-labelledby="demo-case-title">
-      <h3 id="demo-case-title">Decision context</h3>
+      <h3 id="demo-case-title">Acquisition review</h3>
       {#if LookupFamilySummaryView}<LookupFamilySummaryView
-        label="Decision context"
-        description="See what the registration and page evidence can tell you about the domain, and what’s still unknown."
+        label="Acquisition review"
+        description="Considering buying this domain? Review the registration and website evidence before making an offer."
         expanded={lookupFamily==='case'}
         onshow={()=>showLookupFamily('case')}
         onhide={()=>hideLookupFamily('case')}
@@ -690,6 +713,13 @@
   .case-practice-entry{padding:16px 22px;margin-top:24px;min-width:0;scroll-margin-top:24px}.case-practice-entry>summary{min-height:44px;align-content:center;font-weight:650}.case-practice-entry[open]>summary{margin-bottom:18px}
   .practice-jump{display:inline-flex;align-items:center;min-height:44px;margin-top:8px;color:var(--accent)}
   .demo-panel.task-picker{min-height:0;padding-block:24px}
+  .example-entry{display:flex;align-items:center;flex-wrap:wrap;gap:12px 20px;margin-block:16px 24px;padding:var(--card-pad);background:var(--selection-surface);border-radius:var(--radius-md)}
+  .example-entry div{flex:1 1 18rem;min-width:0;overflow-wrap:anywhere}
+  .example-entry strong{font:650 var(--text-md) var(--mono)}
+  .example-entry p{margin:4px 0 0;font-size:var(--text-sm);color:var(--muted)}
+  .example-entry button{min-height:44px}
+  .key-observations a{display:inline-flex;align-items:center;min-height:36px;font-weight:650;text-decoration:underline;text-underline-offset:.22em}
+  @media(pointer:coarse){.key-observations a{min-height:44px}}
   .scenario-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:22px;margin-top:24px}
   .scenario-grid article{min-width:0;padding-top:16px;border-top:1px solid var(--border)}
   .scenario-grid article :global(svg){float:right;width:4.25rem;margin:0 0 8px 10px}
@@ -722,7 +752,13 @@
   .fixture-source-title{margin:0 0 6px;font:700 var(--text-sm) var(--mono)}
   .return-to-brief{margin:4px 0 10px}
   .page-fixture{padding:var(--card-pad);overflow-wrap:anywhere}
-  .demo-decision-brief{margin-top:22px;padding:var(--card-pad)}.demo-decision-brief header{display:flex;align-items:flex-start;justify-content:space-between;gap:18px}.demo-decision-brief h3{margin:2px 0 0;font:700 var(--text-lg) var(--mono)}.priority-cue{flex:0 0 auto;padding:7px 10px;border:1px solid var(--amber);border-radius:999px;color:var(--amber);font:750 var(--text-2xs) var(--mono)}.decision-layout{display:grid;grid-template-columns:minmax(360px,.8fr) minmax(0,1fr);gap:18px;margin-top:16px}.demo-decision-brief dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;margin:0;padding:1px;background:var(--border)}.demo-decision-brief dl div{min-width:0;padding:11px;border:0;background:var(--panel-raised)}.demo-decision-brief dd{color:var(--text);font:700 var(--text-sm) var(--mono)}.key-observations{padding:13px 15px;border-left:2px solid var(--accent);background:rgb(var(--accent-rgb) / .04)}.key-observations h4{margin:0;font:700 var(--text-sm) var(--mono)}.key-observations ol{margin:9px 0 0;padding-left:20px;color:var(--muted);font-size:var(--text-xs);line-height:1.55}.key-observations li+li{margin-top:5px}.lookup-handoff{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-top:16px;padding-top:14px;border-top:1px solid var(--border)}.lookup-handoff>div{min-width:0}.lookup-handoff strong,.lookup-handoff span{display:block}.lookup-handoff>div>strong{margin-top:4px;font:700 var(--text-sm) var(--mono)}.lookup-handoff>div>span{margin-top:4px;color:var(--muted);font-size:var(--text-xs);line-height:1.45}.lookup-handoff button,.profile-handoff button{flex:0 0 auto;color:var(--primary-text);background:linear-gradient(135deg,var(--primary-start),var(--primary-end))}
+  .demo-decision-brief{margin-top:22px;padding:var(--card-pad)}.demo-decision-brief header{display:flex;align-items:flex-start;justify-content:space-between;gap:18px}.demo-decision-brief h3{margin:2px 0 0;font:700 var(--text-lg) var(--mono)}.priority-cue{flex:0 0 auto;padding:7px 10px;border:1px solid var(--amber);border-radius:999px;color:var(--amber);font:750 var(--text-2xs) var(--mono)}.decision-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.8fr);gap:var(--space-3) var(--space-4);margin-top:16px}
+  @media(width > 900px) {
+    .decision-facts { grid-area:1 / 2 / 3 / 3; }
+  }
+  .demo-decision-brief dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;margin:0;padding:1px;background:var(--border)}.demo-decision-brief dl div{min-width:0;padding:11px;border:0;background:var(--panel-raised)}.demo-decision-brief dd{color:var(--text);font:700 var(--text-sm) var(--mono)}.key-observations{padding:13px 15px;border-left:2px solid var(--accent);background:rgb(var(--accent-rgb) / .04)}.key-observations h4{margin:0;font:700 var(--text-sm) var(--mono)}.key-observations ol{margin:9px 0 0;padding-left:20px;color:var(--muted);font-size:var(--text-xs);line-height:1.55}.key-observations li+li{margin-top:5px}.lookup-handoff{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);flex-wrap:wrap}
+  .lookup-handoff span{flex:1 1 12rem;color:var(--muted);font-size:var(--text-xs);line-height:1.45}
+  .lookup-handoff button,.profile-handoff button{flex:0 0 auto;color:var(--primary-text);background:linear-gradient(135deg,var(--primary-start),var(--primary-end))}
   .demo-result-section{margin-top:30px;scroll-margin-top:92px}.demo-result-section>h3{display:flex;gap:8px;align-items:center;margin:0;padding-bottom:9px;border-bottom:1px solid var(--border);font:700 var(--text-lg) var(--mono)}.demo-result-section>h3::before{content:'//';color:var(--muted)}
   .lookup-family-stack{display:grid;gap:12px;margin-top:30px}.lookup-family{min-width:0;scroll-margin-top:24px}.lookup-family>h3{margin:0 0 7px;font:700 var(--text-sm) var(--mono)}.family-details{padding:clamp(14px,2.5vw,22px);border-top:0;border-top-left-radius:0;border-top-right-radius:0}.family-intro{max-width:78ch;margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.55}.coverage-note{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-top:14px;padding:12px 13px;border:1px dashed var(--border);color:var(--muted);font-size:var(--text-xs);line-height:1.5}.coverage-note strong{color:var(--text);font-family:var(--mono)}.coverage-note span{text-align:right}
   .demo-visual-switcher{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:13px;padding:5px}.demo-visual-switcher button{display:flex;min-width:0;min-height:44px;align-items:center;justify-content:center;gap:8px;padding:7px 10px;border:1px solid transparent;border-radius:var(--radius-sm);background:transparent;color:var(--muted);font:650 var(--text-xs) var(--mono)}.demo-visual-switcher button span{display:grid;min-width:21px;height:21px;place-items:center;padding:0 5px;border:1px solid var(--border);border-radius:999px;background:var(--panel-raised);color:var(--text);font-size:var(--text-2xs)}.demo-visual-switcher button.active{border-color:var(--accent);background:rgb(var(--accent-rgb) / .07);color:var(--accent)}.demo-visual-panel{min-width:0;margin-top:10px}
@@ -744,7 +780,7 @@
     .stage-copy strong,.stage-copy small{white-space:normal;overflow-wrap:anywhere}
     .demo-stage-summary{border:0;margin-bottom:7px;padding:0}.demo-stage-summary strong{color:var(--muted);font:500 var(--text-xs) var(--font-sans)}.demo-stage-summary span{display:none}.demo-actions{min-height:0;align-items:center;flex-direction:row;gap:9px;margin-bottom:9px}.demo-actions button{flex:0 0 auto;padding:7px 9px}.demo-actions span{line-height:1.35}
     .demo-panel{min-height:0;padding:16px}.demo-panel:not(.card){padding-inline:0}.demo-panel>h2{font-size:1.35rem}.demo-panel dl,.case-grid{grid-template-columns:1fr}.configuration-grid{grid-template-columns:minmax(0,1fr);gap:1px;margin:16px 0;padding:1px;background:var(--border)}.configuration-grid article{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;padding:9px 11px;border:0;border-radius:0;background:var(--panel)}.configuration-grid strong{margin-top:0;text-align:right}
-    .demo-footer,.demo-footer>div,.handoff-row{align-items:flex-start;flex-direction:column}.demo-decision-brief header,.coverage-note{align-items:flex-start;flex-direction:column}.coverage-note span{text-align:left}.demo-decision-brief{padding:14px}.demo-decision-brief dl,.retained-case dl{grid-template-columns:repeat(2,minmax(0,1fr))}.decision-layout{gap:10px}.lookup-handoff{align-items:stretch;flex-direction:column;gap:10px}.lookup-handoff button,.profile-handoff button{width:100%}.lookup-family-stack{gap:9px;margin-top:22px}.lookup-family>h3{margin-bottom:5px}.lookup-family :global(.family-summary){align-items:center;flex-direction:row;gap:8px;padding:10px 11px}.lookup-family :global(.metrics){display:none}.lookup-family :global(.section-toggle){font-size:.55rem}.change-list dd{grid-template-columns:minmax(0,1fr)}.change-list dd b{display:grid;width:100%;min-height:18px;place-items:center;overflow:hidden;font-size:0;line-height:1;transform:none}.change-list dd b::after{content:'↓';font:700 var(--text-xs) var(--mono)}
+    .demo-footer,.demo-footer>div,.handoff-row{align-items:flex-start;flex-direction:column}.demo-decision-brief header,.coverage-note{align-items:flex-start;flex-direction:column}.coverage-note span{text-align:left}.demo-decision-brief{padding:14px}.demo-decision-brief dl,.retained-case dl{grid-template-columns:repeat(2,minmax(0,1fr))}.decision-layout{gap:10px}.lookup-handoff{align-items:stretch;flex-direction:column;gap:10px}.lookup-handoff span{flex:auto}.demo-decision-brief header{gap:var(--space-2)}.lookup-handoff button,.profile-handoff button{width:100%}.lookup-family-stack{gap:9px;margin-top:22px}.lookup-family>h3{margin-bottom:5px}.lookup-family :global(.family-summary){align-items:center;flex-direction:row;gap:8px;padding:10px 11px}.lookup-family :global(.metrics){display:none}.lookup-family :global(.section-toggle){font-size:.55rem}.change-list dd{grid-template-columns:minmax(0,1fr)}.change-list dd b{display:grid;width:100%;min-height:18px;place-items:center;overflow:hidden;font-size:0;line-height:1;transform:none}.change-list dd b::after{content:'↓';font:700 var(--text-xs) var(--mono)}
   }
   @media(max-width:460px){.demo-visual-switcher{grid-template-columns:minmax(0,1fr)}}
 </style>

@@ -5,6 +5,7 @@
   import { EVIDENCE_INELIGIBLE_LABELS } from '../../../../packages/evidence/evidence-eligibility.mts';
   import { tokenLabel } from '../../../../packages/analysis/display-label.mts';
   import Pagination from '#lib/components/Pagination.svelte';
+  import BulkRiskBreakdown from '#lib/components/BulkRiskBreakdown.svelte';
   import BulkRiskSummary from '#lib/components/BulkRiskSummary.svelte';
   import CasePicker from './CasePicker.svelte';
   import IntelligenceIcon from './IntelligenceIcon.svelte';
@@ -133,6 +134,7 @@
       disposition?.focus();
     });
   });
+  const hasDraftActions = $derived(rows.some(row => row.outreach || row.responseHref));
   const shortlistAvailable = $derived(shortlistSourceState === 'ready');
   const caseAvailable = $derived(caseSourceState === 'ready');
   const reviewAvailable = $derived(reviewSourceState === 'ready');
@@ -165,9 +167,6 @@
 
 </script>
 
-{#snippet openLookup(row: BulkResultDisplayRow)}
-  <button class="open-lookup" data-open-lookup type="button" aria-label={`Open Lookup for ${row.domain}`} onclick={() => inspectDomain(row.resultIndex)}>Open Lookup</button>
-{/snippet}
 
 {#if unavailableSources.length}<p class="local-source-warning">Some workspace actions are unavailable ({unavailableSources.join(', ')}). Controls are disabled only where their saved collection could not be read; result inspection remains available.</p>
 {:else if loadingSources.length}<p class="local-source-warning" role="status" aria-live="polite">Loading workspace {loadingSources.join(' and ')} actions. Result inspection remains available.</p>
@@ -184,7 +183,8 @@
   <button type="button" class="btn small" onclick={() => setColumns([...DEFAULT_BULK_RESULT_COLUMNS])}>Show all columns</button>
 </details>
 {#if sharedModel}<p class="model-context">{sharedModel} · comparable cohort for all {rows.length} rows on this page</p>{/if}
-<div class="table-wrap results-table" class:all-columns={columns.length === BULK_RESULT_COLUMNS.length} bind:this={tableRoot}>
+<div class="result-layout">
+<div class="table-wrap results-table" bind:this={tableRoot}>
   <table>
     <thead><tr>
       <th aria-sort={sortKey === 'domain' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('domain')}>Domain {sortKey === 'domain' ? (sortDirection === 1 ? '↑' : '↓') : ''}</button></th>
@@ -195,22 +195,24 @@
       {#if columns.includes('mutation')}<th aria-sort={sortKey === 'mutation' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('mutation')}>Mutation {sortKey === 'mutation' ? (sortDirection === 1 ? '↑' : '↓') : ''}</button></th>{/if}
       {#if columns.includes('review')}<th>Review</th>{/if}
       {#if columns.includes('case')}<th>Case</th>{/if}
-      <th>Actions</th>
+      {#if hasDraftActions}<th>Actions</th>{/if}
     </tr></thead>
     <tbody>
       {#each rows as row}
         {@const incidents=casesInGroup(caseGroups,row.domain)}
         {@const expanded = disclosures.row.has(row.domain)}
+        {@const riskOpen = columns.includes('risk') && disclosures.risk.has(row.domain)}
+        {@const panelId = `bulk-risk-${row.resultIndex}`}
         <tr id={`bulk-result-${row.resultIndex}`} tabindex="-1" class:error-row={row.errorRow} class:trusted-row={Boolean(row.trusted)}
-          class:mobile-expanded={expanded} class:risk-expanded={columns.includes('risk') && disclosures.risk.has(row.domain)}>
+          class:mobile-expanded={expanded} class:risk-expanded={riskOpen}>
           <td data-label="Domain">{#if comparisonTarget?.resultIndex === row.resultIndex}<div class="comparison-target"><p role="status">{comparisonTarget.message}</p><button type="button" class="btn small" onclick={comparisonTarget.onReturn}>Return to comparison</button></div>{/if}<div class="domain"><button class="star" class:unavailable={!shortlistAvailable} disabled={!shortlistAvailable} aria-label={shortlistAvailable?`${row.shortlisted ? 'Remove' : 'Add'} ${row.domain} ${row.shortlisted ? 'from' : 'to'} shortlist`:shortlistSourceState==='loading'?`Shortlist state loading for ${row.domain}`:shortlistSourceState==='idle'?`Shortlist state not loaded for ${row.domain}`:`Shortlist state unavailable for ${row.domain}`} aria-pressed={shortlistAvailable?row.shortlisted:undefined} onclick={() => toggleSaved(row.resultIndex)}><IntelligenceIcon name={shortlistAvailable ? (row.shortlisted ? 'star-filled' : 'star') : shortlistSourceState === 'loading' ? 'ellipsis' : 'minus'} size={16} /></button><div class="domain-content"><strong>{row.domain}</strong>{#if shortlistSourceState === 'loading'}<small class="source-unavailable">Shortlist loading</small>{:else if shortlistSourceState === 'idle'}<small class="source-unavailable">Shortlist not loaded</small>{:else if !shortlistAvailable}<small class="source-unavailable">Shortlist unavailable</small>{/if}{#if row.unicodeDomain}<small class="idn-label">Unicode: {row.unicodeDomain}</small>{/if}{#if row.mixedScript}<small class="warn-label">Mixed writing scripts</small>{/if}{#if row.referenceMatch}<small class="warn-label">Official-domain skeleton match</small>{/if}{#if row.trusted}<small class="trusted-label">{row.trusted}</small>{/if}{#if !row.profileContextReady}<small class="warn-label">Brand Profile context unevaluated{row.profileContextLimitation ? ` — ${row.profileContextLimitation}` : ''}</small>{/if}{#if row.faviconMatch}<small class="danger-label">Favicon match</small>{:else if row.faviconNearMatch}<small class="warn-label">Favicon near-match</small>{/if}{#if row.reusesOfficialAssets}<small class="warn-label">Observed official-asset relationship</small>{/if}{#if row.hasPasswordField}<small class="warn-label">Password field</small>{/if}{#if row.phishingLanguageMatch}<small class="danger-label">Matched phishing-language pattern</small>{/if}{#if row.ct?.priorRegistration.state === 'earlier_observation'}<small class="warn-label">Certificate logged before current registration</small>{/if}{#if row.popularity}<small class="popularity-label">Ranked #{row.popularity.rank.toLocaleString()} in selected list · <span class="list-digest">sha256:{row.popularity.listSha256.slice(0, 12)}</span></small>{/if}{#if row.ct}<details class="ct-source"><summary>Certificate Transparency</summary><div class="ct-source-detail">{#if row.ct.firstObservedAt}<span>{CT_DATE_LABELS.firstObserved} <time datetime={row.ct.firstObservedAt}>{row.ct.firstObservedAt.slice(0, 10)}</time></span>{/if}{#if row.ct.lastObservedAt}<span>{CT_DATE_LABELS.lastObserved} <time datetime={row.ct.lastObservedAt}>{row.ct.lastObservedAt.slice(0, 10)}</time></span>{/if}{#if row.ct.validityRange}<span>{CT_DATE_LABELS.validityRange} <time datetime={row.ct.validityRange.first}>{row.ct.validityRange.first.slice(0, 10)}</time>{#if row.ct.validityRange.last !== row.ct.validityRange.first} to <time datetime={row.ct.validityRange.last}>{row.ct.validityRange.last.slice(0, 10)}</time>{/if} (context only)</span>{/if}<span>{row.ct.hostnameCount} observed hostname{row.ct.hostnameCount === 1 ? '' : 's'}</span><span>{row.ct.certificateCount} distinct certificate{row.ct.certificateCount === 1 ? '' : 's'}</span>{#if row.ct.chronologyContradicted}<span>Not compared with the registration date: {EVIDENCE_INELIGIBLE_LABELS.chronology_contradictory}.</span>{/if}{#each row.ct.priorRegistration.observations as observation (observation.source)}{#if observation.daysBeforeRegistration !== null}<span>{observation.label}: {observation.daysBeforeRegistration} days before the current registration was created{observation.context ? ' (context only)' : ''}</span>{/if}{/each}{#if row.ct.priorRegistration.state !== 'not_comparable'}<span>{row.ct.priorRegistration.limitations[0]}</span>{/if}</div></details>{/if}{#if row.error}<small>{row.error}</small>{/if}</div></div>
             <div class="row-primary-actions">
-              {@render openLookup(row)}
+              <button class="open-lookup" data-open-lookup type="button" aria-label={`Open Lookup for ${row.domain}`} onclick={() => inspectDomain(row.resultIndex)}>Open Lookup</button>
               <button class="mobile-row-toggle" type="button" aria-expanded={expanded} aria-label={`${expanded ? 'Hide' : 'Show'} details for ${row.domain}`} onclick={() => changeDisclosure('row', row.domain, !expanded)}>{expanded ? 'Hide details' : 'Show details'}</button>
             </div>
           </td>
           {#if columns.includes('registration')}<td data-label="Registration"><span class="state" data-registration-state={row.availability}>{tokenLabel(row.availability)}</span><small class="confidence">{tokenLabel(row.confidence)} confidence</small></td>{/if}
-          {#if columns.includes('risk')}<td data-label="Risk" class:high={row.highRisk}><BulkRiskSummary sharedModel={Boolean(sharedModel)} risk={row.risk} domain={row.domain} open={disclosures.risk.has(row.domain)} onopenchange={(open) => changeDisclosure('risk', row.domain, open)} /></td>{/if}
+          {#if columns.includes('risk')}<td data-label="Risk" class:high={row.highRisk}><BulkRiskSummary sharedModel={Boolean(sharedModel)} risk={row.risk} domain={row.domain} open={riskOpen} {panelId} onopenchange={(open) => changeDisclosure('risk', row.domain, open)} /></td>{/if}
           {#if columns.includes('website')}<td class="mobile-secondary" data-label="Website">{row.activity}</td>{/if}
           {#if columns.includes('registrar')}<td class="mobile-secondary" data-label="Registrar">{row.registrar}</td>{/if}
           {#if columns.includes('mutation')}<td class="mobile-secondary" data-label="Mutation">{row.mutationLabel}</td>{/if}
@@ -226,11 +228,23 @@
               {:else if !incidents.length}<button class="btn small case-track" aria-label={`Create case for ${row.domain}`} onclick={(event) => void createCase(row.resultIndex, row.domain, event.currentTarget)}>＋ Create case</button>{/if}
             {/if}
           </td>{/if}
-          <td class="mobile-secondary" class:lookup-only={!row.outreach && !row.responseHref} data-label="Actions"><div class="draft-actions">{@render openLookup(row)}{#if row.outreach}<a href={row.outreach.mailto} aria-label={`Outreach email for ${row.domain}`}>Outreach</a><button aria-label={`Copy outreach draft for ${row.domain}`} onclick={() => copyDraft(row.outreach?.body ?? '', `${row.domain} outreach draft`)}>Copy</button>{/if}{#if row.responseHref}<a href={row.responseHref} aria-label={`Prepare reviewed report for ${row.domain}`}>Prepare reviewed report</a>{/if}</div></td>
+          {#if hasDraftActions}
+            <td class="mobile-secondary" class:no-actions={!row.outreach && !row.responseHref} data-label="Actions"><div class="draft-actions">{#if row.outreach}<a href={row.outreach.mailto} aria-label={`Outreach email for ${row.domain}`}>Outreach</a><button aria-label={`Copy outreach draft for ${row.domain}`} onclick={() => copyDraft(row.outreach?.body ?? '', `${row.domain} outreach draft`)}>Copy</button>{/if}{#if row.responseHref}<a href={row.responseHref} aria-label={`Prepare reviewed report for ${row.domain}`}>Prepare reviewed report</a>{/if}</div></td>
+          {/if}
         </tr>
+        {#if riskOpen}
+          <tr class="risk-row">
+            <td colspan={columns.length + 1 + Number(hasDraftActions)}>
+              <section id={panelId} aria-label={`Risk explanation for ${row.domain}`}>
+                <BulkRiskBreakdown risk={row.risk} domain={row.domain} />
+              </section>
+            </td>
+          </tr>
+        {/if}
       {/each}
     </tbody>
   </table>
+</div>
 </div>
 <Pagination {currentPage} {pageCount} {setPage} ariaLabel="Bulk result pages" />
 {#if draftStatus}<p class="draft-status" aria-live="polite">{draftStatus}</p>{/if}
@@ -271,25 +285,52 @@
   .comparison-target{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-width:0;margin-bottom:8px}.comparison-target p{min-width:0;margin:0;font-size:var(--text-xs);font-weight:600;overflow-wrap:anywhere}
   .draft-actions{display:grid;grid-template-columns:auto auto;gap:4px;align-items:center}
   .draft-actions a,.draft-actions button{min-height:30px;padding:5px 8px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);font:600 var(--text-2xs) var(--mono);text-align:center}
-  .draft-actions .open-lookup{grid-column:1 / -1;border-color:rgb(var(--accent-rgb) / .45);color:var(--accent)}
   .draft-status{color:var(--accent)!important;font-size:var(--text-xs)}
   .case-cell{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
   .case-disp,.review-state{min-height:var(--control-h);background-color:var(--panel-raised);font-size:var(--text-2xs)}
-  @media(min-width:701px){
-    .case-disp{min-width:12rem}
+  .risk-row td { padding-block:0 var(--space-3); border-top:0; }
+  .result-layout { container: bulk-list / inline-size; min-width: 0; }
+  td[data-label="Website"] { overflow-wrap: normal; }
+  @container bulk-list (width >= 56rem) {
+    td[data-label="Risk"], td[data-label="Website"] { min-width:7.5rem; }
+    td[data-label="Review"] { min-width:6.25rem; }
+    .mobile-row-toggle { display:none; }
+    .row-primary-actions { padding-left:31px; }
+    .case-disp { min-width:11.25rem; }
     .review-state{min-width:8rem}
+  }
+  @container bulk-list (56rem <= width < 66rem) {
+    .results-table :is(th,td) { padding-inline:6px; }
+    .domain-content { min-width:7rem; }
+    .results-table thead th { letter-spacing:.02em; }
+    td[data-label="Risk"] { min-width:6.5rem; }
+    td[data-label="Website"] { min-width:6.25rem; }
+    td[data-label="Review"] { min-width:5.25rem; }
   }
   .case-open{color:var(--accent);font-size:var(--text-2xs);font-weight:700}
   .case-track{white-space:nowrap}
-  .row-primary-actions{display:none}
-  @media(min-width:701px){.results-table.all-columns table{min-width:1020px}th,.draft-actions>a,.draft-actions>button{white-space:nowrap}}
-  @media(max-width:700px){
-    .table-wrap{margin-inline:calc(-1 * var(--card-pad));padding-inline:var(--card-pad)}
+  .row-primary-actions{display:flex;align-items:center;gap:4px 20px;flex-wrap:wrap}
+  .row-primary-actions button{min-height:32px;padding:4px 0;border:0;background:none;color:var(--accent);font:650 var(--text-xs) var(--font-sans);text-decoration:underline;text-underline-offset:.2em}
+  th,.draft-actions>a,.draft-actions>button{white-space:nowrap}
+  @container bulk-list (width < 56rem) {
     .domain-content{min-width:0}
+    .results-table tr.risk-row { display:block; border-top:0; padding-top:0; }
+    .results-table tr.risk-row td { padding:0; }
+    .results-table tr.risk-expanded { padding-bottom:var(--space-2); }
     .results-table tr.mobile-expanded > td:is([data-label="Case"],[data-label="Review"]){grid-column:1/-1;grid-template-columns:minmax(0,1fr);gap:5px}
-    .results-table tr.risk-expanded > td:is([data-label='Registration'],[data-label='Risk']){grid-column:1/-1;display:block}
-    .row-primary-actions{display:flex;align-items:center;gap:4px 20px;flex-wrap:wrap}
-    .row-primary-actions button{min-height:44px;padding:4px 0;border:0;background:none;color:var(--accent);font:650 var(--text-xs) var(--font-sans);text-decoration:underline;text-underline-offset:.2em}
-    .draft-actions .open-lookup,.results-table td.lookup-only,.results-table tr:not(.mobile-expanded) td.mobile-secondary{display:none}
+    .results-table tr > td.mobile-secondary { overflow-wrap:anywhere }
+    .row-primary-actions button{min-height:44px}
+    .results-table td.no-actions,.results-table tr:not(.mobile-expanded) td.mobile-secondary{display:none}
+  }
+  @container bulk-list (36rem <= width < 56rem) {
+    .results-table tr { grid-template-columns:minmax(0,1.5fr) repeat(2,minmax(0,1fr)); align-items:start }
+    .results-table td:first-child { grid-column:1; }
+    .results-table tr:not(.mobile-expanded) td[data-label="Website"] { display:grid }
+    .results-table tr.mobile-expanded > td.mobile-secondary:not([data-label="Actions"]) {
+      grid-column:auto;
+      grid-template-columns:minmax(0,1fr);
+      gap:5px;
+    }
+    .results-table tr.mobile-expanded > td[data-label="Review"] + td[data-label="Case"] { grid-column:span 2; }
   }
 </style>

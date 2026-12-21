@@ -145,7 +145,8 @@ Dashboard is the authenticated starting point. A new workspace offers a few
 first actions: explore the demo, investigate a target, start a guide or import an
 existing workspace. Once you have saved work, it shows what needs attention,
 what is overdue or changed since review, and your Case and watchlist counts.
-Open an item to review it. The first few items appear beside **Investigate a
+Open an item to review it. For Cases with notes, **Saved notes** opens their
+History directly. The first few items appear beside **Investigate a
 target** on wide screens and above it on smaller screens. Counts sit below the
 items. Expand **Categories with no items** to see the remaining counts.
 **Open review inbox** shows the rest. Search and file review stay at the top.
@@ -242,8 +243,10 @@ with their step until you reload; confirmed progress lasts for the current tab.
 
 #### Practise with fictional evidence
 
-Choose **Explore an example investigation** on the public homepage to open the
-demo. It uses fictional evidence, contacts no live targets, needs no sign-in
+Choose **Explore the demo** on the public homepage, or choose a fictional
+domain in the preview and follow **Explore this example**. **Start this example**
+replaces walkthrough progress in this tab. Opening the link alone does not.
+The demo uses fictional evidence, contacts no live targets, needs no sign-in
 and keeps walkthrough progress in the current tab; see **About this demo**.
 Start with a suspicious-domain, brand-lookalike or
 reported-change task, after which the tool navigation appears. **Reset demo**
@@ -872,9 +875,10 @@ the scan button runs the same list again. Loading a new list from a group or
 file opens the inputs. Opening a saved session shows its retained results
 without collecting again.
 
-In **List**, **Open Lookup** fills a separate Lookup form without collecting.
+In **List**, choose **Open Lookup** beside a domain to fill a separate Lookup
+form without collecting.
 **Risk factors** explains the retained assessment and whether a Brand Profile
-was used. **Show details** reveals secondary fields on a phone.
+was used. **Show details** reveals secondary fields on compact screens.
 The **Website** field distinguishes not collected, incomplete, unavailable and
 unknown evidence; it does not infer that a site is absent.
 **Back to Bulk results** restores the in-memory
@@ -1228,7 +1232,10 @@ when you leave the page.
 ### Cases and response preparation
 
 Open **Cases** from the Respond navigation and select a Case to open its
-workspace; **All Cases** returns to the list with your filters. A direct Case link
+workspace. On wide screens the filtered list stays beside the open Case. Use
+**Hide list** to give the record more room. On smaller screens open **Filters
+and sort** to change status, disposition or ordering. **All Cases** returns to
+the list with your filters. A direct Case link
 opens that record in your own browser workspace. If saved Cases cannot be read,
 the page says so and suggests reloading rather than showing an empty list.
 

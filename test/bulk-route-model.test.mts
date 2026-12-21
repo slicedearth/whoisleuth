@@ -231,7 +231,7 @@ test('explains missing website evidence without changing the retained activity o
     reviewStateByDomain: new Map(), mutationLabels: {},
   });
   assert.deepEqual(display.map(row => row.activity), [
-    'Website not collected · MX+SPF', 'Website evidence incomplete', 'Website evidence unavailable',
+    'Not collected · MX+SPF', 'Website evidence incomplete', 'Website evidence unavailable',
     'Website status unknown', 'Active site', 'No website result retained',
   ]);
   assert.equal(fast.activity, '— · MX+SPF');

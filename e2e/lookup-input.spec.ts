@@ -201,6 +201,20 @@ test('Check first names one existing unresolved item, links to its exact source 
   await expect(overview.locator('.open-questions')).toContainText(/HTTP observation\s*— source evidence · Not collected/u);
   await expect(overview.locator('.open-questions')).toContainText(/TLS observation\s*— source evidence · Not recorded/u);
   await followAndReturn(uncollected, '#evidence-http');
+  await overview.locator('.open-questions > summary').click();
+  const tls = overview.getByRole('link', { name: 'TLS observation', exact: true });
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await tls.press('Enter');
+    const target = page.locator('#evidence-tls');
+    await expect(target).toContainText('TLS observation · Not recorded');
+    await expect(target).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => target.evaluate(element => element.getBoundingClientRect().top
+      >= document.querySelector('.result-root .local-nav-shell')!.getBoundingClientRect().bottom)).toBe(true);
+    await back.press('Enter');
+    await expect(tls).toBeFocused();
+    await expect(target).toHaveCount(0);
+  }
 
   // Conflicting: the existing highest-priority disagreement takes precedence and links to its comparison.
   fixture = {

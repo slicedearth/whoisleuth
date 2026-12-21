@@ -201,7 +201,7 @@ test('results become labelled stacked cards at mobile width, with compact and fu
   await expect(page.getByLabel('Desktop result sort').locator('option[value="opportunity"]')).toHaveCount(0);
   await expect(page.locator('.cockpit').getByText('Opportunity', { exact: true })).toHaveCount(0);
 
-  const collapsedLabels = ['Website', 'Registrar', 'Mutation', 'Actions'];
+  const collapsedLabels = ['Website', 'Registrar', 'Mutation'];
   for (const label of collapsedLabels) {
     const collapsedCell = row.locator(`td[data-label="${label}"]`);
     await expect(collapsedCell).toHaveCount(1);
@@ -217,7 +217,8 @@ test('results become labelled stacked cards at mobile width, with compact and fu
     expect(await pseudoContent(cell, '::before')).toContain(label);
   }
   await expect(openLookup).toBeVisible();
-  await expect(row.locator('td[data-label="Actions"]')).toBeHidden();
+  await expect(row.locator('td[data-label="Actions"]')).toHaveCount(0);
+  await expect(row.locator('[data-open-lookup]')).toHaveCount(1);
 
   await expectNoHorizontalOverflow(page);
 });
@@ -275,16 +276,17 @@ test('IDN official-domain skeleton evidence renders, filters, and contributes on
   }));
 
   await runBulkScan(page, ['xn--smple-4ve.example']);
-  const row = page.locator('.results-table tbody tr');
+  const row = page.locator('.results-table tbody tr[id]');
   await expect(row.getByText('Unicode: sаmple.example', { exact: true })).toBeVisible();
   await expect(row.getByText('Mixed writing scripts', { exact: true })).toBeVisible();
   await expect(row.getByText('Official-domain skeleton match', { exact: true })).toBeVisible();
   const riskCell = row.locator('td[data-label="Risk"]');
   await expect(riskCell).toContainText('Lower');
   await expect(riskCell).toContainText(`Risk model v${RISK_MODEL_VERSION}`);
-  await riskCell.locator('summary[aria-label*="Risk factors"]').click();
-  await expect(riskCell).toContainText('26/100');
-  await expect(riskCell).toContainText(/IDN skeleton matches an official Brand Profile domain/u);
+  await riskCell.getByRole('button', { name: /Risk factors/u }).click();
+  const breakdown = page.getByRole('region', { name: /Risk explanation for/u });
+  await expect(breakdown).toContainText('26/100');
+  await expect(breakdown).toContainText(/IDN skeleton matches an official Brand Profile domain/u);
 
   await openBulkFilters(page);
   await page.getByRole('button', { name: 'IDN / confusable' }).click();
@@ -329,14 +331,15 @@ test('the current Risk model exposes capped cross-family corroboration in Bulk t
   }));
 
   await runBulkScan(page, ['candidate.example']);
-  const row = page.locator('.results-table tbody tr');
+  const row = page.locator('.results-table tbody tr[id]');
   const riskCell = row.locator('td[data-label="Risk"]');
   await expect(riskCell).toContainText('Elevated');
   await expect(riskCell).toContainText(`Risk model v${RISK_MODEL_VERSION}`);
-  await riskCell.locator('summary[aria-label*="Risk factors"]').click();
-  await expect(riskCell).toContainText('79/100');
-  await expect(riskCell).toContainText('Profile applied to this scan');
-  await expect(riskCell).toContainText(/Corroborating context across 3 independent evidence families/u);
+  await riskCell.getByRole('button', { name: /Risk factors/u }).click();
+  const breakdown = page.getByRole('region', { name: /Risk explanation for/u });
+  await expect(breakdown).toContainText('79/100');
+  await expect(breakdown).toContainText('Profile applied to this scan');
+  await expect(breakdown).toContainText(/Corroborating context across 3 independent evidence families/u);
 
   await openBulkFilters(page);
   await page.getByRole('button', { name: 'high risk' }).click();

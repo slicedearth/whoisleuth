@@ -243,6 +243,23 @@ test('installation modes stay accessible without collecting evidence or opening 
   expect(await page.evaluate(() => (window as unknown as { guideStorageAttempts: number }).guideStorageAttempts)).toBe(0);
 });
 
+test('the homepage carries only a selected fictional example into the walkthrough', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('.discover-panel .candidate-row').nth(1).click();
+  const example = page.getByRole('link', { name: /^Explore this example\s*:\s*examplesh0p\.example$/u });
+  await expect(example).toHaveAttribute('href', '/demo?example=character-edit');
+  await example.press('Enter');
+  await expect(page.locator('.example-entry')).toContainText('examplesh0p.example');
+  await page.getByRole('button', { name: 'Start this example' }).click();
+  await expect(page.locator('.demo-decision-brief')).toBeVisible();
+  await page.goto('/demo?example=credential-lure');
+  await page.getByRole('button', { name: 'Keep current progress' }).click();
+  await expect(page.locator('.demo-workspace')).toContainText('examplesh0p.example');
+  await page.goto('/demo?example=character-edit&example=credential-lure');
+  await expect(page.locator('.demo-workspace')).toContainText('examplesh0p.example');
+  await expect(page.locator('.example-entry')).toHaveCount(0);
+});
+
 test('homepage presents plain-language goals, restrained branding, and synthetic product previews', async ({ page }) => {
   await page.goto('/');
 
@@ -410,7 +427,13 @@ test('public resources offer task-specific source boundaries on desktop and mobi
 
   await expect(page.getByRole('heading', { name: 'Guides for common investigation tasks' })).toBeVisible();
   await expect(page.locator('.page-sections')).toBeVisible();
+  const filter = page.getByRole('searchbox', { name: 'Filter guides' });
+  await filter.fill('unmatched term');
+  await expect(page.getByText(/No matching guide/u)).toBeVisible();
+  await page.getByRole('button', { name: 'Clear filter', exact: true }).click();
+  await expect(filter).toBeFocused();
   await expect(page.locator('.resource-grid article')).toHaveCount(PUBLIC_RESOURCES.length);
+  await filter.fill('RDAP WHOIS');
   await page.locator('.resource-grid').getByRole('link', { name: 'RDAP versus WHOIS', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'RDAP versus WHOIS', exact: true })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Public navigation' }).getByRole('link', { name: 'Resources' })).toHaveAttribute('aria-current', 'location');

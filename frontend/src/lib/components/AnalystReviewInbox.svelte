@@ -61,6 +61,9 @@
   let nextActionFilter = $state<AnalystReviewNextAction | ''>('');
   let evidenceFamilyFilter = $state<AnalystReviewEvidenceFamily | ''>('');
   let lifecycleFilter = $state<AnalystReviewLifecycleState | ''>('');
+  const activeFilterCount = $derived([
+    kindFilter, sourceFilter, ageFilter, caseFilter.trim(), priorityFilter, nextActionFilter, evidenceFamilyFilter, lifecycleFilter,
+  ].filter(Boolean).length);
   let page = $state(1);
   let expandedId = $state<string | null | undefined>(undefined);
   let reviewDrafts = $state<ReviewFormDraft[]>([]);
@@ -271,7 +274,7 @@
     <p class="notice">Current evidence, provider, review-time and decision dependencies. Items can also appear in Needs action.</p>
   {/if}
   <details class="advanced-filters">
-    <summary>Advanced filters</summary>
+    <summary>Advanced filters{activeFilterCount ? ' · ' + activeFilterCount + ' active' : ''}</summary>
     <div class="detail-filters responsive-grid" role="group" aria-label="Advanced review filters">
       <label class="field">Item type
         <select bind:value={kindFilter} onchange={() => { page = 1; }}>

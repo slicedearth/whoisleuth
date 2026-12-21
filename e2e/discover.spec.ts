@@ -1201,11 +1201,12 @@ test('Bulk marks a CT candidate whose earliest certificate predates its current 
   const openLookup = earlier.getByRole('button', { name: 'Open Lookup for example.invalid', exact: true });
   const more = earlier.getByRole('button', { name: /details for example\.invalid/u });
   const risk = earlier.getByLabel('Risk factors for example.invalid', { exact: true });
-  const riskDetails = earlier.locator('details.risk-detail');
+  const riskDetails = page.getByRole('region', { name: 'Risk explanation for example.invalid' });
   const riskWidthRatio = () => riskDetails.evaluate(detail => detail.getBoundingClientRect().width / detail.closest('tr')!.getBoundingClientRect().width);
   await expect(openLookup).toBeVisible();
   await expect(more).toHaveAttribute('aria-expanded', 'false');
-  await expect.poll(riskWidthRatio).toBeLessThan(0.6);
+  await expect(risk).toHaveAttribute('aria-expanded', 'false');
+  await expect(riskDetails).toHaveCount(0);
   await more.click();
   await risk.click();
   await expect(riskDetails).toContainText('No profile applied to this scan');
@@ -1215,12 +1216,16 @@ test('Bulk marks a CT candidate whose earliest certificate predates its current 
   const shortlist = page.getByRole('region', { name: 'Results', exact: true }).getByRole('button', { name: /^Shortlist \(1\)/u });
   await expect(shortlist).toBeVisible();
   await openLookup.press('Enter');
+  await expect(returnLink).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => returnLink.evaluate(link =>
+    link.getBoundingClientRect().top >= document.querySelector('.shell .site-header')!.getBoundingClientRect().bottom)).toBe(true);
   await returnLink.press('Enter');
-  await expect(page.locator('.results-table tbody tr')).toHaveCount(2);
+  await expect(page.locator('.results-table tbody tr[id]')).toHaveCount(2);
   await expect(openLookup).toBeFocused();
   await expect(openLookup).toBeInViewport();
   await expect(more).toHaveAttribute('aria-expanded', 'true');
-  await expect(riskDetails).toHaveAttribute('open', '');
+  await expect(risk).toHaveAttribute('aria-expanded', 'true');
+  await expect(riskDetails).toBeVisible();
   await expect.poll(riskWidthRatio).toBeGreaterThan(0.8);
   await expect(page.locator('#domains')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Edit inputs', exact: true })).toBeVisible();

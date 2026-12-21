@@ -8,12 +8,14 @@
     trackCurrent = false,
     onnavigate,
     action,
+    height = $bindable(0),
   }: {
     label: string;
     links: Array<{ href: `#${string}`; label: string }>;
     trackCurrent?: boolean;
     onnavigate?: (href: `#${string}`) => void;
     action?: Snippet | undefined;
+    height?: number;
   } = $props();
 
   let activeHref = $state('');
@@ -114,7 +116,7 @@
   });
 </script>
 
-<div class="local-nav-shell" class:track-current={trackCurrent} class:with-action={Boolean(action)} class:show-start-fade={showStartFade} class:show-end-fade={showEndFade && !action}>
+<div class="local-nav-shell" bind:offsetHeight={height} class:track-current={trackCurrent} class:with-action={Boolean(action)} class:show-start-fade={showStartFade} class:show-end-fade={showEndFade && !action}>
   {#if trackCurrent}
     <label class="local-nav-select">
       <span>Jump to section</span>

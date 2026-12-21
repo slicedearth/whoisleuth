@@ -1,4 +1,5 @@
 import type { CaseRecord } from './case-model.ts';
+import { caseSavedNotesHref } from './case-response-stage.ts';
 import { caseStatusIsClosed } from './case-record-decisions.ts';
 import { analystReviewAttentionHref, analystReviewNeedsAttention } from './analyst-review-attention.ts';
 import type { AnalystReviewInbox } from './analyst-review-inbox.ts';
@@ -33,6 +34,7 @@ export type DashboardAttentionItem = Readonly<{
   title: string;
   detail: string;
   href: string;
+  savedNotesHref?: string;
   lifecycle: AnalystReviewLifecycle;
   dueAt: string | null;
   source: string;
@@ -93,6 +95,7 @@ export function buildDashboardAttentionSummary(input: Readonly<{
   const now = typeof input.now === 'string' && Number.isFinite(Date.parse(input.now))
     ? new Date(input.now).toISOString()
     : new Date(0).toISOString();
+  const withNotes = new Set(input.cases.filter(record => record.notes.length).map(record => record.id));
   const bySubject = new Map<string, DashboardAttentionItem>();
   for (const item of input.inbox.items) {
     if (!analystReviewNeedsAttention(item.lifecycle)) continue;
@@ -101,6 +104,8 @@ export function buildDashboardAttentionSummary(input: Readonly<{
       title: item.title,
       detail: item.detail,
       href: analystReviewAttentionHref(item.subjectKey),
+      ...(item.kind === 'case' && item.caseId && withNotes.has(item.caseId)
+        ? { savedNotesHref: caseSavedNotesHref(item.caseId) } : {}),
       lifecycle: item.lifecycle,
       dueAt: item.dueAt,
       source: item.source,

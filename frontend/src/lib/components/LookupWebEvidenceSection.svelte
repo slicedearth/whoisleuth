@@ -49,6 +49,7 @@
     setServiceDependencyScope,
     setServiceDependencyFalsePositives,
     sourceCheckpoint,
+    missingSource,
   }: {
     result: LookupHttpResponse | null;
     view: LookupView;
@@ -67,6 +68,7 @@
     onready: () => void | Promise<void>;
     setServiceDependencyScope: (value: string) => void;
     setServiceDependencyFalsePositives: (value: string) => void;
+    missingSource?: Snippet;
     sourceCheckpoint?: Snippet<[CheckpointFact['category'], string]>;
   } = $props();
 
@@ -127,6 +129,7 @@
     {onhide}
   />
   {#if expanded}
+    {@render missingSource?.()}
     {#if surfaces.network.visible}
       <div class="evidence-component" id="evidence-network"
         ><DeferredSurface

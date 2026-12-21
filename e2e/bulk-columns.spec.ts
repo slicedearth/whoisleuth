@@ -57,7 +57,7 @@ test('saved Bulk columns survive reload without collecting targets or dropping r
       await picker.scrollIntoViewIfNeeded();
       await expectNoHorizontalOverflow(page);
       if (width >= 1024) {
-        const wrappedLabels = await page.locator('.results-table th,.results-table .draft-actions .open-lookup').evaluateAll(elements => elements.filter(element => {
+        const wrappedLabels = await page.locator('.results-table th,.results-table .row-primary-actions .open-lookup').evaluateAll(elements => elements.filter(element => {
           const range = document.createRange(); range.selectNodeContents(element.querySelector('button') ?? element);
           const lines = new Set([...range.getClientRects()].filter(rect => rect.height > 0).map(rect => Math.round(rect.top)));
           return lines.size > 1;
