@@ -14,6 +14,6 @@ export default defineConfig({
   updateSnapshots: 'none',
   projects: [
     ...base.projects!.filter(project => functional.dependencies?.includes(project.name ?? '')),
-    { ...functional, testMatch: 'visual-checks.ts', use: { ...functional.use, reducedMotion: 'reduce', timezoneId: 'UTC' } },
+    { ...functional, testMatch: ['visual-checks.ts', 'interface-lab.ts'], use: { ...functional.use, reducedMotion: 'reduce', timezoneId: 'UTC' } },
   ],
 });

@@ -360,7 +360,20 @@ whole scrolling documents.
 npx --no-install playwright test --config=e2e/visual.config.ts --update-snapshots=missing
 ```
 
-Inspect the images in `playwright/visual-baselines`. After a change, run
+Inspect the images in `playwright/visual-baselines`. The optional suite
+also writes self-contained control galleries to the test output. Open each
+`gallery.html` before the next run. It pairs synthetic, signed-in examples with
+reading checks on public and private controls. No gallery is served by the app.
+
+The 125%, 150% and 200% profiles combine a reduced desktop viewport and
+corresponding pixel scale. These measure effective layout and rasterisation,
+not physical display settings or browser chrome. The large-text cases add a
+separate text increase. The shortcut, file comparison and findings tasks
+attach their key counts, pointer clicks and scroll distances as JSON. Each
+measurement starts at a ready control, not at page load. These are keyboard
+interaction budgets, not elapsed-time benchmarks or user research.
+
+After a change, run
 the comparison **without** updating those images:
 
 ```sh
