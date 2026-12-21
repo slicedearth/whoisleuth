@@ -18,7 +18,7 @@
   let { domain, canSave, buildSnapshot }: {
     domain: string;
     canSave: boolean;
-    buildSnapshot: () => unknown;
+    buildSnapshot: () => WebsiteProfileSnapshot;
   } = $props();
   let snapshots = $state<WebsiteProfileSnapshot[]>([]);
   let beforeId = $state('');
@@ -98,11 +98,12 @@
     operation = 'busy';
     message = '';
     try {
-      const next = await retainWebsiteSnapshot(buildSnapshot());
+      const candidate = buildSnapshot();
+      const next = await retainWebsiteSnapshot(candidate);
       if (!owns(generation, expectedDomain)) return;
       snapshots = next;
       selectLatest();
-      const retained = next.find((item) => item.domain === expectedDomain);
+      const retained = next.find((item) => item.id === candidate.id);
       message = `Saved a compact website-profile snapshot for ${expectedDomain}${retained?.certificate ? ' with one observed leaf-certificate record' : ''}.`;
     } catch (cause) {
       if (!owns(generation, expectedDomain)) return;

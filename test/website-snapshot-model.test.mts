@@ -51,9 +51,9 @@ function snapshot(
       rawHtml: '<html>excluded</html>',
     },
     identityValues: {
-      resourceHosts: ['assets.snapshot.invalid', 'not a host'],
-      trackingIdentifiers: [{ type: 'analytics', value: 'TRACK-1' }, { type: 'invalid!', value: 'drop' }],
-      formActionOrigins: ['https://forms.snapshot.invalid', 'https://forms.snapshot.invalid/path?secret=1'],
+      resourceHosts: ['assets.snapshot.invalid'],
+      trackingIdentifiers: [{ type: 'analytics', value: 'TRACK-1' }],
+      formActionOrigins: ['https://forms.snapshot.invalid'],
       rawAction: 'excluded',
     },
     sources: [{ source: 'page', state: 'success', response: 'excluded' }],
@@ -127,6 +127,86 @@ describe('website profile snapshots', () => {
     }
   });
 
+  test('rejected collection members cannot become additions or removals after import and reload', () => {
+    const original = snapshot('first');
+    const malformed: Array<[string, Record<string, unknown>]> = [
+      ['technology.cms-one', { technologies: [{ id: 'cms-one', name: 'x'.repeat(121) }] }],
+      ['technology.cms-one', { technologies: 'invalid' }],
+      ['posture.https', { posture: [{ id: 'https' }] }],
+      ['source.page', { sources: [{ source: 'page', state: '' }] }],
+      ['dependency.CNAME:service.example.net', { dependencies: [{ ...original.dependencies[0], state: 'invalid' }] }],
+      ['identityValues.resourceHosts.assets.snapshot.invalid', { identityValues: { resourceHosts: ['not a host'] } }],
+      ['identityValues.trackingIdentifiers.analytics:TRACK-1', { identityValues: { trackingIdentifiers: [null] } }],
+      ['identityValues.formActionOrigins.https://forms.snapshot.invalid', { identityValues: { formActionOrigins: ['https://forms.snapshot.invalid/path'] } }],
+    ];
+    for (const [field, invalid] of malformed) {
+      for (const earlier of [false, true]) {
+        const first = snapshot('first', EARLIER, earlier ? invalid : {});
+        const second = snapshot('second', LATER, earlier ? {} : invalid);
+        const imported = mergeWebsiteSnapshots([], [first, second]);
+        const { snapshots } = normalizeWebsiteSnapshotStore(JSON.parse(serializeWebsiteSnapshotStore(imported.snapshots)));
+        const partial = snapshots[earlier ? 1 : 0]!;
+        assert.equal(partial.complete, false);
+        assert.equal(partial.truncated, true);
+        const result = compareWebsiteSnapshots(snapshots[1], snapshots[0]);
+        assert.equal(result.complete, false);
+        assert.equal(result.changes.find(change => change.field === field)?.state, 'incomparable', field);
+        assert.deepEqual(result.dependencyTransitions, []);
+      }
+    }
+  });
+
+  test('contradictory nested keys remain incomparable in either order without rewriting retained evidence', () => {
+    const first = normalizeWebsiteProfileSnapshot(snapshot('first'))!;
+    const second = normalizeWebsiteProfileSnapshot(snapshot('second', LATER))!;
+    const conflicting = {
+      technologies: [first.technologies[0]!, { ...first.technologies[0]!, name: 'Another CMS' }],
+      posture: [first.posture[0]!, { id: 'https', state: 'not_observed' }],
+      dependencies: [first.dependencies[0]!, { ...first.dependencies[0]!, state: 'unresolved' }],
+    };
+    for (const earlier of [false, true]) {
+      for (const reverse of [false, true]) {
+        const values = structuredClone(conflicting);
+        if (reverse) for (const list of Object.values(values)) list.reverse();
+        const snapshots = [earlier ? second : { ...second, ...values }, earlier ? { ...first, ...values } : first];
+        const bytes = JSON.stringify({ schema: WEBSITE_SNAPSHOT_SCHEMA, version: WEBSITE_SNAPSHOT_SCHEMA_VERSION, snapshots });
+        const imported = mergeWebsiteSnapshots([], JSON.parse(bytes));
+        assert.equal(serializeWebsiteSnapshotStore(imported.snapshots), bytes);
+        const restored = normalizeWebsiteSnapshotStore(JSON.parse(bytes)).snapshots;
+        const result = compareWebsiteSnapshots(restored[1], restored[0]);
+        assert.equal(result.complete, false);
+        assert.deepEqual(result.changes.map(change => [change.field, change.state]), [
+          ['technology.cms-one', 'incomparable'], ['posture.https', 'incomparable'],
+          ['dependency.CNAME:service.example.net', 'incomparable'],
+        ]);
+        assert.deepEqual(result.dependencyTransitions, []);
+      }
+    }
+    const identical = compareWebsiteSnapshots(first, {
+      ...second, technologies: [...first.technologies, ...first.technologies],
+      posture: [...first.posture, ...first.posture], dependencies: [...first.dependencies, ...first.dependencies],
+    });
+    assert.equal(identical.complete, true);
+    assert.deepEqual(identical.changes, []);
+  });
+
+  test('a conflict beyond the dependency limit cannot create a directional transition', () => {
+    const first = snapshot('first');
+    const active = first.dependencies[0]!;
+    const unresolved = { ...active, state: 'unresolved' };
+    const others = Array.from({ length: 19 }, (_, i) => ({ ...active, target: `other-${i}.example` }));
+    for (const dependencies of [[active, ...others, unresolved], [unresolved, ...others, active]]) {
+      const store = mergeWebsiteSnapshots([], [first, snapshot('last', LATER, { dependencies })]);
+      const { snapshots } = normalizeWebsiteSnapshotStore(JSON.parse(serializeWebsiteSnapshotStore(store.snapshots)));
+      const result = compareWebsiteSnapshots(snapshots[1], snapshots[0]);
+      assert.equal(result.complete, false);
+      assert.ok(result.changes.every(change => change.state === 'incomparable'));
+      assert.deepEqual(result.dependencyTransitions, []);
+    }
+    const control = compareWebsiteSnapshots(first, snapshot('last', LATER, { dependencies: [unresolved] }));
+    assert.deepEqual(control.dependencyTransitions.map(change => change.state), ['active_to_unresolved']);
+  });
+
   test('legacy full sets, tied save times and inconsistent flags preserve the verified store bytes', () => {
     const first = normalizeWebsiteProfileSnapshot(snapshot('z-first'))!;
     const dependencies = Array.from({ length: 20 }, (_, index) => ({
@@ -175,6 +255,40 @@ describe('website profile snapshots', () => {
     assert.equal(saveWebsiteSnapshot([older], newer)[0]?.observedAt, LATER);
   });
 
+  test('same-clock conflicts cannot overwrite a stored ID across separate imports or saves', () => {
+    const first = snapshot('shared');
+    const second = { ...first, technologies: [] };
+    for (const [original, conflict] of [[first, second], [second, first]] as const) {
+      const local = mergeWebsiteSnapshots([], [original]).snapshots;
+      const bytes = serializeWebsiteSnapshotStore(local);
+      for (const incoming of [[snapshot('other'), conflict], [conflict, snapshot('other')]]) {
+        assert.throws(() => mergeWebsiteSnapshots(local, incoming), /Conflicting records/u);
+      }
+      assert.throws(() => saveWebsiteSnapshot(local, conflict), /Conflicting records/u);
+      assert.equal(serializeWebsiteSnapshotStore(local), bytes);
+      assert.equal(serializeWebsiteSnapshotStore(mergeWebsiteSnapshots(local, [original]).snapshots), bytes);
+      assert.equal(serializeWebsiteSnapshotStore(saveWebsiteSnapshot(local, original)), bytes);
+      const updated = mergeWebsiteSnapshots(local, [{ ...conflict, observedAt: LATER, savedAt: LATER }]);
+      assert.equal(updated.updated, 1);
+      assert.equal(updated.snapshots[0]!.technologies.length, conflict.technologies.length);
+    }
+  });
+
+  test('saving fails before a candidate can be silently dropped by retention', () => {
+    for (const global of [false, true]) {
+      const limit = global ? MAX_WEBSITE_SNAPSHOTS : MAX_WEBSITE_SNAPSHOTS_PER_DOMAIN;
+      const local = Array.from({ length: limit }, (_, index) =>
+        snapshot(`local-${index}`, LATER, global ? { domain: `site-${index}.example` } : {}));
+      const bytes = serializeWebsiteSnapshotStore(local);
+      assert.throws(() => saveWebsiteSnapshot(local, snapshot('delayed')), /Newer snapshots.*clock/u);
+      assert.equal(serializeWebsiteSnapshotStore(local), bytes);
+      const retained = saveWebsiteSnapshot(local, snapshot('latest', '2026-07-29T02:00:00.000Z'));
+      assert.equal(retained.length, limit);
+      assert.equal(retained[0]!.id, 'latest');
+      assert.ok(saveWebsiteSnapshot(local.slice(1), snapshot('delayed')).some(item => item.id === 'delayed'));
+    }
+  });
+
   test('snapshot imports never evict local records at per-domain or total capacity', () => {
     for (const globalCapacity of [false, true]) {
       const local = normalizeWebsiteSnapshotStore(Array.from({ length: globalCapacity ? MAX_WEBSITE_SNAPSHOTS : MAX_WEBSITE_SNAPSHOTS_PER_DOMAIN }, (_, index) =>
@@ -215,9 +329,16 @@ describe('website profile snapshots', () => {
   });
 
   test('normalizes only the bounded curated evidence contract', () => {
-    const normalized = normalizeWebsiteProfileSnapshot(snapshot('snapshot-one'));
+    const normalized = normalizeWebsiteProfileSnapshot(snapshot('snapshot-one', EARLIER, { identityValues: {
+      resourceHosts: ['assets.snapshot.invalid', 'not a host'],
+      trackingIdentifiers: [{ type: 'analytics', value: 'TRACK-1' }, { type: 'invalid!', value: 'drop' }],
+      formActionOrigins: ['https://forms.snapshot.invalid', 'https://forms.snapshot.invalid/path?secret=1'],
+      rawAction: 'excluded',
+    } }));
 
     assert.ok(normalized);
+    assert.equal(normalized.complete, false);
+    assert.equal(normalized.truncated, true);
     assert.equal(normalized.domain, 'snapshot.invalid');
     assert.deepEqual(normalized.technologies, [{
       id: 'cms-one',

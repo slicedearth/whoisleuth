@@ -7,6 +7,7 @@
   import LookupFamilySummary from '#lib/components/LookupFamilySummary.svelte';
   import LookupEvidenceSection from './LookupEvidenceSection.svelte';
   import WebsiteSnapshotManager from '#lib/components/WebsiteSnapshotManager.svelte';
+  import type { WebsiteProfileSnapshot } from '#lib/website-snapshots.ts';
   import type { BrandProfile } from '#lib/brand-profiles.ts';
   import {
     boundedTechnologyText,
@@ -61,7 +62,7 @@
     expanded: boolean;
     serviceDependencyScope: string;
     serviceDependencyFalsePositives: string;
-    buildSnapshot: () => unknown;
+    buildSnapshot: () => WebsiteProfileSnapshot;
     onpreload: () => void;
     onshow: () => void | Promise<void>;
     onhide: () => void | Promise<void>;

@@ -79,6 +79,19 @@ describe('website-profile clusters', () => {
     assert.equal(filterWebsiteProfileClusters(summary, 'identity').length, 1);
   });
 
+  test('does not select an arbitrary technology name from a contradictory snapshot', () => {
+    const first = snapshot('one.example', 'one', '2026-02-01T00:00:00.000Z');
+    const second = snapshot('two.example', 'two', '2026-02-02T00:00:00.000Z');
+    const item = first.technologies[0]!;
+    const conflict = { ...item, name: 'Other platform' };
+    for (const technologies of [[item, conflict], [conflict, item]]) {
+      const summary = buildWebsiteProfileClusters([{ ...first, technologies }, second]);
+      assert.deepEqual(summary.clusters.map(cluster => cluster.kind), ['identity']);
+    }
+    const control = buildWebsiteProfileClusters([{ ...first, technologies: [item, item] }, second]);
+    assert.ok(control.clusters.some(cluster => cluster.kind === 'technology'));
+  });
+
   test('keeps incomplete source quality explicit in a cluster', () => {
     const first = { ...snapshot('one.example', 'one', '2026-02-01T00:00:00.000Z'), complete: false };
     const summary = buildWebsiteProfileClusters([

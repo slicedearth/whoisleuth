@@ -556,8 +556,8 @@
       securityPostureFindings: pageDisplay.securityPostureFindings,
       diagnostics: {
         ...diagnostics,
-        dns: { status: dnsEvidence.status, complete: serviceDependencyReview?.complete === true, truncated: dnsEvidence.truncated },
-        http: { status: httpEvidence.status, complete: httpEvidence.complete === true, truncated: httpEvidence.truncated },
+        dns: { status: dnsEvidence.status ?? null, complete: serviceDependencyReview?.complete === true, truncated: dnsEvidence.truncated ?? null },
+        http: { status: httpEvidence.status ?? null, complete: httpEvidence.complete === true, truncated: httpEvidence.truncated ?? null },
       },
       dependencies: serviceDependencyReview?.dependencies ?? [],
     });

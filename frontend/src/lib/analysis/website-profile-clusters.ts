@@ -2,6 +2,7 @@ import {
   MAX_WEBSITE_SNAPSHOTS,
   WEBSITE_SNAPSHOT_COLLECTION_LIMITS,
   websiteSnapshotFieldComplete,
+  websiteSnapshotItems,
   websiteSnapshotProfileComparability,
   websiteSnapshotTimeline,
   type WebsiteIdentityDigests,
@@ -350,7 +351,8 @@ export function buildWebsiteProfileClusters(
   const ambiguous = histories.size - latest.length;
   const values = new Map<string, ClusterInput>();
   for (const snapshot of retainedSnapshots) {
-    for (const technology of snapshot.technologies) {
+    for (const technology of websiteSnapshotItems(snapshot.technologies).values()) {
+      if (!technology) continue;
       add(values, {
         kind: 'technology',
         key: `technology:${technology.id}`,

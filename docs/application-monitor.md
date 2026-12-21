@@ -53,7 +53,13 @@ with paged results that keep every domain in each group.
 If the latest observations for a domain disagree at the same time, the
 comparison cannot choose a current profile. In **Website profile snapshots**
 in Lookup, compare two distinct observation times. A field missing from a
-clipped list is not evidence that it was removed.
+clipped list or one with rejected entries is not evidence that it was
+removed. Conflicting values for one technology, posture check or dependency
+are incomparable, regardless of their order.
+
+Importing different evidence under the same snapshot ID and identical
+observation and save times stops the import. If newer records fill the
+storage limit, check the clock before saving another snapshot.
 
 The **Retained evidence gallery** compares PNG images or text files saved in
 different Cases. Search Case titles, references, domains, file names or declared
