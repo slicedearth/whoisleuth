@@ -17,7 +17,8 @@ and machine output contains no ANSI or transient progress text.
   `bulk` and `monitor-tick` each settled target or Lookup attempt adds one
   record with its index and outcome only; no target or evidence is included.
   For `monitor-tick`, `ok` is false for a recorded inconclusive attempt, even
-  when its Lookup returned a response.
+  when its Lookup returned a response. A Lookup using a source cache with no
+  accepted edition emits a warning event and continues with bundled data.
 - `bulk --jsonl --stream` writes each selected record to stdout as its target
   settles, in completion order. Records keep their input `index`; the default
   `--jsonl` output waits for the run and keeps input order.

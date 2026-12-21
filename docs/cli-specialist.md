@@ -285,8 +285,9 @@ State preview cannot be combined with network approval or file output.
 
 To execute one local
 cycle, use `monitor-tick plan.json --state monitor-state.json --approve-network
---json --output observations.json`; add `--events` for JSON Lines progress on
-standard error in place of the summary line. Each invocation starts at most two serial
+--json --output observations.json`. For JSON Lines progress on standard error,
+use `monitor-tick plan.json --state monitor-state.json --approve-network --json --events`
+instead. This writes the observations to standard output. Each invocation starts at most two serial
 Lookups within the existing 24-second deadline. Invoke it again with the same
 plan/state to resume; it does not install a daemon or operating-system schedule.
 At most 100 distinct registrable domains are admitted. The daily attempt quota

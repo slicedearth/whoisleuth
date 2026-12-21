@@ -62,8 +62,11 @@ export async function runLookupCollection(
       const text = await context.readInput(args.sourceCache, MAX_CLI_SOURCE_CACHE_BYTES, 'Source edition cache');
       const { admitted } = await readSourceCache(text, new Date(context.now()));
       dependencies.signal?.throwIfAborted();
-      if (!admitted) context.writeStderr('No edition has been accepted in this cache; using bundled data.\n');
-      else if (!admitted.current) throw new TypeError();
+      if (!admitted) {
+        const reason = 'No edition has been accepted in this cache; using bundled data.';
+        if (eventProgress.enabled) eventProgress.emit({ event: 'warning', reason });
+        else context.writeStderr(`${reason}\n`);
+      } else if (!admitted.current) throw new TypeError();
       else sourceEditions = admitted.source === 'sslbl' ? { sslbl: admitted.data } : { kev: admitted.data };
     } catch {
       dependencies.signal?.throwIfAborted();

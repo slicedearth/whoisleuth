@@ -10,6 +10,7 @@ import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { CliUsageError, parseCliArguments } from '../cli/arguments.mts';
+import { writeSourceCache } from '../cli/source-cache.mts';
 import { createBulkCheckpointWriter, parseBulkCheckpoint } from '../cli/bulk-checkpoint.mts';
 import EXIT_CODES from '../cli/exit-codes.mts';
 import { dnsChangeMxRecheck } from './dns-change-verification-fixture.mts';
@@ -1064,6 +1065,38 @@ describe('strict exit and machine progress events', () => {
         registrar: { status: 'partial' },
       },
     }), [{ path: 'diagnostics.registrar.status', state: 'partial' }]);
+  });
+
+  test('the documented monitoring examples keep file output separate from progress events', async () => {
+    const guide = await readFile(new URL('../docs/cli-specialist.md', import.meta.url), 'utf8');
+    const commands = [...guide.matchAll(/\x60(monitor-tick plan\.json --state monitor-state\.json --approve-network[^\x60]*)\x60/gu)]
+      .map(match => match[1]!.trim().split(/\s+/u));
+    assert.ok(commands.some(argv => argv.includes('--output')));
+    assert.ok(commands.some(argv => argv.includes('--events')));
+    for (const argv of commands) assert.doesNotThrow(() => parseCliArguments(argv));
+  });
+
+  test('an empty source cache warns without breaking the progress stream or disclosing paths', async t => {
+    const root = await mkdtemp(join(tmpdir(), 'source-cache-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const path = join(root, 'unaccepted-cache.json');
+    await writeFile(path, writeSourceCache({ source: 'sslbl', current: null, lastAttemptAt: NOW }));
+    for (const events of [false, true]) {
+      const stdout = capture(), stderr = capture();
+      const code = await runCli(['lookup', 'example.test', '--deep', '--json', '--source-cache', path, ...(events ? ['--events'] : [])], {
+        stdout: stdout.stream, stderr: stderr.stream, now: () => NOW,
+        runUnifiedLookup: async () => lookupResult('example.test'),
+      });
+      assert.equal(code, 0, stderr.value());
+      assert.equal(JSON.parse(stdout.value()).schema, 'whoisleuth.cli.lookup');
+      assert.match(stderr.value(), /using bundled data/u);
+      assert.doesNotMatch(stderr.value(), /unaccepted-cache|example\.test/u);
+      if (!events) continue;
+      const records = stderr.value().trim().split('\n').map(line => JSON.parse(line));
+      assert.deepEqual(records.map(row => row.event), ['started', 'warning', 'completed']);
+      assert.ok(records.every((row, index) => row.schema === CLI_PROGRESS_EVENT_SCHEMA
+        && row.version === CLI_PROGRESS_EVENT_VERSION && row.sequence === index));
+    }
   });
 
   test('keeps the final JSON document on stdout and emits only versioned JSONL on stderr', async () => {
