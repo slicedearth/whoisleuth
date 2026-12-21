@@ -1,11 +1,12 @@
 import type { ClassifiedQuery } from '../lib/classify.mts';
-import { plannedLookupSources } from '../packages/evidence/lookup-collection-receipt.mts';
+import { LOOKUP_SOURCE_LABELS } from '../packages/evidence/lookup-collection-review.mts';
+import { plannedLookupSources, type LookupSourceId } from '../packages/evidence/lookup-collection-receipt.mts';
 
 export const CLI_LOOKUP_PLAN_SCHEMA = 'whoisleuth.cli.lookup-plan';
 export const CLI_LOOKUP_PLAN_VERSION = 1;
 
 type PlannedSource = Readonly<{
-  source: string;
+  source: LookupSourceId;
   purpose: string;
   disclosure: string;
   conditional: boolean;
@@ -116,14 +117,14 @@ function formatCliLookupPlan(plan: CliLookupPlan): string {
     ...(plan.target.inputHostname && plan.target.inputHostname !== plan.target.normalized
       ? [`Submitted hostname: ${plan.target.inputHostname}`] : []),
     `Type: ${plan.target.type}`,
-    `Mode: ${plan.mode}`,
+    `Mode: ${plan.mode === 'deep' ? 'Deep' : 'Fast'}`,
     'Network requests made: no',
     'Collection requires network: yes',
     '',
     'Planned collection:',
   ];
   for (const source of plan.planning.sources) {
-    lines.push(`  ${source.source}${source.conditional ? ' (conditional)' : ''}`);
+    lines.push(`  ${LOOKUP_SOURCE_LABELS[source.source]}${source.conditional ? ' (conditional)' : ''}`);
     lines.push(`    ${source.purpose}`);
     lines.push(`    Disclosure: ${source.disclosure}`);
   }

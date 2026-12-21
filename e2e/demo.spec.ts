@@ -833,7 +833,7 @@ test('Case practice is reachable, responsive and discarded on restart or reload'
   const verifyIsolation = await isolateCasePractice(page);
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto('/demo');
-  const jump = page.getByRole('link', { name: 'Jump to Case practice', exact: true });
+  const jump = page.getByRole('link', { name: 'Jump to Case forms', exact: true });
   await expect(jump).toBeInViewport();
   await jump.press('Enter');
   await expect(page).toHaveURL(/\/demo#case-practice$/u);

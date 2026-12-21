@@ -63,7 +63,7 @@
     <p class="eyebrow">Lookup result</p>
     <h2 id="lookup-result-title"><DomainReading name={title} registration={registrableDomain} /></h2>
     {#if isSubdomain}
-      <p class="scope">Registration: {registrableDomain}.{'\n'}{#if depth === 'deep' && observationHostname}DNS, TLS and web observation target: {observationHostname}.{:else}Submitted hostname: {inputHostname}.{/if}</p>
+      <p class="scope">Registration: <code>{registrableDomain}</code>.{'\n'}{#if depth === 'deep' && observationHostname}DNS, TLS and web observation target: <code>{observationHostname}</code>.{:else}Submitted hostname: <code>{inputHostname}</code>.{/if}</p>
     {/if}
     {#if depth === 'deep' && finalHost && observationHostname && finalHost !== observationHostname}
       <p>Final website host: <code>{finalHost}</code></p>
@@ -73,7 +73,7 @@
   <div class="result-trailing">
     <div class="result-context">
       <span>{depth === 'deep' ? 'Deep' : 'Fast'} lookup</span>
-      <span class="chip {availability.className}">{availability.label}{#if isSubdomain}<span class="registration-domain"> · {registrableDomain}</span>{/if}</span>
+      <span class="chip {availability.className}">{availability.label}{#if isSubdomain}<span>{' · '}</span><span class="registration-domain">{registrableDomain}</span>{/if}</span>
       {#if observationTime}<span class="result-time">Latest recorded time <time datetime={observationTime}>{formatEvidenceDate(observationTime)}</time></span>{:else}<span class="result-time">Source and response times unavailable</span>{/if}
     </div>
     <div class="result-actions">

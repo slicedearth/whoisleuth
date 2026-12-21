@@ -872,7 +872,7 @@ details.evidence-card > summary.evidence-summary { font: inherit; }
 .shell > aside nav a { position: relative; display: flex; align-items: center; gap: 10px; min-height: 40px; margin: 2px 0; padding: 8px 11px 8px 16px; border: 1px solid transparent; border-radius: var(--radius-sm); }
 .shell > aside nav a::before { content: ""; position: absolute; left: 8px; top: 11px; color: var(--interface-accent); font: 700 .72rem var(--mono); }
 .shell > aside nav a.active::before { content: ""; top: 8px; bottom: 8px; width: 3px; background: var(--interface-accent); border-radius: 2px; }
-.shell > aside nav a:hover { border-color: var(--border); background: rgb(var(--accent-rgb) / var(--interactive-fill-alpha)); }
+.shell > aside nav a:not(.active):hover { border-color: var(--border); background: var(--panel-raised); }
 .shell > aside nav a.active { color: var(--interface-accent); border-color: transparent; background: rgb(var(--interface-accent-rgb) / .12); }
 .shell > aside nav a.active strong { color: inherit; }
 .shell > aside nav a strong { font: 560 var(--text-sm)/1.4 var(--font-sans); }

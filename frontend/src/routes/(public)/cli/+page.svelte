@@ -284,18 +284,28 @@
 </PublicReferenceDocument>
 
 <style>
-  .quick-tasks ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:20px;margin:0;padding:0;list-style:none}
+  .quick-tasks{container-type:inline-size}
+  .quick-tasks ul{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;margin:0;padding:0;list-style:none}
   .quick-tasks li{display:flex;flex-direction:column;gap:8px;min-width:0;padding:12px 0 0;border-top:1px solid var(--border)}
   .quick-tasks li header > :global(svg){width:clamp(3.25rem,5vw,4.5rem);flex:none}
   .quick-tasks h3{margin:0 auto 0 0;font:680 var(--text-md)/1.35 var(--font-sans)}
-  .quick-tasks li header{display:flex;gap:8px;align-items:center;justify-content:space-between;min-width:0}
+  .quick-tasks li header{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;min-width:0}
+  .quick-tasks li header :global(.copy-control){min-width:max-content}
+  .quick-tasks li header :global(.copy-control:has(.copy-fallback)){grid-column:1/-1;min-width:0}
   .quick-tasks li header :global(button){min-height:44px}
   .quick-tasks p,.quick-tasks dl{margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .quick-tasks dl{display:grid;gap:6px;padding-block:4px}.quick-tasks dl div{display:flex;gap:6px;min-width:0}
   .quick-tasks dt{flex:none;min-width:5rem;color:var(--text);font-weight:650}.quick-tasks dd{margin:0;min-width:0;overflow-wrap:anywhere}
   .sample-downloads{display:flex;align-items:center;flex-wrap:wrap;gap:.35rem;font-size:var(--text-xs);color:var(--muted)}
   .sample-downloads button{min-height:44px}
-  .quick-tasks li > :global(.copyable-command){margin-block-start:auto}
+  .sample-downloads:has(button + button) span{flex-basis:100%}
+  @container (min-width:45rem){
+    .quick-tasks ul{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .quick-tasks li{display:grid;grid-row:span 4;grid-template-rows:subgrid;grid-template-columns:minmax(0,1fr)}
+    .quick-tasks dl,.sample-downloads{align-content:start}
+    .sample-downloads span{flex-basis:100%}
+    .quick-tasks li > .text-link{align-self:end;justify-self:start;min-height:44px;display:flex;align-items:center}
+  }
   .quick-tasks .quick-task-links{display:flex;align-items:center;flex-wrap:wrap;gap:0 16px;margin-bottom:10px}
   .quick-task-links a{display:inline-flex;text-decoration:underline;text-underline-offset:.2em;align-items:center;min-height:44px;font-weight:650}
   .cli-section{padding:36px 0;border-top:1px solid var(--border);scroll-margin-top:74px}.cli-section:first-child{padding-top:0;border-top:none}.section-intro{max-width:790px;margin-bottom:24px}.section-intro h2{margin:.3rem 0 .65rem;font:700 clamp(1.5rem,3vw,2.25rem) var(--font-heading);letter-spacing:var(--title-tracking)}.section-intro>p:not(.eyebrow){margin:0;color:var(--muted);line-height:1.65}

@@ -3,7 +3,7 @@ import { buildCliCasePack } from '../cli/case-pack.mts';
 import { buildPublicClaimExample } from './public-claim-example.mts';
 import { applyCliCaseOperation } from '../cli/case-command.mts';
 import { parseCliArguments } from '../cli/arguments.mts';
-import { CLI_COMMAND_REGISTRY, commandOptionHelp } from '../cli/command-reference.mts';
+import { CLI_COMMAND_REGISTRY, commandNetworkLabel, commandOptionHelp } from '../cli/command-reference.mts';
 import {
   buildInvestigationPlan,
   buildWorkflowRecipeCatalogue,
@@ -412,6 +412,9 @@ function renderPublicCliIndexModule(): string {
       group: command.group,
       common: command.common,
       networkEffect: command.networkEffect,
+      networkDefault: command.networkEffect === 'conditional_network'
+        ? commandNetworkLabel(command.id).replace(/^./u, first => first.toUpperCase())
+        : null,
       options: command.options.map(option => option.option).join(' '),
     }))),
     examples: CLI_PUBLIC_GUIDANCE.commonWorkflows.map(({ command, input, output }) => ({ command: command.split(' ')[1], input, output })),

@@ -273,6 +273,12 @@ function renderStandaloneBrowserFrame(
   });
 }
 
+function displayMode(value: unknown): string {
+  if (value === 'fast') return 'Fast';
+  if (value === 'deep') return 'Deep';
+  return safeTerminalValue(value, 'unknown mode');
+}
+
 function buildLookupBrowserHelpFrame(
   document: UnknownRecord | null,
   options: Readonly<{
@@ -288,7 +294,7 @@ function buildLookupBrowserHelpFrame(
   }> = {},
 ): string {
   const query = safeTerminalValue(document?.query ?? options.query, 'unknown target');
-  const mode = safeTerminalValue(document?.mode ?? options.mode, 'unknown mode');
+  const mode = displayMode(document?.mode ?? options.mode);
   return renderStandaloneBrowserFrame([
     'WHOISleuth evidence browser help',
     boundedTargetLine(query, boundedBrowserDimensions(options).width),
@@ -325,7 +331,7 @@ function buildLookupBrowserSearchFrame(
   return renderStandaloneBrowserFrame([
     'WHOISleuth evidence browser search',
     boundedTargetLine(safeTerminalValue(document.query, 'unknown target'), boundedBrowserDimensions(options).width),
-    `Mode    ${safeTerminalValue(document.mode, 'unknown mode')}`,
+    `Mode    ${displayMode(document.mode)}`,
     '',
     `Search  ${visible}`,
     notice || 'Search covers only the bounded text rendered in the evidence panels.',
@@ -342,7 +348,7 @@ function buildLookupCollectionFrame(
 ): string {
   const { width, height } = boundedBrowserDimensions(options);
   const query = safeTerminalValue(queryValue, 'unknown target');
-  const mode = modeValue === 'deep' ? 'deep' : 'fast';
+  const mode = displayMode(modeValue);
   const header = [
     'WHOISleuth evidence browser',
     boundedTargetLine(query, width),
@@ -351,7 +357,7 @@ function buildLookupCollectionFrame(
   ];
   const footer = ['? help · progress is transient', 'q/Esc/Ctrl-C cancel'];
   const bodyCapacity = Math.max(1, height - header.length - footer.length);
-  const body = mode === 'fast'
+  const body = modeValue === 'fast'
     ? [
         'Registration evidence  collecting',
         'Fast mode waits for the final bounded result.',
@@ -406,7 +412,7 @@ function buildLookupBrowserFrame(
   const activeIndex = Math.max(0, Math.min(panels.length - 1, Number.isSafeInteger(options.activeIndex) ? Number(options.activeIndex) : 0));
   const panel = panels[activeIndex]!;
   const query = safeTerminalValue(document.query, 'unknown target');
-  const mode = safeTerminalValue(document.mode, 'unknown mode');
+  const mode = displayMode(document.mode);
   const header = [
     'WHOISleuth evidence browser',
     boundedTargetLine(query, width),

@@ -10,7 +10,9 @@ export async function checkInstalledCliDiscovery(temporaryRoot: string, packageV
   const help = await run(['--help'], 'help');
   if (!help.startsWith('WHOISleuth CLI\n')
     || !help.includes('Fast lookup is the default; deep collection')
-    || !help.includes('eligible interactive terminal opens a bounded launcher')) {
+    || !help.includes('an interactive terminal can open a launcher')
+    || !help.includes('asks before collecting')
+    || !help.includes('without a confirmation prompt.\nFast lookup is the default')) {
     throw new TypeError('Installed CLI help contract failed.');
   }
   const zeroArgumentHelp = await run([], 'zero-argument redirected help');

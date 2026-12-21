@@ -40,6 +40,7 @@ test('Lookup leads with scoped evidence and keeps a long subject readable across
   const coverage = overview.getByRole('group', { name: 'Evidence coverage and review cues', exact: true });
   const reviewToggle = overview.getByText('Observations and next reviews', { exact: true });
   const nextReview = overview.getByText('Next review', { exact: true });
+  await expect(header.locator('.result-context .chip')).toHaveText(`Registered · ${domain}`);
   await expect(header).toContainText(`Registration: ${domain}. DNS, TLS and web observation target: ${hostname}.`);
   await expect(overview).toBeVisible();
   await expect(coverage).toBeVisible();

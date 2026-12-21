@@ -880,7 +880,6 @@
   function selectResultView(next: MobileResultView) {
     preloadResultView(next);
     mobileResultView = next;
-    if (next === 'review') void ensureBulkReviewContext();
   }
   function preloadWorkspaceTool(next: WorkspaceTool) {
     if (next === 'sessions') preloadModule(() => import('#lib/components/BulkSessions.svelte'));
@@ -917,6 +916,12 @@
   }
   $effect(() => {
     if (results.length) preloadResultView(mobileResultView);
+  });
+  $effect(() => {
+    if (!results.length || bulkReviewSourceState !== 'idle') return;
+    if (mobileResultView === 'review' || (mobileResultView === 'list' && view.resultColumns.includes('review'))) {
+      void ensureBulkReviewContext();
+    }
   });
 
   async function initializeLocalContext(

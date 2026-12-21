@@ -298,7 +298,7 @@
   </div>
   <div class="candidate-list" class:dense={listView}>
     {#each rows as candidate, index (candidate.domain)}
-      <div class="candidate" class:has-ct={candidate.certificateEvidence}>
+      <div class="candidate">
         <input type="checkbox" id={`candidate-${index}`} checked={candidate.selected} onchange={() => toggleCandidate(candidate.domain)}>
         <div class="candidate-body">
           <label for={`candidate-${index}`}>
@@ -373,8 +373,8 @@
   .candidate:has(> input:checked){border-color:var(--accent);background:color-mix(in srgb,var(--accent) 6%,var(--panel))}
   .review-options{display:flex;flex-wrap:wrap;gap:0 20px;align-items:baseline;min-width:0;margin-bottom:6px}
   .review-options>:global(details[open]){flex-basis:100%}
-  .candidate-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;align-items:start;margin-top:12px}
-  .candidate{display:flex;gap:10px;min-width:0;padding:12px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel)}
+  .candidate-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:12px}
+  .candidate{display:flex;align-items:flex-start;gap:10px;min-width:0;padding:12px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel)}
   .candidate-layout{display:flex;align-items:center;flex-wrap:wrap;gap:3px;justify-self:end;margin-top:8px}
   .candidate-layout button{background:transparent;border:1px solid transparent;color:var(--muted);border-radius:var(--radius-sm);min-height:40px;padding-inline:14px;font-size:var(--text-xs);font-weight:600}
   .candidate-layout button:hover,.candidate:hover{background:var(--control-hover)}
@@ -391,7 +391,7 @@
     .dense .candidate-badges{grid-area:1/3;margin:0}
     .dense .unicode-domain,.dense .script-summary{grid-column:1/-1}
   }
-  .candidate.has-ct{align-items:flex-start}
+  .candidate-list:has(details[open]){align-items:start}
   .candidate input{margin-top:2px}
   .candidate-body{flex:1;min-width:0}
   .candidate-body label{display:block;min-width:0;cursor:pointer}

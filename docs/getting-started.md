@@ -1,4 +1,7 @@
-# Getting started
+# Development setup
+
+To use the installed CLI without a checkout, start with the
+[quick start](../README.md#quick-start) or the [CLI guide](cli.md).
 
 This guide covers a local checkout, development server, verification and the
 first-party CLI. See [operations and deployment](operations.md) for hosted

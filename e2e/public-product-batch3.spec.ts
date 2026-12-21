@@ -301,10 +301,18 @@ test('reference pages expose the first recipe on mobile and constrain wide prose
       expect(JSON.parse(await readFile((await download.path())!, 'utf8')).query).toBe('example.test');
     }
 
-    await page.setViewportSize({ width: 1440, height: 900 });
-    const ends = await quickTasks.locator('.copyable-command').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().bottom));
-    expect(ends).toHaveLength(3);
-    expect(Math.max(...ends) - Math.min(...ends)).toBeLessThanOrEqual(1);
+    for (const width of [1180, 1280, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      const boxes = await quickTasks.locator('.copyable-command').evaluateAll(elements => elements.map(element => {
+        const { top, bottom } = element.getBoundingClientRect();
+        return { top, bottom };
+      }));
+      expect(boxes).toHaveLength(3);
+      for (const edge of ['top', 'bottom'] as const) {
+        const positions = boxes.map(box => box[edge]);
+        expect(Math.max(...positions) - Math.min(...positions)).toBeLessThanOrEqual(1);
+      }
+    }
 
     for (const width of [1920, 3840]) {
       await page.setViewportSize({ width, height: 1080 });
@@ -381,7 +389,9 @@ test('filters and opens the canonical CLI catalogue entirely by keyboard', async
   await expect(page).toHaveURL(/\?q=workflow-plan#commands$/u);
   await open.click();
   await workspace.getByRole('combobox', { name: 'Jump to command' }).selectOption('lookup');
-  await expect(catalogue.locator('article[data-command-detail="lookup"]')).toBeFocused();
+  const lookup = catalogue.locator('article[data-command-detail="lookup"]');
+  await expect(lookup).toBeFocused();
+  await expect(lookup).toContainText('Network unless --plan');
   await expect(page).toHaveURL(/\/cli\/commands#command-lookup$/u);
   await catalogue.locator('summary').filter({ hasText: /^Interpretation and limits$/u }).click();
   await expect(catalogue.getByRole('region', { name: 'Operational boundary' })).toBeVisible();
@@ -402,7 +412,7 @@ test('keeps legacy CLI filters shareable and distinguishes conditional networkin
   await expect(group).toHaveValue('utilities');
   await expect(mode).toHaveValue('network');
   await expect(catalogue.getByRole('checkbox', { name: 'Common commands only' })).toBeChecked();
-  await expect(doctor).toContainText('Conditional network');
+  await expect(doctor).toContainText('Offline unless --network');
   await mode.selectOption('conditional_network');
   await expect(doctor).toBeVisible();
   const status = catalogue.getByRole('status');

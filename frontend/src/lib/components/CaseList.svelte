@@ -124,7 +124,7 @@
   .case.inspected{border-inline-start:3px solid var(--interface-accent)}
   .case-head:focus-visible{outline-offset:-3px}
   .case-domain strong{color:var(--interface-accent)}
-  .case:not(.cover) .case-head{grid-template-columns:fit-content(55%) minmax(0,1fr);gap:8px 18px}
+  .case:not(.cover) .case-head{grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:8px 18px}
   .case:not(.cover) .case-domain{grid-row:1 / span 2}
   .case:not(.cover) .badges{align-self:end}
   .case:not(.cover) .updated{align-self:start;grid-column:2}

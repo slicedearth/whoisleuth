@@ -59,7 +59,7 @@
       && (!commonOnly || command.common)
       && (!(exampleInput || exampleOutput) || PUBLIC_CLI_INDEX.examples.some(example => example.command === command.id
         && (!exampleInput || example.input === exampleInput) && (!exampleOutput || example.output === exampleOutput)))
-      && (!needle || `${command.id} ${command.summary} ${command.group} ${command.options} ${CLI_REFERENCE_NETWORK_LABELS[command.networkEffect]} ${PUBLIC_CLI_INDEX.examples.filter(example => example.command === command.id).map(example => example.input + ' ' + example.output).join(' ')}`.toLowerCase().includes(needle))
+      && (!needle || `${command.id} ${command.summary} ${command.group} ${command.options} ${CLI_REFERENCE_NETWORK_LABELS[command.networkEffect]} ${command.networkDefault ?? ''} ${PUBLIC_CLI_INDEX.examples.filter(example => example.command === command.id).map(example => example.input + ' ' + example.output).join(' ')}`.toLowerCase().includes(needle))
     ));
   });
 
@@ -363,7 +363,7 @@
       {#each filtered as item (item.id)}
         <a href={`#command-${item.id}`} aria-current={expandedId === item.id ? 'page' : undefined}
           onclick={(event) => navigateToCommand(event, item.id)}>
-          <code>{item.id}</code><span>{CLI_REFERENCE_NETWORK_LABELS[item.networkEffect]}</span>
+          <code>{item.id}</code><span>{item.networkDefault ?? CLI_REFERENCE_NETWORK_LABELS[item.networkEffect]}</span>
         </a>
       {:else}
         <button type="button" class="btn" onclick={resetFilters}>Clear filters</button>
@@ -387,7 +387,7 @@
           <a href={`#command-${command.id}`} aria-label={`Direct link to ${command.id} command`} onclick={(event) => navigateToCommand(event, command.id)}>Direct link</a>
         </nav>
         <label class="command-jump"><span>Jump to command</span><select value={command.id} onchange={selectCommand}>{#each PUBLIC_CLI_INDEX.commands as item}<option value={item.id}>{item.id}</option>{/each}</select></label>
-        <p>{labelToken(command.group)} · {CLI_REFERENCE_NETWORK_LABELS[command.networkEffect]}{command.common ? ' · Common' : ''}</p>
+        <p>{labelToken(command.group)} · {command.networkDefault ?? CLI_REFERENCE_NETWORK_LABELS[command.networkEffect]}{command.common ? ' · Common' : ''}</p>
         <h2 id="selected-command-title"><code>{command.id}</code></h2>
         <p class="command-purpose">{command.summary}</p>
         <nav class="command-contents" aria-label={`${command.id} command sections`}>
@@ -473,7 +473,7 @@
               onclick={(event) => navigateToCommand(event, command.id)}
             >
               <span class="command-copy">
-                <span class="command-identity"><code>{command.id}</code><small>{labelToken(command.group)} · {CLI_REFERENCE_NETWORK_LABELS[command.networkEffect]}{command.common ? ' · Common' : ''}</small></span>
+                <span class="command-identity"><code>{command.id}</code><small>{labelToken(command.group)} · {command.networkDefault ?? CLI_REFERENCE_NETWORK_LABELS[command.networkEffect]}{command.common ? ' · Common' : ''}</small></span>
                 <span class="command-summary" id={`command-summary-${command.id}`}>{command.summary}</span>
               </span>
               <span class="command-action">{loadingId === command.id ? 'Loading…' : 'View command'}</span>

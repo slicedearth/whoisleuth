@@ -60,7 +60,7 @@ npm exec --yes --ignore-scripts --package=@slicedearth/whoisleuth-cli -- whoisle
 ```
 
 `--plan` describes a Lookup without collecting. Use
-[Getting started](docs/getting-started.md) for local development and browser
+[Development setup](docs/getting-started.md) for local development and browser
 tests, or the [CLI guide](docs/cli.md) for installed commands. Add
 `--recover-output` to a Lookup with `--output` to retry a failed save or
 choose a new file in the terminal without repeating collection.
@@ -168,7 +168,7 @@ current writers and direct migrations are described in the
 | Document | Use it for |
 | --- | --- |
 | [Application guide](docs/application-guide.md) | Browser tools, evidence states, saved work and exports. |
-| [Getting started](docs/getting-started.md) | Local setup, development and verification. |
+| [Development setup](docs/getting-started.md) | Local setup, development and verification. |
 | [CLI guide](docs/cli.md) and [reference](docs/cli-reference.md) | Installed commands, output and safety. |
 | [Candidate review](docs/brand-candidate-review.md) | Brand candidates, selected feeds and watchlist priorities. |
 | [Offline intake](docs/offline-intake-context.md) | Selected text, messages, files and source-linked findings. |
@@ -192,7 +192,7 @@ npm run verification:focused
 
 The complete gate matrix, including browser, architecture, privacy,
 compatibility, package and security checks, is in
-[Getting started](docs/getting-started.md#verification).
+[Development setup](docs/getting-started.md#verification).
 
 ## Licence and responsible use
 

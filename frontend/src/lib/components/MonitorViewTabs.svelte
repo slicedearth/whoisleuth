@@ -44,12 +44,16 @@
       tabindex={view === tab.view ? 0 : -1} onpointerenter={() => preloadView(tab.view)} onfocus={() => preloadView(tab.view)}
       onclick={() => setView(tab.view)} onkeydown={tabKeydown}>
       <span class="tab-label">{tab.label}</span>
-      <span class="tab-count" aria-hidden="true">
-        {#if counts[tab.view] === null && countStates[tab.view] === 'loading'}
-          <span class="count-pending" title="Loading count"></span>
-        {:else}{counts[tab.view] ?? 'N/A'}{/if}
-      </span>
-      <span class="sr-only">{counts[tab.view] === null ? countStates[tab.view] === 'loading' ? 'count loading' : 'count unavailable' : `${counts[tab.view]} saved`}</span>
+      {#if counts[tab.view] !== null}
+        <span class="tab-count" aria-hidden="true">{counts[tab.view]}</span>
+        <span class="sr-only">{counts[tab.view]} saved</span>
+      {:else if countStates[tab.view] === 'unavailable'}
+        <span class="tab-count" aria-hidden="true">N/A</span>
+        <span class="sr-only">count unavailable</span>
+      {:else if tab.view === view && countStates[tab.view] === 'loading'}
+        <span class="tab-count" aria-hidden="true"><span class="count-pending" title="Loading count"></span></span>
+        <span class="sr-only">count loading</span>
+      {/if}
     </button>
   {/each}
 </div>

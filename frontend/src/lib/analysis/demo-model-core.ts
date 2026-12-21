@@ -327,7 +327,7 @@ export const SYNTHETIC_DEMO_CANDIDATES = Object.freeze([
   }),
   frozenCandidate({
     id: 'character-edit', domain: SYNTHETIC_BRAND.lookalikeDomain, mutation: 'Character substitution', availability: 'Registered', risk: 34,
-    signals: ['Character edit', 'Parked page pattern'],
+    signals: ['Letter o replaced by zero', 'Parked page pattern'],
     riskFactors: [{ label: 'Character mutation', points: 14 }, { label: 'Recent infrastructure relationship', points: 20 }],
     provenance: { source: 'Generated candidate', firstObservedAt: null, lastObservedAt: null, certificateCount: 0, hostnames: [] },
     relationship: { label: 'Shared nameserver', value: 'ns1.shared-example.invalid', relatedCandidates: 2 },

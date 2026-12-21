@@ -99,7 +99,7 @@ Quick start:
   whoisleuth lookup --help
 
 These commands make no requests. A plan shows the sources and limits.
-With no arguments, an eligible interactive terminal opens a bounded launcher;
+With no arguments, an interactive terminal can open a launcher;
 it shows a plan and asks before collecting. Otherwise you see this help.
 
 Live collection:
@@ -108,6 +108,8 @@ Live collection:
   cat domains.txt | whoisleuth bulk --jsonl
 
 These commands contact sources immediately, without a confirmation prompt.
+Fast lookup is the default; deep collection is optional and can disclose
+the target to additional sources.
 `;
 
 const HELP_FOOTER = `
@@ -122,8 +124,6 @@ Common options (where supported):
 
 For registry-scaffold, --profile selects a fixture; --config is not accepted.
 
-Fast lookup is the default; deep collection
-must be requested explicitly and can disclose a target to additional sources.
 
 Copyright 2026 slicedearth. Licensed under AGPL-3.0-only.
 Source and licence: ${WHOISLEUTH_SOURCE_REPOSITORY_URL}

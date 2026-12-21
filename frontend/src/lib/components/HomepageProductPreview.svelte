@@ -49,7 +49,7 @@
     Object.freeze({
       id: 'character-edit', domain: SYNTHETIC_BRAND.lookalikeDomain, mutation: 'Character substitution', availability: 'Registered', risk: 34,
       nextAction: 'Repeat certificate collection', compactAction: 'Repeat certificate',
-      signals: [{ label: 'Character edit', kind: 'Context' }, { label: 'Parked page pattern', kind: 'Review' }] as const,
+      signals: [{ label: 'Letter o replaced by zero', kind: 'Context' }, { label: 'Parked page pattern', kind: 'Review' }] as const,
       evidence: Object.freeze({
         registry: Object.freeze({ status: 'Complete' }), dns: Object.freeze({ status: 'Complete' }),
         website: Object.freeze({ status: 'Limited' }), certificate: Object.freeze({ status: 'Unavailable' }),

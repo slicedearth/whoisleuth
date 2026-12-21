@@ -304,7 +304,7 @@ describe('lookup terminal evidence browser', () => {
     assert.match(rendered, /View 4\/10/u);
     assert.match(rendered, /DNS:/u);
     assert.match(rendered, /Target\s+example\.test.*…/u);
-    assert.match(rendered, /Mode\s+deep/u);
+    assert.match(rendered, /Mode\s+Deep/u);
     assert.doesNotMatch(rendered, /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u);
     assert.ok(rendered.split('\n').length <= 12);
     assert.ok(rendered.trimEnd().split('\n').every((line) => terminalDisplayWidth(line) <= 54));

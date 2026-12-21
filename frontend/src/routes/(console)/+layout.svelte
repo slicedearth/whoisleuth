@@ -564,7 +564,6 @@
     .presentation-workspace{gap:8px}
     .context-bar{gap:0 10px;justify-content:space-between}
     .context-backend{padding:2px 7px;border-radius:var(--radius-sm);background:var(--panel-raised);font-size:var(--text-2xs)}
-    .context-backend span{display:none}
     .context-bar :global(.workspace-scope.compact){font-weight:500}
     .context-homepage{min-height:44px}
     .context-details{gap:0 14px}

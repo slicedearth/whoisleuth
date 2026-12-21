@@ -64,7 +64,7 @@
   header p:last-child{max-width:72ch;margin-top:7px;color:var(--muted);font-size:var(--text-sm);line-height:1.5}
   header p,.source-state,.partial{overflow-wrap:anywhere}
   .metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
-  .metrics article{display:grid;min-width:0;gap:4px;padding:11px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}
+  .metrics article{display:grid;grid-template-rows:1fr auto;min-width:0;gap:4px;padding:11px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}
   .metrics span{color:var(--muted);font-size:var(--text-2xs);font-weight:600;overflow-wrap:anywhere}
   .metrics strong{color:var(--muted);font:700 var(--text-xs) var(--mono);overflow-wrap:anywhere}
   .metrics strong.numeric,.metrics article:first-child strong,.metrics article:nth-child(2) strong{color:var(--text);font-size:var(--text-xl)}

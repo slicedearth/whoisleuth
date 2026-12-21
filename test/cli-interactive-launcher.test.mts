@@ -88,6 +88,8 @@ describe('interactive CLI launcher', () => {
       question: questionAnswers(['1', 'example.test', 'y']),
     }), ['lookup', 'example.test', '--fast', '--browse']);
     assert.match(fast.output.value, /Fast Lookup/u);
+    assert.match(fast.output.value, /Mode: Fast/u);
+    assert.match(fast.output.value, /Domain evidence \(conditional\)/u);
     assert.match(fast.output.value, /normalised target is sent/u);
     assert.match(fast.output.value, /Network requests made: no/u);
     assert.match(fast.output.value, /Collection requires network: yes/u);
@@ -99,6 +101,8 @@ describe('interactive CLI launcher', () => {
       question: questionAnswers(['2', 'example.test', 'yes']),
     }), ['lookup', 'example.test', '--deep', '--browse']);
     assert.match(deep.output.value, /Deep Lookup/u);
+    assert.match(deep.output.value, /Mode: Deep/u);
+    assert.match(deep.output.value, /Registrar RDAP \(conditional\)/u);
     assert.match(deep.output.value, /bounded DNS, HTTP, TLS/u);
     assert.match(deep.output.value, /Collection requires network: yes/u);
   });

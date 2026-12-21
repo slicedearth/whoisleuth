@@ -1022,6 +1022,7 @@ test('persists named review views and per-domain review state without restarting
     });
   });
   await runBulkScan(page, ['limited-review.example', 'complete-review.example']);
+  await expect(page.getByLabel('Review state for limited-review.example')).toHaveValue('unreviewed');
   await openBulkWorkspaceTools(page, 'review');
 
   await page.getByLabel('Review state for limited-review.example').selectOption('reviewing');

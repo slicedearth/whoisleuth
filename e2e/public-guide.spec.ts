@@ -253,6 +253,16 @@ test('the homepage carries only a selected fictional example into the walkthroug
   await expect(page.locator('.example-entry')).toContainText('examplesh0p.example');
   await page.getByRole('button', { name: 'Start this example' }).click();
   await expect(page.locator('.demo-decision-brief')).toBeVisible();
+  const handoff = page.getByRole('button', { name: 'Open walkthrough Case' });
+  await expect(handoff).toBeEnabled();
+  for (const theme of ['light', 'dark'] as const) {
+    await useTheme(page, theme);
+    await handoff.scrollIntoViewIfNeeded();
+    const contrast = await new AxeBuilder({ page }).include('.lookup-handoff .primary').withRules(['color-contrast']).analyze();
+    expect(contrast.violations).toEqual([]);
+    expect(contrast.incomplete).toEqual([]);
+    expect(contrast.passes.flatMap(rule => rule.nodes)).toHaveLength(1);
+  }
   await page.goto('/demo?example=credential-lure');
   await page.getByRole('button', { name: 'Keep current progress' }).click();
   await expect(page.locator('.demo-workspace')).toContainText('examplesh0p.example');
@@ -303,7 +313,7 @@ test('homepage presents plain-language goals, restrained branding, and synthetic
   await expect(previewOverview.getByText('2/4 sources complete', { exact: true })).toBeVisible();
   const riskTriage = previewOverview.getByText('Risk triage 34/100', { exact: true });
   await expect(riskTriage).toBeVisible();
-  await expect(previewOverview.getByText('Character edit', { exact: true }).locator('..')).toContainText('Context');
+  await expect(previewOverview.getByText('Letter o replaced by zero', { exact: true }).locator('..')).toContainText('Context');
   await expect(previewOverview.getByText('Parked page pattern', { exact: true })).toBeVisible();
   await expect(topology).toHaveCount(0);
   const overviewTab = previewTabs.getByRole('tab', { name: 'At a glance' });

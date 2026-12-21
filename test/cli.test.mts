@@ -288,7 +288,7 @@ describe('CLI argument parsing', () => {
     const commandStdout = capture();
     assert.equal(await runCli(['lookup', '--help'], { stdout: commandStdout.stream, stderr: stderr.stream }), EXIT_CODES.SUCCESS);
     assert.match(commandStdout.value(), /Collect registration evidence for one domain, IP, or ASN\./u);
-    assert.match(commandStdout.value(), /Example:\n  whoisleuth lookup example\.test --deep/u);
+    assert.match(commandStdout.value(), /Example:\n  whoisleuth lookup example\.test --plan\n/u);
     assert.match(commandStdout.value(), /Collection:\n  Network unless --plan: Accepts one target\./u);
     assert.match(commandStdout.value(), /Boundary:\n  Fast is the default\./u);
     assert.match(commandStdout.value(), /fixed publication and delivery\/cache summaries/u);
