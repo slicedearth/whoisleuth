@@ -593,7 +593,7 @@ describe('lookup terminal evidence browser', () => {
     });
     await new Promise<void>((resolve) => setImmediate(resolve));
     input.emit('data', '?');
-    assert.match(output.value, /q \/ Ctrl-C\s+cancel the active collection/u);
+    assert.match(output.value, /q \/ Ctrl-C\s+cancel collection/u);
     assert.match(output.value, /\? \/ Esc\s+return to collection progress/u);
     input.emit('data', '\u001b');
     await new Promise<void>((resolve) => setTimeout(resolve, 60));
@@ -654,10 +654,12 @@ describe('lookup terminal evidence browser', () => {
     assert.throws(() => boundedSearchText('safe\u009bunsafe'), /limited/u);
 
     const help = buildLookupBrowserHelpFrame(document, { width: 40, height: 12, color: false });
+    const draft = buildLookupBrowserSearchFrame(document, '界'.repeat(24) + 'last', '', { width: 40, height: 12 });
+    assert.match(draft, /Search  …界+last/u);
     const search = buildLookupBrowserSearchFrame(document, 'dns', '', { width: 40, height: 12, color: false });
     assert.match(help, /evidence browser help/u);
     assert.match(search, /Search\s+dns/u);
-    for (const frame of [help, search]) {
+    for (const frame of [help, search, draft]) {
       assert.ok(frame.split('\n').length <= 12);
       assert.ok(frame.trimEnd().split('\n').every((line) => terminalDisplayWidth(line) <= 40));
     }
@@ -681,6 +683,29 @@ describe('lookup terminal evidence browser', () => {
     assert.match(output.value, /DNS:/u);
     input.emit('data', 'Nq');
     await browsing;
+  });
+
+  test('a narrow terminal reveals a hit inside a long value, not just in the footer', async () => {
+    const document = lookupDocument();
+    Object.assign(document.availability, { pageTitle: 'word '.repeat(40) + 'needle' });
+    const input = new BrowserInput();
+    const output = new BrowserOutput();
+    output.columns = 40;
+    output.rows = 12;
+    const browsing = browseLookupDocument(document, { input, output, color: false, environment: { TERM: 'xterm' } });
+    try {
+      input.emit('data', '/needle\r');
+      for (const width of [40, 67, 40]) {
+        output.columns = width;
+        output.emit('resize');
+        const frame = output.value.split('\u001b[2J\u001b[H').at(-1)!.trimEnd().split('\n');
+        assert.match(frame[3]!, /\[\d+ [^\]]+\]/u);
+        assert.match(frame.slice(5, -2).join(''), /needle/u);
+      }
+    } finally {
+      input.emit('data', 'q');
+      await browsing;
+    }
   });
 
   test('maps search results to wrapped display lines and recomputes that position after resize', async () => {
@@ -1134,7 +1159,7 @@ describe('saved Lookup diff review focus', () => {
     const all = at('· All rows', unresolved);
     assert.ok(all > unresolved);
     assert.match(text[all]!, /Showing: All rows|\[equal\]/u);
-    assert.ok(text.some(frame => frame.includes('f  cycle All, Differences and Unresol')), 'help names the control');
+    assert.ok(text.some(frame => frame.includes('f  All → Differences → Unresolved')), 'help names the control');
     // Narrow and without colour: every rendered line fits 40 columns and carries no colour sequence.
     for (const frame of frames) assert.equal(/\u001b\[[0-9;]*m/u.test(frame), false);
     for (const line of text.join('\n').split('\n')) assert.ok(terminalDisplayWidth(line) <= 40, line);

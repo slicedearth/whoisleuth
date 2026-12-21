@@ -50,15 +50,19 @@ async function launchInteractiveCli(options: InteractiveLauncherOptions): Promis
   write([
       'WHOISleuth interactive launch',
       '',
-      '  1  Fast Lookup',
-      '  2  Deep Lookup',
-      '  3  Build an investigation workflow plan (offline)',
+      'Collect after checking the plan',
+      '  1  Fast Lookup · registration and DNS',
+      '  2  Deep Lookup · includes website and TLS checks',
+      '',
+      'Work offline',
+      '  3  Build an investigation workflow plan',
       '  4  List commands',
-      '  5  Browse a saved Lookup (offline)',
-      '  6  Compare two saved Lookups (offline)',
-      '  7  Review selected certificate-log proof files (offline)',
-      '  8  Review selected timestamp-token files (offline)',
-      '  9  Check one Case claim in a local evidence ZIP (offline)',
+      '  5  Browse a saved Lookup',
+      '  6  Compare two saved Lookups',
+      '  7  Review certificate-log proof files',
+      '  8  Review timestamp-token files',
+      '  9  Check one Case claim in a local evidence ZIP',
+      '',
       '  q  Exit',
       '',
     ].join('\n'));
@@ -72,6 +76,7 @@ async function launchInteractiveCli(options: InteractiveLauncherOptions): Promis
     return ['verify-artifact', '--package', '--pick-claim', '--', archive];
   }
   if (selection === '5' || selection === '6') {
+    write('Use the original CLI Lookup JSON, not a browser replay export.\n');
     const left = await ask(selection === '5' ? 'Saved Lookup file: ' : 'Earlier or left Lookup file: ');
     if (!left || left === '-') throw new CliUsageError('Choose a named saved Lookup file.');
     if (selection === '5') return ['view', '--browse', '--', left];

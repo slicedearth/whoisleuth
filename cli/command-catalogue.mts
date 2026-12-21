@@ -73,21 +73,24 @@ function buildCliCommandCatalogue(options: Readonly<{
   });
 }
 
-function formatCliCommandCatalogue(catalogue: CliCommandCatalogue): string {
+function formatCliCommandCatalogue(catalogue: CliCommandCatalogue, filter: CliCommandCatalogueFilter): string {
+  const filtered = filter.common || filter.group !== null || filter.mode !== null;
   const lines = [
     `WHOISleuth CLI ${catalogue.packageVersion}`,
     'Command catalogue',
+    filtered
+      ? 'Use "whoisleuth commands" for the full list.'
+      : 'Use "whoisleuth commands --common" for a shorter list.',
+    'Run "whoisleuth <command> --help" for syntax, examples and limits.',
     '',
   ];
   for (const entry of catalogue.commands) {
     lines.push(
       `${entry.command} [${entry.collection.mode}]`,
       `  ${entry.description}`,
-      `  ${entry.usage}`,
     );
   }
   if (catalogue.commands.length === 0) lines.push('No commands match the selected filters.');
-  lines.push('', 'Run "whoisleuth <command> --help" for examples and collection boundaries.');
   return `${lines.join('\n')}\n`;
 }
 

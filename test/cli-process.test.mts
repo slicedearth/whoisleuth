@@ -128,6 +128,13 @@ registerHooks({
   });
 
   test('usage failures preserve the source executable stream and exit contract', () => {
+    for (const args of [['https://example.test/?secret=retained'], ['lookup', '--typo=retained']]) {
+      const rejected = runBinary(args);
+      assert.equal(rejected.status, 2);
+      assert.equal(rejected.stdout, '');
+      assert.match(rejected.stderr, /whoisleuth (?:commands --common|lookup --help)/u);
+      assert.doesNotMatch(rejected.stderr, /retained|secret|example\.test/u);
+    }
     const invalid = runBinary(['not-a-command']);
     assert.equal(invalid.status, 2);
     assert.equal(invalid.stdout, '');

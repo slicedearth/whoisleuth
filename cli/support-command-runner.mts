@@ -54,11 +54,8 @@ async function runCommandCatalogueCommand(
   dependencies: SupportCommandDependencies,
   context: CliCommandContext,
 ): Promise<number> {
-  const selectedCommands = selectCliCommands(CLI_COMMAND_REGISTRY, {
-    common: args.common,
-    group: args.group,
-    mode: args.mode,
-  });
+  const filter = { common: args.common, group: args.group, mode: args.mode };
+  const selectedCommands = selectCliCommands(CLI_COMMAND_REGISTRY, filter);
   const catalogue = buildCliCommandCatalogue({
     commands: selectedCommands,
     collections: COMMAND_COLLECTION,
@@ -69,7 +66,7 @@ async function runCommandCatalogueCommand(
   if (!args.quiet) {
     context.writeStdout(args.output === 'json'
       ? formatJsonDocument(catalogue)
-      : context.terminal(formatCliCommandCatalogue(catalogue), args.color));
+      : context.terminal(formatCliCommandCatalogue(catalogue, filter), args.color));
   }
   return EXIT_CODES.SUCCESS;
 }

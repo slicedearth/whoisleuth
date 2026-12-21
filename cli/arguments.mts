@@ -76,8 +76,7 @@ function parseCliArgumentsCore(argv: string[], selectedFiles?: SelectedCliFile[]
     command = 'lookup';
     directLookup = true;
   } else {
-    const displayedCommand = firstArgument.length > 80 ? `${firstArgument.slice(0, 79)}…` : firstArgument;
-    throw new CliUsageError(`Unknown command "${displayedCommand}". Run "whoisleuth commands" to list supported commands.`);
+    throw new CliUsageError('Unknown command. Run "whoisleuth commands --common" or preview a lookup with "whoisleuth lookup <target> --plan".');
   }
   const parsedGrammar = parseCommandArguments(command, directLookup ? argv : argv.slice(1));
   const parsed = CLI_PARSERS[command](parsedGrammar);

@@ -319,7 +319,7 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
       if (!match) return;
       activeIndex = match.panelIndex;
       const panel = panels[match.panelIndex];
-      scrollOffset = panel ? renderedPanelLineOffset(panel, match.lineIndex, renderedWidth) : 0;
+      scrollOffset = panel ? renderedPanelLineOffset(panel, match.lineIndex, renderedWidth, match.contentOffset) : 0;
       redraw();
     };
     const onResize = () => {
@@ -327,7 +327,7 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
         const match = searchMatches[searchMatchIndex];
         const panel = match ? panels[match.panelIndex] : null;
         const width = boundedBrowserDimensions(output.columns === undefined ? {} : { width: output.columns }).width;
-        if (match && panel) scrollOffset = renderedPanelLineOffset(panel, match.lineIndex, width);
+        if (match && panel) scrollOffset = renderedPanelLineOffset(panel, match.lineIndex, width, match.contentOffset);
       }
       redraw();
     };

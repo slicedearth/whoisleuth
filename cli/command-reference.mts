@@ -363,7 +363,7 @@ function commandHelp(command: CliCommand): string {
     const policies = option.option === '--fail-on' ? ` Values: ${option.values.join(', ')}.` : '';
     return `  ${option.usage}\n    ${option.description}${option.defaultDescription ? ` Default: ${option.defaultDescription}.` : ''}${option.repeatable ? ' May be repeated.' : ''}${range ? ` ${range}` : ''}${policies}`;
   }).join('\n');
-  return `WHOISleuth ${command}\n${detail.description}\n\nExample:\n  ${detail.example}\n\nUsage:\n  ${COMMAND_USAGE[command]}\n\nOptions:\n${options}\n\nCollection:\n  ${collection.mode === 'offline' ? 'Offline' : 'Network'}: ${collection.scope}\n\nBoundary:\n  ${detail.boundary}\n${values}\nRun "whoisleuth --help" to see the grouped command list.\n`;
+  return `WHOISleuth ${command}\n${detail.description}\n\nExample:\n  ${detail.example}\n\nUsage:\n  ${COMMAND_USAGE[command]}\n\nCollection:\n  ${collection.mode === 'offline' ? 'Offline' : 'Network'}: ${collection.scope}\n\nBoundary:\n  ${detail.boundary}\n\nOptions:\n${options}\n${values}\nRun "whoisleuth --help" to see the grouped command list.\n`;
 }
 
 /** Resolve the exact help forms that need no configuration or command execution. */

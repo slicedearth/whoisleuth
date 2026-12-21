@@ -63,7 +63,7 @@ function parseTokens(grammar: CliCommandGrammar, argv: readonly string[]): Mutab
     const key = literal?.[1] ?? argument;
     const specification = specificationByOption.get(key);
     if (!specification || specification.metaAction !== null) {
-      throw new CliGrammarError(`Unknown option "${key}".`);
+      throw new CliGrammarError(`Unknown option. Run "whoisleuth ${grammar.parserKey} --help" for supported options.`);
     }
     const existing = options.get(key);
     if (existing && specification.occurrence === 'once') {

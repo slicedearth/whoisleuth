@@ -94,17 +94,24 @@ const HELP_INTRO = `WHOISleuth CLI
 Domain investigation from your terminal.
 
 Quick start:
-  whoisleuth
+  whoisleuth lookup example.test --plan
+  whoisleuth commands --common
+  whoisleuth lookup --help
+
+These commands make no requests. A plan shows the sources and limits.
+With no arguments, an eligible interactive terminal opens a bounded launcher;
+it shows a plan and asks before collecting. Otherwise you see this help.
+
+Live collection:
   whoisleuth example.test
   whoisleuth lookup example.test --deep
   cat domains.txt | whoisleuth bulk --jsonl
+
+These commands contact sources immediately, without a confirmation prompt.
 `;
 
 const HELP_FOOTER = `
 Run "whoisleuth <command> --help" for focused usage and an example.
-With no arguments, an eligible interactive terminal opens a bounded launcher;
-redirected or unsupported terminals continue to print this help. No request
-starts until a Lookup plan is shown and the analyst confirms collection.
 Use --json or --jsonl where supported for machine-readable stdout.
 Use --output <file> for atomic private file output and --force to replace it.
 Use -- before positional filenames that begin with a hyphen; ./ also makes a

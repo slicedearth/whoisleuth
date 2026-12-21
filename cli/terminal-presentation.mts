@@ -49,7 +49,18 @@ const ANSI_BY_PALETTE: Readonly<Record<TerminalPalette, Readonly<Record<Terminal
 });
 
 const SECTION_LABELS = new Set([
+  'Assure',
+  'Boundary',
+  'Certificate warning data',
+  'Command catalogue',
   'Collection',
+  'Example',
+  'Key facts',
+  'Live collection',
+  'Options',
+  'Respond',
+  'Usage',
+  'Utilities',
   'DNS',
   'Discover',
   'Integrity and calibration',

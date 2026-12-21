@@ -14,13 +14,13 @@ export const PUBLIC_TERMINAL_DEMO = {
       "id": "key-facts",
       "label": "Key facts",
       "wide": "WHOISleuth evidence browser\nTarget  example.test\nMode    deep\n1 Target  [2 Key facts]  3 Registration  4 DNS  5 Mail  6 Collection\nKey facts:\nRegistrar      Example Registrar (Registry RDAP · success)\nCreated        None reported (Registry RDAP · success)\nExpires        None reported (Registry RDAP · success)\nStatuses       active (Registry RDAP · success)\nNameservers    ns1.example.test (Registry RDAP · success)\nIP addresses   192.0.2.10, 2001:db8::10 (DNS · success)\nFinal origin   Not collected (HTTP)\nHTTP status    Not collected (HTTP)\nTLS issuer     Not collected (TLS)\nTLS expiry     Not collected (TLS)\nView 2/6 · lines 1-10/10\n←→ panels ↑↓ scroll / find ? help q quit",
-      "narrow": "WHOISleuth evidence browser\nTarget  example.test\nMode    deep\n1 Target  [2 Key facts]  3 Registration…\nKey facts:\nRegistrar      Example Registrar\n               (Registry RDAP · success)\nCreated        None reported (Registry\n               RDAP · success)\nExpires        None reported (Registry\n               RDAP · success)\nStatuses       active (Registry RDAP ·\n               success)\nNameservers    ns1.example.test\n               (Registry RDAP · success)\nIP addresses   192.0.2.10, 2001:db8::10\n               (DNS · success)\nFinal origin   Not collected (HTTP)\nView 2/6 · lines 1-13/16\n←→ panels ↑↓ scroll / find ? help q quit"
+      "narrow": "WHOISleuth evidence browser\nTarget  example.test\nMode    deep\n‹  [2 Key facts]  3 Registration  ›\nKey facts:\nRegistrar      Example Registrar\n               (Registry RDAP · success)\nCreated        None reported (Registry\n               RDAP · success)\nExpires        None reported (Registry\n               RDAP · success)\nStatuses       active (Registry RDAP ·\n               success)\nNameservers    ns1.example.test\n               (Registry RDAP · success)\nIP addresses   192.0.2.10, 2001:db8::10\n               (DNS · success)\nFinal origin   Not collected (HTTP)\nView 2/6 · lines 1-13/16\n←→ panels ↑↓ scroll / find ? help q quit"
     },
     {
       "id": "registration",
       "label": "Registration",
       "wide": "WHOISleuth evidence browser\nTarget  example.test\nMode    deep\n1 Target  2 Key facts  [3 Registration]  4 DNS  5 Mail  6 Collection\nRegistration:\nRDAP           Success\nWHOIS          Skipped\nView 3/6 · lines 1-2/2\n←→ panels ↑↓ scroll / find ? help q quit",
-      "narrow": "WHOISleuth evidence browser\nTarget  example.test\nMode    deep\n‹  2 Key facts  [3 Registration]  4 DNS…\nRegistration:\nRDAP           Success\nWHOIS          Skipped\nView 3/6 · lines 1-2/2\n←→ panels ↑↓ scroll / find ? help q quit"
+      "narrow": "WHOISleuth evidence browser\nTarget  example.test\nMode    deep\n‹  [3 Registration]  4 DNS  ›\nRegistration:\nRDAP           Success\nWHOIS          Skipped\nView 3/6 · lines 1-2/2\n←→ panels ↑↓ scroll / find ? help q quit"
     },
     {
       "id": "dns",

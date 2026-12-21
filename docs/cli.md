@@ -7,9 +7,9 @@ collection boundaries and output. Installed `whoisleuth --help`, focused
 version. The [CLI reference](cli-reference.md) covers durable command and
 artefact contracts.
 
-The [website command reference](https://www.whoisleuth.com/cli) starts with common
-tasks, then offers searchable commands with examples, option explanations and
-defaults. Command-section links can be bookmarked. Its option guidance and
+The [CLI quick tasks](https://www.whoisleuth.com/cli) include downloadable examples.
+[Search commands](https://www.whoisleuth.com/cli/commands) for syntax, option
+explanations and defaults. Command-section links can be bookmarked. Its option guidance and
 installed help derive from the same command definitions.
 
 Not sure which interface to use? The [installation-mode comparison](https://www.whoisleuth.com/cli#choose-mode)
@@ -19,6 +19,11 @@ application and capture archives are separate from the public CLI package.
 
 The generated [privacy and data-flow catalogue](https://github.com/slicedearth/whoisleuth/blob/main/docs/privacy-data-flow-catalogue.md)
 lists the network, recipient, retention and export boundary for every command.
+
+- [Try the CLI offline](#first-commands) with fictional evidence.
+- [Move a Lookup to the browser](#move-a-lookup-to-the-browser) without sharing the original.
+- [Check a package](#portable-evidence-files) and reproduce a claim.
+- [Read exit codes](#formats-and-exit-behaviour) for scripts and automation.
 
 ## Before your first command
 
@@ -119,7 +124,22 @@ whoisleuth doctor
 whoisleuth lookup example.test --plan --json
 ```
 
-Run Fast or Deep Lookup:
+For a first offline comparison, download **both** saved Lookup files from
+[Quick tasks](https://www.whoisleuth.com/cli#quick-tasks). In their folder, run:
+
+```sh
+whoisleuth view synthetic-lookup-earlier.json --browse
+whoisleuth diff synthetic-lookup-earlier.json synthetic-lookup-later.json --json
+```
+
+The first command opens a terminal reader. Press **q** to leave it. The second
+prints the differences between those observations, without rechecking the domain.
+
+### Collect a live result
+
+The following commands contact sources as soon as you run them. Replace
+`example.test` with the intended target. Use `--plan` first to see what would
+be requested. Only the interactive launcher asks you to confirm the plan.
 
 ```bash
 whoisleuth example.test
@@ -177,6 +197,8 @@ page, use `whoisleuth lookup 'https://portal.example.test/review' --deep --exact
 This sends the path and query to the website, without the fragment. Review
 retained paths and page-derived text before sharing the result.
 
+### Choose a retained source edition
+
 A Deep domain Lookup can use one deliberately selected reviewed source edition.
 Pass `--source-edition FILE --source-digest sha256:…` with the independently
 recorded digest. An invalid or stale edition stops before collection. This
@@ -211,6 +233,8 @@ change to review. Review the exact file and keep its digest separately. Apply
 it using `--source-edition FILE --source-digest sha256:…` for registrar data or the campaign
 cohort review's local range picker for infrastructure. A digest is an integrity
 check, not a publisher signature.
+
+### Move a Lookup to the browser
 
 To continue a CLI Lookup in the browser, save the private original and create
 its separate replay file:
@@ -262,6 +286,8 @@ evidence and case, pin and decision IDs. Public does not mean anonymous.
 Browser Lookup evidence can be verified or packaged in the CLI. `brief`,
 `export`, `compare`, `registry-doctor` and `source-report` instead require a
 saved CLI Lookup; they do not reconstruct it from a browser export.
+
+## Specialist reviews and local tools
 
 ### Local read-only tool adapter
 
@@ -1234,11 +1260,12 @@ At a terminal, `--pick-claim` lets you choose both from an ordinary local ZIP
 instead of copying identifiers:
 
 ```sh
-whoisleuth verify-artifact review.zip --package --pick-claim
+whoisleuth verify-artifact synthetic-claim-review.zip --package --pick-claim
 ```
 
 To try it, download **Evidence package with one claim to check** from the
-public examples. It is a small synthetic package for a reserved domain; choosing
+[public examples](https://www.whoisleuth.com/examples#example-claim-check-package).
+It is a small synthetic package for a reserved domain; choosing
 1 and then 1 reproduces its one MX claim, and the browser's temporary Case review
 reaches the same result from the same file.
 
@@ -1281,8 +1308,8 @@ unsupported pin.
 Supported observations are MX hosts (`dns.mx`) and the separate A (`dns.a`) and
 AAAA (`dns.aaaa`) address results that Case checkpoints record. An address claim
 must be a complete, non-empty set of canonical addresses of its own family, and
-is compared only with a complete later answer with addresses for that family at
-the exact hostname and time; addresses are normalised, so `2001:DB8:0::1` equals
+is compared only with a complete answer for that family in the original file
+at the exact hostname and source observation time; addresses are normalised, so `2001:DB8:0::1` equals
 `2001:db8::1`. A negative, failed, partial or missing answer is not an observed
 absence and cannot contradict a claim, one family never stands in for the other,
 and older free-text address pins are not compared. A TLS leaf certificate claim

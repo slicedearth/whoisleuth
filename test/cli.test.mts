@@ -311,6 +311,20 @@ describe('CLI argument parsing', () => {
     assert.equal(stderr.value(), '');
   });
 
+  test('points filtered command lists back to the full catalogue with one help hint', async () => {
+    for (const flags of [[], ['--common'], ['--mode', 'offline'], ['--group', 'respond']]) {
+      const stdout = capture();
+      const stderr = capture();
+      const code = await runCli(['commands', ...flags], { stdout: stdout.stream, stderr: stderr.stream });
+      assert.equal(code, EXIT_CODES.SUCCESS);
+      assert.equal(stderr.value(), '');
+      const text = stdout.value();
+      assert.equal(text.includes('whoisleuth commands --common'), flags.length === 0);
+      assert.equal(text.includes('for the full list'), flags.length > 0);
+      assert.equal(text.split('whoisleuth <command> --help').length - 1, 1);
+    }
+  });
+
   test('prints a versioned command catalogue for local tooling', async () => {
     const stdout = capture();
     const stderr = capture();

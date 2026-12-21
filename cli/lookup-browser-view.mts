@@ -39,6 +39,7 @@ type LookupBrowserCollectionSource = Readonly<{
 type LookupBrowserSearchMatch = Readonly<{
   panelIndex: number;
   lineIndex: number;
+  contentOffset: number;
 }>;
 
 type LookupBrowserFrame = Readonly<{
@@ -170,11 +171,14 @@ function browserTabLine(panels: readonly LookupBrowserPanel[], activeIndex: numb
     : `${index + 1} ${panel.label}`);
   const complete = labels.join('  ');
   if (terminalDisplayWidth(complete) <= width) return complete;
-  const visible = [activeIndex - 1, activeIndex, activeIndex + 1]
-    .filter((index) => index >= 0 && index < panels.length)
-    .map((index) => labels[index]);
-  const windowed = `${activeIndex > 1 ? '‹  ' : ''}${visible.join('  ')}${activeIndex + 2 < panels.length ? '  ›' : ''}`;
-  return clipTerminalLine(windowed, width);
+  // Keep the current label intact before spending columns on neighbours.
+  for (const [before, after] of [[1, 1], [0, 1], [1, 0], [0, 0]] as const) {
+    const start = Math.max(0, activeIndex - before);
+    const end = Math.min(labels.length, activeIndex + after + 1);
+    const visible = (start ? '‹  ' : '') + labels.slice(start, end).join('  ') + (end < labels.length ? '  ›' : '');
+    if (terminalDisplayWidth(visible) <= width) return visible;
+  }
+  return clipTerminalLine(labels[activeIndex]!, width);
 }
 
 function boundedTargetLine(query: string, width: number): string {
@@ -213,22 +217,36 @@ function findLookupBrowserMatches(
     const panel = panels[panelIndex]!;
     const lines = [panel.label, ...panel.lines];
     for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
-      if (!String(lines[lineIndex] || '').toLocaleLowerCase('en-US').includes(normalized)) continue;
+      const line = lines[lineIndex]!.toLocaleLowerCase('en-US');
+      const start = line.indexOf(normalized);
+      if (start < 0) continue;
       if (matches.length >= MAX_LOOKUP_BROWSER_SEARCH_MATCHES) {
         truncated = true;
         break outer;
       }
-      matches.push(Object.freeze({ panelIndex, lineIndex: Math.max(0, lineIndex - 1) }));
+      // Wrapping removes spaces and adds indentation, not content. Count the
+      // same folded text on either side of a reflow, including wide characters.
+      const contentOffset = lineIndex ? line.slice(0, start).replace(/\s/gu, '').length : 0;
+      matches.push(Object.freeze({ panelIndex, lineIndex: Math.max(0, lineIndex - 1), contentOffset }));
     }
   }
   return { matches, truncated };
 }
 
-function renderedPanelLineOffset(panel: LookupBrowserPanel, lineIndex: number, width: number): number {
-  if (lineIndex <= 0) return 0;
-  return panel.lines
-    .slice(0, Math.min(lineIndex, panel.lines.length))
-    .reduce((total, line) => total + wrapLookupBrowserLines(line, width).length, 0);
+function renderedPanelLineOffset(panel: LookupBrowserPanel, lineIndex: number, width: number, contentOffset = 0): number {
+  let offset = 0;
+  for (let index = 0; index < lineIndex && index < panel.lines.length; index++) {
+    offset += wrapLookupBrowserLines(panel.lines[index]!, width).length;
+  }
+  if (contentOffset) {
+    const rows = wrapLookupBrowserLines(panel.lines[lineIndex] ?? '', width);
+    for (const row of rows.slice(0, -1)) {
+      contentOffset -= row.toLocaleLowerCase('en-US').replace(/\s/gu, '').length;
+      if (contentOffset < 0) break;
+      offset++;
+    }
+  }
+  return offset;
 }
 
 function renderStandaloneBrowserFrame(
@@ -270,14 +288,14 @@ function buildLookupBrowserHelpFrame(
     '',
     options.collecting ? 'Collection' : 'Panels',
     options.collecting
-      ? '  q / Ctrl-C  cancel the active collection'
+      ? '  q / Ctrl-C  cancel collection'
       : '  ←/→ h/l Tab  move panels · 1-9 select',
     options.collecting
-      ? '  progress is transient and is never retained'
+      ? '  Progress is not saved.'
       : '  ↑/↓ j/k PgUp/PgDn Home/End  scroll',
-    options.collecting ? '  ? / Esc  return to collection progress' : '  /  search rendered panels · n/N matches',
-    ...(options.diffFocus ? ['  f  cycle All, Differences and Unresolved rows'] : []),
-    '  ? / Esc  return · q  close',
+    options.collecting ? '  ? / Esc  return to collection progress' : '  / search panels · n/N next/previous',
+    ...(options.diffFocus ? ['  f  All → Differences → Unresolved'] : []),
+    ...(options.collecting ? [] : ['  ? / Esc  return · q  close']),
   ], options);
 }
 
@@ -287,15 +305,24 @@ function buildLookupBrowserSearchFrame(
   notice: string,
   options: Readonly<{ width?: number; height?: number; color?: boolean; palette?: TerminalPalette }> = {},
 ): string {
+  const available = boundedBrowserDimensions(options).width - 'Search  '.length;
+  let visible = query || 'type a bounded term';
+  if (terminalDisplayWidth(visible) > available) {
+    const characters = Array.from(visible);
+    let start = characters.length;
+    let remaining = available - 1;
+    while (start && (remaining -= terminalCharacterWidth(characters[start - 1]!)) >= 0) start--;
+    visible = '…' + characters.slice(start).join('');
+  }
   return renderStandaloneBrowserFrame([
     'WHOISleuth evidence browser search',
     boundedTargetLine(safeTerminalValue(document.query, 'unknown target'), boundedBrowserDimensions(options).width),
     `Mode    ${safeTerminalValue(document.mode, 'unknown mode')}`,
     '',
-    `Search  ${query || 'type a bounded term'}`,
+    `Search  ${visible}`,
     notice || 'Search covers only the bounded text rendered in the evidence panels.',
     '',
-    'Enter apply · Backspace edit · Esc cancel',
+    'Enter find · Backspace edit · Esc cancel',
   ], options);
 }
 
