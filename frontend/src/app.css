@@ -170,7 +170,8 @@
   --radius-lg: 13px;
   --card-pad: clamp(16px, 2.2vw, 22px);
   --table-cell-padding: 11px 10px;
-  --review-row-padding: 12px 14px;
+  --review-row-inset: 14px;
+  --review-row-padding: 12px var(--review-row-inset);
   --control-h: 44px;
 }
 
@@ -292,7 +293,8 @@
   --control-h: 48px;
   --card-pad: clamp(18px, 3vw, 30px);
   --table-cell-padding: 16px 12px;
-  --review-row-padding: 18px 16px;
+  --review-row-inset: 16px;
+  --review-row-padding: 18px var(--review-row-inset);
 }
 
 :root[data-density='compact'] {
@@ -301,7 +303,8 @@
   --control-h: 38px;
   --card-pad: clamp(12px, 1.6vw, 18px);
   --table-cell-padding: 8px 10px;
-  --review-row-padding: 8px 12px;
+  --review-row-inset: 12px;
+  --review-row-padding: 8px var(--review-row-inset);
 }
 
 :root[data-effects='minimal'] {
@@ -317,7 +320,7 @@
 :root[data-effects='minimal'] :is(.cursor, .brand-mark, .prompt-sigil) { animation: none; text-shadow: none; filter: none; }
 :root[data-effects='minimal'] :is(.source-node, .loading-command i) { animation: none; box-shadow: none; }
 :root[data-effects='minimal'] .card { background: var(--panel); box-shadow: none; }
-:root[data-effects='minimal'] :is(button.primary, a.primary) { background: var(--primary-start); box-shadow: none; }
+:root[data-effects='minimal'] :is(button.primary, a.primary) { box-shadow: none; }
 :root[data-effects='minimal'] .heading::after { display: none; }
 
 html { color: var(--text); background: var(--bg); }
@@ -477,30 +480,35 @@ input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { box-sh
 /* ---------- Buttons ----------
    .btn is the neutral secondary action. .primary stays the single
    high-contrast call to action. .danger marks destructive intent. */
+.btn, .primary {
+  max-width: 100%;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
   min-height: var(--control-h);
-  padding: 0 13px;
+  padding: 5px 13px;
   border: 1px solid var(--quiet-control-border);
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text);
   font: 600 .875rem/1.4 var(--font-sans);
   cursor: pointer;
-  text-align: center;
 }
 .btn:hover:not(:disabled), .btn:focus-visible:not(:disabled) { border-color: var(--control-border); background: var(--control-hover); }
-.btn.small { min-height: 32px; padding: 0 10px; font-size: var(--text-2xs); }
+.btn.small { min-height: 32px; padding: 3px 10px; font-size: var(--text-2xs); }
 .btn[aria-pressed="true"], .btn.active { color: var(--interface-accent); border-color: rgb(var(--interface-accent-rgb) / var(--semantic-border-alpha)); background: rgb(var(--interface-accent-rgb) / var(--interactive-fill-alpha)); }
 .primary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-height: var(--control-h);
-  padding: 0 16px;
+  padding: 7px 16px;
+  line-height: 1.4;
   border: 1px solid var(--primary-border);
   border-radius: var(--radius-sm);
   color: var(--primary-text);

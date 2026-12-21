@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { capturedWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import { collectDnsIntelligence } from '../lib/dns-intelligence.mts';
 import { expect, test } from './fixtures';
-import { boundingBox, currentBrowserLocalDocument, expectCentredStatusMarks, expectNoHorizontalOverflow, expectNoHorizontalScrollContainers, failBrowserLocalCollectionReads, failNextBrowserLocalManifestWrite, failBrowserLocalReads, holdBrowserLocalReads, holdBrowserLocalTransaction, lookupDomainIdentity, migrateLegacyBrowserData, openBulkFilters, openBulkWorkspaceTools, pseudoContent, readBrowserLocalCollection, runBulkScan, selectBulkResultView, useTheme } from './helpers';
+import { boundingBox, currentBrowserLocalDocument, expectCentredStatusMarks, expectNoHorizontalOverflow, expectOptionTextFits, expectNoHorizontalScrollContainers, failBrowserLocalCollectionReads, failNextBrowserLocalManifestWrite, failBrowserLocalReads, holdBrowserLocalReads, holdBrowserLocalTransaction, lookupDomainIdentity, migrateLegacyBrowserData, openBulkFilters, openBulkWorkspaceTools, pseudoContent, readBrowserLocalCollection, runBulkScan, selectBulkResultView, useTheme } from './helpers';
 import { createCase } from '../packages/cases/case-model.mts';
 import { invalidDomains } from './bulk-analysis-fixtures';
 
@@ -1270,6 +1270,9 @@ test('Case presence, incident choice and the coverage filter use the loaded exac
     await page.setViewportSize({ width, height: 900 });
     await useTheme(page, theme);
     await expectNoHorizontalOverflow(page);
+    const single = row('one-case.example');
+    if (width === 320 && theme === 'light') await single.getByRole('button', { name: 'Show details for one-case.example' }).click();
+    await expectOptionTextFits(single.getByRole('combobox', { name: 'Disposition for one-case.example' }), 'all');
     if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`bulk-case-grouping-${width}-${theme}.png`) });
   }
 });

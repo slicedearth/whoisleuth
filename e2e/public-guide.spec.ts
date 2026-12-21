@@ -435,6 +435,23 @@ test('public resources offer task-specific source boundaries on desktop and mobi
 
   await page.setViewportSize({ width: 320, height: 700 });
   await page.reload();
+  const action = page.getByRole('link', { name: 'Inspect synthetic registration evidence', exact: true });
+  await expect(action).toBeVisible();
+  const lines = await action.evaluate(async element => {
+    await document.fonts.ready;
+    const box = element.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    return [...range.getClientRects()].filter(line => line.width > 0).map(line => ({
+      offset: Math.abs(line.left + line.width / 2 - (box.left + box.width / 2)),
+      inset: Math.min(line.top - box.top, box.bottom - line.bottom),
+    }));
+  });
+  expect(lines.length).toBeGreaterThan(1);
+  for (const line of lines) {
+    expect(line.offset).toBeLessThanOrEqual(1);
+    expect(line.inset).toBeGreaterThanOrEqual(5);
+  }
   const evidenceTable = page.getByRole('table', { name: 'Evidence sources and limitations' });
   await expect(evidenceTable).toBeVisible();
   await expect(evidenceTable.getByRole('columnheader')).toHaveText(['Source', 'Useful for', 'Important limit']);

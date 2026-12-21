@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
 import { caseRecord } from './case-test-fixtures';
-import { currentBrowserLocalDocument, expectNoHorizontalOverflow, failNextBrowserLocalManifestWrite, failBrowserLocalCollectionReads, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
+import { currentBrowserLocalDocument, expectNoHorizontalOverflow, expectOptionTextFits, failNextBrowserLocalManifestWrite, failBrowserLocalCollectionReads, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
 import { createWorkspace, namedDatabase, openArchive, switchWorkspace } from './browser-workspace-fixtures';
 import { downloadWorkspaceArchive, downloadEncryptedWorkspaceArchive } from './workspace-backup';
 import { WORKSPACE_ARCHIVE_VERSION } from '../packages/contracts/case-portability.mts';
@@ -91,6 +91,9 @@ test('saved Case views preserve failed drafts, reject concurrent replacement and
     await useTheme(page, theme);
     await panel.locator(':scope > summary').focus();
     await expectNoHorizontalOverflow(page);
+    for (const name of ['Status', 'Disposition', 'Sort']) {
+      await expectOptionTextFits(filters.getByRole('combobox', { name, exact: true }), 'all');
+    }
     const geometry = await panel.evaluate(element => {
       const outer = element.getBoundingClientRect();
       return [...element.querySelectorAll('input,select,button')].map(control => ({ left: control.getBoundingClientRect().left - outer.left, right: control.getBoundingClientRect().right - outer.left, height: control.getBoundingClientRect().height, width: outer.width }));

@@ -2,7 +2,7 @@ import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-cont
 import { expect, test } from './fixtures';
 import AxeBuilder from '@axe-core/playwright';
 import { normalizeBrandProfile } from '../packages/workspace/brand-profile-model.mts';
-import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, migrateLegacyBrowserData, openBrandProfileList, readBrowserLocalCollection, runBulkScan, selectBulkResultView, useTheme } from './helpers';
+import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, expectOptionTextFits, migrateLegacyBrowserData, openBrandProfileList, readBrowserLocalCollection, runBulkScan, selectBulkResultView, useTheme } from './helpers';
 import { createCase } from '../packages/cases/case-record-operations.mts';
 import { createWorkspace, openArchive, switchWorkspace } from './browser-workspace-fixtures';
 import { caseNumber } from '../packages/cases/case-workflow-metadata.mts';
@@ -172,6 +172,22 @@ test('Monitor tabs keep names and counts together as they wrap without changing 
   }
 });
 
+test('narrow rule choices keep the full meaning next to the field', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/monitor?view=rules');
+  const field = page.getByRole('combobox', { name: 'Field', exact: true });
+  await expectOptionTextFits(field, 'all');
+  await field.selectOption('hasExternalPasswordForm');
+  await expect(field).toHaveAccessibleDescription('Password form declares external destination');
+  const description = page.getByText('Password form declares external destination', { exact: true });
+  await expect(description).toBeVisible();
+  expect((await description.boundingBox())!.y).toBeGreaterThanOrEqual(await field.evaluate(node => node.getBoundingClientRect().bottom));
+  await field.focus();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('combobox', { name: 'Comparison', exact: true })).toBeFocused();
+  await expectNoHorizontalOverflow(page);
+});
+
 test('an empty Tools destination creates a profile and returns focus to its saved record', async ({ page }) => {
   await migrateLegacyBrowserData(page, {}, { clearStorage: true, destination: '/brands?view=tools' });
   await expect(page.getByRole('tab', { name: 'Tools', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -242,6 +258,11 @@ for (const theme of ['light', 'dark'] as const) {
     await page.goto('/monitor?view=watchlists');
     const tabs = page.getByRole('tablist', { name: 'Monitor views', exact: true });
     const watchlists = tabs.getByRole('tab', { name: /^Watchlists/u });
+    const empty = page.locator('.empty-state').filter({ has: page.getByRole('heading', { name: 'No watchlists saved' }) });
+    await expect(empty).toBeVisible();
+    const actions = page.locator('.wl-toolbar');
+    await expect(actions).toBeVisible();
+    expect((await empty.boundingBox())!.y).toBeGreaterThan(await actions.evaluate(node => node.getBoundingClientRect().bottom));
     await watchlists.focus();
     await watchlists.press('End');
     const selected = tabs.getByRole('tab', { name: /^Custom rules/u });

@@ -221,7 +221,7 @@
 
 <style>
   .message{color:var(--accent);font-size:var(--text-sm)}
-  .wl-toolbar{padding:16px}
+  .wl-toolbar{padding:var(--card-pad);margin-bottom:var(--card-pad)}
   .watchlists,.history,.recovery{padding:var(--card-pad)}
   .watchlists table{min-width:44rem;table-layout:fixed}
   .watchlists th,.watchlists td{overflow-wrap:anywhere}

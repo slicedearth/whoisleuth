@@ -231,6 +231,21 @@ export async function expectCentredStatusMarks(scope: Locator) {
   expect(geometry.filter(value => !value || value.offsetX > 0.6 || value.offsetY > 0.6)).toEqual([]);
 }
 
+export async function expectOptionTextFits(select: Locator, options: 'selected' | 'all' = 'selected') {
+  await expect(select).toBeVisible();
+  const fit = await select.evaluate(async (element: HTMLSelectElement, mode) => {
+    await document.fonts.ready;
+    const style = getComputedStyle(element);
+    const context = document.createElement('canvas').getContext('2d')!;
+    context.font = [style.fontStyle, style.fontWeight, style.fontSize, style.fontFamily].join(' ');
+    const width = element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const labels = Array.from(mode === 'all' ? element.options : element.selectedOptions, option => option.label);
+    return { count: labels.length, clipped: labels.filter(label => context.measureText(label).width > width) };
+  }, options);
+  expect(fit.count).toBeGreaterThan(0);
+  expect(fit.clipped).toEqual([]);
+}
+
 export async function expectNoHorizontalOverflow(page: Page) {
   // Viewport updates can precede media-query layout. Wait for rendered fit
   // within the normal assertion deadline; persistent overflow still fails.

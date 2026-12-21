@@ -70,7 +70,7 @@
   .hero {
     display:grid;
     grid-template-columns:minmax(318px,.76fr) minmax(520px,1.24fr);
-    grid-template-rows:1fr auto;
+    grid-template-rows:auto auto;
     align-items:center;
     gap:0 clamp(26px,4vw,54px);
     padding-bottom:clamp(42px,6vw,78px);
@@ -79,7 +79,7 @@
     container-type:inline-size;
     align-self:end;
     min-width:0;
-    padding-block:22px;
+    padding-bottom:22px;
   }
   .hero-kicker {display:flex;align-items:center;gap:.75rem;margin:0 0 16px}
   .hero-kicker::before {content:"";width:2.25rem;height:3px;background:linear-gradient(to right,var(--brand-mark-primary) 55%,transparent 55% 63%,var(--brand-mark-secondary) 63%);border-radius:2px}

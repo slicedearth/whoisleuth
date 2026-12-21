@@ -226,7 +226,7 @@
 </section>
 
 <style>
-  .evidence-debt{margin-top:16px;padding:var(--card-pad)}
+  .evidence-debt{container:debt / inline-size;margin-top:16px;padding:var(--card-pad)}
   .review-heading,.queue-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:18px}
   .review-heading>div,.queue-heading>div,.queue-main{min-width:0}
   .review-heading h2,.review-heading p,.queue-heading h3,.queue-heading p{margin:0}
@@ -247,10 +247,16 @@
   .queue-heading{margin-top:22px}
   .queue-heading h3{font:700 var(--text-md) var(--font-heading)}
   .queue-heading>span{flex:0 0 auto;color:var(--muted);font:650 var(--text-xs) var(--mono)}
-  .filters{display:grid;grid-template-columns:repeat(3,minmax(130px,1fr)) auto;align-items:end;gap:8px;margin:14px 0}
+  .filters{display:grid;grid-template-columns:minmax(9rem,1fr) minmax(13rem,1.25fr) minmax(9rem,1fr) auto;align-items:end;gap:8px;margin:14px 0}
   .filters label{display:grid;gap:5px;min-width:0;color:var(--muted);font:650 var(--text-2xs) var(--mono);text-transform:uppercase}
   .filters select,.filters input{width:100%;min-width:0;min-height:36px}
-  .filters button{min-height:36px}
+  .filters button{min-height:var(--control-h)}
+  @container debt (width < 42rem) {
+    .filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+  }
+  @container debt (width < 27rem) {
+    .filters{grid-template-columns:minmax(0,1fr)}
+  }
   .queue{display:grid;gap:9px;margin:0;padding:0;list-style:none}
   .queue>li{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;padding:14px;border-left:3px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}
   .queue>li.high{border-left-color:var(--amber)}
@@ -276,7 +282,6 @@
   .limitations{margin:14px 0 0;padding-left:19px;color:var(--muted);font-size:var(--text-xs)}
   .limitations li{margin-top:4px;overflow-wrap:anywhere}
   @media(max-width:800px){
-    .filters{grid-template-columns:repeat(2,minmax(0,1fr))}
     .queue>li{display:grid}
     .actions{max-width:none;justify-content:flex-start}
   }
@@ -292,7 +297,6 @@
     .mobile-matrix dl div{display:flex;justify-content:space-between;gap:7px;min-width:0;padding:5px 7px;border-radius:var(--radius-sm);background:var(--panel-raised)}
     .mobile-matrix dt{min-width:0;color:var(--muted);font-size:var(--text-2xs);overflow-wrap:anywhere}
     .mobile-matrix dd{margin:0;font-weight:700}
-    .filters{grid-template-columns:minmax(0,1fr)}
     .actions{display:grid;width:100%}
     .actions a{width:100%}
   }

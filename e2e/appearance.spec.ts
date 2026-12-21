@@ -32,6 +32,24 @@ test('minimal decoration exposes measurable contrast on plain reference surfaces
   }
 });
 
+test('minimal effects preserve the disabled state of the Dashboard action', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('whoisleuth:appearance:v1', 'comfortable:minimal'));
+  await page.goto('/dashboard');
+  await expect(page.locator('html')).toHaveAttribute('data-effects', 'minimal');
+  const button = page.getByRole('button', { name: 'Open Lookup', exact: true });
+  const target = page.locator('#dashboard-target');
+  for (const theme of ['light', 'dark'] as const) {
+    await useTheme(page, theme);
+    await expect(button).toBeDisabled();
+    const disabled = await button.evaluate(element => getComputedStyle(element).backgroundColor);
+    await target.fill('sample.example');
+    await expect(button).toBeEnabled();
+    await expect(button).not.toHaveCSS('background-color', disabled);
+    await target.clear();
+    await expect(button).toHaveCSS('background-color', disabled);
+  }
+});
+
 test('reading preferences persist without touching saved work and synchronise between tabs', async ({ page }) => {
   await page.goto('/resources');
   const trigger = page.getByRole('button', { name: /^Colour theme,/u });

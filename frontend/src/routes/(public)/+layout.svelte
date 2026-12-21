@@ -186,11 +186,7 @@
     .public-brand{gap:4px}
     .public-brand .brand-copy{display:block}
     .public-brand strong{font-size:.95rem}
-    .public-navigation-mobile{gap:3px}
-    .public-navigation-mobile>a,.site-menu>summary{padding-inline:5px;font-size:var(--text-2xs);line-height:1}
+    .public-navigation-mobile>a,.site-menu>summary{line-height:1}
     .public-navigation-mobile :global(.theme-selector){font-size:var(--text-2xs);line-height:1}
-  }
-  @media(max-width:360px){
-    .public-navigation-mobile>a,.site-menu>summary{padding-inline:3px}
   }
 </style>

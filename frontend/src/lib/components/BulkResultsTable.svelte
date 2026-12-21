@@ -237,7 +237,7 @@
 {#if caseStatus}<p class="draft-status" role="status" aria-live="polite">{caseStatus}</p>{/if}
 
 <style>
-  .model-context,.review-hint{margin:10px 0 0;color:var(--muted);font-size:var(--text-xs)}
+  .model-context,.review-hint{margin:10px 0;color:var(--muted);font-size:var(--text-xs)}
   .column-picker{margin:4px 0}.column-picker summary{min-height:44px;align-content:center;cursor:pointer;font:650 var(--text-xs) var(--font-heading)}.column-picker fieldset{display:flex;flex-wrap:wrap;gap:10px 18px;min-width:0;margin:10px 0;padding:10px;border:1px solid var(--border);border-radius:var(--radius-sm)}.column-picker legend{font:650 var(--text-xs) var(--mono)}.column-picker label{display:flex;align-items:center;gap:6px;min-height:32px;font-size:var(--text-sm);cursor:pointer}.column-picker input{width:16px;height:16px;min-height:0}.column-picker p{margin:8px 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5;overflow-wrap:anywhere}
   .sort{min-height:auto;min-width:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-transform:inherit;letter-spacing:inherit;cursor:pointer}
   .local-source-warning{padding:9px 11px;border:1px dotted var(--muted);border-radius:var(--radius-sm);color:var(--muted);font-size:var(--text-xs);line-height:1.5}
@@ -274,8 +274,11 @@
   .draft-actions .open-lookup{grid-column:1 / -1;border-color:rgb(var(--accent-rgb) / .45);color:var(--accent)}
   .draft-status{color:var(--accent)!important;font-size:var(--text-xs)}
   .case-cell{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
-  .case-disp{min-height:32px;padding:2px 6px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);font-size:var(--text-2xs)}
-  .review-state{min-height:32px;min-width:112px;padding:2px 6px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);font-size:var(--text-2xs)}
+  .case-disp,.review-state{min-height:var(--control-h);background-color:var(--panel-raised);font-size:var(--text-2xs)}
+  @media(min-width:701px){
+    .case-disp{min-width:12rem}
+    .review-state{min-width:8rem}
+  }
   .case-open{color:var(--accent);font-size:var(--text-2xs);font-weight:700}
   .case-track{white-space:nowrap}
   .row-primary-actions{display:none}
@@ -283,6 +286,7 @@
   @media(max-width:700px){
     .table-wrap{margin-inline:calc(-1 * var(--card-pad));padding-inline:var(--card-pad)}
     .domain-content{min-width:0}
+    .results-table tr.mobile-expanded > td:is([data-label="Case"],[data-label="Review"]){grid-column:1/-1;grid-template-columns:minmax(0,1fr);gap:5px}
     .results-table tr.risk-expanded > td:is([data-label='Registration'],[data-label='Risk']){grid-column:1/-1;display:block}
     .row-primary-actions{display:flex;align-items:center;gap:4px 20px;flex-wrap:wrap}
     .row-primary-actions button{min-height:44px;padding:4px 0;border:0;background:none;color:var(--accent);font:650 var(--text-xs) var(--font-sans);text-decoration:underline;text-underline-offset:.2em}

@@ -1,6 +1,6 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, isLookupEndpointUrl, test } from './fixtures';
-import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalCollectionReads, failBrowserLocalManifestWrites, holdNextBrowserLocalCommitAcknowledgement, migrateLegacyBrowserData, openBrandProfileList, openBulkFilters, openBulkWorkspaceTools, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, requiredValue, selectBulkResultView, useTheme } from './helpers';
+import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, expectOptionTextFits, failBrowserLocalCollectionReads, failBrowserLocalManifestWrites, holdNextBrowserLocalCommitAcknowledgement, migrateLegacyBrowserData, openBrandProfileList, openBulkFilters, openBulkWorkspaceTools, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, requiredValue, selectBulkResultView, useTheme } from './helpers';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { WHOISLEUTH_APPLICATION_VERSION } from '../lib/application-version.mts';
@@ -243,20 +243,6 @@ test('Dashboard verifies a response packet before matching exact saved receipts'
   await expect(page.getByRole('status').filter({ hasText: 'That recorded delivery is no longer available' })).toBeVisible();
   expect(await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).toEqual(before);
 });
-
-async function expectSelectedOptionFits(select: import('@playwright/test').Locator) {
-  const fit = await select.evaluate((element: HTMLSelectElement) => {
-    const style = getComputedStyle(element);
-    const context = document.createElement('canvas').getContext('2d');
-    if (!context) return { availableWidth: 0, textWidth: Number.POSITIVE_INFINITY };
-    context.font = style.font;
-    return {
-      availableWidth: element.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight),
-      textWidth: context.measureText(element.selectedOptions[0]?.textContent?.trim() ?? '').width,
-    };
-  });
-  expect(fit.availableWidth).toBeGreaterThanOrEqual(fit.textWidth);
-}
 
 function watchlistEntry(domain: string) {
   return {
@@ -647,8 +633,8 @@ test('the privacy-safe browser handoff previews exact third-party disclosure bef
   await page.getByLabel('Domain or URL').fill('https://user:secret@Sub.Example.Invalid:8443/private?token=secret#fragment');
   await page.getByLabel('Destination').selectOption('external_https');
   await page.getByLabel('Disclose', { exact: true }).selectOption('sanitized_url');
-  await expectSelectedOptionFits(page.getByLabel('Destination'));
-  await expectSelectedOptionFits(page.getByLabel('Disclose', { exact: true }));
+  await expectOptionTextFits(page.getByLabel('Destination'));
+  await expectOptionTextFits(page.getByLabel('Disclose', { exact: true }));
   await page.getByLabel('Exact endpoint').fill('https://analyst-service.invalid/review');
   await page.getByRole('button', { name: 'Prepare exact preview' }).click();
 
@@ -683,8 +669,8 @@ test('the privacy-safe browser handoff previews exact third-party disclosure bef
   expect(records.find(record => record.id === 'handoff-case-two')?.manualTrail).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'handoff' })]));
 
   await page.setViewportSize({ width: 320, height: 700 });
-  await expectSelectedOptionFits(page.getByLabel('Destination'));
-  await expectSelectedOptionFits(page.getByLabel('Disclose', { exact: true }));
+  await expectOptionTextFits(page.getByLabel('Destination'));
+  await expectOptionTextFits(page.getByLabel('Disclose', { exact: true }));
   await expectNoHorizontalOverflow(page);
 });
 

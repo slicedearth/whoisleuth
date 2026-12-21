@@ -58,10 +58,15 @@
   @media(max-width:700px){
     .monitor-views{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}
     .monitor-views button{justify-content:space-between;gap:5px;padding:7px 6px;font-size:var(--text-xs)}
-    .tab-count{font-size:var(--text-2xs)}
-  }
-  @media(min-width:385px) and (max-width:700px){
+    .tab-count{font-size:var(--text-2xs);text-align:center}
     .monitor-views:has(> :nth-child(3):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}
-    .monitor-views:has(> :nth-child(3):last-child) button{flex-wrap:wrap;justify-content:center;align-content:center}
+    .monitor-views:has(> :nth-child(3):last-child) button{
+      flex-direction:column;
+      align-items:center;
+      justify-content:center;
+      gap:3px;
+      padding:7px 3px;
+      text-align:center;
+    }
   }
 </style>
