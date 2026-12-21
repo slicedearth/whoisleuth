@@ -25,6 +25,7 @@
   import { lookupWebSurfaces } from '#lib/components/lookup-web-surfaces.ts';
   import { lookupSectionSurfaces } from '#lib/components/lookup-section-surfaces.ts';
   import LookupSavedContextPreview from '#lib/components/LookupSavedContextPreview.svelte';
+  import { observedDestinationHostname } from '../../../../../packages/evidence/registration-object-scope.mts';
   import LookupResultHeader from '#lib/components/LookupResultHeader.svelte';
   import EvidenceTimestamp from '#lib/components/EvidenceTimestamp.svelte';
   import { hasLookupUrlScheme, lookupObservationHostname } from '../../../../../packages/evidence/lookup-target.mts';
@@ -720,6 +721,7 @@
       registrableDomain={show(session.observation.response.registrableDomain)}
       inputHostname={show(session.observation.response.inputHostname)}
       {observationHostname}
+      finalHost={observedDestinationHostname(httpEvidence.finalUrl)}
       selectedUrl={availability.webObservationMode === 'selected_url'}
       observedAt={lookupObservedAt}
       depth={lookupEvidenceDepth}

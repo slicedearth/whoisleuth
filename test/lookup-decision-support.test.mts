@@ -211,6 +211,20 @@ test('comparison summaries bound both publications without changing the source v
   assert.equal(unicode.entries[0]!.detail, `${'a'.repeat(150)}… compared with Other registrar.`);
 });
 
+test('an off-domain final response is a review action, not a contradiction between sources', () => {
+  const review = (finalUrl: string) => buildLookupDecisionSupport({
+    task: 'general', coverage, refreshPlan: { ...refreshPlan, items: [] },
+    requestedHost: 'shop.example.test', registrableDomain: 'example.test', finalUrl, availableEvidence: ['http'],
+  });
+  const changed = review('https://store.example/checkout?private=value');
+  assert.equal(changed.counts.conflicts, 0);
+  assert.equal(changed.actions[0]?.href, '#evidence-http');
+  assert.equal(changed.actions[0]?.reason, 'The request for shop.example.test ended at store.example.');
+  for (const finalUrl of ['https://www.example.test/', 'https://name:secret@store.example/', 'bad url']) {
+    assert.ok(!review(finalUrl).actions.some(action => action.id === 'review-website-destination'));
+  }
+});
+
 test('composed hostname summaries satisfy the same detail boundary', () => {
   const hostname = (label: string) => `${label}.${'x'.repeat(63)}.${'y'.repeat(63)}.${'z'.repeat(63)}.test`;
   const support = buildLookupDecisionSupport({
@@ -220,9 +234,9 @@ test('composed hostname summaries satisfy the same detail boundary', () => {
     canonicalUrl: `https://${hostname('canonical')}/`,
     openGraphUrl: `https://${hostname('metadata')}/`,
   });
-  assert.equal(support.entries.length, 3);
+  assert.equal(support.entries.length, 2);
   assert.deepEqual(support.entries.map((entry) => entry.id).sort(), [
-    'http-cross-site-final-origin', 'page-canonical-origin', 'page-open-graph-origin',
+    'page-canonical-origin', 'page-open-graph-origin',
   ]);
   for (const entry of support.entries) {
     assert.equal(entry.state, 'conflict');
@@ -293,7 +307,6 @@ test('identity inconsistencies are bounded review leads with direct evidence lin
     [
       'tls-hostname-authorization',
       'page-canonical-origin',
-      'http-cross-site-final-origin',
       'page-open-graph-origin',
     ],
   );

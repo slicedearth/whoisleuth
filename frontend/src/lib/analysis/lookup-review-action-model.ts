@@ -127,6 +127,7 @@ const BASIS_LABELS: Readonly<Record<LookupReviewActionBasis, string>> = Object.f
   unbound_requirement: 'Unbound requirement',
 });
 const FACT_BACKED_ACTION_IDS = new Set([
+  'review-website-destination',
   'review-priority-conflict',
   'review-refresh-options',
   'inspect-limited-source',

@@ -79,6 +79,23 @@ function response(overrides: Partial<LookupHttpResponse> = {}): LookupHttpRespon
 }
 
 describe('Lookup route analysis', () => {
+  test('an off-domain website destination leads back to HTTP without inventing a disagreement', () => {
+    const result = response();
+    Object.assign(result.availability!.http!, { finalUrl: 'https://checkout.example/offer' });
+    const analysis = buildLookupRouteAnalysis({
+      now: '2026-07-01T01:06:00.000Z', result, lookupView: createLookupViewModel(result),
+      profile: null, task: 'general', completedLookupDepth: 'deep',
+    });
+    const action = analysis.lookupReviewActionModel.recommendedNextReviews.rankedItems.find(
+      item => item.id === 'review-website-destination',
+    );
+    assert.ok(action);
+    assert.equal(action.basis, 'decision_fact');
+    assert.deepEqual(action.contributingFactIds, ['lookup-evidence:http']);
+    assert.equal(action.href, '#evidence-http');
+    assert.ok(!analysis.lookupDecisionSupport.entries.some(entry => entry.state === 'conflict' && entry.href === action.href));
+  });
+
   test('Case handoff uses the capture time and only nameservers from a complete registry publication', () => {
     const result = response();
     const analyse = () => buildLookupRouteAnalysis({

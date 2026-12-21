@@ -1,3 +1,4 @@
+import { observedDestinationHostname } from '../../../../packages/evidence/registration-object-scope.mts';
 import type {
   EvidenceCoverageLedger,
   EvidenceCoverageState,
@@ -302,7 +303,6 @@ function sameRegistrableScope(left: string, right: string, registrableDomain: st
 }
 
 function identityEntries(input: Readonly<{
-  requestedHost?: unknown;
   registrableDomain?: unknown;
   finalUrl?: unknown;
   canonicalUrl?: unknown;
@@ -310,7 +310,6 @@ function identityEntries(input: Readonly<{
   tlsAuthorization?: unknown;
 }>): LookupDecisionEntry[] {
   const output: LookupDecisionEntry[] = [];
-  const requestedHost = hostname(input.requestedHost);
   const registrableDomain = hostname(input.registrableDomain);
   const finalHost = hostname(input.finalUrl);
   const canonicalHost = hostname(input.canonicalUrl);
@@ -325,17 +324,6 @@ function identityEntries(input: Readonly<{
       detail: text(tlsAuthorization.error, 240) || 'TLS hostname authorisation failed for the requested host.',
       sources: ['TLS'],
       href: '#evidence-tls',
-    });
-  }
-  if (requestedHost && finalHost && !sameRegistrableScope(requestedHost, finalHost, registrableDomain)) {
-    output.push({
-      id: 'http-cross-site-final-origin',
-      state: 'conflict',
-      importance: 'medium',
-      title: 'The final website origin is outside the requested domain',
-      detail: `${requestedHost} redirected to ${finalHost}. Check the redirect steps before attributing the destination to the original site.`,
-      sources: ['HTTP'],
-      href: '#evidence-http',
     });
   }
   if (finalHost && canonicalHost && !sameRegistrableScope(finalHost, canonicalHost, registrableDomain)) {
@@ -501,6 +489,21 @@ export function buildLookupDecisionSupport(input: Readonly<{
       expectedOutcome: 'Compare the sources and their dates. Leave the question unresolved if neither settles it.',
       href: firstConflict.href,
       priority: 'high',
+    });
+  }
+  // A single HTTP observation can show a destination change, not a disagreement.
+  const requestedHost = hostname(input.requestedHost);
+  const destination = observedDestinationHostname(input.finalUrl);
+  if (requestedHost && destination && !sameRegistrableScope(requestedHost, destination, hostname(input.registrableDomain))
+    && input.coverage.entries.some(entry => entry.id === 'http')
+    && supportsDecisionDestination('#evidence-http', availableEvidence)) {
+    actions.push({
+      id: 'review-website-destination',
+      label: 'Review the website destination',
+      reason: summary(`The request for ${requestedHost} ended at ${destination}.`, MAX_LOOKUP_DECISION_DETAIL),
+      expectedOutcome: 'Check the redirect steps before attributing the final response to the original site.',
+      href: '#evidence-http',
+      priority: 'medium',
     });
   }
   if (input.refreshPlan.items.length) {

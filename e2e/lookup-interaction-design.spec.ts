@@ -105,6 +105,31 @@ test('Lookup leads with scoped evidence and keeps a long subject readable across
   expect(requests).toBe(1);
 });
 
+test('Deep Lookup keeps a cross-domain destination attached to the HTTP observation', async ({ page }) => {
+  const domain = 'shop.invalid';
+  const fixture = sectionedLookupFixture(domain);
+  const finalUrl = 'https://checkout.example/offer';
+  Object.assign(fixture.availability.http, {
+    finalUrl, crossOriginRedirect: true,
+    redirects: [{ status: 301, from: `https://${domain}/`, to: finalUrl, queryOmitted: true }],
+  });
+  await page.route('**/api/lookup?*', route => route.fulfill({ json: fixture }));
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/lookup');
+  await page.locator('#query').fill(domain);
+  await page.getByRole('radio', { name: /Deep/u }).check();
+  await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
+  await expect(page.locator('#lookup-result-title')).toHaveText(domain);
+  await expect(page.locator('.result-head')).toContainText('Final website host: checkout.example');
+  await openLookupOverviewReviews(page);
+  const action = page.getByRole('link', { name: /^Review the website destination/u });
+  await expect(action).toHaveAttribute('data-contributing-fact-ids', 'lookup-evidence:http');
+  await expect(action).toContainText('The request for shop.invalid ended at checkout.example.');
+  await expectNoHorizontalOverflow(page);
+  await action.click();
+  await expect(page.locator('#evidence-http')).toBeVisible();
+});
+
 test('Lookup accepts exact HTTP evidence bounds and rejects an over-bound success response', async ({ page }) => {
   await page.route('**/api/lookup?*', async (route) => {
     const domain = new URL(route.request().url()).searchParams.get('q') || 'bounded-http.invalid';

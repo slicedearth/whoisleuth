@@ -543,7 +543,7 @@ export function projectLookupDecision(context: ReturnType<typeof projectLookupPr
     refreshPlan: lookupSourceRefreshPlan,
     registryComparison: comparison,
     registrarPublicationComparison,
-    requestedHost: result?.inputHostname || result?.registrableDomain || result?.query,
+    requestedHost: lookupObservationHostname(availability) || result?.inputHostname || result?.registrableDomain || result?.query,
     registrableDomain: result?.registrableDomain,
     finalUrl: httpEvidence.finalUrl,
     canonicalUrl: pageCanonical.url,

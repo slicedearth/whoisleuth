@@ -215,7 +215,8 @@ function coverageActions(
   return actions
     .slice(0, MAX_DECISION_FACT_NEXT_ACTIONS)
     .filter((action) => (
-      (action.id === 'review-refresh-options' && quality?.refreshAvailable === true)
+      (action.id === 'review-website-destination' && entry.id === 'http' && action.href === coverageDestination(entry.id))
+      || (action.id === 'review-refresh-options' && quality?.refreshAvailable === true)
       || (action.id === 'inspect-limited-source' && entry.id === inspectLimitedEvidenceId)
     ))
     .map(nextAction);
@@ -359,7 +360,6 @@ function decisionFreshness(values: readonly DecisionFactFreshness[]): DecisionFa
 
 function decisionQuestion(entry: LookupDecisionEntry): string {
   switch (entry.id) {
-    case 'http-cross-site-final-origin': return 'Where did the website redirect?';
     case 'tls-hostname-authorization': return 'Does the certificate cover the requested hostname?';
     case 'page-canonical-origin': return 'Which address does the page call its main address?';
     case 'page-open-graph-origin': return 'Which address does the page use for social previews?';

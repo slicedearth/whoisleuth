@@ -12,6 +12,7 @@
     registrableDomain,
     inputHostname,
     observationHostname,
+    finalHost,
     selectedUrl = false,
     observedAt,
     depth,
@@ -28,6 +29,7 @@
     registrableDomain: string;
     inputHostname: string;
     observationHostname: string | null;
+    finalHost: string | null;
     selectedUrl?: boolean;
     observedAt: string | null;
     depth: 'fast' | 'deep';
@@ -61,14 +63,17 @@
     <p class="eyebrow">Lookup result</p>
     <h2 id="lookup-result-title"><DomainReading name={title} registration={registrableDomain} /></h2>
     {#if isSubdomain}
-      <p>Registration: {registrableDomain}.{' '}{#if depth === 'deep' && observationHostname}DNS, TLS and web observation target: {observationHostname}.{:else}Submitted hostname: {inputHostname}.{/if}</p>
+      <p class="scope">Registration: {registrableDomain}.{'\n'}{#if depth === 'deep' && observationHostname}DNS, TLS and web observation target: {observationHostname}.{:else}Submitted hostname: {inputHostname}.{/if}</p>
+    {/if}
+    {#if depth === 'deep' && finalHost && observationHostname && finalHost !== observationHostname}
+      <p>Final website host: <code>{finalHost}</code></p>
     {/if}
     {#if selectedUrl}<p>Web evidence concerns the selected URL, not a homepage check. Its request path is shown in HTTP evidence; queries are omitted.</p>{/if}
   </div>
   <div class="result-trailing">
     <div class="result-context">
       <span>{depth === 'deep' ? 'Deep' : 'Fast'} lookup</span>
-      <span class="chip {availability.className}">{availability.label}</span>
+      <span class="chip {availability.className}">{availability.label}{#if isSubdomain}<span class="registration-domain"> · {registrableDomain}</span>{/if}</span>
       {#if observationTime}<span class="result-time">Latest recorded time <time datetime={observationTime}>{formatEvidenceDate(observationTime)}</time></span>{:else}<span class="result-time">Source and response times unavailable</span>{/if}
     </div>
     <div class="result-actions">
@@ -101,9 +106,11 @@
   .result-subject .eyebrow{margin:0 0 6px;letter-spacing:0;text-transform:none;font:600 var(--text-xs)/1.4 var(--font-sans);color:var(--interface-accent)}
   .result-trailing{display:grid;gap:8px;max-width:23rem}
   .result-context{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px 10px;color:var(--muted);font-size:var(--text-xs);line-height:1.45}
-  .result-context .chip{text-transform:capitalize;font-size:var(--text-xs)}
+  .scope{white-space:pre-line}
+  .result-context .chip{display:inline;max-width:100%;white-space:normal;overflow-wrap:anywhere;text-transform:capitalize;font-size:var(--text-xs)}
+  .registration-domain{text-transform:none;user-select:all}
   .result-time{flex-basis:100%;text-align:end;overflow-wrap:anywhere}
-  .result-time time{font-family:var(--mono)}
+  .result-time time{display:inline-block;max-width:100%;font-family:var(--mono)}
   .result-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px}
   .export-menu{position:relative}
   .export-menu>summary{display:list-item;align-content:center;cursor:pointer;list-style-position:inside}

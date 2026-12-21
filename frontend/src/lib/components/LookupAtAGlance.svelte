@@ -10,6 +10,7 @@
   import type { LookupSummarySignal } from '#lib/analysis/lookup-summary-model.ts';
   import { lookupQuestionsNeedingEvidence, type LookupClaimReadiness } from '#lib/analysis/lookup-claim-readiness.ts';
   import { requirementStateLabel } from '#lib/analysis/lookup-requirement-display.ts';
+  import DisclosureToggleIcon from './DisclosureToggleIcon.svelte';
   import StatusMark from './StatusMark.svelte';
 
   let {
@@ -200,7 +201,7 @@
             <strong>{metric.count}</strong>
           </span>
           <span class="metric-label">{metric.presentation.label}</span>
-          <span class="metric-action" aria-hidden="true"></span>
+          <span class="metric-action" aria-hidden="true"><DisclosureToggleIcon expanded={selectedMetricId === metric.id} /></span>
             <span class="sr-only">{selectedMetricId === metric.id ? 'Close' : 'Details'}</span>
         </button>
         <span id={`${descriptionId}-${metric.id}`} class="sr-only">{metric.presentation.assistiveText}</span>
@@ -351,10 +352,7 @@
   .metric-trigger:hover{border-color:var(--border-strong);background:var(--control-hover)}
   .metric-trigger.selected{border-color:var(--accent);background:var(--selection-surface)}
   .metric-trigger:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-  .metric-action{display:grid;place-items:center;width:16px;height:16px;color:var(--interface-accent)}
-  .metric-action::before,.metric-action::after{content:'';grid-area:1/1;width:12px;height:2px;background:currentColor;border-radius:2px}
-  .metric-trigger:not(.selected) .metric-action::after{transform:rotate(90deg)}
-  @media(forced-colors:active){.metric-action::before,.metric-action::after{background:ButtonText}}
+  .metric-action{display:grid;place-items:center;justify-self:center;color:var(--interface-accent)}
   .metric-value{display:inline-flex;align-items:center;gap:6px;min-width:0}
   .metric-label{min-width:0;overflow-wrap:break-word}
   .metric-value>strong{color:var(--text);font:700 var(--text-md) var(--font-heading);font-variant-numeric:tabular-nums}
