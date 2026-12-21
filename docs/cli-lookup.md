@@ -8,9 +8,9 @@ For a first offline comparison, download **both** saved Lookup files from
 [Quick tasks](https://www.whoisleuth.com/cli#quick-tasks). In their folder, run:
 
 ```bash
-whoisleuth view synthetic-lookup-earlier.json --browse
-whoisleuth diff synthetic-lookup-earlier.json synthetic-lookup-later.json --browse
-whoisleuth diff synthetic-lookup-earlier.json synthetic-lookup-later.json --json
+whoisleuth view earlier.json --browse
+whoisleuth diff earlier.json later.json --browse
+whoisleuth diff earlier.json later.json --json
 ```
 
 The first command opens a terminal reader. Use **←** and **→** to switch
@@ -46,7 +46,7 @@ file using its usual size and format checks. Or try one of these offline
 checks from the folder containing the examples:
 
 ```bash
-whoisleuth verify-artifact -- ./synthetic-lookup-earlier.json
+whoisleuth verify-artifact -- ./earlier.json
 whoisleuth verify-artifact --package -- ./synthetic-claim-review.zip
 ```
 

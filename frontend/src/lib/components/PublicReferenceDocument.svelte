@@ -105,20 +105,21 @@
   </nav>
 {/snippet}
 
-<div class="reference-shell" class:tool>
+<div class="reference-shell" class:tool class:with-outline={!tool && sections.length > 0}>
   <PublicReferenceSidebar currentPath={currentHref} currentTitle={title} currentSections={sections} trail={breadcrumbs} {tool} />
   <article class="reference-document" bind:this={article}>
     {#if !tool}{@render breadcrumbs()}{/if}
-    <div class="reference-intro">
-      <header class="reference-heading">
-        <p class="eyebrow page-kicker">{eyebrow}</p>
-        <h1>{title}</h1>
-        {#each summary as paragraph}<p>{paragraph}</p>{/each}
-        {#if actions}<div class="reference-actions">{@render actions()}</div>{/if}
-      </header>
-      <div class="reference-motif" aria-hidden="true"><InvestigationSketch {scene} /></div>
-    </div>
-
+    {#key currentHref}
+      <div class="reference-intro">
+        <header class="reference-heading">
+          <p class="eyebrow page-kicker">{eyebrow}</p>
+          <h1>{title}</h1>
+          {#each summary as paragraph}<p>{paragraph}</p>{/each}
+          {#if actions}<div class="reference-actions">{@render actions()}</div>{/if}
+        </header>
+        <div class="reference-motif" aria-hidden="true"><InvestigationSketch {scene} /></div>
+      </div>
+    {/key}
     <div class="reference-body"><div class="reference-content">{@render children()}</div></div>
 
     {#if related.length}
@@ -133,6 +134,17 @@
 <style>
   .reference-shell{display:grid;grid-template-columns:248px minmax(0,1fr);gap:clamp(36px,4vw,64px);align-items:start;--reference-anchor-offset:24px}
   .reference-document{min-width:0;max-width:1120px;font-family:var(--font-sans);line-height:1.65}
+  /* Reserve two rails only if at least 56rem remains for the reading column.
+     Keep a single outline, including its current section and scroll position. */
+  @container reference-area (min-width:86rem){
+    .reference-shell.with-outline{--outline-width:12rem;grid-template-columns:14rem minmax(0,1fr);gap:2rem;padding-inline-end:calc(var(--outline-width) + 2rem)}
+    .with-outline :global(.reference-sidebar .current-sections){position:absolute;inset-block-start:0;inset-inline-start:calc(100cqi - var(--outline-width));width:var(--outline-width);max-height:calc(100dvh - 36px);padding-inline-start:.5rem;margin:0;border-bottom:0;border-inline-start:1px solid var(--border)}
+  }
+  @media (prefers-reduced-motion:no-preference){
+    :global(:root:not([data-effects='minimal'])) .reference-intro{animation:read-in .18s ease-out}
+    :global(:root:not([data-effects='minimal'])) .reference-content :global(details[open]>:not(summary)){animation:read-in .16s ease-out}
+  }
+  @keyframes read-in{from{opacity:.65}to{opacity:1}}
   .breadcrumbs{display:flex;align-items:baseline;flex-wrap:wrap;gap:8px;margin:0 0 16px;color:var(--muted);font:650 var(--text-2xs) var(--font-sans);line-height:1.4}
   /* Keep breadcrumb links at least 24px tall for pointer and touch targets. */
   .breadcrumbs a{display:inline-flex;align-items:center;min-height:24px;color:var(--accent)}

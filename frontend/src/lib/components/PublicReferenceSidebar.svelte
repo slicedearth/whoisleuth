@@ -121,7 +121,8 @@
     revealCurrentPage();
     scheduleUpdate();
     addEventListener('scroll', scheduleUpdate, { passive: true });
-    addEventListener('resize', scheduleUpdate);
+    const resize = () => { revealCurrentPage(); revealCurrentSection(); scheduleUpdate(); };
+    addEventListener('resize', resize);
     addEventListener('hashchange', scheduleUpdate);
     const desktop = matchMedia('(min-width: 1081px)');
     const closeOnDesktop = () => { if (desktop.matches && !tool) navigator.close(); };
@@ -129,7 +130,7 @@
     return () => {
       if (frame) cancelAnimationFrame(frame);
       removeEventListener('scroll', scheduleUpdate);
-      removeEventListener('resize', scheduleUpdate);
+      removeEventListener('resize', resize);
       removeEventListener('hashchange', scheduleUpdate);
       desktop.removeEventListener('change', closeOnDesktop);
       navigator.close();
@@ -141,15 +142,17 @@
     currentSections;
     activeSectionHref = currentSections[0]?.href ?? '';
     if (typeof window === 'undefined') return;
-    const frame = requestAnimationFrame(updateActiveSection);
+    const frame = requestAnimationFrame(() => { revealCurrentPage(); updateActiveSection(); });
     return () => cancelAnimationFrame(frame);
   });
 
+  function revealCurrentSection() {
+    keepInPageTreeView(sectionsBox?.querySelector<HTMLElement>('.page-sections a[aria-current="location"]') ?? null, 'nearest', sectionsBox);
+  }
+
   $effect(() => {
     if (!activeSectionHref) return;
-    const frame = requestAnimationFrame(() => {
-      keepInPageTreeView(sectionsBox?.querySelector<HTMLElement>('.page-sections a[aria-current="location"]') ?? null, 'nearest', sectionsBox);
-    });
+    const frame = requestAnimationFrame(revealCurrentSection);
     return () => cancelAnimationFrame(frame);
   });
 </script>
@@ -181,6 +184,9 @@
             <a class="page-link" aria-current={item.href === currentPath ? 'page' : undefined} href={item.href} onclick={mobile ? (event) => followLink(event, item.href) : undefined}>{item.label}</a>
           </li>
         {/each}
+        {#if group.label === 'Reference' && currentPath !== '/resources'}
+          <li><a class="page-link" href="/resources#glossary" onclick={mobile ? (event) => followLink(event, '/resources#glossary') : undefined}>Glossary</a></li>
+        {/if}
         </ul>
       </section>
     {/each}

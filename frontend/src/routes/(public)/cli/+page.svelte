@@ -2,12 +2,15 @@
   import InvestigationSketch from '#lib/components/InvestigationSketch.svelte';
   import CopyableCommand from '#lib/components/CopyableCommand.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
+  import CommandTokens from '#lib/components/CommandTokens.svelte';
   import PublicReferenceDocument from '#lib/components/PublicReferenceDocument.svelte';
   import PublicSeo from '#lib/components/PublicSeo.svelte';
   import IntelligenceIcon from '#lib/components/IntelligenceIcon.svelte';
   import PublicTerminalDemo from '#lib/components/PublicTerminalDemo.svelte';
   import { PUBLIC_CLI_GUIDANCE } from '#lib/generated/public-cli-guidance.ts';
   import { PUBLIC_CLI_INDEX } from '#lib/generated/public-cli-index.ts';
+  import { PUBLIC_EXAMPLES_INDEX } from '#lib/generated/public-examples-index.ts';
+  import { publicExampleReadings } from '#lib/analysis/public-example-readings.ts';
   import { PUBLIC_EXAMPLE_LOADERS, type PublicExampleOutput } from '#lib/generated/public-examples.ts';
   import { downloadLocalFile } from '#lib/download-local-file.ts';
   import { loadDeferredModule } from '#lib/deferred-module.ts';
@@ -34,6 +37,7 @@
   const pageSections = [
     { href: '#start', label: 'Get started' },
     { href: '#tasks', label: 'Common tasks' },
+    { href: '#task-examples', label: 'Browser to terminal' },
     { href: '#terminal', label: 'Terminal browser' },
     { href: '#commands', label: 'Command reference' },
     { href: '#browser-handoff', label: 'Browser and CLI handoffs' },
@@ -78,6 +82,27 @@
     { id: 'compare', label: 'Compare observations', input: 'Two saved Lookup files', output: 'A JSON comparison report', requests: 'No request', command: workflow('compare'), samples: ['earlier', 'later'] },
     { id: 'plan', label: 'Plan a lookup', input: 'A domain name', output: 'The planned sources and limits as JSON', requests: 'No request; the plan does not collect', command: workflow('plan'), samples: [] },
   ] as const;
+  const walkthroughs = ([
+    {
+      id: 'lookup-preflight', title: 'Plan a Deep Lookup', guide: '/resources#tool-lookup',
+      browser: 'In Lookup, choose a domain and review the Deep sources before collection.',
+      input: 'Use the reserved example domain. Keep --plan to inspect the disclosures without collecting.',
+    },
+    {
+      id: 'case-handoff', title: 'Review a public Case copy', guide: '/resources#tool-cases',
+      browser: 'In Cases, preview a public copy and check each field for disclosure.',
+      input: 'Start with a fictional Cases export named synthetic-cases.json. Only use --reviewed after checking it.',
+    },
+    {
+      id: 'claim-check-package', title: 'Check a mail claim', guide: '/examples#mail-claim',
+      browser: 'In the package reviewer, compare the Case’s MX hosts with the original Lookup.',
+      input: 'Download the example ZIP. Keep it zipped. In the download folder, run the command and choose 1 at each prompt.',
+    },
+  ] as const).map(task => {
+    const sample = PUBLIC_EXAMPLES_INDEX.examples.find(example => example.id === task.id);
+    if (!sample) throw new Error(`Missing CLI walkthrough example: ${task.id}`);
+    return { ...task, sample, reading: publicExampleReadings[task.id], command: commandId(sample.command) };
+  });
   const sampleDownloads = new AbortController();
   let downloading = $state(false), sampleError = $state(''), sampleStatus = $state('');
   onDestroy(() => sampleDownloads.abort());
@@ -129,14 +154,15 @@
     {#each quickTasks as task (task.id)}
       <li>
         <header><InvestigationSketch scene={task.id === 'inspect' ? 'terminal' : task.id === 'compare' ? 'records' : 'connections'} /><h3>{task.label}</h3></header>
-        <CopyButton value={task.command} description={`Copy ${task.label} command`} />
+        <CopyButton manualText={CommandTokens} value={task.command} description={`Copy ${task.label} command`} />
         <dl><div><dt>In</dt><dd>{task.input}</dd></div><div><dt>Out</dt><dd>{task.output}</dd></div><div><dt>Requests</dt><dd>{task.requests}</dd></div></dl>
         {#if task.samples.length}
           <div class="sample-downloads" role="group" aria-label={`Fictional inputs for ${task.label}`}>
             <span>{task.samples.length === 1 ? 'Fictional sample:' : 'Fictional samples:'}</span>
             {#each task.samples as sample}
               {@const label = sample === 'earlier' ? 'Earlier JSON' : 'Later JSON'}
-              <button class="btn small" type="button" aria-disabled={downloading} aria-label={`${label} — download sample for ${task.label}`} onclick={() => void downloadSample(sample)}>{label}</button>
+              {@const filename = PUBLIC_CLI_LOOKUP_SAMPLES[sample].filename}
+              <button class="btn small" type="button" aria-disabled={downloading} aria-label={`${label} — download ${filename} for ${task.label}`} onclick={() => void downloadSample(sample)}>{filename}</button>
             {/each}
           </div>
         {:else if task.id === 'plan'}
@@ -181,6 +207,29 @@
       </section>
     {/each}
   </div>
+</section>
+
+<section class="cli-section" id="task-examples" aria-labelledby="task-examples-title">
+  <div class="section-intro">
+    <h2 id="task-examples-title">From the browser to the terminal</h2>
+    <p>Follow a task through both tools. The commands shown here run offline. Opening an example uses fictional data and runs no command.</p>
+  </div>
+  {#each walkthroughs as task}
+    <details class="walkthrough compact-disclosure">
+      <summary>{task.title}</summary>
+      <dl>
+        <div><dt>Browser</dt><dd>{task.browser} <a href={task.guide}>Read the browser steps</a></dd></div>
+        <div><dt>Terminal</dt><dd>{task.input}
+          <CopyableCommand command={task.sample.command} label={`${task.title} walkthrough command`} compact />
+          <a href={`/cli/commands#command-${task.command}`}>{task.command} reference</a>
+        </dd></div>
+        <div><dt>Output</dt><dd><samp>{task.reading.cue}</samp> {task.reading.meaning}
+          <a href={`/examples#example-${task.id}`}>See {task.sample.title}</a>
+        </dd></div>
+        <div><dt>Next step</dt><dd>{task.reading.next}</dd></div>
+      </dl>
+    </details>
+  {/each}
 </section>
 
 <section class="cli-section" id="terminal" aria-labelledby="terminal-title">
@@ -294,6 +343,7 @@
   .quick-tasks li header{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:center;min-width:0}
   .quick-tasks li>:global(.copy-control){align-self:center;justify-self:end}
   .quick-tasks li>:global(.copy-control button){min-height:44px}
+  .quick-tasks li:has(:global(.copy-fallback))>:global(.copyable-command){display:none}
   .quick-tasks li>:global(.copy-control:has(.copy-fallback)),.quick-tasks dl,.sample-downloads,.quick-tasks li>a,.quick-tasks li>:global(.copyable-command){grid-column:1/-1}
   .quick-tasks p,.quick-tasks dl{margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .quick-tasks dl{display:grid;gap:6px;padding-block:4px}.quick-tasks dl div{display:flex;gap:6px;min-width:0}
@@ -307,9 +357,7 @@
     .quick-tasks li header{grid-column:1/-1}
     .quick-tasks li>:global(.copy-control){grid-row:4;grid-column:2;align-self:start}
     .quick-tasks li>:global(.copyable-command){grid-row:4;grid-column:1}
-    .quick-tasks ul:has(:global(.copy-fallback)) li{grid-row:span 5}
-    .quick-tasks li>:global(.copy-control:has(.copy-fallback)){grid-row:5;grid-column:1/-1}
-    .quick-tasks li:has(:global(.copy-fallback))>:global(.copyable-command){grid-column:1/-1}
+    .quick-tasks li>:global(.copy-control:has(.copy-fallback)){grid-row:4;grid-column:1/-1;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-sm)}
     .quick-tasks dl,.sample-downloads{align-content:start}
     .sample-downloads span{flex-basis:100%}
     .quick-tasks li > .text-link{align-self:end;justify-self:start;min-height:44px;display:flex;align-items:center}
@@ -321,6 +369,15 @@
   .start-notes{grid-template-columns:minmax(0,1fr) minmax(260px,.6fr);gap:10px;margin-top:14px}.start-notes>p{margin:0;padding:14px 16px;border-left:3px solid var(--interface-accent);background:var(--panel);color:var(--muted);font-size:var(--text-xs);line-height:1.55}.start-notes>p code{color:var(--accent)}.update-instructions{margin:0}
   .task-groups{display:grid;gap:10px}.task-groups>section{display:grid;grid-template-columns:minmax(160px,.35fr) minmax(0,.65fr);gap:22px;padding:20px 0;border-top:1px solid var(--border)}.task-groups header h3{margin:0;color:var(--accent);font:750 var(--text-md) var(--mono)}.task-groups header p{margin:8px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}.task-groups ul{display:grid;gap:12px;margin:0;padding:0;list-style:none}.task-groups li{display:grid;gap:7px}.task-groups li strong{font:700 var(--text-xs) var(--mono)}
   .handoff-recipes{display:grid;gap:24px}
+  .walkthrough{border-top:1px solid var(--border)}
+  .walkthrough summary{padding-block:15px;font-weight:650}
+  .walkthrough dl{display:grid;gap:18px;margin:0 0 24px;font-size:var(--text-sm)}
+  .walkthrough dl div{display:grid;grid-template-columns:7rem minmax(0,1fr);gap:4px 16px}
+  .walkthrough dd{margin:0;min-width:0;max-width:65ch;overflow-wrap:anywhere}
+  .walkthrough dt{color:var(--muted);font-weight:600}
+  .walkthrough :global(.copyable-command){margin:8px 0}
+  .walkthrough samp{display:block;margin:8px 0;font-family:var(--mono);white-space:pre-wrap}
+  @media(max-width:640px){.walkthrough dl div{grid-template-columns:minmax(0,1fr)}}
   .handoff-recipes article{display:flex;min-width:0;flex-direction:column;padding:20px 0;border-top:1px solid var(--border)}
   .handoff-recipes header{display:grid;grid-template-columns:26px minmax(0,1fr);gap:9px;align-items:start}
   .handoff-recipes header>span{display:grid;width:24px;height:24px;place-items:center;border:1px solid var(--border);border-radius:50%;color:var(--interface-accent);font:700 var(--text-xs) var(--mono)}

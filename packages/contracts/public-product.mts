@@ -2,8 +2,8 @@
 // navigation, collection, storage access, environment discovery, or request.
 
 export const PUBLIC_CLI_LOOKUP_SAMPLES = Object.freeze({
-  earlier: Object.freeze({ id: 'saved-lookup-earlier', filename: 'synthetic-lookup-earlier.json' }),
-  later: Object.freeze({ id: 'saved-lookup-later', filename: 'synthetic-lookup-later.json' }),
+  earlier: Object.freeze({ id: 'saved-lookup-earlier', filename: 'earlier.json' }),
+  later: Object.freeze({ id: 'saved-lookup-later', filename: 'later.json' }),
 });
 
 const METHODOLOGY_TOPICS = Object.freeze([

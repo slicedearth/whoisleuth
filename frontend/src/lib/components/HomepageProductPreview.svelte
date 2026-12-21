@@ -2,10 +2,11 @@
   import DomainReading from '#lib/components/DomainReading.svelte';
   import IntelligenceIcon from '#lib/components/IntelligenceIcon.svelte';
   import { SYNTHETIC_BRAND } from '#lib/synthetic-brand.ts';
+  import { previewTimeline, type PreviewId } from '#lib/analysis/public-preview.ts';
   import { evidenceStatusChipClass } from '#lib/analysis/evidence-status-tone.ts';
 
   type PreviewCandidate = Readonly<{
-    id: string;
+    id: PreviewId;
     domain: string;
     mutation: string;
     availability: string;
@@ -19,12 +20,6 @@
       website: Readonly<{ status: string }>;
       certificate: Readonly<{ status: string }>;
     }>;
-    timeline: readonly Readonly<{
-      label: string;
-      capturedAt: string;
-      repeated: boolean;
-      changes: readonly Readonly<{ field: string }>[];
-    }>[];
   }>;
 
   const previewCandidates: readonly PreviewCandidate[] = Object.freeze([
@@ -36,15 +31,6 @@
         registry: Object.freeze({ status: 'Complete' }), dns: Object.freeze({ status: 'Complete' }),
         website: Object.freeze({ status: 'Limited' }), certificate: Object.freeze({ status: 'Complete' }),
       }),
-      timeline: Object.freeze([
-        Object.freeze({ label: 'Initial observation', capturedAt: '2026-06-26T11:15:00.000Z', repeated: false, changes: Object.freeze([]) }),
-        Object.freeze({ label: 'Repeated observation', capturedAt: '2026-06-27T11:15:00.000Z', repeated: true, changes: Object.freeze([]) }),
-        Object.freeze({ label: 'Material change', capturedAt: '2026-07-01T11:15:00.000Z', repeated: false, changes: Object.freeze([
-          Object.freeze({ field: 'Risk assessment' }),
-          Object.freeze({ field: 'Mail authentication' }),
-          Object.freeze({ field: 'Page identity' }),
-        ]) }),
-      ]),
     }),
     Object.freeze({
       id: 'character-edit', domain: SYNTHETIC_BRAND.lookalikeDomain, mutation: 'Character substitution', availability: 'Registered', risk: 34,
@@ -54,15 +40,6 @@
         registry: Object.freeze({ status: 'Complete' }), dns: Object.freeze({ status: 'Complete' }),
         website: Object.freeze({ status: 'Limited' }), certificate: Object.freeze({ status: 'Unavailable' }),
       }),
-      timeline: Object.freeze([
-        Object.freeze({ label: 'Initial observation', capturedAt: '2026-06-26T11:15:00.000Z', repeated: false, changes: Object.freeze([]) }),
-        Object.freeze({ label: 'Repeated observation', capturedAt: '2026-06-27T11:15:00.000Z', repeated: true, changes: Object.freeze([]) }),
-        Object.freeze({ label: 'Material change', capturedAt: '2026-07-01T11:15:00.000Z', repeated: false, changes: Object.freeze([
-          Object.freeze({ field: 'Website activity' }),
-          Object.freeze({ field: 'Website response detail' }),
-          Object.freeze({ field: 'Page title' }),
-        ]) }),
-      ]),
     }),
     Object.freeze({
       id: 'alternate-tld', domain: SYNTHETIC_BRAND.alternateDomain, mutation: 'Alternate TLD', availability: 'Unknown', risk: 52,
@@ -72,18 +49,14 @@
         registry: Object.freeze({ status: 'Inconclusive' }), dns: Object.freeze({ status: 'Unavailable' }),
         website: Object.freeze({ status: 'Limited' }), certificate: Object.freeze({ status: 'Unavailable' }),
       }),
-      timeline: Object.freeze([
-        Object.freeze({ label: 'Initial observation', capturedAt: '2026-06-26T11:15:00.000Z', repeated: false, changes: Object.freeze([]) }),
-        Object.freeze({ label: 'Repeated observation', capturedAt: '2026-06-27T11:15:00.000Z', repeated: true, changes: Object.freeze([]) }),
-      ]),
     }),
   ]);
 
   const initialCandidate = previewCandidates[0];
   if (!initialCandidate) throw new Error('The synthetic homepage preview requires one candidate.');
-  let selectedCandidateId = $state(initialCandidate.id);
+  let selectedCandidateId = $state<string>(initialCandidate.id);
   const selected = $derived(previewCandidates.find((candidate) => candidate.id === selectedCandidateId) ?? initialCandidate);
-  const timeline = $derived(selected.timeline.toReversed());
+  const timeline = $derived(previewTimeline(selected.id).toReversed());
   type PreviewView = 'overview' | 'sources' | 'timeline';
   let previewView = $state<PreviewView>('overview');
   const previewTabs: ReadonlyArray<{ id: PreviewView; label: string }> = [
@@ -156,7 +129,7 @@
 <div class="frame-bar"><span class="frame-path">Compare with <strong>{SYNTHETIC_BRAND.officialDomain}</strong></span><span class="frame-chip">Fictional data</span></div>
 <section class="product-preview" aria-label="Synthetic WHOISleuth console preview">
   <article class="preview-panel discover-panel">
-    <header><span>Choose a name</span><small>Complete sources</small></header>
+    <header><span><IntelligenceIcon name="discover" size={16} />Choose a name</span><small>Complete sources</small></header>
     <div class="candidate-list">
       {#each previewCandidates as candidate}
         <button
@@ -176,7 +149,7 @@
   </article>
 
   <article class="preview-panel lookup-panel">
-    <header><span>Lookup</span><small class="subject"><DomainReading name={selected.domain} compare={SYNTHETIC_BRAND.officialDomain} highlightTld={selected.id === 'alternate-tld'} /></small><span class="mutation">{selected.mutation}</span></header>
+    <header><span><IntelligenceIcon name="lookup" size={16} />Lookup</span><small class="subject"><DomainReading name={selected.domain} compare={SYNTHETIC_BRAND.officialDomain} highlightTld={selected.id === 'alternate-tld'} /></small><span class="mutation">{selected.mutation}</span></header>
     <label class="mobile-domain-picker">
       <span>Example domain</span>
       <select bind:value={selectedCandidateId}>
@@ -255,7 +228,7 @@
               <div>
                 <strong>{entry.label}</strong>
                 <small>{observationDate(entry.capturedAt)} · {index === 0 ? 'Latest observation' : entry.repeated ? 'Repeated observation' : 'Earlier observation'}</small>
-                {#if entry.changes.length > 0}<small class="change-summary">{entry.changes.length} changed field{entry.changes.length === 1 ? '' : 's'} · {entry.changes.map(change => change.field).join(', ')}</small>{/if}
+                {#if entry.changes.length > 0}<small class="change-summary">{entry.changes.length} changed field{entry.changes.length === 1 ? '' : 's'} · {entry.changes.join(', ')}</small>{/if}
               </div>
             </li>
           {/each}
@@ -266,7 +239,7 @@
   </article>
 
   <article class="preview-panel monitor-panel">
-    <header><span>Monitor</span><small>{selected.domain}</small></header>
+    <header><span><IntelligenceIcon name="watchlist" size={16} />Monitor</span><small>{selected.domain}</small></header>
     <div class="monitor-summary">
       <div><small>Retained checks</small><strong>{timeline.length}</strong></div>
       <div><small>Changed fields</small><strong>{materialChange?.changes.length ?? 0}</strong></div>
@@ -274,12 +247,11 @@
     </div>
   </article>
 </section>
-</div>
-
 <p class="preview-note">
   <span class="sr-only" role="status">{selected.domain}: {completeSourceCount} of {directSourceCount} sources complete. {monitorAction}.</span>
-  <a href={`/demo?example=${selected.id}`}>Explore this example<span class="sr-only">: {selected.domain}</span><IntelligenceIcon name="arrow-right" size={16} /></a>
+  <a href={`/demo?example=${selected.id}${previewView === 'overview' ? '' : `&view=${previewView}`}`}>Explore this example<span class="sr-only">: {selected.domain}</span><IntelligenceIcon name="arrow-right" size={16} /></a>
 </p>
+</div>
 
 <style>
   .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;border:0}
@@ -301,6 +273,7 @@
   .preview-panel{min-width:0;overflow:hidden;border-radius:var(--radius-md);background:var(--panel)}
   .preview-panel header{display:flex;min-width:0;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-bottom:1px solid var(--border);background:rgb(var(--overlay-rgb) / .025);font-family:var(--mono)}
   .preview-panel header span{color:var(--accent);font-size:var(--text-xs);font-weight:750}
+  .preview-panel header > span:first-child{display:inline-flex;align-items:center;gap:6px;flex:none}
   .preview-panel header small{min-width:0;color:var(--text);font:650 var(--text-xs)/1.45 var(--mono);text-align:end;overflow-wrap:anywhere}
   .monitor-panel header{flex-wrap:wrap;gap:4px 12px}
   .monitor-panel header small{font-size:var(--text-2xs);text-align:start}
@@ -359,7 +332,7 @@
   .monitor-summary p span{width:7px;height:7px;flex:0 0 auto;border-radius:50%;background:var(--amber);box-shadow:0 0 7px rgb(var(--amber-rgb) / .35)}
   .monitor-summary p strong{font:650 var(--text-2xs) var(--mono)}
   .preview-note a{display:inline-flex;align-items:center;gap:6px;min-height:44px;font:650 var(--text-xs) var(--font-sans);text-decoration:underline;text-underline-offset:.22em}
-  .preview-note{display:flex;justify-content:flex-end;margin:4px 0 0}
+  .preview-note{display:flex;justify-content:flex-end;margin:4px 4px -4px}
   @container homepage-preview (width > 640px){
     .preview-frame{padding:14px}
     .product-preview{gap:12px}

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import FieldGuide from '#lib/components/FieldGuide.svelte';
+  import type { InvestigationTerm } from '#lib/glossary.ts';
   import PublicReferenceDocument from '#lib/components/PublicReferenceDocument.svelte';
   import PublicSeo from '#lib/components/PublicSeo.svelte';
   import IntelligenceIcon from '#lib/components/IntelligenceIcon.svelte';
@@ -12,6 +14,17 @@
   } from '../../../../../../packages/analysis/project-metadata.mts';
 
   let { data }: { data: { resource: PublicResource } } = $props();
+  const terms: Record<PublicResource['slug'], readonly InvestigationTerm[]> = {
+    'open-source-domain-intelligence': ['DNS', 'RDAP', 'Provenance'],
+    'rdap-vs-whois': ['Registrant', 'Registrar', 'Registry'],
+    'lookalike-domain-checker': ['Confusable', 'IDN and Punycode', 'Risk score'],
+    'certificate-transparency-brand-protection': ['Certificate Transparency', 'SAN', 'TLS certificate'],
+    'domain-investigation-workflow': ['Case', 'Evidence checkpoint', 'Provenance'],
+    'reporting-and-takedown-guidance': ['Authoritative evidence', 'Registrar', 'Registry'],
+    'bulk-domain-comparison': ['Fast lookup', 'Deep lookup', 'Risk score'],
+    'ip-asn-investigation': ['ASN', 'IP address', 'Observed network context'],
+    'local-first-osint': ['Browser-local', 'Workspace archive', 'Case'],
+  };
   const chapters: Partial<Record<PublicResource['slug'], string>> = {
     'certificate-transparency-brand-protection': 'brands',
     'domain-investigation-workflow': 'lookup',
@@ -63,10 +76,24 @@
   <section id="steps" aria-labelledby="steps-title">
     <div class="section-intro"><h2 id="steps-title">Suggested steps</h2></div>
     <ol class="steps">
-      {#each resource.steps as step, index}
-        <li><span>{String(index + 1).padStart(2, '0')}</span><div><h3>{step.title}</h3><p>{step.body}</p></div></li>
+      {#each resource.steps as step, index (step.title)}
+        <li>
+          <span>{String(index + 1).padStart(2, '0')}</span>
+          <div>
+            <h3>{step.title}</h3>
+            <p>{step.body}</p>
+            {#if step.exercise}
+              <div class="exercise">
+                <strong>Try this</strong>
+                <p>{step.exercise.question}</p>
+                <details><summary>Check your answer</summary><p>{step.exercise.answer}</p></details>
+              </div>
+            {/if}
+          </div>
+        </li>
       {/each}
     </ol>
+    <FieldGuide terms={terms[resource.slug]} />
   </section>
 
   <section id="evidence" aria-labelledby="evidence-title">
@@ -115,6 +142,10 @@
   .questions ul{display:grid;gap:12px;max-width:72ch;margin:0;padding-left:20px}.questions li{padding-left:4px;font-size:var(--text-sm);line-height:1.6}
   .repository{margin:20px 0 48px;padding-top:30px;border-top:1px solid var(--border)}.repository p{margin:0;color:var(--muted);line-height:1.65}.repository a{margin-top:13px;font:700 var(--text-2xs) var(--mono)}
   .mobile-column-label{display:none}
+  .exercise{max-width:68ch;margin-top:16px;padding:16px;background:var(--panel);border-radius:var(--radius-md)}
+  .steps .exercise p{font-size:var(--text-sm);line-height:1.6}
+  .exercise summary{min-height:44px;padding:10px 0 6px;color:var(--accent);font-weight:650}
+  .exercise details:not([open]){margin-bottom:-6px}
   .source-guide{margin:16px 0 0}
   @media(max-width:760px){.evidence-table{border:0;overflow:visible}.evidence-table .table-head{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.evidence-table>div{grid-template-columns:1fr;gap:6px;margin-top:8px;padding:15px;border:1px solid var(--border);border-radius:var(--radius-md)}.mobile-column-label{display:block;margin-bottom:2px;color:var(--muted);font:650 var(--text-2xs) var(--mono)}}
 </style>

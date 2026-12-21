@@ -150,6 +150,7 @@
 
 <section id="reference" class="resource-section" aria-labelledby="reference-title">
   <div class="section-intro"><h2 id="reference-title">Product and source references</h2><p>Commands, evidence rules, supported sources and example output.</p></div>
+  <p><a class="text-link" href="/cli#task-examples">Follow a browser task through the terminal and read its output</a></p>
   <nav class="reference-pages responsive-grid" aria-label="Product references">
     {#each publicResourceHubNavigation as item}
       <a href={item.href}><strong>{item.label}</strong><span>{item.detail}</span></a>

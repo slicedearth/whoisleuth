@@ -53,3 +53,21 @@ export const publicExampleReadings = {
     next: 'Record the two observation times. The address difference alone does not show that the operator changed.',
   },
 } as const satisfies Record<PublicExampleId, { cue: string; meaning: string; next: string }>;
+
+/** Locate the exact excerpt without re-serialising JSON or modifying copy/download text.
+ * The public Case and a nested copy both include disposition. Match the outer
+ * field with its preceding line; never pick an arbitrary occurrence on drift. */
+export function locateExampleCue(id: PublicExampleId, content: string) {
+  const { cue } = publicExampleReadings[id];
+  const lead = id === 'case-handoff' ? '\n      "status": "new",\n      ' : '';
+  const phrase = lead + cue;
+  const match = content.indexOf(phrase);
+  if (match < 0 || match !== content.lastIndexOf(phrase)) return null;
+  const start = match + lead.length;
+  const end = start + cue.length;
+  const lines = content.slice(0, start).split('\n');
+  const line = lines.length;
+  const before = lines.slice(-2).join('\n').slice(-160);
+  const after = content.slice(end, end + 160).split('\n', 2).join('\n');
+  return { start, end, line, before, after };
+}

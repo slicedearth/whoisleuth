@@ -2,7 +2,7 @@
   import { downloadLocalFile } from '#lib/download-local-file.ts';
   import { onDestroy, onMount, tick } from 'svelte';
   import { PUBLIC_EXAMPLES_INDEX } from '#lib/generated/public-examples-index.ts';
-  import { publicExampleReadings } from '#lib/analysis/public-example-readings.ts';
+  import { locateExampleCue, publicExampleReadings } from '#lib/analysis/public-example-readings.ts';
   import { PUBLIC_EXAMPLE_LOADERS, type PublicExampleId, type PublicExampleOutput } from '#lib/generated/public-examples.ts';
   import {
     DEFERRED_MODULE_RECOVERY_DETAIL,
@@ -19,7 +19,8 @@
   let format = $state('all');
   let direction = $state('all');
   let openedId = $state('');
-  let interpreting = $state(false);
+  let view = $state<'data' | 'reading' | 'annotated'>('data');
+  let copyGeneration = 0;
   let loadingId = $state('');
   let loadError = $state('');
   let actionStatus = $state('');
@@ -58,8 +59,10 @@
 
   async function toggleOutput(id: PublicExampleId) {
     if (loadError) return;
+    copyGeneration++;
     if (openedId === id) {
       openedId = '';
+      actionStatus = '';
       return;
     }
     const request = ++loadGeneration;
@@ -69,7 +72,7 @@
     try {
       await ensureOutput(id);
       if (!active || request !== loadGeneration) return;
-      interpreting = false;
+      view = 'data';
       openedId = id;
     } catch {
       if (!active || request !== loadGeneration) return;
@@ -89,12 +92,33 @@
     if (openedId !== id) await toggleOutput(id);
   }
 
+  async function selectData(id: PublicExampleId, cue?: NonNullable<ReturnType<typeof locateExampleCue>>) {
+    view = 'data';
+    await tick();
+    if (!active || openedId !== id || view !== 'data') return;
+    const data = document.querySelector<HTMLTextAreaElement>(`#example-output-${id} textarea`);
+    if (!data) return;
+    data.focus({ preventScroll: true });
+    if (cue) {
+      data.setSelectionRange(cue.start, cue.end);
+      const lineHeight = Number.parseFloat(getComputedStyle(data).lineHeight);
+      data.scrollTop = Math.max(0, (cue.line - 3) * lineHeight);
+    } else data.select();
+    data.scrollIntoView({ block: 'nearest' });
+  }
+
   async function copyOutput(example: ExampleOutput) {
+    const request = ++copyGeneration;
+    const initialView = view;
+    const stillOpen = () => active && request === copyGeneration && openedId === example.id && initialView === view
+      && filtered.some(item => item.id === example.id);
     try {
       await navigator.clipboard.writeText(example.content);
-      actionStatus = `${example.title} copied.`;
+      if (stillOpen()) actionStatus = `${example.title} copied.`;
     } catch {
-      actionStatus = 'Copy was unavailable. The example remains visible for manual selection.';
+      if (!stillOpen()) return;
+      actionStatus = 'Clipboard unavailable. Copy the selected text manually.';
+      await selectData(example.id);
     }
   }
 
@@ -104,6 +128,7 @@
   }
 
   function downloadOutput(example: ExampleOutput) {
+    copyGeneration++;
     const bytes = binaryBytes(example);
     downloadLocalFile(new Blob([bytes ? new Uint8Array(bytes) : example.content], { type: example.mediaType }), example.downloadName);
     actionStatus = `${example.title} downloaded as a synthetic local example.`;
@@ -122,7 +147,6 @@
   {#if command}<h4 id={headingId}>Example output</h4>
   {:else}<div class="gallery-heading"><div><p class="eyebrow">Inputs and outputs</p><h2 id={headingId}>Open a synthetic format</h2><p>Fictional examples for the current CLI.</p></div><label><span>Example type</span><select bind:value={direction} disabled={!clientReady}><option value="all">Inputs and outputs</option><option value="input">Inputs</option><option value="output">Outputs</option></select></label><label><span>Format</span><select bind:value={format} disabled={!clientReady}><option value="all">All formats</option>{#each formats as item}<option value={item}>{item}</option>{/each}</select></label></div>{/if}
   {#if loadError}<div class="load-error" role="alert"><p>{loadError}</p><small>{DEFERRED_MODULE_RECOVERY_DETAIL}</small><button type="button" onclick={reloadDeferredModulePage}>Reload page</button></div>{/if}
-  <p class="action-status" role="status" aria-live="polite">{actionStatus}</p>
   <div class="example-grid independent-grid">
     {#each filtered as example (example.id)}
       <article class="card" id={`example-${example.id}`} data-example={example.id}>
@@ -135,21 +159,32 @@
           {@const output = outputFor(example.id)!}
           {@const reading = publicExampleReadings[example.id]}
           {@const binary = 'binaryBase64' in output}
+          {@const cue = locateExampleCue(example.id, output.content)}
           <div class="example-output" id={`example-output-${example.id}`}>
             <strong>{output.notice}</strong>
             <div class="switch" role="group" aria-label={`View ${output.title}`}>
-              <button type="button" aria-pressed={!interpreting} onclick={() => interpreting = false}>{binary ? 'ZIP summary' : 'Example data'}</button>
-              <button type="button" aria-pressed={interpreting} onclick={() => interpreting = true}>Interpretation</button>
+              <button type="button" aria-pressed={view === 'data'} onclick={() => view = 'data'}>{binary ? 'ZIP summary' : 'Example data'}</button>
+              <button type="button" aria-pressed={view === 'reading'} onclick={() => view = 'reading'}>Interpretation</button>
+              {#if cue}<button type="button" aria-pressed={view === 'annotated'} onclick={() => view = 'annotated'}>Annotated</button>{/if}
             </div>
             <div class="views">
-              <textarea class="output-scroll" class:inactive={interpreting} readonly aria-label={`${output.title} synthetic ${output.direction}`} value={output.content}></textarea>
-              <div class="reading" class:inactive={!interpreting} role="region" aria-label={`Interpretation of ${output.title}`}>
+              <textarea class="output-scroll" class:inactive={view !== 'data'} readonly wrap="off" spellcheck="false" aria-label={`${output.title} synthetic ${output.direction}`} value={output.content}></textarea>
+              <div class="reading" class:inactive={view !== 'reading'} role="region" aria-label={`Interpretation of ${output.title}`}>
                 <code>{reading.cue}</code>
                 <p>{reading.meaning}</p>
                 <strong>Next step</strong>
                 <p>{reading.next}</p>
               </div>
+              {#if cue}
+                <div class="reading annotated" class:inactive={view !== 'annotated'} role="region" aria-label={`Annotated ${output.title}`}>
+                  <strong>{binary ? 'ZIP summary' : output.downloadName} · Line {cue.line}</strong>
+                  <code>{cue.before}<mark>{reading.cue}</mark>{cue.after}</code>
+                  <p>{reading.meaning}</p>
+                  <button type="button" class="btn" onclick={() => void selectData(example.id, cue)}>Select line {cue.line} excerpt in {binary ? 'summary' : 'data'}</button>
+                </div>
+              {/if}
             </div>
+            <p class="action-status" role="status">{actionStatus}</p>
             <div class="output-actions">{#if !binary}<button type="button" onclick={() => void copyOutput(output)}>Copy example<span class="sr-only"> data</span></button>{/if}<button type="button" onclick={() => downloadOutput(output)}>Download example</button></div>
           </div>
         {/if}
@@ -160,14 +195,15 @@
 
 <style>
   .gallery-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:24px}.gallery-heading>div{max-width:760px}.gallery-heading h2{margin:.3rem 0 .55rem;font:700 clamp(1.5rem,3vw,2.15rem) var(--font-heading);letter-spacing:-.04em}.gallery-heading p:not(.eyebrow){margin:0;color:var(--muted);line-height:1.6}.gallery-heading label{display:grid;flex:0 0 180px;gap:6px}.gallery-heading label span{color:var(--muted);font:650 var(--text-2xs) var(--mono)}.gallery-heading select{padding-block:9px}
-  .inline{margin-top:20px}.inline h4{font:700 var(--text-sm) var(--mono);margin:0 0 10px}.inline .example-grid{grid-template-columns:minmax(0,1fr)}.inline .action-status:empty{display:none}
+  .inline{margin-top:20px}.inline h4{font:700 var(--text-sm) var(--mono);margin:0 0 10px}.inline .example-grid{grid-template-columns:minmax(0,1fr)}.action-status:empty{display:none}
   .load-error{display:flex;min-width:0;align-items:center;justify-content:space-between;gap:12px;padding:10px;border-left:2px dotted var(--muted);background:var(--panel-raised);color:var(--muted);font-size:var(--text-xs)}.load-error p,.load-error small{margin:0;overflow-wrap:anywhere}.load-error p{color:var(--danger)}.load-error small{flex:1}.load-error button{flex:0 0 auto}.action-status{min-height:1.4em;color:var(--interface-accent);font-size:var(--text-xs)}
   .example-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.example-grid article{display:flex;min-width:0;align-items:flex-start;flex-direction:column;padding:18px}.example-grid header{display:flex;width:100%;align-items:center;justify-content:space-between;gap:12px;color:var(--muted);font:650 var(--text-2xs) var(--mono)}.synthetic-chip{padding:4px 7px;border:1px solid var(--amber);border-radius:999px;color:var(--amber);text-transform:uppercase}.example-grid h3{margin:15px 0 7px;font:700 var(--text-md) var(--font-heading)}.example-grid>article>p{margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.55}.example-grid>article>code{display:block;max-width:100%;margin:14px 0;color:var(--accent);font-size:var(--text-xs);overflow-wrap:anywhere}.example-grid button{padding:9px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);font:700 var(--text-xs) var(--mono)}.example-grid>article>button{margin-top:auto}.example-output{width:100%;margin-top:14px;padding-top:14px;border-top:1px solid var(--border)}.example-output>strong{display:block;color:var(--amber);font-size:var(--text-xs);line-height:1.5}.output-scroll{display:block;width:100%;height:320px;max-height:430px;margin:10px 0;padding:13px;resize:vertical;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);color:var(--text);font:.72rem/1.55 var(--mono);white-space:pre}.output-scroll:focus-visible{outline:2px solid var(--focus);outline-offset:2px}.output-actions{display:flex;flex-wrap:wrap;gap:7px}
   .gallery{container-type:inline-size}
-  .switch{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin:12px 0 10px}
+  .switch{display:flex;flex-wrap:wrap;gap:4px;margin:12px 0 10px}
+  .switch button{flex:1 1 auto}
   .switch button,.output-actions button{min-height:44px;font-family:var(--font-sans);padding-inline:6px;white-space:normal;overflow-wrap:anywhere}
-  .switch button[aria-pressed='true']{color:var(--interface-accent);border-color:currentColor;box-shadow:inset 0 -2px currentColor;background:var(--selection-surface)}
-  /* Keep both views in the same grid cell so changing views doesn't move
+  .switch button[aria-pressed='true']{color:var(--interface-accent);border-color:currentColor;background:var(--selection-surface);background:var(--selection-surface)}
+  /* Keep all views in the same grid cell so changing views doesn't move
      the page or reset the selection and scroll offsets in the data. */
   .views{display:grid;grid-template-columns:minmax(0,1fr);margin-bottom:10px}
   .views>.output-scroll,.reading{grid-area:1/1;margin:0;min-width:0}
@@ -176,5 +212,12 @@
   @media print{.inactive{display:none}}
   .reading code{display:block;padding:8px;background:var(--panel-raised);white-space:pre-wrap;color:var(--text);font-size:var(--text-xs)}
   .reading p{margin:6px 0 14px;color:var(--muted)}
+  .annotated code{margin-top:8px}
+  .annotated mark{background:var(--selection-surface);color:var(--text);font-weight:700;text-decoration:underline var(--interface-accent) 2px;text-underline-offset:3px}
+  .annotated button{min-height:44px;white-space:normal}
+  @media(prefers-reduced-motion:no-preference){
+    :global(:root:not([data-effects='minimal'])) .views>:not(.inactive){animation:reveal-view .15s ease-out}
+  }
+  @keyframes reveal-view{from{opacity:.7}to{opacity:1}}
   @container(max-width:700px){.gallery-heading{align-items:flex-start;flex-direction:column}.gallery-heading label{width:100%;flex:auto}.example-grid{grid-template-columns:minmax(0,1fr)}.load-error{align-items:stretch;flex-direction:column}.load-error button{width:100%}}
 </style>

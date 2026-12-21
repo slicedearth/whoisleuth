@@ -117,8 +117,11 @@
   let LookupTlsEvidenceView=$state<LookupStageModule['LookupTlsEvidence']|null>(null);
   const demoVisualTabs:readonly DemoVisualView[]=['evidence','relationships','timeline'];
   let exampleIds=$state<string[]>([]);
+  let exampleView = $state<'overview' | 'sources' | 'timeline'>('overview');
   $effect(() => {
     exampleIds=page.url.searchParams.getAll('example');
+    const views = page.url.searchParams.getAll('view');
+    exampleView = views.length === 1 && (views[0] === 'sources' || views[0] === 'timeline') ? views[0] : 'overview';
     exampleHandled=false;
   });
   const example=$derived(exampleIds.length===1 ? syntheticDemoCandidate(exampleIds[0] ?? '') : null);
@@ -292,7 +295,10 @@
     if(releaseWorkspaceHeightListener!==null){window.removeEventListener('scrollend',releaseWorkspaceHeightListener);releaseWorkspaceHeightListener=null;}
   }
   function releaseWorkspaceHeight(){clearWorkspaceRelease();heldWorkspaceHeight=0;stageTransitioning=false;}
-  async function goToStage(target:View){
+  function reduceMotion() {
+    return document.documentElement.dataset.effects === 'minimal' || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+  async function goToStage(target:View, destination?:'demo-visual-tab-evidence'|'demo-checks-title'){
     if(target!=='lookup')lookupCueOrigin=null;
     if(!available(target)||stageTransitioning)return;
     if(target!==view){
@@ -313,27 +319,32 @@
     if(!active)return;
     await new Promise<void>((resolve)=>requestAnimationFrame(()=>resolve()));
     if(!active)return;
-    demoWorkspace?.querySelector<HTMLElement>('[data-stage-heading]')?.focus({preventScroll:true});
-    const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const workspaceTop=demoWorkspace?.getBoundingClientRect().top??0;
-    const workspaceMargin=demoWorkspace?Number.parseFloat(getComputedStyle(demoWorkspace).scrollMarginTop)||0:0;
-    const needsScroll=Boolean(demoWorkspace)&&Math.abs(workspaceTop-workspaceMargin)>1;
+    const detail=destination ? demoWorkspace?.querySelector<HTMLElement>('#'+destination) : null;
+    (detail ?? demoWorkspace?.querySelector<HTMLElement>('[data-stage-heading]'))?.focus({preventScroll:true});
+    const reducedMotion=reduceMotion();
+    const anchor=detail ?? demoWorkspace;
+    const anchorTop=anchor?.getBoundingClientRect().top??0;
+    const margin=anchor?Number.parseFloat(getComputedStyle(anchor).scrollMarginTop)||0:0;
+    const needsScroll=Boolean(anchor)&&Math.abs(anchorTop-margin)>1;
     if(!reducedMotion&&needsScroll){
       releaseWorkspaceHeightListener=releaseWorkspaceHeight;
       window.addEventListener('scrollend',releaseWorkspaceHeightListener,{once:true});
       releaseWorkspaceHeightTimer=setTimeout(releaseWorkspaceHeight,1400);
     }
-    demoWorkspace?.scrollIntoView({block:'start',behavior:reducedMotion?'auto':'smooth'});
+    anchor?.scrollIntoView({block:'start',behavior:reducedMotion?'auto':'smooth'});
     if(reducedMotion||!needsScroll)releaseWorkspaceHeight();
   }
   function start(scenario:SyntheticDemoScenario, candidateId?:string){
     revealed=false;
     exampleHandled=true;
     coverGeometry=null;
-    const next={...startSyntheticDemoScenario(scenario),...(candidateId ? {selectedCandidateId:candidateId} : {})};
+    // The homepage timeline compares retained checks, not domain lifecycle dates.
+    const timeline = candidateId && exampleView === 'timeline';
+    const sources = candidateId && exampleView === 'sources';
+    const next={...startSyntheticDemoScenario(scenario),...(candidateId ? {selectedCandidateId:candidateId} : {}), ...(timeline ? { followUpReady:true } : {})};
     save({...next},'Scenario started.');
-    discoverPreviewReady=false;candidateFilter='all';relatedDomains=[];demoVisualView='evidence';lookupFamily=null;
-    void goToStage(syntheticDemoStage(next));
+    discoverPreviewReady=false;candidateFilter='all';relatedDomains=[];demoVisualView='evidence';lookupFamily=sources?'relationships':null;lookupCueOrigin=null;
+    void goToStage(syntheticDemoStage(next),timeline?'demo-checks-title':sources?'demo-visual-tab-evidence':undefined);
   }
   function loadProfile(){save({profileReady:true},'Profile loaded.');void goToStage('discover');}
   function generate(){discoverPreviewReady=true;message='Three candidates loaded.';}
@@ -386,7 +397,7 @@
     if(view!=='lookup'||lookupFamily!==family||lookupCueOrigin!==origin)return;
     const target=document.querySelector<HTMLElement>(href);
     target?.querySelector<HTMLElement>('[data-evidence-focus]')?.focus({preventScroll:true});
-    target?.scrollIntoView({block:'start',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+    target?.scrollIntoView({block:'start',behavior:reduceMotion()?'auto':'smooth'});
   }
   function followLookupEvidence(event:MouseEvent){
     if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
@@ -456,10 +467,11 @@
   <section class="example-entry" aria-label="Example from the homepage">
     <div>
       <strong>{candidate.domain}</strong>
-      <p>{demoState.started ? 'Starting this example replaces your walkthrough progress in this tab.' : 'Inspect the records behind the homepage example.'}</p>
+      <p>{exampleView === 'timeline' ? 'Compare the timeline of checks in the fictional Case.' : exampleView === 'sources' ? 'Explore the evidence map for this Lookup.' : 'Inspect the records behind the homepage example.'}</p>
+      {#if demoState.started}<p>Starting this example replaces your walkthrough progress in this tab.</p>{/if}
     </div>
     <button class="btn primary" type="button" disabled={stageTransitioning}
-      onclick={()=>start('suspicious-domain',candidate.id)}>Start this example</button>
+      onclick={()=>start(exampleView === 'timeline' ? 'reported-change' : 'suspicious-domain',candidate.id)}>Start this example</button>
     {#if demoState.started}<button type="button" class="btn" onclick={()=>exampleHandled=true}>Keep current progress</button>{/if}
   </section>
 {/if}
@@ -761,7 +773,7 @@
 {:else if view==='monitor'&&selected&&caseRecord}
   <section class="demo-panel card" aria-labelledby="monitor-heading">
     <p class="eyebrow">Case review</p><h2 id="monitor-heading" data-stage-heading tabindex="-1">Document and revisit {selected.domain}</h2>
-    <p>The Case starts with the first Lookup. Add the two later checks to see what changed.</p>
+    <p>{demoState.followUpReady ? 'The Case includes the first Lookup and the two later checks.' : 'The Case starts with the first Lookup. Add the two later checks to see what changed.'}</p>
     <div class="case-actions"><button type="button" disabled={stageTransitioning} onpointerenter={()=>void ensureStage('lookup')} onfocus={()=>void ensureStage('lookup')} onclick={()=>void goToStage('lookup')}>Back to Lookup</button></div>
     <div class="case-grid">
       <label>Status<select value={demoState.caseStatus} onchange={(event)=>updateCase({caseStatus:event.currentTarget.value})}><option value="new">New</option><option value="reviewing">Reviewing</option><option value="monitoring">Monitoring</option></select></label>
@@ -773,7 +785,7 @@
     <p>To keep a note for your own domain, <a href="/cases#new-case">open Cases in the console</a> (sign-in required) and choose <strong>Record a note without collecting</strong> in the new Case. No demo evidence is transferred.</p>
     <section class="retained-case card" aria-labelledby="retained-case-title"><div><p class="eyebrow">Retained baseline</p><h3 id="retained-case-title">Case evidence baseline</h3><p>The baseline preserves the separately attributed Lookup snapshot and analyst context.</p></div><dl><div><dt>Captured</dt><dd>2026-06-26</dd></div><div><dt>Source</dt><dd>Deep Lookup fixture</dd></div><div><dt>Priority</dt><dd>{selected.risk}/100</dd></div><div><dt>History entries</dt><dd>{caseRecord.evidenceHistory.length}</dd></div></dl></section>
     {#if !demoState.followUpReady}<div class="follow-up">{#if !independent}<p>One later check matched the first Lookup. Another found a difference.</p>{/if}<button class="primary" type="button" onclick={loadFollowUp}>Load later checks</button></div>{/if}
-    <h3 class="sr-only">Synthetic case evidence</h3>
+    <h3 id="demo-checks-title" class:sr-only={!demoState.followUpReady} tabindex="-1">Timeline of checks for {selected.domain}</h3>
     {#if independent && demoState.followUpReady}
       <PublicDemoDecision question="When did the recorded website detail first change?"
         choices={selected.observations.slice(1).map(entry => ({ label: formatDate(entry.capturedAt) }))}
@@ -816,7 +828,7 @@
   .walkthrough-mode{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;margin-block:14px}
   .walkthrough-mode div{display:flex;align-items:stretch;gap:4px;max-width:100%}
   .walkthrough-mode button{min-width:0;min-height:44px;padding:8px 14px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--panel);color:var(--text);font:600 var(--text-sm) var(--font-sans);overflow-wrap:anywhere}
-  .walkthrough-mode button[aria-pressed='true']{background:var(--selection-surface);border-color:var(--interface-accent);box-shadow:inset 0 -2px var(--interface-accent)}
+  .walkthrough-mode button[aria-pressed='true']{background:var(--selection-surface);border-color:var(--interface-accent)}
   .walkthrough-mode p{margin:0;flex:1 1 18rem;max-width:58ch;color:var(--muted);font-size:var(--text-sm);line-height:1.5}
   .decision-evidence{margin:16px 0;padding:0;list-style:none;color:var(--muted);font-size:var(--text-sm);line-height:1.55}
   .decision-evidence li{display:flex;flex-wrap:wrap;gap:4px 12px;border-top:1px solid var(--border);padding:8px 0}
@@ -837,6 +849,12 @@
   .example-entry strong{font:650 var(--text-md) var(--mono)}
   .example-entry p{margin:4px 0 0;font-size:var(--text-sm);color:var(--muted)}
   .example-entry button{min-height:44px}
+  #demo-checks-title,#demo-visual-tab-evidence{scroll-margin-block:1.5rem}
+  #demo-checks-title{overflow-wrap:anywhere}
+  @media(prefers-reduced-motion:no-preference){
+    :global(:root:not([data-effects='minimal'])) :is(.demo-panel,.family-details,.demo-visual-panel>*,.change-review){animation:show-demo .18s ease-out}
+  }
+  @keyframes show-demo{from{opacity:.65}to{opacity:1}}
   .key-observations a{color:var(--accent);display:inline-flex;align-items:center;min-height:36px;font-weight:650;text-decoration:underline;text-underline-offset:.22em}
   @media(pointer:coarse){.key-observations a{min-height:44px}}
   .scenario-grid{display:grid;min-width:0;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:22px;margin-top:24px}
@@ -860,7 +878,7 @@
   .demo-hero>p:not(.eyebrow){max-width:78ch;margin:12px 0 0;color:var(--muted);line-height:1.6}
   .demo-scope{flex-basis:100%;margin-top:10px;color:var(--muted);font-size:var(--text-xs);line-height:1.6}.demo-scope summary{min-height:44px;align-content:center}.demo-scope p{max-width:78ch;margin:4px 0 0}.lookup-guide-link{margin-top:24px}.lookup-guide-link a{display:inline-flex;min-height:44px;align-items:center}
   .step-picker{display:none}
-  .demo-steps{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;margin:16px 0 8px;padding:5px}.demo-steps button{position:relative;display:grid;grid-template-columns:24px minmax(0,1fr);min-width:0;min-height:52px;align-items:center;gap:7px;padding:7px;border:1px solid transparent;border-radius:var(--radius-sm);background:transparent;color:var(--muted);text-align:left}.demo-steps button:not(:last-child)::after{content:"";position:absolute;right:-4px;width:5px;height:1px;background:var(--border)}.demo-steps button.active{border-color:var(--accent);background:rgb(var(--accent-rgb) / .08);color:var(--text);box-shadow:inset 0 -2px var(--accent)}.stage-number{display:grid;width:23px;height:23px;place-items:center;border:1px solid var(--border);border-radius:50%;font:700 .72rem var(--mono)}.active .stage-number{border-color:var(--accent);color:var(--accent)}.stage-copy{min-width:0}.stage-copy strong,.stage-copy small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.stage-copy strong{font:670 var(--text-xs) var(--font-heading)}.stage-copy small{margin-top:3px;color:var(--muted);font-size:var(--text-2xs)}.active .stage-copy small{color:var(--accent)}
+  .demo-steps{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;margin:16px 0 8px;padding:5px}.demo-steps button{position:relative;display:grid;grid-template-columns:24px minmax(0,1fr);min-width:0;min-height:52px;align-items:center;gap:7px;padding:7px;border:1px solid transparent;border-radius:var(--radius-sm);background:transparent;color:var(--muted);text-align:left}.demo-steps button:not(:last-child)::after{content:"";position:absolute;right:-4px;width:5px;height:1px;background:var(--border)}.demo-steps button.active{border-color:var(--accent);background:rgb(var(--accent-rgb) / .08);color:var(--text)}.stage-number{display:grid;width:23px;height:23px;place-items:center;border:1px solid var(--border);border-radius:50%;font:700 .72rem var(--mono)}.active .stage-number{border-color:var(--accent);color:var(--accent)}.stage-copy{min-width:0}.stage-copy strong,.stage-copy small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.stage-copy strong{font:670 var(--text-xs) var(--font-heading)}.stage-copy small{margin-top:3px;color:var(--muted);font-size:var(--text-2xs)}.active .stage-copy small{color:var(--accent)}
   .demo-steps button:disabled{opacity:1;color:color-mix(in srgb,var(--muted) 82%,var(--text));background:color-mix(in srgb,var(--panel-raised) 55%,transparent)}.demo-steps button:disabled .stage-number{border-color:color-mix(in srgb,var(--muted) 72%,var(--border))}.demo-steps button:disabled .stage-copy small{color:color-mix(in srgb,var(--muted) 90%,var(--text))}
   .demo-stage-summary{display:flex;min-width:0;align-items:baseline;gap:10px;margin:0 0 12px;padding:8px 10px;border-left:2px solid var(--accent);color:var(--muted);font-size:var(--text-xs);line-height:1.5}.demo-stage-summary strong{flex:0 0 auto;color:var(--text);font:670 var(--text-xs) var(--font-heading)}
   .demo-actions{display:flex;min-height:40px;align-items:center;gap:14px;margin-bottom:18px}.demo-actions span{color:var(--muted);font-size:var(--text-xs)}
@@ -887,7 +905,7 @@
   .demo-result-section{margin-top:30px;scroll-margin-top:92px}.demo-result-section>h3{margin:0;padding-bottom:9px;border-bottom:1px solid var(--border);font:700 var(--text-lg)/1.3 var(--font-heading)}
   .lookup-family-stack{display:grid;gap:12px;margin-top:30px}.lookup-family{min-width:0;scroll-margin-top:24px}.lookup-family>h3{margin:0 0 7px;font:700 var(--text-sm) var(--mono)}.family-details{padding:clamp(14px,2.5vw,22px);border-top:0;border-top-left-radius:0;border-top-right-radius:0}.family-intro{max-width:78ch;margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.55}.coverage-note{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-top:14px;padding:12px 13px;border:1px dashed var(--border);color:var(--muted);font-size:var(--text-xs);line-height:1.5}.coverage-note strong{color:var(--text);font-family:var(--mono)}.coverage-note span{text-align:right}
   .demo-visual-switcher{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:13px;padding:5px}.demo-visual-switcher button{display:flex;min-width:0;min-height:44px;align-items:center;justify-content:center;gap:8px;padding:7px 10px;border:1px solid transparent;border-radius:var(--radius-sm);background:transparent;color:var(--muted);font:650 var(--text-xs) var(--mono)}.demo-visual-switcher button span{display:grid;min-width:21px;height:21px;place-items:center;padding:0 5px;border:1px solid var(--border);border-radius:999px;background:var(--panel-raised);color:var(--text);font-size:var(--text-2xs)}.demo-visual-switcher button.active{border-color:var(--accent);background:rgb(var(--accent-rgb) / .07);color:var(--accent)}.demo-visual-panel{min-width:0;margin-top:10px}
-  .filter-bar{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0 12px}.filter-bar button.active{border-color:var(--interface-accent);color:var(--text);background:var(--selection-surface);box-shadow:inset 0 -2px var(--interface-accent)}.candidate-grid{display:grid;min-width:0;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.candidate{display:flex;min-width:0;flex-direction:column;padding:18px}.candidate>div{display:flex;align-items:flex-start;flex-direction:column;gap:8px}.candidate code{overflow-wrap:anywhere;font-size:.9rem}.candidate span{color:var(--muted);font:700 var(--text-xs) var(--mono)}.candidate span.review{color:var(--amber)}.candidate span.high{color:var(--danger)}.candidate ul{padding-left:19px;color:var(--muted);font-size:var(--text-xs);line-height:1.55}.candidate details{margin-bottom:12px}.candidate summary{color:var(--accent);cursor:pointer;font-size:var(--text-xs)}.candidate .provenance{padding:9px;border-left:2px solid var(--border);font-size:var(--text-2xs)}.candidate button{width:100%;margin-top:auto;color:var(--text)}
+  .filter-bar{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0 12px}.filter-bar button.active{border-color:var(--interface-accent);color:var(--text);background:var(--selection-surface)}.candidate-grid{display:grid;min-width:0;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.candidate{display:flex;min-width:0;flex-direction:column;padding:18px}.candidate>div{display:flex;align-items:flex-start;flex-direction:column;gap:8px}.candidate code{overflow-wrap:anywhere;font-size:.9rem}.candidate span{color:var(--muted);font:700 var(--text-xs) var(--mono)}.candidate span.review{color:var(--amber)}.candidate span.high{color:var(--danger)}.candidate ul{padding-left:19px;color:var(--muted);font-size:var(--text-xs);line-height:1.55}.candidate details{margin-bottom:12px}.candidate summary{color:var(--accent);cursor:pointer;font-size:var(--text-xs)}.candidate .provenance{padding:9px;border-left:2px solid var(--border);font-size:var(--text-2xs)}.candidate button{width:100%;margin-top:auto;color:var(--text)}
   .limitation{margin:20px 0;padding:14px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .04)}.limitation.info{border-left-color:var(--accent)}.limitation p{margin:5px 0 0;color:var(--muted)}
   .case-grid{display:grid;grid-template-columns:minmax(180px,.45fr) minmax(0,1fr);gap:12px;margin-top:22px}.demo-panel label{display:block;color:var(--muted);font-size:var(--text-xs)}.demo-panel select,.demo-panel textarea{display:block;margin-top:7px;padding-block:10px}.demo-panel textarea{min-height:110px;resize:vertical}.follow-up{margin-top:22px;padding:14px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}.follow-up p{margin:0 0 10px}.case-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
   .retained-case{display:grid;grid-template-columns:minmax(0,1fr) minmax(360px,.8fr);gap:18px;margin-top:18px;padding:var(--card-pad)}.retained-case h3,.change-review h3{margin:2px 0 0;font:700 var(--text-md) var(--mono)}.retained-case>div>p:not(.eyebrow){max-width:62ch;margin:7px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}.retained-case dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;margin:0;padding:1px;background:var(--border)}.retained-case dl div{padding:10px;border:0;background:var(--panel-raised)}.change-review{margin-top:18px;padding:var(--card-pad)}.change-review>header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}.change-review>header>span{padding:6px 9px;border:1px solid var(--border);border-radius:999px;color:var(--muted);font:700 var(--text-2xs) var(--mono)}.change-list{display:grid;gap:9px;margin-top:14px}.change-list>article{padding:13px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}.change-list>article>div{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.change-list time{color:var(--muted);font:650 var(--text-2xs) var(--mono)}.change-list article>p{margin:9px 0 0;color:var(--muted);font-size:var(--text-xs)}.change-list dl{display:grid;gap:7px;margin:10px 0 0}.change-list dl div{padding:9px 10px;border:1px solid var(--border);background:var(--panel)}.change-list dd{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:center;margin-top:5px;font-size:var(--text-xs)}.change-list dd b{display:grid;place-items:center;color:var(--accent)}.change-list dd span{overflow-wrap:anywhere}

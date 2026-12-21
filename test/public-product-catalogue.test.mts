@@ -52,7 +52,7 @@ import { PUBLIC_CLI_CATALOGUE } from '../frontend/src/lib/generated/public-cli-c
 import { PUBLIC_CLI_GRAMMAR } from '../frontend/src/lib/generated/public-cli-grammar.ts';
 import { PUBLIC_CLI_GUIDANCE } from '../frontend/src/lib/generated/public-cli-guidance.ts';
 import { PUBLIC_EXAMPLE_LOADERS } from '../frontend/src/lib/generated/public-examples.ts';
-import { publicExampleReadings } from '../frontend/src/lib/analysis/public-example-readings.ts';
+import { locateExampleCue, publicExampleReadings } from '../frontend/src/lib/analysis/public-example-readings.ts';
 
 const GENERATED_DIRECTORY = new URL('../frontend/src/lib/generated/', import.meta.url);
 const ROUTES_DIRECTORY = new URL('../frontend/src/routes/(public)/', import.meta.url);
@@ -69,7 +69,17 @@ describe('public product catalogue', () => {
     for (const load of Object.values(PUBLIC_EXAMPLE_LOADERS)) {
       const example = await load();
       const reading = publicExampleReadings[example.id];
-      assert.ok(example.content.includes(reading.cue), example.id);
+      const anchor = locateExampleCue(example.id, example.content);
+      assert.ok(anchor, example.id);
+      assert.equal(example.content.slice(anchor.start, anchor.end), reading.cue);
+      assert.ok(example.content.split('\n')[anchor.line - 1]?.includes(reading.cue));
+      assert.ok(example.content.includes(anchor.before + reading.cue + anchor.after));
+      assert.equal(locateExampleCue(example.id, example.content + '\n' + example.content), null);
+      assert.equal(locateExampleCue(example.id, 'missing'), null);
+      if (example.id === 'case-handoff') {
+        assert.equal(anchor.start, example.content.indexOf(reading.cue));
+        assert.equal(locateExampleCue(example.id, example.content.replace(reading.cue, '')), null);
+      }
       if ('binaryBase64' in example) assert.ok(!example.content.includes(example.binaryBase64));
     }
   });
@@ -248,6 +258,7 @@ describe('public product catalogue', () => {
     const files = publicExamples().examples.filter(example => example.id.startsWith('saved-lookup-'));
     assert.equal(files.length, 2);
     const [earlier, later] = files;
+    assert.deepEqual(files.map(file => file.downloadName), ['earlier.json', 'later.json']);
     const first = parseCliLookupDocument(earlier!.content);
     assert.equal(first.query, 'example.test');
     const second = parseCliLookupDocument(later!.content);

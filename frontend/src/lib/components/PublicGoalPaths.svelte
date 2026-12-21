@@ -2,6 +2,15 @@
   import type { PublicGuideGoal } from '#lib/public-guide.ts';
   import IntelligenceIcon from './IntelligenceIcon.svelte';
   import InvestigationSketch from './InvestigationSketch.svelte';
+  import DomainReading from './DomainReading.svelte';
+  import { SYNTHETIC_BRAND as brand } from '#lib/synthetic-brand.ts';
+
+  const exercises = {
+    search: { step: 'review-sources', title: 'Registration check', question: 'Which source supports registration if the website check is limited?' },
+    message: { step: 'review', title: 'Message extract', question: 'Does the link point to the domain shown in the message?' },
+    compare: { step: 'discover', title: 'Character comparison', question: 'Which character differs? Is that enough to identify the operator?' },
+    timeline: { step: 'review-changes', title: 'Case history', question: 'Which check first shows a difference from the baseline?' },
+  } as const;
 
   let {
     goals,
@@ -14,6 +23,33 @@
   } = $props();
 </script>
 
+{#snippet sample(scene: PublicGuideGoal['scene'])}
+  <figure class={scene}>
+    <figcaption>
+      {#if !linkSteps}<InvestigationSketch {scene} />{/if}
+      <span><small>Fictional example</small>{exercises[scene].title}</span>
+    </figcaption>
+    <dl>
+      {#if scene === 'search'}
+        <div><dt>Domain</dt><dd>{brand.loginDomain}</dd></div>
+        <div><dt>Registry</dt><dd>Registered</dd></div>
+        <div><dt>Website</dt><dd>Limited</dd></div>
+      {:else if scene === 'message'}
+        <div><dt>Shown</dt><dd>{brand.officialDomain}</dd></div>
+        <div><dt>Destination</dt><dd><DomainReading name={brand.loginDomain} compare={brand.officialDomain} /></dd></div>
+      {:else if scene === 'compare'}
+        <div><dt>Official</dt><dd>{brand.officialDomain}</dd></div>
+        <div><dt>Candidate</dt><dd><DomainReading name={brand.lookalikeDomain} compare={brand.officialDomain} /></dd></div>
+      {:else}
+        <div><dt>26 June</dt><dd>Parked page pattern</dd></div>
+        <div><dt>27 June</dt><dd>Same pattern</dd></div>
+        <div><dt>1 July</dt><dd>Page title changed</dd></div>
+      {/if}
+    </dl>
+    <p>{exercises[scene].question}</p>
+  </figure>
+{/snippet}
+
 {#snippet instructions(goal: PublicGuideGoal)}
   <p>{goal.summary}</p>
   <p class="requirements"><strong>What you need:</strong> {goal.requirements}</p>
@@ -22,6 +58,7 @@
       <li><span class="ordinal" aria-hidden="true">{index+1}</span>
         {#if linkSteps}
           <a href={step.href}>{step.label}</a>
+          {#if step.id === exercises[goal.scene].step}{@render sample(goal.scene)}{/if}
         {:else}
           <span>{step.label}</span>
         {/if}
@@ -45,8 +82,11 @@
           <div class="instructions">{@render instructions(goal)}</div>
         </details>
       {:else}
-        <h3 id={`goal-${goal.id}-title`}>{goal.title}<InvestigationSketch scene={goal.scene} /></h3>
-        {@render instructions(goal)}
+        <div class="path-copy">
+          <h3 id={`goal-${goal.id}-title`}>{goal.title}</h3>
+          {@render instructions(goal)}
+        </div>
+        {@render sample(goal.scene)}
       {/if}
     </article>
   {/each}
@@ -67,10 +107,27 @@
     border-radius:var(--radius-lg);
     background:rgb(var(--panel-rgb) / .72);
   }
-  :global(:root[data-effects='minimal']) .goal-paths:not(.guide) article{background:var(--panel)}
+  .goal-paths:not(.guide){grid-template-columns:minmax(0,1fr);gap:0;container:paths / inline-size}
+  .goal-paths:not(.guide) article{display:grid;grid-template-columns:minmax(0,1fr);align-items:center;gap:20px;padding:30px 0;border:0;border-top:1px solid var(--border);border-radius:0;background:none}
   h3{margin:0;font:700 clamp(1.05rem,2vw,1.28rem) var(--font-heading);letter-spacing:-.025em}
-  .goal-paths:not(.guide) h3{display:flex;align-items:center;justify-content:space-between;gap:14px;overflow-wrap:anywhere}
-  .goal-paths:not(.guide) h3 :global(svg){flex:none;width:clamp(4rem,7vw,6rem)}
+  .path-copy{min-width:0;max-width:62ch}
+  .path-copy h3{font-size:clamp(1.3rem,2.75cqi,1.85rem);overflow-wrap:anywhere}
+  figure{margin:0;min-width:0;background:var(--panel);padding:clamp(14px,2vw,28px);border-radius:var(--radius-lg)}
+  figcaption{display:flex;gap:18px;align-items:center;font:650 var(--text-md)/1.35 var(--font-sans);overflow-wrap:anywhere}
+  figcaption :global(svg){width:min(34%,9rem);flex:none}
+  figcaption small{display:block;margin-bottom:.25rem;color:var(--muted);font:500 var(--text-xs)/1.4 var(--font-sans)}
+  dl{margin:16px 0 0}
+  dl div{display:flex;gap:5px 16px;flex-wrap:wrap;align-items:baseline;padding:9px 0;border-top:1px solid var(--border)}
+  dt{min-width:6rem;color:var(--muted);font:550 var(--text-xs)/1.4 var(--font-sans)}
+  dd{min-width:0;margin:0;overflow-wrap:anywhere;font:600 var(--text-sm)/1.5 var(--mono)}
+  .timeline dt{font-variant-numeric:tabular-nums}
+  .timeline dt::before{content:'';display:inline-block;vertical-align:baseline;margin-inline-end:8px;width:.55em;height:.55em;border:1px solid var(--accent);border-radius:50%}
+  .timeline dl div:last-child dt::before{background:var(--accent)}
+  figure p{font-weight:450}
+  @container paths (min-width:51rem){
+    .goal-paths:not(.guide) article{grid-template-columns:repeat(2,minmax(0,1fr));gap:7cqi;padding-block:44px}
+    article:nth-child(even) figure{grid-area:1/1}
+  }
   p{margin:9px 0 0;color:var(--muted);font-size:var(--text-sm);line-height:1.6}
   .requirements strong{color:var(--text);font-weight:650}
   ol{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin:22px 0 0;padding:0;list-style:none}
@@ -93,6 +150,10 @@
   .guide li,.guide p{font-size:.9375rem}
   .guide ol{display:grid;gap:0;margin-top:12px}
   .guide li a{min-height:40px}
+  .guide li{flex-wrap:wrap;row-gap:0}
+  .guide figure{flex:1 0 100%;margin-bottom:8px;background:var(--bg);padding:14px;border-radius:var(--radius-sm)}
+  .guide :is(dd,figure p){font-size:var(--text-xs)}
+  .guide figcaption{font-size:var(--text-sm)}
   .guide .path-actions{padding-top:6px}
   @media(max-width:760px){.guide{grid-template-columns:1fr}}
   @media(max-width:680px){

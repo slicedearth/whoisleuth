@@ -3,6 +3,8 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
 import { expectNoHorizontalOverflow, expectFocusedResultsVisible, useTheme } from './helpers';
 import { PUBLIC_RESOURCES } from '../frontend/src/lib/public-resources';
+import { PUBLIC_EXAMPLES_INDEX } from '../frontend/src/lib/generated/public-examples-index';
+import { publicExampleReadings } from '../frontend/src/lib/analysis/public-example-readings';
 import { PUBLIC_REFERENCE_DESTINATIONS } from '../frontend/src/lib/public-reference-navigation';
 import { glossaryTerms, guideFaqs, publicGuideGoals, resultStates, toolGuides, referenceGuides } from '../frontend/src/lib/public-guide';
 
@@ -252,6 +254,25 @@ test('installation modes stay accessible without collecting evidence or opening 
   expect(await page.evaluate(() => (window as unknown as { guideStorageAttempts: number }).guideStorageAttempts)).toBe(0);
 });
 
+test('browser tasks point to catalogue commands, exact example output and next steps', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/cli#task-examples');
+  const tasks = page.locator('#task-examples details');
+  await expect(tasks).toHaveCount(3);
+  for (const [index, id] of (['lookup-preflight', 'case-handoff', 'claim-check-package'] as const).entries()) {
+    const task = tasks.nth(index);
+    await task.locator('summary').press('Enter');
+    const sample = PUBLIC_EXAMPLES_INDEX.examples.find(example => example.id === id)!;
+    await expect(task.getByRole('link', { name: 'Read the browser steps' })).toHaveAttribute('href', /^\/(resources|examples)#/u);
+    await expect(task.locator('.copyable-command code')).toHaveText(sample.command);
+    await expect(task.getByRole('link', { name: / reference$/u })).toHaveAttribute('href', '/cli/commands#command-' + sample.command.split(' ')[1]);
+    await expect(task.locator('samp')).toHaveText(publicExampleReadings[id].cue);
+    await expect(task.getByRole('link', { name: 'See ' + sample.title })).toHaveAttribute('href', '/examples#example-' + id);
+    await expect(task).toContainText(publicExampleReadings[id].next);
+    await expectNoHorizontalOverflow(page);
+  }
+});
+
 test('the homepage carries only a selected fictional example into the walkthrough', async ({ page }) => {
   await page.goto('/');
   await page.locator('.discover-panel .candidate-row').nth(1).click();
@@ -279,7 +300,33 @@ test('the homepage carries only a selected fictional example into the walkthroug
   await expect(page.locator('.example-entry')).toHaveCount(0);
 });
 
+test('homepage preview keeps the selected evidence view or retained timeline behind confirmation', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const [label, view, destination] of [
+    ['Evidence', 'sources', '#demo-visual-tab-evidence'],
+    ['Timeline', 'timeline', '#demo-checks-title'],
+  ] as const) {
+    await page.goto('/');
+    await page.locator('.discover-panel .candidate-row').nth(1).click();
+    await page.getByRole('tab', { name: label, exact: true }).click();
+    const link = page.getByRole('link', { name: /^Explore this example/u });
+    await expect(link).toHaveAttribute('href', `/demo?example=character-edit&view=${view}`);
+    await link.press('Enter');
+    const entry = page.locator('.example-entry');
+    await expect(entry).toContainText('examplesh0p.example');
+    if (view === 'timeline') await expect(entry.getByRole('button', { name: 'Keep current progress' })).toBeVisible();
+    await entry.getByRole('button', { name: 'Start this example' }).click();
+    await expect(page.locator(destination)).toBeFocused();
+    await expect(page.locator(destination)).toBeInViewport();
+    if (view === 'sources') await expect(page.locator(destination)).toHaveAttribute('aria-selected', 'true');
+    else await expect(page.locator('.change-review')).toContainText('3 checks');
+  }
+});
+
 test('gallery interpretation keeps data position and exposes only a summary of binary examples', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+    writeText: async () => { throw new Error('Unavailable'); },
+  } }));
   await page.goto('/examples');
   const card = page.locator('article[data-example="case-handoff"]');
   await card.getByRole('button', { name: /^Open synthetic output/u }).click();
@@ -295,6 +342,18 @@ test('gallery interpretation keeps data position and exposes only a summary of b
   await card.getByRole('button', { name: 'Example data', exact: true }).click();
   await expect(data).toBeVisible();
   expect(await data.evaluate(field => field.scrollTop)).toBe(initial);
+  await card.getByRole('button', { name: 'Annotated', exact: true }).click();
+  await expect(card.locator('.annotated mark')).toHaveText('"disposition": "unreviewed"');
+  await card.getByRole('button', { name: /^Select line \d+ excerpt in data/u }).click();
+  await expect(data).toBeFocused();
+  expect(await data.evaluate((field: HTMLTextAreaElement) =>
+    field.value.slice(field.selectionStart, field.selectionEnd))).toBe('"disposition": "unreviewed"');
+  await reading.click();
+  await card.getByRole('button', { name: /Copy example/u }).click();
+  await expect(data).toBeFocused();
+  await expect(card.getByRole('status')).toContainText('Clipboard unavailable');
+  expect(await data.evaluate((field: HTMLTextAreaElement) =>
+    field.selectionStart === 0 && field.selectionEnd === field.value.length)).toBe(true);
   await page.setViewportSize({ width: 320, height: 700 });
   const archive = page.locator('article[data-example="claim-check-package"]');
   await archive.getByRole('button', { name: /^Open synthetic input/u }).click();
@@ -302,7 +361,33 @@ test('gallery interpretation keeps data position and exposes only a summary of b
   await expect(archive.getByRole('textbox')).toHaveValue(/Expected outcome: Reproduced from this copy/u);
   await archive.getByRole('button', { name: 'Interpretation', exact: true }).click();
   await expect(archive.getByRole('region', { name: /^Interpretation of/u })).toContainText('MX records');
+  await archive.getByRole('button', { name: 'Annotated', exact: true }).click();
+  await expect(archive.locator('.annotated mark')).toHaveText('Expected outcome: Reproduced from this copy.');
+  await archive.getByRole('button', { name: /^Select line \d+ excerpt in summary/u }).click();
+  await expect(archive.getByRole('textbox')).toBeFocused();
   await expect(archive.getByRole('button', { name: /copy example/iu })).toHaveCount(0);
+  await expectNoHorizontalOverflow(page);
+});
+
+test('wide guides separate the outline from the guide tree while preserving active links and exercises', async ({ page }) => {
+  await page.setViewportSize({ width: 1680, height: 900 });
+  await page.goto('/resources/rdap-vs-whois#steps');
+  const outline = page.locator('.current-sections');
+  const tree = page.locator('.desktop-navigation');
+  const article = page.locator('.reference-document');
+  for (const part of [outline, tree, article]) await expect(part).toBeVisible();
+  const [left, middle, right] = await Promise.all([tree.boundingBox(), article.boundingBox(), outline.boundingBox()]);
+  expect(left!.x + left!.width).toBeLessThan(middle!.x);
+  expect(middle!.width).toBeGreaterThanOrEqual(880);
+  expect(middle!.x + middle!.width).toBeLessThan(right!.x);
+  await expect(tree.locator('h2')).toHaveText(['Try', 'Learn', 'Reference']);
+  const exercise = page.locator('#steps li').first().locator('.exercise');
+  await exercise.locator('summary').press('Enter');
+  await expect(exercise.locator('details p')).toContainText('registry record');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(outline).toBeVisible();
+  expect((await outline.boundingBox())!.x).toBeLessThan((await article.boundingBox())!.x);
+  await expect(exercise.locator('details p')).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
 

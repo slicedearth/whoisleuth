@@ -186,7 +186,7 @@
   .public-navigation-desktop :global(.theme-control),.public-navigation-desktop :global(.theme-trigger){height:100%}
   .public-navigation-desktop :global(.theme-trigger){min-height:100%;font-size:inherit}
   .public-navigation-desktop a::before{content:none}
-  .public-navigation-desktop a[data-public-route][aria-current]{color:var(--text);box-shadow:inset 0 -2px var(--interface-accent)}
+  .public-navigation-desktop a[data-public-route][aria-current]{color:var(--text);text-decoration:underline 2px var(--interface-accent);text-underline-offset:.45em}
   .public-navigation-desktop a:hover,.public-navigation-desktop button:hover,.public-navigation-mobile>a:hover,.site-menu>summary:hover{border-color:var(--border);color:var(--text);background:rgb(var(--accent-rgb) / .07)}
   .public-navigation-desktop a.console-link,.public-navigation-mobile>a.console-link{border-color:color-mix(in srgb,var(--accent) 45%,var(--border));color:var(--accent)}
   .console-label-short{display:none}
@@ -216,7 +216,7 @@
   .site-menu nav button{width:100%}
   .session-error{flex:1 0 100%;max-width:100%;margin:0;padding:8px 10px;border:1px dotted var(--danger);border-radius:var(--radius-sm);color:var(--danger);font:700 var(--text-2xs) var(--mono);line-height:1.45;overflow-wrap:anywhere}
   .public-content{width:100%;margin:0;padding:clamp(32px,4.4vw,64px) 0 0}
-  .public-content.reference-page{padding-top:30px}
+  .public-content.reference-page{padding-top:30px;container:reference-area / inline-size}
   .public-content.login-page{padding-top:clamp(20px,4vw,48px)}
   @container public-header (max-width:58.75rem){
     .public-brand small{display:none}

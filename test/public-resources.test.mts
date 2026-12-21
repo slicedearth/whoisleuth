@@ -41,6 +41,10 @@ test('public resources expose a bounded unique set of useful investigation topic
   for (const resource of PUBLIC_RESOURCES) {
     assert.match(resource.slug, /^[a-z0-9]+(?:-[a-z0-9]+)*$/u);
     assert.ok(resource.summary.length > 0);
+    const practice = resource.steps.filter(step => step.exercise);
+    assert.equal(practice.length, 1, `${resource.slug} needs an exercise attached to a step`);
+    assert.match(practice[0]!.exercise!.question, /\?$/u);
+    assert.ok(practice[0]!.exercise!.answer.trim());
     for (const section of ['steps', 'evidence', 'questions'] as const) {
       assert.ok(resource[section].length > 0, `${resource.slug}: ${section} must contain useful content`);
     }

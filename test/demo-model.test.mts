@@ -2,6 +2,7 @@ import { requiredValue } from './value-assertions.mts';
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { syntheticDemoEvidenceScope } from '../frontend/src/lib/analysis/demo-lookup-scope.ts';
+import { previewTimeline } from '../frontend/src/lib/analysis/public-preview.ts';
 import { buildRetainedEvidenceTimeline, retainedTimelineLanes } from '../frontend/src/lib/analysis/retained-evidence-timeline.ts';
 
 import {
@@ -18,6 +19,14 @@ function completeState(overrides = {}) {
 }
 
 describe('synthetic demo state', () => {
+  test('the homepage retains the exact Case check dates and changed fields for each candidate', () => {
+    for (const id of ['credential-lure', 'character-edit', 'alternate-tld'] as const) {
+      const preview = previewTimeline(id);
+      assert.deepEqual(preview.map(item => item.capturedAt), syntheticDemoCandidate(id)!.observations.map(item => item.capturedAt));
+      const changes = syntheticDemoTimeline(id, true).flatMap(item => item.changes.map(change => change.field));
+      assert.deepEqual(preview[2].changes, changes);
+    }
+  });
   test('starts each task independently without completing its evidence review', () => {
     for (const [scenario, stage] of [['suspicious-domain', 'lookup'], ['brand-lookalike', 'brands'], ['reported-change', 'monitor']] as const) {
       const state = startSyntheticDemoScenario(scenario);

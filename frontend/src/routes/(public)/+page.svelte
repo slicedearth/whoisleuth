@@ -25,7 +25,7 @@
   website
 />
 
-<section class="hero lens-field">
+<section class="hero">
   <div class="hero-copy">
     <p class="eyebrow page-kicker hero-kicker">Domain intelligence console</p>
     <h1>Understand a domain.<br><span>Before you act.</span></h1>
@@ -94,9 +94,9 @@
   .hero-copy .hero-actions a {flex:1 1 130px;min-width:0;padding:9px 6px;font-size:.915rem}
   .access-note {margin:10px 0 0;color:var(--muted);font-size:var(--text-xs)}
   .hero-preview {container:homepage-preview / inline-size;grid-column:2;grid-row:1/3;min-width:0}
-  .start-options {align-self:start;gap:6px 16px;padding-top:12px;border-top:1px solid var(--border);margin:0;font-size:.875rem}
-  .start-options .text-link {display:inline-flex;align-items:center;min-height:44px}
-  .start-options :global(.btn) {border:none;padding:0;color:var(--interface-accent);text-decoration:underline;text-underline-offset:.18em}
+  .start-options {align-self:start;gap:0 clamp(.625rem,1.1vw,1rem);margin:0}
+  .start-options :global(a) {display:inline-flex;align-items:center;min-height:44px;padding:0;border:0;background:none;color:var(--muted);font:550 var(--text-xs)/1.45 var(--font-sans);text-decoration:underline;text-underline-offset:.22em}
+  .start-options :global(a:is(:hover,:focus-visible)){color:var(--accent)}
   .jobs,.evidence,.learn{padding:72px 0;border-top:1px solid var(--border)}
   .section-intro{max-width:780px;margin-bottom:30px}.section-intro h2,.principles h2{margin:.3rem 0 .7rem;font:700 clamp(1.65rem,3.5vw,2.55rem) var(--font-heading);letter-spacing:var(--title-tracking)}.section-intro>p:not(.eyebrow),.principles p{color:var(--muted);line-height:1.65}
   .evidence{display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);gap:clamp(34px,7vw,82px);align-items:start}.evidence .section-intro{margin:0}.evidence-grid{display:grid}.evidence-grid article{display:grid;grid-template-columns:minmax(130px,.42fr) minmax(0,1fr);gap:24px;padding:18px 0;border-top:1px solid var(--border)}.evidence-grid article:last-child{border-bottom:1px solid var(--border)}.evidence-grid h3{margin:0;font:700 1rem var(--font-heading)}.evidence-grid p{margin:0;color:var(--muted);font-size:var(--text-sm);line-height:1.65}

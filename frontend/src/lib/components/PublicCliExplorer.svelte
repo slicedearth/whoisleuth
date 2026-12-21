@@ -478,7 +478,7 @@
                 <span class="command-identity"><code>{command.id}</code><small>{labelToken(command.group)} · {command.networkDefault ?? CLI_REFERENCE_NETWORK_LABELS[command.networkEffect]}{command.common ? ' · Common' : ''}</small></span>
                 <span class="command-summary" id={`command-summary-${command.id}`}>{command.summary}</span>
               </span>
-              <span class="command-action">{loadingId === command.id ? 'Loading…' : 'View command'}</span>
+              <span class="command-action" class:sr-only={loadingId !== command.id}>{loadingId === command.id ? 'Loading…' : 'View command'}</span>
             </a>
           </div>
           {#if !clientReady}<code class="offline-help">whoisleuth {command.id} --help</code>{/if}
@@ -539,8 +539,8 @@
   .command-open:hover, .command-open:focus-visible { background: var(--control-hover); }
   .command-copy { display: grid; min-width: 0; gap: 7px; }
   .command-identity { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 16px; min-width: 0; }
-  .command-identity code { color: var(--accent); font: 750 var(--text-sm) var(--mono); overflow-wrap: anywhere; }
-  .command-identity small { color: var(--muted); font: 550 var(--text-2xs) var(--mono); }
+  .command-identity code { color: var(--accent); font: 700 var(--text-md) var(--mono); overflow-wrap: anywhere; text-decoration:underline; text-underline-offset:.22em; }
+  .command-identity small { color: var(--muted); font: 450 var(--text-xs)/1.5 var(--font-sans); }
   .command-summary { color: var(--muted); font: 400 var(--text-sm)/1.5 var(--font-sans); overflow-wrap: anywhere; }
   .command-action { color: var(--accent); font: 650 var(--text-xs) var(--mono); white-space: nowrap; }
   .filter-pane{display:contents}

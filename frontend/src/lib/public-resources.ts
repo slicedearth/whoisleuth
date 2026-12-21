@@ -7,6 +7,7 @@ import { PLATFORM_REPORTING_RESOURCE_REFERENCES } from '../../../packages/cases/
 export type PublicResourceSection = Readonly<{
   title: string;
   body: string;
+  exercise?: Readonly<{ question: string; answer: string }>;
 }>;
 
 export type PublicResourceEvidence = Readonly<{
@@ -54,7 +55,14 @@ export const PUBLIC_RESOURCES: readonly PublicResource[] = Object.freeze([
       'Start with a question, then review the sources that can answer it.',
     ]),
     steps: Object.freeze([
-      Object.freeze({ title: 'Start with the question', body: 'Decide whether you are checking existence, identity, infrastructure, acquisition signals, brand similarity, or a material change. The question determines whether a Fast or Deep collection is proportionate.' }),
+      Object.freeze({
+        title: 'Start with the question',
+        body: 'Decide whether you are checking existence, identity, infrastructure, acquisition signals, brand similarity, or a material change. The question determines whether a Fast or Deep collection is proportionate.',
+        exercise: Object.freeze({
+          question: 'You only need to check registration for shop.example. Where would you start?',
+          answer: 'Start with Fast. Look for an authoritative registration answer before considering broader collection.',
+        }),
+      }),
       Object.freeze({ title: 'Collect within explicit bounds', body: 'Requests, redirects, response bytes, source counts, timeouts and concurrency are capped. Optional providers remain off unless configured and selected.' }),
       Object.freeze({ title: 'Retain only reviewed evidence', body: 'Cases, website snapshots, watchlists and relationship observations are browser-local by default. Analysts choose what to save and what to export.' }),
     ]),
@@ -90,7 +98,14 @@ export const PUBLIC_RESOURCES: readonly PublicResource[] = Object.freeze([
       'Compare structured RDAP and text WHOIS records using their authority, collection time and redaction policy. WHOISleuth retains the source and query path for each normalised field, including disagreements.',
     ]),
     steps: Object.freeze([
-      Object.freeze({ title: 'Identify authority', body: 'Registry evidence controls domain-existence decisions. Registrar publication can enrich the record, while IANA accreditation and ICANN compliance notices remain separately dated provider context rather than evidence about the domain.' }),
+      Object.freeze({
+        title: 'Identify authority',
+        body: 'Registry evidence controls domain-existence decisions. Registrar publication can enrich the record, while IANA accreditation and ICANN compliance notices remain separately dated provider context rather than evidence about the domain.',
+        exercise: Object.freeze({
+          question: 'The registry shows a registration record for shop.example. A registrar lookup times out. Is registration unknown?',
+          answer: 'The registry record supports registration at the time of the check. The timeout says nothing about the registrar’s record.',
+        }),
+      }),
       Object.freeze({ title: 'Compare normalised fields', body: 'Review status values, lifecycle dates, registrar identity and nameservers with their source labels. In case domain history, a registration-lifecycle boundary can link an analyst declaration to retained snapshot or pin IDs. Use it to reassess earlier decisions, not to infer ownership or delete history.' }),
       Object.freeze({ title: 'Explain the conflict', body: 'Check collection time, redaction, referral path, source completeness and parsing limitations before treating different values as a material change.' }),
     ]),
@@ -127,7 +142,14 @@ export const PUBLIC_RESOURCES: readonly PublicResource[] = Object.freeze([
     ]),
     steps: Object.freeze([
       Object.freeze({ title: 'Define the protected identity', body: 'Create a browser-local brand profile with official domains, product terms, trusted partners and preferred domain endings.' }),
-      Object.freeze({ title: 'Choose which names to include', body: 'Use Discover for spelling variations. For exact text, open Brands → Time-bounded keyword campaign. Include “shop” and exclude “support”: shop-login.example qualifies, but shop-support.example does not. One included term is enough; any excluded term rules the name out. Matching uses ASCII or punycode text.' }),
+      Object.freeze({
+        title: 'Choose which names to include',
+        body: 'Use Discover for spelling variations. For exact text, open Brands → Time-bounded keyword campaign. Include “shop” and exclude “support”: shop-login.example qualifies, but shop-support.example does not. One included term is enough; any excluded term rules the name out. Matching uses ASCII or punycode text.',
+        exercise: Object.freeze({
+          question: 'Include “shop” and exclude “help”. Which name qualifies: shop-help.example or shop-account.example?',
+          answer: 'Only shop-account.example qualifies. An excluded term rules out the first name even though it also contains “shop”.',
+        }),
+      }),
       Object.freeze({ title: 'Preview the list before saving', body: 'Set the start and stop times. The campaign stops matching at the end time. Preview your settings, then save or pause. Open Retained editions and catch-up to request the feed, not the candidate sites. Check for missing dates and choose which names to keep. Earlier matches keep the settings used at the time.' }),
     ]),
     evidence: Object.freeze([
@@ -164,7 +186,14 @@ export const PUBLIC_RESOURCES: readonly PublicResource[] = Object.freeze([
     steps: Object.freeze([
       Object.freeze({ title: 'Search reviewed terms', body: 'Use a bounded brand or domain query and retain the log source plus first and last observation context.' }),
       Object.freeze({ title: 'Normalise certificate names', body: 'Remove invalid, wildcard-only and out-of-scope names before comparing exact canonical hostnames.' }),
-      Object.freeze({ title: 'Pivot deliberately', body: 'Open selected names in Lookup, compare the observed leaf certificate or public key, and keep provider and deployment observations separately attributed.' }),
+      Object.freeze({
+        title: 'Pivot deliberately',
+        body: 'Open selected names in Lookup, compare the observed leaf certificate or public key, and keep provider and deployment observations separately attributed.',
+        exercise: Object.freeze({
+          question: 'A certificate log lists mail.example. Does that show a mail service is running?',
+          answer: 'No. The log records the certificate, not deployment or whether any server responded. Keep this as a lead.',
+        }),
+      }),
     ]),
     evidence: Object.freeze([
       Object.freeze({ source: 'Public CT logs', usefulFor: 'Finding certificate names and observation timing.', limitation: 'Coverage and ingestion timing vary, and log entries are not current service checks.' }),
@@ -198,7 +227,14 @@ export const PUBLIC_RESOURCES: readonly PublicResource[] = Object.freeze([
     ]),
     steps: Object.freeze([
       Object.freeze({ title: 'Start from supplied material or a target', body: 'For text, messages or documents, open Review a message, link or selected file. Inspect source-linked addresses and labelled hashes; explicitly select relevant phone candidates from plain text. Compare a displayed destination with a separately supplied one, keeping its source and time. For a target question, choose Fast registration triage or deliberate Deep collection.' }),
-      Object.freeze({ title: 'Retain and compare the relevant evidence', body: 'Save the reviewed report in a case; original files are a separate choice. Use Retained files to compare text or PNGs. Open Specialist evidence reviews to compare retained domain history and declare source-linked registration boundaries. Keep missing inputs, different conditions and earlier observations visible instead of treating them as absence.' }),
+      Object.freeze({
+        title: 'Retain and compare the relevant evidence',
+        body: 'Save the reviewed report in a case; original files are a separate choice. Use Retained files to compare text or PNGs. Open Specialist evidence reviews to compare retained domain history and declare source-linked registration boundaries. Keep missing inputs, different conditions and earlier observations visible instead of treating them as absence.',
+        exercise: Object.freeze({
+          question: 'One capture shows a password field. A second visit times out. Can you say the field was removed?',
+          answer: 'No. Keep both observations with their times. There is no later page to compare.',
+        }),
+      }),
       Object.freeze({ title: 'Record the next bounded decision', body: 'Pin the useful fact, link a conclusion and set a review question. In Response, prepare separate external recipient scopes or an internal containment handoff from selected existing follow-ups and pins. Review disclosure before export; provider resolution cannot close an open internal request. Practise these steps with the supplied fictional case below.' }),
     ]),
     evidence: Object.freeze([
@@ -235,7 +271,14 @@ export const PUBLIC_RESOURCES: readonly PublicResource[] = Object.freeze([
     steps: Object.freeze([
       Object.freeze({ title: 'Preserve and compare the review basis', body: 'Retain the exact object, source and observation time. In a case’s Retained files section, Compare retained text finds shared runs of at least five words in two selected UTF-8 files after NFC normalisation and lowercasing; inspect the source locations. PNG comparison is separate. Correspondence is not authorship or infringement. Record form destinations independently from scripts or suspected endpoints.' }),
       Object.freeze({ title: 'Choose the applicable official route', body: 'Use the official references below for social content, storefronts, app listings, hosted files/forms and advertisements. A custom storefront or ad context needs an evidenced, explicit platform choice. Separate fraud from copyright, trademark and trade-dress grounds; rights routes require the appropriate authority. Registrar, registry, host, proxy/edge, platform and search visibility have different roles and remedies. An edge address is not proof of the origin host.' }),
-      Object.freeze({ title: 'Review each copy, then track its scope', body: 'Review each recipient’s exact disclosure before sharing. Packet authorisation status links to the next required review; the full readiness matrix stays available. Internal containment selects retained next-step assertions and linked pins for a security, identity, endpoint or network team; it performs no control and public preview excludes those requests. Record external delivery separately from acknowledgement. Recheck the exact object, and keep unresolved ads, accounts and internal follow-ups open. Print the ordinary case when a reviewed summary is needed.' }),
+      Object.freeze({
+        title: 'Review each copy, then track its scope',
+        body: 'Review each recipient’s exact disclosure before sharing. Packet authorisation status links to the next required review; the full readiness matrix stays available. Internal containment selects retained next-step assertions and linked pins for a security, identity, endpoint or network team; it performs no control and public preview excludes those requests. Record external delivery separately from acknowledgement. Recheck the exact object, and keep unresolved ads, accounts and internal follow-ups open. Print the ordinary case when a reviewed summary is needed.',
+        exercise: Object.freeze({
+          question: 'A platform confirms receipt of a report about an advert. Can you close the action on the linked page?',
+          answer: 'No. Receipt is not removal. Keep the advert and page actions separate and check the exact object for each.',
+        }),
+      }),
       Object.freeze({ title: 'Correct the record when needed', body: 'For a mistake in a delivered packet, select that delivery and its retained receipt to prepare a separately reviewed correction or withdrawal request. Keep the original record and distinguish a prepared request from a later delivery or acknowledgement. A flag that reuses your own report is not independent confirmation; retain its known source relationship or leave independence unknown.' }),
       Object.freeze({ title: 'Leave a useful checkpoint', body: 'In Review inbox, save a position with the question to revisit. Resume compares the admitted retained subjects, keeps newer unfinished forms and highlights changed or newly matching context. The private question and comparison baseline stay in the workspace, outside reports and backups; no collection or decision is replayed.' }),
     ]),
@@ -270,7 +313,14 @@ export const PUBLIC_RESOURCES: readonly PublicResource[] = Object.freeze([
     ]),
     steps: Object.freeze([
       Object.freeze({ title: 'Choose a focused set', body: 'Paste a bounded domain list or carry a reviewed shortlist from Discover. Remove unrelated names before collection.' }),
-      Object.freeze({ title: 'Select depth and pacing', body: 'Fast emphasises registration. Bulk Deep adds compact DNS, mail, website, TLS, technology and certificate comparison fields without becoming a full single-domain Deep response.' }),
+      Object.freeze({
+        title: 'Select depth and pacing',
+        body: 'Fast emphasises registration. Bulk Deep adds compact DNS, mail, website, TLS, technology and certificate comparison fields without becoming a full single-domain Deep response.',
+        exercise: Object.freeze({
+          question: 'You have three names and only need registration evidence. Is Bulk Deep necessary?',
+          answer: 'Start with Bulk Fast. If a source is unavailable, keep that gap visible when comparing the names.',
+        }),
+      }),
       Object.freeze({ title: 'Review before acting', body: 'Sort and filter by source state, compare two domains, retain useful relationships, and act only on an explicit selection.' }),
     ]),
     evidence: Object.freeze([
@@ -305,7 +355,14 @@ export const PUBLIC_RESOURCES: readonly PublicResource[] = Object.freeze([
     ]),
     steps: Object.freeze([
       Object.freeze({ title: 'Start from an observed address', body: 'Deep Lookup selects one bounded public endpoint address from collected DNS or TLS evidence and performs one logical IP RDAP enrichment.' }),
-      Object.freeze({ title: 'Read the network registration', body: 'Review the holder label, handle, prefixes, country, network type and database freshness as registration context, not hosting attribution.' }),
+      Object.freeze({
+        title: 'Read the network registration',
+        body: 'Review the holder label, handle, prefixes, country, network type and database freshness as registration context, not hosting attribution.',
+        exercise: Object.freeze({
+          question: 'Two domains resolve to 192.0.2.10 in a saved example. Does the network holder operate both sites?',
+          answer: 'A shared address is a reason to compare observations. The address registration alone does not identify either site operator.',
+        }),
+      }),
       Object.freeze({ title: 'Use controlled pivots', body: 'Open a reviewed prefix or ASN in external routing tools only when useful. WHOISleuth does not prefetch those destinations or retain their response.' }),
       Object.freeze({ title: 'Keep your place in saved evidence', body: 'In Dashboard saved-work tools, follow a retained domain, address or certificate to its source case. Return to retained infrastructure or use Tab references → Navigation trail to restore the query, filters and view position. Navigation adds no observed relationship.' }),
     ]),
@@ -343,7 +400,14 @@ export const PUBLIC_RESOURCES: readonly PublicResource[] = Object.freeze([
     ]),
     steps: Object.freeze([
       Object.freeze({ title: 'Keep collection and retention separate', body: 'Opening a tool does not save its result. The analyst must choose a case, snapshot, watchlist, relationship or export action.' }),
-      Object.freeze({ title: 'Back up and check original files', body: 'Download a versioned encrypted workspace archive or the separately labelled unencrypted format. Review the missing-original checklist: a retained file reference without its bytes is not a recovered original. Restore the required bytes before relying on a complete file export. WHOISleuth does not send the passphrase or offer a way to recover it.' }),
+      Object.freeze({
+        title: 'Back up and check original files',
+        body: 'Download a versioned encrypted workspace archive or the separately labelled unencrypted format. Review the missing-original checklist: a retained file reference without its bytes is not a recovered original. Restore the required bytes before relying on a complete file export. WHOISleuth does not send the passphrase or offer a way to recover it.',
+        exercise: Object.freeze({
+          question: 'Your restored Case lists a screenshot, but its bytes are missing. Can you export the original?',
+          answer: 'No. A file reference cannot reconstruct the image. Find and restore the original before relying on a complete export.',
+        }),
+      }),
       Object.freeze({ title: 'Reopen without replacing evidence', body: 'Reopen a saved acquisition-review JSON to preview earlier manual fields, accept deliberately and reconfirm against current Lookup evidence. Use ordinary case printing for a reviewed record summary, not an original-file backup. If workspace controls are unavailable, Dashboard Support diagnostics reports capabilities such as Web Locks; named workspaces require it and IndexedDB.' }),
     ]),
     evidence: Object.freeze([
