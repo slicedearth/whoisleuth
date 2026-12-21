@@ -289,7 +289,7 @@ describe('CLI argument parsing', () => {
     assert.equal(await runCli(['lookup', '--help'], { stdout: commandStdout.stream, stderr: stderr.stream }), EXIT_CODES.SUCCESS);
     assert.match(commandStdout.value(), /Collect registration evidence for one domain, IP, or ASN\./u);
     assert.match(commandStdout.value(), /Example:\n  whoisleuth lookup example\.test --deep/u);
-    assert.match(commandStdout.value(), /Collection:\n  Network: Accepts one target\./u);
+    assert.match(commandStdout.value(), /Collection:\n  Network unless --plan: Accepts one target\./u);
     assert.match(commandStdout.value(), /Boundary:\n  Fast is the default\./u);
     assert.match(commandStdout.value(), /fixed publication and delivery\/cache summaries/u);
     assert.match(commandStdout.value(), /without retaining raw metadata values or making another request/u);
@@ -311,6 +311,14 @@ describe('CLI argument parsing', () => {
     assert.equal(stderr.value(), '');
   });
 
+  test('suggests a unique nearby command without repeating the input or executing it', () => {
+    for (const word of ['lokoup', 'lokup', 'lookupz', 'loocup']) {
+      assert.throws(() => parseCliArguments([word]), /Did you mean "whoisleuth lookup --help"/u);
+    }
+    assert.throws(() => parseCliArguments(['./private.json']), error =>
+      error instanceof Error && !/private|Did you mean/u.test(error.message));
+  });
+
   test('points filtered command lists back to the full catalogue with one help hint', async () => {
     for (const flags of [[], ['--common'], ['--mode', 'offline'], ['--group', 'respond']]) {
       const stdout = capture();
@@ -319,6 +327,11 @@ describe('CLI argument parsing', () => {
       assert.equal(code, EXIT_CODES.SUCCESS);
       assert.equal(stderr.value(), '');
       const text = stdout.value();
+      if (flags.length === 0 || flags[0] === '--common') {
+        assert.match(text, /doctor \[offline unless --network\]/u);
+        assert.match(text, /lookup \[network unless --plan\]/u);
+        assert.ok(text.split('\n').every(line => line.length < 140));
+      }
       assert.equal(text.includes('whoisleuth commands --common'), flags.length === 0);
       assert.equal(text.includes('for the full list'), flags.length > 0);
       assert.equal(text.split('whoisleuth <command> --help').length - 1, 1);

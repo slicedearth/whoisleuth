@@ -317,7 +317,7 @@ const HELP_GROUP_LABELS: Readonly<Record<CliHelpGroup, string>> = Object.freeze(
 
 function renderRootHelpCommands(): string {
   return (Object.keys(HELP_COMMANDS_BY_GROUP) as CliHelpGroup[]).map((group) => {
-    const lines = HELP_COMMANDS_BY_GROUP[group].map((command) => {
+    const lines = HELP_COMMANDS_BY_GROUP[group].filter(command => commandDefinition(command).documentation.common).map((command) => {
       const definition = commandDefinition(command);
       return `  ${command.padEnd(20, ' ')} ${definition.help.summary}.`;
     });
@@ -353,6 +353,22 @@ function cliInvocationNetworkEffect(
   throw new Error(`Conditional network effect is not implemented for ${command}.`);
 }
 
+/** Keep the catalogue's broad filter separate from what a command does by default. */
+export function commandNetworkLabel(command: CliCommand): string {
+  switch (commandDefinition(command).execution.networkEffect) {
+    case 'offline': return 'offline';
+    case 'always_network': return 'network';
+    case 'conditional_network':
+      if (command === 'doctor') return 'offline unless --network';
+      return cliInvocationNetworkEffect(command, []) === 'network'
+        ? 'network unless --plan' : 'offline unless --approve-network';
+  }
+}
+
+function helpParagraphs(text: string): string {
+  return text.replace(/\. (?=[A-Z]|--)/gu, '.\n  ');
+}
+
 function commandHelp(command: CliCommand): string {
   const detail = COMMAND_DETAILS[command];
   const collection = COMMAND_COLLECTION[command];
@@ -363,7 +379,7 @@ function commandHelp(command: CliCommand): string {
     const policies = option.option === '--fail-on' ? ` Values: ${option.values.join(', ')}.` : '';
     return `  ${option.usage}\n    ${option.description}${option.defaultDescription ? ` Default: ${option.defaultDescription}.` : ''}${option.repeatable ? ' May be repeated.' : ''}${range ? ` ${range}` : ''}${policies}`;
   }).join('\n');
-  return `WHOISleuth ${command}\n${detail.description}\n\nExample:\n  ${detail.example}\n\nUsage:\n  ${COMMAND_USAGE[command]}\n\nCollection:\n  ${collection.mode === 'offline' ? 'Offline' : 'Network'}: ${collection.scope}\n\nBoundary:\n  ${detail.boundary}\n\nOptions:\n${options}\n${values}\nRun "whoisleuth --help" to see the grouped command list.\n`;
+  return `WHOISleuth ${command}\n${helpParagraphs(detail.description)}\n\nExample:\n  ${detail.example}\n\nUsage:\n  ${COMMAND_USAGE[command]}\n\nCollection:\n  ${commandNetworkLabel(command).replace(/^./u, first => first.toUpperCase())}: ${collection.scope}\n\nBoundary:\n  ${helpParagraphs(detail.boundary)}\n\nOptions:\n${options}\n${values}\nRun "whoisleuth --help" to see the grouped command list.\n`;
 }
 
 /** Resolve the exact help forms that need no configuration or command execution. */

@@ -28,7 +28,7 @@ import { runCli } from '../cli/runner.mts';
 import EXIT_CODES from '../cli/exit-codes.mts';
 import { classifyQuery } from '../lib/classify.mts';
 import { buildCliLookupDocument, parseSavedLookupDocument, serializeCliLookupDocument } from '../cli/saved-lookup.mts';
-import { buildLookupDiffBrowserPanels } from '../cli/lookup-browser-view.mts';
+import { buildLookupBrowserFrame, buildLookupDiffBrowserPanels } from '../cli/lookup-browser-view.mts';
 import { compareSavedLookupDocuments } from '../cli/lookup-diff.mts';
 import { readFileSync } from 'node:fs';
 
@@ -706,6 +706,29 @@ describe('lookup terminal evidence browser', () => {
       input.emit('data', 'q');
       await browsing;
     }
+  });
+
+  test('keeps the active panel and footer keys legible without relying on colour', () => {
+    const document = lookupDocument();
+    const plain = renderLookupBrowser(document, { width: 40, height: 12, color: false });
+    const styled = renderLookupBrowser(document, { width: 40, height: 12, color: true, palette: 'light' });
+    assert.match(styled, /\u001b\[7m\[1 /u);
+    assert.match(styled, /\u001b\[1;34mq\u001b\[0m quit/u);
+    assert.equal(styled.replace(/\u001b\[[\d;]+m/gu, ''), plain);
+  });
+
+  test('marks each wrapped occurrence separately from a matching panel heading', () => {
+    const panel = { id: 'dns', label: 'DNS', lines: ['DNS ' + 'word '.repeat(11) + 'dns'] };
+    const { matches } = findLookupBrowserMatches([panel], 'DNS');
+    assert.equal(matches.length, 3);
+    const frames = matches.map(searchMatch => buildLookupBrowserFrame({}, {
+      panels: [panel], searchMatch, width: 40, height: 12, color: false,
+    }).value);
+    assert.match(frames[0]!, /› DNS:/u);
+    assert.match(frames[1]!, /› DNS word/u);
+    assert.match(frames[2]!, /› [^\n]*dns/u);
+    assert.ok(frames.every(frame => frame.split('\n').every(line => terminalDisplayWidth(line) <= 40)));
+    assert.equal(findLookupBrowserMatches([{ ...panel, lines: ['a'.repeat(1000)] }], 'a').truncated, true);
   });
 
   test('maps search results to wrapped display lines and recomputes that position after resize', async () => {

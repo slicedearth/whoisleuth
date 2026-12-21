@@ -7,49 +7,23 @@ collection boundaries and output. Installed `whoisleuth --help`, focused
 version. The [CLI reference](cli-reference.md) covers durable command and
 artefact contracts.
 
-The [CLI quick tasks](https://www.whoisleuth.com/cli) include downloadable examples.
-[Search commands](https://www.whoisleuth.com/cli/commands) for syntax, option
-explanations and defaults. Command-section links can be bookmarked. Its option guidance and
-installed help derive from the same command definitions.
-
-Not sure which interface to use? The [installation-mode comparison](https://www.whoisleuth.com/cli#choose-mode)
-covers the hosted console, filesystem-local application, CLI and capture companion,
-including request origin, storage, offline use and distribution. The optional
-application and capture archives are separate from the public CLI package.
-
-The generated [privacy and data-flow catalogue](https://github.com/slicedearth/whoisleuth/blob/main/docs/privacy-data-flow-catalogue.md)
-lists the network, recipient, retention and export boundary for every command.
-
-- [Try the CLI offline](#first-commands) with fictional evidence.
-- [Move a Lookup to the browser](#move-a-lookup-to-the-browser) without sharing the original.
-- [Check a package](#portable-evidence-files) and reproduce a claim.
-- [Read exit codes](#formats-and-exit-behaviour) for scripts and automation.
-
-## Before your first command
-
-Open a terminal and enter one command at a time. Run `whoisleuth --version` to
-check whether the CLI is installed. If it isn't, check `node --version` and
-`npm --version`, then follow [installation](#installation). Installation from
-npm downloads the package; it is separate from an offline evidence exercise.
-
-For a saved-file exercise, put the downloads together without changing their
-names. In macOS or Linux, run `cd "$HOME/Downloads"` if they are in your usual
-Downloads folder. In Windows PowerShell, use `cd "$HOME\Downloads"` for the
-same default folder. If you saved them elsewhere, put that folder's path in
-quotes after `cd` instead. Use `pwd` (macOS or Linux) or `Get-Location`
-(PowerShell) to check where the terminal is looking. Put file paths with spaces
-in quotes, too.
-
 ## Installation
 
-Public releases require Node.js 24 or later. Release verification uses the
-exact Node.js 24 maintainer runtime and separately exercises the installed
-package on Node.js 26:
+With Node.js 24 or later and npm, install the CLI and check the local runtime:
 
-```bash
-npm exec --yes --ignore-scripts --package=@slicedearth/whoisleuth-cli -- whoisleuth --help
+```sh
 npm install --global --ignore-scripts @slicedearth/whoisleuth-cli
 whoisleuth doctor
+whoisleuth lookup example.test --plan
+```
+
+The install downloads the package. The next two commands run offline.
+Expect a runtime report, then a plan listing sources and limits. If you see
+“command not found”, check `node --version` and `npm --version`, then reopen
+your terminal. To try the help without a global install:
+
+```sh
+npm exec --yes --ignore-scripts --package=@slicedearth/whoisleuth-cli -- whoisleuth --help
 ```
 
 Update and verify an existing installation with:
@@ -113,6 +87,34 @@ An optional local navigation plan selects up to four subsequent URLs within the
 same total collection limits. The companion records each step separately and
 supports explicit capture selection for offline comparison.
 
+## Before your first command
+
+The [CLI quick tasks](https://www.whoisleuth.com/cli) include downloadable examples.
+[Search commands](https://www.whoisleuth.com/cli/commands) for syntax, option
+explanations and defaults. Command-section links can be bookmarked. Its option guidance and
+installed help derive from the same command definitions.
+
+Not sure which interface to use? The [installation-mode comparison](https://www.whoisleuth.com/cli#choose-mode)
+covers the hosted console, filesystem-local application, CLI and capture companion,
+including request origin, storage, offline use and distribution. The optional
+application and capture archives are separate from the public CLI package.
+
+The generated [privacy and data-flow catalogue](https://github.com/slicedearth/whoisleuth/blob/main/docs/privacy-data-flow-catalogue.md)
+lists the network, recipient, retention and export boundary for every command.
+
+- [Try the CLI offline](#first-commands) with fictional evidence.
+- [Move a Lookup to the browser](#move-a-lookup-to-the-browser) without sharing the original.
+- [Check a package](#portable-evidence-files) and reproduce a claim.
+- [Read exit codes](#formats-and-exit-behaviour) for scripts and automation.
+
+For a saved-file exercise, put the downloads together without changing their
+names. In macOS or Linux, run `cd "$HOME/Downloads"` if they are in your usual
+Downloads folder. In Windows PowerShell, use `cd "$HOME\Downloads"` for the
+same default folder. If you saved them elsewhere, put that folder's path in
+quotes after `cd` instead. Use `pwd` (macOS or Linux) or `Get-Location`
+(PowerShell) to check where the terminal is looking. Put file paths with spaces
+in quotes, too.
+
 ## First commands
 
 Inspect the installed command set and plan one Lookup before collecting:
@@ -132,7 +134,10 @@ whoisleuth view synthetic-lookup-earlier.json --browse
 whoisleuth diff synthetic-lookup-earlier.json synthetic-lookup-later.json --json
 ```
 
-The first command opens a terminal reader. Press **q** to leave it. The second
+The first command opens a terminal reader. Use **←** and **→** to switch
+panels. Type **/** followed by a term, then press **Enter**. The pointer
+marks the matching row; **n** and **N** move between matches. Press **q**
+to leave the reader. The second
 prints the differences between those observations, without rechecking the domain.
 
 ### Collect a live result
@@ -605,6 +610,8 @@ Source/licence declarations are not authentication. Browser relationship and
 campaign views offer the same explicitly selected local-file review; nothing
 is uploaded or saved. No additional warning lists are bundled automatically.
 
+#### Choose source settings and review local lists
+
 Registration source states are independent: `unsupported` means no RDAP or
 WHOIS service is published for the target, while `skipped` means no query was
 issued in that mode or under the registry access policy. Neither is a transport
@@ -668,6 +675,16 @@ whoisleuth commands --json
 whoisleuth manual | man -l -
 ```
 
+Root help lists common commands. Run `whoisleuth commands` for all of them.
+The text list shows when a request is possible. For example, `doctor` needs
+`--network` to go online, whereas `lookup` needs `--plan` to stay offline.
+In the JSON catalogue and `--mode network` filter, network includes commands
+that can make requests, even if a particular invocation stays offline.
+
+For a guided choice run `whoisleuth` in an interactive terminal. Enter a menu
+number or **q** to quit. You can correct a mistyped number or Lookup target
+twice. Check the proposed plan: only **y** or **yes** starts collection.
+
 The website command reference separates **Conditional network** from
 **Network required**. Its **Network-capable** filter includes both. Check the
 command's options for the exact boundary: `doctor` runs offline by default.
@@ -710,6 +727,8 @@ anything, and it has the same success/partial exit behaviour as the detailed rep
 Deep Lookup reports IPv4 and IPv6 results separately, including empty answers,
 NODATA, resolver-reported missing names and query failures. These outcomes remain
 distinct in evidence exports; none alone establishes domain removal.
+
+### Compare selected resolvers and archive records
 
 For a separate resolver comparison, explicitly select both supported providers:
 
@@ -758,6 +777,8 @@ some certificates have no published log time, a match also carries
 The comparison reports a validity start only as context, because it dates a
 certificate rather than a public observation of the name, so it never shows an
 earlier registration on its own.
+
+### Watch a brand keyword
 
 To watch a brand keyword for certificates naming domains you have not seen,
 keep unfiltered JSON output and pass the previous file on the next run:
@@ -1067,6 +1088,8 @@ reason/evidence links. It leaves the case and other objects unchanged.
 All these JSON operations require `--input`, `--output`, deliberate file
 replacement and the existing digest/lease checks. No report or request is sent.
 
+#### Start a working file
+
 Create a working file, inspect its case IDs, then append a note:
 
 ```sh
@@ -1113,6 +1136,8 @@ Supply an observation time only when known; use `null` otherwise. Describe
 partial or unavailable evidence honestly. IDs and creation times are allocated
 locally. Unknown fields, truncated values and unsupported formats are rejected.
 
+#### Record an assessment and recheck
+
 An assessment includes a reviewed disposition and reason, a summary, a rationale,
 and evidence relationships. Replace `selected-pin-id` with an ID from `case show`:
 
@@ -1157,6 +1182,8 @@ publication failures return 3.
 Working files contain private analyst content and file references, not attachment
 bytes. Use `case-pack` for a reviewed audience projection and a separate evidence
 package for selected original files. Nothing is uploaded or reported automatically.
+
+#### Compare a response with recorded deliveries
 
 To see what changed since a packet was sent, compare it with the packet prepared
 now. `--receipt-digest` takes the packet digest recorded on the delivery receipt
@@ -1246,6 +1273,8 @@ trusted timestamp. Unsupported or rejected entries produce a partial report;
 `--strict-exit` returns 4. Without `--package` or `--folder`, `manifest` produces a
 standalone JSON manifest; exact version-2 and version-3 manifests remain readable.
 
+#### Reproduce a claim from a package
+
 To check whether one retained claim can be reproduced from the copy you received,
 select one Case evidence pin and the Case original you expect to support it:
 
@@ -1305,6 +1334,8 @@ either identifier, in JSON or terminal output, and does not print values from
 the evidence. Its `field` is a supported claim identifier, or `null` for an
 unsupported pin.
 
+#### Check which observations are comparable
+
 Supported observations are MX hosts (`dns.mx`) and the separate A (`dns.a`) and
 AAAA (`dns.aaaa`) address results that Case checkpoints record. An address claim
 must be a complete, non-empty set of canonical addresses of its own family, and
@@ -1337,6 +1368,8 @@ ambiguous. An original omitted or redacted from the copy is not a contradiction.
 The redacted report omits hostnames, times and values. The result does not change
 the package state or `--strict-exit`, and a reproduced value does not establish
 accuracy, currentness, delivery or safe sharing.
+
+#### Exchange folders and encrypted packages
 
 For [BagIt 1.0](https://www.rfc-editor.org/rfc/rfc8493.html) interchange, use
 `--bagit` with `--package` or `--folder` on both commands:
@@ -1450,6 +1483,8 @@ whoisleuth workflow-run domain-triage example.test --approve-network \
   --json --output run.json
 ```
 
+#### Choose inputs for the next step
+
 Bindings accept Lookup outputs for export, diff, timeline, comparison, source
 reports and briefs; evidence exports for verification; and case-pack output
 for sharing review. Remaining placeholders use `--select` in order;
@@ -1489,6 +1524,8 @@ across failed or partial collections. A changed recovery records the interval
 between complete source observations; it does not assign the change to the
 recovery time. An approved window must contain that entire interval. Historical
 report versions remain readable without acquiring this newer qualification.
+
+#### Reuse a collection without extracting files
 
 For example, registry review can reuse its collection without extracting files:
 
@@ -1641,6 +1678,8 @@ and machine output contains no ANSI or transient progress text.
   final file, never a checkpoint. It requires terminal input, output and
   stderr outside CI. Omit it in scripts; saving never prompts by default.
 
+#### Act on a policy result
+
 Lookup, Bulk and Discover scan evaluate `--fail-on` against every collected or
 restored result, before output filters. A fulfilled lookup can still match
 `source-failure` through its diagnostics. Quiet and event output do not change
@@ -1691,6 +1730,13 @@ threshold prioritises review, not confirmed maliciousness. Fast collection,
 missing Brand context or ineligible registration evidence cannot establish a
 match; exit **0** does not establish low risk, complete coverage or safety.
 `inconclusive` and `source-failure` remain independently selected policies.
+
+#### Configure local output and inspect source health
+
+Put `--` before a filename that starts with a hyphen, for example
+`whoisleuth verify-artifact -- ./-evidence.json`. Choose `--palette light`
+or `--palette dark` for your terminal. `--no-color`, `NO_COLOR` and redirected
+output suppress colour.
 
 Local configuration profiles can set presentation, Fast collection, bounded
 concurrency and observer labels. They cannot add targets, enable Deep

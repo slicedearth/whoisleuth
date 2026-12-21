@@ -47,6 +47,18 @@ async function launchInteractiveCli(options: InteractiveLauncherOptions): Promis
 
   const ask = async (prompt: string) => boundedInteractiveAnswer(await question(prompt));
   const write = (value: string) => options.output.write(value);
+  async function promptUntilValid(prompt: string, accepts: (value: string) => boolean, hint: string) {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const value = await ask(prompt);
+      if (accepts(value)) return value;
+      if (attempt < 3) write(`${hint}\n`);
+    }
+    throw new CliUsageError(hint);
+  }
+  const leave = () => {
+    write('Closed without starting collection.\n');
+    return null;
+  };
   write([
       'WHOISleuth interactive launch',
       '',
@@ -66,8 +78,9 @@ async function launchInteractiveCli(options: InteractiveLauncherOptions): Promis
       '  q  Exit',
       '',
     ].join('\n'));
-  const selection = (await ask('Select: ')).toLowerCase();
-  if (selection === 'q' || selection === 'quit' || selection === 'exit' || selection === '') return null;
+  const selection = await promptUntilValid('Select [1-9, q]: ',
+    value => /^(?:[1-9]|q|quit|exit)?$/iu.test(value), 'Choose a listed number or q.');
+  if (!/^[1-9]$/u.test(selection)) return leave();
   if (selection === '4') return ['commands'];
   if (selection === '7' || selection === '8') return ['review-evidence', '--assist-proof', selection === '7' ? 'ct' : 'timestamp'];
   if (selection === '9') {
@@ -86,19 +99,16 @@ async function launchInteractiveCli(options: InteractiveLauncherOptions): Promis
   }
   if (selection === '3') {
     write(`\n${INVESTIGATION_PLAN_RECIPES.map((recipe, index) => `  ${index + 1}  ${INVESTIGATION_PLAN_RECIPE_LABELS[recipe]}`).join('\n')}\n\n`);
-    const recipeSelection = await ask('Workflow: ');
+    const recipeSelection = await promptUntilValid(`Workflow [1-${INVESTIGATION_PLAN_RECIPES.length}]: `,
+      value => /^[1-9]\d*$/u.test(value) && Number(value) <= INVESTIGATION_PLAN_RECIPES.length, 'Choose one listed workflow number.');
     const recipe = INVESTIGATION_PLAN_RECIPES[Number(recipeSelection) - 1];
     if (!recipe) throw new CliUsageError('Choose one listed workflow number.');
     const subject = await ask('Domain or brand subject: ');
     if (!subject) throw new CliUsageError('A workflow plan requires one domain or brand subject.');
     return ['workflow-plan', recipe, subject];
   }
-  if (selection !== '1' && selection !== '2') throw new CliUsageError('Choose a listed number or q.');
-
-  const query = await ask('Domain, IP address, or ASN: ');
-  if (!isDirectLookupTarget(query)) {
-    throw new CliUsageError('Interactive Lookup requires an unambiguous domain with a recognised public suffix, public IP, or ASN.');
-  }
+  const query = await promptUntilValid('Domain, IP address, or ASN: ', value => isDirectLookupTarget(value),
+    'Enter an unambiguous domain with a recognised public suffix, public IP, or ASN.');
   const deep = selection === '2';
   let classified;
   try {
@@ -109,7 +119,7 @@ async function launchInteractiveCli(options: InteractiveLauncherOptions): Promis
   const plan = buildCliLookupPlan(query, classified, deep);
   write(`\n${formatCliLookupPlan(plan)}\n`);
   const confirmed = (await ask('Start this collection and open the evidence browser? [y/N] ')).toLowerCase();
-  if (confirmed !== 'y' && confirmed !== 'yes') return null;
+  if (confirmed !== 'y' && confirmed !== 'yes') return leave();
   return ['lookup', query, deep ? '--deep' : '--fast', '--browse'];
 }
 

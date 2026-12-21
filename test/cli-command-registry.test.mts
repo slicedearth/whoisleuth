@@ -712,7 +712,7 @@ describe('canonical CLI command registry', () => {
     });
     const completions = (['bash', 'zsh', 'fish', 'powershell'] as const).map(buildShellCompletion);
     for (const definition of CLI_COMMAND_REGISTRY) {
-      assert.match(HELP, new RegExp(`^  ${definition.command}\\s`, 'mu'), definition.command);
+      assert.equal(new RegExp(`^  ${definition.command}\\s`, 'mu').test(HELP), definition.documentation.common, definition.command);
       assert.match(manual, new RegExp(`^\\.SS ${definition.command.replaceAll('-', '\\\\-')}$`, 'mu'), definition.command);
       for (const option of definition.completion.options) {
         assert.equal(definition.reference.usage.includes(option), true, `${definition.command} ${option}`);

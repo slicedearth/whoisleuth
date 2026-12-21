@@ -2,6 +2,7 @@ import {
   CLI_COMMAND_CATALOGUE_SCHEMA,
   CLI_COMMAND_CATALOGUE_VERSION,
 } from '../packages/contracts/cli-command-catalogue.mts';
+import { commandDefinition, commandNetworkLabel } from './command-reference.mts';
 import type {
   CliCommand,
   CliCommandDefinition,
@@ -86,8 +87,8 @@ function formatCliCommandCatalogue(catalogue: CliCommandCatalogue, filter: CliCo
   ];
   for (const entry of catalogue.commands) {
     lines.push(
-      `${entry.command} [${entry.collection.mode}]`,
-      `  ${entry.description}`,
+      `${entry.command} [${commandNetworkLabel(entry.command)}]`,
+      `  ${commandDefinition(entry.command).help.summary}.`,
     );
   }
   if (catalogue.commands.length === 0) lines.push('No commands match the selected filters.');

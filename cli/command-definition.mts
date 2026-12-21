@@ -111,20 +111,18 @@ These commands contact sources immediately, without a confirmation prompt.
 `;
 
 const HELP_FOOTER = `
-Run "whoisleuth <command> --help" for focused usage and an example.
-Use --json or --jsonl where supported for machine-readable stdout.
-Use --output <file> for atomic private file output and --force to replace it.
-Use -- before positional filenames that begin with a hyphen; ./ also makes a
-filename unambiguous, for example: whoisleuth verify-artifact -- ./-evidence.json.
-Use --palette auto, light, or dark after the command to select a fixed terminal
-colour palette; --no-color, NO_COLOR, and redirected output still suppress ANSI.
-Use --config <file> and --profile <name> for explicit versioned safe defaults.
-Registry scaffold is the exception: its --profile selects a fixture capability
-profile and --config is rejected, so bootstrap defaults cannot alter fixtures.
-An ICANN-recognised public domain, reserved documentation domain, IP, or ASN
-may replace "lookup"; URL-like or ambiguous input requires the explicit
-command. Both forms use the same Lookup options.
-Diagnostics are written to stderr. Fast lookup is the default; deep collection
+Run "whoisleuth commands" for the full list, including specialist tools.
+Run "whoisleuth <command> --help" for usage, examples and limits.
+
+Common options (where supported):
+  --json, --jsonl    Machine-readable output; diagnostics go to stderr
+  --output <file>    Save privately and atomically; --force replaces a file
+  --no-color         Disable terminal colours
+  --config <file>    Read explicit defaults; --profile selects a named set
+
+For registry-scaffold, --profile selects a fixture; --config is not accepted.
+
+Fast lookup is the default; deep collection
 must be requested explicitly and can disclose a target to additional sources.
 
 Copyright 2026 slicedearth. Licensed under AGPL-3.0-only.

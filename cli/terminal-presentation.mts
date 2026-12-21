@@ -139,7 +139,7 @@ function tone(
 
 function statusTone(value: string): TerminalTone | null {
   const normalized = value.trim().toLowerCase();
-  if (/^(?:success|complete|completed|available|active|observed|pass|passed|equivalent|yes)(?:\b|\s|·|\()/u.test(normalized)) {
+  if (/^(?:success|complete|completed|pass|passed)(?:\b|\s|·|\()/u.test(normalized)) {
     return 'success';
   }
   if (/^(?:error|failed|failure|danger|conflict|invalid)(?:\b|\s|·|\()/u.test(normalized)) {

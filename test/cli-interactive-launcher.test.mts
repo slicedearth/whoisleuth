@@ -126,6 +126,22 @@ describe('interactive CLI launcher', () => {
     }), null);
   });
 
+  test('recovers from mistakes but never retries collection confirmation', async () => {
+    const run = async (answers: string[]) => {
+      const fixture = launcherFixture();
+      const result = await launchInteractiveCli({ ...fixture, environment: { TERM: 'xterm' }, question: questionAnswers(answers) });
+      return { result, text: fixture.output.value };
+    };
+    const declined = await run(['0', '2', 'note.json', 'example.test', 'maybe', 'y']);
+    assert.equal(declined.result, null);
+    assert.match(declined.text, /Choose a listed number/u);
+    assert.match(declined.text, /Closed without starting collection/u);
+    assert.doesNotMatch(declined.text, /note\.json/u);
+    assert.match((await run([''])).text, /Closed without/u);
+    assert.deepEqual((await run(['3', '0', '1', 'example.test'])).result, ['workflow-plan', 'domain-triage', 'example.test']);
+    await assert.rejects(run(['0', '0', '0', '1', 'example.test', 'y']), /Choose a listed number/u);
+  });
+
   test('rejects ambiguous targets, invalid selections, controls, and over-bound answers', async () => {
     const ambiguous = launcherFixture();
     await assert.rejects(launchInteractiveCli({

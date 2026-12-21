@@ -7,6 +7,7 @@ import {
 } from '../packages/investigation/bulk-domain-comparison.mts';
 import {
   presentTerminalOutput,
+  tone,
   terminalCharacterWidth,
   wrapTerminalOutput,
   type TerminalEnvironment,
@@ -40,6 +41,7 @@ type LookupBrowserSearchMatch = Readonly<{
   panelIndex: number;
   lineIndex: number;
   contentOffset: number;
+  heading: boolean;
 }>;
 
 type LookupBrowserFrame = Readonly<{
@@ -218,19 +220,25 @@ function findLookupBrowserMatches(
     const lines = [panel.label, ...panel.lines];
     for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
       const line = lines[lineIndex]!.toLocaleLowerCase('en-US');
-      const start = line.indexOf(normalized);
-      if (start < 0) continue;
-      if (matches.length >= MAX_LOOKUP_BROWSER_SEARCH_MATCHES) {
-        truncated = true;
-        break outer;
+      let previous = 0;
+      let contentOffset = 0;
+      for (let start = line.indexOf(normalized); start >= 0; start = line.indexOf(normalized, start + normalized.length)) {
+        if (matches.length >= MAX_LOOKUP_BROWSER_SEARCH_MATCHES) {
+          truncated = true;
+          break outer;
+        }
+        // Count only content: spaces and indentation change when the terminal reflows.
+        contentOffset += line.slice(previous, start).replace(/\s/gu, '').length;
+        previous = start;
+        matches.push(Object.freeze({ panelIndex, lineIndex: Math.max(0, lineIndex - 1), contentOffset, heading: !lineIndex }));
       }
-      // Wrapping removes spaces and adds indentation, not content. Count the
-      // same folded text on either side of a reflow, including wide characters.
-      const contentOffset = lineIndex ? line.slice(0, start).replace(/\s/gu, '').length : 0;
-      matches.push(Object.freeze({ panelIndex, lineIndex: Math.max(0, lineIndex - 1), contentOffset }));
     }
   }
   return { matches, truncated };
+}
+
+export function searchBodyWidth(width: number): number {
+  return width - 2; // Reserve the match pointer and its space before wrapping.
 }
 
 function renderedPanelLineOffset(panel: LookupBrowserPanel, lineIndex: number, width: number, contentOffset = 0): number {
@@ -295,7 +303,7 @@ function buildLookupBrowserHelpFrame(
       : '  ↑/↓ j/k PgUp/PgDn Home/End  scroll',
     options.collecting ? '  ? / Esc  return to collection progress' : '  / search panels · n/N next/previous',
     ...(options.diffFocus ? ['  f  All → Differences → Unresolved'] : []),
-    ...(options.collecting ? [] : ['  ? / Esc  return · q  close']),
+    ...(options.collecting ? [] : ['  ? / Esc  return · q quit']),
   ], options);
 }
 
@@ -381,6 +389,7 @@ function buildLookupBrowserFrame(
     palette?: TerminalPalette;
     environment?: TerminalEnvironment;
     searchStatus?: string;
+    searchMatch?: LookupBrowserSearchMatch;
     /** The saved Lookup diff review focus, shown in the status line and footer controls. */
     diffFocus?: LookupDiffFocus;
   }> = {},
@@ -403,10 +412,16 @@ function buildLookupBrowserFrame(
     boundedTargetLine(query, width),
     `Mode    ${clipTerminalLine(mode, Math.max(1, width - 8))}`,
     browserTabLine(panels, activeIndex, width),
-    `${panel.label}:`,
+    `${options.searchMatch?.heading ? '› ' : ''}${panel.label}:`,
   ];
   const footerLineCount = 2;
-  const body = wrapLookupBrowserLines(panel.lines.join('\n'), width);
+  const match = options.searchMatch;
+  const bodyWidth = match ? searchBodyWidth(width) : width;
+  const body = wrapLookupBrowserLines(panel.lines.join('\n'), bodyWidth);
+  if (match && !match.heading) {
+    const hit = renderedPanelLineOffset(panel, match.lineIndex, bodyWidth, match.contentOffset);
+    if (hit < body.length) body[hit] = `› ${body[hit]}`;
+  }
   const bodyCapacity = Math.max(1, height - header.length - footerLineCount);
   const maximumScrollOffset = Math.max(0, body.length - bodyCapacity);
   const requestedScrollOffset = Number.isSafeInteger(options.scrollOffset) ? Number(options.scrollOffset) : 0;
@@ -417,10 +432,22 @@ function buildLookupBrowserFrame(
   const focus = options.diffFocus ? ` · ${LOOKUP_DIFF_FOCUS_LABELS[options.diffFocus]}` : '';
   const footer = [
     options.searchStatus || `View ${activeIndex + 1}/${panels.length} · lines ${firstVisibleLine}-${lastVisibleLine}/${body.length}${focus}`,
-    options.diffFocus ? '←→ panels ↑↓ / find f focus ? help q' : '←→ panels ↑↓ scroll / find ? help q quit',
+    options.diffFocus ? '←→ ↑↓ / find f focus ? help q quit' : '←→ panels ↑↓ scroll / find ? help q quit',
   ].map((line) => clipTerminalLine(line, width));
+  const rendered = renderStandaloneBrowserFrame([...header, ...visibleBody, ...footer], options);
+  let value = rendered;
+  if (options.color) {
+    // Decorate only the chrome, after clipping. Evidence and plain output stay untouched.
+    const lines = rendered.split('\n');
+    const palette = options.palette ?? 'auto';
+    lines[0] = tone(lines[0]!.trimEnd(), 'accent', palette);
+    lines[3] = header[3]!.replace(/\[\d+ [^\]]+\]/u, tab => `\u001b[7m${tab}\u001b[0m`);
+    lines[lines.length - 1] = footer[1]!.replace(/(^| )(←→|↑↓|\/|f|\?|q)(?= )/gu,
+      (_, space: string, key: string) => space + tone(key, 'accent', palette));
+    value = lines.join('\n');
+  }
   return Object.freeze({
-    value: renderStandaloneBrowserFrame([...header, ...visibleBody, ...footer], options),
+    value,
     scrollOffset,
     maximumScrollOffset,
     pageSize: bodyCapacity,
